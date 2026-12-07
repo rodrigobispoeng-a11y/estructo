@@ -364,7 +364,10 @@ class Exportador:
         try:
             if not self.em_dia():
                 raise ErroExportacao(SEM_RESULTADO)
-            docs = self._documentos() if self._documentos is not None else []
+            try:
+                docs = self._documentos() if self._documentos is not None else []
+            except ValueError as erro:         # o detalhe não sai deste resultado (`calculadoras_detalhe.SemDetalhe`)
+                raise ErroExportacao(str(erro)) from erro
             caminho = caminho or self._caminho("dxf", "DXF (*.dxf)")
             if caminho is None:
                 return None

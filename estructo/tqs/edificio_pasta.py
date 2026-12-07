@@ -350,6 +350,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # VI.10d2b (OBRA-4): as RPUs do editor de lajes protendidas do TQS, pelos binários da planta (D-1261)
+    from estructo.tqs.importar_rpus import importar_rpus
+    avisos += importar_rpus(edificio, pastas)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 

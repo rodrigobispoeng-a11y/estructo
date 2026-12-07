@@ -1055,6 +1055,71 @@ def criar(nome: str):
             tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
+    if nome == "lajes_prot_vista_espacial":         # LP.8: Cabos › Vista espacial (edifício-exemplo, RPU nas 2 direções)
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from dataclasses import replace as _rep
+        from tools.exemplo_3d import projeto_exemplo
+        from estructo_ui.janelas.lajes_protendidas import JanelaLajesProtendidas
+        proj = projeto_exemplo()
+        ed = proj.edificios[0]
+        pav = next(p for p in ed.pavimentos if p.lajes)
+        pav.protendido = True
+        editor = JanelaLajesProtendidas(proj, ed, pav.id)
+        la = pav.lajes[0]
+        xs, ys = [p[0] for p in la.contorno], [p[1] for p in la.contorno]
+        editor.proxima.largura, editor.proxima.alinhamento = 2.0, "Central"
+        editor.escolher_direcao("Principal")
+        my = round((min(ys) + max(ys)) / 2, 2)
+        editor.criar_rpu_com([(round(min(xs) + 0.05, 2), my), (round(max(xs) - 0.05, 2), my)])
+        editor.escolher_direcao("Secundária")
+        mx = round((min(xs) + max(xs)) / 2, 2)
+        editor.criar_rpu_com([(mx, round(min(ys) + 0.05, 2)), (mx, round(max(ys) - 0.05, 2))])
+        editor.escolher_direcao("Principal")
+        if os.environ.get("ESTRUCTO_LP8B_PASSIVA") == "1":  # LP.8b: as plantas positiva e negativa gravadas
+            from estructo.aplicacoes import laje_desenho as _ld
+            _docs, _ = _ld.documentos(proj, ed, grelhas={}, pavimentos={pav.id})
+            ed.documentos.extend(_docs)
+        editor.gerar_cabos(confirmar=False)
+        h_fixa = os.environ.get("ESTRUCTO_LP8B_ALTURA")    # LP.8b: perfil reto a h cm do fundo (provocar o choque)
+        if h_fixa:
+            for _c in pav.cabos_laje:
+                _c.alturas = [(0.0, float(h_fixa)), (1.0, float(h_fixa))]
+        tela = editor.vista_espacial()
+        tela._rodape_lp8b = editor.rodape.text()
+        if os.environ.get("ESTRUCTO_LP8B_PASSIVA") == "1":
+            print("RODAPE:", tela._rodape_lp8b)
+            for c in (editor.colisoes_passiva or [])[:5]:
+                print("CHOQUE:", c.ponto, c.mensagem())
+        tela.setParent(None)
+        tela.resize(1500, 900)
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")         # "x,y,z;dx,dy,dz": câmera perto de um ponto
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        perto = os.environ.get("ESTRUCTO_LP8_PERTO")      # "A" ou "P": a câmera junto da 1ª ancoragem desse tipo
+        if perto:
+            from estructo.lajes import cabos_3d as _c3
+            res = _c3.cabos_3d(ed, pav, ocorrencia=_c3.PRIMEIRA)
+            an = next(a for a in res.ancoragens if a.tipo == perto)
+            ux, uy = an.direcao
+            a = (an.origem[0] - 0.2 * ux, an.origem[1] - 0.2 * uy, an.origem[2])
+            d = (-0.5 * ux + 1.6 * uy, -0.5 * uy - 1.6 * ux, 0.7)
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        choque = os.environ.get("ESTRUCTO_LP8B_PERTO")    # LP.8b: a câmera junto do pior choque cabo × passiva
+        if choque and editor.colisoes_passiva:
+            a = editor.colisoes_passiva[0].ponto
+            d = tuple(float(v) for v in choque.split(","))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        tela._editor_lp8 = editor
+        return tela
     if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))

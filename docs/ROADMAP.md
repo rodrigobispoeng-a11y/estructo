@@ -2507,7 +2507,15 @@ implementado no Estructo.
   [cálculo] (`puncao/protensao.py`, D-1236)
 - [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
   todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
-- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
+  capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
+  IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
+- [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
+  pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
+  passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
+- [x] LP.8c Cabos das lajes protendidas no viewer G14V (com «armaduras»): cordoalhas com a capa, ponta da ativa em aço
+  nu, placas por instância do bloco do VigaCalc, ficha «Protensão» por feixe na laje, «Mostrar os cabos de protensão»
+  [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -2530,7 +2538,15 @@ implementado no Estructo.
   [cálculo] (`puncao/protensao.py`, D-1236)
 - [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
   todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
-- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
+  capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
+  IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
+- [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
+  pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
+  passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
+- [x] LP.8c Cabos das lajes protendidas no viewer G14V (com «armaduras»): cordoalhas com a capa, ponta da ativa em aço
+  nu, placas por instância do bloco do VigaCalc, ficha «Protensão» por feixe na laje, «Mostrar os cabos de protensão»
+  [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -3040,7 +3056,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d2a Leitor dos binários das RPUs do TQS (`RPU-<nnnn>.DAT` + índice `FOR<nnnn>.RPP` + `RPU2..5`):
       registro vivo pelo índice, geometria, cabos, força e 43 vetores por ponto; conferido com as listagens de perdas
       das 8 plantas da OBRA-4 (D-1261 para os campos em hipótese).
-    - [ ] VI.10d2b Importar RPUs e cabos para o editor de lajes protendidas (só campos conferidos)
+    - [x] VI.10d2b Importar as RPUs para o editor de lajes protendidas na importação pela pasta do TQS (eixo, largura,
+      direção, cabos, cordoalhas, ancoragem e perfil; RTE e cabos em planta ficam para o editor, D-1261)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

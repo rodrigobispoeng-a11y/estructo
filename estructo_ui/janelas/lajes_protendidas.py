@@ -58,6 +58,7 @@ DESCRICAO_ESPECIAL = {                            # LP.4b: combinações especia
     "ALÍVIO": "forças de alívio, momento total do cabo"}
 EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
 COR_GRIP = "#4FA3FF"
+VISTA_ESPACIAL = (-1.0, -1.0, 1.0)      # LP.8: a vista espacial abre na isométrica de −x/−y (depois o 3D gira)
 # LP.5: cabos em planta na cor do cabo da elevação (verde do Mcab; regra do Eng. Rodrigo de 06/12/2026 02h55: «o cabo
 # fica na cor do diagrama correspondente»); o escolhido ganha o brilho branco das RPUs
 from estructo.lajes.visualizar import COR_TEXTO as COR_CABO     # noqa: E402
@@ -995,7 +996,7 @@ ABAS = (
                                ("camadas_cabos", "Camadas", ""))),
                ("Outros", (("elevacao_cotas", "Adicionar elevação e cotas", ""),
                            ("linhas_adicionais", "Linhas adicionais", ""),
-                           ("vista_espacial", "Vista espacial", "LP.8"),
+                           ("vista_espacial", "Vista espacial", ""),
                            ("parametros_cabos", "Parâmetros de cabos", ""))))),
 )
 
@@ -1200,6 +1201,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "desviar_cabos": self.desviar_cabos,
                  "parametros_cabos": self.parametros_de_cabos,
                  "linhas_adicionais": self.inserir_linha_cotagem,
+                 "vista_espacial": self.vista_espacial,
                  "elevacao_cotas": self.adicionar_elevacao_e_cotas,
                  "ver_cabos_principal": lambda: self.ver_cabos(pl.DIRECOES[0]),
                  "ver_cabos_secundaria": lambda: self.ver_cabos(pl.DIRECOES[1]),
@@ -2477,6 +2479,75 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             msg += f" Sem perfil (avulso ou sem «Gerar todos»): {', '.join(sem[:4])}."
         self.rodape.setText(msg)
         return ok
+
+    # --- LP.8: «Vista espacial» (os cabos na janela 3D única) --------------------------------------------------------
+    def vista_espacial(self):
+        """Cabos › Vista espacial (LP.8): abre direto, sem janela de opções (Eng. Rodrigo, 07/12/2026: o 3D gira para
+        qualquer lado e a geometria é sempre a real), os cabos das duas direções do pavimento na janela 3D única
+        (estilo Trimble, contexto «armaduras»): cordoalhas com a capa, ancoragens ativa e passiva do VigaCalc, a ponta
+        de 90 cm para o macaco e o concreto da 1ª ocorrência do pavimento, com a verificação de colisões (cruzamentos
+        dos cabos das duas direções, cobrimento e fora do concreto). LP.8b: com a passiva gravada do pavimento
+        (positivos, negativos, barras sobre o pilar e punção) e o choque de cada cabo com ela (`lajes.colisao_passiva`),
+        no rodapé o pior com a correção proposta."""
+        from estructo import criterios as cr
+        from estructo.bim.dxf_3d import nomes_dos_elementos
+        from estructo.colisao import cena as cn
+        from estructo.colisao import colocacao as co
+        from estructo.colisao import propostas as pr
+        from estructo.lajes import cabos_3d as c3
+        from estructo_ui.janelas import em_segundo_plano
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        if not [c for c in self.pavimento.cabos_laje if c.alturas]:
+            self.rodape.setText("Vista espacial: gere os cabos primeiro (Cabos › Gerar todos).")
+            return None
+        try:
+            ponta = float(cr.valor_efetivo("protensao_ponta_protensao", getattr(self.projeto, "criterios", ()) or (),
+                                           getattr(self.edificio, "norma", "")).valor)        # m (0,90)
+        except Exception:                             # noqa: BLE001 — sem critério: os 90 cm do escritório
+            ponta = c3.PONTA_ATIVA
+        ed, pav = self.edificio, self.pavimento
+
+        from estructo.lajes import colisao_passiva as cpa
+
+        def montar():
+            res = c3.cabos_3d(ed, pav, ocorrencia=c3.PRIMEIRA, ponta=ponta)
+            cob = c3.cobrimento_dos_cabos(ed)
+            barras, hosp, contatos, pecas = co.barras_cabos_laje(res, nomes_dos_elementos(ed), cob)
+            # LP.8b: a passiva gravada do pavimento (positivos, negativos, barras sobre o pilar, punção), só no choque
+            # com os cabos (o foco da sessão): a dela entre si é verificada no detalhe da laje
+            pas = cpa.passiva_do_pavimento(ed, pav, res.concreto)
+            choques = cpa.colisoes(barras, pas.barras, res.concreto, cob, {c.id: c for c in res.cordoalhas})
+            todas = barras + pas.barras
+            sessao = pr.SessaoColisao(todas, hosp, tuple(contatos | pas.contatos),
+                                      foco=frozenset(b.id for b in barras))
+            cn.solidos(sessao.barras, sessao.hospedeiros)
+            return res, barras, todas, hosp, contatos | pas.contatos, pecas, sessao, pas, choques
+        res, cabos, barras, hosp, contatos, pecas, sessao, pas, choques = em_segundo_plano.executar(
+            montar, "Montando os cabos e a passiva em 3D e verificando colisões…", self, titulo="Vista espacial")
+        if not cabos:
+            self.rodape.setText("Vista espacial: nenhum cabo com perfil. "
+                                + " ".join(res.avisos[:3]))
+            return None
+        j = JanelaArmaduras3D(barras, hosp, titulo=f"Cabos de {pav.nome}", parent=self, contatos=contatos, pecas=pecas,
+                              sessao=sessao)
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        j.show()
+        j.vista.orientar(VISTA_ESPACIAL)
+        self.janela_vista_espacial = j
+        self.ponta_vista_espacial = ponta
+        self.colisoes_passiva = choques
+        todos_avisos = res.avisos + pas.avisos
+        avisos = f" Avisos: {' '.join(todos_avisos[:3])}" if todos_avisos else ""
+        if not pas.documentos:
+            passiva = " Sem a passiva detalhada das lajes (Detalhamento): colisão com ela não verificada."
+        else:
+            grupos = cpa.agrupar(choques)
+            passiva = (f" Passiva: {len(pas.barras)} barras; {len(choques)} choques cabo × passiva em {len(grupos)} "
+                       f"pares cabo × posição (pior: {cpa.resumo(grupos[0][2])})" if grupos else
+                       f" Passiva: {len(pas.barras)} barras, sem choque com os cabos.")
+        self.rodape.setText(f"Vista espacial: {len(cabos)} cordoalhas de {len({c.cabo_id for c in res.cordoalhas})} "
+                            f"cabos, {len(res.ancoragens)} ancoragens.{passiva}{avisos}")
+        return j
 
     def inserir_linha_cotagem(self) -> None:
         """«Linhas adicionais» do EAGLPRO (LP.6): «Linha de cotagem, ponto 1», ponto 2; conclui sozinha no 2º ponto."""

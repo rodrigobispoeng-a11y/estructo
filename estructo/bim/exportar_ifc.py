@@ -121,8 +121,9 @@ def _anel(pontos) -> list[tuple[float, float]]:
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
                  georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
-                 barras: Iterable[BarraIFC] = ()) -> int:
-    """Grava os prismas em IFC4. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
+                 barras: Iterable[BarraIFC] = (), cabos=None) -> int:
+    """Grava os prismas em IFC4. `cabos`: os cabos das lajes protendidas (`lajes.cabos_3d.Cabos3D`, LP.8), com
+    `mu` e `acomodacao` (m) opcionais como atributos, em IfcTendon e IfcTendonAnchor. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
     Devolve o nº de elementos gravados."""
     import ifcopenshell
@@ -320,6 +321,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             guid("psb:" + semente), dono, "Estructo", None, props))
     for tipo, _mapa, instancias in tipos_barra.values():
         f.createIfcRelDefinesByType(guid("rdt:" + tipo.GlobalId), dono, None, None, instancias, tipo)
+    if cabos is not None:
+        _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
     for st, els in filhos.items():
         if els:
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)
@@ -330,6 +333,100 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
     f.write(str(caminho))
     return len(elementos)
+
+
+def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
+    """LP.8: cada cordoalha dos cabos das lajes protendidas é um IfcTendon (IFC4 8.8.3.40, tipo STRAND: monocordoalha
+    engraxada) com IfcSweptDiskSolid ao longo do eixo (o círculo da capa de PEAD, a envolvente da colisão), diâmetro e
+    área nominais da NBR 7483, a força P0 da cordoalha (TensionForce, N) e a tensão P0/Ap (PreStress, Pa), μ e a
+    acomodação da ancoragem quando vierem; cada placa é um IfcTendonAnchor (8.8.3.41: TENSIONING_END na ativa,
+    FIXED_END na passiva) com o bloco realista do VigaCalc (`protensao.ancoragem_3d`) num IfcRepresentationMap por tipo,
+    em IfcTriangulatedFaceSet por material, com as cores do app, girado por IfcCartesianTransformationOperator3D
+    (a = vertical, b = horizontal, u = para dentro). No andar do pavimento do cabo, z relativo à cota dele."""
+    import numpy as np
+
+    from estructo.lajes import cabos_3d as c3
+    from estructo.protensao import ancoragem_3d as a3
+    from estructo.protensao.vigacalc import protensao_3d as p3
+    aco = f.createIfcMaterial("Aço CP-190 RB", None, "steel")
+    capa = f.createIfcSurfaceStyle("Cordoalha engraxada (PEAD)", "BOTH", [f.createIfcSurfaceStyleShading(
+        f.createIfcColourRgb(None, *map(float, a3.COR_CAPA)), 0.0)])
+    raio = p3.D_CAPA / 200.0                                   # m, a capa de PEAD
+    mu = getattr(cabos, "mu", None)
+    slip = getattr(cabos, "acomodacao", None)
+    novos = []
+    for c in cabos.cordoalhas:
+        pts = [tuple(map(float, q)) for q in c.pontos]
+        if len(pts) < 2:
+            continue
+        st, cota, _n = andares.get(c.pavimento_id, (None, 0.0, ""))
+        x0, y0, z0 = pts[0]
+        eixo = f.createIfcPolyline([ponto(x - x0, y - y0, z - z0) for x, y, z in pts])
+        solido = f.createIfcSweptDiskSolid(eixo, raio, None, None, None)
+        f.createIfcStyledItem(solido, [capa], None)
+        forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+            corpo, "Body", "AdvancedSweptSolid", [solido])])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif,
+                                       f.createIfcAxis2Placement3D(ponto(x0, y0, z0 - cota), None, None))
+        area = c3.area_da_cordoalha(c.bitola) * 1e-6           # m²
+        forca = float(c.forca_p0) * 1000.0                     # N
+        t = f.createIfcTendon(guid(f"cordoalha:{c.pavimento_id}:{c.id}"), dono, f"{c.feixe} cabo {c.indice} "
+                              f"cordoalha {c.cordoalha}", "Cabo de protensão de laje", None, lp, forma,
+                              c.id, "CP 190 RB", "STRAND", float(c.bitola) / 1000.0, area,
+                              forca if forca > 0 else None, forca / area if forca > 0 else None,
+                              float(mu) if mu is not None else None, float(slip) if slip is not None else None,
+                              None)
+        (filhos[st] if st else sem_andar).append(t)
+        elementos.append(t)
+        novos.append(t)
+        props = [f.createIfcPropertySingleValue("Feixe", None, f.createIfcLabel(c.feixe), None),
+                 f.createIfcPropertySingleValue("Cabo", None, f.createIfcInteger(int(c.indice)), None),
+                 f.createIfcPropertySingleValue("Cordoalha", None, f.createIfcInteger(int(c.cordoalha)), None),
+                 f.createIfcPropertySingleValue("Comprimento", None, f.createIfcLengthMeasure(comprimento(pts)),
+                                                None)]
+        if c.laje_id:
+            props.append(f.createIfcPropertySingleValue("Elemento", None,
+                                                        f.createIfcLabel(nomes.get(c.laje_id) or c.laje_id), None))
+        f.createIfcRelDefinesByProperties(guid(f"rdt-cabo:{c.pavimento_id}:{c.id}"), dono, None, None, [t],
+                                          f.createIfcPropertySet(guid(f"pst-cabo:{c.pavimento_id}:{c.id}"), dono,
+                                                                 "Estructo", None, props))
+    # ancoragens: o bloco uma vez por tipo, em cm → m pela escala do operador
+    mapas = {}
+
+    def mapa(tipo: str):
+        if tipo not in mapas:
+            itens = []
+            for mat, v, tri in a3.pecas_locais(tipo):
+                lista = f.createIfcCartesianPointList3D([tuple(map(float, q)) for q in np.asarray(v) / 100.0])
+                faces = f.createIfcTriangulatedFaceSet(lista, None, None,
+                                                       [tuple(int(k) + 1 for k in t3) for t3 in np.asarray(tri)], None)
+                r, g, b = a3.CORES[mat]
+                transp = 1.0 - a3.OPACIDADE.get(mat, 1.0)
+                f.createIfcStyledItem(faces, [f.createIfcSurfaceStyle(mat, "BOTH", [f.createIfcSurfaceStyleRendering(
+                    f.createIfcColourRgb(None, float(r), float(g), float(b)), transp, None, None, None, None, None,
+                    None, "NOTDEFINED")])], None)
+                itens.append(faces)
+            mapas[tipo] = f.createIfcRepresentationMap(lugar0, f.createIfcShapeRepresentation(
+                corpo, "Body", "Tessellation", itens))
+        return mapas[tipo]
+    for an in cabos.ancoragens:
+        st, cota, _n = andares.get(an.pavimento_id, (None, 0.0, ""))
+        A, B, U = c3.base_em_pe(an.direcao)
+        x, y, z = map(float, an.origem)
+        op = f.createIfcCartesianTransformationOperator3D(
+            f.createIfcDirection(tuple(map(float, A))), f.createIfcDirection(tuple(map(float, B))),
+            ponto(x, y, z - cota), None, f.createIfcDirection(tuple(map(float, U))))
+        forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+            corpo, "Body", "MappedRepresentation", [f.createIfcMappedItem(mapa(an.tipo), op)])])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
+        nome = "Ancoragem ativa" if an.tipo == "A" else "Ancoragem passiva"
+        a = f.createIfcTendonAnchor(guid(f"ancoragem:{an.pavimento_id}:{an.id}"), dono, nome, None, None, lp, forma,
+                                    an.id, None, "TENSIONING_END" if an.tipo == "A" else "FIXED_END")
+        (filhos[st] if st else sem_andar).append(a)
+        elementos.append(a)
+        novos.append(a)
+    if novos:
+        f.createIfcRelAssociatesMaterial(guid("mat-cabos:" + str(len(novos))), dono, None, None, novos, aco)
 
 
 def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bool = False,
@@ -373,12 +470,50 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
                       (pavimentos is None or b.pavimento_id in set(pavimentos))]
         if avisos is not None:
             avisos.extend(av)
+    cabos = cabos_do_edificio(edificio, projeto, pavimentos, elementos) if armaduras else None
     nome_obra = getattr(getattr(projeto, "obra", None), "nome", "") or getattr(projeto, "nome", "") or "Estructo"
     return exportar_ifc(solidos, caminho, nome_projeto=nome_obra, edificio_id=edificio.id,
                         nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
-                        barras=barras)
+                        barras=barras, cabos=cabos)
+
+
+def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):
+    """LP.8: os cabos das lajes protendidas de todos os pavimentos (todas as ocorrências), sem o concreto, com a ponta
+    de 90 cm (critério protensao_ponta_protensao), μ e a acomodação (lajes_prot_mu e lajes_prot_acomodacao) para o
+    IFC; `pavimentos`/`elementos` limitam como as barras (o cabo vai com a laje sob o meio dele). None sem cabos."""
+    from estructo import criterios as cr
+    from estructo.lajes import cabos_3d as c3
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def valor(chave, padrao):
+        try:
+            return float(cr.valor_efetivo(chave, crit, getattr(edificio, "norma", ""),
+                                          edificio=getattr(edificio, "id", None)).valor)
+        except Exception:                             # noqa: BLE001 — sem critério: o padrão
+            return padrao
+    total = c3.Cabos3D()
+    for pav in edificio.pavimentos:
+        if not getattr(pav, "cabos_laje", None) or (pavimentos is not None and pav.id not in set(pavimentos)):
+            continue
+        r = c3.cabos_3d(edificio, pav, ocorrencia=None, ponta=valor("protensao_ponta_protensao", c3.PONTA_ATIVA),
+                        concreto=False)
+        if elementos is not None:
+            ids = set(elementos)
+            r.cordoalhas = [c for c in r.cordoalhas if c.laje_id in ids]
+            r.ancoragens = [a for a in r.ancoragens if a.laje_id in ids]
+            vivas = {c.id for c in r.cordoalhas}
+            r.pontas = [(i, pts) for i, pts in r.pontas if i.rsplit(":", 1)[0] in vivas]
+        total.cordoalhas += r.cordoalhas
+        total.pontas += r.pontas
+        total.ancoragens += r.ancoragens
+        total.avisos += r.avisos
+    if not total.cordoalhas:
+        return None
+    total.mu = valor("lajes_prot_mu", 0.08)
+    total.acomodacao = valor("lajes_prot_acomodacao", 10.0) / 1000.0       # mm → m
+    return total
 
 
 # ------------------------------------------------------------------ BIM.2b: barras de cada documento no edifício

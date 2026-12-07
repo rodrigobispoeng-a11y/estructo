@@ -165,3 +165,43 @@ def test_auxiliar_e_pavimento_pela_pasta(tmp_path):
     assert [r.numero for r in vivas] == [1, 2] and sum(r.num_pontos for r in vivas) == 5
     primeiro, resto = ler_auxiliar(struct.pack("<3d", 15.0, 11.0, 11.0))
     assert primeiro == 15.0 and resto == (11.0, 11.0)
+
+
+# --- VI.10d2b: as RPUs entram no pavimento importado -----------------------------------------------------------------
+
+def test_importar_rpus_no_pavimento(tmp_path):
+    from types import SimpleNamespace
+
+    from estructo.tqs.importar_rpus import importar_rpus
+    from estructo.tqs.rpu_dat import V_YCG
+
+    dat, pos = _dat([(1, dict(npts=3, cabos=2, cordoalhas=4, lado=1)), (2, dict(npts=3))])
+    (tmp_path / "RPU-0006.DAT").write_bytes(dat)
+    (tmp_path / "FOR0006.RPP").write_bytes(_rpp([
+        dict(direcao=2, eixo=[(100.0, 200.0), (100.0, 500.0)], largura=150.0, ponteiro=pos[0] - 4),
+        dict(direcao=1, eixo=[(0, 0), (100, 0)], largura=80.0, ponteiro=pos[1] - 4, apagada=True),
+    ]))
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], cabos_laje=[], protendido=False)
+    avisos = importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
+    assert len(pav.rpus) == 1 and "1 RPU(s) do TQS" in avisos[0]
+    r = pav.rpus[0]
+    assert r.nome == "RPU 1" and r.direcao == "Secundária" and r.alinhamento == "Central"
+    assert r.pontos == [(1.0, 2.0), (1.0, 5.0)] and r.largura == pytest.approx(1.5)
+    assert (r.numero_cabos, r.cordoalhas_por_cabo, r.ancoragem) == (2, 4, "Ativa à direita")
+    # z = CG (vetor 40 do sintético: 40000 + j) + excentricidade (1 − 1,5 j); θ pela diferença central
+    assert V_YCG == 40
+    assert [p[:2] for p in r.perfil] == [(0.0, 40001.0), (50.0, 40000.5), (100.0, 40000.0)]
+    assert r.perfil[1][2] == pytest.approx(-0.5729, abs=1e-3)
+    assert not pav.protendido and pav.cabos_laje == []   # cabos pelo «Gerar todos» do editor, depois do global
+
+
+def test_importar_rpus_ilegivel_avisa_e_segue(tmp_path):
+    from types import SimpleNamespace
+
+    from estructo.tqs.importar_rpus import importar_rpus
+
+    (tmp_path / "RPU-0006.DAT").write_bytes(b"\0" * 2000)
+    (tmp_path / "FOR0006.RPP").write_bytes(b"\0" * 7)
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], cabos_laje=[], protendido=False)
+    avisos = importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
+    assert pav.rpus == [] and "não lidas" in avisos[0]

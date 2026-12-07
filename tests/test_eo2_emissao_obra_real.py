@@ -325,3 +325,17 @@ def test_corte_nome_so_do_pilar_da_frente():
                          pavimentos=[])
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
     assert [t.dxf.text for t in dxf.modelspace().query("TEXT") if t.dxf.layer == "CORTE-NOME"] == ["P6"]
+
+
+def test_corte_nome_do_pilar_em_cada_lance():
+    """Folha 031: «P6» em cada lance, abaixo da laje de cima. Pilar de 0 a 6 m com níveis 0, 3 e 6: dois nomes, em
+    3 − 0,65 e 6 − 0,65 m (os lances juntados guardam o topo de cada um; o nível 4,5 de outro pavimento não conta)."""
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    lances = ce._juntar_lances([ce.Retangulo("p6", "Pilar", 0, 0.3, 0, 3, 1.0),
+                                ce.Retangulo("p6", "Pilar", 0, 0.3, 3, 6, 1.0)])
+    g = ce.GeometriaCorte(5.0, vistos=lances, niveis=[(0.0, "T"), (3.0, "1"), (4.5, "H"), (6.0, "2")])
+    ed = SimpleNamespace(pilares=[SimpleNamespace(id="p6", nome="P6")], pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    ys = sorted(round(t.dxf.align_point[1]) for t in dxf.modelspace().query("TEXT") if t.dxf.text == "P6")
+    assert ys == [2350, 5350]

@@ -35,8 +35,9 @@ ALTURA_NIVEL_MM = 2.0
 FOLGA_LINHA = 1.0                  # m: a linha de corte automática passa além do edifício
 NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do nível à direita do corte
 NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
-# camadas (cores ACI e espessuras em centésimos de mm, como as da planta de fôrmas)
-CAMADAS = {"CORTE-SECAO": (2, 50), "CORTE-HACHURA": (9, 13), "CORTE-VISTA": (2, 18), "CORTE-NOME": (3, 18),
+# camadas (cores ACI e espessuras em centésimos de mm; 07/12: contorno e vista 0,35, o traço único da
+# folha 031 do TQS)
+CAMADAS = {"CORTE-SECAO": (2, 35), "CORTE-HACHURA": (9, 13), "CORTE-VISTA": (2, 35), "CORTE-NOME": (3, 18),
            "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
 ESTILO = "Romans"
 
@@ -50,6 +51,7 @@ class Retangulo:
     z0: float
     z1: float
     d: float = 0.0          # m: distância do plano de corte à face mais próxima (0 = cortado ou encostado no plano)
+    topos: tuple = ()       # m: topo de cada lance juntado (`_juntar_lances`), onde vai o nome do pilar
 
 
 @dataclass
@@ -173,7 +175,7 @@ def _juntar_lances(rets: list) -> list:
         for r in lista[1:]:
             if r.z0 <= atual.z1 + 1e-3:
                 atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, atual.u1, atual.z0, max(atual.z1, r.z1),
-                                  min(atual.d, r.d))
+                                  min(atual.d, r.d), (*(atual.topos or (atual.z1,)), r.z1))
             else:
                 saida.append(atual)
                 atual = r
@@ -201,6 +203,7 @@ def _juntar_em_u(rets: list) -> list:
     return saida
 
 
+NOME_PILAR_ABAIXO = 0.65   # m: o nome do pilar abaixo do topo do lance (laje e viga em cima), como na 031
 NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de cinza
 
 
@@ -336,20 +339,29 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     cortados = sorted((r for r in g.cortados if r.tipo != "Pilar"), key=lambda r: -(r.u1 - r.u0))
     # os pilares vistos do mais perto ao mais longe; o que está atrás de outro (no meio dele) não leva nome
     pilares = sorted((r for r in g.vistos if r.tipo == "Pilar"), key=lambda r: r.d)
-    candidatos = [(r, False) for r in cortados] + [(r, True) for r in pilares]
-    for r, pilar in candidatos:
+    candidatos = [(r, None) for r in cortados]
+    # como a folha 031 do TQS: o nome do pilar em cada lance, logo abaixo da laje de cima, junto da face esquerda
+    for r in pilares:
+        topos = sorted({round(t, 3) for t in (r.topos or (r.z1,))})
+        candidatos += [(r, c) for c in topos]
+    for r, topo in candidatos:
+        pilar = topo is not None
         nome = nomes.get(r.elemento_id, "")
         if not nome:
             continue
-        if pilar and _tapado(g, r, (r.u0 + r.u1) / 2, (r.z0 + r.z1) / 2):
-            continue
-        chave = (nome, round(r.z0, 2)) if pilar else (nome, round(r.z1, 1))
+        chave = (nome, topo) if pilar else (nome, round(r.z1, 1))
         if chave in feitos:
             continue
         w = len(nome) * 0.8 * h_nome
-        cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
-        if not pilar and (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
-            cy = r.z1 * k + 0.9 * h_nome
+        if pilar:
+            cy = (topo - NOME_PILAR_ABAIXO) * k
+            if cy < r.z0 * k + h_nome or _tapado(g, r, (r.u0 + r.u1) / 2, cy / k):
+                continue
+            cx = r.u0 * k + w / 2 + 0.2 * h_nome
+        else:
+            cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
+            if (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
+                cy = r.z1 * k + 0.9 * h_nome
         x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
         if not livre(x0, y0, x1, y1):
             continue

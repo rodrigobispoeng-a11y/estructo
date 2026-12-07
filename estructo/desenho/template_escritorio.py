@@ -184,7 +184,79 @@ def carimbo(escala: float = 1.0):
     """O carimbo do template (quadros, logotipo, dados do escritório, rótulos e tabela de revisões), sem o nome do
     arquivo do template que fica embaixo dele. None sem o template."""
     dxf = recorte(0.0, TOPO_CARIMBO + 1.0, base=0.0)
+    if dxf is not None:
+        qr_da_localizacao(dxf)
     return _ajustado(dxf, escala)
+
+
+# Pedido do Eng. Rodrigo (07/12/2026 15h13): «faltou o QR code da localização». No DXF do template o QR é um objeto
+# OLE (OLE2FRAME) sem os dados da imagem: só o tamanho (11,85 × 11,84 mm) sobre o texto «Localização». O link fica
+# num arquivo particular (fora do repositório) e o QR é desenhado em vetor (hachuras pretas), como o do modelo 3D.
+ARQUIVO_LOCALIZACAO = "localizacao.txt"
+VARIAVEL_LOCALIZACAO = "ESTRUCTO_LOCALIZACAO_ESCRITORIO"
+LADO_QR_LOCALIZACAO = 11.85       # mm de papel, o tamanho do OLE do template
+FOLGA_QR_LOCALIZACAO = 1.5        # mm entre o pé do QR e o topo do texto «Localização»
+
+
+def link_da_localizacao() -> str:
+    """A primeira linha não vazia de `biblioteca-padrao/localizacao.txt` (ou da variável), ou "" sem o arquivo."""
+    c = arquivo_particular(ARQUIVO_LOCALIZACAO, VARIAVEL_LOCALIZACAO)
+    if c is None:
+        return ""
+    return next((l.strip() for l in c.read_text(encoding="utf-8").splitlines() if l.strip()), "")
+
+
+def qr_da_localizacao(dxf, link: str | None = None) -> bool:
+    """Desenha no carimbo (mm de papel, antes da escala) o QR do `link` centrado sobre o texto «Localização».
+    Devolve False sem link ou sem o texto."""
+    from ezdxf import bbox
+
+    from estructo.desenho.perspectivas_folha import modulos_do_qr
+    link = link_da_localizacao() if link is None else link
+    if not link:
+        return False
+    msp = dxf.modelspace()
+    textos = [t for t in msp.query("TEXT") if t.dxf.text.strip().lower().startswith("localiza")]
+    if not textos:
+        return False
+    fontes = {e.dxf.name: (e.dxf.get("font", ""), e.dxf.get("width", 1.0)) for e in dxf.styles}
+    fontes_substitutas(dxf)                       # o texto medido como sai na emissão
+    try:
+        c = bbox.extents(textos[:1], fast=False)
+    finally:
+        for nome, (fonte, larg) in fontes.items():
+            dxf.styles.get(nome).dxf.font = fonte
+            dxf.styles.get(nome).dxf.width = larg
+    if not c.has_data:
+        return False
+    mat = modulos_do_qr(link)
+    n = len(mat) - 8                              # sem a zona de silêncio de 4 módulos de cada lado
+    lado = LADO_QR_LOCALIZACAO / n
+    x0 = (c.extmin.x + c.extmax.x) / 2.0 - LADO_QR_LOCALIZACAO / 2.0
+    y0 = c.extmax.y + FOLGA_QR_LOCALIZACAO
+    # sem passar do quadro: o QR (11,85 mm) é mais largo que o texto, que fica rente à linha da direita
+    direita = [x for x, ya, yb in _verticais(dxf) if x > c.center.x and ya < y0 + LADO_QR_LOCALIZACAO and yb > y0]
+    if direita:
+        x0 = min(x0, min(direita) - FOLGA_QR_LOCALIZACAO - LADO_QR_LOCALIZACAO)
+    # (07/12/2026 15h29) «centralize o texto abaixo do QRcode»
+    textos[0].translate(x0 + LADO_QR_LOCALIZACAO / 2.0 - c.center.x, 0.0, 0.0)
+    camada = textos[0].dxf.layer
+    for i, linha in enumerate(mat[4:-4]):
+        y1 = y0 + (n - i) * lado
+        j = 0
+        cols = linha[4:-4]
+        while j < n:
+            if not cols[j]:
+                j += 1
+                continue
+            k = j
+            while k < n and cols[k]:
+                k += 1
+            xa, xb = x0 + j * lado, x0 + k * lado
+            msp.add_solid([(xa, y1 - lado), (xb, y1 - lado), (xa, y1), (xb, y1)],
+                          dxfattribs={"layer": camada, "true_color": 0x000000})
+            j = k
+    return True
 
 
 def _ajustado(dxf, escala: float):
@@ -396,6 +468,23 @@ FONTES_TROCADAS = ("Lucida Sans Unicode",)          # fontes forçadas no texto 
 FOLGA_TEXTO = 0.6            # mm de papel entre o fim do texto e a linha, o texto seguinte ou a borda da coluna
 
 
+def _verticais(dxf) -> list[tuple[float, float, float]]:
+    """(x, y mínimo, y máximo) de cada segmento vertical das linhas e polilinhas do `dxf`."""
+    verticais = []
+    for e in dxf.modelspace():
+        if e.dxftype() == "LINE":
+            segs = [((e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y))]
+        elif e.dxftype() == "LWPOLYLINE":
+            pts = [tuple(p[:2]) for p in e.get_points("xy")]
+            segs = list(zip(pts, pts[1:] + (pts[:1] if e.closed else [])))
+        else:
+            continue
+        for a, b in segs:
+            if abs(a[0] - b[0]) < 1e-6 and abs(a[1] - b[1]) > 1e-6:
+                verticais.append((a[0], min(a[1], b[1]), max(a[1], b[1])))
+    return verticais
+
+
 COM_FUNDO = "ESTRUCTO_TEXTO_COM_FUNDO"
 
 
@@ -433,19 +522,7 @@ def caber_nas_linhas(dxf, largura: float) -> int:
     fontes = {e.dxf.name: (e.dxf.get("font", ""), e.dxf.get("width", 1.0)) for e in dxf.styles}
     fontes_substitutas(dxf)
     try:
-        verticais = []
-        for e in dxf.modelspace():
-            if e.dxftype() == "LINE":
-                pts = [(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]
-                segs = [pts]
-            elif e.dxftype() == "LWPOLYLINE":
-                pts = [tuple(p[:2]) for p in e.get_points("xy")]
-                segs = list(zip(pts, pts[1:] + (pts[:1] if e.closed else [])))
-            else:
-                continue
-            for a, b in segs:
-                if abs(a[0] - b[0]) < 1e-6 and abs(a[1] - b[1]) > 1e-6:
-                    verticais.append((a[0], min(a[1], b[1]), max(a[1], b[1])))
+        verticais = _verticais(dxf)
         com_fundo = {v for k, v in dxf.header.custom_vars if k == COM_FUNDO}     # esses ganham fundo, não aperto
         textos = [t for t in dxf.modelspace().query("TEXT") if t.dxf.get("halign", 0) == 0 and t.dxf.text.strip()
                   and t.dxf.handle not in com_fundo]

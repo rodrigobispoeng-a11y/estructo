@@ -941,9 +941,11 @@ class _Viga:
                           (x - 0.3, topo + 0.12), (x - 0.3, topo)])
         d.texto(N_TEXTOS, letra, (x - 0.081, y - 0.054 if cima else y - 0.17), 0.272, 90.0)
 
-    def corte(self, corte: am.CorteSecao, letra: str, x0: float, y_topo: float) -> tuple[float, float, float]:
+    def corte(self, corte: am.CorteSecao, letra: str, x0: float, y_topo: float,
+              x_chamadas: float | None = None) -> tuple[float, float, float]:
         """Seção na escala do corte com o canto de cima à esquerda em (x0, y_topo); devolve (x direita, y baixo,
-        x do estribo)."""
+        x do estribo). `x_chamadas`: onde começam os textos das chamadas (None = ROT_CORTE_DX depois da face; a seção T
+        da calculadora os põe depois da mesa)."""
         d = self.d
         bw, h = self.sec(corte.bw), self.sec(corte.h)
         yb = y_topo - h
@@ -1018,7 +1020,7 @@ class _Viga:
             # (D-408: os φ10 de torção junto dos φ12,5 davam duas chamadas sobrepostas)
             chave = next((k for k in grupos if abs(k - py) < 0.04), py)       # na altura desenhada (1 cm real)
             grupos.setdefault(chave, []).append((px, py, p.phi, p.marca))
-        xr = x0 + bw + ROT_CORTE_DX
+        xr = x0 + bw + ROT_CORTE_DX if x_chamadas is None else x_chamadas
         pele = next((b for b in self.arm.barras if b.face == am.PELE and b.s0 <= corte.s <= b.s1), None)
         if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
             d.conjunto = chave_conjunto(*self.chave(pele))
@@ -1154,14 +1156,7 @@ class _Viga:
             _p, wi, dx = formas[-1]
             ti = _cm(interno.b)
             d.texto(N_TEXTOS_ARMACAO, ti, (x0 + dx + wi / 2 - pd.largura(ti) / 2, y_base - 0.06 - T))
-        linhas = []
-        for peca in [e] + ([interno] if interno is not None else []):
-            # a mesma posição em várias faixas (faixa de estribos do editor, 23/11/2026): a quantidade de todas
-            mesmas = [x for x in self.arm.estribos if self.arm.marca(x) == self.arm.marca(peca)] or [peca]
-            total = sum(x.qtd for x in mesmas)
-            qtd = (f"{peca.por_posicao}x{total // peca.por_posicao}" if peca.por_posicao > 1
-                   else str(total))                                                              # «2x4 N5»
-            linhas.append([qtd, f"N{self.arm.marca(peca)}", f"ø {texto_bitola(peca.phi)}", f"C={peca.comprimento}"])
+        linhas = [self.chamada_estribo_linha(peca) for peca in [e] + ([interno] if interno is not None else [])]
         wl = max(pd.comprimento_linha(c) for c in linhas)
         direita = max(x0 + dx + wi for _p, wi, dx in formas)
         xc = (x0 + direita) / 2
@@ -1172,6 +1167,15 @@ class _Viga:
         self.chamada_estribo = (xc, wl)
         self.forma_direita = direita
         return y_cham, y1 + 0.35 * wg
+
+    def chamada_estribo_linha(self, peca: am.EstriboViga) -> list[str]:
+        """As palavras da chamada da forma do estribo, «2x4 N5 ø 5 C=127»."""
+        # a mesma posição em várias faixas (faixa de estribos do editor, 23/11/2026): a quantidade de todas
+        mesmas = [x for x in self.arm.estribos if self.arm.marca(x) == self.arm.marca(peca)] or [peca]
+        total = sum(x.qtd for x in mesmas)
+        qtd = (f"{peca.por_posicao}x{total // peca.por_posicao}" if peca.por_posicao > 1
+               else str(total))                                                              # «2x4 N5»
+        return [qtd, f"N{self.arm.marca(peca)}", f"ø {texto_bitola(peca.phi)}", f"C={peca.comprimento}"]
 
     # --------------------------------------------------------------------------- furos (V.6c4b2, exemplo V5)
     def _furo_x(self, x0: float, y0: float, x1: float, y1: float, circular: bool, nivel: int = None) -> None:

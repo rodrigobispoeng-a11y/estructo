@@ -32,7 +32,8 @@ ITENS_ABA_ESPACOSA = 12
 def tamanhos_na_tela(aba_ou_grupos) -> list[list[str]]:
     """Tamanho de cada comando na tela, por grupo. A declaração não muda: só a apresentação."""
     grupos = aba_ou_grupos.grupos if hasattr(aba_ou_grupos, "grupos") else aba_ou_grupos
-    total = sum(len(g.itens) for g in grupos)
+    # o grupo Editar repetido nas abas de elemento (07/12/2026) não conta: a aba continua com os botões de antes
+    total = sum(1 for g in grupos for i in g.itens if i.id not in COMANDOS_EM_VARIAS_ABAS)
     espacosa = total <= ITENS_ABA_ESPACOSA
     return [[GRANDE if espacosa and len(g.itens) <= LIMITES["grandes_por_grupo"] else i.tamanho for i in g.itens]
             for g in grupos]
@@ -85,6 +86,17 @@ def _g(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
 
 def _p(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
     return ItemRibbon(id_, rotulo, ic, PEQUENO, tuple(palavras), funcionalidade)
+
+
+# Pedido do Eng. Rodrigo (07/12/2026 14h01 Cuiabá): «adicione a opção de copiar, mover e espelhar para todos os
+# elementos: vigas, pilares, escadas, fundações, muros, etc». Os mesmos comandos da aba Modelo › Modificar repetem-se
+# no fim de cada aba de elemento (caminho derivado, um só comando; são os únicos ids que se repetem de propósito).
+COMANDOS_EM_VARIAS_ABAS = ("editar.mover", "editar.copiar", "editar.espelhar")
+
+
+def _grupo_editar_elementos():
+    return GrupoRibbon("Editar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
+                                  _p("editar.espelhar", "Espelhar", "espelhar")))
 
 
 def _l(id_, rotulo, ic, lista_de, *, palavras=()):
@@ -265,6 +277,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                       _p("pilares.ponto_insercao", "Ponto de inserção", "ponto_insercao"),
                                       _p("pilares.renumerar", "Renumerar pilares", "renumerar_pilares"))),
             GrupoRibbon("Verificar", (_p("pilares.interferencias", "Interferências", "interferencia"),)),
+            _grupo_editar_elementos(),
         )),
         AbaRibbon("Vigas", (
             GrupoRibbon("Criar", (_g("modelagem.viga", "Viga", "viga"),
@@ -283,6 +296,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                         palavras=("rótula", "articulação em trecho")),
                                      _p("vigas.ligacao_pilar", "Ligação forçada com pilar", "ligacao_pilar"),
                                      _p("vigas.cruzamentos", "Definir cruzamentos", "cruzamentos"))),
+            _grupo_editar_elementos(),
         )),
         AbaRibbon("Lajes", (
             GrupoRibbon("Criar", (_g("modelagem.laje", "Laje", "laje"),
@@ -311,6 +325,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                                 _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
                                                 _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"))),
             GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),
+            _grupo_editar_elementos(),
         )),
         AbaRibbon("Fundações", (
             GrupoRibbon("Criar", (_g("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco", "tubulão")),
@@ -336,6 +351,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                             _p("fundacoes.predimensionar_todos", "Todos", "predim_todos"),
                                             _p("fundacoes.pilares_associados", "Pilares associados", "predim_associados"))),
             GrupoRibbon("Importar", (_p("fundacoes.importar", "Importar de outros programas", "importar_fundacao"),)),
+            _grupo_editar_elementos(),
         )),
         AbaRibbon("Instalações", (
             GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "furos_shafts"),
@@ -670,14 +686,16 @@ ETAPAS: tuple[Etapa, ...] = (
                                     _p("volumetria.selecionar_grupo", "Selecionar grupo", "semelhantes",   # N.4c3
                                        palavras=("grupo", "objeto paramétrico", "selecionar")),
                                     _p("volumetria.desagrupar", "Desagrupar", "dividir",
-                                       palavras=("grupo", "desagrupar", "explodir")))))),
+                                       palavras=("grupo", "desagrupar", "explodir")))),
+            _grupo_editar_elementos())),
     )),
     # Etapas 9 e 10 (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026: sempre visíveis, ADR-0003 rev. 3).
     # Casca: os comandos avisam "em construção" até os motores do G13 (MuroCalc, FNSvigas/VigaCalc).
     Etapa(9, "Geotecnia", "fundacoes", (
         AbaRibbon("Sondagens", (GrupoRibbon("Criar", (_g("geotecnia.sondagem", "Sondagem", "sondagem",
                                                          palavras=("SPT", "perfil do solo", "NSPT")),
-                                                      _p("geotecnia.perfil_solo", "Perfil do solo", "perfil_solo"))),)),
+                                                      _p("geotecnia.perfil_solo", "Perfil do solo", "perfil_solo"))),
+                                _grupo_editar_elementos())),
         AbaRibbon("Contenções", (
             GrupoRibbon("Criar", (_g("geotecnia.muro_arrimo", "Muro de arrimo", "muro_arrimo",
                                      palavras=("MuroCalc", "muro em L", "empuxo")),
@@ -687,6 +705,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                          palavras=("tombamento", "deslizamento", "estabilidade", "muro selecionado",
                                                    "armadura do muro")),)),
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
+            _grupo_editar_elementos(),
         )),
         AbaRibbon("Piscinas", (       # PS.3b (pedido do Eng. Rodrigo, 28/11/2026): paredes e lajes com desnível
             GrupoRibbon("Criar", (_g("piscinas.parede", "Parede de concreto", "parede_piscina",
@@ -698,6 +717,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Processar", (_g("piscinas.calcular", "Calcular piscina", "calcular_piscina",
                                          palavras=("tensões no solo", "laje elástica", "flutuação", "estanqueidade",
                                                    "armadura da piscina")),)),
+            _grupo_editar_elementos(),
         )),
     )),
     Etapa(10, "Protensão", "cabos", (

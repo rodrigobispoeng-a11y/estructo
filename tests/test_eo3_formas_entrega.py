@@ -260,3 +260,11 @@ def test_quantitativos_somados_do_encarte():
     assert s.pavimento == "02-SUPERIOR/HALL"
     assert s.linhas == [("Pilares", 90.0, 5.0), ("Vigas", 166.0, 14.5), ("Lajes", 8.0, 1.2)]
     assert s.area == 210.0
+
+
+def test_eixo_principal_com_o_estilo_tqs_0004():
+    """07/12 (Eng. Rodrigo): eixo do TQS = traço longo e dois curtos. Oráculo: ESTILO_TQS_0004 dos DXF da entrega
+    (0,5 −0,4 0,1 −0,4 0,1 −0,5, comprimento 2,0) e o PDF da 002, onde o traço longo mede 5,08 mm (fator 10,16)."""
+    from estructo.desenho import planta_dxf
+    tqs = (2.0, 0.5, -0.4, 0.1, -0.4, 0.1, -0.5)
+    assert planta_dxf.PADRAO_EIXO_PRINCIPAL == pytest.approx(tuple(v * 10.16 for v in tqs))

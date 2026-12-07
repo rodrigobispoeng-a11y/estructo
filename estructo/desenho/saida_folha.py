@@ -865,7 +865,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 COR_FUNDO_PLANTA_PDF = "#CCCCCC"      # ACI 254
 COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
 COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
-ESPESSURA_EIXO_PLANTA_PDF = 0.35      # mm de papel
+ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,381 mm)
 
 
 def _e_cinza(cor: str) -> bool:

@@ -99,7 +99,16 @@ def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     """Nome da ocorrência de pavimento na cota do topo (`Edificio.instancias`: "nome k" no pavimento tipo); sem
     ocorrência nessa cota, o id do lance."""
     inst = next((i for i in edificio.instancias() if abs(i.cota - cota_topo) < TOL_COTA), None)
-    return inst.nome if inst is not None and inst.nome else lance_id
+    if inst is not None and inst.nome:
+        return inst.nome
+    # topo fora da cota de uma ocorrência (desnível no topo): a planta do lance pelo id ("planta" ou "planta#k",
+    # D-590), nunca o id cru no desenho
+    pav, _, k = str(lance_id).partition("#")
+    ocorrencias = edificio.instancias_de(pav)
+    if ocorrencias:
+        idx = int(k) - 1 if k.isdigit() and 0 < int(k) <= len(ocorrencias) else 0
+        return ocorrencias[idx].nome or lance_id
+    return lance_id
 
 
 def numeros_do_lance(edificio, cota_base: float, cota_topo: float) -> tuple:
@@ -107,9 +116,13 @@ def numeros_do_lance(edificio, cota_base: float, cota_topo: float) -> tuple:
     (`Edificio.instancias`, de baixo para cima; o lance k chega à ocorrência k): o lance contínuo do Hall da OBRA-3
     (Superior → Cobertura) é o (3, 4). () sem ocorrência numa das cotas."""
     inst = edificio.instancias()
-    i0 = next((k for k, i in enumerate(inst) if abs(i.cota - cota_base) < TOL_COTA), None)
-    i1 = next((k for k, i in enumerate(inst) if abs(i.cota - cota_topo) < TOL_COTA), None)
-    return () if i0 is None or i1 is None or i1 <= i0 else (i0 + 1, i1)
+    # a ocorrência mais próxima de cada cota: o desnível de topo/base e o 1º lance nascendo abaixo da fundação não
+    # tiram o lance da planta a que pertence
+    if not inst:
+        return ()
+    i0 = min(range(len(inst)), key=lambda k: abs(inst[k].cota - cota_base))
+    i1 = min(range(len(inst)), key=lambda k: abs(inst[k].cota - cota_topo))
+    return () if i1 <= i0 else (i0 + 1, i1)
 
 
 def _chaves(pilar, resultados: dict, cotas: dict) -> list:

@@ -152,3 +152,18 @@ def test_armadura_do_tqs_casa_os_lances_em_ordem():
     n3 = next(q for q in arm2.posicoes if q.numero == 3)
     assert n3.lances == ["Cobertura"]
     assert not any("sem lance correspondente" in a for a in av)
+
+
+def test_numeros_e_nome_do_nivel_fora_da_cota():
+    """Base do 1º lance abaixo da fundação (cota da esforço com desnível) e topo com desnível: os números continuam os
+    do edifício (lance 1 nasce na fundação; Superior → Cobertura é 2 – 3 no edifício montado à mão) e o nível leva o
+    nome da planta, nunca o id do lance."""
+    from estructo.pilares.armacao_modelo import _nivel, numeros_do_lance
+    e, p, (fund, sup, hall, cob) = _edificio()
+    assert numeros_do_lance(e, -1.50, 3.00) == (1, 1)
+    assert numeros_do_lance(e, 0.0, 6.25) == (1, 3)
+    assert numeros_do_lance(e, 3.00, 6.25) == (2, 3)
+    assert numeros_do_lance(e, 2.85, 6.10) == (2, 3)           # desnível na base e no topo
+    assert _nivel(e, 6.10, cob.id) == "Cobertura"
+    assert _nivel(e, 6.10, f"{cob.id}#1") == "Cobertura"
+    assert _nivel(e, 6.25, "x") == "Cobertura"

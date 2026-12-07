@@ -32,6 +32,8 @@ from tools.comparar_emissao import tipo_da_folha
     ("009-FÔRMAS DO PAVIMENTO TERREO-R01.pdf", "Fôrmas"),
     ("002-LOCAÇÃO DOS PILARES-R01.pdf", "Locação"),
     ("034-EST-MET-COB-METÁLICA-LOC-PONTALETES-R00.pdf", "Metálica"),
+    ("022-SCO-PE-BOT-ARM-ESC-GAR-R00.pdf", "Escadas"),
+    ("032-FÔRMAS E ARMADURAS DA ESCADA-R00.pdf", "Escadas"),
     ("x.pdf", "?"),
 ])
 def test_tipo_da_folha(nome, tipo):

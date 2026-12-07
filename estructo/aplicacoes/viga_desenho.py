@@ -799,7 +799,7 @@ class _Viga:
                     if abs(x1_ - x0_) < 1e-9:
                         cx.append((x0_ - 0.03, x0_ + 0.03, y0_, y1_, ("ext", round(x0_, 3))))
                     else:
-                        cx.append((x0_, x1_, y0_ - 0.02, y1_ + 0.02, "linha_cota"))
+                        cx.append((x0_, x1_, y0_ - 0.07, y1_ + 0.07, "linha_cota"))   # 1 mm do texto
                 return cx
 
             def choques(yc):

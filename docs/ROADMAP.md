@@ -1544,6 +1544,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       as demais já eram vivas); o que vem do resultado sai da figura até o Calcular, com aviso âmbar
     - [ ] P.12d6 Exportar o detalhe de armaduras em DXF e o memorial de cálculo em PDF em todas as calculadoras
       (pedido do Eng. Rodrigo de 07/12/2026)
+      - [x] P.12d6a Botões «Detalhe DXF» e «Memorial PDF» no cabeçalho de todas as calculadoras; memorial em todas;
+        DXF do detalhe que já existe (laje, estaca, punção, muro, sapata, bloco)
+      - [ ] P.12d6b Detalhe de armaduras das que ainda não têm (viga, pilar, protendida, seção oblíqua, escada,
+        chumbamento) e o V-PRO
   - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
     ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
     - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação

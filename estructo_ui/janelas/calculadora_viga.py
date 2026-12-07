@@ -28,6 +28,7 @@ from estructo_ui.ferramenta_isolada import (
     aplicar_estilo, cartao)
 from estructo_ui.janelas.croqui_calculadora import CroquiSecaoViga
 from estructo_ui.tema import CORES
+from estructo_ui.exportar_calculadora import Exportador
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS = tuple(f"{b:g}" for b in pm.BITOLAS_MM)
@@ -175,6 +176,8 @@ class JanelaCalculadoraViga(QDialog):
         cabecalho = CabecalhoFerramenta("Calculadora de viga")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de viga").no_cabecalho(cabecalho)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()

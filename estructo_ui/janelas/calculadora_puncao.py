@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.puncao import calculadora as cp
 from estructo.puncao.calcpunc import parametros as pm
+from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, secao_formulario)
@@ -328,6 +329,8 @@ class CalculadoraPuncao(QWidget):
 
         cabecalho = CabecalhoFerramenta("Calculadora de punção")
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de punção", documentos=lambda: [self.documento] if self.documento is not None else []).no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)

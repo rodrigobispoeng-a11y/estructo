@@ -25,6 +25,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
     aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
+from estructo_ui.exportar_calculadora import Exportador
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 NOMES_COMBO = {"ato": "Ato", "qp": "Quase perm.", "freq": "Frequente", "rara": "Rara"}
@@ -297,6 +298,8 @@ class JanelaCalculadoraProtendida(QDialog):
         cabecalho = CabecalhoFerramenta(titulo.replace("Calculadora de ", "Calculadora de ").strip())
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora protendida").no_cabecalho(cabecalho)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()

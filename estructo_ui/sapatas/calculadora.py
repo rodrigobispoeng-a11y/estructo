@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.fundacoes.sapatas import isolada as si
+from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.ferramenta_isolada import ATUALIZADO as _ATUALIZADO
 from estructo_ui.ferramenta_isolada import (
     CabecalhoFerramenta, FaixaInfo, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
 from estructo_ui.janelas.croqui_calculadora import CroquiSapata
@@ -142,6 +144,12 @@ class CalculadoraSapata(QWidget):
         cabecalho = CabecalhoFerramenta("Calculadora de sapata")
         cabecalho.adicionar_acao(self.editor_bt)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(
+            self, "Calculadora de sapata", documentos=self.documentos_do_detalhe,
+            em_dia=lambda: self.calculo is not None and self.calculo.faixa_estado.estado == _ATUALIZADO,
+            situacao=lambda: self.calculo.faixa_estado.texto.text() if self.calculo is not None else "",
+            nome=lambda: self.nome.text().strip()).no_cabecalho(cabecalho)
         unidades = " · ".join(un.unidade_de_apresentacao(g) for g in ("forca", "momento", "pressao"))
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
@@ -227,6 +235,23 @@ class CalculadoraSapata(QWidget):
     @property
     def resultado(self):
         return self.calculo.resultado if self.calculo is not None else None
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6: o detalhe da sapata com a armadura do último cálculo (o mesmo documento que o editor abre)."""
+        from estructo.aplicacoes import do_modelo as dm
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.exportar_calculadora import ErroExportacao
+        from estructo_ui.janelas.sapata import dados_iniciais
+        r = self.resultado
+        if self.modelo is None or r is None or r.erro is not None:
+            raise ErroExportacao("Sem resultado: clique em Calcular (F5).")
+        ed, pav_id, sapata = self.modelo
+        armadura = (r.motor["envoltoria"] if r.motor is not None else
+                    {eixo: arr for eixo, (arr, _c) in r.armadura.items() if arr is not None} or None)
+        try:
+            return [sd.novo(dm.dados_da_sapata(ed, pav_id, sapata, dados_iniciais(), armadura=armadura))]
+        except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+            raise ErroExportacao(f"O detalhe da sapata não sai: {erro}") from erro
 
     def abrir_editor(self):
         """A sapata no editor de armaduras (P.6a), com a malha inferior do último cálculo quando ele existe e é desta

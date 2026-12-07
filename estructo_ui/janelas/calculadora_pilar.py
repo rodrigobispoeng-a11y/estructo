@@ -49,6 +49,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo)
 from estructo_ui.pilares.desenho_secao import DesenhoSecao
 from estructo_ui.tema import CORES
+from estructo_ui.exportar_calculadora import Exportador
 
 FORMAS_PILAR = (("retangular", "Retangular"), ("L", "Em L"), ("U", "Em U"), ("vazada", "Vazada"),
                ("circular", "Circular"))                                              # U.10b2e, U.10b2m
@@ -381,6 +382,8 @@ class JanelaCalculadoraPilar(QDialog):
         cabecalho = CabecalhoFerramenta("Pilar isolado")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Pilar isolado").no_cabecalho(cabecalho)
         cabecalho.adicionar_acao(self.botao_interacao)
         unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_info = FaixaInfo("Cálculo isolado · não vinculado ao modelo nem ao pórtico", unidades)

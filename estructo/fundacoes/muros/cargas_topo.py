@@ -140,7 +140,7 @@ def cargas_no_topo(projeto, edificio, muro) -> dict[str, CargaTopo]:
     if snap.erros:
         raise ValueError(f"{muro.nome}: o pórtico não resolve ({snap.erros[0]})")
     try:
-        t = transferencia.transferir_edificio(projeto, edificio, snap)
+        t = transferencia.transferir_edificio(projeto, edificio, snap, isolar=False)   # todas as grelhas
         res = cm.resolver_casos(t.portico)
     except Exception as erro:              # Bloqueado, Mecanismo do solver: vira mensagem do cálculo (como no integrado)
         raise ValueError(f"{muro.nome}: o modelo não resolve ({erro})") from erro

@@ -20,6 +20,12 @@ da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.c
 - nó só de laje: a soma tem de ser nula (equilíbrio do nó); o que sobra é erro (a carga não pode sumir).
 A mesma grelha (pelo hash) não se transfere duas vezes ao mesmo pórtico: erro S3-REPETIDA.
 
+VI.10d3a (07/12/2026, OBRA-4): com `isolar=True` (o padrão de `transferir_edificio`), a grelha que não resolve
+(`Bloqueado`, mecanismo, resíduo do solver) ou cuja transferência deixa erro (S3-SEM-DESTINO, S3-RESIDUO) fica de fora
+sozinha: nada dela entra no pórtico, as outras grelhas entram inteiras e o pórtico leva o aviso S3-GRELHA-FORA com a
+planta, a ocorrência e o motivo. Antes, uma grelha recusada derrubava a transferência de TODAS (OBRA-4: 6 de 10 plantas
+recusadas e ΣFZ 39 % do TQS).
+
 Mudar o ponto de aplicação de X para Q acrescenta o momento de transporte ΔM = (X − Q) × F (estática do corpo rígido;
 Beer e Johnston, *Mecânica Vetorial para Engenheiros: Estática*, 9.ª ed., seção 3.16, sistema força-binário). Assim a
 resultante e o momento total das cargas transferidas são os da laje, e o balanço (teste obrigatório do gerador,
@@ -55,6 +61,13 @@ class Transferencia:
     balanco: dict[tuple[str, int, int, str], tuple[tuple[float, float, float], tuple[float, float, float]]]
     diagnosticos: tuple[ct.Diagnostico, ...]
     cargas_muros: tuple = ()          # S.7e2: `esforcos_muro.CargaNoMuro` dos muros não integrados (o balanço as conta)
+    # VI.10d3a: (pavimento, ocorrência, nível auxiliar, motivo) das grelhas deixadas de fora com `isolar=True`
+    fora: tuple[tuple[str, int, int, str], ...] = ()
+
+
+FORA = "S3-GRELHA-FORA"
+# erros da própria transferência que, com `isolar`, tiram a grelha inteira do pórtico em vez de bloqueá-lo
+ERROS_DA_GRELHA = frozenset({"S3-SEM-DESTINO", "S3-RESIDUO", "S3-CASO"})
 
 
 def _soma(a, b):
@@ -204,10 +217,12 @@ class _Corpos:
 
 
 def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.AGREGADO_PADRAO,
-               metodo: str = "auto") -> Transferencia:
+               metodo: str = "auto", isolar: bool = False) -> Transferencia:
     """Resolve cada grelha (todos os casos dela) e acrescenta ao pórtico as cargas concentradas das lajes. Grelha
     bloqueada: `snapshot.Bloqueado`. Ponto sem correspondente no pórtico: diagnóstico de erro no pórtico devolvido (o
-    solver não o resolve)."""
+    solver não o resolve). `isolar` (VI.10d3a): a grelha que falha (exceção ou erro da transferência dela) fica de
+    fora sozinha, com o aviso S3-GRELHA-FORA; `grelhas` pode trazer, no lugar da grelha, a tupla (pavimento,
+    ocorrência, nível, exceção) da grelha que nem carregou."""
     pt = _Portico(portico)
     casos_portico = {c.id for c in portico.casos}
     novas: list[ct.CargaConcentrada] = []
@@ -218,17 +233,51 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     balanco = {}
     rastros = []
     ja = {r[3] for r in _parametro(portico, "grelhas_transferidas", ())}
+    fora = []
+
+    def deixar_de_fora(pav, k, nivel, motivo):
+        fora.append((pav, k, nivel, motivo))
+        diag.append(ct.Diagnostico("aviso", FORA, f"lajes fora do pórtico (ocorrência {k}, nível {nivel}): a grelha "
+                                   f"da planta não resolve ({motivo[:160]}); pilares, vigas e fundações ficam sem a "
+                                   "carga dessas lajes até a grelha resolver (VI.10d3a)", pav))
+
     for g in grelhas:
+        if isinstance(g, tuple):                          # VI.10d3a: grelha que não carregou (só com `isolar`)
+            pav, k, nivel, erro = g
+            deixar_de_fora(pav, k, nivel, _motivo(erro))
+            continue
         pav, k = _parametro(g, "planta")
         nivel = _parametro(g, "nivel_auxiliar", 0)
         if g.hash in ja:
             diag.append(ct.Diagnostico("erro", "S3-REPETIDA", f"grelha {pav} ({k}, nível {nivel}) já "
                                        "transferida a este pórtico: as cargas dela não se somam de novo"))
             continue
+        if not isolar:
+            ja.add(g.hash)
+            rastros.append((pav, k, nivel, g.hash))
+            _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo, novas_q,
+                               novas_n, nos_muros)
+            continue
+        # VI.10d3a: a grelha entra inteira ou não entra; as listas próprias dela só se somam se tudo deu certo
+        d_g, bal_g, nv, nq, nn, nm = [], {}, [], [], [], []
+        try:
+            _transferir_grelha(g, pav, k, nivel, pt, casos_portico, nv, d_g, bal_g, agregado, metodo, nq, nn, nm)
+        except Exception as erro:                          # noqa: BLE001 (Bloqueado, Mecanismo, resíduo do solver)
+            deixar_de_fora(pav, k, nivel, _motivo(erro))
+            continue
+        erros = [d for d in d_g if d.gravidade == "erro" and d.codigo in ERROS_DA_GRELHA]
+        if erros:
+            deixar_de_fora(pav, k, nivel, f"{erros[0].codigo}: {erros[0].mensagem}"
+                           + (f" e mais {len(erros) - 1}" if len(erros) > 1 else ""))
+            continue
         ja.add(g.hash)
         rastros.append((pav, k, nivel, g.hash))
-        _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo, novas_q,
-                           novas_n, nos_muros)
+        diag += d_g
+        balanco.update(bal_g)
+        novas += nv
+        novas_q += nq
+        novas_n += nn
+        nos_muros += nm
     diagnosticos = tuple(sorted(set(portico.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     anteriores = tuple(_parametro(portico, "grelhas_transferidas", ()))
@@ -240,18 +289,43 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=lambda c: c.id))
     novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
                                parametros=parametros, cargas_nodais=nodais))
-    return Transferencia(novo, balanco, tuple(diag), tuple(sorted(nos_muros, key=lambda c: c.id)))
+    return Transferencia(novo, balanco, tuple(diag), tuple(sorted(nos_muros, key=lambda c: c.id)), tuple(fora))
+
+
+def avisos_de_fora(edificio, portico: ct.AnalysisSnapshot, quem: str) -> list[str]:
+    """VI.10d3a: um aviso por grelha deixada de fora (S3-GRELHA-FORA) no pórtico transferido, com o nome da planta."""
+    nomes = {p.id: getattr(p, "nome", p.id) for p in edificio.pavimentos}
+    return [f"{quem}: planta {nomes.get(d.elemento_id, d.elemento_id)}, {d.mensagem}"
+            for d in portico.diagnosticos if d.codigo == FORA]
+
+
+def _motivo(erro) -> str:
+    texto = str(erro).strip() or type(erro).__name__
+    return texto if isinstance(erro, ValueError) or texto.startswith(type(erro).__name__) else \
+        f"{type(erro).__name__}: {texto}"
+
+
+def _carregar(projeto, edificio, pav_id, k, nivel, isolar):
+    if not isolar:
+        return grelha.carregada(projeto, edificio, pav_id, k, nivel)
+    try:
+        return grelha.carregada(projeto, edificio, pav_id, k, nivel)
+    except Exception as erro:                              # noqa: BLE001 (VI.10d3a: só esta planta fica de fora)
+        return (pav_id, k, nivel, erro)
 
 
 def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
-                        agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto") -> Transferencia:
+                        agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto",
+                        isolar: bool = True) -> Transferencia:
     """O pórtico carregado (`cargas.carregar_portico`) com as lajes e escadas de todas as ocorrências e níveis
     auxiliares: gera e carrega a grelha de cada planta que tem laje ou escada e transfere. O aviso K4-LAJES-PORTICO
-    sai (as lajes chegaram); fica o S3-TRANSFERIDA, que diz como a carga sobre a viga chega (D-184)."""
+    sai (as lajes chegaram); fica o S3-TRANSFERIDA, que diz como a carga sobre a viga chega (D-184).
+    `isolar` (VI.10d3a): a grelha que falha fica de fora sozinha (S3-GRELHA-FORA, `Transferencia.fora`); com False,
+    a primeira falha sobe como antes (o cálculo isolado do muro, que precisa de todas)."""
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
-    grelhas = [grelha.carregada(projeto, edificio, pav_id, k, nivel)
+    grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
-    t = transferir(portico, grelhas, agregado=agregado, metodo=metodo)
+    t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
     aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
                            "(ANA-02, S.3b); parede ou escada sobre a viga chega à viga do pórtico como carga "
                            "distribuída no trecho exato (D-184, S.3e)")

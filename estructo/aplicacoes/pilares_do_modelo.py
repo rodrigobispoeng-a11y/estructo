@@ -565,7 +565,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     falha = None
     try:
         snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
-    except Exception as erro:              # grelha que não transfere: segue o pórtico com as cargas diretas, avisado
+        avisos += transferencia.avisos_de_fora(edificio, snap, quem)   # VI.10d3a: só a planta que falha fica de fora
+    except Exception as erro:              # falha fora das grelhas: segue o pórtico com as cargas diretas, avisado
         falha = str(erro)
         avisos.append(f"{quem} sem a transferência das grelhas ({falha[:120]})")
     transferido = (snap, falha)

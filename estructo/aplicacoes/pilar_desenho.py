@@ -729,8 +729,9 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     f.texto(N_VISTAS, "1:50", (x_esc, lances[0].cota_base + x(1.5 + w_esc / 2)), altura_mm=ESCALA_MM,
             angulo=math.pi / 2)
     cx = f.caixa()
-    n1, n2 = 1, len(lances)
-    f.texto(N_TITULO, f"{nome} Lances {n1} - {n2}", (x(4.0), cx[3] + x(6.0)), altura_mm=TITULO_MM,
+    from estructo.aplicacoes.pilar_detalhe import texto_lances
+    f.texto(N_TITULO, f"{nome} {texto_lances(lances, 0, len(lances), sempre_intervalo=True)}",
+            (x(4.0), cx[3] + x(6.0)), altura_mm=TITULO_MM,
             alinhar="esquerda")
     cx = f.caixa()
     m = x(MARGEM_MM / 2)

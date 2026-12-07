@@ -503,7 +503,10 @@ def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):
             ids = set(elementos)
             r.cordoalhas = [c for c in r.cordoalhas if c.laje_id in ids]
             r.ancoragens = [a for a in r.ancoragens if a.laje_id in ids]
+            vivas = {c.id for c in r.cordoalhas}
+            r.pontas = [(i, pts) for i, pts in r.pontas if i.rsplit(":", 1)[0] in vivas]
         total.cordoalhas += r.cordoalhas
+        total.pontas += r.pontas
         total.ancoragens += r.ancoragens
         total.avisos += r.avisos
     if not total.cordoalhas:

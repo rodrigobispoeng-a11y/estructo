@@ -232,6 +232,30 @@ def resumo_barras(barras) -> dict:
             for ch, d in por.items()}
 
 
+def resumo_cabos(cordoalhas) -> dict:
+    """LP.8 no viewer: chave «laje|pavimento» → [(feixe, «n cabos × m cordoalhas Ø, comprimento»)] das cordoalhas
+    (`lajes.cabos_3d.Cordoalha3D`) de todas as ocorrências, para o grupo «Protensão» da ficha da laje. Comprimento =
+    soma dos eixos das cordoalhas (sem a ponta para o macaco)."""
+    por: dict = {}
+    for c in cordoalhas:
+        d = por.setdefault(f"{c.laje_id}|{c.pavimento_id}", {}).setdefault(c.feixe, {"cabos": set(), "n": 0, "L": 0.0,
+                                                                                    "bit": set()})
+        d["cabos"].add((c.cabo_id, c.ocorrencia))
+        d["n"] += 1
+        d["L"] += sum(math.dist(a, b) for a, b in zip(c.pontos, c.pontos[1:]))
+        d["bit"].add(float(c.bitola))
+    saida = {}
+    for ch, feixes in por.items():
+        linhas = []
+        for f, d in sorted(feixes.items(), key=lambda kv: _ordem(kv[0])):
+            ncab = len(d["cabos"])
+            bit = "/".join(_n(b, 1) for b in sorted(d["bit"]))
+            linhas.append((f, f"{ncab} cabo{'s' if ncab != 1 else ''}, {d['n']} cordoalha{'s' if d['n'] != 1 else ''}"
+                              f" Ø {bit} mm, {_n(d['L'], 1)} m"))
+        saida[ch] = linhas
+    return saida
+
+
 def _ordem(pos: str):
     import re
     return tuple(int(t) if t.isdigit() else t for t in re.split(r"(\d+)", str(pos)))

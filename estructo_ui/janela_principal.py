@@ -1474,7 +1474,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         caixa.setWindowTitle("Gerar viewer para cliente e obra")
         col = QVBoxLayout(caixa)
         col.addWidget(QLabel("O viewer abre em qualquer navegador, sem instalar nada. Incluir também:"))
-        armaduras = QCheckBox("Armaduras dos detalhes gerados (arquivo maior e geração mais lenta)")
+        armaduras = QCheckBox("Armaduras dos detalhes gerados e cabos das lajes protendidas (arquivo maior e geração mais lenta)")
         ifc = QCheckBox("Modelo IFC embutido, com o botão «Baixar IFC»")
         armaduras.setChecked(True)
         ifc.setChecked(True)

@@ -3,7 +3,7 @@ tabela de quantitativos alinhada sobre o carimbo», com a folha da locação mar
 
 Oráculo (cálculo à mão): a planta sintética é um retângulo de 10 × 6 m e a tabela, um retângulo de 4 000 × 1 500 mm do
 modelo nas camadas NOTA-CAIXA/NOTA-TEXTO, à direita da planta. Na escala 1:50 a tabela tem 80 × 30 mm de papel e fica
-com o canto inferior direito em (direita do carimbo − afastamento/2, topo do carimbo + afastamento/2).
+com o canto inferior direito em (direita do carimbo, topo do carimbo + afastamento/2).
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def test_tabela_vai_para_cima_do_carimbo_alinhada_pela_direita():
     caixa = fl.caixa_no_papel(v, docs[v.documento_id])
     p = fl.papel_da_folha(folha, c)
     a = c.afastamento_moldura / 2
-    assert caixa[2] == pytest.approx(p.carimbo[2] - a)
+    assert caixa[2] == pytest.approx(p.carimbo[2])
     assert caixa[1] == pytest.approx(p.carimbo[3] + a)
     assert caixa[2] - caixa[0] == pytest.approx(80.0) and caixa[3] - caixa[1] == pytest.approx(30.0)
     assert not [x for x in fl.problemas_da_folha(ed, folha, c) if "Consumo" in x]

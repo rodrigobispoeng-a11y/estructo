@@ -335,8 +335,8 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
         # quebrado no hífen mais perto do meio, para não sair cortado com «…»
         hifens = [i for i, ch in enumerate(codigo) if ch == "-"]
         corte = min(hifens, key=lambda i: abs(i - len(codigo) / 2)) + 1
-        texto("arquivo", codigo[:corte], 4.0, 8.2, 38.0, H_ROTULO)
-        texto("arquivo", codigo[corte:], 4.0, 5.0, 38.0, H_ROTULO)
+        texto("arquivo", codigo[:corte], 4.0, 7.6, 38.0, 2.0)
+        texto("arquivo", codigo[corte:], 4.0, 4.6, 38.0, 2.0)
     else:
         texto("arquivo", codigo, 4.0, 5.0, 38.0, H_ROTULO)
     texto("assunto", "ASSUNTO", 46.0, 27.5, 100.0, H_ROTULO, rotulo=True)

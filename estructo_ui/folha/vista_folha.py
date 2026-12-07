@@ -162,6 +162,10 @@ class VistaFolha(VistaDesenho2D):
     modo_plotagem = True                  # papel: sem grade e sem os eixos da origem
     grade_ligada = False
 
+    def fundo_pintado(self) -> QColor:
+        """07/12/2026 (Eng. Rodrigo): fora do papel, cinza médio; só a folha fica branca."""
+        return QColor(COR_FUNDO_FOLHA)
+
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None) -> None:
         super().__init__(parent)
         self.projeto, self.edificio, self.folha_id = projeto, edificio, folha_id
@@ -169,7 +173,6 @@ class VistaFolha(VistaDesenho2D):
         self.cena = QGraphicsScene(self)
         self.cena.setSceneRect(-2000.0, -2000.0, 6000.0, 6000.0)
         self.canvas = _CanvasFolha(self)
-        self.canvas.setBackgroundBrush(QBrush(QColor(COR_FUNDO_FOLHA)))
         self.canvas.setScene(self.cena)
         self.canvas.setAcceptDrops(True)        # P.7c2: detalhe arrastado da árvore
         QVBoxLayout(self).addWidget(self.canvas)

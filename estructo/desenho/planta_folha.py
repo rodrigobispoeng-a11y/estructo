@@ -73,8 +73,8 @@ def tabela_da_planta(edificio, planta_doc):
 
 
 def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None) -> tuple[float, float] | None:
-    """O canto inferior esquerdo (mm de papel) da tabela logo acima do carimbo, alinhada pela direita dele, a meio
-    afastamento da moldura (como as notas). None se a folha não tem carimbo."""
+    """O canto inferior esquerdo (mm de papel) da tabela logo acima do carimbo, rente à direita dele e a meio
+    afastamento da moldura acima dele. None se a folha não tem carimbo."""
     from estructo.desenho import folha as fl
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
@@ -82,7 +82,7 @@ def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None
     if p.carimbo is None:
         return None
     a = c.afastamento_moldura / 2
-    return (p.carimbo[2] - a - largura_mm, p.carimbo[3] + a)
+    return (p.carimbo[2] - largura_mm, p.carimbo[3] + a)
 
 
 def _texto_dxf(dxf) -> str:

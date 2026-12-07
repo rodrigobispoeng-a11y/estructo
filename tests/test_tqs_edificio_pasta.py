@@ -46,6 +46,19 @@ def test_listagem_da_planta():
     assert fund.pisos == (PisoTQS(0, "Fundacao", 0.0, 0.0),)
 
 
+def test_listagem_titulo_do_piso_com_espaco_e_numero():
+    """OBRA-4 (06/12/2026): título do piso com espaço e número («TIPO 1», «TIPO 10»). A coluna Seção é um inteiro
+    inteiro, não o começo de «3.42»: antes o «1» do título virava a cota (1,00 m) e o 6,43 o pé-direito. Oráculo à mão:
+    cada linha diz piso, título, cota e P.D. da tabela «Definição de Pisos»."""
+    lst = ler_listagem_planta(_lst("E", "06-TIPO", "Tipo", [
+        " 3     TIPO 1            6.43        3.42      1    CON        \n",
+        " 4     TIPO 2            9.49        3.06      1               \n",
+        "12     TIPO 10          33.97        3.06      1               \n",
+        "21     COB              61.35         2.7      1    CON\n"]))
+    assert lst.pisos == (PisoTQS(3, "TIPO 1", 6.43, 3.42), PisoTQS(4, "TIPO 2", 9.49, 3.06),
+                         PisoTQS(12, "TIPO 10", 33.97, 3.06), PisoTQS(21, "COB", 61.35, 2.7))
+
+
 @pytest.mark.parametrize("nome, titulo, rep, tipo", [
     ("Fundacao", "", 1, "Fundação"), ("00-TOPO-FUN", "", 1, "Fundação"), ("Tipo", "Térreo", 5, "Tipo"),
     ("Cobertura", "Primeiro", 1, "Cobertura"), ("Reserv", "Cobertura", 1, "Reservatório"),

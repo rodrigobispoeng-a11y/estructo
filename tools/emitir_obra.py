@@ -51,6 +51,10 @@ def janela_sem_dialogos(projeto, edificio):
     from estructo_ui.janelas import andamento as ja
     from estructo_ui.janelas import gerar_detalhamento as gd
     ja.JanelaAndamento.exec = lambda self: self.executar_aqui()
+    # A vista 3D não entra na emissão: sem tela, ela só gasta tempo, e um contorno que não triangula
+    # (OBRA-2) derrubava a rodada inteira. O defeito da vista fica no relatório como achado.
+    from estructo_ui.vista3d import widget as w3d
+    w3d.Vista3D.carregar = lambda self, *a, **k: None
 
     def aceitar(self):              # «Gerar detalhamento»: tudo marcado, todos os pavimentos
         for c in self.caixas.values():
@@ -128,6 +132,10 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
 
 
 def main(argv=None) -> int:
+    # Processos de trabalho como no Windows (spawn): no Linux o padrão (fork) copia o Qt e o VTK já carregados e os
+    # processos do pórtico morriam no meio (FERNANDO, RAQUEL: «process pool terminated abruptly»).
+    import multiprocessing
+    multiprocessing.set_start_method("spawn", force=True)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")

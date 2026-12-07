@@ -69,8 +69,9 @@ def _pontos_em_planta(edificio) -> list[tuple[float, float]]:
 
 
 def cortes_automaticos(edificio, usados=()) -> list:
-    """Dois cortes do edifício pelo meio dele (D-1331): «A» na direção x e «B» na direção y, olhando para o lado de
-    maior extensão a partir da linha, com a profundidade até a borda do edifício. As letras pulam as `usadas`."""
+    """Quatro cortes do edifício (D-1331), como a entrega real da OBRA-3 (folhas 031 A-B e 032 C-D): «A» e «C» na
+    direção x, a 1/3 e 2/3 da extensão em y, e «B» e «D» na direção y, a 1/3 e 2/3 da extensão em x, olhando para o
+    lado de maior extensão a partir da linha, com a profundidade até a borda do edifício. As letras pulam as `usadas`."""
     from estructo.modelo import CortePlanta
     pts = _pontos_em_planta(edificio)
     if len(pts) < 2:
@@ -79,13 +80,23 @@ def cortes_automaticos(edificio, usados=()) -> list:
     y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
     if x1 - x0 <= 1e-6 or y1 - y0 <= 1e-6:
         return []
-    xc, yc = _meio_livre(edificio, (x0 + x1) / 2, "x"), _meio_livre(edificio, (y0 + y1) / 2, "y")
     letras = iter(c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c not in set(usados))
     f = FOLGA_LINHA
-    # a esquerda de a → b é a vista: a → b para +x olha para +y; a → b para −y olha para +x
-    a_x = CortePlanta(next(letras), (x0 - f, yc), (x1 + f, yc), "edificio", round(y1 - yc + f, 3))
-    a_y = CortePlanta(next(letras), (xc, y1 + f), (xc, y0 - f), "edificio", round(x1 - xc + f, 3))
-    return [a_x, a_y]
+    saida = []
+    for t in (1 / 3, 2 / 3):
+        yc = _meio_livre(edificio, y0 + t * (y1 - y0), "y")
+        xc = _meio_livre(edificio, x0 + t * (x1 - x0), "x")
+        # a esquerda de a → b é a vista: a → b para +x olha para +y; a → b para −y olha para +x. Olha para o lado
+        # maior a partir da linha
+        if y1 - yc >= yc - y0:
+            saida.append(CortePlanta(next(letras), (x0 - f, yc), (x1 + f, yc), "edificio", round(y1 - yc + f, 3)))
+        else:
+            saida.append(CortePlanta(next(letras), (x1 + f, yc), (x0 - f, yc), "edificio", round(yc - y0 + f, 3)))
+        if x1 - xc >= xc - x0:
+            saida.append(CortePlanta(next(letras), (xc, y1 + f), (xc, y0 - f), "edificio", round(x1 - xc + f, 3)))
+        else:
+            saida.append(CortePlanta(next(letras), (xc, y0 - f), (xc, y1 + f), "edificio", round(xc - x0 + f, 3)))
+    return saida
 
 
 def _meio_livre(edificio, valor: float, eixo: str) -> float:
@@ -239,6 +250,14 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
                            dxfattribs={"layer": "CORTE-NIVEL"})
         texto(_cota(cota), xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
               TextEntityAlignment.BOTTOM_CENTER)
+    # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
+    cotas = sorted({round(c, 3) for c, _n in g.niveis})
+    if len(cotas) > 1:
+        xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
+        msp.add_line((xv, cotas[0] * k), (xv, cotas[-1] * k), dxfattribs={"layer": "CORTE-NIVEL"})
+        for z0, z1 in zip(cotas, cotas[1:]):
+            texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
+                  TextEntityAlignment.BOTTOM_CENTER, 90.0)
     titulo = f"CORTE {corte.titulo}-{corte.titulo}"
     yt = z_min - 8.0 * mm
     texto(titulo, u_min, yt, ALTURA_TITULO_MM, "CORTE-TITULO", TextEntityAlignment.BOTTOM_LEFT)

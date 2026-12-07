@@ -109,15 +109,14 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         if aviso is not None:
             aviso(andamento["feitos"], andamento["total"], texto)
         andamento["feitos"] += 1
-    # EO.3 (07/12/2026): os cortes automáticos do edifício nascem ANTES das plantas, para as marcas A/B saírem nas
-    # plantas de fôrmas geradas nesta mesma vez (como na entrega real); ficam no edifício só durante a geração e
-    # voltam em `r.cortes` para a tela gravar (Ctrl+Z tira), como na EO.2
-    cortes_originais = list(edificio.cortes)
+    cortes_antes = list(edificio.cortes)
     if CORTES in categorias and not any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
+        # EO.2 (07/12/2026, OBRA-3): os cortes automáticos entram no modelo ANTES das plantas de fôrmas, que desenham a
+        # linha e as letras deles; feitos só no fim, a planta refeita na emissão crescia e saía da moldura
         from estructo.desenho import cortes_edificio as ce
         usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
-        r.cortes = list(ce.cortes_automaticos(edificio, usados))
-        edificio.cortes = cortes_originais + r.cortes
+        r.cortes = ce.cortes_automaticos(edificio, usados)
+        edificio.cortes = cortes_antes + list(r.cortes)
     try:
         if FORMAS in categorias:
             from estructo.desenho import formas_entrega as fe
@@ -186,7 +185,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             passo(ROTULOS[CORTES])
             criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
     finally:
-        edificio.cortes = cortes_originais
+        edificio.cortes = cortes_antes          # os automáticos voltam em `r.cortes`; a tela os grava no desfazer
         for dif in reversed(criados):
             cm.reverter(edificio, dif)
         for f in novas:
@@ -563,19 +562,15 @@ def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> t
 
 
 def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
-    """EO.2: um desenho por corte do edifício (`Edificio.cortes` do tipo «edificio»; sem nenhum, os automáticos, que
-    voltam em `r.cortes` para a tela gravar) que ainda não está em folha, nas folhas «Cortes» do edifício (dois por
+    """EO.2: um desenho por corte do edifício (`Edificio.cortes` do tipo «edificio»; sem nenhum, os automáticos que
+    `gerar` pôs no modelo, que voltam em `r.cortes` para a tela gravar) que ainda não está em folha, nas folhas «Cortes» do edifício (dois por
     folha A1 na escala que couber, com as folhas de continuação). Devolve as diferenças já aplicadas."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho import cortes_edificio as ce
     from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
-    cortes = [c for c in edificio.cortes if getattr(c, "tipo", "") == "edificio"]
-    if not cortes:
-        usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
-        cortes = ce.cortes_automaticos(edificio, usados)
-        r.cortes = list(cortes)
+    cortes = [c for c in edificio.cortes if getattr(c, "tipo", "") == "edificio"]     # com os automáticos de `gerar`
     com_vista = {v.documento_id for v in edificio.vistas_folha}
     ja = {(d.aplicacao or {}).get("corte_id") for d in edificio.documentos
           if ce.e_corte_do_edificio(d) and d.id in com_vista}

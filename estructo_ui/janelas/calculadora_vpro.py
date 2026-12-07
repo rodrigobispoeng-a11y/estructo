@@ -1469,6 +1469,23 @@ class JanelaCalculadoraVPro(QMainWindow):
             b.setToolTip(a.text())
             b.triggered.connect(a.trigger)
             tb.addAction(b)
+        # P.12d6b (Eng. Rodrigo, 07/12/2026: «para todas, adicione um botão para exportar o detalhe em dxf», «detalhe
+        # de armaduras e memorial de cálculo»): os mesmos botões das outras calculadoras, na barra, e no menu Arquivo
+        from estructo_ui.exportar_calculadora import Exportador
+        self.exportador = Exportador(self, "Viga protendida", em_dia=lambda: self.res is not None,
+                                     memorial=self.memorial_widgets, documentos=self.documentos_do_detalhe,
+                                     nome=lambda: self.viga.nome, situacao=self.situacao)
+        tb.addSeparator()
+        for b in (self.exportador.botao_dxf, self.exportador.botao_pdf):
+            b.setMinimumHeight(28)
+            tb.addWidget(b)
+        self.a_exportar_dxf = QAction("Exportar detalhe DXF…", self)
+        self.a_exportar_pdf = QAction("Exportar memorial PDF…", self)
+        self.a_exportar_dxf.triggered.connect(lambda: self.exportador.exportar_dxf())
+        self.a_exportar_pdf.triggered.connect(lambda: self.exportador.exportar_pdf())
+        arq.insertAction(self.a_fechar, self.a_exportar_dxf)
+        arq.insertAction(self.a_fechar, self.a_exportar_pdf)
+        arq.insertSeparator(self.a_fechar)
         self.addToolBar(tb)
         self.a_enquadrar.triggered.connect(lambda: self.area.enquadrar())
         self.a_mais.triggered.connect(lambda: self._zoom(1.25))
@@ -1482,6 +1499,61 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.a_cis.triggered.connect(lambda: self._tabela("Resultados - Cisalhamento", tabela_cisalhamento))
         self.a_prot.triggered.connect(lambda: self._tabela("Força de protensão", tabela_protensao))
         self.a_detalhar.triggered.connect(self.detalhar_passiva)
+
+    # ---- exportação (P.12d6b)
+    def documentos_do_detalhe(self) -> list:
+        """A passiva e os cabos num detalhe só (`vpro.documento_viga`, o do «Detalhar viga»); com o detalhe aberto, o
+        que está nele (com as edições feitas no editor)."""
+        if self.res is None:
+            return []
+        if self.detalhe is not None and self.detalhe.isVisible():
+            return [self.detalhe.vista.doc]
+        ativo = self.viga.cabos[0].nome if self.viga.cabos else ""
+        return [vpro.documento_viga(self.res, self.passiva, self.ajustes_cabos, ativo, self.viga.nome,
+                                    edicoes=self.edicoes_passiva, fretagem=self.fretagem)]
+
+    def situacao(self) -> str:
+        if self.res is None:
+            return self.erro or ""
+        return "; ".join(f"{k}: {'atende' if ok else 'NÃO ATENDE'}" for k, ok in self.res.verificacoes())
+
+    def memorial_widgets(self):
+        """(entrada, resultados) para o memorial: a viga, a seção e os cabos; as tabelas de Flexão, Cisalhamento e
+        Protensão (as mesmas dos diálogos de Resultados, colunas do V-PRO)."""
+        from PySide6.QtWidgets import QLineEdit, QTableWidget, QTableWidgetItem, QWidget
+
+        def campo(t):                                           # campo só de leitura: o memorial lê rótulo + valor
+            c = QLineEdit(t)
+            c.setReadOnly(True)
+            return c
+        v, r = self.viga, self.res
+        entrada = QWidget(self)
+        f = QFormLayout(entrada)
+        sec = v.secao
+        f.addRow("Viga", campo(v.nome))
+        f.addRow("Comprimento (cm)", campo(_n(v.comprimento, 1)))
+        f.addRow("Seção bw × h (cm)", campo(f"{_n(sec.bw, 1)} × {_n(sec.h, 1)}"))
+        if sec.hf > 0:
+            f.addRow("Mesa bf × hf (cm)", campo(f"{_n(sec.bf, 1)} × {_n(sec.hf, 1)}"))
+        f.addRow("fck (MPa)", campo(_n(v.fck, 0)))
+        for c in v.cabos:
+            f.addRow(f"Cabo {c.nome}", campo(f"{c.n} cordoalhas {c.cordoalha}, protensão {c.protensao.lower()}"))
+        resultados = QWidget(self)
+        lay = QVBoxLayout(resultados)
+        for titulo, fn in (("Flexão", tabelas_flexao), ("Cisalhamento", tabela_cisalhamento),
+                           ("Protensão", tabela_protensao)):
+            for nome, cab, linhas in fn(r):
+                lay.addWidget(QLabel(f"<b>{titulo} — {nome}</b>" if nome != titulo else f"<b>{titulo}</b>"))
+                t = QTableWidget(len(linhas), len(cab))
+                t.setHorizontalHeaderLabels(cab)
+                t.verticalHeader().setVisible(False)
+                for i, ln in enumerate(linhas):
+                    for j, val in enumerate(ln):
+                        t.setItem(i, j, QTableWidgetItem(str(val)))
+                lay.addWidget(t)
+        for w in (entrada, resultados):
+            w.hide()
+        return entrada, resultados
 
     def _tabela(self, titulo, f):
         if self.res is not None:

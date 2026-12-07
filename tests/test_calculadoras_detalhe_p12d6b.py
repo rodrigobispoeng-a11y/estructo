@@ -213,3 +213,34 @@ def test_janelas_ligam_o_botao_do_detalhe(qtbot, tmp_path, monkeypatch):
         assert j.exportador.botao_dxf.isEnabled(), cls
         gravados = j.exportador.exportar_dxf(str(tmp_path / f"{k}.dxf"))
         assert gravados and not avisos, (cls, avisos)
+
+
+# ------------------------------------------------------------------------------------------------ V-PRO
+def test_vpro_exporta_o_detalhe_de_passiva_e_cabos_e_o_memorial(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from estructo.protensao import vpro
+    from estructo_ui.janelas import calculadora_vpro as cv
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    jan = cv.JanelaCalculadoraVPro(vpro.viga_avulsa("V1", 1000.0, 30.0, 30.0, 30.0, 50.0, 25.0, 140.0, 60.0))
+    qtbot.addWidget(jan)
+    gravados = jan.exportador.exportar_dxf(str(tmp_path / "vpro.dxf"))
+    assert gravados and not avisos
+    lido = ezdxf.readfile(gravados[0])
+    camadas = {e.dxf.layer for e in lido.modelspace()}
+    # o detalhe é o do «Detalhar viga» (passiva + cabos): o mesmo número de objetos do documento
+    doc = jan.documentos_do_detalhe()[0]
+    ref = vpro.documento_viga(jan.res, jan.passiva, jan.ajustes_cabos, "C1", jan.viga.nome,
+                              edicoes=jan.edicoes_passiva, fretagem=jan.fretagem)
+    assert len(doc.objetos) == len(ref.objetos)
+    assert camadas
+    from estructo_ui.exportar_calculadora import paginas
+    entrada, resultados = jan.memorial_widgets()
+    pags, _img = paginas("Viga protendida", "V1", entrada, resultados, jan.situacao())
+    texto = " ".join(h for _c, h in pags)
+    assert "Seção bw × h (cm)" in texto and "Asw/s (cm²/m)" in texto and "Poo (tf)" in texto
+    pdf = jan.exportador.exportar_pdf(str(tmp_path / "vpro.pdf"))
+    with open(pdf, "rb") as f:
+        assert f.read(5) == b"%PDF-"
+    jan.res = None                                              # sem resultado: nada é gravado
+    assert jan.exportador.exportar_dxf(str(tmp_path / "x.dxf")) is None and avisos

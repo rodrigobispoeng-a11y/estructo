@@ -70,7 +70,8 @@ def test_viga_elevacao_com_apoios_e_secao(exemplo):
     _so_geometria(doc)
     assert (doc.tipo, doc.nome, doc.escala, doc.pavimento_id) == ("armadura_viga", "V1", 50, ter.id)
     t = _textos(doc)
-    assert {"1400", "60", "20", "ELEVAÇÃO", "SEÇÃO", "V1", "ESCALA 1:50", "P1", "P2", "P3", "P4"} <= set(t)
+    assert {"1400", "60", "20", "ELEVAÇÃO", "SEÇÃO", "V1", "20/60", "P1", "P2", "P3", "P4"} <= set(t)
+    assert not any("ESCALA" in x for x in t)               # o detalhe armado da viga não escreve a escala
     apoios = imp.apoios_da_viga(e, ter.id, v1)
     assert [n for *_s, n in apoios] == ["P1", "P2", "P3", "P4"]
     assert all(0.0 <= s0 < s1 <= 14.0 + 1e-9 for s0, s1, _n in apoios)
@@ -82,7 +83,7 @@ def test_pilar_secao_do_primeiro_lance(exemplo):
     doc = imp.de_pilar(p1, "PIL-03")
     _so_geometria(doc)
     assert (doc.tipo, doc.escala, doc.pavimento_id) == ("armadura_pilar", 25, "")
-    assert {"20", "40", "SEÇÃO", "P1", "ESCALA 1:25"} <= set(_textos(doc))
+    assert {"20", "40", "P1", "1:25"} <= set(_textos(doc))
     assert dtl.chave(doc) == ("armadura_pilar", "pilar", "", "P1")
 
 
@@ -93,7 +94,7 @@ def test_fundacoes_e_muro(exemplo):
     s3 = next(s for s in fund.sapatas if s.nome == "S3")
     doc = imp.de_sapata(e, fund.id, s3, "SAP-02")
     _so_geometria(doc)
-    assert {"660", "130", "PLANTA", "S3", "ESCALA 1:50"} <= set(_textos(doc))
+    assert {"660", "130", "PLANTA", "S3", "(ESCALA 1:50)"} <= set(_textos(doc))
     assert dtl.chave(doc) == ("armadura_fundacao", "sapata", fund.id, "S3")
     b2 = next(b for b in fund.blocos if b.nome == "B2")
     doc = imp.de_bloco(e, fund.id, b2, "BLO-02")
@@ -104,7 +105,7 @@ def test_fundacoes_e_muro(exemplo):
     (m,) = fund.muros
     (doc,) = imp.de_muro(m, "MUR-01", fund.id)
     _so_geometria(doc)
-    assert {"160", "250", "SEÇÃO", m.nome} <= set(_textos(doc))
+    assert {"160", "250", "SEÇÃO", "(ESCALA 1:50)", f"MURO DE ARRIMO EM {m.tipologia} H=250"} <= set(_textos(doc))
     assert dtl.chave(doc) == ("armadura_fundacao", "muro", fund.id, m.nome)
 
 
@@ -225,3 +226,56 @@ def test_lajes_recusadas_na_planta():
         pts = _faixa(d).pontos
         assert (sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4) == pytest.approx((2.0, 1.5))
         assert d.aplicacao["impossiveis"] == ["L1"]
+
+
+def _ancora(doc, texto):
+    an = next(o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == texto)
+    return tuple(map(float, an.pontos[0])), float(an.altura_texto)
+
+
+def _contorno(doc):
+    pts = [p for o in doc.objetos if o.nivel == imp.N_CONTORNO for p in o.primitiva.pontos]
+    return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+
+
+def test_titulo_e_escala_na_posicao_do_detalhe_armado(exemplo):
+    """07/12/2026 (Eng. Rodrigo): «mantenha o título e escala na posição original do elemento». Oráculo à mão, das
+    rotinas do detalhe armado: sapata e bloco com o nome em cima e a escala entre parênteses embaixo, à esquerda e acima
+    do desenho (t = 2 mm; sapata: escala a 1,5·t e nome a 3,3·t + 1 mm; bloco: escala de 3 mm a 1,5·t e nome a 4·t);
+    viga com o nome e «b/h» acima da elevação, sem escala; pilar com o nome em cima e «1:25» embaixo da seção; muro com
+    «(ESCALA)», «<trecho>  L = <c> cm» e «MURO DE ARRIMO EM <tipologia> H=<H>» de baixo para cima."""
+    _p, e = exemplo
+    fund = e.pavimentos[0]
+    s3 = next(s for s in fund.sapatas if s.nome == "S3")
+    doc = imp.de_sapata(e, fund.id, s3, "SAP-02")
+    mm = doc.escala / 1000.0
+    (xe, ye), he = _ancora(doc, "(ESCALA 1:50)")
+    (xn, yn), hn = _ancora(doc, "S3")
+    assert (he, hn) == (2.0, 4.0) and xe == pytest.approx(xn)
+    assert yn - ye == pytest.approx((3.3 - 1.5) * 2.0 * mm + 1.0 * mm)
+    assert ye > _ancora(doc, "PLANTA")[0][1]               # acima do subtítulo e do desenho
+    b2 = next(b for b in fund.blocos if b.nome == "B2")
+    doc = imp.de_bloco(e, fund.id, b2, "BLO-02")
+    mm = doc.escala / 1000.0
+    (xe, ye), he = _ancora(doc, "(ESCALA 1:50)")
+    (xn, yn), _hn = _ancora(doc, "B2")
+    (xp, yp), hp = _ancora(doc, "PLANTA")
+    x0, _y0, _x1, y1 = _contorno(doc)
+    assert he == hp == 3.0 and xp == pytest.approx(x0)    # «PLANTA» na face esquerda da forma
+    assert yn - ye == pytest.approx(2.5 * 2.0 * mm) and ye >= yp + hp * mm and yp > y1
+    ter = next(x for x in e.pavimentos if x.nome == "Térreo")
+    v1 = next(v for v in ter.vigas if v.nome == "V1")
+    doc = imp.de_viga(v1, "VIG-03", ter.id, edificio=e)
+    (xn, yn), hn = _ancora(doc, "V1")
+    (xs, ys), hs = _ancora(doc, "20/60")
+    x0, _y0, _x1, y1 = _contorno(doc)
+    assert hn == 4.0 and hs == 3.0 and ys == pytest.approx(yn) and xs > xn and yn > y1
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    doc = imp.de_pilar(p1, "PIL-03")
+    x0, y0, _x1, y1 = _contorno(doc)
+    assert _ancora(doc, "P1")[0][1] > y1 and _ancora(doc, "1:25")[0][1] < y0
+    (m,) = fund.muros
+    (doc,) = imp.de_muro(m, "MUR-01", fund.id)
+    linhas = ("(ESCALA 1:50)", f"{m.nome}  L = 1600 cm", f"MURO DE ARRIMO EM {m.tipologia} H=250")
+    ys = [_ancora(doc, t)[0][1] for t in linhas]
+    assert ys == sorted(ys) and ys[0] > _contorno(doc)[3]

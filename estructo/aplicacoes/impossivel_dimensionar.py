@@ -41,7 +41,10 @@ NIVEIS = ((N_CONTORNO, "Contorno do elemento"), (N_PILAR, "Pilares"), (N_ESTACA,
 ESCALA_TEXTO_MM = 2.0
 SUBTITULO_MM = 2.8              # «ELEVAÇÃO», «SEÇÃO», «PLANTA» (títulos de corte das sapatas)
 ESPACO_VISTAS_MM = 22.0         # entre as vistas, com as cotas da seguinte
-TITULO_ABAIXO_MM = 14.0         # do fundo das vistas à base do título (as cotas ficam no meio)
+T_MM = 2.0                      # a unidade do arranjo das sapatas e o texto da escala (`sapata_desenho.T_MM`)
+BLOCO_TITULO_MM = 3.0           # «PLANTA» e «(ESCALA 1:25)» dos blocos (`bloco_desenho.TITULO_MM`)
+VIGA_SECAO_MM = 3.0             # «20/60» ao lado do nome da viga (`viga_desenho.T_SECAO`)
+PILAR_ESCALA_MM = 3.0           # «1:25» embaixo das seções do pilar (`pilar_desenho.ESCALA_MM`)
 ESCALA_25_ATE = 2.0             # m: fundação até 2,00 m de maior lado em 1:25, acima 1:50 (`sapata_desenho`)
 ESCALA_VIGA, ESCALA_PILAR, ESCALA_MURO = 50, 25, 50
 APOIO = 0.40                    # m: o pilar pendurado sob a viga, na elevação
@@ -102,9 +105,10 @@ def _centrado(objetos, nivel, texto, x_meio, y_base, altura_mm, mm):
 
 
 def documento(nome: str, tipo_documento: str, elemento: str, vistas: list[Vista], escala: int, motivo: str,
-              elemento_id: str = "", pavimento_id: str = "") -> dd.DocumentoDesenho:
+              elemento_id: str = "", pavimento_id: str = "", extra: dict | None = None) -> dd.DocumentoDesenho:
     """O detalhe só com a geometria: as vistas lado a lado (topos alinhados), cada uma com a cota da largura embaixo
-    e a da altura à esquerda, o nome (4 mm) e a escala embaixo, e a tarja «IMPOSSÍVEL DIMENSIONAR» a 45° por cima."""
+    e a da altura à esquerda, o nome (4 mm) e a escala na posição do detalhe armado do elemento (`_cabecalho`), e a
+    tarja «IMPOSSÍVEL DIMENSIONAR» a 45° por cima. `extra`: a seção «b/h» da viga, o subtítulo e o título do muro."""
     mm = escala / 1000.0
     objetos: list = []
     caixas: list = []
@@ -132,15 +136,13 @@ def documento(nome: str, tipo_documento: str, elemento: str, vistas: list[Vista]
         _cota(objetos, a, b, (0.0, -1.0), mm)
         _cota(objetos, t((x0, y1 - _altura_concreto(v))), t((x0, y1)), (-1.0, 0.0), mm)
         caixas.append((t((x0, y0))[0], t((x0, y0))[1], t((x1, y1))[0], 0.0))
-        if v.subtitulo:
+        if v.subtitulo and elemento == "bloco":     # «PLANTA» na face esquerda da forma (regra fixa, 22/11/2026)
+            objetos.append(_texto(N_TITULO, v.subtitulo, (a[0], 4.0 * mm), BLOCO_TITULO_MM))
+        elif v.subtitulo:
             _centrado(objetos, N_TITULO, v.subtitulo, (a[0] + b[0]) / 2, 4.0 * mm, SUBTITULO_MM, mm)
         fundo = min(fundo, a[1])
         x = b[0] + ESPACO_VISTAS_MM * mm
-    largura = x - ESPACO_VISTAS_MM * mm
-    y_titulo = fundo - TITULO_ABAIXO_MM * mm
-    _centrado(objetos, N_TITULO, nome, largura / 2, y_titulo, TITULO_DETALHE_MM, mm)
-    _centrado(objetos, N_TITULO, f"ESCALA 1:{escala}", largura / 2, y_titulo - (2.0 + ESCALA_TEXTO_MM) * mm,
-              ESCALA_TEXTO_MM, mm)
+    _cabecalho(objetos, elemento, nome, escala, extra or {}, mm)
     doc = dd.DocumentoDesenho(tipo=tipo_documento, nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, s) for n, s in NIVEIS], objetos=objetos,
                               aplicacao={"tipo": TIPO, "elemento": elemento, "elemento_id": elemento_id,
@@ -150,6 +152,51 @@ def documento(nome: str, tipo_documento: str, elemento: str, vistas: list[Vista]
                     max(c[3] for c in caixas))
     tarjar_impossivel(doc, vistas_caixa, dd.caixa(doc, so_visiveis=False))
     return doc
+
+
+def _caixa_dos(objetos, mm: float) -> tuple[float, float, float, float]:
+    """A caixa do desenho com a altura dos textos (o topo do «PLANTA», do «SEÇÃO»)."""
+    d = dd.DocumentoDesenho(tipo="x", nome="x", escala=1, objetos=objetos)
+    x0, y0, x1, y1 = dd.caixa(d, so_visiveis=False)
+    for o in objetos:
+        an = o.anotacao
+        if an is not None and an.tipo == "Texto" and an.pontos and abs(an.angulo) < 1e-9:
+            y1 = max(y1, float(an.pontos[0][1]) + float(an.altura_texto) * mm)
+    return x0, y0, x1, y1
+
+
+def _cabecalho(objetos: list, elemento: str, nome: str, escala: int, extra: dict, mm: float) -> None:
+    """O nome e a escala onde o detalhe armado do elemento os põe (pedido do Eng. Rodrigo, 07/12/2026: «mantenha o
+    título e a escala na posição original do elemento»), à esquerda, acima do desenho (`cx[3]` = topo de tudo):
+    - sapata e corrida (`sapata_desenho`): «(ESCALA 1:N)» 1,5·t acima e o nome 3,3·t acima, t = 2 mm;
+    - bloco (`bloco_desenho`): «(ESCALA 1:N)» de 3 mm 1,5·t acima e o nome 4·t acima;
+    - muro (`muro_desenho`): «(ESCALA 1:N)», «<trecho>  L = <c> cm» e «MURO DE ARRIMO EM <tipologia> H=<H>»;
+    - viga (`viga_desenho`): o nome e a seção «b/h» à direita dele, sem escala escrita (o detalhe armado não tem);
+    - pilar (`pilar_desenho`): o nome em cima e a escala «1:25» embaixo da seção."""
+    x0, y0, _x1, y1 = _caixa_dos(objetos, mm)
+    t = T_MM * mm
+    if elemento in ("sapata", "corrida"):
+        objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 1.5 * t), T_MM))
+        objetos.append(_texto(N_TITULO, nome, (x0, y1 + 3.3 * t + (TITULO_DETALHE_MM - T_MM) * mm / 2),
+                              TITULO_DETALHE_MM))
+    elif elemento == "bloco":
+        objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 1.5 * t), BLOCO_TITULO_MM))
+        objetos.append(_texto(N_TITULO, nome, (x0, y1 + 4.0 * t), TITULO_DETALHE_MM))
+    elif elemento == "muro":
+        y1 += 2.0 * t
+        objetos.append(_texto(N_TITULO, f"(ESCALA 1:{escala})", (x0, y1 + 1.5 * t), T_MM))
+        objetos.append(_texto(N_TITULO, extra.get("subtitulo", nome), (x0, y1 + 3.3 * t), T_MM))
+        objetos.append(_texto(N_TITULO, extra.get("titulo", nome),
+                              (x0, y1 + 5.1 * t + (TITULO_DETALHE_MM - T_MM) * mm), TITULO_DETALHE_MM))
+    elif elemento == "viga":
+        y = y1 + 2.0 * t
+        objetos.append(_texto(N_TITULO, nome, (x0, y), TITULO_DETALHE_MM))
+        if extra.get("secao"):
+            xs = x0 + largura_do_texto(nome, TITULO_DETALHE_MM * mm) + 4.0 * mm
+            objetos.append(_texto(N_TITULO, extra["secao"], (xs, y), VIGA_SECAO_MM))
+    else:                                            # pilar
+        objetos.append(_texto(N_TITULO, nome, (x0, y1 + 3.0 * mm), TITULO_DETALHE_MM))
+        _centrado(objetos, N_TITULO, f"1:{escala}", (x0 + _x1) / 2, y0 - 7.0 * mm, PILAR_ESCALA_MM, mm)
 
 
 def _altura_concreto(v: Vista) -> float:
@@ -206,7 +253,7 @@ def de_viga(viga, motivo: str, pavimento_id: str = "", nome: str | None = None,
                  apoios=apoios_da_viga(edificio, pavimento_id, viga))
     secao = Vista("SEÇÃO", [[(0.0, 0.0), (b, 0.0), (b, h), (0.0, h)]])
     return documento(nome or viga.nome, "armadura_viga", "viga", [elev, secao], ESCALA_VIGA, motivo, viga.id,
-                     pavimento_id)
+                     pavimento_id, {"secao": f"{_cm(b)}/{_cm(h)}"})
 
 
 def de_pilar(pilar, motivo: str, nome: str | None = None) -> dd.DocumentoDesenho:
@@ -215,7 +262,7 @@ def de_pilar(pilar, motivo: str, nome: str | None = None) -> dd.DocumentoDesenho
     if not lances:
         raise ValueError(f"{pilar.nome}: sem lances")
     contorno = list(contorno_do_pilar(pilar, lances[0]))
-    return documento(nome or pilar.nome, "armadura_pilar", "pilar", [Vista("SEÇÃO", [contorno])], ESCALA_PILAR,
+    return documento(nome or pilar.nome, "armadura_pilar", "pilar", [Vista("", [contorno])], ESCALA_PILAR,
                      motivo, pilar.id, "")
 
 
@@ -253,10 +300,12 @@ def de_muro(muro, motivo: str, pavimento_id: str = "") -> list[dd.DocumentoDesen
     `muro.detalhar_muro`), para substituí-los no «Detalhar elementos»."""
     from estructo.modelo import muros as mu
     secao = Vista("SEÇÃO", [list(p) for p in mu.poligonos_secao(muro).values() if p])
-    n = max(len(mu._trechos(muro.pontos)), 1)
-    nomes = [f"{muro.nome}-T{k}" for k in range(1, n + 1)] if n > 1 else [muro.nome]
-    return [documento(nome, "armadura_fundacao", "muro", [secao], ESCALA_MURO, motivo, muro.id, pavimento_id)
-            for nome in nomes]
+    trechos = mu._trechos(muro.pontos) or [((0.0, 0.0), (0.0, 0.0))]
+    nomes = [f"{muro.nome}-T{k}" for k in range(1, len(trechos) + 1)] if len(trechos) > 1 else [muro.nome]
+    titulo = f"MURO DE ARRIMO EM {muro.tipologia} H={_cm(float(muro.altura))}"
+    return [documento(nome, "armadura_fundacao", "muro", [secao], ESCALA_MURO, motivo, muro.id, pavimento_id,
+                      {"titulo": titulo, "subtitulo": f"{nome}  L = {math.ceil(math.dist(*tr) * 100 - 1e-6)} cm"})
+            for nome, tr in zip(nomes, trechos)]
 
 
 # --- o crivo da recusa (D-1290) ----------------------------------------------------------------------------------------

@@ -17,6 +17,9 @@ Conteúdo (hipótese D-1319):
   do furo e as cotas «a | Ø | a», h e b;
 - NOTAS: as condições do item 13.2.5.1 da NBR 6118:2023 (com a Emenda 1:2026 na alínea b) para dispensar a verificação,
   escritas com as nossas palavras (nunca o texto da norma), e o 21.3 para o furo fora delas.
+DT.5b (`RETANGULAR`, hipótese D-1380): o mesmo detalhe para furo retangular L × hf (exemplo: o F8 30 × 15 do V5 do
+escritório), com o contorno com o X, a cadeia «lb | L | lb», «a | hf | a» no corte e n = ⌊L/15⌋ + 1 estribos curtos
+acima e abaixo ao longo de L (como os estribos dos banzos do F8, D-416); notas próprias (limite de 12 × 12 cm e h/3).
 Arranjo como a Figura 3.12 do Manual de Boas Práticas de Montagem de Armaduras (França e Associados / Gerdau, cap. 3,
 «Reforço de furos», p. 48 e 49): barras acima e abaixo do furo, estribos junto do furo respeitando o cobrimento,
 estribos curtos acima e abaixo.
@@ -30,6 +33,7 @@ vale para qualquer viga que atenda às notas.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from estructo.desenho import detalhes_tipicos as dt
 
@@ -83,6 +87,83 @@ NOTAS = (
     "   COBRIMENTO; lb = COMPRIMENTO DE ANCORAGEM DE N1.",
     "6. MEDIDAS EM cm.",
 )
+
+# --- DT.5b: variante de furo RETANGULAR (hipótese D-1380) --------------------------------------------------------------
+# Exemplo em verdadeira grandeza: o furo F8 do V5 do escritório (30 × 15, D-416) na mesma viga 20 × 60. Ele passa do
+# limite de 12 × 12 da 13.2.5.1 b) (Emenda 1:2026): o desenho é o arranjo MÍNIMO e a nota 4 manda verificar (21.3),
+# que é o caso comum dos furos retangulares de passagem de dutos. Estribos curtos acima (N3) e abaixo (N4) ao longo do
+# comprimento L, n = ⌊L/15⌋ + 1 (espaçamento L/n < 15 cm; 3 no F8 do V5, 1 no furo circular), como os estribos dos
+# banzos da D-416 (hipótese 2).
+L_RET, HF_RET = 30.0, 15.0           # comprimento e altura do furo retangular (F8 do V5)
+S_MAX_BANZO = 15.0                   # espaçamento máximo dos estribos curtos acima e abaixo do furo (D-416)
+NOME_RET = "DET-REFORCO-FURO-RETANGULAR-VIGA"
+DESCRICAO_RET = ("Desenhado no Estructo (DT.5b, D-1380): reforço de furo horizontal retangular em viga, NBR 6118:2023 "
+                 "13.2.5.1 (Emenda 1:2026) e 21.3")
+
+
+def n_estribos_curtos(comprimento: float) -> int:
+    """Estribos curtos acima (N3) e abaixo (N4) do furo ao longo do comprimento dele: ⌊L/15⌋ + 1 (D-416, hipótese 2)."""
+    return int(comprimento // S_MAX_BANZO) + 1
+
+
+NOTAS_RET = (
+    "NOTAS:",
+    "1. FURO HORIZONTAL, NA DIREÇÃO DA LARGURA DA VIGA, DEIXADO COM CAIXA OU TUBO",
+    "   FIXADO NA FÔRMA ANTES DA CONCRETAGEM. NÃO FURAR VIGA CONCRETADA SEM",
+    "   CONSULTAR O PROJETISTA.",
+    "2. DISPENSA DE VERIFICAÇÃO (NBR 6118:2023, ITEM 13.2.5.1, COM A EMENDA 1:2026)",
+    "   SÓ QUANDO TODAS AS CONDIÇÕES FOREM ATENDIDAS:",
+    "   a) FURO NA ZONA TRACIONADA, A 2h OU MAIS DA FACE DO APOIO;",
+    "   b) L E hf ATÉ 12 cm E ATÉ h/3;",
+    "   c) 2h OU MAIS ENTRE FACES DE FUROS DO MESMO TRAMO;",
+    "   d) COBRIMENTO MANTIDO, SEM CORTAR NENHUMA ARMADURA DA VIGA.",
+    "3. a = DISTÂNCIA DO FURO A CADA FACE DA VIGA: 5 cm OU MAIS E 2c OU MAIS",
+    "   (c = COBRIMENTO DA FACE).",
+    "4. FURO FORA DA NOTA 2 (COMO O DO DESENHO): SÓ COM VERIFICAÇÃO E DETALHE DO",
+    "   PROJETISTA (ITEM 21.3); AS BARRAS E ESTRIBOS DESTE DETALHE SÃO O MÍNIMO.",
+    "5. ARMADURAS DA VIGA CONFORME O DETALHAMENTO DELA (NÃO REPRESENTADAS).",
+    "   N1 O MAIS PRÓXIMO POSSÍVEL DO FURO; N2 JUNTO DO FURO, RESPEITANDO O",
+    "   COBRIMENTO; lb = COMPRIMENTO DE ANCORAGEM DE N1.",
+    "6. N3 E N4 DISTRIBUÍDOS AO LONGO DE L: n = L/15 + 1, ARREDONDADO PARA BAIXO.",
+    "7. L x hf = COMPRIMENTO x ALTURA DO FURO. MEDIDAS EM cm.",
+)
+
+
+@dataclass(frozen=True)
+class Variante:
+    """O que muda entre o furo circular (DT.5) e o retangular (DT.5b): o resto do desenho é o mesmo."""
+    nome: str
+    titulo: str
+    descricao: str
+    notas: tuple
+    retangular: bool
+    comprimento: float               # medida do furo ao longo da viga (Ø ou L)
+    altura: float                    # medida do furo na altura da viga (Ø ou hf)
+    rotulo_comp: str                 # texto da cota do comprimento («Ø» ou «L»)
+    rotulo_alt: str                  # texto da cota da altura no corte («Ø» ou «hf»)
+    furo: str                        # chamada do furo
+
+    @property
+    def x_furo(self) -> float:
+        """Centro do furo: a borda esquerda a 2h da face do apoio (x = 0)."""
+        return 2 * H + self.comprimento / 2
+
+    @property
+    def n_curtos(self) -> int:
+        return n_estribos_curtos(self.comprimento) if self.retangular else 1
+
+    def xs_curtos(self) -> list:
+        """Os N3/N4 na elevação: no meio do furo circular; distribuídos por igual ao longo de L no retangular."""
+        if not self.retangular:
+            return [self.x_furo]
+        x0, n = self.x_furo - self.comprimento / 2, self.n_curtos
+        return [x0 + self.comprimento * (i + 0.5) / n for i in range(n)]
+
+
+CIRCULAR = Variante(NOME, "DET. REFORÇO DE FURO EM VIGA", DESCRICAO, NOTAS, False, D, D, "Ø", "Ø", "FURO Ø")
+RETANGULAR = Variante(NOME_RET, "DET. REFORÇO DE FURO RETANGULAR EM VIGA", DESCRICAO_RET, NOTAS_RET, True, L_RET,
+                      HF_RET, "L", "hf", "FURO L x hf")
+VARIANTES = (CIRCULAR, RETANGULAR)
 
 
 def _quebra(msp, x: float, y0: float, y1: float, camada: str) -> None:
@@ -143,12 +224,12 @@ def _corte_simbolo(msp, x: float, y_ini: float, y_fim: float) -> None:
 _CORTES = ((H + 2.0 * MM, H + 5.0 * MM, True), (-7.5 * MM, -10.5 * MM, False))   # (início, fim, letra em cima)
 
 
-def _barras_cortadas() -> list:
+def _barras_cortadas(v: Variante = CIRCULAR) -> list:
     """As barras N1 no corte, cheias de preto (como as barras em corte dos detalhes de vigas): polígono de 24 lados
     sobre o círculo (pontos em cm do desenho)."""
     from estructo.modelo.elementos import DesenhoPlanta
     saida = []
-    for xc, yc in _centros_n1():
+    for xc, yc in _centros_n1(v):
         pts = [((xc + R_BARRA * math.cos(2 * math.pi * k / 24)) / 100.0,
                 (yc + R_BARRA * math.sin(2 * math.pi * k / 24)) / 100.0) for k in range(24)]
         saida.append(DesenhoPlanta(tipo="Hachura", pontos=pts, padrao_hachura="Sólida", opacidade=1.0,
@@ -156,13 +237,13 @@ def _barras_cortadas() -> list:
     return saida
 
 
-def _centros_n1() -> list:
-    r = D / 2
+def _centros_n1(v: Variante = CIRCULAR) -> list:
+    r = v.altura / 2
     e0, e1 = X_CORTE + C, X_CORTE + B - C
     return [(x, y) for y in (Y_FURO + r + AFAST_BARRA, Y_FURO - r - AFAST_BARRA) for x in (e0 + TOQUE, e1 - TOQUE)]
 
 
-def _letras_do_corte() -> list:
+def _letras_do_corte(v: Variante = CIRCULAR) -> list:
     """A letra do corte junto de cada símbolo, acima do de cima e abaixo do de baixo (pontos em cm do desenho)."""
     from estructo.modelo.elementos import DesenhoPlanta
     from estructo.desenho.fonte_romans import largura_do_texto
@@ -170,19 +251,20 @@ def _letras_do_corte() -> list:
     for _y0, y, cima in _CORTES:
         w = largura_do_texto("A", T_NOME) * MM
         yt = y + 1.5 * MM if cima else y - 1.5 * MM - T_NOME * MM
-        saida.append(DesenhoPlanta(tipo="Texto", pontos=[((X_FURO - w / 2) / 100.0, yt / 100.0)], texto="A",
+        saida.append(DesenhoPlanta(tipo="Texto", pontos=[((v.x_furo - w / 2) / 100.0, yt / 100.0)], texto="A",
                                    altura_texto=T_NOME, estilo="planta"))
     return saida
 
 
-def _croquis(msp, altura: float) -> None:
+def _croquis(msp, altura: float, v: Variante = CIRCULAR) -> None:
     """Croquis dos estribos curtos N3 e N4 abaixo do corte (como os do Manual, fig. 3.12, e do V5): a forma em
     verdadeira grandeza com o gancho no canto de cima à esquerda, «b-2c» em cima, «a-c» ao lado e a chamada à direita
     (texto solto, como nos croquis dos típicos do escritório)."""
     from estructo.desenho.fonte_romans import largura_do_texto
     w = B - 2 * C
     topo = -30.0
-    for i, (nome, lado) in enumerate((("1 N3 ø6.3", "ACIMA"), ("1 N4 ø6.3", "ABAIXO"))):
+    q = "n" if v.retangular else "1"                # n = ⌊L/15⌋ + 1 (nota 6 do retangular)
+    for i, (nome, lado) in enumerate(((f"{q} N3 ø6.3", "ACIMA"), (f"{q} N4 ø6.3", "ABAIXO"))):
         x0 = X_CORTE                               # um embaixo do outro (lado a lado, a importação juntaria
         y0 = topo - altura - i * (altura + 8.0 * MM)  # as palavras de mesma linha de base num texto só)
         topo_i = y0 + altura
@@ -201,7 +283,7 @@ def _croquis(msp, altura: float) -> None:
                L_TEXTO)
 
 
-def desenhar_dxf():
+def desenhar_dxf(v: Variante = CIRCULAR):
     """O detalhe em DXF (cm, 1:25), nas camadas da planta de fôrmas."""
     import ezdxf
     doc = ezdxf.new("R2018")
@@ -217,9 +299,9 @@ def desenhar_dxf():
     msp.add_line((0.0, 0.0), (FIM_VIGA, 0.0), dxfattribs={"layer": L_VIGA})
     msp.add_line((0.0, H), (FIM_VIGA, H), dxfattribs={"layer": L_VIGA})
     _quebra(msp, FIM_VIGA, 0.0, H, L_VIGA)
-    r = D / 2
-    xf0, xf1, yf0, yf1 = X_FURO - r, X_FURO + r, Y_FURO - r, Y_FURO + r
-    _furo(msp, xf0, yf0, xf1, yf1, True)
+    xf0, xf1 = v.x_furo - v.comprimento / 2, v.x_furo + v.comprimento / 2
+    yf0, yf1 = Y_FURO - v.altura / 2, Y_FURO + v.altura / 2
+    _furo(msp, xf0, yf0, xf1, yf1, not v.retangular)
     # N1: barras de reforço acima e abaixo do furo, lb além de cada borda
     ys_n1 = (yf1 + AFAST_BARRA, yf0 - AFAST_BARRA)
     for y in ys_n1:
@@ -229,17 +311,18 @@ def desenhar_dxf():
         msp.add_line((x, C), (x, H - C), dxfattribs={"layer": L_FERRO})
     y_n3 = (ys_n1[0] - TOQUE, H - C)
     y_n4 = (C, ys_n1[1] + TOQUE)
-    for y0, y1 in (y_n3, y_n4):
-        msp.add_line((X_FURO, y0), (X_FURO, y1), dxfattribs={"layer": L_FERRO})
+    for x in v.xs_curtos():
+        for y0, y1 in (y_n3, y_n4):
+            msp.add_line((x, y0), (x, y1), dxfattribs={"layer": L_FERRO})
     # cotas: 2h até a face do apoio (em cima) e a cadeia lb | Ø | lb das barras N1 (embaixo)
     _cota(msp, (0.0, H), (xf0, H), (0.0, 1.0), "2h (MÍN.)", afastamento_mm=13.0)
     xs = (xf0 - LB, xf0, xf1, xf1 + LB)
-    for (a, b), txt in zip(zip(xs, xs[1:]), ("lb", "Ø", "lb")):
+    for (a, b), txt in zip(zip(xs, xs[1:]), ("lb", v.rotulo_comp, "lb")):
         _cota(msp, (a, ys_n1[1]), (b, ys_n1[1]), (0.0, -1.0), txt,
               afastamento_mm=(ys_n1[1] - 0.0) / MM + 4.0, origem_mm=(ys_n1[1] - 0.0) / MM + 1.0)
     # corte A-A pelo meio do furo, olhando para a direita
     for y_ini, y_fim, _cima in _CORTES:
-        _corte_simbolo(msp, X_FURO, y_ini, y_fim)
+        _corte_simbolo(msp, v.x_furo, y_ini, y_fim)
     _texto(msp, "ELEVAÇÃO", (0.0, Y_TOPO + 4.0 * MM), T_NOME, L_TEXTO)
     # --- CORTE A-A --------------------------------------------------------------------------------------------------
     x0, x1 = X_CORTE, X_CORTE + B
@@ -252,44 +335,49 @@ def desenhar_dxf():
     e0, e1 = x0 + C, x1 - C
     for y0, y1 in (y_n3, y_n4):
         msp.add_lwpolyline([(e0, y0), (e1, y0), (e1, y1), (e0, y1)], close=True, dxfattribs={"layer": L_FERRO})
-    for x, y in _centros_n1():
+    for x, y in _centros_n1(v):
         msp.add_circle((x, y), R_BARRA, dxfattribs={"layer": L_FERRO_CORTADO})
     # cotas: a | Ø | a e h à esquerda, b embaixo
     ys = (0.0, yf0, yf1, H)
-    for (a, b), txt in zip(zip(ys, ys[1:]), ("a", "Ø", "a")):
+    for (a, b), txt in zip(zip(ys, ys[1:]), ("a", v.rotulo_alt, "a")):
         _cota(msp, (x0, a), (x0, b), (-1.0, 0.0), txt, afastamento_mm=5.0)
     _cota(msp, (x0, 0.0), (x0, H), (-1.0, 0.0), "h", afastamento_mm=10.0)
     _cota(msp, (x0, 0.0), (x1, 0.0), (0.0, -1.0), "b", afastamento_mm=5.0)
     from estructo.desenho.fonte_romans import largura_do_texto
     w = largura_do_texto("CORTE A-A", T_NOME) * MM
     _texto(msp, "CORTE A-A", ((x0 + x1) / 2 - w / 2, Y_TOPO + 4.0 * MM), T_NOME, L_TEXTO)
-    _croquis(msp, y_n3[1] - y_n3[0])
+    _croquis(msp, y_n3[1] - y_n3[0], v)
     # --- título e notas ---------------------------------------------------------------------------------------------
-    _texto(msp, "DET. REFORÇO DE FURO EM VIGA", (-PILAR, Y_TOPO + 12.0 * MM), T_TITULO, L_TITULO)
+    _texto(msp, v.titulo, (-PILAR, Y_TOPO + 12.0 * MM), T_TITULO, L_TITULO)
     y = -25.0 - 12.0 * MM
-    for linha in NOTAS:
+    for linha in v.notas:
         _texto(msp, linha, (-PILAR, y), T_TEXTO, L_TEXTO)
         y -= 1.7 * T_TEXTO * MM
     return doc
 
 
-def _chamadas() -> list:
+def _chamadas(v: Variante = CIRCULAR) -> list:
     """As chamadas nativas (pontos em cm do desenho; [ponta, *dobras, quebra], como `chamadas_tipicos`)."""
     from estructo.modelo.elementos import DesenhoPlanta
     from estructo.desenho import padrao_tipicos as pt
-    r = D / 2
-    xf0, xf1 = X_FURO - r, X_FURO + r
+    r = v.altura / 2
+    xf0, xf1 = v.x_furo - v.comprimento / 2, v.x_furo + v.comprimento / 2
     y_sup, y_inf = Y_FURO + r + AFAST_BARRA, Y_FURO - r - AFAST_BARRA
     x_n2 = xf1 + AFAST_ESTRIBO
     e1 = X_CORTE + B - C
     lado = FIM_VIGA + 6.0
+    n1 = f"2 N1 ø8 C={v.rotulo_comp}+2lb"
+    if v.retangular:                               # no X, a 1/4 do canto de cima à esquerda
+        ponta_furo = (xf0 + v.comprimento / 4, Y_FURO + r / 2)
+    else:                                          # no círculo, a 135°
+        ponta_furo = (v.x_furo - r * math.sqrt(0.5), Y_FURO + r * math.sqrt(0.5))
     itens = (
         # (texto, ponta, dobras, quebra)
-        ("2 N1 ø8 C=Ø+2lb", (xf1 + LB - 6.0, y_sup), [(lado - 8.0, H + 12.0)], (lado, H + 12.0)),
-        ("2 N1 ø8 C=Ø+2lb", (xf1 + LB - 6.0, y_inf), [(lado - 8.0, -12.0)], (lado, -12.0)),
+        (n1, (xf1 + LB - 6.0, y_sup), [(lado - 8.0, H + 12.0)], (lado, H + 12.0)),
+        (n1, (xf1 + LB - 6.0, y_inf), [(lado - 8.0, -12.0)], (lado, -12.0)),
         ("1+1 N2 ESTRIBO DE SUSPENSÃO\n(IGUAL AO DA VIGA)", (x_n2, H - 12.0),
          [(x_n2 + 25.0, H + 30.0)], (lado, H + 30.0)),
-        ("FURO Ø", (X_FURO - r * math.sqrt(0.5), Y_FURO + r * math.sqrt(0.5)),
+        (v.furo, ponta_furo,
          [(xf0 - 18.0, H + 8.0)], (xf0 - 24.0, H + 8.0)),
         ("N3", (e1, H - 12.0), [], (e1 + 14.0, H - 12.0)),
         ("N4", (e1, 12.0), [], (e1 + 14.0, 12.0)),
@@ -305,19 +393,19 @@ def _chamadas() -> list:
     return saida
 
 
-def detalhe() -> dt.DetalheTipico:
+def detalhe(v: Variante = CIRCULAR) -> dt.DetalheTipico:
     """O detalhe típico pronto para a biblioteca: o DXF lido pela mesma importação dos típicos do escritório
     (`importar_dxf_detalhe.importar(..., padrao_forma=True)`), mais as chamadas nativas, afastadas dos textos."""
     from estructo.desenho import importar_dxf_detalhe as imp
     from estructo.desenho import padrao_tipicos as pt
     from estructo.desenho import tipico_parametrico as tp
     from estructo.desenho.chamadas_tipicos import afastar
-    det, _rel = imp.importar(desenhar_dxf(), NOME, CATEGORIA, escala=ESCALA, unidade="cm", no_canto=False,
+    det, _rel = imp.importar(desenhar_dxf(v), v.nome, CATEGORIA, escala=ESCALA, unidade="cm", no_canto=False,
                              padrao_forma=True, chamadas=False)
     nivel_letra = pt.CAMADAS_FORMA[L_TIT_CORTE]
     nivel_barra = int(L_FERRO_CORTADO)
-    for obj, nivel in [*((c, pt.NIVEL_TEXTO) for c in _chamadas()), *((t, nivel_letra) for t in _letras_do_corte()),
-                       *((b, nivel_barra) for b in _barras_cortadas())]:
+    for obj, nivel in [*((c, pt.NIVEL_TEXTO) for c in _chamadas(v)), *((t, nivel_letra) for t in _letras_do_corte(v)),
+                       *((b, nivel_barra) for b in _barras_cortadas(v))]:
         det.anotacoes.append(obj)
         det.nivel_objetos.append(nivel)
     usados = {n for n, _ in det.niveis}
@@ -326,7 +414,7 @@ def detalhe() -> dt.DetalheTipico:
     ys = [y for p in det.primitivas for _x, y in p.pontos]
     tp.transladar(det, -min(xs), -min(ys))
     afastar(det)
-    det.descricao = DESCRICAO
+    det.descricao = v.descricao
     erros = dt.validar_detalhe(det)
     if erros:
         raise ValueError("; ".join(erros))

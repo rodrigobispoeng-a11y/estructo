@@ -1,4 +1,5 @@
-"""Põe o detalhe típico «Reforço de furo em viga» (DT.5, `estructo.desenho.tipico_furo_viga`) na biblioteca padrão de
+"""Põe os detalhes típicos «Reforço de furo em viga», circular (DT.5) e retangular (DT.5b), de
+`estructo.desenho.tipico_furo_viga`, na biblioteca padrão de
 detalhes típicos do escritório, que fica fora do repositório (decisão do Eng. Rodrigo de 07/12/2026).
 
 Uso: python tools/tipico_furo_viga.py <biblioteca> <saída> [<legenda PADRÃO-PENAS.DXF>]
@@ -18,8 +19,8 @@ from estructo.desenho import detalhes_tipicos as dt  # noqa: E402
 from estructo.desenho import tipico_furo_viga as tf  # noqa: E402
 
 
-def incluir(bib: dt.BibliotecaDetalhes) -> dt.DetalheTipico:
-    novo = tf.detalhe()
+def incluir(bib: dt.BibliotecaDetalhes, variante: tf.Variante = tf.CIRCULAR) -> dt.DetalheTipico:
+    novo = tf.detalhe(variante)
     for i, d in enumerate(bib.detalhes):
         if d.nome == novo.nome and d.categoria == novo.categoria:
             novo.id = d.id
@@ -53,8 +54,8 @@ def compactar(caminho) -> None:
 
 def main(biblioteca: str, saida: str, legenda: str | None = None) -> None:
     bib = dt.abrir(biblioteca)
-    novo = incluir(bib)
-    faltam = {n for n, _ in novo.niveis} - {int(k) for k in bib.camadas}
+    novos = [incluir(bib, v) for v in tf.VARIANTES]
+    faltam = {n for novo in novos for n, _ in novo.niveis} - {int(k) for k in bib.camadas}
     if legenda and faltam:
         import importlib.util
         spec = importlib.util.spec_from_file_location("padronizar_tipicos", Path(__file__).with_name("padronizar_tipicos.py"))
@@ -64,7 +65,8 @@ def main(biblioteca: str, saida: str, legenda: str | None = None) -> None:
     dt.gravar(bib, saida)
     compactar(saida)
     dt.abrir(saida)                                    # confere que a gravada abre
-    print(f"{novo.nome} ({novo.categoria}) na biblioteca: {len(bib.detalhes)} detalhes")
+    nomes = ", ".join(novo.nome for novo in novos)
+    print(f"{nomes} ({novos[0].categoria}) na biblioteca: {len(bib.detalhes)} detalhes")
 
 
 if __name__ == "__main__":

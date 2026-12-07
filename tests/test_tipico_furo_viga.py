@@ -4,6 +4,7 @@ abaixo; padrão dos típicos (DT.1/DT.2): níveis da planta de fôrmas, título 
 sobreposição de texto com linha."""
 from __future__ import annotations
 
+import itertools
 import math
 
 import pytest
@@ -131,3 +132,92 @@ def test_entra_na_biblioteca_e_volta_igual(tmp_path):
     novos = [d for d in lida.detalhes if d.nome == tf.NOME]
     assert len(novos) == 1 and novos[0].id == antigo.id           # o mesmo id: os inseridos continuam ligados
     assert len(novos[0].primitivas) > 50
+
+
+# --- DT.5b: furo retangular (hipótese D-1380) -------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def det_ret():
+    return tf.detalhe(tf.RETANGULAR)
+
+
+def test_estribos_curtos_do_furo_retangular_a_mao():
+    """n = ⌊L/15⌋ + 1 (D-416, hipótese 2), à mão: L = 30 → 2 + 1 = 3 (os 3 N9 e 3 N10 do F8 30 × 15 do V5 do
+    escritório), espaçamento 30/3 = 10 ≤ 15; L = 12 → 0 + 1 = 1; L = 15 → 1 + 1 = 2; L = 44 → 2 + 1 = 3 (44/3 = 14,7)."""
+    assert [tf.n_estribos_curtos(L) for L in (12.0, 15.0, 30.0, 44.0, 45.0)] == [1, 2, 3, 3, 4]
+    for L in (12.0, 15.0, 30.0, 44.0, 45.0, 60.0):
+        assert L / tf.n_estribos_curtos(L) <= tf.S_MAX_BANZO
+    xs = tf.RETANGULAR.xs_curtos()
+    assert xs == pytest.approx([125.0, 135.0, 145.0])         # borda em 2h = 120, L = 30: 120 + 5, 15, 25
+    assert tf.CIRCULAR.xs_curtos() == pytest.approx([tf.X_FURO])
+
+
+def test_furo_retangular_do_desenho_e_as_medidas_da_viga():
+    """Viga 20 × 60, c = 3, furo 30 × 15 (F8 do V5), à mão: hf = 15 ≤ h/3 = 20; a = (60 − 15)/2 = 22,5 ≥ máx(5; 6);
+    borda a 2h = 120 da face do apoio. L = 30 > 12: o furo passa do limite da 13.2.5.1 b) (Emenda 1:2026) e a nota 4
+    manda verificar (21.3)."""
+    v = tf.RETANGULAR
+    assert v.altura <= tf.H / 3
+    a = (tf.H - v.altura) / 2
+    assert a == pytest.approx(22.5) and a >= max(5.0, 2 * tf.C)
+    assert v.x_furo - v.comprimento / 2 == pytest.approx(2 * tf.H)
+    assert v.comprimento > 12.0
+    notas = " ".join(v.notas)
+    assert "12 cm E ATÉ h/3" in notas and "COMO O DO DESENHO" in notas and "21.3" in notas
+
+
+def test_retangular_no_padrao_dos_tipicos(det_ret):
+    assert det_ret.nome == "DET-REFORCO-FURO-RETANGULAR-VIGA" and det_ret.categoria == "Vigas" and det_ret.escala == 25
+    assert dt.validar_detalhe(det_ret) == []
+    assert all(nome == pt.nome_do_nivel(n) for n, nome in det_ret.niveis)
+    textos = [(a, _nivel(det_ret, i)) for i, a in enumerate(det_ret.anotacoes) if a.tipo == "Texto"]
+    titulos = [a for a, n in textos if n == pt.NIVEL_TITULO]
+    assert [a.texto for a in titulos] == ["DET. REFORÇO DE FURO RETANGULAR EM VIGA"]
+    assert titulos[0].altura_texto == pytest.approx(4.0)
+    cotas = [a for a, n in textos if n == pt.CAMADAS_FORMA["COTAS"]]
+    assert sorted(a.texto for a in cotas) == sorted(["2h (MÍN.)", "lb", "L", "lb", "a", "hf", "a", "h", "b",
+                                                     "b-2c", "a-c", "b-2c", "a-c"])
+    chamadas = [a.texto for a in det_ret.anotacoes if a.tipo == "Chamada"]
+    assert chamadas.count("2 N1 ø8 C=L+2lb") == 2 and "FURO L x hf" in chamadas
+    soltos = [a.texto for a, _n in textos]
+    assert "n N3 ø6.3" in soltos and "n N4 ø6.3" in soltos
+
+
+def test_retangular_tem_n_estribos_curtos_na_elevacao(det_ret):
+    """Na elevação, os N3 e N4 são segmentos verticais (nível do ferro) entre o furo e as faces: 3 + 3 para L = 30,
+    nas abscissas 125, 135 e 145 (deslocadas como o detalhe todo)."""
+    ferro = pt.NIVEL_FERRO
+    verticais = [p for i, p in enumerate(det_ret.primitivas)
+                 if det_ret.nivel_objetos[i] == ferro and p.tipo == "Linha"
+                 and abs(p.pontos[0][0] - p.pontos[1][0]) < 1e-9]
+    xs = sorted({round(p.pontos[0][0], 4) for p in verticais})
+    # 2 N2 + 3 posições de N3/N4 na elevação
+    assert len(xs) == 5
+    passo = [round((b - a) * 100, 3) for a, b in itertools.pairwise(xs)]
+    assert passo == pytest.approx([7.0, 10.0, 10.0, 7.0])    # N2 a 2 cm do furo; N3/N4 a 5 cm das bordas e a cada 10
+
+
+def test_retangular_nenhum_texto_sobre_linha(det_ret):
+    test_nenhum_texto_sobre_linha_nem_sobre_outro_texto(det_ret)
+
+
+def test_circular_continua_igual_ao_aprovado(det):
+    """O #1112 (DT.5) foi aprovado pelo Eng. Rodrigo em 07/12/2026: a variante retangular não mexe no circular."""
+    textos = [a.texto for a in det.anotacoes if a.tipo in ("Texto", "Chamada")]
+    assert "DET. REFORÇO DE FURO EM VIGA" in textos and "FURO Ø" in textos and "1 N3 ø6.3" in textos
+    assert textos.count("2 N1 ø8 C=Ø+2lb") == 2 and det.descricao == tf.DESCRICAO
+
+
+def test_biblioteca_recebe_as_duas_variantes(tmp_path):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("tipico_furo_viga_tool2",
+                                                  Path(__file__).resolve().parents[1] / "tools" / "tipico_furo_viga.py")
+    ferramenta = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ferramenta)
+    caminho = tmp_path / ("b" + dt.EXTENSAO)
+    dt.gravar(dt.BibliotecaDetalhes(categorias=["Vigas"], detalhes=[]), caminho)
+    ferramenta.main(str(caminho), str(caminho))
+    ferramenta.main(str(caminho), str(caminho))                  # de novo: troca, não duplica
+    nomes = [d.nome for d in dt.abrir(caminho).detalhes]
+    assert nomes == [tf.NOME, tf.RETANGULAR.nome]

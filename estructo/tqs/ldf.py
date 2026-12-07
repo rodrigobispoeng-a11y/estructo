@@ -38,7 +38,10 @@ _TOKEN = re.compile(r"'[^']*'|\S+")
 _APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)"
                          # T.4g: «B» = ponta livre do balanço no LDF da V26 (EST-ENC-T: «10B … 11 B»), lido como «N»
                          # T.1b: «PF b0 b1 b h ang» pilar fictício (5 números) e «DFS x» por nó (viga do patamar)
-                         rf"((?:\s+{NUMERO}){{5}}(?=\s|$))?(?:\s+DFS\s+({NUMERO})(?=\s|$))?")
+                         rf"((?:\s+{NUMERO}){{5}}(?=\s|$))?(?:\s+DFS\s+({NUMERO})(?=\s|$))?"
+                         # VI.10d3b (OBRA-4, D-1264): «ARE ENG 0.50» / «ARD ENG 0.50» depois do apoio: vinculação da
+                         # viga à esquerda/direita do nó (engaste parcial 0,50 no TQS); lida e guardada, não modelada
+                         rf"(?:\s+(AR[ED])\s+([A-Z]{{3}})(?:\s+({NUMERO}))?(?=\s|$))?")
 _INTEIRO = re.compile(r"^\d+$")
 _NUM = re.compile(rf"^{NUMERO}$")
 
@@ -51,6 +54,8 @@ class ApoioViga:
     ref: str           # pilar ("P1") ou viga ("V7"); "" sem apoio
     dfs: float | None = None                 # m, T.1b: desnível do topo da viga no nó (positivo para baixo)
     ficticio: tuple[float, ...] = ()         # T.1b: os 5 números do PF (cm, como no LDF)
+    # VI.10d3b (D-1264): vinculação do TQS no nó, («ARE»|«ARD», «ENG»|…, fator ou None); vazio = a do critério
+    vinculo: tuple = ()
 
 
 @dataclass
@@ -415,7 +420,9 @@ class _Leitor:
                 raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
             apoios.append(ApoioViga(self.no(n, int(m.group(1))), tipo, ref,
                                     dfs=float(m.group(4)) * CM if m.group(4) else None,
-                                    ficticio=tuple(float(x) for x in m.group(3).split()) if m.group(3) else ()))
+                                    ficticio=tuple(float(x) for x in m.group(3).split()) if m.group(3) else (),
+                                    vinculo=(m.group(5), m.group(6), float(m.group(7)) if m.group(7) else None)
+                                    if m.group(5) else ()))
         if _APOIO_VIGA.sub("", texto).strip() or len(apoios) < 2:
             raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
         self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic)), self.p.vigas)

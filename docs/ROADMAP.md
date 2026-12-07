@@ -3076,6 +3076,10 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
       deixa erro) fica de fora sozinha, com o aviso S3-GRELHA-FORA na planta e em pilares, sapatas e estabilidade; antes
       uma grelha recusada tirava as lajes de TODAS (OBRA-4: ΣFZ 39 % do TQS). Cálculo isolado do muro continua estrito
       (D-1262).
+    - [x] VI.10d3b Grelhas recusadas da OBRA-4, G1 e G2: ponta de viga dentro de um pilar não apoia no pilar
+      justaposto (D-1263); «ARE/ARD ENG f» no eixo da viga do LDF (D-1264). ΣFZ 96 % do TQS.
+    - [ ] VI.10d3c ROOFTOP/RESERVA: lance girado 90° (P20), inserção diferente por planta (P12 × V609) e falso
+      «resíduo alto» no ruído de arredondamento (06-TIPO, 2 repetições).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

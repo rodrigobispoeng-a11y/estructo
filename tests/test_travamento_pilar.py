@@ -83,12 +83,16 @@ def test_esforcos_do_lance_continuo():
     assert sorted((x.lance, x.estacao, x.cota) for x in out if x.lance == sup.id) == [
         (sup.id, "base", 0.0), (sup.id, "topo", 3.0)]
     cont = {x.estacao: x for x in out if x.lance == cob.id}
-    assert set(cont) == {"base", "topo", "intermediaria"} and not any(x.lance == hall.id for x in out)
-    # base do lance de baixo (3,00, Mx 12), topo do de cima (6,25, Mx 8); no nível solto, o maior momento dos dois
-    # lados (4 > 3: o topo do lance do Hall)
+    assert set(cont) == {"base", "topo"} and not any(x.lance == hall.id for x in out)
+    # base do lance de baixo (3,00, Mx 12), topo do de cima (6,25, Mx 8); o nível solto não tem carga transversal: as
+    # estações dele saem (o momento de 1ª ordem é a reta entre base e topo)
     assert (cont["base"].cota, cont["base"].Mx) == (3.0, 12.0)
     assert (cont["topo"].cota, cont["topo"].Mx) == (6.25, 8.0)
-    assert (cont["intermediaria"].cota, cont["intermediaria"].Mx) == (5.25, 4.0)
+    assert len([x for x in out if x.lance == cob.id]) == 2
+    # intermediária que o lance já tinha (nível auxiliar no lance do Hall) continua; com duas, a de maior momento
+    es_i = es + [_esf(p, hall.id, "intermediaria", 4.0, 9.0), _esf(p, cob.id, "intermediaria", 5.8, 2.0)]
+    meio = [x for x in unir_lances_sem_travamento(None, e, es_i) if x.lance == cob.id and x.estacao == "intermediaria"]
+    assert [(x.cota, x.Mx) for x in meio] == [(4.0, 9.0)]
     # nada a juntar: a lista volta igual
     e2, p2, _ = _edificio(viga_no_hall=True)
     es2 = [_esf(p2, x.lance, x.estacao, x.cota, x.Mx) for x in es]

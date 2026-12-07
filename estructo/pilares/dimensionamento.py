@@ -358,12 +358,13 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
 def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) -> list[EsforcoPilar]:
     """EO.5 (Eng. Rodrigo, 07/12/2026, D-1360): os esforços dos lances que atravessam um nível sem viga nem laje
     (`modelo.travamento_pilar`) passam a ser de um lance só, o de cima do grupo (D-590). No lance contínuo: a base é a
-    do lance de baixo, o topo é o do lance de cima e o nível sem travamento vira a estação intermediária (o momento de
-    1ª ordem num ponto do vão, `secoes_lance`); com isso o comprimento do lance, e o ℓe = β·ℓ da 15.6, vão de um
+    do lance de baixo e o topo é o do lance de cima; com isso o comprimento do lance, e o ℓe = β·ℓ da 15.6, vão de um
     nível travado ao outro (Superior → Cobertura da OBRA-3: 2,25 + 1,00 = 3,25 m).
-    Uma só estação intermediária por combinação (o motor do lance aceita uma): entre as candidatas (as dos dois lados
-    do nível solto e as intermediárias que os lances já tinham), a de maior momento resultante, CONSERVADOR (D-1361).
-    Sem nenhum grupo, a lista volta igual."""
+    O nível sem travamento não recebe carga transversal (nenhuma viga nem laje chega nele; o peso próprio é axial): o
+    momento de 1ª ordem é linear entre a base e o topo e as estações dos dois lados do nível não entram (se entrassem, o
+    ruído numérico do pórtico em relação à reta ligaria a «carga no vão», αb = 1 da 15.8.2, sem carga nenhuma).
+    Intermediárias que os lances já tinham (rebaixo, nível auxiliar) continuam; o motor aceita uma por combinação: a de
+    maior momento resultante, CONSERVADOR (D-1361). Sem nenhum grupo, a lista volta igual."""
     from estructo.modelo import travamento_pilar as tp
     pilares = {p.id: p for p in edificio.pilares}
     mapas = {}
@@ -387,7 +388,7 @@ def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) 
     for (pid, alvo, _c, _el), es in grupos.items():
         base = min((e for e in es if e.estacao == "base"), key=lambda e: e.cota)
         topo = max((e for e in es if e.estacao == "topo"), key=lambda e: e.cota)
-        meio = [e for e in es if e is not base and e is not topo]
+        meio = [e for e in es if e.estacao == "intermediaria"]
         saida += [replace(base, lance=alvo), replace(topo, lance=alvo)]
         if meio:
             m = max(meio, key=lambda e: (math.hypot(e.Mx, e.My), e.N))

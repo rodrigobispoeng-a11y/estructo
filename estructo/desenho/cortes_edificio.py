@@ -152,7 +152,7 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
         if k not in vistos or r.d < vistos[k].d:
             vistos[k] = r
     g.vistos = _juntar_lances(list(vistos.values()))
-    g.cortados = _juntar_em_u(g.cortados)
+    g.cortados = _recortar_lajes(_juntar_em_u(g.cortados))
     vistos_niveis = set()
     for inst in sorted(edificio.instancias(), key=lambda i: i.cota):
         k = round(inst.cota, 3)
@@ -180,6 +180,21 @@ def _juntar_lances(rets: list) -> list:
                 saida.append(atual)
                 atual = r
         saida.append(atual)
+    return saida
+
+
+def _recortar_lajes(rets: list) -> list:
+    """A laje (e o enchimento) cortada para na face da viga ou do pilar cortado, como no TQS (folha 031): o trecho da
+    laje que cai dentro da seção da viga sai, e a viga fica inteira, sem as linhas da laje atravessando."""
+    duros = [r for r in rets if r.tipo not in ("Laje", "Enchimento")]
+    saida = [r for r in rets if r.tipo not in ("Laje", "Enchimento")]
+    for r in rets:
+        if r.tipo not in ("Laje", "Enchimento"):
+            continue
+        buracos = [(v.u0, v.u1) for v in duros if v.z0 < r.z1 - 1e-6 and r.z0 + 1e-6 < v.z1
+                   and v.u0 < r.u1 and r.u0 < v.u1]
+        for u0, u1 in _menos(r.u0, r.u1, buracos):
+            saida.append(Retangulo(r.elemento_id, r.tipo, u0, u1, r.z0, r.z1, r.d, r.topos))
     return saida
 
 
@@ -227,11 +242,15 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
     """Os segmentos (u0, z0, u1, z1, em m) das arestas dos retângulos vistos que o observador enxerga: cada aresta
     menos o que fica DENTRO (interior aberto) de um retângulo cortado ou de um visto mais próximo do plano. Aresta que
     coincide com o contorno de quem tapa continua visível (o contorno é de quem está na frente também)."""
-    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0) for r in g.cortados] + [(r.u0, r.z0, r.u1, r.z1, r.d) for r in g.vistos]
+    moles = ("Laje", "Enchimento")
+    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0, r.tipo) for r in g.cortados] + [
+        (r.u0, r.z0, r.u1, r.z1, r.d, r.tipo) for r in g.vistos]
     saida = []
     tol = 1e-6
     for r in g.vistos:
-        frente = [t for t in tapam if t[4] < r.d - EPS_D or (t[4] < 0 and r.d >= 0)]
+        # na mesma profundidade, a viga e o pilar vistos tapam a laje vista (a laje não entra na viga, 07/12 18h52)
+        frente = [t for t in tapam if t[4] < r.d - EPS_D or (t[4] < 0 and r.d >= 0)
+                  or (r.tipo in moles and t[5] not in moles and t[4] <= r.d + 0.05)]
         frente = [t for t in frente if t[0] < r.u1 + tol and r.u0 - tol < t[2] and t[1] < r.z1 + tol
                   and r.z0 - tol < t[3]]
         for horizontal, fixo, a0, a1 in ((True, r.z0, r.u0, r.u1), (True, r.z1, r.u0, r.u1),

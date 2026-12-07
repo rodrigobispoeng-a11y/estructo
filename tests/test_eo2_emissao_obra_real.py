@@ -339,3 +339,22 @@ def test_corte_nome_do_pilar_em_cada_lance():
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
     ys = sorted(round(t.dxf.align_point[1]) for t in dxf.modelspace().query("TEXT") if t.dxf.text == "P6")
     assert ys == [2350, 5350]
+
+
+def test_laje_cortada_para_na_face_da_viga():
+    """Folha 031: a laje para na face da viga cortada. Laje u 0–5, viga u 2–2,2 (z 2,6–3,1, laje 3,0–3,1): a laje
+    fica em 0–2 e 2,2–5; a viga inteira."""
+    from estructo.desenho import cortes_edificio as ce
+    r = ce._recortar_lajes([ce.Retangulo("l", "Laje", 0, 5, 3.0, 3.1), ce.Retangulo("v", "Viga", 2, 2.2, 2.6, 3.1)])
+    assert sorted((x.tipo, x.u0, x.u1) for x in r) == [("Laje", 0, 2), ("Laje", 2.2, 5), ("Viga", 2, 2.2)]
+
+
+def test_laje_vista_nao_entra_na_viga_vista():
+    """Laje vista (u 0–5, z 3,0–3,1, a 2 m) e viga vista na mesma profundidade (u 2–2,2, z 2,6–3,1): a linha de baixo
+    da laje (z 3,0) não atravessa a viga."""
+    from estructo.desenho import cortes_edificio as ce
+    g = ce.GeometriaCorte(5.0, vistos=[ce.Retangulo("l", "Laje", 0, 5, 3.0, 3.1, 2.0),
+                                       ce.Retangulo("v", "Viga", 2, 2.2, 2.6, 3.1, 2.0)])
+    segs = ce.linhas_visiveis(g)
+    assert (0.0, 3.0, 2.0, 3.0) in segs and (2.2, 3.0, 5.0, 3.0) in segs
+    assert not any(s[1] == s[3] == 3.0 and s[0] < 2.1 < s[2] for s in segs)

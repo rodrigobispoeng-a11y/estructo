@@ -2880,6 +2880,10 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
             for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
                 td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
+            tipicos = td.documentos_parede_sobre_laje(pav)
+            if tipicos:
+                pos_t.append(tipicos[0])
+                neg_t.append(tipicos[1])
             do_pav = pos_t + negativas + neg_t
             for k, d in enumerate(pos_t):
                 td.marcar_folha(d, td.POSITIVA, k)

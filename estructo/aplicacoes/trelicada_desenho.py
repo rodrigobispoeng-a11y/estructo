@@ -786,6 +786,29 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     return pos, neg
 
 
+# EO.4 (folhas 027 e 028 da entrega real): o detalhe típico «Detalhe de parede sobre laje» (vigotas justapostas sob
+# a alvenaria) nas duas folhas, da biblioteca do escritório (DT.1, fora do repositório)
+TIPICO_PAREDE_SOBRE_LAJE = "LAJ-VIGOTA-JUSTAPOSTA"
+
+
+def documentos_parede_sobre_laje(pavimento, biblioteca=None) -> list:
+    """Dois documentos (um por folha) com o detalhe típico da biblioteca do escritório, ou [] quando ele não está lá."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import tipico_parametrico as tp
+    modelo = dt.procurar(biblioteca if biblioteca is not None else dt.biblioteca_do_escritorio(),
+                         TIPICO_PAREDE_SOBRE_LAJE)
+    if modelo is None:
+        return []
+    saida = []
+    for folha in (POSITIVA, NEGATIVA):
+        doc = tp.preencher(modelo, {}, None, nome=f"{pavimento.nome} - Detalhe de parede sobre laje ({folha})")
+        doc.tipo = TIPO_TABELA
+        doc.aplicacao = {"tipo": ld.TIPO, "formato": "tipico", "modelo": modelo.id, "lajes": [],
+                         "objetos": [o.id for o in doc.objetos]}
+        saida.append(doc)
+    return saida
+
+
 # níveis da planta positiva das maciças que entram na planta de montagem (EO.4): tudo menos a fôrma, os títulos dela e
 # o título da planta, que a montagem já desenha
 NIVEIS_FORA_DA_JUNCAO = (ld.N_FORMA, ld.N_PILAR, ld.N_ROTULO, ld.N_TITULO, ld.N_ESCALA, N_ENCHIMENTO)

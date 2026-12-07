@@ -11,6 +11,8 @@ Referência de desenho (não é cálculo; o oráculo é a disposição das folha
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from estructo.aplicacoes import laje_desenho as ld
@@ -149,3 +151,31 @@ def test_assunto_do_carimbo_em_tres_linhas():
 def _papel(f, c):
     from estructo.desenho import folha as fl
     return fl.papel_da_folha(f, c)
+
+
+def _biblioteca_com_parede():
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    d = dt.DetalheTipico(nome=td.TIPICO_PAREDE_SOBRE_LAJE, categoria="Lajes",
+                         primitivas=[Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)])])
+    return dt.BibliotecaDetalhes(detalhes=[d])
+
+
+def test_detalhe_de_parede_sobre_laje_nas_duas_folhas(tmp_path):
+    """Folhas 027 e 028 da entrega real: o «Detalhe de parede sobre laje» (LAJ-VIGOTA-JUSTAPOSTA da biblioteca do
+    escritório) nas duas; sem a biblioteca, nenhum (e nenhum erro)."""
+    from estructo.desenho import detalhes_tipicos as dt
+    assert td.documentos_parede_sobre_laje(SimpleNamespace(nome="Tipo"), dt.BibliotecaDetalhes()) == []
+    caminho = tmp_path / ("detalhes-tipicos" + dt.EXTENSAO)
+    dt.gravar(_biblioteca_com_parede(), caminho)
+    dt.definir_biblioteca_do_escritorio(caminho)
+    try:
+        proj, ed, tipo = _trelicada_e_macica()
+        docs, _avisos = ld.documentos(proj, ed)
+    finally:
+        dt.definir_biblioteca_do_escritorio(None)
+    tipicos = [d for d in docs if d.aplicacao.get("formato") == "tipico"]
+    assert [(d.aplicacao[td.FOLHA_LAJES], d.tipo) for d in tipicos] == [("positiva", "armadura_laje"),
+                                                                        ("negativa", "armadura_laje")]
+    assert docs.index(tipicos[0]) == 3 and docs[-1] is tipicos[1]
+    assert tipicos[0].id != tipicos[1].id and all(d.objetos for d in tipicos)

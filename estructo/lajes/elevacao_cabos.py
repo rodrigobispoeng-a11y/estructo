@@ -201,6 +201,7 @@ class AncoragemNoCorte:
     cordoalhas: int            # placas do feixe (uma por cordoalha)
     quantidade: int            # pontas de cabo iguais (o «Det. Fretagem» vale para todas)
     faixa: float = 100.0       # cm, distância entre os cabos vizinhos na RPU (o prisma horizontal do feixe)
+    separacao: float = 8.0     # cm, entre eixos das placas (critério «lajes_prot_separacao_ancoragens», LP.10b)
 
     @property
     def placas(self) -> int:
@@ -219,6 +220,7 @@ def ancoragens_para_corte(edificio, pavimento) -> list[AncoragemNoCorte]:
     RPU com esse feixe (a largura da RPU ÷ os cabos; avulso: 1 m), a favor da segurança no fendilhamento (o prisma
     maior dá a tração maior). Ativa antes da passiva, depois pela espessura, pela altura e pelas cordoalhas. A
     intermediária não tem detalhe (é a caixa no meio do cabo)."""
+    from estructo.lajes import cabos_planta as cp
     rpus = {r.id: r for r in getattr(pavimento, "rpus", []) or []}
     por_rpu: dict[str, list] = {}
     for c in getattr(pavimento, "cabos_laje", []) or []:
@@ -241,9 +243,10 @@ def ancoragens_para_corte(edificio, pavimento) -> list[AncoragemNoCorte]:
                 if h is None:
                     continue
                 a = perfil[0][1] if ponta == "inicio" else perfil[-1][1]
-                q = casos.setdefault((tipo, round(h, 1), round(a, 1), max(1, int(c.cordoalhas))), [0, 0.0])
+                sep = round(100.0 * cp.separacao_do_cabo(c), 1)
+                q = casos.setdefault((tipo, round(h, 1), round(a, 1), max(1, int(c.cordoalhas)), sep), [0, 0.0])
                 q[0] += 1
                 q[1] = max(q[1], faixa)
     ordem = {"Ativa": 0, "Passiva": 1}
-    return [AncoragemNoCorte(t, h, a, n, q, f) for (t, h, a, n), (q, f) in
+    return [AncoragemNoCorte(t, h, a, n, q, f, sep) for (t, h, a, n, sep), (q, f) in
             sorted(casos.items(), key=lambda kv: (ordem[kv[0][0]], kv[0][1:]))]

@@ -593,6 +593,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
           ("bitola_passiva", "bitola da passiva na abertura de fissuras (mm)", 10.0, 5.0, 25.0,
            "17.3.3.2; padrão do TQS (ELU › Armadura passiva)"),
           ("fyk_passiva", "fyk da passiva (MPa)", 500.0, 250.0, 600.0, "8.3.6; aço da passiva"),
+          # LP.10b: cordoalhas junto das ancoragens, em planta, no corte e no 3D (Eng. Rodrigo, 07/12/2026)
+          ("separacao_ancoragens", "distância entre eixos das ancoragens (placas) do feixe (cm)", 8.0, 4.0, 30.0,
+           "regra do Eng. Rodrigo (07/12/2026): 8 cm; separação das cordoalhas abertas em planta (D-1274)"),
+          ("desvio_cordoalhas", "comprimento do desvio da cordoalha ÷ o seu afastamento do eixo (n·D)", 12.0, 4.0,
+           30.0, "regra do Eng. Rodrigo (07/12/2026): 12D, depois do trecho reto da ancoragem (D-1274)"),
           # LP.5b: desvio dos cabos em planta
           ("folga_furo", "folga do cabo à face de furos e aberturas no desvio (cm)", 7.5, 7.5, 50.0,
            "20.3.2.4 (cobrimento mínimo de 7,5 cm à face de aberturas)"),
@@ -693,7 +698,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
-        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao")},
+        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

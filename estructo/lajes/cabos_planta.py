@@ -111,9 +111,21 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
             g.avisos.append(f"{rpu.nome}: o nome não tem número; os cabos ficam com o número 0 (use «Renumerar»)")
         g.cabos.extend(cabos)
         g.por_rpu[rpu.id] = len(cabos)
+    for cabo in g.cabos:
+        aplicar_desenho_das_ancoragens(cabo, central)
     if g.cabos and str(central.get("desviar_ao_gerar", "Não")) == "Sim":
         g.avisos.extend(aplicar_desvio(g.cabos, edificio, pavimento, central))
     return g
+
+
+def aplicar_desenho_das_ancoragens(cabo, central: dict) -> None:
+    """Grava no cabo os critérios do desenho das cordoalhas junto das ancoragens (LP.10b, cm → m): separação das
+    placas, trecho reto na ativa e na passiva e a razão do desvio (12D). Critério ausente: o padrão do cabo."""
+    for campo, chave, escala in (("separacao_ancoragens", "separacao_ancoragens", 0.01),
+                                 ("reto_ativa", "reto_ativa", 0.01), ("reto_passiva", "reto_passiva", 0.01),
+                                 ("desvio_cordoalhas", "desvio_cordoalhas", 1.0)):
+        if central.get(chave) is not None:
+            setattr(cabo, campo, float(central[chave]) * escala)
 
 
 def aplicar_desvio(cabos: list, edificio, pavimento, central: dict) -> list[str]:
@@ -138,15 +150,19 @@ def desvio_dos_cabos(cabos: list, edificio, pavimento, central: dict):
 
 
 # --- desenho do cabo em planta ---------------------------------------------------------------------------------------
-# Medido nas capturas 30 e 34 do EAGLPRO (EST-LAJE-PROT, cabos de 2 cordoalhas Ø12,7, espaçamento 23,9 cm como escala;
-# HIPÓTESE D-1232, a conferir com o TQS): perto de cada ancoragem o feixe se abre nas cordoalhas, paralelas a 8 cm umas
-# das outras, até 65 cm para dentro da ponta, e volta à linha do eixo em 50 cm. Na ativa, as cordoalhas passam da ponta
-# do cabo até a placa, 36 cm para fora (o trecho para o macaco), e cada uma tem a cunha: triângulo com o vértice 23 cm
-# além da placa e a base de ±4 cm na placa; o eixo começa na ponta. Na passiva, a placa fica na ponta e o eixo só começa
-# onde as cordoalhas se juntam. As cordoalhas abertas são tracejadas.
-SEPARACAO_CORDOALHAS = 0.08     # m
-TRECHO_ABERTO = 0.65            # m, da ponta para dentro
-TRANSICAO = 0.50                # m, cordoalhas voltando ao eixo
+# Desenho do EAGLPRO (capturas 30 e 34, EST-LAJE-PROT, LP.5a, D-1232) com as regras do Eng. Rodrigo de 07/12/2026
+# (LP.10b, D-1274): perto de cada ancoragem o feixe se abre nas cordoalhas, paralelas a `separacao_ancoragens` (8 cm,
+# critério) umas das outras, a distância real entre as placas; ficam RETAS por `reto_ativa`/`reto_passiva` (50 cm,
+# critérios do Detalhamento) da ponta para dentro e só então desviam em planta até o eixo do feixe, cada uma num
+# comprimento de `desvio_cordoalhas` × D (12D), D = o seu afastamento do eixo (o cateto oposto do desvio visto como a
+# hipotenusa de um triângulo retângulo). Na ativa, as cordoalhas passam da ponta do cabo até a placa, 36 cm para fora (o
+# trecho para o macaco), e cada uma tem a cunha: triângulo com o vértice 23 cm além da placa e a base de ±4 cm na
+# placa; o eixo começa na ponta. Na passiva, a placa fica na ponta e o eixo começa no fim do trecho reto. As
+# cordoalhas abertas são tracejadas.
+SEPARACAO_CORDOALHAS = 0.08     # m, padrão (o cabo guarda a do critério)
+TRECHO_RETO = 0.50              # m, padrão do trecho reto da ponta para dentro (o cabo guarda o do critério)
+DESVIO_CORDOALHAS = 12.0        # padrão do comprimento do desvio ÷ afastamento lateral (12D)
+FRACAO_MAXIMA_PONTA = 0.4       # cabo curto: reto + desvio de cada ponta encolhem até caber em 40 % do cabo
 PONTA_ATIVA = 0.36              # m, da ponta do cabo à placa da ativa
 CONE = 0.23                     # m, da placa ao vértice da cunha
 MEIA_BASE_CONE = 0.04           # m
@@ -158,20 +174,52 @@ MAX_CORDOALHAS_ABERTAS = 4
 FOLGA_ROTULO = 0.12             # m, do vértice da cunha ao texto «nC», para fora
 
 
+def separacao_do_cabo(cabo) -> float:
+    """Distância (m) entre eixos das cordoalhas abertas e das placas do cabo (critério gravado; senão 8 cm)."""
+    return float(getattr(cabo, "separacao_ancoragens", SEPARACAO_CORDOALHAS) or SEPARACAO_CORDOALHAS)
+
+
+def afastamentos_das_cordoalhas(cabo) -> list[float]:
+    """Afastamento lateral (m, + à esquerda de quem anda no sentido do cabo) de cada cordoalha aberta; [0] com uma
+    cordoalha ou mais de 4 (o feixe não se abre)."""
+    nc = max(1, int(cabo.cordoalhas))
+    if nc > MAX_CORDOALHAS_ABERTAS:
+        nc = 1
+    sep = separacao_do_cabo(cabo)
+    return [(i - (nc - 1) / 2.0) * sep for i in range(nc)]
+
+
+def trecho_reto(cabo, ponta: str) -> float:
+    """Trecho reto (m) das cordoalhas da ponta para dentro, pelo tipo de ancoragem da ponta."""
+    tipo = cabo.ancoragem_inicio if ponta == "inicio" else cabo.ancoragem_fim
+    campo = "reto_ativa" if tipo == "Ativa" else "reto_passiva"
+    return max(float(getattr(cabo, campo, TRECHO_RETO)), 0.0)
+
+
+def abertura_da_ponta(cabo, ponta: str, total: float, desvio_maximo: float) -> tuple[float, float]:
+    """(trecho reto, fator de encolhimento k) da ponta: k = 1, salvo no cabo curto, em que o reto e o maior desvio
+    (`desvio_maximo`, m) encolhem juntos para caber em 40 % do cabo."""
+    reto = trecho_reto(cabo, ponta)
+    soma = reto + desvio_maximo
+    k = min(1.0, FRACAO_MAXIMA_PONTA * total / soma) if soma > 0 else 1.0
+    return reto * k, k
+
+
+def razao_do_desvio(cabo) -> float:
+    return max(float(getattr(cabo, "desvio_cordoalhas", DESVIO_CORDOALHAS) or 0.0), 0.0)
+
+
 def linhas_do_cabo(cabo) -> list[list[tuple[float, float]]]:
-    """As polilinhas (m) do cabo em planta como o EAGLPRO: eixo, cordoalhas abertas nas pontas, placas e cunhas da
-    ativa. Cabo curto: os trechos de abertura e transição encolhem para caber (no máximo 40 % do cabo por ponta)."""
+    """As polilinhas (m) do cabo em planta como o EAGLPRO: eixo, cordoalhas abertas nas pontas (retas e depois o
+    desvio de 12D da de fora, todas fechando no mesmo ponto), placas e cunhas da ativa."""
     import math
     pts = [tuple(p) for p in cabo.pontos]
     if len(pts) < 2:
         return []
     total = pl.comprimento_do_cabo(cabo)
-    k = min(1.0, 0.4 * total / (TRECHO_ABERTO + TRANSICAO))
-    aberto, trans = TRECHO_ABERTO * k, TRANSICAO * k
-    nc = max(1, int(cabo.cordoalhas))
-    if nc > MAX_CORDOALHAS_ABERTAS:
-        nc = 1                               # uma flecha só, com «nC» (`rotulos_do_cabo`)
-    desv = [(i - (nc - 1) / 2.0) * SEPARACAO_CORDOALHAS for i in range(nc)]
+    desv = afastamentos_das_cordoalhas(cabo)
+    razao = razao_do_desvio(cabo)
+    desvio_max = razao * max(abs(t) for t in desv)
 
     def no(ponta: str, s: float, t: float):
         """Ponto a `s` (m) da ponta para dentro (negativo = para fora) e `t` para a esquerda de quem olha para dentro."""
@@ -182,26 +230,32 @@ def linhas_do_cabo(cabo) -> list[list[tuple[float, float]]]:
 
     linhas = []
     ativa = {"inicio": cabo.ancoragem_inicio == "Ativa", "fim": cabo.ancoragem_fim == "Ativa"}
-    aberta = nc > 1
-    # eixo: da ponta ativa (ou de onde as cordoalhas se juntam, na passiva) até o outro lado
-    s0 = 0.0 if ativa["inicio"] or not aberta else aberto
-    s1 = 0.0 if ativa["fim"] or not aberta else aberto
+    aberta = len(desv) > 1
+    abertura = {p: abertura_da_ponta(cabo, p, total, desvio_max) for p in ("inicio", "fim")}
+    # eixo: da ponta ativa (ou do fim do trecho reto, na passiva) até o outro lado
+    s0 = 0.0 if ativa["inicio"] or not aberta else abertura["inicio"][0]
+    s1 = 0.0 if ativa["fim"] or not aberta else abertura["fim"][0]
     eixo = pl.polilinha_deslocada(pts, 0.0)
     if s0 > 0 or s1 > 0:
         eixo = _aparar(eixo, s0, s1)
     linhas.append(eixo)
     for ponta in ("inicio", "fim"):
+        reto, k = abertura[ponta]
         inicio_cord = -PONTA_ATIVA - CONE if ativa[ponta] else 0.0
         for t in desv:
-            if aberta:                       # trecho paralelo tracejado, como o EAGLPRO, e a volta ao eixo
-                s = inicio_cord
-                while s < aberto - 1e-9:
-                    linhas.append([no(ponta, s, t), no(ponta, min(s + TRACO, aberto), t)])
-                    s += TRACO + VAZIO
-                linhas.append([no(ponta, aberto, t), no(ponta, aberto + trans, 0.0)])
+            if aberta:                       # trecho reto tracejado, como o EAGLPRO, e o desvio de 12D até o eixo
+                # traços de até TRACO, com traço nas duas pontas (na placa e onde o desvio começa)
+                comp = reto - inicio_cord
+                m = max(1, math.ceil((comp + VAZIO) / (TRACO + VAZIO) - 1e-9))
+                traco = (comp - (m - 1) * VAZIO) / m
+                for j in range(m):
+                    s = inicio_cord + j * (traco + VAZIO)
+                    linhas.append([no(ponta, s, t), no(ponta, s + traco, t)])
+                if abs(t) > 1e-12:           # todas fecham no mesmo ponto: 12D da cordoalha de fora
+                    linhas.append([no(ponta, reto, t), no(ponta, reto + desvio_max * k, 0.0)])
             elif ativa[ponta]:
                 linhas.append([no(ponta, inicio_cord, 0.0), no(ponta, 0.0, 0.0)])
-        meia = (max(desv) if desv else 0.0) + (MEIA_BASE_CONE if ativa[ponta] else FOLGA_PLACA)
+        meia = max(desv) + (MEIA_BASE_CONE if ativa[ponta] else FOLGA_PLACA)
         s_placa = -PONTA_ATIVA if ativa[ponta] else 0.0
         linhas.append([no(ponta, s_placa, -meia), no(ponta, s_placa, meia)])
         if ativa[ponta]:
@@ -266,7 +320,7 @@ def linhas_das_intermediarias(cabo) -> list[list[tuple[float, float]]]:
     nc = max(1, int(cabo.cordoalhas))
     if nc > MAX_CORDOALHAS_ABERTAS:
         nc = 1
-    meia = (nc - 1) / 2.0 * SEPARACAO_CORDOALHAS + FOLGA_INTERMEDIARIA
+    meia = (nc - 1) / 2.0 * separacao_do_cabo(cabo) + FOLGA_INTERMEDIARIA
     saida = []
     for s in cabo.intermediarias:
         a = ec.ponto_em(pts, s - COMPRIMENTO_INTERMEDIARIA / 2.0)

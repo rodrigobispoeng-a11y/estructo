@@ -811,9 +811,12 @@ class ArmacaoViga:
         return self.marcas[id(peca)]
 
     def aco_de(self, peca) -> str:
-        """Aço da peça: o da posição dela (`acos`, T.5N2d) ou o da armação (o dos estribos para estribo)."""
+        """Aço da peça: o da posição dela (`acos`, T.5N2d) ou o da armação (o dos estribos para estribo), trocado pelo
+        aço que tem a bitola da peça quando ele não a tem (NBR 7480: ø6,3 só em CA-50, ø5 só em CA-60). Os estribos
+        de uma viga podem ter bitolas diferentes por vão e o aço dos estribos é um só (OBRA-2 V104: ø5 e ø6,3)."""
         proprio = (getattr(self, "acos", None) or {}).get(self.marcas.get(id(peca)))
-        return proprio or (self.aco_estribo if isinstance(peca, EstriboViga) else self.aco)
+        escolhido = proprio or (self.aco_estribo if isinstance(peca, EstriboViga) else self.aco)
+        return ferros.aco_da_bitola(peca.phi, escolhido)
 
     # PG.8 (28/11/2026): as `marcas` são chaveadas pelo id() das peças, que muda quando a armação passa de um processo
     # de trabalho ao principal (pickle). Na ida, cada chave vira o lugar da peça (lista e índice); na volta, o id da
@@ -856,7 +859,7 @@ class ArmacaoViga:
             linha[2] += e.qtd
         for f in self.furos:
             for p in f.pecas:
-                aco = self.aco if p.tipo == "barra" else ("50A" if p.phi in ferros.BITOLAS["50A"] else "60A")
+                aco = ferros.aco_da_bitola(p.phi, self.aco if p.tipo == "barra" else "60A")
                 linha = por.setdefault(self.marca(p), [aco, p.phi, 0, p.comprimento, ""])
                 linha[2] += p.qtd
         return [ferros.Posicao(self.viga, n, aco, phi, qtd, comp, face=f)

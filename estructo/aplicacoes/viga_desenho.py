@@ -37,7 +37,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
 from estructo.desenho.comandos_documento import chave_conjunto
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
-from estructo.desenho.ferros import BITOLAS, texto_bitola
+from estructo.desenho.ferros import aco_da_bitola, texto_bitola
 from estructo.modelo.elementos import DesenhoPlanta
 from estructo.vigas import armacao as am
 
@@ -1340,7 +1340,7 @@ class _Viga:
         w, h = self.sec(p.b), self.sec(p.h)
         tipo = type("Normal", (), {"em_c": False, "aberto": False, "fechado": False})
         pts = self._pontos_forma(tipo, x0, y0, w, h)
-        d.ferro(Ferro(pontos=pts, bitola=p.phi, aco="50A" if p.phi in BITOLAS["50A"] else "60A",
+        d.ferro(Ferro(pontos=pts, bitola=p.phi, aco=aco_da_bitola(p.phi, "60A"),
                       marca=self.arm.marca(p), quantidade=p.qtd, tipo="estribo", uso="estribo",
                       comprimento_cm=p.comprimento,
                       esquematico=True, ampliacao=E / S))

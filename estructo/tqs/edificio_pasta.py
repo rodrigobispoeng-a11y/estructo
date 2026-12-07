@@ -29,6 +29,7 @@ from pathlib import Path
 
 from estructo.modelo import TIPOS_PAVIMENTO
 from estructo.tqs import texto_de_bytes
+from estructo.tqs.criterios_pasta import FckPasta, ler_fck
 
 TOL = 1e-3      # m
 
@@ -97,6 +98,8 @@ class EdificioPasta:
     avisos: list[str] = field(default_factory=list)
     # T.5N2 (pedido de 23/11/2026): ler também a armadura das vigas dos desenhos DWG do TQS (pasta VIGAS da planta)
     armaduras: bool = True
+    # T.10o: fck do edifício pelos critérios em texto da raiz (CRITESC/GRELHANL/CRESCRIT, SELEC, FUNDAC); sem a API
+    fck: FckPasta | None = None
 
 
 def _normal(texto: str) -> str:
@@ -225,6 +228,10 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     titulo = next((p.listagem.titulo_geral for p in plantas if p.listagem and p.listagem.titulo_geral), "")
     ed = EdificioPasta(raiz, nome, titulo, plantas)
     ed.avisos = deduzir_niveis(ed.plantas)
+    ed.fck = ler_fck(raiz)
+    if ed.fck.vigas_lajes is not None:
+        ed.avisos.append(f"fck de vigas e lajes C{ed.fck.vigas_lajes:g} lido do {ed.fck.origem_vigas_lajes}")
+    ed.avisos += ed.fck.avisos
     return ed
 
 
@@ -316,6 +323,16 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    # T.10o: pilares e fundações com o fck que a pasta do TQS traz em texto (vigas e lajes: o `fck` da chamada, que a
+    # janela preenche com o lido da raiz); a API (volta.json), quando houver, vale por cima
+    if ed.fck is not None:
+        if ed.fck.pilares is not None:
+            edificio.fck_pilares = ed.fck.pilares
+        if ed.fck.fundacoes is not None:
+            edificio.fck_fundacoes = ed.fck.fundacoes
+        if ed.fck.vigas_lajes is not None and abs(ed.fck.vigas_lajes - fck) > 0.05:
+            avisos.append(f"fck de vigas e lajes C{fck:g} na importação × C{ed.fck.vigas_lajes:g} no "
+                          f"{ed.fck.origem_vigas_lajes} do TQS; vale o escolhido na importação")
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
     # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
@@ -331,8 +348,10 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     if volta is not None:
         avisos += [f"critérios do TQS: {a}" for a in vt.aplicar(edificio, volta)]
     elif not any("critérios do TQS em" in a for a in avisos):
-        avisos.append("sem os critérios lidos pela API do TQS (rode tools/tqs_ponte/ler_do_tqs.py): fck, CAA, "
-                      "cobrimentos, vento e casos adicionais ficam os do Estructo (PB.3)")
+        fck_lido = ed.fck is not None and ed.fck.vigas_lajes is not None
+        avisos.append("sem os critérios lidos pela API do TQS (rode tools/tqs_ponte/ler_do_tqs.py): "
+                      + ("" if fck_lido else "fck, ") + "CAA, cobrimentos, vento e casos adicionais ficam os do "
+                      "Estructo (PB.3)" + ("; o fck veio dos critérios em texto da raiz (T.10o)" if fck_lido else ""))
     if ed.armaduras:
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)

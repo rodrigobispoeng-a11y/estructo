@@ -602,12 +602,34 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "20.3.2.5 (inclinação máxima de 1/10 na corda, curva parabólica)"),
           ("cabos_no_pilar", "cabos de cada direção que passam por dentro do pilar sem desviar", 2.0, 0.0, 10.0,
            "20.3.2.6 (pelo menos dois cabos em cada direção dentro da armadura do pilar)"),
+          # LP.6: limite do arrasto dos grips dos cabos em planta
+          ("inclinacao_grip", "grip do cabo em planta: inclinação máxima dos trechos, 1 para n (n)", 12.0, 10.0, 50.0,
+           "regra do escritório (06/12/2026): desvio máximo 1/12 ao arrastar o cabo (a NBR 20.3.2.5 admite 1/10)"),
+          # LP.6: elevação do cabo na planta de cabos (regra do Eng. Rodrigo, 06/12/2026)
+          ("passo_cotas_cabo", "planta de cabos: distância entre as cotas de elevação do cabo (cm)", 100.0, 10.0, 500.0,
+           "regra do escritório (06/12/2026): elevação a cada 100 cm ao longo do cabo"),
+          ("ponta_cotas_cabo", "planta de cabos: distância da 1ª e da última cota às pontas do cabo (cm)", 50.0, 0.0,
+           200.0, "regra do escritório (06/12/2026): a 50 cm das pontas, a elevação do trecho reto"),
       )),
     DefinicaoCriterio("lajes_prot_desviar_ao_gerar",
                       "Lajes protendidas: desviar os cabos em furos e pilares no «Gerar todos»", "Lajes: protensão",
-                      "Sim", 0.0, 0.0, "adimensional",
-                      "20.3.2.4 a 20.3.2.6; HIPÓTESE D-1233 (o comando «Desviar cabos» faz o mesmo à mão)", _TODOS,
+                      "Não", 0.0, 0.0, "adimensional",
+                      "20.3.2.4 a 20.3.2.6; regra do escritório (06/12/2026): sem desvio automático, o desvio se faz "
+                      "pelos grips do cabo (limite 1/12); D-1233", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    # LP.6: planta de cabos («Parâmetros de cabos» do EAGLPRO: «Cotas em cruzamentos c/ cabos»)
+    DefinicaoCriterio("lajes_prot_cotas_cruzamentos",
+                      "Lajes protendidas: cotar a altura dos cabos em todos os cruzamentos das duas direções",
+                      "Lajes: protensão", "Não", 0.0, 0.0, "adimensional",
+                      "Parâmetros de cabos do TQS (padrão desligado); com «Não», só os cabos com «Cotar cruzamentos "
+                      "do cabo» (Dados de cabos) levam a cota (D-1234)", _TODOS, ("detalhamento de armaduras",),
+                      tipo="escolha", opcoes=("Sim", "Não")),
+    # LP.6b: elevação dos cabos na prancha (o «ESC V= 1:20» da elevação de cabos do TQS, L_3_9)
+    DefinicaoCriterio("lajes_prot_escala_v_elevacao",
+                      "Lajes protendidas: escala vertical da elevação dos cabos na prancha (1:N)", "Lajes: protensão",
+                      "1:20", 0.0, 0.0, "adimensional",
+                      "exemplo L_3_9 do TQS (horizontal 1:50, vertical 1:20, escalas distorcidas); D-1235", _TODOS,
+                      ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:5", "1:10", "1:20", "1:25", "1:50")),
     # «Esforços › Momentos fletores» das lajes protendidas do TQS: momento de projeto na largura da RPU
     *(DefinicaoCriterio(f"lajes_prot_momento_{k}", f"Lajes protendidas: momento {rot} de projeto",
                         "Lajes: protensão", pad, 0.0, 0.0, "adimensional",
@@ -653,7 +675,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva", "reto_vao", "semi_extremo",
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
-        "desviar_ao_gerar")},
+        "desviar_ao_gerar", "cotas_cruzamentos", "passo_cotas_cabo", "ponta_cotas_cabo", "inclinacao_grip",
+        "escala_v_elevacao")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

@@ -138,7 +138,34 @@ def test_torcao_he_fora_dos_limites():
     with pytest.raises(fx.ErroEntrada, match="he deve ficar entre"):
         tc.dimensionar(35, 50, C25, 6808, 38, 4.125, he=12)
     with pytest.raises(fx.ErroEntrada, match="bw − 2·c1"):
-        tc.parede(12, 60, 4.0)
+        tc.parede(8, 60, 4.0)                                  # bw = 2·c1: sem núcleo entre as barras de canto
+
+
+def test_torcao_viga_estreita_he_limitado_a_bw_menos_2c1():
+    """D-1228 (VI.10b8): NBR 6118:2023 + Emenda 1, 17.5.1.4.1, «he = A/u ≤ bw − 2·c1» como limite de he.
+    Oráculo à mão: 12 × 60, c1 = 4,0 cm, C25, θ = 45°, TSd = 300 kN·cm, fywk = 500 MPa.
+    A = 720 cm², u = 144 cm, A/u = 5,0 cm < 2·c1 = 8,0 cm (pelos cantos) e > bw − 2·c1 = 4,0 cm → he = 4,0 cm.
+    Ae = (12 − 8)·(60 − 8) = 4·52 = 208 cm²; ue = 2·(4 + 52) = 112 cm.
+    TRd2 = 0,5·αv2·fcd·Ae·he·sen 90° = 0,5·0,9·(2,5/1,4)·208·4,0 = 668,57 kN·cm (αv2 = 1 − 25/250 = 0,9).
+    A90/s = TSd·tg θ/(2·Ae·fywd) = 300/(2·208·43,478) = 0,016587 cm²/cm = Asl/ue (θ = 45°).
+    Mínima: ρ = 0,2·fctm/fywk = 0,2·0,3·25^(2/3)/500 = 1,0260e-3 (fctm = 2,565 MPa); Asl,mín/ue = ρ·A/u = 5,130e-3 cm²/cm
+    (com he limitado, a mínima fica com A/u, conservador)."""
+    p = tc.parede(12, 60, 4.0)
+    assert p.pelos_cantos and p.he_limitado
+    assert p.he == pytest.approx(4.0)
+    assert p.ae == pytest.approx(208.0) and p.ue == pytest.approx(112.0)
+    t = tc.dimensionar(12, 60, C25, 300, 45, 4.0)
+    assert t.trd2 == pytest.approx(668.57, abs=0.01)
+    assert t.a90 == pytest.approx(0.016587, abs=1e-6)
+    assert t.asl == pytest.approx(t.a90)
+    assert t.rho_min == pytest.approx(0.2 * 0.3 * 25 ** (2 / 3) / 500, rel=1e-4)
+    assert t.asl_min == pytest.approx(t.rho_min * 5.0)
+    assert any("D-1228" in a for a in t.avisos)
+    # 10 × 40, c1 = 3,3 cm (cobrimento 2,0 cm, como nas obras reais): A/u = 400/100 = 4,0 > bw − 2·c1 = 3,4 → he = 3,4
+    q = tc.parede(10, 40, 3.3)
+    assert q.he == pytest.approx(3.4) and q.ae == pytest.approx(3.4 * 33.4)
+    # sem o limite (A/u ≤ bw − 2·c1) nada muda: 19 × 40 do Bastos continua com he = A/u
+    assert not tc.parede(19, 40, 3.925).he_limitado
 
 
 def test_torcao_exige_mesmo_theta_e_estribo_vertical():

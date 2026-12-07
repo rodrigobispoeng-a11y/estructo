@@ -168,7 +168,8 @@ def linhas_protensao(edificio, folha_id: str) -> list:
             if m > 1:
                 l = replace(l, quantidade=l.quantidade * m, total=round(l.total * m, 1), ativas=l.ativas * m,
                             passivas=l.passivas * m, intermediarias=l.intermediarias * m)
-            saida.append(replace(l, cabo=f"C{len(saida) + 1}"))
+            # LP.6: os cabos de laje levam o número da RPU (regra do Eng. Rodrigo de 05/12/2026), sem renumerar
+            saida.append(l if info.get("nomes_fixos") else replace(l, cabo=f"C{len(saida) + 1}"))
     return saida
 
 

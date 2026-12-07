@@ -35,6 +35,7 @@ class Parede:
     lado_b: float            # lados do contorno de Ae
     lado_h: float
     pelos_cantos: bool       # True: A/u < 2·c1, Ae pelos eixos das barras de canto
+    he_limitado: bool = False  # True: A/u > bw − 2·c1, he limitado a bw − 2·c1 (D-1228)
 
     @property
     def a_u(self) -> float:
@@ -43,7 +44,13 @@ class Parede:
 
 def parede(bw: float, h: float, c1: float, he: float | None = None) -> Parede:
     """he ≤ A/u e he ≥ 2·c1; sem he, adota A/u. Se A/u < 2·c1, he = A/u ≤ bw − 2·c1 e Ae pelos
-    eixos das barras de canto (17.5.1.4.1)."""
+    eixos das barras de canto (17.5.1.4.1, último parágrafo como a Emenda 1:2026 o reescreveu).
+
+    D-1228 (VI.10b8, 06/12/2026): «he = A/u ≤ bw − 2·c1» é lido como LIMITE de he, não como condição de uso: na viga
+    estreita e alta (bw 10 a 14 cm) A/u passa de bw − 2·c1 e he fica em bw − 2·c1, a largura entre os eixos das barras
+    de canto (a parede não passa do núcleo). Antes a seção era recusada e a viga não saía, enquanto o TQS a processa.
+    É a leitura conservadora: he menor dá TRd2 = 0,5·αv2·fcd·Ae·he·sen 2θ menor; A90/s e Asl/ue só dependem de Ae, que
+    é o mesmo (eixos das barras de canto). Só se recusa a seção sem núcleo (bw ≤ 2·c1)."""
     if bw <= 0 or h <= 0 or c1 <= 0:
         raise ErroEntrada("bw, h e c1 devem ser positivos.")
     a, u = bw * h, 2.0 * (bw + h)
@@ -56,14 +63,15 @@ def parede(bw: float, h: float, c1: float, he: float | None = None) -> Parede:
         lb, lh = bw - he, h - he
         cantos = False
     else:
-        if a_u > bw - 2.0 * c1:
-            raise ErroEntrada(f"A/u = {_n(a_u)} cm é maior que bw − 2·c1 = {_n(bw - 2 * c1)} "
-                              "cm: a seção não comporta a parede equivalente (17.5.1.4.1).")
-        he = a_u
         lb, lh = bw - 2.0 * c1, h - 2.0 * c1
+        if lb <= 1e-9 or lh <= 1e-9:
+            raise ErroEntrada(f"bw − 2·c1 = {_n(lb)} cm: a seção não tem núcleo entre os eixos das barras de "
+                              "canto para a parede equivalente (17.5.1.4.1).")
+        he = min(a_u, lb)                                    # he = A/u ≤ bw − 2·c1 (D-1228)
         cantos = True
     return Parede(bw=bw, h=h, c1=c1, area=a, perimetro=u, he=he, ae=lb * lh,
-                  ue=2.0 * (lb + lh), lado_b=lb, lado_h=lh, pelos_cantos=cantos)
+                  ue=2.0 * (lb + lh), lado_b=lb, lado_h=lh, pelos_cantos=cantos,
+                  he_limitado=cantos and he < a_u - 1e-9)
 
 
 @dataclass(frozen=True)
@@ -162,12 +170,16 @@ def dimensionar(bw: float, h: float, conc: Concreto, tsd: float, theta: float, c
     rho = 0.2 * conc.fctm / min(fywk, FYWK_MIN_TORCAO)
     r = ResultadoTorcao(
         tsd=tsd, theta=theta, parede=p, conc=conc, fywk=fywk, fywd=fyw, av2=av2, trd2=trd2,
-        a90=a90, asl=asl, rho_min=rho, asl_min=rho * p.he,
+        a90=a90, asl=asl, rho_min=rho,
+        asl_min=rho * (p.a_u if p.he_limitado else p.he),   # D-1228: com he limitado, a mínima fica com A/u (conservador)
         vsd=cortante.vsd if cortante else 0.0, vrd2=cortante.vrd2 if cortante else 0.0)
     if not r.ok:
         r.avisos.append(f"Bielas: VSd/VRd2 + TSd/TRd2 = {_n(r.interacao, 3)} > 1 (17.7.2.2). "
                         "Aumente a seção (a largura é a mais eficiente) ou o fck.")
-    if p.pelos_cantos:
+    if p.he_limitado:
+        r.avisos.append(f"A/u = {_n(p.a_u)} cm > bw − 2·c1 = {_n(p.lado_b)} cm: he limitado a bw − 2·c1, com Ae e ue "
+                        "pelos eixos das barras de canto (17.5.1.4.1, D-1228).")
+    elif p.pelos_cantos:
         r.avisos.append(f"A/u = {_n(p.a_u)} cm < 2·c1 = {_n(2 * p.c1)} cm: adotado he = A/u, "
                         "com Ae e ue pelos eixos das barras de canto (17.5.1.4.1).")
     return r

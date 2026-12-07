@@ -305,7 +305,7 @@ class DialogoDadosCabos(QDialog):
 
 class DialogoParametrosCabos(QDialog):
     """«Parâmetros de Cabos» do EAGLPRO (captura 15): Cabos/Mostrar (numeração, círculo de interferência e
-    sobreposição; as cotas chegam com a LP.6) e Controles (mostrar cabos em 2 direções ou somente 1)."""
+    sobreposição; cotas nos cruzamentos e nas linhas de cotagem, LP.6) e Controles (mostrar cabos em 2 direções ou somente 1)."""
 
     def __init__(self, parametros: dict, parent=None):
         super().__init__(parent)
@@ -317,12 +317,18 @@ class DialogoParametrosCabos(QDialog):
         self.numeracao = QCheckBox("Numeração de cabos")
         self.numeracao.setChecked(bool(parametros.get("numeracao", True)))
         ml.addWidget(self.numeracao)
-        for texto, fatia in (("Cotas em cruzamentos c/ cabos", "LP.6"),
-                             ("Cotas em cruzamentos com linhas de cotagem", "LP.6")):
-            x = QCheckBox(texto)
-            x.setEnabled(False)
-            x.setToolTip(f"Chega na fatia {fatia} da frente de lajes protendidas.")
-            ml.addWidget(x)
+        # LP.6: altura do eixo do cabo acima do fundo da laje, nos cruzamentos e nas linhas adicionais
+        self.cotas_cruzamentos = QCheckBox("Cotas em cruzamentos c/ cabos")
+        self.cotas_cruzamentos.setChecked(bool(parametros.get("cotas_cruzamentos", False)))
+        self.cotas_cruzamentos.setToolTip("Altura dos dois cabos em todos os cruzamentos das duas direções (o «Cotar "
+                                          "cruzamentos do cabo» dos Dados de cabos vale sempre). Na prancha: critério "
+                                          "«lajes_prot_cotas_cruzamentos».")
+        self.cotas_linhas = QCheckBox("Cotas em cruzamentos com linhas de cotagem")
+        self.cotas_linhas.setChecked(bool(parametros.get("cotas_linhas", True)))
+        self.cotas_linhas.setToolTip("Altura de cada cabo cortado pelas linhas adicionais (aba Cabos › Linhas "
+                                     "adicionais).")
+        ml.addWidget(self.cotas_cruzamentos)
+        ml.addWidget(self.cotas_linhas)
         # LP.5b: círculo vermelho nos cruzamentos que não cabem; magenta nos feixes a menos de 5 cm (20.3.2.3)
         self.interferencia = QCheckBox("Círculo/Interferência de cabos")
         self.interferencia.setChecked(bool(parametros.get("interferencia", False)))
@@ -351,4 +357,5 @@ class DialogoParametrosCabos(QDialog):
 
     def valores(self) -> dict:
         return {"numeracao": self.numeracao.isChecked(), "duas_direcoes": self.duas.isChecked(),
-                "interferencia": self.interferencia.isChecked(), "sobreposicao": self.sobreposicao.isChecked()}
+                "interferencia": self.interferencia.isChecked(), "sobreposicao": self.sobreposicao.isChecked(),
+                "cotas_cruzamentos": self.cotas_cruzamentos.isChecked(), "cotas_linhas": self.cotas_linhas.isChecked()}

@@ -209,6 +209,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 0.01, 0.0, 1.0, "comprimento",
                       "D-1167 (o mesmo 1 cm da separação do negativo da laje, D-1166)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.10b8 (D-1229): resíduo da torção de compatibilidade desprezado abaixo de uma fração de TRd2, como o TQS
+    DefinicaoCriterio("vigas_torcao_limite_trd2",
+                      "Vigas: torção: TSd abaixo desta fração de TRd2 é desprezada no dimensionamento (0 considera "
+                      "qualquer torção)",
+                      "Vigas: dimensionamento", 0.05, 0.0, 0.50, "adimensional",
+                      "NBR 6118:2023 14.6.6.2 e 17.5.1.2 (torção de compatibilidade); 5 % = «limite mínimo de momento "
+                      "de torção» do CAD/Vigas do TQS (VC8_LIMDMT), D-1229", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
     # FR.6 (procedimento França 9452 sobre os dois banzos da V.6c4b, D-1067 e D-1241): regras do reforço de furos
     DefinicaoCriterio("vigas_furo_estribo_banzo_min",
                       "Vigas: furo: altura interna mínima do estribo do banzo (menor que isso, o banzo fica sem estribo "

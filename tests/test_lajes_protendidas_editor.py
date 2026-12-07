@@ -828,11 +828,48 @@ def test_numero_do_cabo_no_meio_do_feixe(editor, monkeypatch):
     monkeypatch.setattr(editor.area, "mostrar_sobreposicao", lambda nome, sobre: pegos.__setitem__(nome, sobre))
     editor.area._escala = 400.0                                    # px/m: o número cabe entre os cabos
     editor.area.desenhar_cabos()
-    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == str(pl.numero_da_rpu(r))]
+    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == f"F{pl.numero_da_rpu(r)}"]   # «F1» (06/12)
     assert len(numeros) == len(editor.pavimento.cabos_laje)
     for (p, _t), c in zip(numeros, sorted(editor.pavimento.cabos_laje, key=lambda c: c.indice)):
         meio = pl._ponto_medio(c.pontos)
         assert p[0] == pytest.approx(meio[0]) and abs(p[1] - meio[1]) < 0.05
+
+
+def test_duplo_clique_na_rpu_entra_na_elevacao(editor):
+    """Pedido do Eng. Rodrigo (06/12/2026): duplo clique numa RPU na planta entra direto na elevação dela, já
+    calculada; os dados da RPU ficam no «Alterar RPU»."""
+    r = _rpu_no_meio(editor)
+    editor.modo_planta()
+    editor.area.alterarPedido.emit(r)                       # o que o duplo clique da planta emite
+    assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r
+    assert editor.elevacao.ev is not None and editor.rodape.text().startswith(f"Elevação de {r.nome}")
+
+
+def test_menu_do_botao_direito_na_rpu(editor):
+    """Pedido do Eng. Rodrigo (06/12/2026): botão direito numa RPU abre um menu com Mover, Copiar, Apagar,
+    Propriedades e Abrir elevação; mover leva os cabos da RPU junto e desfaz num passo; copiar cria outra RPU."""
+    r = _rpu_no_meio(editor)
+    editor.modo_planta()
+    textos = [a[0] for a in editor.acoes_do_objeto(r) if a is not None]
+    assert textos == ["Mover", "Copiar", "Apagar", "Propriedades…", "Abrir elevação"]
+    antes = list(r.pontos)
+    # mover pelo modo da planta: ponto de base e destino
+    editor.area.selecionada = r
+    editor.iniciar_translacao("mover")
+    assert editor.area.modo == "mover"
+    editor.area.pontos = [(0.0, 0.0)]
+    editor.area.pontos.append((0.5, 0.25))
+    editor.area.concluir()
+    assert r.pontos == [(x + 0.5, y + 0.25) for x, y in antes] and not r.hiperestatico_calculado
+    editor.desfazer()
+    r = next(x for x in editor.pavimento.rpus if x.id == r.id)
+    assert r.pontos == antes
+    n = len(editor.pavimento.rpus)
+    assert editor.transladar_rpu(r, 0.0, 1.0, copiar=True)
+    assert len(editor.pavimento.rpus) == n + 1
+    copia = editor.area.selecionada
+    assert copia.id != r.id and copia.nome != r.nome and copia.pontos == [(x, y + 1.0) for x, y in antes]
+    assert not editor.transladar_rpu(r, 0.0, 0.0)            # sem deslocamento, nada muda
 
 
 # --- LP.5b: edição dos cabos em planta --------------------------------------------------------------------------------
@@ -876,9 +913,10 @@ def test_inserir_ponto_grip_e_intermediaria_no_cabo(editor, qtbot):
     n = len(c.pontos)
     editor.area.selecionada = c
     k = min(range(len(c.pontos)), key=lambda i: math.dist(c.pontos[i], meio))
-    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.3))
+    # 0,10 m de lado cabe no limite de 1/12 do grip (LP.6, regra de 06/12/2026; meio-cabo com mais de 1,2 m)
+    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.1))
     editor._grip_solto(c, campos)
-    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.3), abs=0.02)
+    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.1), abs=0.02)
     editor.desfazer()
     assert len(c.pontos) == n
     assert editor.aplicar_aos_cabos("intermediaria", [(c, meio), (c, c.pontos[0])])   # a da ponta não entra

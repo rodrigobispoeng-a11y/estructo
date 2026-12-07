@@ -225,10 +225,13 @@ def torcao_modelo_i(*, tsd: float, b: float, h: float, c1: float, fck: float, ga
     asl = t / (2.0 * ae * fywd)                                      # TRd4 = (Asl/ue)·2·Ae·fywd·tg θ
     rho = 0.2 * fctm(fck) / min(fywk, 500.0)                         # 17.5.1.2, fywk ≤ 500 MPa
     canto = ", Ae pelos eixos das barras de canto (A/u < 2·c1)" if p.pelos_cantos else ""
+    if p.he_limitado:                                                # D-1228: he = A/u ≤ bw − 2·c1
+        canto = ", he limitado a bw − 2·c1 e Ae pelos eixos das barras de canto (D-1228)"
     txt = (f"TSd = {t:.2f} kN·m; he = {he * 100:.2f} cm, Ae = {ae * 1e4:.1f} cm², ue = {ue * 100:.1f} cm{canto}; "
            f"TRd2 = {trd2:.2f} kN·m; A90/s = {a90 * 1e4:.2f} cm²/m por ramo; Asl/ue = {asl * 1e4:.2f} cm²/m")
     lados = (p.lado_b / 100.0, p.lado_h / 100.0) if b <= h else (p.lado_h / 100.0, p.lado_b / 100.0)
-    return Torcao(t, he, ae, ue, p.pelos_cantos, trd2, a90, asl, rho * he, txt, lados)
+    he_min = p.a_u / 100.0 if p.he_limitado else he                  # D-1228: mínima com A/u (conservador)
+    return Torcao(t, he, ae, ue, p.pelos_cantos, trd2, a90, asl, rho * he_min, txt, lados)
 
 
 @dataclass(frozen=True)

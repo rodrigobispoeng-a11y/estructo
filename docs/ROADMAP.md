@@ -2494,8 +2494,19 @@ implementado no Estructo.
   Inserir/Remover intermediária, desvio em furos e pilares (20.3.2.4–20.3.2.6, também no «Gerar todos»), altura do
   cabo do fundo gravada no «Gerar todos», interferência nos cruzamentos das 2 direções e sobreposição (20.3.2.3) na
   consistência e nos Parâmetros de cabos [cálculo + tela] (`lajes/edicao_cabos.py`, D-1233)
-- [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
-- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [x] LP.6 Planta de cabos na prancha só com os cabos (elevação a 50 cm das pontas e a cada 100 cm, cotas entre os
+  pontos, cruzamentos e linhas adicionais) e tabela de cabos com o número da RPU; «Adicionar elevação e cotas»,
+  «Linhas adicionais» e grip preso a 1/12 no editor [prancha + tela]
+  (`lajes/cotas_cabos.py`, `aplicacoes/cabos_laje_desenho.py`, D-1234)
+- [x] LP.6b Elevação dos cabos na prancha (um desenho por grupo «F5 (4X)», H 1:50 e V 1:20 pelo critério, pontas,
+  fim dos retos, pontos altos e baixos, alturas e distâncias, apoios), vista frontal das ancoragens por feixe (placas
+  em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:15 [prancha]
+  (`lajes/elevacao_cabos.py`, `aplicacoes/elevacao_cabos_desenho.py`, D-1235)
+- [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
+  Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
+  [cálculo] (`puncao/protensao.py`, D-1236)
+- [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
+  todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
@@ -2514,7 +2525,11 @@ implementado no Estructo.
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
-- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
+  Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
+  [cálculo] (`puncao/protensao.py`, D-1236)
+- [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
+  todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
@@ -2728,6 +2743,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     casa só quando houver»): cotagem associativa do DWG nativo decifrada (117/117 iguais ao DXF), cotas e eixos da
     fôrma do TQS na planta do Estructo (`tqs.cotas_forma`, paramétricas nos vértices, estilo G.19), estilo de fôrma com
     uma casa só quando a medida pede (158,5 e 19) na tela, no DXF e no PDF
+  - [x] T.10m2 Cobrimento das vigas que o RELGER não lista (achado C10 da VI.10b8, 07/12/2026, D-1214): ESTRIB.LST
+    para as vigas fora do RELGER (que guarda só a última rodada do CAD/Vigas) e, sem listagem, o `beamCover` dos
+    critérios do TQS. Teste `tests/test_tqs_cobrimento_estrib_d1214.py`
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo
@@ -2995,14 +3013,23 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b6 7ª rodada das três obras, duas vezes com a main e4ade5d (06/12/2026): rodadas A e B iguais bit a bit
     (C9 fechado); OBRA-1 PP +51 % → +1,35 %; OBRA-2 sem o γz 5,1 e sem pilares recusados; vigas de 14 cm da OBRA-3
     processam com o cobrimento de 2,0 cm; relatório com o hash do commit (C11)
-  - [ ] VI.10b7 Reações ≈ 0 que restam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14)
-  - [ ] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 8,
-    OBRA-2 36 não processadas)
+  - [x] VI.10b7 Reações ≈ 0 que restavam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14),
+    06/12/2026: leitura da reação pela soma dos saltos do cortante dentro do apoio (D-1227), no comparador com o TQS e
+    na tela «Diagramas da viga»; o pórtico e a importação estavam certos
+  - [x] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 3,
+    OBRA-2 18), 07/12/2026: he = A/u ≤ bw − 2·c1 lido como limite de he, como o TQS V26 (D-1228), e TSd < 5 % de TRd2
+    desprezado como o VC8_LIMDMT do CAD/Vigas (critério `vigas_torcao_limite_trd2`, D-1229)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)
   - [ ] VI.10b4 Normal dos pilares por lance depois das reações corrigidas (C5)
   - [ ] VI.10c Comparação de sapatas com o TQS (SAPATAS.REP) e γz numa obra alta com vento
+  - [ ] VI.10d OBRA-4, obra alta (22 pisos, 61 m) com lajes protendidas PavPlus (pedido do Eng. Rodrigo de 06/12/2026):
+    importar, processar e comparar com o TQS a obra inteira e as lajes protendidas (perfis, perdas, hiperestático,
+    RPU/RTE, cabos); o detalhamento editado à mão não é oráculo de aço (pode vir uma versão «crua»). Dúvidas D-1260..D-1269.
+    - [x] VI.10d1 Cotas dos pisos com título «TIPO 1»: a regex da «Definição de Pisos» tomava o «1» do título por cota
+      (OBRA-4 ia com cotas 1, 2, 3, 4 m e 13 repetições de 3,95 m); Seção passa a ser inteiro isolado. Pórtico: nó do pilar ao lado
+      da ponta da viga deixou de ser «offset cruzado» (só > 120°, D-1260).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

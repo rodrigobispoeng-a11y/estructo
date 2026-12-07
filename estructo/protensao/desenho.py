@@ -292,10 +292,13 @@ TITULO_FRETAGEM = "Det. Fretagem"          # como o «Corte A» da seção da pa
 TRECHO_FRETAGEM = 50.0           # cm da viga mostrados da face para dentro
 
 
-def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, escala: int = ESCALA_FRETAGEM) -> list:
+def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, escala: int = ESCALA_FRETAGEM,
+                        titulo: str = TITULO_FRETAGEM, nota: tuple = NOTA_FRETAGEM, multiplicador: int = 1,
+                        altura_titulo: float | None = None) -> list:
     """Vista lateral em corte da ponta inicial da viga em 1:10 (o fim é simétrico), no modelo do «DETALHE GENÉRICO DAS
     ANCORAGENS» do escritório (Eng. Rodrigo, 27/11/2026): a face da viga à direita, a viga para a esquerda. `canto` =
-    canto de cima à esquerda do título (m do documento)."""
+    canto de cima à esquerda do título (m do documento). LP.6b (lajes protendidas, o mesmo detalhe): `titulo`, `nota`,
+    `altura_titulo` (cm de papel) e `multiplicador` (placas iguais: as quantidades dos U e das transversais)."""
     import math
     from estructo.aplicacoes import pilar_detalhe as pdl
     from estructo.desenho.ferro_desenho import Ferro
@@ -310,15 +313,18 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     # e textos), 0,5 acima do topo da viga; contorno com a hachura do concreto; chamadas nos textos de armação (0,18)
     x0 = canto[0] * 100.0 / E
     y_tit = canto[1] * 100.0 / E
-    y0 = y_tit - 0.5 - h * k                             # papel: canto de baixo à esquerda da viga
+    alt_tit = vd.T_CORTE if altura_titulo is None else altura_titulo
+    linhas_tit = titulo.split("\n")                     # LP.6b: título em mais de uma linha
+    y0 = y_tit - (len(linhas_tit) - 1) * 1.5 * alt_tit - 0.5 - h * k   # papel: canto de baixo à esquerda da viga
 
     def P(u, y):                                         # u da face (para a esquerda), y do fundo → cm de papel
         return (x0 + (W - u) * k, y0 + y * k)
     phi = geo["phi"]
     gs = [g for g in geo["grampos"] if g["ponta"] == "ini"]
     ts = [t for t in geo["transversais"] if t["ponta"] == "ini"]
-    n_u, n_t = len(geo["grampos"]), len(geo["transversais"])
-    d.texto(vd.N_TEXTOS, TITULO_FRETAGEM, (x0, y_tit), vd.T_CORTE)
+    n_u, n_t = len(geo["grampos"]) * int(multiplicador), len(geo["transversais"]) * int(multiplicador)
+    for i, linha in enumerate(linhas_tit):
+        d.texto(vd.N_TEXTOS, linha, (x0, y_tit - i * 1.5 * alt_tit), alt_tit)
     # contorno: topo, fundo e face; quebra à esquerda (zigue-zague); hachura do concreto como a do corte
     zz = [P(W, h), P(W, h * 0.55), P(W - 1.5, h * 0.5), P(W + 1.5, h * 0.45), P(W, h * 0.4), P(W, 0)]
     # o contorno antes da hachura, na ordem do «Corte A» (`viga_desenho.corte`): a tela pinta a hachura por cima
@@ -418,7 +424,7 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
         _chamada(d, pdl, [str(n_t), f"N{mt}", f"ø {texto_bitola(phi)}", f"C={c_t}"],
                  (xa + comp * k / 2, yc - 0.12 - pdl.T))
         # a nota em duas linhas centradas (Eng. Rodrigo, 06/12/2026)
-        for i, linha in enumerate(NOTA_FRETAGEM):
+        for i, linha in enumerate(nota):
             d.texto(vd.N_TEXTOS_ARMACAO, linha, (xm - pdl.largura(linha, 0.15) / 2, yc - 0.45 - 2 * pdl.T - i * 0.25),
                     0.15)
     del math

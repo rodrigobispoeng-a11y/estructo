@@ -702,11 +702,16 @@ def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str
     """Vigas e pilares do pavimento atravessados pelo eixo da faixa da RPU: (s0, s1, nome, tipo) com o trecho do eixo
     (m, a partir do início) dentro da planta de cada um, para o desenho dos apoios na elevação (como os apoios da
     elevação de armadura de vigas, pedido do Eng. Rodrigo de 06/12/2026)."""
-    from estructo import planta
-    from estructo.lajes import esforcos_rpu as er
     from estructo.modelo import protensao_lajes as pl
     esq, dir_ = pl.deslocamentos_laterais(rpu)
-    eixo = pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
+    return apoios_na_linha(edificio, pavimento, pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0))
+
+
+def apoios_na_linha(edificio, pavimento, eixo) -> list[tuple[float, float, str, str]]:
+    """Vigas e pilares do pavimento atravessados pela polilinha `eixo` (m): (s0, s1, nome, tipo), s a partir do início;
+    pilar dentro de viga fica só o pilar. Serve à elevação da RPU e à elevação dos cabos na prancha (LP.6b)."""
+    from estructo import planta
+    from estructo.lajes import esforcos_rpu as er
     figs = [f for f in planta.figuras_da_planta(edificio, pavimento.id)
             if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")]
     saida = []

@@ -50,17 +50,24 @@ def leva_notas(edificio, folha, criterios=None) -> bool:
     return not (pav is not None and pav.tipo == "Fundação")
 
 
-def caminho() -> Path | None:
-    """O arquivo do template, ou None se esta instalação não tem (o repositório público não o leva)."""
+def arquivo_particular(nome: str, variavel: str) -> Path | None:
+    """Um arquivo particular do escritório (fora do repositório público): o da variável de ambiente `variavel` (os
+    testes a deixam vazia: sem o arquivo, como no repositório); no instalado, a pasta `PASTA` dos dados do programa;
+    rodando do código, a da raiz da cópia local. None se esta instalação não tem."""
     import sys
-    if VARIAVEL in os.environ:              # dita (os testes a deixam vazia: sem template, como no repositório)
-        c = Path(os.environ[VARIAVEL]) if os.environ[VARIAVEL] else None
+    if variavel in os.environ:
+        c = Path(os.environ[variavel]) if os.environ[variavel] else None
         return c if c is not None and c.is_file() else None
     candidatos = []
     if getattr(sys, "_MEIPASS", None):
-        candidatos.append(Path(sys._MEIPASS) / PASTA / NOME_ARQUIVO)
-    candidatos.append(Path(__file__).resolve().parents[2] / PASTA / NOME_ARQUIVO)
+        candidatos.append(Path(sys._MEIPASS) / PASTA / nome)
+    candidatos.append(Path(__file__).resolve().parents[2] / PASTA / nome)
     return next((c for c in candidatos if c.is_file()), None)
+
+
+def caminho() -> Path | None:
+    """O arquivo do template, ou None se esta instalação não tem (o repositório público não o leva)."""
+    return arquivo_particular(NOME_ARQUIVO, VARIAVEL)
 
 
 def disponivel(criterios=None) -> bool:

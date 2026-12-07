@@ -207,7 +207,23 @@ def test_janela_de_nomenclatura_na_documentacao(qtbot, monkeypatch):
 
 
 # --- fase da folha e tarja «projeto não liberado» (pedidos de 25/11/2026, 23h44–23h51 Cuiabá) -----------------------
-def test_fase_da_folha_e_tarja_nao_liberado():
+def _tarja_sintetica(caminho):
+    """A tarja particular do escritório não vem ao repositório (07/12/2026): um DXF com os dois textos dela."""
+    import ezdxf
+    dxf = ezdxf.new("R2018")
+    dxf.modelspace().add_text("PROJETO NÃO LIBERADO", dxfattribs={"height": 5, "insert": (2, 20)})
+    dxf.modelspace().add_text("PARA EXECUÇÃO!", dxfattribs={"height": 5, "insert": (10, 12)})
+    dxf.saveas(caminho)
+    return caminho
+
+
+def test_sem_o_arquivo_particular_a_folha_sai_sem_tarja():
+    from estructo.desenho import tarja_liberacao as tl
+    folha = em.Folha()
+    assert not folha.liberada and tl.arquivo() is None and not tl.vai_na_folha(folha, CriteriosPranchas())
+
+
+def test_fase_da_folha_e_tarja_nao_liberado(tmp_path, monkeypatch):
     """A folha nova é do projeto executivo (hipótese) e sai com a tarja; «Liberado para obra» tira a tarja. Posição no
     carimbo do escritório (oráculo: o TARJA.dxf do escritório, 7,5 unidades por mm, inserção do bloco a 75×): canto
     inferior esquerdo a (85,3; 61,2) mm do canto do carimbo, 76,5 × 64,35 mm. No DXF, o bloco na camada NAOLIBERADO;
@@ -215,6 +231,7 @@ def test_fase_da_folha_e_tarja_nao_liberado():
     import ezdxf  # noqa: F401
     from estructo.desenho import saida_folha as sf
     from estructo.desenho import tarja_liberacao as tl
+    monkeypatch.setenv(tl.VARIAVEL, str(_tarja_sintetica(tmp_path / tl.NOME_ARQUIVO)))
     projeto, ed, folha, hist, s1, executar = _montar()
     c = CriteriosPranchas(modelo_carimbo="Escritório")
     assert em.Folha().fase == "Projeto executivo"
@@ -240,11 +257,13 @@ def test_fase_da_folha_e_tarja_nao_liberado():
     assert not tl.vai_na_folha(folha, CriteriosPranchas(tarja_nao_liberado=False))
 
 
-def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
+def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot, tmp_path, monkeypatch):
     from PySide6.QtCore import QItemSelectionModel
 
     from estructo_ui.folha.vista_folha import AbaFolha
     from estructo_ui.janelas.emissao import COLUNAS, JanelaListaEmissao
+    from estructo.desenho import tarja_liberacao as tl
+    monkeypatch.setenv(tl.VARIAVEL, str(_tarja_sintetica(tmp_path / tl.NOME_ARQUIVO)))
     projeto, ed, folha, hist, s1, executar = _montar()
     folha.fase = em.FASE_PADRAO
     ed.folhas.append(em.Folha("Vigas", "Armação de vigas", "A1"))

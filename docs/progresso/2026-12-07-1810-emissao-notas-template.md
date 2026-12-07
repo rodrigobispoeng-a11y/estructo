@@ -9,3 +9,5 @@ Pedidos do Eng. Rodrigo (07/12/2026 13h40–13h46 Cuiabá), PR #1087.
 - Folha de fôrmas: simbologia acima do carimbo, tabela de consumo na faixa escura dela e notas acima da tabela.
 - PDF: as hachuras do template nas cores dele; Arial → Liberation Sans onde não há Arial.
 - Testes: `tests/test_template_escritorio_07_12.py` (template sintético); os outros rodam sem template (conftest).
+- Decisão do Eng. Rodrigo (cartão, 07/12/2026): a tarja «não liberado» (com o logotipo) saiu do repositório e vai para a
+  pasta particular `biblioteca-padrao/` (ESTRUCTO_TARJA_NAO_LIBERADO); sem ela, a folha sai sem tarja.

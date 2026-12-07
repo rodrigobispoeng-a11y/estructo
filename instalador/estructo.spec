@@ -14,6 +14,8 @@ dados += [("../estructo/versao_empacotada.json", "estructo")]
 # biblioteca-padrao/ da cópia local (fora do git, o repositório é público); sem ele, o instalador sai sem o template
 if __import__("os").path.isfile("../biblioteca-padrao/template-escritorio.dxf"):
     dados += [("../biblioteca-padrao/template-escritorio.dxf", "biblioteca-padrao")]
+if __import__("os").path.isfile("../biblioteca-padrao/tarja-nao-liberado.dxf"):
+    dados += [("../biblioteca-padrao/tarja-nao-liberado.dxf", "biblioteca-padrao")]
 
 a = Analysis(
     ["../app.py"],

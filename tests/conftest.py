@@ -11,6 +11,7 @@ os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 # 07/12/2026: o template particular do escritório (carimbo com logotipo, notas de fôrmas) fica fora do repositório; os
 # testes rodam sem ele, como o CI, mesmo na cópia local que o tem (os que precisam usam um template sintético)
 os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
+os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings

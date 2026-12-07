@@ -51,6 +51,10 @@ def janela_sem_dialogos(projeto, edificio):
     from estructo_ui.janelas import andamento as ja
     from estructo_ui.janelas import gerar_detalhamento as gd
     ja.JanelaAndamento.exec = lambda self: self.executar_aqui()
+    # A vista 3D não entra na emissão: sem tela, ela só gasta tempo, e um contorno que não triangula
+    # (OBRA-2) derrubava a rodada inteira. O defeito da vista fica no relatório como achado.
+    from estructo_ui.vista3d import widget as w3d
+    w3d.Vista3D.carregar = lambda self, *a, **k: None
 
     def aceitar(self):              # «Gerar detalhamento»: tudo marcado, todos os pavimentos
         for c in self.caixas.values():

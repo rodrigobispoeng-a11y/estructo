@@ -19,11 +19,11 @@ from pathlib import Path
 TIPOS = (                                   # (tipo, expressão sobre o código em maiúsculas), na ordem de teste
     ("Perspectivas", r"PERSPECT|-PER-"),
     ("Locação", r"-LOC-|LOCACAO"),
-    ("Fundações", r"ARM-FUN"),
-    ("Pilares", r"ARM-PIL"),
-    ("Vigas", r"ARM-VIG"),
-    ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)"),
-    ("Lajes", r"ARM-LAJ"),
+    ("Fundações", r"ARM-FUN|ARMADURA_DAS_FUNDA"),        # depois do «-» vem o nome do Estructo antes do #1087
+    ("Pilares", r"ARM-PIL|ARMADURA_PILARES"),
+    ("Vigas", r"ARM-VIG|ARMADURA_DAS_VIGAS"),
+    ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID"),
+    ("Lajes", r"ARM-LAJ|ARMADURA_DAS_LAJES"),
     ("Cortes", r"CORTE|-COR-"),
     ("Fôrmas", r"-FOR-|FORMAS"),
 )
@@ -31,13 +31,14 @@ TIPOS = (                                   # (tipo, expressão sobre o código 
 
 def tipo_da_folha(nome: str) -> str:
     """O tipo da folha pelo código do arquivo («?» quando nenhum casa)."""
-    n = nome.upper()
+    import unicodedata
+    n = "".join(c for c in unicodedata.normalize("NFD", nome.upper()) if not unicodedata.combining(c))
     return next((t for t, er in TIPOS if re.search(er, n)), "?")
 
 
 def agrupar(pasta: Path) -> dict[str, list[Path]]:
     grupos: dict[str, list[Path]] = {}
-    for p in sorted(pasta.iterdir(), key=lambda x: x.name):
+    for p in sorted(pasta.rglob("*"), key=lambda x: x.name):    # a entrega pode vir em subpastas
         if p.suffix.lower() == ".pdf":
             grupos.setdefault(tipo_da_folha(p.name), []).append(p)
     return grupos
@@ -74,14 +75,19 @@ def comparar(pasta_real: str, pasta_est: str, saida: str, dpi: int = 55) -> str:
     destino.mkdir(parents=True, exist_ok=True)
     gr, ge = agrupar(Path(pasta_real)), agrupar(Path(pasta_est))
     linhas = ["| Tipo | Real | Estructo |", "|---|---|---|"]
+    pares: list[Path] = []
     for tipo in [t for t, _ in TIPOS] + ["?"]:
         r, e = gr.get(tipo, []), ge.get(tipo, [])
         if not r and not e:
             continue
         linhas.append(f"| {tipo} | {len(r)} | {len(e)} |")
         for k in range(max(len(r), len(e))):
-            lado_a_lado(r[k] if k < len(r) else None, e[k] if k < len(e) else None,
-                        destino / f"{tipo.replace(' ', '-')}-{k + 1:02d}.png", dpi)
+            pares.append(destino / f"{tipo.replace(' ', '-')}-{k + 1:02d}.png")
+            lado_a_lado(r[k] if k < len(r) else None, e[k] if k < len(e) else None, pares[-1], dpi)
+    if pares:                       # um PDF só, na ordem dos tipos, para revisar a obra inteira de uma vez
+        from PIL import Image
+        imgs = [Image.open(q).convert("RGB") for q in pares]
+        imgs[0].save(destino / "LADO-A-LADO.pdf", save_all=True, append_images=imgs[1:], resolution=100)
     tabela = "\n".join(linhas) + "\n"
     (destino / "contagem.md").write_text(tabela, encoding="utf-8")
     return tabela

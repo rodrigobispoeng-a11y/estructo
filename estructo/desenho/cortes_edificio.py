@@ -201,6 +201,22 @@ def _juntar_em_u(rets: list) -> list:
     return saida
 
 
+NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de cinza
+
+
+def com_hachura(r, cortados) -> bool:
+    """A seção cortada leva o cinza? Vigas, pilares, fundações: sim. Enchimento (EPS, cubeta): não. Laje: só a
+    nervura, o pedaço que fica abaixo do topo da própria laje (a capa e a laje maciça ficam brancas)."""
+    if r.tipo == "Enchimento":
+        return False
+    if r.tipo != "Laje":
+        return True
+    topo = max(x.z1 for x in cortados if x.elemento_id == r.elemento_id)
+    # nervura: abaixo da capa e estreita; a região maciça sob a capa (mais larga que NERVURA_MAX) fica branca, como a
+    # L308 na folha 031
+    return r.z1 < topo - 1e-3 and r.u1 - r.u0 <= NERVURA_MAX
+
+
 EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
 
 
@@ -227,6 +243,12 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
                 saida.append((b0, fixo, b1, fixo) if horizontal else (fixo, b0, fixo, b1))
     # a mesma aresta de dois retângulos (lances, lajes vizinhas) uma vez só
     return list(dict.fromkeys(tuple(round(v, 4) for v in s) for s in saida))
+
+
+def _tapado(g: GeometriaCorte, r, u: float, z: float) -> bool:
+    """O ponto (u, z) do visto `r` fica dentro de um cortado ou de um visto mais perto do plano."""
+    return any(t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.cortados) or any(
+        t.d < r.d - EPS_D and t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.vistos)
 
 
 def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
@@ -290,11 +312,16 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # observador enxerga, o que está atrás de um elemento cortado ou de um visto mais perto some
     for x0, y0, x1, y1 in linhas_visiveis(g):
         msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": "CORTE-VISTA"})
+    # como o corte do TQS (folha 031, pedido de 07/12/2026 18h44 Cuiabá): cinza só nas vigas, pilares, fundações e
+    # nervuras cortadas; a laje (capa e maciça) e o enchimento ficam brancos, só com o contorno. A hachura vai antes
+    # do contorno, senão cobre metade da espessura dele
+    for r in g.cortados:
+        if com_hachura(r, g.cortados):
+            h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})
+            h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
+                                       (r.u0 * k, r.z1 * k)], is_closed=True)
     for r in g.cortados:
         caixa(r, "CORTE-SECAO")
-        h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})
-        h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
-                                   (r.u0 * k, r.z1 * k)], is_closed=True)
     # nomes: os cortados (vigas, lajes, fundações) no meio da seção; os pilares vistos, no meio de cada trecho; sem
     # sobrepor um nome a outro (regra dos textos afastados, 22/11/2026)
     nomes = _nomes(edificio)
@@ -307,10 +334,14 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     feitos = set()
     # o pedaço mais largo de cada elemento cortado recebe o nome (a laje nervurada é cortada em muitas nervuras)
     cortados = sorted((r for r in g.cortados if r.tipo != "Pilar"), key=lambda r: -(r.u1 - r.u0))
-    candidatos = [(r, False) for r in cortados] + [(r, True) for r in g.vistos if r.tipo == "Pilar"]
+    # os pilares vistos do mais perto ao mais longe; o que está atrás de outro (no meio dele) não leva nome
+    pilares = sorted((r for r in g.vistos if r.tipo == "Pilar"), key=lambda r: r.d)
+    candidatos = [(r, False) for r in cortados] + [(r, True) for r in pilares]
     for r, pilar in candidatos:
         nome = nomes.get(r.elemento_id, "")
         if not nome:
+            continue
+        if pilar and _tapado(g, r, (r.u0 + r.u1) / 2, (r.z0 + r.z1) / 2):
             continue
         chave = (nome, round(r.z0, 2)) if pilar else (nome, round(r.z1, 1))
         if chave in feitos:

@@ -293,3 +293,35 @@ def test_corte_junta_os_lances_do_pilar():
     r = ce._juntar_lances([ce.Retangulo("p", "Pilar", 0.0, 0.3, 3.0, 6.0, 2.0),
                            ce.Retangulo("p", "Pilar", 0.0, 0.3, 0.0, 3.0, 2.0)])
     assert [(x.z0, x.z1) for x in r] == [(0.0, 6.0)]
+
+
+def test_corte_cinza_so_em_nervura_viga_e_pilar():
+    """Folha 031 do TQS: capa e laje maciça brancas, enchimento branco, nervura e viga cinza. Oráculo: L1 com capa
+    17,16–17,20 e nervura 17,00–17,16; L2 maciça 3,00–3,10; V1 viga."""
+    from estructo.desenho import cortes_edificio as ce
+    capa = ce.Retangulo("l1", "Laje", 0, 4, 17.16, 17.20)
+    nerv = ce.Retangulo("l1", "Laje", 1, 1.1, 17.0, 17.16)
+    eps = ce.Retangulo("l1", "Enchimento", 1.1, 1.6, 17.0, 17.16)
+    mac = ce.Retangulo("l2", "Laje", 0, 4, 3.0, 3.1)
+    vig = ce.Retangulo("v1", "Viga", 4, 4.2, 2.6, 3.1)
+    macico = ce.Retangulo("l1", "Laje", 2, 3, 17.0, 17.16)        # região maciça sob a capa, 1 m: branca
+    todos = [capa, nerv, eps, mac, vig, macico]
+    assert [ce.com_hachura(r, todos) for r in todos] == [False, True, False, False, True, False]
+    g = ce.GeometriaCorte(5.0, cortados=todos)
+    from types import SimpleNamespace
+    ed = SimpleNamespace(pilares=[], pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    ordem = [e.dxftype() for e in dxf.modelspace() if e.dxf.layer in ("CORTE-HACHURA", "CORTE-SECAO")]
+    assert ordem.count("HATCH") == 2 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
+
+
+def test_corte_nome_so_do_pilar_da_frente():
+    """P6 a 1 m e P1 a 8 m na mesma faixa (folha 031: aparece P6, não P1)."""
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    g = ce.GeometriaCorte(5.0, vistos=[ce.Retangulo("p1", "Pilar", 0, 0.3, 0, 3, 8.0),
+                                       ce.Retangulo("p6", "Pilar", 0, 0.3, 0, 3, 1.0)])
+    ed = SimpleNamespace(pilares=[SimpleNamespace(id="p1", nome="P1"), SimpleNamespace(id="p6", nome="P6")],
+                         pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    assert [t.dxf.text for t in dxf.modelspace().query("TEXT") if t.dxf.layer == "CORTE-NOME"] == ["P6"]

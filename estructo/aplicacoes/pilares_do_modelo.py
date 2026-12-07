@@ -116,7 +116,8 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
         lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
                                    s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
-                                   origem=am.origem_do_lance(pilar, sec.b, sec.h)))   # fatia 5
+                                   origem=am.origem_do_lance(pilar, sec.b, sec.h),   # fatia 5
+                                   numeros=am.numeros_do_lance(edificio, inst.cota, topo.cota)))   # D-1360
         arranjos.append((nx, ny))
     if not lances:
         raise ArmacaoNaoCoberta("sem lances")

@@ -30,6 +30,7 @@ outra (U.13e3), L ou U sem abas, e lances que não se encadeiam (lance do meio s
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import pairwise
 
 from estructo.pilares.armacao import (
@@ -101,6 +102,16 @@ def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     return inst.nome if inst is not None and inst.nome else lance_id
 
 
+def numeros_do_lance(edificio, cota_base: float, cota_topo: float) -> tuple:
+    """D-1360: (nº do lance do edifício na base, nº no topo) pelas ocorrências de pavimento nas cotas
+    (`Edificio.instancias`, de baixo para cima; o lance k chega à ocorrência k): o lance contínuo do Hall da OBRA-3
+    (Superior → Cobertura) é o (3, 4). () sem ocorrência numa das cotas."""
+    inst = edificio.instancias()
+    i0 = next((k for k, i in enumerate(inst) if abs(i.cota - cota_base) < TOL_COTA), None)
+    i1 = next((k for k, i in enumerate(inst) if abs(i.cota - cota_topo) < TOL_COTA), None)
+    return () if i0 is None or i1 is None or i1 <= i0 else (i0 + 1, i1)
+
+
 def _chaves(pilar, resultados: dict, cotas: dict) -> list:
     """Chaves (pilar, lance) dos resultados do pilar com esforços, de baixo para cima."""
     return sorted((k for k in resultados if k[0] == pilar.id and k[1] in cotas), key=lambda k: cotas[k[1]][0])
@@ -159,10 +170,11 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
         nivel = _nivel(edificio, topo, lance_id)
+        numeros = numeros_do_lance(edificio, base, topo)
         base, topo = esticar(base), esticar(topo)
         if poligonal:
-            out.append((_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
-                                         cobrimento_do_pilar(edificio, ocorrencia)),
+            out.append((replace(_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
+                                                 cobrimento_do_pilar(edificio, ocorrencia)), numeros=numeros),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face
@@ -173,7 +185,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  arranjo=None if circular else (arr.nx, arr.ny),
                                  forma="circular" if circular else "retangular", bitola_canto_mm=canto,
                                  origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h),
-                                 **_grampos_do_editor(pilar, lance_id)),
+                                 numeros=numeros, **_grampos_do_editor(pilar, lance_id)),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:

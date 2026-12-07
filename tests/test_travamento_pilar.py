@@ -121,6 +121,13 @@ def test_partida_do_detalhe_com_um_lance_no_hall():
                                                                           ("Cobertura", 3.0, 6.25)]
     separados, *_r = pm.lances_do_pilar(e, p, unir=False)
     assert [la.nivel for la in separados] == ["Superior", "Hall", "Cobertura"]
+    # título como o TQS, pela numeração do edifício (Fundação 0, Superior 1, Hall 2, Cobertura 3): o lance contínuo
+    # leva o 2 e o 3 («P1 Lances 1 - 4» na OBRA-3, que tem o Térreo); o que nasce no Superior é «Lances 2 - 3»
+    from estructo.aplicacoes.pilar_detalhe import texto_lances
+    assert [la.numeros for la in lances] == [(1, 1), (2, 3)]
+    assert texto_lances(lances, 0, 2) == "Lances 1 - 3"
+    assert texto_lances(lances, 1, 2) == "Lances 2 - 3"
+    assert texto_lances(separados, 2, 3) == "Lance 3"
     assert pm.unir_lances({"unir_lances": False}) is False and pm.unir_lances(None) is True
 
 

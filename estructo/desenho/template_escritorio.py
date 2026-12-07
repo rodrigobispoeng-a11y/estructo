@@ -238,6 +238,8 @@ def qr_da_localizacao(dxf, link: str | None = None) -> bool:
     direita = [x for x, ya, yb in _verticais(dxf) if x > c.center.x and ya < y0 + LADO_QR_LOCALIZACAO and yb > y0]
     if direita:
         x0 = min(x0, min(direita) - FOLGA_QR_LOCALIZACAO - LADO_QR_LOCALIZACAO)
+    # (07/12/2026 15h29) «centralize o texto abaixo do QRcode»
+    textos[0].translate(x0 + LADO_QR_LOCALIZACAO / 2.0 - c.center.x, 0.0, 0.0)
     camada = textos[0].dxf.layer
     for i, linha in enumerate(mat[4:-4]):
         y1 = y0 + (n - i) * lado

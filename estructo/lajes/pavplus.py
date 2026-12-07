@@ -14,9 +14,12 @@ nervuras ou uma sim, outra não). Referências, parafraseadas:
   direção das nervuras quando a laje é nervurada, e nenhuma RPU se detalha com dado inconsistente.
 
 O que este módulo faz:
-- `fora_da_direcao`: RPU sobre laje nervurada que não corre na direção de uma nervura (erro, bloqueia o detalhamento);
+- `fora_da_direcao`: trecho da RPU fora da direção das nervuras atravessando cubeta (erro, bloqueia o detalhamento;
+  na região maciça da nervurada a RPU oblíqua passa, como o TQS fez na OBRA-4, D-1273);
 - `posicoes_dos_cabos`: no «Gerar todos», o cabo cuja linha passaria sobre uma cubeta vai para o eixo de uma nervura
-  da faixa (atribuição em ordem, de menor deslocamento somado); o cabo na região maciça fica onde está;
+  da faixa (atribuição em ordem, de menor deslocamento somado); o cabo na região maciça fica onde está. O TQS NÃO faz
+  isso (espaça largura ÷ n, 43 de 91 cabos sobre cubeta num pavimento da OBRA-4); o projetista acerta à mão (no outro
+  pavimento da obra, 30 de 32 no eixo da nervura). O Estructo segue o manual e a prática do escritório (D-1273);
 - `faixa_de_apoio`: RPU concentrada (faixa sem cubetas que atravessa pilar) mais larga que o pilar + 3,5h de cada lado;
 - `cabos_sobre_cubetas`: cabo (editado à mão ou avulso) que passa sobre uma cubeta abaixo da capa.
 Hipóteses (D-1273): tolerância de 1° na direção; a cubeta pela largura de BAIXO do vazio (a maior, conservador); a
@@ -34,7 +37,7 @@ from estructo.geometria import poligonos as pg
 Ponto = tuple[float, float]
 Caixa = tuple[float, float, float, float]
 
-TOL_DIRECAO = 1.0                 # graus: RPU paralela à nervura (HIPÓTESE D-1273)
+TOL_DIRECAO = 1.0                 # graus: trecho da RPU paralelo à nervura (HIPÓTESE D-1273; a OBRA-4 não mede)
 FAIXA_DE_APOIO_H = 3.5            # NBR 6118:2023, 20.3.2.2: 3,5 vezes a espessura da laje de cada lado do pilar
 CORDOALHAS_POR_NERVURA = 3        # Manual PavPlus (Impacto, 2021), 5.4: até 3 cordoalhas por nervura
 PASSO_AMOSTRA = 0.25              # m, amostragem da linha da RPU para achar as lajes sob ela
@@ -91,12 +94,39 @@ def lajes_sob_a_rpu(pavimento, rpu, lajes: Sequence | None = None) -> list:
 
 
 def fora_da_direcao(pavimento, rpu, tol: float = TOL_DIRECAO) -> list:
-    """Lajes nervuradas sob a RPU cujas nervuras não correm na direção dela (consistência do TQS, id 3228)."""
+    """Lajes nervuradas sob a RPU com um trecho do eixo dela fora da direção das nervuras PASSANDO SOBRE CUBETA
+    (consistência do TQS, id 3228). Conferido na OBRA-4 (D-1273): o TQS detalhou RPUs oblíquas (até 13,4°) quando o
+    trecho oblíquo corre só na região maciça da laje nervurada (borda inclinada, faixa sem cubetas), com o eixo sem
+    atravessar cubeta; nenhuma RPU oblíqua sobre a nervurada foi detalhada. Por isso a regra olha cada trecho do eixo
+    (desvios em planta incluídos) e só acusa o oblíquo que atravessa cubeta (largura de baixo, a maior: conservador)."""
     if len(rpu.pontos) < 2:
         return []
-    ang = direcao_da_rpu(rpu)
-    return [la for la in lajes_sob_a_rpu(pavimento, rpu)
-            if all(_diferenca_angular(ang, d) > tol for d in direcoes_das_nervuras(la))]
+    trechos = [(tuple(a), tuple(b)) for a, b in zip(rpu.pontos, rpu.pontos[1:]) if math.dist(a, b) > 1e-9]
+    saida = []
+    for la in lajes_sob_a_rpu(pavimento, rpu):
+        direcoes = direcoes_das_nervuras(la)
+        caixas = _caixas_para_direcao(la)
+        for a, b in trechos:
+            ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180.0
+            if all(_diferenca_angular(ang, d) > tol for d in direcoes) and \
+                    any(_segmento_corta_caixa(a, b, c) for c in caixas):
+                saida.append(la)
+                break
+    return saida
+
+
+def _caixas_para_direcao(laje) -> list[Caixa]:
+    """As cubetas da laje; na fôrma unidirecional sem medida do vazio na outra direção (caixa de espessura nula), o
+    vazio é uma faixa contínua: a caixa ganha o intereixo inteiro nessa direção."""
+    meio = float(getattr(laje.nervura.forma, "intereixo_x", 0.0) or 0.0) / 2.0
+    saida = []
+    for x0, y0, x1, y1 in cubetas([laje]):
+        if x1 - x0 < 1e-9:
+            x0, x1 = x0 - meio, x1 + meio
+        if y1 - y0 < 1e-9:
+            y0, y1 = y0 - meio, y1 + meio
+        saida.append((x0, y0, x1, y1))
+    return saida
 
 
 # --- cubetas e eixos das nervuras -------------------------------------------------------------------------------------

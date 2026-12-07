@@ -2555,6 +2555,8 @@ implementado no Estructo.
 - [x] LP.10 PavPlus protendido: RPU na direção das nervuras (erro de consistência, bloqueia o detalhamento),
   cabos distribuídos nas nervuras no «Gerar todos», faixa de apoio 20.3.2.2, cabo sobre cubeta (`lajes/pavplus.py`,
   D-1273) [tela]
+- [x] LP.10c [validação] PavPlus e cordoalha × TQS (OBRA-4, só leitura): RPU oblíqua só é erro no trecho que atravessa
+  cubeta; o TQS não leva os cabos às nervuras (Estructo mantém); área da cordoalha das lajes = 1,002 cm² (D-1273, D-1276)
 
 ## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
 Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento

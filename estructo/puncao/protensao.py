@@ -203,8 +203,7 @@ def forca_infinita(cabo, rpu, s: float | None = None, perdas: tuple[float, float
 
 def _cordoalha(cabo) -> tuple[float, float]:
     from estructo.lajes import elevacao_rpu as el
-    from estructo.protensao import vpro
-    return vpro.CORDOALHAS[el._cordoalha_da_bitola(float(cabo.bitola))]
+    return el.cordoalha_da_bitola(float(cabo.bitola))
 
 
 # --- o pilar -------------------------------------------------------------------------------------------------------

@@ -276,7 +276,8 @@ class JanelaSecaoObliqua(QDialog):
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Seção à flexão composta oblíqua").no_cabecalho(cabecalho)
+        self.exportador = Exportador(self, "Seção à flexão composta oblíqua",
+                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
@@ -573,6 +574,12 @@ class JanelaSecaoObliqua(QDialog):
             fck=float(self.fck.currentData()), gama_c=self.gama_c.valor(), fyk=self.fyk.valor(),
             gama_s=self.gama_s.valor(), esp_x=self.esp_x.valor(), esp_y=self.esp_y.valor(),
             espacamento_mm=float(self.espacamento.value()))
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6b: a seção com as barras dadas e o estribo indicativo (`calculadoras_detalhe.documento_secao_obliqua`)."""
+        from estructo.aplicacoes import calculadoras_detalhe as cdet
+        d = self.dados()
+        return [cdet.documento_secao_obliqua(self.secao, d)] if self.secao is not None and d is not None else []
 
     def solicitacao(self) -> tuple[float, float, float] | None:
         """(N, Mx, My) no sistema do núcleo de seção (Mx = ∫σ·y dA, +Mx comprime o lado +y). A tela usa a convenção

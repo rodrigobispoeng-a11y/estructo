@@ -577,7 +577,11 @@ class ReferenciasExternasMixin:
             except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
                 config = cd.padrao()
             tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
-            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm")
+            crit = self.projeto.criterios_pranchas if self.projeto is not None else None
+            titulo = bool(getattr(crit, "titulo_planta_formas", True))
+            ambientes = bool(getattr(crit, "ambientes_formas", True))
+            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
+                                                  ambientes=ambientes)
             return dxf, vista.escala_vista
         finally:
             vista.deleteLater()

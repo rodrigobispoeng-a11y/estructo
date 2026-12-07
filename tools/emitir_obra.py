@@ -9,6 +9,7 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
+Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
 from __future__ import annotations
@@ -79,16 +80,24 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     destino.mkdir(parents=True, exist_ok=True)
     resumo: dict = {"rotulo": rotulo, "pasta_tqs": str(pasta_tqs), "tempos": {}, "avisos": []}
     t = time.perf_counter()
-    _log(f"importando {pasta_tqs}")
-    projeto, edificio, avisos = importar(pasta_tqs, rotulo)
-    resumo["avisos"] += [f"Importação: {a}" for a in avisos]
+    ja_processado = str(pasta_tqs).lower().endswith(".estr")
+    if ja_processado:               # o .estr de uma rodada anterior: só gera e emite (folhas sem refazer o cálculo)
+        _log(f"abrindo {pasta_tqs}")
+        projeto = arq.abrir(pasta_tqs)
+        edificio = projeto.edificios[0]
+    else:
+        _log(f"importando {pasta_tqs}")
+        projeto, edificio, avisos = importar(pasta_tqs, rotulo)
+        resumo["avisos"] += [f"Importação: {a}" for a in avisos]
     resumo["tempos"]["importar"] = round(time.perf_counter() - t)
     j = janela_sem_dialogos(projeto, edificio)
 
     t = time.perf_counter()
     grupos = tuple(grupos or (g[0] for g in pr.GRUPOS))
-    _log(f"processamento global com detalhamento: {', '.join(grupos)}")
-    r = j.processar_global(grupos, edificio=edificio, detalhar=True)
+    r = None
+    if not ja_processado:
+        _log(f"processamento global com detalhamento: {', '.join(grupos)}")
+        r = j.processar_global(grupos, edificio=edificio, detalhar=True)
     resumo["tempos"]["processar"] = round(time.perf_counter() - t)
     if r is not None:
         resumo["erros_processamento"] = {str(k): str(v) for k, v in r.erros.items()}

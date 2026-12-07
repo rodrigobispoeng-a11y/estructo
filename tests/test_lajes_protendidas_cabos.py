@@ -192,24 +192,59 @@ def test_gerar_todos_sem_grelha_usa_o_numero_da_rpu():
 
 
 def test_desenho_do_cabo_como_o_eaglpro():
-    """Medidas das capturas 30 e 34 do EAGLPRO (D-1232): 2 cordoalhas a 8 cm abertas (tracejadas) até 65 cm, juntando
-    em mais 50 cm; na ativa, placa 36 cm para fora da ponta e uma cunha por cordoalha com o vértice 23 cm além dela; na
-    passiva, placa na ponta e o eixo começando onde as cordoalhas se juntam."""
+    """Desenho do EAGLPRO (D-1232) com as regras do Eng. Rodrigo de 07/12/2026 (D-1274): 2 cordoalhas a 8 cm (±4 cm do
+    eixo) retas (tracejadas) por 50 cm da ponta e só então desviando até o eixo em 12D = 12 × 4 = 48 cm (até 98 cm);
+    na ativa, placa 36 cm para fora da ponta e uma cunha por cordoalha com o vértice 23 cm além dela; na passiva, placa
+    na ponta e o eixo começando no fim do trecho reto."""
     c = pl.cabos_da_rpu(_rpu(), 1)[0]                 # 2 cordoalhas, passiva no início (x = 0), ativa no fim (x = 20)
     y = c.pontos[0][1]
     linhas = cp.linhas_do_cabo(c)
     eixo = linhas[0]
-    assert eixo[0] == pytest.approx((0.65, y)) and eixo[-1] == pytest.approx((20.0, y))
-    voltas = [l for l in linhas[1:] if len(l) == 2 and l[0][0] == pytest.approx(0.65) and l[1] == pytest.approx((1.15, y))]
+    assert eixo[0] == pytest.approx((0.50, y)) and eixo[-1] == pytest.approx((20.0, y))
+    voltas = [l for l in linhas[1:] if len(l) == 2 and l[0][0] == pytest.approx(0.50) and l[1] == pytest.approx((0.98, y))]
     assert sorted(l[0][1] - y for l in voltas) == pytest.approx([-0.04, 0.04])
-    tracos = [l for l in linhas[1:] if len(l) == 2 and l[0][1] == l[1][1] and l[1][0] <= 0.65 + 1e-9
+    tracos = [l for l in linhas[1:] if len(l) == 2 and l[0][1] == l[1][1] and l[1][0] <= 0.50 + 1e-9
               and l[0][0] >= -1e-9 and abs(l[0][1] - y) > 0.03]
-    assert min(l[0][0] for l in tracos) == pytest.approx(0.0) and max(l[1][0] for l in tracos) == pytest.approx(0.65)
+    assert min(l[0][0] for l in tracos) == pytest.approx(0.0) and max(l[1][0] for l in tracos) == pytest.approx(0.50)
     assert all(l[1][0] - l[0][0] <= 0.20 + 1e-9 for l in tracos)
     placas = [l for l in linhas[1:] if len(l) == 2 and l[0][0] == l[1][0]]
     assert sorted(round(l[0][0], 3) for l in placas) == [0.0, 20.36]
     cunhas = [l for l in linhas if len(l) == 3 and l[1][0] == pytest.approx(20.59)]
     assert len(cunhas) == 2 and all(l[0][0] == pytest.approx(20.36) for l in cunhas)
+    # ativa (fim): retas de 20 − 0,50 = 19,50 até a placa, desvio de 48 cm para dentro (19,02)
+    voltas_ativa = [l for l in linhas[1:] if len(l) == 2 and l[0][0] == pytest.approx(19.50)
+                    and l[1] == pytest.approx((19.02, y))]
+    assert len(voltas_ativa) == 2
+
+
+def test_desvio_12d_da_cordoalha_de_fora_e_criterios_do_cabo():
+    """4 cordoalhas a 8 cm: afastamentos ±4 e ±12 cm; depois dos 50 cm retos todas fecham no mesmo ponto, a 12D da de
+    fora = 12 × 12 = 144 cm (até 1,94 m). Critérios gravados no cabo (`aplicar_desenho_das_ancoragens`, cm → m): 7 cm,
+    reto de 60 cm na passiva e 10D → afastamentos ±3,5 e ±10,5 cm, desvio de 10 × 10,5 = 105 cm a partir de 60 cm."""
+    c = pl.cabos_da_rpu(_rpu(cordoalhas_por_cabo=4), 1)[0]          # passiva no início (x = 0)
+    y = c.pontos[0][1]
+
+    def voltas(cabo, x0):
+        return sorted((round(l[0][1] - y, 4), round(l[1][0], 4)) for l in cp.linhas_do_cabo(cabo)[1:]
+                      if len(l) == 2 and l[0][0] == pytest.approx(x0) and l[1][1] == pytest.approx(y)
+                      and l[1][0] > x0 + 1e-9)
+    assert voltas(c, 0.50) == [(-0.12, 1.94), (-0.04, 1.94), (0.04, 1.94), (0.12, 1.94)]
+    cp.aplicar_desenho_das_ancoragens(c, {"separacao_ancoragens": 7.0, "reto_ativa": 50.0, "reto_passiva": 60.0,
+                                          "desvio_cordoalhas": 10.0})
+    assert c.separacao_ancoragens == pytest.approx(0.07) and c.reto_passiva == pytest.approx(0.60)
+    assert voltas(c, 0.60) == [(-0.105, 1.65), (-0.035, 1.65), (0.035, 1.65), (0.105, 1.65)]
+
+
+def test_cabo_curto_encolhe_reto_e_desvio_juntos():
+    """Cabo de 1,0 m, 2 cordoalhas: reto 0,50 + desvio 0,48 = 0,98 > 40 % × 1,0 = 0,40 → k = 0,40/0,98; o reto vira
+    0,50·k e a volta ao eixo acaba em (0,50 + 0,48)·k = 0,40."""
+    c = pl.cabos_da_rpu(_rpu(), 1)[0]
+    y = c.pontos[0][1]
+    c.pontos = [(0.0, y), (1.0, y)]
+    k = 0.40 / 0.98
+    voltas = [l for l in cp.linhas_do_cabo(c)[1:] if len(l) == 2 and l[0][0] == pytest.approx(0.50 * k)
+              and l[1] == pytest.approx((0.40, y))]
+    assert len(voltas) == 2
 
 
 @pytest.mark.parametrize("nc, cunhas, rotulo", [(1, 1, []), (2, 2, []), (3, 3, []), (4, 4, []), (5, 1, ["5C"]),

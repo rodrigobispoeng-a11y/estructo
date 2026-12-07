@@ -1162,6 +1162,12 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.extend(validar_cabo(cabo, f"{base}.pavimentos[{k}].cabos_laje[{j}]"))
             for j, rpu in enumerate(pav.rpus):                  # LP.1a
                 p.extend(validar_rpu(rpu, f"{base}.pavimentos[{k}].rpus[{j}]"))
+            if pav.rpus:                                         # LP.10b: erro grave (Eng. Rodrigo, 07/12/2026)
+                from estructo.modelo.protensao_lajes import posicao_das_rpus
+                indice = {r.id: j for j, r in enumerate(pav.rpus)}
+                for ident, texto in posicao_das_rpus(pav, e):
+                    p.append(Problema(ERRO, f"{base}.pavimentos[{k}].rpus[{indice.get(ident, 0)}]",
+                                      f"{pav.nome}: {texto}.", chave=f"LP-RPU:{ident}:{texto.split(':')[0]}"))
             for j, rte in enumerate(pav.rtes):
                 p.extend(validar_rte(rte, f"{base}.pavimentos[{k}].rtes[{j}]"))
             from estructo.cargas.posicao import onde_cai

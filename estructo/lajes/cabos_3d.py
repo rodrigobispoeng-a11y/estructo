@@ -4,9 +4,10 @@ Tudo sai dos cabos em planta já gerados (`Pavimento.cabos_laje`, LP.5) e das al
 pela elevação da RPU (`CaboLaje.alturas`, cm acima do fundo LOCAL da laje), como a planta e a elevação da prancha:
 
 - Cada cordoalha é um eixo 3D (m, coordenadas do mundo). Em planta, perto de cada ancoragem as cordoalhas se abrem a
-  `SEPARACAO_PLACAS` entre eixos (uma placa por cordoalha, em pé, lado a lado numa linha: a regra do Eng. Rodrigo de
-  06/12/2026 da LP.6b) no `cabos_planta.TRECHO_ABERTO` junto da ponta e voltam ao feixe na `cabos_planta.TRANSICAO`
-  (as medidas do desenho do EAGLPRO, LP.5a); no meio do cabo o feixe fica deitado, cordoalhas encostadas pela capa
+  separação do cabo entre eixos (`CaboLaje.separacao_ancoragens`, 8 cm; uma placa por cordoalha, em pé, lado a lado
+  numa linha: a regra do Eng. Rodrigo de 06/12/2026 da LP.6b), retas no trecho reto da ponta (critério reto_ativa/
+  reto_passiva, 50 cm) e voltam ao feixe num desvio de 12D (D = o deslocamento lateral real da cordoalha de fora; regras de
+  07/12/2026, LP.10b, D-1274), como a planta (`cabos_planta.linhas_do_cabo`); no meio do cabo o feixe fica deitado, cordoalhas encostadas pela capa
   (`protensao_3d.D_CAPA`, 15 mm de PEAD). A curva de volta é a `_suave` do VigaCalc (derivada nula nas pontas).
 - Em altura, o eixo de cada cordoalha fica na altura do cabo acima do fundo local: o topo da laje da ocorrência do
   pavimento que contém o ponto (`geometria.solidos.solidos_da_laje`, com rebaixo e nível auxiliar) menos a espessura
@@ -113,29 +114,35 @@ def _direcao_em(pts, acum, s: float) -> tuple[float, float]:
     return 1.0, 0.0
 
 
-def _abertura(L: float) -> tuple[float, float]:
-    """(trecho aberto, transição) do cabo, encolhidos como na planta quando o cabo é curto (≤ 40 % dele por ponta)."""
-    k = min(1.0, 0.4 * L / (cp.TRECHO_ABERTO + cp.TRANSICAO)) if L > 0 else 0.0
-    return cp.TRECHO_ABERTO * k, cp.TRANSICAO * k
+def _desvio(cabo, i: int, n: int) -> float:
+    """Comprimento (m) do desvio das cordoalhas, sem encolher: `desvio_cordoalhas` × o deslocamento lateral real da
+    cordoalha de FORA, da placa (separação do cabo) ao feixe (`FEIXE`); todas fecham no mesmo ponto, como na planta."""
+    c = (n - 1) / 2.0
+    return cp.razao_do_desvio(cabo) * c * max(cp.separacao_do_cabo(cabo) - FEIXE, 0.0)
 
 
-def peso_aberto(s: float, L: float, abre_inicio: bool, abre_fim: bool) -> float:
-    """1 no trecho aberto junto de uma ponta com placa, 0 no feixe, curva suave na transição."""
-    aberto, trans = _abertura(L)
+def _aberturas(cabo, L: float, n: int) -> dict:
+    """Por ponta: (trecho reto, fator k) encolhidos como na planta quando o cabo é curto (≤ 40 % dele por ponta)."""
+    maior = max((_desvio(cabo, i, n) for i in range(n)), default=0.0)
+    return {p: cp.abertura_da_ponta(cabo, p, L, maior) for p in ("inicio", "fim")}
+
+
+def peso_aberto(s: float, L: float, abre_inicio: bool, abre_fim: bool, reto: tuple[float, float] = (0.5, 0.5),
+                desvio: tuple[float, float] = (0.5, 0.5)) -> float:
+    """1 no trecho reto junto de uma ponta com placa, 0 no feixe, curva suave no desvio. `reto` e `desvio` (m): os
+    da ponta inicial e da final, já encolhidos."""
     w = 0.0
-    if abre_inicio:
-        w = max(w, 1.0 - _suave((s - aberto) / trans) if trans > 0 else float(s <= aberto))
-    if abre_fim:
-        r = L - s
-        w = max(w, 1.0 - _suave((r - aberto) / trans) if trans > 0 else float(r <= aberto))
+    for abre, r, (a, t) in ((abre_inicio, s, (reto[0], desvio[0])), (abre_fim, L - s, (reto[1], desvio[1]))):
+        if abre:
+            w = max(w, 1.0 - _suave((r - a) / t) if t > 0 else float(r <= a + 1e-12))
     return w
 
 
-def deslocamento_lateral(i: int, n: int, w: float) -> float:
-    """Desvio (m, à esquerda de quem anda no sentido do cabo) da cordoalha `i` (0…n−1) de `n`: aberta a
-    `SEPARACAO_PLACAS` (w = 1) ou encostada no feixe a `FEIXE` (w = 0)."""
+def deslocamento_lateral(i: int, n: int, w: float, separacao: float = SEPARACAO_PLACAS) -> float:
+    """Desvio (m, à esquerda de quem anda no sentido do cabo) da cordoalha `i` (0…n−1) de `n`: aberta a `separacao`
+    (w = 1) ou encostada no feixe a `FEIXE` (w = 0)."""
     c = i - (n - 1) / 2.0
-    return c * (FEIXE + (SEPARACAO_PLACAS - FEIXE) * w)
+    return c * (FEIXE + (separacao - FEIXE) * w)
 
 
 def abscissas(cabo, passo: float = PASSO) -> list[float]:
@@ -143,8 +150,12 @@ def abscissas(cabo, passo: float = PASSO) -> list[float]:
     estações da elevação gravada e o `passo`."""
     pts = [tuple(p) for p in cabo.pontos]
     L = pl.comprimento_do_cabo(cabo)
-    aberto, trans = _abertura(L)
-    xs = {0.0, L, aberto, aberto + trans, L - aberto, L - aberto - trans, *_comprimentos(pts)}
+    n_c = max(1, int(cabo.cordoalhas))
+    ab = _aberturas(cabo, L, n_c)
+    xs = {0.0, L, *_comprimentos(pts)}
+    for i in range(n_c):
+        d = _desvio(cabo, i, n_c)
+        xs |= {ab["inicio"][0], ab["inicio"][0] + d * ab["inicio"][1], L - ab["fim"][0], L - ab["fim"][0] - d * ab["fim"][1]}
     xs |= {f * L for f, _h in (cabo.alturas or [])}
     n = max(1, int(math.ceil(L / passo)))
     xs |= {L * k / n for k in range(n + 1)}
@@ -288,11 +299,16 @@ def _um_cabo(saida: Cabos3D, cabo, rpu, pavimento, topos: _Topos, oc: int, ponta
     for s, fundo in zip(xs, fundos):
         h = ec.altura_em(cabo, s / L)
         zs.append(fundo + (h or 0.0) / 100.0)
+    ab = _aberturas(cabo, L, n)
+    sep = cp.separacao_do_cabo(cabo)
     for i in range(n):
         eixo = []
+        d = _desvio(cabo, i, n)
+        reto = (ab["inicio"][0], ab["fim"][0])
+        desvio = (d * ab["inicio"][1], d * ab["fim"][1])
         for s, z in zip(xs, zs):
             ux, uy = _direcao_em(pts, acum, s)
-            t = deslocamento_lateral(i, n, peso_aberto(s, L, com_placa["inicio"], com_placa["fim"]))
+            t = deslocamento_lateral(i, n, peso_aberto(s, L, com_placa["inicio"], com_placa["fim"], reto, desvio), sep)
             x, y = ec.ponto_em(pts, s)
             eixo.append((x - t * uy, y + t * ux, z))
         # pontas: ativa passa da placa `ponta` m (fora do concreto, para o macaco); passiva acaba na cunha

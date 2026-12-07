@@ -193,6 +193,8 @@ def consistencia(pavimento: Any, edificio: Any = None) -> list[tuple[str, str, s
     - RPU com menos de 2 pontos, trecho nulo ou largura não positiva: erro.
     - RTE com contorno inválido, divisão que não soma 100 % ou que aponta RPU inexistente: erro.
     - RPU sem nenhuma laje do pavimento sob ela: erro.
+    - RPU que sai da laje (passa de um fechamento de bordo) ou que se sobrepõe a outra da mesma direção: erro grave
+      (`posicao_das_rpus`, regras do Eng. Rodrigo de 07/12/2026; também na validação do projeto).
     - Pavimento sem a marca de protendido: aviso (o fck dos protendidos não se aplica às lajes).
     - LP.10 (PavPlus, `lajes.pavplus.consistencia`): RPU fora da direção das nervuras = erro; cabo sobre cubeta e,
       com o `edificio`, cabos fora da faixa externa de apoio (20.3.2.2) = avisos."""
@@ -217,6 +219,9 @@ def consistencia(pavimento: Any, edificio: Any = None) -> list[tuple[str, str, s
         meio = _ponto_medio(r.pontos)
         if contornos_lajes and not any(len(c) >= 3 and pg.ponto_no_poligono(meio, c) != pg.FORA for c in contornos_lajes):
             saida.append((ERRO, r.id, f"{r.nome}: fora das lajes do pavimento"))
+    fora_inteira = {i for g, i, m in saida if m.endswith("fora das lajes do pavimento")}
+    saida.extend((ERRO, ident, texto) for ident, texto in posicao_das_rpus(pavimento, edificio)
+                 if not (ident in fora_inteira and "sai da laje" in texto))
     for t in rtes:
         problemas = pg.problemas_poligono(t.contorno) if len(t.contorno) >= 3 else ["menos de 3 pontos"]
         if problemas:
@@ -232,6 +237,79 @@ def consistencia(pavimento: Any, edificio: Any = None) -> list[tuple[str, str, s
     saida.extend(consistencia_dos_cabos(pavimento))
     from estructo.lajes import pavplus
     saida.extend(pavplus.consistencia(pavimento, edificio))
+    return saida
+
+
+# Regras do Eng. Rodrigo (07/12/2026, LP.10b, D-1275), ERRO GRAVE (impede o processamento e o detalhamento): RPUs da mesma
+# direção não se sobrepõem; a RPU não sai da laje. Pode passar por aberturas e shafts (estão dentro do contorno da
+# laje), mas não atravessa um fechamento de bordo (seria passar sobre o vazio). A região do pavimento é a união dos
+# contornos externos das lajes, das vigas e dos pilares (o contorno da laje vai pelos eixos das vigas; a RPU vai de
+# face a face), com folga de `FOLGA_REGIAO`; sobra ou sobreposição até `AREA_TOLERADA` não conta.
+FOLGA_REGIAO = 0.02       # m
+AREA_TOLERADA = 0.002     # m² (20 cm × 1 cm)
+
+
+def _poligono_valido(pontos):
+    from shapely.geometry import Polygon
+    if len(pontos) < 3:
+        return None
+    g = Polygon([tuple(map(float, p)) for p in pontos])
+    if not g.is_valid:
+        g = g.buffer(0)
+    return None if g.is_empty else g
+
+
+def regiao_do_pavimento(pavimento: Any, edificio: Any = None):
+    """A região em planta (shapely) onde a RPU pode ficar: lajes (contorno externo, com aberturas e furos), vigas e,
+    com o `edificio`, os pilares do pavimento; None sem lajes."""
+    from shapely.ops import unary_union
+
+    from estructo.geometria.solidos import faixas_da_polilinha
+    partes = [g for la in getattr(pavimento, "lajes", []) or []
+              if (g := _poligono_valido(list(getattr(la, "contorno", []) or []))) is not None]
+    if not partes:
+        return None
+    for v in getattr(pavimento, "vigas", []) or []:
+        try:
+            faixas = faixas_da_polilinha(v.pontos, v.b, v.alinhamento, v.excentricidade)
+        except (TypeError, ValueError, ZeroDivisionError):
+            continue
+        partes += [g for f in faixas if (g := _poligono_valido(list(f))) is not None]
+    if edificio is not None:
+        from estructo import planta
+        try:
+            figuras = planta.figuras_da_planta(edificio, pavimento.id)
+        except Exception:          # noqa: BLE001 — sem a planta, só as lajes e as vigas
+            figuras = []
+        partes += [g for f in figuras if f.camada == "ativo" and f.tipo == "Pilar"
+                   for c in f.contornos if (g := _poligono_valido(list(c))) is not None]
+    return unary_union(partes).buffer(FOLGA_REGIAO, join_style="mitre")
+
+
+def posicao_das_rpus(pavimento: Any, edificio: Any = None) -> list[tuple[str, str]]:
+    """Erros graves de posição das RPUs (regras do Eng. Rodrigo, 07/12/2026): [(id da RPU, mensagem)] para a RPU que
+    sai da laje (atravessa um fechamento de bordo e passa sobre o vazio) e para cada par de RPUs da mesma direção que se
+    sobrepõem. As RPUs das duas direções se cruzam sempre (são independentes) e não contam."""
+    rpus = [(r, g) for r in getattr(pavimento, "rpus", []) or []
+            if r.largura > 0 and len(r.pontos) >= 2 and (g := _poligono_valido(contorno(r))) is not None]
+    if not rpus:
+        return []
+    saida: list[tuple[str, str]] = []
+    regiao = regiao_do_pavimento(pavimento, edificio)
+    if regiao is not None:
+        for r, g in rpus:
+            fora = g.difference(regiao).area
+            if fora > AREA_TOLERADA:
+                saida.append((r.id, (f"{r.nome}: sai da laje ({fora:.2f} m² sobre o vazio, além do fechamento de "
+                                     "bordo); a RPU pode passar por aberturas e shafts, mas não sair da laje")))
+    for i, (r1, g1) in enumerate(rpus):
+        for r2, g2 in rpus[i + 1:]:
+            if r1.direcao != r2.direcao or not g1.intersects(g2):
+                continue
+            comum = g1.intersection(g2).area
+            if comum > AREA_TOLERADA:
+                saida.append((r2.id, (f"{r1.nome} e {r2.nome} se sobrepõem ({comum:.2f} m²); RPUs da mesma direção "
+                                      "não podem se sobrepor")))
     return saida
 
 
@@ -326,6 +404,14 @@ class CaboLaje:
     intermediarias: list[float] = field(default_factory=list)
     alturas: list[tuple[float, float]] = field(default_factory=list)
     alinhamento_editado: bool = False
+    # LP.10b: desenho das cordoalhas junto das ancoragens (regras do Eng. Rodrigo, 07/12/2026; critérios
+    # «lajes_prot_separacao_ancoragens», «_reto_ativa», «_reto_passiva» e «_desvio_cordoalhas», gravados no «Gerar todos»):
+    # placas a `separacao_ancoragens` m entre eixos, cordoalhas retas por `reto_ativa`/`reto_passiva` m da ponta para
+    # dentro e só então desviam em planta, cada uma num comprimento de `desvio_cordoalhas` × o seu afastamento do eixo
+    separacao_ancoragens: float = 0.08   # m
+    reto_ativa: float = 0.50             # m
+    reto_passiva: float = 0.50           # m
+    desvio_cordoalhas: float = 12.0      # comprimento do desvio ÷ afastamento lateral (12D)
 
 
 def numero_da_rpu(rpu: RegiaoProtensaoUniforme) -> int:

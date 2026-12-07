@@ -1571,7 +1571,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   # LP.6: limite do grip, cotas da elevação
                   "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo",
                   # LP.10: PavPlus
-                  "cabos_nas_nervuras", "cordoalhas_por_nervura")
+                  "cabos_nas_nervuras", "cordoalhas_por_nervura",
+                  # LP.10b: cordoalhas junto das ancoragens
+                  "separacao_ancoragens", "desvio_cordoalhas")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}

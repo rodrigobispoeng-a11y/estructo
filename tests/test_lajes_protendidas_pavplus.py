@@ -64,7 +64,8 @@ def test_rpu_na_direcao_das_nervuras_nao_acusa_e_fora_dela_e_erro():
     ok_x = _rpu(pav, ed, pontos=[(0.0, 1.83), (12 * M, 1.83)])
     ok_y = _rpu(pav, ed, nome="RPU 2", pontos=[(3.66, 0.0), (3.66, 6 * M)], direcao="Secundária")
     torta = _rpu(pav, ed, nome="RPU 3", pontos=[(0.5, 0.5), (6.5, 3.0)])         # atan(2,5/6) = 22,6°
-    erros = [(i, m) for g, i, m in pl.consistencia(pav) if g == "erro"]
+    # (a RPU 3 também sai da laje e cruza a RPU 1: os erros de posição da LP.10b ficam fora desta conferência)
+    erros = [(i, m) for g, i, m in pl.consistencia(pav) if g == "erro" and "nervuras" in m]
     assert [i for i, _m in erros] == [torta.id]
     assert "fora da direção das nervuras" in erros[0][1] and "L1" in erros[0][1]
     assert pp.fora_da_direcao(pav, ok_x) == [] and pp.fora_da_direcao(pav, ok_y) == []

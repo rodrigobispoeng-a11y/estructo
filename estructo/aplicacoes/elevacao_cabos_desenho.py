@@ -221,10 +221,10 @@ MARGEM_FRETAGEM_CM = 20.0      # cm de laje de cada lado do feixe cobertos pelas
 
 
 def zs_das_placas(an: el.AncoragemNoCorte) -> tuple[list[float], float]:
-    """z (cm) das placas do feixe na faixa do cabo: em pé, lado a lado numa linha, centradas, a 8 cm entre eixos."""
+    """z (cm) das placas do feixe na faixa do cabo: em pé, lado a lado numa linha, centradas, à separação do feixe entre eixos (8 cm, critério)."""
     n = max(1, int(an.cordoalhas))
-    w = max(an.faixa, (n - 1) * el.SEPARACAO_PLACAS_CM + 2 * MARGEM_FRETAGEM_CM)
-    return [round(w / 2 + (i - (n - 1) / 2) * el.SEPARACAO_PLACAS_CM, 2) for i in range(n)], w
+    w = max(an.faixa, (n - 1) * an.separacao + 2 * MARGEM_FRETAGEM_CM)
+    return [round(w / 2 + (i - (n - 1) / 2) * an.separacao, 2) for i in range(n)], w
 
 
 def modelo_da_ponta(an: el.AncoragemNoCorte, trecho: float = TRECHO_CORTE_CM, bw: float | None = None) -> dict:
@@ -267,7 +267,7 @@ def _corte(doc, an: el.AncoragemNoCorte, canto: tuple, titulo: str, fret: dict) 
     from estructo.protensao import fretagem as fr
     m = modelo_da_ponta(an)
     n = max(1, int(an.cordoalhas))
-    m_geo = modelo_da_ponta(an, bw=(n - 1) * el.SEPARACAO_PLACAS_CM + 2 * MARGEM_FRETAGEM_CM)
+    m_geo = modelo_da_ponta(an, bw=(n - 1) * an.separacao + 2 * MARGEM_FRETAGEM_CM)
     phi = float(fret.get("phi", fr.PHI_PADRAO))
     geo = fr.geometria(m_geo, fret["cobrimento"], 0.0, phi, phi_inf=fret["phi_passiva"], phi_sup=fret["phi_passiva"])
     dim = fr.dimensionar(m, frac_fptk=fret.get("frac_fptk", 0.70), phi=phi, gama_p=fret.get("gama_p", fr.GAMA_P),
@@ -351,8 +351,8 @@ def vista_frontal(doc, an: el.AncoragemNoCorte, tipos: list[str], canto: tuple, 
     # só o feixe e 20 cm de cada lado, com as quebras (Eng. Rodrigo, 06/12/2026: «diminua o trecho da ancoragem com
     # uma cordoalha»): a faixa inteira até o cabo vizinho deixava a vista de 1 cordoalha comprida demais
     n = max(1, int(an.cordoalhas))
-    W = (n - 1) * el.SEPARACAO_PLACAS_CM + 2 * MARGEM_FRETAGEM_CM
-    zs = [round(W / 2 + (i - (n - 1) / 2) * el.SEPARACAO_PLACAS_CM, 2) for i in range(n)]
+    W = (n - 1) * an.separacao + 2 * MARGEM_FRETAGEM_CM
+    zs = [round(W / 2 + (i - (n - 1) / 2) * an.separacao, 2) for i in range(n)]
     h, a = an.espessura, an.altura
     x0 = canto[0] * 100.0 / E
     y_tit = canto[1] * 100.0 / E

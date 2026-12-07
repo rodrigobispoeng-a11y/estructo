@@ -47,10 +47,17 @@ def test_altura_e_abertura_das_cordoalhas():
         assert por_x[round(L / 2, 4)][1] - y == pytest.approx(lado * 0.0075, abs=1e-6)
         assert cord.pontos[0][1] - y == pytest.approx(lado * 0.04, abs=1e-6)       # na placa ativa (início)
         assert cord.pontos[0][2] == pytest.approx(-0.05, abs=1e-6)                # 5 cm acima do fundo −0,10
-    # peso da abertura: 1 até 65 cm, 0 depois de 65 + 50 cm, a meio da transição 0,5 (curva suave simétrica)
-    assert c3.peso_aberto(0.30, L, True, False) == 1.0 and c3.peso_aberto(1.20, L, True, False) == 0.0
-    assert c3.peso_aberto(0.90, L, True, False) == pytest.approx(0.5)
-    assert c3.peso_aberto(L - 0.30, L, False, True) == 1.0 and c3.peso_aberto(L - 0.30, L, True, False) == 0.0
+    # peso da abertura (regras de 07/12/2026, D-1274): 1 nos 50 cm retos; o desvio real de cada cordoalha é da placa
+    # (±4 cm) ao feixe (±0,75 cm): D = 3,25 cm, 12D = 39 cm → 0 depois de 50 + 39 = 89 cm, 0,5 no meio (69,5 cm)
+    assert c3._desvio(c, 0, 2) == pytest.approx(0.39)
+    r, d = (0.50, 0.50), (0.39, 0.39)
+    assert c3.peso_aberto(0.30, L, True, False, r, d) == 1.0 and c3.peso_aberto(0.90, L, True, False, r, d) == 0.0
+    assert c3.peso_aberto(0.695, L, True, False, r, d) == pytest.approx(0.5)
+    assert c3.peso_aberto(L - 0.30, L, False, True, r, d) == 1.0
+    assert c3.peso_aberto(L - 0.30, L, True, False, r, d) == 0.0
+    por_x = {round(p[0] - x0, 4): p for p in res.cordoalhas[0].pontos}
+    assert por_x[0.5][1] - y == pytest.approx(-0.04, abs=1e-6)                  # ainda aberta no fim do reto
+    assert por_x[0.89][1] - y == pytest.approx(-0.0075, abs=1e-6)               # no feixe depois do desvio
 
 
 def test_ponta_de_90_cm_na_ativa_e_cunha_na_passiva():

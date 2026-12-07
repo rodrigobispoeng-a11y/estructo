@@ -241,10 +241,22 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     avisos = [f"armadura importada do TQS ({dados.get('arquivo') or 'DWG'})"]
     avisos += [f"TQS: {a}" for a in dados.get("avisos", [])]
     marcas = dados.get("niveis") or []
-    y_do_piso = {int(k): y for k, y in marcas}
     por_nivel = {la.nivel: i for i, la in enumerate(lances)}
+    pisos = [int(k) for k, _y in marcas]
+    casados = [por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None for j in pisos[1:]]
+    em_ordem = False
+    if marcas and pisos[0] == 0 and len(pisos) - 1 == len(lances) and (
+            None in casados or len(set(casados)) != len(casados)):
+        # D-1360 (EO.5, OBRA-3 P1): o TQS numera os níveis do desenho em ordem (0, 1, 2, 3) e o lance contínuo que
+        # atravessa o Hall sem travamento vai do piso 2 ao 3 = COBERTURA, não ao 3º pavimento do edifício (03-HALL);
+        # com o mesmo número de lances dos dois lados e o nome que não fecha, os lances casam na ordem
+        marcas = [[k, y] for k, (_n, y) in enumerate(marcas)]
+        em_ordem = True
+    y_do_piso = {int(k): y for k, y in marcas}
 
     def pelo_nome(j: int) -> int | None:
+        if em_ordem:
+            return j - 1 if 0 < j <= len(lances) else None
         return por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None
 
     mapa = mapa_dos_pisos(lances, y_do_piso, {k: pelo_nome(k) for k in y_do_piso if k >= 1})
@@ -262,6 +274,12 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             return []
         abaixo = [mapa[k] for k in mapa if k < j]
         return list(range(max(abaixo) + 1, i + 1)) if abaixo else [i]
+
+    def piso_do_lance(nivel: str) -> int | None:
+        """O piso do desenho do TQS no topo do lance do TQS que contém o lance do Estructo."""
+        i = por_nivel.get(nivel)
+        cobre = [k for k in mapa if i is not None and mapa[k] >= i]
+        return min(cobre, key=lambda k: mapa[k]) if cobre else None
 
     # quantos estribos o TQS põe em cada lance (o primeiro estribo do lance): o grampo segue as camadas dele
     def _j_do(k_f, f):
@@ -433,7 +451,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             p_e = estribos[0][0]
             mud["estribo_mm"] = p_e.bitola_mm
             mud["aco_estribo"] = "CA-60" if p_e.bitola_mm in fe.BITOLAS["60A"] else "CA-50"
-            j = niveis.index(la.nivel) if la.nivel in niveis else None
+            j = piso_do_lance(la.nivel)
             esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9)) if j else None
             if esp or p_e.espacamento_cm:            # o do lance (P3: c/14 no lance 1, c/12 nos de cima)
                 mud["s_estribo"] = (esp or p_e.espacamento_cm) / 100.0

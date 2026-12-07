@@ -652,7 +652,10 @@ class _Gerador:
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
-            mods = tuple((c, (1.0, fy, fiz if fiz is not None else fy, fj))
+            # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
+            # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 do Ronaldo tem FLE 0,5
+            ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
+            mods = tuple((c, (1.0, fy * ffle, fiz if fiz is not None else fy, fj))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
             if ea.tipo == "pilar":

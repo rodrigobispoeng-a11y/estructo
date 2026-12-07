@@ -307,8 +307,9 @@ def test_nivel_do_lance_com_topo_fora_da_planta_tem_o_nome_do_pavimento():
     from types import SimpleNamespace
     from estructo.modelo import InstanciaPavimento
     from estructo.pilares.armacao_modelo import _nivel
-    ed = SimpleNamespace(instancias=lambda: [InstanciaPavimento("t", "01-TERREO", 1, 0.0, 3.45),
-                                             InstanciaPavimento("s", "02-SUPERIOR", 1, 3.45, 3.25)])
+    inst = [InstanciaPavimento("t", "01-TERREO", 1, 0.0, 3.45), InstanciaPavimento("s", "02-SUPERIOR", 1, 3.45, 3.25)]
+    ed = SimpleNamespace(instancias=lambda: inst,
+                         instancias_de=lambda pid: [i for i in inst if i.pavimento_id == pid])
     assert _nivel(ed, 3.45, "s") == "02-SUPERIOR"
     assert _nivel(ed, 3.75, "s") == "02-SUPERIOR"
     assert _nivel(ed, 3.75, "s#1") == "02-SUPERIOR"

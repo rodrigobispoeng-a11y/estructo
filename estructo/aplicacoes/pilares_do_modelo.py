@@ -103,18 +103,21 @@ def nome_do_nivel_base(edificio, cota: float) -> str:
     return (max(abaixo, key=lambda i: i.cota) if abaixo else min(instancias, key=lambda i: i.cota)).nome
 
 
-def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int, int]], str, float]:
-    """(lances de armação de baixo para cima, arranjos (nx, ny), nível da base, cobrimento) do pilar do modelo."""
+def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmacao], list[tuple[int, int]], str, float]:
+    """(lances de armação de baixo para cima, arranjos (nx, ny), nível da base, cobrimento) do pilar do modelo.
+    D-1360 (EO.5): os lances que atravessam um nível sem viga nem laje (`modelo.travamento_pilar`) saem num lance
+    contínuo, da base do de baixo ao topo do de cima, com o nome do nível de cima (`unir`: critério
+    `pilares_unir_lances_sem_travamento`)."""
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares import armacao_modelo as am
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     if pilar.forma != "Retangular":
         raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
-    from estructo.modelo.elementos import trechos_do_pilar
+    from estructo.modelo.travamento_pilar import grupos_de_trechos
     lances, arranjos, cobs = [], [], set()
     esticar = am._ao_longo_do_eixo(edificio, pilar)          # D-576: o inclinado em verdadeira grandeza
-    for t in trechos_do_pilar(edificio, pilar):          # D-590: o lance guardado na ocorrência do topo
-        inst, topo = t.base, t.topo
+    for g in grupos_de_trechos(edificio, pilar, unir):   # D-590: o lance guardado na ocorrência do topo
+        inst, topo = g[0].base, g[-1].topo
         ocorrencia = pt.ler(pilar, topo.pavimento_id, topo.indice)
         sec = ocorrencia.lance(topo.pavimento_id)
         if sec is None:
@@ -124,7 +127,8 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
         lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
                                    s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
-                                   origem=am.origem_do_lance(pilar, sec.b, sec.h)))   # fatia 5
+                                   origem=am.origem_do_lance(pilar, sec.b, sec.h),   # fatia 5
+                                   numeros=am.numeros_do_lance(edificio, inst.cota, topo.cota)))   # D-1360
         arranjos.append((nx, ny))
     if not lances:
         raise ArmacaoNaoCoberta("sem lances")
@@ -245,7 +249,8 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
                                                                           "traspasse_balanco",
                                                                           "arranque_viga",
                                                                           "arranque_bloco_alto",
-                                                                          "arranque_bloco_alto_altura")}}
+                                                                          "arranque_bloco_alto_altura",
+                                                                          "unir_lances")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
@@ -481,10 +486,15 @@ def tirante_alfa_0t(arranque: dict | None) -> float:
     return float((arranque or {}).get("tirante_alfa_0t", cr.POR_CHAVE["pilares_tirante_alfa_0t"].padrao))
 
 
+def unir_lances(arranque: dict | None) -> bool:
+    """Critério `pilares_unir_lances_sem_travamento` (D-1360) das opções do detalhamento; padrão ligado."""
+    return bool((arranque or {}).get("unir_lances", True))
+
+
 def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranque: dict | None = None):
     """(lances, arranjos, nível da base, cobrimento, armação) da PARTIDA do pilar (cabeçalho). `estribos_traspasse`:
     critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356); `arranque`: ver `arranque_junto`."""
-    lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
+    lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar, unir_lances(arranque))
     fck = _fck(edificio, pilar)
     emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
                                                            arranque)                   # D-581
@@ -650,7 +660,9 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     extras += esforcos_do_vtn(getattr(portico, "vtn", None), combs, mapa, avisos)
     res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento,
                             extras=extras)
+    from estructo.pilares.dimensionamento import unir_lances_sem_travamento
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa) + extras
+    esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360: os mesmos do processar
     return res, esforcos, avisos
 
 
@@ -768,6 +780,7 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
             "pe_direito_max": float(v("pilares_juntar_arranque_pe_direito_max")),
             "traspasse_escritorio": bool(v("pilares_traspasse_escritorio")),          # D-422
             "fim_no_topo": bool(v("pilares_fim_no_topo")),                            # D-309
+            "unir_lances": bool(v("pilares_unir_lances_sem_travamento")),             # EO.5, D-1360
             "variacao_secao": str(v("pilares_variacao_secao")),            # fatia 5
             "estribo_parede": str(v("pilares_estribo_parede")),            # fatia 6
             "grampos": str(v("pilares_grampos")),                          # D-425

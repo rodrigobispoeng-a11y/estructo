@@ -1649,6 +1649,18 @@ def _com_niveis(docs, lances, nivel_base: str):
     return docs
 
 
+def texto_lances(lances, a: int, b: int, *, deslocamento: int = 0, sempre_intervalo: bool = False) -> str:
+    """«Lance k» ou «Lances i - j» dos lances[a:b] do pilar. Com a numeração do edifício nos lances (D-1360,
+    `LanceArmacao.numeros`), os números do TQS: «P101 Lances 3 - 4» (nasce no Superior), «P1 Lances 1 - 4» (o lance
+    contínuo pelo Hall leva o 3 e o 4), «P301 Lance 5»; sem ela, a ordem no pilar (a partir de `deslocamento`)."""
+    ini, fim = getattr(lances[a], "numeros", ()), getattr(lances[b - 1], "numeros", ())
+    if ini and fim:
+        i, j = ini[0], fim[1]
+        return f"Lance {i}" if i == j else f"Lances {i} - {j}"
+    i, j = deslocamento + a + 1, deslocamento + b
+    return f"Lance {i}" if i == j and not sempre_intervalo else f"Lances {i} - {j}"
+
+
 def _lances_ap(lances) -> list[dict]:
     """Os lances desenhados no documento, para o editor navegar entre eles (pedido do Eng. Rodrigo, 24/11/2026): o id
     do lance (o mesmo das barras na seção), o nível do topo e as cotas (m), que são também a ordenada no desenho."""
@@ -1860,12 +1872,12 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
         a = b
     if len(trechos) == 1:
         # um lance só: «P1 Lance 1», como o título do modelo do lance isolado («P7 Lance 4»), não «Lances 1 - 1»
-        t = f"{nome} Lance 1" if len(lances) == 1 else f"{nome} Lances 1 - {len(lances)}"
+        t = f"{nome} {texto_lances(lances, 0, len(lances))}"
         return _com_niveis([_documento(nome, t, trechos[0][2], E, S, modelo,
                                        {"dados": dados, "lances": _lances_ap(lances)})], lances, nivel_base)
     docs = []
     for a, b, d in trechos:
-        t = f"{nome} Lances {a + 1} - {b}"
+        t = f"{nome} {texto_lances(lances, a, b, sempre_intervalo=True)}"
         ap = {"dados": dados} if a == 0 else {"tipo": "pilar_lance", "pilar": nome}
         docs.append(_documento(t, t, d, E, S, modelo, {**ap, "lances": _lances_ap(lances[a:b])}))
     return _com_niveis(docs, lances, nivel_base)
@@ -2057,8 +2069,8 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     d.texto(N_TEXTOS, f"1:{S}", (1.57, fundo + 0.21), estilo.escala_texto)
     d.texto(N_TEXTOS, f"1:{E}", (x_r - 0.06, _y_escala_vertical(cx[1], y0, f"1:{E}", estilo)), estilo.escala_texto,
             90.0)
-    titulo = (f"{nome} Lance {ini + 1}" if len(lances) == 1 and ini == 0 and cima_do_ultimo is None
-              else f"{nome} Lances {ini + 1} - {ini + len(lances)}")
+    titulo = f"{nome} " + texto_lances(lances, 0, len(lances), deslocamento=ini,
+                                        sempre_intervalo=not (len(lances) == 1 and ini == 0 and cima_do_ultimo is None))
     x_t, esq = _x_titulo(largura_titulo(titulo, vezes), esq, x_r)
     y_tit = _titulo(d, titulo, vezes, x_t, y_tit)
     _moldura(d, esq, x_r, fundo, max(y_tit + T_TITULO + FOLGA_TITULO, cx[3] + 0.12))

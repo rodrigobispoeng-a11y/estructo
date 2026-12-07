@@ -555,6 +555,29 @@ def _face(estacas, contorno) -> float:
     return min(dist(e.x, e.y, a, b) for e in estacas for a, b in lados)
 
 
+def _dim_ficticio(edificio, ids, secao) -> list[float]:
+    """PB.8c (LDF do original nas OBRA-1/2/3): a seção do pilar fictício do `FoundationData` vai nos eixos do PILAR
+    (B × H da seção, sem girar: S1 da OBRA-3 «0 0 19.0 30.0» com o P1 R 19/30 a 270° na sapata a 270°; B2 da OBRA-1
+    «19.0 30.0» com o P2 R 19/30 a 270° no bloco a 360°). Com um pilar retangular alinhado com o elemento vai B × H;
+    nos outros casos (vários pilares, pela caixa), a caixa no sistema do elemento (`secao`)."""
+    por_id = {p.id: p for p in edificio.pilares}
+    pils = [por_id[i] for i in ids if i in por_id and por_id[i].lances]
+    if len(pils) == 1:
+        pil, lc = pils[0], pils[0].lances[0]
+        if not lc.poligono and not pil.inclinado and pil.forma == "Retangular":
+            return [_cm(lc.b), _cm(lc.h)]
+    return [secao[1], secao[2]]
+
+
+def _ficticio_tqs(el, ficticio: bool, dim: list[float]) -> dict[str, Any]:
+    """PB.8c: o pilar fictício que vai ao TQS ([0|1, dx, dy], cm). O lido do LDF (`dados_tqs`) volta como estava; o
+    elemento que passou a precisar de fictício no Estructo (vários pilares, pela caixa) vai com o calculado."""
+    lido = (getattr(el, "dados_tqs", None) or {}).get("ficticio")
+    if lido and (lido[0] or not ficticio):
+        return {"ficticio_tqs": [int(lido[0]), float(lido[1]), float(lido[2])]}
+    return {"ficticio_tqs": [1 if ficticio else 0, dim[0], dim[1]]}
+
+
 def _poligonal_girado(edificio, ids, angulo: float) -> str:
     """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): nome do pilar poligonal que nasce num elemento girado fora de múltiplo
     de 90°. O «pilar» da fundação vai pela caixa no sistema do elemento (D-1116) e não coincide com o polígono do
@@ -619,7 +642,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "topo": [_cm(px1 - px0 + 2 * s.folga), _cm(py1 - py0 + 2 * s.folga)],
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
-                      "dfs": _cm(s.desnivel_topo), "fck": s.fck})
+                      "dfs": _cm(s.desnivel_topo), "fck": s.fck,
+                      **_ficticio_tqs(s, len(nomes) > 1, _dim_ficticio(edificio, s.pilares, secao))})
     for b in getattr(pav, "blocos", ()) or ():
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
@@ -649,16 +673,27 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, bloco {b.nome}: contorno não retangular vai pela caixa envolvente "
                           f"{_cm(bx1 - bx0):g} × {_cm(by1 - by0):g} cm (D-1117)")
         desloc = math.hypot(pil_c[0] - blo_c[0], pil_c[1] - blo_c[1])
-        if desloc > TOL_CENTRO:
+        ests = b.estacas
+        xs = {round(e.x, 3) for e in ests}
+        ys = {round(e.y, 3) for e in ests}
+        malha = len(ests) == len(xs) * len(ys) and {(round(e.x, 3), round(e.y, 3)) for e in ests} == {
+            (x, y) for x in xs for y in ys}
+        # PB.8c (OBRA-1 B4, B12, B19, B30: o original guarda o bloco excêntrico com pilar fictício e o BASE fora do
+        # centro; a API não desloca a seção do nó, D-1253): o bloco retangular de malha vai inserido no centro dele, com
+        # fictício, e o pilar nasce nele no próprio ponto (o bloco fica onde está; o nó do TQS é outro; D-1254)
+        excentrico = desloc > TOL_CENTRO and malha and _retangular(b.contorno)
+        if excentrico:
+            avisos.append(f"{pav.nome}, bloco {b.nome}: centro a {_cm(desloc):g} cm do centro dos pilares; vai inserido "
+                          "no centro do bloco, com pilar fictício (a API do TQS não desloca o bloco do nó; D-1254)")
+        elif desloc > TOL_CENTRO:
             avisos.append(f"{pav.nome}, bloco {b.nome}: contorno com o centro a {_cm(desloc):g} cm do centro dos "
                           "pilares; o TQS centra a caixa do bloco no pilar (D-1117)")
         # o TQS põe o pilar no centro do estaqueamento do formato dele: o que importa é o centro das estacas
         cg = (sum(e.x for e in b.estacas) / len(b.estacas), sum(e.y for e in b.estacas) / len(b.estacas))
         dist = math.hypot(pil_c[0] - cg[0], pil_c[1] - cg[1])
-        if dist > TOL_CENTRO:
+        if dist > TOL_CENTRO and not excentrico:
             avisos.append(f"{pav.nome}, bloco {b.nome}: centro dos pilares a {_cm(dist):g} cm do centro das estacas; "
                           "o TQS põe o pilar no centro do estaqueamento (D-1117)")
-        ests = b.estacas
         d = max(e.diametro for e in ests)
         tol = 1e-3
         # espaçamento entre eixos ao longo de cada direção local: a menor distância entre estacas da mesma fila
@@ -666,10 +701,6 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                  default=0.0)
         sy = min((abs(q.y - p.y) for p in ests for q in ests if abs(q.x - p.x) < tol and abs(q.y - p.y) > tol),
                  default=0.0)
-        xs = {round(e.x, 3) for e in ests}
-        ys = {round(e.y, 3) for e in ests}
-        malha = len(ests) == len(xs) * len(ys) and {(round(e.x, 3), round(e.y, 3)) for e in ests} == {
-            (x, y) for x in xs for y in ys}
         formato = 0
         if not malha:
             # PB.2b (rodada PB.2: 3 estacas em triângulo saíram em linha com o formato 0): fora da malha vai o formato
@@ -698,17 +729,24 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             f"fck C{b.fck:g}" if b.fck else "fck": b.fck if b.fck and b.fck != fck_fund else None,
             "fyk": b.fyk, "cobrimento": b.cobrimento, "altura de solo": b.altura_solo,
             "armadura do editor": b.armadura_editor}, avisos)
-        ficticio = len(nomes) > 1 or _pela_caixa(edificio, b.pilares, b.angulo)
+        ficticio = len(nomes) > 1 or excentrico or _pela_caixa(edificio, b.pilares, b.angulo)
+        sy_tqs = {}
+        lido = getattr(b, "dados_tqs", None) or {}
+        if formato == 1 and lido.get("sy") and abs(lido.get("lado", 0.0) - _cm(sx)) <= 0.01:
+            sy_tqs = {"sy_tqs": float(lido["sy"])}
         if len(nomes) > 1:
             avisos.append(f"{pav.nome}, bloco {b.nome}: vários pilares vão com um pilar fictício na envoltória de "
                           f"{', '.join(nomes)}; confira no TQS (D-1116)")
-        saida.append({"tipo": "bloco", "id": b.id, "nome": b.nome, "centro": _xy(_planta_de(pil_c, b.origem, b.angulo)),
+        insercao = blo_c if excentrico else pil_c
+        saida.append({"tipo": "bloco", "id": b.id, "nome": b.nome, "centro": _xy(_planta_de(insercao, b.origem, b.angulo)),
                       "angulo": round(math.degrees(b.angulo), 6), "pilares": nomes, "secao": list(secao),
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "dim": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       "altura": _cm(b.altura), "estacas": len(ests), "diametro": _cm(d),
                       "embutimento": _cm(b.embutimento), "espacamento": [_cm(sx), _cm(sy)], "face": _cm(face),
                       "formato": formato, "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
-                      "dfs": _cm(b.desnivel_topo), "fck": b.fck, **({"ficticio": True} if ficticio else {})})
+                      "dfs": _cm(b.desnivel_topo), "fck": b.fck, **({"ficticio": True} if ficticio else {}),
+                      **({"excentrico": True} if excentrico else {}), **sy_tqs,
+                      **_ficticio_tqs(b, ficticio, _dim_ficticio(edificio, b.pilares, secao))})
     return saida
 
 

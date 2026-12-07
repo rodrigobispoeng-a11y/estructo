@@ -284,11 +284,17 @@ def fundacao(planta: str, fu: dict) -> tuple:
                  ("pileCapPiles", int(fu["estacas"])),
                  ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
                  ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),
-                 ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
+                 ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx),
+                 ("pileCapPileYDist", fu.get("sy_tqs", sy)))     # PB.8c: o SY do formato 1 lido do LDF volta igual
         dados += (("pileCapPileHeight", fu.get("comprimento") or 0.0),)    # sempre: os dados atuais ficam
         colar = None
     # PB.8b (B18 da OBRA-1N): o bloco sob um pilar fora do sistema dele (pela caixa) também vai com fictício
     fict = 1 if len(fu.get("pilares", ())) > 1 or fu.get("ficticio") else 0
+    if fu.get("ficticio_tqs"):
+        # PB.8c: o pilar fictício do LDF do original (flag e B × H nos eixos do pilar) ou o calculado pela ida
+        f0, fx, fy = fu["ficticio_tqs"]
+        fict = max(fict, int(f0))
+        dados += (("ficticiousColumnXDim", fx), ("ficticiousColumnYDim", fy))
     return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), tuple(fu["secao"]), fict, fu["dfs"],
             colar, dados)
 
@@ -1229,6 +1235,10 @@ class Montador:
         self._geometria(dc.columnGeometry, None, sec, pb, ph, ang, None)
         dc.columnInsertion.insertionType = 0                          # pelo centro
         dc.columnStarts = M.COLUMNSTART_NASCEDIRT
+        # PB.8c: «EMCONTSOL» das fundações dos originais (OBRA-1/2/3, todas) = pilar-fundação em contato com o solo
+        # (ColumnData.columnExposure, ICONTSOLO 1; o FoundationData não tem o atributo). Hipótese a conferir na rodada
+        if hasattr(dc, "columnExposure"):
+            dc.columnExposure = 1
         g.foundationsTopFaceRecess = dfs
         if colar is not None:
             g.spreadFootingSideWalls = colar

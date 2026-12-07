@@ -189,6 +189,14 @@ def _na_alma(f, ys: list) -> bool:
     return False
 
 
+def bitolas_fora_da_norma(dados: dict) -> list[float]:
+    """As bitolas do desenho que não são nominais de nenhum aço (NBR 7480, `ferros.BITOLAS`). O TQS desenha ø50 nas
+    posições sem solução (ESTRIB.LST: «(*) não encontrada solução para a bitola selecionada», viga com a biela
+    esmagada; LP.9, V1 do EST-LAJE-PROT): não é armadura que se possa conferir nem detalhar."""
+    nominais = {b for bs in fe.BITOLAS.values() for b in bs}
+    return sorted({float(f["phi"]) for f in dados.get("ferros", ()) if float(f["phi"]) not in nominais})
+
+
 def ler_viga(caminho: str | Path) -> dict:
     """Lê o DWG de uma viga do TQS e devolve os dados para `Viga.armadura_tqs`."""
     caminho = Path(caminho)

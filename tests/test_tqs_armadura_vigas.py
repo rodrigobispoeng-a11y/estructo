@@ -123,3 +123,14 @@ def test_importar_pasta_le_a_armadura_das_vigas_pelo_nomvig(tmp_path):
     ed.armaduras = False
     e2, _ = importar(ed, 30.0)
     assert all(not v.armadura_tqs for p in e2.pavimentos for v in p.vigas)
+
+
+def test_bitola_fora_da_norma_nao_entra():
+    """LP.9: o TQS desenha ø50 nas posições sem solução (ESTRIB.LST com «(*)»); ø50 não é bitola nominal de nenhum aço
+    (NBR 7480: CA-50 vai até ø40, CA-60 até ø10), então a viga fica sem a armadura do TQS em vez de derrubar o
+    Detalhar. ø5 (CA-60) e ø25 (CA-50) são nominais."""
+    from estructo.tqs.armadura_vigas import bitolas_fora_da_norma
+    dados = {"ferros": [_f(1, "reto", 13, 25.0), _f(5, "reto", 2, 50.0), _f(11, "estribo", 60, 50.0),
+                        _f(12, "estribo", 10, 5.0)]}
+    assert bitolas_fora_da_norma(dados) == [50.0]
+    assert bitolas_fora_da_norma({"ferros": [_f(1, "reto", 2, 10.0)]}) == []

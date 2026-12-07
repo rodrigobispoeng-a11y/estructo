@@ -69,7 +69,8 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
-              "grelha_comprimento_plastificado_trelicada",
+              "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
+              "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
@@ -850,7 +851,23 @@ class _Gerador:
                 k0, k1 = (0, 1) if d_nerv == "y" else (1, 0)
                 c = round((min(q[k0] for q in rr) + max(q[k0] for q in rr)) / 2, 9)
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
-                limites[(d_nerv, c)] = (min(q[k1] for q in rr), max(q[k1] for q in rr))
+                limites.setdefault((d_nerv, c), []).append((min(q[k1] for q in rr), max(q[k1] for q in rr)))
+            if self._nerv is not None and self._nerv.get("travamentos"):
+                # VI.10b9 (D-1280): nervura de travamento da faixa sem bloco: de viga a viga quando atravessa todas as
+                # colunas, senão só de vigota a vigota
+                d_tr = "y" if self._nerv["trelicada"] == "x" else "x"
+                self._nerv["trav"] = {d_tr: {}}
+                k_tr = 0 if d_tr == "y" else 1
+                ja = [(min(q[k_tr] for q in rr), max(q[k_tr] for q in rr)) for rr in self._nerv.get("nervuras", ())]
+                for c, b, lim in self._nerv["travamentos"]:
+                    if any(a - pg.TOL <= c <= z + pg.TOL for a, z in ja):
+                        continue                           # a faixa é a nervura da abertura (P.14f), já na grelha
+                    linhas[d_tr] = sorted(set(linhas[d_tr]) | {c})
+                    self._nerv["trav"][d_tr][c] = max(b, self._nerv["trav"][d_tr].get(c, 0.0))
+                    if lim is not None and limites.get((d_tr, c), [None]) is not None:
+                        limites.setdefault((d_tr, c), []).append(lim)
+                    elif lim is None:
+                        limites[(d_tr, c)] = None          # a faixa inteira: sem limite na linha
             self._macico = None
             if self._nerv is not None and self._nerv.get("bases") and not self._nerv.get("trelicada") and \
                     self._nerv.get("capiteis") and self.p("grelha_capitel_malha_tqs") >= 0.5:
@@ -881,9 +898,9 @@ class _Gerador:
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in self._macico["fixas"][(direcao, c)]
                                                if min(b, hi) - max(a, lo) > pg.TOL]
-                    if (direcao, c) in limites:
-                        lo, hi = limites[(direcao, c)]
+                    if limites.get((direcao, c)):
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
+                                               for lo, hi in limites[(direcao, c)]
                                                if min(b, hi) - max(a, lo) > pg.TOL]
                 sem_transversal = self._nerv is not None and direcao not in self._nerv["intereixo"] and \
                     self._nerv.get("espacamento", 1.0) <= 0.0
@@ -1136,6 +1153,8 @@ class _Gerador:
             b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True) \
                 if self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5 else largura
             bt = self.transversal_de_borda(direcao, c)
+            if bt is None:
+                bt = self.travamento(direcao, c)          # VI.10b9 (D-1280): a nervura de travamento, idem
             if bt is not None:
                 # S.5d5 (D-1058): a transversal de borda da treliçada leva a carga da largura dela (a sobra), não a da
                 # laje inteira até a outra face (é a única linha da direção); o resto fica nas vigotas
@@ -1408,6 +1427,10 @@ class _Gerador:
             posicoes = tl.vigotas_dos_enchimentos(cubetas, dv, faces, en.base_da_vigota(n.forma))
             if posicoes:
                 dados["posicoes"][dv] = posicoes
+            if self.p("grelha_trelicada_travamentos") >= 0.5:
+                # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
+                dados["travamentos"] = tl.travamentos_dos_enchimentos(
+                    cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"))
             if borda and cubetas:
                 dados["base"] = en.base_da_vigota(n.forma)
                 k = 1 if dv == "x" else 0
@@ -1440,7 +1463,10 @@ class _Gerador:
                     k = 0 if direcao == "y" else 1
                     b = max(q[k] for q in rr) - min(q[k] for q in rr)
                     return self.secao(b, r.espessura), fj, 1.0
-            bt = self.transversal_de_borda(direcao, m[1] if direcao == "x" else m[0])
+            ao_longo = m[1] if direcao == "x" else m[0]
+            bt = self.transversal_de_borda(direcao, ao_longo)
+            if bt is None:
+                bt = self.travamento(direcao, ao_longo)   # VI.10b9 (D-1280): retângulo b × (h − redução), como a S.5d5
             if direcao != dv and bt is not None:          # S.5d5: transversal de borda na sobra (D-1058)
                 h = r.espessura - self.p("grelha_trelicada_reducao_transversal_borda")
                 return self.secao(bt, h), 1.0 / self.p(nv["divisor"]), 1.0
@@ -1538,7 +1564,8 @@ class _Gerador:
         do pilar, como antes da S.5d3)."""
         if self.p("grelha_comprimento_plastificado_trelicada") <= 0.0:
             return False
-        return self.vigota(direcao) or (c is not None and self.transversal_de_borda(direcao, c) is not None)
+        return self.vigota(direcao) or (c is not None and (self.transversal_de_borda(direcao, c) is not None or
+                                                           self.travamento(direcao, c) is not None))
 
     def divisor_da_ponta(self, direcao, c: float | None = None) -> float:
         """Divisor da inércia à flexão da ponta plastificada da linha. S.5d3 (D-190, 30/11/2026): na treliçada, as barras
@@ -1546,6 +1573,7 @@ class _Gerador:
         o divisor especial da treliçada (NERVURA.DAT do TQS, 200) numa barra de 0,01 m, como no .GRE do TQS V26 (Piso 3
         do CT-D4): a vigota fica quase biapoiada. Nas outras, o divisor de plastificação (G12/G13). S.5d4 (D-1057): a
         faixa maciça de borda da treliçada (linha `c`) tem o divisor próprio (`grelha_divisor_plastificacao_borda_trelicada`)."""
+        # VI.10b9 (D-1280): a nervura de travamento tem na ponta o divisor da vigota (I/200 no .GRE V22 das obras reais)
         if c is not None and self.ponta_de_vigota(direcao, c) and (self.faixa_de_borda(direcao, c) is not None or
                                                                   self.transversal_de_borda(direcao, c) is not None):
             return self.p("grelha_divisor_plastificacao_borda_trelicada")
@@ -1564,6 +1592,13 @@ class _Gerador:
         """Largura da barra transversal de borda da treliçada (S.5d5) cuja linha está em `c`, ou None."""
         nv = self._nerv
         for c0, b in ((nv or {}).get("transversais_borda", {}).get(direcao, {})).items():
+            if abs(c0 - c) < 1e-6:
+                return b
+        return None
+
+    def travamento(self, direcao, c) -> float | None:
+        """Largura da nervura de travamento da treliçada (VI.10b9, D-1280) cuja linha está em `c`, ou None."""
+        for c0, b in ((self._nerv or {}).get("trav", {}).get(direcao, {})).items():
             if abs(c0 - c) < 1e-6:
                 return b
         return None

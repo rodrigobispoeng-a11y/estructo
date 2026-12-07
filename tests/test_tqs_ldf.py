@@ -214,3 +214,14 @@ def test_borda_engastada_eng_no_vertice():
     lb = next(x for x in planta.lajes if x.nome == "LB")
     assert [v.engaste for v in lb.vertices] == [True, True, False, False]
     assert not any("ENG" in a for a in planta.avisos)
+
+
+def test_vinculacao_are_ard_no_eixo_da_viga():
+    """VI.10d3b (OBRA-4, 01-TÉRREO, D-1264): «ARE ENG 0.50» / «ARD ENG 0.50» depois do apoio no EIXO da viga (texto
+    inventado no mesmo formato). Antes o eixo era «ilegível» e a viga saía da importação; a viga que apoiava nela ficava
+    em balanço sobre uma rótula (mecanismo na grelha). Agora a viga é lida e a vinculação fica guardada no apoio."""
+    texto = ("GEOMETRIA\n 1 0.0, 0.0\n 2 400.0, 0.0\n 3 800.0, 0.0\n"
+             "  V7 EIXO 1P1 ARE ENG 0.50 2P2 3P3 ARD ENG 0.50\nFIM\n")
+    v = ler_ldf(texto, FATOR).vigas[0]
+    assert [(a.no, a.tipo, a.ref) for a in v.nos] == [(1, "P", "P1"), (2, "P", "P2"), (3, "P", "P3")]
+    assert [a.vinculo for a in v.nos] == [("ARE", "ENG", 0.5), (), ("ARD", "ENG", 0.5)]

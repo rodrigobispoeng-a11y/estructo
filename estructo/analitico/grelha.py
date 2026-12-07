@@ -685,19 +685,26 @@ class _Gerador:
         self.zona_pilar: dict[tuple, tuple] = {}            # (viga, pilar) → (s0, s1) da zona da viga no pilar
         for v, r, eixo in self.vigas:
             total = pg.comprimento(eixo)
+            acum = _acumulados(eixo)
+            faixas = {}
             for pilar, poli, c in self.pilares:
                 faixa = []
-                acum = _acumulados(eixo)
                 for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
                     L = math.dist(a, b)
                     if L <= pg.TOL:
                         continue
                     for t0, t1 in _dentro(a, ((b[0] - a[0]) / L, (b[1] - a[1]) / L), poli, borda=True, lim=(0.0, L)):
                         faixa += [acum[i] + t0, acum[i] + t1]
-                for s, q, desenhada in ((0.0, eixo[0], r.pontos[0]), (total, eixo[-1], r.pontos[-1])):
+                faixas[pilar.id] = faixa
+            # VI.10d3b (G1 da OBRA-4, D-1263): a ponta que já está dentro de um pilar apoia só nele; o pilar justaposto
+            # a 3 cm (P962 ao lado do P964) não ganha um segundo apoio na mesma ponta, que ficava sem barra (K3-NO-SOLTO)
+            dentro = [any(min(f) - 1e-3 <= s <= max(f) + 1e-3 for f in faixas.values() if f) for s in (0.0, total)]
+            for pilar, poli, c in self.pilares:
+                faixa = list(faixas[pilar.id])
+                for ja, (s, q, desenhada) in zip(dentro, ((0.0, eixo[0], r.pontos[0]), (total, eixo[-1], r.pontos[-1]))):
                     # ponta encostada na face; ou a linha desenhada chega ao pilar e a excentricidade tira o eixo dele
-                    if not faixa and (_distancia_poligono(q, poli) <= r.b / 2 + 1e-3
-                                      or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3):
+                    if not faixa and not ja and (_distancia_poligono(q, poli) <= r.b / 2 + 1e-3
+                                                 or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3):
                         faixa += [s, s]
                 if not faixa:
                     continue

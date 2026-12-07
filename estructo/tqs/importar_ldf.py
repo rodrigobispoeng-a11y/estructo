@@ -63,6 +63,29 @@ def _centro(pts):
     return (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts))
 
 
+def _insercao_comum(pil: Pilar, contornos) -> tuple[str, float, float] | None:
+    """VI.10d3c (OBRA-4 P12, D-1266): a seção retangular que muda de tamanho entre os lances com um canto fixo (o TQS
+    guarda uma seção por planta com o ponto dela; 180 × 30 embaixo e 150 × 25 em cima, as duas com o canto de x e y
+    mínimos no mesmo ponto) é a variação de seção com inserção no canto do Estructo (`Pilar.insercao`, D-25), e não um
+    pilar fora do eixo. Procura o ponto de inserção (Canto 1 a 4) que reproduz o contorno do TQS em TODOS os lances,
+    na precisão da importação (`TOL`); nenhum → None (fica no eixo do primeiro, com o aviso). Geometria exata."""
+    from estructo.geometria.solidos import _CANTOS, retangulo_pilar
+    c, s = math.cos(pil.angulo), math.sin(pil.angulo)
+    l1 = pil.lances[0]
+    for ins in el.INSERCOES_PILAR[1:]:
+        fx, fy = _CANTOS[ins]
+        u, v = fx * l1.b, fy * l1.h                       # ponto de inserção em relação ao centro, eixos locais
+        x, y = pil.x + u * c - v * s, pil.y + u * s + v * c
+        if all(_mesmo_contorno(retangulo_pilar(x, y, lc.b, lc.h, pil.angulo, ins), ct)
+               for lc, ct in zip(pil.lances, contornos)):
+            return ins, x, y
+    return None
+
+
+def _mesmo_contorno(a, b) -> bool:
+    return len(a) == len(b) and all(min(math.dist(p, q) for q in b) <= TOL for p in a)
+
+
 def _secao(p: PilarLDF, ponto) -> LancePilar:
     """Seção do lance; no poligonal, os vértices relativos ao ponto de inserção do pilar (posição exata)."""
     if p.forma in ("R", "C"):
@@ -175,6 +198,7 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                           "fundação fica com a do primeiro lance")
         # D-590 (como o TQS): o lance da planta i é o que chega a ela, com a seção dela; na planta repetida, os
         # lances entre as repetições também (uma seção por planta)
+        contornos, fora_do_eixo = [], []
         for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1):   # nasce em repetida: os de dentro
             pt_lance, p_lance = fonte(i)
             # VI.10d3c (OBRA-4 P20, D-1265): retângulo girado de 90° (ou 270°) em relação ao primeiro lance é o mesmo
@@ -186,16 +210,23 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
             if p1.forma in ("R", "C") and not inclinado and not misto:
-                c = _centro(pt_lance.planta.contorno_pilar(p_lance))
+                contornos.append(pt_lance.planta.contorno_pilar(p_lance))
+                c = _centro(contornos[-1])
                 if math.dist(c, (cx, cy)) > TOL:
-                    avisos.append(f"{nome}: seção em {pt_lance.nome} fora do eixo do primeiro lance "
-                                  f"({math.dist(c, (cx, cy)) * 100:.1f} cm); importada no eixo do primeiro")
+                    fora_do_eixo.append(f"{nome}: seção em {pt_lance.nome} fora do eixo do primeiro lance "
+                                        f"({math.dist(c, (cx, cy)) * 100:.1f} cm); importada no eixo do primeiro")
             lance = (_secao_em_poligono(pt_lance.planta, p_lance, (cx, cy)) if misto
                      else _secao(p_lance, (cx, cy)))
             if troca and not misto:
                 lance.b, lance.h = lance.h, lance.b
             lance.pavimento_id = _id_do_pavimento(e, plantas[i])
             pil.lances.append(lance)
+        if fora_do_eixo and retangular and len(contornos) == len(pil.lances):
+            comum = _insercao_comum(pil, contornos)
+            if comum is not None:
+                pil.insercao, pil.x, pil.y = comum
+                fora_do_eixo = []
+        avisos.extend(fora_do_eixo)
         e.pilares.append(pil)
         if inclinado:
             from estructo.modelo import pilar_inclinado

@@ -12,8 +12,11 @@ a entrega real»). Referência: folhas 027 (positiva) e 028 (negativa) da entreg
   negativa»; os outros continuam numa folha. `arvore_detalhes.detalhes_para_puxar` respeita a ordem pedida.
 - `desenho/carimbo.py`: no carimbo do escritório, o título com « - » vai em duas linhas (ARMADURA DAS LAJES / ARM.
   POSITIVA), a segunda na linha da escala, que a folha de armação não usa.
+- Revisão (07/12): critérios por pavimento `lajes_trelicada_detalhe_tela_folha` (detalhe da tela fora da negativa
+  por padrão, como a 028) e `lajes_trelicada_parede_sobre_laje` (padrão «Só na positiva»); fabricação por coluna, como
+  a 027.
 - Testes: `tests/test_lajes_trelicada_folhas_eo4.py`; `test_fatia_laje_trelicada` com a ordem nova (decisão do Rodrigo,
   não é oráculo de cálculo).
-- Dúvida: D-1340 (disposição decidida; tela na negativa e detalhe da biblioteca como hipóteses até o ok visual).
+- Dúvida: D-1340 (disposição decidida; padrão do critério de parede sobre laje como hipótese até o ok visual).
 - Pendências: ok visual do Rodrigo (capturas lado a lado da OBRA-3); tarja «IMPOSSÍVEL DIMENSIONAR» nas treliçadas
   importadas é da EO.2.

@@ -399,32 +399,38 @@ def _celula_fabricacao(objetos, x0, y0, laje, tipo, mm) -> None:
     _cota_fabricacao(objetos, lambda x: X(x + FAB_ROTULO), Y, y_cota, tipo, mm)
 
 
-def documento_fabricacao(pavimento, processadas: list, escala: int = ld.E,
-                         pares: int = FAB_PARES) -> dd.DocumentoDesenho:
-    """«Projeto de fabricação de vigotas treliçadas — Sem escala»: uma célula por tipo, `pares` por linha (3 na
-    prancha 015; 2 na folha 027 da entrega real, EO.4)."""
-    FAB_PARES = pares                               # noqa: N806
+def documento_fabricacao(pavimento, processadas: list, escala: int = ld.E, pares: int = FAB_PARES,
+                         linhas: int | None = None) -> dd.DocumentoDesenho:
+    """«Projeto de fabricação de vigotas treliçadas — Sem escala»: uma célula por tipo, `pares` por linha (prancha
+    015). Com `linhas` (EO.4, folha 027 da entrega real), por coluna: cada par de colunas desce até `linhas` células
+    e o resto vai ao par seguinte; a grade de cada par só até a última célula dele."""
     mm = escala / 1000.0
     objetos: list = []
     tipos = [(lp.nome, t) for lp in processadas for t in lp.trelicada.tipos]
     par = FAB_ROTULO + FAB_DESENHO
-    largura = par * FAB_PARES
-    linhas = max(1, math.ceil(len(tipos) / FAB_PARES))
+    n = max(len(tipos), 1)
+    if linhas is None:
+        linhas = max(1, math.ceil(n / pares))
+        lugar = [divmod(k, pares) for k in range(len(tipos))]               # (linha, par)
+        por_par = [linhas] * pares
+    else:
+        pares = max(1, math.ceil(n / linhas))
+        lugar = [(k % linhas, k // linhas) for k in range(len(tipos))]
+        por_par = [min(linhas, n - j * linhas) for j in range(pares)]
+        linhas = max(por_par)
     # quadro do título sobre o primeiro par
     objetos.append(_poli(N_TABELA, [(0, 0), (par * mm, 0), (par * mm, FAB_TITULO * mm), (0, FAB_TITULO * mm)], True))
     _txt(objetos, N_TABELA_TEXTO, "Projeto de fabricação de vigotas treliçadas", 2.2 * mm, (FAB_TITULO - 3.9) * mm,
          TEXTO_MM, mm=mm)
     _txt(objetos, N_TABELA_TEXTO, "Sem escala", 2.1 * mm, 2.0 * mm, TEXTO_MM, mm=mm)
-    fundo = -linhas * FAB_LINHA
-    for i in range(linhas + 1):
-        objetos.append(_linha(N_TABELA, (0, -i * FAB_LINHA * mm), (largura * mm, -i * FAB_LINHA * mm)))
-    for j in range(FAB_PARES + 1):
-        objetos.append(_linha(N_TABELA, (j * par * mm, 0), (j * par * mm, fundo * mm)))
-        if j < FAB_PARES:
-            x = (j * par + FAB_ROTULO) * mm
-            objetos.append(_linha(N_TABELA, (x, 0), (x, fundo * mm)))
-    for k, (laje, t) in enumerate(tipos):
-        i, j = divmod(k, FAB_PARES)
+    for j, nl in enumerate(por_par):            # cada par: linhas horizontais e as três verticais até a última célula
+        x0, x1 = j * par, (j + 1) * par
+        for i in range(nl + 1):
+            objetos.append(_linha(N_TABELA, (x0 * mm, -i * FAB_LINHA * mm), (x1 * mm, -i * FAB_LINHA * mm)))
+        fundo = -nl * FAB_LINHA
+        for x in (x0, x0 + FAB_ROTULO, x1):
+            objetos.append(_linha(N_TABELA, (x * mm, 0), (x * mm, fundo * mm)))
+    for (laje, t), (i, j) in zip(tipos, lugar):
         _celula_fabricacao(objetos, j * par, -i * FAB_LINHA, laje, t, mm)
     return _doc(f"{pavimento.nome} - Projeto de fabricação de vigotas treliçadas", "fabricacao", escala, objetos,
                 processadas)
@@ -819,16 +825,22 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
     # a fabricação com a tabela de vigotas e o detalhe de parede sobre laje embaixo, e o aço das vigotas com os blocos
     # embaixo, numa coluna cada, como na 027/028 (e para caberem ao lado da planta na montagem em linhas da folha). A
-    # fabricação em 2 pares por linha, como na 027 (coluna estreita, ao lado das notas do carimbo); se a coluna passar
-    # da altura útil, 3 pares; se ainda passar, o detalhe fica só na negativa
-    tipicos = list(tipicos or ())
-    for pares, com_tipico in ((2, True), (3, True), (2, False), (3, False)):
-        fab = documento_fabricacao(pavimento, processadas, escala, pares)
-        empilhar(fab, documento_tabela_vigotas(pavimento, processadas, escala), escala)
-        if com_tipico and tipicos:
-            empilhar(fab, copy.deepcopy(tipicos[0]), escala)
-        if _altura_mm(fab, escala) <= ALTURA_MAXIMA_COLUNA_MM:
+    # fabricação preenche por coluna, como na 027: a primeira coluna desce até a altura útil e o resto vai à seguinte;
+    # se nem uma linha couber com o detalhe de parede, ele sai desta folha. `tipicos`: [positiva, negativa], None = sem
+    tipicos = list(tipicos or ()) + [None, None]
+    tabela = documento_tabela_vigotas(pavimento, processadas, escala)
+    for com_tipico in (True, False):
+        tipico = tipicos[0] if com_tipico else None
+        resto = _altura_mm(tabela, escala) + ENTRE_QUADROS_MM
+        if tipico is not None:
+            resto += _altura_mm(tipico, escala) + ENTRE_QUADROS_MM
+        linhas = max(1, int((ALTURA_MAXIMA_COLUNA_MM - FAB_TITULO - resto) // FAB_LINHA))
+        fab = documento_fabricacao(pavimento, processadas, escala, linhas=linhas)
+        if _altura_mm(fab, escala) + resto <= ALTURA_MAXIMA_COLUNA_MM or tipico is None:
             break
+    empilhar(fab, tabela, escala)
+    if tipico is not None:
+        empilhar(fab, copy.deepcopy(tipico), escala)
     pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
                               nome_positiva(pavimento, docs_existentes)), fab]
     aco = documento_aco_vigotas(pavimento, processadas, escala)
@@ -837,7 +849,7 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     neg = [aco]
     if tela in TELAS:
         neg.append(documento_tela(pavimento, processadas, tela, escala))
-    if len(tipicos) > 1:
+    if tipicos[1] is not None:
         empilhar(neg[-1], tipicos[1], escala)
     return pos, neg
 

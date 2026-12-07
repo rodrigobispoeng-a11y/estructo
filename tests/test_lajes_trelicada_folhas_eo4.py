@@ -5,8 +5,10 @@ entrega real (material privado, fora do repositório).
 Referência de desenho (não é cálculo; o oráculo é a disposição das folhas reais):
 - 027 «ARMADURA POSITIVA»: uma planta só, com as vigotas das treliçadas e os ferros positivos das maciças, o projeto de
   fabricação das vigotas e a tabela de vigotas treliçadas;
-- 028 «ARMADURA NEGATIVA»: a planta negativa, a tabela de aço das vigotas (VT…, treliça e adicional), a relação de
-  blocos de enchimento com a estimativa de consumo e a tela soldada;
+- 028 «ARMADURA NEGATIVA»: a planta negativa, a tabela de aço das vigotas (VT…, treliça e adicional) e a relação de
+  blocos de enchimento com a estimativa de consumo; o detalhe da tela soldada só com o critério ligado (a entrega
+  real não o tem);
+- detalhe de parede sobre laje pelo critério do pavimento (a Superior 018 não tem; a Cobertura 017 e as 027/028 têm);
 - assunto do carimbo em três linhas: pavimento / ARMADURA DAS LAJES / ARM. POSITIVA (ou NEGATIVA).
 """
 from __future__ import annotations
@@ -44,9 +46,23 @@ def test_documentos_na_ordem_das_folhas_027_e_028():
     docs, _avisos = ld.documentos(proj, ed)
     assert [d.nome for d in docs] == [
         "Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
-        "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas", "Tipo - Tela soldada das lajes treliçadas"]
+        "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas"]
     folhas = [(d.aplicacao[td.FOLHA_LAJES], d.aplicacao[td.ORDEM_NA_FOLHA]) for d in docs]
-    assert folhas == [("positiva", 0), ("positiva", 1), ("negativa", 0), ("negativa", 1), ("negativa", 2)]
+    assert folhas == [("positiva", 0), ("positiva", 1), ("negativa", 0), ("negativa", 1)]
+
+
+def _com_criterio(proj, tipo, chave, valor):
+    from estructo.modelo import Criterio
+    proj.criterios.append(Criterio(chave, valor, "pavimento", tipo.id))
+
+
+def test_detalhe_da_tela_na_negativa_so_com_o_criterio_ligado():
+    """A 028 da entrega real não tem o detalhe da tela: por padrão fica fora; o critério do pavimento o devolve."""
+    proj, ed, tipo = _trelicada_e_macica()
+    _com_criterio(proj, tipo, "lajes_trelicada_detalhe_tela_folha", True)
+    docs, _avisos = ld.documentos(proj, ed)
+    assert docs[-1].nome == "Tipo - Tela soldada das lajes treliçadas"
+    assert docs[-1].aplicacao[td.FOLHA_LAJES] == "negativa" and docs[-1].aplicacao[td.ORDEM_NA_FOLHA] == 2
 
 
 def test_tabela_de_vigotas_embaixo_da_fabricacao_e_blocos_embaixo_do_aco():
@@ -133,8 +149,7 @@ def test_gerar_detalhamento_em_duas_folhas():
     pos = [n for f in r.novas if "positiva" in f.titulo for n in por_folha.get(f.id, [])]
     neg = [n for f in r.novas if "negativa" in f.titulo for n in por_folha.get(f.id, [])]
     assert pos == ["Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas"]
-    assert neg == ["Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas",
-                   "Tipo - Tela soldada das lajes treliçadas"]
+    assert neg == ["Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas"]
 
 
 def test_pavimento_sem_trelicada_continua_numa_folha():
@@ -178,22 +193,36 @@ def _biblioteca_com_parede():
     return dt.BibliotecaDetalhes(detalhes=[d])
 
 
-def test_detalhe_de_parede_sobre_laje_nas_duas_folhas(tmp_path):
-    """Folhas 027 e 028 da entrega real: o «Detalhe de parede sobre laje» (LAJ-VIGOTA-JUSTAPOSTA da biblioteca do
-    escritório) nas duas, embaixo da coluna de quadros; sem a biblioteca, nenhum (e nenhum erro)."""
+def _docs_com_parede(tmp_path, valor=None):
     from estructo.desenho import detalhes_tipicos as dt
-    assert td.documentos_parede_sobre_laje(SimpleNamespace(nome="Tipo"), dt.BibliotecaDetalhes()) == []
     caminho = tmp_path / ("detalhes-tipicos" + dt.EXTENSAO)
     dt.gravar(_biblioteca_com_parede(), caminho)
     dt.definir_biblioteca_do_escritorio(caminho)
     try:
         proj, ed, tipo = _trelicada_e_macica()
+        if valor is not None:
+            _com_criterio(proj, tipo, "lajes_trelicada_parede_sobre_laje", valor)
         docs, _avisos = ld.documentos(proj, ed)
     finally:
         dt.definir_biblioteca_do_escritorio(None)
-    assert len(docs) == 5
-    assert docs[1].aplicacao["quadros"][-1] == "Tipo - Detalhe de parede sobre laje (positiva)"     # sob a fabricação
-    assert docs[4].aplicacao["quadros"] == ["Tipo - Detalhe de parede sobre laje (negativa)"]       # sob a tela
+    assert len(docs) == 4
+    return [q for q in docs[1].aplicacao.get("quadros", []) if "parede" in q], \
+        [q for q in docs[3].aplicacao.get("quadros", []) if "parede" in q]
+
+
+POS = "Tipo - Detalhe de parede sobre laje (positiva)"
+NEG = "Tipo - Detalhe de parede sobre laje (negativa)"
+
+
+def test_detalhe_de_parede_sobre_laje_pelo_criterio_do_pavimento(tmp_path):
+    """Entrega real da OBRA-3: a Superior (018) não tem o detalhe; a Cobertura (017) e o Térreo (027/028) têm. O modelo não diz onde há parede apoiada na laje, então o critério do
+    pavimento escolhe; padrão «Só na positiva». Sem a biblioteca, nenhum (e nenhum erro)."""
+    from estructo.desenho import detalhes_tipicos as dt
+    assert td.documentos_parede_sobre_laje(SimpleNamespace(nome="Tipo"), dt.BibliotecaDetalhes()) == []
+    assert _docs_com_parede(tmp_path) == ([POS], [])                              # sob a fabricação
+    assert _docs_com_parede(tmp_path, "Positiva e negativa") == ([POS], [NEG])    # e sob o aço/blocos
+    assert _docs_com_parede(tmp_path, "Só na negativa") == ([], [NEG])
+    assert _docs_com_parede(tmp_path, "Nenhuma") == ([], [])
 
 
 def test_fabricacao_em_dois_pares_como_a_027():
@@ -207,6 +236,25 @@ def test_fabricacao_em_dois_pares_como_a_027():
     for pares, largura in ((2, 200.0), (3, 300.0)):
         c = dd.caixa(td.documento_fabricacao(tipo, trel, 50, pares))
         assert (c[2] - c[0]) * 1000 / 50 == pytest.approx(largura, abs=0.01)
+
+
+def test_fabricacao_preenche_por_coluna_como_a_027():
+    """027: a fabricação enche a coluna da esquerda de cima a baixo (11 tipos) e só depois passa à da direita (4).
+    Com `linhas` = 1: um par por tipo, na mesma linha; com `linhas` = 5: um par só."""
+    from estructo.desenho import documento as dd
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _duas()                       # duas treliçadas: um tipo de vigota em cada
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    trel = [lp for lp in res.lajes.values() if lp.trelicada is not None]
+    n = sum(len(lp.trelicada.tipos) for lp in trel)
+    assert n >= 2
+    larguras = {}
+    for linhas in (1, 5):
+        c = dd.caixa(td.documento_fabricacao(tipo, trel, 50, linhas=linhas))
+        larguras[linhas] = ((c[2] - c[0]) * 1000 / 50, (c[3] - c[1]) * 1000 / 50)
+    assert larguras[5][0] == pytest.approx(100.0, abs=0.01)                    # um par
+    assert larguras[1][0] == pytest.approx(100.0 * n, abs=0.01)                # um par por tipo, lado a lado
+    assert larguras[1][1] < larguras[5][1]                                      # e uma linha só
 
 
 def test_nome_do_enchimento_importado_soma_as_lajes():

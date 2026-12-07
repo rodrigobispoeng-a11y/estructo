@@ -2877,8 +2877,17 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
             positivas = [d for d in do_pav if d not in negativas]
             # o detalhe de parede sobre laje (027/028) embaixo da coluna de quadros de cada folha
-            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela,
-                                                    tipicos=td.documentos_parede_sobre_laje(pav))
+            # (EO.4) o detalhe da tela e o de parede sobre laje pelos critérios do pavimento, como a entrega real
+            def _crit(chave):
+                return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
+            parede = str(_crit("lajes_trelicada_parede_sobre_laje"))
+            tipicos = td.documentos_parede_sobre_laje(pav) if parede != "Nenhuma" else []
+            if tipicos:
+                tipicos = [d if quer else None for d, quer in
+                           zip(tipicos, (parede != "Só na negativa", parede != "Só na positiva"))]
+            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
+                                                    tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
+                                                    tipicos=tipicos)
             tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
             for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
                 td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)

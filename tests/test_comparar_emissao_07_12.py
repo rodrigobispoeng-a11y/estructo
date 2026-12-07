@@ -23,6 +23,7 @@ from tools.comparar_emissao import tipo_da_folha
     ("EST-PE-GER-09_Det_armadura_das_fundações_R--.pdf", "Fundações"),
     ("EST-PE-COB-37_Det_armadura_das_lajes_R--.pdf", "Lajes"),
     ("EST-PE-GER-08_Perspectivas_da_estrutura_R--.pdf", "Perspectivas"),
+    ("003-EST-PE-ARM-FUN-LOC-R00.PDF", "Fundações"),
     ("x.pdf", "?"),
 ])
 def test_tipo_da_folha(nome, tipo):

@@ -18,8 +18,8 @@ from pathlib import Path
 
 TIPOS = (                                   # (tipo, expressão sobre o código em maiúsculas), na ordem de teste
     ("Perspectivas", r"PERSPECT|-PER-"),
-    ("Locação", r"-LOC-|LOCACAO"),
     ("Fundações", r"ARM-FUN|ARMADURA_DAS_FUNDA"),        # depois do «-» vem o nome do Estructo antes do #1087
+    ("Locação", r"-LOC-|LOCACAO"),             # depois de Fundações: ARM-FUN-LOC é armadura
     ("Pilares", r"ARM-PIL|ARMADURA_PILARES"),
     ("Vigas", r"ARM-VIG|ARMADURA_DAS_VIGAS"),
     ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID"),

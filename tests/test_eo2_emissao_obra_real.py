@@ -87,3 +87,46 @@ def test_laje_fora_do_escopo_leva_nao_detalhada_e_nao_impossivel():
         assert textos.count(tj.TEXTO_NAO_DETALHADA) == 2 and textos.count(tj.TEXTO_IMPOSSIVEL) == 1
     assert tj.N_TARJA_NAO_DETALHADA in __import__("estructo.desenho.comandos_documento",
                                                    fromlist=["x"]).niveis_de_tarja()
+
+
+def _prancha_de_pilares_sintetica(caminho):
+    """Prancha de pilares no padrão do TQS (cm de papel, A1 84,1 × 59,4): dois pilares, cada um num quadro fechado
+    (INDICACAO) com o título dentro, e à direita a tabela e o carimbo com o nome do proprietário."""
+    import ezdxf
+    dxf = ezdxf.new("R12")
+    for c in ("TITULOS", "INDICACAO", "TEXTARM", "FERROLONG", "LINHACOTA"):
+        dxf.layers.add(c)
+    msp = dxf.modelspace()
+    for x0, nome in ((3.0, "P1 Lance 1"), (16.0, "P2 Lance 1")):
+        msp.add_polyline2d([(x0, 12.0), (x0 + 9.0, 12.0), (x0 + 9.0, 21.0), (x0, 21.0)], close=True,
+                           dxfattribs={"layer": "INDICACAO"})
+        msp.add_text(nome, dxfattribs={"layer": "TITULOS", "height": 0.4, "insert": (x0 + 1.0, 20.0)})
+        msp.add_line((x0 + 5.0, 13.0), (x0 + 5.0, 19.0), dxfattribs={"layer": "FERROLONG"})
+        msp.add_text("4 N1 %%C10 C=300", dxfattribs={"layer": "TEXTARM", "height": 0.25,
+                                                     "insert": (x0 + 5.5, 16.0), "rotation": 90})
+    msp.add_text("PROPRIETARIO: CLIENTE SIGILOSO", dxfattribs={"layer": "TEXTARM", "height": 0.3,
+                                                              "insert": (66.0, 8.0)})
+    msp.add_polyline2d([(65.0, 1.0), (83.0, 1.0), (83.0, 15.0), (65.0, 15.0)], close=True,
+                       dxfattribs={"layer": "TEXTARM"})
+    dxf.saveas(caminho)
+
+
+def test_pilar_do_dxf_do_tqs_so_com_o_que_esta_no_quadro_dele(tmp_path):
+    """Achado F2/F3 (folhas 009–011 da OBRA-3): o pilar sem DWG nativo, lido do DXF do TQS, trazia o carimbo do
+    cliente, a tabela e os quadros vazios dos vizinhos. Oráculo: o quadro do P2 vai de x = 16 a 25 cm e de y = 12 a
+    21 cm de papel; nada fora dele entra no documento, e o texto do carimbo nunca entra."""
+    from estructo.desenho import documento as dd
+    from estructo.tqs import dxf_ferros as df
+    from estructo.tqs import reserva_dxf as rd
+    arq = tmp_path / "007-PIL.DXF"
+    _prancha_de_pilares_sintetica(str(arq))
+    des, leis, regs = df.ler_elementos(str(arq))
+    reg = next(r for r in regs if r.titulo.startswith("P2"))
+    assert rd.moldura_do_titulo(des, reg) == (16.0, 12.0, 25.0, 21.0)
+    lei = next(x for x in leis if x.titulo.startswith("P2"))
+    doc = rd.documento_da_reserva(lei, reg, des, "armadura_pilar")
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    assert not [t for t in textos if "CLIENTE" in t or "PROPRIETARIO" in t]
+    cx = dd.caixa(doc)
+    s = (lei.escala or float(lei.escala_desenho)) / 100.0      # m do objeto por cm de papel
+    assert cx[2] - cx[0] <= 9.0 * s + 1e-6 and cx[3] - cx[1] <= 9.0 * s + 1e-6

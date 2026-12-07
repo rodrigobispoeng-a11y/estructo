@@ -1,0 +1,138 @@
+"""T.10o (07/12/2026, achado da 9ª rodada VI.10 na OBRA-3): o fck do edifício do TQS lido dos arquivos de TEXTO da pasta,
+sem a API (`volta.json`, PB.3), que nas obras reais não roda (OpenModel do original dá access violation).
+
+No TQS o fck é do edifício (Dados do edifício › Materiais, binário no EDIFICIO.BDE) e o TQS regrava em texto, a cada
+gravação do edifício, os critérios da raiz. As listagens das plantas (RELGER, SELEC, GREFOR...) só mudam quando a planta
+é reprocessada: numa obra em que o fck mudou depois (OBRA-3: C30 → C40 em vigas e lajes, só uma planta reprocessada), a
+listagem da primeira planta guarda o fck antigo. Por isso a fonte das vigas e lajes é a RAIZ, não o RELGER.
+
+Fontes (formatos levantados nas 3 obras da T.10, cp1252, valor nas 15 primeiras colunas e a descrição depois):
+- vigas e lajes: `CRITESC.DAT` linha 1, «Resist concr à compressao kgf/cm2» (÷ 10 = MPa); conferido com o
+  `GRELHANL.DAT` linha 1 «FCK (TF/M2)» (÷ 100 = MPa, 1 tf = 10 kN como no resto da ponte) e com o `CRESCRIT.DAT`
+  linha 24, Eci = 5600·√fck em MPa (NBR 6118:2014 8.2.8, αE = 1): fck = (Eci/5600)²;
+- fundações: `FUNDAC/DIMSAP.LST`/`PRESAP.LST` «fck do concreto (kgf/cm2) = 300.» (sapatas) ou `FUNDAC/BLOCO.LST`
+  «fck= 300 kgf/cm2» (blocos); na OBRA-3 as sapatas seguiram em C30 com as vigas em C40;
+- pilares: coluna fck do `PILAR/SELEC.LST` (o menor dos lances); sem ele, o de vigas e lajes, com aviso. Não há fck
+  de pilares em texto na raiz (D-1215, hipótese).
+Sem Qt. Só lê; nunca grava na pasta do TQS.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ENCODING = "cp1252"
+TOL_MPA = 0.05
+
+_CRITESC = re.compile(r"^\s*([-\d.]+)\s+Resist\s+concr\s+\S+\s+compress", re.IGNORECASE)
+_GRELHANL = re.compile(r"^\s*([-\d.]+)\s+FCK\s*\(TF/M2\)", re.IGNORECASE)
+_CRESCRIT_EC = re.compile(r"^\s*([-\d.]+)\s*\$\s*M\S*dulo de elasticidade do concreto", re.IGNORECASE)
+_SAPATA = re.compile(r"fck do concreto \(kgf/cm2\)\s*=\s*([\d.]+)", re.IGNORECASE)
+_BLOCO = re.compile(r"^\s*fck\s*=\s*([\d.]+)\s*kgf/cm2", re.IGNORECASE)
+
+
+@dataclass
+class FckPasta:
+    """fck (MPa) do edifício do TQS pelos arquivos de texto; None onde a pasta não tem a fonte. `origem_*` diz o
+    arquivo (para o relatório e os avisos)."""
+    vigas_lajes: float | None = None
+    origem_vigas_lajes: str = ""
+    pilares: float | None = None
+    origem_pilares: str = ""
+    fundacoes: float | None = None
+    origem_fundacoes: str = ""
+    avisos: list[str] = field(default_factory=list)
+
+
+def _filho(pasta: Path | None, nome: str) -> Path | None:
+    if pasta is None or not pasta.is_dir():
+        return None
+    alvo = nome.lower()
+    return next((f for f in pasta.iterdir() if f.name.lower() == alvo), None)
+
+
+def _linhas(arq: Path | None) -> list[str]:
+    if arq is None or not arq.is_file():
+        return []
+    return arq.read_bytes().decode(ENCODING, errors="replace").splitlines()
+
+
+def _num(t: str) -> float | None:
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if math.isfinite(v) and v > 0 else None
+
+
+def _primeira(linhas: list[str], regex: re.Pattern, limite: int | None = None) -> float | None:
+    for linha in linhas[:limite]:
+        m = regex.search(linha)
+        if m:
+            return _num(m.group(1))
+    return None
+
+
+def _txt(v: float) -> str:
+    return f"{v:g}"
+
+
+def ler_fck(pasta: str | Path) -> FckPasta:
+    raiz = Path(pasta)
+    r = FckPasta()
+    # vigas e lajes: CRITESC (kgf/cm²), conferido com GRELHANL (tf/m²) e CRESCRIT (Eci = 5600 √fck, MPa)
+    critesc = _primeira(_linhas(_filho(raiz, "CRITESC.DAT")), _CRITESC, limite=3)
+    grelha = _primeira(_linhas(_filho(raiz, "GRELHANL.DAT")), _GRELHANL, limite=3)
+    eci = _primeira(_linhas(_filho(raiz, "CRESCRIT.DAT")), _CRESCRIT_EC)
+    candidatos = []
+    if critesc:
+        candidatos.append((critesc / 10.0, "CRITESC.DAT"))
+    if grelha:
+        candidatos.append((grelha / 100.0, "GRELHANL.DAT"))
+    if eci:
+        candidatos.append((round((eci / 5600.0) ** 2, 1), "CRESCRIT.DAT (Eci = 5600√fck)"))
+    if candidatos:
+        r.vigas_lajes, r.origem_vigas_lajes = candidatos[0]
+        divergem = [f"{o} C{_txt(v)}" for v, o in candidatos[1:] if abs(v - r.vigas_lajes) > TOL_MPA]
+        if divergem:
+            r.avisos.append(f"fck de vigas e lajes C{_txt(r.vigas_lajes)} pelo {r.origem_vigas_lajes}, mas "
+                            f"{', '.join(divergem)}; vale o do {r.origem_vigas_lajes}")
+    # fundações: sapatas (DIMSAP/PRESAP) ou blocos (BLOCO.LST)
+    fundac = _filho(raiz, "FUNDAC")
+    for nome, regex in (("DIMSAP.LST", _SAPATA), ("PRESAP.LST", _SAPATA), ("BLOCO.LST", _BLOCO)):
+        v = _primeira(_linhas(_filho(fundac, nome)), regex)
+        if v:
+            r.fundacoes, r.origem_fundacoes = v / 10.0, f"FUNDAC/{nome}"
+            break
+    # pilares: SELEC.LST (menor fck dos lances)
+    sel = _filho(_filho(raiz, "PILAR"), "SELEC.LST")
+    if sel is not None:
+        from estructo.tqs import resultados_pilares as rp
+        fcks = sorted({la.fck_mpa for ls in rp.ler_selec(rp.ler_texto(sel)).values() for la in ls if la.fck_mpa})
+        if fcks:
+            r.pilares, r.origem_pilares = fcks[0], "PILAR/SELEC.LST"
+            if len(fcks) > 1:
+                r.avisos.append(f"pilares com fck {', '.join(f'C{_txt(v)}' for v in fcks)} no SELEC.LST; o "
+                                f"Estructo usa C{_txt(fcks[0])} em todos (D-1215)")
+    if r.pilares is None and r.vigas_lajes is not None:
+        r.avisos.append(f"fck dos pilares não está em texto na pasta (sem PILAR/SELEC.LST): fica o de vigas e lajes "
+                        f"C{_txt(r.vigas_lajes)} (D-1215, hipótese)")
+    return r
+
+
+def listagens_desatualizadas(pasta: str | Path, fck_vigas_lajes: float) -> list[str]:
+    """Plantas cujo RELGER.LST das vigas foi gerado com outro fck: o fck do edifício mudou depois do último
+    processamento delas no TQS, e a comparação de aço com essas plantas não é com o mesmo concreto."""
+    from estructo.tqs import comparar_vigas as cv
+    saida = []
+    for planta in cv.plantas_com_resultados(pasta):
+        _e, relger, _a = cv.ler_planta(pasta, planta)
+        if relger is not None and relger.fck_kgf_cm2 and abs(relger.fck_kgf_cm2 / 10.0 - fck_vigas_lajes) > TOL_MPA:
+            saida.append(f"{planta}: RELGER do TQS com C{_txt(relger.fck_kgf_cm2 / 10.0)} e o edifício em "
+                         f"C{_txt(fck_vigas_lajes)}: a planta não foi reprocessada no TQS depois da mudança do fck")
+    return saida
+
+
+__all__ = ["FckPasta", "ler_fck", "listagens_desatualizadas"]

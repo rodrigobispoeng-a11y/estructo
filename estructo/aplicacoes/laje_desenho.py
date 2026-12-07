@@ -923,7 +923,9 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
         w_desc = largura_do_texto(desc, alt) * mm
         meia = max((max(xs) - min(xs)) * amp / 2, w_desc / 2, r_h)
         ox = x + meia - (min(xs) + max(xs)) / 2 * amp           # centro do croqui = centro da descrição
-        oy = topo - max(ys) * amp
+        # o estribo de 2 ramos leva a largura em cima do croqui: o croqui desce o texto e o afastamento, para a largura
+        # não encostar no hexágono (P.12d6f, 07/12/2026)
+        oy = topo - max(ys) * amp - ((alt + fd.AFASTAMENTO_TEXTO_MM) * mm if e.ramos == 2 else 0.0)
         T = [(ox + q[0] * amp, oy + q[1] * amp) for q in pts]
         objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva("Polilinha", T)))
         cx0, cx1 = ox + min(xs) * amp, ox + max(xs) * amp
@@ -1164,6 +1166,7 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
 
 FOLGA_TITULO_VIGA_MM = 1.5         # folga em volta do título da viga contra ferros, faixas e textos
 PASSO_TITULO_VIGA_MM = 0.5
+FOLGA_TITULO_FORMA_MM = 0.5        # folga do título da viga contra as faces das outras vigas e dos pilares
 
 
 def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_texto=()) -> None:
@@ -1189,6 +1192,16 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
             caixas.append(_caixa_texto(a, mm, False))
     for cx in caixas:
         segs += list(zip(cx, cx[1:] + cx[:1])) + [(cx[0], cx[2]), (cx[1], cx[3])]
+    # P.12d6f (07/12/2026): e as linhas da fôrma (faces das outras vigas e dos pilares): o título começava sobre a viga
+    # que chega no canto (V1 do reservatório sobre a V3)
+    # (a face da própria viga fica a AFASTA_TITULO_VIGA_MM, fora da folga menor destas)
+    segs_forma = []
+    for o in objetos:
+        pr = getattr(o, "primitiva", None)
+        if pr is not None and o.nivel in (N_FORMA, N_PILAR) and pr.tipo in ("Linha", "Polilinha") \
+                and len(pr.pontos) >= 2:
+            pts = [tuple(p) for p in pr.pontos] + ([tuple(pr.pontos[0])] if pr.fechada else [])
+            segs_forma += list(zip(pts, pts[1:]))
     for g in grupos:
         ang = g["ang"]
         c, s_ = math.cos(ang), math.sin(ang)
@@ -1199,6 +1212,7 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
             return (dx * c + dy * s_) / mm, (-dx * s_ + dy * c) / mm          # mm de papel
 
         locs = [(local(p), local(q)) for p, q in segs]
+        locs_f = [(local(p), local(q)) for p, q in segs_forma]
         w = g["total"]
         h = max(hh for _t, hh, _r in g["partes"])
         fo = FOLGA_TITULO_VIGA_MM
@@ -1207,7 +1221,8 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
 
         def livre(d):
             u0, u1 = d - fo, d + w + fo
-            return not any(_clipa(p, q, u0, u1, -fo, h + fo) for p, q in locs)
+            return not any(_clipa(p, q, u0, u1, -fo, h + fo) for p, q in locs) and \
+                not any(_clipa(p, q, u0, u1, -FOLGA_TITULO_FORMA_MM, h + FOLGA_TITULO_FORMA_MM) for p, q in locs_f)
 
         def procurar():
             if livre(0.0):
@@ -1226,11 +1241,13 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
             v_eixo = local(g["eixo"][0])[1]                   # o eixo da viga, em mm de papel acima da base do título
             salto = 2 * v_eixo - h                            # a base nova: o topo do texto espelhado no eixo
             locs = [((p[0], p[1] - salto), (q[0], q[1] - salto)) for p, q in locs]
+            locs_f = [((p[0], p[1] - salto), (q[0], q[1] - salto)) for p, q in locs_f]
             escolha = procurar()
             if escolha is not None:
                 g = dict(g, origem=(ox - s_ * salto * mm, oy + c * salto * mm))
             else:
                 locs = [((p[0], p[1] + salto), (q[0], q[1] + salto)) for p, q in locs]
+                locs_f = [((p[0], p[1] + salto), (q[0], q[1] + salto)) for p, q in locs_f]
         _colocar_rotulo(objetos, g, escolha or 0.0, mm)
 
 
@@ -1924,6 +1941,204 @@ def _resolver_choques_finais(objetos, mm) -> None:
                 mudou |= por_fora(f)
         if not mudou:
             break
+
+FOLGA_TEXTO_LINHA_MM = 0.3            # P.12d6f: papel livre em volta de cada texto na passada contra as linhas
+# do meio para as pontas, a cada 2,5 % do trecho reto (a chamada encaixa entre a face da viga e a faixa vizinha)
+FRACOES_CHAMADA_LINHAS = tuple(sorted((round(0.1 + 0.025 * i, 3) for i in range(33)), key=lambda x: (abs(x - 0.5), x)))
+FRACOES_FAIXA_LINHAS = (0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72, 0.2, 0.8, 0.12, 0.88)
+PASSADAS_TEXTO_LINHA = 3
+PESO_LINHA_DE_OUTRO = 3
+BARRAS_TEXTO_LINHA = 9                                # barras vizinhas tentadas como representativa
+# o reforço do furo pode levar a chamada além do cruzamento com o reforço da outra direção, até a ponta da barra
+FRACOES_CHAMADA_REFORCO = (0.5, 0.35, 0.65, 0.2, 0.8, 0.12, 0.88, 0.05, 0.95)
+
+
+def _afastar_textos_das_linhas(objetos, mm) -> None:
+    """P.12d6f (07/12/2026, regra do Eng. Rodrigo de 22/11/2026: textos afastados das linhas de ferro e de cota em todos
+    os detalhes): a última passada da planta conta, para cada ferro, os textos dele que encostam em linha (faces das
+    vigas e pilares, barras e faixas dos outros ferros, as dele mesmo) ou em outro texto, e as linhas dele que passam
+    sobre textos, com a largura real da Romans (`fonte_romans`), como o teste `colisao_textos`. A `_resolver_choques_
+    finais` só mexe em ferro com texto sobre texto; aqui entram também os textos sobre linha. Opções, pela menor conta:
+    o ponto e o lado da chamada ao longo do trecho reto, a chamada em uma ou duas linhas (a de duas linhas cabe numa
+    das metades do negativo, fora da viga comum), e a linha da faixa com a largura «(L)». A barra representativa não
+    muda; o ferro só troca o que deixa a conta dele MENOR (então a da planta também cai). Fora da conta: os blocos de
+    enchimento da nervurada e da treliçada (fundo da laje inteira, como no TQS) e a tarja «IMPOSSÍVEL DIMENSIONAR»
+    (por cima do elemento, de propósito)."""
+    import numpy as np
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL
+    escala = mm * 1000.0
+    folga = FOLGA_TEXTO_LINHA_MM * mm
+    fundo = (N_ENCHIMENTO, N_TARJA_IMPOSSIVEL)
+    moveis = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao and o.nivel not in fundo
+              and not fd.e_estribo(o.ferro) and not getattr(o.ferro, "faixa_estreita", False)]
+    if not moveis:
+        return
+
+    def geometria(g):
+        rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+        segs, _c = _geometria_desenhada(rep, mm)
+        caixas = [_caixa_do_texto(t, mm) for t in rep.textos if t.texto]
+        caixas = [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas]
+        return (np.array([[p[0], p[1], q[0], q[1]] for p, q in segs]).reshape(-1, 4),
+                np.array(caixas).reshape(-1, 4))
+
+    fixos_segs, fixos_caixas = [], []
+    for o in objetos:
+        if o.nivel in fundo:
+            continue
+        pr = o.primitiva
+        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in pr.pontos] + ([tuple(map(float, pr.pontos[0]))]
+                                                               if getattr(pr, "fechada", False) else [])
+            fixos_segs += [[p[0], p[1], q[0], q[1]] for p, q in zip(pts, pts[1:]) if math.dist(p, q) > 1e-12]
+        a = o.anotacao
+        if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
+            fixos_caixas.append(_caixa_da_anotacao(a, mm))
+        g = o.ferro
+        if g is not None and g not in moveis and not g.so_relacao:
+            try:
+                sg, cg = geometria(g)
+            except Exception:             # noqa: BLE001 — ferro de outro formato
+                continue
+            fixos_segs += sg.tolist()
+            fixos_caixas += cg.tolist()
+    fixos_segs = np.array(fixos_segs).reshape(-1, 4)
+    fixos_caixas = np.array(fixos_caixas).reshape(-1, 4)
+    geo = {id(g): geometria(g) for g in moveis}
+
+    def vizinhanca(f):
+        """As linhas e os textos de tudo menos o ferro `f` (fixos e os outros ferros), juntos para a conta."""
+        outros = [geo[id(g)] for g in moveis if g is not f]
+        return (np.concatenate([fixos_segs] + [o[0] for o in outros]),
+                np.concatenate([fixos_caixas] + [o[1] for o in outros]))
+
+    def conta(f, gf=None, viz=None) -> int:
+        """Encostos do ferro `f`: texto × linha 1, texto × texto PESO_TEXTO_SOBRE_TEXTO, com os fixos, os outros
+        ferros e ele mesmo."""
+        segs, caixas = gf if gf is not None else geo[id(f)]
+        o_segs, o_caixas = viz if viz is not None else vizinhanca(f)
+        n = 0
+        for i, c in enumerate(caixas):
+            # a linha de outro ferro ou da fôrma pesa o triplo da do próprio ferro: a troca de uma pela outra não vale
+            # (a faixa do U da borda livre sobre a própria chamada ia para a barra vizinha, laje lisa sem viga)
+            n += PESO_LINHA_DE_OUTRO * _cortes(o_segs, c) + _cortes(segs, c)
+            n += PESO_TEXTO_SOBRE_TEXTO * (_toques(o_caixas, c) + _toques(caixas[i + 1:], c))
+        for s_ in segs:
+            n += PESO_LINHA_DE_OUTRO * _segmento_em_caixas(((s_[0], s_[1]), (s_[2], s_[3])), o_caixas)
+        return n
+
+    campos = ("pontos", "faixa", "meio_chamada", "meio_reta", "vao_chamada", "lado_chamada_laje", "lado_texto_faixa",
+              "recuo_texto_faixa_mm", "chamada_fracao", "chamada_abaixo_mm")
+
+    def guardar(f):
+        return {c: copy.deepcopy(getattr(f, c, None)) for c in campos}
+
+    def repor(f, est):
+        for c, v in est.items():
+            setattr(f, c, copy.deepcopy(v))
+
+    def opcoes(f):
+        a, b = _reta(f)
+        k = 0 if abs(a[1] - b[1]) < abs(a[0] - b[0]) else 1          # ao longo da barra
+        grupos = []
+        if f.chamada_externa is None and f.chamada_abaixo_mm is not None:
+            # o reforço do furo (L.7c4): a chamada ao longo do trecho (`chamada_fracao`) e o lado (`chamada_abaixo_mm`)
+            from estructo.desenho import ferro_desenho as fd_
+            lados = (-fd_.AFASTAMENTO_TEXTO_LAJE_MM, fd_.AFASTAMENTO_TEXTO_LAJE_MM + fd_._altura("texto.corrente"))
+
+            def ao_lado(fr, d_):
+                def aplicar(f):
+                    f.chamada_fracao, f.chamada_abaixo_mm = fr, d_
+                return aplicar
+            grupos.append([ao_lado(fr, d_) for fr in FRACOES_CHAMADA_REFORCO for d_ in lados])
+        elif f.chamada_externa is None:
+            def chamada(fr, lado, duas):
+                def aplicar(f):
+                    m = [a[0] + fr * (b[0] - a[0]), a[1] + fr * (b[1] - a[1])]
+                    f.meio_chamada, f.meio_reta = list(m), list(m)
+                    f.vao_chamada = 0.0 if duas else None
+                    f.lado_chamada_laje = lado
+                return aplicar
+            fracoes = FRACOES_CHAMADA_LINHAS + (FRACOES_CHAMADA_CANTO_FINAL if getattr(f, "chamada_de_canto", False)
+                                                else ())
+            grupos.append([chamada(fr, lado, duas) for duas in (False, True) for fr in fracoes for lado in (1.0, -1.0)])
+        if f.faixa and len(f.faixa) >= 2 and getattr(f, "faixa_desenhada", True) and math.dist(f.faixa[0],
+                                                                                               f.faixa[1]) > 1e-9:
+            base_recuo = float(f.recuo_texto_faixa_mm or 0.0)
+
+            def faixa(fr, lado, r):
+                def aplicar(f):
+                    u = a[k] + fr * (b[k] - a[k])
+                    q0, q1 = list(f.faixa[0]), list(f.faixa[1])
+                    q0[k] = q1[k] = u
+                    f.faixa = [q0, q1] + list(f.faixa[2:])
+                    f.lado_texto_faixa, f.recuo_texto_faixa_mm = lado, base_recuo + r
+                return aplicar
+            grupos.append([faixa(fr, lado, r) for fr in FRACOES_FAIXA_LINHAS for lado in (1.0, -1.0)
+                           for r in RECUOS_LARGURA_FINAL_MM])
+            # a barra representativa entre as de dentro da faixa (a primeira e a última, junto da viga ou do furo, ficam
+            # de fora): a barra que passa sobre o título do pilar ou da viga vai para a vizinha
+            esp = f.faixa[2] if len(f.faixa) >= 3 else None
+            n = int(f.faixa[3]) if len(f.faixa) >= 4 and f.faixa[3] else 0
+            if isinstance(esp, (int, float)) and n >= 5 and f.chamada is None and not getattr(f, "por_nervura", False):
+                t0, t1 = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
+                atual_t = a[1 - k]
+
+                def barra(t):
+                    def aplicar(f):
+                        fr_m = None
+                        if f.meio_chamada is not None:
+                            a_, b_ = _reta(f)
+                            L_ = math.dist(a_, b_)
+                            m_ = f.meio_chamada
+                            fr_m = (((m_[0] - a_[0]) * (b_[0] - a_[0]) + (m_[1] - a_[1]) * (b_[1] - a_[1])) / (L_ * L_)
+                                    if L_ > 1e-12 else 0.5)
+                        dv = t - _reta(f)[0][1 - k]
+                        f.pontos = [[q[0], q[1] + dv] if k == 0 else [q[0] + dv, q[1]] for q in f.pontos]
+                        if fr_m is not None:
+                            a_, b_ = _reta(f)
+                            m_ = [a_[0] + fr_m * (b_[0] - a_[0]), a_[1] + fr_m * (b_[1] - a_[1])]
+                            f.meio_chamada, f.meio_reta = list(m_), list(m_)
+                    return aplicar
+                passo = (t1 - t0) / (n - 1)
+                alvos = sorted({t0 + j * passo for j in range(1, n - 1)}, key=lambda t: abs(t - atual_t))
+                grupos.append([barra(t) for t in alvos[:BARRAS_TEXTO_LINHA]])
+        return grupos
+
+    def melhorar(f) -> bool:
+        """Descida coordenada do ferro `f` sozinho; True se mudou."""
+        viz = vizinhanca(f)
+        atual = conta(f, viz=viz)
+        mudou = False
+        for grupo in opcoes(f) if atual else ():
+            base = guardar(f)
+            melhor = (atual, None, None)
+            for aplicar in grupo:
+                repor(f, base)
+                try:
+                    aplicar(f)
+                    gf = geometria(f)
+                except Exception:         # noqa: BLE001 — opção que o desenho não aceita
+                    continue
+                c = conta(f, gf, viz)
+                if c < melhor[0]:
+                    melhor = (c, guardar(f), gf)
+            repor(f, base if melhor[1] is None else melhor[1])
+            if melhor[1] is not None:
+                atual, geo[id(f)] = melhor[0], melhor[2]
+                mudou = True
+            if atual == 0:
+                break
+        return mudou
+
+    for _passada in range(PASSADAS_TEXTO_LINHA):
+        mudou = False
+        for f in moveis:
+            mudou |= melhorar(f)
+        if not mudou:
+            break
+
 
 def _chamada_do_canto(f, faixa, d: str, escala: int = E, painel=None) -> None:
     """L.7c5 (D-1140): armadura de canto. A barra representativa é a mais longe do canto, sem a linha da faixa nem as
@@ -2755,6 +2970,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _posicionar_faixas_dos_tocos(objetos, mm, [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
                                  + [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3])
     _resolver_choques_finais(objetos, mm)
+    _afastar_textos_das_linhas(objetos, mm)
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"

@@ -40,10 +40,13 @@ def _encolher(ret, folga):
 
 def textos_e_linhas(doc, largura=None, niveis_fora=()):
     """[(texto, retângulo)] e [(a, b)] do documento, em metros do desenho."""
+    from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL
     mm = doc.escala / 1000.0
     formato = fd.formato_dos_ferros(doc) or fd.FORMATO_ESCRITORIO
     textos, linhas = [], []
     for o in doc.objetos:
+        if o.nivel == N_TARJA_IMPOSSIVEL:
+            continue                # a tarja «IMPOSSÍVEL DIMENSIONAR» vai por cima do elemento, de propósito (07/12)
         if o.ferro is not None:
             rep = fd.representacao(o.ferro, doc.escala, formato=formato)
             for t in rep.textos:

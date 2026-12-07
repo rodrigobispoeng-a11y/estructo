@@ -1216,6 +1216,13 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         ang = _angulo_legivel(_unit(a, b))
         nrm = (-math.sin(ang), math.cos(ang))
         meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if f.meio_chamada is not None:
+            # o ponto do trecho em que a chamada se centra, posto pela aplicação (barra em pé do pilar que passa do
+            # topo: a chamada sai da linha do nível, 07/12/2026); projetado no trecho para não sair dele
+            ux, uy = _unit(a, b)
+            t = (float(f.meio_chamada[0]) - a[0]) * ux + (float(f.meio_chamada[1]) - a[1]) * uy
+            t = min(max(t, 0.0), math.dist(a, b))
+            meio = (a[0] + ux * t, a[1] + uy * t)
         cx = sum(p[0] for p in f.pontos) / len(f.pontos)
         cy = sum(p[1] for p in f.pontos) / len(f.pontos)
         altura = _altura("texto.corrente")

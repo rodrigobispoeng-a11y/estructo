@@ -291,3 +291,11 @@ def test_barra_que_nasce_acima_do_pe_do_lance_sobe_pelo_de_cima():
     _l, arm2, _av = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados, niveis)
     por_n = {p.numero: p for p in arm2.posicoes}
     assert (por_n[4].lances, por_n[4].quantidade) == (["03-HALL", "03-COBERTURA"], 4)
+
+
+def test_dois_pisos_com_o_lance_de_cima_sem_nome_seguem_a_ordem():
+    """EO.5 (OBRA-3 P2): pisos 1 e 2 marcados, o lance de cima com o topo 30 cm acima do nível (T.10h) leva o id no
+    nome e não casa pelo nome: o piso 2 vai para o lance seguinte ao do piso 1."""
+    ls = [ap.LanceArmacao(nv, z0, z1, 0.5, 0.2, 4, 10.0, 5.0, 0.12) for nv, z0, z1 in
+          (("01-TERREO", 9.5, 10.5), ("a70d710e", 10.5, 14.25))]
+    assert tp.mapa_dos_pisos(ls, {0: 0.0, 1: 50.0, 2: 222.5}, {1: 0, 2: None}) == {1: 0, 2: 1}

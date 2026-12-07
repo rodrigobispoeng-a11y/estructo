@@ -203,10 +203,12 @@ def mapa_dos_pisos(lances, y_do_piso: dict, padrao: dict[int, int | None]) -> di
     e_base = _espalhamento(_razoes(lances, y_do_piso, base)) if valido and len(marcas) >= 3 else math.inf
     if valido and (len(marcas) < 3 or e_base <= 1.0 + FOLGA_ESCALA):
         return base
-    if len(marcas) < 3:
-        return {k: v for k, v in padrao.items() if v is not None}
     primeiro = padrao.get(marcas[0])
     primeiro = 0 if primeiro is None else primeiro
+    if len(marcas) < 3:
+        # uma razão só não escolhe nada: os pisos seguem os lances em ordem a partir do primeiro (o lance de cima com o
+        # topo acima do nível fica com o id no nome, T.10h, e não casa pelo nome; OBRA-3 P2)
+        return {k: primeiro + n for n, k in enumerate(marcas) if primeiro + n < len(lances)}
     melhor, e_melhor = None, math.inf
     for resto in combinations(range(primeiro + 1, len(lances)), len(marcas) - 1):
         mapa = dict(zip(marcas, (primeiro, *resto)))

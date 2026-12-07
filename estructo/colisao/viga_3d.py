@@ -27,6 +27,7 @@ import math
 from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
 from estructo.colisao import realista as rl
+from estructo.desenho.ferros import aco_da_bitola
 
 VERSAO = 1
 
@@ -149,8 +150,8 @@ def modelo(res, arm) -> dict:
                 # peças da mesma camada lado a lado em X (os internos do 6R depois do externo)
                 dx = 2.0 * (k + (1 if e.papel == "interno" else 0)) * b3.diametro_envolvente(e.phi) / 10.0
                 dx *= 1.0 if x < 50.0 * (ent.s_inicio + ent.s_fim) else -1.0
-                p = _estribo(e, marca, x + dx, ya, yb, z0, z1, arm.aco_estribo, len(pecas))
-                p["pino"] = pino_estribo(e.phi, arm.aco_estribo, phi_l)
+                p = _estribo(e, marca, x + dx, ya, yb, z0, z1, aco_da_bitola(e.phi, arm.aco_estribo), len(pecas))
+                p["pino"] = pino_estribo(e.phi, aco_da_bitola(e.phi, arm.aco_estribo), phi_l)
                 p["sentido"] = 1.0 if x < 50.0 * (ent.s_inicio + ent.s_fim) else -1.0
                 pecas.append(p)
     furos3d = _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l)
@@ -341,7 +342,7 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
                 me = arm.marca(e)
                 for i in range(e.qtd):
                     x = hx0 + (i + 0.5) * fa.largura / e.qtd
-                    p = _estribo_furo(e, me, x, c + te / 2.0, bw - c - te / 2.0, ez0, ez1, arm.aco_estribo,
+                    p = _estribo_furo(e, me, x, c + te / 2.0, bw - c - te / 2.0, ez0, ez1, aco_da_bitola(e.phi, arm.aco_estribo),
                                       len(pecas), b.phi if b is not None else phi_l)
                     pecas.append(p)
             if b is None:
@@ -349,7 +350,7 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
             mb = arm.marca(b)
             # nos cantos, tangentes por dentro da dobra do estribo (pino do estribo, D-550); as do meio apoiadas na
             # perna: a meia soma das bitolas do eixo do estribo (D-554 item 20)
-            pino = pino_estribo(e.phi if e is not None else par.phi_estribo, arm.aco_estribo, b.phi) / 10.0
+            pino = pino_estribo(phi_e := (e.phi if e is not None else par.phi_estribo), aco_da_bitola(phi_e, arm.aco_estribo), b.phi) / 10.0
             dc = (pino + te) / 2.0 - (pino - fb) / (2.0 * math.sqrt(2.0))
             dm = (te + fb) / 2.0
             y0, y1 = c + te / 2.0 + dc, bw - c - te / 2.0 - dc
@@ -376,7 +377,7 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
                 for x, sentido in ((hx0 - dx, -1.0), (hx1 + dx, 1.0)):
                     for ya, yb in faixas:
                         p = _estribo_furo(s, ms, x, ya + ts / 2.0, yb - ts / 2.0, z0 + c + ts / 2.0,
-                                          top - c - ts / 2.0, arm.aco_estribo, len(pecas), phi_l)
+                                          top - c - ts / 2.0, aco_da_bitola(s.phi, arm.aco_estribo), len(pecas), phi_l)
                         p["sentido"] = sentido
                         pecas.append(p)
         del f
@@ -505,7 +506,7 @@ def _k_vertice(phi_mm: float, e, arm) -> float:
     ramos retos. Com ø ≥ D, k = 0."""
     phi_l = max([b.phi for b in arm.barras if b.face in ("inferior", "superior")] or [0.0])
     t = e.phi / 10.0
-    r = pino_estribo(e.phi, arm.aco_estribo, phi_l) / 20.0 + t / 2.0
+    r = pino_estribo(e.phi, aco_da_bitola(e.phi, arm.aco_estribo), phi_l) / 20.0 + t / 2.0
     g = max(0.0, r - t / 2.0 - phi_mm / 20.0)
     return g * (1.0 - 1.0 / math.sqrt(2.0))
 

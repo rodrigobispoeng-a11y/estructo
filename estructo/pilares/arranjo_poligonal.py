@@ -406,6 +406,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     # Nd do As,mín: o maior N de compressão do lance (× γn), sem precisar da 2ª ordem (o detalhamento vem antes)
     nd = gama_n * max((e.N for e in esforcos if e.estado_limite == "ELU" and e.lance == lance.id), default=0.0)
     recusados = []
+    previa = getattr(aceita_secao, "previa", None)       # VI.10d7 (FiltroFaixas dos pilares-parede)
     for arr in cat:
         if aceita is not None and (motivo := aceita(arr)) is not None:
             recusados.append((arr, motivo))
@@ -418,6 +419,9 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))
+            continue
+        if previa is not None and (motivo := previa(sec)) is not None:    # VI.10d7: antes da 2ª ordem e das seções
+            recusados.append((arr, motivo))
             continue
         try:
             ss = secoes_de(la)

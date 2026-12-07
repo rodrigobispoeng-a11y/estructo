@@ -11,6 +11,7 @@ Unidades: mm de papel. O resultado (`ElementoCarimbo`, linhas e textos) é o que
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from estructo.modelo.emissao import SIGLAS_FASE
@@ -101,14 +102,12 @@ def ajustar(texto: str, largura: float, altura: float, fator: float = FATOR_LARG
 
 
 def _sigla(edificio, pavimento_id: str) -> str:
+    """A sigla do pavimento no código (EO.5, D-1350): a editada na lista de pavimentos ou a do nome; pavimento repetido
+    tem uma só (hipótese, D-342)."""
     if not pavimento_id:
         return SIGLA_DO_EDIFICIO
-    from estructo.modelo import siglas_das_ocorrencias
-    tipos = {p.id: p.tipo for p in edificio.pavimentos}
-    instancias = edificio.instancias()
-    siglas = siglas_das_ocorrencias([tipos.get(i.pavimento_id, "Tipo") for i in instancias])
-    # pavimento repetido: a sigla da primeira ocorrência (hipótese, D-342)
-    return next((s for i, s in zip(instancias, siglas) if i.pavimento_id == pavimento_id), SIGLA_DO_EDIFICIO)
+    from estructo.modelo import siglas_dos_pavimentos
+    return siglas_dos_pavimentos(edificio).get(pavimento_id) or SIGLA_DO_EDIFICIO
 
 
 def _fck(edificio, folha, pavimento) -> float:
@@ -152,12 +151,14 @@ def _sem_acento(texto: str) -> str:
 
 
 def codigo_da_obra(edificio, criterios, projeto=None) -> str:
-    """OBRA (3 a 10 caracteres): o dos critérios; vazio, as iniciais das palavras do nome da obra (sem projeto, do
-    edifício), completadas com as letras seguintes até 3 (hipótese, D-1300: «Residencial Aurora» → RAE, «Edifício
-    Exemplo 3D» → EE3)."""
-    proprio = str(getattr(criterios, "obra_codigo", "") or "").strip().upper()
-    if proprio:
-        return proprio
+    """OBRA (3 a 10 caracteres): o dos critérios. Vazio (EO.5, D-1350, emissão real da OBRA-3 sem sigla de obra): sem
+    sigla, o campo sai do código (`codigo_da_folha`). `sigla_automatica_da_obra` guarda a regra das iniciais."""
+    return str(getattr(criterios, "obra_codigo", "") or "").strip().upper()
+
+
+def sigla_automatica_da_obra(edificio, projeto=None) -> str:
+    """As iniciais das palavras do nome da obra (sem projeto, do edifício), completadas com as letras seguintes até 3
+    (hipótese da D-1300: «Residencial Aurora» → RAE, «Edifício Exemplo 3D» → EE3), para sugerir o critério."""
     obra = getattr(getattr(projeto, "obra", None), "nome", "") or edificio.nome or ""
     palavras = [p for p in "".join(ch if ch.isalnum() else " " for ch in _sem_acento(obra)).upper().split()]
     sigla = "".join(p[0] for p in palavras)[:10]
@@ -190,7 +191,24 @@ def codigo_da_folha(edificio, folha, criterios, folhas=None, projeto=None) -> st
               "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), ""),
               "agente": getattr(criterios, "agente_codigo", "SCO"), "obra": codigo_da_obra(edificio, criterios, projeto),
               "planos": planos, "elemento": elemento, "revisao": max(int(getattr(folha, "revisao", 0) or 0), 0)}
-    return criterios.modelo_codigo.format(**campos)
+    codigo = criterios.modelo_codigo.format(**campos)
+    # campo vazio (a obra sem sigla, EO.5): o separador dele some, sem «--» nem hífen nas pontas
+    return re.sub(r"-{2,}", "-", codigo).strip("-")
+
+
+def titulo_sem_continuacao(edificio, folha) -> str:
+    """O título da folha no carimbo sem o número da folha de continuação («Armadura dos pilares 2» → «Armadura dos
+    pilares»). EO.5 (decisão do Eng. Rodrigo, 07/12/2026, entrega real da OBRA-3: as três folhas de pilares com o mesmo
+    assunto): o número da folha já distingue as continuações; a lista de emissão continua com o título numerado. Só sai
+    o número quando há outra folha do mesmo conteúdo e pavimento com o título de base (ou numerado)."""
+    titulo = folha.titulo
+    base, _, n = titulo.rpartition(" ")
+    if not base or not n.isdigit():
+        return titulo
+    irmas = {f.titulo for f in getattr(edificio, "folhas", []) if f is not folha and f.conteudo == folha.conteudo
+             and f.pavimento_id == folha.pavimento_id}
+    return base if any(t == base or (t.rpartition(" ")[0] == base and t.rpartition(" ")[2].isdigit())
+                       for t in irmas) else titulo
 
 
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
@@ -200,7 +218,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     obra = projeto.obra
     pavimento = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
     numero, total = numero_da_folha(edificio, folha)
-    linhas = folha.titulo.split("\n", 1)
+    linhas = titulo_sem_continuacao(edificio, folha).split("\n", 1)
     if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
         # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
         linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))
@@ -353,7 +371,8 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     texto("faixa", "PROJETO ESTRUTURAL", 2.0, 36.2, 144.0, H_NOME, centro=True)
     # data, arquivo (código da folha), assunto (título em duas linhas)
     texto("data", "DATA", 4.0, 27.5, 38.0, H_ROTULO, rotulo=True)
-    texto("data", te.data_do_carimbo(dados.get("data", "")) if modelo else dados.get("data", ""),
+    texto("data", te.data_do_carimbo(dados.get("data", ""), getattr(criterios, "formato_data", "dd/mm/aaaa"))
+          if modelo else dados.get("data", ""),
           9.5, 22.0, 32.5, H_VALOR)
     texto("arquivo", "ARQ. ESTRUTURAL", 4.0, 11.7, 38.0, H_ROTULO, rotulo=True)
     codigo = str(dados.get("codigo", ""))

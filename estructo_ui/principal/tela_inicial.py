@@ -438,7 +438,7 @@ class TelaInicialMixin:
         from estructo.desenho.carimbo import codigo_da_folha, numero_da_folha
         n, _total = numero_da_folha(edificio, folha)
         try:
-            codigo = codigo_da_folha(edificio, folha, self.projeto.criterios_pranchas)
+            codigo = codigo_da_folha(edificio, folha, self.projeto.criterios_pranchas, projeto=self.projeto)
         except Exception:  # noqa: BLE001 (modelo de código inválido nos critérios: a aba sai sem ele)
             codigo = ""
         return " • ".join(x for x in (f"Folha {n:02d}", codigo, folha.titulo or "(sem título)") if x)

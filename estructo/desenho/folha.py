@@ -16,11 +16,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from estructo.modelo.emissao import FORMATOS_FOLHA, VistaFolha
+from estructo.modelo.emissao import FORMATOS_ESTENDIDOS, FORMATOS_FOLHA, VistaFolha
 
 FORMATOS_MM: dict[str, tuple[float, float]] = {"A0": (1189.0, 841.0), "A1": (841.0, 594.0), "A2": (594.0, 420.0),
-                                               "A3": (420.0, 297.0), "A4": (297.0, 210.0)}
-assert set(FORMATOS_MM) == set(FORMATOS_FOLHA)
+                                               "A3": (420.0, 297.0), "A4": (297.0, 210.0),
+                                               # 07/12/2026: A0 estendido do escritório (só plantas de fôrmas)
+                                               "A0-EXT1": (1200.0, 898.0), "A0-EXT2": (1400.0, 898.0),
+                                               "A0-EXT3": (1600.0, 898.0)}
+assert set(FORMATOS_MM) == set(FORMATOS_FOLHA) | set(FORMATOS_ESTENDIDOS)
 Retangulo = tuple[float, float, float, float]      # (xmin, ymin, xmax, ymax)
 
 

@@ -410,10 +410,12 @@ def test_fase_no_codigo_da_folha():
     for fase in em.FASES_FOLHA:
         folha.fase = fase
         siglas.append(cb.dados_do_carimbo(projeto, ed, folha)["codigo"])
-    assert siglas == ["EST-EP-GER-01", "EST-PB-GER-01", "EST-PE-GER-01", "EST-LO-GER-01"]
+    assert siglas == ["001-SCO-EP-OBR-ARM-FUN-GER-R00", "001-SCO-PB-OBR-ARM-FUN-GER-R00", "001-SCO-PE-OBR-ARM-FUN-GER-R00",
+                      "001-SCO-LO-OBR-ARM-FUN-GER-R00"]
     projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{disciplina}-{pavimento}-{numero:02d}")
     dados = para_dicionario(projeto)
-    assert de_dicionario(dados).criterios_pranchas.modelo_codigo == "{disciplina}-{fase}-{pavimento}-{numero:02d}"
+    # 07/12/2026: os padrões antigos passam à nomenclatura do escritório, com o número no início
+    assert de_dicionario(dados).criterios_pranchas.modelo_codigo == CriteriosPranchas().modelo_codigo
     projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{numero:03d}-{disciplina}")
     assert de_dicionario(para_dicionario(projeto)).criterios_pranchas.modelo_codigo == "{numero:03d}-{disciplina}"
 

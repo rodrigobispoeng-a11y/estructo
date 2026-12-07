@@ -128,13 +128,61 @@ def numero_da_folha(edificio, folha, folhas=None) -> tuple[int, int]:
     return numero, max(len(folhas), numero)
 
 
-def codigo_da_folha(edificio, folha, criterios, folhas=None) -> str:
+# 07/12/2026: PLANOS e CODELEM da nomenclatura do escritório por conteúdo da folha (hipótese, D-1300); a fundação e
+# a locação dependem do tipo de fundação e do pavimento (`partes_do_codigo`)
+PARTES_DO_CONTEUDO = {
+    "Perspectivas": ("PER", "GER"), "Formas": ("FOR", "FOR"), "Locação": ("PLA", "LOC"), "Cargas": ("PLA", "DET"),
+    "Armação de pilares": ("ARM", "PIL"), "Armação de vigas": ("ARM", "VIG"), "Armação de lajes": ("ARM", "LAJ"),
+    "Armação de lajes protendidas": ("ARM", "PRO"), "Escadas e reservatórios": ("ARM", "ESC"),
+    "Cortes": ("CRT", "FOR"), "Detalhes": ("DET", "DET"), "Memorial": ("GER", "CAL"),
+}
+ELEMENTO_DA_FUNDACAO = {"Sapatas": "SAP", "Blocos sobre estacas": "BLC"}     # senão FUN (tipos mistos ou radier)
+
+
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+    return "".join(ch for ch in unicodedata.normalize("NFD", texto) if unicodedata.category(ch) != "Mn")
+
+
+def codigo_da_obra(edificio, criterios, projeto=None) -> str:
+    """OBRA (3 a 10 caracteres): o dos critérios; vazio, as iniciais das palavras do nome da obra (sem projeto, do
+    edifício), completadas com as letras seguintes até 3 (hipótese, D-1300: «Residencial Aurora» → RAE, «Edifício
+    Exemplo 3D» → EE3)."""
+    proprio = str(getattr(criterios, "obra_codigo", "") or "").strip().upper()
+    if proprio:
+        return proprio
+    obra = getattr(getattr(projeto, "obra", None), "nome", "") or edificio.nome or ""
+    palavras = [p for p in "".join(ch if ch.isalnum() else " " for ch in _sem_acento(obra)).upper().split()]
+    sigla = "".join(p[0] for p in palavras)[:10]
+    resto = "".join(p[1:] for p in palavras)
+    return (sigla + resto)[:max(3, len(sigla))].ljust(3, "X") if palavras else "OBR"
+
+
+def partes_do_codigo(edificio, folha) -> tuple[str, str, str]:
+    """(PLANOS, CODELEM, LOCALIZAÇÃO) da folha na nomenclatura do escritório. A planta de fôrmas do pavimento Fundação
+    é a planta de locação (PLA-FUN-LOC, como o exemplo 001 do modelo); a folha sem pavimento é GER."""
+    planos, elemento = PARTES_DO_CONTEUDO.get(folha.conteudo, ("DET", "DET"))
+    local = _sigla(edificio, folha.pavimento_id)
+    pav = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
+    fundacao_pav = pav is not None and pav.tipo == "Fundação"
+    if folha.conteudo == "Armação de fundações":
+        planos, elemento = "ARM", ELEMENTO_DA_FUNDACAO.get(getattr(edificio, "fundacao", ""), "FUN")
+        local = "GER" if not folha.pavimento_id or fundacao_pav else local
+    elif folha.conteudo in ("Locação",) or (folha.conteudo == "Formas" and fundacao_pav):
+        planos, elemento, local = "PLA", ELEMENTO_DA_FUNDACAO.get(getattr(edificio, "fundacao", ""), "FUN"), "LOC"
+    return planos, elemento, local
+
+
+def codigo_da_folha(edificio, folha, criterios, folhas=None, projeto=None) -> str:
     """O código da folha pelo modelo dos critérios (D-342; fase no código, 25/11/2026), com o número da posição dela
     em `folhas` (a lista de emissão em edição; padrão a do edifício)."""
     numero, total = numero_da_folha(edificio, folha, folhas)
-    campos = {"disciplina": criterios.disciplina_codigo, "pavimento": _sigla(edificio, folha.pavimento_id),
+    planos, elemento, local = partes_do_codigo(edificio, folha)
+    campos = {"disciplina": criterios.disciplina_codigo, "pavimento": local,
               "numero": numero, "total": total, "formato": folha.formato,
-              "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), "")}
+              "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), ""),
+              "agente": getattr(criterios, "agente_codigo", "SCO"), "obra": codigo_da_obra(edificio, criterios, projeto),
+              "planos": planos, "elemento": elemento, "revisao": max(int(getattr(folha, "revisao", 0) or 0), 0)}
     return criterios.modelo_codigo.format(**campos)
 
 
@@ -170,7 +218,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         "autores": ", ".join(separar(a)[0] for a in obra.autores),
         "titulo": linhas, "escala": _escala(edificio, folha), "data": folha.data_emissao,
         "fck": f"fck = {_fck(edificio, folha, pavimento):g} MPa", "formato": folha.formato,
-        "folha": f"{numero}/{total}", "codigo": codigo_da_folha(edificio, folha, c),
+        "folha": f"{numero}/{total}", "codigo": codigo_da_folha(edificio, folha, c, projeto=projeto),
         "revisao": folha.rotulo_revisao, "revisoes": revisoes,
     }
 
@@ -281,7 +329,16 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     texto("data", "DATA", 4.0, 27.5, 38.0, H_ROTULO, rotulo=True)
     texto("data", dados.get("data", ""), 9.5, 22.0, 32.5, H_VALOR)
     texto("arquivo", "ARQ. ESTRUTURAL", 4.0, 11.7, 38.0, H_ROTULO, rotulo=True)
-    texto("arquivo", dados.get("codigo", ""), 4.0, 5.0, 38.0, H_ROTULO)
+    codigo = str(dados.get("codigo", ""))
+    if ajustar(codigo, 38.0, H_ROTULO, FATOR_ESCRITORIO)[0] != codigo and "-" in codigo:
+        # 07/12/2026: o código da nomenclatura do escritório (001-SCO-PE-OBRA-PLA-FUN-LOC-R00) em duas linhas,
+        # quebrado no hífen mais perto do meio, para não sair cortado com «…»
+        hifens = [i for i, ch in enumerate(codigo) if ch == "-"]
+        corte = min(hifens, key=lambda i: abs(i - len(codigo) / 2)) + 1
+        texto("arquivo", codigo[:corte], 4.0, 8.2, 38.0, H_ROTULO)
+        texto("arquivo", codigo[corte:], 4.0, 5.0, 38.0, H_ROTULO)
+    else:
+        texto("arquivo", codigo, 4.0, 5.0, 38.0, H_ROTULO)
     texto("assunto", "ASSUNTO", 46.0, 27.5, 100.0, H_ROTULO, rotulo=True)
     titulo = (list(dados.get("titulo", [])) + ["", ""])[:2]
     texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)

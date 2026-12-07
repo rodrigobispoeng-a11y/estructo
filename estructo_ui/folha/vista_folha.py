@@ -25,6 +25,7 @@ from estructo_ui.desenho2d.documento_vista import caminho_da_primitiva
 from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 
 COR_PAPEL, COR_FORA = "#FFFFFF", "#D9DEDC"
+COR_FUNDO_FOLHA = "#8C8C8C"     # 07/12/2026 (Eng. Rodrigo): o fundo em cinza médio, só o papel em branco
 COR_MOLDURA, COR_CARIMBO, COR_RESERVA = "#000000", "#202D29", "#8A9590"
 COR_VISTA, COR_SELECAO, COR_DOC = "#28604D", "#2F80ED", "#1F2A26"
 COR_GUIA = "#E0457B"
@@ -168,6 +169,7 @@ class VistaFolha(VistaDesenho2D):
         self.cena = QGraphicsScene(self)
         self.cena.setSceneRect(-2000.0, -2000.0, 6000.0, 6000.0)
         self.canvas = _CanvasFolha(self)
+        self.canvas.setBackgroundBrush(QBrush(QColor(COR_FUNDO_FOLHA)))
         self.canvas.setScene(self.cena)
         self.canvas.setAcceptDrops(True)        # P.7c2: detalhe arrastado da árvore
         QVBoxLayout(self).addWidget(self.canvas)

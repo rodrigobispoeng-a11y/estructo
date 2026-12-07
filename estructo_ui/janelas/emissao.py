@@ -117,6 +117,12 @@ class DialogoCriarFolha(QDialog):
         self._atualizar_ok()
 
     def _formato_preferido(self) -> None:
+        # 07/12/2026: o A0 estendido só aparece nas plantas de fôrmas
+        from estructo.modelo.emissao import formatos_do_conteudo
+        self.formato.blockSignals(True)
+        self.formato.clear()
+        self.formato.addItems(formatos_do_conteudo(self.conteudo.currentText()))
+        self.formato.blockSignals(False)
         self.formato.setCurrentText(formatos_preferidos(self.conteudo.currentText(), self.criterios)[0])
 
     def _atualizar_ok(self) -> None:
@@ -135,7 +141,7 @@ class JanelaListaEmissao(QDialog):
         self.setObjectName("janelaListaEmissao")
         self.setWindowTitle(f"Lista de emissão — {edificio.nome}")
         self.resize(980, 520)
-        self.edificio = edificio
+        self.projeto, self.edificio = projeto, edificio      # 07/12/2026: a obra entra no código da folha
         self.criterios = getattr(projeto, "criterios_pranchas", None)
         self.folhas: list[Folha] = copy.deepcopy(edificio.folhas)
         self._original = copy.deepcopy(edificio.folhas)
@@ -362,7 +368,7 @@ class JanelaListaEmissao(QDialog):
         filtro = self.filtro.currentText()
         tipo = self.filtro_tipo.currentText()
         numeros = {f.id: k for k, f in enumerate(self.folhas, 1)}
-        codigos = {f.id: codigo_da_folha(self.edificio, f, self.criterios, self.folhas) if self.criterios else ""
+        codigos = {f.id: codigo_da_folha(self.edificio, f, self.criterios, self.folhas, projeto=getattr(self, "projeto", None)) if self.criterios else ""
                    for f in self.folhas}
         visiveis = [f for f in self.folhas if (filtro == TODOS_STATUS or f.status == filtro)
                     and (tipo == TODOS_TIPOS or rotulo_do_tipo(f.conteudo) == tipo)]

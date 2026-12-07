@@ -169,7 +169,7 @@ def test_marca_dagua_e_aba_com_numero_e_codigo(qtbot):
     qtbot.addWidget(aba)
     linha1, linha2 = aba.vista.textos_da_marca_dagua(folha)
     from estructo.desenho.carimbo import codigo_da_folha
-    codigo = codigo_da_folha(ed, folha, hist.projeto.criterios_pranchas)
+    codigo = codigo_da_folha(ed, folha, hist.projeto.criterios_pranchas, projeto=hist.projeto)
     assert linha1.startswith("FOLHA 1 / 1") and codigo in linha1 and "não emitida" in linha1
     assert linha2 == " — ".join(x for x in codigo_esperado_titulo(hist.projeto, ed, folha) if x)
     from PySide6.QtCore import Qt

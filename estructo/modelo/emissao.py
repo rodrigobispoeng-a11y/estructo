@@ -16,6 +16,15 @@ from dataclasses import dataclass, field
 from estructo.modelo.elementos import _novo_id
 
 FORMATOS_FOLHA = ("A0", "A1", "A2", "A3", "A4")
+# 07/12/2026 (pedido do Eng. Rodrigo): A0 estendido do escritório, 898 mm de altura e 1200/1400/1600 mm de comprimento,
+# só para as plantas de fôrmas (e a de locação); fora da série A, não entra na troca automática de formato
+FORMATOS_ESTENDIDOS = ("A0-EXT1", "A0-EXT2", "A0-EXT3")
+CONTEUDOS_COM_ESTENDIDO = ("Formas", "Locação")
+
+
+def formatos_do_conteudo(conteudo: str) -> tuple[str, ...]:
+    """Os formatos que a folha do `conteudo` pode ter: a série A e, nas plantas de fôrmas, o A0 estendido."""
+    return FORMATOS_ESTENDIDOS + FORMATOS_FOLHA if conteudo in CONTEUDOS_COM_ESTENDIDO else FORMATOS_FOLHA
 EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR = "Em edição", "Aguardando emissão", "Emitida", "Atualizar"
 STATUS_EMISSAO = (EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR)
 # pedido do Eng. Rodrigo (25/11/2026): a fase do projeto em cada folha, escolhida na lista de emissão; enquanto não é
@@ -152,7 +161,8 @@ def validar_folha(f: Folha) -> list[str]:
     nome = f.titulo or "Folha"
     if not f.titulo.strip():
         erros.append("Folha sem título.")
-    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", FORMATOS_FOLHA), ("status", STATUS_EMISSAO),
+    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", formatos_do_conteudo(f.conteudo)),
+                         ("status", STATUS_EMISSAO),
                          ("fase", FASES_FOLHA)):
         if getattr(f, campo) not in lista:
             erros.append(f"{nome}: {campo} desconhecido ({getattr(f, campo)}).")

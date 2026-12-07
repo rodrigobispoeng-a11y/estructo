@@ -1548,6 +1548,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         DXF do detalhe que já existe (laje, estaca, punção, muro, sapata, bloco)
       - [x] P.12d6b Detalhe de armaduras das que ainda não têm (viga, pilar, protendida, seção oblíqua, escada,
         chumbamento) e o V-PRO (D-1191)
+      - [x] P.12d6c Chamadas do pilar em L e U afastadas entre si e das linhas (calculadora e modelo): croquis dos
+        estribos lado a lado pela caixa com a chamada, elevação afastada da coluna dos croquis, texto do traspasse e
+        «1:50» fora das linhas de nível; estribo circular com a chamada embaixo do croqui
   - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
     ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
     - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação

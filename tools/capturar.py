@@ -1078,8 +1078,7 @@ def criar(nome: str):
         editor.criar_rpu_com([(mx, round(min(ys) + 0.05, 2)), (mx, round(max(ys) - 0.05, 2))])
         editor.escolher_direcao("Principal")
         editor.gerar_cabos(confirmar=False)
-        letra = os.environ.get("ESTRUCTO_LP8_VISTA", "A")
-        tela = editor.abrir_vista_espacial({"vista": letra, "direcao": DialogoVistaEspacial.DIRECOES[letra],
+        tela = editor.abrir_vista_espacial({"direcao": DialogoVistaEspacial.DIRECAO,
                                             "multiplicador": float(os.environ.get("ESTRUCTO_LP8_MULT", "1")),
                                             "cabos": "ambas"})
         tela.setParent(None)

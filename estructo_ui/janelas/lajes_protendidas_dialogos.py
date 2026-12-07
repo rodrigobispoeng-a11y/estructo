@@ -361,67 +361,20 @@ class DialogoParametrosCabos(QDialog):
                 "cotas_cruzamentos": self.cotas_cruzamentos.isChecked(), "cotas_linhas": self.cotas_linhas.isChecked()}
 
 
-class FiguraEixosVista(QWidget):
-    """O desenho de eixos da janela «Vista Espacial» do TQS (captura 33): x, y e z vistos do canto escolhido."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(92, 92)
-        self.vista = "A"
-
-    def paintEvent(self, _ev):                                # noqa: N802 — nome do Qt
-        import math
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor("#c8c8c8"))
-        o = QPointF(46, 62)
-        # a direção de quem olha (`DialogoVistaEspacial.DIRECOES`) decide para onde x e y apontam na tela
-        dx, dy, _dz = DialogoVistaEspacial.DIRECOES[self.vista]
-        az = math.atan2(-dy, -dx)                             # o eixo x da tela, como a câmera olhando para o alvo
-        for nome, ang in (("x", 0.0), ("y", math.pi / 2)):
-            a = ang - az - math.pi / 2
-            fim = QPointF(o.x() + 34 * math.cos(a), o.y() - 18 * math.sin(a) - 6)
-            p.setPen(QPen(QColor("#1f3fbf"), 2))
-            p.drawLine(o, fim)
-            p.setPen(QColor("#202020"))
-            p.drawText(QPointF(fim.x() - 4 + 6 * math.copysign(1, fim.x() - o.x()), fim.y() - 2), nome)
-        p.setPen(QPen(QColor("#1f3fbf"), 2))
-        p.drawLine(o, QPointF(o.x(), o.y() - 46))
-        p.setPen(QColor("#202020"))
-        p.drawText(QPointF(o.x() + 4, o.y() - 44), "z")
-        p.end()
-
-
 class DialogoVistaEspacial(QDialog):
-    """«Desenho de Cabos - Vista Espacial» do EAGLPRO (captura 33): Vista A a D e o multiplicador de excentricidade;
-    no Estructo abre os cabos na janela 3D (padrão de toda vista 3D) em vez de um desenho 2D em perspectiva. As vistas
-    são os quatro cantos de cima (HIPÓTESE D-1238: A = de −x/−y, girando no sentido anti-horário)."""
+    """«Desenho de Cabos - Vista Espacial» do EAGLPRO (captura 33), sem a escolha da Vista A a D: a janela 3D gira
+    para qualquer lado (Eng. Rodrigo, 07/12/2026), então ela abre na vista isométrica padrão. Ficam o multiplicador de
+    excentricidade e os cabos (direção ativa ou as duas)."""
 
-    DIRECOES = {"A": (-1.0, -1.0, 1.0), "B": (1.0, -1.0, 1.0), "C": (1.0, 1.0, 1.0), "D": (-1.0, 1.0, 1.0)}
+    DIRECAO = (-1.0, -1.0, 1.0)                      # vista inicial: isométrica de −x/−y (D-1238)
     CABOS = (("ativa", "Direção ativa"), ("ambas", "Duas direções"))
 
     def __init__(self, multiplicador: float = 1.0, cabos: str = "ativa", parent=None):
         super().__init__(parent)
-        from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout,
-                                       QRadioButton, QVBoxLayout)
+        from PySide6.QtWidgets import QComboBox, QDialogButtonBox, QFormLayout, QGroupBox, QVBoxLayout
         self.setObjectName("dialogoVistaEspacial")
         self.setWindowTitle("Desenho de Cabos - Vista Espacial")
         col = QVBoxLayout(self)
-        caixa = QGroupBox("Selecione Vista")
-        linha = QHBoxLayout(caixa)
-        radios = QVBoxLayout()
-        self.grupo = QButtonGroup(self)
-        self.figura = FiguraEixosVista()
-        for k, letra in enumerate(self.DIRECOES):
-            r = QRadioButton(f"Vista {letra}")
-            r.setObjectName(f"vistaEspacial{letra}")
-            r.setChecked(k == 0)
-            self.grupo.addButton(r, k)
-            radios.addWidget(r)
-        self.grupo.idToggled.connect(self._vista_mudou)
-        linha.addLayout(radios)
-        linha.addWidget(self.figura)
-        col.addWidget(caixa)
         mult = QGroupBox("Multiplicador")
         form = QFormLayout(mult)
         self.multiplicador = QDoubleSpinBox()
@@ -445,14 +398,6 @@ class DialogoVistaEspacial(QDialog):
         botoes.rejected.connect(self.reject)
         col.addWidget(botoes)
 
-    def _vista_mudou(self, _id: int, ligado: bool) -> None:
-        if ligado:
-            self.figura.vista = self.vista()
-            self.figura.update()
-
-    def vista(self) -> str:
-        return "ABCD"[max(0, self.grupo.checkedId())]
-
     def valores(self) -> dict:
-        return {"vista": self.vista(), "direcao": self.DIRECOES[self.vista()],
-                "multiplicador": float(self.multiplicador.value()), "cabos": self.cabos.currentData()}
+        return {"direcao": self.DIRECAO, "multiplicador": float(self.multiplicador.value()),
+                "cabos": self.cabos.currentData()}

@@ -102,7 +102,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
 
     def valor(k):
         return cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor
-    par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")))  # FR.6a (D-1241)
+    par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")),  # FR.6a (D-1241)
+                  torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")))              # VI.10b8 (D-1229)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par

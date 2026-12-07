@@ -1746,9 +1746,10 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     (L, U, circular, engarrafamento) ainda saem pelo desenho anterior (`pilar_desenho.documento`), um documento.
     `vezes`: pilares iguais; o «nX» vai à direita do título, já com o lugar reservado (sem cruzar nada).
     `altura_max_cm`: altura útil da folha (cm de papel); a prumada maior se divide em trechos de lances.
-    `nome_nivel`: critério `detalhamento_nome_nivel` (nome completo, padrão, ou só as iniciais: FUN, TER, TIP1)."""
+    `nome_nivel`: critério `detalhamento_nome_nivel` (o nome sem a numeração do TQS, padrão desde a EO.5; o completo; ou só
+    as iniciais: FUN, TER, TIP1)."""
     from estructo.aplicacoes import pilar_desenho as pdz
-    marca = pdz.NOME_DO_NIVEL.set(nome_nivel or pdz.NOME_COMPLETO)
+    marca = pdz.NOME_DO_NIVEL.set(nome_nivel or pdz.NOME_CURTO)
     try:
         return _documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
                            aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque, arranjos=arranjos,

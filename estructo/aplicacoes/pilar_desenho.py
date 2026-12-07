@@ -40,14 +40,18 @@ from contextvars import ContextVar
 # critério `detalhamento_nome_nivel` (pedido de 26/11/2026): o nome do nível escrito no detalhe; o nome completo continua
 # sendo a chave dos lances (`LanceArmacao.nivel`), só o texto muda
 NOME_COMPLETO, INICIAIS = "Nome completo", "Iniciais (FUN, TER, TIP, COB)"
-NOME_DO_NIVEL: ContextVar[str] = ContextVar("nome_do_nivel", default=NOME_COMPLETO)
+# EO.5 (07/12/2026, entrega real da OBRA-3: «TERREO», «SUPERIOR» no lance, sem o «01-» do TQS): o padrão
+NOME_CURTO = "Nome sem a numeração (01-TERREO → TERREO)"
+NOME_DO_NIVEL: ContextVar[str] = ContextVar("nome_do_nivel", default=NOME_CURTO)
 
 
 def rotulo_do_nivel(nome: str) -> str:
     """O texto do nível no detalhe pelo critério em vigor (`NOME_DO_NIVEL`)."""
+    from estructo.modelo import iniciais_do_nivel, nome_curto
     if NOME_DO_NIVEL.get() == INICIAIS:
-        from estructo.modelo import iniciais_do_nivel
-        return iniciais_do_nivel(nome)
+        return iniciais_do_nivel(nome_curto(nome))
+    if NOME_DO_NIVEL.get() == NOME_CURTO:
+        return nome_curto(nome)
     return nome
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222

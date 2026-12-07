@@ -3065,6 +3065,7 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
       das 8 plantas da OBRA-4 (D-1261 para os campos em hipótese).
     - [x] VI.10d2b Importar as RPUs para o editor de lajes protendidas na importação pela pasta do TQS (eixo, largura,
       direção, cabos, cordoalhas, ancoragem e perfil; RTE e cabos em planta ficam para o editor, D-1261)
+    - [x] VI.10d2c Importar as RTE (contorno e divisão de esforços por RPU) do índice `.RPP` (D-1261)
     - [x] VI.10d3a Transferência das lajes ao pórtico por planta: a grelha que não resolve (ou cuja transferência
       deixa erro) fica de fora sozinha, com o aviso S3-GRELHA-FORA na planta e em pilares, sapatas e estabilidade; antes
       uma grelha recusada tirava as lajes de TODAS (OBRA-4: ΣFZ 39 % do TQS). Cálculo isolado do muro continua estrito

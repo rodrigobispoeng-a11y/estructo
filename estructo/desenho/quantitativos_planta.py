@@ -267,7 +267,13 @@ def tracos_da_tabela(q: Quantitativo, canto: tuple[float, float], escala: float)
         xs.append(xs[-1] + max(COLUNA_MM, max(textos) + 4.0) * k)
     n = len(linhas) + 1
     y = [y0 - i * LINHA_MM * k for i in range(n + 1)]
-    saida = [_texto_centrado("CONSUMO PREVISTO DE MATERIAIS", (xs[0] + xs[-1]) / 2, y0 + 3.0 * k, TITULO_MM * k, 0.3)]
+    # 07/12/2026 (Eng. Rodrigo: «adicione um quadro ao redor do título da tabela»): o título numa faixa emoldurada de
+    # uma linha de altura, logo acima da tabela e com a largura dela
+    topo = y0 + LINHA_MM * k
+    saida = [_texto_centrado("CONSUMO PREVISTO DE MATERIAIS", (xs[0] + xs[-1]) / 2,
+                             y0 + (LINHA_MM - TITULO_MM) / 2 * k, TITULO_MM * k, 0.3),
+             pd.Traco("Nota", "caixa", "linha", (((xs[0], y0), (xs[-1], y0), (xs[-1], topo), (xs[0], topo)),),
+                      fechada=True)]
     saida.append(pd.Traco("Nota", "caixa", "linha", (((xs[0], y[0]), (xs[-1], y[0]), (xs[-1], y[-1]),
                                                       (xs[0], y[-1])),), fechada=True))
     for yy in y[1:-1]:

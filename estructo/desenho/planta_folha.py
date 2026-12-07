@@ -81,20 +81,24 @@ def _regiao_da_tabela(dxf):
     if titulo is None:
         return None
     ct = bbox.extents([titulo], fast=True)
-    melhor = None
+    quadro, melhor = None, None          # o quadro do título (07/12/2026) e a tabela logo abaixo dele
     for e in msp.query("LWPOLYLINE"):
         if e.dxf.layer.upper() not in camadas or not e.closed:
             continue
         c = bbox.extents([e], fast=True)
-        if not (c.extmin.x - 1e-6 <= ct.center.x <= c.extmax.x + 1e-6) or c.extmax.y > ct.extmin.y + 1e-6:
+        if not (c.extmin.x - 1e-6 <= ct.center.x <= c.extmax.x + 1e-6):
             continue
-        if melhor is None or c.extmax.y > melhor.extmax.y:
+        if c.extmin.y <= ct.extmin.y + 1e-6 and c.extmax.y >= ct.extmax.y - 1e-6:
+            if quadro is None or c.size.y < quadro.size.y:
+                quadro = c
+        elif c.extmax.y <= ct.extmin.y + 1e-6 and (melhor is None or c.extmax.y > melhor.extmax.y):
             melhor = c
     if melhor is None:
         return None
+    topo = max(ct.extmax.y, quadro.extmax.y if quadro is not None else ct.extmax.y)
     folga = 1e-3 * max(melhor.size.x, 1.0)
     return (min(melhor.extmin.x, ct.extmin.x) - folga, melhor.extmin.y - folga,
-            max(melhor.extmax.x, ct.extmax.x) + folga, ct.extmax.y + folga)
+            max(melhor.extmax.x, ct.extmax.x) + folga, topo + folga)
 
 
 def _na_tabela(e, regiao) -> bool:

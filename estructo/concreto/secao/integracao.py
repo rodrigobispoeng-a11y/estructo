@@ -64,7 +64,7 @@ def _geometria(secao: SecaoConcreto):
             lados.append((x0, y0, np.roll(x0, -1), np.roll(y0, -1)))
         dados = (escala, lados, _agrupar_barras(secao), {}, {})     # [4]: dados fixos do concreto (ES.4), fora da memória que recomeça
         if conteudo is not None:
-            if len(_POR_CONTEUDO) >= _POR_CONTEUDO_MAX:
+            if len(_POR_CONTEUDO) >= _POR_CONTEUDO_MAX or _entradas_guardadas() > _POR_CONTEUDO_ENTRADAS_MAX:
                 _POR_CONTEUDO.clear()
             _POR_CONTEUDO[conteudo] = dados
     secao.__dict__["_geometria_integracao"] = (chave, dados)
@@ -77,6 +77,14 @@ def _geometria(secao: SecaoConcreto):
 # mesmas integrações. A chave é o pickle do conteúdo (valores e tipos exatos), então a mesma entrada dá a mesma conta.
 _POR_CONTEUDO: dict = {}
 _POR_CONTEUDO_MAX = 400
+# VI.10d7 (07/12/2026): teto também no total de entradas das memórias divididas. Nos pilares-parede da OBRA-4 cada seção
+# guardava ~45 mil planos (~11 MB) e o processo passava de 4 GB antes das 400 seções; com 3 processos faltava memória
+# (15 GB) e a obra rodava com 1. Esvaziar a memória não muda nenhum valor (a conta é refeita igual).
+_POR_CONTEUDO_ENTRADAS_MAX = 1_000_000        # ≈ 250 MB (≈ 250 bytes por entrada, como o `elu._MEMORIA_MAX`)
+
+
+def _entradas_guardadas() -> int:
+    return sum(len(d[3]) for d in _POR_CONTEUDO.values())
 
 
 def _conteudo(secao: SecaoConcreto) -> bytes | None:

@@ -125,8 +125,11 @@ class _Checagem:
             eixo = (nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
             trecho = tuple(b_ - a_ for a_, b_ in zip(pi, pj))
             L = math.dist(pi, pj)
-            # trecho invertido: os offsets passaram um do outro (produto escalar com o eixo entre nós ≤ 0)
-            invertido = sum(a * c for a, c in zip(eixo, trecho)) <= 0 and math.hypot(*eixo) > TOL
+            # trecho invertido: os offsets passaram um do outro, o trecho aponta para trás do eixo entre nós (mais de
+            # 120°). Quase perpendicular não é cruzamento: é o nó do pilar ao lado da ponta da viga (pilar largo, nó
+            # fora do eixo dela; OBRA-4, V27 da fundação, 06/12/2026, D-1260)
+            ne = math.hypot(*eixo)
+            invertido = ne > TOL and sum(a * c for a, c in zip(eixo, trecho)) <= -0.5 * ne * L
             if L <= TOL or invertido:
                 self.erro("K6-BARRA-CURTA", f"barra {b.id}: trecho deformável de {L:.4f} m"
                           + (" com os offsets cruzados" if invertido and L > TOL else ""), b)

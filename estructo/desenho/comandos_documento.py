@@ -238,8 +238,57 @@ def criar(doc: dd.DocumentoDesenho, objetos: Iterable[dd.ObjetoDesenho]) -> Dife
 
 def apagar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
     esc = _escolhidos(doc, ids)
+    par = set(partes_da_tarja(doc, [o.id for _k, o in esc]))
+    esc += [(k, o) for k, o in enumerate(doc.objetos) if o.id in par and all(o.id != e.id for _j, e in esc)]
+    esc.sort(key=lambda t: t[0])
     return DiferencaDocumento(f"Apagar {len(esc)} objeto(s)", doc.id,
                               apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in esc))
+
+
+# --- as tarjas «IGUALADO» e «IMPOSSÍVEL DIMENSIONAR» (pedido do Eng. Rodrigo, 07/12/2026) ---------------------------
+# «no editor de armaduras, permita selecionar e apagar a tarja»: a faixa e o texto dela saem juntos.
+def niveis_de_tarja() -> tuple[int, ...]:
+    from estructo.desenho.tarja_igualado import N_TARJA, N_TARJA_IMPOSSIVEL
+    return (N_TARJA, N_TARJA_IMPOSSIVEL)
+
+
+def _dentro(p, poligono) -> bool:
+    """Ponto dentro do polígono (paridade dos cruzamentos)."""
+    x, y = p
+    dentro = False
+    for (x0, y0), (x1, y1) in zip(poligono, poligono[1:] + poligono[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            dentro = not dentro
+    return dentro
+
+
+def _meio_do_texto(o: dd.ObjetoDesenho, escala: float):
+    from estructo.desenho.fonte_romans import largura_do_texto
+    an = o.anotacao
+    mm = float(escala) / 1000.0
+    x0, y0 = map(float, an.pontos[0])
+    w = largura_do_texto(an.texto or "", float(an.altura_texto)) * mm
+    h = float(an.altura_texto) * mm
+    c, sn = math.cos(an.angulo), math.sin(an.angulo)
+    return (x0 + c * w / 2 - sn * h / 2, y0 + sn * w / 2 + c * h / 2)
+
+
+def partes_da_tarja(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[str]:
+    """Os IDs que saem junto com os escolhidos numa tarja: a faixa leva o texto que está dentro dela e o texto leva a
+    faixa que o contém (a planta de lajes pode ter várias tarjas no mesmo nível)."""
+    niveis = niveis_de_tarja()
+    pedidos = set(ids)
+    tarjas = [o for o in doc.objetos if o.nivel in niveis]
+    faixas = [o for o in tarjas if o.primitiva is not None and o.primitiva.pontos]
+    textos = [o for o in tarjas if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos]
+    meio = {t.id: _meio_do_texto(t, doc.escala) for t in textos}
+    saida = set()
+    for f in faixas:
+        poligono = [tuple(map(float, p)) for p in f.primitiva.pontos]
+        de_dentro = [t for t in textos if t.nivel == f.nivel and _dentro(meio[t.id], poligono)]
+        if f.id in pedidos or any(t.id in pedidos for t in de_dentro):
+            saida |= {f.id, *(t.id for t in de_dentro)}
+    return [o.id for o in doc.objetos if o.id in saida]
 
 
 # --- o ferro como conjunto (pedido do Eng. Rodrigo, 23/11/2026) ------------------------------------------------------
@@ -524,6 +573,7 @@ def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDo
     (`membros_do_conjunto`), num passo só de desfazer."""
     esc = _escolhidos(doc, ids)
     todos = set(membros_do_conjunto(doc, [o.id for _k, o in esc]))
+    todos |= set(partes_da_tarja(doc, todos))
     saem = [(k, o) for k, o in enumerate(doc.objetos) if o.id in todos]
     descricao = f"Apagar {len(saem)} objeto(s)"
     if len(saem) > len(esc):
@@ -1772,15 +1822,16 @@ PERTO_DO_FERRO_MM = 3.0        # mm de papel: o texto do nível de cotas encosta
 
 
 def niveis_livres_no_editor(doc: dd.DocumentoDesenho) -> set[int]:
+    # 07/12/2026: as tarjas IGUALADO e IMPOSSÍVEL DIMENSIONAR também (o engenheiro pode apagá-las)
     return ({o.nivel for o in doc.objetos if o.ferro is not None}
-            | {NIVEL_DISTRIBUICAO, *NIVEIS_TEXTO_FERRO} | ({nivel_do_multiplicador(doc)} - {None}))
+            | {NIVEL_DISTRIBUICAO, *NIVEIS_TEXTO_FERRO, *niveis_de_tarja()} | ({nivel_do_multiplicador(doc)} - {None}))
 
 
 def selecionavel_no_editor(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> bool:
     """No editor de armaduras, a seleção pega: ferro, tabela, objeto desenhado à mão (fora dos que a aplicação gerou),
     texto dos níveis de texto de armação e o texto encostado num ferro ou numa faixa. A forma, o contorno e os textos
     dela não se selecionam."""
-    if o.ferro is not None or o.tabela is not None or e_multiplicador(o, doc):
+    if o.ferro is not None or o.tabela is not None or e_multiplicador(o, doc) or o.nivel in niveis_de_tarja():
         return True
     gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
     if gerados and o.id not in gerados:

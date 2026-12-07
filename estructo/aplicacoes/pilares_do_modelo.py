@@ -789,7 +789,9 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
     dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
     de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
-    aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele.
+    aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele. O pilar que o
+    dimensionamento recusou (ERRO de algum lance na Central) sai só com a seção e a tarja «IMPOSSÍVEL DIMENSIONAR»
+    (`impossivel_dimensionar`, Eng. Rodrigo, 07/12/2026), não com a partida.
     `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356). `detalhe`: `opcoes_de_detalhamento` (sem ele,
     os padrões dos critérios: prumada inteira, estribo embaixo, 1:25 e 1:35); no lance isolado, um documento por lance.
     `detalhe["igualar"]` (critério `pilares_igualar_iguais`, padrão desligado, 19/11/2026): os pilares iguais (mesma
@@ -800,9 +802,11 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
     from estructo.desenho.tarja_igualado import tarjar
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     detalhe = dict(detalhe or {})
     igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
-    feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque)
+    recusados: list = []
+    feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
     chaves = {p.id: assinatura(lances, arranjos, nivel_base, arm) for p, lances, arranjos, nivel_base, _c, arm in feitos}
     grupos: dict[tuple, list] = {}
     for p, lances, arranjos, nivel_base, cob, arm in feitos:
@@ -880,18 +884,33 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
                 for doc in (detalhar_ou_avisar(n, 1, la, ar_, nb, cb, am) if pedido(n) else ()):
                     tarjar(doc, nome)
                     docs.append(doc)
+    for p, motivo in recusados:              # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026): a seção com a tarja
+        if pedido(p.nome):
+            try:
+                docs.append(imp.de_pilar(p, motivo))
+            except ValueError as erro:
+                avisos.append(f"{p.nome}: {erro}")
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos
 
 
 def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str = TRASPASSE_CONSTANTE,
-             arranque: dict | None = None) -> tuple[list, list[str]]:
-    """[(pilar, lances, arranjos, nível da base, cobrimento, armação)] em ordem natural e os avisos (ver `documentos`)."""
+             arranque: dict | None = None, recusados: list | None = None) -> tuple[list, list[str]]:
+    """[(pilar, lances, arranjos, nível da base, cobrimento, armação)] em ordem natural e os avisos (ver `documentos`).
+    `recusados`: recebe (pilar, motivo) dos pilares que o dimensionamento recusou (algum lance com ERRO na Central,
+    07/12/2026); eles não saem com a armação de partida."""
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
         getattr(edificio, "pilares", []))
     feitos, avisos = [], []
     for p in sorted(pilares, key=lambda p: chave_natural(p.nome)):
         feito = None
+        if recusados is not None and resultados is not None and not getattr(p, "armadura_tqs", None):
+            motivo = imp.recusa_pilar(None, edificio, resultados, p.id)
+            if motivo is not None:
+                avisos.append(f"{p.nome}: impossível dimensionar ({motivo})")
+                recusados.append((p, motivo))
+                continue
         if resultados is not None:
             try:
                 feito = armar_dimensionado(edificio, p, resultados, esforcos, estribos_traspasse, arranque)

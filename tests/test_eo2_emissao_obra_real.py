@@ -130,3 +130,17 @@ def test_pilar_do_dxf_do_tqs_so_com_o_que_esta_no_quadro_dele(tmp_path):
     cx = dd.caixa(doc)
     s = (lei.escala or float(lei.escala_desenho)) / 100.0      # m do objeto por cm de papel
     assert cx[2] - cx[0] <= 9.0 * s + 1e-6 and cx[3] - cx[1] <= 9.0 * s + 1e-6
+
+
+def test_locacao_recebe_notas_e_simbologia_do_template(monkeypatch):
+    """Achado C1: a folha de locação saía sem notas e sem simbologia. A «000-LOCAÇÃO» do arquivo do escritório tem as
+    mesmas notas e simbologia da «000-FÔRMAS»: a planta de locação (pavimento Fundação) também as recebe."""
+    from estructo.desenho import template_escritorio as te
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.emissao import Folha
+    monkeypatch.setattr(te, "disponivel", lambda criterios=None: True)
+    e = Edificio(nome="E")
+    fund = Pavimento(nome="FUNDACAO", cota=0.0, tipo="Fundação")
+    e.pavimentos = [fund]
+    assert te.leva_notas(e, Folha("Planta de locação", "Formas", "A1", fund.id))
+    assert not te.leva_notas(e, Folha("Pilares", "Armação de pilares", "A1", ""))

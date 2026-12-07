@@ -132,6 +132,10 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
 
 
 def main(argv=None) -> int:
+    # Processos de trabalho como no Windows (spawn): no Linux o padrão (fork) copia o Qt e o VTK já carregados e os
+    # processos do pórtico morriam no meio (FERNANDO, RAQUEL: «process pool terminated abruptly»).
+    import multiprocessing
+    multiprocessing.set_start_method("spawn", force=True)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")

@@ -239,6 +239,14 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
                            dxfattribs={"layer": "CORTE-NIVEL"})
         texto(_cota(cota), xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
               TextEntityAlignment.BOTTOM_CENTER)
+    # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
+    cotas = sorted({round(c, 3) for c, _n in g.niveis})
+    if len(cotas) > 1:
+        xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
+        msp.add_line((xv, cotas[0] * k), (xv, cotas[-1] * k), dxfattribs={"layer": "CORTE-NIVEL"})
+        for z0, z1 in zip(cotas, cotas[1:]):
+            texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
+                  TextEntityAlignment.BOTTOM_CENTER, 90.0)
     titulo = f"CORTE {corte.titulo}-{corte.titulo}"
     yt = z_min - 8.0 * mm
     texto(titulo, u_min, yt, ALTURA_TITULO_MM, "CORTE-TITULO", TextEntityAlignment.BOTTOM_LEFT)

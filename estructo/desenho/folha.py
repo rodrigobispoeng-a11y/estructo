@@ -83,6 +83,8 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
     if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
+    elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
+        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos
     return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 

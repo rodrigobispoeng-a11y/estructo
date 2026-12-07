@@ -839,7 +839,8 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
     # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
     from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
-    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA)
+    # EO.2: nos cortes do edifício a hachura do que é cortado sai cinza, como na entrega real (OBRA-3, folha 031)
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA + ("Cortes",))
     return dxf
 
 

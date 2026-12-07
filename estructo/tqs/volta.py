@@ -148,6 +148,16 @@ def _cobrimentos(edificio, cov: dict, avisos: list[str]) -> None:
         if abs(v - nominal[el]) > TOL_COBRIMENTO:
             usuario[el] = round(v * 10.0, 3)
     edificio.cobrimentos_usuario = usuario
+    # D-1214: o Estructo junta viga e pilar num cobrimento só (fica o maior); se o de vigas do TQS for outro, ele vai
+    # para cada viga que ainda não tem cobrimento próprio (o RELGER/ESTRIB da importação, `cobrimentos_das_vigas`)
+    viga = cov.get("beamCover")
+    if viga is not None and float(viga) > 0:
+        efetivo = nominais(edificio)["viga/pilar"]
+        if abs(float(viga) - efetivo) > TOL_COBRIMENTO:
+            for pav in edificio.pavimentos:
+                for vg in pav.vigas:
+                    if vg.cobrimento is None:
+                        vg.cobrimento = round(float(viga) / 100.0, 6)
 
 
 def _vento(edificio, v: dict, avisos: list[str]) -> None:

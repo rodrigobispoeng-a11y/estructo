@@ -84,7 +84,41 @@ Cada peça foi isolada tirando um elemento por vez (`rodada_pb8.py variante`), c
 - **Carga em trecho partida em nó de eixo reto**: agora vai numa reta só. Partida, o TQS perdia o pedaço de 7 cm junto ao pilar.
 - **Carga em trecho cortada no pilar**: é juntada nos três lados da fusão.
 
-## Fila PB.8b (o que o balanço ainda guarda)
+## PB.8b (07/12/2026, PR #1060)
+
+| Caso | Edifício no TQS | Lote | Conferência | Balanço (a dar / diferente / ficou) |
+|---|---|---|---|---|
+| Edifício-modelo | EST-PB8B-MODELO7 | até o fim | CONFERE | 3 / 8 / 15 |
+| OBRA-1 | EST-PB8B-OBRA-1Q | até o fim | CONFERE | 27 / 21 / 4 |
+| OBRA-2 | EST-PB8B-OBRA-2E | até o fim | CONFERE | 17 / 17 / 1 |
+| OBRA-3 | EST-PB8B-OBRA-3F | até o fim | CONFERE | 22 / 23 / 5 |
+
+- **OBRA-3, V304 × P103** (D-1250, D-1253): o lote perdia o nó quando três coisas se juntavam: o P103 nasce no P2 com o
+  centro 3 cm fora do eixo dele, a V304 passa pelo P103 e a V310 tem 40 cm ou menos na mesma planta. Variantes isolaram
+  o caso; ordem trechos→nós, «pode nascer fora do piso fundação», inserção intermediária e P2 alargado não mudam nada.
+  O pilar que nasce em pilar até 5 cm fora do eixo vai ao TQS no eixo; no Estructo fica onde está (decisão do Eng.
+  Rodrigo, 07/12). O LDF da 03-COBERTURA sai com «10P103», igual ao original.
+- **V902**: a comparação da carga em trecho pula os pedaços sobre os pilares (o TQS corta a linear na face).
+- **B18** (D-1251, D-1117): o bloco de 3 estacas girado 30° sob o L do P18 vai como o mesmo bloco a 270° (arranjo
+  simétrico), com pilar fictício pela caixa do L (40 × 30), igual ao original. O triângulo vai no modo 1 (distâncias
+  fornecidas) com a DisF medida pelo contorno; a importação lê o lado do SX quando o SY não fecha com a DisF (B11/B18:
+  SX 100,17, DisF 35). A seção do pilar vai sempre no `FoundationData`.
+- **TOR/FLE/COMPAT/DFT** (D-1252): importados do LDF e levados na ida (`BeamInertia`, `detailable` 2, `COLUMNUSE_COMPAT`,
+  `ColumnDetailing.topRecess`); os LDF das OBRA-1 e OBRA-2 saem iguais ao original nessas palavras.
+- **Cortina integrada em CAA III** (D-1176): o dimensionamento passa os cobrimentos da CAA ao motor.
+- **Lasca da L102 e vértice repetido da L203**: vêm do contorno do próprio TQS; ficam no Estructo.
+- **Carga em pilar que nasce em viga** (OBRA-1 P801/P802, OBRA-2 P108): fica no Estructo, com aviso (D-1178).
+
+## Fila PB.8c (o que o LDF ainda difere do original, sem parar o lote)
+
+- Bloco retangular: o original grava o ângulo (ANG 90/180/270/360) e a seção do pilar nos eixos do bloco; a ida vai a 0°.
+- Fictício e posição do pilar da fundação diferentes do original em B4, B12, B19, B30 e no bloco de 4 pilares.
+- EMCONTSOL das fundações (sem atributo na API conhecido).
+- SY do triângulo: o original guarda 86,60 e a ida manda o lado (100,17).
+- Contorno do B18 a 270° com fictício deslocado 3,71 cm em x e y (BASE igual).
+- Treliçada não retangular vai como maciça.
+
+## Fila PB.8b (fechada em 07/12/2026, acima)
 
 - OBRA-3: V304 × P103 com a V310 de seção por trecho (o TQS perde o nó no lote); comparação da V902 (trechos sobrepostos).
 

@@ -1,0 +1,82 @@
+# RPUs do Editor de Lajes Protendidas do TQS: RPU-<nnnn>.DAT, FOR<nnnn>.RPP e RPU2..5
+
+Leitor: `estructo/tqs/rpu_dat.py` (só leitura). Testes: `tests/test_tqs_rpu_dat.py`, com arquivos sintéticos
+(nenhuma saída do TQS no repositório). Decifrado em 07/12/2026 (VI.10d2a), a pedido do Eng. Rodrigo, numa obra real
+do escritório com 8 plantas protendidas e 127 RPUs vivas (rótulo OBRA-4), conferindo com as listagens texto
+`Perdas-<num>.LST` do mesmo pavimento. `<nnnn>` = número da planta de fôrmas; `<num>` = número da RPU.
+
+Hipóteses ainda não conferidas: D-1261.
+
+## Conferências
+
+| conferência | resultado |
+|---|---|
+| RPUs vivas pelo `.RPP` = RPUs com `Perdas-<num>.LST` | iguais nas 8 plantas |
+| x e excentricidade do registro vivo × perfil da listagem de perdas | 127/127, até 0,05 cm |
+| lado da ancoragem (offset 240) × 1.º campo da listagem de perdas | 127/127 |
+| vetor 33 × P0 da última tabela da listagem | 126/127 a 0,2 % (a outra tem listagem mais antiga que o registro) |
+| comprimento do eixo do `.RPP` × comprimento do registro | 124/127 a 0,5 cm (as 3 que diferem têm desvios) |
+| largura e direção do `.RPP` × registro | 127/127 |
+| tamanho de `RPU2`/`RPU4`/`RPU5` = (8, 4, 10) × Σ pontos das vivas + 1 | 8/8 plantas |
+| tamanho de `RPU3` = nº de vivas + 1 | 8/8 plantas |
+
+## RPU-<nnnn>.DAT
+
+Little-endian, int32 e double. O editor ACRESCENTA um registro a cada edição de RPU: o arquivo guarda cópias antigas
+e registros de RPUs apagadas (na OBRA-4, 48 registros para 32 RPUs vivas; o vivo nem sempre é o último). Quem diz qual
+é o vivo é o `.RPP`. Os primeiros 1028 bytes são cabeçalho do arquivo (em 1008: tamanho do arquivo; não usado).
+
+Registro (cabeçalho de 724 bytes a partir do mágico, posição `p`):
+
+| offset | tipo | campo |
+|---|---|---|
+| 0 | int | 1234567 (mágico) |
+| 4 | int | p − 4 (a posição que o `.RPP` guarda) |
+| 8 | int | número da RPU |
+| 12 | int | número da laje |
+| 28 | int | direção (1 principal, 2 secundária) |
+| 32 | 8 double | 4 cantos (x, y) do retângulo da faixa, cm |
+| 96, 104, 112 | double | comprimento, largura e altura da laje, cm |
+| 120, 128, 136 | double | não decifrados (3,0 ou 2,0; 3,2; 3,2) |
+| 144 | int | posição ABSOLUTA do bloco do perfil (em geral p + 724, mas pode estar longe) |
+| 148 | int | bytes reservados para o bloco (≥ 43 × 8 × npts; sobra quando a RPU perdeu pontos) |
+| 156 | int | npts |
+| 164 | double | força total da RPU, tf (P∞ por cordoalha × cordoalhas × cabos) |
+| 172 | double | espaçamento? (largura / nº de cabos na maioria) |
+| 180 | int | cordoalhas por cabo |
+| 188 | int | número de cabos |
+| 236 | int | 12345 (sentinela) |
+| 240 | int | −1 / +1: o mesmo campo que abre a listagem de perdas (ponta ativa) |
+
+Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois todas as excentricidades…), passo npts.
+
+| vetor | conteúdo | estado |
+|---|---|---|
+| 0 | x ao longo da RPU, cm | conferido |
+| 1 | excentricidade do cabo a partir do CG, cm | conferido |
+| 33 | P0 (após perdas imediatas), tf por cabo | conferido |
+| 35 | P∞, tf por cabo | conferido pela razão P∞/P0 da listagem |
+| 36, 37, 40 | altura, largura e CG da seção, cm | hipótese (valores constantes coerentes) |
+| 3/4, 5/6, 7/8, 9/10, 11/12 | 5 diagramas de momento, à esquerda e à direita do ponto | hipótese |
+| 28–32 | cópia dos 5 diagramas (antes da edição?) | hipótese |
+| 13, 34 | momento do cabo com P∞ e com P0 (razão = P∞/P0) | hipótese |
+| 14–19 | tensões (3 pares topo/fundo) | hipótese |
+| 22–25 | armadura passiva por face | hipótese |
+| demais | zeros ou não decifrados | — |
+
+## FOR<nnnn>.RPP (índice do editor)
+
+| parte | formato |
+|---|---|
+| cabeçalho | double (8,23), int nº de RPUs, double (8,23), int nº de polígonos |
+| polígono (× n) | int n, int tipo (2), int marca (0/1), n × (x, y), 4 int, double (1,0), 2 int |
+| RPU (× nº de RPUs, número = posição a partir de 1) | int direção, int n, n × (x, y) do eixo, double largura, double 0, int ?, int apagada (0/1), int ponteiro (p − 4 do registro vivo, −1 se não há), int m, m × (x, y), nº de polígonos × double (1,0 no polígono da RPU), int 0 |
+| linhas | int n, n × (int 0, x1, y1, x2, y2), n × int direção |
+
+Os polígonos (hipótese: RTE) só aparecem em 2 das 8 plantas. As linhas são as de distribuição desenhadas em planta.
+
+## RPU2, RPU3, RPU4, RPU5<nnnn>.DAT
+
+Só doubles. O primeiro valor é um cabeçalho (13, 15, 16 e 21,5 na OBRA-4, iguais em todas as plantas). Depois:
+`RPU2` 8, `RPU4` 4 e `RPU5` 10 valores por ponto das RPUs vivas; `RPU3` 1 valor por RPU viva (11,0 = CG da seção?).
+A ordem interna não foi decifrada (D-1261): o leitor entrega os números crus.

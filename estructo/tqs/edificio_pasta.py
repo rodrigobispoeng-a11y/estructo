@@ -229,28 +229,53 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
 
 
 def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
-    """VI.10 (06/12/2026): o cobrimento de cada viga do TQS («Cob/S=2.0 0.0 CM» do `VIGAS/RELGER.LST` da planta) vai
-    para `Viga.cobrimento` (m). Sem ele, a viga ficava com o cobrimento do Estructo pela CAA, e nas de 14 cm a torção
-    caía em bw − 2·c1 < A/u (NBR 6118:2023 17.5.1.4.1) e o d de flexão e cisalhamento mudava. O RELGER nomeia a viga
-    pelo título do LDF («VP201» = V901); sem RELGER, nada muda."""
-    from estructo.tqs.resultados_vigas import ler_relger
+    """VI.10 (06/12/2026): o cobrimento de cada viga do TQS vai para `Viga.cobrimento` (m). Sem ele, a viga ficava com
+    o cobrimento do Estructo pela CAA, e nas de 14 cm a torção caía em bw − 2·c1 < A/u (NBR 6118:2023 17.5.1.4.1) e o
+    d de flexão e cisalhamento mudava. Fontes, na ordem (D-1214):
+    1. «Cob/S=2.0 0.0 CM» do `VIGAS/RELGER.LST` da planta (a última rodada do CAD/Vigas);
+    2. «-COBR.= 2.0 CM» do `VIGAS/ESTRIB.LST`, que sai completo: o RELGER pode guardar só a última rodada e não listar
+       a viga (achado C10 da VI.10b8: 02-SUPERIOR/02-COBERTURA das obras reais com 1 a 3 vigas no RELGER);
+    3. sem os dois, o cobrimento de vigas dos critérios do edifício (`beamCover` do volta.json), em `volta._cobrimentos`.
+    Os dois arquivos nomeiam a viga pelo título do LDF («VP201» = V901). O cobrimento superior adicional («Cob/S»
+    2º número, «COBR.SUPER.DIFER.») o Estructo não tem: fica o cobrimento, com aviso quando não é zero."""
+    from estructo.tqs.resultados_vigas import ler_estrib_cobrimentos, ler_relger
     avisos = []
     for p, pt in zip(ed.plantas, plantas):
-        arq = p.ldf.parent / "VIGAS" / "RELGER.LST"
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
-        if pav is None or not arq.is_file():
+        if pav is None or p.ldf is None:
             continue
-        try:
-            relger = ler_relger(arq.read_bytes())
-        except (OSError, ValueError) as erro:
-            avisos.append(f"{p.nome}: RELGER.LST não lido ({erro}); cobrimento das vigas pelo critério do Estructo")
+        cobs: dict[str, float] = {}
+        adicionais: dict[str, float] = {}
+        estrib = _arquivo(p.ldf.parent / "VIGAS", "ESTRIB", "lst") if (p.ldf.parent / "VIGAS").is_dir() else None
+        if estrib is not None:
+            try:
+                for nome_tqs, c in ler_estrib_cobrimentos(estrib.read_bytes()).items():
+                    if c.cobrimento > 0:
+                        cobs[nome_tqs] = c.cobrimento
+                        adicionais[nome_tqs] = c.superior_adicional
+            except (OSError, ValueError) as erro:
+                avisos.append(f"{p.nome}: ESTRIB.LST não lido ({erro})")
+        relger = _arquivo(p.ldf.parent / "VIGAS", "RELGER", "lst") if (p.ldf.parent / "VIGAS").is_dir() else None
+        if relger is not None:
+            try:
+                for nome_tqs, vr in ler_relger(relger.read_bytes()).vigas.items():
+                    if vr.cobrimento is not None and vr.cobrimento > 0:
+                        cobs[nome_tqs] = vr.cobrimento        # o RELGER (rodada mais recente) vale sobre o ESTRIB
+            except (OSError, ValueError) as erro:
+                avisos.append(f"{p.nome}: RELGER.LST não lido ({erro}); fica o cobrimento do ESTRIB.LST ou o do "
+                              "edifício")
+        if not cobs:
             continue
         nome_do_titulo = {v.titulo: v.nome for v in pt.planta.vigas if v.titulo}
         por_nome = {v.nome: v for v in pav.vigas}
-        for nome_tqs, vr in relger.vigas.items():
+        for nome_tqs, cob in cobs.items():
             viga = por_nome.get(nome_do_titulo.get(nome_tqs, nome_tqs))
-            if viga is not None and vr.cobrimento is not None and vr.cobrimento > 0:
-                viga.cobrimento = round(vr.cobrimento / 100.0, 6)
+            if viga is None:
+                continue
+            viga.cobrimento = round(cob / 100.0, 6)
+            if adicionais.get(nome_tqs, 0.0) > 0:
+                avisos.append(f"{p.nome}: {viga.nome} com cobrimento superior adicional de "
+                              f"{adicionais[nome_tqs]:g} cm no TQS; o Estructo usa {cob:g} cm nas duas faces")
     return avisos
 
 

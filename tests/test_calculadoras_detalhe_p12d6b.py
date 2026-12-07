@@ -200,10 +200,12 @@ def test_janelas_ligam_o_botao_do_detalhe(qtbot, tmp_path, monkeypatch):
     from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
     from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
     from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+    from estructo_ui.janelas.calculadora_protendida import JanelaCalculadoraProtendida
     from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
     avisos = []
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: avisos.append(a[2])))
-    for k, cls in enumerate((CalculadoraChumbamento, CalculadoraEscada, JanelaCalculadoraPilar, JanelaSecaoObliqua)):
+    for k, cls in enumerate((CalculadoraChumbamento, CalculadoraEscada, JanelaCalculadoraPilar, JanelaSecaoObliqua,
+                               JanelaCalculadoraProtendida)):
         j = cls()
         qtbot.addWidget(j)
         if hasattr(j, "calcular"):
@@ -213,6 +215,48 @@ def test_janelas_ligam_o_botao_do_detalhe(qtbot, tmp_path, monkeypatch):
         assert j.exportador.botao_dxf.isEnabled(), cls
         gravados = j.exportador.exportar_dxf(str(tmp_path / f"{k}.dxf"))
         assert gravados and not avisos, (cls, avisos)
+
+
+# ------------------------------------------------------------------------------------------------ protendida
+def test_protendida_viga_desenha_feixe_no_cabo_e_passiva_pelas_areas():
+    """Oráculo à mão (D-1191): As,inf = máx(ELU; mín; ato) em ø 12.5 → n = ⌈As/1,227⌉ (≥ 2); em cima 2 ø 10;
+    estribo de 2 ramos: s = ⌊2·Aφ/(Asw/s)·100⌋ limitado a 0,6·d ≤ 30 cm; o feixe tem o centroide no y do cabo."""
+    import math
+    from estructo.protensao import calculadora as calc
+    from estructo.aplicacoes import calculadoras_detalhe as cd
+    from estructo.vigas import parametros as pm
+    r = calc.calcular(calc.DadosProtendida(mg1=250, mg2=100, mq=120, vg=150, vq=60))
+    doc = cd.documento_protendida(r)
+    t = [" ".join(_textos(doc))]
+    as_inf = max(r.as_elu_inf, r.as_min, r.as_ato_inf)
+    n = max(2, math.ceil(as_inf / pm.area_barra(12.5) - 1e-9))
+    assert any(f"Inferior {n} ø 12.5" in x for x in t), t
+    assert any("Superior 2 ø 10" in x for x in t), t
+    phi_t = 5.0
+    s = math.floor(min(2 * pm.area_barra(5.0) / r.cortante.asw * 100, 30.0, 0.6 * (70 - 4)))
+    if s < 7:
+        phi_t, s = 6.3, math.floor(min(2 * pm.area_barra(6.3) / r.cortante.asw * 100, 30.0, 0.6 * 66))
+    assert any(f"Estribo ø {phi_t:g} c/{s}" in x for x in t), t
+    assert any("8 cordoalhas" in x and "12,7" in x for x in t), t
+    # círculos: as barras (contorno + cheio) e as 8 cordoalhas vazadas; pele 2x5 ø 8 com h = 70 > 60
+    from estructo.aplicacoes import viga_desenho as vd
+    assert _circulos(doc, vd.N_PONTOS) == n + 2 + 10 + 8
+
+
+def test_protendida_laje_faixa_de_1m_com_cordoalhas_por_metro():
+    from estructo.protensao import calculadora as calc
+    from estructo.aplicacoes import calculadoras_detalhe as cd
+    import math
+    from estructo.vigas import parametros as pm
+    r = calc.calcular(calc.DadosProtendida(elemento=calc.LAJE, h=0.22, n=4.0, y_cabo=0.04, mg1=40, mg2=20, mq=25,
+                                           vg=40, vq=15))
+    doc = cd.documento_protendida(r)
+    t = [" ".join(_textos(doc))]
+    as_inf = max(r.as_elu_inf, r.as_min, r.as_ato_inf)
+    s = max(5, min(20, math.floor(pm.area_barra(10.0) / as_inf * 100)))
+    assert any(f"Inferior ø 10 c/{s}" in x for x in t), t
+    assert any("faixa 100/22" in x for x in t), t
+    assert any("4 cordoalhas/m" in x for x in t), t
 
 
 # ------------------------------------------------------------------------------------------------ V-PRO

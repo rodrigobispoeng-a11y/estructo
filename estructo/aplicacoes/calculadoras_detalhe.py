@@ -244,7 +244,8 @@ def _chamada_barras(barras) -> list[str]:
 
 def _desenhar_secao(contornos, furos, barras, cobrimento: float, phi_t: float | None, titulo: str, subtitulo: str,
                     notas: list[str], *, tipo: str, nome: str, cordoalhas=(), aplicacao: dict | None = None,
-                    extra=None) -> dd.DocumentoDesenho:
+                    extra=None, chamada: list[list[str]] | None = None,
+                    estribo=None) -> dd.DocumentoDesenho:
     """A seção transversal em 1:25 (modelo da seção dos pilares e do corte das vigas): contorno com a hachura do
     concreto, o estribo (o contorno a c + φt/2 para dentro, indicativo), as barras em círculos cheios na posição
     dada, as cordoalhas em círculo vazado, as cotas da caixa envolvente, a chamada das barras embaixo e o título
@@ -265,7 +266,7 @@ def _desenhar_secao(contornos, furos, barras, cobrimento: float, phi_t: float | 
                                                           padrao_hachura="Sólida"))
     if phi_t:
         recuo = cobrimento + phi_t / 2000.0
-        for c in contornos:
+        for c in ([estribo] if estribo is not None else contornos):     # `estribo`: só a alma (seção T)
             for p in _offset(c, -recuo):
                 d.poli(vd.N_NA_SECAO, [P(q) for q in p], fechada=True)
         for f in furos:
@@ -290,7 +291,9 @@ def _desenhar_secao(contornos, furos, barras, cobrimento: float, phi_t: float | 
     y_extra = extra(d, P, (xmin, ymin, xmax, ymax)) if extra is not None else math.inf
     # chamadas embaixo, uma linha por item, afastadas 0,45 cm do que está acima (textos longe das linhas)
     y = min(d.sec(ymin), y_extra) - 0.45
-    linhas = ([_chamada_barras(barras)] if barras else []) + [n.split(" ") for n in notas]
+    if chamada is None:
+        chamada = [_chamada_barras(barras)] if barras else []
+    linhas = list(chamada) + [n.split(" ") for n in notas]
     for ln in linhas:
         y -= 0.3
         d.palavras(vd.N_TEXTOS_ARMACAO, ln, (d.sec(xmin), y), vd.T_ROT_CORTE)
@@ -416,3 +419,120 @@ def documento_chumbamento(r) -> dd.DocumentoDesenho:
     return _desenhar_secao([contorno], [], barras, d.cobrimento, d.phi_estribo, d.nome,
                            f"{_cm(d.bw * 100)}/{_cm(d.h * 100)}", notas, tipo="armadura_viga", nome=d.nome,
                            extra=elevacao)
+
+
+# ------------------------------------------------------------------------------------------------ protendida
+PHI_INF_PROT = (12.5, 16.0, 20.0)            # mm, bitolas tentadas na passiva de baixo (D-1191)
+PHI_ESTRIBO_PROT = (5.0, 6.3, 8.0, 10.0)     # mm, a menor com s ≥ 7 cm
+PHI_LAJE_PROT = 10.0                         # mm, passiva da faixa de laje (D-1191)
+
+
+def _estribo_prot(asw: float, d_cm: float) -> tuple[float, int]:
+    """(φ, s em cm) do estribo de 2 ramos para Asw/s (cm²/m): s = 2·Aφ/(Asw/s), arredondado para baixo, limitado a
+    0,6·d ≤ 30 cm (18.3.3.2, o limite de VSd ≤ 0,67·VRd2; o maior espaçamento), D-1191."""
+    from estructo.vigas import parametros as pm
+    s_max = min(30.0, 0.6 * d_cm)
+    for phi in PHI_ESTRIBO_PROT:
+        s = 2.0 * pm.area_barra(phi) / asw * 100.0 if asw > 0 else s_max
+        s = math.floor(min(s, s_max))
+        if s >= 7 or phi == PHI_ESTRIBO_PROT[-1]:
+            return phi, int(s)
+    raise AssertionError
+
+
+def documento_protendida(r, nome: str = "Seção") -> dd.DocumentoDesenho:
+    """Detalhe da calculadora protendida (W.10): a seção com as cordoalhas na ordenada do cabo médio e a passiva que
+    o cálculo pede. Hipóteses da escolha das barras (D-1191, a calculadora dá só as áreas):
+
+    - viga: embaixo As = máx(As,ELU,inf; As,mín; As,ato,inf) em ø 12.5 (16 e 20 se não couber), arranjo das vigas
+      (`detalhamento.arranjar`); em cima As = máx(As,ELU,sup; As,ato,sup), no mínimo os porta-estribos 2 ø 10 do
+      modelo; pele (17.3.5.2.3) em ø 8 com h > 60 cm; estribo de 2 ramos pelo Asw/s (ø 5 a 10, s ≥ 7 cm);
+    - laje (faixa de 1 m): ø 10 nas duas faces, c/ s pelas mesmas áreas (s ≤ 20 cm e ≤ 2h), sem estribo;
+    - a barra fica com o eixo a d′ da face (o d′ do cálculo): c = d′ − φt − φ/2.
+    O número de cordoalhas por metro da laje sai arredondado no desenho; a nota dá o valor do cálculo."""
+    from estructo.protensao import calculadora as calc
+    from estructo.vigas import parametros as pm
+    dd_ = r.dados
+    laje = dd_.elemento == calc.LAJE
+    bw = calc.FAIXA_LAJE if laje else dd_.bw
+    h = dd_.h
+    t = (not laje) and bool(dd_.bf) and bool(dd_.hf) and dd_.bf > dd_.bw
+    if t:
+        a = (dd_.bf - bw) / 2.0
+        contorno = [(0.0, 0.0), (bw, 0.0), (bw, h - dd_.hf), (bw + a, h - dd_.hf), (bw + a, h), (-a, h),
+                    (-a, h - dd_.hf), (0.0, h - dd_.hf)]
+    else:
+        contorno = [(0.0, 0.0), (bw, 0.0), (bw, h), (0.0, h)]
+    dl_cm = dd_.dl * 100.0
+    as_inf = max(r.as_elu_inf, r.as_min, r.as_ato_inf)
+    as_sup = max(r.as_elu_sup, r.as_ato_sup)
+    barras: list[tuple[float, float, float]] = []
+    chamada: list[list[str]] = []
+    notas: list[str] = []
+    phi_p = float(dd_.cordoalha.replace(",", "."))
+    n_p = max(1, int(round(dd_.n)))
+    cordoalhas: list[tuple[float, float, float]] = []
+    if laje:                    # engraxadas, uma a uma, igualmente espaçadas na faixa
+        passo = bw / n_p
+        cordoalhas = [((i + 0.5) * passo, dd_.y_cabo, phi_p) for i in range(n_p)]
+    else:                       # o feixe no meio da alma, centroide no y do cabo (cordoalhas encostadas)
+        cols = max(1, math.ceil(math.sqrt(n_p)))
+        filas = math.ceil(n_p / cols)
+        e = phi_p / 1000.0
+        for j in range(filas):
+            k = min(cols, n_p - j * cols)
+            y = dd_.y_cabo + ((filas - 1) / 2.0 - j) * e
+            cordoalhas += [(bw / 2.0 + (i - (k - 1) / 2.0) * e, y, phi_p) for i in range(k)]
+        # a passiva de baixo deixa o feixe livre (a abertura do vibrador das vigas, D-540), 2 cm de folga
+        abertura = cols * phi_p / 10.0 + 2.0
+    if laje:
+        phi_t = None
+        phi = PHI_LAJE_PROT
+        s_max = min(20.0, 2.0 * h * 100.0)
+        c = dl_cm - phi / 20.0
+        for face, area in (("inf", max(as_inf, 1e-9)), ("sup", as_sup)):
+            if face == "sup" and area <= 1e-6:
+                continue
+            s = min(s_max, math.floor(pm.area_barra(phi) / area * 100.0)) if area > 1e-6 else s_max
+            s = max(5.0, s)
+            n = int(math.floor(bw * 100.0 / s + 1e-9))
+            x0 = (bw - (n - 1) * s / 100.0) / 2.0
+            y = dl_cm / 100.0 if face == "inf" else h - dl_cm / 100.0
+            barras += [(x0 + i * s / 100.0, y, phi) for i in range(n)]
+            chamada.append([("Inferior" if face == "inf" else "Superior"), f"ø {texto_bitola(phi)}", f"c/{s:g}"])
+    else:
+        phi_t, s_t = _estribo_prot(r.cortante.asw, (h - dd_.dl) * 100.0)
+        arr = None
+        for phi in PHI_INF_PROT:
+            c = max(1.5, dl_cm - phi_t / 10.0 - phi / 20.0)
+            try:
+                arr = dt.arranjar(dt.barras_para_area(as_inf, phi), phi, bw * 100.0, c, phi_t, 19.0, abertura)
+            except dt.ErroDetalhamento:
+                continue
+            if len(arr.por_camada) <= 2:
+                break
+        if arr is None:
+            raise SemDetalhe("A passiva de baixo não cabe na largura da seção.")
+        barras += [(b.x / 100.0, b.prof / 100.0, b.phi) for b in arr.barras]
+        chamada.append(["Inferior", str(arr.n), f"ø {texto_bitola(arr.phi)}"])
+        phi_s = 10.0 if as_sup <= 2 * pm.area_barra(10.0) + 1e-9 else 12.5
+        c_s = max(1.5, dl_cm - phi_t / 10.0 - phi_s / 20.0)
+        arr_s = dt.arranjar(dt.barras_para_area(as_sup, phi_s), phi_s, bw * 100.0, c_s, phi_t, 19.0)
+        barras += [(b.x / 100.0, h - b.prof / 100.0, b.phi) for b in arr_s.barras]
+        chamada.append(["Superior", str(arr_s.n), f"ø {texto_bitola(phi_s)}"])
+        pele = dt.armadura_pele(bw * 100.0, h * 100.0)
+        if pele:
+            k = max(2, math.ceil(pele / pm.area_barra(8.0) - 1e-9))
+            yb, yt = dl_cm / 100.0, h - dl_cm / 100.0
+            xs = (c / 100.0 + phi_t / 1000.0 + 0.004, bw - c / 100.0 - phi_t / 1000.0 - 0.004)
+            barras += [(x, yb + (yt - yb) * (i + 1) / (k + 1), 8.0) for x in xs for i in range(k)]
+            chamada.append(["Pele", f"2x{k}", "ø 8"])
+        notas.append(f"Estribo ø {texto_bitola(phi_t)} c/{s_t}")
+    qtd = (f"{_cm(dd_.n)} cordoalhas/m" if laje else f"{n_p} cordoalhas")
+    notas.insert(0, f"Ativa: {qtd} CP190 RB ø {dd_.cordoalha} (cabo a {_cm(dd_.y_cabo * 100)} cm do fundo)")
+    sub = (f"faixa 100/{_cm(h * 100)}" if laje else f"{_cm(bw * 100)}/{_cm(h * 100)}"
+           + (f"  bf={_cm(dd_.bf * 100)} hf={_cm(dd_.hf * 100)}" if t else ""))
+    return _desenhar_secao([contorno], [], barras, c / 100.0, phi_t, nome, sub, notas,
+                           tipo="armadura_laje" if laje else "armadura_viga", nome=nome, cordoalhas=cordoalhas, chamada=chamada,
+                           aplicacao={"tipo": "calculadora_protendida", "elemento": dd_.elemento},
+                           estribo=[(0.0, 0.0), (bw, 0.0), (bw, h), (0.0, h)] if t else None)

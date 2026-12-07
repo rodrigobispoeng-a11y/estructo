@@ -448,12 +448,10 @@ def test_modo_perdas_da_elevacao(editor, qtbot):
     pr = v.perdas()
     ref = el.perdas_da_rpu(v.ev, r, c["mu"], c["k"], c["acomodacao"], c["ep"])
     assert pr.p_t0 == pytest.approx(ref.p_t0) and pr.alongamentos == pytest.approx(ref.alongamentos)
-    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
-    if pr.perda_imediata <= r.perda_estimada:
-        assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
-    else:              # RPU curta: a acomodação come mais que a perda estimada; sem diferidas e com aviso
-        assert pr.p_inf == pytest.approx(pr.p_t0)
-        assert any("perdas imediatas" in t_ for t_ in textos)
+    # D-1271: diferidas = a perda estimada sobre a força de t = 0, ponto a ponto (a listagem de perdas do TQS), e o Pinf
+    # da elevação = (1 − perda) × a maior força de t = 0 (o «Pinf» do painel do EAGLPRO)
+    assert pr.p_inf == pytest.approx([p * (1.0 - r.perda_estimada) for p in pr.p_t0])
+    assert max(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
     assert any(l.startswith("C. atrito  = 0,08") for l in v.linhas_do_painel())
     v.grab()
 
@@ -974,5 +972,35 @@ def test_vista_espacial_abre_os_cabos_na_janela_3d(editor, qtbot):
     assert cam.posicao[0] < cam.alvo[0] and cam.posicao[1] < cam.alvo[1] and cam.posicao[2] > cam.alvo[2]   # −x/−y
     assert c3.PONTA_ATIVA == pytest.approx(0.90) and editor.ponta_vista_espacial == pytest.approx(0.90)   # critério, m
     assert not hasattr(editor, "pedir_vista_espacial")
+    assert "Sem a passiva detalhada" in editor.rodape.text() and editor.colisoes_passiva == []   # LP.8b
+    j.close()
+
+
+def test_vista_espacial_com_a_passiva_gravada(editor, qtbot):
+    """LP.8b: com as plantas positiva e negativa gravadas no edifício, a vista espacial mostra a passiva do pavimento
+    junto dos cabos; a sessão de colisão só traz itens que tocam um cabo (o foco), e os choques cabo × passiva são os
+    de `colisao_passiva.colisoes`, resumidos no rodapé."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.lajes import colisao_passiva as cpa
+    ed, pav = editor.edificio, editor.pavimento
+    docs, _ = ld.documentos(editor.projeto, ed, grelhas={}, pavimentos={pav.id})
+    ed.documentos.extend(docs)
+    _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    j = editor.vista_espacial()
+    nc = sum(c.cordoalhas for c in pav.cabos_laje)
+    cabos = {b.id for b in j.sessao.barras if b.uso == "cordoalha"}
+    passivas = [b for b in j.sessao.barras if b.uso != "cordoalha"]
+    assert len(cabos) == nc and passivas and all(b.so_choque for b in passivas)
+    assert j.sessao.foco == frozenset(cabos)
+    assert all(set(getattr(i, "ids", ())) & cabos for i, _p in j.sessao.itens)
+    c1 = {tuple(sorted(i.ids)) for i, _p in j.sessao.itens if getattr(i, "classe", "") == "C1"
+          and not set(i.ids) <= cabos}
+    assert c1 == {tuple(sorted((c.cordoalha, c.barra))) for c in editor.colisoes_passiva}
+    texto = editor.rodape.text()
+    if editor.colisoes_passiva:
+        assert "choques cabo × passiva" in texto and cpa.resumo(cpa.agrupar(editor.colisoes_passiva)[0][2]) in texto
+    else:
+        assert "sem choque com os cabos" in texto
     j.close()
 

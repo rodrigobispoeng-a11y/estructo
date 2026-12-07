@@ -262,6 +262,28 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     return trechos
 
 
+NUMERO_BASE_FUNDACAO = 8000      # o TQS soma 8000 ao objectNumber da fundação no LDF (rodada EST-PB8D-MODELO)
+
+
+def ordem_de_criacao(dados: dict) -> list[dict]:
+    """PB.8d (D-1255, hipótese a conferir na rodada): os pilares na ordem de criação. Os que nascem numa fundação com
+    a ordem dos RP lida do original («FUNDACAO RP25 RP26 RP21 RP20»; na rodada EST-PB8C2 o TQS listou RP20 RP21 RP25
+    RP26, a ordem de criação, e amarrou o nó no P20) vão nessa ordem, no lugar do primeiro deles; os demais, como
+    vieram."""
+    pilares = list(dados.get("pilares", ()))
+    por_nome = {p["nome"]: p for p in pilares}
+    for pl in dados.get("plantas", ()):
+        for fu in pl.get("fundacoes", ()):
+            rp = [n for n in fu.get("ordem_rp", ()) if n in por_nome]
+            if len(rp) < 2:
+                continue
+            k = min(i for i, p in enumerate(pilares) if p["nome"] in rp)
+            resto = [p for p in pilares if p["nome"] not in rp]
+            antes = [p for p in pilares[:k] if p["nome"] not in rp]
+            pilares = antes + [por_nome[n] for n in rp] + resto[len(antes):]
+    return pilares
+
+
 def fundacao(planta: str, fu: dict) -> tuple:
     """PB.2: op («fundacao», planta, nome, tipo, centro, seção do «pilar» da fundação (tipo R/C, b, h, ângulo), pilar
     fictício (1 com mais de um pilar), DFS, colarinho, dados) com os dados do `FoundationData` do TQS (cm) como pares ordenados (nome, valor):
@@ -284,13 +306,20 @@ def fundacao(planta: str, fu: dict) -> tuple:
                  ("pileCapPiles", int(fu["estacas"])),
                  ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
                  ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),
-                 ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
+                 ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx),
+                 ("pileCapPileYDist", fu.get("sy_tqs", sy)))     # PB.8c: o SY do formato 1 lido do LDF volta igual
         dados += (("pileCapPileHeight", fu.get("comprimento") or 0.0),)    # sempre: os dados atuais ficam
         colar = None
     # PB.8b (B18 da OBRA-1N): o bloco sob um pilar fora do sistema dele (pela caixa) também vai com fictício
     fict = 1 if len(fu.get("pilares", ())) > 1 or fu.get("ficticio") else 0
+    if fu.get("ficticio_tqs"):
+        # PB.8c: o pilar fictício do LDF do original (flag e B × H nos eixos do pilar) ou o calculado pela ida
+        f0, fx, fy = fu["ficticio_tqs"]
+        fict = max(fict, int(f0))
+        dados += (("ficticiousColumnXDim", fx), ("ficticiousColumnYDim", fy))
+    # PB.8d (D-1255): o número do «pilar» da fundação (8000 + pilar, ou o lido do original) no fim da op
     return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), tuple(fu["secao"]), fict, fu["dfs"],
-            colar, dados)
+            colar, dados, int(fu.get("numero_tqs") or 0))
 
 
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
@@ -474,8 +503,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                         tuple((n["numero"], round(n["desnivel"] / 100.0, 6)) for n in p["niveis_auxiliares"])))
     sobre_fundacao = {(p["nome"], n) for p in dados["plantas"] for fu in p.get("fundacoes", ())
                       for n in fu.get("pilares", ())}
-    for pil in dados["pilares"]:
+    for pil in ordem_de_criacao(dados):
         num, tit = numero_e_titulo(pil["nome"], "P")
+        if pil.get("titulo") and num:
+            tit = pil["titulo"]          # PB.8c: o título próprio do TQS ('PB1' do P901) volta com o número
         trechos = trechos_do_pilar(pil, ordem)
         nasce_em = pil.get("nasce_em", "")
         # PB.2d (rodada 05/12/2026): pilar «nascendo em fundação» na planta mais baixa sem fundação embaixo derruba a
@@ -1223,12 +1254,17 @@ class Montador:
         fictício quando são vários), pelo centro e no ângulo do elemento; vigas apoiam na fundação (viga alavanca);
         DFS no rebaixo das fundações e folga no colarinho da sapata. Hipóteses D-1116/D-1117 a conferir na rodada."""
         M = self.M
-        _, pl, nome, tipo, centro, (sec, pb, ph, ang), fict, dfs, colar, dados = op
+        _, pl, nome, tipo, centro, (sec, pb, ph, ang), fict, dfs, colar, dados = op[:10]
+        numero = op[10] if len(op) > 10 else 0
         g = modelo.current.globalColumnData
         dc = g.foundationColumnData
         self._geometria(dc.columnGeometry, None, sec, pb, ph, ang, None)
         dc.columnInsertion.insertionType = 0                          # pelo centro
         dc.columnStarts = M.COLUMNSTART_NASCEDIRT
+        # PB.8c: «EMCONTSOL» das fundações dos originais (OBRA-1/2/3, todas) = pilar-fundação em contato com o solo
+        # (ColumnData.columnExposure, ICONTSOLO 1; o FoundationData não tem o atributo). Hipótese a conferir na rodada
+        if hasattr(dc, "columnExposure"):
+            dc.columnExposure = 1
         g.foundationsTopFaceRecess = dfs
         if colar is not None:
             g.spreadFootingSideWalls = colar
@@ -1245,7 +1281,13 @@ class Montador:
         obj = f.create.CreateFoundation(centro[0], centro[1])
         ident = getattr(obj, "columnIdent", None)
         if ident is not None:
-            ident.objectTitle = nome
+            if numero:
+                # PB.8d (rodada EST-PB8C2: o TQS numerava em sequência, P8027 'SB1' no lugar de P8901): número, título
+                # e sem renumerar, como nos pilares. Rodada EST-PB8D-MODELO: o TQS SOMA 8000 ao objectNumber da
+                # fundação (8001 enviado saiu P16001 no LDF): vai o número do LDF menos 8000 (D-1255)
+                self._ident(ident, numero - NUMERO_BASE_FUNDACAO if numero > NUMERO_BASE_FUNDACAO else numero, nome)
+            else:
+                ident.objectTitle = nome
         lido = getattr(obj, "foundationData", None)
         eco = ", ".join(f"{c} {getattr(lido, c, '?')}" for c, _ in dados) if lido is not None else "sem leitura"
         self.log(f"{pl}: {tipo} {nome} em ({centro[0]:g}; {centro[1]:g}), pilar {pb:g}×{ph:g}, DFS {dfs:g}; "
@@ -1301,6 +1343,14 @@ class Montador:
         geo.latticeTraverseRibEvery, geo.latticeTraverseWidth = 1, 0.0
         geo.ribbedBottomTopping = 3.0
         geo.latticeJoistWidth, geo.latticeJoistHeight, geo.latticeMiniPanel = 13.0, 3.0, 0
+        linha = n.get("linha_trelicada") or []
+        if len(linha) >= 6:
+            # PB.8d (D-1255, hipótese a conferir na rodada): a linha TRELICADA lida do original («3 10.0 3 13 3 0» nas
+            # obras reais) volta como estava, na ordem da referência «1 0 3 13 3 0» acima
+            ev, larg, capa_inf, bw, hv, mini = linha[:6]
+            geo.latticeTraverseRibEvery, geo.latticeTraverseWidth = int(ev), float(larg)
+            geo.ribbedBottomTopping = float(capa_inf)
+            geo.latticeJoistWidth, geo.latticeJoistHeight, geo.latticeMiniPanel = float(bw), float(hv), int(mini)
         self.log(f"  treliçada: enchimento «{n['catalogo_tqs'][1]}» ({n['catalogo_tqs'][0]}) do ENCHTRE.DAT, "
                  f"vigota {lnx:g} cm a cada {n['intereixo']:g}")
 

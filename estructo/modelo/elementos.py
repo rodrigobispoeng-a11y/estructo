@@ -408,6 +408,9 @@ class Pilar:
     # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
     # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
     desenho_tqs: dict[str, Any] = field(default_factory=dict)
+    # PB.8c (ponte TQS sem perda): título próprio do pilar no TQS ('PB1' do P901), lido do LDF e devolvido na ida;
+    # "" = o nome
+    titulo_tqs: str = ""
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
@@ -581,6 +584,10 @@ class NervuraLaje:
     # em dicionário), para os blocos se redistribuírem sozinhos quando um grupo entra, anda ou sai
     justapostas: list[VigotasJustapostas] = field(default_factory=list)
     distribuicao: dict = field(default_factory=dict)
+    # PB.8d (ponte TQS sem perda, D-1255): o que o TQS guarda da treliçada e o Estructo não modela, lido do LDF e
+    # devolvido na ida: {"trelicada": [catálogo, bloco] do ENCHTRE.DAT, "numeros": [linha TRELICADA]}; vazio = laje
+    # do Estructo
+    dados_tqs: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -734,6 +741,10 @@ class BlocoEstacas:
     # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
     # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
     desenho_tqs: dict[str, Any] = field(default_factory=dict)
+    # PB.8c (ponte TQS sem perda): dados do `FoundationData` que o Estructo não modela, lidos do LDF e devolvidos na
+    # ida como estavam: {"ficticio": [0|1, dx, dy] (pilar fictício e a seção dele, cm), "sy": cm (formato 1)}; vazio =
+    # elemento do Estructo (a ida calcula)
+    dados_tqs: dict[str, Any] = field(default_factory=dict)
     # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
     # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
     edicao_trelica: list[dict[str, str]] = field(default_factory=list)
@@ -794,6 +805,10 @@ class Sapata:
     # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
     # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
     desenho_tqs: dict[str, Any] = field(default_factory=dict)
+    # PB.8c (ponte TQS sem perda): dados do `FoundationData` que o Estructo não modela, lidos do LDF e devolvidos na
+    # ida como estavam: {"ficticio": [0|1, dx, dy] (pilar fictício e a seção dele, cm), "sy": cm (formato 1)}; vazio =
+    # elemento do Estructo (a ida calcula)
+    dados_tqs: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

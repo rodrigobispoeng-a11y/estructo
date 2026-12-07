@@ -212,10 +212,12 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
              "pavimentos": [nomes_pav[pv.id] for pv in sorted(getattr(edificio, "pavimentos", []),
                                                                key=lambda q: q.cota)] or list(nomes_pav.values()),
              "pecas": pecas, "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
-             "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None,
+             "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None, "cabos": None,
              "medicao": _unidade_de_medicao()}
     if armaduras:
         dados["barras"], dados["_barras_ifc"] = _barras(edificio, cena, nomes, fichas, avisos)
+        chaves_pecas = {pc["e"] for pc in pecas}
+        dados["cabos"] = _cabos(edificio, projeto, chaves_pecas, fichas, avisos)
     return dados
 
 
@@ -271,6 +273,69 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
             "n": [len(b.pontos) for b in barras],
             "p": _b64("f", [c for b in barras for pt in b.pontos for c in pt]),
             "cores": {f"{d:g}": [round(c, 3) for c in cor_da_bitola(d)] for d in bitolas}}, todas
+
+
+def _cabos(edificio, projeto, chaves_pecas: set, fichas: dict, avisos: list | None) -> dict | None:
+    """Cabos das lajes protendidas no viewer (LP.8 no G14V): os mesmos do IFC com armaduras e da «Vista espacial»
+    (`exportar_ifc.cabos_do_edificio`, geometria real, todas as ocorrências). Cada cordoalha vai como tubo com o
+    diâmetro da capa de PEAD (`protensao_3d.D_CAPA`) na cor da capa do VigaCalc, a ponta da ativa para o macaco em aço
+    nu, e cada placa como uma INSTÂNCIA do bloco da ancoragem (`protensao.ancoragem_3d.pecas_locais`: o modelo vai uma
+    vez por tipo e material, em cm locais; a instância leva só a origem e a direção), senão o arquivo cresceria ~100 kB
+    por placa. Cabo e placa pertencem à laje sob o meio do cabo (somem com ela, como as barras); a ficha da laje ganha
+    o grupo «Protensão» por feixe."""
+    from estructo.bim.exportar_ifc import cabos_do_edificio
+    from estructo.bim.viewer import informacoes as inf
+    from estructo.colisao.colocacao import COR_ACO_NU
+    from estructo.protensao import ancoragem_3d as a3
+    from estructo.protensao.vigacalc import protensao_3d as p3
+    res = cabos_do_edificio(edificio, projeto)
+    if res is None:
+        return None
+
+    def chave(obj) -> str | None:
+        ch = _chave(obj.laje_id, obj.pavimento_id) if obj.laje_id else None
+        return ch if ch in chaves_pecas else None
+    cord = [c for c in res.cordoalhas if len(c.pontos) >= 2]
+    sem_laje = sorted({c.cabo_id for c in cord if chave(c) is None})
+    if sem_laje and avisos is not None:
+        avisos.append(f"{len(sem_laje)} cabo(s) de protensão fora de uma laje do 3D ficaram fora do viewer.")
+    cord = [c for c in cord if chave(c) is not None]
+    if not cord:
+        return None
+    por_cabo = {(c.cabo_id, c.ocorrencia): chave(c) for c in cord}
+    # a ponta para o macaco: id «<cordoalha>:ponta» (cabos_3d._um_cabo); vai com a laje do cabo da cordoalha
+    por_cordoalha = {c.id: chave(c) for c in cord}
+    pontas = [(por_cordoalha[i.rsplit(":", 1)[0]], pts) for i, pts in res.pontas
+              if i.rsplit(":", 1)[0] in por_cordoalha and len(pts) >= 2]
+    ancs = [a for a in res.ancoragens if (a.cabo_id, a.ocorrencia) in por_cabo]
+    chaves = sorted({chave(c) for c in cord})
+    indice = {ch: k for k, ch in enumerate(chaves)}
+    tubos = [(chave(c), f"{c.feixe} · cabo {c.indice} · cordoalha {c.cordoalha}", c.bitola, 1, c.pontos) for c in cord]
+    tubos += [(ch, "Ponta para o macaco", 12.7, 2, pts) for ch, pts in pontas]
+    for ch, linhas in inf.resumo_cabos(cord).items():
+        ficha = fichas.get(ch)
+        if ficha is not None:
+            rep = int(ficha.get("repeticoes") or 1)
+            total = [(f"Total dos {rep} pavimentos", "")] if rep > 1 else []
+            ficha["grupos"].insert(1, ["Protensão", total + linhas])
+    modelos = {t: {} for t in "AP"}
+    for t in "AP":
+        for mat, v, tri in a3.pecas_locais(t):
+            m = modelos[t].setdefault(mat, ([], []))
+            base = len(m[0]) // 3
+            m[0].extend(float(x) for x in v.reshape(-1))
+            m[1].extend(int(i) + base for i in tri.reshape(-1))
+    mats = sorted({mat for t in modelos.values() for mat in t})
+    return {"chaves": chaves, "k": [indice[t[0]] for t in tubos], "pos": [t[1] for t in tubos],
+            "d": [float(t[2]) for t in tubos], "t": [t[3] for t in tubos], "n": [len(t[4]) for t in tubos],
+            "p": _b64("f", [x for t in tubos for pt in t[4] for x in pt]), "capa": float(p3.D_CAPA) * 10.0,
+            "cores": {"cordoalha": [round(c, 3) for c in a3.COR_CAPA], "ponta": [round(c, 3) for c in COR_ACO_NU],
+                      **{m: [round(c, 3) for c in a3.CORES[m]] for m in mats}},
+            "op": {m: a3.OPACIDADE.get(m, 1.0) for m in mats},
+            "modelos": {t: {m: {"v": _b64("f", v), "i": _b64("I", i)} for m, (v, i) in mod.items()}
+                        for t, mod in modelos.items()},
+            "anc": {"k": [indice[por_cabo[(a.cabo_id, a.ocorrencia)]] for a in ancs], "tipo": "".join(a.tipo for a in ancs),
+                    "o": _b64("f", [x for a in ancs for x in (*a.origem, *a.direcao[:2])])}}
 
 
 def _data_uri(caminho: Path) -> str:

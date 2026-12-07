@@ -110,7 +110,8 @@ def test_forca_no_ato_sem_perdas_imediatas():
     r = pl.RegiaoProtensaoUniforme(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0, cordoalhas_por_cabo=2)
     sc = el.secao_retangular(0.20, 2.0)
     s = [0.1 * i for i in range(81)]
-    ev = el.elevacao(r, [sc] * len(s), s, [10.0] * len(s), [-1.0] * len(s), [10.0] * len(s), [-1.0] * len(s))
+    ev = el.elevacao(r, [sc] * len(s), s, [10.0] * len(s), [-1.0] * len(s), [10.0] * len(s), [-1.0] * len(s),
+                     perdas=(0.0, 0.0, 0.0, 210000.0))
     p0 = ev.n_adotado * ev.p0 / 2.0
     assert el.forca_no_ato(ev, r, {"mu": 0.0, "k": 0.0, "acomodacao": 0.0, "ep": 210000.0}) == \
         pytest.approx(p0, rel=1e-9)
@@ -154,10 +155,11 @@ def test_ato_e_alivio_na_grelha(exemplo):
     for ident, campos in res.alteracoes:
         cmd.aplicar(ed, cmd.alterar(ed, ident, **campos))
     d = rpu.hiperestatico
-    # no ato: P0 = P∞/(1 − perda estimada), o «Pt=0» do TQS (LP.4c, D-1231: revê a média depois do atrito e da
-    # acomodação da D-1230); é a força do macaco por metro; m1 no ato proporcional
+    # no ato: P0 = P∞/(1 − perda estimada), o «Pt=0» do TQS (LP.4c, D-1231); com o P0 de 15 tf por cordoalha do
+    # TQS (D-1271) o Pt=0 é a MAIOR força depois do atrito e da acomodação (13,98 tf = a maior da listagem de perdas
+    # da RPU 3 do EST-LAJE-PROT), abaixo da força do macaco; m1 no ato proporcional
     assert d["p_ato"] == pytest.approx(d["p"] / (1.0 - rpu.perda_estimada), rel=1e-4)
-    assert d["p_ato"] == pytest.approx(d["n"] * el.forca_por_cabo(rpu)[0] / rpu.largura, rel=1e-4)
+    assert d["p_ato"] < d["n"] * el.forca_por_cabo(rpu)[0] / rpu.largura
     assert all(b == pytest.approx(a * d["p_ato"] / d["p"], abs=1e-3) for a, b in zip(d["m1"], d["m1_ato"]))
     g2 = vp.resolver_grelha(proj, ed, pav.id)
     for caso in (hp.CASO, hp.CASO_ATO, hp.CASO_ALIVIO):

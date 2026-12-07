@@ -32,12 +32,15 @@ from dataclasses import dataclass, field
 
 from estructo.normas import materiais_6118 as mt
 from estructo.protensao import vpro
+from estructo.unidades import KN_POR_TF
 
 # critérios desta fatia (hipóteses D-1153; vão para a Central de critérios com os demais da protensão de lajes)
 INFLEXAO = 0.10                 # fração do vão: distância do ponto de inflexão ao apoio interno
 CAPA_BAINHA_CM = 0.15           # cm: capa de PEAD da cordoalha engraxada além do raio nominal
 LIMIAR_APOIO = 0.05             # fração do maior |M|: abaixo de −LIMIAR·max|M|, o mínimo local é apoio
 SIGMA_CP_MIN = 1.0              # MPa, compressão média mínima pela protensão (NBR 6118:2023, 20.3.2.1)
+P0_CORDOALHA_KN = 15.0 * KN_POR_TF   # kN, 15 tf por cordoalha na saída do macaco (escritório e TQS; D-1271)
+SIGMA_PI_NAO_ADERENTE = 0.80   # × fptk, armadura pós-tracionada não aderente (NBR 6118:2023, 9.6.1.2.1 c)
 ESPACAMENTO_MAX_H = 6.0         # × h (NBR 6118:2023, 20.3.2.1)
 ESPACAMENTO_MAX_ABS = 1.20      # m (NBR 6118:2023, 20.3.2.1)
 ESPACAMENTO_MIN = 0.05          # m, entre cabos ou feixes (NBR 6118:2023, 20.3.2.3)
@@ -118,7 +121,7 @@ class ElevacaoRpu:
     pontos: list[PontoNotavel]
     cabo: vpro.Cabo                         # perfil (x, z em cm; θ em graus)
     p0: float                               # kN por cabo (feixe), na saída do macaco
-    pinf: float                             # kN por cabo, com a perda estimada
+    pinf: float                             # kN por cabo: (1 − perda estimada) × maior força em t = 0 (D-1271)
     n_esforcos: int                         # cabos pelos esforços (fibras sem tração na quase permanente)
     n_espacamento_max: int                  # mínimo de cabos pelo espaçamento máximo (6h e 120 cm)
     n_compressao: int                       # mínimo de cabos pela compressão média de 1 MPa
@@ -266,15 +269,67 @@ def limites_pelos_criterios(finalidade: str, fck: float, c: dict) -> tuple[float
 
 
 # --- força por cabo ------------------------------------------------------------------------------
-def forca_por_cabo(rpu, cordoalha: str | None = None) -> tuple[float, float]:
-    """(P0, Pinf) por cabo (feixe), kN. σpi = min(0,74·fptk; 0,82·fpyk), limite na saída do aparelho de tração da
-    armadura pós-tracionada de relaxação baixa (NBR 6118:2023, 9.6.1.2.1 b), fpyk = 0,9·fptk (NBR 7483);
-    Pinf = P0·(1 − perda estimada da RPU)."""
+def forca_por_cabo(rpu, cordoalha: str | None = None, p_cordoalha: float = P0_CORDOALHA_KN) -> tuple[float, float]:
+    """(P0, Pinf estimado) por cabo (feixe), kN, sem as perdas imediatas.
+
+    P0 = cordoalhas × a força de protensão por cordoalha na saída do macaco (critério «lajes_prot_p0_cordoalha»,
+    padrão 15 tf: prática do escritório e do TQS, Eng. Rodrigo 07/12/2026, D-1271), limitada a σpi = 0,80·fptk da
+    armadura pós-tracionada NÃO aderente (cordoalha engraxada; NBR 6118:2023, 9.6.1.2.1 c). Pinf = P0·(1 − perda
+    estimada) é só a estimativa sem atrito nem acomodação; a elevação usa `forca_imediata` (D-1271)."""
     nome = cordoalha or _cordoalha_da_bitola(rpu.bitola)
     area_cm2, fptk = vpro.CORDOALHAS[nome]
-    sigma = min(0.74 * fptk, 0.82 * 0.9 * fptk)                       # MPa
-    p0 = rpu.cordoalhas_por_cabo * area_cm2 * sigma / 10.0             # cm² × MPa / 10 = kN
+    limite = SIGMA_PI_NAO_ADERENTE * fptk * area_cm2 / 10.0           # cm² × MPa / 10 = kN
+    p0 = rpu.cordoalhas_por_cabo * min(float(p_cordoalha), limite)
     return p0, p0 * (1.0 - float(rpu.perda_estimada))
+
+
+def forca_imediata(x, z_cm, p0: float, ancoragem: str, area_m2: float, mu: float | None = None,
+                   k: float | None = None, acomodacao_mm: float | None = None, ep: float | None = None):
+    """(P depois do atrito, P em t = 0 com a acomodação, alongamentos mm, alcances m) ao longo do cabo, kN por cabo:
+    x em m a partir do início (crescente), z do eixo do cabo em cm.
+    - atrito, P(x) = Pi·e^−(μ·Σα + k·x) (NBR 6118:2023, 9.6.3.3.2.2), Σα pela inclinação do perfil;
+    - acomodação: a área entre o diagrama de atrito e o espelho até o alcance w vale δ·Ep·Ap (9.6.3.3.2.3).
+    Ancoragem «Duplamente ativa»: o maior dos dois diagramas; «Alternada»: a média dos dois lados."""
+    import numpy as np
+
+    from estructo.protensao.vigacalc import protensao_calculo as pc
+    mu = MU_ENGRAXADA if mu is None else mu
+    k = K_ENGRAXADA if k is None else k
+    acomodacao_mm = ACOMODACAO_MM if acomodacao_mm is None else acomodacao_mm
+    ep = EP_MPA if ep is None else ep
+    x = np.asarray(x, dtype=float) - float(x[0])
+    z = np.asarray(z_cm, dtype=float)
+    alfa = pc._alfa_acumulado(x, z)
+    eap = ep * 1000.0 * area_m2                                        # kN
+    area_enc = acomodacao_mm / 1000.0 * eap                            # kN·m
+    L = float(x[-1])
+
+    def da_esquerda():
+        pa = p0 * np.exp(-(mu * alfa + k * x))
+        pe, w = pc._encunhamento(x, pa, area_enc)
+        return pa, pe, w, float(np.trapezoid(pa, x)) / eap * 1000.0
+
+    def da_direita():
+        pa = p0 * np.exp(-(mu * (alfa[-1] - alfa) + k * (L - x)))
+        pe, w = pc._encunhamento((L - x)[::-1], pa[::-1], area_enc)
+        return pa, pe[::-1], w, float(np.trapezoid(pa, x)) / eap * 1000.0
+
+    lados = ([da_esquerda()] if ancoragem in ("Ativa à esquerda", "Duplamente ativa", "Alternada") else []) + \
+            ([da_direita()] if ancoragem in ("Ativa à direita", "Duplamente ativa", "Alternada") else [])
+    if not lados:
+        lados = [da_esquerda()]
+    if ancoragem == "Alternada":
+        pa = (lados[0][0] + lados[1][0]) / 2.0
+        pe = (lados[0][1] + lados[1][1]) / 2.0
+    else:
+        pa = np.max([l[0] for l in lados], axis=0)
+        pe = np.max([l[1] for l in lados], axis=0)
+    return pa, pe, [l[3] for l in lados], [l[2] for l in lados]
+
+
+def area_por_cabo(rpu) -> float:
+    """m² de aço de protensão por cabo (feixe)."""
+    return rpu.cordoalhas_por_cabo * vpro.CORDOALHAS[_cordoalha_da_bitola(rpu.bitola)][0] / 1e4
 
 
 def _cordoalha_da_bitola(bitola_mm: float) -> str:
@@ -449,7 +504,8 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
              m_max: list[float] | None = None, m_min: list[float] | None = None,
              inflexao: float = INFLEXAO, espacamento_max_h: float = ESPACAMENTO_MAX_H,
              espacamento_min: float = ESPACAMENTO_MIN, detalhamento=None,
-             apoios: list[float] | None = None) -> ElevacaoRpu:
+             apoios: list[float] | None = None, p_cordoalha: float = P0_CORDOALHA_KN,
+             perdas: tuple[float, float, float, float] | None = None) -> ElevacaoRpu:
     """Elevação da RPU com as seções de cada estação (`secoes`: lista de `Secao` alinhada com `s`, ou um h em m
     para a seção retangular constante na largura da RPU) e os momentos por metro ao longo dela (kN·m/m): as envoltórias das
     combinações quase permanentes (pré-dimensionamento) e, se dadas, as de todas as combinações (pontos notáveis;
@@ -509,7 +565,15 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         avisos_perfil.append("Perfil preservado do «Detalhar todas»")
     limites = [limites_do_cabo(rpu, sc, ref) for sc in secoes]
     cabo, ajustes = cabo_dentro_dos_limites(cabo, s, limites)
-    p0, pinf = forca_por_cabo(rpu)
+    p0, pinf = forca_por_cabo(rpu, p_cordoalha=p_cordoalha)
+    if len(s) >= 2 and s[-1] > s[0]:
+        # D-1271: Pinf = (1 − perda estimada) × a maior força em t = 0 ao longo do cabo (depois do atrito e da
+        # acomodação), o «Pinf» do painel do EAGLPRO (LP.4c: 11,88 = 0,85 × 13,98 tf por cordoalha na RPU 3 do
+        # EST-LAJE-PROT, 13,98 tf = a maior força da listagem de perdas); `perdas` = (μ, k, acomodação mm, Ep MPa)
+        mu, k, acom, ep = perdas or (MU_ENGRAXADA, K_ENGRAXADA, ACOMODACAO_MM, EP_MPA)
+        _, p_t0, _, _ = forca_imediata(s, [cabo.z(x * 100.0) for x in s], p0, rpu.ancoragem, area_por_cabo(rpu),
+                                       mu, k, acom, ep)
+        pinf = float(max(p_t0)) * (1.0 - float(rpu.perda_estimada))
     n_esf = 0
     for si, sc, mp, mn in zip(s, secoes, m_qp_max, m_qp_min):
         e = cabo.z(si * 100.0) / 100.0 + ref - sc.cg
@@ -681,7 +745,8 @@ def momentos_de_projeto(medio: list[float], pico_max: list[float], pico_min: lis
 def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFLEXAO, positivo: str = "Máximo",
                   negativo: str = "Médio", espacamento_max_h: float = ESPACAMENTO_MAX_H,
                   espacamento_min: float = ESPACAMENTO_MIN, detalhamento=None,
-                  apoios: list[float] | None = None) -> ElevacaoRpu:
+                  apoios: list[float] | None = None, p_cordoalha: float = P0_CORDOALHA_KN,
+                  perdas: tuple[float, float, float, float] | None = None) -> ElevacaoRpu:
     """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` com a seção de cada estação cortada na largura da
     RPU/RTE. O número de cabos usa os momentos de projeto da QP (`momentos_de_projeto`: positivo pelo pico máximo do
     corte e negativo pela média na largura, como o padrão do TQS)."""
@@ -695,7 +760,7 @@ def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFL
     mmin = momentos_de_projeto(env_qp.por_metro_min(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
                                positivo, negativo)
     return elevacao(rpu, secoes, env_qp.s, mmax, mmin, todas.por_metro_max(), todas.por_metro_min(), inflexao,
-                    espacamento_max_h, espacamento_min, detalhamento, apoios)
+                    espacamento_max_h, espacamento_min, detalhamento, apoios, p_cordoalha, perdas)
 
 
 def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str]]:
@@ -771,56 +836,26 @@ class PerdasRpu:
 
 def perdas_da_rpu(ev: ElevacaoRpu, rpu, mu: float = MU_ENGRAXADA, k: float = K_ENGRAXADA,
                   acomodacao_mm: float = ACOMODACAO_MM, ep: float = EP_MPA) -> PerdasRpu:
-    """Perdas ao longo do cabo da RPU (motor do VigaCalc, `protensao.vigacalc.protensao_calculo`):
-    - atrito, P(x) = Pi·e^−(μ·Σα + k·x) (NBR 6118:2023, 9.6.3.3.2.2), Σα pela inclinação do perfil;
-    - acomodação da ancoragem: a área entre o diagrama de atrito e o espelho até o alcance w vale δ·Ep·Ap
-      (9.6.3.3.2.3);
-    - diferidas: o que falta para a perda estimada da RPU, por igual ao longo do cabo, de modo que a média em t = ∞ é o
-      Pinf adotado (HIPÓTESE D-1155: o EAGLPRO dá as diferidas em %);
-    - alongamento na ponta ativa = ∫P_atrito dx / (Ep·Ap).
-    Ancoragem «Duplamente ativa»: o maior dos dois diagramas; «Alternada»: metade dos cabos de cada lado (média)."""
+    """Perdas ao longo do cabo da RPU (motor do VigaCalc, `protensao.vigacalc.protensao_calculo`, por `forca_imediata`):
+    atrito (9.6.3.3.2.2) e acomodação da ancoragem (9.6.3.3.2.3); diferidas = a perda estimada da RPU sobre a força
+    de t = 0, ponto a ponto: P∞(x) = P0(x)·(1 − perda), como a listagem de perdas do TQS (Perdas-000n.LST do
+    EST-LAJE-PROT, D-1271; antes a perda estimada era tratada como total, D-1155); alongamento na ponta ativa =
+    ∫P_atrito dx / (Ep·Ap)."""
     import numpy as np
-
-    from estructo.protensao.vigacalc import protensao_calculo as pc
     s = np.array(ev.estacoes, dtype=float)
     z = np.array([ev.cabo.z(x * 100.0) for x in s])
-    alfa = pc._alfa_acumulado(s, z)
-    nome = _cordoalha_da_bitola(rpu.bitola)
-    ap = rpu.cordoalhas_por_cabo * vpro.CORDOALHAS[nome][0] / 1e4      # m² por cabo
-    eap = ep * 1000.0 * ap                                             # kN
-    area_enc = acomodacao_mm / 1000.0 * eap                            # kN·m
-    pi = ev.p0
+    pa, pe, alongamentos, alcances = forca_imediata(s, z, ev.p0, rpu.ancoragem, area_por_cabo(rpu), mu, k,
+                                                    acomodacao_mm, ep)
     n = ev.n_adotado
-    x = s - s[0]
-    L = float(x[-1])
-
-    def da_esquerda():
-        pa = pi * np.exp(-(mu * alfa + k * x))
-        pe, w = pc._encunhamento(x, pa, area_enc)
-        return pa, pe, w, float(np.trapezoid(pa, x)) / eap * 1000.0
-
-    def da_direita():
-        pa = pi * np.exp(-(mu * (alfa[-1] - alfa) + k * (L - x)))
-        pe, w = pc._encunhamento((L - x)[::-1], pa[::-1], area_enc)
-        return pa, pe[::-1], w, float(np.trapezoid(pa, x)) / eap * 1000.0
-
-    tipo = rpu.ancoragem
-    lados = ([da_esquerda()] if tipo in ("Ativa à esquerda", "Duplamente ativa", "Alternada") else []) + \
-            ([da_direita()] if tipo in ("Ativa à direita", "Duplamente ativa", "Alternada") else [])
-    if tipo == "Alternada":
-        pa = (lados[0][0] + lados[1][0]) / 2.0
-        pe = (lados[0][1] + lados[1][1]) / 2.0
-    else:
-        pa = np.max([l[0] for l in lados], axis=0)
-        pe = np.max([l[1] for l in lados], axis=0)
-    dif = max(0.0, float(np.mean(pe)) - ev.pinf)
-    pinf = pe - dif
-    return PerdasRpu(list(s), list(n * pa), list(n * pe), list(n * pinf), [l[3] for l in lados],
-                     [l[2] for l in lados], mu, k, acomodacao_mm, p_i=n * pi)
+    pinf = pe * (1.0 - float(rpu.perda_estimada))
+    return PerdasRpu(list(s), list(n * pa), list(n * pe), list(n * pinf), alongamentos, alcances, mu, k,
+                     acomodacao_mm, p_i=n * ev.p0)
 
 
 def forca_no_ato(ev: ElevacaoRpu, rpu, c: dict | None = None) -> float:
     """Força de protensão por metro no ato (kN/m, sem γp): P0 = P∞/(1 − perda estimada da RPU), o «Pt=0» do painel
+    do EAGLPRO; com a D-1271 é a MAIOR força depois do atrito e da acomodação (13,98 tf com o macaco a 15 tf por
+    cordoalha na RPU 3 do EST-LAJE-PROT), já que P∞ = (1 − perda) × essa força. Histórico:
     ATOPRO do EAGLPRO. LP.4c (confronto da LP.4b no EST-LAJE-PROT): o TQS mostra Pt=0 = 13,98 tf com Pinf = 11,88 tf
     por cordoalha e perda de 15 %, 11,88/0,85 = 13,98; a força sem perda nenhuma, não a de depois do atrito e da
     acomodação (que era a hipótese da D-1230, revista na D-1231). `c` fica pela assinatura (os critérios de perdas não

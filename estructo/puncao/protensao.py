@@ -3,8 +3,9 @@
 Lê os cabos em planta do pavimento (`Pavimento.cabos_laje`, LP.5) e dá ao motor do CalcPunc (`calcpunc.calculo`, que já
 tem σcp,x, σcp,y e Σ Pk,inf·sen α) o que a laje protendida põe no pilar. Hipóteses na D-1236 (as conservadoras):
 
-1. Força do cabo: P∞ = P0·(1 − perda estimada da RPU), o «Pinf» do EAGLPRO (`RegiaoProtensaoUniforme.perda_estimada`,
-   padrão 15 %); P0 = a força gravada no cabo pelo «Gerar todos» ou, sem ela, a da RPU (`elevacao_rpu.forca_por_cabo`);
+1. Força do cabo (D-1271): P∞ no ponto do cabo mais perto do pilar = P(t = 0) ali, depois do atrito e da acomodação
+   (pelas alturas gravadas no cabo), × (1 − perda estimada da RPU, as diferidas; padrão 15 %), como a listagem de
+   perdas do TQS; P0 = a força gravada no cabo pelo «Gerar todos» ou, sem ela, a da RPU (`elevacao_rpu.forca_por_cabo`);
    cabo avulso (sem RPU) com a perda padrão de 15 %.
 2. Direção do cabo no pilar (x ou y do sistema do pilar): a da tangente do cabo no ponto mais perto do pilar.
 3. σcp,i = NSd,i/Ac,i (19.5.3.2) com NSd = 0,9·ΣP∞ (γp favorável, 11.7.1) dos cabos na direção i que atravessam a
@@ -153,15 +154,51 @@ def _girar(p, ang: float, c):
 
 
 # --- força ---------------------------------------------------------------------------------------------------------
-def forca_infinita(cabo, rpu) -> float:
-    """kN por cabo, P∞ (hipótese 1 da D-1236)."""
+def _ancoragem_do_cabo(cabo) -> str:
+    ini = str(getattr(cabo, "ancoragem_inicio", "Ativa")).startswith("Ativa")
+    fim = str(getattr(cabo, "ancoragem_fim", "Passiva")).startswith("Ativa")
+    return "Duplamente ativa" if ini and fim else "Ativa à direita" if fim else "Ativa à esquerda"
+
+
+def s_mais_perto(pontos, alvo: Ponto) -> float:
+    """m ao longo da linha do cabo até o ponto dela mais perto de `alvo`."""
+    melhor, s_melhor, s0 = math.inf, 0.0, 0.0
+    for a, b in zip(pontos, pontos[1:]):
+        L = math.dist(a, b)
+        t = 0.0 if L <= 0 else max(0.0, min(1.0, ((alvo[0] - a[0]) * (b[0] - a[0]) + (alvo[1] - a[1]) * (b[1] - a[1]))
+                                             / (L * L)))
+        q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        d = math.dist(q, alvo)
+        if d < melhor:
+            melhor, s_melhor = d, s0 + t * L
+        s0 += L
+    return s_melhor
+
+
+def forca_infinita(cabo, rpu, s: float | None = None, perdas: tuple[float, float, float, float] | None = None) -> float:
+    """kN por cabo, P∞ no ponto `s` (m ao longo do cabo; hipótese 1 da D-1236 revista na D-1271): P0 gravado no cabo
+    pelo «Gerar todos» (ou o da RPU, `elevacao_rpu.forca_por_cabo`), menos o atrito e a acomodação até `s`
+    (`elevacao_rpu.forca_imediata`, pelas alturas gravadas no cabo), menos a perda estimada da RPU sobre o que sobra
+    (diferidas, como a listagem de perdas do TQS). Sem `s` ou sem alturas: P0·(1 − perda), sem as imediatas.
+    `perdas` = (μ, k, acomodação mm, Ep MPa), os critérios «lajes_prot_*» (padrão: os do TQS)."""
+    import numpy as np
+
     from estructo.lajes import elevacao_rpu as el
+    from estructo.lajes.edicao_cabos import altura_em
     p0 = float(getattr(cabo, "forca_p0", 0.0) or 0.0)
-    if rpu is not None:
-        if p0 <= 0.0:
-            p0 = el.forca_por_cabo(rpu)[0]
-        return p0 * (1.0 - float(rpu.perda_estimada))
-    return p0 * (1.0 - PERDA_PADRAO)
+    if rpu is not None and p0 <= 0.0:
+        p0 = el.forca_por_cabo(rpu)[0]
+    perda = float(rpu.perda_estimada) if rpu is not None else PERDA_PADRAO
+    L = _comprimento(cabo.pontos) if len(getattr(cabo, "pontos", []) or []) >= 2 else 0.0
+    if s is None or not getattr(cabo, "alturas", None) or L <= 0.0 or p0 <= 0.0:
+        return p0 * (1.0 - perda)
+    n = max(20, math.ceil(L / 0.10))
+    xs = [L * i / n for i in range(n + 1)]
+    zs = [altura_em(cabo, x / L) for x in xs]
+    area_c, _ = _cordoalha(cabo)
+    _, p_t0, _, _ = el.forca_imediata(xs, zs, p0, _ancoragem_do_cabo(cabo),
+                                      max(1, int(cabo.cordoalhas)) * area_c / 1e4, *(perdas or (None,) * 4))
+    return float(np.interp(min(max(s, 0.0), L), xs, p_t0)) * (1.0 - perda)
 
 
 def _cordoalha(cabo) -> tuple[float, float]:
@@ -219,7 +256,8 @@ def inclinacao(cabo, pontos, s: float, sentido: int, comprimento: float) -> floa
 
 
 def protensao_no_pilar(pavimento, poligono, d_cm: float, h_cm: float, livres=frozenset(), angulo: float = 0.0,
-                       centro: Ponto = (0.0, 0.0)) -> ProtensaoNoPilar | None:
+                       centro: Ponto = (0.0, 0.0),
+                       perdas: tuple[float, float, float, float] | None = None) -> ProtensaoNoPilar | None:
     """A protensão que chega ao pilar (polígono global, m) pela D-1236; None quando nenhum cabo passa a até 2d dele.
     Pilar girado: o sistema do pilar é o global girado de `angulo` em torno de `centro` (D-492)."""
     cabos = list(getattr(pavimento, "cabos_laje", []) or [])
@@ -255,7 +293,9 @@ def protensao_no_pilar(pavimento, poligono, d_cm: float, h_cm: float, livres=fro
         direcao = "x" if abs(t[0]) >= abs(t[1]) else "y"
         rpu = rpus.get(cabo.rpu_id)
         area_c, fptk = _cordoalha(cabo)
-        cp = CaboNoPilar(cabo.nome, direcao, forca_infinita(cabo, rpu), max(1, int(cabo.cordoalhas)), area_c, fptk,
+        centro_pilar = (sum(xs) / len(xs), sum(ys) / len(ys))
+        cp = CaboNoPilar(cabo.nome, direcao, forca_infinita(cabo, rpu, s_mais_perto(pts, centro_pilar), perdas),
+                         max(1, int(cabo.cordoalhas)), area_c, fptk,
                          0.0 if dmin <= 1e-6 else dmin, cabo.rpu_id if rpu is not None else "")
         if cp.distancia < d / 2.0:
             if not cabo.alturas:
@@ -280,7 +320,9 @@ def protensao_no_pilar(pavimento, poligono, d_cm: float, h_cm: float, livres=fro
             for i in ids:
                 r = rpus[i]
                 todos = [c for c in cabos if c.rpu_id == i]
-                espalhado += GAMA_P_FAVORAVEL * sum(forca_infinita(c, r) for c in todos) / max(r.largura, 1e-9) \
+                c_pil = (sum(xs) / len(xs), sum(ys) / len(ys))
+                espalhado += GAMA_P_FAVORAVEL * sum(
+                    forca_infinita(c, r, s_mais_perto([girar(q) for q in c.pontos], c_pil), perdas) for c in todos) / max(r.largura, 1e-9) \
                     / (h_cm / 100.0) / 1000.0
             avulsos = [c for c in cs if not c.rpu_id]
             espalhado += 10.0 * GAMA_P_FAVORAVEL * sum(c.p_inf for c in avulsos) / (h_cm * b) if avulsos else 0.0

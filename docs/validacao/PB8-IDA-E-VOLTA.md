@@ -109,14 +109,55 @@ Cada peça foi isolada tirando um elemento por vez (`rodada_pb8.py variante`), c
 - **Lasca da L102 e vértice repetido da L203**: vêm do contorno do próprio TQS; ficam no Estructo.
 - **Carga em pilar que nasce em viga** (OBRA-1 P801/P802, OBRA-2 P108): fica no Estructo, com aviso (D-1178).
 
-## Fila PB.8c (o que o LDF ainda difere do original, sem parar o lote)
+## PB.8c (07/12/2026): linhas de fundação do LDF iguais às do original (D-1254)
 
-- Bloco retangular: o original grava o ângulo (ANG 90/180/270/360) e a seção do pilar nos eixos do bloco; a ida vai a 0°.
-- Fictício e posição do pilar da fundação diferentes do original em B4, B12, B19, B30 e no bloco de 4 pilares.
-- EMCONTSOL das fundações (sem atributo na API conhecido).
-- SY do triângulo: o original guarda 86,60 e a ida manda o lado (100,17).
-- Contorno do B18 a 270° com fictício deslocado 3,71 cm em x e y (BASE igual).
-- Treliçada não retangular vai como maciça.
+Medido com `tools/tqs_ponte/linhas_ldf.py` (original × ida, fundações e pilares que nascem nelas, token a token).
+
+| Caso | Edifício no TQS | Lote | Conferência | Balanço (a dar / diferente / ficou) | Fundações com linha diferente |
+|---|---|---|---|---|---|
+| Edifício-modelo | EST-PB8C2-MODELO | até o fim | CONFERE | 3 / 8 / 15 | 0 de 11 (contra a rodada 1) |
+| OBRA-1 | EST-PB8C2-OBRA-1 | até o fim | CONFERE | 16 / 25 / 4 | 1 de 27 (nó do bloco de 4 pilares) |
+| OBRA-2 | EST-PB8C2-OBRA-2 | até o fim | CONFERE | 17 / 17 / 1 | 0 de 48 |
+| OBRA-3 | EST-PB8C2-OBRA-3 | até o fim | CONFERE | 22 / 23 / 5 | 0 de 28 |
+
+Antes (rodadas EST-PB8B): 29 de 30 fundações diferentes na OBRA-1, 48 de 48 na OBRA-2 e 28 de 28 na OBRA-3.
+
+- **ANG**: a importação começa a busca do giro do arranjo pelo ângulo do LDF (ANG; no bloco poligonal, o 17º número
+  depois de FUNDACAO); o bloco simétrico a 90/180/270/360° volta no mesmo ângulo.
+- **Pilar fictício** (números 1 a 3 depois de FUNDACAO): o TQS guarda o B × H da seção do pilar nos eixos dele, mesmo
+  sem fictício, e não o refaz quando o pilar muda. O lido fica em `dados_tqs` do bloco e da sapata e volta como estava;
+  o elemento do Estructo vai com o B × H do pilar.
+- **EMCONTSOL**: `foundationColumnData.columnExposure = 1` antes do `CreateFoundation` (hipótese confirmada).
+- **SY do triângulo**: o lido volta enquanto o espaçamento for o lido (B11/B18: SX 100,17, SY 86,60).
+- **Bloco excêntrico** (B4, B12, B19, B30 retangulares e B18 triangular): vai inserido no centro das estacas, com pilar
+  fictício; o TQS amarra o nó da fundação no pilar que nasce nela e o LDF sai igual ao original (BASE 23,126/36,735 no
+  B4; polígono do B18 no lugar, antes 3,71 cm deslocado).
+- **Título do pilar** (PB1, PB5, BC1…): guardado na importação (`Pilar.titulo_tqs`) e devolvido em todas as plantas.
+
+Ainda difere, sem mudar a geometria: o bloco de 4 pilares amarra no nó do P20 (o original, no do P25; mesmo canto do
+bloco, BASE compensado) e a ordem dos RP na GEOMETRIA; a numeração 89xx das fundações dos pilares P9xx (o TQS numera em
+sequência); os números dos nós.
+
+## PB.8d (07/12/2026): treliçadas, número e nó das fundações (D-1255)
+
+| Caso | Edifício no TQS | Lote | Conferência | Fundações com linha diferente | Treliçadas |
+|---|---|---|---|---|---|
+| Edifício-modelo | EST-PB8D2-MODELO | até o fim | CONFERE | 0 de 11 (números 8000 + pilar) | — |
+| OBRA-1 | EST-PB8D2-OBRA-1 | até o fim | CONFERE | 0 de 27 (números e bloco de 4 pilares iguais) | 14 iguais (antes maciças) |
+| OBRA-2 | EST-PB8D2-OBRA-2 | até o fim | CONFERE | 0 de 48 (P8116 'BB5' igual) | 17 iguais (antes maciças) |
+| OBRA-3 | EST-PB8D4-OBRA-3 | até o fim | CONFERE | 0 de 28 (P8901/P8902 iguais) | 22 iguais (antes maciças) |
+
+- **Treliçadas**: voltam com os VNERV lidos, o enchimento do ENCHTRE.DAT da obra («EPS Unidirecional» H12/40/100 e
+  H16/40/100) e a linha TRELICADA como estava; NERV, TRELICADA e número de VNERV iguais ao original (só o arredondamento
+  da 7ª casa nos VNERV; VNERV a 270° vai a 90°, mesma posição).
+- **Número da fundação**: o lido ou 8000 + o menor pilar; o TQS soma 8000 ao objectNumber (vai o número − 8000).
+- **Bloco de 4 pilares**: os pilares criados na ordem dos RP do original; «P8020 '0003' … RP25 RP26 RP21 RP20», BASE
+  15/20,5 (nó no P25), como o original.
+- **OBRA-3**: com número fixo (renumerable 0) em qualquer fundação e treliçadas na obra, o FXEXTME da 03-COBERTURA
+  parava e a V304 perdia o nó no P103 (bissecção O3-*); renumerable 1 passava do FXEXTME mas parava no FPORTRN. A
+  fundação sob o pilar em que nasce outro (S2 sob o P2, onde nasce o P103) vai sem número; o TQS a numera P8002.
+- **Ângulo do bloco**: com a PB.8c o bloco importado ficava no ANG do TQS e o detalhe do bloco de 1 estaca a 90°/270°
+  girava 90° na prancha; agora fica no ângulo da busca (como antes) e a ida descreve o mesmo bloco no ANG lido.
 
 ## Fila PB.8b (fechada em 07/12/2026, acima)
 

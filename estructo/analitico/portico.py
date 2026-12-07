@@ -440,8 +440,16 @@ class _Gerador:
         if pilar.nasce_em == "Viga":
             return                        # o nó da base é da viga de transição (D-20); conferido depois das vigas
         if pilar.nasce_em == "Laje":
-            self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; no Modelo IV descarrega na grelha (K.3, Q5), "
-                       "sem apoio no pórtico", pilar.id)
+            # IP.2 (D-1371, hipótese): no TQS o pórtico avisa «Pilar nasce no piso N mas não aparece apoiando em viga
+            # ==>> criada restrição de apoio» (PORFOR.LST da obra Leila, V22). No Modelo IV do Estructo a laje não está no
+            # pórtico: a base fica apoiada na vertical (a laje recebe a normal na grelha, `pilares_nascendo`), presa no
+            # plano do piso por faixas da laje (`faixas_de_laje`, D-1050) e com os giros livres (a laje não engasta o
+            # pilar no Modelo IV; a favor da segurança no topo do lance e nas vigas de cima). Sem o apoio, o piso que só
+            # se apoia nesses pilares fica solto (Leila: ático com 82 m no PP e γz 4,3).
+            restricoes = (False, False, True, False, False, False)
+            self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, restricoes, (), "kN/m", False, origem))
+            self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base apoiada na vertical (a laje recebe a normal "
+                       "na grelha), presa no plano por faixas da laje e com os giros livres (hipótese D-1371)", pilar.id)
             return
         # D-185 (CT-D1, rodada D1-2): o vínculo da aba Grelha/Pavimento (`Pilar.vinculo`) não chega ao pórtico do TQS
         # (V26, CT-D1); a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, o resto preso, 0 = preso)
@@ -994,7 +1002,9 @@ class _Gerador:
         if self.p("portico_faixa_laje_pilar_solto") < 0.5 or self.p("portico_diafragma_mestre_escravo") >= 0.5:
             return
         pavs = {p.id: p for p in self.ed.pavimentos}
-        apoiados = {v.no for v in self.vinculos}
+        # IP.2 (D-1371): o apoio só vertical da base do pilar que nasce em laje não prende o plano
+        apoiados = {v.no for v in self.vinculos if any(v.restricoes[:2]) or any(g in ("UX", "UY") for g, _k in v.molas)
+                    or v.mola_regra is not None}
         por_no: dict[str, set[str]] = defaultdict(set)
         for b in self.barras:                             # todas as origens: o elo guarda as dos dois elementos
             for n in (b.no_i, b.no_j):
@@ -1031,14 +1041,16 @@ class _Gerador:
             for pilar, no, poligono in nivel:
                 if no in apoiados or no not in self.nos:
                     continue
-                if getattr(pilar, "nasce_em", "") == "Laje" and getattr(pilar, "nasce_pavimento_id", "") == pav.id:
-                    continue                              # Q5: nascer na laje fica com o aviso/erro de antes, sem faixa
-                if por_no[no] - {pilar.id}:
+                nasce_aqui = (getattr(pilar, "nasce_em", "") == "Laje" and self.base_pilar.get(pilar.id) == no)
+                if por_no[no] - {pilar.id} and not nasce_aqui:
                     presos.append(no)
                     continue
                 pontos = [self.xyz(no)[:2]] + [tuple(map(float, q)) for q in (poligono or ())]
                 if any(na_laje(q) for q in pontos):
                     soltos.append((pilar, no))
+                elif nasce_aqui:                          # IP.2: a base tem de estar na laje
+                    self.aviso("K2-NASCE-LAJE", f"{pav.nome}: {pilar.nome} nasce em laje, mas a base não cai em "
+                               "nenhuma laje da planta; fica solta no plano do piso", pilar.id)
             if not soltos:
                 continue
             soltos.sort(key=lambda t: (self.xyz(t[1])[0], self.xyz(t[1])[1]))

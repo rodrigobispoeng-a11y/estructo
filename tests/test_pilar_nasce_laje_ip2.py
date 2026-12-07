@@ -1,0 +1,112 @@
+"""IP.2 (D-1371): o pilar que nasce em laje ganha apoio no pórtico e leva a carga dele à grelha da laje.
+
+Obra Leila (TQS V22, 07/12/2026): os P302–P307 do ático nascem na laje da cobertura; sem apoio no pórtico o ático
+ficava solto (82 m no PP, γz 4,3, pilares e sapatas recusados). O PORFOR.LST do TQS avisa «Pilar 302 nasce no piso 5
+mas não aparece apoiando em viga ==>> criada restrição de apoio».
+
+Caso dos testes (oráculo à mão, antes do código): Fundação 0, Piso 1 em 3 m, Cobertura em 6 m.
+- P1 (0; 0), P2 (6; 0), P5 (0; 6), P6 (6; 6), 20 × 20, da fundação ao Piso 1; P4 (6; 3), 20 × 20, da fundação à
+  cobertura (passa no meio da V4 do Piso 1).
+- Piso 1: vigas de borda V1 a V4 (20 × 50) no quadrado 6 × 6 m e a laje L1 (h = 12 cm) dentro dele.
+- P3 (3; 3), 20 × 20, nasce na LAJE do Piso 1 (nasce_em = Laje) e vai à cobertura: um lance de 3 m.
+- Cobertura: VB (3; 3)–(6; 3), 20 × 50, com 10 kN/m permanentes lançados (30 kN no eixo de 3 m).
+
+Oráculos:
+1. Construção: a base do P3 tem um vínculo só em UZ (giros e plano livres) e faixas da laje no plano (D-1050); o
+   pórtico monta sem o erro de mecanismo (antes: K2-SEM-APOIO).
+2. Peso próprio do lance do P3: γc · 0,20 · 0,20 · 3,00 = 25 × 0,12 = 3,0 kN (γc = 25 kN/m³, NBR 6120, tabela 1).
+3. A carga do P3 na laje (pela descida) é a reação do P3 na grelha da cobertura mais o peso do lance (corpo livre do
+   pilar, Beer e Johnston, *Estática*, 9.ª ed., 4.1); a força vai a uma barra de laje a até 0,50 m do centro (3; 3).
+4. Equilíbrio do pórtico transferido no caso Permanente: Σ reações verticais = 30,0 kN da VB + a carga do P3 que a
+   grelha do Piso 1 levou às vigas (a reação do apoio da laje no pórtico não volta para a estrutura). Tolerância 10⁻³ kN.
+"""
+import pytest
+
+from estructo.analitico import cargas, grelha, portico, transferencia
+from estructo.analitico import combinacoes as cm
+from estructo.analitico import pilares_nascendo as pn
+from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+from estructo.vigas import processamento as pv
+
+
+def _pilar(ed, nome, x, y, nasce, morre, **kw):
+    p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.20
+    ed.pilares.append(p)
+    return p
+
+
+def _caso():
+    ed = Edificio("Nasce na laje", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                              Pavimento("Piso 1", 3.0, 3.0, "Tipo"),
+                                                              Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, piso, cob = ed.pavimentos
+    for nome, x, y in (("P1", 0.0, 0.0), ("P2", 6.0, 0.0), ("P5", 0.0, 6.0), ("P6", 6.0, 6.0)):
+        _pilar(ed, nome, x, y, fund, fund)
+    _pilar(ed, "P4", 6.0, 3.0, fund, piso)
+    p3 = _pilar(ed, "P3", 3.0, 3.0, piso, piso, nasce_em="Laje")
+    for nome, pts in (("V1", [(0.0, 0.0), (6.0, 0.0)]), ("V2", [(0.0, 6.0), (6.0, 6.0)]),
+                      ("V3", [(0.0, 0.0), (0.0, 6.0)]), ("V4", [(6.0, 0.0), (6.0, 6.0)])):
+        piso.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    piso.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)], espessura=0.12))
+    cob.vigas.append(el.Viga("VB", b=0.20, h=0.50, pontos=[(3.0, 3.0), (6.0, 3.0)],
+                             cargas=[el.CargaAplicada("Permanente", 10.0, "parede")]))
+    return proj, ed, piso, cob, p3
+
+
+def _base(s, p3):
+    return next(v for v in s.vinculos if any(o.elemento_id == p3.id and o.motivo == "base_pilar" for o in v.origem))
+
+
+def test_a_base_do_pilar_que_nasce_na_laje_tem_apoio_vertical_e_faixas_no_plano():
+    proj, ed, piso, _cob, p3 = _caso()
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    v = _base(s, p3)
+    assert v.restricoes == (False, False, True, False, False, False) and v.molas == ()
+    no = s.no(v.no)
+    assert (no.x, no.y, no.z) == pytest.approx((3.0, 3.0, 3.0))
+    faixas = [b for b in s.barras if b.origem and b.origem[0].motivo == "faixa_laje_pilar_solto"
+              and v.no in (b.no_i, b.no_j)]
+    assert 1 <= len(faixas) <= 2
+    assert any(d.codigo == "K2-NASCE-LAJE" and "D-1371" in d.mensagem for d in s.diagnosticos)
+
+
+def test_a_laje_recebe_a_carga_do_pilar_pela_descida():
+    proj, ed, piso, cob, p3 = _caso()
+    assert [p.nome for p in pn.nascendo_na_planta(ed, piso.id, 1)] == ["P3"]
+    assert pn.nascendo_na_planta(ed, piso.id, 1, ("Viga",)) == []
+    de_cima = pv.resolver_grelha(proj, ed, cob.id, 1)
+    reacao = pn.reacao_na_grelha(de_cima.snapshot, de_cima.resultados, p3.id)
+    carga = pn.carga_de_cima(proj, ed, p3, lambda pav, k: (de_cima.snapshot, de_cima.resultados))
+    assert carga["Permanente"] == pytest.approx(reacao["Permanente"], abs=1e-6)
+    assert 0.0 < carga["Permanente"] < 30.0
+    assert carga["PP"] == pytest.approx(reacao["PP"] + 3.0, abs=1e-3)          # lance: 25 × 0,2 × 0,2 × 3
+    t = transferencia._com_pilares_em_laje(proj, ed, [grelha.carregada(proj, ed, piso.id, 1, 0)], isolar=False)[0]
+    nas = [c for c in t.cargas_concentradas if c.origem[0].elemento_id == p3.id and c.caso == "Permanente"]
+    assert len(nas) == 1 and nas[0].forca[2] == pytest.approx(-carga["Permanente"], abs=1e-3)
+    barra = next(b for b in t.barras if b.id == nas[0].barra_id)
+    assert barra.tipo == "grelha_laje"
+    geo = cargas._Geometria(t)
+    _t, _p3, d = cargas._projecao(geo, barra.id, (3.0, 3.0))
+    assert d <= pn.ALCANCE_LAJE
+
+
+def test_equilibrio_do_portico_com_a_carga_do_pilar_na_laje():
+    proj, ed, piso, _cob, p3 = _caso()
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    assert t.erros == []
+    r = cm.resolver_casos(t)["Permanente"]
+    total = sum(r.reacoes.get(v.id, r.reacoes.get(v.no, (0.0,) * 6))[2] for v in t.vinculos)
+    g = transferencia._com_pilares_em_laje(proj, ed, [grelha.carregada(proj, ed, piso.id, 1, 0)], isolar=False)[0]
+    na_laje = sum(-c.forca[2] for c in g.cargas_concentradas
+                  if c.origem[0].elemento_id == p3.id and c.caso == "Permanente")
+    assert total == pytest.approx(30.0 + na_laje, abs=1e-3)
+    base = _base(t, p3)
+    assert r.reacoes.get(base.id, r.reacoes.get(base.no))[2] > 0.0                # a laje empurra o pilar para cima

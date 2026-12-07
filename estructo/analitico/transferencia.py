@@ -314,6 +314,46 @@ def _carregar(projeto, edificio, pav_id, k, nivel, isolar):
         return (pav_id, k, nivel, erro)
 
 
+def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list:
+    """IP.2 (D-1371): a grelha da planta em que um pilar nasce em laje leva a carga dele (a descida das grelhas de cima
+    mais o peso dos lances, `pilares_nascendo.carga_de_cima`, D-995) e a transfere ao pórtico pelas vigas que apoiam a
+    laje. No pórtico a base desse pilar tem só o apoio vertical da laje (`portico.vinculo_da_base`), que não leva a carga
+    adiante: sem isto as fundações perderiam a carga dos pisos de cima dele. O pilar que nasce em viga não entra aqui: a
+    carga dele chega à viga de transição do pórtico pelo nó comum (D-20)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import pilares_nascendo as pn
+    if not any(getattr(p, "nasce_em", "") == "Laje" for p in edificio.pilares):
+        return grelhas
+    cache: dict = {}
+
+    def com_carga(snap, pav_id, k):
+        return pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
+
+    def resolver(pav_id, k):
+        if (pav_id, k) not in cache:
+            s = com_carga(grelha.carregada(projeto, edificio, pav_id, k, 0), pav_id, k)
+            if s.erros:
+                raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
+            cache[(pav_id, k)] = (s, cm.resolver_casos(s))
+        return cache[(pav_id, k)]
+    saida = []
+    for g in grelhas:
+        if isinstance(g, tuple) or _parametro(g, "nivel_auxiliar", 0):
+            saida.append(g)
+            continue
+        pav, k = _parametro(g, "planta")
+        if not pn.nascendo_na_planta(edificio, pav, k, ("Laje",)):
+            saida.append(g)
+            continue
+        try:
+            saida.append(com_carga(g, pav, k))
+        except Exception as erro:                          # noqa: BLE001 (grelha de cima que não resolve)
+            if not isolar:
+                raise
+            saida.append((pav, k, 0, erro))
+    return saida
+
+
 def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
                         agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto",
                         isolar: bool = True) -> Transferencia:
@@ -325,6 +365,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
+    grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
     aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
                            "(ANA-02, S.3b); parede ou escada sobre a viga chega à viga do pórtico como carga "

@@ -624,13 +624,19 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
 def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     """Lajes da seleção cujo contorno vem de vigas ou fechamentos de bordo que não estão na seleção (pedido de
     10/11/2026 00h00): a laje não existe sem eles, então não se move, gira nem espelha sozinha."""
+    from estructo.modelo.contorno_lajes import apoios_da_laje
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
         if "#cubeta:" in ident or "#justaposta:" in ident or "#carga:" in ident:   # P.14: anda dentro do dono
             continue
-        tipo, _, _, obj = localizar(edificio, ident)
-        if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        if tipo != "Laje":
+            continue
+        # 07/12/2026: a laje sem a lista (importada ou lançada sem ela) fica presa às vigas e bordos que a apoiam
+        pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+        apoios = apoios_da_laje(obj, pav.vigas if pav else (), pav.bordos if pav else ())
+        if apoios and not set(apoios) <= sel:
             presas.append(ident)
     return presas
 
@@ -898,7 +904,37 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             continue
         if depois != obj:
             alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    alterados, soltas = _sem_lajes_soltas(edificio, alterados)
+    if soltas and not alterados:
+        raise ComandoRecusado(f"{', '.join(soltas)}: {MOTIVO_LAJE_PRESA}")
     return Diferenca(f"Estender {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+MOTIVO_LAJE_PRESA = ("o formato da laje só muda movendo as vigas, os pilares e os fechamentos de bordo; "
+                     "estique-os junto")
+
+
+def _sem_lajes_soltas(edificio, alterados: list) -> tuple[list, list[str]]:
+    """Regra do Eng. Rodrigo (07/12/2026): a laje que o Estender soltaria do apoio (um lado apoiado em viga ou bordo
+    deixa de estar, com as vigas e os bordos como ficam) fica como estava; as outras entradas seguem. Devolve
+    (entradas, nomes das lajes que ficaram)."""
+    from estructo.modelo.contorno_lajes import _faixas_laterais, lados_soltos
+    novos = {e.id: e.depois for e in alterados}
+    saida, soltas = [], []
+    for e in alterados:
+        if not isinstance(e.antes, el.Laje) or len(e.antes.contorno) < 3 or e.antes.contorno == e.depois.contorno:
+            saida.append(e)
+            continue
+        pav = next((p for p in edificio.pavimentos if p.id == e.pavimento_id), None)
+        vigas = list(pav.vigas) if pav else []
+        bordos = list(pav.bordos) if pav else []
+        faixas_antes = _faixas_laterais(vigas, bordos)
+        faixas_depois = _faixas_laterais([novos.get(v.id, v) for v in vigas], [novos.get(b.id, b) for b in bordos])
+        if lados_soltos(e.antes.contorno, e.depois.contorno, faixas_antes, faixas_depois):
+            soltas.append(e.antes.nome)
+        else:
+            saida.append(e)
+    return saida, soltas
 
 
 def apoios_da_copia(apoios, mapa: dict[str, str], manter: Iterable[str] = ()) -> list:

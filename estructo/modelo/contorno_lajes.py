@@ -90,12 +90,18 @@ def _faixas_laterais(vigas, bordos) -> list[tuple[tuple, tuple, float, float]]:
 def comprimento_apoiado(contorno: Sequence[tuple[float, float]], faixas, folga: float = FOLGA_APOIO) -> float:
     """Soma, nos lados do contorno, do comprimento que fica dentro da faixa de um trecho de viga ou bordo paralelo
     (união dos trechos de cada lado; projeção no parâmetro t ∈ [0, L] do lado)."""
+    return sum(apoio_por_lado(contorno, faixas, folga))
+
+
+def apoio_por_lado(contorno: Sequence[tuple[float, float]], faixas, folga: float = FOLGA_APOIO) -> list[float]:
+    """Comprimento apoiado de cada lado do contorno (lado k = vértice k → k + 1), na regra de `comprimento_apoiado`."""
     if len(contorno) < 3:
-        return 0.0
-    total = 0.0
+        return []
+    saida: list[float] = []
     for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]]):
         comp = math.dist(a, b)
         if comp <= TOL:
+            saida.append(0.0)
             continue
         ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
         trechos = []
@@ -122,8 +128,40 @@ def comprimento_apoiado(contorno: Sequence[tuple[float, float]], faixas, folga: 
             if hi > lo:
                 coberto += hi - lo
                 alcance = hi
-        total += coberto
-    return total
+        saida.append(coberto)
+    return saida
+
+
+def lados_soltos(antes: Sequence[tuple[float, float]], depois: Sequence[tuple[float, float]], faixas_antes,
+                 faixas_depois) -> list[int]:
+    """Regra do Eng. Rodrigo (07/12/2026 17h48 Cuiabá): o formato da laje só muda movendo vigas, pilares e
+    fechamentos de bordo. Lados (k = vértice k → k + 1, os dois contornos com os mesmos vértices) que estavam apoiados
+    e perdem parte do apoio, em fração do comprimento do lado, quando o contorno vai de `antes` a `depois` com as vigas
+    e bordos como ficam (`faixas_depois`). Lado sem apoio antes fica fora da regra."""
+    if len(antes) != len(depois) or len(antes) < 3:
+        return []
+    ap0, ap1 = apoio_por_lado(antes, faixas_antes), apoio_por_lado(depois, faixas_depois)
+    lados0 = list(zip(antes, list(antes[1:]) + [antes[0]]))
+    lados1 = list(zip(depois, list(depois[1:]) + [depois[0]]))
+    soltos = []
+    for k, ((a0, b0), (a1, b1)) in enumerate(zip(lados0, lados1)):
+        l0, l1 = math.dist(a0, b0), math.dist(a1, b1)
+        if l0 <= TOL or ap0[k] <= TOL_PERDA:
+            continue
+        if l1 <= TOL or ap1[k] / l1 < ap0[k] / l0 - 1e-3:
+            soltos.append(k)
+    return soltos
+
+
+def apoios_da_laje(laje, vigas, bordos) -> list[str]:
+    """Vigas e bordos de que a laje depende: a lista `vigas_contorno` ou, quando vazia (laje importada ou lançada sem
+    a lista), os que apoiam algum lado dela em planta (regra de `comprimento_apoiado`)."""
+    if laje.vigas_contorno:
+        return list(laje.vigas_contorno)
+    if len(laje.contorno) < 3:
+        return []
+    return [x.id for x in vigas if comprimento_apoiado(laje.contorno, _faixas_laterais([x], [])) > TOL_PERDA] + \
+        [x.id for x in bordos if comprimento_apoiado(laje.contorno, _faixas_laterais([], [x])) > TOL_PERDA]
 
 
 def posicao_do_titulo(laje) -> tuple[float, float]:

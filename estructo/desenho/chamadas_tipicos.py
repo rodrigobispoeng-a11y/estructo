@@ -72,11 +72,21 @@ def _pontos(obj):
     return [tuple(map(float, p)) for p in obj.pontos]
 
 
+NIVEIS_FERRO = frozenset({220, 224, 239})   # DT.2d: barra (com o gancho) não é linha de chamada
+
+
+def _e_ferro(origem) -> bool:
+    from estructo.desenho import padrao_tipicos as pt
+    camada, cor, tipo_linha = origem[0], origem[1], origem[2]
+    return pt.nivel_da_camada(camada, texto=False, cor=cor, tipo_linha=tipo_linha, hachura=False) in NIVEIS_FERRO
+
+
 def _abertas(brutos):
-    """Índices das linhas e polilinhas abertas."""
-    return [k for k, (tipo, obj, _o) in enumerate(brutos)
+    """Índices das linhas e polilinhas abertas (as dos ferros ficam de fora: DT.2d, a barra N4 com gancho do
+    DET-ANCORAGEM-QUIMICA virava chamada)."""
+    return [k for k, (tipo, obj, o) in enumerate(brutos)
             if tipo == "prim" and (obj.tipo == "Linha" or (obj.tipo == "Polilinha" and not obj.fechada))
-            and len(obj.pontos) >= 2]
+            and len(obj.pontos) >= 2 and not _e_ferro(o)]
 
 
 def _seta_na_polilinha(pts, h):
@@ -122,6 +132,8 @@ def converter(brutos, mm_papel: float) -> int:
         if caminho is None:
             continue
         ponta, partes, vertices, terminacao = caminho
+        if len(vertices) >= 3 and math.dist(ponta, vertices[1]) < SETA_MAX * h:
+            continue                                    # DT.2d: símbolo de nível (traço sob o texto e triângulo)
         textos_b = [brutos[i][1].texto.strip() for i in blocos[b][0]]
         if _titulo_ou_cota(textos_b, terminacao):
             continue                                    # DT.2c: nome de viga/pilar sobre a linha ou cota, não chamada
@@ -342,3 +354,219 @@ def _de_anotacao(bruto) -> bool:
     from estructo.desenho import padrao_tipicos as pt
     camada, cor, tipo_linha = bruto[2][:3]
     return pt.nivel_da_camada(camada, cor=cor, tipo_linha=tipo_linha) in NIVEIS_DE_ANOTACAO
+
+
+# --- DT.2d: afastamento (pedido do Eng. Rodrigo de 07/12/2026 17h13 Cuiabá: «Não deve haver sobreposição nem poluição
+# das linhas de chamada sobre o texto do detalhe») ------------------------------------------------------------------
+AFASTAMENTO_MM = 0.8         # mm de papel entre texto e linha (regra de textos afastados das linhas, 22/11/2026)
+PASSO_MM = 0.25              # mm de papel de cada tentativa de deslocamento
+TEXTO_MAX_MM = 20.0          # o texto da chamada anda até 20 mm ao longo do patamar para sair de cima das linhas
+PERNA_MAX_MM = 4.0           # a perna da ponta anda até 4 mm de lado para não passar sobre outro texto
+
+
+def _retangulo(p, texto, altura_mm, angulo, alinhar, mm, folga):
+    """Retângulo do texto (linha de base em `p`), com `folga` (m) a mais em volta."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    w, h = largura_do_texto(texto, altura_mm) * mm, altura_mm * mm
+    u0 = {"esquerda": 0.0, "direita": -w, "centro": -w / 2}.get(alinhar, 0.0)
+    c, s = math.cos(angulo), math.sin(angulo)
+    return [(p[0] + c * u - s * v, p[1] + s * u + c * v)
+            for u, v in ((u0 - folga, -folga), (u0 + w + folga, -folga), (u0 + w + folga, h + folga),
+                         (u0 - folga, h + folga))]
+
+
+def _cruza(a, b, c, d) -> bool:
+    def o(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
+
+
+def _dentro(p, ret) -> bool:
+    sinais = [(b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) for a, b in zip(ret, ret[1:] + ret[:1])]
+    return all(s > 0 for s in sinais) or all(s < 0 for s in sinais)
+
+
+def _ret_x_seg(ret, a, b) -> bool:
+    return _dentro(a, ret) or _dentro(b, ret) or any(_cruza(p, q, a, b) for p, q in zip(ret, ret[1:] + ret[:1]))
+
+
+def _ret_x_ret(r1, r2) -> bool:
+    return any(_ret_x_seg(r1, p, q) for p, q in zip(r2, r2[1:] + r2[:1])) or _dentro(r2[0], r1) or _dentro(r1[0], r2)
+
+
+def _encolhido(ret, folga):
+    """O retângulo alinhado aos eixos com `folga` a menos (o texto do outro, sem a folga em volta)."""
+    (x0, y0), (x1, _), (_, y1), _ = ret
+    return [(x0 + folga, y0 + folga), (x1 - folga, y0 + folga), (x1 - folga, y1 - folga), (x0 + folga, y1 - folga)]
+
+
+def _segmentos_da_chamada(a, escala):
+    from estructo.desenho.dxf_documento import chamada_no_papel
+    segs = []
+    for pr in chamada_no_papel(a, escala):
+        if pr.tipo in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = list(pr.pontos) + ([pr.pontos[0]] if pr.fechada else [])
+            segs += list(zip(pts, pts[1:]))
+    return segs
+
+
+def _textos_da(a, escala, folga):
+    from estructo.desenho.dxf_documento import textos_da_chamada
+    mm = escala / 1000.0
+    return [_retangulo(p, t, a.altura_texto, 0.0, al, mm, folga)
+            for t, p, al in textos_da_chamada(a, escala) if t.strip()]
+
+
+TEXTO_SOBE_MM = 6.0          # e sobe ou desce até 6 mm (a dobra desliza no seu trecho)
+
+
+def _tentativas():
+    """(dx, dy) em mm de papel, do menor deslocamento para o maior: ao longo do patamar até 20 mm e, se preciso,
+    para cima ou para baixo até 6 mm."""
+    n, m = int(TEXTO_MAX_MM / PASSO_MM), int(TEXTO_SOBE_MM / PASSO_MM)
+    cands = [(i * PASSO_MM, j * PASSO_MM * sinal) for i in range(n + 1) for j in range(m + 1)
+             for sinal in ((1.0,) if j == 0 else (1.0, -1.0)) if i or j]
+    return sorted(cands, key=lambda c: abs(c[0]) + 2 * abs(c[1]))
+
+
+def _mover_quebra(pts, d, e):
+    """Os pontos com a quebra deslocada de (d, e); a última dobra desliza no seu trecho para o patamar seguir
+    horizontal. None quando a dobra não tem como acompanhar (trecho horizontal antes dela)."""
+    novos = [tuple(q) for q in pts]
+    qx, qy = novos[-1]
+    novos[-1] = (qx + d, qy + e)
+    if e:
+        if len(novos) >= 3:
+            a_, b_ = novos[-3], novos[-2]
+            if abs(b_[1] - a_[1]) < 1e-9:
+                return None
+            t = (b_[1] + e - a_[1]) / (b_[1] - a_[1])
+            if t <= 0.05:
+                return None
+            novos[-2] = (a_[0] + t * (b_[0] - a_[0]), b_[1] + e)
+        elif abs(e) > 0:
+            pass                                       # chamada reta: só o fim anda (o trecho inclina um pouco)
+    return novos
+
+
+def afastar(det) -> int:
+    """Tira as chamadas de cima dos textos e os textos das chamadas de cima das linhas (DT.2d). Para cada chamada:
+    1) o texto que cai sobre uma linha do desenho, outra chamada ou outro texto anda ao longo do patamar, para fora,
+    até 20 mm (o patamar cresce junto); 2) a linha que passa sobre um texto: a ponta recua no primeiro trecho, se é só
+    ela que encosta, senão a perna da ponta anda de lado até 4 mm (com dobra, na direção do trecho seguinte, que fica
+    horizontal). Devolve quantas chamadas mudaram; o que não se resolve fica como está."""
+    mm = det.escala / 1000.0
+    folga = AFASTAMENTO_MM * mm
+    from estructo.desenho import padrao_tipicos as pt
+    niveis = list(det.nivel_objetos or [])
+    linhas, hachuras = [], []        # as linhas das hachuras: o texto sai de cima delas quando dá (preferência)
+    for i, p in enumerate(det.primitivas):
+        # as linhas das hachuras (concreto, solo) ficam de fora: o texto sobre a hachura é o do original
+        hachura = i < len(niveis) and "HACHURA" in pt.nome_do_nivel(niveis[i]).upper()
+        if p.tipo in ("Linha", "Polilinha") and len(p.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in p.pontos] + ([tuple(map(float, p.pontos[0]))] if p.fechada else [])
+            (hachuras if hachura else linhas).extend(zip(pts, pts[1:]))
+    soltos = [_retangulo(a.pontos[0], a.texto, a.altura_texto, a.angulo, "esquerda", mm, folga)
+              for a in det.anotacoes if a.tipo == "Texto" and a.texto.strip()]
+    chamadas = [a for a in det.anotacoes if a.tipo == "Chamada"]
+    mudou = 0
+    for a in chamadas:
+        outras = [c for c in chamadas if c is not a]
+        # só o que fica a até 40 mm de papel da chamada e do texto dela entra na conta (pranchas grandes)
+        caixa = [q for q in a.pontos] + [p_ for r in _textos_da(a, det.escala, 0.0) for p_ in r]
+        raio = 40.0 * mm
+        bx0, bx1 = min(q[0] for q in caixa) - raio, max(q[0] for q in caixa) + raio
+        by0, by1 = min(q[1] for q in caixa) - raio, max(q[1] for q in caixa) + raio
+
+        def na_caixa(pts_):
+            return any(bx0 <= q[0] <= bx1 and by0 <= q[1] <= by1 for q in pts_) or (
+                min(q[0] for q in pts_) <= bx1 and max(q[0] for q in pts_) >= bx0
+                and min(q[1] for q in pts_) <= by1 and max(q[1] for q in pts_) >= by0)
+        perto_c = [c for c in outras if na_caixa(list(c.pontos))]
+        segs_fixos = [s for s in linhas if na_caixa(s)] + [s for c in perto_c
+                                                          for s in _segmentos_da_chamada(c, det.escala)]
+        rets_fixos = [r for r in soltos if na_caixa(r)] + [r for c in perto_c for r in _textos_da(c, det.escala, folga)]
+
+        def perto(ret, segs):
+            x0, x1 = min(p[0] for p in ret), max(p[0] for p in ret)
+            y0, y1 = min(p[1] for p in ret), max(p[1] for p in ret)
+            return [s for s in segs if not (max(s[0][0], s[1][0]) < x0 or min(s[0][0], s[1][0]) > x1
+                                            or max(s[0][1], s[1][1]) < y0 or min(s[0][1], s[1][1]) > y1)]
+
+        segs_hachura = [s for s in hachuras if na_caixa(s)]
+
+        def sobre_hachura(x):
+            rets = _textos_da(x, det.escala, folga)
+            return sum(1 for r in rets for s in perto(r, segs_hachura) if _ret_x_seg(r, *s))
+
+        def textos_ruins(x):
+            rets = _textos_da(x, det.escala, folga)
+            return sum(1 for r in rets for s in perto(r, segs_fixos) if _ret_x_seg(r, *s)) + sum(
+                1 for r in rets for o in rets_fixos if _ret_x_ret(r, _encolhido(o, folga)))
+
+        def linha_ruim(x):
+            segs = _segmentos_da_chamada(x, det.escala)
+            return sum(1 for r in rets_fixos for s in perto(r, segs) if _ret_x_seg(r, *s))
+
+        original = [tuple(q) for q in a.pontos]
+        if textos_ruins(a) or linha_ruim(a) or sobre_hachura(a):
+            pts = [tuple(q) for q in a.pontos]
+            lado = 1.0 if pts[-1][0] >= pts[-2][0] else -1.0
+            antes = textos_ruins(a)
+            melhor = None
+            for exigir_hachura in ((True, False)):
+                for dx_mm, dy_mm in _tentativas():
+                    d, e = lado * dx_mm * mm, dy_mm * mm
+                    a.pontos = _mover_quebra(pts, d, e)
+                    if (a.pontos is not None and textos_ruins(a) == 0 and linha_ruim(a) == 0
+                            and (not exigir_hachura or sobre_hachura(a) == 0)):
+                        melhor = a.pontos
+                        break
+                if melhor:
+                    break
+            a.pontos = melhor or pts
+            if melhor is None and antes:
+                a.pontos = pts
+        if linha_ruim(a):
+            pts = [tuple(q) for q in a.pontos]
+            base_textos = textos_ruins(a)                  # o texto não pode piorar (o que já era, fica)
+            melhor = None
+            (ax, ay), (bx, by) = pts[0], pts[1]
+            comp = math.dist(pts[0], pts[1])
+            ux, uy = (bx - ax) / comp, (by - ay) / comp
+            for k in range(1, 41):                       # a ponta recua até metade do primeiro trecho
+                t = k * PASSO_MM * mm
+                if t > comp / 2:
+                    break
+                a.pontos = [(ax + ux * t, ay + uy * t)] + pts[1:]
+                if linha_ruim(a) == 0 and textos_ruins(a) <= base_textos:
+                    melhor = a.pontos
+                    break
+            if melhor is None:
+                if len(pts) >= 3:
+                    dx, dy = pts[2][0] - pts[1][0], pts[2][1] - pts[1][1]
+                    n = math.hypot(dx, dy) or 1.0
+                    vx, vy = dx / n, dy / n                # anda na direção do trecho seguinte
+                else:
+                    vx, vy = -uy, ux                       # chamada reta: anda de lado
+                for k in range(1, int(PERNA_MAX_MM / PASSO_MM) + 1):
+                    for sinal in (1.0, -1.0):
+                        d = sinal * k * PASSO_MM * mm
+                        novos = [(pts[0][0] + vx * d, pts[0][1] + vy * d)]
+                        if len(pts) >= 3:
+                            novos.append((pts[1][0] + vx * d, pts[1][1] + vy * d))
+                            novos += pts[2:]
+                        else:
+                            novos.append(pts[1])
+                        a.pontos = novos
+                        volta = len(novos) >= 3 and (novos[-1][0] - novos[-2][0]) * (pts[-1][0] - pts[-2][0]) <= 0
+                        if (linha_ruim(a) == 0 and textos_ruins(a) <= base_textos and not volta
+                                and math.dist(novos[-2], novos[-1]) > 1e-6):
+                            melhor = novos
+                            break
+                    if melhor:
+                        break
+            a.pontos = melhor or pts
+        if [tuple(q) for q in a.pontos] != original:
+            mudou += 1
+    return mudou

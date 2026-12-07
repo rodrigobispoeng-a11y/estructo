@@ -251,3 +251,39 @@ def test_nome_da_viga_e_cota_sobre_a_linha_nao_viram_chamada():
     msp.add_text("48.5", height=10, dxfattribs={"layer": "COTAS", "insert": (80.0, 3.0)})
     _det, chamadas = _chamadas(doc)
     assert chamadas == []
+
+
+def test_perna_da_chamada_sai_de_cima_de_outro_texto():
+    """DT.2d (Eng. Rodrigo, 07/12/2026 17h13: nenhuma linha de chamada sobre texto): a perna em pé que passava sobre o
+    «14/40» (FUN-BLOCO) anda de lado; a seta que entrava no texto recua."""
+    from estructo.desenho import chamadas_tipicos as ct
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(390.0, -100.0), (183.0, -100.0), (183.0, 0.0), (182.0, -8.0), (183.0, 0.0), (184.0, -8.0)],
+                       dxfattribs={"layer": "170"})
+    msp.add_text("ALTURA", height=10, dxfattribs={"layer": "170", "insert": (400.0, -105.0)})
+    msp.add_text("14/40", height=10, dxfattribs={"layer": "170", "insert": (140.0, -60.0)})     # a perna cruza o fim
+    det, chamadas = _chamadas(doc)
+    assert len(chamadas) == 1
+    mm = det.escala / 1000.0
+    folga = ct.AFASTAMENTO_MM * mm
+    soltos = [ct._retangulo(a.pontos[0], a.texto, a.altura_texto, a.angulo, "esquerda", mm, folga)
+              for a in det.anotacoes if a.tipo == "Texto"]
+    segs = ct._segmentos_da_chamada(chamadas[0], det.escala)
+    assert not any(ct._ret_x_seg(r, *s) for r in soltos for s in segs)
+    assert chamadas[0].pontos[0][0] == pytest.approx(chamadas[0].pontos[1][0])   # a perna segue em pé
+
+
+def test_barra_com_gancho_nao_vira_chamada():
+    """DT.2d: a barra N4 do DET-ANCORAGEM-QUIMICA (linha do ferro, camada 220, com o gancho) ao lado da chamada da
+    barra não é linha de chamada."""
+    doc = _doc()
+    doc.layers.add("220")
+    msp = doc.modelspace()
+    msp.add_line((100.0, 0.0), (180.0, 0.0), dxfattribs={"layer": "220"})
+    msp.add_line((180.0, 0.0), (186.0, 8.0), dxfattribs={"layer": "220"})
+    msp.add_line((186.0, 8.0), (184.0, 1.0), dxfattribs={"layer": "220"})
+    msp.add_line((186.0, 8.0), (189.0, 2.0), dxfattribs={"layer": "220"})
+    msp.add_text("2 N4 Ø 10", height=10, dxfattribs={"layer": "170", "insert": (20.0, -5.0)})
+    _det, chamadas = _chamadas(doc)
+    assert chamadas == []

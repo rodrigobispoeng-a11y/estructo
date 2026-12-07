@@ -588,6 +588,8 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
         por_objeto = niveis_p + niveis_a
         detalhe.niveis = [[n, pt.nome_do_nivel(n)] for n in sorted(set(por_objeto))]
         detalhe.nivel_objetos = por_objeto
+        from estructo.desenho.chamadas_tipicos import afastar
+        afastar(detalhe)                                 # DT.2d: chamada nenhuma sobre texto, texto nenhum sobre linha
     if not no_canto and not (prims or anots):
         return detalhe, rel                              # P.5b: camada sem nada que entre; o relatório conta o resto
     erros = dt.validar_detalhe(detalhe)

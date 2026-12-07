@@ -18,3 +18,8 @@
 - DT.2c (07/12): chamadas nativas com a forma do original: dobras (L a 90° e trechos inclinados mantidos),
   alinhamento das linhas, ligação do patamar (meio da linha k ou texto apoiado na linha) e pontas «Seta aberta» /
   «Sem ponta» (D-1317). Comparação original × regerado dos 73 típicos em det-tipicos/dt2c/.
+
+- DT.2d (07/12/2026, pedido do Eng. Rodrigo às 17h13 Cuiabá): `chamadas_tipicos.afastar` tira setas e linhas de
+  chamada de cima dos textos (ponta recua ou perna anda de lado até 4 mm) e o texto da chamada de cima das linhas e de
+  outros textos (anda no patamar até 20 mm). Colisões na biblioteca: 39 → 2 linha×texto e 5 texto×linha, todas já no
+  original (D-1318). Testes: `tests/test_chamadas_tipicos.py` (16).

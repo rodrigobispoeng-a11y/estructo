@@ -171,9 +171,10 @@ def test_qr_da_localizacao_sobre_o_texto(com_template, tmp_path, monkeypatch):
     assert solidos
     q = bbox.extents(solidos)
     (t,) = [t for t in dxf.modelspace().query("TEXT") if t.dxf.text == "Localização"]
+    te.fontes_substitutas(dxf)                                                   # medido como na emissão
     c = bbox.extents([t], fast=False)
     assert abs(q.size.x - te.LADO_QR_LOCALIZACAO) < 1e-6 and abs(q.size.y - te.LADO_QR_LOCALIZACAO) < 1e-6
-    assert abs(q.center.x - c.center.x) < 0.5          # texto centrado sob o QR (medido com a fonte da emissão)
+    assert abs(q.center.x - c.center.x) < 1e-6          # texto centrado sob o QR
     assert abs(q.extmin.y - (c.extmax.y + te.FOLGA_QR_LOCALIZACAO)) < 1e-6
 
 

@@ -184,9 +184,11 @@ def carimbo(escala: float = 1.0):
     """O carimbo do template (quadros, logotipo, dados do escritório, rótulos e tabela de revisões), sem o nome do
     arquivo do template que fica embaixo dele. None sem o template."""
     dxf = recorte(0.0, TOPO_CARIMBO + 1.0, base=0.0)
-    if dxf is not None:
-        logotipo_em_degrade(dxf)
-        qr_da_localizacao(dxf)
+    if dxf is None:
+        return None
+    logotipo_em_degrade(dxf)
+    caber_nas_linhas(dxf, LARGURA)
+    qr_da_localizacao(dxf)                 # depois do aperto dos textos: «Localização» já na largura final
     return _ajustado(dxf, escala)
 
 

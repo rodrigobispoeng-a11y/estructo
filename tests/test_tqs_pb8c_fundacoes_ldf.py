@@ -63,7 +63,8 @@ def test_bloco_de_uma_estaca_volta_com_o_ang_e_o_ficticio_do_original():
     TQS grava como ANG e como 17º número) e o fictício 0, 19 × 30 (a OBRA-1Q gravava 30 × 19, a caixa girada)."""
     e = _ldf(BLOCO.format(ang="360.000", fict=0, fx="19.0", fy="30.0"))
     b = e.pavimentos[0].blocos[0]
-    assert math.degrees(b.angulo) == pytest.approx(360.0)
+    # PB.8d (D-1255): no Estructo o bloco fica a 0° (o detalhe não gira); o ANG do TQS fica em `dados_tqs`
+    assert math.degrees(b.angulo) == pytest.approx(0.0) and b.dados_tqs["ang"] == pytest.approx(360.0)
     assert b.dados_tqs["ficticio"] == [0, 19.0, 30.0]
     f = _fund(e)
     assert f["angulo"] == pytest.approx(360.0) and f["ficticio_tqs"] == [0, 19.0, 30.0]
@@ -150,7 +151,8 @@ def test_sy_do_triangulo_volta_como_estava():
     SY 60; com o espaçamento mudado no Estructo, o SY volta a ser o lado."""
     e = _triangulo()
     b = e.pavimentos[0].blocos[0]
-    assert b.dados_tqs == {"ficticio": [0, 14.0, 50.0], "sy": 60.0, "lado": pytest.approx(75.0)}
+    assert b.dados_tqs == {"ficticio": [0, 14.0, 50.0], "sy": 60.0, "lado": pytest.approx(75.0), "ang": 0.0,
+                           "numero": 9004}
     f = _fund(e, "B4")
     dados = dict(mt.fundacao("Fundação", f)[9])
     assert dados["pileCapPileXDist"] == pytest.approx(75.0) and dados["pileCapPileYDist"] == pytest.approx(60.0)
@@ -215,5 +217,24 @@ FIM
     op = next(o for o in mt.plano(d)[0] if o[0] == "pilar" and o[2] == "P901")
     assert op[3:5] == (901, "PB1")
     s = e.pavimentos[0].sapatas[0]
-    assert s.dados_tqs == {"ficticio": [0, 14.0, 26.0]}
+    assert s.dados_tqs == {"ficticio": [0, 14.0, 26.0], "numero": 8901}
     assert _fund(e, "SB1")["ficticio_tqs"] == [0, 14.0, 26.0]
+
+
+def test_bloco_de_uma_estaca_a_270_nao_gira_o_detalhe_e_volta_a_270():
+    """PB.8d (D-1255): com o PB.8c o bloco de 1 estaca a ANG 270 entrava no Estructo a 270° e a planta do detalhe girava
+    90° (o P2 R 19/30 a 270°, que na fôrma tem 30 cm em x, aparecia com 19 cm em x). Agora o bloco fica a 0° e o pilar
+    no sistema dele tem a caixa 30 × 19 cm (x × y), como na planta; a ida devolve ANG 270 e a seção do pilar nos eixos
+    do bloco a 270° (19 × 30: o x do bloco a 270° é o −y da planta, onde o pilar mede 19)."""
+    from estructo.modelo.blocos import para_contrato
+    e = _ldf(BLOCO.format(ang="270.000", fict=0, fx="19.0", fy="30.0"))
+    pav = e.pavimentos[0]
+    b = pav.blocos[0]
+    assert math.degrees(b.angulo) == pytest.approx(0.0) and b.dados_tqs["ang"] == pytest.approx(270.0)
+    pol = para_contrato(e, pav.id, b).pilares[0].poligono
+    assert max(x for x, _ in pol) - min(x for x, _ in pol) == pytest.approx(0.30)
+    assert max(y for _, y in pol) - min(y for _, y in pol) == pytest.approx(0.19)
+    f = _fund(e)
+    assert f["angulo"] == pytest.approx(270.0)
+    assert f["pilar"] == [pytest.approx(19.0), pytest.approx(30.0)]
+    assert f["centro"] == [pytest.approx(100.0), pytest.approx(200.0)]

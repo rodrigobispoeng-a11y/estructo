@@ -138,6 +138,27 @@ Ainda difere, sem mudar a geometria: o bloco de 4 pilares amarra no nó do P20 (
 bloco, BASE compensado) e a ordem dos RP na GEOMETRIA; a numeração 89xx das fundações dos pilares P9xx (o TQS numera em
 sequência); os números dos nós.
 
+## PB.8d (07/12/2026): treliçadas, número e nó das fundações (D-1255)
+
+| Caso | Edifício no TQS | Lote | Conferência | Fundações com linha diferente | Treliçadas |
+|---|---|---|---|---|---|
+| Edifício-modelo | EST-PB8D2-MODELO | até o fim | CONFERE | 0 de 11 (números 8000 + pilar) | — |
+| OBRA-1 | EST-PB8D2-OBRA-1 | até o fim | CONFERE | 0 de 27 (números e bloco de 4 pilares iguais) | 14 iguais (antes maciças) |
+| OBRA-2 | EST-PB8D2-OBRA-2 | até o fim | CONFERE | 0 de 48 (P8116 'BB5' igual) | 17 iguais (antes maciças) |
+| OBRA-3 | EST-PB8D4-OBRA-3 | até o fim | CONFERE | 0 de 28 (P8901/P8902 iguais) | 22 iguais (antes maciças) |
+
+- **Treliçadas**: voltam com os VNERV lidos, o enchimento do ENCHTRE.DAT da obra («EPS Unidirecional» H12/40/100 e
+  H16/40/100) e a linha TRELICADA como estava; NERV, TRELICADA e número de VNERV iguais ao original (só o arredondamento
+  da 7ª casa nos VNERV; VNERV a 270° vai a 90°, mesma posição).
+- **Número da fundação**: o lido ou 8000 + o menor pilar; o TQS soma 8000 ao objectNumber (vai o número − 8000).
+- **Bloco de 4 pilares**: os pilares criados na ordem dos RP do original; «P8020 '0003' … RP25 RP26 RP21 RP20», BASE
+  15/20,5 (nó no P25), como o original.
+- **OBRA-3**: com número fixo (renumerable 0) em qualquer fundação e treliçadas na obra, o FXEXTME da 03-COBERTURA
+  parava e a V304 perdia o nó no P103 (bissecção O3-*); renumerable 1 passava do FXEXTME mas parava no FPORTRN. A
+  fundação sob o pilar em que nasce outro (S2 sob o P2, onde nasce o P103) vai sem número; o TQS a numera P8002.
+- **Ângulo do bloco**: com a PB.8c o bloco importado ficava no ANG do TQS e o detalhe do bloco de 1 estaca a 90°/270°
+  girava 90° na prancha; agora fica no ângulo da busca (como antes) e a ida descreve o mesmo bloco no ANG lido.
+
 ## Fila PB.8b (fechada em 07/12/2026, acima)
 
 - OBRA-3: V304 × P103 com a V310 de seção por trecho (o TQS perde o nó no lote); comparação da V902 (trechos sobrepostos).

@@ -139,7 +139,7 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
 # Variantes para isolar a parada do FXEXTME numa planta (lição da PB.7/PB.7b: tirar uma peça por vez). Cada uma grava
 # <pasta>-<sufixo>/{ida.json, original.estr} a partir do ida.json da rodada; montar com --nome EST-PB8-<rótulo>-<sufixo>.
 TIRAR = {
-    "nervuras": "lajes nervuradas/treliçadas vão como maciças da mesma espessura",
+    "nervuras": "lajes nervuradas/treliçadas vão como maciças da mesma espessura; «nervuras=L1+L2» só essas",
     "furos_laje": "lajes sem furos",
     "rebaixos": "lajes sem rebaixo",
     "cargas": "sem as cargas da planta (pontuais, lineares, por área soltas)",
@@ -152,7 +152,7 @@ TIRAR = {
     "dfs": "vigas com DFS 0",
     "repeticoes": "planta com 1 repetição",
     "lajes": "sem nenhuma laje",
-    "vazios": "nervuradas sem os vazios (VNERV)",
+    "vazios": "nervuradas sem os vazios (VNERV); «vazios=L1+L2» só essas",
     "fundacoes": "sem fundações (sapatas, blocos) nem vigas alavanca; «fundacoes=S1,B2» tira só essas",
     "alavancas": "sem vigas alavanca",
     "muros": "sem muros (viga-cortina e empuxo) nem cortinas",
@@ -179,7 +179,10 @@ def variante(pasta: Path, planta: str, tirar: list[str]) -> int:
             return 2
     for p in alvo:
         for lj in p.get("lajes", ()):
-            if "nervuras" in tirar:
+            # PB.8d: «nervuras=L304+L309» e «vazios=L304» só nessas lajes
+            def nesta(chave, lj=lj):
+                return chave in tirar and (chave not in nomes or lj["nome"] in nomes[chave])
+            if nesta("nervuras"):
                 lj.pop("nervura", None)
                 lj["tipo"] = "Maciça"
             if "furos_laje" in tirar:
@@ -188,7 +191,7 @@ def variante(pasta: Path, planta: str, tirar: list[str]) -> int:
                 lj["rebaixo"] = 0.0
             if "cargas_laje" in tirar:
                 lj["cargas"] = {}
-            if "vazios" in tirar and lj.get("nervura"):
+            if nesta("vazios") and lj.get("nervura"):
                 lj["nervura"]["vazios"] = []
         if "vigas" in tirar:
             p["vigas"] = [v for v in p.get("vigas", ()) if v["nome"] not in nomes.get("vigas", ())]

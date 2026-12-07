@@ -918,7 +918,8 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
     Estructo é o vazio de cima) e cada bloco é uma fôrma (VNERV) com as medidas em eixos da laje: `dx` ao longo da
     vigota (comprimento do bloco, a última peça cortada) e `dy` a largura. Os blocos saem em fileiras ao longo da
     vigota, com a sobra dividida nas duas bordas, no vão entre as faces das vigas do contorno; a peça que invade pilar é
-    recortada. Só vigota a 0° ou 90° e contorno retangular nesta fatia: fora disso, sai como maciça, com aviso."""
+    recortada. Só vigota a 0° ou 90°: fora disso, sai como maciça, com aviso. Contorno não retangular (PB.8d): vão
+    os blocos da própria laje; sem eles, maciça com aviso."""
     n = laje.nervura
     f = n.forma
     e, larg = f.intereixo_x, f.vazio_superior_x                               # m
@@ -930,9 +931,10 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         return None
     xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
-    if abs(abs(pg.area(laje.contorno)) - (x1 - x0) * (y1 - y0)) > 1e-4:
-        avisos.append(f"{pav.nome}, {laje.nome}: treliçada de contorno não retangular (só retângulo nesta fatia da "
-                      f"ponte)")
+    retangulo = abs(abs(pg.area(laje.contorno)) - (x1 - x0) * (y1 - y0)) <= 1e-4
+    if not retangulo and not n.vazios:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada de contorno não retangular sem os blocos de enchimento "
+                      f"lançados (distribua os enchimentos na laje)")
         return None
     cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
                 if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
@@ -941,6 +943,20 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
                       f"enchimento conferido no ENCHTRE.DAT do TQS")
         return None
     fab, bloco, _, larg_cm, comp_cm = cat
+    ln = round(_cm(e) - larg_cm, 4)
+    base = {"trelicada": True, "capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": float(ang),
+            "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
+            "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
+            "capiteis": []}
+    if not retangulo:
+        # PB.8d (D-1255): contorno não retangular (trapézio, L, canto chanfrado): vão os blocos da própria laje (os
+        # VNERV lidos do TQS na importação ou os distribuídos no Estructo), um VNERV por bloco pelo centro, com a medida
+        # ao longo da vigota (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
+        comp_f = _cm(f.comprimento) if f.comprimento > 0 else comp_cm
+        larg_f = _cm((f.vazio_inferior_x + f.vazio_superior_x) / 2)
+        base["vazios"] = [{"centro": _xy(v.centro), "dx": round(_cm(v.medida_x) if v.medida_x else comp_f, 4),
+                           "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4)} for v in n.vazios]
+        return base
     # vão livre: o retângulo da laje recuado de meia largura da viga que corre em cada lado
     tol = 1e-3
     recuo = [0.0, 0.0, 0.0, 0.0]                                                  # x0, y0, x1, y1
@@ -967,13 +983,9 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         if len(c) >= 3:
             pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
                             _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
-    ln = round(_cm(e) - larg_cm, 4)
-    vazios = [{"centro": [round(cx, 4), round(cy, 4)], "dx": round(sl, 4), "dy": round(st, 4)}
-              for cx, cy, sl, st in _blocos_trelicada(vao, ang, comp_cm, larg_cm, ln, pilares)]
-    return {"trelicada": True, "capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": float(ang),
-            "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
-            "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
-            "vazios": vazios, "capiteis": []}
+    base["vazios"] = [{"centro": [round(cx, 4), round(cy, 4)], "dx": round(sl, 4), "dy": round(st, 4)}
+                      for cx, cy, sl, st in _blocos_trelicada(vao, ang, comp_cm, larg_cm, ln, pilares)]
+    return base
 
 
 def _blocos_trelicada(vao, ang, comp, larg, ln, pilares) -> list[tuple[float, float, float, float]]:

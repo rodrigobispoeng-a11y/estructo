@@ -610,14 +610,35 @@ def _so_no_estructo(pav, el, campos: dict[str, Any], avisos: list[str]) -> None:
                       "(o TQS usa os critérios gerais das fundações)")
 
 
-def _ident_fundacao(el, nomes: list[str]) -> dict[str, Any]:
+def _recebem_pilar(edificio) -> set[str]:
+    """Ids dos pilares em que nasce outro pilar (o de cima nasce em «pilar ou fundação» na planta onde o de baixo morre,
+    com o centro dentro da seção dele): o P2 da OBRA-3, onde nasce o P103 (D-1253)."""
+    from estructo.modelo.elementos import APOIOS_PILAR
+    saida = set()
+    for pil in edificio.pilares:
+        if pil.nasce_em != APOIOS_PILAR[-1] or not pil.lances:
+            continue
+        cont = solidos.contorno_do_pilar(pil, pil.lances[0])
+        c = (sum(q[0] for q in cont) / len(cont), sum(q[1] for q in cont) / len(cont))
+        for sup in edificio.pilares:
+            if sup is pil or sup.morre_pavimento_id != pil.nasce_pavimento_id or not sup.lances:
+                continue
+            if pg.ponto_no_poligono(c, solidos.contorno_do_pilar(sup, sup.lances[-1])) != pg.FORA:
+                saida.add(sup.id)
+    return saida
+
+
+def _ident_fundacao(el, nomes: list[str], sem_numero: bool = False) -> dict[str, Any]:
     """PB.8d (D-1255): número do «pilar» da fundação no TQS e a ordem dos pilares que nascem nela. O lido do LDF
     (`dados_tqs`: «P8116» da OBRA-2, que não segue a regra) volta como estava; sem ele, a regra dos originais: 8000 +
     o menor número dos pilares que nascem nela (P8020 sob P20/P21/P25/P26, P8901 sob o P901). A ordem dos RP lida
-    volta enquanto os pilares forem os mesmos (o nó da fundação é o do 1º: P25 no bloco de 4 pilares da OBRA-1)."""
+    volta enquanto os pilares forem os mesmos (o nó da fundação é o do 1º: P25 no bloco de 4 pilares da OBRA-1).
+    `sem_numero` (fundação sob um pilar em que nasce outro pilar): o TQS numera. Rodadas EST-PB8D-O3-*: com o número
+    fixo nessa fundação (o S2 sob o P2, onde nasce o P103) e treliçadas na obra, o FXEXTME da 03-COBERTURA parava e a
+    V304 perdia o nó no P103; sem o número só nela, o lote foi até o fim e o TQS deu o mesmo P8002 do original."""
     lido = getattr(el, "dados_tqs", None) or {}
-    numero = lido.get("numero")
-    if numero is None:
+    numero = None if sem_numero else lido.get("numero")
+    if numero is None and not sem_numero:
         nums = [int(m.group(1)) for n in nomes if (m := re.fullmatch(r"P(\d+)", n or ""))]
         numero = 8000 + min(nums) if nums and len(nums) == len(nomes) and min(nums) < 1000 else None
     rp = lido.get("rp")
@@ -631,6 +652,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
     de cima nasce em «pilar ou fundação» (`pacote`). Hipóteses D-1116 e D-1117 a conferir na rodada."""
     saida = []
     fck_fund = edificio.fck_fundacoes
+    recebem = _recebem_pilar(edificio)
     for s in getattr(pav, "sapatas", ()) or ():
         if s.tipo == "Corrida" or not s.pilares:
             avisos.append(f"{pav.nome}, sapata {s.nome}: {s.tipo.lower()} sem pilar não tem fundação equivalente na "
@@ -669,7 +691,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
                       **_ficticio_tqs(s, len(nomes) > 1, _dim_ficticio(edificio, s.pilares, secao)),
-                      **_ident_fundacao(s, nomes)})
+                      **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
     for b in getattr(pav, "blocos", ()) or ():
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
@@ -777,7 +799,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "dfs": _cm(b.desnivel_topo), "fck": b.fck, **({"ficticio": True} if ficticio else {}),
                       **({"excentrico": True} if excentrico else {}), **sy_tqs,
                       **_ficticio_tqs(b, ficticio, _dim_ficticio(edificio, b.pilares, secao)),
-                      **_ident_fundacao(b, nomes)})
+                      **_ident_fundacao(b, nomes, bool(recebem & set(b.pilares)))})
     return saida
 
 

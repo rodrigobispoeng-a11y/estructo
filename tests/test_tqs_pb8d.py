@@ -196,3 +196,51 @@ def test_montagem_grava_o_numero_da_fundacao_sem_renumerar():
     e = _ldf(BLOCO.format(ang="360.000", fict=0, fx="19.0", fy="30.0"))
     m._fundacao(ns(current=ns(globalColumnData=g)), f, mt.fundacao("Fundação", _fund(e)))
     assert (ident.objectNumber, ident.objectTitle, ident.renumerable) == (2, "B2", 0)
+
+
+def test_fundacao_sob_pilar_que_recebe_pilar_vai_sem_numero():
+    """Rodadas EST-PB8D-O3-* (OBRA-3): com o número fixo na sapata S2, sob o P2 onde nasce o P103, e treliçadas na obra,
+    o FXEXTME da 03-COBERTURA parava (a V304 perdia o nó no P103); sem o número só nela, o lote foi até o fim e o TQS deu
+    o mesmo P8002 do original. Aqui: bloco B2 (P8002) sob o P2, que morre no Tipo, onde nasce o P103 «NAS AP2» com o
+    centro dentro do P2: a ida manda o B2 sem número (o TQS numera); o bloco de um pilar sem pilar em cima manda o lido."""
+    from tests.test_tqs_pb8c_fundacoes_ldf import BLOCO, _fund
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    pilar = "P2 R 19.000/30.000 ANG 270.000 BASE 9.500000,15.000000"
+    base = f"""GEOMETRIA
+ 1 100.0, 200.0
+  P2 1 NAS AP8002
+  P8002 'B2' 1 FUNDACAO RP2 SVENTO
+FIM
+DIMENSOES
+  {pilar} HFUN 55.000
+  {BLOCO.format(ang="360.000", fict=0, fx="19.0", fy="30.0")}
+FIM
+"""
+    tipo = f"""GEOMETRIA
+ 1 100.0, 200.0
+  P2 1 MOR
+  P103 1 NAS AP2
+FIM
+DIMENSOES
+  {pilar}
+  P103 R 14.000/30.000 BASE 7.000000,15.000000
+FIM
+"""
+    cob = """GEOMETRIA
+ 1 100.0, 200.0
+  P103 1 MOR
+FIM
+DIMENSOES
+  P103 R 14.000/30.000 BASE 7.000000,15.000000
+FIM
+"""
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(base, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(tipo, 9.80665)),
+               PlantaTQS("Cobertura", "Cobertura", 6.0, 3.0, ler_ldf(cob, 9.80665))]
+    e = edificio_de_ldf("T", plantas, 25.0)[0]
+    assert e.pavimentos[0].blocos[0].dados_tqs["numero"] == 8002
+    assert "numero_tqs" not in _fund(e)
+    p103 = next(p for p in e.pilares if p.nome == "P103")
+    p103.nasce_em = "Vinculado no solo"
+    assert _fund(e)["numero_tqs"] == 8002

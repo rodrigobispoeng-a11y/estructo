@@ -335,14 +335,14 @@ def chamada_no_papel(a, escala: int) -> list:
     term = getattr(a, "terminacao", "Seta cheia") or "Seta cheia"
     inicio = (ax, ay)
     if term in ("Seta cheia", "Seta vazada"):
-        c, w = SETA_CHAMADA_MM * mm, MEIA_LARGURA_SETA_MM * mm
+        c, w = _seta_da_chamada(a, mm)
         base = (ax - ux * c, ay - uy * c)
         prims.append(Primitiva("Polilinha", [(ax, ay), (base[0] - uy * w, base[1] + ux * w),
                                              (base[0] + uy * w, base[1] - ux * w)], fechada=True))
         if c < comp:
             inicio = base
     elif term == "Seta aberta":                         # DT.2c: as duas abas em V, a linha vai até a ponta
-        c, w = SETA_CHAMADA_MM * mm, MEIA_LARGURA_SETA_MM * mm
+        c, w = _seta_da_chamada(a, mm)
         base = (ax - ux * c, ay - uy * c)
         prims.append(Primitiva("Polilinha", [(base[0] - uy * w, base[1] + ux * w), (ax, ay),
                                              (base[0] + uy * w, base[1] - ux * w)]))
@@ -353,6 +353,15 @@ def chamada_no_papel(a, escala: int) -> list:
     else:
         prims.insert(0, Primitiva("Polilinha", [inicio, *pts[1:]]))
     return prims
+
+
+def _seta_da_chamada(a, mm: float) -> tuple[float, float]:
+    """(comprimento, meia largura) da seta da chamada: a padrão ou, com `tamanho_seta` (DT.2c), esse comprimento na
+    mesma proporção."""
+    t = float(getattr(a, "tamanho_seta", 0.0) or 0.0)
+    if t <= 0:
+        return SETA_CHAMADA_MM * mm, MEIA_LARGURA_SETA_MM * mm
+    return t * mm, t * MEIA_LARGURA_SETA_MM / SETA_CHAMADA_MM * mm
 
 
 def _lado_da_chamada(pts) -> float:

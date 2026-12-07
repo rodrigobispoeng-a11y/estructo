@@ -2,6 +2,8 @@
 «substitua por linhas de chamada nativas do estructo»). DXFs sintéticos com as formas da biblioteca do escritório."""
 from __future__ import annotations
 
+import math
+
 import ezdxf
 import pytest
 
@@ -170,3 +172,82 @@ def test_patamar_no_meio_da_primeira_linha():
     ys = [y for _t, (_x, y), _a in linhas]
     dy = ys[0] - (-105.0 * 0.01)
     assert [y - dy for y in ys] == pytest.approx([-1.05, -1.05 - 0.16, -1.05 - 0.32], abs=1e-6)
+
+
+def test_seta_do_tipico_e_solido_preto_como_no_original():
+    """DT.2c (revisão: igual ao original): a seta das chamadas dos típicos tem 1,5 mm e a hachura sólida da camada 152
+    (o selante do piso) sai preta."""
+    from estructo.desenho.dxf_documento import chamada_no_papel
+    doc = _doc()
+    doc.layers.add("152")
+    msp = doc.modelspace()
+    msp.add_line((43.8, -165.2), (138.5, -165.2), dxfattribs={"layer": "COTAS"})
+    msp.add_line((138.5, -165.2), (138.5, -236.8), dxfattribs={"layer": "COTAS"})
+    msp.add_solid([(138.5, -244.2), (137.5, -236.8), (139.5, -236.8)], dxfattribs={"layer": "COTAS"})
+    msp.add_text("REGULARIZAÇÃO", height=10, dxfattribs={"layer": "COTAS", "insert": (41.2, -162.8)})
+    msp.add_solid([(0, -300), (10, -300), (0, -320), (10, -320)], dxfattribs={"layer": "152"})
+    det, chamadas = _chamadas(doc)
+    c = chamadas[0]
+    assert c.tamanho_seta == pytest.approx(1.5)
+    seta = [p for p in chamada_no_papel(c, 50) if p.fechada][0]
+    assert math.dist(seta.pontos[0], ((seta.pontos[1][0] + seta.pontos[2][0]) / 2,
+                                      (seta.pontos[1][1] + seta.pontos[2][1]) / 2)) == pytest.approx(0.075)
+    solidos = [a for a in det.anotacoes if a.tipo == "Hachura" and a.padrao_hachura == "Sólida"]
+    assert solidos and all(a.cor == "#000000" for a in solidos)
+
+
+def test_linhas_paralelas_coladas_viram_solido_preto():
+    """DT.2c: o selante do piso é feito de linhas a 45° coladas na camada da hachura do concreto; vira hachura sólida
+    preta. Linhas paralelas afastadas (uma hachura comum) ficam linhas."""
+    doc = _doc()
+    for nome in ("119",):
+        doc.layers.add(nome)
+    msp = doc.modelspace()
+    for i in range(12):                                   # 12 linhas a 0,6 cm (0,12 mm em 1:50)
+        msp.add_line((100 + 0.6 * i, 0), (100 + 0.6 * i + 5, 5), dxfattribs={"layer": "119"})
+    for i in range(12):                                   # hachura comum: a 20 cm (4 mm)
+        msp.add_line((0 + 20 * i, -50), (5 + 20 * i, -45), dxfattribs={"layer": "119"})
+    det, _ = _chamadas(doc)
+    solidos = [a for a in det.anotacoes if a.tipo == "Hachura" and a.cor == "#000000"]
+    assert len(solidos) == 1
+    assert len([p for p in det.primitivas if p.tipo == "Linha"]) == 12
+
+
+def test_quadrantes_do_marco_nao_viram_um_bloco_so():
+    """DT.2c: dois quadrantes opostos preenchidos com linhas horizontais (marco de nível) ficam dois sólidos, sem
+    pintar os quadrantes vazios (o contorno segue as pontas das linhas, não o casco convexo)."""
+    doc = _doc()
+    doc.layers.add("119")
+    msp = doc.modelspace()
+    for i in range(1, 15):
+        y = 0.6 * i
+        msp.add_line((0, y), (10, y), dxfattribs={"layer": "119"})              # quadrante de cima, à direita
+        msp.add_line((-10, -y), (0, -y), dxfattribs={"layer": "119"})           # quadrante de baixo, à esquerda
+    det, _ = _chamadas(doc)
+    solidos = [a for a in det.anotacoes if a.tipo == "Hachura" and a.cor == "#000000"]
+    assert len(solidos) == 2
+    for a in solidos:
+        xs = [x for x, _y in a.pontos]
+        assert max(xs) - min(xs) == pytest.approx(0.1, abs=1e-6)                 # 10 cm, um quadrante só
+
+
+def test_canto_cheio_no_fim_da_linha_nao_e_seta():
+    """DT.2c: triângulo retângulo cheio no fim de uma linha (canto da parede) não é seta de chamada."""
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_line((100.0, 0.0), (300.0, 0.0), dxfattribs={"layer": "VIGAS"})
+    msp.add_solid([(300.0, 0.0), (300.0, -8.0), (292.0, 0.0)], dxfattribs={"layer": "VIGAS"})
+    msp.add_text("19/50", height=10, dxfattribs={"layer": "170", "insert": (40.0, -5.0)})
+    _det, chamadas = _chamadas(doc)
+    assert chamadas == []
+
+
+def test_nome_da_viga_e_cota_sobre_a_linha_nao_viram_chamada():
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_line((0.0, 0.0), (200.0, 0.0), dxfattribs={"layer": "COTAS"})
+    msp.add_line((0.0, 0.0), (0.0, -60.0), dxfattribs={"layer": "COTAS"})
+    msp.add_line((200.0, 0.0), (200.0, -60.0), dxfattribs={"layer": "COTAS"})
+    msp.add_text("48.5", height=10, dxfattribs={"layer": "COTAS", "insert": (80.0, 3.0)})
+    _det, chamadas = _chamadas(doc)
+    assert chamadas == []

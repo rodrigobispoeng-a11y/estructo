@@ -1055,6 +1055,7 @@ class DesenhoPlanta:
     # "linha:k" = meio da linha k, "sob:k" = texto apoiado no patamar, que passa sob a linha k)
     alinhamento: str = ""
     ligacao: str = ""
+    tamanho_seta: float = 0.0    # mm de papel, Chamada: comprimento da seta (0 = o padrão, 2,5 mm); DT.2c típicos 1,5
     cota_auto: str = ""
     cota_travada: bool = False
     revisao: int = 0
@@ -1913,6 +1914,8 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo in (ESTILO_CHAMADA_FERRO,
                                                                                  ESTILO_CHAMADA_TAG)):
         p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
+    if not (_finito(getattr(d, "tamanho_seta", 0.0)) and 0.0 <= d.tamanho_seta <= 20.0):
+        p.append(Problema(ERRO, f"{base}.tamanho_seta", f"{rotulo}: tamanho da seta fora de 0 a 20 mm."))
     if getattr(d, "alinhamento", "") not in ALINHAMENTOS_CHAMADA:
         p.append(Problema(ERRO, f"{base}.alinhamento", f"{rotulo}: alinhamento desconhecido ({d.alinhamento})."))
     lig = str(getattr(d, "ligacao", "") or "")

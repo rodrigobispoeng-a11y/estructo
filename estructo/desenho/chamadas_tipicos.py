@@ -17,6 +17,7 @@ outras sem seta ficam como desenho. Hipótese D-1316.
 from __future__ import annotations
 
 import math
+import re
 
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -121,6 +122,9 @@ def converter(brutos, mm_papel: float) -> int:
         if caminho is None:
             continue
         ponta, partes, vertices, terminacao = caminho
+        textos_b = [brutos[i][1].texto.strip() for i in blocos[b][0]]
+        if _titulo_ou_cota(textos_b, terminacao):
+            continue                                    # DT.2c: nome de viga/pilar sobre a linha ou cota, não chamada
         if math.dist(ponta, ordem[0]) < CAMINHO_MIN * h:
             continue
         indices, h, xe, xd, yb, yc = blocos[b]
@@ -250,6 +254,8 @@ def _seguir(brutos, abertas, apagar, k0, pts, h, tol):
             if min(math.dist(v, fim) for v in vs) <= tol + 0.1 * h:
                 anterior = caminho[-2]
                 ponta = max(vs, key=lambda v: math.dist(v, anterior))
+                if not _seta_simetrica(vs, ponta, anterior, fim, h):
+                    continue                            # canto cheio de parede ou pilar, não seta (DT.2c)
                 cheia = tipo == "anot" or getattr(obj, "solido", False)
                 return ponta, partes + [k], caminho + [ponta], "Seta cheia" if cheia else "Seta vazada"
         # seta aberta em duas linhas curtas saindo do fim
@@ -277,6 +283,35 @@ def _seguir(brutos, abertas, apagar, k0, pts, h, tol):
         partes.append(k)
         caminho += q[1:]
     return None
+
+
+_NOME_ELEMENTO = re.compile(r"^[VPLB]\d+[A-Z]?$")
+_COTA = re.compile(r"^[\d.,/xX+\-= ]+$")
+
+
+def _titulo_ou_cota(textos, terminacao) -> bool:
+    """DT.2c (prancha FUN-SAPATA2): o nome da viga sobre a linha dela («V506») e o valor da cota sobre a linha de cota
+    («48.5») não são chamadas; a chamada sem ponta precisa de palavra (as dos pisos)."""
+    if len(textos) == 1 and _NOME_ELEMENTO.match(textos[0]):
+        return True
+    return terminacao == "Sem ponta" and all(_COTA.match(t) for t in textos)
+
+
+def _seta_simetrica(vs, ponta, anterior, fim, h) -> bool:
+    """A seta cheia é um triângulo isósceles com a ponta na direção do caminho (DT.2c: na prancha FUN-SAPATA2 os cantos
+    cheios das paredes, triângulos retângulos no fim de linhas de viga, viravam setas de chamadas falsas)."""
+    base = [v for v in vs if v is not ponta and math.dist(v, ponta) > 1e-9]
+    if len(base) < 2:
+        return False
+    b1, b2 = base[0], max(base[1:], key=lambda v: math.dist(v, base[0]))
+    l1, l2 = math.dist(ponta, b1), math.dist(ponta, b2)
+    if abs(l1 - l2) > 0.2 * max(l1, l2):
+        return False
+    meio = ((b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2)
+    ax, ay = ponta[0] - meio[0], ponta[1] - meio[1]
+    cx, cy = ponta[0] - anterior[0], ponta[1] - anterior[1]
+    na, nc = math.hypot(ax, ay), math.hypot(cx, cy)
+    return na > 0 and nc > 0 and (ax * cx + ay * cy) / (na * nc) >= math.cos(math.radians(15))
 
 
 def _abas_em_v(abas, anterior, ponta):

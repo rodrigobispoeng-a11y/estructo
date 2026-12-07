@@ -352,8 +352,8 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
             continue
         e.dxf.layer = novo
         e.dxf.color = 256
-        if e.dxf.hasattr("true_color"):
-            e.dxf.discard("true_color")
+        if e.dxf.hasattr("true_color") and e.dxftype() not in ("HATCH", "SOLID"):
+            e.dxf.discard("true_color")                 # DT.2c: a hachura com cor própria (sólido preto) fica
         if e.dxf.hasattr("lineweight"):
             e.dxf.lineweight = -1                           # pela camada
         tipo_linha = origem.layers.get(novo).dxf.linetype.upper()
@@ -734,6 +734,9 @@ class _FundoReportLab(BackendInterface):
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
         self._pena = self.penas_camadas.get(camada)
+        # DT.2c: a hachura com cor própria (o sólido preto dos típicos) fica na cor dela, com a espessura da pena
+        self._cor_entidade = (properties.color[:7] if self._pena is not None and entity.dxftype() in ("HATCH", "SOLID")
+                              and entity.dxf.hasattr("true_color") else None)
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
             entity, self.camada_ferro) or (
@@ -763,7 +766,7 @@ class _FundoReportLab(BackendInterface):
     def _caneta(self, properties) -> None:
         from reportlab.lib.colors import HexColor
         if self._pena is not None:                          # DT.1: a pena da camada da fôrma
-            cor = HexColor(self._pena[0])
+            cor = HexColor(getattr(self, "_cor_entidade", None) or self._pena[0])
             self.c.setStrokeColor(cor)
             self.c.setFillColor(cor)
             self.c.setLineWidth(self._pena[1] * self.k)

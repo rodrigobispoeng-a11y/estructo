@@ -222,3 +222,9 @@ def organizar(detalhes, categorias) -> tuple[list, list]:
     posicao = {c: k for k, c in enumerate(ordem)}
     detalhes = sorted(detalhes, key=lambda d: (posicao[d.categoria], _chave_natural(d.nome)))
     return detalhes, ordem
+
+
+# DT.2c (07/12/2026, revisão do Eng. Rodrigo: «igual ao original»): critérios das chamadas e hachuras dos típicos
+SETA_CHAMADA_TIPICOS_MM = 1.5            # seta das chamadas dos típicos, como nos DXFs do escritório (mm de papel)
+# hachuras sólidas plotadas pretas no original (o selante do piso): 75 %, 100 % e «SÓLIDO»
+NIVEIS_SOLIDO_PRETO = frozenset({152, 153, 155})

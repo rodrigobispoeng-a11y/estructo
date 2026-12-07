@@ -334,7 +334,7 @@ class AnotacoesNucleo:
             lo, hi = (m, hi) if dentro(p) else (lo, m)
         return (centro[0] + (alvo[0] - centro[0]) * hi, centro[1] + (alvo[1] - centro[1]) * hi)
 
-    def _ponta_chamada(self, raiz, itens, caminho, ponta, origem, terminacao, cor):
+    def _ponta_chamada(self, raiz, itens, caminho, ponta, origem, terminacao, cor, tamanho=0.0):
         """Símbolo na ponta da chamada (seta cheia, seta vazada, círculo ou ponto); devolve onde a linha termina."""
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731
         comp = math.dist(ponta, origem)
@@ -346,6 +346,8 @@ class AnotacoesNucleo:
         fim = ponta
         if terminacao in ("Seta cheia", "Seta vazada"):
             c, w = mm(CHAMADA_MM["seta_comprimento"]), mm(CHAMADA_MM["seta_largura"]) / 2
+            if tamanho > 0:                               # DT.2c: seta própria (típicos), na mesma proporção
+                c, w = mm(tamanho), mm(tamanho * CHAMADA_MM["seta_largura"] / CHAMADA_MM["seta_comprimento"]) / 2
             base = (px - ux * c, py - uy * c)
             alvo = cheio if terminacao == "Seta cheia" else caminho
             alvo.moveTo(px, py)
@@ -355,6 +357,8 @@ class AnotacoesNucleo:
             fim = base if c < comp else ponta
         elif terminacao == "Seta aberta":                 # DT.2c: as duas abas em V; a linha chega à ponta
             c, w = mm(CHAMADA_MM["seta_comprimento"]), mm(CHAMADA_MM["seta_largura"]) / 2
+            if tamanho > 0:                               # DT.2c: seta própria (típicos), na mesma proporção
+                c, w = mm(tamanho), mm(tamanho * CHAMADA_MM["seta_largura"] / CHAMADA_MM["seta_comprimento"]) / 2
             base = (px - ux * c, py - uy * c)
             caminho.moveTo(base[0] - uy * w, base[1] + ux * w)
             caminho.lineTo(px, py)
@@ -629,13 +633,15 @@ class AnotacoesNucleo:
                     itens.append(figura)
                     inicio_linha = self._borda_da_forma(dentro, (bx, by), (ax, ay))
                 if d.tipo == "Chamada" and dobras:
-                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), dobras[0], d.terminacao, cor)
+                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), dobras[0], d.terminacao, cor,
+                                                    getattr(d, "tamanho_seta", 0.0))
                     caminho.moveTo(*inicio_linha)
                     for q in reversed(dobras):
                         caminho.lineTo(*q)
                     caminho.lineTo(*fim_linha)
                 else:
-                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), inicio_linha, d.terminacao, cor)
+                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), inicio_linha, d.terminacao, cor,
+                                                    getattr(d, "tamanho_seta", 0.0) if d.tipo == "Chamada" else 0.0)
                     caminho.moveTo(*inicio_linha)
                     caminho.lineTo(*fim_linha)
         raiz.setPath(caminho)

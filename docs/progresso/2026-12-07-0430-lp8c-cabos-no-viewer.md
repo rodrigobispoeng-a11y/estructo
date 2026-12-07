@@ -17,6 +17,9 @@ O que mudou:
 - Diálogo «Gerar viewer»: a opção diz «Armaduras dos detalhes gerados e cabos das lajes protendidas».
 - Testes: `tests/test_viewer_cabos_laje_07_12.py` (contagens, ponta de 0,90 m, placa por instância × vista 3D,
   resumo da ficha em retas 3-4-5).
+- Tubos do viewer (barras e cabos) contínuos: um anel por vértice na bissetriz das dobras e referencial sem giro
+  (transporte paralelo), 8 lados; antes cada trecho era um cilindro solto e as dobras pareciam quebras (pedido do
+  Eng. Rodrigo, 07/12). Capturas com o perfil gravado a cada 10 cm, como o «Gerar todos».
 
 Capturas: `docs/capturas/lp8c-viewer-cabos.png`, `lp8c-viewer-ancoragem.png`, `lp8c-viewer-ficha.png` (edifício-exemplo
 com 4 + 4 cabos de 2 cordoalhas na L1).

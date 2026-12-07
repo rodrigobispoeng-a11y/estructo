@@ -227,10 +227,18 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         qtd = int(f["qtd"]) * max(1, int(f["mult"]))
         phi = float(f["phi"])
         aco_f = aco if phi in fe.BITOLAS[aco] else "50A"      # ø6,3 e maiores só no CA-50 (NBR 7480)
+        sobe = 0
         if f["codigo"] == 0:
             tipo = "arranque" if arranque else "longitudinal"
             c = round(f["reto"] + f["dobra_ini"] + f["dobra_fim"])
             medidas, esp = (), None
+            # EO.5a (Eng. Rodrigo, 07/12/2026, OBRA-3 P1): o TQS desenha o N5 φ10 C=295 do lance contínuo Superior →
+            # Cobertura (325) com o pé 30 cm acima do Superior e o fim no topo; partindo do nível, sobrava um vão de
+            # 30 cm sob a Cobertura. O pé fica onde o TQS o desenha (y do ferro × escala dos níveis do desenho)
+            y0, y1 = y_do_piso.get(j - 1) if j else None, y_do_piso.get(j) if j else None
+            if not arranque and y0 is not None and y1 is not None and y1 - y0 > 1e-6:
+                sobe = round((y - y0) * (la.cota_topo - la.cota_base) * 100.0 / (y1 - y0))
+                sobe = sobe if 1 <= sobe < c else 0
         else:
             pts = f.get("poligono") or []
             if len(pts) not in (2, 4) or arranque:
@@ -248,7 +256,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
             esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
-                                  "qtds": []})
+                                  "qtds": [], "sobe": sobe})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):
             avisos.append(f"N{n}: representações diferentes no TQS ({g['tipo']} C={g['c']} e {tipo} C={c}); "
                           "fica a primeira")
@@ -287,9 +295,13 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         aqui = [(g["c"], n) for n, g in grupos.items() if g["tipo"] == "longitudinal" and g["lances"] == [nivel]]
         if len(aqui) > 1:
             morrem |= {n for _c, n in sorted(aqui)[:-1]}
+    # o pé acima do nível vai como o grupo da emenda alternada (FR.2b, D-1160: medidas_cm = (quanto sobe,)), que o
+    # detalhe e a colocação já desenham assim, cotado à esquerda
     posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), g.get("fisicas", sum(g["qtds"])),
                                      list(g["lances"]),
-                                     g["medidas"], g["esp"], list(g["qtds"]), morre=n in morrem)
+                                     (g["sobe"],) if g.get("sobe") and len(g["lances"]) == 1 else g["medidas"],
+                                     g["esp"], list(g["qtds"]), morre=n in morrem,
+                                     alternada=bool(g.get("sobe")) and len(g["lances"]) == 1)
                      for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo
     # nesses lances, numeradas depois das do TQS

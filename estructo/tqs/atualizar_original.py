@@ -320,7 +320,7 @@ def _furo_txt(f: dict) -> str:
     return f"{med} a {_n(f['topo'])} do topo em ({_n(f['centro'][0])}; {_n(f['centro'][1])})"
 
 
-def _cargas_trecho_iguais(a, b) -> bool:
+def _cargas_trecho_iguais(a, b, apoios=()) -> bool:
     """As cargas em trecho como função ao longo da viga, por caso (`_por_pedacos`): iguais se, em cada pedaço entre as
     pontas das duas listas, os valores diferem até o arredondamento do LDF. PB.8 (OBRA-2 e OBRA-3): o LDF grava cada
     carga com 2 casas (0,666 → 0.67, D-1110) e, onde duas se sobrepõem (V902: G 0,0225 em trechos sobrepostos → 0.02 +
@@ -334,6 +334,10 @@ def _cargas_trecho_iguais(a, b) -> bool:
             if p1 - p0 <= TOL_CM:
                 continue
             m = (p0 + p1) / 2
+            if any(s0 - TOL_CM <= m <= s1 + TOL_CM for s0, s1 in apoios):
+                # PB.8b (OBRA-3 V902): sobre o pilar o TQS não tem carga (corta a linear na face, rodada PB.5) e,
+                # onde o valor muda no pilar, os pedaços dos dois lados não se juntam: o vão não se compara
+                continue
             va = sum(x[1] for x in xa if x[2] - 1e-6 <= m <= x[3] + 1e-6)
             vb = sum(x[1] for x in xb if x[2] - 1e-6 <= m <= x[3] + 1e-6)
             if abs(va - vb) > tol:
@@ -514,6 +518,23 @@ class _Plano:
         for t in novos:
             self._criar_pilar(t)
 
+    def _campos(self, onde: str, ident, b: dict, t: dict, a: dict, campos) -> None:
+        """Campos simples do elemento na fusão de três vias (valor ausente = None/False; números com a 2ª casa do LDF)."""
+        def igual(x, y):
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)) and not isinstance(x, bool):
+                return abs(x - y) <= TOL_CARGA_LDF + 1e-9
+            return (x or None) == (y or None)
+
+        def txt(v):
+            return "sim" if v is True else "não" if v in (None, False) else _n(v)
+        for campo, rotulo, aplicar in campos:
+            acao = _decide(b.get(campo), t.get(campo), a.get(campo), igual)
+            if acao == "conflito":
+                self._conflito(onde, rotulo, txt(a.get(campo)), txt(t.get(campo)))
+            elif acao == "tqs":
+                aplicar(self._depois(ident), t.get(campo))
+                self._muda(onde, rotulo, txt(a.get(campo)), txt(t.get(campo)))
+
     def _pilar(self, b: dict, t: dict, a: dict) -> None:
         tipo, _pav, _obj = self._objeto(a["id"])
         if tipo != "Pilar":
@@ -537,6 +558,13 @@ class _Plano:
             elif acao == "tqs":
                 aplicar(self._depois(a["id"]), bool(t.get(campo)))
                 self._muda(a["nome"], rotulo, antes, depois)
+        # PB.8b (D-1252): pilar de compatibilização («COMPAT») e rebaixo do topo («DFT», cm)
+        self._campos(a["nome"], a["id"], {**b, "compat": b.get("trabalho") == "Compatibilização"},
+                     {**t, "compat": t.get("trabalho") == "Compatibilização"},
+                     {**a, "compat": a.get("trabalho") == "Compatibilização"}, (
+                         ("compat", "pilar de compatibilização",
+                          lambda o, v: setattr(o, "trabalho", "Compatibilização" if v else "Compressão")),
+                         ("dft", "rebaixo do topo (cm)", lambda o, v: setattr(o, "desnivel_topo", (v or 0.0) / CM))))
         lb, lt, la = ({ci._chave(lc["planta"]): lc for lc in p["lances"]} for p in (b, t, a))
         alvo = None             # (planta, centro em cm) que o lance tem de ter depois da mudança
         for kp in sorted(lb.keys() & lt.keys() & la.keys()):
@@ -698,6 +726,12 @@ class _Plano:
                 self._depois(a["id"]).simula_cortina = bool(t.get("cortina"))
                 self._muda(onde, "simula cortina", "sim" if a.get("cortina") else "não",
                            "sim" if t.get("cortina") else "não")
+            # PB.8b (D-1252): divisores da inércia («TOR»/«FLE») e «de compatibilização» («COMPAT»)
+            self._campos(onde, a["id"], b, t, a, (
+                ("divisor_torcao", "divisor da inércia à torção", lambda o, v: setattr(o, "divisor_torcao", v)),
+                ("divisor_flexao", "divisor da inércia à flexão", lambda o, v: setattr(o, "divisor_flexao", v)),
+                ("compat", "viga de compatibilização",
+                 lambda o, v: setattr(o, "detalhar", "Como viga de compatibilização" if v else "Sim"))))
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
             self._viga_pb5(onde, a["id"], b, t, a, pt["nome"], pb["nome"], pa["nome"])
@@ -805,8 +839,8 @@ class _Plano:
                                 self.casos_lidos)
         # PB.8 (obra real importada do TQS e mandada de volta): o original já tem a carga em pedaços separados pelo
         # pilar, como o TQS a guarda; junta-se igual nos três lados, senão a mesma carga dá 3 pedaços × 1
-        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos, False,
-                            _apoios_na_viga(b, self.base.get("pilares", ()), planta_b or planta))
+        apoios_b = _apoios_na_viga(b, self.base.get("pilares", ()), planta_b or planta)
+        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos, False, apoios_b)
         ca = _cargas_trecho(_sem_escada(a), self.casos_lidos, False,
                             _apoios_na_viga(a, self.atual.get("pilares", ()), planta_a or planta))
         ct = _descontar(_cargas_trecho(t, self.casos_lidos, inv, _apoios_na_viga(t, self.tqs.get("pilares", ()), planta)),
@@ -818,7 +852,7 @@ class _Plano:
                 self.linhas.append(("Fica", f"{onde}: cargas em trecho não vieram na viga do TQS; ficam as do "
                                             "Estructo (confira as cargas lineares da planta no TQS)"))
             return
-        acao = _decide(cb, ct, ca, _cargas_trecho_iguais)
+        acao = _decide(cb, ct, ca, lambda x, y: _cargas_trecho_iguais(x, y, apoios_b))
         if acao == "conflito":
             self._conflito(onde, "cargas em trecho", f"{len(ca)}", f"{len(ct)}")
         elif acao == "tqs":

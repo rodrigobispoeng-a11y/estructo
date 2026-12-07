@@ -146,6 +146,10 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       # PB.7 (D-1175): «Simula cortina» e em contato com o solo, como o TQS (BeamDetailing)
                       **({"cortina": True} if getattr(v, "simula_cortina", False) else {}),
                       **({"solo": True} if getattr(v, "ambiente", "") == "Solo" else {}),
+                      # PB.8b (D-1252): divisores da inércia (BeamInertia) e «de compatibilização» (BeamDetailing)
+                      **({"divisor_torcao": v.divisor_torcao} if v.divisor_torcao else {}),
+                      **({"divisor_flexao": v.divisor_flexao} if v.divisor_flexao else {}),
+                      **({"compat": True} if v.detalhar == "Como viga de compatibilização" else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
                       **({"trechos": trechos} if trechos else {}),
@@ -492,6 +496,65 @@ def _pilares_no_local(edificio, ids, origem, angulo: float, avisos: list[str] | 
     return [p.nome for p in pils], caixa, secao
 
 
+def _angulo_simetrico(b):
+    """PB.8b (D-1251): o bloco `b` descrito num ângulo múltiplo de 90° com a mesma geometria em planta, quando o arranjo
+    é simétrico: girar as estacas e o contorno locais de δ = θ − ângulo em torno do centro das estacas c devolve os
+    mesmos conjuntos. Com origem' = origem + R(ângulo)·c − R(θ)·c, cada ponto local l vai ao mesmo ponto da planta
+    (R(θ)·R(−δ) = R(ângulo)). Devolve a cópia (estacas e contorno locais inalterados) ou None."""
+    import dataclasses
+    if not b.estacas or abs(math.sin(2 * b.angulo)) < 1e-9:
+        return None
+    n = len(b.estacas)
+    c = (sum(e.x for e in b.estacas) / n, sum(e.y for e in b.estacas) / n)
+
+    def girar(q, d):
+        x, y = q[0] - c[0], q[1] - c[1]
+        return (c[0] + x * math.cos(d) - y * math.sin(d), c[1] + x * math.sin(d) + y * math.cos(d))
+
+    def mesmo(a, g, tol=1e-3):
+        return len(a) == len(g) and all(any(math.dist(p, q) <= tol for q in g) for p in a)
+
+    pts = [(e.x, e.y) for e in b.estacas]
+    for k in range(4):
+        theta = k * math.pi / 2
+        d = b.angulo - theta                      # local' = R(−δ)·(l − c) + c, δ = θ − ângulo
+        if not (mesmo([girar(p, d) for p in pts], pts) and mesmo([girar(p, d) for p in b.contorno], b.contorno)):
+            continue
+        ca, sa, ct, st = math.cos(b.angulo), math.sin(b.angulo), math.cos(theta), math.sin(theta)
+        origem = (b.origem[0] + ca * c[0] - sa * c[1] - (ct * c[0] - st * c[1]),
+                  b.origem[1] + sa * c[0] + ca * c[1] - (st * c[0] + ct * c[1]))
+        return dataclasses.replace(b, angulo=theta, origem=origem)
+    return None
+
+
+def _pela_caixa(edificio, ids, angulo: float) -> bool:
+    """PB.8b (rodada EST-PB8B-OBRA-1N, B18): um só pilar, nem circular nem retangular alinhado com o elemento, vai
+    pela caixa no «pilar» da fundação (`_pilares_no_local`). O LDF do original guarda esse caso como pilar fictício
+    («FUNDACAO 1 1 40.0 30.0», a caixa do L do P18 no sistema do bloco); sem o fictício o FXEXTME parou na fundação."""
+    por_id = {p.id: p for p in edificio.pilares}
+    pils = [por_id[i] for i in ids if i in por_id and por_id[i].lances]
+    if len(pils) != 1:
+        return False
+    pil, lc = pils[0], pils[0].lances[0]
+    simples = not lc.poligono and not pil.inclinado
+    if simples and pil.forma == "Circular":
+        return False
+    return not (simples and pil.forma == "Retangular" and abs(math.sin(2 * (pil.angulo - angulo))) < 1e-9)
+
+
+def _face(estacas, contorno) -> float:
+    """Menor distância do eixo de uma estaca às faces do contorno do bloco (sistema local). PB.8b (rodada
+    EST-PB8B-OBRA-1N, B18 triangular): pela caixa envolvente saía 38,92 cm, e o original tem DisF 35 (a distância às
+    faces inclinadas do bloco triangular); o TQS refaz o contorno pela DisF. No contorno retangular as duas coincidem."""
+    lados = list(zip(contorno, contorno[1:] + contorno[:1]))
+
+    def dist(px, py, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy or 1.0)))
+        return math.hypot(px - a[0] - t * dx, py - a[1] - t * dy)
+    return min(dist(e.x, e.y, a, b) for e in estacas for a, b in lados)
+
+
 def _poligonal_girado(edificio, ids, angulo: float) -> str:
     """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): nome do pilar poligonal que nasce num elemento girado fora de múltiplo
     de 90°. O «pilar» da fundação vai pela caixa no sistema do elemento (D-1116) e não coincide com o polígono do
@@ -562,6 +625,12 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
             continue
         torto = _poligonal_girado(edificio, b.pilares, b.angulo)
+        if torto and (alt := _angulo_simetrico(b)) is not None:
+            # PB.8b (OBRA-1 B18, LDF do original: 3 estacas, bloco a 270°, pilar fictício 40 × 30): o mesmo bloco, de
+            # arranjo simétrico, descrito num ângulo múltiplo de 90°; a caixa do pilar em L fica alinhada (D-1251)
+            avisos.append(f"{pav.nome}, bloco {b.nome}: girado {math.degrees(b.angulo):g}° sob o pilar poligonal "
+                          f"{torto}; vai como o mesmo bloco a {math.degrees(alt.angulo):g}° (arranjo simétrico; D-1251)")
+            b, torto = alt, ""
         if torto:
             avisos.append(f"{pav.nome}, bloco {b.nome}: pilar poligonal {torto} com o bloco girado "
                           f"{math.degrees(b.angulo):g}°; o pilar fictício pela caixa derruba a extração de fôrmas do "
@@ -611,7 +680,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
                           f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
                           "confira as posições (D-1117)")
-        face = min(min(e.x - bx0, bx1 - e.x, e.y - by0, by1 - e.y) for e in ests)
+        face = _face(ests, list(b.contorno))
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "
                           "inclinação de estaca)")
@@ -629,6 +698,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             f"fck C{b.fck:g}" if b.fck else "fck": b.fck if b.fck and b.fck != fck_fund else None,
             "fyk": b.fyk, "cobrimento": b.cobrimento, "altura de solo": b.altura_solo,
             "armadura do editor": b.armadura_editor}, avisos)
+        ficticio = len(nomes) > 1 or _pela_caixa(edificio, b.pilares, b.angulo)
         if len(nomes) > 1:
             avisos.append(f"{pav.nome}, bloco {b.nome}: vários pilares vão com um pilar fictício na envoltória de "
                           f"{', '.join(nomes)}; confira no TQS (D-1116)")
@@ -638,7 +708,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "altura": _cm(b.altura), "estacas": len(ests), "diametro": _cm(d),
                       "embutimento": _cm(b.embutimento), "espacamento": [_cm(sx), _cm(sy)], "face": _cm(face),
                       "formato": formato, "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
-                      "dfs": _cm(b.desnivel_topo), "fck": b.fck})
+                      "dfs": _cm(b.desnivel_topo), "fck": b.fck, **({"ficticio": True} if ficticio else {})})
     return saida
 
 
@@ -1012,7 +1082,57 @@ def _retangulo(contorno, tol: float = 1e-4):
     return centro, comp[0], comp[1], ang
 
 
-def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+DESLOC_MAX_EIXO_APOIO = 0.05      # m: até aqui o pilar que nasce em pilar vai ao eixo do de baixo (D-1253)
+
+
+def _no_eixo_do_apoio(edificio, pilar):
+    """PB.8b (OBRA-3, P103 sobre o P2, D-1253): pilar que nasce em pilar acima da fundação, com o centro fora do eixo
+    maior do pilar de apoio (o retangular que morre na planta do nascimento e contém o centro). No TQS V26 o P103 3 cm
+    fora do eixo do P2 fez o lote perder o nó da V304 nele (com a V310 de 40 cm ou menos na mesma planta); no eixo,
+    o lote foi até o fim (rodada O3-E4). Devolve ((dx, dy) em cm, nome do apoio) para levar o centro ao eixo, se o
+    deslocamento fica entre 1 mm e DESLOC_MAX_EIXO_APOIO; senão None. Só a ida muda: o Estructo fica com a posição."""
+    from estructo.geometria import poligonos as pg_
+    from estructo.modelo.elementos import APOIOS_PILAR
+    if pilar.nasce_em != APOIOS_PILAR[-1] or not pilar.lances or pilar.inclinado:
+        return None
+    if pilar.forma != "Retangular" or pilar.lances[0].poligono:
+        return None
+    cantos = solidos.retangulo_pilar(pilar.x, pilar.y, pilar.lances[0].b, pilar.lances[0].h, pilar.angulo,
+                                     pilar.insercao)
+    c = (sum(q[0] for q in cantos) / 4, sum(q[1] for q in cantos) / 4)
+    for sup in edificio.pilares:
+        if sup is pilar or sup.morre_pavimento_id != pilar.nasce_pavimento_id or not sup.lances:
+            continue
+        if sup.forma != "Retangular" or sup.lances[-1].poligono:
+            continue
+        lc = sup.lances[-1]
+        contorno = solidos.contorno_do_pilar(sup, lc)
+        if pg_.ponto_no_poligono(c, contorno) == "fora":
+            continue
+        sc = pg_.centroide(contorno)
+        # eixo maior: o lado h corre na direção local v = (−sen a, cos a); o b, na u = (cos a, sen a)
+        a = sup.angulo
+        d = (-math.sin(a), math.cos(a)) if lc.h >= lc.b else (math.cos(a), math.sin(a))
+        t = (c[0] - sc[0]) * d[0] + (c[1] - sc[1]) * d[1]
+        alvo = (sc[0] + t * d[0], sc[1] + t * d[1])
+        dist = math.dist(c, alvo)
+        if 1e-3 < dist <= DESLOC_MAX_EIXO_APOIO + 1e-9:
+            return (_cm(alvo[0] - c[0]), _cm(alvo[1] - c[1])), sup.nome
+        return None
+    return None
+
+
+def _rebaixo_proprio(edificio, pilar) -> bool:
+    """PB.8b (D-1252): o `desnivel_topo` do pilar tem um rebaixo próprio («DFT» do TQS) quando não é só o topo pelas
+    vigas e lajes da planta em que ele morre (T.10h, que o TQS já faz sozinho): só então vai como `topRecess`."""
+    if abs(pilar.desnivel_topo) <= 1e-9:
+        return False
+    from estructo.tqs.importar_ldf import topo_pelas_vigas_e_lajes
+    auto = topo_pelas_vigas_e_lajes(edificio, pilar)
+    return auto is None or abs(auto - pilar.desnivel_topo) > 1e-4
+
+
+def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> dict[str, Any]:
     from estructo.modelo.pilar_inclinado import eh_inclinado
     inclinado = eh_inclinado(pilar)
     lances = []
@@ -1054,6 +1174,15 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
                            "centro": _xy(pg.centroide(contorno))})
     if pilar.inclinado and not inclinado:
         avisos.append(f"{pilar.nome}: marcado como inclinado sem deslocamento do topo; vai vertical")
+    desloc = _no_eixo_do_apoio(edificio, pilar) if edificio is not None and not inclinado else None
+    if desloc is not None:
+        (ddx, ddy), apoio = desloc
+        for lc in lances:
+            lc["centro"] = [round(lc["centro"][0] + ddx, 4), round(lc["centro"][1] + ddy, 4)]
+            if lc.get("poligono"):
+                lc["poligono"] = [[round(x + ddx, 4), round(y + ddy, 4)] for x, y in lc["poligono"]]
+        avisos.append(f"{pilar.nome}: nasce no {apoio} fora do eixo dele; vai como pilar com o centro no eixo do "
+                      f"{apoio} ({math.hypot(ddx, ddy):.1f} cm; no Estructo fica onde está) (D-1253)")
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
             "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,
@@ -1063,6 +1192,8 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
             **({"cortina": True} if getattr(pilar, "simula_cortina", False) else {}),
             **({"solo": True} if getattr(pilar, "ambiente", "") == "Solo" else {}),
             **({"detalhar": False} if not pilar.detalhar else {}),
+            # PB.8b (D-1252): rebaixo do topo (`ColumnDetailing.topRecess`, «DFT» no LDF), cm, positivo para baixo
+            **({"dft": _cm(pilar.desnivel_topo)} if edificio is not None and _rebaixo_proprio(edificio, pilar) else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
 
@@ -1117,7 +1248,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
-    pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    pilares = [_pilar(p, nomes, avisos, edificio) for p in edificio.pilares]
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)

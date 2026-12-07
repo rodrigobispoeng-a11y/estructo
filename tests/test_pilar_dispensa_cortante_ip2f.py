@@ -37,3 +37,14 @@ def test_como_o_tqs_nao_dispensa_com_tracao_ou_cortante_alta():
                                  dispensa_pela_cortante=True).dispensa_minimo
     assert not cortante_modelo_i(vsd=80.0, n_sd=15.0, m_sd=10.0, bw=0.30, h=0.14, d=0.10, fck=30.0,
                                  dispensa_pela_cortante=True).dispensa_minimo
+
+
+def test_residuo_de_torcao_abaixo_de_5_por_cento_de_trd2_nao_pede_estribo_minimo():
+    """Oráculo: TRd2 = 0,50·αv2·fcd·Ae·he·sen 2θ (17.5.1.5), θ = 45°; com TSd = 0,01 kN·m ≪ 5 % de TRd2 a torção
+    fica de fora (como as vigas, D-1229) e o estribo sai só pela 18.4.3 (φ5 com φℓ 10: 12·10 = 120 mm, 18.4.3)."""
+    from estructo.pilares.transversal import SolicitacaoTransversal, estribo_do_lance
+    sol = SolicitacaoTransversal("ELU1", n=15.0, vx=7.0, vy=1.0, t=0.01, mx_max=1.0, my_max=10.0)
+    kw = dict(b=0.30, h=0.14, phi_l=10.0, cobrimento=0.025, fck=30.0, bitolas_t=(5.0,))
+    e = estribo_do_lance([sol], dispensa_pela_cortante=True, **kw)
+    assert e.s == pytest.approx(120.0) and e.combinacoes[0].torcao is None
+    assert estribo_do_lance([sol], **kw).s < 120.0

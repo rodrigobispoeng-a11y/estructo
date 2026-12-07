@@ -317,6 +317,11 @@ class EstriboLance:
         return f"φ{self.phi_t:g} c/{self.s / 10:g}".replace(".", ",")
 
 
+# IP.2f (D-1374): com a dispensa como o TQS, TSd abaixo desta fração de TRd2 não entra (resíduo da torção de
+# compatibilidade com a rigidez à torção dos pilares dividida, 14.6.6.2 e 17.5.1.2; mesmo limite das vigas, D-1229)
+TORCAO_RESIDUAL_TRD2 = 0.05
+
+
 def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento, fck, gama_c, fywk, gama_s,
                  gama_f_max, ramos, dispensa_pela_cortante=False) -> TransversalCombinacao:
     kw = {"fck": fck, "gama_c": gama_c, "fywk": fywk, "gama_s": gama_s, "gama_f_max": gama_f_max,
@@ -328,6 +333,8 @@ def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento,
     if sol.t > 0.0:
         c1 = cobrimento + (phi_t + phi_l / 2.0) / 1000.0
         tor = torcao_modelo_i(tsd=sol.t, b=b, h=h, c1=c1, fck=fck, gama_c=gama_c, fywk=fywk, gama_s=gama_s)
+        if dispensa_pela_cortante and tor.tsd < TORCAO_RESIDUAL_TRD2 * tor.trd2:
+            tor = None              # IP.2f (D-1374): resíduo de torção desprezado, como nas vigas (D-1229) e no TQS
     t_rel = tor.tsd / tor.trd2 if tor else 0.0
 
     def por_ramo(c: Cortante) -> float:

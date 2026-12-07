@@ -482,6 +482,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                       for n in fu.get("pilares", ())}
     for pil in dados["pilares"]:
         num, tit = numero_e_titulo(pil["nome"], "P")
+        if pil.get("titulo") and num:
+            tit = pil["titulo"]          # PB.8c: o título próprio do TQS ('PB1' do P901) volta com o número
         trechos = trechos_do_pilar(pil, ordem)
         nasce_em = pil.get("nasce_em", "")
         # PB.2d (rodada 05/12/2026): pilar «nascendo em fundação» na planta mais baixa sem fundação embaixo derruba a

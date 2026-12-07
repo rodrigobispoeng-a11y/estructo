@@ -132,7 +132,9 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                     nasce_em=el.APOIOS_PILAR[0],
                     nasce_pavimento_id=_id_do_pavimento(e, pt0),
                     morre_pavimento_id=_id_do_pavimento(e, plantas[iu]),     # D-590: onde o último lance chega
-                    altura_fundacao=p0.altura_fundacao)
+                    altura_fundacao=p0.altura_fundacao,
+                    # PB.8c (OBRA-3 P901 'PB1', OBRA-2 P905 'PB5'): o título próprio do TQS, o da primeira planta que o tem
+                    titulo_tqs=next((p.titulo for _, _, p in ocorr if p.titulo and p.titulo != nome), ""))
         # PB.5b (rodada PB.5b, 06/12/2026, EST-PB5-INC): o pilar inclinado do TQS tem «INCLINADO» na linha de
         # dimensões e uma seção por planta no ponto dela (1000 → 1010 cm de Fundação a Cobertura). No Estructo (D-576):
         # x; y = a base, no nível em que nasce, e topo_dx/dy até o da última planta; os lances se derivam

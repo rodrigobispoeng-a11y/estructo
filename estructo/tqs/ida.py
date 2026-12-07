@@ -1222,6 +1222,7 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> di
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
             "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,
+            **({"titulo": pilar.titulo_tqs} if getattr(pilar, "titulo_tqs", "") else {}),
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
             **({"ficticio": True} if getattr(pilar, "ficticio", False) else {}),
             # PB.7b (D-1176): «Simula cortina» e em contato com o solo (`ColumnDetailing.isCurtain`, exposição)

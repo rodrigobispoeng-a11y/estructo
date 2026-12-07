@@ -408,6 +408,9 @@ class Pilar:
     # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
     # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
     desenho_tqs: dict[str, Any] = field(default_factory=dict)
+    # PB.8c (ponte TQS sem perda): título próprio do pilar no TQS ('PB1' do P901), lido do LDF e devolvido na ida;
+    # "" = o nome
+    titulo_tqs: str = ""
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício

@@ -179,3 +179,41 @@ def test_fundacao_vai_em_contato_com_o_solo():
     m._fundacao(ns(current=ns(globalColumnData=g)), f, mt.fundacao("Fundação", _fund(e)))
     assert dc.columnExposure == 1
     assert (fd.ficticiousColumn, fd.ficticiousColumnXDim, fd.ficticiousColumnYDim) == (0, 19.0, 30.0)
+
+
+def test_titulo_proprio_do_pilar_volta_ao_tqs():
+    """OBRA-3 «P901 'PB1' 24 NAS AP8901»: a ida perdia o título. A importação guarda 'PB1' e a montagem cria o pilar
+    901 com o título 'PB1'."""
+    e = _ldf(BLOCO.format(ang="360.000", fict=0, fx="19.0", fy="30.0"))
+    p2 = next(p for p in e.pilares if p.nome == "P2")
+    assert p2.titulo_tqs == ""
+    base = """GEOMETRIA
+ 1 100.0, 200.0
+  P901 'PB1' 1 NAS AP8901
+  P8901 'SB1' 1 FUNDACAO RP901 SVENTO
+FIM
+DIMENSOES
+  P901 R 14.000/26.000 ANG 270.000 BASE 7.000000,13.000000 HFUN 40.000
+  P8901 R 24.000/36.000 ANG 270.000 BASE 12.000000,18.000000 EMCONTSOL FUNDACAO 0 0 14.0 26.0 1 80.00 80.00 24.00 36.00 0.00 0.00 40.00 30.00 30.00 270.000 0.960 0.224
+FIM
+"""
+    topo = """GEOMETRIA
+ 1 100.0, 200.0
+  P901 'PB1' 1 MOR
+FIM
+DIMENSOES
+  P901 R 14.000/26.000 ANG 270.000 BASE 7.000000,13.000000
+FIM
+"""
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(base, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(topo, 9.80665))]
+    e = edificio_de_ldf("T", plantas, 25.0)[0]
+    p = next(p for p in e.pilares if p.nome == "P901")
+    assert p.titulo_tqs == "PB1"
+    d = ida.pacote(e)
+    assert next(x for x in d["pilares"] if x["nome"] == "P901")["titulo"] == "PB1"
+    op = next(o for o in mt.plano(d)[0] if o[0] == "pilar" and o[2] == "P901")
+    assert op[3:5] == (901, "PB1")
+    s = e.pavimentos[0].sapatas[0]
+    assert s.dados_tqs == {"ficticio": [0, 14.0, 26.0]}
+    assert _fund(e, "SB1")["ficticio_tqs"] == [0, 14.0, 26.0]

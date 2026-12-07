@@ -181,9 +181,9 @@ def test_importar_rpus_no_pavimento(tmp_path):
         dict(direcao=2, eixo=[(100.0, 200.0), (100.0, 500.0)], largura=150.0, ponteiro=pos[0] - 4),
         dict(direcao=1, eixo=[(0, 0), (100, 0)], largura=80.0, ponteiro=pos[1] - 4, apagada=True),
     ]))
-    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], cabos_laje=[], protendido=False)
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], rtes=[], cabos_laje=[], protendido=False)
     avisos = importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
-    assert len(pav.rpus) == 1 and "1 RPU(s) do TQS" in avisos[0]
+    assert len(pav.rpus) == 1 and "1 RPU(s) e 0 RTE(s) do TQS" in avisos[0]
     r = pav.rpus[0]
     assert r.nome == "RPU 1" and r.direcao == "Secundária" and r.alinhamento == "Central"
     assert r.pontos == [(1.0, 2.0), (1.0, 5.0)] and r.largura == pytest.approx(1.5)
@@ -202,6 +202,37 @@ def test_importar_rpus_ilegivel_avisa_e_segue(tmp_path):
 
     (tmp_path / "RPU-0006.DAT").write_bytes(b"\0" * 2000)
     (tmp_path / "FOR0006.RPP").write_bytes(b"\0" * 7)
-    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], cabos_laje=[], protendido=False)
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], rtes=[], cabos_laje=[], protendido=False)
     avisos = importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
     assert pav.rpus == [] and "não lidas" in avisos[0]
+
+
+def test_importar_rtes_com_a_divisao_de_esforcos(tmp_path):
+    """VI.10d2c (Eng. Rodrigo, 07/12: as RTE definem a parcela dos esforços de cada RPU): a fração gravada por RPU para
+    cada polígono vira a divisão em %; RTE apagada (marca 1) e RTE só com RPU apagada não entram."""
+    from types import SimpleNamespace
+
+    from estructo.modelo.protensao_lajes import consistencia
+    from estructo.tqs.importar_rpus import importar_rpus
+
+    dat, pos = _dat([(1, dict(npts=3)), (2, dict(npts=3)), (3, dict(npts=3))])
+    (tmp_path / "RPU-0006.DAT").write_bytes(dat)
+    quadrado = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 1000.0), (0.0, 1000.0)]
+    (tmp_path / "FOR0006.RPP").write_bytes(_rpp([
+        dict(direcao=1, eixo=[(100.0, 200.0), (900.0, 200.0)], largura=150.0, ponteiro=pos[0] - 4,
+             regioes=[0.6, 1.0, 0.0]),
+        dict(direcao=1, eixo=[(100.0, 600.0), (900.0, 600.0)], largura=150.0, ponteiro=pos[1] - 4,
+             regioes=[0.4, 0.0, 0.0]),
+        dict(direcao=1, eixo=[(100.0, 800.0), (900.0, 800.0)], largura=150.0, ponteiro=pos[2] - 4, apagada=True,
+             regioes=[0.0, 0.0, 1.0]),
+    ], poligonos=[(quadrado + [quadrado[0]], 2, 0), (quadrado, 2, 1), (quadrado, 2, 0)]))
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], rtes=[], cabos_laje=[], lajes=[], protendido=False)
+    avisos = importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
+    assert [r.nome for r in pav.rpus] == ["RPU 1", "RPU 2"]
+    assert len(pav.rtes) == 1
+    t = pav.rtes[0]
+    assert t.nome == "RTE 1" and len(t.contorno) == 4 and t.contorno[2] == (10.0, 10.0) and t.angulo_projecao == 0.0
+    assert t.divisao == {pav.rpus[0].id: pytest.approx(60.0), pav.rpus[1].id: pytest.approx(40.0)}
+    assert any("RTE 3 do TQS sem RPU viva" in a for a in avisos)
+    assert "2 RPU(s) e 1 RTE(s)" in avisos[-1]
+    assert not [p for p in consistencia(pav) if p[0] == "erro" and "RTE" in p[2]]

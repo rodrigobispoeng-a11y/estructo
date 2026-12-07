@@ -2,8 +2,9 @@
 
 Fonte: os binários da planta, lidos por `estructo.tqs.rpu_dat` (índice ``FOR<nnnn>.RPP`` + ``RPU-<nnnn>.DAT``). Só
 entram campos conferidos com as listagens de perdas (ver ``docs/inventario/TQS-RPU-DAT.md``) e as hipóteses de D-1261,
-marcadas abaixo. As RTE e os cabos em planta não vêm do TQS: os cabos saem de «Gerar todos» do editor depois do
-processamento global, com o número da RPU, como no EAGLPRO.
+marcadas abaixo. As RTE vêm dos polígonos do índice, com a divisão de esforços gravada em cada RPU (pedido do Eng.
+Rodrigo de 07/12/2026: elas definem a parcela dos esforços que cada RPU absorve). Os cabos em planta não vêm do TQS:
+saem de «Gerar todos» do editor depois do processamento global, com o número da RPU, como no EAGLPRO.
 
 Unidades: o TQS grava cm; o modelo usa m (o perfil da RPU fica em cm, como o editor guarda).
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme
+from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos
 from estructo.tqs.rpu_dat import V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento
 
 CM = 0.01
@@ -56,9 +57,45 @@ def rpu_do_tqs(entrada: EntradaRPP, reg: RegistroRPU) -> RegiaoProtensaoUniforme
     )
 
 
+def rtes_do_tqs(indice, rpus_por_numero: dict[int, RegiaoProtensaoUniforme]
+                ) -> tuple[list[RegiaoTransferenciaEsforcos], list[str]]:
+    """As RTE do índice: contorno do polígono (m) e divisão {id da RPU: %} pelo valor que cada RPU viva grava para o
+    polígono (fração; 1,0 = 100 %).
+
+    Conferido na OBRA-4 (TIPO_01, 4 RTE): cada polígono contém por inteiro o eixo da RPU que grava 1,0 para ele e
+    nenhuma outra. HIPÓTESES (D-1261): marca 1 do polígono = RTE apagada (na OBRA-4 só aparece em plantas cujas RPUs
+    da RTE estão todas apagadas); ângulo de projeção 0 (não achado nos campos do polígono). RTE sem RPU viva na
+    divisão não entra, com aviso; divisão que não soma 100 % entra como está (a consistência do editor acusa)."""
+    rtes, avisos = [], []
+    for k, pol in enumerate(indice.poligonos):
+        nome = f"RTE {k + 1}"
+        if pol.marca:
+            continue
+        divisao = {}
+        for e in indice.rpus:
+            frac = e.nas_regioes[k] if k < len(e.nas_regioes) else 0.0
+            rpu = rpus_por_numero.get(e.numero)
+            if frac and rpu is not None:
+                divisao[rpu.id] = round(100.0 * frac, 6)
+        if not divisao:
+            avisos.append(f"{nome} do TQS sem RPU viva na divisão de esforços: não importada")
+            continue
+        contorno = []
+        for x, y in pol.pontos:          # o TQS pode fechar o polígono repetindo o 1.º ponto (RTE 2 do TIPO_01)
+            q = (round(x * CM, 4), round(y * CM, 4))
+            if not contorno or q != contorno[-1]:
+                contorno.append(q)
+        if len(contorno) > 1 and contorno[-1] == contorno[0]:
+            contorno.pop()
+        rtes.append(RegiaoTransferenciaEsforcos(
+            nome=nome, contorno=contorno,
+            angulo_projecao=0.0, divisao=divisao, descricao="importada do TQS (EAGLPRO)"))
+    return rtes, avisos
+
+
 def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
     """Na importação pela pasta do TQS: as RPUs vivas de cada planta (`pastas`: id do pavimento → pasta da planta)
-    entram em `pavimento.rpus` (o pavimento não é marcado protendido: ver abaixo). Os cabos em planta NÃO vêm: como no TQS,
+    entram em `pavimento.rpus` e as RTE em `pavimento.rtes` (o pavimento não é marcado protendido: ver abaixo). Os cabos em planta NÃO vêm: como no TQS,
     saem de «Gerar todos» do editor depois do processamento global (as alturas deles dependem da elevação). Planta sem
     RPU: nada.
     Arquivos ilegíveis: a planta fica sem RPUs, com aviso; as outras seguem."""
@@ -78,13 +115,18 @@ def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
             continue
         entradas = {e.numero: e for e in indice.rpus}
         novas = []
+        por_numero = {}
         for reg in vivas:
             rpu = rpu_do_tqs(entradas[reg.numero], reg)
             pav.rpus.append(rpu)
             novas.append(rpu)
+            por_numero[reg.numero] = rpu
+        rtes, avisos_rte = rtes_do_tqs(indice, por_numero)
+        pav.rtes.extend(rtes)
+        avisos += [f"{pav.nome}: {a}" for a in avisos_rte]
         if novas:
             # o pavimento NÃO é marcado protendido aqui: a marca troca o fck das vigas e lajes da planta
             # (`Edificio.fck_protendidos`); quem decide é o engenheiro (a consistência do editor avisa)
-            avisos.append(f"{pav.nome}: {len(novas)} RPU(s) do TQS trazidas para o editor de lajes protendidas "
-                          f"({dats[0].name}; RTE não importadas; cabos pelo «Gerar todos» do editor)")
+            avisos.append(f"{pav.nome}: {len(novas)} RPU(s) e {len(rtes)} RTE(s) do TQS trazidas para o editor de lajes "
+                          f"protendidas ({dats[0].name}; cabos pelo «Gerar todos» do editor)")
     return avisos

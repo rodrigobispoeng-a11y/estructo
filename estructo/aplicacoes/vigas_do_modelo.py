@@ -2,8 +2,10 @@
 
 Cada planta com vigas é processada pela grelha dela (`vigas.processamento.processar_pavimento`: grelha → esforços →
 V.5 → V.6) e cada viga dimensionada vira um documento «armadura_viga» (`viga_desenho.documento`), no pavimento dela.
-A viga que não fecha (sem apoio, esforço recusado, arranjo que não cabe) não tem detalhe e vira aviso com o nome dela.
-Sem armadura fictícia: o detalhe só existe com a armação calculada (ordem do Eng. Rodrigo, 17/11/2026).
+A viga que o dimensionamento recusa (esforço recusado, arranjo que não cabe, bielas, armadura acima da máxima) sai com
+a geometria só, sem armadura, e a tarja «IMPOSSÍVEL DIMENSIONAR» (`impossivel_dimensionar`, Eng. Rodrigo, 07/12/2026);
+antes ficava sem detalhe, só com o aviso. Sem armadura fictícia: o detalhe armado só existe com a armação calculada
+(ordem do Eng. Rodrigo, 17/11/2026).
 """
 from __future__ import annotations
 
@@ -43,12 +45,14 @@ def _portico_das_vigas(projeto, edificio, avisos: list):
         return None
 
 
-def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True):
+def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True, recusadas: list | None = None):
     """[(pavimento, [(viga do modelo ou None, viga processada, desenhar(nome) -> documento)])], avisos: as vigas
     dimensionadas de cada planta, em ordem natural. `grelhas`: {id do pavimento: ProcessamentoGrelha} do
     processamento global, com as vigas já dimensionadas; a planta que falta é processada aqui e guardada nele.
     `pavimentos` (ids): só essas plantas (o «Refazer pelo cálculo» de um detalhe, revisão do editor de 27/11/2026);
-    `servico=False` não calcula as flechas, que o detalhe não usa (o ELS fica para o processamento global)."""
+    `servico=False` não calcula as flechas, que o detalhe não usa (o ELS fica para o processamento global).
+    `recusadas`: recebe (pavimento, viga do modelo, motivo) das vigas que o dimensionamento recusou (07/12/2026)."""
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.vigas import processamento as pr
     plantas, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
@@ -84,8 +88,14 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                     feitas += _do_tqs_sem_esforcos(projeto, edificio, pav, [v_tqs], vp.erro, gabarito, avisos)
                     continue
                 avisos.append(f"{pav.nome} {vp.nome}: não dimensionada ({vp.erro})")
+                _recusar(recusadas, pav, vp, imp.recusa_viga(vp))
                 continue
             viga = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)), None)
+            motivo = None if getattr(viga, "armadura_tqs", None) else imp.recusa_viga(vp)
+            if motivo is not None and recusadas is not None:
+                # ELU que não fecha (bielas, armadura acima da máxima, furo): a geometria com a tarja, sem armadura
+                _recusar(recusadas, pav, vp, motivo)
+                continue
             if getattr(vp, "protensao", None) is not None:     # viga protendida: passiva + cabos (W.6, 23/11/2026)
                 if protensao is None:
                     protensao = criterios_protensao(projeto, edificio)
@@ -96,6 +106,14 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
             avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
         plantas.append((pav, feitas))
     return plantas, avisos
+
+
+def _recusar(recusadas, pav, vp, motivo) -> None:
+    if recusadas is None or motivo is None:
+        return
+    viga = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)), None)
+    if viga is not None:
+        recusadas.append((pav, viga, motivo))
 
 
 def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos) -> list:
@@ -153,9 +171,14 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     deixou de ter o mesmo desenho da primeira sai no detalhe próprio, sem tarja, avisada."""
     from estructo.aplicacoes import detalhar as dtl
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.desenho.tarja_igualado import tarjar
-    plantas, avisos = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico)
+    recusadas: list = []
+    plantas, avisos = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico, recusadas)
     docs = []
+    impossiveis: dict = {}                          # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026), por pavimento
+    for pav, viga, motivo in recusadas:
+        impossiveis.setdefault(pav.id, []).append(imp.de_viga(viga, motivo, pav.id, edificio=edificio))
     for pav, feitas in plantas:
         proprios = {}
         for viga, vp, desenhar in feitas:
@@ -163,7 +186,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             doc.pavimento_id = pav.id
             proprios[id(vp)] = doc
         if not any(viga is not None and viga.igualado for viga, _vp, _d in feitas):
-            docs += [proprios[id(vp)] for _v, vp, _d in feitas]
+            docs += sorted([proprios[id(vp)] for _v, vp, _d in feitas] + impossiveis.get(pav.id, []),
+                           key=lambda d: chave_natural(d.nome))
             continue
         apoios = _nomes_de_apoio(edificio)
         por_id = {viga.id: (vp, proprios[id(vp)]) for viga, vp, _d in feitas if viga is not None}
@@ -192,5 +216,5 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             for vp, _d in membros[1:]:
                 tarjar(proprios[id(vp)], nome)
                 feitos.append(proprios[id(vp)])
-        docs += sorted(feitos, key=lambda d: chave_natural(d.nome))
+        docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome))
     return docs, avisos

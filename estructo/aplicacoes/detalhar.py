@@ -195,6 +195,7 @@ def _sapatas(projeto, edificio, proc=None):
     from estructo.aplicacoes import alavanca_desenho as avd
     from estructo.aplicacoes import conferencia_armadura as ca
     from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import sapata_desenho as sd
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.desenho.tarja_igualado import tarjar
@@ -219,11 +220,17 @@ def _sapatas(projeto, edificio, proc=None):
                 continue
             doc.pavimento_id = pav.id
             docs.append(doc)
-        feitos, av = dados_das_sapatas(edificio, pav, em_alavanca, proc)
+        recusadas: list = []
+        feitos, av = dados_das_sapatas(edificio, pav, em_alavanca, proc, recusadas)
         avisos += av
-        docs_l, av = documentos_corridas_l(edificio, pav, proc)
+        docs_l, av = documentos_corridas_l(edificio, pav, proc, recusadas)
         docs += docs_l
         avisos += av
+        for s, motivo in recusadas:          # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026): a planta com a tarja
+            try:
+                docs.append(imp.de_sapata(edificio, pav.id, s, motivo))
+            except (ValueError, KeyError, IndexError) as erro:
+                avisos.append(f"{s.nome}: {erro}")
         chaves = {s.id: assinatura_sapata(d) for s, d in feitos}
         grupos: dict[str, list] = {}
         for s, d in feitos:
@@ -276,9 +283,10 @@ def _corrida_calculada(edificio, pav, s, proc):
     return item
 
 
-def documentos_corridas_l(edificio, pav, proc=None) -> tuple[list, list[str]]:
+def documentos_corridas_l(edificio, pav, proc=None, recusadas: list | None = None) -> tuple[list, list[str]]:
     """Corridas contínuas em L (Eng. Rodrigo, 27/11/2026): um documento cada (`corrida_l_desenho`), com o cálculo
-    do processamento (ou feito aqui, com os critérios padrão); a que não fecha fica de fora, avisada."""
+    do processamento (ou feito aqui, com os critérios padrão); a que não fecha fica de fora, avisada, e entra em
+    `recusadas` ((sapata, motivo), detalhe «IMPOSSÍVEL DIMENSIONAR», 07/12/2026)."""
     from estructo.aplicacoes import corrida_l_desenho as cl
     from estructo.fundacoes.sapatas import calculo as sk
     from estructo.modelo.blocos import cobrimento_do_bloco
@@ -289,6 +297,8 @@ def documentos_corridas_l(edificio, pav, proc=None) -> tuple[list, list[str]]:
         item = _corrida_calculada(edificio, pav, s, proc)
         if item.resultado is None or item.erro:
             avisos.append(f"{s.nome}: detalhe não gerado ({item.erro or 'sem cálculo'})")
+            if item.erro and recusadas is not None:
+                recusadas.append((s, item.erro))
             continue
         try:
             doc = cl.documento(s.nome, item.resultado, [tuple(q) for q in s.eixo_parede], float(s.largura_parede),
@@ -303,16 +313,18 @@ def documentos_corridas_l(edificio, pav, proc=None) -> tuple[list, list[str]]:
     return docs, avisos
 
 
-def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos):
+def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos, recusadas=None):
     """Corrida sob parede (27/11/2026): o detalhe da sapata com o cálculo por metro (`sapata.dados_da_corrida`). Sem
     processamento, calcula com os critérios padrão do projeto vazio; sem cálculo que feche, fica de fora, avisada."""
     from estructo.aplicacoes import sapata as sp
     from estructo.fundacoes.sapatas import processamento as ps
+    if getattr(s, "eixo_parede", None):        # a em L tem o detalhe próprio (`documentos_corridas_l`)
+        return
     item = _corrida_calculada(edificio, pav, s, proc)
     if item.resultado is None or item.erro:
         avisos.append(f"{s.nome}: detalhe não gerado ({item.erro or 'sem cálculo'})")
-        return
-    if getattr(s, "eixo_parede", None):        # a em L tem o detalhe próprio (`documentos_corridas_l`)
+        if item.erro and recusadas is not None:
+            recusadas.append((s, item.erro))
         return
     ys = [y for _x, y in s.contorno]
     from estructo.modelo.blocos import cobrimento_do_bloco
@@ -329,19 +341,28 @@ def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos):
     feitos.append((s, d))
 
 
-def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, list[str]]:
+def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None, recusadas: list | None = None) -> tuple[list, list[str]]:
     """[(sapata, SapataDados)] do pavimento (as das alavancas ficam de fora) e os avisos. Com o processamento (fatia
     de sapatas), a envoltória do motor do SapataCalc (malhas, faixas e estribos); a sapata que o processamento não
-    armou sai com a de partida, avisada."""
+    armou sai com a de partida, avisada. Com `recusadas`, a sapata que o processamento calculou e recusou (ERRO na
+    Central, `impossivel_dimensionar.recusa_sapata`) não entra em `feitos` e vai para lá como (sapata, motivo), para o
+    detalhe «IMPOSSÍVEL DIMENSIONAR» (07/12/2026)."""
     from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import sapata as sp
     feitos, avisos = [], []
     for s in getattr(pav, "sapatas", []) or []:
         if s.id in em_alavanca:
             continue
         if s.tipo == "Corrida":
-            _dados_da_corrida(edificio, pav, s, proc, feitos, avisos)
+            _dados_da_corrida(edificio, pav, s, proc, feitos, avisos, recusadas)
             continue
+        if recusadas is not None and proc is not None and not getattr(s, "armadura_tqs", None):
+            motivo = imp.recusa_sapata(proc.sapatas.get(s.id))
+            if motivo is not None:
+                avisos.append(f"{s.nome}: impossível dimensionar ({motivo})")
+                recusadas.append((s, motivo))
+                continue
         try:
             armadura = proc.armadura(s.id) if proc is not None else None
             if proc is not None and armadura is None:
@@ -473,8 +494,10 @@ def _cabos_lajes(projeto, edificio, grelhas=None, pavimentos=None):
 def _muros(projeto, edificio, calculados=None):
     """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
     (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
-    de 16/11), um documento por trecho. O muro cujo cálculo dá erro não tem detalhe e vira aviso com o nome dele."""
+    de 16/11), um documento por trecho. O muro cujo cálculo dá erro ou não atende (ERRO na Central) sai só com a seção
+    e a tarja «IMPOSSÍVEL DIMENSIONAR» (07/12/2026), com o aviso."""
     from estructo.aplicacoes import do_modelo as dmo
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import muro_desenho as md
     from estructo.fundacoes.muros.central import calcular_muro
     docs, avisos = [], []
@@ -484,6 +507,14 @@ def _muros(projeto, edificio, calculados=None):
             res = calculados.get(m.id)
             if res is None:
                 res = calculados[m.id] = calcular_muro(projeto, edificio, m)
+            motivo = imp.recusa_muro(m, res)
+            if motivo is not None:          # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026): a seção com a tarja
+                avisos.append(f"{m.nome}: impossível dimensionar ({motivo})")
+                try:
+                    docs += imp.de_muro(m, motivo, pav.id)
+                except (ValueError, KeyError, IndexError) as erro:
+                    avisos.append(f"{m.nome}: {erro}")
+                continue
             try:
                 dados = dmo.dados_do_muro(m, res, edificio, pav.id)
                 feitos = md.documentos(dados)
@@ -615,8 +646,13 @@ def _guardar(ctx, campo: str) -> dict:
 
 # --- comparação e comando ----------------------------------------------------------------------------------------------
 def chave(doc) -> tuple:
+    """(tipo do documento, tipo da aplicação, pavimento, nome). O detalhe «IMPOSSÍVEL DIMENSIONAR» (07/12/2026) conta
+    como o do elemento (`aplicacao["elemento"]`): substitui o detalhe armado dele e é substituído quando ele dimensiona."""
     a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
-    return (doc.tipo, a.get("tipo", ""), doc.pavimento_id, doc.nome)
+    tipo = a.get("tipo", "")
+    if tipo == "impossivel_dimensionar":
+        tipo = a.get("elemento", tipo)
+    return (doc.tipo, tipo, doc.pavimento_id, doc.nome)
 
 
 def _sem_ids(v):
@@ -756,6 +792,11 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             if not getattr(d, "tqs_editor", None) and _dividido(k, criaveis):
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
+            elif d.verificacao == vf.GERADA and _trocado_com_impossivel(k, d, criaveis):
+                # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026): o pilar dividido em trechos («P1 Lances 1 - 6») que passa a
+                # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
+                res.divididos.append(d.nome)
+                apagados += _entradas_apagar(edificio, d)
             else:
                 res.sem_elemento.append(d.nome)
     res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados),
@@ -803,6 +844,18 @@ def _dividido(k, docs) -> bool:
         return False
     agora = {n for d in docs if chave(d)[:3] == k[:3] for n in d.nome.split("=")}
     return set(nomes) <= agora
+
+
+def _trocado_com_impossivel(k, doc, docs) -> bool:
+    """O detalhe `doc` (chave `k`, sem correspondente agora) é do mesmo elemento (o nome antes do primeiro espaço, no
+    mesmo tipo de documento e lugar) de um detalhe novo, e um dos dois é o «IMPOSSÍVEL DIMENSIONAR»."""
+    from estructo.aplicacoes.impossivel_dimensionar import eh_impossivel
+    base = k[3].split(" ")[0]
+    for d in docs:
+        kd = chave(d)
+        if (kd[0], kd[2]) == (k[0], k[2]) and kd[3].split(" ")[0] == base and (eh_impossivel(d) or eh_impossivel(doc)):
+            return True
+    return False
 
 
 def _entradas_apagar(edificio, doc) -> list:

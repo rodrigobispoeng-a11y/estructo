@@ -75,6 +75,24 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
         if len(v) == 4:
             for a, b in ((v[0], v[2]), (v[1], v[3])):
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
+    # EO.4 (Eng. Rodrigo, 07/12/2026, folhas 027/028 da entrega real: «falta os X nos vazios»): o painel fechado por
+    # vigas e sem laje leva o X de canto a canto, como na tela da planta (`planta.vazios`) e no TQS
+    # (de face a face: as diagonais do vão livre, o painel menos as vigas e os pilares, como a 027)
+    if pav is not None:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+        figs = pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum")
+        cheios = unary_union([Polygon(c).buffer(0) for f in figs if f.tipo in ("Viga", "Pilar", "Bordo")
+                              for c in f.contornos if len(c) >= 3])
+        for contorno in pl.vazios(figs):
+            livre = Polygon(contorno).buffer(0).difference(cheios)
+            partes = [g for g in getattr(livre, "geoms", [livre]) if g.geom_type == "Polygon" and g.area > 0]
+            if not partes:
+                continue
+            g = max(partes, key=lambda g: g.area).simplify(1e-4)
+            cantos = [tuple(map(float, q)) for q in list(g.exterior.coords)[:-1]]
+            for a, b in pl.diagonais_do_vazio(cantos):
+                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [a, b])))
     # L.10n5 (D-504): a borda livre da laje (lado sem viga nenhuma) é linha de forma, como no TQS
     from estructo.lajes.painel import _sobre
     livres = []

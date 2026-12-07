@@ -267,3 +267,24 @@ def test_nome_do_enchimento_importado_soma_as_lajes():
     propria = FormaNervura("H12/30/100", "EPS", "unidirecional", 0.12, 0.30, 0.30, 1.0)
     assert td.nome_do_enchimento(propria) == "EPS Unidirecional H12/30/100"
     assert td.nome_do_enchimento(None) == "Enchimento"
+
+
+def test_x_de_face_a_face_no_vazio_sem_laje():
+    """027/028 da entrega real (Eng. Rodrigo, 07/12/2026: «falta os X nos vazios»): o painel fechado por vigas e sem
+    laje leva o X nas plantas de lajes, de canto a canto das faces (fora das vigas e dos pilares), como na fôrma do TQS.
+    Oráculo: vazio de eixos 8..10 × 0..3 com vigas de 20 cm, faces em 8,1..9,9 × 0,1..2,9."""
+    import math
+    proj, ed, tipo = _trelicada_e_macica()
+    for nome, pts in (("V6", [(8.0, 0.0), (10.0, 0.0)]), ("V7", [(8.0, 3.0), (10.0, 3.0)]),
+                      ("V8", [(10.0, 0.0), (10.0, 3.0)])):
+        tipo.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    docs, _avisos = ld.documentos(proj, ed)
+    for doc in (docs[0], docs[2]):              # planta positiva (montagem) e negativa
+        x = [o.primitiva.pontos for o in doc.objetos
+             if o.primitiva is not None and o.primitiva.tipo == "Linha"
+             and all(8.05 <= p[0] <= 9.95 and 0.05 <= p[1] <= 2.95 for p in o.primitiva.pontos)
+             and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) > 1.0
+             and abs(o.primitiva.pontos[0][1] - o.primitiva.pontos[1][1]) > 1.0]
+        assert len(x) == 2, doc.nome
+        for a, b in x:
+            assert math.dist(a, b) == pytest.approx(math.hypot(1.8, 2.8), abs=0.05)

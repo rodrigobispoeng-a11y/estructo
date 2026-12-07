@@ -266,9 +266,7 @@ def bitola_do_arranque(pilares, ids) -> float | None:
     maior = None
     for pid in ids:
         pp = (getattr(pilares, "pilares", None) or {}).get(pid)
-        # IP.1 (Regiane, 07/12/2026): o lance recusado guarda a exceção (`DimensaoInsuficiente`, seção abaixo da 13.2.3)
-        # no lugar do resultado, sem `escolha`: conta como não dimensionado
-        lances = [la for la in (pp.lances if pp is not None else []) if getattr(la.resultado, "escolha", None) is not None]
+        lances = [la for la in (pp.lances if pp is not None else []) if la.resultado is not None]
         if not lances:
             return None
         # o lance recusado guarda a exceção no resultado (DimensaoInsuficiente, obra WELINGTON da emissão real,

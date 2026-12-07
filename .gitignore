@@ -4,6 +4,8 @@ __pycache__/
 logs/
 baselines/
 privado/
+# DT.1: biblioteca padrão de detalhes típicos do escritório (material do escritório; o instalador a leva)
+biblioteca-padrao/
 *.tqs
 LAYERST*.DAT
 

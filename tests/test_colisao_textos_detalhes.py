@@ -8,7 +8,7 @@ largura: a letra média (0,8 da altura) e a dos traços da Romans (`fonte_romans
 algarismos. Casos: todos os detalhes do edifício-modelo (`tools.exemplo_3d.projeto_exemplo`: vigas dos pavimentos,
 blocos B1–B3, sapatas S1–S8) e as calculadoras de viga, sapata e bloco.
 
-O que o teste achou e foi corrigido (antes → depois): vigas do modelo, 0 a 31 choques por viga → 0 (cota da ponta
+O que o teste achou e foi corrigido (antes → depois): vigas do modelo, até 11 choques por viga → 0 (cota da ponta
 solta sobre a chamada da barra vizinha; Det. F1 do furo com os estribos cortando as chamadas e o «15»); bloco B3 com o
 «2 N1 C/25» do corte B-B nas setas da faixa; sapata S3 com «P10»/«P11» sobre a face da plataforma (e «0» na cadeia de cotas lateral); seção 25/70 de 4
 ramos da calculadora com o «13» cortado pela segunda forma do estribo."""

@@ -22,7 +22,7 @@
     cairia sobre ela.
 - Testes: `tests/test_colisao_textos_detalhes.py`: oráculo à mão (retângulo do texto × linha a 1:50), todos os detalhes
   do edifício-modelo (vigas dos pavimentos, B1–B3, S1–S8) e as calculadoras de viga (5 seções), sapata (2) e bloco,
-  com a letra média e com a Romans. No código antigo falham vigas (0 a 31 choques por viga), blocos, sapatas e a
+  com a letra média e com a Romans. No código antigo falham vigas (até 11 choques por viga), blocos, sapatas e a
   seção de 4 ramos. `test_pilar_l_u_chamadas.py` passa a usar o módulo (mesmo resultado).
 - Capturas antes/depois em /mnt/project-files/estructo/colisao-textos/ (render do DXF; os retângulos vermelhos são os
   textos que o teste acusa).

@@ -25,7 +25,8 @@ import pytest
 from estructo.analitico import cargas, grelha, portico, transferencia
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import pilares_nascendo as pn
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.analitico import mola_laje
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.vigas import processamento as pv
 
@@ -65,6 +66,7 @@ def _base(s, p3):
 
 def test_a_base_do_pilar_que_nasce_na_laje_tem_apoio_vertical_e_faixas_no_plano():
     proj, ed, piso, _cob, p3 = _caso()
+    proj.criterios.append(Criterio("portico_mola_da_laje", 0.0, "edifício", ed.id))   # D-1371 sem a D-1372
     s = portico.gerar(proj, ed)
     assert s.erros == []
     v = _base(s, p3)
@@ -75,6 +77,53 @@ def test_a_base_do_pilar_que_nasce_na_laje_tem_apoio_vertical_e_faixas_no_plano(
               and v.no in (b.no_i, b.no_j)]
     assert 1 <= len(faixas) <= 2
     assert any(d.codigo == "K2-NASCE-LAJE" and "D-1371" in d.mensagem for d in s.diagnosticos)
+
+
+def _uz_da_carga(proj, ed, piso, carga):
+    """Deslocamentos da grelha do Piso 1 com e sem a carga pontual (diferença: só o efeito dela; caminho das cargas
+    lançadas, independente dos casos unitários da mola)."""
+    sem = pv.resolver_grelha(proj, ed, piso.id, 1)
+    piso.cargas_pontuais.append(carga)
+    try:
+        com = pv.resolver_grelha(proj, ed, piso.id, 1)
+    finally:
+        piso.cargas_pontuais.remove(carga)
+    return sem, com
+
+
+def test_mola_da_laje_e_a_inversa_da_flexibilidade_da_grelha_no_ponto():
+    """IP.2c (D-1372). Oráculo: coeficiente de influência (Soriano, *Análise de Estruturas*, cap. 5): kz = F/δz com a
+    carga lançada pelo caminho comum (CargaPontual de 10 kN no nó da laje mais perto de (3; 3), D-461) na grelha do Piso 1, e kr = M/θ com o
+    momento de 10 kN·m. Estrutura linear: a diferença entre as grelhas com e sem a carga é o efeito dela."""
+    proj, ed, piso, _cob, p3 = _caso()
+    kz, krx, kry, no = mola_laje.molas_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))
+    for comp, idx, k in ((2, 2, kz), (3, 3, krx), (4, 4, kry)):
+        valores = [0.0] * 5
+        valores[comp] = 10.0
+        ponto = grelha.gerar(proj, ed, piso.id, 1).no(no)                       # malha de 0,30: nó em (3,15; 3,15)
+        carga = el.CargaPontual("C1", pontos=[(ponto.x, ponto.y)], permanente=valores)
+        sem, com = _uz_da_carga(proj, ed, piso, carga)
+        caso = next(c for c in com.resultados if c != "PP" and any(
+            abs(com.resultados[c].deslocamentos[no][i] - sem.resultados[c].deslocamentos[no][i]) > 1e-12
+            for i in range(6)))
+        delta = abs(com.resultados[caso].deslocamentos[no][idx] - sem.resultados[caso].deslocamentos[no][idx])
+        assert 10.0 / delta == pytest.approx(k, rel=1e-6)
+    assert kz > 0.0 and krx > 0.0 and kry > 0.0
+
+
+def test_com_a_mola_da_laje_a_base_vira_apoio_elastico():
+    """IP.2c (D-1372): a base do P3 leva as três molas da grelha (UZ, RX, RY), sem restrição rígida."""
+    proj, ed, piso, _cob, p3 = _caso()
+    kz, krx, kry, _no = mola_laje.molas_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    v = _base(s, p3)
+    assert v.restricoes == (False,) * 6
+    assert dict(v.molas) == pytest.approx({"RX": krx, "RY": kry, "UZ": kz}, rel=1e-9)
+    assert any(d.codigo == "K2-NASCE-LAJE" and "D-1372" in d.mensagem for d in s.diagnosticos)
+    t = transferencia.transferir_edificio(proj, ed, cargas.carregar_portico(proj, ed, s), isolar=False).portico
+    r = cm.resolver_casos(t)["Permanente"]
+    assert abs(r.deslocamentos[v.no][2]) < 0.05                                    # cm, não metros (IP.2d)
 
 
 def test_a_laje_recebe_a_carga_do_pilar_pela_descida():

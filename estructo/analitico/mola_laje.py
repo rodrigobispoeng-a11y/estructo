@@ -1,0 +1,105 @@
+"""IP.2c (D-1372): rigidez que a laje dá a um ponto dela, tirada da grelha da planta, para o pórtico do Modelo IV. Sem Qt.
+
+Obra Leila (TQS V22, Modelo VI, 07/12/2026): a base dos P302–P307, que nascem na laje da cobertura, só tem a barra do
+pilar no .POR, mas no RSX a ponta de baixo tem N 0,88 tf, V 0,88 tf e M 1,33 tf·m com o nó deslocado (uz −3,0 cm): a
+laje do Modelo VI apoia e engasta parcialmente a base, com rigidez aparente de 30 a 120 tf/m na vertical. No Modelo IV
+do Estructo a laje não está no pórtico; a base apoiada só na vertical e articulada (D-1371) levava todo o momento ao
+topo e armava mais que o TQS (P302 4 φ12,5 × 4 φ10). E o apoio elástico da IP.1 (fundação fictícia, mola de 0,01 tf/m)
+descia ~200 m no pórtico, onde a laje que o segura no Modelo VI não existe.
+
+Regra: a flexibilidade da grelha da planta no nó de laje mais perto do ponto (o próprio nó do apoio, quando há), com os
+apoios dela (pilares, molas G7/G11, os CML da IP.1), por três casos unitários: FZ = 1 kN, MX = 1 kN·m e MY = 1 kN·m.
+As molas do pórtico são as inversas dos termos da diagonal: kz = 1/δz, krx = 1/θx, kry = 1/θy (coeficiente de
+influência, Soriano, *Análise de Estruturas*, cap. 5: a matriz de flexibilidade do ponto). Hipóteses (D-1372):
+- só a diagonal (o acoplamento entre FZ e os giros fica fora; o .POR não tem mola acoplada);
+- no apoio elástico da IP.1 as vigas que chegam ao nó também estão na grelha, então a rigidez delas entra duas vezes
+  (na mola e na barra do pórtico): mola um pouco mais rígida que a real; a do pilar que nasce em laje não tem isso (no
+  pórtico nenhuma viga chega à base dele);
+- a grelha é a da geometria (sem cargas), linear.
+"""
+from __future__ import annotations
+
+import math
+import threading
+from dataclasses import replace
+
+from estructo.analitico import contrato as ct
+
+_ESTADO = threading.local()
+CASOS = (("IP2C-FZ", (0.0, 0.0, -1.0), (0.0, 0.0, 0.0)), ("IP2C-MX", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+         ("IP2C-MY", (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)))
+
+
+def calculando() -> bool:
+    """True dentro do cálculo das molas: o pórtico das mesas da grelha não pede molas de novo (sem recursão)."""
+    return bool(getattr(_ESTADO, "ativo", False))
+
+
+def _no_mais_perto(snap: ct.AnalysisSnapshot, ponto, tipos=("grelha_laje",)) -> str | None:
+    nos = {n for b in snap.barras if b.tipo in tipos for n in (b.no_i, b.no_j)}
+    if not nos:
+        return None
+    return min(nos, key=lambda n: (round(math.hypot(snap.no(n).x - ponto[0], snap.no(n).y - ponto[1]), 9), n))
+
+
+def _guardados(cache: dict | None) -> dict | None:
+    from estructo.analitico import grelha
+    g = getattr(grelha._MESAS, "guardados", None)       # PG.7/PG.16: o processamento global guarda por bloco
+    return g if g is not None else cache
+
+
+def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto, *, alcance: float = 0.50,
+                   no_do_apoio: str | None = None, cache: dict | None = None) -> tuple[float, float, float, str] | None:
+    """(kz kN/m, krx kN·m/rad, kry kN·m/rad, nó da grelha) no ponto (x, y) da planta; None sem grelha que resolva ou sem
+    nó de laje a até `alcance` m. `no_do_apoio`: o id do elemento do vínculo da grelha no ponto (o apoio elástico da
+    IP.1), cujo nó recebe os casos unitários. `cache`: dicionário da chamada (o pórtico passa o dele); dentro de
+    `grelha.mesas_guardadas()` vale o do bloco."""
+    from estructo.analitico import grelha
+    from estructo.analitico.solver import snapshot as ss
+    guardados = _guardados(cache)
+    base = ("mola_laje", id(edificio), grelha._chave_criterios(projeto), pavimento_id, ocorrencia)
+    chave = base + (round(ponto[0], 4), round(ponto[1], 4), no_do_apoio)
+    if guardados is not None and chave in guardados and guardados[chave][0] is edificio:
+        return guardados[chave][1]
+    snap = None
+    if guardados is not None and base in guardados and guardados[base][0] is edificio:
+        snap = guardados[base][1]
+    if snap is None:
+        _ESTADO.ativo = True
+        try:
+            snap = grelha.gerar(projeto, edificio, pavimento_id, ocorrencia)
+        finally:
+            _ESTADO.ativo = False
+        if guardados is not None:
+            guardados[base] = (edificio, snap)
+    saida = _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss)
+    if guardados is not None:
+        guardados[chave] = (edificio, saida)
+    return saida
+
+
+def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss):
+    if snap.erros:
+        return None
+    no = None
+    if no_do_apoio is not None:
+        no = next((v.no for v in snap.vinculos if any(o.elemento_id == no_do_apoio for o in v.origem)), None)
+        if no is None:
+            return None
+    else:
+        no = _no_mais_perto(snap, ponto)
+        if no is None or math.hypot(snap.no(no).x - ponto[0], snap.no(no).y - ponto[1]) > alcance + 1e-9:
+            return None
+    conjunto = snap.casos[0].conjunto_id if snap.casos else "grelha"
+    origem = (ct.OrigemAnalitica(pavimento_id, 0, "carga", None, ocorrencia, 1, "mola_da_laje"),)
+    casos = tuple(ct.CasoAnalise(c, conjunto, "IP.2c: caso unitário") for c, _f, _m in CASOS)
+    nodais = tuple(ct.CargaNodal(ct.id_curto("U", c, no), c, no, f, m, origem) for c, f, m in CASOS)
+    s = ct.com_hash(replace(snap, casos=casos, cargas=(), cargas_concentradas=(), cargas_nodais=nodais))
+    try:
+        d = [ss.resolver_snapshot(s, c).deslocamentos[no] for c, _f, _m in CASOS]
+    except Exception:                                      # noqa: BLE001 (grelha sem apoio: sem mola)
+        return None
+    dz, rx, ry = abs(float(d[0][2])), abs(float(d[1][3])), abs(float(d[2][4]))
+    if min(dz, rx, ry) <= 0.0:
+        return None
+    return (1.0 / dz, 1.0 / rx, 1.0 / ry, no)

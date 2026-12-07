@@ -158,7 +158,9 @@ def test_pilar_que_nasce_na_laje_ganha_apoio_vertical_e_faixas():
         ed.pilares.append(p)
     for pv in (p1, p2):
         pv.lajes.append(el.Laje("L", contorno=[(-1, -1), (6, -1), (6, 5), (-1, 5)], espessura=H_LAJE))
-    s = portico.gerar(Projeto(edificios=[ed]), ed)
+    proj = Projeto(edificios=[ed])
+    proj.criterios.append(Criterio("portico_mola_da_laje", 0.0, "edifício", ed.id))   # D-1371 sem a D-1372
+    s = portico.gerar(proj, ed)
     assert not any(d.codigo == "K2-SEM-APOIO" for d in s.erros)
     base = {n.id for n in s.nos if abs(n.x - 2.5) < 1e-9 and abs(n.z - 3.0) < 1e-9}
     assert any({b.no_i, b.no_j} & base for b in _faixas(s))

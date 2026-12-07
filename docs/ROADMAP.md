@@ -2798,6 +2798,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10r Pilar que nasce em laje apoiado no pórtico (IP.2, D-1371, 07/12/2026): base com apoio vertical, faixas
     da laje no plano e giros livres; a carga dele vai à barra de laje da grelha (normal do pórtico nas vigas, descida
     na transferência). Leila: γz 4,3 → 1,13. Teste `tests/test_pilar_nasce_laje_ip2.py`
+  - [x] T.10r2 IP.2c/IP.2d (D-1372, 08/12/2026): rigidez da laje (grelha da planta) na base do pilar que nasce em laje e
+    no apoio elástico na planta, critério `portico_mola_da_laje`; Leila: apoios 238 m → 2,3 cm no PP
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

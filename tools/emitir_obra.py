@@ -120,6 +120,18 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     _log(f"emitindo {len(edificio.folhas)} folha(s)")
     pasta_folhas = destino / "folhas"
     pasta_folhas.mkdir(exist_ok=True)
+    # A sobreposição que trava a emissão no programa (pedido de 25/11/2026) fica no resumo como achado, e a folha sai
+    # assim mesmo, para a comparação com a entrega mostrar o desenho (BOTANIQUE: corte esquemático sobre as notas)
+    from estructo.desenho import folha as fl
+    conflitos_reais = fl.conflitos_da_folha
+    resumo["conflitos"] = {}
+
+    def anotar(ed, folha, criterios, _orig=conflitos_reais):
+        c = _orig(ed, folha, criterios)
+        if c:
+            resumo["conflitos"][folha.titulo] = list(c)
+        return []
+    fl.conflitos_da_folha = anotar
     try:
         e = j.emitir_folhas(str(pasta_folhas), [f.id for f in edificio.folhas], list(formatos), sem_revisao=True,
                             edificio=edificio)
@@ -128,6 +140,7 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
             resumo["avisos"] += [f"Emissão: {a}" for a in e.avisos]
     except Exception:                       # noqa: BLE001
         resumo["erro_emitir"] = traceback.format_exc()
+    fl.conflitos_da_folha = conflitos_reais
     resumo["tempos"]["emitir"] = round(time.perf_counter() - t)
     resumo["folhas"] = [{"titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
                          "pavimento": f.pavimento_id} for f in edificio.folhas]

@@ -170,11 +170,28 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     avisos = [f"armadura importada do TQS ({dados.get('arquivo') or 'DWG'})"]
     avisos += [f"TQS: {a}" for a in dados.get("avisos", [])]
     marcas = dados.get("niveis") or []
-    y_do_piso = {int(k): y for k, y in marcas}
     por_nivel = {la.nivel: i for i, la in enumerate(lances)}
+    pisos = [int(k) for k, _y in marcas]
+    pelo_nome = [por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None for j in pisos[1:]]
+    em_ordem = False
+    if marcas and pisos[0] == 0 and len(pisos) - 1 == len(lances) and (
+            None in pelo_nome or len(set(pelo_nome)) != len(pelo_nome)):
+        # D-1360 (EO.5, OBRA-3 P1): o TQS numera os níveis do desenho em ordem (0, 1, 2, 3) e o lance contínuo que
+        # atravessa o Hall sem travamento vai do piso 2 ao 3 = COBERTURA, não ao 3º pavimento do edifício (03-HALL);
+        # com o mesmo número de lances dos dois lados e o nome que não fecha, os lances casam na ordem
+        marcas = [[k, y] for k, (_n, y) in enumerate(marcas)]
+        em_ordem = True
+    y_do_piso = {int(k): y for k, y in marcas}
 
     def lance_estructo(j: int) -> int | None:
+        if em_ordem:
+            return j - 1 if 0 < j <= len(lances) else None
         return por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None
+
+    def piso_do_lance(nivel: str) -> int | None:
+        if em_ordem:
+            return next((i + 1 for i, la in enumerate(lances) if la.nivel == nivel), None)
+        return niveis.index(nivel) if nivel in niveis else None
 
     grupos: dict[int, dict] = {}
     topo: list = []
@@ -312,7 +329,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             p_e = estribos[0][0]
             mud["estribo_mm"] = p_e.bitola_mm
             mud["aco_estribo"] = "CA-60" if p_e.bitola_mm in fe.BITOLAS["60A"] else "CA-50"
-            j = niveis.index(la.nivel) if la.nivel in niveis else None
+            j = piso_do_lance(la.nivel)
             esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9)) if j else None
             if esp or p_e.espacamento_cm:            # o do lance (P3: c/14 no lance 1, c/12 nos de cima)
                 mud["s_estribo"] = (esp or p_e.espacamento_cm) / 100.0
@@ -320,7 +337,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     # escala da elevação (1:35 numa folha 1:20 no Mod-Padrão): altura do lance do Estructo / vão entre os pisos no
     # desenho, nos lances de cima (o primeiro pode descer abaixo do nível da fundação, DFS do pilar no LDF)
     razoes = []
-    for j in range(2, len(niveis)):
+    for j in range(2, (len(lances) + 1) if em_ordem else len(niveis)):
         i = lance_estructo(j)
         if i is not None and j in y_do_piso and j - 1 in y_do_piso and y_do_piso[j] - y_do_piso[j - 1] > 1e-6:
             razoes.append((lances[i].cota_topo - lances[i].cota_base) * 100.0 / (y_do_piso[j] - y_do_piso[j - 1]))

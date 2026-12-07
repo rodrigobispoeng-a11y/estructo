@@ -182,7 +182,8 @@ class CalculadoraChumbamento(QWidget):
         cabecalho = CabecalhoFerramenta("Calculadora de chumbamento")
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Calculadora de chumbamento").no_cabecalho(cabecalho)
+        self.exportador = Exportador(self, "Calculadora de chumbamento",
+                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -266,3 +267,8 @@ class CalculadoraChumbamento(QWidget):
         self.estado.definir(ATUALIZADO, "todas as verificações atendem" if r.ok else "há verificação que não atende",
                             nao_atende=not r.ok)
         return True
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6b: a seção da viga com as barras chumbadas e a elevação da ligação (hef e ℓb)."""
+        from estructo.aplicacoes import calculadoras_detalhe as cdet
+        return [cdet.documento_chumbamento(self.resultado)] if self.resultado is not None else []

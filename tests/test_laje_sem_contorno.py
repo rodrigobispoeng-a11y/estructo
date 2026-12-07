@@ -127,12 +127,15 @@ def test_mover_viga_com_painel_fechado_ajusta_as_lajes():
     assert abs(pg.area_assinada(_laje(tipo, "L6").contorno)) == pytest.approx(24.5)
 
 
-def test_mover_so_a_laje_nao_apaga_a_geometria():
-    """Revisor M2: a laje movida sozinha fica onde o comando a pôs (passa a ser como a desenhada à mão)."""
+def test_mover_so_a_laje_recusa():
+    """Revisor M2 trocado pela regra do Eng. Rodrigo de 07/12/2026 13h48 Cuiabá («a única forma de manipular o formato
+    da laje é movendo vigas, pilares e fechamento de borda»): a laje apoiada nas vigas não anda sozinha, mesmo sem a
+    lista `vigas_contorno`; o modelo não muda."""
     projeto, ed, tipo, hist = _modelo()
-    hist.executar(ajustar_lajes(ed, cm.mover(ed, [_laje(tipo, "L1").id], 0.5, 0.0)))
-    l1 = _laje(tipo, "L1")
-    assert not l1.sem_contorno and l1.contorno[0] == pytest.approx((0.5, 0.0))
+    antes = list(_laje(tipo, "L1").contorno)
+    with pytest.raises(cm.ComandoRecusado, match="L1: o contorno vem das vigas"):
+        cm.mover(ed, [_laje(tipo, "L1").id], 0.5, 0.0)
+    assert _laje(tipo, "L1").contorno == antes
 
 
 # --- correção de 10/11/2026 (Rodrigo: "mesmo deletando vigas, as lajes ainda continuam existindo") -----------------

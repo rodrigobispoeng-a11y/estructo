@@ -152,13 +152,34 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     if folha is None:
                         titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
                                                     pav, criterios)
-                        if sufixo:
+                        if sufixo:      # EO.4: as treliçadas em folhas positiva e negativa
                             titulo = _com_sufixo(titulo, sufixo, edificio.folhas, pav)
                         folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
                         edificio.folhas.append(folha)
                         novas.append(folha)
-                    _puxar(edificio, folha, docs, criterios, categoria, nomes.get(pav, "Edifício"), criados, novas,
-                           r)
+                    p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
+                    for d, erro in fora:
+                        # 07/12/2026 (emissão real, obra BOTANIQUE: «P404 N1: marca repetida no elemento» no
+                        # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
+                        r.nao_couberam.append(d.nome)
+                        r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "
+                                        f"{d.nome or 'detalhe'} não montado ({erro})")
+                    docs = [d for d in docs if all(d is not x for x, _ in fora)]
+                    if p is None:
+                        if folha in novas:
+                            novas.remove(folha)
+                            edificio.folhas.remove(folha)
+                        continue
+                    cm.aplicar(edificio, p.diferenca)
+                    criados.append(p.diferenca)
+                    for f in p.novas:
+                        edificio.folhas.append(f)
+                        novas.append(f)
+                    faltam = {d for d in p.nao_couberam}
+                    r.nao_couberam += [d.nome for d in docs if d.id in faltam]
+                    n = len(docs) - len(faltam)
+                    r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {n} detalhe(s) em "
+                                    f"{1 + len(p.novas)} folha(s)")
     finally:
         for dif in reversed(criados):
             cm.reverter(edificio, dif)
@@ -209,20 +230,20 @@ def _com_sufixo(titulo: str, sufixo: str, folhas, pavimento_id) -> str:
     return f"{base} ({n})"
 
 
-def _puxar(edificio, folha, docs, criterios, categoria, nome_pav, criados, novas, r) -> None:
-    """Os `docs` na `folha`, com as folhas de continuação (`arvore_detalhes.puxar_com_continuacao`), na ordem dada."""
+def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
+    """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe cujo nome abre o `ValueError` da montagem («P404 N1:
+    marca repetida no elemento») sai do grupo e a montagem se refaz com os outros; erro que não diz o detalhe tira o
+    grupo todo. Sem nenhum que monte, (None, fora)."""
     from estructo.desenho import arvore_detalhes as ad
-    from estructo.modelo import comandos as cm
-    p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
-    cm.aplicar(edificio, p.diferenca)
-    criados.append(p.diferenca)
-    for f in p.novas:
-        edificio.folhas.append(f)
-        novas.append(f)
-    faltam = {d for d in p.nao_couberam}
-    r.nao_couberam += [d.nome for d in docs if d.id in faltam]
-    n = len(docs) - len(faltam)
-    r.resumo.append(f"{ROTULOS[categoria]} — {nome_pav}: {n} detalhe(s) em {1 + len(p.novas)} folha(s)")
+    fora = []
+    while docs:
+        try:
+            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios), fora
+        except ValueError as erro:
+            ruins = [d for d in docs if d.nome and str(erro).startswith(d.nome + " ")] or list(docs)
+            fora += [(d, str(erro)) for d in ruins]
+            docs = [d for d in docs if all(d is not x for x in ruins)]
+    return None, fora
 
 
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:

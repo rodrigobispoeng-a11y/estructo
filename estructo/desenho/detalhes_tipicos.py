@@ -86,6 +86,24 @@ class DetalheTipico:
 class BibliotecaDetalhes:
     categorias: list = field(default_factory=lambda: list(CATEGORIAS_PADRAO))
     detalhes: list = field(default_factory=list)      # DetalheTipico
+    # DT.1 (07/12/2026): camada de cada nível na planta de fôrmas do escritório, {"154": {"camada": "154", "cor": 8,
+    # "tipo_linha": "CONTINUOUS"}}, lida da legenda PADRÃO-PENAS ao padronizar a biblioteca (`padrao_tipicos`); a
+    # prancha põe os detalhes típicos nessas camadas e cores. Vazio = biblioteca de antes (camadas pelo nome do nível)
+    camadas: dict = field(default_factory=dict)
+
+
+def validar_camadas(camadas) -> list[str]:
+    """DT.1: {nível (texto de 1 a 255): {"camada": nome, "cor": ACI 1–255, "tipo_linha": nome}}."""
+    if not isinstance(camadas, dict):
+        return ["camadas: esperado objeto"]
+    erros = []
+    for chave, v in camadas.items():
+        ok = (isinstance(chave, str) and chave.isdigit() and 1 <= int(chave) <= 255 and isinstance(v, dict)
+              and set(v) == {"camada", "cor", "tipo_linha"} and isinstance(v["camada"], str) and v["camada"].strip()
+              and _inteiro(v["cor"]) and 1 <= v["cor"] <= 255 and isinstance(v["tipo_linha"], str))
+        if not ok:
+            erros.append(f"camadas[{chave!r}]: esperado nível de 1 a 255 com camada, cor (ACI) e tipo de linha")
+    return erros
 
 
 class ArquivoInvalido(ValueError):
@@ -247,9 +265,14 @@ def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
     caminho = Path(caminho)
     # os detalhes BIM do modelo (01/12/2026) aparecem na lista mas moram no projeto, não na biblioteca do escritório
     proprios = [d for d in biblioteca.detalhes if not (d.parametros or {}).get("detalhe_bim")]
+    erros = validar_camadas(biblioteca.camadas)
+    if erros:
+        raise ValueError("; ".join(erros))
     conteudo = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO,
                 "categorias": [c for c in biblioteca.categorias if c != CATEGORIA_BIM],
                 "detalhes": [para_dict(d) for d in proprios]}
+    if biblioteca.camadas:
+        conteudo["camadas"] = biblioteca.camadas
     caminho.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp")
     try:
@@ -274,7 +297,7 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
         raise ArquivoInvalido(f"{caminho.name}: não é uma biblioteca de detalhes típicos do Estructo")
     if dados.get("versao_formato") != VERSAO_FORMATO:
         raise ArquivoInvalido(f"{caminho.name}: versão {dados.get('versao_formato')} não suportada")
-    desconhecidos = set(dados) - {"formato", "versao_formato", "categorias", "detalhes"}
+    desconhecidos = set(dados) - {"formato", "versao_formato", "categorias", "detalhes", "camadas"}
     if desconhecidos:
         raise ArquivoInvalido(f"{caminho.name}: campos desconhecidos {sorted(desconhecidos)}")
     if not isinstance(dados.get("detalhes", []), list):
@@ -286,7 +309,11 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
     for d in detalhes:                                   # categoria usada e não listada entra na lista
         if d.categoria not in categorias:
             categorias.append(d.categoria)
-    return BibliotecaDetalhes(categorias, detalhes)
+    camadas = dados.get("camadas", {})
+    erros = validar_camadas(camadas)
+    if erros:
+        raise ArquivoInvalido(f"{caminho.name}: " + "; ".join(erros))
+    return BibliotecaDetalhes(categorias, detalhes, camadas)
 
 
 # --- biblioteca ------------------------------------------------------------------------------------------------------
@@ -515,3 +542,50 @@ def procurar(biblioteca: BibliotecaDetalhes | None, nome: str, categoria: str | 
         return None
     return next((d for d in biblioteca.detalhes if d.nome == nome and (categoria is None or d.categoria == categoria)),
                 None)
+
+
+# --- biblioteca padrão do escritório (DT.1, 07/12/2026) ----------------------------------------------------------------
+# Decisão do Eng. Rodrigo (cartão de 07/12/2026, «Fora do repositório, no instalador»): a biblioteca padrão de detalhes
+# típicos do escritório não entra no repositório (público); o instalador a leva da pasta privada `biblioteca-padrao/`
+# da cópia local (fora do git) e o programa a procura ao lado dele. Na primeira abertura, sem biblioteca do usuário, a
+# padrão vira a dele; depois, «Atualizar pela biblioteca padrão» traz os novos e os revistos.
+PASTA_PADRAO = "biblioteca-padrao"
+NOME_PADRAO = "detalhes-tipicos-padrao" + EXTENSAO
+VARIAVEL_PADRAO = "ESTRUCTO_BIBLIOTECA_PADRAO"
+
+
+def caminho_da_padrao() -> Path | None:
+    """O arquivo da biblioteca padrão: o da variável de ambiente `VARIAVEL_PADRAO`; no instalado, a pasta
+    `PASTA_PADRAO` dos dados do programa; rodando do código, a da raiz da cópia local. None se não há."""
+    import sys
+    candidatos = []
+    if os.environ.get(VARIAVEL_PADRAO):
+        candidatos.append(Path(os.environ[VARIAVEL_PADRAO]))
+    if getattr(sys, "_MEIPASS", None):
+        candidatos.append(Path(sys._MEIPASS) / PASTA_PADRAO / NOME_PADRAO)
+    candidatos.append(Path(__file__).resolve().parents[2] / PASTA_PADRAO / NOME_PADRAO)
+    return next((c for c in candidatos if c.is_file()), None)
+
+
+def atualizar_pela_padrao(biblioteca: BibliotecaDetalhes, padrao: BibliotecaDetalhes) -> tuple[int, int]:
+    """Traz para a `biblioteca` do usuário os detalhes da `padrao`: o de mesmo id (ou, sem ele, mesmo nome e categoria)
+    é trocado pelo da padrão, guardando o id do usuário (os inseridos nos projetos continuam ligados); o que falta entra.
+    Os outros detalhes do usuário ficam. As camadas da padrão valem por cima das dele. Devolve (novos, atualizados)."""
+    novos = atualizados = 0
+    for d in padrao.detalhes:
+        copia = copy.deepcopy(d)
+        k = next((i for i, x in enumerate(biblioteca.detalhes) if x.id == d.id), None)
+        if k is None:
+            k = next((i for i, x in enumerate(biblioteca.detalhes)
+                      if x.nome.lower() == d.nome.lower() and x.categoria == d.categoria), None)
+        if k is None:
+            biblioteca.detalhes.append(copia)
+            novos += 1
+        else:
+            copia.id = biblioteca.detalhes[k].id
+            biblioteca.detalhes[k] = copia
+            atualizados += 1
+        if copia.categoria not in biblioteca.categorias:
+            biblioteca.categorias.append(copia.categoria)
+    biblioteca.camadas = {**biblioteca.camadas, **padrao.camadas}
+    return novos, atualizados

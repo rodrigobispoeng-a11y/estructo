@@ -267,7 +267,9 @@ class _Pilar:
         else:
             pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
             fechada, no_eixo, pontas, esquematico = barra.fechada, True, [1, 1], False
-            chamada = None
+            # o croqui do estribo circular com a chamada embaixo, em duas linhas, como o retangular: ao longo do maior
+            # lado do polígono ela saía inclinada, por cima do croqui e do «ø» (07/12/2026, regra dos textos afastados)
+            chamada = [x0 + k * larg / 2, y0 - self.x(1.5)] if cotas and la.forma == "circular" else None
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(chamada=chamada,
             pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=fechada,
             pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=no_eixo,
@@ -338,6 +340,40 @@ class _Pilar:
                     o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1] + dy]
             elif o.anotacao is not None:
                 o.anotacao.pontos = [(px + dx, py + dy) for px, py in o.anotacao.pontos]
+
+    def caixas_com_chamadas(self, objetos) -> list:
+        """Caixa de cada objeto, com a chamada que o ferro ganha ao ser desenhado (ver `caixa_croqui`)."""
+        return [self.caixa_croqui([o]) for o in objetos]
+
+    def afastar_elevacao(self, esquerda, folga: float) -> float:
+        """Leva para a direita tudo o que não é da coluna `esquerda` (seção e croquis): os níveis, a cota do
+        pé-direito, as barras e a faixa dos estribos (que é do ferro do croqui), até nenhuma caixa da elevação ficar a
+        menos de `folga` de uma da coluna na mesma altura. Devolve o deslocamento (0 quando já não se tocam)."""
+        ids = {id(o) for o in esquerda}
+        elev = [o for o in self.f.objetos if id(o) not in ids]
+        ce = [c for c in self.caixas_com_chamadas(esquerda) if c[0] < c[2] or c[1] < c[3]]
+        dx = 0.0
+        for cv in self.caixas_com_chamadas(elev):
+            for cl in ce:
+                if cl[1] < cv[3] + folga and cv[1] < cl[3] + folga:
+                    dx = max(dx, cl[2] + folga - cv[0])
+        if dx <= 1e-12:
+            return 0.0
+        for o in elev:
+            if o.ferro is not None:
+                o.ferro.pontos = [(px + dx, py) for px, py in o.ferro.pontos]
+                if o.ferro.chamada is not None:
+                    o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1]]
+            elif o.anotacao is not None:
+                o.anotacao.pontos = [(px + dx, py) for px, py in o.anotacao.pontos]
+            elif o.primitiva is not None:
+                o.primitiva.pontos = [(px + dx, py) for px, py in o.primitiva.pontos]
+        for o in esquerda:        # a faixa dos estribos e dos grampos fica na elevação
+            if o.ferro is not None and o.ferro.faixa:
+                fx = list(o.ferro.faixa)
+                fx[0], fx[1] = (fx[0][0] + dx, fx[0][1]), (fx[1][0] + dx, fx[1][1])
+                o.ferro.faixa = fx
+        return dx
 
     # ------------------------------------------------------------------ níveis e elevação (1:50)
     def nivel(self, nome: str, y: float, x1: float) -> None:
@@ -495,6 +531,8 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
         raise ValueError("o embutimento do desenho difere do da armação")
     y_croquis = math.inf                  # o pé dos croquis com as chamadas (a escala 1:25 vai abaixo dele)
+    esquerda: list = []                   # a coluna da seção e dos croquis (1:25), à esquerda da elevação
+    faixa_dir_mm = 0.0                    # até onde vão, à direita da faixa no pé do pilar, os textos dela (mm de papel)
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
         aco_t = la.aco_estribo or aco_estribo
         # elevação: barras do lance (afastadas das do lance de baixo) e a faixa dos estribos
@@ -543,6 +581,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         k = K_SECAO
         y_sec = la.cota_topo - x(8.0) - la.h * k
         tem_grampo = any(p.tipo == "grampo" and la.nivel in p.lances for p in arm.posicoes)
+        n_sec = len(f.objetos)
         caixa = d.secao(la, longs, 0.0, y_sec, cobrimento, nx, ny, grampos=tem_grampo)
         # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
         # (9.5.2.4), escritos ao lado da faixa, no pé do lance
@@ -557,9 +596,12 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         for p_o, q_o in estribos[1:]:
             if q_o % q_est:
                 raise ValueError(f"estribos do lance {la.nivel} fora das camadas")
+            # afastado pela caixa dos dois com as chamadas: a do novo, centrada embaixo dele, passa da perna esquerda
+            # e encostava na do anterior («C=153C/12», pendência do P.12d6b, 07/12/2026)
             x_o = d.caixa_estribo(len(f.objetos) - n0)[2] + x(4.0)
             i_o = len(f.objetos)
             d.estribo(la, p_o, x_o, 0.0, cobrimento, faixa, q_o, aco_t, grupos=q_o // q_est, faixa_desenhada=False)
+            d.mover(len(f.objetos) - i_o, x_o - d.caixa_estribo(len(f.objetos) - i_o)[0], 0.0)
             lado = d.mm * (fd.AFASTAMENTO_TEXTO_MM + fd._altura("texto.faixa") / 2 + 4.0 * n_grampo)
             textos_grampo.append((fd.texto_faixa_escritorio(f.objetos[i_o].ferro),
                                   (xf + lado, (la.cota_base + topo) / 2)))
@@ -596,6 +638,10 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
                 gx0, _gy0, _gx1, gy1 = d.caixa_estribo(n_g)
                 d.mover(n_g, ex1_e + x(4.0) - gx0, ey1_e - gy1)
         y_croquis = min(y_croquis, d.caixa_estribo(n_est)[1])
+        esquerda.extend(f.objetos[n_sec:])          # a seção e os croquis, com as chamadas (sem os textos da faixa)
+        if textos_grampo:
+            faixa_dir_mm = max(faixa_dir_mm, fd.AFASTAMENTO_TEXTO_MM + fd._altura("texto.faixa")
+                               + 4.0 * (len(textos_grampo) - 1))
         for texto, ponto in textos_grampo:          # depois de mover o croqui: o texto é da faixa, na elevação
             f.texto(N_COTA, texto, ponto, altura_mm=fd._altura("texto.faixa"), angulo=math.pi / 2)
         e = emendas.get(la.nivel)
@@ -609,7 +655,18 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             for y_t in (y_e - e.comprimento_cm / 200.0, y_e + e.comprimento_cm / 200.0):
                 f.prim(N_COTA, "Linha", list(fd.tique((xf, y_t), (0.0, 1.0), d.mm)))
             h_t = fd._altura("texto.faixa")
-            for j, linha in enumerate((f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)}", "no traspasse")):
+            if i == 0:
+                faixa_dir_mm = max(faixa_dir_mm, fd.AFASTAMENTO_TEXTO_MM + h_t * 2.9)
+            linhas_e = (f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)}", "no traspasse")
+            # o texto centrado no traspasse cruzava a linha do nível quando ele encosta no nível (L e U do modelo,
+            # 07/12/2026): escorrega para o lado do traspasse até ficar 1 mm de papel antes da linha
+            meia = max(len(t) for t in linhas_e) * sd.LARGURA_LETRA * h_t * d.mm / 2.0
+            folga_n = x(1.0)
+            for y_n in sorted({c for l_ in lances for c in (l_.cota_base, l_.cota_topo)}):
+                if y_e - meia - folga_n < y_n < y_e + meia + folga_n:
+                    y_e = y_n - folga_n - meia if e.no_lance_de_baixo else y_n + folga_n + meia
+                    break
+            for j, linha in enumerate(linhas_e):
                 # do lado direito da faixa, longe das barras (o texto em pé tem o topo para a esquerda)
                 f.texto(N_COTA, linha, (xf + d.mm * (fd.AFASTAMENTO_TEXTO_MM + h_t * (1.0 + 1.4 * j)), y_e),
                         altura_mm=h_t, angulo=math.pi / 2)
@@ -617,10 +674,19 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             f.texto(N_COTA, f"+{eng.estribos_extra} na dobra", (xf + x(6.0 if tem_grampo else 2.0),
                                                                  la.cota_topo - eng.altura_cm / 100.0),
                     alinhar="esquerda")
+    # croquis largos (L e U, um estribo por retângulo) passavam por cima da cota do pé-direito, das barras e da faixa
+    # (pendência do P.12d6b, 07/12/2026; regra dos textos afastados das linhas, 22/11): a elevação inteira vai para a
+    # direita até ficar a 3 mm de papel da coluna dos croquis, só onde as duas se encontram na altura
+    dx = d.afastar_elevacao(esquerda, x(3.0))
     # escalas, título e moldura
     y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0), y_croquis)   # com as chamadas dos croquis
     f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(7.0)), altura_mm=ESCALA_MM)
-    f.texto(N_VISTAS, "1:50", (x(X_FAIXA_MM + 6.0), y_min + x(6.0)), altura_mm=ESCALA_MM, angulo=math.pi / 2)
+    # o «1:50» em pé à direita da faixa, começando 1,5 mm acima do nível da base, como o «1:35» do P5 do DXF modelo
+    # DET-PILARES (antes cruzava a linha do nível) e depois dos textos da faixa no pé do pilar (grampos, 2º estribo)
+    w_esc = len("1:50") * sd.LARGURA_LETRA * ESCALA_MM
+    x_esc = x(X_FAIXA_MM + max(6.0, faixa_dir_mm + 1.0 + ESCALA_MM / 2)) + dx
+    f.texto(N_VISTAS, "1:50", (x_esc, lances[0].cota_base + x(1.5 + w_esc / 2)), altura_mm=ESCALA_MM,
+            angulo=math.pi / 2)
     cx = f.caixa()
     n1, n2 = 1, len(lances)
     f.texto(N_TITULO, f"{nome} Lances {n1} - {n2}", (x(4.0), cx[3] + x(6.0)), altura_mm=TITULO_MM,

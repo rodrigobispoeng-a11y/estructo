@@ -526,6 +526,34 @@ def _angulo_simetrico(b):
     return None
 
 
+def _pela_caixa(edificio, ids, angulo: float) -> bool:
+    """PB.8b (rodada EST-PB8B-OBRA-1N, B18): um só pilar, nem circular nem retangular alinhado com o elemento, vai
+    pela caixa no «pilar» da fundação (`_pilares_no_local`). O LDF do original guarda esse caso como pilar fictício
+    («FUNDACAO 1 1 40.0 30.0», a caixa do L do P18 no sistema do bloco); sem o fictício o FXEXTME parou na fundação."""
+    por_id = {p.id: p for p in edificio.pilares}
+    pils = [por_id[i] for i in ids if i in por_id and por_id[i].lances]
+    if len(pils) != 1:
+        return False
+    pil, lc = pils[0], pils[0].lances[0]
+    simples = not lc.poligono and not pil.inclinado
+    if simples and pil.forma == "Circular":
+        return False
+    return not (simples and pil.forma == "Retangular" and abs(math.sin(2 * (pil.angulo - angulo))) < 1e-9)
+
+
+def _face(estacas, contorno) -> float:
+    """Menor distância do eixo de uma estaca às faces do contorno do bloco (sistema local). PB.8b (rodada
+    EST-PB8B-OBRA-1N, B18 triangular): pela caixa envolvente saía 38,92 cm, e o original tem DisF 35 (a distância às
+    faces inclinadas do bloco triangular); o TQS refaz o contorno pela DisF. No contorno retangular as duas coincidem."""
+    lados = list(zip(contorno, contorno[1:] + contorno[:1]))
+
+    def dist(px, py, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy or 1.0)))
+        return math.hypot(px - a[0] - t * dx, py - a[1] - t * dy)
+    return min(dist(e.x, e.y, a, b) for e in estacas for a, b in lados)
+
+
 def _poligonal_girado(edificio, ids, angulo: float) -> str:
     """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): nome do pilar poligonal que nasce num elemento girado fora de múltiplo
     de 90°. O «pilar» da fundação vai pela caixa no sistema do elemento (D-1116) e não coincide com o polígono do
@@ -651,7 +679,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
                           f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
                           "confira as posições (D-1117)")
-        face = min(min(e.x - bx0, bx1 - e.x, e.y - by0, by1 - e.y) for e in ests)
+        face = _face(ests, list(b.contorno))
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "
                           "inclinação de estaca)")
@@ -669,6 +697,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             f"fck C{b.fck:g}" if b.fck else "fck": b.fck if b.fck and b.fck != fck_fund else None,
             "fyk": b.fyk, "cobrimento": b.cobrimento, "altura de solo": b.altura_solo,
             "armadura do editor": b.armadura_editor}, avisos)
+        ficticio = len(nomes) > 1 or _pela_caixa(edificio, b.pilares, b.angulo)
         if len(nomes) > 1:
             avisos.append(f"{pav.nome}, bloco {b.nome}: vários pilares vão com um pilar fictício na envoltória de "
                           f"{', '.join(nomes)}; confira no TQS (D-1116)")
@@ -678,7 +707,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "altura": _cm(b.altura), "estacas": len(ests), "diametro": _cm(d),
                       "embutimento": _cm(b.embutimento), "espacamento": [_cm(sx), _cm(sy)], "face": _cm(face),
                       "formato": formato, "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
-                      "dfs": _cm(b.desnivel_topo), "fck": b.fck})
+                      "dfs": _cm(b.desnivel_topo), "fck": b.fck, **({"ficticio": True} if ficticio else {})})
     return saida
 
 

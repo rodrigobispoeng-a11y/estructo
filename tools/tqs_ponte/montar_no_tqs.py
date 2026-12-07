@@ -283,7 +283,8 @@ def fundacao(planta: str, fu: dict) -> tuple:
                  ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
         dados += (("pileCapPileHeight", fu.get("comprimento") or 0.0),)    # sempre: os dados atuais ficam
         colar = None
-    fict = 1 if len(fu.get("pilares", ())) > 1 else 0
+    # PB.8b (B18 da OBRA-1N): o bloco sob um pilar fora do sistema dele (pela caixa) também vai com fictício
+    fict = 1 if len(fu.get("pilares", ())) > 1 or fu.get("ficticio") else 0
     return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), tuple(fu["secao"]), fict, fu["dfs"],
             colar, dados)
 

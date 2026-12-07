@@ -332,3 +332,26 @@ def test_angulo_simetrico_guarda_a_posicao_das_estacas_com_centro_fora_da_origem
                       for s in bl.estacas)
     assert alt is not None and math.degrees(alt.angulo) == pytest.approx(270.0)
     assert planta(alt) == planta(b)
+
+
+def test_bloco_sob_pilar_pela_caixa_vai_com_pilar_ficticio():
+    """PB.8b (rodada EST-PB8B-OBRA-1N): o original guarda o B18 como «FUNDACAO 1 1 40.0 30.0» (fictício com a caixa do
+    L no sistema do bloco); sem o fictício o FXEXTME parou na fundação. O L 60 × 60 do teste vai com fictício 60 × 60;
+    o bloco sob pilar retangular alinhado não leva fictício."""
+    d = ida.pacote(_bloco_3_estacas(_p2_em_l(_edificio()), 30))
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b.get("ficticio") is True
+    op = mt.fundacao("P0", b)
+    assert op[6] == 1 and op[5][1:3] == (60.0, 60.0)
+    d2 = ida.pacote(_edificio())
+    b2 = next(f for f in d2["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert "ficticio" not in b2 and mt.fundacao("P0", b2)[6] == 0
+
+
+def test_distancia_da_estaca_a_face_pelo_contorno_e_nao_pela_caixa():
+    """PB.8b (B18 triangular: caixa dava 38,92 cm, o original DisF 35). Cálculo à mão: contorno triangular
+    (−1; −1), (1; −1), (−1; 1) e estaca em (−0,2; −0,2): base e lado esquerdo a 0,8; hipotenusa x + y = 0 a
+    |−0,2 − 0,2| / √2 = 0,28284. A caixa daria 0,8."""
+    est = [Estaca("E1", -0.2, -0.2, 0.3)]
+    assert ida._face(est, [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)]) == pytest.approx(0.4 / math.sqrt(2))
+    assert ida._face(est, [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]) == pytest.approx(0.8)

@@ -359,7 +359,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_vigas import criar_furos, ler_viga, mapa_de_vigas
+    from estructo.tqs.armadura_vigas import bitolas_fora_da_norma, criar_furos, ler_viga, mapa_de_vigas
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -376,11 +376,18 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
             if arq is None:
                 continue
             try:
-                v.armadura_tqs = ler_viga(arq)
-                lidas += 1
+                dados = ler_viga(arq)
             except (OSError, ErroDWGTQS) as erro:
                 avisos.append(f"{p.nome}: armadura de {v.nome} não lida do {arq.name} ({erro})")
                 continue
+            fora = bitolas_fora_da_norma(dados)
+            if fora:
+                avisos.append(f"{p.nome}: armadura de {v.nome} não importada do {arq.name}: ø "
+                              + ", ".join(f"{b:g}" for b in fora) + " não é bitola nominal (NBR 7480); o TQS desenha "
+                              "ø50 onde não achou solução (veja o ESTRIB.LST da viga)")
+                continue
+            v.armadura_tqs = dados
+            lidas += 1
             avisos += criar_furos(edificio, pav, v)
         sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"

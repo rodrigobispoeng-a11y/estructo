@@ -199,6 +199,12 @@ class JanelaDetalhesTipicos(QDialog):
         self.botao_editar.setToolTip("Abre o detalhe no editor (ferramentas de desenho, níveis, desfazer) e grava de "
                                      "volta na biblioteca")
         self.botao_editar.clicked.connect(self.editar)
+        self.botao_padrao = QPushButton("Atualizar pela biblioteca padrão")
+        self.botao_padrao.setObjectName("atualizarBibliotecaPadrao")
+        self.botao_padrao.setToolTip("Traz os detalhes típicos padrão do escritório (camadas e textos da planta de "
+                                     "fôrmas): os que faltam entram e os de mesmo nome são trocados pelos do padrão")
+        self.botao_padrao.setEnabled(dt.caminho_da_padrao() is not None)
+        self.botao_padrao.clicked.connect(self.atualizar_pela_padrao)
         self.botao_apagar = QPushButton("Apagar detalhe")
         self.botao_apagar.setObjectName("apagarDetalhe")
         self.botao_apagar.clicked.connect(self.apagar_detalhe)
@@ -216,7 +222,7 @@ class JanelaDetalhesTipicos(QDialog):
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
         for b in (self.botao_importar, self.botao_pasta, self.botao_separar, self.botao_selecao, self.botao_editar,
-                  self.botao_apagar):
+                  self.botao_padrao, self.botao_apagar):
             rodape.addWidget(b)
         rodape.addStretch(1)
         rodape.addWidget(self.botao_inserir)
@@ -404,7 +410,8 @@ class JanelaDetalhesTipicos(QDialog):
                 doc.id = dd._novo_id()
                 detalhe = dd.para_detalhe(doc, cat, "Reaberto do DXF do Estructo")
             else:
-                detalhe, rel = imp.importar(arquivo, nome, cat, self.escala.value(), self.unidade.currentData())
+                detalhe, rel = imp.importar(arquivo, nome, cat, self.escala.value(), self.unidade.currentData(),
+                                            padrao_forma=True)      # DT.1: camadas e textos da planta de fôrmas
         except (OSError, ValueError, IOError) as erro:
             self.mensagem.setText(f"Não foi possível importar: {erro}")
             return False
@@ -413,6 +420,27 @@ class JanelaDetalhesTipicos(QDialog):
             return False
         return self._cadastrar(detalhe, rel.resumo())
 
+    def atualizar_pela_padrao(self) -> bool:
+        """DT.1: os detalhes da biblioteca padrão do escritório entram na do usuário (`dt.atualizar_pela_padrao`)."""
+        caminho = dt.caminho_da_padrao()
+        if caminho is None:
+            self.mensagem.setText("A biblioteca padrão não está instalada")
+            return False
+        try:
+            padrao = dt.abrir(caminho)
+        except dt.ArquivoInvalido as erro:
+            self.mensagem.setText(f"Não foi possível ler a biblioteca padrão: {erro}")
+            return False
+        if not self.confirmar(f"Trazer os {len(padrao.detalhes)} detalhes típicos padrão do escritório? Os de mesmo "
+                              "nome e categoria são trocados pelos do padrão; os seus outros detalhes ficam."):
+            return False
+        novos, atualizados = dt.atualizar_pela_padrao(self.biblioteca, padrao)
+        if not self._gravar():
+            return False
+        self._listar_categorias()
+        self.mensagem.setText(f"Biblioteca padrão: {novos} detalhe(s) novo(s), {atualizados} atualizado(s)")
+        return True
+
     def importar_pasta(self) -> bool:
         """J.20d: cadastra de uma vez uma pasta de DXFs (uma categoria por subpasta)."""
         from estructo.desenho import importar_dxf_detalhe as imp
@@ -420,7 +448,8 @@ class JanelaDetalhesTipicos(QDialog):
         if not pasta:
             return False
         antes = list(self.biblioteca.detalhes), list(self.biblioteca.categorias)
-        linhas = imp.importar_pasta(pasta, self.biblioteca, self.escala.value(), self.unidade.currentData())
+        linhas = imp.importar_pasta(pasta, self.biblioteca, self.escala.value(), self.unidade.currentData(),
+                                    padrao_forma=True)              # DT.1
         self.ultimo_relatorio = linhas
         if not any(l.situacao == "importado" for l in linhas):
             self.mensagem.setText("Nenhum DXF novo na pasta" if not linhas else

@@ -3035,6 +3035,10 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d1 Cotas dos pisos com título «TIPO 1»: a regex da «Definição de Pisos» tomava o «1» do título por cota
       (OBRA-4 ia com cotas 1, 2, 3, 4 m e 13 repetições de 3,95 m); Seção passa a ser inteiro isolado. Pórtico: nó do pilar ao lado
       da ponta da viga deixou de ser «offset cruzado» (só > 120°, D-1260).
+    - [x] VI.10d2a Leitor dos binários das RPUs do TQS (`RPU-<nnnn>.DAT` + índice `FOR<nnnn>.RPP` + `RPU2..5`):
+      registro vivo pelo índice, geometria, cabos, força e 43 vetores por ponto; conferido com as listagens de perdas
+      das 8 plantas da OBRA-4 (D-1261 para os campos em hipótese).
+    - [ ] VI.10d2b Importar RPUs e cabos para o editor de lajes protendidas (só campos conferidos)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

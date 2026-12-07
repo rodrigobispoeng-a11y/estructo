@@ -185,8 +185,71 @@ def carimbo(escala: float = 1.0):
     arquivo do template que fica embaixo dele. None sem o template."""
     dxf = recorte(0.0, TOPO_CARIMBO + 1.0, base=0.0)
     if dxf is not None:
+        logotipo_em_degrade(dxf)
         qr_da_localizacao(dxf)
     return _ajustado(dxf, escala)
+
+
+# Pedido do Eng. Rodrigo (07/12/2026 15h32, com o WSE-VETOR.png): «o logo tem degradê». No DXF do template o
+# logotipo (bloco LOGOWSE) é uma hachura chapada (ACI 141); o degradê vertical da marca (claro em cima, azul no meio,
+# preto embaixo) é refeito em faixas horizontais de hachura sólida, cada uma na cor da marca naquela altura (cores
+# lidas do PNG, linha a linha, da barra de cima ao pé das letras). «ENGENHARIA» no azul-escuro da marca.
+BLOCO_LOGOTIPO = "LOGOWSE"
+COR_DO_LETREIRO = 141                                  # a hachura de «WSTORCK» no template
+DEGRADE_LOGOTIPO = ((0.00, 0xCCEFFE), (0.25, 0xC4EEFE), (0.27, 0xA3E3FD), (0.40, 0x9BE1FE), (0.47, 0x80D8FD),
+                    (0.55, 0x6AC5F2), (0.65, 0x5DA9CD), (0.72, 0x4D839C), (0.78, 0x35535E), (0.82, 0x162429),
+                    (0.85, 0x030405), (1.00, 0x020203))  # (fração da altura a partir do topo, RGB)
+COR_ENGENHARIA = 0x0F2026
+FAIXAS_DEGRADE = 48
+
+
+def _cor_no_degrade(f: float) -> int:
+    pares = DEGRADE_LOGOTIPO
+    for (fa, ca), (fb, cb) in zip(pares, pares[1:]):
+        if f <= fb:
+            t = 0.0 if fb == fa else (f - fa) / (fb - fa)
+            return sum(round(((ca >> s) & 255) + t * (((cb >> s) & 255) - ((ca >> s) & 255))) << s for s in (16, 8, 0))
+    return pares[-1][1]
+
+
+def logotipo_em_degrade(dxf) -> bool:
+    """Explode o logotipo do carimbo e troca a hachura chapada do letreiro por faixas em degradê. False sem ele."""
+    from ezdxf import path as _path
+    from ezdxf.math import Vec2
+    from ezdxf.math.clipping import ClippingRect2d
+    msp = dxf.modelspace()
+    refs = [e for e in msp.query("INSERT") if e.dxf.name == BLOCO_LOGOTIPO]
+    if not refs:
+        return False
+    for r in refs:
+        r.explode()
+    feito = False
+    for h in list(msp.query("HATCH")):
+        if h.dxf.get("true_color") is None and h.dxf.color == COR_DO_LETREIRO:
+            poligonos = [[Vec2(v) for v in p.flattening(0.01)] for p in _path.from_hatch(h)]
+            poligonos = [p for p in poligonos if len(p) >= 3]
+            ys = [v.y for p in poligonos for v in p]
+            xs = [v.x for p in poligonos for v in p]
+            if not ys:
+                continue
+            y_pe, y_topo = min(ys), max(ys)
+            passo = (y_topo - y_pe) / FAIXAS_DEGRADE
+            for i in range(FAIXAS_DEGRADE):
+                ya = y_topo - (i + 1) * passo
+                yb = y_topo - i * passo + (0.12 if i else 0.0)     # sobrepõe um pouco: sem fresta entre faixas
+                corte = ClippingRect2d(Vec2(min(xs) - 1, ya), Vec2(max(xs) + 1, yb))
+                partes = [q for p in poligonos for q in corte.clip_polygon(p) if len(q) >= 3]
+                if not partes:
+                    continue
+                faixa = msp.add_hatch(dxfattribs={"layer": h.dxf.layer, "hatch_style": 0})
+                faixa.dxf.true_color = _cor_no_degrade((i + 0.5) / FAIXAS_DEGRADE)
+                for q in partes:
+                    faixa.paths.add_polyline_path([(v.x, v.y) for v in q], is_closed=True)
+            msp.delete_entity(h)
+            feito = True
+        elif h.dxf.layer.upper().endswith("WSEHATC"):
+            h.dxf.true_color = COR_ENGENHARIA
+    return feito
 
 
 # Pedido do Eng. Rodrigo (07/12/2026 15h13): «faltou o QR code da localização». No DXF do template o QR é um objeto

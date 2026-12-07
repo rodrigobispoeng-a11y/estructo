@@ -31,8 +31,12 @@ def _template(caminho):
     msp = dxf.modelspace()
     msp.add_lwpolyline([(0, 0), (175, 0), (175, 163.3), (0, 163.3)], close=True)          # o carimbo
     msp.add_text("LOCAL:", dxfattribs={"height": 2.5, "insert": (5.8, 119.25)})
+    for nome in ("WSE", "WSEHATC"):
+        dxf.layers.add(nome)
     logo = dxf.blocks.new("LOGOWSE")
     logo.add_line((0, 0), (10, 0), dxfattribs={"layer": "WSE"})
+    letreiro = logo.add_hatch(color=141, dxfattribs={"layer": "WSEHATC"})
+    letreiro.paths.add_polyline_path([(0, 2), (10, 2), (10, 6), (0, 6)])
     msp.add_blockref("LOGOWSE", (60, 140))
     msp.add_text("Localização", dxfattribs={"height": 1.5, "insert": (160.0, 139.8)})
     msp.add_mtext("{\\fLucida Sans Unicode|b1|i0|c0|p34;Av. Exemplo, 1\\PTel. (00) 0000-0000}",
@@ -171,3 +175,19 @@ def test_qr_da_localizacao_sobre_o_texto(com_template, tmp_path, monkeypatch):
     assert abs(q.size.x - te.LADO_QR_LOCALIZACAO) < 1e-6 and abs(q.size.y - te.LADO_QR_LOCALIZACAO) < 1e-6
     assert abs(q.center.x - c.center.x) < 0.5          # texto centrado sob o QR (medido com a fonte da emissão)
     assert abs(q.extmin.y - (c.extmax.y + te.FOLGA_QR_LOCALIZACAO)) < 1e-6
+
+
+def test_logotipo_em_degrade(com_template):
+    """Pedido do Eng. Rodrigo (07/12/2026 15h32): «o logo tem degradê». O letreiro chapado (ACI 141) vira faixas
+    horizontais, claras em cima e pretas embaixo, cobrindo a mesma altura."""
+    from ezdxf import bbox
+    msp = te.carimbo().modelspace()
+    assert not [e for e in msp.query("INSERT") if e.dxf.name == te.BLOCO_LOGOTIPO]
+    faixas = [h for h in msp.query("HATCH") if h.dxf.layer.upper().endswith("WSEHATC")]
+    assert len(faixas) == te.FAIXAS_DEGRADE
+    caixa = bbox.extents(faixas)
+    assert abs(caixa.extmin.y - 142.0) < 1e-6 and abs(caixa.extmax.y - 146.0) < 1e-6   # 140 + 2 e 140 + 6
+    alto = max(faixas, key=lambda h: bbox.extents([h]).center.y)
+    baixo = min(faixas, key=lambda h: bbox.extents([h]).center.y)
+    soma = lambda c: sum((c >> s) & 255 for s in (16, 8, 0))
+    assert soma(alto.dxf.true_color) > 600 and soma(baixo.dxf.true_color) < 30

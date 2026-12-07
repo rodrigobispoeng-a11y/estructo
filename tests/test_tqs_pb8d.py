@@ -175,7 +175,8 @@ def test_numero_da_fundacao_do_estructo_e_8000_mais_o_pilar():
 
 def test_montagem_grava_o_numero_da_fundacao_sem_renumerar():
     """Rodada EST-PB8C2: «P8901 'SB1'» do original saía «P8027 'SB1'» (o TQS numera em sequência). A montagem grava o
-    número, o título e renumerable 0 no columnIdent da fundação criada, como nos pilares."""
+    número, o título e renumerable 0 no columnIdent da fundação criada, como nos pilares. Rodada EST-PB8D-MODELO: o
+    TQS soma 8000 ao objectNumber (8001 enviado saiu P16001); para P8002 no LDF vai objectNumber 2."""
     from tests.test_tqs_montar import mt
     from tests.test_tqs_pb8c_fundacoes_ldf import BLOCO, _fund, _ldf
 
@@ -194,4 +195,4 @@ def test_montagem_grava_o_numero_da_fundacao_sem_renumerar():
     m.M, m.log = M, lambda s: None
     e = _ldf(BLOCO.format(ang="360.000", fict=0, fx="19.0", fy="30.0"))
     m._fundacao(ns(current=ns(globalColumnData=g)), f, mt.fundacao("Fundação", _fund(e)))
-    assert (ident.objectNumber, ident.objectTitle, ident.renumerable) == (8002, "B2", 0)
+    assert (ident.objectNumber, ident.objectTitle, ident.renumerable) == (2, "B2", 0)

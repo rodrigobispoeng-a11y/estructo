@@ -262,6 +262,9 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     return trechos
 
 
+NUMERO_BASE_FUNDACAO = 8000      # o TQS soma 8000 ao objectNumber da fundação no LDF (rodada EST-PB8D-MODELO)
+
+
 def ordem_de_criacao(dados: dict) -> list[dict]:
     """PB.8d (D-1255, hipótese a conferir na rodada): os pilares na ordem de criação. Os que nascem numa fundação com
     a ordem dos RP lida do original («FUNDACAO RP25 RP26 RP21 RP20»; na rodada EST-PB8C2 o TQS listou RP20 RP21 RP25
@@ -1280,8 +1283,9 @@ class Montador:
         if ident is not None:
             if numero:
                 # PB.8d (rodada EST-PB8C2: o TQS numerava em sequência, P8027 'SB1' no lugar de P8901): número, título
-                # e sem renumerar, como nos pilares (hipótese D-1255 a conferir na rodada)
-                self._ident(ident, numero, nome)
+                # e sem renumerar, como nos pilares. Rodada EST-PB8D-MODELO: o TQS SOMA 8000 ao objectNumber da
+                # fundação (8001 enviado saiu P16001 no LDF): vai o número do LDF menos 8000 (D-1255)
+                self._ident(ident, numero - NUMERO_BASE_FUNDACAO if numero > NUMERO_BASE_FUNDACAO else numero, nome)
             else:
                 ident.objectTitle = nome
         lido = getattr(obj, "foundationData", None)

@@ -138,7 +138,7 @@ def _armacao(proc, ed, arranque=None):
 
 
 def test_arranque_separado_na_sapata_contra_a_conta_a_mao(processado):
-    """Padrão (Eng. Rodrigo, 19/11/2026 17h48 Cuiabá): o arranque é uma barra curta que sai da fundação e o traspasse
+    """Padrão (Eng. Rodrigo, 19/11/2026 13h48 Cuiabá): o arranque é uma barra curta que sai da fundação e o traspasse
     com as barras do primeiro lance começa no nível da fundação, para a barra do lance não ficar longa (447 cm juntos)."""
     _proj, ed, proc = processado
     lances, _arr, _base, cob, arm = _armacao(proc, ed)

@@ -1,0 +1,149 @@
+"""Emissão completa de uma obra do TQS pelo Estructo, sem tela (pedido do Eng. Rodrigo, 07/12/2026: «importe o projeto
+do TQS e gere todas as plantas e detalhamentos [...] a ideia é automatizar esse processo para outras obras»).
+
+Faz o caminho que o engenheiro faria no programa, na janela principal fora da tela (offscreen):
+1. «TQS › Importar do TQS» (`tqs.edificio_pasta`), com o fck lido dos critérios do TQS (o mesmo do `validar_obra`);
+2. Processar do plano com o passo de detalhamento (`processar_global(..., detalhar=True)`);
+3. «Gerar detalhamento» com todas as categorias e todos os pavimentos (fôrmas, armaduras, perspectivas);
+4. «Emitir» todas as folhas em DXF e PDF (sem gerar revisão) e grava o projeto (.estr) e um resumo (JSON).
+
+Uso (na pasta do repositório; a pasta do TQS só é lida):
+    python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
+Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import traceback
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _log(texto: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {texto}", flush=True)
+
+
+def importar(pasta_tqs: str, rotulo: str):
+    """(projeto, edificio, avisos) da obra do TQS, com ids reproduzíveis (VI.10b5)."""
+    from estructo.modelo import Obra, Projeto
+    from estructo.tqs import edificio_pasta as ep
+    from tools.validar_obra import _fck_do_tqs
+    fck_v, fck_p = _fck_do_tqs(pasta_tqs)
+    lido = ep.ler_pasta(pasta_tqs)
+    edificio, avisos = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}")
+    if fck_p:
+        edificio.fck_pilares = fck_p
+    projeto = Projeto(obra=Obra(rotulo or edificio.nome, autores=["Eng. Rodrigo"]), edificios=[edificio])
+    return projeto, edificio, list(avisos)
+
+
+def janela_sem_dialogos(projeto, edificio):
+    """A janela principal fora da tela, com as janelas modais respondidas como o engenheiro responderia."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    from estructo_ui.janelas import gerar_detalhamento as gd
+    ja.JanelaAndamento.exec = lambda self: self.executar_aqui()
+    # A vista 3D não entra na emissão: sem tela, ela só gasta tempo, e um contorno que não triangula
+    # (OBRA-2) derrubava a rodada inteira. O defeito da vista fica no relatório como achado.
+    from estructo_ui.vista3d import widget as w3d
+    w3d.Vista3D.carregar = lambda self, *a, **k: None
+
+    def aceitar(self):              # «Gerar detalhamento»: tudo marcado, todos os pavimentos
+        for c in self.caixas.values():
+            c.setChecked(True)
+        return True
+    gd.JanelaGerarDetalhamento.exec = aceitar
+    j = JanelaPrincipal()
+    j.definir_projeto(projeto)
+    j._edificio_de_trabalho = lambda: edificio
+    j._edificio_selecionado = lambda: edificio
+    j.confirmar_detalhar = lambda _t: True
+    j.perguntar_forma_tqs = lambda _e, _r: False
+    j.confirmar_emissao_tqs = lambda _t: True
+    j.mostrar_relatorio_global = lambda *a, **k: None
+    return j
+
+
+def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf")) -> dict:
+    from estructo import processamento as pr
+    from estructo.modelo import arquivo as arq
+    destino = Path(saida)
+    destino.mkdir(parents=True, exist_ok=True)
+    resumo: dict = {"rotulo": rotulo, "pasta_tqs": str(pasta_tqs), "tempos": {}, "avisos": []}
+    t = time.perf_counter()
+    _log(f"importando {pasta_tqs}")
+    projeto, edificio, avisos = importar(pasta_tqs, rotulo)
+    resumo["avisos"] += [f"Importação: {a}" for a in avisos]
+    resumo["tempos"]["importar"] = round(time.perf_counter() - t)
+    j = janela_sem_dialogos(projeto, edificio)
+
+    t = time.perf_counter()
+    grupos = tuple(grupos or (g[0] for g in pr.GRUPOS))
+    _log(f"processamento global com detalhamento: {', '.join(grupos)}")
+    r = j.processar_global(grupos, edificio=edificio, detalhar=True)
+    resumo["tempos"]["processar"] = round(time.perf_counter() - t)
+    if r is not None:
+        resumo["erros_processamento"] = {str(k): str(v) for k, v in r.erros.items()}
+        resumo["avisos"] += [f"Detalhamento: {a}" for a in (r.avisos_detalhes or [])]
+        resumo["detalhes"] = len(r.detalhes or [])
+    resumo["documentos"] = len(edificio.documentos)
+
+    t = time.perf_counter()
+    _log("gerar detalhamento (todas as categorias)")
+    try:
+        g = j.gerar_detalhamento()
+        if g is not None:
+            resumo["gerar"] = list(g.resumo)
+            resumo["nao_couberam"] = list(g.nao_couberam)
+    except Exception:                       # noqa: BLE001 (o resto da emissão segue; o erro vai para o resumo)
+        resumo["erro_gerar"] = traceback.format_exc()
+    resumo["tempos"]["gerar"] = round(time.perf_counter() - t)
+
+    t = time.perf_counter()
+    _log(f"emitindo {len(edificio.folhas)} folha(s)")
+    pasta_folhas = destino / "folhas"
+    pasta_folhas.mkdir(exist_ok=True)
+    try:
+        e = j.emitir_folhas(str(pasta_folhas), [f.id for f in edificio.folhas], list(formatos), sem_revisao=True,
+                            edificio=edificio)
+        if e is not None:
+            resumo["arquivos"] = [str(a) for a in e.arquivos]
+            resumo["avisos"] += [f"Emissão: {a}" for a in e.avisos]
+    except Exception:                       # noqa: BLE001
+        resumo["erro_emitir"] = traceback.format_exc()
+    resumo["tempos"]["emitir"] = round(time.perf_counter() - t)
+    resumo["folhas"] = [{"titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
+                         "pavimento": f.pavimento_id} for f in edificio.folhas]
+    try:
+        arq.salvar(projeto, str(destino / f"{rotulo or 'obra'}.estr"))
+    except Exception:                       # noqa: BLE001
+        resumo["erro_salvar"] = traceback.format_exc()
+    (destino / "resumo.json").write_text(json.dumps(resumo, ensure_ascii=False, indent=1), encoding="utf-8")
+    _log(f"pronto: {len(resumo.get('arquivos', []))} arquivo(s) em {pasta_folhas}")
+    return resumo
+
+
+def main(argv=None) -> int:
+    # Processos de trabalho como no Windows (spawn): no Linux o padrão (fork) copia o Qt e o VTK já carregados e os
+    # processos do pórtico morriam no meio (FERNANDO, RAQUEL: «process pool terminated abruptly»).
+    import multiprocessing
+    multiprocessing.set_start_method("spawn", force=True)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("pasta_tqs")
+    ap.add_argument("saida")
+    ap.add_argument("--rotulo", default="")
+    a = ap.parse_args(argv)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

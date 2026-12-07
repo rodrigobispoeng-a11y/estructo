@@ -21,8 +21,26 @@ def test_abre_na_etapa_modelo_como_no_conceito_a(janela):
 
 
 def test_ids_de_comando_unicos():
-    ids = [item.id for aba in ABAS for grupo in aba.grupos for item in grupo.itens]
+    """Cada comando numa aba só, menos Mover, Copiar e Espelhar, que o Eng. Rodrigo pediu em todas as abas de elemento
+    (07/12/2026): esses aparecem na aba Modelo e nas de elemento, uma vez por aba."""
+    from estructo_ui.ribbon import COMANDOS_EM_VARIAS_ABAS
+    ids = [item.id for aba in ABAS for grupo in aba.grupos for item in grupo.itens
+           if item.id not in COMANDOS_EM_VARIAS_ABAS]
     assert len(ids) == len(set(ids))
+    for aba in ABAS:
+        repetidos = [i.id for g in aba.grupos for i in g.itens if i.id in COMANDOS_EM_VARIAS_ABAS]
+        assert len(repetidos) == len(set(repetidos)), aba.nome
+
+
+def test_mover_copiar_espelhar_em_todas_as_abas_de_elemento():
+    """Pedido de 07/12/2026 14h01 Cuiabá: as abas de elemento (Pilares, Vigas, Lajes com escadas, Fundações,
+    Contenções com muros, Piscinas, Volumetria e Sondagens) têm Mover, Copiar e Espelhar."""
+    from estructo_ui.ribbon import COMANDOS_EM_VARIAS_ABAS
+    for nome in ("Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Contenções", "Piscinas", "Volumetria",
+                 "Sondagens"):
+        aba = next(a for a in ABAS if a.nome == nome)
+        ids = {i.id for g in aba.grupos for i in g.itens}
+        assert set(COMANDOS_EM_VARIAS_ABAS) <= ids, nome
 
 
 def test_toda_aba_tem_comando_grande():

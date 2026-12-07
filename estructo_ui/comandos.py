@@ -13,7 +13,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtGui import QAction, QKeySequence
 
-from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, AbaRibbon
+from estructo_ui.ribbon import ABA_VER, COMANDOS_EM_VARIAS_ABAS, CONTEXTUAIS, ETAPAS, AbaRibbon
 from estructo_ui.tema.qt import icone
 
 
@@ -187,6 +187,8 @@ class RegistroComandos(QObject):
         for grupo in aba.grupos:
             for item in grupo.itens:
                 existente = self._comandos.get(item.id)
+                if existente is not None and item.id in COMANDOS_EM_VARIAS_ABAS and not campos.get("contexto"):
+                    continue                         # 07/12/2026: Mover, Copiar e Espelhar também nas abas de elemento
                 if existente is not None and campos.get("contexto"):
                     # comando que reaparece numa aba contextual (Modificar das abas "Colocar", pilares nos
                     # cruzamentos de eixos, D.2R): um só comando, também válido no contexto (caminho derivado, 3.1.1)

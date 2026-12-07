@@ -21,6 +21,10 @@ from estructo.desenho import documento as dd
 
 TIPO_PLANTA = "planta_formas"
 TIPO_CORTE = "corte_esquematico"
+TIPO_TABELA = "tabela_consumo"          # 07/12/2026: o «CONSUMO PREVISTO DE MATERIAIS» da planta, sobre o carimbo
+CAMADAS_TABELA = ("NOTA-CAIXA", "NOTA-TEXTO")     # as camadas da tabela na planta (as de `saida_folha.tabela_embaixo`)
+TIPO_NOTAS = "notas_formas"              # 07/12/2026: as notas do template particular do escritório
+TIPO_SIMBOLOGIA = "simbologia_formas"    # 07/12/2026: a simbologia do template, sob a tabela de consumo
 APLICACAO = "desenho_da_tela"           # aplicacao["tipo"] dos dois
 NIVEL_CAIXA = 1
 NOME_NIVEL_CAIXA = "Caixa do desenho (não sai)"
@@ -40,6 +44,128 @@ def e_planta(doc) -> bool:
 
 def e_corte(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_CORTE
+
+
+def e_notas(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo in (TIPO_NOTAS, TIPO_SIMBOLOGIA)
+
+
+def e_tabela(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo == TIPO_TABELA
+
+
+def separar_tabela(dxf):
+    """Pedido do Eng. Rodrigo (07/12/2026 12h53 Cuiabá: «deixe a tabela de quantitativos alinhada sobre o carimbo»):
+    a planta da tela traz a tabela de consumo à direita do desenho; na folha ela vira um desenho à parte. Devolve
+    (planta sem a tabela, tabela) em documentos novos; sem tabela (ou só tabela), (o mesmo `dxf`, None)."""
+    regiao = _regiao_da_tabela(dxf)
+    if regiao is None:
+        return dxf, None
+    texto = _texto_dxf(dxf)
+    planta, tabela = dxf_do_texto(texto), dxf_do_texto(texto)
+    for alvo, fica in ((planta, False), (tabela, True)):
+        msp = alvo.modelspace()
+        for e in list(msp):
+            if _na_tabela(e, regiao) != fica:
+                msp.delete_entity(e)
+    if not len(planta.modelspace()):
+        return dxf, None
+    return planta, tabela
+
+
+TITULO_TABELA = "CONSUMO PREVISTO DE MATERIAIS"       # `quantitativos_planta.tracos_da_tabela`
+
+
+def _regiao_da_tabela(dxf):
+    """A caixa (mm do modelo) da tabela de consumo: o retângulo da camada das notas logo abaixo do título dela, com o
+    título. As outras notas da planta (nas mesmas camadas) ficam na planta (07/12/2026, folha do Tipo)."""
+    from ezdxf import bbox
+    camadas = {c.upper() for c in CAMADAS_TABELA}
+    msp = dxf.modelspace()
+    titulo = next((e for e in msp.query("TEXT") if e.dxf.text.strip().upper() == TITULO_TABELA
+                   and e.dxf.layer.upper() in camadas), None)
+    if titulo is None:
+        return None
+    ct = bbox.extents([titulo], fast=True)
+    quadro, melhor = None, None          # o quadro do título (07/12/2026) e a tabela logo abaixo dele
+    for e in msp.query("LWPOLYLINE"):
+        if e.dxf.layer.upper() not in camadas or not e.closed:
+            continue
+        c = bbox.extents([e], fast=True)
+        if not (c.extmin.x - 1e-6 <= ct.center.x <= c.extmax.x + 1e-6):
+            continue
+        if c.extmin.y <= ct.extmin.y + 1e-6 and c.extmax.y >= ct.extmax.y - 1e-6:
+            if quadro is None or c.size.y < quadro.size.y:
+                quadro = c
+        elif c.extmax.y <= ct.extmin.y + 1e-6 and (melhor is None or c.extmax.y > melhor.extmax.y):
+            melhor = c
+    if melhor is None:
+        return None
+    topo = max(ct.extmax.y, quadro.extmax.y if quadro is not None else ct.extmax.y)
+    folga = 1e-3 * max(melhor.size.x, 1.0)
+    return (min(melhor.extmin.x, ct.extmin.x) - folga, melhor.extmin.y - folga,
+            max(melhor.extmax.x, ct.extmax.x) + folga, topo + folga)
+
+
+def _na_tabela(e, regiao) -> bool:
+    from ezdxf import bbox
+    if e.dxf.layer.upper() not in {c.upper() for c in CAMADAS_TABELA}:
+        return False
+    c = bbox.extents([e], fast=True)
+    return c.has_data and regiao[0] <= c.extmin.x and c.extmax.x <= regiao[2] and regiao[1] <= c.extmin.y \
+        and c.extmax.y <= regiao[3]
+
+
+def esticar_tabela(tabela, largura: float) -> None:
+    """Pedido do Eng. Rodrigo (07/12/2026 13h20 Cuiabá: «mantenha a largura da tabela na mesma largura do carimbo»): a
+    tabela (mm do modelo) estica até `largura`, da esquerda dela; as linhas e o centro de cada texto vão na proporção
+    e as letras ficam do mesmo tamanho. Mais larga que `largura`, fica como está."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    x0, _y0, x1, _y1 = _caixa_mm(tabela)
+    if largura <= (x1 - x0) + 1e-6 or x1 - x0 <= 1e-9:
+        return
+    f = largura / (x1 - x0)
+
+    def novo(x):
+        return x0 + (x - x0) * f
+    for e in tabela.modelspace():
+        if e.dxftype() == "LINE":
+            e.dxf.start = (novo(e.dxf.start.x), e.dxf.start.y, e.dxf.start.z)
+            e.dxf.end = (novo(e.dxf.end.x), e.dxf.end.y, e.dxf.end.z)
+        elif e.dxftype() == "LWPOLYLINE":
+            e.set_points([(novo(p[0]), p[1], *p[2:]) for p in e.get_points("xyseb")], format="xyseb")
+        elif e.dxftype() == "TEXT":
+            meia = largura_do_texto(e.dxf.text, e.dxf.height) / 2
+            x = novo(e.dxf.insert.x + meia) - meia
+            e.dxf.insert = (x, e.dxf.insert.y, e.dxf.insert.z)
+            if e.dxf.hasattr("align_point"):
+                e.dxf.align_point = (x, e.dxf.align_point.y, e.dxf.align_point.z)
+
+
+def tabela_da_planta(edificio, planta_doc):
+    """O documento da tabela de consumo que acompanha a planta `planta_doc` (o mesmo pavimento), ou None."""
+    return next((d for d in edificio.documentos if e_tabela(d) and d.pavimento_id == planta_doc.pavimento_id
+                 and (d.aplicacao or {}).get("planta") == planta_doc.id), None)
+
+
+def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None,
+                      edificio=None) -> tuple[float, float] | None:
+    """O canto inferior esquerdo (mm de papel) da tabela logo acima do carimbo, rente à direita dele e a meio
+    afastamento da moldura acima dele. None se a folha não tem carimbo."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    p = fl.papel_da_folha(folha, c)
+    if p.carimbo is None:
+        return None
+    a = c.afastamento_moldura / 2
+    from estructo.desenho import template_escritorio as te
+    if edificio is not None and te.leva_notas(edificio, folha, c):
+        # 07/12/2026: com o template do escritório, a tabela vai sobre a faixa escura da simbologia, como no template
+        from estructo.desenho.carimbo import LARGURA_ESCRITORIO
+        k = (p.carimbo[2] - p.carimbo[0]) / LARGURA_ESCRITORIO
+        return (p.carimbo[2] - largura_mm, p.carimbo[1] + te.FAIXA_SIMBOLOGIA[1] * k)
+    return (p.carimbo[2] - largura_mm, p.carimbo[3] + a)
 
 
 def _texto_dxf(dxf) -> str:
@@ -62,8 +188,18 @@ def dxf_do_texto(texto: str):
     return ezdxf.read(io.StringIO(zlib.decompress(base64.b64decode(texto)).decode("utf-8")))
 
 
+CAIXA_FIXA = "ESTRUCTO_CAIXA"      # 07/12/2026: a caixa do desenho dita por quem o fez (o quadro do template)
+
+
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
     from ezdxf import bbox
+    fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
+    if fixa:
+        try:
+            x0, y0, x1, y1 = (float(v) for v in fixa.split(";"))
+            return (x0, y0, x1, y1)
+        except (TypeError, ValueError):
+            pass
     e = bbox.extents(dxf.modelspace(), fast=True)
     if not e.has_data:
         raise ValueError("o desenho está vazio")
@@ -78,7 +214,7 @@ def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
 
 def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
     """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
-    if tipo not in (TIPO_PLANTA, TIPO_CORTE):
+    if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA):
         raise ValueError(f"tipo {tipo!r}")
     caixa = _caixa_objeto(_caixa_mm(dxf))
     doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,
@@ -89,6 +225,10 @@ def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") ->
 
 def mesmo_desenho(doc, dxf) -> bool:
     """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores)."""
+    if e_planta(doc):
+        sem_tabela, _t = separar_tabela(dxf)
+        if _assinatura(dxf_do_documento(doc)) == _assinatura(sem_tabela):
+            return True
     return _assinatura(dxf_do_documento(doc)) == _assinatura(dxf)
 
 
@@ -108,15 +248,46 @@ def _assinatura(dxf) -> str:
     return h.hexdigest()
 
 
-def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None):
+def fator_largura(doc) -> float:
+    """07/12/2026: a largura do corte esquemático na folha (1 = a do desenho; menor = mais fino, com os mesmos textos)."""
+    try:
+        return float((getattr(doc, "aplicacao", None) or {}).get("fator_largura", 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fator: float | None = None):
     """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
-    caixa nova e, com `escala`, a escala do documento."""
+    caixa nova e, com `escala`, a escala do documento. A largura do corte (`fator_largura`) fica a do documento, a
+    não ser que `fator` diga outra (07/12/2026)."""
     from estructo.modelo import comandos as cm
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not e_desenho_da_tela(doc):
         raise cm.ComandoRecusado("documento que não é planta nem corte da folha")
+    tabela_doc = tabela_da_planta(edificio, doc) if e_planta(doc) else None
+    if tabela_doc is not None:
+        # 07/12/2026: a planta refeita traz a tabela de consumo; ela vai para o desenho dela, sobre o carimbo (a planta
+        # de uma folha montada antes, sem o desenho da tabela, continua com ela ao lado)
+        dxf, tabela = separar_tabela(dxf)
+        if tabela is not None:
+            dif = _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
+            largura = (tabela_doc.aplicacao or {}).get("largura_mm")
+            if largura:                        # a largura do carimbo, no papel, na escala nova (ou na do documento)
+                esticar_tabela(tabela, float(largura) * float(escala or tabela_doc.escala))
+            extra = _trocar_dxf_simples(edificio, tabela_doc, tabela, escala, None)
+            return cm.Diferenca(dif.descricao, edificio.id, alterados=dif.alterados + extra.alterados)
+    return _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
+
+
+def _trocar_dxf_simples(edificio, doc, dxf, escala, fator):
+    from estructo.modelo import comandos as cm
     caixa = _caixa_objeto(_caixa_mm(dxf))
-    campos = {"objetos": [caixa], "aplicacao": {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}}
+    campos = {"objetos": [caixa], "aplicacao": {**{k: v for k, v in (doc.aplicacao or {}).items()
+                                                   if k in ("planta", "coluna_das_notas", "largura_mm")},
+                                                "tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}}
+    fator = fator_largura(doc) if fator is None else float(fator)
+    if abs(fator - 1.0) > 1e-9:
+        campos["aplicacao"]["fator_largura"] = fator
     if escala is not None:
         campos["escala"] = int(escala)
     return cm.alterar(edificio, doc.id, **campos)
@@ -133,7 +304,23 @@ def trocar_escala(edificio, vista_id: str, escala: int, dxf=None):
         return dif
     v = cm.localizar(edificio, vista_id)[3]
     troca = trocar_dxf(edificio, v.documento_id, dxf, escala)
-    return cm.Diferenca(f"Escala 1:{int(escala)}", edificio.id, alterados=dif.alterados + troca.alterados)
+    alterados = dif.alterados + troca.alterados
+    doc = next((d for d in edificio.documentos if d.id == v.documento_id), None)
+    tabela_doc = tabela_da_planta(edificio, doc) if doc is not None and e_planta(doc) else None
+    if tabela_doc is not None:
+        # a tabela acompanha a escala da planta (o mesmo tamanho impresso)
+        for tv in [x for x in edificio.vistas_folha if x.documento_id == tabela_doc.id]:
+            alterados += fl.alterar_vista(edificio, tv.id, escala=int(escala)).alterados
+    return cm.Diferenca(f"Escala 1:{int(escala)}", edificio.id, alterados=alterados)
+
+
+def trocar_largura(edificio, vista_id: str, fator: float, dxf):
+    """07/12/2026 (pedido do Eng. Rodrigo): o corte esquemático da vista mais fino ou mais largo (`fator`, de
+    `FATOR_LARGURA_MINIMO` a 1), refeito pela tela (`dxf`); a escala e os textos ficam. Uma ação no desfazer."""
+    from estructo.modelo import comandos as cm
+    v = cm.localizar(edificio, vista_id)[3]
+    dif = trocar_dxf(edificio, v.documento_id, dxf, fator=fator)
+    return cm.Diferenca(f"Largura do corte {round(fator * 100)} %", edificio.id, alterados=dif.alterados)
 
 
 def menor_texto_mm(dxf) -> float | None:

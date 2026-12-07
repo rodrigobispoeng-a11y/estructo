@@ -39,6 +39,20 @@ class ResultadoGerar:
     resumo: list = field(default_factory=list)          # «Vigas — Térreo: 6 detalhes em 1 folha»
 
 
+APLICACOES_PROTENDIDAS = frozenset({"cabos_laje", "elevacao_cabos_laje"})     # LP.6 e LP.6b
+
+
+def conteudo_do_documento(doc, categoria: str) -> str:
+    """O conteúdo da folha que recebe o detalhe da `categoria` (pasta da árvore): a planta e a elevação dos cabos das
+    lajes protendidas vão para a folha «Armação de lajes protendidas» (07/12/2026); o resto, pela pasta."""
+    from estructo.desenho.folha import CONTEUDO_DA_PASTA
+    from estructo.modelo.emissao import CONTEUDO_PROTENDIDAS
+    aplic = getattr(doc, "aplicacao", None)
+    if categoria == "lajes" and isinstance(aplic, dict) and aplic.get("tipo") in APLICACOES_PROTENDIDAS:
+        return CONTEUDO_PROTENDIDAS
+    return CONTEUDO_DA_PASTA[categoria]
+
+
 def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora."""
     from estructo.desenho import arvore_detalhes as ad
@@ -71,7 +85,6 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
     de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
     from estructo.desenho import arvore_detalhes as ad
-    from estructo.desenho.folha import CONTEUDO_DA_PASTA
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -101,7 +114,9 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     trocadas.append((i, f, edificio.folhas[i]))
                     f = edificio.folhas[i]
                 else:
-                    f = em.Folha(em.titulo_sugerido("Formas", p.nome, edificio.folhas, escritorio, p.id, criterios),
+                    # 07/12/2026 (sequência das folhas): a planta do pavimento Fundação é a planta de locação
+                    nome = "Locação" if getattr(p, "tipo", "") == em.TIPO_FUNDACAO else "Formas"
+                    f = em.Folha(em.titulo_sugerido(nome, p.nome, edificio.folhas, escritorio, p.id, criterios),
                                  "Formas", em.formatos_preferidos("Formas", criterios)[0], p.id)
                     edificio.folhas.append(f)
                     novas.append(f)
@@ -119,11 +134,14 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         for categoria, _rotulo in CATEGORIAS:
             if categoria in (FORMAS, PERSPECTIVAS) or categoria not in categorias:
                 continue
-            conteudo = CONTEUDO_DA_PASTA[categoria]
             livres = _livres(edificio, categoria, escolhidos)
             if not livres:
                 passo(ROTULOS[categoria])
-            for i_pav, (pav, docs) in enumerate(livres.items()):
+            # 07/12/2026 (sequência das folhas): as lajes protendidas (cabos em planta e elevação) em folha própria
+            grupos = [(pav, conteudo, [d for d in docs if conteudo_do_documento(d, categoria) == conteudo])
+                      for pav, docs in livres.items()
+                      for conteudo in dict.fromkeys(conteudo_do_documento(d, categoria) for d in docs)]
+            for i_pav, (pav, conteudo, docs) in enumerate(grupos):
                 # a categoria conta como um passo; com vários pavimentos, um por pavimento
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
                 folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
@@ -261,18 +279,75 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         for e in [n] + [x for x in plf.ESCALAS_PLANTA if x > n]:
             if e != n:
                 dxf = planta(pavimento.id, e)[0]
-            doc = plf.documento(plf.TIPO_PLANTA, nome, dxf, e, pavimento.id)
+            # 07/12/2026: a tabela de consumo sai da planta e vai sobre o carimbo, alinhada pela direita dele
+            dxf_planta, tabela = plf.separar_tabela(dxf)
+            doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, e, pavimento.id)
             cx = dd.caixa(doc)
             pos = fl.lugar_livre(edificio, folha, (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e, c)
             if pos is not None:
                 usada = por(doc, [(e, pos)])
                 if usada is not None:
                     break
+        if usada is not None and tabela is not None:
+            _tabela_sobre_o_carimbo(edificio, folha, doc, tabela, usada, c, por)
         if usada is None:
             r.nao_couberam.append(nome)
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     return difs
+
+
+def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c, por) -> None:
+    """Pedido do Eng. Rodrigo (07/12/2026 12h53 Cuiabá): «deixe a tabela de quantitativos alinhada sobre o carimbo».
+    A tabela de consumo da planta vira um desenho da folha, na escala da planta (o tamanho impresso não muda), com o
+    canto inferior direito logo acima do carimbo, alinhado pela direita dele. Mora na coluna das notas."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import planta_folha as plf
+    from estructo.desenho import folha as fl
+    pav = next((p for p in edificio.pavimentos if p.id == planta_doc.pavimento_id), None)
+    carimbo = fl.papel_da_folha(folha, c).carimbo
+    largura = carimbo[2] - carimbo[0]                    # 13h20: a tabela com a largura do carimbo
+    plf.esticar_tabela(tabela, largura * escala)
+    doc = plf.documento(plf.TIPO_TABELA, f"Consumo previsto de materiais — {pav.nome if pav else ''}".rstrip(" —"),
+                        tabela, escala, planta_doc.pavimento_id)
+    doc.aplicacao["planta"] = planta_doc.id
+    doc.aplicacao["coluna_das_notas"] = True
+    doc.aplicacao["largura_mm"] = largura
+    cx = dd.caixa(doc)
+    altura = (cx[3] - cx[1]) * 1000.0 / escala
+    pos = plf.posicao_da_tabela(folha, (cx[2] - cx[0]) * 1000.0 / escala, altura, c, edificio)
+    if pos is not None:
+        por(doc, [(escala, pos)])
+        _notas_do_template(edificio, folha, planta_doc.pavimento_id, pos[1] + altura, c, por)
+
+
+ESCALA_NOTAS = 50          # a escala dos desenhos das notas e da simbologia (o tamanho impresso é o do template)
+
+
+def _notas_do_template(edificio, folha, pavimento_id: str, topo_tabela: float, c, por) -> None:
+    """Pedido do Eng. Rodrigo (07/12/2026 13h40): as notas padrão de fôrmas do template do escritório, exatamente como
+    nele, com os campos do projeto; a simbologia logo acima do carimbo (sob a tabela de consumo) e as notas logo acima
+    da tabela, na largura do carimbo. Só com o template particular (fora do repositório) e nas folhas de fôrmas."""
+    from estructo.desenho import planta_folha as plf
+    from estructo.desenho import template_escritorio as te
+    from estructo.desenho.carimbo import LARGURA_ESCRITORIO
+    from estructo.desenho import folha as fl
+    if not te.leva_notas(edificio, folha, c):
+        return
+    carimbo = fl.papel_da_folha(folha, c).carimbo
+    k = (carimbo[2] - carimbo[0]) / LARGURA_ESCRITORIO
+    n = int(round(ESCALA_NOTAS / k)) if k < 1.0 else ESCALA_NOTAS
+    for tipo, nome, dxf, y in (
+            (plf.TIPO_SIMBOLOGIA, "Simbologia", te.simbologia(n), carimbo[1] + te.FAIXA_SIMBOLOGIA[0] * k),
+            (plf.TIPO_NOTAS, "Notas de fôrmas", te.notas(edificio, n), topo_tabela)):
+        if dxf is None:
+            continue
+        doc = plf.documento(tipo, nome, dxf, n, pavimento_id)
+        doc.aplicacao["coluna_das_notas"] = True
+        from estructo.desenho import documento as dd
+        cx = dd.caixa(doc)
+        x = carimbo[0] + cx[0] * 1000.0 / n
+        por(doc, [(n, (x, y + (cx[1] * 1000.0 / n if tipo == plf.TIPO_SIMBOLOGIA else 0.0)))])
 
 
 def _corte_com_escala(corte) -> bool:

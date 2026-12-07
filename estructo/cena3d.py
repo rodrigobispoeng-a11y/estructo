@@ -811,9 +811,9 @@ def preparar(edificio) -> None:
     prisma que `Cena3D.carregar` vai pedir na linha da interface (1,0 s + 0,9 s no edifício-modelo). As duas contas
     ficam guardadas pelo valor dos prismas (`recortar_encontros` guarda a última, `malha3d._peca` cada prisma); a
     cena depois só as acha prontas, com o mesmo resultado. Sem efeito na tela: se o edifício mudar antes, só não acha."""
-    from estructo.geometria.malha3d import _peca
+    from estructo.geometria.malha3d import _peca_ou_vazia      # 07/12/2026 (OBRA-2): peça ruim não derruba a abertura
     por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)
     recortados = recortar_encontros([p for lista in por_elemento.values() for p in lista])
     for lista in recortados.values():
         for p in lista:
-            _peca(p)
+            _peca_ou_vazia(p)

@@ -130,14 +130,16 @@ def test_lista_emissao_emitir_e_status(janela, monkeypatch):
                 Folha("Formas — Tipo", pavimento_id=e.pavimentos[1].id), Folha("Detalhes gerais")]
 
     def exec_falso(self):
-        assert [self.tabela.item(r, 0).text() for r in range(3)] == ["Formas — Tipo", "Formas — Térreo",
-                                                                      "Detalhes gerais"]   # de cima para baixo
-        self.tabela.selectRow(0)
+        # 07/12/2026: a lista sai na ordem da numeração (Nº = «n/N» do carimbo), com o código ao lado
+        assert [self.tabela.item(r, 2).text() for r in range(3)] == ["Formas — Térreo", "Formas — Tipo",
+                                                                      "Detalhes gerais"]
+        assert [self.tabela.item(r, 0).text() for r in range(3)] == ["01/03", "02/03", "03/03"]
+        self.tabela.selectRow(1)
         self.emitir_escolhidas("07/11/2026")
         self.emitir_escolhidas("08/11/2026")              # já emitida em dia: não sobe revisão
-        assert self.tabela.item(0, 4).text() == "R00"
+        assert self.tabela.item(1, 7).text() == "R00"
         self.tabela.clearSelection()
-        self.tabela.selectRow(1)
+        self.tabela.selectRow(0)
         self.trocar_status("Aguardando emissão")
         self.filtro.setCurrentText("Emitida")
         assert self.tabela.rowCount() == 1

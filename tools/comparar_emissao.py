@@ -16,14 +16,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-TIPOS = (                                   # (tipo, expressão sobre o código em maiúsculas), na ordem de teste
+TIPOS = (                                   # (tipo, expressão sobre o nome sem acento, espaços como «_»), na ordem
+    ("Metálica", r"-MET-"),                 # antes de tudo: «EST-MET-COB-METALICA-PERSPECTIVAS», «LOC-PONTALETES»
     ("Perspectivas", r"PERSPECT|-PER-"),
-    ("Fundações", r"ARM-FUN|ARMADURA_DAS_FUNDA"),        # depois do «-» vem o nome do Estructo antes do #1087
+    ("Fundações", r"ARM-FUN|ARMADURAS?_D[AO]S_(FUNDA|SAPATA|BLOCO)"),   # e os nomes por extenso (entregas de 2025)
     ("Locação", r"-LOC-|LOCACAO"),             # depois de Fundações: ARM-FUN-LOC é armadura
-    ("Pilares", r"ARM-PIL|ARMADURA_PILARES"),
-    ("Vigas", r"ARM-VIG|ARMADURA_DAS_VIGAS"),
+    ("Pilares", r"ARM-PIL|ARMADURAS?_(DOS_)?PILARES"),
+    ("Vigas", r"ARM-VIG|ARMADURAS?_DAS_VIGAS|VIGAS?_PROTENDIDA"),
     ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID"),
-    ("Lajes", r"ARM-LAJ|ARMADURA_DAS_LAJES"),
+    ("Lajes", r"ARM-LAJ|ARMADURAS?_DAS_LAJES|ARM_(POSITIVA|NEGATIVA)"),
     ("Cortes", r"CORTE|-COR-"),
     ("Fôrmas", r"-FOR-|FORMAS"),
 )
@@ -31,7 +32,7 @@ TIPOS = (                                   # (tipo, expressão sobre o código 
 
 def tipo_da_folha(nome: str) -> str:
     """O tipo da folha pelo código do arquivo («?» quando nenhum casa)."""
-    n = _sem_acento(nome)
+    n = re.sub(r"\s+", "_", _sem_acento(nome))
     return next((t for t, er in TIPOS if re.search(er, n)), "?")
 
 

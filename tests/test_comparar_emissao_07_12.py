@@ -24,6 +24,14 @@ from tools.comparar_emissao import tipo_da_folha
     ("EST-PE-COB-37_Det_armadura_das_lajes_R--.pdf", "Lajes"),
     ("EST-PE-GER-08_Perspectivas_da_estrutura_R--.pdf", "Perspectivas"),
     ("003-EST-PE-ARM-FUN-LOC-R00.PDF", "Fundações"),
+    ("003-ARMADURAS DAS SAPATAS-R00.pdf", "Fundações"),
+    ("006-ARMADURAS DOS PILARES-R01.pdf", "Pilares"),
+    ("013-ARMADURAS DAS VIGAS DO PAV. TERREO-R00.pdf", "Vigas"),
+    ("027-EST-ARM-VIGA PROTENDIDA SUPERIOR-R00.pdf", "Vigas"),
+    ("023_ARM_POSITIVA_LAJES_PAV.SUPERIOR_R00.pdf", "Lajes"),
+    ("009-FÔRMAS DO PAVIMENTO TERREO-R01.pdf", "Fôrmas"),
+    ("002-LOCAÇÃO DOS PILARES-R01.pdf", "Locação"),
+    ("034-EST-MET-COB-METÁLICA-LOC-PONTALETES-R00.pdf", "Metálica"),
     ("x.pdf", "?"),
 ])
 def test_tipo_da_folha(nome, tipo):

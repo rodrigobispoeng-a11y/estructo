@@ -439,6 +439,21 @@ def letra_do_bloco(i: int) -> str:
     return chr(66 + a) + chr(65 + b)
 
 
+def nome_do_enchimento(forma) -> str:
+    """«EPS Unidirecional H12/40/100» (fabricante, tipo e bloco). EO.4: a fôrma importada do TQS chama-se «LDF L302
+    H12/40/100» e o fabricante já traz o tipo («EPS Unidirecional»); o nome na relação é o do bloco, como na 028 da
+    entrega real, e as lajes com o mesmo bloco somam numa linha só."""
+    if forma is None:
+        return "Enchimento"
+    bloco = forma.nome
+    if bloco.startswith("LDF "):
+        partes = bloco.split()
+        bloco = partes[-1] if len(partes) > 2 else ""
+    fab = (forma.fabricante or "").strip()
+    tipo = "" if "unidirecional" in fab.lower() else "Unidirecional"
+    return " ".join(x for x in (fab, tipo, bloco) if x)
+
+
 def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, int]]:
     """Por enchimento: (nome «EPS Unidirecional H12/40/100», [(letra, quantidade, largura cm, comprimento cm)],
     inteiros, cortados). Largura transversal às vigotas, a total (em cima, a da planta: o bloco 40 × 100 do
@@ -447,7 +462,7 @@ def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, i
     for lp in processadas:
         laje = next((x for x in pavimento.lajes if x.id == lp.laje_id), None)
         forma = laje.nervura.forma if laje is not None and laje.nervura is not None else None
-        nome = f"{forma.fabricante} Unidirecional {forma.nome}".strip() if forma is not None else "Enchimento"
+        nome = nome_do_enchimento(forma)
         cheio = None if forma is None else (round(max(forma.vazio_inferior_x, forma.vazio_superior_x) * 100),
                                             round(forma.comprimento * 100))
         cont = por_forma.setdefault(nome, [Counter(), cheio])[0]

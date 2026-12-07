@@ -207,3 +207,15 @@ def test_fabricacao_em_dois_pares_como_a_027():
     for pares, largura in ((2, 200.0), (3, 300.0)):
         c = dd.caixa(td.documento_fabricacao(tipo, trel, 50, pares))
         assert (c[2] - c[0]) * 1000 / 50 == pytest.approx(largura, abs=0.01)
+
+
+def test_nome_do_enchimento_importado_soma_as_lajes():
+    """028 da entrega real: «EPS Unidirecional H12/40/100» numa linha só para todas as lajes com esse bloco. A fôrma
+    importada do TQS vem como «LDF L302 H12/40/100» com o fabricante «EPS Unidirecional» (T.1b)."""
+    from estructo.modelo.formas_nervura import FormaNervura
+    importada = FormaNervura("LDF L302 H12/40/100", "EPS Unidirecional", "unidirecional", 0.12, 0.40, 0.40, 1.0)
+    outra = FormaNervura("LDF L305 H12/40/100", "EPS Unidirecional", "unidirecional", 0.12, 0.40, 0.40, 1.0)
+    assert td.nome_do_enchimento(importada) == td.nome_do_enchimento(outra) == "EPS Unidirecional H12/40/100"
+    propria = FormaNervura("H12/30/100", "EPS", "unidirecional", 0.12, 0.30, 0.30, 1.0)
+    assert td.nome_do_enchimento(propria) == "EPS Unidirecional H12/30/100"
+    assert td.nome_do_enchimento(None) == "Enchimento"

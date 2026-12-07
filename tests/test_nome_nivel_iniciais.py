@@ -17,9 +17,24 @@ def test_iniciais_do_nome(nome, sigla):
     assert iniciais_do_nivel(nome) == sigla
 
 
-def test_criterio_no_catalogo_com_o_nome_completo_por_padrao():
+def test_criterio_no_catalogo_com_o_nome_sem_numeracao_por_padrao():
+    """EO.5 (D-1351): o padrão passou a ser o nome sem a numeração do TQS, como a entrega real da OBRA-3."""
     d = cr.POR_CHAVE["detalhamento_nome_nivel"]
-    assert d.padrao == pdz.NOME_COMPLETO and d.opcoes == (pdz.NOME_COMPLETO, pdz.INICIAIS)
+    assert d.padrao == pdz.NOME_CURTO and d.opcoes == (pdz.NOME_CURTO, pdz.NOME_COMPLETO, pdz.INICIAIS)
+
+
+def test_nome_sem_a_numeracao_do_tqs_no_lance():
+    """EO.5: lances «01-TERREO», «02-SUPERIOR», «03-COBERTURA» → TERREO, SUPERIOR, COBERTURA (entrega real); com as
+    iniciais, TER, SUP, COB (e não TER01)."""
+    ls, arm = _p26()
+    ls = [ar.LanceArmacao(n, la.cota_base, la.cota_topo, la.b, la.h, 4, 10.0, 5.0, 0.12, arranjo=(2, 2))
+          for n, la in zip(("01-TERREO", "02-SUPERIOR", "03-COBERTURA"), ls)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.0, embutimento_arranque=0.66)
+    curto = set(_niveis(pdt.documentos("P26", ls, arm, nivel_base="00-FUNDACAO", cobrimento=0.025)[0]))
+    assert {"TERREO", "SUPERIOR", "COBERTURA", "FUNDACAO"} <= curto and not any(t.startswith("0") for t in curto)
+    ini = set(_niveis(pdt.documentos("P26", ls, arm, nivel_base="00-FUNDACAO", cobrimento=0.025,
+                                     nome_nivel=pdz.INICIAIS)[0]))
+    assert {"TER", "SUP", "COB", "FUN"} <= ini
 
 
 def _niveis(doc):
@@ -44,7 +59,7 @@ def test_pilar_com_iniciais_nos_niveis_e_nome_completo_por_padrao(modelo):
     assert {"Fundação", "Térreo", "Superior", "Cobertura"} <= set(cheio)
     assert {"FUN", "TER", "SUP", "COB"} <= set(curto)
     assert not {"Fundação", "Térreo", "Superior", "Cobertura"} & set(curto)
-    assert pdz.NOME_DO_NIVEL.get() == pdz.NOME_COMPLETO          # o critério não vaza para o próximo detalhe
+    assert pdz.NOME_DO_NIVEL.get() == pdz.NOME_CURTO             # o critério não vaza para o próximo detalhe
 
 
 def test_iniciais_ficam_alinhadas_pela_direita_no_fim_da_marca():

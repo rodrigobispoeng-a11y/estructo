@@ -22,6 +22,9 @@ def _doc(e, nome):
 
 def test_primeira_vez_cria_todos_e_segunda_nao_muda_nada(modelo):
     p, e = modelo
+    # a vertical em 1:35 (o padrão até a D-1352): a prumada do P2 se divide em trechos, que este teste cobre
+    from estructo.modelo import Criterio
+    p.criterios.append(Criterio("pilares_escala_elevacao", "1:35", "edifício", e.id))
     r = dtl.detalhar(p, e)
     assert len(r.novos) == len(r.diferenca.criados) > 0 and not r.refeitos and not r.desatualizados
     cm.aplicar(e, r.diferenca)

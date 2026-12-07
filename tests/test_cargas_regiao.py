@@ -84,7 +84,9 @@ def test_regiao_anda_com_a_laje_e_nao_vai_na_copia_de_propriedades():
     proj, ed, tipo, laje = _caso()
     laje.cargas.append(el.CargaAplicada("Permanente", 5.0, regiao=list(RET)))
     laje.cargas.append(el.CargaAplicada("Variável", 1.5))
-    dif = cmd.mover(ed, [laje.id], 1.0, 0.0)
+    from estructo.modelo.contorno_lajes import apoios_da_laje
+    apoios = apoios_da_laje(laje, tipo.vigas, tipo.bordos)     # 07/12/2026: a laje só anda com as vigas que a apoiam
+    dif = cmd.mover(ed, [laje.id, *apoios], 1.0, 0.0)
     cmd.aplicar(ed, dif)
     lj = next(x for x in tipo.lajes if x.id == laje.id)
     assert lj.cargas[0].regiao == [(x + 1.0, y) for x, y in RET]

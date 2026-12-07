@@ -16,8 +16,9 @@ from estructo.pilares import armacao as arp
 LETRA = 0.8           # largura média da letra Romans / altura (sapata_desenho.LARGURA_LETRA)
 
 
-def _retangulo(ponto, texto, altura_m, angulo, centro_base: bool):
-    w, h = len(texto) * LETRA * altura_m, altura_m
+def _retangulo(ponto, texto, altura_m, angulo, centro_base: bool, largura=None):
+    w = len(texto) * LETRA * altura_m if largura is None else largura(texto, altura_m)
+    h = altura_m
     u0 = -w / 2 if centro_base else 0.0
     c, s = math.cos(angulo), math.sin(angulo)
     return [(ponto[0] + c * u - s * v, ponto[1] + s * u + c * v) for u, v in
@@ -35,21 +36,22 @@ def _encolher(ret, folga):
     return out
 
 
-def _textos_e_linhas(doc):
+def _textos_e_linhas(doc, largura=None):
     mm = doc.escala / 1000.0
     textos, linhas = [], []
     for o in doc.objetos:
         if o.ferro is not None:
             rep = fd.representacao(o.ferro, doc.escala, formato=fd.FORMATO_ESCRITORIO)
             for t in rep.textos:
-                textos.append((t.texto, _retangulo(t.pontos[0], t.texto, t.altura_texto * mm, t.angulo, True)))
+                textos.append((t.texto, _retangulo(t.pontos[0], t.texto, t.altura_texto * mm, t.angulo, True,
+                                                  largura)))
             for p in list(rep.eixo) + list(rep.faixa):
                 if p.tipo in ("Linha", "Polilinha") and len(p.pontos) >= 2:
                     pts = list(p.pontos) + ([p.pontos[0]] if getattr(p, "fechada", False) else [])
                     linhas += list(zip(pts, pts[1:]))
         elif o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto:
             a = o.anotacao
-            textos.append((a.texto, _retangulo(a.pontos[0], a.texto, a.altura_texto * mm, a.angulo, False)))
+            textos.append((a.texto, _retangulo(a.pontos[0], a.texto, a.altura_texto * mm, a.angulo, False, largura)))
         elif o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") and o.nivel != pdz.N_VISTAS:
             pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
             linhas += list(zip(pts, pts[1:]))
@@ -76,9 +78,10 @@ def _ret_x_ret(r1, r2) -> bool:
         _dentro(r1[0], r2)
 
 
-def colisoes(doc, folga_mm: float = 0.2) -> list[str]:
-    """Pares texto × texto e texto × linha que se tocam (com `folga_mm` de papel de tolerância)."""
-    textos, linhas = _textos_e_linhas(doc)
+def colisoes(doc, folga_mm: float = 0.2, largura=None) -> list[str]:
+    """Pares texto × texto e texto × linha que se tocam (com `folga_mm` de papel de tolerância). `largura(texto,
+    altura)` troca a letra média de 0,8 da altura por outra medida da largura (a dos traços da Romans, por exemplo)."""
+    textos, linhas = _textos_e_linhas(doc, largura)
     folga = folga_mm * doc.escala / 1000.0
     rets = [(t, _encolher(r, folga)) for t, r in textos]
     achados = []
@@ -149,3 +152,44 @@ def test_estribo_circular_com_a_chamada_embaixo_do_croqui():
     assert colisoes(doc) == []
     est = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo")
     assert est.chamada is not None and est.chamada[1] < min(py for _, py in est.pontos)
+
+
+def _retangular(n_lances: int, pe_direito_topo: float):
+    """O P39 30 × 14 da prancha-modelo (`test_pilar_desenho`), 4 φ10, com `n_lances` lances e o último de
+    `pe_direito_topo`: a barra do último lance passa do topo (prolongamento de 80 cm)."""
+    pes = [3.35, 3.15, 3.15, 3.15][:n_lances - 1] + [pe_direito_topo]
+    ls, z = [], 0.0
+    for k, pe in enumerate(pes):
+        nome = "TER" if k == 0 else f"COB{k}"
+        ls.append(arp.LanceArmacao(nome, z, z + pe, 0.30, 0.14, 4, 10.0, 5.0, 0.12))
+        z += pe
+    arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    return pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025, embutimento_arranque=0.35)
+
+
+@pytest.mark.parametrize("n_lances, pe_topo", [(3, 1.90), (3, 2.60), (4, 1.90), (2, 1.90)])
+def test_chamada_do_ultimo_lance_nao_cruza_o_nivel_do_topo(n_lances, pe_topo):
+    """Pendência do P.12d6c (07/12/2026): no P39 de 3 lances a chamada em pé «4 N4 ø 10 C=270» do último lance ficava
+    no meio da barra (6,50 a 9,20 m, meio em 7,85 m) e, com ~1,2 m de texto a 1:50, cruzava a linha do nível COB2
+    (8,40 m). Oráculo: o mesmo retângulo de texto × segmento de `colisoes`, que pega o cruzamento com a linha do nível,
+    também com a largura dos traços da Romans (os algarismos passam da letra média: «4 N4 ø 10 C=270» tem 27,5 mm a
+    2 mm de altura, não 24) e 1 mm de papel de folga, para o texto não ficar só encostado na linha."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    doc = _retangular(n_lances, pe_topo)
+    assert colisoes(doc) == []
+    assert colisoes(doc, largura=largura_do_texto) == []
+    mm = doc.escala / 1000.0
+    niveis = {round(o.primitiva.pontos[0][1], 9) for o in doc.objetos
+              if o.nivel == pdz.N_NIVEL and o.primitiva is not None and o.primitiva.tipo == "Linha"}
+    em_pe = 0
+    for o in doc.objetos:
+        if o.ferro is None or o.ferro.faixa or o.ferro.esquematico:
+            continue
+        for t in fd.representacao(o.ferro, doc.escala, formato=fd.FORMATO_ESCRITORIO).textos:
+            if "C=" not in t.texto or abs(t.angulo - math.pi / 2) > 1e-9:
+                continue
+            em_pe += 1
+            meia = largura_do_texto(t.texto, t.altura_texto) * mm / 2     # em pé: a largura corre ao longo de y
+            y = t.pontos[0][1]
+            assert all(abs(yn - y) >= meia + 1.0 * mm - 1e-9 for yn in niveis), (t.texto, y)
+    assert em_pe == n_lances           # uma barra em pé por lance, nenhuma pulada

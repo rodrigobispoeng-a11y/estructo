@@ -117,7 +117,9 @@ def test_plano_leva_os_dados_do_foundationdata_depois_dos_pilares():
     assert dict(s[9]) == {"footingXDim": 150.0, "footingYDim": 120.0, "footingTopXDim": pytest.approx(30.0),
                            "footingTopYDim": pytest.approx(50.0), "footingTopXExc": pytest.approx(-10.0),
                            "footingTopYExc": pytest.approx(0.0), "footingHeight": 50.0, "footingXBaseBoard": 25.0,
-                           "footingYBaseBoard": 25.0}
+                           "footingYBaseBoard": 25.0,
+                           # PB.8c: o pilar fictício vai com o B × H do P1 nos eixos dele (como o LDF do original)
+                           "ficticiousColumnXDim": 20.0, "ficticiousColumnYDim": 40.0}
     assert b[5] == ("R", 30.0, 30.0, pytest.approx(90.0))  # P2 circular sob bloco girado: quadrado no ângulo do bloco
     dados = dict(b[9])
     assert (dados["pileCapPiles"], dados["pileCapDiameter"], dados["pileCapPileHeight"]) == (2, 30.0, 800.0)
@@ -183,7 +185,12 @@ def test_bloco_de_tres_estacas_em_triangulo():
     assert b["centro"] == [pytest.approx(500.0), pytest.approx(0.0)]
     # estacas deslocadas 10 cm em relação ao pilar → aviso
     b1.estacas = [dataclasses.replace(est, y=est.y + 0.10) for est in b1.estacas]
-    assert any("bloco B1: centro dos pilares a 10 cm do centro das estacas" in a for a in ida.pacote(e)["avisos"])
+    d = ida.pacote(e)
+    assert any("bloco B1: centro das estacas a 10 cm do centro dos pilares; vai inserido no centro das estacas" in a
+               for a in d["avisos"])
+    # PB.8c (D-1254, B18 da OBRA-1): inserido no centro das estacas, (0; 0,10) local a 90° → (490; 0) cm, com fictício
+    b = d["plantas"][0]["fundacoes"][1]
+    assert b["centro"] == [pytest.approx(490.0), pytest.approx(0.0, abs=1e-9)] and b.get("ficticio") is True
 
 
 def test_bloco_de_uma_estaca_e_dados_que_ficam_so_no_estructo():
@@ -237,7 +244,16 @@ def test_contorno_do_bloco_fora_do_centro_do_pilar_e_avisado():
     e = _edificio()
     b1 = e.pavimentos[0].blocos[0]
     b1.contorno = [(x, y + 0.10) for x, y in b1.contorno]
-    assert any("bloco B1: contorno com o centro a 10 cm" in a for a in ida.pacote(e)["avisos"])
+    b1.estacas = [dataclasses.replace(s, y=s.y + 0.10) for s in b1.estacas]
+    d = ida.pacote(e)
+    assert any("bloco B1: centro das estacas a 10 cm do centro dos pilares; vai inserido no centro das estacas" in a
+               for a in d["avisos"])
+    # PB.8c (D-1254, OBRA-1 B4/B12/B19/B30): bloco de malha excêntrico vai inserido no centro do bloco, com fictício.
+    # Cálculo à mão: origem (5,0; 0,0) a 90°, centro local (0; 0,10) → planta (5,0 − 0,10; 0) = (490; 0) cm
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b["centro"] == [pytest.approx(490.0), pytest.approx(0.0, abs=1e-9)]
+    assert b.get("ficticio") is True and b["ficticio_tqs"][0] == 1
+    assert mt.fundacao("P0", b)[6] == 1
 
 
 def test_pilar_sobre_fundacao_marcado_em_viga_e_avisado():

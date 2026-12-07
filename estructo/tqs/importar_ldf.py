@@ -132,7 +132,9 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                     nasce_em=el.APOIOS_PILAR[0],
                     nasce_pavimento_id=_id_do_pavimento(e, pt0),
                     morre_pavimento_id=_id_do_pavimento(e, plantas[iu]),     # D-590: onde o último lance chega
-                    altura_fundacao=p0.altura_fundacao)
+                    altura_fundacao=p0.altura_fundacao,
+                    # PB.8c (OBRA-3 P901 'PB1', OBRA-2 P905 'PB5'): o título próprio do TQS, o da primeira planta que o tem
+                    titulo_tqs=next((p.titulo for _, _, p in ocorr if p.titulo and p.titulo != nome), ""))
         # PB.5b (rodada PB.5b, 06/12/2026, EST-PB5-INC): o pilar inclinado do TQS tem «INCLINADO» na linha de
         # dimensões e uma seção por planta no ponto dela (1000 → 1010 cm de Fundação a Cobertura). No Estructo (D-576):
         # x; y = a base, no nível em que nasce, e topo_dx/dy até o da última planta; os lances se derivam
@@ -803,7 +805,7 @@ def _empuxos(e, plantas, avisos: list[str]) -> None:
 # DisF = 35). Rodada PB.4b (06/12/2026, EST-PB4B, D-1171): o 12º número (índice 11) é o embutimento da estaca no bloco
 # (cm) e o 16º (índice 15) é o COMPRIMENTO da estaca em cm, não a carga; no formato 1 (triangular) o TQS refaz o SX
 # (80,72 com 90 enviados) e guarda o espaçamento enviado no SY (no Mod-Padrão, B4 de formato 1 com SY 0, no SX).
-_F_ALTURA, _F_N, _F_FORMA, _F_D, _F_EMB, _F_SX, _F_SY, _F_DISF, _F_COMP = 7, 8, 9, 10, 11, 12, 13, 14, 15
+_F_ALTURA, _F_N, _F_FORMA, _F_D, _F_EMB, _F_SX, _F_SY, _F_DISF, _F_COMP, _F_ANG = 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
 TOL_DISF = 0.01       # m: as estacas do formato 1 «fecham» com a DisF do LDF (PB.8b)
 # T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício Guilherme-Anna: tipo, ?, Xpil,
 # Ypil, em contato com o solo, Xsap, Ysap, colar em x e em y (pilar + 2·colar), ExcX, ExcY, altura, H0x, H0y, ângulo,
@@ -823,6 +825,19 @@ def _numeros_fundacao(extras: str) -> list[float] | None:
         except ValueError:
             break
     return nums
+
+
+# PB.8c (LDF da ida × original nas OBRA-1/2/3): os números 1 a 3 depois de FUNDACAO são o pilar fictício do
+# `FoundationData` (ficticiousColumn, ficticiousColumnXDim, ficticiousColumnYDim, cm), nos eixos do pilar (B × H da
+# seção, sem girar: S1 da OBRA-3 «0 0 19.0 30.0» com o P1 R 19/30 a 270°). O TQS guarda o valor mesmo sem fictício e
+# não o refaz quando o pilar muda (B8 da OBRA-1: 14 × 39 com o pilar 14/30): volta como estava
+_F_FICT, _F_FICT_X, _F_FICT_Y = 1, 2, 3
+
+
+def _dados_tqs(nums: list[float]) -> dict:
+    if len(nums) <= _F_FICT_Y:
+        return {}
+    return {"ficticio": [int(nums[_F_FICT]), nums[_F_FICT_X], nums[_F_FICT_Y]]}
 
 
 def _area_centroide(poli):
@@ -877,12 +892,17 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             ox, oy = _area_centroide(cont)
             local = [(x - ox, y - oy) for x, y in cont]
 
+            # PB.8c: o ângulo do elemento no LDF («ANG» da seção do bloco) é o primeiro candidato; com folga igual
+            # (arranjo simétrico) ele fica, e a ida devolve ao TQS o mesmo ANG e a seção do pilar nos eixos do bloco
+            # (o bloco poligonal, G, não tem ANG: vale o ângulo do arranjo, 17º número, 270 no B18 da OBRA-1)
+            angulo_tqs = p.angulo if p.forma != "G" or len(nums) <= _F_ANG else nums[_F_ANG]
+            candidatos = [math.radians(angulo_tqs)] + [math.radians(15.0 * k) for k in range(24)]
+
             def posicao(lado):
                 melhor = None
                 for arr in ar.CATALOGO[n]:
                     pts = arr.coordenadas(d, lado / d)
-                    for k in range(24):
-                        a = math.radians(15.0 * k)
+                    for a in candidatos:
                         c, s = math.cos(a), math.sin(a)
                         rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
                         folga = min(_dentro(local, x, y) for x, y in rod)
@@ -903,12 +923,18 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
             pilares = [por_nome[q.nome].id for q in pt.planta.pilares
                        if q.apoio == p.nome and q.nome in por_nome]
+            dados_tqs = _dados_tqs(nums)
+            if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY:
+                # PB.8c (OBRA-1 B11/B18: SX 100,17, SY 86,60): o SY do formato 1 volta ao TQS como estava, enquanto o
+                # espaçamento for o lido (`lado`, cm)
+                dados_tqs.update(sy=nums[_F_SY], lado=round(sx * 100.0, 4))
             pav.blocos.append(el.BlocoEstacas(
                 nome=nome, origem=(ox, oy), angulo=a, contorno=local, altura=nums[_F_ALTURA] * CM_LDF,
                 desnivel_topo=p.dfs or 0.0, embutimento=round(emb, 4),
                 estacas=[Estaca(f"E{i}", x, y, d, comprimento=comp) for i, (x, y) in enumerate(pts, 1)],
                 pilares=pilares,
-                arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4)))
+                arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4),
+                dados_tqs=dados_tqs))
 
 
 def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
@@ -964,7 +990,8 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 nome=nome, tipo=el.TIPOS_SAPATA[0] if len(pilares) <= 1 else el.TIPOS_SAPATA[1],
                 origem=(cx - (c * ex - s * ey), cy - (s * ex + c * ey)), angulo=a,
                 contorno=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)],
-                altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares))
+                altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares,
+                dados_tqs=_dados_tqs(nums)))
 
 
 def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:

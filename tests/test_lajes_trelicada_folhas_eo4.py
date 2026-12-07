@@ -44,12 +44,30 @@ def test_documentos_na_ordem_das_folhas_027_e_028():
     docs, _avisos = ld.documentos(proj, ed)
     assert [d.nome for d in docs] == [
         "Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
-        "Tipo - Tabela de vigotas treliçadas",
-        "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas", "Tipo - Relação de blocos de enchimento",
-        "Tipo - Tela soldada das lajes treliçadas"]
+        "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas", "Tipo - Tela soldada das lajes treliçadas"]
     folhas = [(d.aplicacao[td.FOLHA_LAJES], d.aplicacao[td.ORDEM_NA_FOLHA]) for d in docs]
-    assert folhas == [("positiva", 0), ("positiva", 1), ("positiva", 2),
-                      ("negativa", 0), ("negativa", 1), ("negativa", 2), ("negativa", 3)]
+    assert folhas == [("positiva", 0), ("positiva", 1), ("negativa", 0), ("negativa", 1), ("negativa", 2)]
+
+
+def test_tabela_de_vigotas_embaixo_da_fabricacao_e_blocos_embaixo_do_aco():
+    """027: a tabela de vigotas abaixo do projeto de fabricação; 028: a relação de blocos abaixo do aço das vigotas.
+    Uma coluna cada, alinhada à esquerda, 10 mm de papel entre os quadros, sem sobrepor."""
+    from estructo.desenho import folha as fl
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _trelicada_e_macica()
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    trel = [lp for lp in res.lajes.values() if lp.trelicada is not None]
+    for cima, baixo in ((td.documento_fabricacao(tipo, trel), td.documento_tabela_vigotas(tipo, trel)),
+                        (td.documento_aco_vigotas(tipo, trel), td.documento_blocos(tipo, trel))):
+        a, b = fl.caixa_ocupada(cima), fl.caixa_ocupada(baixo)
+        n = len(cima.objetos)
+        td.empilhar(cima, baixo, 50)
+        movidos = cima.objetos[n:]
+        c = fl.caixa_ocupada(type(cima)(tipo=cima.tipo, nome="", escala=50, niveis=cima.niveis, objetos=movidos))
+        assert c[0] == pytest.approx(a[0], abs=1e-9)
+        assert c[3] == pytest.approx(a[1] - 0.010 * 50, abs=1e-9)
+        assert c[2] - c[0] == pytest.approx(b[2] - b[0], abs=1e-9)
+        assert cima.aplicacao["objetos"] == [o.id for o in cima.objetos]
 
 
 def test_uma_planta_positiva_com_as_vigotas_e_os_ferros_das_macicas():
@@ -114,10 +132,9 @@ def test_gerar_detalhamento_em_duas_folhas():
             por_folha.setdefault(v.folha_id, []).append(nomes[v.documento_id])
     pos = [n for f in r.novas if "positiva" in f.titulo for n in por_folha.get(f.id, [])]
     neg = [n for f in r.novas if "negativa" in f.titulo for n in por_folha.get(f.id, [])]
-    assert set(pos) == {"Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
-                        "Tipo - Tabela de vigotas treliçadas"}
-    assert set(neg) == {"Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas",
-                        "Tipo - Relação de blocos de enchimento", "Tipo - Tela soldada das lajes treliçadas"}
+    assert pos == ["Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas"]
+    assert neg == ["Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas",
+                   "Tipo - Tela soldada das lajes treliçadas"]
 
 
 def test_pavimento_sem_trelicada_continua_numa_folha():
@@ -177,5 +194,5 @@ def test_detalhe_de_parede_sobre_laje_nas_duas_folhas(tmp_path):
     tipicos = [d for d in docs if d.aplicacao.get("formato") == "tipico"]
     assert [(d.aplicacao[td.FOLHA_LAJES], d.tipo) for d in tipicos] == [("positiva", "armadura_laje"),
                                                                         ("negativa", "armadura_laje")]
-    assert docs.index(tipicos[0]) == 3 and docs[-1] is tipicos[1]
+    assert docs.index(tipicos[0]) == 2 and docs[-1] is tipicos[1]
     assert tipicos[0].id != tipicos[1].id and all(d.objetos for d in tipicos)

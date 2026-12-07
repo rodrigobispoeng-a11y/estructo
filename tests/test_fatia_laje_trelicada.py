@@ -295,8 +295,8 @@ def test_tabela_de_aco_das_vigotas_como_a_prancha_016():
 
 def test_documentos_da_trelicada_na_ordem_das_pranchas():
     """As duas treliçadas com blocos. Ordem desde a EO.4 (Eng. Rodrigo, 07/12/2026: «como a entrega real», folhas 027
-    e 028 da OBRA-3; antes era a das pranchas 015/016): positiva, fabricação e tabela de vigotas; depois a negativa, o
-    aço das vigotas, os blocos e a tela. Cada tipo tem uma célula de fabricação e a relação de blocos soma todos os
+    e 028 da OBRA-3; antes era a das pranchas 015/016): positiva, fabricação com a tabela de vigotas embaixo; depois a
+    negativa, o aço das vigotas com os blocos embaixo e a tela. Cada tipo tem uma célula de fabricação e a relação de blocos soma todos os
     blocos distribuídos."""
     from estructo.modelo import enchimentos as en, comandos as cmd
     from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
@@ -308,9 +308,11 @@ def test_documentos_da_trelicada_na_ordem_das_pranchas():
     docs, _avisos = ld.documentos(proj, ed)
     nomes = [d.nome for d in docs]
     assert nomes == ["Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
-                     "Tipo - Tabela de vigotas treliçadas", "Tipo - Armadura negativa",
-                     "Tipo - Aço das vigotas treliçadas", "Tipo - Relação de blocos de enchimento",
+                     "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas",
                      "Tipo - Tela soldada das lajes treliçadas"]
+    # a tabela de vigotas embaixo da fabricação e os blocos embaixo do aço das vigotas (EO.4)
+    assert docs[1].aplicacao["quadros"] == ["Tipo - Tabela de vigotas treliçadas"]
+    assert docs[3].aplicacao["quadros"] == ["Tipo - Relação de blocos de enchimento"]
     n_blocos = sum(len(l.nervura.vazios) for l in tipo.lajes)
     from estructo.lajes import processamento as lpr
     res = lpr.processar_pavimento(proj, ed, tipo.id)

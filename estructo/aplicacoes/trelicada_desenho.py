@@ -756,6 +756,30 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E,
     return _doc(f"{pavimento.nome} - {nome}", "tela", escala, o, processadas)
 
 
+ENTRE_QUADROS_MM = 10.0
+
+
+def empilhar(de_cima, de_baixo, escala: int, espaco_mm: float = ENTRE_QUADROS_MM) -> None:
+    """EO.4: os objetos de `de_baixo` entram em `de_cima`, alinhados à esquerda e `espaco_mm` abaixo dele (quadros e
+    tabelas, só primitivas e anotações). O nome de `de_baixo` entra em `aplicacao["quadros"]`."""
+    from estructo.desenho import folha as fl
+    a, b = fl.caixa_ocupada(de_cima), fl.caixa_ocupada(de_baixo)
+    if a is None or b is None:
+        return
+    dx, dy = a[0] - b[0], (a[1] - espaco_mm * escala / 1000.0) - b[3]
+    for o in de_baixo.objetos:
+        for el in (o.primitiva, o.anotacao):
+            if el is not None:
+                el.pontos = [(q[0] + dx, q[1] + dy, *q[2:]) for q in el.pontos]
+        de_cima.objetos.append(o)
+    numeros = {n.numero for n in de_cima.niveis}
+    de_cima.niveis += [n for n in de_baixo.niveis if n.numero not in numeros]
+    ap = dict(de_cima.aplicacao or {})
+    ap["objetos"] = [o.id for o in de_cima.objetos]
+    ap["quadros"] = [*ap.get("quadros", []), de_baixo.nome]
+    de_cima.aplicacao = ap
+
+
 # EO.4 (Eng. Rodrigo, 07/12/2026, «Sim, como a entrega real»): as lajes do pavimento com treliçadas saem em duas
 # folhas, como as 027 (positiva) e 028 (negativa) da entrega real da OBRA-3. Cada documento leva em `aplicacao` a folha
 # (`FOLHA_LAJES`) e a ordem dentro dela (`ORDEM_NA_FOLHA`), que o «Gerar detalhamento» segue
@@ -774,13 +798,16 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
     (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
     vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
+    # a fabricação com a tabela de vigotas embaixo e o aço das vigotas com os blocos embaixo, numa coluna cada, como
+    # na 027/028 (e para caberem ao lado da planta na montagem em linhas da folha)
+    fab = documento_fabricacao(pavimento, processadas, escala)
+    empilhar(fab, documento_tabela_vigotas(pavimento, processadas, escala), escala)
     pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
-                              nome_positiva(pavimento, docs_existentes)),
-           documento_fabricacao(pavimento, processadas, escala),
-           documento_tabela_vigotas(pavimento, processadas, escala)]
-    neg = [documento_aco_vigotas(pavimento, processadas, escala)]
+                              nome_positiva(pavimento, docs_existentes)), fab]
+    aco = documento_aco_vigotas(pavimento, processadas, escala)
     if any(lp.cubetas for lp in processadas):
-        neg.append(documento_blocos(pavimento, processadas, escala))
+        empilhar(aco, documento_blocos(pavimento, processadas, escala), escala)
+    neg = [aco]
     if tela in TELAS:
         neg.append(documento_tela(pavimento, processadas, tela, escala))
     return pos, neg

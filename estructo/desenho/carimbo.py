@@ -193,6 +193,18 @@ def codigo_da_folha(edificio, folha, criterios, folhas=None, projeto=None) -> st
     return criterios.modelo_codigo.format(**campos)
 
 
+def _encartados_na_folha(edificio, folha, pavimento) -> list:
+    """Os pavimentos encartados na folha de fôrmas do `pavimento` (`formas_entrega.destino_do_encarte`)."""
+    if pavimento is None or folha.conteudo != "Formas":
+        return []
+    from estructo.desenho import formas_entrega as fe
+    try:
+        return [p for p in sorted(edificio.pavimentos, key=lambda q: q.cota)
+                if p.id != pavimento.id and getattr(fe.destino_do_encarte(edificio, p), "id", None) == pavimento.id]
+    except Exception:  # noqa: BLE001 (geometria inválida: o assunto fica só com o pavimento)
+        return []
+
+
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
     (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
@@ -206,6 +218,11 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))
     elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
+    encartados = _encartados_na_folha(edificio, folha, pavimento)
+    if encartados and linhas and linhas[0] == pavimento.nome:
+        # EO.3 (D-1323, entrega 012 da OBRA-3): a folha da Superior com a Cob. Hall encartada diz no assunto
+        # «PAV. SUPERIOR / COB. HALL»
+        linhas[0] = " / ".join([pavimento.nome] + [p.nome for p in encartados])
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
     revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]

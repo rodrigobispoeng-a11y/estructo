@@ -410,3 +410,211 @@ def so_o_encarte(edificio, pavimento, tracos) -> list:
     x0, y0, x1, y1 = caixa[0] - f, caixa[1] - f, caixa[2] + f, caixa[3] + f
     return [t for t in tracos
             if all(x0 <= x <= x1 and y0 <= y <= y1 for anel in t.pontos for x, y in anel)]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Locação geral dos eixos (EO.3, D-1325): na folha da planta de locação, a entrega (002) traz em 1:200 o limite do
+# terreno, os eixos das pontas com as bolhas, os pilares e as cotas do terreno aos eixos, com o título «LOCAÇÃO GERAL
+# DOS EIXOS / LOC. EIXOS EM RELAÇÃO AO TERRENO / ESCALA 1/200». O terreno vem da referência externa (layers do terreno,
+# `referencia_externa.terreno_do_documento`); sem terreno, não há locação geral.
+ESCALA_LOCACAO_GERAL = 200
+RAIO_BOLHA_GERAL_MM = 3.5
+ALTURA_EIXO_GERAL_MM = 2.5
+ALTURA_LIMITE_MM = 2.0
+AFASTAMENTO_COTA_GERAL_MM = 6.0
+AFASTAMENTO_EIXO_LOTE_M = 0.5
+
+
+def terreno_do_edificio(edificio):
+    """O limite do terreno (polígono em m do modelo) da primeira referência externa que o traz, do pavimento mais
+    baixo para cima, e essa referência: ((x, y), …), desenho. (None, None) sem terreno. Referência lida antes do
+    polígono ([x0, y0, x1, y1]) vira o retângulo."""
+    from estructo.desenho import referencia_externa as rx
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        for d in rx.referencias_do_pavimento(pav):
+            t = rx.config(d).get("terreno") or []
+            if len(t) == 4 and all(isinstance(v, (int, float)) for v in t):
+                t = [[t[0], t[1]], [t[2], t[1]], [t[2], t[3]], [t[0], t[3]]]
+            if len(t) >= 3:
+                ix, iy = d.pontos[0] if d.pontos else (0.0, 0.0)
+                return tuple((ix + float(x), iy + float(y)) for x, y in t), d
+    return None, None
+
+
+def _circulo(c, r, n: int = 24):
+    import math as _m
+    return tuple((c[0] + r * _m.cos(2 * _m.pi * i / n), c[1] + r * _m.sin(2 * _m.pi * i / n)) for i in range(n))
+
+
+def _x_na_altura(poligono, y: float, esquerda: bool) -> float:
+    """O x do lado esquerdo (ou direito) do polígono na altura y (a borda do lote em cima ou embaixo)."""
+    xs = []
+    for a, b in zip(poligono, poligono[1:] + poligono[:1]):
+        if (a[1] - y) * (b[1] - y) <= 0 and abs(b[1] - a[1]) > 1e-9:
+            xs.append(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+    return (min(xs) if esquerda else max(xs)) if xs else 0.0
+
+
+def _y_no_x(poligono, x: float, em_cima: bool) -> float:
+    ys = []
+    for a, b in zip(poligono, poligono[1:] + poligono[:1]):
+        if (a[0] - x) * (b[0] - x) <= 0 and abs(b[0] - a[0]) > 1e-9:
+            ys.append(a[1] + (x - a[0]) * (b[1] - a[1]) / (b[0] - a[0]))
+    return (max(ys) if em_cima else min(ys)) if ys else 0.0
+
+
+def _arquitetura_no_lote(referencia, caixa) -> list:
+    """As linhas da referência externa (cinza, objeto «Vizinho») dentro da caixa do lote, sem as texturas miúdas."""
+    from estructo.desenho import planta_dxf as pd
+    conteudo = getattr(referencia, "conteudo", None) or {}
+    ix, iy = referencia.pontos[0] if referencia.pontos else (0.0, 0.0)
+    aneis = []
+    for pr in conteudo.get("primitivas", ()) or ():
+        if pr.get("tipo") not in ("Linha", "Polilinha"):
+            continue
+        anel = tuple((ix + float(x), iy + float(y)) for x, y in pr.get("pontos", ()))
+        if len(anel) < 2 or _miudo(anel):
+            continue
+        for pedaco in recortar_polilinha(anel, bool(pr.get("fechada")), caixa):
+            if len(pedaco) >= 2:
+                aneis.append(tuple(pedaco))
+    return [pd.Traco("Vizinho", "linha", "linha", tuple(aneis))] if aneis else []
+
+
+def tracos_da_locacao_geral(edificio, pavimento, escala: int = ESCALA_LOCACAO_GERAL) -> list:
+    """Os traços (m do modelo) da locação geral dos eixos do `pavimento` (o da Fundação), como a 002 da entrega: o
+    limite do terreno com o nome em cada lado, a arquitetura ao fundo, os pilares, os eixos das pontas com a bolha de
+    um lado e as cotas do terreno aos eixos em cima, embaixo e nos dois lados. [] sem terreno ou eixos."""
+    import math as _m
+
+    from estructo.desenho import fonte_romans as fr
+    from estructo.desenho import planta_dxf as pd
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import eixo_visivel
+    lote, referencia = terreno_do_edificio(edificio)
+    eixos = [x for x in getattr(edificio, "eixos", ()) or () if len(x.pontos) == 2 and eixo_visivel(x, pavimento.id)]
+    if lote is None or not eixos:
+        return []
+    lote = list(lote)
+    k = escala / 1000.0                                   # m por mm de papel
+    x0, y0 = min(q[0] for q in lote), min(q[1] for q in lote)
+    x1, y1 = max(q[0] for q in lote), max(q[1] for q in lote)
+    verticais = [x for x in eixos if abs(x.pontos[1][1] - x.pontos[0][1]) >= abs(x.pontos[1][0] - x.pontos[0][0])]
+    horizontais = [x for x in eixos if x not in verticais]
+    saida = list(_arquitetura_no_lote(referencia, (x0, y0, x1, y1)))
+    # o limite do terreno, com o nome no meio de cada lado, por dentro
+    saida.append(pd.Traco("Título", "linha", "linha", (tuple(lote),), True))
+    h = ALTURA_LIMITE_MM * k
+    rot = "LIMITE DO TERRENO"
+    w = fr.largura_do_texto(rot, h)
+    cx, cy = sum(q[0] for q in lote) / len(lote), sum(q[1] for q in lote) / len(lote)
+    for a, b in zip(lote, lote[1:] + lote[:1]):
+        ang = _m.degrees(_m.atan2(b[1] - a[1], b[0] - a[0]))
+        if ang > 90.0 + 1e-6 or ang <= -90.0 + 1e-6:        # o texto sempre de baixo para cima ou da esquerda
+            a, b, ang = b, a, (ang + 180.0) % 360.0
+            ang = ang - 360.0 if ang > 180.0 else ang
+        L = _m.dist(a, b)
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        nx, ny = -uy, ux                                   # a normal à esquerda do sentido do texto
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        dentro = (cx - mx) * nx + (cy - my) * ny > 0
+        d = 0.8 * h if dentro else -1.8 * h
+        saida.append(pd.Traco("Texto", "texto", "texto",
+                              (((mx - ux * w / 2 + nx * d, my - uy * w / 2 + ny * d),),), texto=rot, altura=h,
+                              angulo=ang))
+    # os pilares que nascem na fundação (o lance do pavimento ou, na fundação, o do primeiro pavimento acima)
+    cotas = {pv.id: pv.cota for pv in edificio.pavimentos}
+    acima = [pv for pv in sorted(edificio.pavimentos, key=lambda q: q.cota) if pv.cota > pavimento.cota]
+    primeiro = acima[0].id if acima else None
+    for p in getattr(edificio, "pilares", ()) or ():
+        lance = p.lance(pavimento.id)
+        if lance is None and p.lances:
+            baixo = min(p.lances, key=lambda lc: cotas.get(lc.pavimento_id, 1e9))
+            lance = baixo if baixo.pavimento_id == primeiro else None
+        if lance is None:
+            continue
+        try:
+            contorno = contorno_do_pilar(p, lance)
+        except Exception:  # noqa: BLE001 (pilar sem seção: fica de fora)
+            continue
+        if len(contorno) >= 3:
+            saida.append(pd.Traco("Pilar", "contorno", "linha", (tuple(contorno),), True))
+    # os eixos das pontas (o primeiro e o último de cada direção), com a bolha de um lado (em cima e à esquerda)
+    r = RAIO_BOLHA_GERAL_MM * k
+    he = ALTURA_EIXO_GERAL_MM * k
+    dc = AFASTAMENTO_COTA_GERAL_MM * k
+    # os eixos das pontas a pelo menos `AFASTAMENTO_EIXO_LOTE_M` da divisa (na 002 o eixo 1, quase na divisa, fica de
+    # fora e a locação vai pelos eixos 2 e 6); nenhum assim, todos
+    def longe_da_divisa(e, vertical):
+        v = e.pontos[0][0] if vertical else e.pontos[0][1]
+        lo, hi = (x0, x1) if vertical else (y0, y1)
+        return min(v - lo, hi - v) >= AFASTAMENTO_EIXO_LOTE_M
+    verticais = [e for e in verticais if longe_da_divisa(e, True)] or verticais
+    horizontais = [e for e in horizontais if longe_da_divisa(e, False)] or horizontais
+    xs = sorted({round(e.pontos[0][0], 4) for e in verticais})
+    ys = sorted({round(e.pontos[0][1], 4) for e in horizontais})
+    pontas = []
+    if verticais:
+        pontas += [(min(verticais, key=lambda e: e.pontos[0][0]), True), (max(verticais, key=lambda e: e.pontos[0][0]), True)]
+    if horizontais:
+        pontas += [(max(horizontais, key=lambda e: e.pontos[0][1]), False),
+                   (min(horizontais, key=lambda e: e.pontos[0][1]), False)]
+    vistos = set()
+    for eixo, vertical in pontas:
+        if eixo.id in vistos:
+            continue
+        vistos.add(eixo.id)
+        a = tuple(eixo.pontos[0])
+        if vertical:
+            xe = a[0]
+            ini, fim = (xe, y0 - dc), (xe, y1 + 2 * dc + r)
+            centro = (xe, fim[1] + r)
+        else:
+            ye = a[1]
+            ini, fim = (x0 - 2 * dc - r, ye), (x1 + dc, ye)
+            centro = (ini[0] - r, ye)
+        saida.append(pd.Traco("Eixo", "linha", "linha", ((ini, fim),)))
+        saida.append(pd.Traco("Eixo", "bolha", "linha", (_circulo(centro, r),), True))
+        we = fr.largura_do_texto(eixo.nome, he)
+        saida.append(pd.Traco("Eixo", "texto", "texto", (((centro[0] - we / 2, centro[1] - he / 2),),),
+                              texto=eixo.nome, altura=he))
+
+    def cota(p1, p2, base, linha, horizontal):
+        if abs(p2 - p1) <= 1e-3:
+            return
+        if horizontal:
+            saida.append(pd.Traco("Cota", "linha", "cota", (((p1, base), (p2, base), ((p1 + p2) / 2, linha)),),
+                                  padrao="linear", orientacao="horizontal"))
+        else:
+            saida.append(pd.Traco("Cota", "linha", "cota", (((base, p1), (base, p2), (linha, (p1 + p2) / 2)),),
+                                  padrao="linear", orientacao="vertical"))
+    # em cima e embaixo: a borda do lote, os eixos das pontas, a outra borda (174,7 / 1086,7 / 194,1 na 002)
+    if xs:
+        for em_cima in (True, False):
+            yb = y1 if em_cima else y0
+            linha = yb + dc if em_cima else yb - dc
+            cadeia = [_x_na_altura(lote, yb, True), xs[0], xs[-1], _x_na_altura(lote, yb, False)]
+            for p1, p2 in zip(cadeia, cadeia[1:]):
+                cota(p1, p2, yb, linha, True)
+    # dos dois lados: a borda do lote, os eixos das pontas, a outra borda (612,8 / 1980 / 607,1 na 002)
+    if ys:
+        for direita in (False, True):
+            xb = x1 if direita else x0
+            linha = xb + dc if direita else xb - dc
+            cadeia = [_y_no_x(lote, xb, False), ys[0], ys[-1], _y_no_x(lote, xb, True)] if abs(
+                _y_no_x(lote, xb, True) - _y_no_x(lote, xb, False)) > 1e-3 else [y0, ys[0], ys[-1], y1]
+            for p1, p2 in zip(cadeia, cadeia[1:]):
+                cota(p1, p2, xb, linha, False)
+    # o título em cima, à esquerda
+    textos = (("LOCAÇÃO GERAL DOS EIXOS", ALTURAS_TITULO_MM[0]), ("LOC. EIXOS EM RELAÇÃO AO TERRENO", 3.0),
+              (f"ESCALA 1/{escala}", ALTURAS_TITULO_MM[2]))
+    topo = max([y1 + 4 * r] + [q[1] for t in saida for anel in t.pontos for q in anel])
+    y = topo + AFASTAMENTO_TITULO_MM * k
+    bases = [y]
+    for entre in reversed(ENTRELINHAS_TITULO_MM):
+        bases.insert(0, bases[0] + entre * k)
+    xmin = min(q[0] for t in saida for anel in t.pontos for q in anel)
+    for (texto, alt), yb, esp in zip(textos, bases, ESPESSURAS_TITULO_MM):
+        saida.append(pd.Traco("Título", "texto", "texto", (((xmin, yb),),), texto=texto, altura=alt * k,
+                              espessura_mm=esp))
+    return saida

@@ -218,6 +218,19 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> 
                         _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]))
 
 
+def somar(principal: Quantitativo, outros: list, nome: str) -> Quantitativo:
+    """EO.3 (D-1323, entrega 012 da OBRA-3): a tabela da folha com um pavimento encartado soma os dois por grupo, com
+    o nome dos dois na primeira célula («PAV. SUPERIOR/HALL»)."""
+    forma = {g: f for g, f, _c in principal.linhas}
+    concreto = {g: c for g, _f, c in principal.linhas}
+    for q in outros:
+        for g, f, c in q.linhas:
+            forma[g] = forma.get(g, 0.0) + f
+            concreto[g] = concreto.get(g, 0.0) + c
+    linhas = [(g, forma.get(g, 0.0), concreto.get(g, 0.0)) for g in GRUPOS if g in forma]
+    return Quantitativo(nome, principal.repeticoes, linhas, principal.area + sum(q.area for q in outros))
+
+
 # --------------------------------------------------------------------------------------------- tabela na planta
 # Modelo da tabela: o «CONSUMO PREVISTO DE MATERIAIS» das plantas de fôrmas do escritório (privado/REF-PRANCHAS,
 # 28/11/2026): uma coluna por grupo de elementos, linhas «Volume Concreto (m3)» e «Área de Fôrmas (m2)», o pavimento

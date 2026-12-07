@@ -328,6 +328,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             r.nao_couberam.append(nome)
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
+        if usada is not None:
+            _locacao_geral_na_folha(edificio, folha, pavimento, doc, c, por, r)
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
         if usada is not None:
@@ -506,6 +508,41 @@ def _zona_ao_lado(edificio, folha, planta_doc, c):
     return (x0, p.moldura[1] + a, limite, p.moldura[3] - a)
 
 
+def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None:
+    """EO.3 (D-1325): na folha da planta de locação, a locação geral dos eixos em relação ao terreno (1:200), no
+    alto da faixa entre a planta e as notas, como na entrega (002)."""
+    from estructo.desenho import config_dwg as cd
+    from estructo.desenho import documento as dd
+    from estructo.desenho import esquema_plotagem as ep
+    from estructo.desenho import folha as fl
+    from estructo.desenho import formas_entrega as fe
+    from estructo.desenho import planta_dxf as pd
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO:
+        return
+    docs = {d.id: d for d in edificio.documentos}
+    if any(docs.get(v.documento_id) is not None and docs[v.documento_id].tipo == plf.TIPO_LOCACAO_GERAL
+           for v in fl.vistas_da_folha(edificio, folha.id)):
+        return
+    tracos = fe.tracos_da_locacao_geral(edificio, pavimento)
+    if not tracos:
+        return
+    try:
+        config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
+    except Exception:  # noqa: BLE001 (configuração inválida: a de fábrica)
+        config = cd.padrao()
+    n = fe.ESCALA_LOCACAO_GERAL
+    dxf, _rel = pd.gravar(tracos, config, None, "mm", n)
+    doc = plf.documento(plf.TIPO_LOCACAO_GERAL, "Locação geral dos eixos", dxf, n, pavimento.id)
+    cx = dd.caixa(doc)
+    w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
+    pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c) or \
+        fl.lugar_livre(edificio, folha, w, h, c)
+    if pos is not None and por(doc, [(n, pos)]) is not None:
+        r.resumo.append(f"Locação geral dos eixos — {pavimento.nome}: 1:{n}")
+
+
 def _encartes_na_folha(edificio, folha, pavimento, planta_doc, planta, c, por, r) -> None:
     """EO.3 (D-1323): os pavimentos pequenos encartados nesta folha (`formas_entrega.destino_do_encarte`), na escala da
     planta, no primeiro lugar livre entre a planta e as notas (depois dos detalhes típicos, à esquerda deles)."""
@@ -540,8 +577,13 @@ def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> t
     from estructo.desenho import folha as fl
     p = fl.papel_da_folha(folha, c)
     docs = {d.id: d for d in edificio.documentos}
-    ocupados = [p.carimbo] + [r for k, r in (p.reservas or {}).items() if k != "detalhes_tipicos"]
-    for v in fl.vistas_da_folha(edificio, folha.id):
+    vistas = fl.vistas_da_folha(edificio, folha.id)
+    # a reserva do corte esquemático só conta enquanto o corte não está na folha: posto, vale a caixa dele (a 002 da
+    # entrega põe o detalhe da sapata logo acima do corte, dentro da altura que a reserva guardava)
+    corte_posto = any(getattr(docs.get(v.documento_id), "tipo", "") == "corte_esquematico" for v in vistas)
+    ocupados = [p.carimbo] + [r for k, r in (p.reservas or {}).items()
+                              if k != "detalhes_tipicos" and not (k == "corte" and corte_posto)]
+    for v in vistas:
         rr = fl.caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
         if rr is not None:
             ocupados.append((rr[0] - c.espacamento_horizontal, rr[1] - c.espacamento_vertical,

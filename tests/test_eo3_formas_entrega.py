@@ -213,3 +213,50 @@ def test_so_o_encarte_tira_o_que_nao_e_do_pavimento():
 def test_tracejado():
     segs = fe.tracejado((0.0, 0.0), (10.0, 0.0), 4.0, 1.5)
     assert segs == [((0.0, 0.0), (4.0, 0.0)), ((5.5, 0.0), (9.5, 0.0))]
+
+
+# --------------------------------------------------------------------------------------- rodada 3 (D-1324, D-1325)
+def test_terreno_do_documento_acha_o_trapezio_do_lote():
+    """Oráculo à mão: quatro linhas soltas formando o lote em trapézio (1455,5 cm em cima, 1511,1 embaixo, 32 m de
+    fundo, como o «_Em vista_» da OBRA-3) e uma linha longa solta: o terreno é o trapézio."""
+    import ezdxf
+
+    from estructo.desenho import referencia_externa as rx
+    d = ezdxf.new()
+    m = d.modelspace()
+    lote = [(-462, 1579), (993, 1579), (1021, -1621), (-490, -1621)]
+    for a, b in zip(lote, lote[1:] + lote[:1]):
+        m.add_line(a, b, dxfattribs={"layer": "_Em vista_"})
+    m.add_line((-2000, 0), (2000, 0), dxfattribs={"layer": "Linhas"})
+    t = rx.terreno_do_documento(d, 0.01)
+    assert len(t) == 4
+    assert sorted((round(x, 2), round(y, 2)) for x, y in t) == sorted((x / 100, y / 100) for x, y in lote)
+
+
+def test_terreno_pelas_layers_sem_quadrilatero():
+    import ezdxf
+
+    from estructo.desenho import referencia_externa as rx
+    d = ezdxf.new()
+    d.modelspace().add_line((0, 0), (300, 0), dxfattribs={"layer": "LOTE"})
+    d.modelspace().add_line((0, 0), (0, 200), dxfattribs={"layer": "LOTE"})
+    assert rx.terreno_do_documento(d, 0.01) == [[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [0.0, 2.0]]
+
+
+def test_x_na_altura_do_trapezio():
+    from estructo.desenho import formas_entrega as fe
+    lote = [(0.0, 0.0), (10.0, 0.0), (9.0, 20.0), (1.0, 20.0)]
+    assert fe._x_na_altura(lote, 20.0, True) == 1.0
+    assert fe._x_na_altura(lote, 0.0, False) == 10.0
+    assert fe._x_na_altura(lote, 10.0, True) == 0.5        # meio do lado esquerdo
+
+
+def test_quantitativos_somados_do_encarte():
+    """012 da entrega: a tabela da Superior com a Cob. Hall soma os dois por grupo."""
+    from estructo.desenho import quantitativos_planta as qp
+    a = qp.Quantitativo("02-SUPERIOR", 1, [("Pilares", 90.0, 5.0), ("Vigas", 160.0, 14.0)], 200.0)
+    b = qp.Quantitativo("03-HALL", 1, [("Vigas", 6.0, 0.5), ("Lajes", 8.0, 1.2)], 10.0)
+    s = qp.somar(a, [b], "02-SUPERIOR/HALL")
+    assert s.pavimento == "02-SUPERIOR/HALL"
+    assert s.linhas == [("Pilares", 90.0, 5.0), ("Vigas", 166.0, 14.5), ("Lajes", 8.0, 1.2)]
+    assert s.area == 210.0

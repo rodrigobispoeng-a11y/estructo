@@ -386,6 +386,13 @@ def tracos_dos_quantitativos(vista, tracos) -> list:
         return []
     try:
         q = qp.quantitativos_do_pavimento(edificio, pav)
+        # EO.3 (D-1323): a planta que recebe um pavimento encartado (Cob. Hall na folha da Superior) soma os dois
+        from estructo.desenho import formas_entrega as fe
+        encartados = [p for p in sorted(edificio.pavimentos, key=lambda x: x.cota)
+                      if p.id != pav and getattr(fe.destino_do_encarte(edificio, p), "id", None) == pav]
+        if encartados:
+            q = qp.somar(q, [qp.quantitativos_do_pavimento(edificio, p.id) for p in encartados],
+                         "/".join([q.pavimento] + [fe.nome_curto(p) for p in encartados]))
     except Exception:                    # noqa: BLE001 (geometria inválida: a planta sai sem a tabela)
         return []
     return qp.tabela_ao_lado(tracos, q, vista.escala_vista)

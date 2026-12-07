@@ -9,3 +9,10 @@
 - Critérios de pranchas, grupo «Planta de fôrmas». Testes: `tests/test_eo3_formas_entrega.py`.
 - Comparado lado a lado com a entrega real de uma obra (capturas fora do repositório). Pendências: locação em 1:50
   (bolhas dos eixos de um lado só), pavimento pequeno na folha do vizinho (Cob. Hall), cor das cotas.
+
+## Rodada 3 (07/12/2026, revisão do coordenador)
+- Notas da entrega R01 (template particular, fora do repositório): valores do projeto nos rótulos novos (D-1324).
+- Locação geral dos eixos 1:200 na folha de locação: lote lido da arquitetura (trapézio), arquitetura e pilares ao
+  fundo, eixos das pontas longe da divisa, cotas nos quatro lados (D-1325).
+- Folha com pavimento encartado: assunto com os dois pavimentos e tabela de consumo somada.
+- Detalhe típico da sapata na folha de locação entre a locação geral e o corte (sobra da reserva do corte).

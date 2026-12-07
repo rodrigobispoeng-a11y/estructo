@@ -57,8 +57,7 @@ def alongamentos(s: list[float], z_cm: list[float], p0: float, eap: float, mu: f
 def alongamentos_da_rpu(ev, rpu, mu: float, k: float, ep: float) -> dict:
     """Os alongamentos de um cabo da RPU, pelo perfil e pela força da elevação `ev` (`lajes.elevacao_rpu`); Ep em MPa."""
     from estructo.lajes import elevacao_rpu as el
-    from estructo.protensao import vpro
-    ap = rpu.cordoalhas_por_cabo * vpro.CORDOALHAS[el._cordoalha_da_bitola(rpu.bitola)][0] / 1e4    # m² por cabo
+    ap = el.area_por_cabo(rpu)                                                                       # m² por cabo
     z = [ev.cabo.z(x * 100.0) for x in ev.estacoes]
     return alongamentos(ev.estacoes, z, ev.p0, ep * 1000.0 * ap, mu, k)
 

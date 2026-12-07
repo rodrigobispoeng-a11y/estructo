@@ -1,8 +1,8 @@
 """VI.10: validação por obra real já calculada no TQS, da importação ao comparativo, sem tela.
 
 Faz o caminho que o Eng. Rodrigo faria no programa:
-1. «TQS › Importar do TQS» (`tqs.edificio_pasta.ler_pasta` + `importar`), com o fck das vigas lido do RELGER do TQS e o
-   dos pilares do SELEC (para a diferença de material não virar divergência; os dois ficam no relatório);
+1. «TQS › Importar do TQS» (`tqs.edificio_pasta.ler_pasta` + `importar`), com o fck das vigas e lajes lido dos critérios
+   da raiz do edifício do TQS (CRITESC, T.10o), o dos pilares do SELEC e o das fundações da FUNDAC (para a diferença de material não virar divergência; os dois ficam no relatório);
 2. Processamento global (pórtico, grelhas e vigas, pilares, fundações: `execucao_global.executar`);
 3. «TQS › Comparar resultados» de todas as plantas (vigas), pilares, blocos e equilíbrio, e o aço por elemento
    (`tqs.conferencia`: detalhe do TQS × armação calculada pelo Estructo);
@@ -34,22 +34,32 @@ def _log(texto: str) -> None:
 
 
 def _fck_do_tqs(pasta) -> tuple[float | None, float | None]:
-    """(fck das vigas pelo RELGER da 1ª planta com resultados, fck dos pilares pelo SELEC), em MPa."""
+    """(fck de vigas e lajes, fck dos pilares), em MPa. T.10o: vigas e lajes pelos critérios da RAIZ do edifício
+    (`tqs.criterios_pasta`, CRITESC/GRELHANL/CRESCRIT), que o TQS regrava a cada gravação do edifício; o RELGER da 1ª
+    planta com resultados só na falta deles (guarda o fck do último processamento daquela planta: na OBRA-3, C30 com o
+    edifício já em C40). Pilares pelo SELEC."""
     from estructo.tqs import comparar_vigas as cv
-    from estructo.tqs import resultados_pilares as rp
-    fck_v = fck_p = None
-    for planta in cv.plantas_com_resultados(pasta):
-        _e, relger, _a = cv.ler_planta(pasta, planta)
-        if relger is not None and relger.fck_kgf_cm2:
-            fck_v = relger.fck_kgf_cm2 / 10.0
-            break
-    sel = rp.arquivo(pasta, "PILAR", "SELEC.LST")
-    if sel is not None:
-        lances = [la for ls in rp.ler_selec(rp.ler_texto(sel)).values() for la in ls]
-        fcks = sorted({la.fck_mpa for la in lances if la.fck_mpa})
-        if fcks:
-            fck_p = fcks[0]
-    return fck_v, fck_p
+    from estructo.tqs.criterios_pasta import ler_fck
+    lido = ler_fck(pasta)
+    fck_v = lido.vigas_lajes
+    if fck_v is None:
+        for planta in cv.plantas_com_resultados(pasta):
+            _e, relger, _a = cv.ler_planta(pasta, planta)
+            if relger is not None and relger.fck_kgf_cm2:
+                fck_v = relger.fck_kgf_cm2 / 10.0
+                break
+    return fck_v, lido.pilares
+
+
+def _fck_adotado(lido, fck_v, edificio) -> str:
+    """O fck usado e de onde veio (achado da 9ª rodada: «lido do TQS» aparecia com o padrão de 30 MPa)."""
+    f = lido.fck
+    origem_v = (f.origem_vigas_lajes if f and f.vigas_lajes is not None else
+                "RELGER da 1ª planta" if fck_v else "padrão do Estructo, TQS sem fck em texto")
+    origem_p = f.origem_pilares if f and f.pilares is not None else "igual ao de vigas e lajes"
+    origem_f = f.origem_fundacoes if f and f.fundacoes is not None else "igual ao de vigas e lajes"
+    return (f"vigas/lajes C{edificio.fck:g} ({origem_v}), pilares C{edificio.fck_pilares:g} ({origem_p}), "
+            f"fundações C{edificio.fck_fundacoes:g} ({origem_f})")
 
 
 def _pavimento(edificio, planta: str):
@@ -165,9 +175,11 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     erros = [f"Processamento {k}: {v}" for k, v in r.erros.items()]
     erros += [f"Grelha {k}: {v}" for k, v in r.erros_vigas.items()]
     medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
-               "fck adotado (lido do TQS)": f"vigas/lajes {fck_v or '25 (padrão: RELGER sem fck)'} MPa, "
-                                            f"pilares {fck_p or 'igual'} MPa",
+               "fck adotado": _fck_adotado(lido, fck_v, edificio),
                "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}
+    if fck_v:
+        from estructo.tqs.criterios_pasta import listagens_desatualizadas
+        avisos += [f"Listagem do TQS desatualizada: {a}" for a in listagens_desatualizadas(pasta_tqs, fck_v)]
     rel = ob.consolidar(rotulo or edificio.nome, areas, estab, [*erros, *avisos, *(f"Importação: {a}" for a in
                                                                                   avisos_imp)],
                         versao, time.strftime("%d/%m/%Y %H:%M"), medidas)

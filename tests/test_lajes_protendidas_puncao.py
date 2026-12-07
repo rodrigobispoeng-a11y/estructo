@@ -65,18 +65,18 @@ def test_forca_infinita_com_a_perda_estimada_da_rpu():
 
 def test_forca_infinita_no_pilar_com_atrito_e_acomodacao():
     """D-1271. Oráculo à mão (NBR 6118:2023, 9.6.3.3.2.2 e 9.6.3.3.2.3), cabo RETO de 12 m (sem curvatura: só k),
-    uma cordoalha CP190 RB 12,7 (Ap = 0,99 cm²), P0 = 150 kN no macaco, ativa no início, k = 0,0035/m, δ = 10 mm,
+    uma cordoalha CP190 RB 12,7 (Ap = 1,002 cm², D-1276), P0 = 150 kN no macaco, ativa no início, k = 0,0035/m, δ = 10 mm,
     Ep = 210 000 MPa, perda diferida 15 %; pilar no meio (s = 6 m):
     - atrito: P(x) = 150·e^(−0,0035x); P(6) = 146,8828 kN; P(12) = 143,8305 kN;
-    - acomodação: δ·Ep·Ap = 0,010·210·10⁶·0,99·10⁻⁴ = 207,90 kN·m; até w = 12 m a área entre o atrito e o espelho é
-      2·[150·(1 − e^(−0,042))/0,0035 − 12·143,8305] = 73,516 kN·m < 207,90: a acomodação passa do cabo todo e a força
-      cai por igual de (207,90 − 73,516)/12 = 11,1987 kN além do espelho: P0(6) = 2·143,8305 − 146,8828 − 11,1987 =
-      129,5794 kN;
-    - P∞(6) = 0,85·129,5794 = 110,1425 kN (diferidas sobre a força de t = 0, como a listagem de perdas do TQS)."""
+    - acomodação: δ·Ep·Ap = 0,010·210·10⁶·1,002·10⁻⁴ = 210,42 kN·m; até w = 12 m a área entre o atrito e o espelho é
+      2·[150·(1 − e^(−0,042))/0,0035 − 12·143,8305] = 73,516 kN·m < 210,42: a acomodação passa do cabo todo e a força
+      cai por igual de (210,42 − 73,516)/12 = 11,4087 kN além do espelho: P0(6) = 2·143,8305 − 146,8828 − 11,4087 =
+      129,3694 kN;
+    - P∞(6) = 0,85·129,3694 = 109,9640 kN (diferidas sobre a força de t = 0, como a listagem de perdas do TQS)."""
     rpu = RegiaoProtensaoUniforme(nome="R", pontos=[(0.0, 0.0), (12.0, 0.0)], largura=1.0)
     cabo = CaboLaje(nome="R.1", rpu_id=rpu.id, pontos=[(0.0, 0.0), (12.0, 0.0)], cordoalhas=1, bitola=12.7,
                     forca_p0=150.0, alturas=[(0.0, 10.0), (1.0, 10.0)])
-    assert pt.forca_infinita(cabo, rpu, 6.0, (0.08, 0.0035, 10.0, 210_000.0)) == pytest.approx(110.1425, rel=2e-4)
+    assert pt.forca_infinita(cabo, rpu, 6.0, (0.08, 0.0035, 10.0, 210_000.0)) == pytest.approx(109.9640, rel=2e-4)
     # sem o ponto, ou sem perdas imediatas: P0·(1 − perda)
     assert pt.forca_infinita(cabo, rpu) == pytest.approx(127.5)
     assert pt.forca_infinita(cabo, rpu, 6.0, SEM_IMEDIATAS) == pytest.approx(127.5)
@@ -132,13 +132,13 @@ def test_sem_cabos_perto_do_pilar():
 
 def test_colapso_progressivo_pelos_cabos_dentro_do_pilar(prot):
     """20.3.2.6: só com pelo menos 2 cabos em cada direção dentro do pilar. Com 1 em y, nada. Com 2 em y (x = 5,9 e
-    6,1, mais os 4 em x): cada cabo cruza 2 faces; Ap·fpyd/fyd = 0,99·(0,9·1900/1,15)/(500/1,15) = 0,99·3,42 =
-    3,3858 cm² por face; 6 cabos · 2 faces = 40,63 cm²."""
+    6,1, mais os 4 em x): cada cabo cruza 2 faces; Ap·fpyd/fyd = 1,002·(0,9·1900/1,15)/(500/1,15) = 1,002·3,42 =
+    3,4268 cm² por face (Ap da D-1276); 6 cabos · 2 faces = 41,12 cm²."""
     fyd = 500.0 / 1.15
     assert prot.as_equivalente(fyd, prot.faces) is None
     pr = pt.protensao_no_pilar(pavimento(y_dentro=(5.9, 6.1)), PILAR, 15.0, 20.0, perdas=SEM_IMEDIATAS)
     assert len(pr.dentro("x")) == 4 and len(pr.dentro("y")) == 2
-    assert pr.as_equivalente(fyd, pr.faces) == pytest.approx(6 * 2 * 0.99 * 0.9 * 1900.0 / 500.0, rel=1e-9)
+    assert pr.as_equivalente(fyd, pr.faces) == pytest.approx(6 * 2 * 1.002 * 0.9 * 1900.0 / 500.0, rel=1e-9)
 
 
 def test_cabo_sem_alturas_fica_sem_componente_vertical_com_aviso():
@@ -207,7 +207,7 @@ def test_colapso_dispensado_so_com_cabos_suficientes(modelo):
 
 
 def test_colapso_dispensado_pelos_cabos_no_modelo():
-    """Com 4 cabos em x e 2 em y dentro do P5: 40,63 cm² equivalentes (acima) contra As,ccp = 1,5·FSd/fyd do motor
+    """Com 4 cabos em x e 2 em y dentro do P5: 41,12 cm² equivalentes (acima) contra As,ccp = 1,5·FSd/fyd do motor
     (só peso próprio, ordem de 7 cm²): o motor marca a armadura contra o colapso como dispensada (D53) e avisa."""
     from test_puncao_do_modelo import caso, so_peso_proprio
 
@@ -218,7 +218,7 @@ def test_colapso_dispensado_pelos_cabos_no_modelo():
     tipo.rpus, tipo.cabos_laje = pav.rpus, pav.cabos_laje
     pp = {r.nome: r for r in dm.processar_pavimento(proj, ed, tipo.id, proc)[0]}["P5"]
     col = pp.resultado.colapso
-    assert pp.as_ativa == pytest.approx(6 * 2 * 0.99 * 0.9 * 1900.0 / 500.0, rel=1e-9)
+    assert pp.as_ativa == pytest.approx(6 * 2 * 1.002 * 0.9 * 1900.0 / 500.0, rel=1e-9)
     assert col.dispensada and col.ok and pp.as_ativa > col.as_nec
     assert pp.entrada.laje.armadura_ativa and any("atendido pelos cabos" in a for a in pp.avisos)
 

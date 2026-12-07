@@ -44,6 +44,11 @@ SIGMA_PI_NAO_ADERENTE = 0.80   # × fptk, armadura pós-tracionada não aderente
 ESPACAMENTO_MAX_H = 6.0         # × h (NBR 6118:2023, 20.3.2.1)
 ESPACAMENTO_MAX_ABS = 1.20      # m (NBR 6118:2023, 20.3.2.1)
 ESPACAMENTO_MIN = 0.05          # m, entre cabos ou feixes (NBR 6118:2023, 20.3.2.3)
+# Cordoalhas engraxadas das lajes: (área cm², fptk MPa). Área = a da tabela «Armadura protendida (bitolas)» dos
+# critérios de lajes protendidas do TQS (padrão: 100,2 mm² na 12,7 e 145,0 mm² na 15,2), conferida nos 131
+# Perdas-*.LST da OBRA-4 (Ap = múltiplo exato de 1,002 cm²); a área aproximada do catálogo do fabricante é 101 mm² e
+# a mínima da NBR 7483 é 98,7 mm² (D-1276). A calculadora de vigas (V-PRO) segue com `vpro.CORDOALHAS` (0,99/1,40).
+CORDOALHAS_LAJE = {"CP190 RB 12,7": (1.002, 1900.0), "CP190 RB 15,2": (1.450, 1900.0)}
 
 
 @dataclass
@@ -277,7 +282,7 @@ def forca_por_cabo(rpu, cordoalha: str | None = None, p_cordoalha: float = P0_CO
     armadura pós-tracionada NÃO aderente (cordoalha engraxada; NBR 6118:2023, 9.6.1.2.1 c). Pinf = P0·(1 − perda
     estimada) é só a estimativa sem atrito nem acomodação; a elevação usa `forca_imediata` (D-1271)."""
     nome = cordoalha or _cordoalha_da_bitola(rpu.bitola)
-    area_cm2, fptk = vpro.CORDOALHAS[nome]
+    area_cm2, fptk = CORDOALHAS_LAJE.get(nome) or vpro.CORDOALHAS[nome]
     limite = SIGMA_PI_NAO_ADERENTE * fptk * area_cm2 / 10.0           # cm² × MPa / 10 = kN
     p0 = rpu.cordoalhas_por_cabo * min(float(p_cordoalha), limite)
     return p0, p0 * (1.0 - float(rpu.perda_estimada))
@@ -329,11 +334,16 @@ def forca_imediata(x, z_cm, p0: float, ancoragem: str, area_m2: float, mu: float
 
 def area_por_cabo(rpu) -> float:
     """m² de aço de protensão por cabo (feixe)."""
-    return rpu.cordoalhas_por_cabo * vpro.CORDOALHAS[_cordoalha_da_bitola(rpu.bitola)][0] / 1e4
+    return rpu.cordoalhas_por_cabo * cordoalha_da_bitola(rpu.bitola)[0] / 1e4
 
 
 def _cordoalha_da_bitola(bitola_mm: float) -> str:
     return "CP190 RB 15,2" if bitola_mm > 14.0 else "CP190 RB 12,7"
+
+
+def cordoalha_da_bitola(bitola_mm: float) -> tuple[float, float]:
+    """(área cm², fptk MPa) da cordoalha engraxada de laje com a bitola dada (`CORDOALHAS_LAJE`, D-1276)."""
+    return CORDOALHAS_LAJE[_cordoalha_da_bitola(bitola_mm)]
 
 
 def raio_da_bainha(bitola_mm: float) -> float:
@@ -1020,8 +1030,7 @@ def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[flo
     """Passiva ao longo da RPU pela envoltória de ELU por metro (md_max, md_min em kN·m/m nas estações de ev; c_sup e
     c_inf em cm). A ativa entra com σpd = min(σp∞ + Δσp, fpyd) (17.2.2), σp∞ = Pinf/Ap, fpyd = 0,9·fptk/γs;
     ρp = Ap/(1 m·dp) com dp da maior excentricidade e L o maior vão."""
-    nome = _cordoalha_da_bitola(rpu.bitola)
-    area_cm2, fptk = vpro.CORDOALHAS[nome]
+    area_cm2, fptk = cordoalha_da_bitola(rpu.bitola)
     ap_cabo = rpu.cordoalhas_por_cabo * area_cm2                         # cm²
     ap_m = ev.n_adotado * ap_cabo / ev.largura                           # cm²/m
     sigma_pinf = ev.pinf / ap_cabo * 10.0                                # MPa

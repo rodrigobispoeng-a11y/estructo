@@ -72,10 +72,12 @@ def test_rpu_na_direcao_das_nervuras_nao_acusa_e_fora_dela_e_erro():
 
 
 def test_unidirecional_so_aceita_a_direcao_das_nervuras():
-    """Fôrma unidirecional: nervuras só no x da fôrma; girada 90°, só em y da planta."""
+    """Fôrma unidirecional: nervuras só no x da fôrma; girada 90°, só em y da planta. As RPUs passam pelo meio das
+    cubetas (x = 0,305 + 0,61·5 = 3,355 e y = 0,305 + 0,61·3 = 2,135), porque desde a conferência na OBRA-4 (D-1273)
+    só o trecho oblíquo que atravessa cubeta é erro."""
     _proj, ed, pav = _pavimento(12, 6, range(1, 5), forma=UNIDIRECIONAL)
-    rx = _rpu(pav, ed, pontos=[(0.0, 1.83), (12 * M, 1.83)])
-    ry = _rpu(pav, ed, nome="RPU 2", pontos=[(3.66, 0.0), (3.66, 6 * M)])
+    rx = _rpu(pav, ed, pontos=[(0.0, 2.135), (12 * M, 2.135)])
+    ry = _rpu(pav, ed, nome="RPU 2", pontos=[(3.355, 0.0), (3.355, 6 * M)])
     assert pp.fora_da_direcao(pav, rx) == [] and len(pp.fora_da_direcao(pav, ry)) == 1
     pav.lajes[0].nervura.angulo = 90.0
     assert len(pp.fora_da_direcao(pav, rx)) == 1 and pp.fora_da_direcao(pav, ry) == []
@@ -88,6 +90,25 @@ def test_rpu_fora_da_direcao_bloqueia_o_detalhar_todas():
     _rpu(pav, ed, pontos=[(0.5, 0.5), (6.5, 3.0)])
     res = dt.detalhar_todas(None, ed, pav, 0, {})                 # nem chega à grelha
     assert res.rpus == [] and "fora da direção das nervuras" in res.avisos[0]
+
+
+def test_rpu_obliqua_so_na_regiao_macica_passa_e_trecho_obliquo_sobre_cubeta_e_erro():
+    """D-1273, conferido na OBRA-4: o TQS detalhou RPUs com trecho oblíquo (5,5° a 13,4°) correndo só na região
+    maciça da nervurada; a regra olha cada trecho do eixo e só acusa o oblíquo que atravessa cubeta.
+    Laje 12 × 6 módulos (7,32 × 3,66 m), cubetas em i = 1..10 e j = 1..4, caixa de baixo = centro ± 0,2425 m: as
+    cubetas ocupam x de 0,915 − 0,2425 = 0,6725 a 6,405 + 0,2425 = 6,6475 e y de 0,6725 a 2,745 + 0,2425 = 2,9875.
+    - RPU A: (0; 3,40) → (3,0; 3,40) → (7,32; 3,55): o 2.º trecho está a atan(0,15/4,32) = 1,99° (> 1°), mas em
+      y ≥ 3,40 > 2,9875, só na faixa maciça: sem erro.
+    - RPU B: (0; 1,83) → (3,0; 1,83) → (7,32; 2,40): o 2.º trecho, a atan(0,57/4,32) = 7,52°, entra na cubeta j = 3
+      (y de 2,135 − 0,2425 = 1,8925 a 2,3775): erro.
+    - RPU C: (0,30; 0) → (0,40; 3,66), a atan(0,10/3,66) = 1,57° do y, em x ≤ 0,40 < 0,6725 (faixa maciça): sem erro."""
+    _proj, ed, pav = _pavimento(12, 6, range(1, 5))
+    a = _rpu(pav, ed, pontos=[(0.0, 3.40), (3.0, 3.40), (12 * M, 3.55)])
+    b = _rpu(pav, ed, nome="RPU 2", pontos=[(0.0, 1.83), (3.0, 1.83), (12 * M, 2.40)])
+    c = _rpu(pav, ed, nome="RPU 3", pontos=[(0.30, 0.0), (0.40, 6 * M)], direcao="Secundária")
+    assert pp.fora_da_direcao(pav, a) == []
+    assert [la.nome for la in pp.fora_da_direcao(pav, b)] == ["L1"]
+    assert pp.fora_da_direcao(pav, c) == []
 
 
 # --- cabos distribuídos nas nervuras ---------------------------------------------------------------------------------

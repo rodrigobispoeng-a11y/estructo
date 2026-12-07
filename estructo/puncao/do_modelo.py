@@ -865,7 +865,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
                   adic_x=adic_x, adic_y=adic_y)
     # LP.7a (D-1236): laje protendida, σcp e Σ Pk,inf·sen α pelos cabos em planta do pavimento
     from estructo.puncao import protensao as pt
-    prot = pt.protensao_no_pilar(pav, poli, (dx + dy) / 2.0, h, cp_pilar.livres, ang, centro)
+    perdas = tuple(float(_crit(projeto, edificio, f"lajes_prot_{k}", pav.id)) for k in ("mu", "k", "acomodacao", "ep"))
+    prot = pt.protensao_no_pilar(pav, poli, (dx + dy) / 2.0, h, cp_pilar.livres, ang, centro, perdas)
     if prot is not None:
         lj = replace(lj, sigma_cp_x=prot.sigma_cp["x"], sigma_cp_y=prot.sigma_cp["y"], p_sen=prot.p_sen,
                      cabos=prot.cabos_motor(h))

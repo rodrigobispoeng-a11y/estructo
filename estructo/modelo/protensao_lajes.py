@@ -54,7 +54,8 @@ class RegiaoProtensaoUniforme:
     numero_cabos: int = 0
     cordoalhas_por_cabo: int = 1
     bitola: float = 12.7                 # mm, diâmetro nominal da cordoalha
-    perda_estimada: float = 0.15         # fração, perda total estimada antes do cálculo (padrão do TQS: 15 %)
+    perda_estimada: float = 0.15         # fração, perdas DIFERIDAS estimadas sobre a força depois do atrito e da
+                                         # acomodação (padrão do TQS: 15 %; D-1271)
     cobrimento_superior: float = 0.035   # m, Cp,s (centro do cabo à face superior; padrão do TQS: 3,5 cm)
     cobrimento_inferior: float = 0.035   # m, Cp,i
     hiperestatico_calculado: bool = False

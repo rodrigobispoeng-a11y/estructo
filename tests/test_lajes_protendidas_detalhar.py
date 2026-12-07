@@ -123,14 +123,14 @@ def test_catalogar_e_importar_em_rpu_de_outro_comprimento():
 
 def test_tensoes_excedidas_por_trecho():
     """Cabo reto no CG (z = 10 cm da laje de 20), 1 cabo: σinf = −P/A + M/W, A = 0,20 m², W = 0,2²/6 = 0,0066667 m³.
-    M = [2, 10, 10, 2] kN·m/m: com P ≈ 118 kN, M = 10 dá tração (> 0, limite da quase permanente) em x = 1 a 2."""
+    M = [2, 10, 10, 2] kN·m/m: com P∞ da elevação (≈ 100 kN), M = 10 dá tração (> 0, limite da quase permanente) em x = 1 a 2."""
     s = [0.0, 1.0, 2.0, 3.0]
     rpu = pl.RegiaoProtensaoUniforme(pontos=[(0.0, 0.0), (3.0, 0.0)], largura=1.0, numero_cabos=1,
                                      perfil=[(0.0, 10.0, 0.0), (300.0, 10.0, 0.0)])
     m = [2.0, 10.0, 10.0, 2.0]
     ev = el.elevacao(rpu, 0.20, s, m, m)
     env = _env(m, largura=1.0, s=s)
-    _p0, pinf = el.forca_por_cabo(rpu)
+    pinf = ev.pinf                       # a força da elevação (D-1271; oráculo dela em test_lajes_protendidas_lp9)
     a, w = 0.20, 0.2 ** 2 / 6.0
     sig = [(-pinf / a + mi / w) / 1000.0 for mi in m]
     assert sig[0] < 0 < sig[1]                                   # premissa do exemplo

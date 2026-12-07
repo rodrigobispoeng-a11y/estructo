@@ -448,12 +448,10 @@ def test_modo_perdas_da_elevacao(editor, qtbot):
     pr = v.perdas()
     ref = el.perdas_da_rpu(v.ev, r, c["mu"], c["k"], c["acomodacao"], c["ep"])
     assert pr.p_t0 == pytest.approx(ref.p_t0) and pr.alongamentos == pytest.approx(ref.alongamentos)
-    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
-    if pr.perda_imediata <= r.perda_estimada:
-        assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
-    else:              # RPU curta: a acomodação come mais que a perda estimada; sem diferidas e com aviso
-        assert pr.p_inf == pytest.approx(pr.p_t0)
-        assert any("perdas imediatas" in t_ for t_ in textos)
+    # D-1271: diferidas = a perda estimada sobre a força de t = 0, ponto a ponto (a listagem de perdas do TQS), e o Pinf
+    # da elevação = (1 − perda) × a maior força de t = 0 (o «Pinf» do painel do EAGLPRO)
+    assert pr.p_inf == pytest.approx([p * (1.0 - r.perda_estimada) for p in pr.p_t0])
+    assert max(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
     assert any(l.startswith("C. atrito  = 0,08") for l in v.linhas_do_painel())
     v.grab()
 

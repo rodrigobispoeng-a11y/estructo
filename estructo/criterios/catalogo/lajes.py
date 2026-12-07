@@ -611,6 +611,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
           ("ponta_cotas_cabo", "planta de cabos: distância da 1ª e da última cota às pontas do cabo (cm)", 50.0, 0.0,
            200.0, "regra do escritório (06/12/2026): a 50 cm das pontas, a elevação do trecho reto"),
       )),
+    # LP.9 (Eng. Rodrigo, 07/12/2026: «o cabo é puxado com 15 tf»): força por cordoalha na saída do macaco
+    DefinicaoCriterio("lajes_prot_p0_cordoalha",
+                      "Lajes protendidas: força de protensão por cordoalha na saída do macaco", "Lajes: protensão",
+                      15.0 * 9.80665, 50.0, 300.0, "forca",
+                      "prática do escritório e do TQS (15 tf por cordoalha; feixe de 2 = 30 tf), limitada a "
+                      "σpi = 0,80·fptk da armadura pós-tracionada não aderente (NBR 6118:2023, 9.6.1.2.1 c); D-1271",
+                      _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_prot_desviar_ao_gerar",
                       "Lajes protendidas: desviar os cabos em furos e pilares no «Gerar todos»", "Lajes: protensão",
                       "Não", 0.0, 0.0, "adimensional",
@@ -674,7 +681,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "ep", "inflexao", "espacamento_max_h", "espacamento_min", "momento_positivo", "momento_negativo",
         "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva", "reto_vao", "semi_extremo",
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
-        "inflexao_momento_nulo", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
+        "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cotas_cruzamentos", "passo_cotas_cabo", "ponta_cotas_cabo", "inclinacao_grip",
         "escala_v_elevacao")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",

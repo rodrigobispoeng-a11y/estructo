@@ -135,7 +135,10 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict, especiais
     ev = el.da_envoltoria(rpu, pavimento, env_qp, env_grelha, inflexao=float(c["inflexao"]),
                           positivo=c["momento_positivo"], negativo=c["momento_negativo"],
                           espacamento_max_h=float(c["espacamento_max_h"]),
-                          espacamento_min=float(c["espacamento_min"]) / 100.0, detalhamento=det, apoios=apoios)
+                          espacamento_min=float(c["espacamento_min"]) / 100.0, detalhamento=det, apoios=apoios,
+                          p_cordoalha=float(c.get("p0_cordoalha", el.P0_CORDOALHA_KN)),
+                          perdas=(float(c.get("mu", el.MU_ENGRAXADA)), float(c.get("k", el.K_ENGRAXADA)),
+                                  float(c.get("acomodacao", el.ACOMODACAO_MM)), float(c.get("ep", el.EP_MPA))))
     ev.apoios = el.apoios_na_rpu(edificio, pavimento, rpu)
     if getattr(rpu, "edicoes_diagrama", None):
         ev.avisos.append(f"Diagramas editados ({len(rpu.edicoes_diagrama)} edição(ões)); «Restaurar diagramas» "

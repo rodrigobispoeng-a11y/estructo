@@ -811,7 +811,7 @@ class VistaElevacaoRpu(QWidget):
                     f"Acomodação = {_fmt(pr.acomodacao, 0)} mm",
                     "Tipo prot. = engraxada",
                     "",
-                    "Diferidas: até a perda estimada",
+                    "Diferidas: perda est. sobre t = 0",
                     "Hipóteses: D-1155"]
         if self.modo == "armaduras":
             c, arm = self.criterios, self.armaduras()

@@ -340,6 +340,11 @@ def _dentro(x: float, y: float, pol: list) -> bool:
     return dentro
 
 
+def _lances_da_planta(dados: dict, planta: str) -> list[dict]:
+    """Os pilares, na mesma ordem de `pilares_da_planta` (um por lance que chega à planta)."""
+    return [pil for pil in dados.get("pilares", ()) for lc in pil["lances"] if lc["planta"] == planta]
+
+
 def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
     """(x, y, raio que envolve a seção) dos lances que chegam à planta (cm)."""
     saida = []
@@ -366,7 +371,8 @@ def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
     return saida
 
 
-def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list[tuple] = ()) -> list[tuple]:
+def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list[tuple] = (),
+                cantos: list | None = None) -> list[tuple]:
     """Quem recebe quem nos encontros de vigas da planta: [(x, y, viga que recebe, viga que apoia)] (cm).
 
     O TQS deixa «cruzamento sem apoio identificado» nos nós de vigas criadas pela ponte (1ª rodada na V26,
@@ -399,8 +405,17 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                         # nó indefinido; vai pela regra do X (D-991, estendida ao L como hipótese, com aviso)
                         ka, kb = (va["h"], va["b"] * va["h"] ** 3), (vb["h"], vb["b"] * vb["h"] ** 3)
                         if ka == kb:
-                            avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de pilar e "
-                                          "vigas iguais; defina no TQS quem recebe quem")
+                            # PB.8 (OBRA-2 V130 × V142, OBRA-3 V204 × V208): as pontas soltas («B» no LDF) derrubam o
+                            # FXEXTME; o original liga o canto como cruzamento («C» nas duas): vai assim (hipótese
+                            # D-1179, a conferir na rodada)
+                            if cantos is not None:
+                                cantos.append((round(x, 4), round(y, 4), va["nome"], vb["nome"]))
+                                saida.append((round(x, 4), round(y, 4), "", ""))
+                                avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de "
+                                              "pilar e vigas iguais; vai ligado como cruzamento, como o TQS grava (D-1179)")
+                            else:
+                                avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de "
+                                              "pilar e vigas iguais; defina no TQS quem recebe quem")
                             continue
                         par = (va["nome"], vb["nome"]) if ka > kb else (vb["nome"], va["nome"])
                         avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de pilar; "
@@ -523,9 +538,18 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         # sem isso a V9 que termina na CE1 deixou o nó solto («18N») e o FXEXTME do Piso 2 parou
         contencoes = [{"nome": c["nome"], "pontos": c["pontos"], "b": c["b"], "h": c["h"], "apoios": []}
                       for c in (*p.get("muros", ()), *p.get("cortinas", ()))]
+        cantos: list = []
         for x, y, recebe, apoia in cruzamentos([*p["vigas"], *contencoes], p["nome"], avisos,
-                                               pilares_da_planta(dados, p["nome"])):
-            ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
+                                               pilares_da_planta(dados, p["nome"]), cantos):
+            if recebe:
+                ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
+        for x, y, va, vb in cantos:
+            ops.append(("canto", p["nome"], (x, y), va, vb))
+        # PB.8 (OBRA-3, V304 × P103): pilar que morre nesta planta; o nó da viga nele vai «apoia em pilar» (D-1179)
+        morrem = [q[3] for q, pil in zip(pilares_da_planta(dados, p["nome"]), _lances_da_planta(dados, p["nome"]))
+                  if pil["morre"] == p["nome"] and q[3]]
+        if morrem:
+            ops.append(("pilares_que_morrem", p["nome"], tuple(tuple(map(tuple, c)) for c in morrem)))
         # PB.8 (D-1178): contornos auxiliares nos bordos livres das lajes (uma vez cada, mesmo se dois lajes o
         # dividem) e as interseções refeitas antes das lajes, para o CreateSlab achar o contorno fechado
         feitos = set()
@@ -743,6 +767,10 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"CASO {op[1]} do TQS: «{op[2]}», {'acidental' if op[3] else 'permanente'}{psi}")
         elif tipo == "cruzamento":
             linhas.append(f"  {op[1]}: {op[3]} recebe {op[4]} em ({op[2][0]:g}; {op[2][1]:g})")
+        elif tipo == "pilares_que_morrem":
+            linhas.append(f"  {op[1]}: {len(op[2])} pilar(es) morrem aqui; nó de viga neles = apoia em pilar")
+        elif tipo == "canto":
+            linhas.append(f"  {op[1]}: canto {op[3]} × {op[4]} ligado como cruzamento em ({op[2][0]:g}; {op[2][1]:g})")
         elif tipo == "carga_linear":
             linhas.append(f"  {op[1]}: carga linear ({op[2][0]:g}; {op[2][1]:g}) → ({op[3][0]:g}; {op[3][1]:g}), "
                           f"G {op[4]:g} Q {op[5]:g} tf/m" + _texto_adicionais(op[6]))
@@ -1043,12 +1071,13 @@ class Montador:
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
                  f"{analise.get('p_delta', '—')})")
 
-    def _cruzamentos(self, f, pl: str, encontros: list[tuple]) -> None:
+    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=()) -> None:
         """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
         apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
         GetBeamNode é o do modelo (a alteração vale no Save)."""
         M = self.M
-        pendentes = {M.BEAMCROSSING_CRUZAMENTO, getattr(M, "BEAMCROSSING_INDEFINIDO", M.BEAMCROSSING_CRUZAMENTO)}
+        cruz = getattr(M, "BEAMCROSSING_CRUZAMENTO", 2)
+        pendentes = {cruz, getattr(M, "BEAMCROSSING_INDEFINIDO", cruz)}
         f.util.DoIntersections()
         for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
             viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
@@ -1058,6 +1087,21 @@ class Montador:
             nome = ident.objectTitle or f"V{ident.objectNumber}"
             for k in range(viga.NumNodes()):
                 no = viga.GetBeamNode(k)
+                canto = next(((va, vb) for (x, y), va, vb in cantos if nome in (va, vb)
+                              and abs(no.nodeX - x) <= TOL_NO and abs(no.nodeY - y) <= TOL_NO), None)
+                if canto is not None:
+                    # PB.8 (D-1179): canto de vigas iguais fora de pilar ligado como cruzamento («C» no original)
+                    antes = no.crossingType
+                    no.crossingType = cruz
+                    self.log(f"{pl}: canto {canto[0]} × {canto[1]}: nó de {nome} de {antes} para cruzamento")
+                    continue
+                indefinido = getattr(M, "BEAMCROSSING_INDEFINIDO", 0)
+                if no.crossingType == indefinido and any(_dentro(no.nodeX, no.nodeY, list(c)) for c in morrem):
+                    # PB.8 (OBRA-3): o nó da V304 no P103, que morre na planta, ficava indefinido; no lote o TQS o
+                    # perdeu («V304 EIXO 9RV316 11RV319», sem 10P103) e o FXEXTME parou (hipótese D-1179)
+                    no.crossingType = getattr(M, "BEAMCROSSING_APOIAPILAR", 4)
+                    self.log(f"{pl}: {nome} apoia no pilar que morre em ({no.nodeX:g}; {no.nodeY:g})")
+                    continue
                 # 3ª rodada na V26 (29/11/2026): na V4 o nó da ponta da V20 ficou «N» (indefinido), não «cruzamento»;
                 # marca os dois estados ainda sem decisão
                 if no.crossingType not in pendentes:
@@ -1589,8 +1633,11 @@ class Montador:
                 self._carga(f, M.TPLOAD_CARARE, g, q, adic)
                 f.create.CreateAreaDistributedLoad(self._poligono(pontos))
                 self.log(f"{pl}: carga por área {nome}")
-        for pl, encontros in _por_planta(ops, "cruzamento").items():
-            self._cruzamentos(piso(pl), pl, encontros)
+        cantos = _por_planta(ops, "canto")
+        encontros_pl = _por_planta(ops, "cruzamento")
+        morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
+        for pl in {*encontros_pl, *cantos, *morrem}:
+            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()))
         trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
         for pl in {*trechos, *rampas}:
             self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))

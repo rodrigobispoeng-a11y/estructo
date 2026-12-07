@@ -121,7 +121,7 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0, COLUMNSTART_NASCEPIFU=2,
                         COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4, TPLOAD_CARVIG=0, TPLOAD_CARLAJ=1,
                         TPLOAD_FORCFX=2, TPLOAD_FORCFY=3, TPLOAD_FORCFZ=4, TPLOAD_FORCMX=5, TPLOAD_FORCMY=6,
-                        TPLOAD_CARLIN=12, SLABTYPE_MACICA=0)
+                        TPLOAD_CARLIN=12, SLABTYPE_MACICA=0, TYPE_VIGAS=1)
     ops, _ = _plano()
     m = mt.Montador(B, M, log=lambda s: None)
     m.edificio("EST-IDA", "MODELO-PADRÃO-ESTRUCTO", [op for op in ops if op[0] == "planta"])

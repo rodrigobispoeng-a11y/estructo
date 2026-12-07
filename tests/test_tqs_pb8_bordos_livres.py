@@ -126,3 +126,82 @@ def test_lasca_sem_cruzamento_deixa_a_laje_no_estructo():
 
 def test_angulo_de_90_nao_e_lasca():
     assert ida._lasca([(0, 0), (400, 0), (400, 300), (0, 300)]) == []
+
+
+def test_canto_de_vigas_iguais_fora_de_pilar_vai_ligado_como_cruzamento():
+    """OBRA-2 V130 × V142 e OBRA-3 V204 × V208 (14/35): pontas soltas («B») derrubaram o FXEXTME; o original tem «C»."""
+    vigas = [{"nome": "V130", "pontos": [[0, 0], [500, 0]], "b": 14.0, "h": 35.0},
+             {"nome": "V142", "pontos": [[500, 0], [500, 400]], "b": 14.0, "h": 35.0}]
+    cantos: list = []
+    saida = mt.cruzamentos(vigas, "Cob", avisos := [], (), cantos)
+    assert cantos == [(500.0, 0.0, "V130", "V142")]
+    assert [s for s in saida if s[2]] == []
+    assert "ligado como cruzamento" in avisos[0] and "D-1179" in avisos[0]
+
+
+def test_montador_liga_o_canto_como_cruzamento():
+    log: list = []
+    M = SimpleNamespace(BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_INDEFINIDO=0, BEAMCROSSING_RECEBE=1,
+                        BEAMCROSSING_APOIAVIGA=3, TYPE_VIGAS=1)
+    nos = {n: SimpleNamespace(nodeX=500.0, nodeY=0.0, crossingType=9) for n in ("V130", "V142")}
+
+    def viga(n):
+        return SimpleNamespace(beamIdent=SimpleNamespace(objectTitle=n, objectNumber=0), NumNodes=lambda: 1,
+                               GetBeamNode=lambda k: nos[n])
+    vs = [viga("V130"), viga("V142")]
+    f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: None),
+                        iterator=SimpleNamespace(GetNumObjects=lambda t: 2, GetObject=lambda t, i: vs[i]))
+    m = mt.Montador(None, M, log=log.append)
+    m._cruzamentos(f, "Cob", [], [((500.0, 0.0), "V130", "V142")])
+    assert nos["V130"].crossingType == 2 and nos["V142"].crossingType == 2
+
+
+def test_carga_em_trecho_igual_ate_a_2a_casa_do_ldf():
+    from estructo.tqs import atualizar_original as ao
+    assert ao._cargas_trecho_iguais([("G", 0.666, 0.0, 100.0)], [("G", 0.67, 0.0, 100.0)])
+    assert not ao._cargas_trecho_iguais([("G", 0.666, 0.0, 100.0)], [("G", 0.68, 0.0, 100.0)])
+
+
+def test_cargas_no_mesmo_trecho_comparam_pela_soma():
+    """OBRA-2 V119: G 0,072 e G 0,5 em [23; 149,653] no Estructo; o TQS grava uma de 0,57."""
+    from estructo.tqs import atualizar_original as ao
+    v = {"pontos": [[0, 0], [300, 0]], "cargas": [{"caso": "G", "valor": 0.072, "trecho": [23, 149.653]},
+                                                   {"caso": "G", "valor": 0.5, "trecho": [23, 149.653]}]}
+    t = {"pontos": [[0, 0], [300, 0]], "cargas": [{"caso": "G", "valor": 0.57, "trecho": [23, 149.653]}]}
+    assert ao._cargas_trecho_iguais(ao._cargas_trecho(v, {"G"}), ao._cargas_trecho(t, {"G"}))
+
+
+def test_trechos_sobrepostos_comparam_pedaco_a_pedaco():
+    """OBRA-3 V902: 0,0225 em [0; 300] e em [200; 500] = 0,0225 | 0,045 | 0,0225; o TQS parte nos nós (0,02 / 0,05 /
+    0,02, com o pedaço do meio em dois)."""
+    from estructo.tqs import atualizar_original as ao
+    v = {"pontos": [[0, 0], [500, 0]], "cargas": [{"caso": "G", "valor": 0.0225, "trecho": [0, 300]},
+                                                   {"caso": "G", "valor": 0.0225, "trecho": [200, 500]}]}
+    t = {"pontos": [[0, 0], [500, 0]], "cargas": [{"caso": "G", "valor": 0.02, "trecho": [0, 200]},
+                                                   {"caso": "G", "valor": 0.045, "trecho": [200, 250]},
+                                                   {"caso": "G", "valor": 0.045, "trecho": [250, 300]},
+                                                   {"caso": "G", "valor": 0.02, "trecho": [300, 500]}]}
+    assert ao._cargas_trecho(v, {"G"}) == [("G", 0.0225, 0, 200), ("G", 0.045, 200, 300), ("G", 0.0225, 300, 500)]
+    assert ao._cargas_trecho_iguais(ao._cargas_trecho(v, {"G"}), ao._cargas_trecho(t, {"G"}))
+
+
+def test_no_de_viga_no_pilar_que_morre_vai_apoia_em_pilar():
+    """OBRA-3: a V304 tem nó indefinido no P103, que morre na 03-COBERTURA; o lote perdia o nó e o FXEXTME parava."""
+    M = SimpleNamespace(BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_INDEFINIDO=0, BEAMCROSSING_RECEBE=1,
+                        BEAMCROSSING_APOIAVIGA=3, BEAMCROSSING_APOIAPILAR=4, TYPE_VIGAS=1)
+    nos = [SimpleNamespace(nodeX=-23.739, nodeY=966.554, crossingType=0),
+           SimpleNamespace(nodeX=286.761, nodeY=966.554, crossingType=0)]
+    v = SimpleNamespace(beamIdent=SimpleNamespace(objectTitle="V304", objectNumber=304), NumNodes=lambda: 2,
+                        GetBeamNode=lambda k: nos[k])
+    f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: None),
+                        iterator=SimpleNamespace(GetNumObjects=lambda t: 1, GetObject=lambda t, i: v))
+    p103 = ((-36.239, 959.554), (-11.239, 959.554), (-11.239, 973.554), (-36.239, 973.554))
+    mt.Montador(None, M, log=lambda s: None)._cruzamentos(f, "03-COBERTURA", [], [], [p103])
+    assert [n.crossingType for n in nos] == [4, 0]
+
+
+def test_plano_marca_os_pilares_que_morrem_na_planta():
+    from tests.test_tqs_ida import edificio_exemplo
+    ops, _ = mt.plano(ida.pacote(edificio_exemplo()))
+    morrem = {op[1]: len(op[2]) for op in ops if op[0] == "pilares_que_morrem"}
+    assert morrem == {"Cobertura": 1}          # P1 morre na Cobertura; o P2 (circular, sem contorno) fica de fora

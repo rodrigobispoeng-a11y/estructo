@@ -1,6 +1,8 @@
 """EO.2 (07/12/2026): erros graves achados na emissão da OBRA-3 pelo Estructo × entrega real."""
 from __future__ import annotations
 
+import pytest
+
 from estructo.modelo import Edificio, Pavimento
 from estructo.pilares import armacao_modelo as am
 
@@ -144,3 +146,59 @@ def test_locacao_recebe_notas_e_simbologia_do_template(monkeypatch):
     e.pavimentos = [fund]
     assert te.leva_notas(e, Folha("Planta de locação", "Formas", "A1", fund.id))
     assert not te.leva_notas(e, Folha("Pilares", "Armação de pilares", "A1", ""))
+
+
+def _edificio_com_cortes():
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo import comandos as cm
+    from tests.test_elementos_fisicos import _modelo
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, _modelo())
+    return projeto, ed, cm.Historico(projeto)
+
+
+def test_corte_do_edificio_corta_a_viga_e_ve_os_pilares():
+    """Achado I1: geometria do corte. Oráculo à mão (modelo de `test_elementos_fisicos._modelo`): o corte a = (−1; 2),
+    b = (7; 2) atravessa a V2 (eixo x = 3, b = 14 cm) em u = 3 − (−1) = 4 m, de 3,93 a 4,07 m, com o topo na cota da
+    primeira ocorrência do Tipo (3,00 m) e o fundo 40 cm abaixo (2,60 m); olhando para +y (esquerda de a → b) até 2 m,
+    não vê os pilares (y = 0, atrás do plano); com a linha para −x (a = (7; 2), b = (−1; 2)) a vista é para −y e os
+    pilares aparecem: P1 em x = 0 → u = 7 − 0 = 7, P2 em x = 6 → u = 7 − 6 = 1."""
+    from estructo.desenho import cortes_edificio as ce
+    from estructo.modelo import CortePlanta
+    _p, ed, _h = _edificio_com_cortes()
+    nomes = ce._nomes(ed)
+    g = ce.geometria(ed, CortePlanta("A", (-1.0, 2.0), (7.0, 2.0), "edificio", 2.0))
+    v2 = [r for r in g.cortados if nomes.get(r.elemento_id) == "V2"]
+    assert v2 and min(r.u0 for r in v2) == pytest.approx(3.93, abs=1e-6)
+    assert max(r.u1 for r in v2) == pytest.approx(4.07, abs=1e-6)
+    # o Tipo se repete 8 vezes (pé-direito 2,88 m): a V2 é cortada em cada ocorrência, a última com topo em
+    # 3,00 + 7 × 2,88 = 23,16 m
+    assert sorted({round(r.z1, 2) for r in v2}) == [round(3.0 + 2.88 * k, 2) for k in range(8)]
+    assert min(r.z0 for r in v2) == pytest.approx(2.6)
+    assert not [r for r in g.vistos if r.tipo == "Pilar"]
+    g2 = ce.geometria(ed, CortePlanta("A", (7.0, 2.0), (-1.0, 2.0), "edificio", 3.0))
+    us = sorted({round((r.u0 + r.u1) / 2, 1) for r in g2.vistos if r.tipo == "Pilar"})
+    assert us == [1.0, 7.0]
+    assert [round(c, 2) for c, _n in g2.niveis][:3] == [-1.5, 0.0, 3.0]
+
+
+def test_gerar_cortes_poe_os_cortes_automaticos_numa_folha_de_cortes():
+    """Achado I1: a categoria «Cortes» no Gerar detalhamento. Sem corte no edifício, dois automáticos (A e B), cada um
+    num desenho da folha «Cortes» do edifício; `folha_do_corte` acha a folha (para as marcas das plantas, EO.3)."""
+    from estructo.desenho import cortes_edificio as ce
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo.pranchas import CriteriosPranchas
+    assert ("cortes", "Cortes do edifício") in gf.CATEGORIAS
+    _p, ed, hist = _edificio_com_cortes()
+    r = gf.gerar(ed, {"cortes"}, None, CriteriosPranchas())
+    assert [c.titulo for c in r.cortes] == ["A", "B"]
+    assert len(r.novas) == 1 and r.novas[0].conteudo == "Cortes" and not r.nao_couberam
+    ed.folhas.extend(r.novas)
+    ed.cortes = list(r.cortes)
+    hist.executar(r.diferenca)
+    docs = [d for d in ed.documentos if ce.e_corte_do_edificio(d)]
+    assert sorted(d.nome for d in docs) == ["Corte A-A", "Corte B-B"]
+    assert all(ce.folha_do_corte(ed, c.id) is r.novas[0] for c in ed.cortes)
+    # gerar de novo não repete
+    r2 = gf.gerar(ed, {"cortes"}, None, CriteriosPranchas())
+    assert not r2.novas and not r2.cortes and r2.diferenca.vazia

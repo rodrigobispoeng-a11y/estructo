@@ -1,4 +1,4 @@
-"""Regra do Eng. Rodrigo (07/12/2026 17h48 Cuiabá): a única forma de mudar o formato da laje é mover as vigas, os
+"""Regra do Eng. Rodrigo (07/12/2026 13h48 Cuiabá): a única forma de mudar o formato da laje é mover as vigas, os
 pilares e os fechamentos de bordo. O Estender que soltaria um lado apoiado da laje deixa a laje como estava (recusa se
 só ela mudaria); o Mover da laje sozinha recusa também quando a laje não tem a lista `vigas_contorno` (importada ou
 lançada sem ela) e as vigas em volta a apoiam. Oráculos: coordenadas à mão."""

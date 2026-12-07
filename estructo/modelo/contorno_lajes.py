@@ -134,7 +134,7 @@ def apoio_por_lado(contorno: Sequence[tuple[float, float]], faixas, folga: float
 
 def lados_soltos(antes: Sequence[tuple[float, float]], depois: Sequence[tuple[float, float]], faixas_antes,
                  faixas_depois) -> list[int]:
-    """Regra do Eng. Rodrigo (07/12/2026 17h48 Cuiabá): o formato da laje só muda movendo vigas, pilares e
+    """Regra do Eng. Rodrigo (07/12/2026 13h48 Cuiabá): o formato da laje só muda movendo vigas, pilares e
     fechamentos de bordo. Lados (k = vértice k → k + 1, os dois contornos com os mesmos vértices) que estavam apoiados
     e perdem parte do apoio, em fração do comprimento do lado, quando o contorno vai de `antes` a `depois` com as vigas
     e bordos como ficam (`faixas_depois`). Lado sem apoio antes fica fora da regra."""

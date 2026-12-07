@@ -128,7 +128,7 @@ def test_mover_viga_com_painel_fechado_ajusta_as_lajes():
 
 
 def test_mover_so_a_laje_recusa():
-    """Revisor M2 trocado pela regra do Eng. Rodrigo de 07/12/2026 17h48 Cuiabá («a única forma de manipular o formato
+    """Revisor M2 trocado pela regra do Eng. Rodrigo de 07/12/2026 13h48 Cuiabá («a única forma de manipular o formato
     da laje é movendo vigas, pilares e fechamento de borda»): a laje apoiada nas vigas não anda sozinha, mesmo sem a
     lista `vigas_contorno`; o modelo não muda."""
     projeto, ed, tipo, hist = _modelo()

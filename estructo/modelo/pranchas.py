@@ -10,7 +10,7 @@ import math
 import re
 from dataclasses import dataclass, field, fields
 
-from estructo.modelo.emissao import CONTEUDOS_FOLHA, FORMATOS_FOLHA
+from estructo.modelo.emissao import CONTEUDOS_FOLHA, FORMATOS_FOLHA, formatos_do_conteudo
 
 ORDENACOES = ("Manter a sequência numérica", "Otimizar a área útil")
 # P.7m5: o carimbo do escritório (referências 004/006, pedido de 15/11/2026) ou o provisório da P.7b (D-263)
@@ -47,7 +47,11 @@ FAIXAS = {
     "cor_enchimentos": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
-CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1", "fase": "PE"}
+CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1", "fase": "PE",
+                 # 07/12/2026: os campos da nomenclatura do escritório (NUMPLA-AGE-FASE-OBRA-PLANOS-CODELEM-LOCAL-RXX)
+                 "agente": "SCO", "obra": "OBR", "planos": "FOR", "elemento": "FOR", "revisao": 0}
+# os modelos padrão antigos: os arquivos que ainda os usam passam ao padrão do escritório (07/12/2026)
+MODELOS_CODIGO_ANTIGOS = ("{disciplina}-{pavimento}-{numero:02d}", "{disciplina}-{fase}-{pavimento}-{numero:02d}")
 
 
 @dataclass
@@ -111,7 +115,13 @@ class CriteriosPranchas:
     disciplina_codigo: str = "EST"
     # 25/11/2026 (decisão do Eng. Rodrigo no cartão: a fase vai no código da folha): EST-PE-TER-09; siglas da fase em
     # `emissao.SIGLAS_FASE` (EP, PB, PE, LO)
-    modelo_codigo: str = "{disciplina}-{fase}-{pavimento}-{numero:02d}"
+    # 07/12/2026 (Eng. Rodrigo: «a numeração da folha sempre é no início», com o PDF 000-MODELO-NOMENCLATURA DE
+    # ARQUIVOS_R00): a nomenclatura do escritório NUMPLA-AGE-FASE-OBRA-PLANOS-CODELEM-LOCALIZAÇÃO-RREVISÃO, por
+    # exemplo 002-SCO-PE-EE3-PLA-FUN-LOC-R00; PLANOS, CODELEM e LOCALIZAÇÃO saem do conteúdo e do pavimento da folha
+    # (`carimbo.partes_do_codigo`, hipóteses na D-1300)
+    modelo_codigo: str = "{numero:03d}-{agente}-{fase}-{obra}-{planos}-{elemento}-{pavimento}-R{revisao:02d}"
+    agente_codigo: str = "SCO"            # AGE: estrutura de concreto (SCO, STR, SFN, SMT, SMD, PRE, SAE, CON, SPC)
+    obra_codigo: str = ""                 # OBRA, 3 a 10 caracteres; vazio = as iniciais do nome do edifício
     # áreas reservadas da folha (pedido do Eng. Rodrigo, 14/11/2026 02h07 UTC, croqui sobre a folha A1): notas na
     # coluna acima do carimbo, até o topo da moldura; corte esquemático à esquerda do carimbo, no pé da folha;
     # detalhes típicos na faixa do pé, da margem esquerda até o corte. Medidas iniciais tiradas do croqui (hipótese)
@@ -231,6 +241,10 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
                   "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
+    if not (isinstance(c.agente_codigo, str) and re.fullmatch(r"[A-Z0-9]{3}", c.agente_codigo)):
+        erros.append(("agente_codigo", "agente no código: 3 letras (SCO, STR, SFN, SMT, SMD, PRE, SAE, CON, SPC)."))
+    if not (isinstance(c.obra_codigo, str) and re.fullmatch(r"(|[A-Z0-9]{3,10})", c.obra_codigo)):
+        erros.append(("obra_codigo", "obra no código: de 3 a 10 letras ou algarismos, ou vazio (as iniciais)."))
     for campo in ("disciplina_codigo", "modelo_codigo"):
         if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
             erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))
@@ -238,8 +252,9 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
         try:
             c.modelo_codigo.format(**CAMPOS_CODIGO)
         except (KeyError, IndexError, ValueError, AttributeError):
-            erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {disciplina}, {fase}, {pavimento}, "
-                                           "{numero}, {total} e {formato})."))
+            erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {numero}, {agente}, {fase}, {obra}, "
+                                           "{planos}, {elemento}, {pavimento}, {revisao}, {disciplina}, {total} e "
+                                           "{formato})."))
     erros += _erros_nomenclatura(c)
     if not isinstance(c.estilo_perspectiva, dict):
         erros.append(("estilo_perspectiva", "o estilo das perspectivas é uma tabela."))
@@ -275,7 +290,8 @@ def _erros_nomenclatura(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for conteudo, lista in c.formatos_folhas.items():
         if conteudo not in CONTEUDOS_FOLHA:
             erros.append(("formatos_folhas", f"conteúdo de folha desconhecido ({conteudo})."))
-        elif (not isinstance(lista, list) or not lista or any(f not in FORMATOS_FOLHA for f in lista)
+        elif (not isinstance(lista, list) or not lista or any(f not in formatos_do_conteudo(conteudo) for f in lista)
               or len(set(lista)) != len(lista)):
-            erros.append(("formatos_folhas", f"{conteudo}: formatos de {', '.join(FORMATOS_FOLHA)}, sem repetir."))
+            erros.append(("formatos_folhas", f"{conteudo}: formatos de {', '.join(formatos_do_conteudo(conteudo))}, "
+                                             "sem repetir."))
     return erros

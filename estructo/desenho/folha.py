@@ -16,11 +16,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from estructo.modelo.emissao import FORMATOS_FOLHA, VistaFolha
+from estructo.modelo.emissao import FORMATOS_ESTENDIDOS, FORMATOS_FOLHA, VistaFolha
 
 FORMATOS_MM: dict[str, tuple[float, float]] = {"A0": (1189.0, 841.0), "A1": (841.0, 594.0), "A2": (594.0, 420.0),
-                                               "A3": (420.0, 297.0), "A4": (297.0, 210.0)}
-assert set(FORMATOS_MM) == set(FORMATOS_FOLHA)
+                                               "A3": (420.0, 297.0), "A4": (297.0, 210.0),
+                                               # 07/12/2026: A0 estendido do escritório (só plantas de fôrmas)
+                                               "A0-EXT1": (1200.0, 898.0), "A0-EXT2": (1400.0, 898.0),
+                                               "A0-EXT3": (1600.0, 898.0)}
+assert set(FORMATOS_MM) == set(FORMATOS_FOLHA) | set(FORMATOS_ESTENDIDOS)
 Retangulo = tuple[float, float, float, float]      # (xmin, ymin, xmax, ymax)
 
 
@@ -83,15 +86,17 @@ def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
     igual quando não cabem na moldura (A4; hipótese D-349); o provisório, as dos critérios (`largura_selo`,
     `altura_selo`)."""
     if getattr(c, "modelo_carimbo", "Provisório") == "Escritório":
-        from estructo.desenho.carimbo import ALTURA_ESCRITORIO, LARGURA_ESCRITORIO
+        from estructo.desenho.carimbo import LARGURA_ESCRITORIO, altura_escritorio
+        altura = altura_escritorio(c)
         k = 1.0
         if moldura is not None:
-            k = min(1.0, (moldura[2] - moldura[0]) / LARGURA_ESCRITORIO, (moldura[3] - moldura[1]) / ALTURA_ESCRITORIO)
-        return LARGURA_ESCRITORIO * k, ALTURA_ESCRITORIO * k
+            k = min(1.0, (moldura[2] - moldura[0]) / LARGURA_ESCRITORIO, (moldura[3] - moldura[1]) / altura)
+        return LARGURA_ESCRITORIO * k, altura * k
     return c.largura_selo, c.altura_selo
 
 
 NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tipicos": "detalhes típicos"}
+RESERVAS_LIVRES_PARA_O_CORTE_NOMES = (NOMES_RESERVAS["corte"], NOMES_RESERVAS["detalhes_tipicos"])   # 07/12/2026
 
 
 def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False) -> dict:
@@ -248,9 +253,10 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
         if getattr(docs[v.documento_id], "tipo", "") == "detalhe_tipico" and _dentro(r, (p.reservas or {}).get(
                 "detalhes_tipicos", (0.0, 0.0, -1.0, -1.0))):
             invadidos = [i for i in invadidos if i != NOMES_RESERVAS["detalhes_tipicos"]]   # o lugar dele (25/11)
-        if getattr(docs[v.documento_id], "tipo", "") == "corte_esquematico" and _dentro(r, (p.reservas or {}).get(
-                "corte", (0.0, 0.0, -1.0, -1.0))):
-            invadidos = [i for i in invadidos if i != NOMES_RESERVAS["corte"]]              # o lugar dele (27/11)
+        if getattr(docs[v.documento_id], "tipo", "") == "corte_esquematico":
+            # 07/12/2026: o corte fica em qualquer lugar da área útil (a reserva dele e a dos detalhes típicos são
+            # espaço vazio); só as notas, o carimbo, a moldura e os outros desenhos o travam
+            invadidos = [i for i in invadidos if i not in RESERVAS_LIVRES_PARA_O_CORTE_NOMES]
         aplic = getattr(docs[v.documento_id], "aplicacao", None) or {}
         if _da_perspectiva(docs[v.documento_id]):       # 28/11/2026: pelas imagens e molduras, não pela caixa
             partes = _partes(v, docs[v.documento_id])
@@ -695,6 +701,9 @@ def adicionar_detalhe_tipico(edificio, folha_id: str, detalhe, criterios=None):
     return adicionar_detalhes_tipicos(edificio, folha_id, [detalhe], criterios)[0]
 
 
+RESERVAS_LIVRES_PARA_O_CORTE = ("corte", "detalhes_tipicos")      # 07/12/2026
+
+
 def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None, documento_id: str = "",
                          ignorar=()) -> list[str]:
     """Pedido de 25/11/2026: o detalhe de armadura nunca fica fora da prancha, sobre outro desenho ou sobre o
@@ -730,10 +739,12 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     # G.10: a NOTA é das notas; G.10b2: a perspectiva isolada do pavimento mora na coluna das notas, acima da NOTA;
     # 28/11/2026: os detalhes ampliados das perspectivas também podem ir para o vazio da coluna das notas
     nota = aplic.get("tipo") == "perspectiva_nota" or bool(aplic.get("coluna_das_notas")) or _da_perspectiva(doc)
-    corte = getattr(doc, "tipo", "") == "corte_esquematico"          # 27/11/2026: o corte é do lugar dele
+    # 27/11/2026: o corte é do lugar dele; 07/12/2026 (pedido do Eng. Rodrigo): e pode ficar em qualquer lugar,
+    # mesmo saindo da reserva dele (com a escala maior, não cabe nela) ou passando pela dos detalhes típicos
+    corte = getattr(doc, "tipo", "") == "corte_esquematico"
     for k, area in (p.reservas or {}).items():
         if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
-                and not (corte and k == "corte" and _dentro(r, area)):
+                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and any(_cruza(x, relacao) for x in partes):

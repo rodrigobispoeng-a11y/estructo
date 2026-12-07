@@ -150,7 +150,9 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
     from estructo.modelo import emissao as em
     folha = next(f for f in edificio.folhas if f.id == folha_id)
     feitas, novas, reduzidos = [], [], {}
-    titulos = {f.titulo for f in edificio.folhas}
+    # 07/12/2026 (emissão de ponta a ponta): o título se repete por pavimento («Det. armadura das vigas» no Térreo e no
+    # Tipo); a continuação conta só as folhas do mesmo pavimento (antes, a do Tipo saía «… vigas 3»)
+    titulos = {f.titulo for f in edificio.folhas if f.pavimento_id == folha.pavimento_id}
     try:
         r = puxar(edificio, folha_id, documento_ids, criterios)
         while True:

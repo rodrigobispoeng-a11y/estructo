@@ -248,6 +248,10 @@ class _Leitor:
                     cor = None
                     if _papel(item) == "bolha_eixo":           # 21/11/2026: a hachura 251 da bolha, no nível dela
                         cor = int(self.vista.parte("Eixo", "bolha").hachura_nivel) or None
+                    elif _papel(item) == "face_sapata":
+                        # 07/12/2026 (emissão de ponta a ponta): as faces da sapata saíam pela cor da layer e, no
+                        # PDF da folha, pretas e cheias; vão nos cinzas da retícula (ACI 254 clara, 253 escura)
+                        cor = 254 if pincel.color().lightness() >= 0xB0 else 253
                     saida.append(pd.Traco(objeto, parte_hachura, "hachura", tuple(regiao), padrao=padrao[0],
                                           angulo=padrao[1], elemento_id=ident, cor=cor))
             caneta = item.pen() if hasattr(item, "pen") else None

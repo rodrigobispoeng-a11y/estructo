@@ -4,6 +4,7 @@ __pycache__/
 logs/
 baselines/
 privado/
+# 07/12/2026: biblioteca padrão e template do escritório (carimbo com logotipo, notas): particulares, fora do git
 # DT.1: biblioteca padrão de detalhes típicos do escritório (material do escritório; o instalador a leva)
 biblioteca-padrao/
 *.tqs

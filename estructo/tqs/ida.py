@@ -1369,7 +1369,12 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
-    pilares = [_pilar(p, nomes, avisos, edificio) for p in edificio.pilares]
+    # IP.1 (D-1370): o apoio elástico na planta (fundação fictícia do TQS) ainda não vai na ida: fica de fora, com aviso
+    no_plano = [p for p in edificio.pilares if getattr(p, "apoio_na_planta", False)]
+    if no_plano:
+        avisos.append(f"{', '.join(p.nome for p in no_plano)}: apoio elástico na planta (fundação fictícia do TQS) ainda "
+                      "não vai ao TQS; lance-o lá como pilar de fundação com apoio elástico (D-1370)")
+    pilares = [_pilar(p, nomes, avisos, edificio) for p in edificio.pilares if not getattr(p, "apoio_na_planta", False)]
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)

@@ -80,6 +80,11 @@ ROTULOS = {
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
+    # EO.3 (07/12/2026): a planta de fôrmas no nível da entrega do escritório
+    "titulo_planta_formas": "Título «PLANTA DE FÔRMAS DO PAVIMENTO…» no canto da planta",
+    "cotas_internas_formas": "Cotas internas automáticas na planta que ainda não foi cotada",
+    "tipicos_formas": "Detalhes típicos sugeridos ao lado da planta",
+    "ambientes_formas": "Nome e área dos ambientes da arquitetura ao fundo",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
@@ -95,6 +100,7 @@ GRUPOS = (
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
     ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
                  "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
+    ("Planta de fôrmas", ("titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas")),
     ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
                  "camada_nao_liberado")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",

@@ -109,6 +109,15 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         if aviso is not None:
             aviso(andamento["feitos"], andamento["total"], texto)
         andamento["feitos"] += 1
+    # EO.3 (07/12/2026): os cortes automáticos do edifício nascem ANTES das plantas, para as marcas A/B saírem nas
+    # plantas de fôrmas geradas nesta mesma vez (como na entrega real); ficam no edifício só durante a geração e
+    # voltam em `r.cortes` para a tela gravar (Ctrl+Z tira), como na EO.2
+    cortes_originais = list(edificio.cortes)
+    if CORTES in categorias and not any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
+        from estructo.desenho import cortes_edificio as ce
+        usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
+        r.cortes = list(ce.cortes_automaticos(edificio, usados))
+        edificio.cortes = cortes_originais + r.cortes
     try:
         if FORMAS in categorias:
             for p in pav_formas:
@@ -173,6 +182,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             passo(ROTULOS[CORTES])
             criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
     finally:
+        edificio.cortes = cortes_originais
         for dif in reversed(criados):
             cm.reverter(edificio, dif)
         for f in novas:
@@ -486,8 +496,8 @@ def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None
 
 
 def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> tuple[float, float] | None:
-    """Canto inferior esquerdo (mm) do primeiro lugar livre da `zona` (x0, y0, x1, y1 em mm de papel), varrendo de
-    cima para baixo e da direita para a esquerda (junto das notas), fora das vistas da folha (com o espaçamento dos critérios), do
+    """Canto inferior esquerdo (mm) do primeiro lugar livre da `zona` (x0, y0, x1, y1 em mm de papel), varrendo da
+    direita para a esquerda (junto das notas) e de cima para baixo, fora das vistas da folha (com o espaçamento dos critérios), do
     carimbo e das reservas que não são a dos detalhes típicos."""
     from estructo.desenho import folha as fl
     p = fl.papel_da_folha(folha, c)
@@ -499,15 +509,17 @@ def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> t
             ocupados.append((rr[0] - c.espacamento_horizontal, rr[1] - c.espacamento_vertical,
                              rr[2] + c.espacamento_horizontal, rr[3] + c.espacamento_vertical))
     x0, y0, x1, y1 = zona
-    y = y1 - altura
-    while y >= y0 - 1e-9:
-        x = x1 - largura                   # junto das notas, como na entrega (a coluna dos típicos)
-        while x >= x0 - 1e-9:
+    # em coluna junto das notas, como na entrega (009: as esperas no topo e os cobrimentos embaixo delas): da direita
+    # para a esquerda e, em cada posição, de cima para baixo
+    x = x1 - largura
+    while x >= x0 - 1e-9:
+        y = y1 - altura
+        while y >= y0 - 1e-9:
             rr = (x, y, x + largura, y + altura)
             if not any(fl._cruza(rr, o) for o in ocupados):
                 return (x, y)
-            x -= 5.0
-        y -= 5.0
+            y -= 5.0
+        x -= 5.0
     return None
 
 

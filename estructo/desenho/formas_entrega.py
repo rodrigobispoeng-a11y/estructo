@@ -68,10 +68,16 @@ def tem_titulo_proprio(pavimento) -> bool:
     return any(getattr(d, "tipo", "") == "Título" for d in getattr(pavimento, "desenhos", ()) or ())
 
 
+def titulo_embaixo(pavimento) -> bool:
+    """O título vai embaixo da planta (a de locação da Fundação, como na entrega)."""
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    return getattr(pavimento, "tipo", "") == TIPO_FUNDACAO
+
+
 def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
     """Os traços do título (m do modelo) no canto superior esquerdo do desenho `tracos` (a planta como a tela a
     desenha), na escala 1:`escala`: a primeira linha alinhada com a borda esquerda do desenho e a última a
-    `AFASTAMENTO_TITULO_MM` acima do alto dele. Sem desenho ou com título próprio, nada."""
+    `AFASTAMENTO_TITULO_MM` acima do alto dele (na planta de locação, embaixo: a primeira a essa distância abaixo). Sem desenho ou com título próprio, nada."""
     from estructo.desenho import planta_dxf as pd
     if tem_titulo_proprio(pavimento):
         return []
@@ -81,10 +87,16 @@ def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
         return []
     k = escala / 1000.0                                  # m do modelo por mm de papel
     linhas = linhas_do_titulo(edificio, pavimento, escala)
-    base = max(ys) + AFASTAMENTO_TITULO_MM * k           # linha de base da última linha
-    bases = [base]
-    for entre in reversed(ENTRELINHAS_TITULO_MM):
-        bases.insert(0, bases[0] + entre * k)
+    if titulo_embaixo(pavimento):
+        # a planta de locação da entrega (002) tem o título embaixo, à esquerda: a planta com os eixos ocupa a
+        # altura toda da folha em 1:50
+        bases = [min(ys) - (AFASTAMENTO_TITULO_MM + linhas[0][1]) * k]
+        for entre in ENTRELINHAS_TITULO_MM:
+            bases.append(bases[-1] - entre * k)
+    else:
+        bases = [max(ys) + AFASTAMENTO_TITULO_MM * k]     # linha de base da última linha
+        for entre in reversed(ENTRELINHAS_TITULO_MM):
+            bases.insert(0, bases[0] + entre * k)
     return [pd.Traco("Título", "texto", "texto", (((min(xs), y),),), texto=texto, altura=altura * k,
                      espessura_mm=esp)
             for (texto, altura), y, esp in zip(linhas, bases, ESPESSURAS_TITULO_MM)]
@@ -94,6 +106,7 @@ def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
 # nomes dos detalhes na biblioteca padrão do escritório (DT.1; os mesmos blocos das folhas de fôrmas da entrega)
 TIPICO_COBRIMENTOS = "DET-COBRIMENTOS"
 TIPICO_BROCAS = "DET-ARRANQUE-BROCA"
+TIPICO_SAPATA = "FUN-SAPATA1"             # «DETALHE TÍPICO SAPATA ISOLADA» da planta de locação (002)
 TIPICO_SEMI_INVERTIDA = "LAJ-VIGA-SEMI-INVERTIDA"
 TIPICO_VIGOTA_JUSTAPOSTA = "LAJ-VIGOTA-JUSTAPOSTA"
 TIPICO_CAIXA_DAGUA = "FOR-CXDG-PERSPECTIVA"
@@ -130,29 +143,44 @@ def _carga_maxima(laje) -> float:
     return max(valores, default=0.0)
 
 
+def _base_da_caixa_dagua(edificio, pavimento) -> bool:
+    pesados = [p for p in edificio.pavimentos
+               if any(_carga_maxima(laje) >= CARGA_CAIXA_DAGUA for laje in p.lajes)]
+    return bool(pesados) and min(pesados, key=lambda p: p.cota).id == pavimento.id
+
+
 def tipicos_sugeridos(edificio, pavimento, nomes_na_biblioteca=None) -> list[str]:
     """Os detalhes típicos da folha de fôrmas do pavimento, pelo que ele tem (hipótese D-1320, tirada das quatro folhas
     de fôrmas da entrega da OBRA-3):
-    - cobrimentos (lajes, vigas e pilares): no primeiro pavimento acima da fundação;
+    - sapata isolada: na planta de locação da Fundação com sapatas;
     - esperas em brocas: no pavimento logo acima da fundação com pilar circular sem sapata nem bloco;
-    - corte das lajes treliçadas, um por espessura (LAJ-CORTE-H16, -H20...);
+    - cobrimentos (lajes, vigas e pilares): no primeiro pavimento acima da fundação;
+    - corte das lajes treliçadas, um por espessura treliçada do edifício (LAJ-CORTE-H16, -H20...), no pavimento com
+      treliçada;
     - viga semi-invertida: laje treliçada com desnível entre vigas e lajes no pavimento;
     - vigota justaposta (parede sobre laje): laje treliçada com carga linear (alvenaria);
-    - base de caixa d'água: laje com carga de `CARGA_CAIXA_DAGUA` ou mais.
+    - base de caixa d'água: o pavimento mais baixo com laje de carga `CARGA_CAIXA_DAGUA` ou mais (na OBRA-3, a
+      Cobertura, onde as caixas ficam; o Ático, a tampa, não leva).
     Com `nomes_na_biblioteca`, só os que a biblioteca tem, na ordem acima."""
     lista: list[str] = []
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    if getattr(pavimento, "tipo", "") == TIPO_FUNDACAO and getattr(pavimento, "sapatas", None):
+        lista.append(TIPICO_SAPATA)
+    if _nascem_em_brocas(edificio, pavimento):          # na entrega (009), as esperas no topo e os cobrimentos abaixo
+        lista.append(TIPICO_BROCAS)
     if _primeiro_acima_da_fundacao(edificio, pavimento):
         lista.append(TIPICO_COBRIMENTOS)
-    if _nascem_em_brocas(edificio, pavimento):
-        lista.append(TIPICO_BROCAS)
     trelicadas = [laje for laje in pavimento.lajes if laje.tipo == "Treliçada"]
-    for h in sorted({round(float(laje.espessura) * 100) for laje in trelicadas if laje.espessura}):
+    # na entrega (012 e 021), a folha com treliçada traz o corte de TODAS as espessuras treliçadas do edifício
+    # (a Superior, só com h=16, também leva o h=20 da Cobertura)
+    todas = [laje for p in edificio.pavimentos for laje in p.lajes if laje.tipo == "Treliçada"] if trelicadas else []
+    for h in sorted({round(float(laje.espessura) * 100) for laje in todas if laje.espessura}):
         lista.append(f"{PREFIXO_CORTE_LAJE}{h}")
     if trelicadas and len(_desniveis(pavimento)) > 1:
         lista.append(TIPICO_SEMI_INVERTIDA)
     if any(getattr(laje, "cargas_lineares", None) for laje in trelicadas):
         lista.append(TIPICO_VIGOTA_JUSTAPOSTA)
-    if any(_carga_maxima(laje) >= CARGA_CAIXA_DAGUA for laje in pavimento.lajes):
+    if _base_da_caixa_dagua(edificio, pavimento):
         lista.append(TIPICO_CAIXA_DAGUA)
     if nomes_na_biblioteca is not None:
         nomes = set(nomes_na_biblioteca)
@@ -165,7 +193,9 @@ def tipicos_sugeridos(edificio, pavimento, nomes_na_biblioteca=None) -> list[str
 # «Vizinho», nível 9 do estado fôrmas, como a máscara de arquitetura cinza do escritório), recortada à caixa da
 # estrutura com uma folga (o terreno e o entorno do DXF não aumentam a planta nem mudam a escala) e com o nome e a área
 # dos ambientes lidos do DXF.
-FOLGA_ARQUITETURA_M = 0.5
+FOLGA_ARQUITETURA_M = 0.3
+OBJETOS_DA_ESTRUTURA = {"Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Abertura", "Sapata", "Escada",
+                        "Rampa", "Estaca"}
 ALTURA_AMBIENTE_MM = (2.0, 3.0)          # altura no papel: a do DXF, limitada a este intervalo
 
 
@@ -224,6 +254,15 @@ def recortar_polilinha(pontos, fechada: bool, caixa) -> list[tuple]:
     return [tuple(p) for p in pedacos]
 
 
+TRACO_MIUDO_M = 0.05      # textura explodida do DXF (calçada, grama, pontilhado de piso): a máscara não leva
+
+
+def _miudo(anel) -> bool:
+    """Polilinha inteira menor que `TRACO_MIUDO_M` (a maior distância entre os pontos)."""
+    xs, ys = [p[0] for p in anel], [p[1] for p in anel]
+    return bool(xs) and max(max(xs) - min(xs), max(ys) - min(ys)) < TRACO_MIUDO_M
+
+
 def _dentro(p, caixa) -> bool:
     return caixa[0] <= p[0] <= caixa[2] and caixa[1] <= p[1] <= caixa[3]
 
@@ -238,8 +277,9 @@ def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = Tru
     refs = {d.id: d for d in rx.referencias_do_pavimento(pavimento)}
     if not refs:
         return list(tracos)
-    proprios = [t for t in tracos if t.elemento_id not in refs]
-    caixa = _caixa(proprios)
+    # a caixa da estrutura: só os elementos (as cotas e os textos ficam fora, como a máscara do escritório)
+    proprios = [t for t in tracos if t.elemento_id not in refs and t.objeto in OBJETOS_DA_ESTRUTURA]
+    caixa = _caixa(proprios) or _caixa([t for t in tracos if t.elemento_id not in refs])
     if caixa is None:
         return list(tracos)
     folga = (caixa[0] - FOLGA_ARQUITETURA_M, caixa[1] - FOLGA_ARQUITETURA_M,
@@ -252,6 +292,8 @@ def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = Tru
         if t.tipo == "linha":
             abertos, fechados = [], []
             for anel in t.pontos:
+                if _miudo(anel):
+                    continue
                 for pedaco in recortar_polilinha(anel, t.fechada, folga):
                     (fechados if t.fechada and pedaco == tuple(anel) else abertos).append(pedaco)
             for grupo, fecha in ((abertos, False), (fechados, True)):

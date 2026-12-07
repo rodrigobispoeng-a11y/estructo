@@ -49,6 +49,7 @@ class Retangulo:
     u1: float
     z0: float
     z1: float
+    d: float = 0.0          # m: distância do plano de corte à face mais próxima (0 = cortado ou encostado no plano)
 
 
 @dataclass
@@ -127,7 +128,7 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
         d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
         n = (-d[1], d[0])
         prof = max([(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in pts] + [0.0]) + 0.5
-    d, _n, faixa = cr._faixa_da_vista(a, b, prof)
+    d, n, faixa = cr._faixa_da_vista(a, b, prof)
     solidos = solidos if solidos is not None else solidos_do_edificio(edificio)
     for ident, prismas in solidos.items():
         for pr in prismas:
@@ -137,16 +138,19 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
             furos = tuple(getattr(pr, "furos", ()) or ())
             for u0, u1 in cr.intervalos_dentro(a, b, contorno, furos):
                 g.cortados.append(Retangulo(ident, pr.tipo, u0, u1, pr.z0, pr.z1))
-            for u0, u1 in cr._trechos_u(contorno, faixa, a, d, comprimento, furos):
-                g.vistos.append(Retangulo(ident, pr.tipo, u0, u1, pr.z0, pr.z1))
-    vistos = []                               # os pedaços de mesma caixa (lances, nervuras) uma vez só
-    chaves = set()
+            trechos = cr._trechos_u(contorno, faixa, a, d, comprimento, furos)
+            if trechos:
+                # a face mais próxima do observador (para esconder o que ela tapa, como o corte do TQS)
+                dist = max(0.0, min((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in contorno))
+                for u0, u1 in trechos:
+                    g.vistos.append(Retangulo(ident, pr.tipo, u0, u1, pr.z0, pr.z1, dist))
+    vistos = {}                               # os pedaços de mesma caixa (lances, nervuras) uma vez só, o mais perto
     for r in g.vistos:
         k = (r.elemento_id, round(r.u0, 3), round(r.u1, 3), round(r.z0, 3), round(r.z1, 3))
-        if k not in chaves:
-            chaves.add(k)
-            vistos.append(r)
-    g.vistos = vistos
+        if k not in vistos or r.d < vistos[k].d:
+            vistos[k] = r
+    g.vistos = _juntar_lances(list(vistos.values()))
+    g.cortados = _juntar_em_u(g.cortados)
     vistos_niveis = set()
     for inst in sorted(edificio.instancias(), key=lambda i: i.cota):
         k = round(inst.cota, 3)
@@ -154,6 +158,92 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
             vistos_niveis.add(k)
             g.niveis.append((inst.cota, inst.nome))
     return g
+
+
+def _juntar_lances(rets: list) -> list:
+    """Os trechos de um mesmo elemento com a mesma faixa em u que se encostam em z (os lances de um pilar) viram um
+    retângulo só: o corte do TQS não traça a junta entre lances."""
+    grupos: dict = {}
+    for r in rets:
+        grupos.setdefault((r.elemento_id, r.tipo, round(r.u0, 3), round(r.u1, 3)), []).append(r)
+    saida = []
+    for lista in grupos.values():
+        lista.sort(key=lambda r: r.z0)
+        atual = lista[0]
+        for r in lista[1:]:
+            if r.z0 <= atual.z1 + 1e-3:
+                atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, atual.u1, atual.z0, max(atual.z1, r.z1),
+                                  min(atual.d, r.d))
+            else:
+                saida.append(atual)
+                atual = r
+        saida.append(atual)
+    return saida
+
+
+def _juntar_em_u(rets: list) -> list:
+    """Os pedaços cortados de um mesmo elemento com a mesma altura que se encostam em u (as nervuras e as faixas de
+    uma laje) viram uma seção só: a entrega não traça a divisão das nervuras na laje cortada."""
+    grupos: dict = {}
+    for r in rets:
+        grupos.setdefault((r.elemento_id, r.tipo, round(r.z0, 3), round(r.z1, 3)), []).append(r)
+    saida = []
+    for lista in grupos.values():
+        lista.sort(key=lambda r: r.u0)
+        atual = lista[0]
+        for r in lista[1:]:
+            if r.u0 <= atual.u1 + 1e-3:
+                atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, max(atual.u1, r.u1), atual.z0, atual.z1)
+            else:
+                saida.append(atual)
+                atual = r
+        saida.append(atual)
+    return saida
+
+
+EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
+
+
+def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]]:
+    """Os segmentos (u0, z0, u1, z1, em m) das arestas dos retângulos vistos que o observador enxerga: cada aresta
+    menos o que fica DENTRO (interior aberto) de um retângulo cortado ou de um visto mais próximo do plano. Aresta que
+    coincide com o contorno de quem tapa continua visível (o contorno é de quem está na frente também)."""
+    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0) for r in g.cortados] + [(r.u0, r.z0, r.u1, r.z1, r.d) for r in g.vistos]
+    saida = []
+    tol = 1e-6
+    for r in g.vistos:
+        frente = [t for t in tapam if t[4] < r.d - EPS_D or (t[4] < 0 and r.d >= 0)]
+        frente = [t for t in frente if t[0] < r.u1 + tol and r.u0 - tol < t[2] and t[1] < r.z1 + tol
+                  and r.z0 - tol < t[3]]
+        for horizontal, fixo, a0, a1 in ((True, r.z0, r.u0, r.u1), (True, r.z1, r.u0, r.u1),
+                                         (False, r.u0, r.z0, r.z1), (False, r.u1, r.z0, r.z1)):
+            buracos = []
+            for t in frente:
+                if horizontal and t[1] + tol < fixo < t[3] - tol:
+                    buracos.append((t[0], t[2]))
+                elif not horizontal and t[0] + tol < fixo < t[2] - tol:
+                    buracos.append((t[1], t[3]))
+            for b0, b1 in _menos(a0, a1, buracos):
+                saida.append((b0, fixo, b1, fixo) if horizontal else (fixo, b0, fixo, b1))
+    # a mesma aresta de dois retângulos (lances, lajes vizinhas) uma vez só
+    return list(dict.fromkeys(tuple(round(v, 4) for v in s) for s in saida))
+
+
+def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
+    """[a0, a1] menos a união dos intervalos abertos `buracos` (trechos de menos de 1 mm somem)."""
+    partes = [(a0, a1)]
+    for b0, b1 in sorted(buracos):
+        novas = []
+        for p0, p1 in partes:
+            if b1 <= p0 or b0 >= p1:
+                novas.append((p0, p1))
+                continue
+            if b0 > p0:
+                novas.append((p0, b0))
+            if b1 < p1:
+                novas.append((b1, p1))
+        partes = novas
+    return [(p0, p1) for p0, p1 in partes if p1 - p0 > 1e-3]
 
 
 def _nomes(edificio) -> dict[str, str]:
@@ -196,8 +286,10 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
         e.set_placement((x, y), align=alinhar)
         return e
 
-    for r in g.vistos:
-        caixa(r, "CORTE-VISTA")
+    # pedido do Eng. Rodrigo (07/12/2026 17h10 Cuiabá): o corte é OPACO como o do TQS; da vista só sai o que o
+    # observador enxerga, o que está atrás de um elemento cortado ou de um visto mais perto some
+    for x0, y0, x1, y1 in linhas_visiveis(g):
+        msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": "CORTE-VISTA"})
     for r in g.cortados:
         caixa(r, "CORTE-SECAO")
         h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})

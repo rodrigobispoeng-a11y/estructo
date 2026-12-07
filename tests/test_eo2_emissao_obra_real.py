@@ -266,3 +266,30 @@ def test_cortes_automaticos_a_um_terco_e_dois_tercos():
     assert c.a[1] == pytest.approx(4.0) and c.b[0] < c.a[0]
     assert b.a[0] == pytest.approx(3.0) and d.a[0] == pytest.approx(6.0)
     assert a.profundidade == pytest.approx(4.0 + ce.FOLGA_LINHA)
+
+
+def test_corte_opaco_esconde_o_que_esta_atras():
+    """Pedido de 07/12 17h10 Cuiabá: o corte é opaco, como o do TQS. Oráculo à mão: um pilar visto a 3 m (u 0–1,
+    z 0–3) atrás de uma viga vista a 1 m (u −1–2, z 1–2): do pilar ficam só as verticais fora da viga (z 0–1 e 2–3) e
+    as horizontais de baixo e de cima; da viga, o contorno inteiro. Uma laje cortada (u −1–2, z 2,5–2,6) tapa também a
+    viga? Não: não se sobrepõem. A laje corta o pilar entre 2,5 e 2,6."""
+    from estructo.desenho import cortes_edificio as ce
+    g = ce.GeometriaCorte(10.0)
+    g.vistos = [ce.Retangulo("p", "Pilar", 0.0, 1.0, 0.0, 3.0, 3.0), ce.Retangulo("v", "Viga", -1.0, 2.0, 1.0, 2.0, 1.0)]
+    g.cortados = [ce.Retangulo("l", "Laje", -1.0, 2.0, 2.5, 2.6)]
+    segs = set(ce.linhas_visiveis(g))
+    # pilar: verticais em u = 0 e u = 1 só em z 0–1, 2–2,5 e 2,6–3
+    for u in (0.0, 1.0):
+        assert (u, 0.0, u, 1.0) in segs and (u, 2.0, u, 2.5) in segs and (u, 2.6, u, 3.0) in segs
+        assert not any(s[0] == s[2] == u and s[1] < 1.5 < s[3] for s in segs)
+    assert (0.0, 0.0, 1.0, 0.0) in segs and (0.0, 3.0, 1.0, 3.0) in segs
+    # viga inteira (está na frente)
+    assert (-1.0, 1.0, 2.0, 1.0) in segs and (-1.0, 1.0, -1.0, 2.0) in segs and (2.0, 1.0, 2.0, 2.0) in segs
+
+
+def test_corte_junta_os_lances_do_pilar():
+    """Dois lances do mesmo pilar (z 0–3 e 3–6, mesma faixa em u) viram um retângulo z 0–6 (sem a junta)."""
+    from estructo.desenho import cortes_edificio as ce
+    r = ce._juntar_lances([ce.Retangulo("p", "Pilar", 0.0, 0.3, 3.0, 6.0, 2.0),
+                           ce.Retangulo("p", "Pilar", 0.0, 0.3, 0.0, 3.0, 2.0)])
+    assert [(x.z0, x.z1) for x in r] == [(0.0, 6.0)]

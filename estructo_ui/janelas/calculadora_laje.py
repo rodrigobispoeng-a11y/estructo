@@ -22,6 +22,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, cartao, secao_formulario)
 from estructo_ui.janelas.croqui_calculadora import CroquiLaje
+from estructo_ui.exportar_calculadora import Exportador
 
 _numero = campo_numero
 TIPOS_DE_LADO = (("Borda simples", "simples"), ("Laje vizinha igual", "vizinha"), ("Engaste perfeito", "engaste"))
@@ -151,6 +152,8 @@ class CalculadoraLaje(QWidget):
 
         cabecalho = CabecalhoFerramenta("Calculadora de laje maciça")
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de laje maciça", documentos=lambda: [d for d in self.documentos.values() if d is not None]).no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)

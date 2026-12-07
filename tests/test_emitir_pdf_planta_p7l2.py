@@ -78,7 +78,7 @@ def test_emitir_folha_de_formas_em_pdf(tmp_path):
     assert sorted(Path(p).suffix for p in r.arquivos) == [".dxf", ".pdf"] and r.avisos == []
     assert r.emitidas == [formas.id]
     pdf = next(Path(p) for p in r.arquivos if p.endswith(".pdf"))
-    assert pdf.name.endswith("_R00.pdf") and pdf.read_bytes().startswith(b"%PDF")
+    assert pdf.name.endswith("-R00.pdf") and pdf.read_bytes().startswith(b"%PDF")
     r = emt.emitir(projeto, e, [formas.id], tmp_path / "b", "14/11/2026", ["pdf"], gravar_planta=gravar)
     assert [Path(p).suffix for p in r.arquivos] == [".pdf"] and sorted(x.name for x in (tmp_path / "b").iterdir()) \
         == [Path(r.arquivos[0]).name]                                               # a planta temporária some

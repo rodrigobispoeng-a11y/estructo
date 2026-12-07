@@ -49,6 +49,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo)
 from estructo_ui.pilares.desenho_secao import DesenhoSecao
 from estructo_ui.tema import CORES
+from estructo_ui.exportar_calculadora import Exportador
 
 FORMAS_PILAR = (("retangular", "Retangular"), ("L", "Em L"), ("U", "Em U"), ("vazada", "Vazada"),
                ("circular", "Circular"))                                              # U.10b2e, U.10b2m
@@ -381,6 +382,8 @@ class JanelaCalculadoraPilar(QDialog):
         cabecalho = CabecalhoFerramenta("Pilar isolado")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Pilar isolado", documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         cabecalho.adicionar_acao(self.botao_interacao)
         unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_info = FaixaInfo("Cálculo isolado · não vinculado ao modelo nem ao pórtico", unidades)
@@ -457,6 +460,19 @@ class JanelaCalculadoraPilar(QDialog):
             return
         self._visibilidade()
         marcar_desatualizado(self.faixa_estado)
+        self._desenhar_geometria()
+
+    def _desenhar_geometria(self) -> None:
+        """07/12/2026 (Eng. Rodrigo): a seção acompanha os campos de geometria na hora, sem calcular; as barras saem
+        do desenho até o Calcular (a seção de concreto é a mesma que o Calcular monta, `calc.lance_e_esforcos`)."""
+        d = self.dados()
+        secao = None
+        if d is not None:
+            try:
+                secao = calc.lance_e_esforcos(d)[0].secao
+            except ValueError:
+                secao = None
+        self.resumo.desenho.mostrar(secao, "Armadura: clique em Calcular (F5)" if secao is not None else "")
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
     def dados(self) -> calc.DadosPilar | None:
@@ -483,6 +499,12 @@ class JanelaCalculadoraPilar(QDialog):
             mx_topo=self.mx_topo.valor(), my_topo=self.my_topo.valor(), mx_base=self.mx_base.valor(),
             my_base=self.my_base.valor(), vx=self.vx.valor(), vy=self.vy.valor(), t=self.t.valor(),
             opcoes=self.opcoes)
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6b: o detalhe do lance pelo desenho dos pilares do modelo (`calculadoras_detalhe.documento_pilar`)."""
+        from estructo.aplicacoes import calculadoras_detalhe as cdet
+        d = self.dados()
+        return [cdet.documento_pilar(d, self.resultado)] if self.resultado is not None and d is not None else []
 
     def _visibilidade(self) -> None:
         """U.10b2e/f: L, U e vazada mostram as espessuras e saem com o método geral; cortante e torção pelas almas e

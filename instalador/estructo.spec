@@ -10,6 +10,21 @@ for pacote in ("estructo", "estructo_ui", "ezdxf", "reportlab", "ifcopenshell", 
     dados += collect_data_files(pacote)
 # versão gravada no build (estructo/versao.py, ler_versao_empacotada); a cópia instalada não tem git
 dados += [("../estructo/versao_empacotada.json", "estructo")]
+# 07/12/2026: o template do escritório (carimbo com logotipo, notas de fôrmas) vem da pasta particular
+# biblioteca-padrao/ da cópia local (fora do git, o repositório é público); sem ele, o instalador sai sem o template
+if __import__("os").path.isfile("../biblioteca-padrao/template-escritorio.dxf"):
+    dados += [("../biblioteca-padrao/template-escritorio.dxf", "biblioteca-padrao")]
+if __import__("os").path.isfile("../biblioteca-padrao/tarja-nao-liberado.dxf"):
+    dados += [("../biblioteca-padrao/tarja-nao-liberado.dxf", "biblioteca-padrao")]
+if __import__("os").path.isfile("../biblioteca-padrao/localizacao.txt"):         # link do QR do carimbo
+    dados += [("../biblioteca-padrao/localizacao.txt", "biblioteca-padrao")]
+if __import__("os").path.isdir("../biblioteca-padrao/fontes"):                  # fontes do escritório (licença)
+    dados += [("../biblioteca-padrao/fontes", "biblioteca-padrao/fontes")]
+# DT.1 (decisão do Eng. Rodrigo de 07/12/2026): a biblioteca padrão de detalhes típicos do escritório vem da pasta
+# privada biblioteca-padrao/ da cópia local (fora do git, o repositório é público); sem ela, o instalador sai sem
+import os as _os
+if _os.path.isfile("../biblioteca-padrao/detalhes-tipicos-padrao.estructo-detalhes.json"):
+    dados += [("../biblioteca-padrao/detalhes-tipicos-padrao.estructo-detalhes.json", "biblioteca-padrao")]
 
 a = Analysis(
     ["../app.py"],

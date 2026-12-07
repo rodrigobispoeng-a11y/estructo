@@ -4,6 +4,10 @@ calculadoras, gostaria de figuras esquemáticas ou a própria geometria do eleme
 `Croqui` é a base comum: enquadra um retângulo do mundo (em cm, y para cima) na área do widget, desenha concreto,
 cotas e textos nas cores do tema. Cada calculadora tem a sua figura, que só desenha o que a entrada e o resultado do
 núcleo de cálculo trazem (nenhuma conta nova aqui): redesenhada a cada recálculo.
+
+07/12/2026 (Eng. Rodrigo, «para todas as calculadoras: ao se editar a geometria, os croquis com o esquema da geometria
+devem se atualizar automaticamente, sem precisar clicar em calcular»): a geometria acompanha os campos na hora; o que
+vem do resultado (barras, linha neutra, tensões) some até o Calcular, e `pendente` vira uma linha âmbar no rodapé.
 """
 from __future__ import annotations
 
@@ -36,6 +40,11 @@ class Croqui(QWidget):
         self.setMinimumSize(280, 260)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.aviso = ""
+        self.pendente = ""        # 07/12: geometria nova sem cálculo; texto âmbar no rodapé (vazio = em dia)
+
+    def marcar_pendente(self, texto: str = "Resultado desatualizado: clique em Calcular (F5)") -> None:
+        self.pendente = texto
+        self.update()
 
     # --- a implementar -------------------------------------------------------------
     def caixa(self) -> QRectF | None:
@@ -64,7 +73,7 @@ class Croqui(QWidget):
             p.end()
             return
         m, md = self.margem, self.margem_direita
-        linhas = self.rodape()
+        linhas = self.rodape() + ([(self.pendente, "ambar")] if self.pendente else [])
         alto = self.height() - 18 * len(linhas)
         mb = m if self.margem_baixo is None else self.margem_baixo
         self.esc = min((self.width() - m - md) / caixa.width(), (alto - m - mb) / caixa.height())
@@ -790,3 +799,81 @@ class CroquiChumbamento(Croqui):
             linhas.append((f"━ {r.descricao} chumbadas, s = {_f(r.afastamento * 100)} cm, hef {_f(d.hef * 1000)} mm",
                            "vermelho"))
         return linhas
+
+
+class CroquiBloco(Croqui):
+    """07/12/2026 (Eng. Rodrigo): bloco sobre estacas da calculadora, vivo com os campos de geometria (sem calcular).
+    Corte ao longo de x (bloco h, estacas abaixo com o embutimento, pilar acima) e planta acima (contorno, estacas
+    tracejadas numeradas, pilar). Só desenha o `Bloco` que `arranjos.bloco_padrao` monta dos campos."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiBloco")
+        self.setMinimumHeight(330)
+        self.margem = 30.0
+        self.margem_direita = 30.0
+        self.bloco = None
+
+    def definir(self, bloco) -> None:
+        self.bloco = bloco
+        self.update()
+
+    def _medidas(self):
+        b = self.bloco
+        xs = [x * 100 for x, _ in b.contorno]
+        ys = [y * 100 for _, y in b.contorno]
+        h = b.altura * 100
+        trecho = max(0.6 * h, 40.0)                          # estaca visível abaixo do bloco no corte
+        topo = h + max(0.4 * h, 30.0)                        # pilar acima do bloco no corte
+        vao = max(0.2 * (max(ys) - min(ys)), 50.0)           # entre o corte e a planta (cotas)
+        return min(xs), max(xs), min(ys), max(ys), h, trecho, topo, vao
+
+    def caixa(self) -> QRectF | None:
+        if self.bloco is None:
+            return None
+        x0, x1, y0, y1, _h, trecho, topo, vao = self._medidas()
+        return QRectF(x0 - 10, -trecho - 10, x1 - x0 + 20, trecho + topo + vao + (y1 - y0) + 40)
+
+    def desenhar(self, p: QPainter) -> None:
+        b = self.bloco
+        x0, x1, y0, y1, h, trecho, topo, vao = self._medidas()
+        emb = b.embutimento * 100
+        # corte ao longo de x: estacas (as de y mais próximo do eixo), bloco e pilar
+        vistas = sorted({round(e.x * 100, 3): e for e in sorted(b.estacas, key=lambda e: -abs(e.y))}.values(),
+                        key=lambda e: e.x)
+        for e in vistas:
+            r = e.diametro * 50
+            self.concreto(p, [(e.x * 100 - r, -trecho), (e.x * 100 + r, -trecho), (e.x * 100 + r, emb),
+                              (e.x * 100 - r, emb)], hachura=False)
+        self.concreto(p, [(x0, 0), (x1, 0), (x1, h), (x0, h)])
+        pil = b.pilares[0].contorno()
+        px = [x * 100 for x, _ in pil]
+        p.setPen(QPen(self.cor("texto"), 1.4))
+        p.setBrush(self.cor("bloco_pilar"))
+        p.drawRect(QRectF(self.tela(min(px), topo), self.tela(max(px), h)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        self.cota(p, (x1, 0), (x1, h), f"h = {_f(h)}", afastamento=-22)
+        self.rotulo(p, self.tela(x0, topo) + QPointF(0, -10), "CORTE", "texto_secundario")
+        # planta acima do corte (origem do bloco no centro do estaqueamento)
+        dy = topo + vao - y0
+        self.concreto(p, [(x * 100, y * 100 + dy) for x, y in b.contorno], hachura=False)
+        for k, e in enumerate(b.estacas, 1):
+            c = self.tela(e.x * 100, e.y * 100 + dy)
+            r = e.diametro * 50 * self.esc
+            p.setPen(QPen(self.cor("texto_secundario"), 1.2, Qt.PenStyle.DashLine))
+            p.drawEllipse(c, r, r)
+            p.setPen(self.cor("texto_secundario"))
+            p.drawText(QRectF(c.x() - 20, c.y() - 9, 40, 18), Qt.AlignmentFlag.AlignCenter, f"E{k}")
+        p.setPen(QPen(self.cor("texto"), 1.4))
+        p.setBrush(self.cor("bloco_pilar"))
+        p.drawPolygon(QPolygonF([self.tela(x * 100, y * 100 + dy) for x, y in pil]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        self.cota(p, (x0, y1 + dy), (x1, y1 + dy), f"{_f(x1 - x0)}", afastamento=18)
+        self.cota(p, (x0, y1 + dy), (x0, y0 + dy), f"{_f(y1 - y0)}", afastamento=-20)
+        self.rotulo(p, self.tela(x0, y1 + dy) + QPointF(0, -48), "PLANTA", "texto_secundario")
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if self.bloco is None:
+            return []
+        n = len(self.bloco.estacas)
+        return [(f"{n} estacas Ø {_f(self.bloco.estacas[0].diametro * 100)} cm · medidas em cm", "texto_secundario")]

@@ -133,7 +133,22 @@ def _formas(instancias, tipos: dict[str, str]) -> list[str]:
     return formas
 
 
-def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None) -> Geometria:
+FATOR_LARGURA_MINIMO = 0.5     # 07/12/2026: o corte mais fino da folha (metade da largura do prédio)
+
+
+def comprimir_x(u: float, fator: float) -> float:
+    """07/12/2026 (pedido do Eng. Rodrigo: «reduzir a largura do corte esquemático, mantendo a proporção das áreas e
+    dos textos»): o prédio (de `B_ESQ` a `B_DIR`) fica `fator` vezes mais estreito; a coluna dos nomes, à esquerda,
+    não muda, e a dos níveis, à direita, chega junto. Unidades do modelo DXF (cm de desenho)."""
+    if fator >= 1.0 or u <= B_ESQ:
+        return u
+    if u <= B_DIR:
+        return B_ESQ + (u - B_ESQ) * fator
+    return u - (B_DIR - B_ESQ) * (1.0 - fator)
+
+
+def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None,
+              fator_largura: float = 1.0) -> Geometria:
     """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura.
 
     O desenho se ajusta sozinho à área e sem distorção (pedido de 08/11/2026): um metro na vertical
@@ -141,7 +156,9 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     A escala é a maior que cabe nas duas direções, e o desenho fica centrado na sobra."""
     com_nomes = largura >= LARGURA_COM_NOMES
     x_min = X_MIN_COM_NOMES if com_nomes else X_MIN_SEM_NOMES
-    escala_x_max = (largura - 2 * MARGEM) / (X_MAX - x_min)        # px por cm de desenho
+    fator = min(max(float(fator_largura), FATOR_LARGURA_MINIMO), 1.0)
+    x_max = comprimir_x(X_MAX, fator)
+    escala_x_max = (largura - 2 * MARGEM) / (x_max - x_min)        # px por cm de desenho
     topo_px = MARGEM + ALTURA_TITULO + 16           # espaço para o nome da cobertura
     faixa_fundacao = max(altura * 0.06, 16.0)       # abaixo da base: blocos e estacas ou sapatas
     if edificio.fundacao == "Blocos sobre estacas":  # as estacas pedem mais altura (27/11/2026 00h20)
@@ -157,7 +174,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         escala_x, x0 = escala_x_max, MARGEM
 
         def x(u: float) -> float:
-            return x0 + (u - x_min) * escala_x
+            return x0 + (comprimir_x(u, fator) - x_min) * escala_x
         y = fundo_px - 30
         terreno = QRectF(x(X_TERRENO[com_nomes]), y, x(0) - x(X_TERRENO[com_nomes]), 10)
         return Geometria([], [], terreno, y, [], None, x, com_nomes)
@@ -183,14 +200,14 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         escala_y = min(escala_y, (disponivel - base_px) / (topo - c_base))
     escala_x = escala_y / 100                       # sem distorção: 100 cm de desenho = 1 m
     # centrado na sobra: na horizontal, a largura toda; na vertical, o corte com a faixa da fundação
-    x0 = MARGEM + ((largura - 2 * MARGEM) - (X_MAX - x_min) * escala_x) / 2
+    x0 = MARGEM + ((largura - 2 * MARGEM) - (x_max - x_min) * escala_x) / 2
     usado = base_px + max(topo - c_base, 0.0) * escala_y
     deslocamento = max(disponivel - usado, 0.0) / 2
     fundo_px -= deslocamento
     y_fundo = fundo_px + faixa_fundacao
 
     def x(u: float) -> float:
-        return x0 + (u - x_min) * escala_x
+        return x0 + (comprimir_x(u, fator) - x_min) * escala_x
 
     def y(cota: float) -> float:
         if cota >= c_base:
@@ -836,18 +853,20 @@ class _PintorDxf:
 
 
 def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
-                 pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0):
+                 pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0,
+                 fator_largura: float = 1.0):
     """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
     devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado).
     Com `escala` (1:N), os textos saem com `texto_mm` impressos nessa escala e o título com o dobro: o desenho muda
-    de tamanho e as letras não (pedido do Eng. Rodrigo, 04/12/2026 18h56 Cuiabá)."""
+    de tamanho e as letras não (pedido do Eng. Rodrigo, 04/12/2026 18h56 Cuiabá). `fator_largura` (07/12/2026): o
+    prédio mais estreito (`comprimir_x`), com as alturas e os textos iguais."""
     import ezdxf
 
     from estructo.desenho.dxf_documento import FONTE_ROMANS
 
     fonte = QFont(fonte) if fonte is not None else QFont()
     altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
-    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao)
+    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura)
     niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
     if len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
         k = (niveis[0].y - niveis[-1].y) / (niveis[-1].cota - niveis[0].cota)   # px por metro

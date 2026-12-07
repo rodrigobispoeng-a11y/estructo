@@ -163,6 +163,8 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
     `cor_hachura_pilar` (ACI) e o contorno do pilar preto (ACI 7). Os textos do ferro ficam no nível deles."""
     from estructo.desenho import dxf_documento as dx
     from estructo.modelo.pranchas import CriteriosPranchas
+    if _no_padrao_de_formas(origem, doc, tabelas):
+        return                                              # DT.1: o detalhe típico padronizado, nas camadas da fôrma
     c = criterios or CriteriosPranchas()
     ferro = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis if _e_nivel_de_ferro(n.nome)
              and not (c.camadas_do_escritorio and categoria_do_nivel(n.nome) != "ferro")}
@@ -300,6 +302,71 @@ def _tracejada_de_papel(origem) -> None:
     if LINHA_TRACEJADA not in origem.linetypes:
         total, *padrao = TRACEJADA_PAPEL_MM
         origem.linetypes.add(LINHA_TRACEJADA, pattern=[total, *padrao], description="__ __ __")
+
+
+# tipo de linha do TQS gravado na legenda → padrão de papel do Estructo (os outros ficam contínuos na prancha)
+_PADROES_TQS_MM = {LINHA_TQS: LINHA_TQS_PADRAO_MM, LINHA_TQS_LONGA: LINHA_TQS_LONGA_PADRAO_MM,
+                   LINHA_TQS_EIXO: LINHA_TQS_EIXO_PADRAO_MM}
+
+
+def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
+    """DT.1 (pedido do Eng. Rodrigo de 07/12/2026: os detalhes típicos «padronizados de acordo com as plantas de
+    fôrmas»): o detalhe típico com os níveis do padrão de fôrmas vai, nível a nível, para a camada da planta de fôrmas
+    do escritório (`padrao_tipicos.camada_do_nivel`: nome, cor ACI e tipo de linha da legenda gravada na biblioteca),
+    cor e espessura pela camada, como no DXF de fôrmas do TQS. As camadas levam a marca `DESCRICAO_CAMADA`: o PDF
+    imprime cada uma com a pena da cor dela no esquema de plotagem da fôrma (`penas_das_camadas`). Devolve False para
+    os outros documentos, que seguem o padrão do escritório para detalhes de armadura."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import dxf_documento as dx
+    from estructo.desenho import padrao_tipicos as pt
+    if not pt.e_padronizado(doc):
+        return False
+    bib = dt.biblioteca_do_escritorio()
+    camadas = bib.camadas if bib is not None else {}
+    de_para = {}
+    for n in doc.niveis:
+        nome, cor, tipo_linha = pt.camada_do_nivel(n.numero, camadas, tabelas)
+        de_para[dx.nome_da_camada(doc, n.numero, tabelas)] = nome
+        camada = origem.layers.get(nome) if nome in origem.layers else origem.layers.add(nome)
+        camada.color = cor
+        camada.description = pt.DESCRICAO_CAMADA
+        padrao = _PADROES_TQS_MM.get(tipo_linha.upper())
+        if padrao is not None:
+            if tipo_linha.upper() not in origem.linetypes:
+                total, *traco = padrao
+                origem.linetypes.add(tipo_linha.upper(), pattern=[total, *traco])
+            camada.dxf.linetype = tipo_linha.upper()
+    for e in origem.modelspace():
+        novo = de_para.get(e.dxf.get("layer", "0"))
+        if novo is None:
+            continue
+        e.dxf.layer = novo
+        e.dxf.color = 256
+        if e.dxf.hasattr("true_color"):
+            e.dxf.discard("true_color")
+        if e.dxf.hasattr("lineweight"):
+            e.dxf.lineweight = -1                           # pela camada
+        tipo_linha = origem.layers.get(novo).dxf.linetype.upper()
+        if e.dxftype() not in ("TEXT", "MTEXT", "HATCH", "SOLID") and tipo_linha in _PADROES_TQS_MM:
+            e.dxf.linetype = tipo_linha                     # explícito: o PDF volta o ltscale a 1 (`desenhar_no_canvas`)
+            e.dxf.ltscale = float(doc.escala)               # padrão de papel: a vista entra em 1:N
+    return True
+
+
+def penas_das_camadas(dxf) -> dict[str, tuple[str, float]]:
+    """DT.1: camada marcada como detalhe típico no padrão de fôrmas → (cor #RRGGBB, espessura em mm) da pena da cor
+    dela no esquema de plotagem padrão (a mesma conversão nível → pena da planta de fôrmas no Ctrl+P)."""
+    from estructo.desenho import esquema_plotagem as ep
+    from estructo.desenho import padrao_tipicos as pt
+    esquema = None
+    saida = {}
+    for camada in dxf.layers:
+        if camada.description != pt.DESCRICAO_CAMADA:
+            continue
+        esquema = esquema or ep.padrao()
+        pena = esquema.pena_impressa(abs(int(camada.color)))
+        saida[camada.dxf.name.upper()] = (pena.cor, float(pena.espessura_mm))
+    return saida
 
 
 def _hachuras_por_baixo(origem, enchimentos=frozenset()) -> None:
@@ -510,6 +577,9 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         elif e.texto:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
+    from estructo.desenho import template_escritorio as te
+    if te.disponivel(c):                     # 07/12/2026: o carimbo do template particular do escritório
+        te.inserir_carimbo_no_dxf(dxf, p)
     from estructo.desenho import tarja_liberacao as tl
     if tl.vai_na_folha(folha, c):            # 25/11/2026: a tarja «projeto não liberado» sobre o carimbo
         tl.inserir_no_dxf(dxf, p, c)
@@ -643,6 +713,8 @@ class _FundoReportLab(BackendInterface):
         self.camada_ferro = camada_ferro.upper()
         self.cinzas = cinzas                                # planta: a hachura em tom de cinza (desnível) fica cinza
         self._colorida = False
+        self.penas_camadas: dict[str, tuple[str, float]] = {}   # DT.1: camadas dos detalhes típicos padronizados
+        self._pena = None
 
     # a interface do ezdxf.addons.drawing.backend.BackendInterface
     def configure(self, config) -> None:
@@ -654,9 +726,12 @@ class _FundoReportLab(BackendInterface):
         self._e_imagem = entity.dxftype() == "IMAGE"     # G.10: a borda da imagem não sai (IMAGEFRAME 0)
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
+        self._pena = self.penas_camadas.get(camada)
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
             entity, self.camada_ferro) or (
+            # 07/12/2026: o logotipo e as faixas do template do escritório saem nas cores dele
+            camada.startswith("TPL-") and entity.dxftype() in ("HATCH", "SOLID")) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
         if _e_hachura_de_solo(entity):
@@ -682,6 +757,12 @@ class _FundoReportLab(BackendInterface):
 
     def _caneta(self, properties) -> None:
         from reportlab.lib.colors import HexColor
+        if self._pena is not None:                          # DT.1: a pena da camada da fôrma
+            cor = HexColor(self._pena[0])
+            self.c.setStrokeColor(cor)
+            self.c.setFillColor(cor)
+            self.c.setLineWidth(self._pena[1] * self.k)
+            return
         cor = HexColor(self._cor_propria or (properties.color[:7] if self._colorida else "#000000"))
         self.c.setStrokeColor(cor)
         self.c.setFillColor(cor)
@@ -755,7 +836,10 @@ class _FundoReportLab(BackendInterface):
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
     """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
-    _pdf_do_dxf(dxf, folha, caminho, criterios)
+    # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
+    # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
+    from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA)
     return dxf
 
 
@@ -813,6 +897,9 @@ def no_papel(dxf, escala: float, margem: float = 0.0) -> tuple[float, float]:
 def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, criterios=None,
                   cinzas: bool = False) -> None:
     from reportlab.pdfgen.canvas import Canvas
+
+    from estructo.desenho import template_escritorio as te
+    te.fontes_substitutas(dxf)          # 07/12/2026: sem a Swiss 721 Cn na máquina, a Arial estreitada no lugar
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
     c.setTitle(titulo)
@@ -842,6 +929,7 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
     fundo.camada_nao_liberado = cr.camada_nao_liberado
+    fundo.penas_camadas = penas_das_camadas(dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o

@@ -3,7 +3,10 @@
 Enquanto a fase da folha (`Folha.fase`, escolhida na lista de emissão) não é «Liberado para obra», a folha sai com a
 tarja do escritório sobre o carimbo: na tela, no DXF (bloco na camada dos critérios, com as cores do desenho) e no PDF.
 O desenho é o bloco «TARJA-NÃO-LIBERADO» do TARJA.dxf enviado pelo Eng. Rodrigo (logotipo e texto, sem os dados da obra
-do carimbo de onde veio), gravado em `dados/tarja-nao-liberado.dxf` em mm, com o canto inferior esquerdo na origem.
+do carimbo de onde veio), em mm, com o canto inferior esquerdo na origem. Decisão do Eng. Rodrigo (cartão de 07/12/2026,
+«Sim, para a pasta particular»): o arquivo, com o logotipo do escritório, saiu do repositório (público) e fica na pasta
+particular `biblioteca-padrao/` como o template do escritório (`template_escritorio.arquivo_particular`); sem ele, a
+folha sai sem a tarja.
 
 Posição: no carimbo do escritório, onde ela está no TARJA.dxf (canto inferior esquerdo a 85,3 × 61,2 mm do canto do
 carimbo, 76,5 mm de largura: medidas tiradas do arquivo, 7,5 unidades por mm); no carimbo provisório, no centro dele,
@@ -11,10 +14,8 @@ com 45 % da largura.
 """
 from __future__ import annotations
 
-from functools import lru_cache
-from pathlib import Path
-
-ARQUIVO = Path(__file__).parent / "dados" / "tarja-nao-liberado.dxf"
+NOME_ARQUIVO = "tarja-nao-liberado.dxf"
+VARIAVEL = "ESTRUCTO_TARJA_NAO_LIBERADO"
 NOME_BLOCO = "TARJA_NAO_LIBERADO"
 LARGURA, ALTURA = 76.5, 64.35                 # mm, a caixa do desenho
 CANTO_NO_ESCRITORIO = (85.3, 61.2)            # mm, do canto inferior esquerdo do carimbo do escritório
@@ -25,7 +26,13 @@ def vai_na_folha(folha, criterios=None) -> bool:
     """A folha sai com a tarja: o critério ligado e a fase antes de «Liberado para obra»."""
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
-    return bool(c.tarja_nao_liberado) and not getattr(folha, "liberada", True)
+    return bool(c.tarja_nao_liberado) and not getattr(folha, "liberada", True) and arquivo() is not None
+
+
+def arquivo():
+    """O DXF particular da tarja, ou None (o repositório público não o leva)."""
+    from estructo.desenho.template_escritorio import arquivo_particular
+    return arquivo_particular(NOME_ARQUIVO, VARIAVEL)
 
 
 def retangulo(papel, criterios=None) -> tuple[float, float, float, float]:
@@ -44,11 +51,20 @@ def retangulo(papel, criterios=None) -> tuple[float, float, float, float]:
     return cx - largura / 2, cy - altura / 2, cx + largura / 2, cy + altura / 2
 
 
-@lru_cache(maxsize=1)
+_CACHE: dict = {}
+
+
 def desenho():
-    """O DXF da tarja (ezdxf), lido uma vez."""
+    """O DXF da tarja (ezdxf), lido de novo só quando o arquivo muda."""
     import ezdxf
-    return ezdxf.readfile(str(ARQUIVO))
+    c = arquivo()
+    if c is None:
+        raise FileNotFoundError(NOME_ARQUIVO)
+    chave = (str(c), c.stat().st_mtime_ns)
+    if _CACHE.get("chave") != chave:
+        _CACHE.clear()
+        _CACHE["chave"], _CACHE["dxf"] = chave, ezdxf.readfile(str(c))
+    return _CACHE["dxf"]
 
 
 def inserir_no_dxf(dxf, papel, criterios=None):

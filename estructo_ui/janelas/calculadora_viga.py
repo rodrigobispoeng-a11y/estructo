@@ -28,6 +28,7 @@ from estructo_ui.ferramenta_isolada import (
     aplicar_estilo, cartao)
 from estructo_ui.janelas.croqui_calculadora import CroquiSecaoViga
 from estructo_ui.tema import CORES
+from estructo_ui.exportar_calculadora import Exportador
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS = tuple(f"{b:g}" for b in pm.BITOLAS_MM)
@@ -175,6 +176,8 @@ class JanelaCalculadoraViga(QDialog):
         cabecalho = CabecalhoFerramenta("Calculadora de viga")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de viga", documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
@@ -207,8 +210,14 @@ class JanelaCalculadoraViga(QDialog):
             self._entrada_mudou()
 
     def _entrada_mudou(self) -> None:
-        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado."""
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado.
+        07/12/2026: a seção do croqui acompanha os campos na hora (sem as barras, que esperam o Calcular)."""
         marcar_desatualizado(self.faixa_estado)
+        if hasattr(self, "croqui"):
+            d = self.dados()
+            self.croqui.aviso = "" if d is not None else "Corrija os campos marcados."
+            self.croqui.definir(d, None)
+            self.croqui.marcar_pendente("Armadura: clique em Calcular (F5)")
 
     def dados(self) -> calc.DadosSecao | None:
         """Os dados do formulário em m, kN e kN·m, ou None se algum campo está inválido."""
@@ -245,6 +254,7 @@ class JanelaCalculadoraViga(QDialog):
         self.saida.setHtml(self._html())
         if hasattr(self, "croqui"):
             self.croqui.aviso = self.erro or ""
+            self.croqui.pendente = ""
             self.croqui.definir(d, self.resultado)
         self._indicadores()
 
@@ -308,3 +318,8 @@ class JanelaCalculadoraViga(QDialog):
             itens = "".join(f"<li>{html.escape(nas_unidades_da_tela(a))}</li>" for a in r.avisos)
             partes.append(f"<h4 style='color:{CORES.ambar}'>Avisos</h4><ul>{itens}</ul>")
         return "".join(partes)
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6b: a seção com as barras, o estribo e a forma dele, pelo desenho do corte das vigas."""
+        from estructo.aplicacoes import calculadoras_detalhe as cdet
+        return [cdet.documento_viga(self.resultado)] if self.resultado is not None else []

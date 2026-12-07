@@ -3095,8 +3095,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
       (D-1262).
     - [x] VI.10d3b Grelhas recusadas da OBRA-4, G1 e G2: ponta de viga dentro de um pilar não apoia no pilar
       justaposto (D-1263); «ARE/ARD ENG f» no eixo da viga do LDF (D-1264). ΣFZ 96 % do TQS.
-    - [ ] VI.10d3c ROOFTOP/RESERVA: lance girado 90° (P20), inserção diferente por planta (P12 × V609) e falso
-      «resíduo alto» no ruído de arredondamento (06-TIPO, 2 repetições).
+    - [x] VI.10d3c ROOFTOP/RESERVA: lance girado 90° troca b e h (P20, D-1265); seção que muda com um canto fixo
+      importa com inserção no canto (P12 × V609, D-1266). O «resíduo alto» do 06-TIPO vinha do P12 fora do lugar
+      (resíduo máximo 2e-8 depois da correção): critério do solver mantido. Nenhuma grelha fora; ΣFZ 96,1 % do TQS.
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

@@ -278,7 +278,9 @@ def test_avisos_de_angulo_posicao_e_planta_faltando():
     # o lance N2 → N3 vem de N3; o N1 → N2 vem de N1, a planta mais próxima abaixo de N2, onde o pilar falta
     assert len(pg.lances) == 3
     assert any("falta em planta intermediária" in a for a in avisos)
-    assert any("ângulo em N3" in a for a in avisos)
+    # VI.10d3c (D-1265): 20 × 40 girado 90° em N3 é o retângulo 40 × 20 sem giro; o lance troca b e h e não há aviso
+    assert not any("ângulo em N3" in a for a in avisos)
+    assert (pg.lances[-1].b, pg.lances[-1].h) == pytest.approx((0.40, 0.20))
     assert any("fora do eixo" in a and "N3" in a for a in avisos)    # nó 2 em x = 4,00 contra x = 2,00
 
 
@@ -577,3 +579,48 @@ def test_buraco_do_ldf_vira_furo_na_laje():
     assert sorted((round(x, 6), round(y, 6)) for x, y in f1.contorno) == [(1.0, 0.5), (1.0, 0.9), (1.2, 0.5),
                                                                           (1.2, 0.9)]
     assert any("fora das lajes" in a for a in avisos)
+
+
+def test_parede_girada_90_entre_lances_troca_b_e_h():
+    """VI.10d3c (OBRA-4 P20, D-1265, texto inventado no mesmo formato): parede «R 25/100 ANG 90» nas plantas de baixo
+    e «R 100/19» sem ângulo em cima. Nos dois casos os 100 cm estão ao longo de x (TQS: b em x, h em y, ANG gira).
+    O Estructo guarda um ângulo por pilar (o do 1º lance, 90°): com b × h = 0,25 × 1,00 girado 90°, 1,00 fica em x.
+    O lance de cima tem de ser 0,19 × 1,00 (b e h trocados) para os 100 cm continuarem em x; antes ficava 1,00 × 0,19 e
+    a parede girava. Outro ângulo (45°) continua com o aviso de ângulo diferente."""
+    n0 = _ldf("  PW 3 NAS\n", "  PW R 25.0/100.0 ANG 90.0 BASE 12.5,50.0\n")
+    n1 = _ldf("  PW 3 CON\n", "  PW R 25.0/100.0 ANG 90.0 BASE 12.5,50.0\n")
+    n2 = _ldf("  PW 3 MOR\n", "  PW R 100.0/19.0 BASE 50.0,9.5\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2), 25.0)
+    (pw,) = e.pilares
+    assert pw.angulo == pytest.approx(math.pi / 2)
+    assert [(lc.b, lc.h) for lc in pw.lances] == [pytest.approx((0.25, 1.00)), pytest.approx((0.19, 1.00))]
+    assert not any("ângulo" in a for a in avisos)
+    n2b = _ldf("  PW 3 MOR\n", "  PW R 100.0/19.0 ANG 45.0 BASE 50.0,9.5\n")
+    _e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2b), 25.0)
+    assert any("ângulo em N2" in a for a in avisos)
+
+
+def test_secao_que_diminui_com_canto_fixo_vira_insercao_no_canto():
+    """VI.10d3c (OBRA-4 P12, D-1266, texto inventado no mesmo formato): a seção diminui com o canto de x e y mínimos
+    fixo. Cálculo à mão, em cm, com o nó 3 em (200; 0) nas três plantas (canto = nó − BASE, ângulo 0):
+    - N0/N1: «R 180/30 BASE 90,15» → canto (110; −15), x de 110 a 290, y de −15 a 15, centro (200; 0);
+    - N2: «R 150/25 BASE 90,15» → canto (110; −15), x de 110 a 260, y de −15 a 10, centro (185; −2,5).
+    Antes o lance de cima ficava centrado em (200; 0) (x de 125 a 275) com o aviso «fora do eixo»; agora o pilar tem
+    inserção no Canto 1 em (110; −15) e os dois lances saem no lugar do TQS. Seção que só se desloca (sem canto comum)
+    continua no eixo do primeiro, com o aviso."""
+    n0 = _ldf("  PK 3 NAS\n", "  PK R 180.0/30.0 BASE 90.0,15.0\n")
+    n1 = _ldf("  PK 3 CON\n", "  PK R 180.0/30.0 BASE 90.0,15.0\n")
+    n2 = _ldf("  PK 3 MOR\n", "  PK R 150.0/25.0 BASE 90.0,15.0\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2), 25.0)
+    (pk,) = e.pilares
+    assert pk.insercao == "Canto 1" and (pk.x, pk.y) == pytest.approx((1.10, -0.15))
+    assert [(lc.b, lc.h) for lc in pk.lances] == [pytest.approx((1.80, 0.30)), pytest.approx((1.50, 0.25))]
+    assert not any("fora do eixo" in a for a in avisos)
+    from estructo.geometria.solidos import contorno_do_pilar
+    xs = [x for x, _ in contorno_do_pilar(pk, pk.lances[1])]
+    ys = [y for _, y in contorno_do_pilar(pk, pk.lances[1])]
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((1.10, 2.60, -0.15, 0.10))
+    # sem canto comum (seção deslocada inteira): fica no eixo do primeiro, com o aviso
+    n2b = _ldf("  PK 3 MOR\n", "  PK R 150.0/25.0 BASE 50.0,15.0\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2b), 25.0)
+    assert e.pilares[0].insercao == "Centro" and any("fora do eixo" in a for a in avisos)

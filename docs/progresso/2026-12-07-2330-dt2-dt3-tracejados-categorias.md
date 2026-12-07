@@ -23,3 +23,5 @@
   chamada de cima dos textos (ponta recua ou perna anda de lado até 4 mm) e o texto da chamada de cima das linhas e de
   outros textos (anda no patamar até 20 mm). Colisões na biblioteca: 39 → 2 linha×texto e 5 texto×linha, todas já no
   original (D-1318). Testes: `tests/test_chamadas_tipicos.py` (16).
+- DT.2d (revisão): último recurso de `afastar` leva o texto à área livre mais próxima (até 30 mm) e desliza a ponta
+  que cai sobre outro texto; corrige também os casos herdados do original. Varredura da biblioteca: zero sobreposições.

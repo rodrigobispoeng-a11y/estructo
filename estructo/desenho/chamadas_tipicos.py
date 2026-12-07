@@ -362,6 +362,8 @@ AFASTAMENTO_MM = 0.8         # mm de papel entre texto e linha (regra de textos 
 PASSO_MM = 0.25              # mm de papel de cada tentativa de deslocamento
 TEXTO_MAX_MM = 20.0          # o texto da chamada anda até 20 mm ao longo do patamar para sair de cima das linhas
 PERNA_MAX_MM = 4.0           # a perna da ponta anda até 4 mm de lado para não passar sobre outro texto
+LIVRE_MAX_MM = 30.0          # último recurso: o texto vai até 30 mm para qualquer lado, para uma área livre
+LIVRE_PASSO_MM = 1.0
 
 
 def _retangulo(p, texto, altura_mm, angulo, alinhar, mm, folga):
@@ -395,8 +397,10 @@ def _ret_x_ret(r1, r2) -> bool:
 
 
 def _encolhido(ret, folga):
-    """O retângulo alinhado aos eixos com `folga` a menos (o texto do outro, sem a folga em volta)."""
-    (x0, y0), (x1, _), (_, y1), _ = ret
+    """O retângulo alinhado aos eixos com `folga` a menos (o texto do outro, sem a folga em volta). Vale também para o
+    texto girado (a caixa envolvente)."""
+    x0, x1 = min(p[0] for p in ret), max(p[0] for p in ret)
+    y0, y1 = min(p[1] for p in ret), max(p[1] for p in ret)
     return [(x0 + folga, y0 + folga), (x1 - folga, y0 + folga), (x1 - folga, y1 - folga), (x0 + folga, y1 - folga)]
 
 
@@ -474,7 +478,7 @@ def afastar(det) -> int:
         outras = [c for c in chamadas if c is not a]
         # só o que fica a até 40 mm de papel da chamada e do texto dela entra na conta (pranchas grandes)
         caixa = [q for q in a.pontos] + [p_ for r in _textos_da(a, det.escala, 0.0) for p_ in r]
-        raio = 40.0 * mm
+        raio = (40.0 + LIVRE_MAX_MM) * mm
         bx0, bx1 = min(q[0] for q in caixa) - raio, max(q[0] for q in caixa) + raio
         by0, by1 = min(q[1] for q in caixa) - raio, max(q[1] for q in caixa) + raio
 
@@ -566,6 +570,56 @@ def afastar(det) -> int:
                             break
                     if melhor:
                         break
+            a.pontos = melhor or pts
+        if textos_ruins(a) or linha_ruim(a):
+            # 3) ainda sobrepõe (revisão de 07/12/2026: zero sobreposição, mesmo onde o original já sobrepunha): o
+            # texto vai para a área livre mais próxima, até LIVRE_MAX_MM, para qualquer lado; a ponta fica onde está
+            # e a perna é refeita até o novo lugar (o patamar mantém o comprimento)
+            pts = [tuple(q) for q in a.pontos]
+            ponta, cotovelo, quebra = pts[0], pts[-2], pts[-1]
+            patamar = (quebra[0] - cotovelo[0], quebra[1] - cotovelo[1])
+            reta = len(pts) == 2
+            # a ponta que cai sobre outro texto (o nome da viga escrito ao longo dela) desliza na direção desse
+            # texto até passar do fim dele: continua apontando o mesmo elemento
+            pontas = [ponta]
+            margem = 2.0 * mm
+            for r in rets_fixos:
+                ux, uy = r[1][0] - r[0][0], r[1][1] - r[0][1]
+                comp_r = math.hypot(ux, uy)
+                if comp_r < 1e-9:
+                    continue
+                ux, uy = ux / comp_r, uy / comp_r
+                alt_r = math.dist(r[1], r[2])
+                u = (ponta[0] - r[0][0]) * ux + (ponta[1] - r[0][1]) * uy
+                v = -(ponta[0] - r[0][0]) * uy + (ponta[1] - r[0][1]) * ux
+                if -margem < u < comp_r + margem and -margem < v < alt_r + margem:
+                    for alvo in (comp_r + margem, -margem):
+                        pontas.append((ponta[0] + (alvo - u) * ux, ponta[1] + (alvo - u) * uy))
+            pontas = [pontas[0]] + sorted(pontas[1:], key=lambda q: math.dist(q, ponta))
+            melhor = None
+            passo = LIVRE_PASSO_MM * mm
+            n = int(LIVRE_MAX_MM / LIVRE_PASSO_MM)
+            cands = sorted(((i, j) for i in range(-n, n + 1) for j in range(-n, n + 1) if i or j),
+                           key=lambda c: c[0] * c[0] + c[1] * c[1])
+            for i, j, ponta in ((i, j, p_) for p_ in pontas for i, j in [(0, 0)] + cands):
+                for espelhar in (False, True):
+                    dx, dy = (-patamar[0], patamar[1]) if espelhar else patamar
+                    if reta:
+                        novo_q = (quebra[0] + i * passo, quebra[1] + j * passo)
+                        if math.dist(ponta, novo_q) < 1e-6:
+                            continue
+                        novos = [ponta, novo_q]
+                    else:
+                        c = (cotovelo[0] + i * passo, cotovelo[1] + j * passo)
+                        novos = [ponta, c, (c[0] + dx, c[1] + dy)]
+                        if math.dist(ponta, c) < 2 * mm or (i == j == 0 and ponta == pts[0]):
+                            continue
+                    a.pontos = novos
+                    if textos_ruins(a) == 0 and linha_ruim(a) == 0:
+                        melhor = novos
+                        break
+                if melhor:
+                    break
             a.pontos = melhor or pts
         if [tuple(q) for q in a.pontos] != original:
             mudou += 1

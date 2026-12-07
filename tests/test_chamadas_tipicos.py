@@ -287,3 +287,49 @@ def test_barra_com_gancho_nao_vira_chamada():
     msp.add_text("2 N4 Ø 10", height=10, dxfattribs={"layer": "170", "insert": (20.0, -5.0)})
     _det, chamadas = _chamadas(doc)
     assert chamadas == []
+
+
+def _sobreposicoes(det, chamadas):
+    from estructo.desenho import chamadas_tipicos as ct
+    mm = det.escala / 1000.0
+    folga = ct.AFASTAMENTO_MM * mm
+    soltos = [ct._retangulo(a.pontos[0], a.texto, a.altura_texto, a.angulo, "esquerda", mm, folga)
+              for a in det.anotacoes if a.tipo == "Texto"]
+    n = 0
+    for c in chamadas:
+        segs = ct._segmentos_da_chamada(c, det.escala)
+        n += sum(1 for r in soltos for s in segs if ct._ret_x_seg(r, *s))
+        n += sum(1 for r in ct._textos_da(c, det.escala, folga) for o in soltos
+                 if ct._ret_x_ret(r, ct._encolhido(o, folga)))
+    return n
+
+
+def test_ponta_sobre_o_nome_da_viga_desliza_ate_o_fim_do_texto():
+    """Revisão de 07/12/2026 (zero sobreposição, também onde o original sobrepunha; «30/57» × «V520» da FUN-SAPATA2):
+    a seta que cai sobre o nome da viga, escrito em pé ao longo dela, desliza na direção do texto até passar do fim
+    dele, e a chamada fica sem tocar em texto nenhum."""
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(390.0, -100.0), (183.0, -100.0), (183.0, 0.0), (182.0, -8.0), (183.0, 0.0), (184.0, -8.0)],
+                       dxfattribs={"layer": "170"})
+    msp.add_text("30/57", height=10, dxfattribs={"layer": "170", "insert": (400.0, -105.0)})
+    t = msp.add_text("V520", height=10, dxfattribs={"layer": "170", "insert": (189.0, -30.0)})
+    t.dxf.rotation = 90.0           # em pé, com a ponta da seta dentro dele
+    det, chamadas = _chamadas(doc)
+    assert len(chamadas) == 1
+    assert _sobreposicoes(det, chamadas) == 0
+
+
+def test_texto_da_chamada_vai_para_area_livre():
+    """Revisão de 07/12/2026 (nota «VIGAS DO SUBSOLO 02» da FOR_ARRIMO-CONTENCAO): o texto da chamada que cai sobre
+    outro texto e não sai andando no patamar vai para a área livre mais próxima; a ponta não muda."""
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(390.0, -100.0), (183.0, -100.0), (183.0, 0.0), (182.0, -8.0), (183.0, 0.0), (184.0, -8.0)],
+                       dxfattribs={"layer": "170"})
+    msp.add_text("ALTURA", height=10, dxfattribs={"layer": "170", "insert": (400.0, -105.0)})
+    for k in range(6):          # um bloco de notas à direita, onde o patamar levaria o texto
+        msp.add_text("NOTA COMPRIDA DO DESENHO", height=10, dxfattribs={"layer": "170", "insert": (395.0, -140.0 + 15 * k)})
+    det, chamadas = _chamadas(doc)
+    assert len(chamadas) == 1
+    assert _sobreposicoes(det, chamadas) == 0

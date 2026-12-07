@@ -48,6 +48,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "prancha": ("armaduras", "Prancha"),
     "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)
     "corte_esquematico": ("formas", "Corte esquemático"),    # 27/11/2026: o corte do edifício na folha de fôrmas
+    "tabela_consumo": ("formas", "Consumo previsto de materiais"),   # 07/12/2026: a tabela da planta, sobre o carimbo
     # 04/12/2026: chamada de detalhe ampliado na folha (`chamada_detalhe`), com a tabela de camadas do original
     "ampliado_formas": ("formas", "Detalhe ampliado de fôrmas"),
     "ampliado_armaduras": ("armaduras", "Detalhe ampliado de armaduras"),

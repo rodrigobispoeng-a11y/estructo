@@ -987,7 +987,7 @@ class TelaInicialMixin:
             return self.reabrir_detalhe_3d(edificio, documento_id)
         from estructo.desenho import planta_folha as plf
         if plf.e_desenho_da_tela(doc):        # 27/11/2026: a planta e o corte se editam no modelo, não no desenho
-            if plf.e_planta(doc) and doc.pavimento_id:
+            if (plf.e_planta(doc) or plf.e_tabela(doc)) and doc.pavimento_id:
                 self.abrir_modelador(("pavimento", edificio.id, doc.pavimento_id))
             else:
                 self.editar_edificio(edificio.id)

@@ -539,7 +539,7 @@ class ReferenciasExternasMixin:
         trocados = 0
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
             doc = docs.get(v.documento_id)
-            if doc is None or not plf.e_desenho_da_tela(doc) or not doc.pavimento_id:
+            if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
                 continue
             try:
                 dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala)[0] if plf.e_planta(doc)

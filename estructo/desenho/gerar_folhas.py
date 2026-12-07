@@ -279,18 +279,39 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         for e in [n] + [x for x in plf.ESCALAS_PLANTA if x > n]:
             if e != n:
                 dxf = planta(pavimento.id, e)[0]
-            doc = plf.documento(plf.TIPO_PLANTA, nome, dxf, e, pavimento.id)
+            # 07/12/2026: a tabela de consumo sai da planta e vai sobre o carimbo, alinhada pela direita dele
+            dxf_planta, tabela = plf.separar_tabela(dxf)
+            doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, e, pavimento.id)
             cx = dd.caixa(doc)
             pos = fl.lugar_livre(edificio, folha, (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e, c)
             if pos is not None:
                 usada = por(doc, [(e, pos)])
                 if usada is not None:
                     break
+        if usada is not None and tabela is not None:
+            _tabela_sobre_o_carimbo(edificio, folha, doc, tabela, usada, c, por)
         if usada is None:
             r.nao_couberam.append(nome)
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     return difs
+
+
+def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c, por) -> None:
+    """Pedido do Eng. Rodrigo (07/12/2026 12h53 Cuiabá): «deixe a tabela de quantitativos alinhada sobre o carimbo».
+    A tabela de consumo da planta vira um desenho da folha, na escala da planta (o tamanho impresso não muda), com o
+    canto inferior direito logo acima do carimbo, alinhado pela direita dele. Mora na coluna das notas."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import planta_folha as plf
+    pav = next((p for p in edificio.pavimentos if p.id == planta_doc.pavimento_id), None)
+    doc = plf.documento(plf.TIPO_TABELA, f"Consumo previsto de materiais — {pav.nome if pav else ''}".rstrip(" —"),
+                        tabela, escala, planta_doc.pavimento_id)
+    doc.aplicacao["planta"] = planta_doc.id
+    doc.aplicacao["coluna_das_notas"] = True
+    cx = dd.caixa(doc)
+    pos = plf.posicao_da_tabela(folha, (cx[2] - cx[0]) * 1000.0 / escala, (cx[3] - cx[1]) * 1000.0 / escala, c)
+    if pos is not None:
+        por(doc, [(escala, pos)])
 
 
 def _corte_com_escala(corte) -> bool:

@@ -2802,6 +2802,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     no apoio elástico na planta, critério `portico_mola_da_laje`; Leila: apoios 238 m → 2,3 cm no PP
   - [x] T.10r3 IP.2e (D-1373, 08/12/2026): giro da laje carregada na base do pilar que nasce nela (momento k·θ0 por
     caso), critério `portico_giro_da_laje`; Leila P302 base 0,13 → 0,63 tf·m (TQS 1,33)
+  - [x] T.10r4 IP.2f (D-1374, decidida 07/12/2026): estribo do pilar com a dispensa do mínimo de cortante como o TQS
+    (VSd ≤ Vc com compressão; só a 18.4.3), critério `pilares_dispensa_minimo_cortante_tqs`
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

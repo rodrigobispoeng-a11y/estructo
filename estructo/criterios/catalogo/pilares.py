@@ -29,6 +29,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: γf usado para tirar o N com γf = 1,0 do M0 da cortante quando ele não vem da "
                       "combinação", "Pilares: cortante", 1.5, 1.5, 2.0, "adimensional",
                       "17.4.2.2 e NBR 8681 (D-238)", _TODOS, ("dimensionamento de pilares",)),
+    # IP.2f (D-1374): dispensa do estribo mínimo de cortante (17.4.1.1.2 c) só por N de compressão e VSd ≤ Vc, como o
+    # TQS; 0 = também sem tração acima de fctk,inf na seção (leitura conservadora da D-238)
+    DefinicaoCriterio("pilares_dispensa_minimo_cortante_tqs",
+                      "Pilares: dispensa do estribo mínimo de cortante só por VSd ≤ Vc com compressão, como o TQS "
+                      "(1 sim; 0 exige também a seção sem tração acima de fctk,inf)", "Pilares: cortante", 1.0, 0.0,
+                      1.0, "adimensional", "17.4.1.1.2 c) (hipótese D-1374, como o TQS)", _TODOS,
+                      ("dimensionamento de pilares",)),
     DefinicaoCriterio("pilares_emenda_traspasse",
                       "Pilares: As,máx de 8 % conferido na emenda por traspasse, com 2·As",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional", "17.3.5.3.2",
@@ -307,6 +314,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_m1d_min_parcela_fixa": ("Pilares",),
     "pilares_m1d_min_parcela_h": ("Pilares",),
     "pilares_gama_f_max_m0": ("Pilares",),
+    "pilares_dispensa_minimo_cortante_tqs": ("Pilares",),
     "pilares_emenda_traspasse": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),

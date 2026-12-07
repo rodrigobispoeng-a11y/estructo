@@ -13,6 +13,11 @@ resto de recorte com arestas a menos de 1 µm uma da outra ele devolve, sem erro
 mais) ou levanta erro. A versão robusta confere a soma das áreas e, se não bate, decompõe a região em trapézios
 por faixas verticais (decomposição trapezoidal: de Berg et al., «Computational Geometry», 3ª ed., 2008, cap. 6), que
 vale para qualquer conjunto de anéis pela regra do número de voltas (contorno anti-horário, furos horários).
+
+`triangular_aneis` (07/12/2026, vista 3D da OBRA-2): `triangular_robusto` com os pontos começando pelos vértices dos
+anéis na ordem recebida, como `triangular`, para quem monta as paredes do prisma pelos mesmos índices (malha 3D). A
+laje treliçada da OBRA-2 deu um contorno de nervuras ligadas por uma espinha de largura < 1 µm que as pontas das
+nervuras atravessam por 0,5 µm (auto-interseção): o corte de orelhas recusava e a vista 3D inteira não abria.
 """
 from __future__ import annotations
 
@@ -238,3 +243,17 @@ def triangular_robusto(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto
     except ValueError:
         pass
     return trapezios([externo, *internos])
+
+
+def triangular_aneis(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()
+                     ) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """`triangular_robusto` em que os pontos sempre começam por `contorno + furo 1 + furo 2 + …` (abertos, na ordem
+    recebida), como em `triangular`. Quando a região sai pelos trapézios, os pontos deles vêm depois dos dos anéis
+    (repetidos onde coincidem) e os triângulos apontam para eles; o polígono que o corte de orelhas resolve sai bit a
+    bit igual a `triangular`."""
+    base = _aberto(contorno) + [q for f in furos for q in _aberto(f)]
+    pts, tris = triangular_robusto(contorno, furos)
+    if pts == base:
+        return pts, tris
+    n = len(base)
+    return base + pts, [(a + n, b + n, c + n) for a, b, c in tris]

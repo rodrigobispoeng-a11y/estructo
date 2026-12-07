@@ -170,7 +170,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             edificio.folhas.remove(f)
         for i, original, copia in trocadas:
             edificio.folhas[i] = original
-            if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()):
+            if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()) or \
+                    copia.planta_no_pe != original.planta_no_pe:
                 r.alteradas.append(copia)
     r.novas = novas
     r.diferenca = cm.Diferenca("Gerar detalhamento", edificio.id,
@@ -283,7 +284,16 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             dxf_planta, tabela = plf.separar_tabela(dxf)
             doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, e, pavimento.id)
             cx = dd.caixa(doc)
-            pos = fl.lugar_livre(edificio, folha, (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e, c)
+            w, h = (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e
+            pos = fl.lugar_livre(edificio, folha, w, h, c)
+            if pos is None and e == n and _pe_livre(edificio, folha, c):
+                # EO.2 (07/12/2026, OBRA-3): a planta de 21 m caía para 1:75 só por causa da faixa dos detalhes
+                # típicos no pé da folha, vazia; na entrega real a planta vai em 1:50 na altura toda da folha e os
+                # detalhes típicos ficam ao lado. A planta fica na escala da vista e ocupa o pé (`planta_no_pe`)
+                folha.planta_no_pe = True
+                pos = fl.lugar_livre(edificio, folha, w, h, c)
+                if pos is None:
+                    folha.planta_no_pe = False
             if pos is not None:
                 usada = por(doc, [(e, pos)])
                 if usada is not None:
@@ -295,6 +305,20 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     return difs
+
+
+def _pe_livre(edificio, folha, c) -> bool:
+    """A faixa dos detalhes típicos no pé da folha existe e está vazia (nenhuma vista dentro dela)."""
+    from estructo.desenho import folha as fl
+    faixa = (fl.papel_da_folha(folha, c).reservas or {}).get("detalhes_tipicos")
+    if faixa is None:
+        return False
+    docs = {d.id: d for d in edificio.documentos}
+    for v in fl.vistas_da_folha(edificio, folha.id):
+        r = fl.caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is not None and fl._cruza(r, faixa):
+            return False
+    return True
 
 
 def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c, por) -> None:

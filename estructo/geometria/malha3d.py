@@ -9,6 +9,7 @@ VTK as recebe (capturas da I.2: em coordenadas UTM o float32 deforma o modelo).
 """
 from __future__ import annotations
 
+import logging
 import math
 
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from functools import lru_cache
 import numpy as np
 
 from estructo.geometria import poligonos as pg
-from estructo.geometria.triangulacao import triangular
+from estructo.geometria.triangulacao import triangular, triangular_aneis  # noqa: F401 (triangular: reexportado)
 
 ANGULO_QUINA = 20.0           # graus: mudança de direção a partir da qual o vértice é dobra (aresta vertical)
 COS_ANGULO_QUINA = math.cos(math.radians(ANGULO_QUINA))
@@ -112,7 +113,8 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
                 np.asarray(p.triangulos, dtype=np.int64).reshape(-1, 3),
                 np.asarray(p.arestas, dtype=np.int64).reshape(-1, 2))
     aneis = _aneis(p)
-    planta, tampa = triangular(aneis[0], aneis[1:])
+    # 07/12/2026 (OBRA-2): contorno com auto-interseção abaixo de 1 µm sai pelos trapézios em vez de derrubar a vista
+    planta, tampa = triangular_aneis(aneis[0], aneis[1:])
     n = len(planta)
     xy = np.asarray(planta, dtype=np.float64)
     v = np.empty((2 * n, 3))
@@ -167,8 +169,22 @@ def malha_de_prismas(prismas) -> Malha:
     return m
 
 
+_LOG = logging.getLogger(__name__)
+_PECA_VAZIA = (np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), np.zeros((0, 2), dtype=np.int64))
+
+
+def _peca_ou_vazia(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """07/12/2026 (OBRA-2): a peça que não se deixa triangular sai vazia (e vai para o registro) em vez de derrubar a
+    vista inteira; os índices de `Malha.elemento` continuam apontando para a lista recebida."""
+    try:
+        return _peca(p)
+    except Exception:                                   # noqa: BLE001 (falha isolada nunca derruba a vista)
+        _LOG.exception("vista 3D: peça %s (%s) sem malha", getattr(p, "id", "?"), getattr(p, "tipo", "?"))
+        return _PECA_VAZIA
+
+
 def _malha_de_prismas(prismas) -> Malha:
-    pecas = [_peca(p) for p in prismas]
+    pecas = [_peca_ou_vazia(p) for p in prismas]
     if not pecas:
         vazio = np.zeros((0, 3))
         return Malha(vazio, np.zeros((0, 3), dtype=np.int64), np.zeros((0, 2), dtype=np.int64),

@@ -97,7 +97,14 @@ def _ao_longo_do_eixo(edificio, pilar):
 def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     """Nome da ocorrência de pavimento na cota do topo (`Edificio.instancias`: "nome k" no pavimento tipo); sem
     ocorrência nessa cota, o id do lance."""
-    inst = next((i for i in edificio.instancias() if abs(i.cota - cota_topo) < TOL_COTA), None)
+    instancias = edificio.instancias()
+    inst = next((i for i in instancias if abs(i.cota - cota_topo) < TOL_COTA), None)
+    if inst is None:
+        # EO.5 (07/12/2026, OBRA-3): o topo do lance acima ou abaixo da planta (T.10h, topo na viga mais alta que chega
+        # no pilar) não cai na cota de nenhuma ocorrência: vale a ocorrência da planta do lance («planta#n»), em vez do id
+        planta, _, n = lance_id.partition("#")
+        k = int(n) if n.isdigit() else 1
+        inst = next((i for i in instancias if i.pavimento_id == planta and i.indice == k), None)
     return inst.nome if inst is not None and inst.nome else lance_id
 
 

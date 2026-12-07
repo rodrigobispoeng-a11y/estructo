@@ -92,6 +92,17 @@ def _instancia_na_cota(edificio, cota: float):
     return next((i for i in edificio.instancias() if abs(i.cota - cota) < TOL), None)
 
 
+def nome_do_nivel_base(edificio, cota: float) -> str:
+    """Nome do nível no pé do pilar. EO.5 (07/12/2026, OBRA-3 × entrega real: todo pilar com «TOPO FUN» no pé): o
+    pilar que nasce na sapata ou no bloco, abaixo do pavimento mais baixo, ou entre plantas, fica com a ocorrência
+    mais alta na cota do pé ou abaixo dela; abaixo de todas, a mais baixa. Antes ficava sem nome."""
+    instancias = edificio.instancias()
+    if not instancias:
+        return ""
+    abaixo = [i for i in instancias if i.cota <= cota + TOL]
+    return (max(abaixo, key=lambda i: i.cota) if abaixo else min(instancias, key=lambda i: i.cota)).nome
+
+
 def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int, int]], str, float]:
     """(lances de armação de baixo para cima, arranjos (nx, ny), nível da base, cobrimento) do pilar do modelo."""
     from estructo.modelo import pavimento_tipo as pt
@@ -119,8 +130,7 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
         raise ArmacaoNaoCoberta("sem lances")
     if len(cobs) > 1:
         raise ArmacaoNaoCoberta("cobrimento diferente entre os lances (U.13e)")
-    base = _instancia_na_cota(edificio, lances[0].cota_base)
-    return lances, arranjos, base.nome if base is not None else "", next(iter(cobs))
+    return lances, arranjos, nome_do_nivel_base(edificio, lances[0].cota_base), next(iter(cobs))
 
 
 def fundacao_do_pilar(edificio, pilar):
@@ -537,8 +547,7 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     if tir is not None:
         pend += fissuracao_do_tirante(pilar, lances, cob, esforcos, tirante_gama_f(arranque))
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend))
-    base = _instancia_na_cota(edificio, lances[0].cota_base)
-    return lances, arranjos, base.nome if base is not None else "", cob, arm
+    return lances, arranjos, nome_do_nivel_base(edificio, lances[0].cota_base), cob, arm
 
 
 def assinatura(lances, arranjos, nivel_base, arm) -> tuple:

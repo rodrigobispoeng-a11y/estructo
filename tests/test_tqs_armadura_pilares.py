@@ -299,3 +299,30 @@ def test_dois_pisos_com_o_lance_de_cima_sem_nome_seguem_a_ordem():
     ls = [ap.LanceArmacao(nv, z0, z1, 0.5, 0.2, 4, 10.0, 5.0, 0.12) for nv, z0, z1 in
           (("01-TERREO", 9.5, 10.5), ("a70d710e", 10.5, 14.25))]
     assert tp.mapa_dos_pisos(ls, {0: 0.0, 1: 50.0, 2: 222.5}, {1: 0, 2: None}) == {1: 0, 2: 1}
+
+
+def test_nivel_do_lance_com_topo_fora_da_planta_tem_o_nome_do_pavimento():
+    """EO.5 (OBRA-3, P2 e P25): topo do pilar 30 cm acima da 02-SUPERIOR (T.10h); o nível do lance no detalhe
+    era o id do lance; agora é o nome da ocorrência da planta do lance."""
+    from types import SimpleNamespace
+    from estructo.modelo import InstanciaPavimento
+    from estructo.pilares.armacao_modelo import _nivel
+    ed = SimpleNamespace(instancias=lambda: [InstanciaPavimento("t", "01-TERREO", 1, 0.0, 3.45),
+                                             InstanciaPavimento("s", "02-SUPERIOR", 1, 3.45, 3.25)])
+    assert _nivel(ed, 3.45, "s") == "02-SUPERIOR"
+    assert _nivel(ed, 3.75, "s") == "02-SUPERIOR"
+    assert _nivel(ed, 3.75, "s#1") == "02-SUPERIOR"
+    assert _nivel(ed, 9.0, "x") == "x"
+
+
+def test_pe_do_pilar_abaixo_do_pavimento_mais_baixo_leva_o_nome_dele():
+    """EO.5 (entrega real da OBRA-3: «TOPO FUN» no pé de todos os pilares)."""
+    from types import SimpleNamespace
+    from estructo.modelo import InstanciaPavimento
+    from estructo.aplicacoes.pilares_do_modelo import nome_do_nivel_base
+    ed = SimpleNamespace(instancias=lambda: [InstanciaPavimento("f", "00-TOPO-FUND", 1, -1.0, 1.0),
+                                             InstanciaPavimento("t", "01-TERREO", 1, 0.0, 3.45)])
+    assert nome_do_nivel_base(ed, -1.4) == "00-TOPO-FUND"
+    assert nome_do_nivel_base(ed, -1.0) == "00-TOPO-FUND"
+    assert nome_do_nivel_base(ed, -0.6) == "00-TOPO-FUND"
+    assert nome_do_nivel_base(ed, 0.0) == "01-TERREO"

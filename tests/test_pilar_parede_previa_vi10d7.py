@@ -30,6 +30,7 @@ def _rodar(monkeypatch, com_previa: bool):
     a faixa 2 (a mais comprimida) recusa dezenas de arranjos que passam nas seções do lance."""
     ar._AVALIADOS.clear()
     ig._POR_CONTEUDO.clear()
+    pp._FALHAS.clear()
     chamadas = {"secoes": 0}
     original = ar._primeira_falha_de_secao
 
@@ -116,3 +117,28 @@ def _limpo():
     yield
     ar._AVALIADOS.clear()
     ig._POR_CONTEUDO.clear()
+    pp._FALHAS.clear()
+
+
+def test_arranjo_que_passou_guarda_os_aproveitamentos(monkeypatch):
+    """VI.10d7: a mesma busca outra vez (o lance refeito pela uniformização volta ao mesmo arranjo) não verifica de
+    novo as seções do arranjo que passou: usa os aproveitamentos guardados. Oráculo: a busca sem nada guardado, com o
+    mesmo resultado inteiro (repr) e os mesmos aproveitamentos, bit a bit."""
+    from test_pilar_arranjos import esf, lance
+
+    from estructo.pilares.obliqua import METODO_CURVATURA
+    e = esf("C1", 900.0, 30.0, 8.0, -20.0, 6.0) + esf("C2", 700.0, 10.0, 25.0, -8.0, -18.0)
+    kw = dict(metodo=METODO_CURVATURA, n_pontos_envoltoria=8, envoltoria_circunscrita=True,
+              torcao={"C1": (1.0e-4, (0.12, 0.42))})
+    ar._AVALIADOS.clear()
+    ig._POR_CONTEUDO.clear()
+    oraculo = ar.menor_arranjo(lance(), e, 0.0, **kw)
+    ig._POR_CONTEUDO.clear()
+    contas = []
+    original = ar._primeira_falha_de_secao
+    monkeypatch.setattr(ar, "_primeira_falha_de_secao", lambda *a, **k: contas.append(1) or original(*a, **k))
+    de_novo = ar.menor_arranjo(lance(), e, 0.0, **kw)
+    assert contas == []
+    assert repr(de_novo) == repr(oraculo)
+    assert [v.aproveitamento for v in de_novo.resultado.verificadas] == \
+        [v.aproveitamento for v in oraculo.resultado.verificadas]

@@ -191,7 +191,10 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
 
 
 _AVALIADOS: dict = {}          # PG.22: {impressão dos argumentos de `menor_arranjo`: {arranjo recusado: motivo}}
-_AVALIADOS_MAX = 64
+#                                VI.10d7: e {arranjo que passou nas seções: aproveitamentos delas, na ordem}
+_AVALIADOS_MAX = 2048          # VI.10d7: era 64; a uniformização refaz os lances do pilar depois de TODOS os lances do
+#                                edifício (OBRA-4: ~1300 buscas antes dela), e a memória já os tinha esquecido. Cada
+#                                chamada guarda só textos e números (~50 kB na busca de um pilar-parede).
 
 
 def _avaliados(*args) -> dict | None:
@@ -265,11 +268,12 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         k = cat.index(anterior.arranjo)
         pular = cat[:k]
         recusados = [(a, m) for a, m in anterior.recusados if a in pular]
-    def avaliar(arr, previa=None):
-        """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento) do arranjo,
-        sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22). VI.10d7: com `previa`
-        (a do filtro das faixas), ("faixa", motivo) quando ela recusa o arranjo antes da verificação das seções; esse
-        resultado depende do filtro e não é guardado."""
+    def avaliar(arr, previa=None, aproveitamentos=None):
+        """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento, aproveitamentos)
+        do arranjo, sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22). VI.10d7: com
+        `previa` (a do filtro das faixas), ("faixa", motivo) quando ela recusa o arranjo antes da verificação das seções;
+        esse resultado depende do filtro e não é guardado. `aproveitamentos`: os de uma avaliação anterior que passou,
+        com os mesmos argumentos (na ordem das seções dos grupos): entram no lugar da verificação das seções."""
         sec, la = com(arr)
         if secoes is None or metodo == METODO_NM1R:
             try:
@@ -299,10 +303,14 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         if previa is not None and (motivo := previa(sec)) is not None:
             return "faixa", motivo
         memo: dict = {}
-        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
-        if razao is not None:
-            return "recusa", razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")
-        return "passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det)
+        ordem = [x for _sf, g in grupos for x in g]
+        if aproveitamentos is not None:
+            memo.update(zip(map(id, ordem), aproveitamentos))
+        else:
+            razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
+            if razao is not None:
+                return "recusa", razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")
+        return "passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det), tuple(memo[id(x)] for x in ordem)
 
     # PG.22 (29/11/2026): o motivo de cada arranjo já recusado com os mesmos argumentos fica guardado no processo; os
     # lances refeitos pela uniformização entre lances (mesma chamada, só com outro filtro `aceita`) não refazem a
@@ -316,16 +324,19 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         if aceita is not None and (motivo := aceita(arr)) is not None:
             recusados.append((arr, motivo))
             continue
-        if guardados is not None and arr in guardados:
-            res = ("recusa", guardados[arr])
+        g = guardados.get(arr) if guardados is not None else None
+        if isinstance(g, str):
+            res = ("recusa", g)
         else:
-            res = avaliar(arr, previa)
-            if res[0] == "recusa" and guardados is not None:
-                guardados[arr] = res[1]       # só o motivo (texto); o que passa é refeito, com objetos novos
+            # VI.10d7: o que passou guarda só os aproveitamentos das seções (números); a seção, o resultado e o
+            # detalhamento são refeitos com objetos novos, sem a verificação das seções (a parte cara)
+            res = avaliar(arr, previa, g)
+            if guardados is not None and res[0] in ("recusa", "passa"):
+                guardados[arr] = res[1] if res[0] == "recusa" else res[4]
         if res[0] in ("recusa", "faixa"):
             recusados.append((arr, res[1]))
             continue
-        _, sec, resultado, det = res
+        _, sec, resultado, det, _u = res
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue

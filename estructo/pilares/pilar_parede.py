@@ -386,8 +386,30 @@ def _motivo(f, sec, combinacao) -> str:
             f"({combinacao}; 15.9.3)")
 
 
+_FALHAS: dict = {}             # VI.10d7: {impressão dos argumentos: (motivo, índice)} das últimas verificações
+_FALHAS_MAX = 4096
+
+
 def primeira_falha_das_faixas(laminas, barras, demandas, concreto) -> tuple[str | None, int | None]:
-    """(motivo, índice em `demandas`) da primeira demanda que a faixa não resiste (`verificar_faixas`), ou (None, None)."""
+    """(motivo, índice em `demandas`) da primeira demanda que a faixa não resiste (`verificar_faixas`), ou (None, None).
+    VI.10d7: guardado pela impressão exata (pickle) dos argumentos; a uniformização entre lances refaz o lance e volta
+    ao mesmo arranjo com as mesmas demandas (mesma função, mesmos argumentos: mesmo resultado)."""
+    import hashlib
+    import pickle
+    try:
+        chave = hashlib.sha256(pickle.dumps((laminas, barras, demandas, concreto), protocol=5)).digest()
+    except Exception:          # noqa: BLE001 — argumento sem pickle: sem guardar
+        return _primeira_falha_das_faixas(laminas, barras, demandas, concreto)
+    r = _FALHAS.get(chave)
+    if r is None:
+        r = _primeira_falha_das_faixas(laminas, barras, demandas, concreto)
+        while len(_FALHAS) >= _FALHAS_MAX:
+            _FALHAS.pop(next(iter(_FALHAS)))
+        _FALHAS[chave] = r
+    return r
+
+
+def _primeira_falha_das_faixas(laminas, barras, demandas, concreto) -> tuple[str | None, int | None]:
     secao = _secoes_das_faixas(laminas, barras, concreto)
     for i, d in enumerate(demandas):
         sec = secao(d.faixa)

@@ -1,0 +1,48 @@
+"""EO.2: cortes do edifício lidos das pranchas de fôrmas do TQS (blocos `_CORTEA` com a letra ao lado)."""
+import ezdxf
+import pytest
+
+
+def _prancha(caminho):
+    doc = ezdxf.new("R2010")
+    blk = doc.blocks.new("_CORTEA")
+    blk.add_line((0, 0), (-1.2, 0))
+    msp = doc.modelspace()
+    # corte A horizontal em y = −210 cm, de x = −640 a 1130 cm, seta sem rotação (olha para +y)
+    msp.add_blockref("_CORTEA", (-640, -210), dxfattribs={"xscale": 50, "layer": "226"})
+    msp.add_blockref("_CORTEA", (1130, -210), dxfattribs={"xscale": -50, "layer": "226"})
+    msp.add_text("A", dxfattribs={"insert": (-670, -205), "height": 20, "layer": "226"})
+    msp.add_text("A", dxfattribs={"insert": (1140, -205), "height": 20, "layer": "226"})
+    # corte B vertical em x = −80 cm, seta com rotação 270° (olha para +x)
+    msp.add_blockref("_CORTEA", (-80, 1110), dxfattribs={"xscale": 50, "rotation": 270, "layer": "226"})
+    msp.add_blockref("_CORTEA", (-80, -1350), dxfattribs={"xscale": -50, "rotation": 270, "layer": "226"})
+    msp.add_text("B", dxfattribs={"insert": (-55, 1125), "height": 20, "rotation": 90, "layer": "226"})
+    msp.add_text("B", dxfattribs={"insert": (-55, -1375), "height": 20, "rotation": 90, "layer": "226"})
+    doc.saveas(caminho)
+
+
+def test_cortes_da_prancha_de_formas(tmp_path):
+    """Oráculo à mão: A olha para +y, então a → b vai para +x (a esquerda de +x é +y): a = (−6,40; −2,10),
+    b = (11,30; −2,10). B (ρ = 270°) olha para v = (−sen 270°, cos 270°) = (1; 0); d = (0; −1): a = (−0,80; 11,10),
+    b = (−0,80; −13,50)."""
+    from estructo.tqs.cortes_dxf import cortes_do_dxf
+    arq = tmp_path / "008-X-FOR-TER-R00.DXF"
+    _prancha(arq)
+    a, b = cortes_do_dxf(arq)
+    assert a.titulo == "A" and a.tipo == "edificio"
+    assert a.a == pytest.approx((-6.40, -2.10)) and a.b == pytest.approx((11.30, -2.10))
+    assert b.titulo == "B"
+    assert b.a == pytest.approx((-0.80, 11.10)) and b.b == pytest.approx((-0.80, -13.50))
+
+
+def test_importar_cortes_nao_troca_os_do_edificio(tmp_path):
+    from types import SimpleNamespace
+    from estructo.modelo import CortePlanta
+    from estructo.tqs.cortes_dxf import importar_cortes
+    _prancha(tmp_path / "008-X-FOR-TER-R00.DXF")
+    pav = SimpleNamespace(id="p", cota=0.0)
+    ed = SimpleNamespace(cortes=[], pavimentos=[pav])
+    assert importar_cortes(ed, {"p": tmp_path}) and [c.titulo for c in ed.cortes] == ["A", "B"]
+    ja = CortePlanta("X", (0, 0), (1, 0), "edificio", 1.0)
+    ed2 = SimpleNamespace(cortes=[ja], pavimentos=[pav])
+    assert importar_cortes(ed2, {"p": tmp_path}) == [] and ed2.cortes == [ja]

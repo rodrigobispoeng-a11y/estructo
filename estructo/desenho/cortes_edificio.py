@@ -150,6 +150,7 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
         if k not in vistos or r.d < vistos[k].d:
             vistos[k] = r
     g.vistos = _juntar_lances(list(vistos.values()))
+    g.cortados = _juntar_em_u(g.cortados)
     vistos_niveis = set()
     for inst in sorted(edificio.instancias(), key=lambda i: i.cota):
         k = round(inst.cota, 3)
@@ -173,6 +174,26 @@ def _juntar_lances(rets: list) -> list:
             if r.z0 <= atual.z1 + 1e-3:
                 atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, atual.u1, atual.z0, max(atual.z1, r.z1),
                                   min(atual.d, r.d))
+            else:
+                saida.append(atual)
+                atual = r
+        saida.append(atual)
+    return saida
+
+
+def _juntar_em_u(rets: list) -> list:
+    """Os pedaços cortados de um mesmo elemento com a mesma altura que se encostam em u (as nervuras e as faixas de
+    uma laje) viram uma seção só: a entrega não traça a divisão das nervuras na laje cortada."""
+    grupos: dict = {}
+    for r in rets:
+        grupos.setdefault((r.elemento_id, r.tipo, round(r.z0, 3), round(r.z1, 3)), []).append(r)
+    saida = []
+    for lista in grupos.values():
+        lista.sort(key=lambda r: r.u0)
+        atual = lista[0]
+        for r in lista[1:]:
+            if r.u0 <= atual.u1 + 1e-3:
+                atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, max(atual.u1, r.u1), atual.z0, atual.z1)
             else:
                 saida.append(atual)
                 atual = r

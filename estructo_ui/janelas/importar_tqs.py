@@ -84,7 +84,7 @@ class DialogoImportarTQS(QDialog):
         self.fck.setSuffix(" MPa")
         self.fck.setValue(fck)
         form.addRow("Nome do edifício", self.nome)
-        form.addRow("fck (vigas, lajes, pilares e fundações)", self.fck)
+        form.addRow("fck de vigas e lajes", self.fck)
         self.armaduras = QCheckBox("Importar a armadura das vigas dos desenhos do TQS (DWG da pasta VIGAS)")
         self.armaduras.setObjectName("importarTqsArmaduras")
         self.armaduras.setChecked(True)
@@ -131,6 +131,8 @@ class DialogoImportarTQS(QDialog):
             return False
         ed = self.edificio
         self.nome.setText(ed.nome)
+        if ed.fck is not None and ed.fck.vigas_lajes is not None:
+            self.fck.setValue(ed.fck.vigas_lajes)   # T.10o: o do edifício do TQS (CRITESC da raiz)
         self.tabela.setRowCount(len(ed.plantas))
         pes = _pes_direitos(ed.plantas)
         self._encadeando = True

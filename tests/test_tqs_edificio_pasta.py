@@ -379,3 +379,22 @@ def test_cobrimento_das_vigas_pelo_relger(pasta):
     cob = {v.nome: v.cobrimento for p in e.pavimentos for v in p.vigas}
     assert cob["VT1"] == pytest.approx(0.020)
     assert all(c is None for n, c in cob.items() if n != "VT1")
+
+
+def test_t10o_fck_da_raiz_do_tqs_na_importacao(pasta):
+    """T.10o (OBRA-3): edifício do TQS com vigas e lajes C40 (CRITESC 400 kgf/cm²) e sapatas C30 (DIMSAP 300 kgf/cm²).
+    A janela preenche o fck de vigas e lajes com o da raiz; pilares sem SELEC ficam com ele (D-1215); fundações C30."""
+    (pasta / "CRITESC.DAT").write_bytes(b"        400.000 Resist concr \xe0 compressao kgf/cm2\r\n")
+    (pasta / "FUNDAC").mkdir()
+    (pasta / "FUNDAC" / "DIMSAP.LST").write_bytes(b"fck do concreto (kgf/cm2) =  300.\r\n")
+    ed = ler_pasta(pasta)
+    assert ed.fck.vigas_lajes == pytest.approx(40.0)
+    assert any("C40 lido do CRITESC.DAT" in a for a in ed.avisos)
+    e, avisos = importar(ed, ed.fck.vigas_lajes)
+    assert (e.fck, e.fck_pilares, e.fck_fundacoes) == (pytest.approx(40.0), pytest.approx(40.0), pytest.approx(30.0))
+    assert all(e.fck_do_pavimento(p) == pytest.approx(40.0) for p in e.pavimentos)
+    api = next(a for a in avisos if "sem os critérios lidos pela API" in a)
+    assert ": CAA," in api and "fck, CAA" not in api     # o fck já veio da raiz
+    # fck escolhido na importação diferente do TQS: vale o escolhido, com aviso
+    e2, avisos2 = importar(ler_pasta(pasta), 30.0)
+    assert e2.fck == pytest.approx(30.0) and any("C40 no CRITESC.DAT" in a for a in avisos2)

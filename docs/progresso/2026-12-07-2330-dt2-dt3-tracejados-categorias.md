@@ -14,3 +14,7 @@
 - DT.2b (pedido do Eng. Rodrigo, 07/12/2026 14h49 Cuiabá: «substitua por linhas de chamada nativas do estructo»):
   `chamadas_tipicos.converter` troca, na importação no padrão de fôrmas, «texto + linha + seta» por chamadas nativas
   (502 nos 73 detalhes). Testes: `tests/test_chamadas_tipicos.py`. Hipótese D-1316.
+
+- DT.2c (07/12): chamadas nativas com a forma do original: dobras (L a 90° e trechos inclinados mantidos),
+  alinhamento das linhas, ligação do patamar (meio da linha k ou texto apoiado na linha) e pontas «Seta aberta» /
+  «Sem ponta» (D-1317). Comparação original × regerado dos 73 típicos em det-tipicos/dt2c/.

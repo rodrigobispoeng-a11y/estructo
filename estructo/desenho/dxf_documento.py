@@ -221,7 +221,7 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                                  dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
                 novas.append(e)
-            elif a.tipo == "Chamada" and len(a.pontos) == 2 and math.dist(*a.pontos) > 1e-9:
+            elif a.tipo == "Chamada" and len(a.pontos) >= 2 and math.dist(a.pontos[0], a.pontos[-1]) > 1e-9:
                 # texto com chamada e TAG do ferro (23/11/2026): a linha, o patamar, a seta cheia na ponta e o texto;
                 # na TAG do ferro (estilo «ferro») as linhas do texto centradas umas nas outras
                 for prim_ in chamada_no_papel(a, doc.escala):
@@ -321,14 +321,17 @@ ENTRELINHA = 1.6
 
 
 def chamada_no_papel(a, escala: int) -> list:
-    """As primitivas (m) da chamada `a`: a linha da ponta à quebra, o patamar horizontal e a seta cheia na ponta."""
+    """As primitivas (m) da chamada `a`: a linha da ponta à quebra (passando pelas dobras, DT.2c), o patamar horizontal
+    e a seta cheia na ponta, alinhada ao primeiro trecho."""
     from estructo.desenho.detalhes_tipicos import Primitiva
     mm = escala / 1000.0
-    (ax, ay), (bx, by) = (tuple(map(float, q)) for q in a.pontos)
-    lado = 1.0 if bx >= ax else -1.0
-    prims = [Primitiva("Linha", [(bx + lado * PATAMAR_MM * mm, by), (bx, by)])]
-    comp = math.dist((ax, ay), (bx, by))
-    ux, uy = (ax - bx) / comp, (ay - by) / comp           # da quebra para a ponta
+    pts = [tuple(map(float, q)) for q in a.pontos]
+    (ax, ay), (bx, by) = pts[0], pts[-1]
+    (p0, p1), _textos = geometria_da_chamada(a, mm)
+    prims = [Primitiva("Linha", [p1, p0])]
+    cx, cy = pts[1]
+    comp = math.dist((ax, ay), (cx, cy))
+    ux, uy = (ax - cx) / comp, (ay - cy) / comp           # do primeiro trecho para a ponta
     term = getattr(a, "terminacao", "Seta cheia") or "Seta cheia"
     inicio = (ax, ay)
     if term in ("Seta cheia", "Seta vazada"):
@@ -338,31 +341,83 @@ def chamada_no_papel(a, escala: int) -> list:
                                              (base[0] + uy * w, base[1] - ux * w)], fechada=True))
         if c < comp:
             inicio = base
+    elif term == "Seta aberta":                         # DT.2c: as duas abas em V, a linha vai até a ponta
+        c, w = SETA_CHAMADA_MM * mm, MEIA_LARGURA_SETA_MM * mm
+        base = (ax - ux * c, ay - uy * c)
+        prims.append(Primitiva("Polilinha", [(base[0] - uy * w, base[1] + ux * w), (ax, ay),
+                                             (base[0] + uy * w, base[1] - ux * w)]))
     elif term == "Círculo":
         prims.append(Primitiva("Círculo", [(ax, ay)], raio=1.0 * mm))
-    prims.insert(0, Primitiva("Linha", [inicio, (bx, by)]))
+    if len(pts) == 2:
+        prims.insert(0, Primitiva("Linha", [inicio, (bx, by)]))
+    else:
+        prims.insert(0, Primitiva("Polilinha", [inicio, *pts[1:]]))
     return prims
 
 
-def textos_da_chamada(a, escala: int) -> list:
-    """[(linha de texto, (x, y) em m, alinhamento)] da chamada `a`: o texto depois do patamar, as linhas em volta da
-    altura do patamar; na TAG do ferro (estilo «ferro») cada linha centrada na mais larga."""
+def _lado_da_chamada(pts) -> float:
+    """+1 com o texto à direita da quebra, -1 à esquerda: o lado para onde o último trecho anda (com dobras, DT.2c,
+    o trecho da última dobra até a quebra; sem dobras, da ponta até a quebra)."""
+    return 1.0 if pts[-1][0] >= pts[-2][0] else -1.0
+
+
+def _ligacao(a) -> tuple[str, int]:
+    """(modo, linha) da ligação do patamar com o texto (DT.2c): ("", 0) no meio do bloco; ("linha", k) no meio da
+    linha k (1 = a de cima); ("sob", k) com o texto apoiado no patamar, que passa sob a linha k ao longo do texto."""
+    v = str(getattr(a, "ligacao", "") or "")
+    modo, _, k = v.partition(":")
+    if modo in ("linha", "sob") and k.isdigit() and int(k) >= 1:
+        return modo, int(k)
+    return "", 0
+
+
+def geometria_da_chamada(a, mm: float):
+    """(patamar (início, fim), [(linha de texto, (x, y) da linha de base, alinhamento)]) da chamada `a`, com `mm` =
+    unidades do modelo por mm de papel. Padrão: patamar de 2 mm e o texto 1 mm depois, as linhas em volta da altura do
+    patamar, alinhadas pelo lado (TAG do ferro: centradas). DT.2c (07/12/2026, detalhes típicos do escritório iguais
+    ao original): `alinhamento` «esquerda»/«direita»/«centro» fixa o alinhamento das linhas; `ligacao` «linha:k» põe o patamar
+    no meio da linha k e «sob:k» apoia o texto no patamar (1 mm acima dele), que passa sob o texto inteiro."""
     from estructo.desenho.fonte_romans import largura_do_texto
-    mm = escala / 1000.0
-    (ax, _ay), (bx, by) = (tuple(map(float, q)) for q in a.pontos)
-    lado = 1.0 if bx >= ax else -1.0
+    pts = [tuple(map(float, q)) for q in a.pontos]
+    bx, by = pts[-1]
+    lado = _lado_da_chamada(pts)
     linhas = (a.texto or "").split("\n")
+    n = len(linhas)
     h = a.altura_texto * mm
     alt = ENTRELINHA * h
-    x0 = bx + lado * (PATAMAR_MM + FOLGA_MM) * mm
-    centrar = getattr(a, "estilo", "") == "ferro"
-    if centrar:
-        largura = max(largura_do_texto(t, a.altura_texto) for t in linhas) * mm
-        x, alinhar = x0 + lado * largura / 2, "centro"
+    larg = max(largura_do_texto(t, a.altura_texto) for t in linhas) * mm
+    modo, k = _ligacao(a)
+    k = min(k, n)
+    if modo == "sob":
+        x0 = bx + lado * FOLGA_MM * mm
+        fim = bx + lado * (2 * FOLGA_MM * mm + larg)
+        base_k = by + FOLGA_MM * mm
+        bases = [base_k + (k - 1 - i) * alt if i < k else by - FOLGA_MM * mm - h - (i - k) * alt for i in range(n)]
+    else:
+        x0 = bx + lado * (PATAMAR_MM + FOLGA_MM) * mm
+        fim = bx + lado * PATAMAR_MM * mm
+        if modo == "linha":
+            bases = [by - h / 2 - (i - (k - 1)) * alt for i in range(n)]
+        else:
+            bases = [by + (n - 1) / 2 * alt - i * alt - h / 2 for i in range(n)]
+    alinhamento = str(getattr(a, "alinhamento", "") or "")
+    esquerda = x0 if lado > 0 else x0 - larg
+    if getattr(a, "estilo", "") == "ferro" and not alinhamento:
+        x, alinhar = esquerda + larg / 2, "centro"
+    elif alinhamento == "esquerda":
+        x, alinhar = esquerda, "esquerda"
+    elif alinhamento == "direita":
+        x, alinhar = esquerda + larg, "direita"
+    elif alinhamento == "centro":
+        x, alinhar = esquerda + larg / 2, "centro"
     else:
         x, alinhar = x0, ("esquerda" if lado > 0 else "direita")
-    n = len(linhas)
-    return [(t, (x, by + (n - 1) / 2 * alt - i * alt - h / 2), alinhar) for i, t in enumerate(linhas)]
+    return ((bx, by), (fim, by)), [(t, (x, bases[i]), alinhar) for i, t in enumerate(linhas)]
+
+
+def textos_da_chamada(a, escala: int) -> list:
+    """[(linha de texto, (x, y) em m, alinhamento)] da chamada `a` (`geometria_da_chamada`)."""
+    return geometria_da_chamada(a, escala / 1000.0)[1]
 
 
 def _borda_da_hachura(msp, a, atrib, pontos):

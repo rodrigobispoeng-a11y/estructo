@@ -120,17 +120,16 @@ def converter(brutos, mm_papel: float) -> int:
         caminho = _seguir(brutos, abertas, apagar, k, ordem, h, tol)
         if caminho is None:
             continue
-        ponta, partes = caminho
+        ponta, partes, vertices, terminacao = caminho
         if math.dist(ponta, ordem[0]) < CAMINHO_MIN * h:
             continue
         indices, h, xe, xd, yb, yc = blocos[b]
-        lado = 1.0 if ponta[0] <= (xe + xd) / 2 else -1.0   # texto do lado oposto à ponta
-        recuo = (PATAMAR_MM + FOLGA_MM) / mm_papel
-        qx = xe - recuo if lado > 0 else xd + recuo
-        if (qx - ponta[0]) * lado < 0:
-            qx = ponta[0] + lado * 1e-3 * h               # ponta sob o texto: o patamar fica do lado do texto
         textos = [brutos[i][1] for i in indices]
-        chamada = DesenhoPlanta(tipo="Chamada", pontos=[ponta, (qx, (yb + yc) / 2)],
+        ligacao, ym, recuo = _ligacao_original(textos, vertices, ponta, h, xe, xd, (yb + yc) / 2, mm_papel,
+                                               PATAMAR_MM, FOLGA_MM)
+        pontos = _pontos_da_chamada(vertices, ponta, h, xe, xd, ym, recuo)
+        chamada = DesenhoPlanta(tipo="Chamada", pontos=pontos, ligacao=ligacao, terminacao=terminacao,
+                                alinhamento=_alinhamento(textos, h, mm_papel),
                                 texto="\n".join(t.texto.strip() for t in textos),
                                 altura_texto=textos[0].altura_texto, estilo="tag")
         apagar.update(partes)
@@ -145,14 +144,97 @@ def converter(brutos, mm_papel: float) -> int:
     return len(novas)
 
 
+def _alinhamento(textos, h, mm_papel) -> str:
+    """Alinhamento das linhas do bloco no original (DT.2c): esquerda, direita, centro ou "" (uma linha só)."""
+    if len(textos) < 2:
+        return ""
+    esq = [float(t.pontos[0][0]) for t in textos]
+    dir_ = [x + _largura(t.texto, t.altura_texto / mm_papel) for x, t in zip(esq, textos)]
+    if max(esq) - min(esq) <= 0.1 * h:
+        return "esquerda"
+    if max(dir_) - min(dir_) <= 0.3 * h:
+        return "direita"
+    meios = [(a + b) / 2 for a, b in zip(esq, dir_)]
+    return "centro" if max(meios) - min(meios) <= 0.8 * h else "esquerda"
+
+
+def _ligacao_original(textos, vertices, ponta, h, xe, xd, ym, mm_papel, patamar_mm, folga_mm):
+    """(ligação, y da quebra, recuo da quebra até o texto) que deixam o texto onde estava no original (DT.2c). O trecho
+    horizontal do original: no meio da linha k → «linha:k»; passando sob o texto (texto apoiado na linha, entre duas
+    linhas ou embaixo de todas) → «sob:k», com o texto a 1 mm acima do patamar; ao lado na altura da base da linha k →
+    «linha:k» (o texto não encosta na linha); fora disso, o meio do bloco."""
+    y = float(vertices[0][1])
+    dobra = vertices[1] if len(vertices) > 1 else ponta
+    cobre = min(max(vertices[0][0], dobra[0]), xd) - max(min(vertices[0][0], dobra[0]), xe)
+    sob = cobre >= 0.5 * (xd - xe)                          # o trecho passa sob metade do texto, ou mais
+    bases = [float(t.pontos[0][1]) for t in textos]
+    n = len(bases)
+    lado_ = (patamar_mm + folga_mm) / mm_papel
+    if sob:
+        acima = [i for i, base in enumerate(bases) if base >= y - 0.05 * h]   # as linhas acima do trecho
+        if acima:
+            k = max(acima) + 1
+            return f"sob:{k}", bases[k - 1] - folga_mm / mm_papel, folga_mm / mm_papel
+    for i, base in enumerate(bases):
+        if base - 1.2 * h <= y <= base + 1.05 * h:
+            if n == 1:
+                return "", base + h / 2, lado_
+            return f"linha:{i + 1}", base + h / 2, lado_
+    return "", ym, lado_
+
+
+def _pontos_da_chamada(vertices, ponta, h, xe, xd, ym, recuo):
+    """[ponta, *dobras, quebra] da chamada nativa com a forma do original (DT.2c, pedido do Eng. Rodrigo de 07/12/2026:
+    patamar a 90° como nos detalhes originais e, onde o original era inclinado, inclinado igual): as dobras são os
+    vértices da linha original; a última anda pelo seu trecho até a altura do meio do texto, para o patamar seguir
+    horizontal, e a quebra fica no trecho horizontal, do lado do texto. Dobra a menos de `recuo` do texto (linha sob o
+    texto) vira a própria quebra: o texto anda até 3 mm, a ponta e o ângulo dos trechos não mudam."""
+    from estructo.modelo.elementos import CHAMADA_MAX_PONTOS
+    vs = [tuple(map(float, v)) for v in vertices[:-1]] + [tuple(map(float, ponta))]
+    vs = vs[::-1]                                          # da ponta para a cauda
+    limpos = [vs[0]]
+    for v in vs[1:]:
+        if math.dist(v, limpos[-1]) > 1e-3 * h:
+            limpos.append(v)
+    vs = limpos
+    k = 1                                                  # tira os vértices alinhados (mesma reta)
+    while k < len(vs) - 1:
+        (ax, ay), (bx, by), (cx, cy) = vs[k - 1], vs[k], vs[k + 1]
+        if abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) <= 0.02 * h * math.dist((ax, ay), (cx, cy)):
+            del vs[k]
+        else:
+            k += 1
+    dobras = vs[1:-1][:CHAMADA_MAX_PONTOS - 2]
+    ref = dobras[-1] if dobras else vs[0]                  # de onde sai o trecho horizontal até o texto
+    if dobras:
+        anterior = dobras[-2] if len(dobras) > 1 else vs[0]
+        dy = ref[1] - anterior[1]
+        if abs(dy) > 1e-9:                                 # desliza a dobra no seu trecho até a altura do texto
+            t = (ym - anterior[1]) / dy
+            ref = (anterior[0] + t * (ref[0] - anterior[0]), ym)
+        else:
+            ref = (ref[0], ym)
+        dobras[-1] = ref
+    lado = 1.0 if ref[0] <= (xe + xd) / 2 else -1.0        # texto do lado oposto à linha
+    qx = xe - recuo if lado > 0 else xd + recuo
+    if dobras and (qx - ref[0]) * lado <= 1e-3 * h:
+        anterior = dobras[-2] if len(dobras) > 1 else vs[0]
+        if (ref[0] - anterior[0]) * lado > 1e-3 * h:
+            return [vs[0], *dobras]                        # a dobra vira a quebra
+        return [vs[0], *dobras, (ref[0] + lado * 1e-3 * h, ym)]   # trecho em pé: o lado do texto fica gravado
+    if not dobras and (qx - ref[0]) * lado < 0:
+        qx = ref[0] + lado * 1e-3 * h                       # ponta sob o texto: o patamar fica do lado do texto
+    return [vs[0], *dobras, (qx, ym)]
+
+
 def _seguir(brutos, abertas, apagar, k0, pts, h, tol):
-    """Da cauda (pts[0]) até a seta: (ponta da seta, índices das partes) ou None."""
+    """Da cauda (pts[0]) até a seta: (ponta da seta, índices das partes, vértices da cauda à ponta, terminação) ou None."""
     partes = [k0]
     caminho = list(pts)
     for _salto in range(SALTOS_MAX):
         i = _seta_na_polilinha(caminho, h)
         if i is not None:
-            return caminho[i], partes
+            return caminho[i], partes, caminho[:i + 1], "Seta aberta"
         fim = caminho[-1]
         # seta cheia (SOLID) ou triângulo fechado com um canto no fim
         for k, (tipo, obj, _o) in enumerate(brutos):
@@ -168,7 +250,8 @@ def _seguir(brutos, abertas, apagar, k0, pts, h, tol):
             if min(math.dist(v, fim) for v in vs) <= tol + 0.1 * h:
                 anterior = caminho[-2]
                 ponta = max(vs, key=lambda v: math.dist(v, anterior))
-                return ponta, partes + [k]
+                cheia = tipo == "anot" or getattr(obj, "solido", False)
+                return ponta, partes + [k], caminho + [ponta], "Seta cheia" if cheia else "Seta vazada"
         # seta aberta em duas linhas curtas saindo do fim
         abas = []
         seguintes = []
@@ -184,10 +267,10 @@ def _seguir(brutos, abertas, apagar, k0, pts, h, tol):
                     break
         par = _abas_em_v(abas, caminho[-2], fim)
         if par is not None and not seguintes:
-            return fim, partes + par
+            return fim, partes + par, caminho, "Seta aberta"
         continuas = seguintes + abas
         if not continuas and len(caminho) >= 3 and all(_de_anotacao(brutos[k]) for k in partes):
-            return fim, partes                      # chamada sem seta (pisos): linhas de texto, com dobra, ponta solta
+            return fim, partes, caminho, "Sem ponta"  # chamada sem seta (pisos): linhas de texto, com dobra, ponta solta
         if len(continuas) != 1:
             return None
         k, q = continuas[0]

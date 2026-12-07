@@ -965,8 +965,12 @@ def fonte_na_tela(nome: str) -> tuple[str, bool]:
 
 
 ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
-TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
+# DT.2c (07/12/2026): «Seta aberta» (as duas abas em V, a dos detalhes típicos do escritório) e «Sem ponta» (as
+# chamadas dos pisos)
+TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Seta aberta", "Círculo", "Ponto", "Sem ponta")
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
+ALINHAMENTOS_CHAMADA = ("", "esquerda", "direita", "centro")   # DT.2c: linhas do texto da chamada
+CHAMADA_MAX_PONTOS = 6                 # ponta, até quatro dobras e a quebra (DT.2c)
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
 
 
@@ -977,6 +981,10 @@ def pontos_aceitos(d) -> tuple[int, ...]:
         return (1, 2)
     if d.tipo == "Hachura":                                  # polígono: três vértices ou mais
         return tuple(range(3, max(3, len(d.pontos)) + 1))
+    if d.tipo == "Chamada":
+        # DT.2c (07/12/2026, pedido do Eng. Rodrigo): a chamada aceita dobras entre a ponta e a quebra, para a linha
+        # em L (patamar a 90°) ou inclinada como nos detalhes típicos do escritório: [ponta, *dobras, quebra]
+        return tuple(range(2, CHAMADA_MAX_PONTOS + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -1042,6 +1050,11 @@ class DesenhoPlanta:
     desvinculado: bool = False
     # G.17c (05/12/2026): cota feita pela cotagem automática (a chave estável dela; "" = cota do usuário) e se o
     # usuário a moveu ou editou (travada: «Cotar automaticamente» não a refaz)
+    # DT.2c (07/12/2026): Chamada com o texto como nos detalhes típicos do escritório: alinhamento das linhas
+    # ("" = pelo lado do patamar, "esquerda", "direita") e ligação do patamar com o texto ("" = meio do bloco,
+    # "linha:k" = meio da linha k, "sob:k" = texto apoiado no patamar, que passa sob a linha k)
+    alinhamento: str = ""
+    ligacao: str = ""
     cota_auto: str = ""
     cota_travada: bool = False
     revisao: int = 0
@@ -1877,7 +1890,7 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: pontos inválidos."))
     elif d.tipo == "Inclinação" and math.dist(*d.pontos) <= 1e-9:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a seta precisa de dois pontos diferentes."))
-    elif d.tipo in ("Nuvem", "Chamada", "Tag") and math.dist(*d.pontos) <= 1e-9:
+    elif d.tipo in ("Nuvem", "Chamada", "Tag") and math.dist(d.pontos[0], d.pontos[-1]) <= 1e-9:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: os dois pontos precisam ser diferentes."))
     elif d.tipo == "Hachura" and abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(
             d.pontos, d.pontos[1:] + d.pontos[:1]))) <= 1e-12:
@@ -1900,6 +1913,12 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo in (ESTILO_CHAMADA_FERRO,
                                                                                  ESTILO_CHAMADA_TAG)):
         p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
+    if getattr(d, "alinhamento", "") not in ALINHAMENTOS_CHAMADA:
+        p.append(Problema(ERRO, f"{base}.alinhamento", f"{rotulo}: alinhamento desconhecido ({d.alinhamento})."))
+    lig = str(getattr(d, "ligacao", "") or "")
+    modo, _, k = lig.partition(":")
+    if lig and not (modo in ("linha", "sob") and k.isdigit() and int(k) >= 1):
+        p.append(Problema(ERRO, f"{base}.ligacao", f"{rotulo}: ligação do texto desconhecida ({lig})."))
     if not (isinstance(d.cor_fundo, str) and len(d.cor_fundo) == 7 and d.cor_fundo[0] == "#"
             and all(c in "0123456789abcdefABCDEF" for c in d.cor_fundo[1:])):
         p.append(Problema(ERRO, f"{base}.cor_fundo", f"{rotulo}: cor do fundo deve ser #RRGGBB."))

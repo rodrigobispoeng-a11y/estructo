@@ -35,7 +35,10 @@ def test_seta_aberta_na_polilinha_e_texto_em_duas_linhas():
     c = chamadas[0]
     assert c.texto == "TÍTULO\nDO BLOCO" and c.altura_texto == pytest.approx(2.0)
     assert c.pontos[0] == pytest.approx(((185.3 - 0) * 0.01, (-164.0 + 164.0) * 0.01 + c.pontos[0][1]))
-    assert c.pontos[1][0] > c.pontos[0][0]                   # texto à direita da ponta
+    # DT.2c: a forma do original, em L: sobe em pé da ponta até a dobra e segue na horizontal até o texto (90°)
+    (ax, ay), (dx, dy), (bx, by) = c.pontos
+    assert dx == pytest.approx(ax) and dy > ay
+    assert by == pytest.approx(dy) and bx > dx              # patamar horizontal, texto à direita
     assert not [a for a in det.anotacoes if a.tipo == "Texto"]
     assert len(det.primitivas) == 1                          # só o contorno ficou
 
@@ -51,9 +54,11 @@ def test_seta_cheia_e_texto_sobre_a_linha():
     msp.add_lwpolyline([(0, -300), (200, -300)], dxfattribs={"layer": "VIGAS"})
     det, chamadas = _chamadas(doc)
     assert len(chamadas) == 1
-    (ax, ay), (bx, _by) = chamadas[0].pontos
+    pts = chamadas[0].pontos
+    (ax, ay), (bx, _by) = pts[0], pts[-1]
     assert (ax, ay) == pytest.approx(((138.5 - 0) * 0.01, (-244.2 + 300) * 0.01))
     assert bx <= ax and ax - bx < 0.01                       # o texto passa da ponta: chamada em pé, texto à esquerda
+    assert all(abs(x - ax) < 0.01 for x, _y in pts)          # em pé do começo ao fim (90° com o patamar)
     assert not [a for a in det.anotacoes if a.tipo == "Hachura"]
 
 
@@ -92,3 +97,76 @@ def test_sem_padrao_nada_muda():
     msp.add_text("TÍTULO", height=10, dxfattribs={"layer": "170", "insert": (400.4, -137.3)})
     det, _rel = imp.importar(doc, "T", "Gerais", escala=50, unidade="cm")
     assert not [a for a in det.anotacoes if a.tipo == "Chamada"]
+
+
+def test_trecho_inclinado_do_original_fica_inclinado():
+    """DT.2c (pedido do Eng. Rodrigo de 07/12/2026: «aonde no detalhe original era inclinada, mantenha igual»): o trecho
+    inclinado da ponta até a dobra mantém a direção; a dobra só desliza nele até a altura do meio do texto."""
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(400.0, 0.0), (200.0, 0.0), (100.0, -100.0), (99.0, -92.0), (100.0, -100.0), (107.9, -98.7)],
+                       dxfattribs={"layer": "170"})
+    msp.add_text("ESTRIBO", height=10, dxfattribs={"layer": "170", "insert": (410.0, -5.0)})
+    _det, chamadas = _chamadas(doc)
+    assert len(chamadas) == 1
+    (ax, ay), (dx, dy), (bx, by) = chamadas[0].pontos
+    assert (dx - ax) == pytest.approx(dy - ay, rel=1e-6)    # 45°, como o original
+    assert by == pytest.approx(dy) and bx > dx              # patamar horizontal
+
+
+def test_desenho_da_chamada_com_dobra():
+    """A linha passa pelas dobras, a seta segue o primeiro trecho e o texto sai do lado do último."""
+    from estructo.desenho.dxf_documento import chamada_no_papel, textos_da_chamada
+    from estructo.modelo.elementos import DesenhoPlanta
+    a = DesenhoPlanta(tipo="Chamada", pontos=[(0.0, 0.0), (0.0, 1.0), (-0.5, 1.0)], texto="A\nB",
+                      altura_texto=2.0, estilo="tag")
+    prims = chamada_no_papel(a, 50)
+    linha = prims[0]
+    assert linha.tipo == "Polilinha" and linha.pontos[1:] == [(0.0, 1.0), (-0.5, 1.0)]
+    assert linha.pontos[0][0] == pytest.approx(0.0) and linha.pontos[0][1] > 0   # começa na base da seta, em pé
+    patamar = prims[1]
+    assert patamar.pontos == [(-0.5 - 0.1, 1.0), (-0.5, 1.0)]                    # 2 mm à esquerda (1:50)
+    textos = textos_da_chamada(a, 50)
+    assert all(al == "direita" and x == pytest.approx(-0.5 - 0.15) for _t, (x, _y), al in textos)
+
+
+def test_texto_apoiado_na_linha_fica_onde_estava():
+    """DT.2c: a linha do original passa sob a 1ª linha do texto (texto apoiado nela, a 2ª linha embaixo): a chamada
+    nativa fica «sob:1», alinhada à esquerda, e as linhas do texto saem na mesma posição do original."""
+    from estructo.desenho.dxf_documento import geometria_da_chamada
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_line((215.0, -10.0), (95.0, -10.0), dxfattribs={"layer": "170"})       # sob o texto, até a dobra
+    msp.add_line((95.0, -10.0), (95.0, -120.0), dxfattribs={"layer": "170"})
+    msp.add_solid([(95.0, -128.0), (94.0, -120.0), (96.0, -120.0)], dxfattribs={"layer": "170"})
+    msp.add_text("REGULARIZAÇÃO", height=10, dxfattribs={"layer": "170", "insert": (100.0, -5.0)})
+    msp.add_text("DO PISO", height=10, dxfattribs={"layer": "170", "insert": (100.0, -27.0)})
+    _det, chamadas = _chamadas(doc)
+    assert len(chamadas) == 1
+    c = chamadas[0]
+    assert c.ligacao == "sob:1" and c.alinhamento == "esquerda"
+    (ax, ay), (dx, dy), (bx, by) = c.pontos
+    assert dx == pytest.approx(ax) and by == pytest.approx(dy) and bx > dx        # L a 90°
+    (p0, p1), linhas = geometria_da_chamada(c, 50 / 1000.0)
+    assert p1[0] > max(x for _t, (x, _y), _a in linhas)                             # o patamar passa sob o texto
+    assert [x - ax for _t, (x, _y), _a in linhas] == pytest.approx([0.05, 0.05], abs=1e-3)   # 5 cm da dobra, igual
+    assert linhas[0][1][1] - linhas[1][1][1] == pytest.approx(0.22, abs=0.025)    # entrelinha do original (0,5 mm)
+    assert linhas[0][1][1] - by == pytest.approx(0.05)                             # 1 mm acima do patamar (1:50)
+
+
+def test_patamar_no_meio_da_primeira_linha():
+    """DT.2c: a linha sai do lado da 1ª linha de um texto de três: «linha:1», o bloco não desce para o meio."""
+    from estructo.desenho.dxf_documento import geometria_da_chamada
+    doc = _doc()
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(390.0, -100.0), (183.0, -100.0), (183.0, 0.0), (182.0, -8.0), (183.0, 0.0), (184.0, -8.0)],
+                       dxfattribs={"layer": "170"})
+    for k, t in enumerate(("TÍTULO E", "DIMENSÕES", "DO PILAR")):
+        msp.add_text(t, height=10, dxfattribs={"layer": "170", "insert": (400.0, -105.0 - 18.0 * k)})
+    _det, chamadas = _chamadas(doc)
+    c = chamadas[0]
+    assert c.ligacao == "linha:1"
+    _pat, linhas = geometria_da_chamada(c, 50 / 1000.0)
+    ys = [y for _t, (_x, y), _a in linhas]
+    dy = ys[0] - (-105.0 * 0.01)
+    assert [y - dy for y in ys] == pytest.approx([-1.05, -1.05 - 0.16, -1.05 - 0.32], abs=1e-6)

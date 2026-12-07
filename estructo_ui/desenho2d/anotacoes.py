@@ -353,6 +353,14 @@ class AnotacoesNucleo:
             alvo.lineTo(base[0] + uy * w, base[1] - ux * w)
             alvo.closeSubpath()
             fim = base if c < comp else ponta
+        elif terminacao == "Seta aberta":                 # DT.2c: as duas abas em V; a linha chega à ponta
+            c, w = mm(CHAMADA_MM["seta_comprimento"]), mm(CHAMADA_MM["seta_largura"]) / 2
+            base = (px - ux * c, py - uy * c)
+            caminho.moveTo(base[0] - uy * w, base[1] + ux * w)
+            caminho.lineTo(px, py)
+            caminho.lineTo(base[0] + uy * w, base[1] - ux * w)
+        elif terminacao == "Sem ponta":
+            pass
         elif terminacao == "Círculo":
             r = mm(CHAMADA_MM["circulo"])
             caminho.addEllipse(QPointF(px, py), r, r)
@@ -583,18 +591,27 @@ class AnotacoesNucleo:
                 numero = texto_simples(d.texto, (cx, cy), d.altura_texto, ancora="centro")
                 numero.setBrush(QColor(CORES.vermelho))
                 numero.setData(7, CORES.vermelho)          # cor fixa fora da seleção
-        elif d.tipo in ("Chamada", "Tag") and len(d.pontos) == 2:
-            (ax, ay), (bx, by) = d.pontos
+        elif (d.tipo == "Tag" and len(d.pontos) == 2) or (d.tipo == "Chamada" and len(d.pontos) >= 2):
+            (ax, ay), (bx, by) = d.pontos[0], d.pontos[-1]
+            dobras = [tuple(q) for q in d.pontos[1:-1]]      # DT.2c: chamada em L ou inclinada, como no original
             if math.dist((ax, ay), (bx, by)) > 1e-9:
                 if d.tipo == "Chamada":
                     # pedido de 05h00: texto de uma ou várias linhas com patamar horizontal no fim da chamada
-                    lado = 1.0 if bx >= ax else -1.0
-                    fim = (bx + lado * mm(CHAMADA_MM["patamar"]), by)
-                    ponto_texto = (fim[0] + lado * mm(CHAMADA_MM["folga"]), by)
-                    t_cham = texto_simples(d.texto, ponto_texto, d.altura_texto,
-                                           ancora="meio-esquerda" if lado > 0 else "meio-direita")
-                    if d.estilo == "ferro":            # tag do ferro (23/11/2026): a 2ª linha centrada na 1ª
-                        t_cham.centrar_linhas = True
+                    lado = 1.0 if bx >= (dobras[-1][0] if dobras else ax) else -1.0
+                    if getattr(d, "alinhamento", "") or getattr(d, "ligacao", ""):
+                        # DT.2c: alinhamento e ligação próprios (detalhes típicos): cada linha onde o DXF a põe
+                        from estructo.desenho.dxf_documento import geometria_da_chamada
+                        (_q, fim), linhas_ = geometria_da_chamada(d, mm(1.0))
+                        for texto_, ponto_, alinhar_ in linhas_:
+                            texto_simples(texto_, ponto_, d.altura_texto, ancora={
+                                "esquerda": "baixo-esquerda", "direita": "baixo-direita"}.get(alinhar_, "centro-baixo"))
+                    else:
+                        fim = (bx + lado * mm(CHAMADA_MM["patamar"]), by)
+                        ponto_texto = (fim[0] + lado * mm(CHAMADA_MM["folga"]), by)
+                        t_cham = texto_simples(d.texto, ponto_texto, d.altura_texto,
+                                               ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                        if d.estilo == "ferro":            # tag do ferro (23/11/2026): a 2ª linha centrada na 1ª
+                            t_cham.centrar_linhas = True
                     inicio_linha = (bx, by)
                     caminho.moveTo(*fim)
                     caminho.lineTo(bx, by)
@@ -611,9 +628,16 @@ class AnotacoesNucleo:
                     figura.setData(5, "forma_tag")
                     itens.append(figura)
                     inicio_linha = self._borda_da_forma(dentro, (bx, by), (ax, ay))
-                fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), inicio_linha, d.terminacao, cor)
-                caminho.moveTo(*inicio_linha)
-                caminho.lineTo(*fim_linha)
+                if d.tipo == "Chamada" and dobras:
+                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), dobras[0], d.terminacao, cor)
+                    caminho.moveTo(*inicio_linha)
+                    for q in reversed(dobras):
+                        caminho.lineTo(*q)
+                    caminho.lineTo(*fim_linha)
+                else:
+                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), inicio_linha, d.terminacao, cor)
+                    caminho.moveTo(*inicio_linha)
+                    caminho.lineTo(*fim_linha)
         raiz.setPath(caminho)
         self.cena.addItem(raiz)
         return dono, itens

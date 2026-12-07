@@ -672,28 +672,26 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         if not _retangular(b.contorno):
             avisos.append(f"{pav.nome}, bloco {b.nome}: contorno não retangular vai pela caixa envolvente "
                           f"{_cm(bx1 - bx0):g} × {_cm(by1 - by0):g} cm (D-1117)")
-        desloc = math.hypot(pil_c[0] - blo_c[0], pil_c[1] - blo_c[1])
         ests = b.estacas
         xs = {round(e.x, 3) for e in ests}
         ys = {round(e.y, 3) for e in ests}
         malha = len(ests) == len(xs) * len(ys) and {(round(e.x, 3), round(e.y, 3)) for e in ests} == {
             (x, y) for x in xs for y in ys}
-        # PB.8c (OBRA-1 B4, B12, B19, B30: o original guarda o bloco excêntrico com pilar fictício e o BASE fora do
-        # centro; a API não desloca a seção do nó, D-1253): o bloco retangular de malha vai inserido no centro dele, com
-        # fictício, e o pilar nasce nele no próprio ponto (o bloco fica onde está; o nó do TQS é outro; D-1254)
-        excentrico = desloc > TOL_CENTRO and malha and _retangular(b.contorno)
-        if excentrico:
-            avisos.append(f"{pav.nome}, bloco {b.nome}: centro a {_cm(desloc):g} cm do centro dos pilares; vai inserido "
-                          "no centro do bloco, com pilar fictício (a API do TQS não desloca o bloco do nó; D-1254)")
-        elif desloc > TOL_CENTRO:
-            avisos.append(f"{pav.nome}, bloco {b.nome}: contorno com o centro a {_cm(desloc):g} cm do centro dos "
-                          "pilares; o TQS centra a caixa do bloco no pilar (D-1117)")
-        # o TQS põe o pilar no centro do estaqueamento do formato dele: o que importa é o centro das estacas
-        cg = (sum(e.x for e in b.estacas) / len(b.estacas), sum(e.y for e in b.estacas) / len(b.estacas))
+        # o TQS põe o estaqueamento do formato dele centrado no ponto de inserção: o que importa é o centro das estacas
+        cg = (sum(e.x for e in ests) / len(ests), sum(e.y for e in ests) / len(ests))
         dist = math.hypot(pil_c[0] - cg[0], pil_c[1] - cg[1])
-        if dist > TOL_CENTRO and not excentrico:
-            avisos.append(f"{pav.nome}, bloco {b.nome}: centro dos pilares a {_cm(dist):g} cm do centro das estacas; "
-                          "o TQS põe o pilar no centro do estaqueamento (D-1117)")
+        # PB.8c (OBRA-1 B4, B12, B19, B30 retangulares e B18 triangular: o original guarda o bloco excêntrico com pilar
+        # fictício e o BASE fora do centro; a API não desloca a seção do nó, D-1253): o bloco vai inserido no centro das
+        # estacas, com fictício, e o pilar nasce nele no próprio ponto. Rodada EST-PB8C-OBRA-1: o TQS amarra o nó da
+        # fundação no pilar que nasce nela e o LDF sai igual ao original (BASE 23,126/36,735 no B4; D-1254)
+        excentrico = dist > TOL_CENTRO
+        if excentrico:
+            avisos.append(f"{pav.nome}, bloco {b.nome}: centro das estacas a {_cm(dist):g} cm do centro dos pilares; "
+                          "vai inserido no centro das estacas, com pilar fictício (D-1254)")
+        if malha and math.hypot(blo_c[0] - cg[0], blo_c[1] - cg[1]) > TOL_CENTRO:
+            avisos.append(f"{pav.nome}, bloco {b.nome}: contorno com o centro a "
+                          f"{_cm(math.hypot(blo_c[0] - cg[0], blo_c[1] - cg[1])):g} cm do centro das estacas; o TQS "
+                          "centra a caixa do bloco no estaqueamento (D-1117)")
         d = max(e.diametro for e in ests)
         tol = 1e-3
         # espaçamento entre eixos ao longo de cada direção local: a menor distância entre estacas da mesma fila
@@ -737,7 +735,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         if len(nomes) > 1:
             avisos.append(f"{pav.nome}, bloco {b.nome}: vários pilares vão com um pilar fictício na envoltória de "
                           f"{', '.join(nomes)}; confira no TQS (D-1116)")
-        insercao = blo_c if excentrico else pil_c
+        insercao = cg if excentrico else pil_c
         saida.append({"tipo": "bloco", "id": b.id, "nome": b.nome, "centro": _xy(_planta_de(insercao, b.origem, b.angulo)),
                       "angulo": round(math.degrees(b.angulo), 6), "pilares": nomes, "secao": list(secao),
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "dim": [_cm(bx1 - bx0), _cm(by1 - by0)],

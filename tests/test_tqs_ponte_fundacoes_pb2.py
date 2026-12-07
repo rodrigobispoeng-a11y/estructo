@@ -185,7 +185,12 @@ def test_bloco_de_tres_estacas_em_triangulo():
     assert b["centro"] == [pytest.approx(500.0), pytest.approx(0.0)]
     # estacas deslocadas 10 cm em relação ao pilar → aviso
     b1.estacas = [dataclasses.replace(est, y=est.y + 0.10) for est in b1.estacas]
-    assert any("bloco B1: centro dos pilares a 10 cm do centro das estacas" in a for a in ida.pacote(e)["avisos"])
+    d = ida.pacote(e)
+    assert any("bloco B1: centro das estacas a 10 cm do centro dos pilares; vai inserido no centro das estacas" in a
+               for a in d["avisos"])
+    # PB.8c (D-1254, B18 da OBRA-1): inserido no centro das estacas, (0; 0,10) local a 90° → (490; 0) cm, com fictício
+    b = d["plantas"][0]["fundacoes"][1]
+    assert b["centro"] == [pytest.approx(490.0), pytest.approx(0.0, abs=1e-9)] and b.get("ficticio") is True
 
 
 def test_bloco_de_uma_estaca_e_dados_que_ficam_so_no_estructo():
@@ -241,7 +246,7 @@ def test_contorno_do_bloco_fora_do_centro_do_pilar_e_avisado():
     b1.contorno = [(x, y + 0.10) for x, y in b1.contorno]
     b1.estacas = [dataclasses.replace(s, y=s.y + 0.10) for s in b1.estacas]
     d = ida.pacote(e)
-    assert any("bloco B1: centro a 10 cm do centro dos pilares; vai inserido no centro do bloco" in a
+    assert any("bloco B1: centro das estacas a 10 cm do centro dos pilares; vai inserido no centro das estacas" in a
                for a in d["avisos"])
     # PB.8c (D-1254, OBRA-1 B4/B12/B19/B30): bloco de malha excêntrico vai inserido no centro do bloco, com fictício.
     # Cálculo à mão: origem (5,0; 0,0) a 90°, centro local (0; 0,10) → planta (5,0 − 0,10; 0) = (490; 0) cm

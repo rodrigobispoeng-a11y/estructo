@@ -84,17 +84,25 @@ def _tokens(linha: str) -> list[str]:
 
 
 def diferencas(a: str, b: str) -> list[str]:
-    """Tokens que diferem entre duas linhas (números com tolerância TOL); vazio = iguais."""
+    """Tokens que diferem entre duas linhas, alinhados por `difflib` (um token a mais não desalinha o resto; números
+    iguais até TOL contam como iguais); vazio = iguais."""
+    import difflib
     ta, tb = _tokens(a), _tokens(b)
+
+    def chave(t):
+        n = _numero(t)
+        return f"#{round(n / TOL)}" if n is not None else t
+    sm = difflib.SequenceMatcher(a=[chave(t) for t in ta], b=[chave(t) for t in tb], autojunk=False)
     saida = []
-    for k in range(max(len(ta), len(tb))):
-        x, y = (ta[k] if k < len(ta) else "∅"), (tb[k] if k < len(tb) else "∅")
-        nx, ny = _numero(x), _numero(y)
-        if nx is not None and ny is not None:
-            if abs(nx - ny) > TOL:
-                saida.append(f"[{k}] {x} → {y}")
-        elif x != y:
-            saida.append(f"[{k}] {x} → {y}")
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == "equal":
+            continue
+        x, y = " ".join(ta[i1:i2]) or "∅", " ".join(tb[j1:j2]) or "∅"
+        if op == "replace" and i2 - i1 == j2 - j1 and all(
+                _numero(p) is not None and _numero(q) is not None and abs(_numero(p) - _numero(q)) <= TOL
+                for p, q in zip(ta[i1:i2], tb[j1:j2])):
+            continue                                  # arredondamento na borda da tolerância
+        saida.append(f"[{i1}] {x} → {y}")
     return saida
 
 
@@ -106,10 +114,9 @@ def _parear(fa: dict[str, Elemento], fb: dict[str, Elemento], nos_a, nos_b, pil_
         if alvo is None:
             alvo = next((x for x in sobra_b.values() if pos[k] and nos_b.get(x.no)
                          and math.dist(pos[k], nos_b[x.no]) <= TOL), None)
-        if alvo is None:
-            nascem_a = {nos_a.get(pil_a[n].no) for n in e.nascem}
-            alvo = next((x for x in sobra_b.values()
-                         if {nos_b.get(pil_b[n].no) for n in x.nascem} == nascem_a), None)
+        if alvo is None and e.nascem:
+            # pelos pilares que nascem nela (o nome do pilar não muda na ida; o título e o nó da fundação podem mudar)
+            alvo = next((x for x in sobra_b.values() if set(x.nascem) == set(e.nascem)), None)
         pares.append((e, alvo))
         if alvo is not None:
             sobra_b.pop(alvo.nome)

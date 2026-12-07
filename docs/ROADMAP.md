@@ -2513,6 +2513,9 @@ implementado no Estructo.
 - [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
   pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
   passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
+- [x] LP.8c Cabos das lajes protendidas no viewer G14V (com «armaduras»): cordoalhas com a capa, ponta da ativa em aço
+  nu, placas por instância do bloco do VigaCalc, ficha «Protensão» por feixe na laje, «Mostrar os cabos de protensão»
+  [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -2541,6 +2544,9 @@ implementado no Estructo.
 - [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
   pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
   passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
+- [x] LP.8c Cabos das lajes protendidas no viewer G14V (com «armaduras»): cordoalhas com a capa, ponta da ativa em aço
+  nu, placas por instância do bloco do VigaCalc, ficha «Protensão» por feixe na laje, «Mostrar os cabos de protensão»
+  [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 

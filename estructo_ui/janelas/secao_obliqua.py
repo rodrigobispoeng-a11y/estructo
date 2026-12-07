@@ -594,6 +594,13 @@ class JanelaSecaoObliqua(QDialog):
             return
         self._visibilidade()
         marcar_desatualizado(self.faixa_estado)
+        # 07/12/2026 (Eng. Rodrigo): o desenho da seção (contorno e barras dadas) acompanha os campos na hora; a
+        # superfície e a memória esperam o Calcular. `self.secao` continua a do último cálculo.
+        try:
+            d = self.dados()
+            self.desenho.definir(sa.montar_secao(d) if d is not None else None)
+        except ValueError:
+            self.desenho.definir(None)
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):

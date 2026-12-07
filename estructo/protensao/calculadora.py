@@ -110,6 +110,11 @@ class Cortante:
         return self.vsd <= (self.vrd2 if elemento == VIGA else self.vrd1) + 1e-6
 
 
+def secao(d: DadosProtendida) -> pc.SecaoProt:
+    """A seção bruta dos dados (a mesma do cálculo), para o croqui redesenhar a geometria antes do Calcular (07/12)."""
+    return _secao(d)
+
+
 @dataclass
 class ResultadoProtendida:
     dados: DadosProtendida

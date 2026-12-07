@@ -207,8 +207,14 @@ class JanelaCalculadoraViga(QDialog):
             self._entrada_mudou()
 
     def _entrada_mudou(self) -> None:
-        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado."""
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado.
+        07/12/2026: a seção do croqui acompanha os campos na hora (sem as barras, que esperam o Calcular)."""
         marcar_desatualizado(self.faixa_estado)
+        if hasattr(self, "croqui"):
+            d = self.dados()
+            self.croqui.aviso = "" if d is not None else "Corrija os campos marcados."
+            self.croqui.definir(d, None)
+            self.croqui.marcar_pendente("Armadura: clique em Calcular (F5)")
 
     def dados(self) -> calc.DadosSecao | None:
         """Os dados do formulário em m, kN e kN·m, ou None se algum campo está inválido."""
@@ -245,6 +251,7 @@ class JanelaCalculadoraViga(QDialog):
         self.saida.setHtml(self._html())
         if hasattr(self, "croqui"):
             self.croqui.aviso = self.erro or ""
+            self.croqui.pendente = ""
             self.croqui.definir(d, self.resultado)
         self._indicadores()
 

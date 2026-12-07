@@ -457,6 +457,19 @@ class JanelaCalculadoraPilar(QDialog):
             return
         self._visibilidade()
         marcar_desatualizado(self.faixa_estado)
+        self._desenhar_geometria()
+
+    def _desenhar_geometria(self) -> None:
+        """07/12/2026 (Eng. Rodrigo): a seção acompanha os campos de geometria na hora, sem calcular; as barras saem
+        do desenho até o Calcular (a seção de concreto é a mesma que o Calcular monta, `calc.lance_e_esforcos`)."""
+        d = self.dados()
+        secao = None
+        if d is not None:
+            try:
+                secao = calc.lance_e_esforcos(d)[0].secao
+            except ValueError:
+                secao = None
+        self.resumo.desenho.mostrar(secao, "Armadura: clique em Calcular (F5)" if secao is not None else "")
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
     def dados(self) -> calc.DadosPilar | None:

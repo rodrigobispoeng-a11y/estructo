@@ -21,6 +21,7 @@ from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
+from estructo_ui.janelas.croqui_calculadora import CroquiBloco
 from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
 from estructo_ui.ferramenta_isolada import (
     CabecalhoFerramenta, FaixaAviso, SecaoRecolhivel, aplicar_estilo, botao_principal)
@@ -98,6 +99,11 @@ class CalculadoraBloco(QWidget):
             sec.layout_conteudo.addLayout(f)
             col.addWidget(sec)
             self.secoes[titulo] = sec
+        # 07/12/2026 (Eng. Rodrigo): croqui da geometria vivo com os campos, sem calcular
+        self.croqui = CroquiBloco()
+        self.secao_croqui = SecaoRecolhivel("Geometria em corte e planta")     # figura, fora de `secoes` (entradas)
+        self.secao_croqui.layout_conteudo.addWidget(self.croqui)
+        col.insertWidget(1, self.secao_croqui)
         self.secoes["Capacidades das estacas"].definir_aberta(False)    # como na proposta: recolhidas
         sec = SecaoRecolhivel("Casos de carga", aberta=False)
         self.secoes[sec.titulo] = sec
@@ -173,9 +179,17 @@ class CalculadoraBloco(QWidget):
         self.n.currentIndexChanged.connect(self._entrada_mudou)
         self.arranjo.currentIndexChanged.connect(self._entrada_mudou)
         self.tabela.itemChanged.connect(self._entrada_mudou)
+        self._atualizar_croqui()
         self.calcular()
 
+    def _atualizar_croqui(self) -> None:
+        try:
+            self.croqui.definir(self._bloco_sem_solo())
+        except (ValueError, KeyError, TypeError, AttributeError):    # arranjo em troca ou campo fora: sem figura
+            self.croqui.definir(None)
+
     def _entrada_mudou(self, *_args) -> None:
+        self._atualizar_croqui()
         if self.visualizador is not None:
             self.visualizador.marcar_desatualizado()
 

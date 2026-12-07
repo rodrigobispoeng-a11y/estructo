@@ -69,6 +69,11 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
   no reservatório) e FR-LAJ-nn por laje (fora das plantas positiva/negativa, positivo numa direção só, negativo
   faltando numa continuidade; barra acima de 12 m sem elemento) e FR-CON-nn (detalhe sem elemento na fôrma, elemento
   sem detalhe, relação de ferros divergente, carimbo incompleto). Só aviso; a tabela completa, com OK e NÃO VERIFICÁVEL, sai no anexo do memorial (05/12/2026).
+- Também do modelo: os cabos das lajes protendidas contra a passiva gravada do pavimento
+  (`estructo.lajes.colisao_passiva.avisos_de_colisao`, origem `av.LAJES_PROTENDIDAS`, LP.8b, D-1270): um erro LP-COL-01
+  por cabo × posição passiva que se chocam (positivo, negativo, barra sobre o pilar ou punção), na laje e no ponto do
+  pior choque, com a correção proposta (abaixar, levantar, passar do outro lado ou desviar em planta). Só nos
+  pavimentos com cabos gerados e plantas de armação gravadas (07/12/2026).
 - As frentes de cálculo entram com `resultados[origem]`, cada uma no seu formato:
 
 | Origem | Função | `resultados[origem]` |

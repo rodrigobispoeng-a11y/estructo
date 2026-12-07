@@ -2510,6 +2510,9 @@ implementado no Estructo.
 - [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
   capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
   IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
+- [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
+  pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
+  passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -2535,6 +2538,9 @@ implementado no Estructo.
 - [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
   capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
   IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
+- [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
+  pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
+  passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -2859,9 +2865,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     girado, TOR/FLE, DFT, COMPAT, treliçada não retangular, carga em pilar que nasce em viga) (07/12/2026, PR #1060,
     D-1250..D-1253, D-1176, D-1117): EST-PB8B-OBRA-3F, MODELO7, OBRA-1Q e OBRA-2E CONFEREM, lote até o fim nas quatro;
     P103 no eixo do P2 só no TQS (D-1253, decidida); B18 a 270° com fictício; TOR/FLE/DFT/COMPAT iguais ao original
-  - [ ] PB.8c Fundações iguais ao original no LDF: ANG do bloco retangular (o TQS grava a seção nos eixos do bloco),
-    fictício e posição do pilar da fundação (B4, B12, B19, B30, P8020), EMCONTSOL, SY do triângulo (86,60 × 100,17),
-    contorno do B18 a 270° deslocado 3,71 cm; fica no Estructo: carga em pilar que nasce em viga, lasca/vértice do TQS
+  - [x] PB.8c Fundações iguais ao original no LDF (07/12/2026, D-1254; `tools/tqs_ponte/linhas_ldf.py`): ANG do bloco
+    pelo LDF, pilar fictício (B × H do pilar, o lido volta como estava), EMCONTSOL (columnExposure do pilar-fundação), SY do
+    triângulo, bloco excêntrico inserido no centro das estacas com fictício (B4, B12, B19, B30, B18), título próprio do
+    pilar (PB1, BC1…). Rodadas EST-PB8C2: modelo e OBRA-1/2/3 CONFEREM, lote até o fim; linhas de fundação iguais ao
+    original (só o nó de amarração do bloco de 4 pilares e a numeração 89xx diferem, sem mudar a posição)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

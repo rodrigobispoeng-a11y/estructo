@@ -135,3 +135,21 @@ def test_bloco_triangular_usa_o_espacamento_que_fecha_com_a_disf():
     lados = sorted(math.dist((p.x, p.y), (q.x, q.y)) for i, p in enumerate(ests) for q in ests[i + 1:])
     assert lados == pytest.approx([0.75, 0.75, 0.75])
     assert b4.folga_borda + 0.125 == pytest.approx(0.30, abs=1e-3)
+
+
+@pytest.mark.parametrize("ang", [90.0, 180.0, 270.0, 360.0])
+def test_bloco_simetrico_guarda_o_ang_do_ldf(ang):
+    """PB.8c (LDF da ida × original): o bloco retangular de 2 estacas a ANG 180/270/360 tem a mesma geometria a 0/90°,
+    mas o TQS grava o ANG e a seção do pilar nos eixos do bloco. A importação guarda o ângulo do LDF quando o arranjo
+    cabe nele com a mesma folga (17,5 cm, oráculo do B1 acima), para a ida devolver o mesmo ANG. Estacas a ±37,5 cm ao
+    longo do x local e contorno ±67,5 × ±30 no sistema local, em qualquer dos quatro ângulos."""
+    texto = BASE.replace("P9001 R 135.000/60.000 BASE", f"P9001 R 135.000/60.000 ANG {ang:.3f} BASE")
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(texto, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
+    e, _ = edificio_de_ldf("T", plantas, 25.0)
+    b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
+    assert math.degrees(b1.angulo) == pytest.approx(ang)
+    assert sorted((round(s.x, 4), round(s.y, 4)) for s in b1.estacas) == [(-0.375, 0.0), (0.375, 0.0)]
+    assert sorted((round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in b1.contorno) == [
+        (-0.675, -0.3), (-0.675, 0.3), (0.675, -0.3), (0.675, 0.3)]
+    assert b1.folga_borda == pytest.approx(0.175)

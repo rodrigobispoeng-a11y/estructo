@@ -2876,16 +2876,12 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
                                         pavimento=pav.id).valor)
             negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
             positivas = [d for d in do_pav if d not in negativas]
-            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela)
+            # o detalhe de parede sobre laje (027/028) embaixo da coluna de quadros de cada folha
+            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela,
+                                                    tipicos=td.documentos_parede_sobre_laje(pav))
             tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
             for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
                 td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
-            # o detalhe de parede sobre laje embaixo da fabricação (027) e embaixo da tela (028): a montagem em linhas
-            # da folha não põe nada abaixo da planta, que ocupa a altura toda
-            tipicos = td.documentos_parede_sobre_laje(pav)
-            if tipicos:
-                td.empilhar(pos_t[-1], tipicos[0], escala)
-                td.empilhar(neg_t[-1], tipicos[1], escala)
             do_pav = pos_t + negativas + neg_t
             for k, d in enumerate(pos_t):
                 td.marcar_folha(d, td.POSITIVA, k)

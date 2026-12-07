@@ -28,6 +28,7 @@ Coordenadas: as do modelo (m), em 1:E; os quadros e tabelas em mm de papel × E/
 """
 from __future__ import annotations
 
+import copy
 import math
 from collections import Counter
 
@@ -398,8 +399,11 @@ def _celula_fabricacao(objetos, x0, y0, laje, tipo, mm) -> None:
     _cota_fabricacao(objetos, lambda x: X(x + FAB_ROTULO), Y, y_cota, tipo, mm)
 
 
-def documento_fabricacao(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """«Projeto de fabricação de vigotas treliçadas — Sem escala»: uma célula por tipo, 3 por linha."""
+def documento_fabricacao(pavimento, processadas: list, escala: int = ld.E,
+                         pares: int = FAB_PARES) -> dd.DocumentoDesenho:
+    """«Projeto de fabricação de vigotas treliçadas — Sem escala»: uma célula por tipo, `pares` por linha (3 na
+    prancha 015; 2 na folha 027 da entrega real, EO.4)."""
+    FAB_PARES = pares                               # noqa: N806
     mm = escala / 1000.0
     objetos: list = []
     tipos = [(lp.nome, t) for lp in processadas for t in lp.trelicada.tipos]
@@ -794,14 +798,22 @@ def marcar_folha(doc, folha: str, ordem: int) -> None:
 
 
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,
-                          docs_existentes=()) -> tuple[list, list]:
+                          docs_existentes=(), tipicos=()) -> tuple[list, list]:
     """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
     (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
     vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
-    # a fabricação com a tabela de vigotas embaixo e o aço das vigotas com os blocos embaixo, numa coluna cada, como
-    # na 027/028 (e para caberem ao lado da planta na montagem em linhas da folha)
-    fab = documento_fabricacao(pavimento, processadas, escala)
-    empilhar(fab, documento_tabela_vigotas(pavimento, processadas, escala), escala)
+    # a fabricação com a tabela de vigotas e o detalhe de parede sobre laje embaixo, e o aço das vigotas com os blocos
+    # embaixo, numa coluna cada, como na 027/028 (e para caberem ao lado da planta na montagem em linhas da folha). A
+    # fabricação em 2 pares por linha, como na 027 (coluna estreita, ao lado das notas do carimbo); se a coluna passar
+    # da altura útil, 3 pares; se ainda passar, o detalhe fica só na negativa
+    tipicos = list(tipicos or ())
+    for pares, com_tipico in ((2, True), (3, True), (2, False), (3, False)):
+        fab = documento_fabricacao(pavimento, processadas, escala, pares)
+        empilhar(fab, documento_tabela_vigotas(pavimento, processadas, escala), escala)
+        if com_tipico and tipicos:
+            empilhar(fab, copy.deepcopy(tipicos[0]), escala)
+        if _altura_mm(fab, escala) <= ALTURA_MAXIMA_COLUNA_MM:
+            break
     pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
                               nome_positiva(pavimento, docs_existentes)), fab]
     aco = documento_aco_vigotas(pavimento, processadas, escala)
@@ -810,7 +822,18 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     neg = [aco]
     if tela in TELAS:
         neg.append(documento_tela(pavimento, processadas, tela, escala))
+    if len(tipicos) > 1:
+        empilhar(neg[-1], tipicos[1], escala)
     return pos, neg
+
+
+ALTURA_MAXIMA_COLUNA_MM = 540.0      # a altura útil da A1 (574 mm de moldura) menos os afastamentos
+
+
+def _altura_mm(doc, escala: int) -> float:
+    from estructo.desenho import folha as fl
+    c = fl.caixa_ocupada(doc)
+    return 0.0 if c is None else (c[3] - c[1]) * 1000.0 / escala
 
 
 # EO.4 (folhas 027 e 028 da entrega real): o detalhe típico «Detalhe de parede sobre laje» (vigotas justapostas sob

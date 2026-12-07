@@ -194,3 +194,16 @@ def test_detalhe_de_parede_sobre_laje_nas_duas_folhas(tmp_path):
     assert len(docs) == 5
     assert docs[1].aplicacao["quadros"][-1] == "Tipo - Detalhe de parede sobre laje (positiva)"     # sob a fabricação
     assert docs[4].aplicacao["quadros"] == ["Tipo - Detalhe de parede sobre laje (negativa)"]       # sob a tela
+
+
+def test_fabricacao_em_dois_pares_como_a_027():
+    """027: o projeto de fabricação em 2 pares de colunas (26 + 74 mm cada) por linha, numa coluna estreita que cabe
+    entre a planta e as notas do carimbo; a prancha 015 tinha 3."""
+    from estructo.desenho import documento as dd
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _trelicada_e_macica()
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    trel = [lp for lp in res.lajes.values() if lp.trelicada is not None]
+    for pares, largura in ((2, 200.0), (3, 300.0)):
+        c = dd.caixa(td.documento_fabricacao(tipo, trel, 50, pares))
+        assert (c[2] - c[0]) * 1000 / 50 == pytest.approx(largura, abs=0.01)

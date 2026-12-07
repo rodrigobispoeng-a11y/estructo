@@ -40,6 +40,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
+from estructo_ui.exportar_calculadora import Exportador
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS_L = (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
@@ -274,6 +275,9 @@ class JanelaSecaoObliqua(QDialog):
         cabecalho = CabecalhoFerramenta("Seção à flexão composta oblíqua")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Seção à flexão composta oblíqua",
+                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
@@ -571,6 +575,12 @@ class JanelaSecaoObliqua(QDialog):
             gama_s=self.gama_s.valor(), esp_x=self.esp_x.valor(), esp_y=self.esp_y.valor(),
             espacamento_mm=float(self.espacamento.value()))
 
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6b: a seção com as barras dadas e o estribo indicativo (`calculadoras_detalhe.documento_secao_obliqua`)."""
+        from estructo.aplicacoes import calculadoras_detalhe as cdet
+        d = self.dados()
+        return [cdet.documento_secao_obliqua(self.secao, d)] if self.secao is not None and d is not None else []
+
     def solicitacao(self) -> tuple[float, float, float] | None:
         """(N, Mx, My) no sistema do núcleo de seção (Mx = ∫σ·y dA, +Mx comprime o lado +y). A tela usa a convenção
         do contrato dos pilares (Mx > 0 comprime o lado −y), como a calculadora de pilar: o Mx troca de sinal."""
@@ -594,6 +604,13 @@ class JanelaSecaoObliqua(QDialog):
             return
         self._visibilidade()
         marcar_desatualizado(self.faixa_estado)
+        # 07/12/2026 (Eng. Rodrigo): o desenho da seção (contorno e barras dadas) acompanha os campos na hora; a
+        # superfície e a memória esperam o Calcular. `self.secao` continua a do último cálculo.
+        try:
+            d = self.dados()
+            self.desenho.definir(sa.montar_secao(d) if d is not None else None)
+        except ValueError:
+            self.desenho.definir(None)
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):

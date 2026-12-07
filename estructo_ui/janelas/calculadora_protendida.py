@@ -25,6 +25,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
     aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
+from estructo_ui.exportar_calculadora import Exportador
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 NOMES_COMBO = {"ato": "Ato", "qp": "Quase perm.", "freq": "Frequente", "rara": "Rara"}
@@ -52,9 +53,17 @@ class DiagramaTensoes(QWidget):
         self.setObjectName("diagramaTensoesProtendida")
         self.setMinimumHeight(250)
         self.resultado: calc.ResultadoProtendida | None = None
+        self.geometria = None          # 07/12: (SecaoProt, y_cabo em m) dos campos, sem cálculo
 
     def definir(self, r: calc.ResultadoProtendida | None) -> None:
         self.resultado = r
+        self.geometria = None
+        self.update()
+
+    def definir_geometria(self, sp, y_cabo: float | None) -> None:
+        """07/12/2026 (Eng. Rodrigo): seção e cabo acompanham os campos na hora; as tensões esperam o Calcular."""
+        self.resultado = None
+        self.geometria = (sp, y_cabo) if sp is not None else None
         self.update()
 
     def paintEvent(self, _ev) -> None:  # noqa: N802
@@ -62,10 +71,12 @@ class DiagramaTensoes(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(CORES.fundo_vista))
         r = self.resultado
-        if r is None:
+        if r is None and self.geometria is None:
+            p.end()
             return
         texto = QColor(CORES.texto)
-        sec = r.sp.sec
+        sec = r.sp.sec if r is not None else self.geometria[0].sec
+        y_cabo_m = r.dados.y_cabo if r is not None else self.geometria[1]
         m_top, m_bot = 46.0, 34.0
         alt = max(self.height() - m_top - m_bot, 40.0)
         # seção na própria escala (cabe em 22 % da largura e na altura); os diagramas usam a altura toda, para a laje
@@ -89,16 +100,27 @@ class DiagramaTensoes(QWidget):
         y_cg = y0 + sec.y_cg * esc
         p.setPen(QPen(QColor(CORES.texto_secundario), 1, Qt.PenStyle.DashDotLine))
         p.drawLine(QPointF(cx - bf / 2 - 6, y_cg), QPointF(cx + bf / 2 + 6, y_cg))
-        y_cabo = y0 + hs - r.dados.y_cabo * 100 * esc
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(QColor(CORES.vermelho)))
-        p.drawEllipse(QPointF(cx, y_cabo), 4.5, 4.5)
         f = QFont(self.font())
         f.setPointSizeF(max(f.pointSizeF() - 1, 7))
         p.setFont(f)
+        if y_cabo_m is not None and 0 <= y_cabo_m * 100 <= sec.h:
+            y_cabo = y0 + hs - y_cabo_m * 100 * esc
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(QColor(CORES.vermelho)))
+            p.drawEllipse(QPointF(cx, y_cabo), 4.5, 4.5)
+            if r is not None:
+                p.setPen(texto)
+                p.drawText(QPointF(cx + bw / 2 + 6, y_cabo + 4), f"e = {_n(r.e, 1)} cm")
         p.setPen(texto)
-        p.drawText(QPointF(cx + bw / 2 + 6, y_cabo + 4), f"e = {_n(r.e, 1)} cm")
         p.drawText(QRectF(4, 4, cx * 2 + 40, 18), Qt.AlignmentFlag.AlignLeft, "Seção")
+        if r is None:                         # só a geometria: as tensões esperam o Calcular
+            x_ini = cx + max(bf, bw) / 2 + 40
+            p.setPen(QColor(CORES.ambar))
+            p.drawText(QRectF(x_ini, 0, self.width() - x_ini - 10, self.height()),
+                       Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       "Tensões: clique em Calcular (F5)")
+            p.end()
+            return
         # diagramas: um por combinação
         x_ini = cx + max(bf, bw) / 2 + 70
         y0, hs = m_top, alt
@@ -276,6 +298,9 @@ class JanelaCalculadoraProtendida(QDialog):
         cabecalho = CabecalhoFerramenta(titulo.replace("Calculadora de ", "Calculadora de ").strip())
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora protendida",
+                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
@@ -307,8 +332,16 @@ class JanelaCalculadoraProtendida(QDialog):
             self._entrada_mudou()
 
     def _entrada_mudou(self) -> None:
-        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado."""
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado.
+        07/12/2026: a seção e o cabo do diagrama acompanham os campos na hora (as tensões esperam o Calcular)."""
         marcar_desatualizado(self.faixa_estado)
+        if hasattr(self, "diagrama"):
+            d = self.dados()
+            try:
+                sp = calc.secao(d) if d is not None else None
+            except (calc.ErroCalculadora, fx.ErroEntrada, ValueError):
+                sp = None
+            self.diagrama.definir_geometria(sp, d.y_cabo if d is not None else None)
 
     def _campos(self) -> list[CampoNumerico]:
         cs = [self.h, self.fckj, self.y_cabo, self.perda_i, self.perda_d, self.mg1, self.mg2, self.mq, self.m_hip,
@@ -334,6 +367,11 @@ class JanelaCalculadoraProtendida(QDialog):
             vg=self.vg.valor(), vq=self.vq.valor(), alfa_cabo=self.alfa.valor(),
             esbelta=bool(self.esbeltez.currentData()), nivel=int(self.nivel.currentData()), psi1=self.psi1.valor(),
             psi2=self.psi2.valor(), dl=self.dl.valor())
+
+    def documentos_do_detalhe(self):
+        """P.12d6b: a seção com a ativa e a passiva do último Calcular (`calculadoras_detalhe.documento_protendida`)."""
+        from estructo.aplicacoes import calculadoras_detalhe as cd
+        return [cd.documento_protendida(self.resultado)] if self.resultado is not None else []
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):

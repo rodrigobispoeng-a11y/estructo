@@ -36,6 +36,14 @@ class DetalhesTipicosMixin:
         from estructo.desenho import detalhes_tipicos as dt
         pasta = self.preferencias.pasta_bibliotecas or self.preferencias.pasta_recuperacao_efetiva()
         caminho = Path(pasta) / ("detalhes-tipicos" + dt.EXTENSAO)
+        padrao = dt.caminho_da_padrao()
+        if not caminho.exists() and padrao is not None:   # DT.1: sem biblioteca do usuário, a padrão do escritório
+            import shutil
+            try:
+                caminho.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(padrao, caminho)
+            except OSError:
+                pass                                      # pasta sem escrita: a janela abre a biblioteca vazia
         dt.definir_biblioteca_do_escritorio(caminho)      # P.6h3b: os detalhes típicos paramétricos do detalhamento
         return caminho
 

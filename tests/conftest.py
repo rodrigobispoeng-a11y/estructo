@@ -8,6 +8,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # D-560: nos testes, os processos de trabalho do global ficam na prioridade normal (abaixo do normal eles perdem para
 # os outros testes em paralelo e a suíte para; ver `estructo.processos_trabalho.VARIAVEL_PRIORIDADE_NORMAL`).
 os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
+# 07/12/2026: o template particular do escritório (carimbo com logotipo, notas de fôrmas) fica fora do repositório; os
+# testes rodam sem ele, como o CI, mesmo na cópia local que o tem (os que precisam usam um template sintético)
+os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
+os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
+os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings

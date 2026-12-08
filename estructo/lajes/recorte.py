@@ -174,7 +174,7 @@ def retangulo_da_vigota(subs, direcao: str, c: float):
     return None
 
 
-def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0) -> dict:
+def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0, intereixo: float = 0.0) -> dict:
     """{c arredondada: [(início, fim, apoio_e, apoio_d)]} de cada vigota pelo retângulo em que ela está: vão livre de
     face a face das vigas dele e o apoio (cm, `trelicada.apoio_na_viga`) em cada uma. Vigota fora da laje (entre retângulos ou fora) não entra."""
     la, lb = ("x0", "x1") if direcao == "x" else ("y0", "y1")
@@ -183,8 +183,12 @@ def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0) -> dict:
         p = retangulo_da_vigota(subs, direcao, c)
         if p is not None:
             f0, f1 = p.faces(direcao)
-            saida[round(c, 4)] = [(round(f0, 4), round(f1, 4), tl.apoio_na_viga(p.apoios[la].b, apoio),
-                                   tl.apoio_na_viga(p.apoios[lb].b, apoio))]
+            # D-1393: a vigota sozinha na faixa mais estreita que o intereixo (o degrau do contorno) o TQS mede de eixo a
+            # eixo das vigas (OBRA-3 L304, faixa de 32,5 cm: VT304A de 178 cm = 7 + 164 + 7)
+            t0, t1 = (p.y0, p.y1) if direcao == "x" else (p.x0, p.x1)
+            ap = 0.0 if intereixo > 0 and t1 - t0 < intereixo - 1e-6 else apoio
+            saida[round(c, 4)] = [(round(f0, 4), round(f1, 4), tl.apoio_na_viga(p.apoios[la].b, ap),
+                                   tl.apoio_na_viga(p.apoios[lb].b, ap))]
     return saida
 
 

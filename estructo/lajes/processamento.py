@@ -398,7 +398,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         if subs is not None:
             # TR.2 (D-1392): cada vigota com o vão do retângulo dela; as de fora da laje saem
             coords = posicoes or sorted({f.coord for f in lp.momentos.faixas.get(dv, [])})
-            do_contorno = rc.trechos_do_contorno(subs, dv, coords, apoio)
+            intereixo = tl.secao_da_vigota(lida.nervura, lp.painel, dv, continuas).intereixo
+            do_contorno = rc.trechos_do_contorno(subs, dv, coords, apoio, intereixo)
             trechos = rc.cruzar_trechos(do_contorno, trechos or {})
             dentro = [c for c in coords if round(c, 4) in trechos and trechos[round(c, 4)]]
             if not dentro:

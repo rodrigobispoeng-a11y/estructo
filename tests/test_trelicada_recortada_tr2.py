@@ -133,3 +133,17 @@ def test_vao_livre_meio_centimetro_para_cima():
     from estructo.lajes import trelicada as tl
     assert tl._cm_acima_do_meio(6.9555 - 0.095 - (2.5105 + 0.095)) == 426
     assert tl._cm_acima_do_meio(6.51) == 651
+
+
+def test_vigota_da_faixa_estreita_do_degrau_de_eixo_a_eixo():
+    # D-1393: OBRA-3 L304, faixa do degrau de 32,5 cm (menor que o intereixo): o TQS mede a vigota de eixo a eixo
+    # (VT304A 178 = 7 + 164 + 7 nas vigas de 14 cm); nas faixas largas o apoio é de 10 cm
+    proj, ed, tipo, laje = _l_trelicada()
+    pts = rc.contorno_ortogonal(laje.contorno)
+    subs = [rc.painel_do_retangulo(tipo, laje, r, "x", lambda v: 0.03, 2.0, exige=("x0", "x1"))
+            for r in rc.retangulos(pts, "x")]
+    tr = rc.trechos_do_contorno(subs, "x", [1.5, 3.5], 0.10, 0.42)
+    assert tr[1.5] == [(0.1, 5.9, 10, 10)]
+    assert tr[3.5] == [(0.1, 3.9, 10, 10)]                # faixa de 1 m: larga, 10 cm
+    tr = rc.trechos_do_contorno(subs, "x", [3.5], 0.10, 1.20)
+    assert tr[3.5] == [(0.1, 3.9, 10, 10)]                # b/2 das vigas de 20 = 10 também (eixo a eixo)

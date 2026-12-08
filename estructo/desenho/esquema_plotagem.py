@@ -81,7 +81,8 @@ PARTES: dict[str, dict[str, str]] = {
     "Nota": {"caixa": "hachura", "texto": "texto"},
     "Nível": {"simbolo": "linha", "texto": "texto"},
     "Inclinação": {"seta": "linha", "texto": "texto"},
-    "Título": {"texto": "texto", "linha": "linha"},
+    "Título": {"texto": "texto", "linha": "linha",
+               "quadro": "linha"},                    # EO.3: quadro tracejado do pavimento encartado na folha vizinha
     "Nuvem": {"linha": "linha", "texto": "texto"},
     "Chamada": {"linha": "linha", "texto": "texto"},
     "Tag": {"forma": "linha", "texto": "texto"},

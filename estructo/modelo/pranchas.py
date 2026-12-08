@@ -228,6 +228,15 @@ class CriteriosPranchas:
     # EstiloPerspectiva` em dicionário: Esquemático ou Realista, cores por grupo, sol, sombras, oclusão, textura,
     # resolução); vazio = o Esquemático da prancha 001 do escritório
     estilo_perspectiva: dict = field(default_factory=dict)
+    # EO.3 (Eng. Rodrigo, 07/12/2026, «pacote completo» da planta de fôrmas, padrão de toda obra): o título de três
+    # linhas no canto superior esquerdo da planta, as cotas internas automáticas (G.17) também na planta importada e os
+    # detalhes típicos da biblioteca padrão na folha de fôrmas; a escolha dos típicos fica lembrada por pavimento
+    # (id do pavimento → nomes dos detalhes; sem entrada, os sugeridos pelo que o pavimento tem)
+    titulo_planta_formas: bool = True
+    cotas_internas_formas: bool = True
+    tipicos_formas: bool = True
+    ambientes_formas: bool = True           # EO.3 (D-1322): nome e área dos ambientes da arquitetura ao fundo
+    tipicos_por_pavimento: dict = field(default_factory=dict)
 
 
 def _numero(v) -> bool:
@@ -278,6 +287,10 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
                                            "{planos}, {elemento}, {pavimento}, {revisao}, {disciplina}, {total} e "
                                            "{formato})."))
     erros += _erros_nomenclatura(c)
+    if not (isinstance(c.tipicos_por_pavimento, dict) and all(
+            isinstance(k, str) and isinstance(v, list) and all(isinstance(n, str) for n in v)
+            for k, v in c.tipicos_por_pavimento.items())):
+        erros.append(("tipicos_por_pavimento", "os detalhes típicos por pavimento são listas de nomes."))
     if not isinstance(c.estilo_perspectiva, dict):
         erros.append(("estilo_perspectiva", "o estilo das perspectivas é uma tabela."))
     elif c.estilo_perspectiva:

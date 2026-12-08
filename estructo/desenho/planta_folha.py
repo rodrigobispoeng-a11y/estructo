@@ -26,6 +26,7 @@ CAMADAS_TABELA = ("NOTA-CAIXA", "NOTA-TEXTO")     # as camadas da tabela na plan
 TIPO_NOTAS = "notas_formas"              # 07/12/2026: as notas do template particular do escritório
 TIPO_SIMBOLOGIA = "simbologia_formas"    # 07/12/2026: a simbologia do template, sob a tabela de consumo
 TIPO_CORTE_EDIFICIO = "corte_edificio"   # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
+TIPO_LOCACAO_GERAL = "locacao_geral"     # EO.3 (07/12/2026): a locação geral dos eixos em relação ao terreno (002)
 APLICACAO = "desenho_da_tela"           # aplicacao["tipo"] dos dois
 NIVEL_CAIXA = 1
 NOME_NIVEL_CAIXA = "Caixa do desenho (não sai)"
@@ -215,7 +216,8 @@ def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
 
 def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
     """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
-    if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA, TIPO_CORTE_EDIFICIO):
+    if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA, TIPO_CORTE_EDIFICIO,
+                    TIPO_LOCACAO_GERAL):
         raise ValueError(f"tipo {tipo!r}")
     caixa = _caixa_objeto(_caixa_mm(dxf))
     doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,

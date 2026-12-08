@@ -36,6 +36,11 @@ class MomentosLaje:
     # L.7c6 (D-1142): direção → (pico de antes, [(furo, lado, fx.Faixa)]) quando o pico junto do furo sai da camada
     # (`lajes.furos.tirar_pico_do_furo`) e vai para o reforço
     pico_do_furo: dict = field(default_factory=dict)
+    # D-1390 (08/12/2026): o negativo na FACE do apoio (do eixo + b/2 até uma malha além), lado → m e lado → [Faixa]
+    # por alinhamento. A treliçada dimensiona o negativo da capa e confere a nervura comprimida com ele, como o TQS
+    # (OBRA-3 L103: na face 4,55 kN·m por vigota → φ6,3 c/15, o da entrega; no eixo 6,46 → φ8)
+    negativo_face: dict = field(default_factory=dict)
+    faixas_face: dict = field(default_factory=dict)
 
 
 def _direcao(b) -> str | None:
@@ -95,12 +100,20 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                         ap = painel.apoios[lado]
                         eixo = {"x0": painel.x0, "x1": painel.x1, "y0": painel.y0, "y1": painel.y1}[lado]
                         coord = p[0] if d == "x" else p[1]
-                        if abs(coord - eixo) <= ap.b / 2 + malha + 1e-6:
+                        dist_eixo = abs(coord - eixo)
+                        if ap.b / 2 - 1e-6 <= dist_eixo <= ap.b / 2 + malha + 1e-6:      # na face (D-1390)
+                            _pico(picos, ("face", lado), d, transversal, largura, -m, c.nome, b.id, p, mb)
+                            if -m > res.negativo_face.get(lado, 0.0):
+                                res.negativo_face[lado] = -m
+                        if dist_eixo <= ap.b / 2 + malha + 1e-6:
                             _pico(picos, lado, d, transversal, largura, -m, c.nome, b.id, p, mb)
                             if -m > res.negativo[lado]:
                                 res.negativo[lado] = -m
                                 res.origem[lado] = c.nome
-    for (chave, _t), f in sorted(picos.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+    for (chave, _t), f in sorted(picos.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        if isinstance(chave, tuple):              # ("face", lado): D-1390
+            res.faixas_face.setdefault(chave[1], []).append(f)
+            continue
         res.faixas.setdefault(chave, []).append(f)
     for d in ("x", "y"):
         res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)

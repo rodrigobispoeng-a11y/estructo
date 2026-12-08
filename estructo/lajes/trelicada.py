@@ -342,10 +342,16 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         return g.md_zona_max if id(f) in zona else g.md_demais
 
     coords = list(posicoes) if posicoes else [f.coord for f in faixas]
+    linha = {c: min(faixas, key=lambda x: abs(x.coord - c)) for c in coords}    # a linha da grelha mais próxima (D-447)
+    larguras = larguras_das_vigotas(coords, sec.intereixo)
     for c in sorted(coords):
-        f = min(faixas, key=lambda x: abs(x.coord - c))         # a linha da grelha mais próxima (D-447)
-        md = m_da_faixa(f) * sec.intereixo
-        v = vs.get(round(f.coord, 4), 0.0) * sec.intereixo
+        f = linha[c]
+        # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas
+        # (vizinhas mais perto que o intereixo, ≈ 9 cm). Com m·intereixo nas justapostas o esforço saía 5,6 vezes maior
+        # e dava V > VRd1 e negativo «não cabe na nervura» falsos (LEILA L203, OBRA-3 L101/L103/L110)
+        w = larguras[c]
+        md = m_da_faixa(f) * w
+        v = vs.get(round(f.coord, 4), 0.0) * w
         for trecho in (trechos or {}).get(round(c, 4), [None]):
             vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao)
             vig.linha_grelha = f.coord
@@ -359,10 +365,33 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         for lado in painel.lados_da_direcao(direcao):
             if painel.apoios[lado].vizinha_id:
                 continue
-            res.negativos.append(negativo(painel, lado, direcao, mom.negativo.get(lado, 0.0), sec, par, borda=True))
+            m_face, faixas_face = negativo_na_face(mom, lado)
+            res.negativos.append(negativo(painel, lado, direcao, m_face, sec, par, borda=True, faixas=faixas_face))
     for c in res.negativos:
         res.avisos += [f"{c.papel} {c.lado}: {a}" for a in c.avisos]
     return res
+
+
+def larguras_das_vigotas(coords, intereixo: float) -> dict:
+    """D-1391: {c: largura (m) que a vigota em c leva}: metade da distância a cada vizinha (sem vizinha de um lado, metade
+    do intereixo), no máximo o intereixo. Nas vigotas correntes dá o intereixo (como antes); nas justapostas, a largura
+    da barra da grelha delas (OBRA-3 L103: 0,0875 e 0,288 m)."""
+    cs = sorted(set(coords))
+    saida = {}
+    for i, c in enumerate(cs):
+        esq = c - cs[i - 1] if i > 0 else intereixo
+        dir_ = cs[i + 1] - c if i + 1 < len(cs) else intereixo
+        saida[c] = min(intereixo, (esq + dir_) / 2)
+    return saida
+
+
+def negativo_na_face(mom, lado: str) -> tuple[float, list]:
+    """D-1390: (m por metro na face do apoio do `lado`, [(m, b)] por linha da grelha) do negativo da treliçada; sem os
+    valores da face (momentos antigos), o pico da região do eixo, por metro, com o intereixo."""
+    faixas = getattr(mom, "faixas_face", {}).get(lado)
+    if faixas is None:
+        return mom.negativo.get(lado, 0.0), None
+    return mom.negativo_face.get(lado, 0.0), [(f.m, f.largura) for f in faixas if f.m > 0]
 
 
 def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) -> list:
@@ -493,8 +522,10 @@ def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras) -> tu
 
 
 def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,
-             borda: bool = True, papel: str = dm.NEGATIVA_BORDA) -> dm.Camada:
-    """Negativo na capa sobre a viga do `lado`, por metro (D-448)."""
+             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None) -> dm.Camada:
+    """Negativo na capa sobre a viga do `lado`, por metro (D-448). `faixas` (D-1390/D-1391): [(m, b)] por linha da
+    grelha na face do apoio; cada nervura confere com o momento da barra dela, Md = m·b (b ≤ intereixo), e a capa leva
+    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo."""
     h, c = sec.h, par.cobrimento
     rho = rho_min_tabela(par.fck)
     ac = sec.area_por_metro * 1e4                    # cm² por metro
@@ -504,16 +535,20 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)
     phi = min(par.bitolas)
+    linhas = [(float(mi), min(float(bi), sec.intereixo)) for mi, bi in faixas if bi > 0] if faixas else \
+        [(m, sec.intereixo)]
     for _ in range(2):
         d = h - c - phi / 2000
-        md_v = m * sec.intereixo
         as_calc = 0.0
-        if md_v > 1e-9:
+        for mi, bi in linhas:
+            md_v = mi * bi
+            if md_v <= 1e-9:
+                continue
             r = fx.dimensionar_md(sec.bw_inferior, h, h - d, par.fck, -md_v, par.fyk)
             if r.armadura_dupla or not math.isfinite(r.as_calc):
                 raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
                                     f"(compressão embaixo, bw = {sec.bw_inferior * 100:g} cm)")
-            as_calc = float(r.as_calc) / sec.intereixo
+            as_calc = max(as_calc, float(r.as_calc) / bi)
         cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
         cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)
         if cam.bitola == phi:

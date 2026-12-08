@@ -2793,6 +2793,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo
+  - [x] T.10q Fundação fictícia do TQS com apoio elástico numa planta elevada (IP.1, D-1370, 07/12/2026): o FUNDACAO
+    FICTICIO com `APO 'EC' CML … ELA …` vira `Pilar.apoio_na_planta` (sem lance), nó do pórtico com as 6 molas sem
+    barra de pilar nem trecho P1, apoio elástico contínuo na grelha; as vigas apoiadas só nele deixam de ser mecanismo.
+    Teste `tests/test_tqs_apoio_na_planta.py`
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

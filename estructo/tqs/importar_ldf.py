@@ -30,7 +30,7 @@ from estructo.modelo import elementos as el
 from estructo.modelo.elementos import DETALHAR_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
-from estructo.tqs.ldf import CM, PilarLDF, PlantaLDF, _palavra
+from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
 CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
@@ -825,6 +825,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _apoios_das_escadas(e, plantas, avisos)
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
+    _apoios_na_planta(e, plantas, avisos)
     _blocos(e, plantas, avisos)
     _sapatas(e, plantas, avisos)
     _empuxos(e, plantas, avisos)
@@ -929,6 +930,8 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             nums = _numeros_fundacao(p.extras)
             if nums and nums[0] == _F_TIPO_SAPATA:
                 continue                                 # sapata do TQS (`_sapatas`)
+            if not nums and _apoio_elastico(p.extras) is not None:
+                continue                                 # IP.1: apoio elástico na planta (`_apoios_na_planta`)
             if not nums or len(nums) <= _F_DISF:
                 avisos.append(f"{pt.nome}: fundação {nome} sem os dados do bloco no LDF; não importada")
                 continue
@@ -1103,6 +1106,77 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             pil.nasce_em = solo
             avisos.append(f"{pil.nome}: nasce em {pt0.nome} sem apoio embaixo (pilar, viga ou laje); importado como "
                           "vinculado no solo")
+
+
+# IP.1 (D-1370, LDF das obras da comparação de emissão, 07/12/2026): o «pilar» de fundação sem os dados do bloco, com
+# o apoio elástico na linha de dimensões: «APO 'EC' CML rx ry tz ELA RX v ELA RY v ELA RZ v ELA TX v ELA TY v ELA TZ v»
+# (tf/m e tf·m/rad). Conferido no TQS das duas obras: o CML vai à grelha da planta (GREFOR.LST «Apoios elásticos
+# contínuos», colunas Rx, Ry, Tz; no .GRE as molas RX, RY e UZ do nó) e o ELA à base do pórtico (.POR, «EEEEEE» com as 6
+# molas na ordem UX UY UZ RX RY RZ), num nó da planta, sem barra de pilar («Pilar 309 de fundação nasce no piso 5»)
+_APO = re.compile(r"(?<!\S)APO\s+'([^']*)'")
+_CML = re.compile(rf"(?<!\S)CML\s+({NUMERO})\s+({NUMERO})\s+({NUMERO})")
+_ELA = re.compile(rf"(?<!\S)ELA\s+(RX|RY|RZ|TX|TY|TZ)\s+({NUMERO})")
+
+
+def _apoio_elastico(extras: str) -> dict | None:
+    """{"tipo": 'EC', "grelha": (rx, ry, tz), "portico": {"RX": .., "TZ": ..}} em kN/m e kN·m/rad, ou None sem «APO»."""
+    m = _APO.search(extras or "")
+    if not m:
+        return None
+    cml = _CML.search(extras)
+    grelha = tuple(float(x) * KN_POR_TF for x in cml.groups()) if cml else None
+    portico = {g: float(v) * KN_POR_TF for g, v in _ELA.findall(extras)}
+    return {"tipo": m.group(1), "grelha": grelha, "portico": portico}
+
+
+def _apoios_na_planta(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """IP.1 (D-1370): o «pilar» FUNDACAO do TQS sem bloco nem sapata e com apoio elástico (APO) que só existe numa planta
+    (FICTICIO 5 × 5 na cobertura ou no ático) vira `Pilar` com `apoio_na_planta`: nasce e morre na planta, a seção do
+    TQS num lance só dela, sem barra; grelha com o vínculo «Elástico contínuo» e as molas do CML (hipótese D-1370:
+    rotação em X = a de Y; se diferem, a menor); pórtico com as 6 molas do ELA na base. Sem os dados, não importado."""
+    nomes_fora = {p.nome for pt in plantas for p in pt.planta.pilares if not p.fundacao}
+    for pt in plantas:
+        pav = next(x for x in e.pavimentos if x.nome == pt.nome)
+        for p in pt.planta.pilares:
+            if not p.fundacao or _numeros_fundacao(p.extras):
+                continue
+            apo = _apoio_elastico(p.extras)
+            if apo is None:
+                continue
+            nome = p.titulo or p.nome
+            if p.nome in nomes_fora:
+                avisos.append(f"{pt.nome}: {nome} nasce em apoio elástico do TQS e continua acima; a base fica com os "
+                              "critérios do pórtico (apoio elástico só no pilar sem lance, D-1370)")
+                continue
+            ela, cml = apo["portico"], apo["grelha"]
+            if apo["tipo"] != "EC" or cml is None or set(ela) != {"RX", "RY", "RZ", "TX", "TY", "TZ"}:
+                avisos.append(f"{pt.nome}: fundação {nome} com apoio «{apo['tipo']}» sem as molas completas (CML e ELA); "
+                              "não importada (só o elástico contínuo com as 6 molas, D-1370)")
+                continue
+            if p.forma not in ("R", "C"):
+                avisos.append(f"{pt.nome}: fundação {nome} poligonal; não importada (D-1370)")
+                continue
+            for a, b, texto in ((cml[0], cml[1], "giros da grelha"), (ela["RX"], ela["RY"], "giros da base"),
+                                (ela["TX"], ela["TY"], "translações horizontais da base")):
+                if abs(a - b) > 1e-9:
+                    avisos.append(f"{pt.nome}: {nome}: molas dos {texto} diferentes em X e Y ({a:g} e {b:g} kN); fica "
+                                  "a menor (hipótese conservadora, D-1370)")
+            cx, cy = _centro(pt.planta.contorno_pilar(p))
+            lance = _secao(p, (cx, cy))
+            lance.pavimento_id = pav.id
+            pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p.angulo) if p.forma == "R" else 0.0,
+                        forma="Retangular" if p.forma == "R" else "Circular", insercao="Centro",
+                        nasce_em=el.APOIOS_PILAR[0], nasce_pavimento_id=pav.id, morre_pavimento_id=pav.id,
+                        lances=[lance], vinculo=el.VINCULOS_PILAR[3],
+                        mola_translacao=cml[2], mola_rotacao=min(cml[0], cml[1]),
+                        mola_base_horizontal=min(ela["TX"], ela["TY"]), mola_base_torcao=ela["RZ"],
+                        mola_base_rotacao=min(ela["RX"], ela["RY"]), mola_base_vertical=ela["TZ"],
+                        detalhar=False, ficticio="FICTICIO" in p.extras.split(), apoio_na_planta=True,
+                        titulo_tqs=p.titulo if p.titulo and p.titulo != p.nome else "")
+            e.pilares.append(pil)
+            avisos.append(f"{pt.nome}: {nome}: fundação fictícia do TQS com apoio elástico (Z {cml[2]:g} kN/m na grelha, "
+                          f"{ela['TZ']:g} kN/m no pórtico); importada como apoio na planta, sem lance, sem detalhe "
+                          "(D-1370)")
 
 
 def _desnivel_da_viga_no_ponto(pav, v, q) -> float | None:

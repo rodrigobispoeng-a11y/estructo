@@ -382,6 +382,14 @@ class Pilar:
     # S.11h (Eng. Rodrigo, 30/11/2026): giros em torno de X e de Y na base (o .POR do TQS do Mod-Padrão tem mola pequena
     # nos pilares das fachadas); None = critério do pórtico; 0 = restrito; a base articulada vale sobre a mola
     mola_base_rotacao: float | None = None      # kN·m/rad
+    # IP.1 (fundação fictícia do TQS, 07/12/2026): translação em Z na base (kN/m); None = restrito, como antes. O TQS
+    # grava a base do «pilar» FUNDACAO com APO 'EC' no .POR com as 6 molas («EEEEEE»), a de Z inclusive
+    mola_base_vertical: float | None = None     # kN/m
+    # IP.1 (D-1370): apoio elástico NA PLANTA, sem lance (o «pilar» FUNDACAO … FICTICIO com APO 'EC' do TQS numa planta
+    # elevada: no .POR do TQS é só um nó das vigas da planta com as 6 molas da base, sem barra de pilar; na grelha, o
+    # apoio elástico contínuo com as molas CML). Nasce e morre na mesma planta, com um lance só nela (a seção, 5 × 5 no
+    # TQS), que não vira sólido, barra nem desenho; não se detalha
+    apoio_na_planta: bool = False
     puncao_obrigatoria: bool = False
     detalhar: bool = True
     # PB.6 (D-1174): pilar fictício do TQS («FICTICIO» no LDF, `ColumnDetailing.isFictitious` da API V26), guardado
@@ -965,8 +973,12 @@ def fonte_na_tela(nome: str) -> tuple[str, bool]:
 
 
 ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
-TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
+# DT.2c (07/12/2026): «Seta aberta» (as duas abas em V, a dos detalhes típicos do escritório) e «Sem ponta» (as
+# chamadas dos pisos)
+TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Seta aberta", "Círculo", "Ponto", "Sem ponta")
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
+ALINHAMENTOS_CHAMADA = ("", "esquerda", "direita", "centro")   # DT.2c: linhas do texto da chamada
+CHAMADA_MAX_PONTOS = 6                 # ponta, até quatro dobras e a quebra (DT.2c)
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
 
 
@@ -977,6 +989,10 @@ def pontos_aceitos(d) -> tuple[int, ...]:
         return (1, 2)
     if d.tipo == "Hachura":                                  # polígono: três vértices ou mais
         return tuple(range(3, max(3, len(d.pontos)) + 1))
+    if d.tipo == "Chamada":
+        # DT.2c (07/12/2026, pedido do Eng. Rodrigo): a chamada aceita dobras entre a ponta e a quebra, para a linha
+        # em L (patamar a 90°) ou inclinada como nos detalhes típicos do escritório: [ponta, *dobras, quebra]
+        return tuple(range(2, CHAMADA_MAX_PONTOS + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -1042,6 +1058,12 @@ class DesenhoPlanta:
     desvinculado: bool = False
     # G.17c (05/12/2026): cota feita pela cotagem automática (a chave estável dela; "" = cota do usuário) e se o
     # usuário a moveu ou editou (travada: «Cotar automaticamente» não a refaz)
+    # DT.2c (07/12/2026): Chamada com o texto como nos detalhes típicos do escritório: alinhamento das linhas
+    # ("" = pelo lado do patamar, "esquerda", "direita") e ligação do patamar com o texto ("" = meio do bloco,
+    # "linha:k" = meio da linha k, "sob:k" = texto apoiado no patamar, que passa sob a linha k)
+    alinhamento: str = ""
+    ligacao: str = ""
+    tamanho_seta: float = 0.0    # mm de papel, Chamada: comprimento da seta (0 = o padrão, 2,5 mm); DT.2c típicos 1,5
     cota_auto: str = ""
     cota_travada: bool = False
     revisao: int = 0
@@ -1249,6 +1271,8 @@ def plantas_do_pilar(edificio, pilar: Pilar) -> list:
     nível de baixo até X (a planta de fôrmas é uma vista inferior). O pilar nasce no nível da planta `nasce` e morre
     (chega) no da planta `morre`: as plantas com lance são as de cima da que nasce até a que morre, mais a própria que
     nasce quando ela se repete (os lances entre as repetições dela)."""
+    if getattr(pilar, "apoio_na_planta", False):
+        return []                     # IP.1 (D-1370): apoio na planta, sem lance (nem entre as repetições dela)
     ordenadas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     ids = [p.id for p in ordenadas]
     if pilar.nasce_pavimento_id not in ids or pilar.morre_pavimento_id not in ids:
@@ -1877,7 +1901,7 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: pontos inválidos."))
     elif d.tipo == "Inclinação" and math.dist(*d.pontos) <= 1e-9:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a seta precisa de dois pontos diferentes."))
-    elif d.tipo in ("Nuvem", "Chamada", "Tag") and math.dist(*d.pontos) <= 1e-9:
+    elif d.tipo in ("Nuvem", "Chamada", "Tag") and math.dist(d.pontos[0], d.pontos[-1]) <= 1e-9:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: os dois pontos precisam ser diferentes."))
     elif d.tipo == "Hachura" and abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(
             d.pontos, d.pontos[1:] + d.pontos[:1]))) <= 1e-12:
@@ -1900,6 +1924,14 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo in (ESTILO_CHAMADA_FERRO,
                                                                                  ESTILO_CHAMADA_TAG)):
         p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
+    if not (_finito(getattr(d, "tamanho_seta", 0.0)) and 0.0 <= d.tamanho_seta <= 20.0):
+        p.append(Problema(ERRO, f"{base}.tamanho_seta", f"{rotulo}: tamanho da seta fora de 0 a 20 mm."))
+    if getattr(d, "alinhamento", "") not in ALINHAMENTOS_CHAMADA:
+        p.append(Problema(ERRO, f"{base}.alinhamento", f"{rotulo}: alinhamento desconhecido ({d.alinhamento})."))
+    lig = str(getattr(d, "ligacao", "") or "")
+    modo, _, k = lig.partition(":")
+    if lig and not (modo in ("linha", "sob") and k.isdigit() and int(k) >= 1):
+        p.append(Problema(ERRO, f"{base}.ligacao", f"{rotulo}: ligação do texto desconhecida ({lig})."))
     if not (isinstance(d.cor_fundo, str) and len(d.cor_fundo) == 7 and d.cor_fundo[0] == "#"
             and all(c in "0123456789abcdefABCDEF" for c in d.cor_fundo[1:])):
         p.append(Problema(ERRO, f"{base}.cor_fundo", f"{rotulo}: cor do fundo deve ser #RRGGBB."))
@@ -1976,7 +2008,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     for campo in ("folga_positiva", "folga_negativa"):
         if _finito(getattr(pilar, campo)) and getattr(pilar, campo) < 0:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: folga não pode ser negativa."))
-    for campo in ("mola_base_horizontal", "mola_base_torcao", "mola_base_rotacao"):
+    for campo in ("mola_base_horizontal", "mola_base_torcao", "mola_base_rotacao", "mola_base_vertical"):
         v = getattr(pilar, campo, None)
         if v is not None and (not _finito(v) or v < 0):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: mola da base do pórtico inválida (0 = restrito)."))
@@ -1986,7 +2018,15 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.nasce_pavimento_id", f"{nome}: planta em que nasce não definida."))
     if pilar.morre_pavimento_id not in ids_pav:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: planta em que morre não definida."))
-    if pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
+    if getattr(pilar, "apoio_na_planta", False):
+        # IP.1 (D-1370): apoio elástico na planta, sem lance: nasce e morre nela, um lance só nela (a seção)
+        if pilar.nasce_pavimento_id != pilar.morre_pavimento_id:
+            p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: apoio na planta nasce e morre na mesma planta."))
+        if [lc.pavimento_id for lc in pilar.lances] != [pilar.nasce_pavimento_id]:
+            p.append(Problema(ERRO, f"{base}.lances", f"{nome}: apoio na planta tem uma seção, a da própria planta."))
+        if not pilar.vinculo.startswith("Elástico"):
+            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico."))
+    elif pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
         p.append(Problema(ERRO, f"{base}.canto_abas", f"{nome}: canto das abas desconhecido ({pilar.canto_abas})."))
@@ -2000,7 +2040,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
             p.extend(Problema(ERRO, f"{base}.lances[{k}].poligono", f"{nome}: seção poligonal com {m}.")
                      for m in erros)
     ids_lances = [lc.pavimento_id for lc in pilar.lances]
-    if plantas and ids_lances != [pv.id for pv in plantas]:
+    if plantas and not getattr(pilar, "apoio_na_planta", False) and ids_lances != [pv.id for pv in plantas]:
         p.append(Problema(ERRO, f"{base}.lances", f"{nome}: seções por planta não batem com nasce/morre."))
     for k, lc in enumerate(pilar.lances):
         if not (_positivo(lc.b) and _positivo(lc.h)):

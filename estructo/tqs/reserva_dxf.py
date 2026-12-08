@@ -145,13 +145,20 @@ def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: d
     titulos = [df.TextoDXF(r_x, r_y, r_h, 0.0, "", "", -1) for r_x, r_y, r_h in _titulos_do_arquivo(des)]
     x0, y0, x1, y1 = lei.caixa
     margem = 2.0 * reg.altura
+    # EO.2 (07/12/2026, OBRA-3, folhas 009–011): na prancha de pilares do TQS cada pilar fica num quadro fechado
+    # (camada INDICACAO) com o título dentro; sem ele, a região pelo «título mais próximo» levava ao último pilar de
+    # cada linha o carimbo do cliente, a tabela e os quadros dos vizinhos. Com o quadro, só o que está dentro dele
+    quadro = moldura_do_titulo(des, reg)
+    if quadro is not None:
+        x0, y0, x1, y1 = quadro
+        margem = 0.25 * reg.altura
     s = lei.escala or float(lei.escala_desenho)          # cm por unidade do arquivo
     meu = next((k for k, t in enumerate(titulos) if abs(t.x - reg.x) < 1e-9 and abs(t.y - reg.y) < 1e-9), None)
     grupos: dict[int, list] = {}
     for e, (rx, ry) in des.entidades:
         if not (x0 - margem <= rx <= x1 + margem and y0 - margem <= ry <= y1 + margem):
             continue
-        if meu is not None and df._dono(rx, ry, titulos) != meu:
+        if quadro is None and meu is not None and df._dono(rx, ry, titulos) != meu:
             continue
         if _maior_que(e, (x1 - x0) + 2 * margem, (y1 - y0) + 2 * margem):
             continue                                      # moldura, carimbo, linhas da prancha
@@ -177,6 +184,47 @@ def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: d
         return None
     return dd.DocumentoDesenho(tipo=tipo_doc, nome=lei.nome, escala=lei.escala_desenho, niveis=niveis,
                                objetos=objetos)
+
+
+def moldura_do_titulo(des: df.DesenhoDXF, reg) -> tuple[float, float, float, float] | None:
+    """O menor quadro fechado de 4 lados (polilinha retangular, alinhada aos eixos) que contém o ponto do título do
+    elemento e tem pelo menos 5 alturas do título de cada lado: o quadro que o TQS desenha em volta de cada pilar da
+    prancha (EO.2). Os quadros maiores que a metade da folha (a moldura da prancha) ficam de fora. None sem quadro."""
+    h = float(reg.altura or 0.0)
+    if h <= 0:
+        return None
+    todos = [(e, p) for e, p in des.entidades if e.dxftype() in ("LWPOLYLINE", "POLYLINE")]
+    xs = [p[0] for _e, p in des.entidades] or [0.0]
+    ys = [p[1] for _e, p in des.entidades] or [0.0]
+    meia_folha = 0.5 * max(max(xs) - min(xs), max(ys) - min(ys))
+    melhor = None
+    for e, _p in todos:
+        try:
+            t = e.dxftype()
+            if t == "POLYLINE" and not e.is_2d_polyline:
+                continue
+            pts = [(float(v[0]), float(v[1])) for v in (e.vertices_in_wcs() if t == "LWPOLYLINE" else e.points_in_wcs())]
+            fechada = bool(e.closed if t == "LWPOLYLINE" else e.is_closed)
+        except Exception:
+            continue
+        if not fechada and len(pts) == 5 and pts[0] == pts[-1]:
+            fechada = True
+        if pts and pts[0] == pts[-1]:
+            pts = pts[:-1]
+        if not fechada or len(pts) != 4:
+            continue
+        qx0, qy0 = min(x for x, _ in pts), min(y for _, y in pts)
+        qx1, qy1 = max(x for x, _ in pts), max(y for _, y in pts)
+        if any(min(abs(x - qx0), abs(x - qx1)) > 1e-6 or min(abs(y - qy0), abs(y - qy1)) > 1e-6 for x, y in pts):
+            continue                                         # não é retângulo alinhado aos eixos
+        w, hh = qx1 - qx0, qy1 - qy0
+        if w < 5 * h or hh < 5 * h or max(w, hh) > meia_folha:
+            continue
+        if not (qx0 <= reg.x <= qx1 and qy0 <= reg.y <= qy1):
+            continue
+        if melhor is None or w * hh < (melhor[2] - melhor[0]) * (melhor[3] - melhor[1]):
+            melhor = (qx0, qy0, qx1, qy1)
+    return melhor
 
 
 def _titulos_do_arquivo(des: df.DesenhoDXF):
@@ -365,7 +413,10 @@ def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
         do_elem, do_grupo = [], []
         for d in saida:
             a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
-            if d.tipo != tipo_doc or a.get("tipo") not in apps:
+            # EO.2 (07/12/2026, OBRA-3 P101/P103/P105): o detalhe «IMPOSSÍVEL DIMENSIONAR» do elemento também sai; a
+            # reserva traz a armadura do TQS (ficavam os dois na folha)
+            app = a.get("elemento") if a.get("tipo") == "impossivel_dimensionar" else a.get("tipo")
+            if d.tipo != tipo_doc or app not in apps:
                 continue
             if pav is not None and d.pavimento_id != pav.id:
                 continue                                  # a V1 de outro pavimento não é este elemento

@@ -304,9 +304,19 @@ def _tracejada_de_papel(origem) -> None:
         origem.linetypes.add(LINHA_TRACEJADA, pattern=[total, *padrao], description="__ __ __")
 
 
-# tipo de linha do TQS gravado na legenda → padrão de papel do Estructo (os outros ficam contínuos na prancha)
+# DT.2: os outros dois estilos da legenda de fôrmas do escritório (PADRÃO-PENAS), com o padrão do próprio TQS (a tabela
+# de tipos de linha dos DXFs do TQS, em cm de papel): ESTILO_TQS_0004, traço-dois-pontos dos EIXOS (205), 5 mm de traço,
+# vão 2, ponto, vão 2, ponto, vão 2; ESTILO_TQS_0005, a LINHA TRACEJADA (177), 3 mm de traço e 1 mm de vão. Antes do
+# DT.2 os dois saíam contínuos na prancha (pendência do DT.1).
+LINHA_TQS_EIXO2 = "ESTILO_TQS_0004"
+LINHA_TQS_EIXO2_PADRAO_MM = (11.2, 5.0, -2.0, 0.1, -2.0, 0.1, -2.0)
+LINHA_TQS_CURTA = "ESTILO_TQS_0005"
+LINHA_TQS_CURTA_PADRAO_MM = (4.0, 3.0, -1.0)
+
+# tipo de linha do TQS gravado na legenda → padrão de papel do Estructo
 _PADROES_TQS_MM = {LINHA_TQS: LINHA_TQS_PADRAO_MM, LINHA_TQS_LONGA: LINHA_TQS_LONGA_PADRAO_MM,
-                   LINHA_TQS_EIXO: LINHA_TQS_EIXO_PADRAO_MM}
+                   LINHA_TQS_EIXO: LINHA_TQS_EIXO_PADRAO_MM, LINHA_TQS_EIXO2: LINHA_TQS_EIXO2_PADRAO_MM,
+                   LINHA_TQS_CURTA: LINHA_TQS_CURTA_PADRAO_MM}
 
 
 def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
@@ -342,8 +352,8 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
             continue
         e.dxf.layer = novo
         e.dxf.color = 256
-        if e.dxf.hasattr("true_color"):
-            e.dxf.discard("true_color")
+        if e.dxf.hasattr("true_color") and e.dxftype() not in ("HATCH", "SOLID"):
+            e.dxf.discard("true_color")                 # DT.2c: a hachura com cor própria (sólido preto) fica
         if e.dxf.hasattr("lineweight"):
             e.dxf.lineweight = -1                           # pela camada
         tipo_linha = origem.layers.get(novo).dxf.linetype.upper()
@@ -727,6 +737,9 @@ class _FundoReportLab(BackendInterface):
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
         self._pena = self.penas_camadas.get(camada)
+        # DT.2c: a hachura com cor própria (o sólido preto dos típicos) fica na cor dela, com a espessura da pena
+        self._cor_entidade = (properties.color[:7] if self._pena is not None and entity.dxftype() in ("HATCH", "SOLID")
+                              and entity.dxf.hasattr("true_color") else None)
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
             entity, self.camada_ferro) or (
@@ -758,7 +771,7 @@ class _FundoReportLab(BackendInterface):
     def _caneta(self, properties) -> None:
         from reportlab.lib.colors import HexColor
         if self._pena is not None:                          # DT.1: a pena da camada da fôrma
-            cor = HexColor(self._pena[0])
+            cor = HexColor(getattr(self, "_cor_entidade", None) or self._pena[0])
             self.c.setStrokeColor(cor)
             self.c.setFillColor(cor)
             self.c.setLineWidth(self._pena[1] * self.k)
@@ -839,7 +852,8 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
     # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
     from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
-    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA)
+    # EO.2: nos cortes do edifício a hachura do que é cortado sai cinza, como na entrega real (OBRA-3, folha 031)
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA + ("Cortes",))
     return dxf
 
 

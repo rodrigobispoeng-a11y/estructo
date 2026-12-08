@@ -355,3 +355,16 @@ def test_botao_promover_a_ferros(janela, tmp_path):  # noqa: F811
     assert janela.comandos_modelador.promover_tqs() is True
     assert s1.armadura_tqs["leitor"] == "dxf" and not s1.desenho_tqs
     assert janela.consultas[-1][1].startswith("1 de 1 elemento(s) promovido(s)")
+
+
+def test_reserva_tira_tambem_o_detalhe_impossivel_do_elemento(tmp_path):
+    """EO.2 (OBRA-3, P101/P103/P105): o elemento com reserva do DXF que o Estructo recusou saía duas vezes, como
+    «IMPOSSÍVEL DIMENSIONAR» e como a reserva com a armadura do TQS; fica só a reserva."""
+    from types import SimpleNamespace
+    _e0, _p0, s1, _a = _com_reserva(tmp_path)
+    e, a, b = _dois_pavimentos()
+    b.sapatas[0].desenho_tqs = s1.desenho_tqs
+    calc = [SimpleNamespace(tipo="armadura_fundacao", nome="S1", pavimento_id=b.id,
+                            aplicacao={"tipo": "impossivel_dimensionar", "elemento": "sapata"})]
+    docs, avisos = rd.aplicar_reservas(e, calc, ("sapatas",))
+    assert len(docs) == 1 and rd.e_reserva(docs[0]) and not avisos

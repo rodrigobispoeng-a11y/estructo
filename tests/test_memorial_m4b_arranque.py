@@ -49,6 +49,10 @@ def test_bitola_do_arranque():
                       "b": NS(lances=[_lance(0.0, 10.0)])})
     assert ps.bitola_do_arranque(pil, ["a", "b"]) == 16.0
     assert ps.bitola_do_arranque(pil, ["a", "c"]) is None             # pilar sem processamento
+    # IP.1: lance recusado (a exceção no lugar do resultado, sem `escolha`) conta como não dimensionado
+    from estructo.pilares.dimensoes import DimensaoInsuficiente
+    recusado = NS(pilares={"d": NS(lances=[NS(cota_base=0.0, resultado=DimensaoInsuficiente("área < 360 cm²"))])})
+    assert ps.bitola_do_arranque(recusado, ["d"]) is None
 
 
 def test_bitola_do_arranque_com_o_lance_de_baixo_recusado():

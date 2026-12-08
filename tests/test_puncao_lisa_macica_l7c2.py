@@ -26,6 +26,8 @@ import math
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("faixas_d444")   # D-1396: oráculo da laje lisa com %M1 0,90 e %M2 0,05
+
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as ldm
 from estructo.puncao import do_modelo as pdm

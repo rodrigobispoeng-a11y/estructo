@@ -2,6 +2,7 @@
 import os
 import zlib
 
+
 # Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
 # "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -514,3 +515,16 @@ def vigas_sem_trecho_rigido(monkeypatch):
             return dataclasses.replace(v, valor=0.0)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture(scope="module")
+def faixas_d444():
+    """D-1396 (08/12/2026): o padrão do %M1/%M2 das faixas positivas passou a 0,80/0,30 (TQS do escritório). Os
+    módulos com oráculo escrito com o padrão antigo (0,90/0,05, leitura da D-444) usam este fixture
+    (`pytestmark = pytest.mark.usefixtures("faixas_d444")`): o oráculo vale para aqueles valores do critério."""
+    import dataclasses
+    from estructo import criterios as cr
+    with pytest.MonkeyPatch.context() as mp:
+        for chave, valor in (("lajes_faixas_pm1", 0.90), ("lajes_faixas_pm2", 0.05)):
+            mp.setitem(cr.POR_CHAVE, chave, dataclasses.replace(cr.POR_CHAVE[chave], padrao=valor))
+        yield

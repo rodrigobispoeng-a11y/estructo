@@ -861,7 +861,10 @@ class DesenhoPlantaMixin:
             marca_nos.setZValue(Z_ROTULO - 0.4)        # acima dos pilares (revisor J.14b)
             marca_nos.setData(1, "nos_viga")
             self.cena.addItem(marca_nos)
-        if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "eixo"):
+        # 07/12/2026 (Eng. Rodrigo): o pavimento vizinho (as vigas da cobertura vistas do ático) só em cinza-claro, sem
+        # o eixo da viga
+        if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "eixo") and \
+                getattr(f, "camada", "ativo") == "ativo":
             eixo = QPainterPath()
             centro = f.eixo_centroide or f.eixo         # J.15a: o eixo desenhado passa no centroide da seção
             eixo.moveTo(*centro[0])

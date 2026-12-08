@@ -18,6 +18,7 @@ Unidade: a do cabeçalho do DXF ($INSUNITS: 4 mm, 5 cm, 6 m, 1 polegada, 2 pé);
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,7 +28,8 @@ COR_REFERENCIA = "#9E9E9E"
 # P.17g: configuração de fábrica de cada referência. Seleção livre (como antes; o fundo bloqueia-se pela árvore) e
 # cinza único (as cores do DXF só com «Mostrar cores originais», para não confundir com os elementos do modelo)
 CONFIG_PADRAO = {"arquivo": "", "assinatura": "", "unidade": "m", "cores": [], "cores_originais": False,
-                 "bloqueada": False, "escala": 1.0, "visivel": True}
+                 "bloqueada": False, "escala": 1.0, "visivel": True, "ambientes": [],
+                 "terreno": []}
 CAMPOS_CONFIGURAVEIS = ("cores_originais", "bloqueada", "escala", "visivel")
 ESTADOS = ("Em dia", "Arquivo alterado", "Arquivo não encontrado", "Sem arquivo ligado")
 
@@ -119,15 +121,146 @@ def _primitivas_da_entidade_sem_cor(ent, f: float, profundidade: int, cores, cor
     return []
 
 
-def primitivas_do_dxf(caminho: str | Path, unidade: str = "m", cores: list | None = None) -> tuple[list, float]:
+# EO.3 (07/12/2026, entrega real da OBRA-3): a planta de fôrmas do escritório traz a arquitetura ao fundo com
+# o nome e a área de cada ambiente. Dos textos do DXF, só esses entram (D-1322): os da layer de identificadores de
+# ambiente (Revit «Identificadores de ambiente», «Room Tags», layers com AMBIENTE/ROOM) e os de área («A= 14,25 m²»)
+LAYERS_DE_AMBIENTE = ("ambiente", "room", "amb_", "-amb", "a-area")
+PADRAO_AREA = re.compile(r"^\s*A\s*=\s*[\d.,]+\s*m", re.IGNORECASE)
+
+
+def _texto_limpo(ent) -> str:
+    if ent.dxftype() == "MTEXT":
+        return ent.plain_text().replace("\n", " ").strip()
+    return (ent.dxf.text or "").strip()
+
+
+def e_texto_de_ambiente(layer: str, texto: str) -> bool:
+    nome = layer.lower()
+    return bool(texto) and (any(c in nome for c in LAYERS_DE_AMBIENTE) or bool(PADRAO_AREA.match(texto)))
+
+
+def ambientes_do_documento(documento, f: float) -> list[list]:
+    """[texto, x, y, altura] (m) de cada linha dos identificadores de ambiente; `f` = metros por unidade do DXF.
+    O ponto é o centro da linha (o MTEXT do Revit é centrado no ambiente)."""
+    saida = []
+    for ent in documento.modelspace().query("TEXT MTEXT"):
+        texto = _texto_limpo(ent)
+        if not e_texto_de_ambiente(ent.dxf.layer, texto):
+            continue
+        if ent.dxftype() == "MTEXT":
+            altura = float(ent.dxf.char_height or 0.0) * f
+            linhas = [t.strip() for t in ent.plain_text().split("\n") if t.strip()]
+            x, y = float(ent.dxf.insert[0]) * f, float(ent.dxf.insert[1]) * f
+            anexo = int(ent.dxf.get("attachment_point", 1))
+            if anexo in (1, 2, 3):                 # topo: desce até o meio da primeira linha
+                y -= altura / 2
+            elif anexo in (7, 8, 9):
+                y += altura * (1.6 * (len(linhas) - 1) + 0.5)
+            else:
+                y += altura * 0.8 * (len(linhas) - 1)
+        else:
+            altura = float(ent.dxf.height or 0.0) * f
+            linhas = [texto]
+            x, y = float(ent.dxf.insert[0]) * f, float(ent.dxf.insert[1]) * f + altura / 2
+        for k, linha in enumerate(linhas):
+            saida.append([linha, round(x, 4), round(y - k * 1.6 * altura, 4), round(altura, 4)])
+    return saida
+
+
+LAYERS_DE_TERRENO = ("terreno", "lote", "divisa", "limite")
+
+
+LADO_MINIMO_TERRENO_M = 5.0
+TOLERANCIA_TERRENO_M = 0.02
+
+
+def _segmentos_longos(documento, f: float) -> list:
+    """Os segmentos retos (m) de LINE e LWPOLYLINE do espaço do modelo com pelo menos `LADO_MINIMO_TERRENO_M`."""
+    saida = []
+    for e in documento.modelspace():
+        if e.dxftype() == "LINE":
+            pts = [(e.dxf.start.x * f, e.dxf.start.y * f), (e.dxf.end.x * f, e.dxf.end.y * f)]
+        elif e.dxftype() == "LWPOLYLINE":
+            pts = [(x * f, y * f) for x, y in e.get_points("xy")]
+            if e.closed and pts:
+                pts.append(pts[0])
+        else:
+            continue
+        saida.extend((a, b) for a, b in zip(pts, pts[1:]) if math.dist(a, b) >= LADO_MINIMO_TERRENO_M)
+    return saida
+
+
+def _area(poligono) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poligono, poligono[1:] + poligono[:1]))) / 2.0
+
+
+def _quadrilatero_do_lote(documento, f: float) -> list:
+    """O maior quadrilátero fechado por quatro segmentos longos que se tocam nas pontas (o lote do Revit vem como
+    quatro linhas soltas em «_Em vista_», o trapézio da OBRA-3); [] se não há."""
+    segs = _segmentos_longos(documento, f)
+    tol = TOLERANCIA_TERRENO_M
+    nos: list = []
+
+    def no(p):
+        for i, q in enumerate(nos):
+            if math.dist(p, q) <= tol:
+                return i
+        nos.append(p)
+        return len(nos) - 1
+    viz: dict = {}
+    for a, b in segs:
+        i, j = no(a), no(b)
+        if i != j:
+            viz.setdefault(i, set()).add(j)
+            viz.setdefault(j, set()).add(i)
+    melhor, area_melhor = [], 0.0
+    for a in viz:
+        for b in viz[a]:
+            for c in viz[b] - {a}:
+                for d in (viz[c] - {a, b}) & viz[a]:
+                    pol = [nos[a], nos[b], nos[c], nos[d]]
+                    ar = _area(pol)
+                    if ar > area_melhor:
+                        melhor, area_melhor = pol, ar
+    return [[round(x, 4), round(y, 4)] for x, y in melhor]
+
+
+def terreno_do_documento(documento, f: float) -> list:
+    """O limite do terreno (m), como polígono [[x, y], …], para a locação geral dos eixos (EO.3, D-1325): o maior
+    quadrilátero de linhas longas do DXF (o lote) ou, sem ele, a caixa do que está nas layers do terreno (Revit
+    «Terreno», «Terreno_dwg»; LOTE, DIVISA, LIMITE); [] se não há."""
+    lote = _quadrilatero_do_lote(documento, f)
+    if lote:
+        return lote
+    from ezdxf import bbox
+    ents = [e for e in documento.modelspace()
+            if any(c in (e.dxf.layer or "").lower() for c in LAYERS_DE_TERRENO)]
+    if not ents:
+        return []
+    try:
+        caixa = bbox.extents(ents)
+    except Exception:  # noqa: BLE001 (entidade sem caixa)
+        return []
+    if not caixa.has_data:
+        return []
+    x0, y0, x1, y1 = (round(v * f, 4) for v in (caixa.extmin.x, caixa.extmin.y, caixa.extmax.x, caixa.extmax.y))
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def primitivas_do_dxf(caminho: str | Path, unidade: str = "m", cores: list | None = None,
+                      ambientes: list | None = None, terreno: list | None = None) -> tuple[list, float]:
     """(primitivas em m, fator usado). `unidade` vale só quando o DXF não diz a dele. Com `cores` (lista vazia),
-    recebe a cor do DXF de cada primitiva."""
+    recebe a cor do DXF de cada primitiva; com `ambientes` (lista vazia), os textos dos ambientes (EO.3)."""
     import ezdxf
     documento = ezdxf.readfile(str(caminho))
     f = unidade_do_arquivo(documento) or NOMES_UNIDADE[unidade]
     prims = []
     for ent in documento.modelspace():
         prims.extend(_primitivas_da_entidade(ent, f, 0, cores))
+    if ambientes is not None:
+        ambientes.extend(ambientes_do_documento(documento, f))
+    if terreno is not None:
+        terreno.extend(terreno_do_documento(documento, f))
     return prims, f
 
 
@@ -137,11 +270,12 @@ def assinatura_do_arquivo(caminho: str | Path) -> str:
     return hashlib.sha1(Path(caminho).read_bytes()).hexdigest()
 
 
-def _ler(caminho: str | Path, unidade: str) -> tuple[list, list]:
+def _ler(caminho: str | Path, unidade: str, ambientes: list | None = None,
+         terreno: list | None = None) -> tuple[list, list]:
     from estructo.modelo.comandos import ComandoRecusado
     cores: list = []
     try:
-        prims, _f = primitivas_do_dxf(caminho, unidade, cores)
+        prims, _f = primitivas_do_dxf(caminho, unidade, cores, ambientes, terreno)
     except (OSError, ValueError) as erro:
         raise ComandoRecusado(f"não foi possível ler o DXF: {erro}") from erro
     except Exception as erro:                     # ezdxf.DXFStructureError e afins: arquivo que não é DXF
@@ -177,6 +311,18 @@ def validar_config(cfg: dict, n_primitivas: int) -> list[str]:
     if not isinstance(cores, list) or (cores and len(cores) != n_primitivas) or not all(
             isinstance(c, str) and len(c) == 7 and c.startswith("#") for c in cores):
         erros.append("referência: uma cor #RRGGBB por primitiva")
+    ambientes = cfg.get("ambientes", [])
+    if not isinstance(ambientes, list) or not all(
+            isinstance(a, list) and len(a) == 4 and isinstance(a[0], str)
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in a[1:])
+            for a in ambientes):
+        erros.append("referência: ambientes como [texto, x, y, altura]")
+    terreno = cfg.get("terreno", [])
+    if not isinstance(terreno, list) or (terreno and (len(terreno) < 3 or not all(
+            isinstance(q, (list, tuple)) and len(q) == 2 and all(isinstance(v, (int, float)) and
+                                                                  not isinstance(v, bool) and math.isfinite(v)
+                                                                  for v in q) for q in terreno))):
+        erros.append("referência: terreno como polígono [[x, y], …]")
     return erros
 
 
@@ -220,10 +366,12 @@ def desenho_da_referencia(caminho: str | Path, unidade: str = "m", insercao=(0.0
     """O `DesenhoPlanta` da referência, com o ponto de inserção (m) somado às coordenadas do DXF."""
     from estructo.desenho.detalhes_tipicos import ESCALA_PADRAO, DetalheTipico, para_dict
     from estructo.modelo.elementos import DesenhoPlanta
-    prims, cores = _ler(caminho, unidade)
+    ambientes: list = []
+    terreno: list = []
+    prims, cores = _ler(caminho, unidade, ambientes, terreno)
     nome = Path(caminho).stem
     cfg = {**CONFIG_PADRAO, "arquivo": str(Path(caminho).resolve()), "assinatura": assinatura_do_arquivo(caminho),
-           "unidade": unidade, "cores": cores}
+           "unidade": unidade, "cores": cores, "ambientes": ambientes, "terreno": terreno}
     detalhe = DetalheTipico(nome=f"REF {nome}", categoria="Referências", escala=ESCALA_PADRAO, primitivas=prims,
                             descricao=str(Path(caminho).name), tamanho_real=True, referencia=cfg)
     return DesenhoPlanta(tipo="Detalhe", nome=detalhe.nome, texto=detalhe.nome,
@@ -272,8 +420,11 @@ def recarregar_referencia(edificio, ident: str, caminho: str | Path | None = Non
     if origem is None or not origem.is_file():
         raise ComandoRecusado(f"{desenho.nome}: arquivo {cfg['arquivo'] or '(nenhum)'} não encontrado; "
                               "a planta mantém a última cópia")
-    prims, cores = _ler(origem, cfg["unidade"])
-    novo = {**cfg, "arquivo": str(origem.resolve()), "assinatura": assinatura_do_arquivo(origem), "cores": cores}
+    ambientes: list = []
+    terreno: list = []
+    prims, cores = _ler(origem, cfg["unidade"], ambientes, terreno)
+    novo = {**cfg, "arquivo": str(origem.resolve()), "assinatura": assinatura_do_arquivo(origem), "cores": cores,
+            "ambientes": ambientes, "terreno": terreno}
     conteudo = {**desenho.conteudo, "primitivas": [para_dict_primitiva(p) for p in prims], "referencia": novo,
                 "descricao": origem.name}
     campos = {"conteudo": conteudo}

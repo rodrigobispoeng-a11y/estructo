@@ -580,6 +580,8 @@ class ReferenciasExternasMixin:
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
+        # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
+        vista.eixos_de_um_lado = True
         try:
             if escala:
                 vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
@@ -589,7 +591,11 @@ class ReferenciasExternasMixin:
             except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
                 config = cd.padrao()
             tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
-            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm")
+            crit = self.projeto.criterios_pranchas if self.projeto is not None else None
+            titulo = bool(getattr(crit, "titulo_planta_formas", True))
+            ambientes = bool(getattr(crit, "ambientes_formas", True))
+            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
+                                                  ambientes=ambientes)
             return dxf, vista.escala_vista
         finally:
             vista.deleteLater()

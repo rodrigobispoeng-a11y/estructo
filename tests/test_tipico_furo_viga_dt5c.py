@@ -56,7 +56,6 @@ def _textos(det, nivel=None):
 
 
 def test_medidas_vem_da_viga_e_da_armacao(caso, m):
-    _res, arm, fa = caso
     assert (m.b, m.h, m.c) == (pytest.approx(20.0), pytest.approx(50.0), pytest.approx(2.5))
     assert m.v.retangular and (m.v.comprimento, m.v.altura) == (pytest.approx(30.0), pytest.approx(15.0))
     assert m.topo == pytest.approx(17.5) and m.y_furo == pytest.approx(50 - 17.5 - 7.5)

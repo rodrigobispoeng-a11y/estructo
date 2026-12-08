@@ -524,6 +524,18 @@ class ReferenciasExternasMixin:
                                               + ", ".join(f.titulo for f in r.novas + r.alteradas)))
         if not r.diferenca.vazia and not self._executar_dominio(r.diferenca):
             return None
+        if r.cortes:
+            # EO.2 (07/12/2026): os cortes automáticos do edifício (sem nenhum lançado) ficam no modelo, como os
+            # lançados à mão: a linha e a letra aparecem nas plantas e a marca leva à folha de cortes
+            from estructo_ui.desfazer import AlterarValor
+
+            def escrever(cortes, e=e):
+                e.cortes = list(cortes)
+                if self.projeto is not None:
+                    self.projeto.registrar_alteracao()
+            self.pilha_desfazer.push(AlterarValor(f"Cortes do edifício {', '.join(c.titulo for c in r.cortes)}",
+                                                  f"cortes:{e.id}", lambda e=e: list(e.cortes), escrever,
+                                                  list(e.cortes) + list(r.cortes)))
         partes = r.resumo or ["nada novo a pôr em folha"]
         if r.nao_couberam:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
@@ -568,6 +580,8 @@ class ReferenciasExternasMixin:
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
+        # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
+        vista.eixos_de_um_lado = True
         try:
             if escala:
                 vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
@@ -577,7 +591,11 @@ class ReferenciasExternasMixin:
             except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
                 config = cd.padrao()
             tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
-            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm")
+            crit = self.projeto.criterios_pranchas if self.projeto is not None else None
+            titulo = bool(getattr(crit, "titulo_planta_formas", True))
+            ambientes = bool(getattr(crit, "ambientes_formas", True))
+            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
+                                                  ambientes=ambientes)
             return dxf, vista.escala_vista
         finally:
             vista.deleteLater()

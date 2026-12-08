@@ -36,18 +36,18 @@ PREFIXO_CAMADA = "TPL-"                   # as camadas do template na folha (cor
 
 TIPO_NOTAS = "notas_formas"
 TIPO_SIMBOLOGIA = "simbologia_formas"
-CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos (a de locação tem notas próprias)
+CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos e a de locação (EO.2)
 
 _CACHE: dict = {}
 
 
 def leva_notas(edificio, folha, criterios=None) -> bool:
-    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento (a de locação,
-    do pavimento Fundação, tem notas próprias no arquivo do escritório e fica para depois)."""
-    if folha.conteudo not in CONTEUDOS_COM_NOTAS or not disponivel(criterios):
-        return False
-    pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == folha.pavimento_id), None)
-    return not (pav is not None and pav.tipo == "Fundação")
+    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento e a planta de
+    locação (do pavimento Fundação). EO.2 (07/12/2026, achado C1 da OBRA-3): a folha «000-LOCAÇÃO» do arquivo do
+    escritório («carimbos e notas.dxf», «PLANTA DE LOCAÇÃO DE PILARES E FUNDAÇÃO») tem as mesmas notas, o mesmo
+    memorial dos escoramentos e a mesma simbologia da «000-FÔRMAS», texto a texto; só o título muda. A entrega real
+    da OBRA-3 (folha 002) também repete as notas de fôrmas."""
+    return folha.conteudo in CONTEUDOS_COM_NOTAS and disponivel(criterios)
 
 
 def arquivo_particular(nome: str, variavel: str) -> Path | None:
@@ -392,6 +392,10 @@ def valores_das_notas(edificio) -> dict[str, tuple[str | None, str]]:
         saida["- Pilares, vigas e lajes"] = ("- Pilares / vigas e lajes:",
                                              f"fck = {_mpa(edificio.fck_pilares)} MPa / {_mpa(edificio.fck)} MPa")
     saida["- Vigas/lajes protendidas:"] = (None, _fck(edificio.fck_protendidos))
+    # nas notas da entrega R01 (D-1324) «- Estacas, sapatas e blocos:» é a linha do fck (o template antigo usava o
+    # mesmo rótulo nos cobrimentos): a chave «fck:» vale quando o texto à direita é um fck
+    saida["fck:- Estacas, sapatas e blocos:"] = (None, _fck(edificio.fck_fundacoes))
+    saida["fck:- Pilares, vigas e lajes"] = saida["- Pilares, vigas e lajes"]
     solo, agua = cobrimento(edificio, "em contato com o solo"), cobrimento(edificio, ELEMENTO_AGUA)
     viga, laje = cobrimento(edificio, "viga/pilar"), cobrimento(edificio, "laje")
     saida["- Estacas, sapatas e blocos:"] = (None, f"c = {_cm(solo)} cm")
@@ -403,6 +407,16 @@ def valores_das_notas(edificio) -> dict[str, tuple[str | None, str]]:
     else:
         saida["- Vigas e lajes:"] = ("- Vigas / lajes:", f"c = {_cm(viga)} cm / {_cm(laje)} cm")
     saida["- Escadas:"] = (None, f"c = {_cm(laje)} cm")
+    # EO.3 (07/12/2026): as notas da entrega R01 do escritório (template novo) escrevem os cobrimentos sem «c =» e com
+    # outros rótulos; o valor do projeto entra no mesmo formato (D-1324). «Trecho de pilares em contato com o solo»
+    # não tem valor próprio no modelo: fica como no template
+    if abs(viga - laje) < 1e-9:
+        saida["- Vigas / Lajes"] = (None, f"{_cm(viga)} cm")
+    else:
+        saida["- Vigas / Lajes"] = (None, f"{_cm(viga)}/{_cm(laje)} cm")
+    saida["- Pilares"] = (None, f"{_cm(viga)} cm")
+    saida["- Fundações"] = (None, f"{_cm(solo)} cm")
+    saida["- Estacas/brocas/piscinas/reservatórios"] = (None, f"{_cm(agua)} cm")
     return saida
 
 
@@ -424,19 +438,27 @@ def notas(edificio, escala: float = 1.0):
     # do alto para baixo: os rótulos repetidos («- Escadas:» das cargas) ficam com o primeiro, o dos cobrimentos
     for rot in sorted(textos, key=lambda t: -t.dxf.insert.y):
         chave = rot.dxf.text.strip()
-        if chave not in valores or chave in usados:
+        if chave in usados or (chave not in valores and "fck:" + chave not in valores):
             continue
         valor = [t for t in textos if t is not rot and abs(t.dxf.insert.y - rot.dxf.insert.y) < 0.5
                  and t.dxf.insert.x > rot.dxf.insert.x + 20.0]
         if not valor:
             continue
+        alvo = min(valor, key=lambda t: t.dxf.insert.x)
+        if alvo.dxf.text.strip().lower().startswith("fck") and "fck:" + chave in valores:
+            chave = "fck:" + chave
+        elif chave not in valores:
+            continue
         usados.add(chave)
         novo_rotulo, texto = valores[chave]
         if novo_rotulo:
             rot.dxf.text = novo_rotulo
-        min(valor, key=lambda t: t.dxf.insert.x).dxf.text = texto
+        if "=" in alvo.dxf.text and " = " not in alvo.dxf.text:
+            texto = texto.replace(" = ", "=")          # o template escreve «fck=25 MPa (Eci=28 GPa)»
+        alvo.dxf.text = texto
     ano = _ano_da_norma(edificio)
     for t in textos:
+        t.dxf.text = t.dxf.text.replace("\t", "")     # a tabulação do DXF do escritório vira «?» na fonte
         t.dxf.text = re.sub(r"NBR 6118\.(19|20)\d\d", f"NBR 6118.{ano}", t.dxf.text)
     from ezdxf import bbox
     caber_nas_linhas(dxf, LARGURA)

@@ -59,7 +59,12 @@ def papel_da_folha(folha, criterios=None) -> Papel:
         from estructo.modelo.pranchas import CriteriosPranchas
         criterios = replace(criterios or CriteriosPranchas(), largura_corte=float(area[0]),
                             altura_corte=float(area[1]))
-    return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+    p = papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+    if getattr(folha, "planta_no_pe", False) and p.reservas and "detalhes_tipicos" in p.reservas:
+        # EO.2 (07/12/2026): a planta de fôrmas desce até o pé da folha; os detalhes típicos vão ao lado dela
+        from dataclasses import replace
+        p = replace(p, reservas={k: r for k, r in p.reservas.items() if k != "detalhes_tipicos"})
+    return p
 
 
 def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
@@ -78,6 +83,8 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
     if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
+    elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
+        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos
     return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 
@@ -742,9 +749,13 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     # 27/11/2026: o corte é do lugar dele; 07/12/2026 (pedido do Eng. Rodrigo): e pode ficar em qualquer lugar,
     # mesmo saindo da reserva dele (com a escala maior, não cabe nela) ou passando pela dos detalhes típicos
     corte = getattr(doc, "tipo", "") == "corte_esquematico"
+    # EO.3 (07/12/2026, 002 da entrega): com o corte esquemático já na folha, o detalhe típico pode usar a sobra da
+    # reserva do corte (o cruzamento com o próprio corte segue barrado, pela caixa dele, abaixo)
+    corte_posto = tipico and any(getattr(docs.get(o.documento_id), "tipo", "") == "corte_esquematico"
+                                 for o in vistas_da_folha(edificio, folha.id) if o.id != v.id)
     for k, area in (p.reservas or {}).items():
         if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
-                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE):
+                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE) and not (corte_posto and k == "corte"):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and any(_cruza(x, relacao) for x in partes):

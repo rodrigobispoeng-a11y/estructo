@@ -29,6 +29,12 @@ class LinhasTemporariasMixin:
         return [x for x in (self.edificio.eixos if self.edificio is not None else ())
                 if eixo_visivel(x, self.pavimento_ativo)]
 
+    def _planta_de_locacao(self) -> bool:
+        from estructo.modelo.emissao import TIPO_FUNDACAO
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) \
+            if self.edificio is not None else None
+        return getattr(pav, "tipo", "") == TIPO_FUNDACAO
+
     def _segmentos_dos_eixos(self) -> list:
         return [tuple(tuple(q) for q in x.pontos) for x in self._eixos_visiveis() if len(x.pontos) == 2]
 
@@ -44,6 +50,7 @@ class LinhasTemporariasMixin:
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
         r = mm(estilo.eixo_raio_bolha_mm)
+        so_um_lado = self.modo_plotagem and getattr(self, "eixos_de_um_lado", False) and self._planta_de_locacao()
         for eixo in self._eixos_visiveis():
             if len(eixo.pontos) != 2 or math.dist(*eixo.pontos) <= 1e-9:
                 continue
@@ -65,7 +72,13 @@ class LinhasTemporariasMixin:
                 caneta.setDashPattern([v / estilo.eixo_espessura_mm for v in padrao])
             raiz.setPen(caneta)
             itens = [raiz]
-            for (px, py), s_ in (((ax, ay), -1.0), ((bx, by), 1.0)):   # a bolha fica para fora da ponta
+            pontas = (((ax, ay), -1.0), ((bx, by), 1.0))
+            if so_um_lado:
+                # EO.3 (07/12/2026, planta de locação da entrega): a bolha só na ponta de cima (eixo vertical) ou da
+                # esquerda (horizontal); a planta em 1:50 cabe na altura da folha A1
+                vertical = abs(by - ay) >= abs(bx - ax)
+                pontas = (max(pontas, key=lambda q: q[0][1]),) if vertical else (min(pontas, key=lambda q: q[0][0]),)
+            for (px, py), s_ in pontas:   # a bolha fica para fora da ponta
                 c = (px + s_ * ux * r, py + s_ * uy * r)
                 bolha = QGraphicsEllipseItem(c[0] - r, c[1] - r, 2 * r, 2 * r, raiz)
                 cheia = QPen(cor, 1.0)

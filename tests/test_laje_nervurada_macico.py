@@ -156,7 +156,10 @@ def test_complementar_na_planta_positiva_sem_sobreposicao():
     docs, _avisos = ld.documentos(proj, ed)
     pos = next(d for d in docs if d.aplicacao.get("face") == dm.INFERIOR)
     mm = ld.E / 1000.0
-    reg = [o.ferro for o in pos.objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0]
+    # as barras da região maciça pelo papel da posição (a chamada em duas linhas, `vao_chamada` 0, também vale para
+    # outros ferros desde a P.12d6f)
+    papeis = pos.aplicacao["papeis"]
+    reg = [o.ferro for o in pos.objetos if o.ferro is not None and papeis.get(o.id, [None, None])[1] == nv.PAPEL_MACICO]
     assert reg
     for f in reg:
         xs, ys = [p[0] for p in f.pontos], [p[1] for p in f.pontos]

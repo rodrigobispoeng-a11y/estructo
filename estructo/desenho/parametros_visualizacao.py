@@ -64,7 +64,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("outros.notas", "Notas", (("Nota", "caixa"), ("Nota", "texto"))),
         ("outros.niveis", "Níveis", (("Nível", "simbolo"), ("Nível", "texto"))),
         ("outros.inclinacoes", "Inclinações", (("Inclinação", "seta"), ("Inclinação", "texto"))),
-        ("outros.titulo_planta", "Título da planta", (("Título", "texto"), ("Título", "linha"))),
+        ("outros.titulo_planta", "Título da planta", (("Título", "texto"), ("Título", "linha"), ("Título", "quadro"))),
         ("outros.nuvens", "Nuvens de revisão", (("Nuvem", "linha"), ("Nuvem", "texto"))),
         ("outros.chamadas", "Textos com chamada", (("Chamada", "linha"), ("Chamada", "texto"))),
         ("outros.tags", "Tags", (("Tag", "forma"), ("Tag", "texto"))),

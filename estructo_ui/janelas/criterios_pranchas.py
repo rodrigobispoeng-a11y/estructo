@@ -81,6 +81,15 @@ ROTULOS = {
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
+    # EO.3 (07/12/2026): a planta de fôrmas no nível da entrega do escritório
+    "titulo_planta_formas": "Título «PLANTA DE FÔRMAS DO PAVIMENTO…» no canto da planta",
+    "cotas_internas_formas": "Cotas internas automáticas na planta que ainda não foi cotada",
+    "tipicos_formas": "Detalhes típicos sugeridos ao lado da planta",
+    "ambientes_formas": "Nome e área dos ambientes da arquitetura ao fundo",
+    "camada_corte_secao": "Camada da seção cortada", "cor_corte_secao": "Cor da seção cortada (ACI)",
+    "espessura_corte_secao": "Espessura impressa da seção cortada (mm)",
+    "camada_corte_vista": "Camada do que está em vista", "cor_corte_vista": "Cor do que está em vista (ACI)",
+    "espessura_corte_vista": "Espessura impressa do que está em vista (mm)",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
@@ -97,6 +106,7 @@ GRUPOS = (
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
     ("Carimbo", ("modelo_carimbo", "formato_data", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
                  "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
+    ("Planta de fôrmas", ("titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas")),
     ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
                  "camada_nao_liberado")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",
@@ -115,6 +125,8 @@ GRUPOS = (
     ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
                                         "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
     ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf")),
+    ("Cortes do edifício", ("camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista",
+                            "cor_corte_vista", "espessura_corte_vista")),
 )
 
 
@@ -205,10 +217,10 @@ class JanelaCriteriosPranchas(QDialog):
             campo = QDoubleSpinBox()
             minimo, maximo = FAIXAS[chave]
             campo.setRange(minimo, maximo)
-            campo.setDecimals(1)
+            campo.setDecimals(3 if chave.startswith("espessura") else 1)   # penas: 0,381 e 0,212 mm (EO.2)
             campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
             campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
-            campo.setSingleStep(0.5 if "carimbo" in chave else 1.0)
+            campo.setSingleStep(0.5 if "carimbo" in chave else 0.01 if chave.startswith("espessura") else 1.0)
             campo.setValue(valor)
             campo.valueChanged.connect(lambda *_: self._atualizar())
         campo.setObjectName(f"campo_{chave}")
@@ -226,7 +238,7 @@ class JanelaCriteriosPranchas(QDialog):
             elif isinstance(campo, QLineEdit):
                 valores[chave] = campo.text()
             else:
-                valores[chave] = round(campo.value(), 1)
+                valores[chave] = round(campo.value(), campo.decimals())
         return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:

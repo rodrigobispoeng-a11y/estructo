@@ -11,6 +11,7 @@ Oráculos por cálculo manual:
   `test_perspectiva`), em m: largura × 1000/N dá o tamanho no papel.
 """
 import io
+from dataclasses import replace
 
 import pytest
 
@@ -26,6 +27,11 @@ from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranch
 from tests.test_cena3d import _edificio
 
 
+# o padrão (folha 001 do escritório) vem sem chamadas, pavimento isolado nem NOTA: estes testes partem da referência G.10
+REF = pv.estilo_pre_definido(pv.REFERENCIA_G10)
+CRIT_REF = CriteriosPranchas(estilo_perspectiva=REF.para_dict())
+
+
 def test_arranjo_pela_menor_escala():
     assert pf.arranjo([(20.0, 40.0)] * 4, 500.0, 700.0) == (2, 120)
     # uma figura só, larga: uma coluna
@@ -36,7 +42,7 @@ def test_arranjo_pela_menor_escala():
 
 def test_documento_com_as_quatro_quinas_e_o_titulo():
     e = _edificio()
-    doc = pf.documento(e, 500.0, 700.0)
+    doc = pf.documento(e, 500.0, 700.0, REF)
     assert dd.validar(doc) == []
     assert pf.e_perspectiva(doc) and doc.tipo == "perspectiva"
     figs = pf.figuras(doc)
@@ -76,7 +82,7 @@ def _gerar(projeto, ed, criterios=None):
 def test_gerar_detalhamento_cria_a_folha_de_perspectivas_uma_vez():
     projeto, ed = _projeto()
     assert (gf.PERSPECTIVAS, "Perspectivas da estrutura") in gf.CATEGORIAS
-    r = _gerar(projeto, ed)
+    r = _gerar(projeto, ed, CRIT_REF)
     assert len(r.novas) == 1 and r.novas[0].conteudo == "Perspectivas"
     folha = r.novas[0]
     vistas = fl.vistas_da_folha(ed, folha.id)
@@ -96,7 +102,7 @@ def test_gerar_detalhamento_cria_a_folha_de_perspectivas_uma_vez():
     x0 = min(fl.caixa_no_papel(v, docs[v.documento_id])[0] for v in partes)
     assert x0 == pytest.approx(p.moldura[0] + CriteriosPranchas().afastamento_moldura)
     # gerar de novo não repete a folha
-    assert _gerar(projeto, ed).novas == []
+    assert _gerar(projeto, ed, CRIT_REF).novas == []
 
 
 @pytest.fixture
@@ -118,7 +124,8 @@ def renderizador_falso():
 
 def test_imagens_no_dxf_e_no_pdf(tmp_path, renderizador_falso):
     projeto, ed = _projeto()
-    c = CriteriosPranchas(estilo_perspectiva=pv.estilo_pre_definido("Realista").para_dict())
+    realista = replace(pv.estilo_pre_definido("Realista"), pavimento_isolado="Automático", bloco_viewer=False)
+    c = CriteriosPranchas(estilo_perspectiva=realista.para_dict())
     folha = _gerar(projeto, ed, c).novas[0]
     caminho = tmp_path / "PER.dxf"
     dxf = sf.exportar_dxf(projeto, ed, folha, caminho, c)
@@ -215,7 +222,7 @@ def test_chamada_desenhada_a_mao_igual_as_da_folha():
     sai como as automáticas: linha sem seta com ponto na ponta e a altura de texto do estilo."""
     from estructo.desenho import ferramentas_anotacao as fa
     projeto, ed = _projeto()
-    _gerar(projeto, ed)
+    _gerar(projeto, ed, CRIT_REF)
     doc = next(d for d in ed.documentos if d.nome == "Perspectiva frontal esquerda")
     campos = pf.campos_da_chamada(doc)
     assert campos == {"terminacao": "Ponto", "altura_texto": pv.EstiloPerspectiva().altura_chamada}
@@ -237,8 +244,8 @@ def test_detalhe_ampliado_no_vazio_da_coluna_do_carimbo():
     from tools.exemplo_3d import projeto_exemplo
     projeto = projeto_exemplo()
     ed = projeto.edificios[0]
-    folha = _gerar(projeto, ed).novas[0]
-    p = fl.papel_da_folha(folha, CriteriosPranchas())
+    folha = _gerar(projeto, ed, CRIT_REF).novas[0]
+    p = fl.papel_da_folha(folha, CRIT_REF)
     coluna = p.reservas["notas"]
     docs = {d.id: d for d in ed.documentos}
     no_vazio = []
@@ -255,4 +262,4 @@ def test_detalhe_ampliado_no_vazio_da_coluna_do_carimbo():
                 if x0 >= coluna[0] - 1e-6 and x1 <= coluna[2] + 1e-6:
                     no_vazio.append(d.nome)
     assert no_vazio
-    assert fl.conflitos_da_folha(ed, folha, CriteriosPranchas()) == []
+    assert fl.conflitos_da_folha(ed, folha, CRIT_REF) == []

@@ -122,7 +122,7 @@ def test_lugar_livre_mais_perto():
 def test_documento_com_detalhe_ampliado_do_reservatorio():
     from tools.exemplo_3d import projeto_exemplo
     ed = projeto_exemplo().edificios[0]
-    doc = pf.documento(ed, 700.0, 520.0, pv.EstiloPerspectiva())
+    doc = pf.documento(ed, 700.0, 520.0, pv.estilo_pre_definido(pv.REFERENCIA_G10))   # referência G.10: com detalhes ampliados
     assert dd.validar(doc) == []
     figs = pf.figuras(doc)
     detalhes = [f for f in figs if f.recorte]

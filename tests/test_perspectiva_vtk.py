@@ -109,9 +109,17 @@ def test_janela_estilo_perspectiva(qtbot):
     adicionar_edificio(projeto, _edificio())
     j = JanelaEstiloPerspectiva(projeto)
     qtbot.addWidget(j)
-    # padrão da folha: o estilo da vista 3D da tela (pedido do Eng. Rodrigo de 28/11/2026 14h40 Cuiabá)
-    assert j.estilo.currentText() == "Trimble" and not j.sombras.isEnabled() and not j.cores["Lajes"].isEnabled()
+    # padrão da folha: o ray tracing escolhido pelo Eng. Rodrigo para a folha 001 (08/12/2026; até então o Trimble)
+    assert j.estilo.currentText() == "Ray tracing" and j.estilo_atual() == pv.EstiloPerspectiva()
+    assert j.preset_raytracing.currentData() == "externo_branco" and j.preset_raytracing.isEnabled()
+    assert not j.cores["Lajes"].isEnabled()                          # ray tracing: o material do preset
     assert not j.barra.botao_aplicar.isEnabled()                     # nada alterado
+    j.preset_raytracing.setCurrentIndex(j.preset_raytracing.findData("externo_preto"))
+    j.bloco_viewer.setChecked(False)
+    e = j.estilo_atual()
+    assert e.preset_raytracing == "externo_preto" and not e.bloco_viewer and j.barra.botao_aplicar.isEnabled()
+    # a ordem das quinas, que a janela não mostra, fica a do estilo gravado
+    assert e.ordem_vistas == pv.ORDEM_VISTAS_ESCRITORIO
     j.estilo.setCurrentText("Realista")
     j.partir.click()
     e = j.estilo_atual()
@@ -128,8 +136,12 @@ def test_janela_estilo_chamadas_e_fachadas(qtbot):
     from estructo.modelo import Obra, Projeto, adicionar_edificio
     from estructo_ui.janelas.estilo_perspectiva import JanelaEstiloPerspectiva
     from tests.test_cena3d import _edificio
+    from dataclasses import replace
     projeto = Projeto(obra=Obra("X", autores=["A"]))
     adicionar_edificio(projeto, _edificio())
+    # o padrão (folha 001 do escritório) vem sem chamadas: o teste parte da referência G.10, que as tem
+    projeto.criterios_pranchas = replace(projeto.criterios_pranchas, estilo_perspectiva=pv.estilo_pre_definido(
+        pv.REFERENCIA_G10).para_dict())
     j = JanelaEstiloPerspectiva(projeto)
     qtbot.addWidget(j)
     assert j.chamadas.isChecked() and j.altura_chamada.value() == 2.0

@@ -99,18 +99,25 @@ def test_base_da_folha_um_vao_mais_larga_com_seis_sapatas():
     assert larg(antes) == pytest.approx([a for a in antes.andares if a.forma == "normal"][0].retangulo.width())
 
 
-def test_corte_da_folha_como_a_entrega_sapata_retangular_e_solo_fundo():
-    """Corte da 002 da entrega (PDF em 1:200, medido 08/12/2026): sapata em retângulo simples de 6 mm (1,2 m) sob a base
-    e solo 22 mm (4,4 m) abaixo da base. Oráculo: alturas em px = metros × px por metro dos andares."""
+def test_corte_da_folha_sapata_trapezoidal_real_solo_fundo_e_laje_do_terreo():
+    """Corte da 002 (pedidos do Eng. Rodrigo de 08/12/2026 21h42–21h43 Cuiabá): sapata trapezoidal na proporção de uma
+    real (2,0 × 0,60 m, rodapé 0,25 m), solo 4,4 m abaixo da base (entrega em 1:200) e a laje do térreo, sobre a faixa
+    da fundação, com a espessura das lajes dos outros andares. Oráculo: medidas em px = metros × px por metro."""
     pytest.importorskip("PySide6")
-    from estructo_ui.corte_esquematico import PROFUNDIDADE_SOLO_FOLHA_M, SAPATA_FOLHA_M, geometria
+    from estructo_ui.corte_esquematico import (PROFUNDIDADE_SOLO_FOLHA_M, SAPATA_FOLHA_ALTURA_M,
+                                               SAPATA_FOLHA_LARGURA_M, SAPATA_FOLHA_RODAPE_M, geometria)
     from tests.test_escala_texto_planta_corte_27_11 import _edificio
     ed, _pav, _h = _edificio()
     ed.fundacao = "Sapatas"
-    antes = geometria(ed, 600.0, 400.0, None)
     g = geometria(ed, 600.0, 400.0, None, como_entrega=True)
-    assert all(p.contorno for p in antes.pecas)                 # a tela segue com o tronco de pirâmide
-    assert g.pecas and all(not p.contorno for p in g.pecas)
-    assert all(p.retangulo.height() == pytest.approx(SAPATA_FOLHA_M * g.escala_y) for p in g.pecas)
-    fundo_solo = max(q.y() for q in g.solo)
-    assert fundo_solo - g.base.bottom() == pytest.approx(PROFUNDIDADE_SOLO_FOLHA_M * g.escala_y)
+    k = g.escala_y
+    for p in g.pecas:
+        assert p.retangulo.width() == pytest.approx(SAPATA_FOLHA_LARGURA_M * k)
+        assert p.retangulo.height() == pytest.approx(SAPATA_FOLHA_ALTURA_M * k)
+        ys = sorted({round(q.y(), 6) for q in p.contorno})
+        assert ys[1] - ys[0] == pytest.approx((SAPATA_FOLHA_ALTURA_M - SAPATA_FOLHA_RODAPE_M) * k)
+    assert max(q.y() for q in g.solo) - g.base.bottom() == pytest.approx(PROFUNDIDADE_SOLO_FOLHA_M * k)
+    fund = [a for a in g.andares if a.forma == "fundacao"]
+    outras = [a.laje.height() for a in g.andares if a.forma == "normal" and a.laje is not None]
+    if fund and outras:
+        assert fund[0].laje.height() == pytest.approx(outras[0])

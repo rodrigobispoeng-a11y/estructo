@@ -1480,29 +1480,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ifc.setChecked(True)
         col.addWidget(armaduras)
         col.addWidget(ifc)
-        # G14V.12 (08/12/2026): as pranchas no site só com login e senha; o 3D continua aberto pelo QR
-        from PySide6.QtWidgets import QLineEdit
+        # G14V.12 (08/12/2026, senha por obra, decisão do Eng. Rodrigo): as pranchas no site só com a senha da obra;
+        # o 3D continua aberto pelo QR
         from estructo.bim.viewer import publicar as pub
-        login = QCheckBox("Pranchas só com login e senha (o 3D continua aberto pelo QR)")
-        login.setEnabled(pub.configurado())
-        login.setChecked(pub.configurado())
-        logins = QLineEdit("cliente")
-        logins.setObjectName("loginsViewer")
-        logins.setPlaceholderText("logins separados por vírgula: cliente, obra, arquiteto")
-        logins.setToolTip("Um login para cada pessoa autorizada; o Estructo gera as senhas e mantém a de quem já "
-                          "tinha acesso.")
-        login.toggled.connect(logins.setEnabled)
-        logins.setEnabled(login.isChecked())
-        col.addWidget(login)
-        col.addWidget(logins)
+        senha = QCheckBox("Pranchas só com a senha da obra (o 3D continua aberto pelo QR)")
+        senha.setObjectName("senhaPranchasViewer")
+        senha.setToolTip("O Estructo gera a senha e a mantém nas próximas publicações; o site guarda só o hash.")
+        senha.setEnabled(pub.configurado())
+        senha.setChecked(pub.configurado())
+        col.addWidget(senha)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.accepted.connect(caixa.accept)
         botoes.rejected.connect(caixa.reject)
         col.addWidget(botoes)
         if not caixa.exec():
             return None
-        lista = [t.strip() for t in logins.text().split(",") if t.strip()] if login.isChecked() else []
-        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked(), "logins": lista}
+        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked(),
+                "logins": [pub.LOGIN_OBRA] if senha.isChecked() else []}
 
     def gerar_viewer(self, edificio=None, caminho: str | None = None):
         """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
@@ -1569,8 +1563,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except pub.ErroPublicacao as erro:
             self.statusBar().showMessage(str(erro), 8000)
             return None
-        texto = "\n".join([f"Modelo 3D e pranchas: {url}", "Pranchas: na aba «Pranchas», entre com"]
-                          + [f"  login {login}  senha {senha}" for login, senha in acessos.items()])
+        if set(acessos) == {pub.LOGIN_OBRA}:            # senha por obra (decisão de 08/12/2026)
+            texto = (f"Modelo 3D e pranchas: {url}\nSenha das pranchas (aba «Pranchas»): "
+                     f"{acessos[pub.LOGIN_OBRA]}")
+        else:
+            texto = "\n".join([f"Modelo 3D e pranchas: {url}", "Pranchas: na aba «Pranchas», entre com"]
+                              + [f"  login {login}  senha {senha}" for login, senha in acessos.items()])
         QApplication.clipboard().setText(texto)
         self.mostrar_acessos_viewer(texto)
         return acessos

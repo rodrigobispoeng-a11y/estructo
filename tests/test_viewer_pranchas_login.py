@@ -83,6 +83,7 @@ def test_viewer_com_pranchas_no_site_nao_embute_as_folhas(tmp_path):
     html = html_do_viewer(projeto.edificios[0], [Prancha("Perspectivas", tmp_path / "001.pdf")],
                           projeto=projeto, pranchas_no_site=True)
     dados = json.loads(re.search(r"const D=(\{.*?\});\n", html, re.S).group(1))
+    assert dados["login_obra"] == pub.LOGIN_OBRA
     assert dados["pranchas_site"] is True and dados["pranchas"] == [{"titulo": "Perspectivas", "nome": "001",
                                                                      "pdf": True}]
     assert "data:application/pdf" not in html and "pedirLogin" in html
@@ -99,14 +100,14 @@ def test_gerar_viewer_com_login_publica_as_pranchas(qtbot, tmp_path, monkeypatch
     monkeypatch.setattr(pub, "publicar_viewer", lambda c: "https://s/v/abcdefghijklmnopqr")
     chamadas, mostrados = [], []
     monkeypatch.setattr(pub, "publicar_pranchas",
-                        lambda c, pr, lg: chamadas.append(([p.caminho.name for p in pr], lg)) or {"cliente": "x" * 10})
+                        lambda c, pr, lg: chamadas.append(([p.caminho.name for p in pr], lg)) or {pub.LOGIN_OBRA: "x" * 10})
     jp.mostrar_acessos_viewer = mostrados.append
     caminho = tmp_path / "obra.html"
     jp.pedir_arquivo_viewer = lambda _s: str(caminho)
-    jp.pedir_opcoes_viewer = lambda: {"armaduras": False, "ifc": False, "logins": ["cliente"]}
+    jp.pedir_opcoes_viewer = lambda: {"armaduras": False, "ifc": False, "logins": [pub.LOGIN_OBRA]}
     jp.gerar_viewer(jp.projeto.edificios[0])
-    assert chamadas == [(["001.pdf"], ["cliente"])]
+    assert chamadas == [(["001.pdf"], [pub.LOGIN_OBRA])]
     assert "data:application/pdf" not in caminho.read_text(encoding="utf-8")
-    assert "login cliente  senha xxxxxxxxxx" in mostrados[0]
+    assert "Senha das pranchas (aba «Pranchas»): xxxxxxxxxx" in mostrados[0]
     from PySide6.QtWidgets import QApplication
     assert "https://s/v/abcdefghijklmnopqr" in QApplication.clipboard().text()

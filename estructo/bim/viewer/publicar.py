@@ -76,6 +76,9 @@ def publicar_viewer(viewer: str | Path, site: str | None = None, token: str | No
 import re as _re
 import secrets as _secrets
 
+# Decisão do Eng. Rodrigo (08/12/2026, cartão): UMA senha por obra. O site aceita uma lista de logins (o login por
+# pessoa fica pronto para depois); com a senha por obra, o login é sempre este e o viewer pede só a senha.
+LOGIN_OBRA = "obra"
 LOGIN_VALIDO = _re.compile(r"[a-z0-9._@-]{1,64}")
 _LETRAS_SENHA = "abcdefghjkmnpqrstuvwxyz23456789"     # sem 0/o, 1/l/i: a senha é ditada ou digitada do papel
 

@@ -368,9 +368,11 @@ def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "",
     dados["titulo"] = titulo or dados["edificio"]
     dados["obra"] = obra
     if pranchas_no_site:
+        from estructo.bim.viewer.publicar import LOGIN_OBRA as LOGIN_OBRA_SITE
         from estructo.bim.viewer.publicar import pranchas_no_site as _no_site
         dados["pranchas"] = [{"titulo": pr.titulo, "nome": nome, "pdf": True} for pr, nome in _no_site(pranchas)]
         dados["pranchas_site"] = True
+        dados["login_obra"] = LOGIN_OBRA_SITE         # senha por obra: a tela pede só a senha
     else:
         dados["pranchas"] = [{"titulo": pr.titulo, "uri": _data_uri(pr.caminho),
                               "pdf": Path(pr.caminho).suffix.lower() == ".pdf"} for pr in pranchas]

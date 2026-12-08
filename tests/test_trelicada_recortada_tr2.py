@@ -114,3 +114,14 @@ def test_trelicada_em_l_dimensionada_com_vigotas_de_dois_comprimentos():
     # um negativo de borda por trecho de apoio (V4 inteira, V5, V6), todos posicionados na armação
     assert sorted(c.lado for c in t.negativos) == ["x0", "x1", "x1"]
     assert lp.contorno_recortado
+
+
+def test_apoio_da_vigota_de_10_cm_como_o_tqs():
+    # D-1393: OBRA-3 Cobertura, TREFER.LST × vão livre de face a face: VT309A 651 + 10 + 10 = 671 (viga de 14 cm de
+    # um lado e de 19 do outro), VT310A 327 + 20 = 347 (14 e 14), VT302A 254 + 20 = 274; a tabela de vigotas da
+    # entrega dá LapE = LapD = 10
+    from estructo.lajes import trelicada as tl
+    assert tl.apoio_na_viga(0.14, 0.10) == 10 and tl.apoio_na_viga(0.19, 0.10) == 10
+    assert 651 + tl.apoio_na_viga(0.14, 0.10) + tl.apoio_na_viga(0.19, 0.10) == 671
+    assert tl.apoio_na_viga(0.08, 0.10) == 8           # nunca além da face de fora da viga
+    assert tl.apoio_na_viga(0.14, 0.0) == 7             # 0: metade da largura (regra antiga)

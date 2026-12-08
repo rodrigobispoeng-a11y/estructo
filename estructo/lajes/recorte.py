@@ -22,6 +22,7 @@ from __future__ import annotations
 import math
 
 from estructo.lajes import painel as pn
+from estructo.lajes import trelicada as tl
 
 TOL_ORTO = 0.03          # m: desvio que ainda conta como lado alinhado aos eixos (D-1392)
 TOL_VIGA = 0.03          # m: distância do eixo da viga ao lado da laje que ainda conta como apoio
@@ -173,17 +174,17 @@ def retangulo_da_vigota(subs, direcao: str, c: float):
     return None
 
 
-def trechos_do_contorno(subs, direcao: str, coords) -> dict:
+def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0) -> dict:
     """{c arredondada: [(início, fim, apoio_e, apoio_d)]} de cada vigota pelo retângulo em que ela está: vão livre de
-    face a face das vigas dele e apoio b/2 (cm) em cada uma. Vigota fora da laje (entre retângulos ou fora) não entra."""
+    face a face das vigas dele e o apoio (cm, `trelicada.apoio_na_viga`) em cada uma. Vigota fora da laje (entre retângulos ou fora) não entra."""
     la, lb = ("x0", "x1") if direcao == "x" else ("y0", "y1")
     saida = {}
     for c in coords:
         p = retangulo_da_vigota(subs, direcao, c)
         if p is not None:
             f0, f1 = p.faces(direcao)
-            saida[round(c, 4)] = [(round(f0, 4), round(f1, 4), int(round(p.apoios[la].b / 2 * 100)),
-                                   int(round(p.apoios[lb].b / 2 * 100)))]
+            saida[round(c, 4)] = [(round(f0, 4), round(f1, 4), tl.apoio_na_viga(p.apoios[la].b, apoio),
+                                   tl.apoio_na_viga(p.apoios[lb].b, apoio))]
     return saida
 
 

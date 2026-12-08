@@ -315,7 +315,8 @@ def cortantes(proc, painel, direcao: str) -> dict:
 
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
                 bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
-                trechos: dict | None = None, negativos_de_borda: bool = True) -> DimensionamentoTrelicada:
+                trechos: dict | None = None, negativos_de_borda: bool = True,
+                apoio: float = 0.0) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
@@ -361,7 +362,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
             res.avisos += [f"vigota em {c:.2f} m: {a}" for a in vig.avisos]
     if not res.vigotas:
         raise ErroTrelicada(f"{painel.nome}: nenhuma vigota na grelha")
-    res.tipos = tipos(painel, direcao, res.vigotas, tr)
+    res.tipos = tipos(painel, direcao, res.vigotas, tr, apoio)
     if par.negativo_de_borda and negativos_de_borda:
         for lado in painel.lados_da_direcao(direcao):
             if painel.apoios[lado].vizinha_id:
@@ -443,13 +444,23 @@ def _letra(i: int) -> str:
     return s
 
 
-def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
+def apoio_na_viga(b: float, apoio: float = 0.0) -> int:
+    """cm de apoio da vigota numa viga de largura `b` (m). D-1393 (08/12/2026): o TQS apoia a vigota um comprimento
+    fixo em cada viga (critério `lajes_trelicada_apoio_vigota`, padrão 10 cm: OBRA-3 Cobertura, tabela de vigotas da
+    entrega com LapE = LapD = 10 em vigas de 14 e de 19 cm, e TREFER.LST = vão livre + 20 em todas as lajes), nunca
+    além da face de fora da viga. `apoio` = 0: metade da largura (a regra antiga, D-447 item 2)."""
+    if apoio <= 0:
+        return int(round(b / 2 * 100))
+    return min(int(round(apoio * 100)), int(round(b * 100)))
+
+
+def tipos(painel, direcao: str, vigotas: list, tr: Trelica, apoio: float = 0.0) -> list:
     """Tipos de vigota: mesma armação e mesmos apoio + vão livre + apoio (a vigota cortada por abertura, S.5, é tipo
     próprio). Coordenadas e inícios na ordem da coordenada e depois do início."""
     la, lb = painel.lados_da_direcao(direcao)
     f0, f1 = painel.faces(direcao)
-    lap_e = int(round(painel.apoios[la].b / 2 * 100))
-    lap_d = int(round(painel.apoios[lb].b / 2 * 100))
+    lap_e = apoio_na_viga(painel.apoios[la].b, apoio)
+    lap_d = apoio_na_viga(painel.apoios[lb].b, apoio)
     liv = int(round((f1 - f0) * 100))
     grupos: dict = {}
     for v in vigotas:
@@ -470,7 +481,8 @@ def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
     return saida
 
 
-def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras) -> tuple[dict, list]:
+def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras,
+                        apoio: float = 0.0) -> tuple[dict, list]:
     """S.5 (22/11/2026): trechos das vigotas cortadas por abertura (shaft). Para cada coordenada transversal c, as
     aberturas cuja largura transversal contém c cortam a vigota ao longo dela; cada pedaço entre a face da viga e a
     abertura (ou entre duas aberturas) é uma vigota. Na ponta junto da abertura a vigota apoia na nervura transversal
@@ -480,7 +492,7 @@ def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras) -> tu
     coordenadas cortadas entram."""
     f0, f1 = painel.faces(direcao)
     la, lb = painel.lados_da_direcao(direcao)
-    lap_viga = (int(round(painel.apoios[la].b / 2 * 100)), int(round(painel.apoios[lb].b / 2 * 100)))
+    lap_viga = (apoio_na_viga(painel.apoios[la].b, apoio), apoio_na_viga(painel.apoios[lb].b, apoio))
     k_ao, k_tr = (0, 1) if direcao == "x" else (1, 0)          # coordenada ao longo e transversal
     tol = 1e-6
 

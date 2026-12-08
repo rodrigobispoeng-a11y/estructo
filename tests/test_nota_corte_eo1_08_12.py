@@ -41,3 +41,21 @@ def test_quadro_a_esquerda_do_corte():
     # o quadro todo à esquerda do que o corte já tinha
     quadro = [p for p in com.modelspace().query("LWPOLYLINE") if p.dxf.layer == "CORTE-TEXTOS"]
     assert len(quadro) == 1 and max(x for x, *_ in quadro[0].get_points()) < min(xs_sem)
+
+
+def test_nome_do_pavimento_dentro_do_andar_sem_a_coluna_da_esquerda():
+    """EO.1 folha 002 (08/12/2026): no corte da folha, o nome do pavimento dentro do andar (no lugar da sigla de três
+    letras) e sem a coluna de nomes à esquerda, como o corte esquemático da entrega; fora da folha, como antes."""
+    pytest.importorskip("PySide6")
+    from estructo_ui.corte_esquematico import exportar_dxf, geometria
+    from tests.test_escala_texto_planta_corte_27_11 import _edificio
+    ed, pav, _h = _edificio()
+    antes = geometria(ed, 600.0, 400.0, None)
+    agora = geometria(ed, 600.0, 400.0, None, nomes_no_andar=True)
+    assert antes.com_nomes and not antes.nomes_no_andar
+    assert not agora.com_nomes and agora.nomes_no_andar
+    sigla = {a.sigla for a in antes.andares if a.sigla}
+    textos = {e.dxf.text for e in exportar_dxf(ed, None, escala=100, nomes_no_andar=True).modelspace().query("TEXT")}
+    assert sigla and not (sigla & textos)
+    assert any(a.nome.upper() in textos for a in agora.andares)
+    assert CriteriosPranchas().nomes_no_andar_corte

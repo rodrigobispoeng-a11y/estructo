@@ -157,6 +157,9 @@ class CriteriosPranchas:
     # `texto_minimo_corte` impressos em qualquer escala (18h56: escala livre pelo botão direito, texto fixo)
     # 08/12/2026 (cartão, Eng. Rodrigo): 1:200, do tamanho do corte da entrega da OBRA-3 (EO.1 folha 002)
     escala_corte: int = 200               # 1:N inicial; não cabendo, a seguinte da lista que couber
+    # EO.1 folha 002 (08/12/2026, revisão contra a entrega): no corte da folha, o nome do pavimento dentro do andar e
+    # sem a coluna de nomes da esquerda, como o corte esquemático das pranchas do escritório
+    nomes_no_andar_corte: bool = True
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
     # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela

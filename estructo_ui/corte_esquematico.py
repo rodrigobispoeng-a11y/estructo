@@ -114,6 +114,9 @@ class Geometria:
     # 27/11/2026 00h19: o solo contorna a parte enterrada (subsolos, base e fundação) dos dois lados e por baixo
     solo: tuple[QPointF, ...] = ()
     x_solo_direita: tuple[float, float] = (0.0, 0.0)    # linha do terreno à direita (de, até)
+    # EO.1 folha 002 (08/12/2026): na folha, o nome do pavimento dentro do andar e sem a coluna da esquerda, como o
+    # corte esquemático das pranchas do escritório
+    nomes_no_andar: bool = False
 
 
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
@@ -148,13 +151,13 @@ def comprimir_x(u: float, fator: float) -> float:
 
 
 def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None,
-              fator_largura: float = 1.0) -> Geometria:
+              fator_largura: float = 1.0, nomes_no_andar: bool = False) -> Geometria:
     """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura.
 
     O desenho se ajusta sozinho à área e sem distorção (pedido de 08/11/2026): um metro na vertical
     vale o mesmo que um metro na horizontal, tomando as unidades do modelo DXF como centímetros.
     A escala é a maior que cabe nas duas direções, e o desenho fica centrado na sobra."""
-    com_nomes = largura >= LARGURA_COM_NOMES
+    com_nomes = largura >= LARGURA_COM_NOMES and not nomes_no_andar
     x_min = X_MIN_COM_NOMES if com_nomes else X_MIN_SEM_NOMES
     fator = min(max(float(fator_largura), FATOR_LARGURA_MINIMO), 1.0)
     x_max = comprimir_x(X_MAX, fator)
@@ -290,7 +293,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
             QPointF(x_face_dir, base.bottom()), QPointF(x_face_dir, y_terreno),
             QPointF(x_solo_dir, y_terreno), QPointF(x_solo_dir, y_solo), QPointF(x_terreno, y_solo))
     return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes, escala_y, solo,
-                     (x_face_dir, x_solo_dir))
+                     (x_face_dir, x_solo_dir), nomes_no_andar)
 
 
 def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float,
@@ -659,7 +662,8 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float, altura_t
             numero = str(a.numero)
             livre = caixa.width() - romans.horizontalAdvance(numero) - 4 * u
             _texto(p, cap, caixa, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       romans.elidedText(a.sigla or a.nome.upper(), Qt.TextElideMode.ElideRight, max(livre, 0.0)))
+                       romans.elidedText(a.nome.upper() if g.nomes_no_andar else (a.sigla or a.nome.upper()),
+                                         Qt.TextElideMode.ElideRight, max(livre, 0.0)))
             _texto(p, cap, caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, numero)
             if g.com_nomes and a.planta:
                 coluna = QRectF(MARGEM, y - alt_txt, x(X_NOMES) - MARGEM, alt_txt)
@@ -884,7 +888,7 @@ def _quadro_de_nota(doc, linhas: tuple[str, ...], h: float) -> None:
 
 def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
                  pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0,
-                 fator_largura: float = 1.0, nota: tuple[str, ...] = ()):
+                 fator_largura: float = 1.0, nota: tuple[str, ...] = (), nomes_no_andar: bool = False):
     """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
     devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado).
     Com `escala` (1:N), os textos saem com `texto_mm` impressos nessa escala e o título com o dobro: o desenho muda
@@ -896,7 +900,7 @@ def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = 
 
     fonte = QFont(fonte) if fonte is not None else QFont()
     altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
-    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura)
+    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura, nomes_no_andar)
     niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
     if len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
         k = (niveis[0].y - niveis[-1].y) / (niveis[-1].cota - niveis[0].cota)   # px por metro

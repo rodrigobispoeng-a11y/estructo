@@ -82,7 +82,8 @@ PARTES: dict[str, dict[str, str]] = {
     "Nível": {"simbolo": "linha", "texto": "texto"},
     "Inclinação": {"seta": "linha", "texto": "texto"},
     "Título": {"texto": "texto", "linha": "linha",
-               "quadro": "linha"},                    # EO.3: quadro tracejado do pavimento encartado na folha vizinha
+               "quadro": "linha",                     # EO.3: quadro tracejado do pavimento encartado na folha vizinha
+               "limite": "linha"},                    # EO.1 002: limite do terreno da locação geral (tracejado, 0,5)
     "Nuvem": {"linha": "linha", "texto": "texto"},
     "Chamada": {"linha": "linha", "texto": "texto"},
     "Tag": {"forma": "linha", "texto": "texto"},
@@ -93,7 +94,7 @@ PARTES: dict[str, dict[str, str]] = {
 NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachura_continua": "Hachura (continua)",
                 "morre": "Pilar que morre", "titulo": "Título", "dimensao": "Dimensão", "face": "Faces",
                 "eixo": "Eixo", "no": "Nós", "apoio": "Ícone de apoio", "diagonais": "Diagonais", "linha": "Linha",
-                "quadro": "Quadro", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
+                "quadro": "Quadro", "limite": "Limite do terreno", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
                 "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",

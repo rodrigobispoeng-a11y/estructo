@@ -835,3 +835,32 @@ def documento_do_viewer(link: str = "", escala: int = 50, imagem: str | None = N
     doc.aplicacao = {"tipo": TIPO_APLICACAO, "objetos": ids, "coluna_das_notas": True, "qr": link,
                      "dados": {"estilo": pv.EstiloPerspectiva().para_dict(), "figuras": figs, "pavimentos": []}}
     return doc
+
+
+# --- G14V.10 (08/12/2026): o link do viewer publicado chega às folhas já geradas ------------------------------------
+def documentos_com_qr(edificio) -> list:
+    """Os documentos do edifício que levam o QR do modelo 3D: o bloco do Viewer 3D e o QR antigo (G.10b4)."""
+    return [d for d in edificio.documentos if isinstance(getattr(d, "aplicacao", None), dict) and "qr" in d.aplicacao
+            and (d.aplicacao.get("coluna_das_notas") or d.aplicacao.get("tipo") == "perspectiva_nota")]
+
+
+def ligar_qr_dos_documentos(edificio, link: str):
+    """A diferença (comando de domínio, uma ação no desfazer) que refaz com o `link` os documentos de QR já gerados
+    (o bloco do Viewer guarda o QR do momento em que a folha foi gerada; trocar o link nos critérios não o refazia).
+    O tamanho do bloco é o mesmo com ou sem link, então a vista na folha não sai do lugar. None se nada muda."""
+    from estructo.modelo import comandos as cm
+    entradas = []
+    for d in documentos_com_qr(edificio):
+        if d.aplicacao.get("qr", "") == link:
+            continue
+        if d.aplicacao.get("coluna_das_notas"):
+            novo = documento_do_viewer(link, escala=d.escala, nome=d.nome)
+        elif link:
+            novo = documento_do_qr(link, escala=d.escala, nome=d.nome)
+        else:
+            continue
+        entradas += cm.alterar(edificio, d.id, niveis=novo.niveis, objetos=novo.objetos,
+                               aplicacao=novo.aplicacao).alterados
+    if not entradas:
+        return None
+    return cm.Diferenca("Ligar o QR das perspectivas ao viewer", edificio.id, alterados=tuple(entradas))

@@ -1516,8 +1516,28 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),   # 04/12/2026
                                   "Montando o viewer (3D e folhas)…", self, "Gerar viewer")
         self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
-        self.publicar_viewer(caminho)
+        from estructo.desenho import perspectivas_folha as pf
+        antes = self._qr_das_folhas(edificio)
+        url = self.publicar_viewer(caminho)
+        if url and self._qr_das_folhas(edificio) != antes:
+            # G14V.10 (08/12/2026): QR novo; as folhas com o QR que já estão na pasta são regravadas com ele e o
+            # viewer sai de novo, com o mesmo código de link, para levar a folha 001 com o QR para dentro dele
+            from estructo.desenho import emitir as emt
+            docs = {d.id for d in pf.documentos_com_qr(edificio)}
+            folhas = {v.folha_id for v in edificio.vistas_folha if v.documento_id in docs}
+            refeitos = emt.regravar_na_pasta(self.projeto, edificio, folhas, Path(caminho).parent,
+                                             self.projeto.criterios_pranchas)
+            if refeitos:
+                pranchas = pranchas_da_pasta(Path(caminho).parent)
+                em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),
+                                          "Montando o viewer com o QR nas folhas…", self, "Gerar viewer")
+                self.publicar_viewer(caminho)
         return caminho
+
+    def _qr_das_folhas(self, edificio) -> list[str]:
+        """G14V.10: os links dos QR dos documentos já gerados (o bloco do Viewer e o QR antigo)."""
+        from estructo.desenho import perspectivas_folha as pf
+        return [d.aplicacao.get("qr", "") for d in pf.documentos_com_qr(edificio)]
 
     def publicar_viewer(self, caminho: str) -> str | None:
         """G14V.3 (D-940): com a senha do site no computador, publica no site EstructoCalc e copia o link (o do QR
@@ -1539,7 +1559,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def ligar_qr_ao_viewer(self, url: str) -> bool:
         """G14V.3 (D-940): o link publicado vira o «Link do modelo 3D» do estilo das perspectivas (G.10b4), que gera
-        o QR da folha. Pelo comando de critérios (desfaz com Ctrl+Z); mesmo link, nada muda."""
+        o QR da folha. Pelo comando de critérios (desfaz com Ctrl+Z); G14V.10: os blocos do Viewer das folhas já geradas
+        são refeitos com o link (comando de domínio). Mesmo link e QR já em dia, nada muda."""
         from dataclasses import replace
 
         from estructo import perspectiva as pv
@@ -1548,10 +1569,19 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return False
         c = self.projeto.criterios_pranchas
         estilo = pv.EstiloPerspectiva.de_dict(getattr(c, "estilo_perspectiva", None) or None)
-        if estilo.link_modelo == url:
+        mudou = estilo.link_modelo != url
+        if mudou:
+            estilo.link_modelo = url
+            self._configurar(SubstituirCriteriosPranchas(self.projeto,
+                                                         replace(c, estilo_perspectiva=estilo.para_dict())))
+        # G14V.10 (08/12/2026): as folhas já geradas guardam o QR antigo (ou o lugar vazio); refaz o bloco do Viewer
+        from estructo.desenho import perspectivas_folha as pf
+        for edificio in self.projeto.edificios:
+            dif = pf.ligar_qr_dos_documentos(edificio, url)
+            if dif is not None and self._executar_dominio(dif):
+                mudou = True
+        if not mudou:
             return False
-        estilo.link_modelo = url
-        self._configurar(SubstituirCriteriosPranchas(self.projeto, replace(c, estilo_perspectiva=estilo.para_dict())))
         if hasattr(self, "redesenhar_folhas"):
             self.redesenhar_folhas()
         return True

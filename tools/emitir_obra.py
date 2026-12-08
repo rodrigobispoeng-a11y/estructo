@@ -9,7 +9,7 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
-                                [--obra obra.json]
+                                [--obra obra.json] [--arquitetura planta.dxf]
 Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
@@ -85,8 +85,26 @@ def janela_sem_dialogos(projeto, edificio):
     return j
 
 
+def ligar_arquitetura(edificio, caminho: str) -> None:
+    """A planta da arquitetura (DXF, em m, nas coordenadas do modelo do TQS) como referência externa do pavimento mais
+    baixo, como o engenheiro faria no programa: dela sai o limite do terreno da locação geral dos eixos (D-1325). Uma
+    vez só: a referência que já está no pavimento não se repete. Fica oculta na planta (a planta de locação da
+    entrega não tem a arquitetura ao fundo; a locação geral a desenha assim mesmo)."""
+    from pathlib import Path as _P
+
+    from estructo.desenho import referencia_externa as rx
+    from estructo.modelo import comandos as cm
+    pav = min(edificio.pavimentos, key=lambda p: p.cota)
+    alvo = str(_P(caminho).resolve())
+    if any(rx.config(d).get("arquivo") == alvo for d in rx.referencias_do_pavimento(pav)):
+        return
+    _log(f"arquitetura {_P(caminho).name} no pavimento {pav.nome}")
+    cm.aplicar(edificio, rx.inserir_referencia(edificio, pav.id, caminho, "m"))
+    cm.aplicar(edificio, rx.configurar_referencia(edificio, pav.desenhos[-1].id, visivel=False))
+
+
 def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
-                obra: str | None = None) -> dict:
+                obra: str | None = None, arquitetura: str | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
@@ -117,6 +135,10 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
         resumo["avisos"] += [f"Detalhamento: {a}" for a in (r.avisos_detalhes or [])]
         resumo["detalhes"] = len(r.detalhes or [])
     resumo["documentos"] = len(edificio.documentos)
+
+    if arquitetura:
+        ligar_arquitetura(edificio, arquitetura)
+        resumo["arquitetura"] = str(arquitetura)
 
     t = time.perf_counter()
     _log("gerar detalhamento (todas as categorias)")
@@ -177,8 +199,10 @@ def main(argv=None) -> int:
     ap.add_argument("--rotulo", default="")
     ap.add_argument("--obra", default=None, help="JSON com os dados da obra (privado): nome, clientes, endereco, "
                                                  "cidade, uf, autores")
+    ap.add_argument("--arquitetura", default=None, help="DXF da planta da arquitetura (em m) para o limite do terreno "
+                                                        "da locação geral dos eixos")
     a = ap.parse_args(argv)
-    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura)
     return 0
 
 

@@ -104,3 +104,21 @@ def test_resumo_estrutural_mostra_os_graficos_de_consumo():
     html = rr._consumo_html(e)
     assert "Consumo de materiais" in html and "pilha:300/" in html and "Espessura média (cm)" in html
     assert "Sem detalhes de armadura" in html
+
+
+def test_sapata_forma_so_no_rodape_como_o_tqs_e_tabela_da_locacao():
+    """EO.1/OBRA-3 R02 (08/12/2026): a «Área de Formas» do TQS Fundações (DIMSAP.LST) é o perímetro × h0 (rodapé):
+    S1 80 × 80 cm, altura 40, h0 30 → 4 · 0,80 · 0,30 = 0,96 m² (a parte inclinada não leva fôrma). Na planta de
+    locação a tabela diz «FUNDAÇÃO» e a coluna «SAPATAS» (entrega 002)."""
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    fund = Pavimento("00-TOPO-FUND", 0.0, 3.0, "Fundação")
+    fund.tipo = TIPO_FUNDACAO
+    e = Edificio("Q", "Residencial", pavimentos=[fund, Pavimento("Térreo", 3.0, 3.0, "Térreo")])
+    fund.sapatas.append(el.Sapata("S1", origem=(0.0, 0.0), altura=0.40, altura_borda=0.30,
+                                  contorno=[(-0.4, -0.4), (0.4, -0.4), (0.4, 0.4), (-0.4, 0.4)]))
+    q = qp.quantitativos_do_pavimento(e, fund.id)
+    d = {g: (f, c) for g, f, c in q.linhas}
+    assert d["Fundações"][0] == pytest.approx(0.96, abs=1e-9)
+    textos = [t.texto for t in qp.tracos_da_tabela(q, (0.0, 0.0), 50) if t.tipo == "texto"]
+    assert "FUNDAÇÃO" in textos and "SAPATAS" in textos and "FUNDAÇÕES" not in textos
+    assert "0,96" in textos

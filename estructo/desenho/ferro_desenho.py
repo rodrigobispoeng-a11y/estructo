@@ -170,6 +170,10 @@ def faixa_de(f: Ferro) -> ds.Faixa | None:
         raise ValueError("faixa deve ser [início, fim, espaçamento] ou [início, fim, espaçamento, quantidade]")
     p0, p1, s = f.faixa[:3]
     q = f.faixa[3] if len(f.faixa) == 4 else None
+    if q == 1:
+        # uma barra só: a faixa é o ponto dela (ds.Faixa recusa comprimento com 1 barra). 08/12/2026: um ferro de uma
+        # barra com faixa de 15 cm (BOTANIQUE 12-RESERVATÓRIO) derrubava as plantas de lajes da obra inteira
+        p1 = p0
     return ds.Faixa(inicio=tuple(p0), fim=tuple(p1), espacamento=s, quantidade_fixa=q)
 
 

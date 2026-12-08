@@ -133,10 +133,8 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
     retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
     if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)
-        pts = [p for i, p in enumerate(pts)
-               if abs((p[0] - pts[i - 1][0]) * (pts[(i + 1) % len(pts)][1] - p[1])
-                      - (p[1] - pts[i - 1][1]) * (pts[(i + 1) % len(pts)][0] - p[0])) > 1e-9]
-    xs, ys = sorted({round(p[0], 6) for p in pts}), sorted({round(p[1], 6) for p in pts})
+        pts = _sem_colineares(pts, TOL_CONTORNO)
+    xs, ys = _valores(p[0] for p in pts), _valores(p[1] for p in pts)
     if len(pts) != 4 or len(xs) != 2 or len(ys) != 2:
         raise ErroPainel(f"{laje.nome}: só a laje retangular alinhada aos eixos entra nesta versão")
     if laje.furos and furos is None:
@@ -172,6 +170,40 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
         if r[0] < fx0 + 0.05 - TOL or r[2] > fx1 - 0.05 + TOL or r[1] < fy0 + 0.05 - TOL or r[3] > fy1 - 0.05 + TOL:
             raise ErroPainel(f"{laje.nome}: furo encostado na viga ou na borda fica para depois (D-508)")
     return pn
+
+
+# 08/12/2026 (treliçadas das obras reais): o contorno importado do TQS tem ruído de décimo de milímetro (OBRA-2
+# 02-COBERTURA L101: x = 21,1167 e 21,1168 no mesmo lado), e a laje retangular era recusada como «não retangular» (7
+# lajes só na OBRA-2). Vértice a até 1 mm da reta das vizinhas é colinear; coordenadas a até 1 mm são a mesma.
+TOL_CONTORNO = 1e-3
+
+
+def _sem_colineares(pts: list, tol: float) -> list:
+    """O contorno sem os vértices a até `tol` (m) da reta entre o anterior e o seguinte (repetindo até estabilizar)."""
+    while len(pts) > 3:
+        n = len(pts)
+        for i, p in enumerate(pts):
+            a, b = pts[i - 1], pts[(i + 1) % n]
+            L = math.dist(a, b)
+            dist = math.dist(a, p) if L < 1e-12 else \
+                abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / L
+            if dist <= tol:
+                pts = pts[:i] + pts[i + 1:]
+                break
+        else:
+            return pts
+    return pts
+
+
+def _valores(vs, tol: float = TOL_CONTORNO) -> list:
+    """Os valores distintos de `vs`, juntando os que diferem até `tol` (fica a média do grupo)."""
+    grupos: list = []
+    for v in sorted(vs):
+        if grupos and v - grupos[-1][-1] <= tol:
+            grupos[-1].append(v)
+        else:
+            grupos.append([v])
+    return [sum(g) / len(g) for g in grupos]
 
 
 def _furo_retangular(nome: str, contorno, caixa) -> tuple:

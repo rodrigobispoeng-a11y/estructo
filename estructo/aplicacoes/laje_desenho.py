@@ -2857,9 +2857,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
     """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:
     {id do pavimento: `lajes.processamento.ProcessamentoLajes`}, preenchido para os Relatórios (R.4, 29/11/2026)."""
-    from estructo import criterios as cr
     from estructo.lajes import processamento as lpr
-    from estructo.desenho.montagem import chave_natural
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
@@ -2876,100 +2874,109 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             continue
         if calculadas is not None:
             calculadas[pav.id] = res
-        boas, ruins = [], []
-        for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
-            if not lp.ok:
-                avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")
-                ruins.append(lp)
-                continue
-            boas.append(lp)
-            avisos += [f"{pav.nome} {lp.nome}: {a}" for a in lp.avisos]
-        if not boas and not ruins:
-            continue
-        escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, edificio.norma, edificio=edificio.id,
-                                          pavimento=pav.id).valor).split(":")[1])
-        titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
-                                        pavimento=pav.id).valor)
-        trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
-        do_pav: list = []
-        for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
-            if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
-                do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
-        if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
-            do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
-        _tarjar_recusadas(do_pav, pav, ruins)
-        # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
-        # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
-        # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela
-        # de vigotas; na negativa, a planta negativa, o aço das vigotas, os blocos e a tela
-        if trel:
-            from estructo.aplicacoes import trelicada_desenho as td
-            tela = str(cr.valor_efetivo("lajes_trelicada_tela", crit, edificio.norma, edificio=edificio.id,
-                                        pavimento=pav.id).valor)
-            negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
-            positivas = [d for d in do_pav if d not in negativas]
-            # o detalhe de parede sobre laje (027/028) embaixo da coluna de quadros de cada folha
-            # (EO.4) o detalhe da tela e o de parede sobre laje pelos critérios do pavimento, como a entrega real
-            def _crit(chave):
-                return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
-            parede = str(_crit("lajes_trelicada_parede_sobre_laje"))
-            tipicos = td.documentos_parede_sobre_laje(pav) if parede != "Nenhuma" else []
-            if tipicos:
-                tipicos = [d if quer else None for d, quer in
-                           zip(tipicos, (parede != "Só na negativa", parede != "Só na positiva"))]
-            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
-                                                    tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
-                                                    tipicos=tipicos)
-            tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
-            for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
-                td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
-            do_pav = pos_t + negativas + neg_t
-            for k, d in enumerate(pos_t):
-                td.marcar_folha(d, td.POSITIVA, k)
-            for k, d in enumerate(negativas + neg_t):
-                td.marcar_folha(d, td.NEGATIVA, k)
-        # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
-        # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
-        mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]
-        # 19h14: a tela de cada laje é a sugerida pelo dimensionamento da mesa à flexão (ou a fixada no critério);
-        # um detalhe por tela
-        por_tela: dict = {}
-        for lp in mesa:
-            md = lp.nervurada.mesa_dim
-            if md is not None and md.tela:
-                por_tela.setdefault(md.tela, []).append(lp)
-        if por_tela:
-            from estructo.aplicacoes import trelicada_desenho as td
-            n_nerv = sum(1 for lp in boas if getattr(lp, "nervurada", None) is not None)
-            for tela_n, lajes_t in sorted(por_tela.items(), key=lambda kv: td.TELAS[kv[0]][2]):
-                if tela_n not in td.TELAS:
-                    continue
-                onde = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.") if len(lajes_t) == n_nerv else \
-                    ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in lajes_t) + ".")
-                nome = "Armadura de mesa das lajes nervuradas" + (f" ({tela_n})" if len(por_tela) > 1 else "")
-                do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
-        # 3D (P.4e3d2d): a tela da capa de cada laje (treliçada: a do critério; nervurada com armadura de mesa: a do
-        # dimensionamento da mesa)
-        telas = {lp.laje_id: tela for lp in trel} if trel else {}
-        telas.update({lp.laje_id: lp.nervurada.mesa_dim.tela for lp in mesa
-                      if lp.nervurada.mesa_dim is not None and lp.nervurada.mesa_dim.tela})
-        # a base pré-moldada da vigota (sapata, padrão 13 × 3 cm do Eng. Rodrigo): a altura do critério
-        alt_base = float(cr.valor_efetivo("lajes_enchimento_altura_vigota", crit, edificio.norma, edificio=edificio.id,
-                                          pavimento=pav.id).valor)
-        c_fab = float(cr.valor_efetivo("lajes_trelicada_cobrimento_vigota", crit, edificio.norma, edificio=edificio.id,
-                                       pavimento=pav.id).valor)
-        aceitos = {k: float(cr.valor_efetivo(ch, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor)
-                   for k, ch in (("cobrimento_aceito", "lajes_cobrimento_aceito_3d"),
-                                 ("cobrimento_aceito_tela", "lajes_tela_cobrimento_aceito_3d"))}
-        for doc in do_pav:
-            for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
-                l3.update(aceitos)
-                if l3["id"] in telas:
-                    l3["tela"] = telas[l3["id"]]
-                if l3.get("vigotas"):
-                    l3["altura_base_vigota"] = alt_base
-                    l3["cobrimento_vigota"] = c_fab
-            doc.pavimento_id = pav.id
-            docs.append(doc)
+        try:
+            _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos)
+        except Exception as erro:          # noqa: BLE001 — 08/12/2026: um pavimento não derruba as lajes da obra
+            avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
     return docs, avisos
 
+def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
+    """As plantas de lajes do `pav` processado (`res`), postas em `docs`, com os avisos em `avisos`. Separado de
+    `documentos` (08/12/2026, BOTANIQUE) para que o erro de um pavimento fique nele."""
+    from estructo import criterios as cr
+    from estructo.desenho.montagem import chave_natural
+    boas, ruins = [], []
+    for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
+        if not lp.ok:
+            avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")
+            ruins.append(lp)
+            continue
+        boas.append(lp)
+        avisos += [f"{pav.nome} {lp.nome}: {a}" for a in lp.avisos]
+    if not boas and not ruins:
+        return
+    escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, edificio.norma, edificio=edificio.id,
+                                      pavimento=pav.id).valor).split(":")[1])
+    titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
+                                    pavimento=pav.id).valor)
+    trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
+    do_pav: list = []
+    for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
+        if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
+            do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
+    if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
+        do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
+    _tarjar_recusadas(do_pav, pav, ruins)
+    # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
+    # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
+    # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela
+    # de vigotas; na negativa, a planta negativa, o aço das vigotas, os blocos e a tela
+    if trel:
+        from estructo.aplicacoes import trelicada_desenho as td
+        tela = str(cr.valor_efetivo("lajes_trelicada_tela", crit, edificio.norma, edificio=edificio.id,
+                                    pavimento=pav.id).valor)
+        negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
+        positivas = [d for d in do_pav if d not in negativas]
+        # o detalhe de parede sobre laje (027/028) embaixo da coluna de quadros de cada folha
+        # (EO.4) o detalhe da tela e o de parede sobre laje pelos critérios do pavimento, como a entrega real
+        def _crit(chave):
+            return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
+        parede = str(_crit("lajes_trelicada_parede_sobre_laje"))
+        tipicos = td.documentos_parede_sobre_laje(pav) if parede != "Nenhuma" else []
+        if tipicos:
+            tipicos = [d if quer else None for d, quer in
+                       zip(tipicos, (parede != "Só na negativa", parede != "Só na positiva"))]
+        pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
+                                                tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
+                                                tipicos=tipicos)
+        tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
+        for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
+            td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
+        do_pav = pos_t + negativas + neg_t
+        for k, d in enumerate(pos_t):
+            td.marcar_folha(d, td.POSITIVA, k)
+        for k, d in enumerate(negativas + neg_t):
+            td.marcar_folha(d, td.NEGATIVA, k)
+    # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
+    # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
+    mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]
+    # 19h14: a tela de cada laje é a sugerida pelo dimensionamento da mesa à flexão (ou a fixada no critério);
+    # um detalhe por tela
+    por_tela: dict = {}
+    for lp in mesa:
+        md = lp.nervurada.mesa_dim
+        if md is not None and md.tela:
+            por_tela.setdefault(md.tela, []).append(lp)
+    if por_tela:
+        from estructo.aplicacoes import trelicada_desenho as td
+        n_nerv = sum(1 for lp in boas if getattr(lp, "nervurada", None) is not None)
+        for tela_n, lajes_t in sorted(por_tela.items(), key=lambda kv: td.TELAS[kv[0]][2]):
+            if tela_n not in td.TELAS:
+                continue
+            onde = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.") if len(lajes_t) == n_nerv else \
+                ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in lajes_t) + ".")
+            nome = "Armadura de mesa das lajes nervuradas" + (f" ({tela_n})" if len(por_tela) > 1 else "")
+            do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
+    # 3D (P.4e3d2d): a tela da capa de cada laje (treliçada: a do critério; nervurada com armadura de mesa: a do
+    # dimensionamento da mesa)
+    telas = {lp.laje_id: tela for lp in trel} if trel else {}
+    telas.update({lp.laje_id: lp.nervurada.mesa_dim.tela for lp in mesa
+                  if lp.nervurada.mesa_dim is not None and lp.nervurada.mesa_dim.tela})
+    # a base pré-moldada da vigota (sapata, padrão 13 × 3 cm do Eng. Rodrigo): a altura do critério
+    alt_base = float(cr.valor_efetivo("lajes_enchimento_altura_vigota", crit, edificio.norma, edificio=edificio.id,
+                                      pavimento=pav.id).valor)
+    c_fab = float(cr.valor_efetivo("lajes_trelicada_cobrimento_vigota", crit, edificio.norma, edificio=edificio.id,
+                                   pavimento=pav.id).valor)
+    aceitos = {k: float(cr.valor_efetivo(ch, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor)
+               for k, ch in (("cobrimento_aceito", "lajes_cobrimento_aceito_3d"),
+                             ("cobrimento_aceito_tela", "lajes_tela_cobrimento_aceito_3d"))}
+    for doc in do_pav:
+        for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
+            l3.update(aceitos)
+            if l3["id"] in telas:
+                l3["tela"] = telas[l3["id"]]
+            if l3.get("vigotas"):
+                l3["altura_base_vigota"] = alt_base
+                l3["cobrimento_vigota"] = c_fab
+        doc.pavimento_id = pav.id
+        docs.append(doc)

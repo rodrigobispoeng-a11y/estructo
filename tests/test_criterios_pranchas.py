@@ -57,7 +57,7 @@ NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 # G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
 PERSPECTIVAS = {"estilo_perspectiva"}
 # 07/12/2026: agente e obra da nomenclatura do escritório no código da folha (grupo do carimbo)
-CODIGO = {"agente_codigo", "obra_codigo"}
+CODIGO = {"agente_codigo", "obra_codigo", "formato_data"}   # formato_data: EO.5 (D-1350)
 
 
 def test_todos_os_itens_do_doc05():

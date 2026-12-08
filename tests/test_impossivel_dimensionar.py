@@ -200,6 +200,10 @@ def test_detalhar_troca_o_detalhe_armado_pelo_impossivel_e_volta(exemplo):
     proj, e = exemplo
     e = copy.deepcopy(e)
     p2 = next(p for p in e.pilares if p.nome == "P2")
+    # a vertical em 1:35 (o padrão até a D-1352): em 1:50 a prumada do P2 cabe num trecho só
+    from estructo.modelo import Criterio
+    proj = copy.copy(proj)
+    proj.criterios = list(proj.criterios) + [Criterio("pilares_escala_elevacao", "1:35", "edifício", e.id)]
     armados, _ = dtl.gerar(proj, e, ("pilares",))
     cm.aplicar(e, dtl.detalhar(proj, e, ("pilares",), docs=armados, avisos=[]).diferenca)
     nomes = sorted(d.nome for d in e.documentos if d.nome.split(" ")[0] == "P2")

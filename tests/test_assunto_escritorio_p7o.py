@@ -39,7 +39,7 @@ def test_titulo_em_duas_linhas_vale_como_esta():
 
 def test_titulo_sugerido_no_modelo_do_escritorio():
     assert em.titulo_sugerido("Armação de vigas", "Térreo", [], escritorio=True) == "Det. armadura das vigas"
-    assert em.titulo_sugerido("Armação de pilares", "", [], escritorio=True) == "Det. armadura pilares"
+    assert em.titulo_sugerido("Armação de pilares", "", [], escritorio=True) == "Armadura dos pilares"
     assert em.titulo_sugerido("Formas", "Tipo", [], escritorio=True) == "Planta de fôrmas"
     # duas folhas do mesmo pavimento: a segunda numerada; de outro pavimento, o mesmo título (o pavimento vai no carimbo)
     f = em.Folha("Det. armadura das vigas", "Armação de vigas", "A1", "p1")
@@ -75,3 +75,17 @@ def test_armacao_sem_escala_no_assunto():
     assert "ESCALA 1:25" not in textos
     d["armadura"] = False
     assert "ESCALA 1:25" in [x.texto for x in cb.desenhar(p, d, CriteriosPranchas()) if x.tipo == "texto"]
+
+
+def test_continuacao_com_o_mesmo_assunto_no_carimbo():
+    """EO.5 (decisão do Eng. Rodrigo, 07/12/2026): as folhas de continuação levam o assunto da primeira, sem o número
+    («ARMADURA DOS PILARES» nas três folhas da entrega real da OBRA-3); a lista de emissão mantém o número."""
+    from types import SimpleNamespace
+    from estructo.desenho.carimbo import titulo_sem_continuacao
+    f1 = em.Folha("Armadura dos pilares", "Armação de pilares", "A1", "")
+    f2 = em.Folha("Armadura dos pilares 2", "Armação de pilares", "A1", "")
+    f3 = em.Folha("Armadura dos pilares 3", "Armação de pilares", "A1", "")
+    ed = SimpleNamespace(folhas=[f1, f2, f3])
+    assert [titulo_sem_continuacao(ed, f) for f in (f1, f2, f3)] == ["Armadura dos pilares"] * 3
+    sozinha = em.Folha("Corte 2", "Cortes", "A1", "")
+    assert titulo_sem_continuacao(SimpleNamespace(folhas=[sozinha]), sozinha) == "Corte 2"

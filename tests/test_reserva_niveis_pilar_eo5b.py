@@ -99,3 +99,23 @@ def test_reserva_com_tabela_conta_como_desenho_com_aco_na_montagem():
     doc.aplicacao = {"tipo": rd.aplicacao_da_reserva("pilar"), "elemento": "pilar", "iguais": 1,
                      "tabela": [["50A", 1, 16.0, 4, 325, 1300]]}
     assert mt._tem_aco(doc)
+
+
+def test_observacoes_fora_das_pranchas_de_pilares_e_vigas_como_na_entrega():
+    # entrega real da OBRA-3: OBSERVAÇÕES nas pranchas de fundações (003) e lajes (027), não nas de pilares (006–008)
+    # nem nas de vigas (010–030); sem o quadro, a relação do aço desce até o topo do carimbo (revisões)
+    from estructo.desenho import folha as fl
+    from estructo.desenho import relacao_prancha as rp
+    from estructo.modelo.emissao import Folha
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = CriteriosPranchas(modelo_carimbo="Escritório")
+    assert not fl.com_observacoes("Armação de pilares", c) and not fl.com_observacoes("Armação de vigas", c)
+    assert fl.com_observacoes("Armação de lajes", c) and fl.com_observacoes("Armação de fundações", c)
+    assert not fl.com_observacoes("Formas", c)
+    pil, laj = Folha("P", "Armação de pilares", "A1", ""), Folha("L", "Armação de lajes", "A1", "")
+    p_pil, p_laj = fl.papel_da_folha(pil, c), fl.papel_da_folha(laj, c)
+    assert p_pil.reservas["notas"][3] == p_pil.carimbo[3]
+    assert p_laj.reservas["notas"][3] > p_laj.carimbo[3] + 50.0
+    assert rp._piso(pil, p_pil, c) < rp._piso(laj, p_laj, c)
+    c2 = CriteriosPranchas(modelo_carimbo="Escritório", observacoes_pilares=True)
+    assert fl.com_observacoes("Armação de pilares", c2)

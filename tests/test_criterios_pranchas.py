@@ -45,7 +45,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "camada_hachura_pilar", "camada_titulos", "cor_titulos",
            # P.7m5: carimbo do escritório (referências 004 e 006)
            "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
-           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
+           "observacoes_armacao", "observacoes_pilares", "observacoes_vigas", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
            # P.7p: emissão (nuvem de revisão e pasta por emissão)
            "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)

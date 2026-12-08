@@ -67,9 +67,8 @@ def test_medidas_vem_da_viga_e_da_armacao(caso, m):
     for p in (m.n3, m.n4):
         assert (p.qtd, p.phi, p.b, p.h) == (3, 5.0, 15.0, 12)
     assert (m.n2.qtd, m.n2.phi) == (4, 5.0)
-    # a numeração é a da viga (a do Det. F1 da prancha)
-    assert m.n1_inf.marca == f"N{arm.marca(fa.peca('inf', 'barra'))}"
-    assert m.n2.marca == f"N{arm.marca(fa.peca('suspensao', 'estribo'))}"
+    # sem a numeração das posições (cartão do Eng. Rodrigo de 08/12/2026)
+    assert {p.marca for p in (m.n1_inf, m.n1_sup, m.n2, m.n3, m.n4)} == {""}
     assert m.dispensa is False                              # 30 > 12 cm (13.2.5.1 b)
     assert m.borda_desenho == pytest.approx(125.0)          # ≤ 3h: verdadeira grandeza
 
@@ -81,19 +80,18 @@ def test_cotas_com_os_numeros_da_viga(det):
 
 
 def test_chamadas_com_as_pecas_da_viga(caso, det):
-    _res, arm, fa = caso
-    n = {papel: f"N{arm.marca(fa.peca(papel, tipo))}" for papel, tipo in
-         (("inf", "barra"), ("sup", "barra"), ("suspensao", "estribo"))}
     chamadas = [a.texto for a in det.anotacoes if a.tipo == "Chamada"]
-    assert f"3 {n['inf']} ø10 C=106" in chamadas and f"2 {n['sup']} ø8 C=118" in chamadas
-    assert any(c.startswith(f"2+2 {n['suspensao']} ø5 C=") for c in chamadas)
+    assert "3 ø10 C=106" in chamadas and "2 ø8 C=118" in chamadas
+    assert any(c.startswith("2+2 ø5 C=") for c in chamadas)
+    assert "2 ø8 + 3 ø10" in chamadas and chamadas.count("ESTRIBO ø5") == 2
+    assert not any(" N" in c for c in chamadas)              # nenhuma posição
     assert "FURO F1 30 x 15" in chamadas
     assert "DET. REFORÇO DE FURO V1 F1 (20/50)" in _textos(det, pt.NIVEL_TITULO)
     soltos = _textos(det)
-    assert any(t.startswith("3 N") and "ø5 C=" in t for t in soltos)          # croquis dos curtos
+    assert soltos.count("3 ø5 C=67") == 2                                   # croquis: ⌈2·(15 + 12) + 2·6,25⌉ = 67
     assert "P1" in soltos
     notas = " ".join(soltos)
-    assert "NÃO ATENDE" in notas and "13.2.5.1" in notas and "VIGA V1" in notas
+    assert "NÃO ATENDE" in notas and "13.2.5.1" in notas and "PRANCHA DE CADA VIGA" in notas
 
 
 def test_estribos_na_elevacao_em_verdadeira_grandeza(det, m):
@@ -157,7 +155,7 @@ def test_distancia_ao_apoio_a_mao():
 
 def test_furos_iguais_num_tipico_so(m):
     import dataclasses
-    outro = dataclasses.replace(m, viga="V3", furo="F2", dist_apoio=140.0, apoio="P7")
+    outro = dataclasses.replace(m, viga="V3", furo="F2", dist_apoio=140.0, apoio="P7")   # outra viga: junta
     diferente = dataclasses.replace(m, viga="V4", furo="F1", lb_inf=40)
     grupos = tf.agrupar([outro, m, diferente])
     assert len(grupos) == 2
@@ -205,3 +203,16 @@ def test_gerar_detalhamento_poe_o_tipico_na_folha_da_viga(caso):
     assert folha_de[tipico.id] == folha_de[viga.id]
     folha = next(f for f in ed.folhas if f.id == folha_de[tipico.id])
     assert fl.fora_do_papel(ed, folha, criterios) == []
+
+
+def test_furos_iguais_de_vigas_diferentes_num_documento(caso):
+    """Cartão do Eng. Rodrigo (08/12/2026): o mesmo furo em duas vigas (V1 e V3, numerações próprias) sai num típico só,
+    «V1-F1=V3-F1», sem posições."""
+    import dataclasses
+    res, arm, _fa = caso
+    res3 = dataclasses.replace(res, entrada=dataclasses.replace(res.entrada, nome="V3"))
+    docs, avisos = tfv.documentos("pav1", [(res, arm), (res3, arm)])
+    assert avisos == [] and [d.nome for d in docs] == ["V1-F1=V3-F1"]
+    assert docs[0].aplicacao["furos"] == [["V1", "F1"], ["V3", "F1"]]
+    titulos = [o.anotacao.texto for o in docs[0].objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert "DET. REFORÇO DE FURO V1 F1 = V3 F1 (20/50)" in titulos

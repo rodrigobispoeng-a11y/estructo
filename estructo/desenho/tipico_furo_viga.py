@@ -169,14 +169,14 @@ VARIANTES = (CIRCULAR, RETANGULAR)
 # --- DT.5c: o típico preenchido com os dados da viga e do furo lançado (hipótese D-1381) ----------------------------
 # O mesmo desenho do típico aprovado (DT.5/DT.5b), em verdadeira grandeza da viga: b, h, c, o furo (Ø ou L × hf) na
 # altura em que foi lançado, ℓb e as bitolas das peças do reforço calculadas pela armação da viga (`armacao.FuroArmado`,
-# V.6c4b2/D-416) com a numeração da viga, e as cotas com os números no lugar das letras. A distância do furo à face do
-# apoio entra em verdadeira grandeza até 3h; além disso o desenho para em 2h e só o número da cota diz a distância
-# (fora de escala, como nos típicos). Sem `viga` (o padrão) é o típico genérico, idêntico ao aprovado.
+# V.6c4b2/D-416) sem a numeração das posições (cartão de 08/12/2026: furos iguais de vigas diferentes num típico só), e
+# as cotas com os números no lugar das letras. A distância do furo à face do apoio entra em verdadeira grandeza até 3h;
+# além disso o desenho para em 2h e só o número da cota diz a distância (fora de escala, como nos típicos). Sem `viga` (o padrão) é o típico genérico, idêntico ao aprovado.
 
 
 @dataclass(frozen=True)
 class Pecas:
-    """Uma posição do reforço no típico preenchido: marca da viga («N7»), quantidade, bitola (mm), comprimento (cm) e,
+    """Uma posição do reforço no típico preenchido: marca (vazia desde o cartão de 08/12/2026), quantidade, bitola (mm), comprimento (cm) e,
     nos estribos, as medidas externas da forma (cm) e os ramos."""
     marca: str
     qtd: int
@@ -309,7 +309,7 @@ class Medidas:
         if not self.preenchido:
             return f"2 N1 ø8 C={self.v.rotulo_comp}+2lb"
         p = self.n1_sup if papel == "sup" else self.n1_inf
-        return None if p is None else f"{p.qtd} {p.marca} ø{_bit(p.phi)} C={p.comprimento}"
+        return None if p is None else f"{p.qtd} ø{_bit(p.phi)} C={p.comprimento}"
 
     def chamada_n2(self) -> str | None:
         if not self.preenchido:
@@ -319,7 +319,7 @@ class Medidas:
             return None
         lado = p.qtd // 2
         q = f"2x{lado // 2}+2x{lado // 2}" if p.ramos > 2 else f"{lado}+{lado}"
-        return f"{q} {p.marca} ø{_bit(p.phi)} C={p.comprimento}\n(ESTRIBO DE SUSPENSÃO)"
+        return f"{q} ø{_bit(p.phi)} C={p.comprimento}\n(ESTRIBO DE SUSPENSÃO)"
 
     def chamada_n1_corte(self) -> str | None:
         if not self.preenchido:
@@ -329,8 +329,10 @@ class Medidas:
             return None
         if s is None or i is None:
             p = s or i
-            return f"{p.qtd} {p.marca}"
-        return f"{s.qtd}+{i.qtd} {s.marca}" if s.marca == i.marca else f"{s.qtd} {s.marca} + {i.qtd} {i.marca}"
+            return f"{p.qtd} ø{_bit(p.phi)}"
+        if abs(s.phi - i.phi) < 1e-9:
+            return f"{s.qtd}+{i.qtd} ø{_bit(s.phi)}"
+        return f"{s.qtd} ø{_bit(s.phi)} + {i.qtd} ø{_bit(i.phi)}"
 
     def notas(self) -> tuple:
         if not self.preenchido:
@@ -351,8 +353,8 @@ class Medidas:
             self.v.notas[1],
             self.v.notas[2],
             self.v.notas[3],
-            f"2. POSIÇÕES COM A NUMERAÇÃO DA VIGA {self.viga}; ARMADURAS DA VIGA CONFORME O",
-            "   DETALHAMENTO DELA (NÃO REPRESENTADAS).",
+            "2. NUMERAÇÃO DAS POSIÇÕES NO Det. DO FURO DA PRANCHA DE CADA VIGA; ARMADURAS DA",
+            "   VIGA CONFORME O DETALHAMENTO DELA (NÃO REPRESENTADAS).",
             "3. ANCORAGEM DAS BARRAS ACIMA E ABAIXO DO FURO ALÉM DE CADA BORDA (ITEM 9.4.2.5).",
             verif, *verif2,
             "5. MEDIDAS EM cm.",
@@ -523,7 +525,7 @@ def _croquis(msp, altura: float, v: Variante = CIRCULAR, m: Medidas | None = Non
     q = "n" if m.v.retangular else "1"                # n = ⌊L/15⌋ + 1 (nota 6 do retangular)
     if m.preenchido:
         itens = [(p, lado) for p, lado in ((m.n3, "ACIMA"), (m.n4, "ABAIXO")) if p is not None]
-        formas = [(f"{p.qtd} {p.marca} ø{_bit(p.phi)} C={p.comprimento}", lado, p.b, p.h, _cm(p.b), _cm(p.h))
+        formas = [(f"{p.qtd} ø{_bit(p.phi)} C={p.comprimento}", lado, p.b, p.h, _cm(p.b), _cm(p.h))
                   for p, lado in itens]
     else:
         w0 = m.b - 2 * m.c
@@ -671,8 +673,10 @@ def _chamadas(v: Variante = CIRCULAR, m: Medidas | None = None) -> list:
          [(x_n2 + 25.0, h + 30.0)], (lado, h + 30.0)),
         (m.rotulo_furo(), ponta_furo,
          [(xf0 - 18.0, y_cf)], (xf0 - 24.0, y_cf)),
-        ("N3" if not m.preenchido else (m.n3.marca if m.n3 else None), (e1, h - 12.0), [], (e1 + 14.0, h - 12.0)),
-        ("N4" if not m.preenchido else (m.n4.marca if m.n4 else None), (e1, 12.0), [], (e1 + 14.0, 12.0)),
+        ("N3" if not m.preenchido else (f"ESTRIBO ø{_bit(m.n3.phi)}" if m.n3 else None), (e1, h - 12.0), [],
+         (e1 + 14.0, h - 12.0)),
+        ("N4" if not m.preenchido else (f"ESTRIBO ø{_bit(m.n4.phi)}" if m.n4 else None), (e1, 12.0), [],
+         (e1 + 14.0, 12.0)),
         (m.chamada_n1_corte(), (e1 - TOQUE + R_BARRA, m.y_furo + r + AFAST_BARRA), [(e1 + 8.0, m.y_furo + 2.0)],
          (e1 + 14.0, m.y_furo + 2.0)),
     )
@@ -744,7 +748,7 @@ def distancia_ao_apoio(apoios, s: float, largura_cm: float) -> tuple[float | Non
 def medidas_do_furo(res, arm, fa) -> Medidas:
     """As medidas do típico para o furo `fa` (`armacao.FuroArmado`) da viga dimensionada `res` (`ResultadoViga`) e
     armada `arm` (`ArmacaoViga`): b e h da seção no furo, o cobrimento, o furo como lançado (Ø ou L × hf e a altura),
-    a face de apoio mais próxima, ℓb e as peças do reforço com a numeração da viga. Sem Qt."""
+    a face de apoio mais próxima, ℓb e as peças do reforço sem a numeração (cartão de 08/12/2026). Sem Qt."""
     ent = res.entrada
     bw, h = (x * 100.0 for x in ent.secao(fa.s))
     c = res.parametros.cobrimento * 100.0
@@ -755,7 +759,9 @@ def medidas_do_furo(res, arm, fa) -> Medidas:
     def pecas(p) -> Pecas | None:
         if p is None:
             return None
-        return Pecas(f"N{arm.marca(p)}", p.qtd, p.phi, p.comprimento, p.b, p.h, getattr(p, "ramos", 2))
+        # cartão do Eng. Rodrigo (08/12/2026): furos iguais de vigas diferentes num típico só, SEM o número da
+        # posição (cada viga remete ao Det. Fk dela, com a numeração dela)
+        return Pecas("", p.qtd, p.phi, p.comprimento, p.b, p.h, getattr(p, "ramos", 2))
     sup, inf = fa.peca("sup", "barra"), fa.peca("inf", "barra")
     dist, apoio = distancia_ao_apoio(ent.apoios, fa.s, fa.largura)
     verif = next((x for x in getattr(res, "furos", ()) or () if x.furo.nome == fa.nome), None)
@@ -768,7 +774,8 @@ def medidas_do_furo(res, arm, fa) -> Medidas:
 
 def assinatura(m: Medidas) -> tuple:
     """O que faz dois furos terem o mesmo típico preenchido (sem os nomes da viga, do furo e do apoio): furos iguais
-    do pavimento saem num detalhe só («V5 F8 = V7 F2»)."""
+    do pavimento, também de vigas diferentes (as peças sem a numeração, cartão de 08/12/2026), saem num detalhe só
+    («V5 F8 = V7 F2»)."""
     import dataclasses
     fora = ("viga", "furo", "apoio", "v", "dist_apoio", "iguais", "dispensa")
     return tuple((f.name, getattr(m, f.name)) for f in dataclasses.fields(m) if f.name not in fora) + (
@@ -776,8 +783,7 @@ def assinatura(m: Medidas) -> tuple:
 
 
 def agrupar(medidas) -> list[Medidas]:
-    """Furos iguais (`assinatura`: mesma seção, furo, altura, ℓb e peças com a mesma numeração, o que na prática junta
-    os furos iguais da mesma viga) num típico só, o primeiro com os outros em `iguais` e a menor distância ao apoio
+    """Furos iguais (`assinatura`: mesma seção, furo, altura, ℓb e peças; de qualquer viga do pavimento) num típico só, o primeiro com os outros em `iguais` e a menor distância ao apoio
     («(MÍN.)» na cota). Mantém a ordem de chegada."""
     import dataclasses
     grupos: dict = {}

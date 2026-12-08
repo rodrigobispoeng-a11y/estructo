@@ -182,7 +182,15 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     for pav, feitas in plantas:
         proprios = {}
         for viga, vp, desenhar in feitas:
-            doc = desenhar(vp.nome)
+            try:
+                doc = desenhar(vp.nome)
+            except ValueError as erro:
+                # 07/12/2026 (emissão real, obra BOTANIQUE: «V425 N8: quantidade deve ser inteiro positivo»): a viga
+                # cujo desenho falha sai só com a geometria e a tarja, com o aviso; antes nenhuma viga da obra saía
+                if viga is None:
+                    raise
+                avisos.append(f"{pav.nome} {vp.nome}: detalhe não gerado ({erro})")
+                doc = imp.de_viga(viga, f"detalhe não gerado: {erro}", pav.id, edificio=edificio)
             doc.pavimento_id = pav.id
             proprios[id(vp)] = doc
         if not any(viga is not None and viga.igualado for viga, _vp, _d in feitas):

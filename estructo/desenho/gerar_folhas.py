@@ -24,8 +24,10 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("vigas", "Armaduras de vigas"), ("lajes", "Armaduras de lajes"), ("escadas", "Armaduras de escadas"),
     ("contencoes", "Armaduras de contenções"),
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
+    ("cortes", "Cortes do edifício"),                  # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
 )
 PERSPECTIVAS = "perspectivas"
+CORTES = "cortes"
 VAZIO_MINIMO_MM = 40.0          # vazio da coluna do carimbo que recebe detalhes ampliados (28/11/2026)
 ROTULOS = dict(CATEGORIAS)
 
@@ -37,6 +39,9 @@ class ResultadoGerar:
     diferenca: object = None
     nao_couberam: list = field(default_factory=list)    # nomes dos detalhes maiores que uma folha vazia
     resumo: list = field(default_factory=list)          # «Vigas — Térreo: 6 detalhes em 1 folha»
+    # EO.2: os cortes do edifício propostos (`cortes_edificio.cortes_automaticos`) quando o edifício não tem nenhum;
+    # a tela os grava em `Edificio.cortes` (no desfazer) junto com as folhas
+    cortes: list = field(default_factory=list)
 
 
 APLICACOES_PROTENDIDAS = frozenset({"cabos_laje", "elevacao_cabos_laje"})     # LP.6 e LP.6b
@@ -95,14 +100,23 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     criados, novas, trocadas = [], [], []
     pav_formas = [p for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)
                   if FORMAS in categorias and (escolhidos is None or p.id in escolhidos)]
-    outras = [c for c, _r in CATEGORIAS if c in categorias and c not in (FORMAS, PERSPECTIVAS)]
-    andamento = {"feitos": 0, "total": len(pav_formas) + (PERSPECTIVAS in categorias) + len(outras)}
+    outras = [c for c, _r in CATEGORIAS if c in categorias and c not in (FORMAS, PERSPECTIVAS, CORTES)]
+    andamento = {"feitos": 0, "total": len(pav_formas) + (PERSPECTIVAS in categorias) + (CORTES in categorias)
+                 + len(outras)}
 
     def passo(texto: str, mais: int = 0) -> None:
         andamento["total"] += mais
         if aviso is not None:
             aviso(andamento["feitos"], andamento["total"], texto)
         andamento["feitos"] += 1
+    cortes_antes = list(edificio.cortes)
+    if CORTES in categorias and not any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
+        # EO.2 (07/12/2026, OBRA-3): os cortes automáticos entram no modelo ANTES das plantas de fôrmas, que desenham a
+        # linha e as letras deles; feitos só no fim, a planta refeita na emissão crescia e saía da moldura
+        from estructo.desenho import cortes_edificio as ce
+        usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
+        r.cortes = ce.cortes_automaticos(edificio, usados)
+        edificio.cortes = cortes_antes + list(r.cortes)
     try:
         if FORMAS in categorias:
             for p in pav_formas:
@@ -132,7 +146,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             criados += difs
             r.resumo.append(f"Perspectivas da estrutura: folha {folha.titulo}")
         for categoria, _rotulo in CATEGORIAS:
-            if categoria in (FORMAS, PERSPECTIVAS) or categoria not in categorias:
+            if categoria in (FORMAS, PERSPECTIVAS, CORTES) or categoria not in categorias:
                 continue
             livres = _livres(edificio, categoria, escolhidos)
             if not livres:
@@ -141,36 +155,58 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             grupos = [(pav, conteudo, [d for d in docs if conteudo_do_documento(d, categoria) == conteudo])
                       for pav, docs in livres.items()
                       for conteudo in dict.fromkeys(conteudo_do_documento(d, categoria) for d in docs)]
-            for i_pav, (pav, conteudo, docs) in enumerate(grupos):
+            for i_pav, (pav, conteudo, docs_pav) in enumerate(grupos):
                 # a categoria conta como um passo; com vários pavimentos, um por pavimento
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
-                folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
-                              and f.pavimento_id == pav and f.revisao < 0), None)
-                if folha is None:
-                    folha = em.Folha(em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
-                                                        pav, criterios),
-                                     conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
-                    edificio.folhas.append(folha)
-                    novas.append(folha)
-                p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
-                cm.aplicar(edificio, p.diferenca)
-                criados.append(p.diferenca)
-                for f in p.novas:
-                    edificio.folhas.append(f)
-                    novas.append(f)
-                faltam = {d for d in p.nao_couberam}
-                r.nao_couberam += [d.nome for d in docs if d.id in faltam]
-                n = len(docs) - len(faltam)
-                r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {n} detalhe(s) em "
-                                f"{1 + len(p.novas)} folha(s)")
+                for sufixo, docs in _grupos_de_folha(docs_pav):
+                    folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
+                                  and f.pavimento_id == pav and f.revisao < 0
+                                  and (sufixo in f.titulo if sufixo else
+                                       not any(x in f.titulo for x in SUFIXOS_FOLHA.values()))), None)
+                    if folha is None:
+                        titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
+                                                    pav, criterios)
+                        if sufixo:      # EO.4: as treliçadas em folhas positiva e negativa
+                            titulo = _com_sufixo(titulo, sufixo, edificio.folhas, pav)
+                        folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
+                        edificio.folhas.append(folha)
+                        novas.append(folha)
+                    p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
+                    for d, erro in fora:
+                        # 07/12/2026 (emissão real, obra BOTANIQUE: «P404 N1: marca repetida no elemento» no
+                        # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
+                        r.nao_couberam.append(d.nome)
+                        r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "
+                                        f"{d.nome or 'detalhe'} não montado ({erro})")
+                    docs = [d for d in docs if all(d is not x for x, _ in fora)]
+                    if p is None:
+                        if folha in novas:
+                            novas.remove(folha)
+                            edificio.folhas.remove(folha)
+                        continue
+                    cm.aplicar(edificio, p.diferenca)
+                    criados.append(p.diferenca)
+                    for f in p.novas:
+                        edificio.folhas.append(f)
+                        novas.append(f)
+                    faltam = {d for d in p.nao_couberam}
+                    r.nao_couberam += [d.nome for d in docs if d.id in faltam]
+                    n = len(docs) - len(faltam)
+                    r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {n} detalhe(s) em "
+                                    f"{1 + len(p.novas)} folha(s)")
+        if CORTES in categorias:
+            passo(ROTULOS[CORTES])
+            criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
     finally:
+        edificio.cortes = cortes_antes          # os automáticos voltam em `r.cortes`; a tela os grava no desfazer
         for dif in reversed(criados):
             cm.reverter(edificio, dif)
         for f in novas:
             edificio.folhas.remove(f)
         for i, original, copia in trocadas:
             edificio.folhas[i] = original
-            if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()):
+            if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()) or \
+                    copia.planta_no_pe != original.planta_no_pe:
                 r.alteradas.append(copia)
     r.novas = novas
     r.diferenca = cm.Diferenca("Gerar detalhamento", edificio.id,
@@ -178,6 +214,55 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                alterados=tuple(e for d in criados for e in d.alterados),
                                apagados=tuple(e for d in criados for e in d.apagados))
     return r
+
+
+# EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,
+# como as 027 e 028 da entrega real da OBRA-3; o documento diz a folha e a ordem nela (`trelicada_desenho.marcar_folha`)
+SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa"}
+
+
+def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
+    """[(sufixo do título, documentos)]: um grupo só (sem sufixo) quando nenhum documento pede folha própria; senão um
+    por folha pedida, na ordem positiva, negativa e o resto, cada um na ordem pedida (`ordem_na_folha`)."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    pedida = {d.id: (d.aplicacao or {}).get(td.FOLHA_LAJES) for d in docs}
+    if not any(pedida.values()):
+        return [("", docs)]
+    saida = []
+    for chave in (td.POSITIVA, td.NEGATIVA, None):
+        grupo = [d for d in docs if pedida[d.id] == chave or (chave is None and pedida[d.id] not in SUFIXOS_FOLHA)]
+        grupo.sort(key=lambda d: (d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 99))
+        if grupo:
+            saida.append((SUFIXOS_FOLHA.get(chave, ""), grupo))
+    return saida
+
+
+def _com_sufixo(titulo: str, sufixo: str, folhas, pavimento_id) -> str:
+    """«Det. armadura das lajes - arm. positiva»; numerado como `titulo_sugerido` se o pavimento já tem uma assim."""
+    base = titulo.split(" (")[0] + sufixo
+    titulos = {f.titulo for f in folhas if f.pavimento_id == pavimento_id}
+    if base not in titulos:
+        return base
+    n = 2
+    while f"{base} ({n})" in titulos:
+        n += 1
+    return f"{base} ({n})"
+
+
+def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
+    """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe cujo nome abre o `ValueError` da montagem («P404 N1:
+    marca repetida no elemento») sai do grupo e a montagem se refaz com os outros; erro que não diz o detalhe tira o
+    grupo todo. Sem nenhum que monte, (None, fora)."""
+    from estructo.desenho import arvore_detalhes as ad
+    fora = []
+    while docs:
+        try:
+            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios), fora
+        except ValueError as erro:
+            ruins = [d for d in docs if d.nome and str(erro).startswith(d.nome + " ")] or list(docs)
+            fora += [(d, str(erro)) for d in ruins]
+            docs = [d for d in docs if all(d is not x for x in ruins)]
+    return None, fora
 
 
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:
@@ -283,7 +368,16 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             dxf_planta, tabela = plf.separar_tabela(dxf)
             doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, e, pavimento.id)
             cx = dd.caixa(doc)
-            pos = fl.lugar_livre(edificio, folha, (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e, c)
+            w, h = (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e
+            pos = fl.lugar_livre(edificio, folha, w, h, c)
+            if pos is None and e == n and _pe_livre(edificio, folha, c):
+                # EO.2 (07/12/2026, OBRA-3): a planta de 21 m caía para 1:75 só por causa da faixa dos detalhes
+                # típicos no pé da folha, vazia; na entrega real a planta vai em 1:50 na altura toda da folha e os
+                # detalhes típicos ficam ao lado. A planta fica na escala da vista e ocupa o pé (`planta_no_pe`)
+                folha.planta_no_pe = True
+                pos = fl.lugar_livre(edificio, folha, w, h, c)
+                if pos is None:
+                    folha.planta_no_pe = False
             if pos is not None:
                 usada = por(doc, [(e, pos)])
                 if usada is not None:
@@ -295,6 +389,63 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     return difs
+
+
+def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
+    """EO.2: um desenho por corte do edifício (`Edificio.cortes` do tipo «edificio»; sem nenhum, os automáticos que
+    `gerar` pôs no modelo, que voltam em `r.cortes` para a tela gravar) que ainda não está em folha, nas folhas «Cortes» do edifício (dois por
+    folha A1 na escala que couber, com as folhas de continuação). Devolve as diferenças já aplicadas."""
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import cortes_edificio as ce
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    cortes = [c for c in edificio.cortes if getattr(c, "tipo", "") == "edificio"]     # com os automáticos de `gerar`
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    ja = {(d.aplicacao or {}).get("corte_id") for d in edificio.documentos
+          if ce.e_corte_do_edificio(d) and d.id in com_vista}
+    difs, docs = [], []
+    for corte in cortes:
+        if corte.id in ja:
+            continue
+        doc = ce.documento(edificio, corte, criterios=criterios)
+        dif = fl.documento_no_projeto(edificio, doc)
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+        docs.append(doc)
+    if not docs:
+        return difs
+    folha = next((f for f in reversed(edificio.folhas) if f.conteudo == ce.CONTEUDO and not f.pavimento_id
+                  and f.revisao < 0), None)
+    if folha is None:
+        folha = em.Folha(em.titulo_sugerido(ce.CONTEUDO, "", edificio.folhas, escritorio, "", criterios),
+                         ce.CONTEUDO, em.formatos_preferidos(ce.CONTEUDO, criterios)[0], "")
+        edificio.folhas.append(folha)
+        novas.append(folha)
+    p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
+    cm.aplicar(edificio, p.diferenca)
+    difs.append(p.diferenca)
+    for f in p.novas:
+        edificio.folhas.append(f)
+        novas.append(f)
+    faltam = set(p.nao_couberam)
+    r.nao_couberam += [d.nome for d in docs if d.id in faltam]
+    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {1 + len(p.novas)} folha(s)")
+    return difs
+
+
+def _pe_livre(edificio, folha, c) -> bool:
+    """A faixa dos detalhes típicos no pé da folha existe e está vazia (nenhuma vista dentro dela)."""
+    from estructo.desenho import folha as fl
+    faixa = (fl.papel_da_folha(folha, c).reservas or {}).get("detalhes_tipicos")
+    if faixa is None:
+        return False
+    docs = {d.id: d for d in edificio.documentos}
+    for v in fl.vistas_da_folha(edificio, folha.id):
+        r = fl.caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is not None and fl._cruza(r, faixa):
+            return False
+    return True
 
 
 def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c, por) -> None:

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Projeto
 from estructo.modelo.emissao import FORMATOS_FOLHA
 from estructo.modelo.pranchas import (
-    APRESENTACOES_RESUMO, FAIXAS, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+    APRESENTACOES_RESUMO, FAIXAS, FORMATOS_DATA, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -41,7 +41,8 @@ ROTULOS = {
     "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
     "altura_texto_carimbo": "Altura do texto", "altura_titulo_carimbo": "Altura do título",
     "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
-    "agente_codigo": "Agente no código (AGE)", "obra_codigo": "Obra no código (vazio = iniciais)",
+    "agente_codigo": "Agente no código (AGE)", "obra_codigo": "Obra no código (vazio = sem sigla)",
+    "formato_data": "Data no carimbo",
     "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
     "altura_corte": "Altura do corte",
@@ -80,10 +81,15 @@ ROTULOS = {
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
+    "camada_corte_secao": "Camada da seção cortada", "cor_corte_secao": "Cor da seção cortada (ACI)",
+    "espessura_corte_secao": "Espessura impressa da seção cortada (mm)",
+    "camada_corte_vista": "Camada do que está em vista", "cor_corte_vista": "Cor do que está em vista (ACI)",
+    "espessura_corte_vista": "Espessura impressa do que está em vista (mm)",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
-          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO}
+          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO,
+          "formato_data": FORMATOS_DATA}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
     ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
@@ -93,7 +99,7 @@ GRUPOS = (
                         "relacao_por_prancha")),
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
-    ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+    ("Carimbo", ("modelo_carimbo", "formato_data", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
                  "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
     ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
                  "camada_nao_liberado")),
@@ -113,6 +119,8 @@ GRUPOS = (
     ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
                                         "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
     ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf")),
+    ("Cortes do edifício", ("camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista",
+                            "cor_corte_vista", "espessura_corte_vista")),
 )
 
 
@@ -203,10 +211,10 @@ class JanelaCriteriosPranchas(QDialog):
             campo = QDoubleSpinBox()
             minimo, maximo = FAIXAS[chave]
             campo.setRange(minimo, maximo)
-            campo.setDecimals(1)
+            campo.setDecimals(3 if chave.startswith("espessura") else 1)   # penas: 0,381 e 0,212 mm (EO.2)
             campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
             campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
-            campo.setSingleStep(0.5 if "carimbo" in chave else 1.0)
+            campo.setSingleStep(0.5 if "carimbo" in chave else 0.01 if chave.startswith("espessura") else 1.0)
             campo.setValue(valor)
             campo.valueChanged.connect(lambda *_: self._atualizar())
         campo.setObjectName(f"campo_{chave}")
@@ -224,7 +232,7 @@ class JanelaCriteriosPranchas(QDialog):
             elif isinstance(campo, QLineEdit):
                 valores[chave] = campo.text()
             else:
-                valores[chave] = round(campo.value(), 1)
+                valores[chave] = round(campo.value(), campo.decimals())
         return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:

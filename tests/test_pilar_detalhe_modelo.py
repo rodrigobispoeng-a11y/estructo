@@ -117,7 +117,7 @@ def test_criterios_do_detalhamento_com_os_padroes_do_modelo():
     padroes = {c.chave: c.padrao for c in cr.CATALOGO if c.chave.startswith("pilares_")}
     assert padroes["pilares_modelo_detalhamento"] == pdt.MODELO_PRUMADA
     assert padroes["pilares_posicao_estribo"] == pdt.ESTRIBO_ABAIXO
-    assert padroes["pilares_escala_secao"] == "1:25" and padroes["pilares_escala_elevacao"] == "1:35"
+    assert padroes["pilares_escala_secao"] == "1:25" and padroes["pilares_escala_elevacao"] == "1:50"   # EO.5 (D-1352)
 
 
 def test_multiplicador_dos_pilares_iguais_ao_lado_do_titulo_sem_cruzar():

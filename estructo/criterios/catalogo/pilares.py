@@ -212,6 +212,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério do escritório (D-422); a norma: 9.5.2.2 e 9.5.2.3", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
+    # EO.5 (Eng. Rodrigo, 07/12/2026, D-1360): o pilar que atravessa um nível sem viga nem laje que o trave vira um
+    # lance só (comprimento de flambagem e detalhe), como o TQS (`modelo.travamento_pilar`)
+    DefinicaoCriterio("pilares_unir_lances_sem_travamento",
+                      "Pilares: um lance só onde o pilar atravessa um nível sem viga nem laje que o trave",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "15.6 (ℓe entre os elementos que vinculam o pilar); D-1360", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
     # D-309 (Eng. Rodrigo, 19/11/2026): sem lance acima, a barra morre no nível de cima menos o cobrimento
     DefinicaoCriterio("pilares_fim_no_topo",
                       "Pilares: barras do último lance terminam no nível de cima menos o cobrimento",
@@ -285,9 +292,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: escala da seção transversal (1:N)", "Pilares: detalhamento", "1:25", 0.0, 0.0,
                       "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
                       ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:20", "1:25", "1:35", "1:50")),
+    # EO.5 (07/12/2026, D-1352): 1:50 como na entrega real da OBRA-3 (12 a 14 pilares por folha A1); o 1:35 do modelo
+    # DET-PILARES continua na lista
     DefinicaoCriterio("pilares_escala_elevacao",
-                      "Pilares: escala da vertical, entre níveis (1:N)", "Pilares: detalhamento", "1:35", 0.0, 0.0,
-                      "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
+                      "Pilares: escala da vertical, entre níveis (1:N)", "Pilares: detalhamento", "1:50", 0.0, 0.0,
+                      "adimensional", "entrega real do escritório (OBRA-3, EO.5); modelo DET-PILARES: 1:35", _TODOS,
                       ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:25", "1:35", "1:50", "1:75")),
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
@@ -333,6 +342,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_acrescimo_sapata": ("Pilares",),
     "pilares_traspasse_reservatorio": ("Pilares",),
     "pilares_fim_no_topo": ("Pilares",),
+    "pilares_unir_lances_sem_travamento": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
     "pilares_estribo_parede": ("Pilares",),
     "pilares_grampos": ("Pilares",),

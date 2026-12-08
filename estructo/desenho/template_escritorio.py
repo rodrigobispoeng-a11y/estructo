@@ -36,18 +36,18 @@ PREFIXO_CAMADA = "TPL-"                   # as camadas do template na folha (cor
 
 TIPO_NOTAS = "notas_formas"
 TIPO_SIMBOLOGIA = "simbologia_formas"
-CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos (a de locação tem notas próprias)
+CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos e a de locação (EO.2)
 
 _CACHE: dict = {}
 
 
 def leva_notas(edificio, folha, criterios=None) -> bool:
-    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento (a de locação,
-    do pavimento Fundação, tem notas próprias no arquivo do escritório e fica para depois)."""
-    if folha.conteudo not in CONTEUDOS_COM_NOTAS or not disponivel(criterios):
-        return False
-    pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == folha.pavimento_id), None)
-    return not (pav is not None and pav.tipo == "Fundação")
+    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento e a planta de
+    locação (do pavimento Fundação). EO.2 (07/12/2026, achado C1 da OBRA-3): a folha «000-LOCAÇÃO» do arquivo do
+    escritório («carimbos e notas.dxf», «PLANTA DE LOCAÇÃO DE PILARES E FUNDAÇÃO») tem as mesmas notas, o mesmo
+    memorial dos escoramentos e a mesma simbologia da «000-FÔRMAS», texto a texto; só o título muda. A entrega real
+    da OBRA-3 (folha 002) também repete as notas de fôrmas."""
+    return folha.conteudo in CONTEUDOS_COM_NOTAS and disponivel(criterios)
 
 
 def arquivo_particular(nome: str, variavel: str) -> Path | None:
@@ -450,26 +450,31 @@ def notas(edificio, escala: float = 1.0):
     return dxf
 
 
-def data_do_carimbo(data: str) -> str:
-    """A data do carimbo como no template («dezembro/2025»): o mês e o ano da data da folha (dd/mm/aaaa ou
-    aaaa-mm-dd); vazia, a de hoje (a folha ainda não emitida mostra o mês em que está sendo feita)."""
+def data_do_carimbo(data: str, formato: str = "dd/mm/aaaa") -> str:
+    """A data do carimbo: dd/mm/aaaa (padrão desde a EO.5, D-1350, como a emissão real da OBRA-3) ou, com o formato
+    «mês/aaaa», o mês e o ano como no template («dezembro/2025»), da data da folha (dd/mm/aaaa ou aaaa-mm-dd); vazia,
+    a de hoje (a folha ainda não emitida mostra o dia em que está sendo feita)."""
     import datetime as dt
     meses = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
              "novembro", "dezembro")
     texto = (data or "").strip()
     m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", texto) or None
     if m:
-        mes, ano = int(m.group(2)), int(m.group(3))
+        dia, mes, ano = int(m.group(1)), int(m.group(2)), int(m.group(3))
     else:
         m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})", texto)
         if m:
-            mes, ano = int(m.group(2)), int(m.group(1))
+            dia, mes, ano = int(m.group(3)), int(m.group(2)), int(m.group(1))
         elif texto:
             return texto
         else:
             hoje = dt.date.today()
-            mes, ano = hoje.month, hoje.year
-    return f"{meses[mes - 1]}/{ano}" if 1 <= mes <= 12 else texto
+            dia, mes, ano = hoje.day, hoje.month, hoje.year
+    if not 1 <= mes <= 12:
+        return texto
+    if formato == "mês/aaaa":
+        return f"{meses[mes - 1]}/{ano}"
+    return f"{dia:02d}/{mes:02d}/{ano}"
 
 
 # --- o carimbo do template na folha -----------------------------------------------------------------------------------

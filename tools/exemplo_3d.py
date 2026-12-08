@@ -295,7 +295,7 @@ def montar_muros(projeto) -> list:
 
 
 def montar_pilares(projeto, dimensionar: bool = False) -> list:
-    """P.7n2: a folha do edifício «Det. armadura pilares» A1 com o detalhe de cada pilar (U.13c), iguais num detalhe
+    """P.7n2: a folha do edifício «Armadura dos pilares» A1 com o detalhe de cada pilar (U.13c), iguais num detalhe
     só («P1=P4») com o multiplicador, salva e aguardando emissão. `dimensionar`: armação pelo processamento dos pilares
     do modelo (U.13b; passou de 2 h no edifício-modelo em 15/11/2026, por isso só com `--dimensionar-pilares` na
     gravação); senão a de partida sem esforços (D-353), a dos testes e do arquivo de exemplo por enquanto."""
@@ -313,7 +313,7 @@ def montar_pilares(projeto, dimensionar: bool = False) -> list:
     docs, avisos = pm.documentos(e, resultados, esforcos, traspasse, pm.opcoes_de_detalhamento(projeto, e))
     if not docs:
         return []
-    return _puxar_em_folhas(e, SimpleNamespace(id=""), docs, "Det. armadura pilares", avisos, numerar_primeira=False,
+    return _puxar_em_folhas(e, SimpleNamespace(id=""), docs, "Armadura dos pilares", avisos, numerar_primeira=False,
                             conteudo="Armação de pilares")
 
 

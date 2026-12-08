@@ -154,6 +154,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "prancha 016 do escritório: Q61 em todas as lajes nervuradas (D-448)",
                       ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
                       opcoes=("Q61", "Q75", "Q92", "Q113", "Q138", "Nenhuma")),
+    # EO.4 (Eng. Rodrigo, 07/12/2026, «como a entrega real»; folhas 017/018 e 027/028 da OBRA-3, D-1340): o detalhe da
+    # tela soldada não vai à folha da negativa por padrão (a tela continua na capa, no 3D e no consumo) e o detalhe de
+    # parede sobre laje vai onde a entrega o põe (a 017 e a 027 o têm, a 028 também, a 018 não), por pavimento
+    DefinicaoCriterio("lajes_trelicada_detalhe_tela_folha",
+                      "Lajes treliçadas: detalhe da tela soldada na folha da negativa", "Lajes: detalhamento", False,
+                      0.0, 0.0, "adimensional", "entrega real da OBRA-3, folhas 018 e 028 (EO.4, D-1340)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_trelicada_parede_sobre_laje",
+                      "Lajes treliçadas: detalhe de parede sobre laje nas folhas", "Lajes: detalhamento",
+                      "Só na positiva", 0.0, 0.0, "adimensional",
+                      "entrega real da OBRA-3, folhas 017/018 e 027/028 (EO.4, D-1340)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="escolha",
+                      opcoes=("Só na positiva", "Positiva e negativa", "Só na negativa", "Nenhuma")),
     # P.4e3d2d (Eng. Rodrigo, 24/11/2026, D-553 item 1): no 3D os banzos inferiores ficam no cobrimento de fábrica
     # da vigota, dentro da base pré-moldada; o dimensionamento continua com o cobrimento da laje
     DefinicaoCriterio("lajes_trelicada_cobrimento_vigota",
@@ -714,6 +727,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
+                               "lajes_trelicada_detalhe_tela_folha", "lajes_trelicada_parede_sobre_laje",
                                "lajes_trelicada_cobrimento_vigota", "lajes_cobrimento_aceito_3d",
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",

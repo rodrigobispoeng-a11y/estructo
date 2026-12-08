@@ -241,6 +241,9 @@ class _Gerador:
             if pi.eh_inclinado(pilar) and pilar.forma not in ("Retangular", "Circular"):
                 self.erro("K2-INCLINADO", f"{pilar.nome}: pilar inclinado só retangular ou circular (D-576)", pilar.id)
                 continue
+            if getattr(pilar, "apoio_na_planta", False):
+                self.apoio_na_planta(pilar)            # IP.1 (D-1370): nó da planta com as molas, sem barra
+                continue
             plantas = plantas_do_pilar(self.ed, pilar)
             if not plantas:
                 self.aviso("K2-SEM-ORIGEM", f"{pilar.nome}: nasce/morre inválidos, fora do pórtico", pilar.id)
@@ -393,6 +396,29 @@ class _Gerador:
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
                            "linear (não linearidade no G09)", pilar.id)
 
+    def apoio_na_planta(self, pilar) -> None:
+        """IP.1 (D-1370, .POR do TQS: «Pilar 309 de fundação nasce no piso 5», nó das vigas da planta com as 6 molas
+        da base, «EEEEEE», e nenhuma barra de pilar): em cada ocorrência da planta, um nó no centroide da seção, na cota
+        dela, com o vínculo da base do pilar (as molas dele, `vinculo_da_base`); as vigas que chegam à seção apoiam nele
+        como num pilar que morre na planta."""
+        for inst in self.instancias:
+            if inst.pavimento_id != pilar.nasce_pavimento_id:
+                continue
+            p = pt.ler(pilar, inst.pavimento_id, inst.indice)
+            lance = p.lance(inst.pavimento_id)
+            if lance is None:
+                self.erro("K2-APOIO-PLANTA", f"{pilar.nome}: apoio na planta sem seção", pilar.id)
+                return
+            poligono = contorno_do_pilar(p, lance)
+            cx, cy = pg.centroide(poligono)
+            origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "apoio_na_planta")
+            no = self.no(cx, cy, inst.cota, inst.pavimento_id, inst.indice, origem_no)
+            self.vinculo_da_base(p, no, inst.indice)
+            self.base_pilar[pilar.id] = no
+            self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, no, poligono))
+        self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
+                   "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
+
     def laminas(self, pilar, p, lance) -> list:
         """U.11d: lâminas do lance (`pilares.laminas`) com `pilar_parede = "Discretizado"`; [] nos outros casos. Pilar
         circular ou poligonal discretizado: aviso e barra única (as lâminas só existem para retângulo, L e U)."""
@@ -419,7 +445,7 @@ class _Gerador:
             return
         # D-185 (CT-D1, rodada D1-2): o vínculo da aba Grelha/Pavimento (`Pilar.vinculo`) não chega ao pórtico do TQS
         # (V26, CT-D1); a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, o resto preso, 0 = preso)
-        if pilar.vinculo != "Conforme critérios":
+        if pilar.vinculo != "Conforme critérios" and not getattr(pilar, "apoio_na_planta", False):
             self.aviso("K2-VINCULO-GRELHA", f"{pilar.nome}: o vínculo \"{pilar.vinculo}\" vale na grelha; a base do "
                        "pórtico segue os critérios do pórtico (D-185)", pilar.id)
         # D-185: por pilar (aba Pórtico do TQS: "Articular o pilar: Base", "Coeficientes de mola"); vazio = P18
@@ -429,8 +455,11 @@ class _Gerador:
         mr = 0.0 if pilar.base_articulada_portico else (
             pilar.mola_base_rotacao if pilar.mola_base_rotacao is not None else self.p("portico_mola_base_rotacao"))
         giro = not pilar.base_articulada_portico and mr == 0.0
-        restricoes = (mh == 0.0, mh == 0.0, True, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
-        molas = tuple((g, k) for g, k in (("RX", mr), ("RY", mr), ("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
+        # IP.1 (D-1370): translação em Z em mola (fundação fictícia do TQS, «EEEEEE» no .POR); None = restrito
+        mv = getattr(pilar, "mola_base_vertical", None) or 0.0
+        restricoes = (mh == 0.0, mh == 0.0, mv == 0.0, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
+        molas = tuple((g, k) for g, k in (("RX", mr), ("RY", mr), ("RZ", mz), ("UX", mh), ("UY", mh), ("UZ", mv))
+                      if k != 0.0)
         unidade, conferir = "kN/m e kN·m/rad (50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))
@@ -652,7 +681,10 @@ class _Gerador:
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
-            mods = tuple((c, (1.0, fy, fiz if fiz is not None else fy, fj))
+            # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
+            # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 do Ronaldo tem FLE 0,5
+            ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
+            mods = tuple((c, (1.0, fy * ffle, fiz if fiz is not None else fy, fj))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
             if ea.tipo == "pilar":
@@ -665,8 +697,10 @@ class _Gerador:
             elif abs(z_barra - z) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
-            mola_i = self.mola_p1(ea, eixo, rk, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) else None
-            mola_j = self.mola_p1(eb, eixo, rk, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) else None
+            mola_i = self.mola_p1(ea, eixo, rk, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) \
+                and not self.no_apoio_na_planta(ea) else None
+            mola_j = self.mola_p1(eb, eixo, rk, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) \
+                and not self.no_apoio_na_planta(eb) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
@@ -857,6 +891,11 @@ class _Gerador:
         """O nó é a base de um pilar que nasce em viga (a viga passa contínua por baixo dele)."""
         pilar = self.pilares_por_id.get(est.pilar_id)
         return pilar is not None and pilar.nasce_em == "Viga" and self.base_pilar.get(pilar.id) == est.pilar_no
+
+    def no_apoio_na_planta(self, est) -> bool:
+        """IP.1 (D-1370, .POR do TQS: a barra da viga chega direto ao nó do apoio, sem o trecho flexível P1): o nó é
+        de um apoio elástico na planta (pilar sem lance, sem Σ(1/Lᵢ) para a fórmula)."""
+        return getattr(self.pilares_por_id.get(est.pilar_id), "apoio_na_planta", False)
 
     def mola_p1(self, est, eixo, viga, s) -> ct.MolaLigacao:
         """S.3f (P1; CT-D1, rodadas D1-0 e D1-1 no TQS V26.8.42, campos da barra de ponta no .POR; D-183, D-188): a

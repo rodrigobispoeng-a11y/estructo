@@ -28,6 +28,8 @@ OBSERVACOES_ARMACAO = (
 TIPOS_RELACAO = ("Completa (posição, bitola, quantidade, comprimentos)", "Resumida (posição, bitola, quantidade)")
 APRESENTACOES_RESUMO = ("Por bitola", "Por bitola e tipo de aço")
 LINHAS_ESTRIBOS_GABARITO = ("Contínua", "Tracejada", "Traço-ponto")
+# EO.5 (07/12/2026, D-1350): a data no carimbo; a emissão real da OBRA-3 escreve «02/12/2026» (o template, «dezembro/2025»)
+FORMATOS_DATA = ("dd/mm/aaaa", "mês/aaaa")
 
 # campo: (mínimo, máximo) dos valores numéricos, em mm ou %
 FAIXAS = {
@@ -44,7 +46,8 @@ FAIXAS = {
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
     "cor_titulos": (1, 255), "cor_faixa": (1, 255), "cor_nuvem": (1, 255), "cor_estribos_gabarito": (1, 255),
-    "cor_enchimentos": (1, 255),
+    "cor_enchimentos": (1, 255), "cor_corte_secao": (1, 255), "cor_corte_vista": (1, 255),
+    "espessura_corte_secao": (0.05, 2.0), "espessura_corte_vista": (0.05, 2.0),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1", "fase": "PE",
@@ -121,7 +124,8 @@ class CriteriosPranchas:
     # (`carimbo.partes_do_codigo`, hipóteses na D-1300)
     modelo_codigo: str = "{numero:03d}-{agente}-{fase}-{obra}-{planos}-{elemento}-{pavimento}-R{revisao:02d}"
     agente_codigo: str = "SCO"            # AGE: estrutura de concreto (SCO, STR, SFN, SMT, SMD, PRE, SAE, CON, SPC)
-    obra_codigo: str = ""                 # OBRA, 3 a 10 caracteres; vazio = as iniciais do nome do edifício
+    obra_codigo: str = ""                 # OBRA, 3 a 10 caracteres; vazio = sem sigla de obra no código (EO.5, D-1350)
+    formato_data: str = FORMATOS_DATA[0]  # data no carimbo (EO.5, D-1350)
     # áreas reservadas da folha (pedido do Eng. Rodrigo, 14/11/2026 02h07 UTC, croqui sobre a folha A1): notas na
     # coluna acima do carimbo, até o topo da moldura; corte esquemático à esquerda do carimbo, no pé da folha;
     # detalhes típicos na faixa do pé, da margem esquerda até o corte. Medidas iniciais tiradas do croqui (hipótese)
@@ -201,6 +205,18 @@ class CriteriosPranchas:
     # carimbo das folhas que não estão «Liberado para obra», na tela, no DXF (camada própria) e no PDF (na cor dela)
     tarja_nao_liberado: bool = True
     camada_nao_liberado: str = "NAOLIBERADO"
+    # EO.2 (revisão de 07/12/2026 22h54 UTC: «não escolha as penas por conta própria»): camada, cor e espessura das
+    # linhas do corte do edifício. Nomes das camadas da LAYERST de fôrmas do escritório (nível 30 SECVIGA = seção
+    # cortada, nível 18 SECVIGA2 = vista); cores ACI das camadas 30 e 18 no DXF do corte da entrega real
+    # (029-SCO-PE-CORTES-A-B da OBRA-3); espessura impressa medida no PDF da entrega (031/032): 0,381 mm em preto
+    # nas duas. A vista mais fina que o corte foi pedida pelo Eng. Rodrigo (07/12/2026 18h53 Cuiabá), com a pena de
+    # 0,212 mm da mesma entrega (D-1332). O DXF arredonda para o lineweight padrão mais próximo (0,40 e 0,20)
+    camada_corte_secao: str = "SECVIGA"
+    cor_corte_secao: int = 15
+    espessura_corte_secao: float = 0.381  # mm impressos
+    camada_corte_vista: str = "SECVIGA2"
+    cor_corte_vista: int = 4
+    espessura_corte_vista: float = 0.212  # mm impressos
     nomes_folhas: dict = field(default_factory=dict)
     formatos_folhas: dict = field(default_factory=dict)
     # G.10 (26/11/2026 23h22 Cuiabá): o estilo das perspectivas da folha «Perspectivas» (`estructo.perspectiva.
@@ -225,7 +241,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
                          ("ordenacao", ORDENACOES), ("tipo_relacao", TIPOS_RELACAO),
                          ("apresentacao_resumo", APRESENTACOES_RESUMO),
                          ("linha_estribos_gabarito", LINHAS_ESTRIBOS_GABARITO),
-                         ("linha_regiao_chamada", LINHAS_ESTRIBOS_GABARITO)):
+                         ("linha_regiao_chamada", LINHAS_ESTRIBOS_GABARITO), ("formato_data", FORMATOS_DATA)):
         if getattr(c, campo) not in lista:
             erros.append((campo, f"{campo.replace('_', ' ')} desconhecido ({getattr(c, campo)})."))
     if not isinstance(c.numero_inicial, int) or isinstance(c.numero_inicial, bool) or c.numero_inicial < 1:
@@ -238,13 +254,14 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
-                  "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado"):
+                  "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado",
+                  "camada_corte_secao", "camada_corte_vista"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     if not (isinstance(c.agente_codigo, str) and re.fullmatch(r"[A-Z0-9]{3}", c.agente_codigo)):
         erros.append(("agente_codigo", "agente no código: 3 letras (SCO, STR, SFN, SMT, SMD, PRE, SAE, CON, SPC)."))
     if not (isinstance(c.obra_codigo, str) and re.fullmatch(r"(|[A-Z0-9]{3,10})", c.obra_codigo)):
-        erros.append(("obra_codigo", "obra no código: de 3 a 10 letras ou algarismos, ou vazio (as iniciais)."))
+        erros.append(("obra_codigo", "obra no código: de 3 a 10 letras ou algarismos, ou vazio (sem sigla de obra no código)."))
     for campo in ("disciplina_codigo", "modelo_codigo"):
         if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
             erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))

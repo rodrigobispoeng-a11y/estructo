@@ -9,6 +9,8 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
+                                [--obra obra.json]
+Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
 from __future__ import annotations
@@ -29,9 +31,20 @@ def _log(texto: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {texto}", flush=True)
 
 
-def importar(pasta_tqs: str, rotulo: str):
+def obra_do_arquivo(caminho: str | None, rotulo: str, nome_tqs: str):
+    """EO.5 (07/12/2026): os dados da obra (nome, clientes «Nome | CPF/CNPJ», endereço, cidade, UF, autores) de um JSON
+    do material privado, como o engenheiro preencheria nos Dados do projeto; sem arquivo, só o nome (rótulo)."""
+    from estructo.modelo import Obra
+    dados = json.loads(Path(caminho).read_text(encoding="utf-8")) if caminho else {}
+    clientes = list(dados.get("clientes") or [])
+    return Obra(nome=dados.get("nome") or rotulo or nome_tqs, cliente=clientes[0].split("|")[0].strip() if clientes
+                else "", clientes=clientes, cidade=dados.get("cidade", ""), uf=dados.get("uf", ""),
+                endereco=dados.get("endereco", ""), autores=list(dados.get("autores") or ["Eng. Rodrigo"]))
+
+
+def importar(pasta_tqs: str, rotulo: str, obra: str | None = None):
     """(projeto, edificio, avisos) da obra do TQS, com ids reproduzíveis (VI.10b5)."""
-    from estructo.modelo import Obra, Projeto
+    from estructo.modelo import Projeto
     from estructo.tqs import edificio_pasta as ep
     from tools.validar_obra import _fck_do_tqs
     fck_v, fck_p = _fck_do_tqs(pasta_tqs)
@@ -39,7 +52,7 @@ def importar(pasta_tqs: str, rotulo: str):
     edificio, avisos = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}")
     if fck_p:
         edificio.fck_pilares = fck_p
-    projeto = Projeto(obra=Obra(rotulo or edificio.nome, autores=["Eng. Rodrigo"]), edificios=[edificio])
+    projeto = Projeto(obra=obra_do_arquivo(obra, rotulo, edificio.nome), edificios=[edificio])
     return projeto, edificio, list(avisos)
 
 
@@ -72,23 +85,32 @@ def janela_sem_dialogos(projeto, edificio):
     return j
 
 
-def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf")) -> dict:
+def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
+                obra: str | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
     destino.mkdir(parents=True, exist_ok=True)
     resumo: dict = {"rotulo": rotulo, "pasta_tqs": str(pasta_tqs), "tempos": {}, "avisos": []}
     t = time.perf_counter()
-    _log(f"importando {pasta_tqs}")
-    projeto, edificio, avisos = importar(pasta_tqs, rotulo)
-    resumo["avisos"] += [f"Importação: {a}" for a in avisos]
+    ja_processado = str(pasta_tqs).lower().endswith(".estr")
+    if ja_processado:               # o .estr de uma rodada anterior: só gera e emite (folhas sem refazer o cálculo)
+        _log(f"abrindo {pasta_tqs}")
+        projeto = arq.abrir(pasta_tqs)
+        edificio = projeto.edificios[0]
+    else:
+        _log(f"importando {pasta_tqs}")
+        projeto, edificio, avisos = importar(pasta_tqs, rotulo, obra)
+        resumo["avisos"] += [f"Importação: {a}" for a in avisos]
     resumo["tempos"]["importar"] = round(time.perf_counter() - t)
     j = janela_sem_dialogos(projeto, edificio)
 
     t = time.perf_counter()
     grupos = tuple(grupos or (g[0] for g in pr.GRUPOS))
-    _log(f"processamento global com detalhamento: {', '.join(grupos)}")
-    r = j.processar_global(grupos, edificio=edificio, detalhar=True)
+    r = None
+    if not ja_processado:
+        _log(f"processamento global com detalhamento: {', '.join(grupos)}")
+        r = j.processar_global(grupos, edificio=edificio, detalhar=True)
     resumo["tempos"]["processar"] = round(time.perf_counter() - t)
     if r is not None:
         resumo["erros_processamento"] = {str(k): str(v) for k, v in r.erros.items()}
@@ -111,6 +133,18 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     _log(f"emitindo {len(edificio.folhas)} folha(s)")
     pasta_folhas = destino / "folhas"
     pasta_folhas.mkdir(exist_ok=True)
+    # A sobreposição que trava a emissão no programa (pedido de 25/11/2026) fica no resumo como achado, e a folha sai
+    # assim mesmo, para a comparação com a entrega mostrar o desenho (BOTANIQUE: corte esquemático sobre as notas)
+    from estructo.desenho import folha as fl
+    conflitos_reais = fl.conflitos_da_folha
+    resumo["conflitos"] = {}
+
+    def anotar(ed, folha, criterios, _orig=conflitos_reais):
+        c = _orig(ed, folha, criterios)
+        if c:
+            resumo["conflitos"][folha.titulo] = list(c)
+        return []
+    fl.conflitos_da_folha = anotar
     try:
         e = j.emitir_folhas(str(pasta_folhas), [f.id for f in edificio.folhas], list(formatos), sem_revisao=True,
                             edificio=edificio)
@@ -119,6 +153,7 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
             resumo["avisos"] += [f"Emissão: {a}" for a in e.avisos]
     except Exception:                       # noqa: BLE001
         resumo["erro_emitir"] = traceback.format_exc()
+    fl.conflitos_da_folha = conflitos_reais
     resumo["tempos"]["emitir"] = round(time.perf_counter() - t)
     resumo["folhas"] = [{"titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
                          "pavimento": f.pavimento_id} for f in edificio.folhas]
@@ -140,8 +175,10 @@ def main(argv=None) -> int:
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")
     ap.add_argument("--rotulo", default="")
+    ap.add_argument("--obra", default=None, help="JSON com os dados da obra (privado): nome, clientes, endereco, "
+                                                 "cidade, uf, autores")
     a = ap.parse_args(argv)
-    emitir_obra(a.pasta_tqs, a.saida, a.rotulo)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra)
     return 0
 
 

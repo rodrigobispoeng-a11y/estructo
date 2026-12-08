@@ -23,8 +23,9 @@ TIPOS = (                                   # (tipo, expressão sobre o nome sem
     ("Locação", r"-LOC-|LOCACAO"),             # depois de Fundações: ARM-FUN-LOC é armadura
     ("Pilares", r"ARM-PIL|ARMADURAS?_(DOS_)?PILARES"),
     ("Vigas", r"ARM-VIG|ARMADURAS?_DAS_VIGAS|VIGAS?_PROTENDIDA"),
-    ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID"),
-    ("Lajes", r"ARM-LAJ|ARMADURAS?_DAS_LAJES|ARM_(POSITIVA|NEGATIVA)"),
+    ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID|-PROT-"),
+    ("Lajes", r"ARM-LAJ|ARMADURAS?_DAS_LAJES|ARM_(POSITIVA|NEGATIVA)|ARM-(COM|POS|NEG)(-PUN)?-LAJ"),
+    ("Escadas", r"ARM-ESC|ESCADA"),
     ("Cortes", r"CORTE|-COR-"),
     ("Fôrmas", r"-FOR-|FORMAS"),
 )

@@ -123,6 +123,19 @@ def test_criterios_mulaxi_e_divisor_da_viga():
     assert dict(s.barras_de(v1.id)[0].modificadores)["ELS"][3] == pytest.approx(0.2)
 
 
+def test_divisor_de_flexao_da_viga_no_portico():
+    """EO.5a (D-1362): o «FLE f» da viga no TQS (`Viga.divisor_flexao`, PB.8b) divide a inércia à flexão vertical (Iy)
+    no pórtico: f = 0,5 → Iy × 2 nos três conjuntos (ELU 0,4 × 2 = 0,8; ELS 1 × 2 = 2); Iz e J ficam. A viga-faixa
+    V901 100/30 da OBRA-3 tem FLE 0,5: com ela, o N do P105 no pórtico enrijecido passa de 2,52 a 3,69 tf contra
+    3,77 tf do CARPIL.LST do TQS (caso 1)."""
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    v1.divisor_flexao = 0.5
+    mods = dict(portico.gerar(proj, ed).barras_de(v1.id)[0].modificadores)
+    assert mods["ELU_vertical"] == pytest.approx((1.0, 0.8, 0.4, 0.01))
+    assert mods["ELU_horizontal"] == pytest.approx((1.0, 0.8, 0.4, 0.01))
+    assert mods["ELS"] == pytest.approx((1.0, 2.0, 1.0, 0.01))
+
+
 def test_flexibilizacao_da_ligacao_marcada_nas_pontas():
     proj, ed, _p1, _p2, v1 = _portico_simples()
     s = portico.gerar(proj, ed)

@@ -100,10 +100,14 @@ def acrescimo_no_primeiro_lance(edificio, pilar, planta: str, indice: int, acres
         return 0.0
     from estructo.aplicacoes.pilares_do_modelo import fundacao_do_pilar
     from estructo.modelo.elementos import Sapata, trechos_do_pilar
+    from estructo.modelo.travamento_pilar import grupos_de_trechos
     trechos = trechos_do_pilar(edificio, pilar)
     if not trechos or not isinstance(fundacao_do_pilar(edificio, pilar), Sapata):
         return 0.0
     topo = trechos[0].topo
+    if planta != topo.pavimento_id:
+        # D-1360: o 1º lance contínuo (nível sem travamento logo acima da fundação) guarda-se na planta de cima dele
+        topo = grupos_de_trechos(edificio, pilar)[0][-1].topo
     return float(acrescimo) if (topo.pavimento_id, topo.indice) == (planta, indice) else 0.0
 
 
@@ -198,17 +202,46 @@ def filtro_das_faixas(pilar, lance, demandas, concreto, giro: float):
     """U.11b2b2: (seção armada da calculadora) → motivo ou None (`pilar_parede.verificar_faixas`). As barras vão dos
     eixos da seção da calculadora para os locais do pilar (os das lâminas): os eixos da calculadora são os locais
     girados de +giro (`geometria_do_lance`), então local = R(+giro)·calculadora (a mesma passagem do contorno no
-    `test_l_do_modelo_e_a_l_da_calculadora_girada`)."""
-    from estructo.concreto.secao.geometria import Barra
+    `test_l_do_modelo_e_a_l_da_calculadora_girada`). VI.10d7: o filtro tem `previa` (`FiltroFaixas`)."""
     from estructo.pilares.laminas import laminas_do_pilar
-    from estructo.pilares.pilar_parede import verificar_faixas
-    lams = laminas_do_pilar(pilar, lance)
-    c, s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+    return FiltroFaixas(laminas_do_pilar(pilar, lance), demandas, concreto, giro)
 
-    def aceita(secao):
-        barras = [Barra(c * b.x - s * b.y, s * b.x + c * b.y, b.bitola_mm, b.aco) for b in secao.barras]
-        return verificar_faixas(lams, barras, demandas, concreto)
-    return aceita
+
+class FiltroFaixas:
+    """VI.10d7 (desempenho dos pilares-parede da OBRA-4): o filtro das faixas da 15.9.3 de um lance. Chamado com a
+    seção armada, devolve o motivo da primeira faixa que não resiste (`pilar_parede.verificar_faixas`) ou None.
+    `previa(secao)`: depois que uma demanda recusou um arranjo, os seguintes testam primeiro essa demanda (uma conta
+    só); se ela também não passa, o arranjo é recusado pelas faixas, com o motivo dessa demanda, sem a verificação das
+    seções do lance, que é a parte cara (P14 da OBRA-4: 26 arranjos passavam nas seções, ~6 s cada, e caíam na mesma
+    faixa). A armadura escolhida não muda (o arranjo tem de passar nas duas); muda só o motivo registrado do arranjo
+    recusado pela prévia: o da faixa no lugar do da seção quando ele falharia nas duas, e o da demanda testada, que
+    pode não ser a primeira da lista a falhar (D-1267)."""
+
+    def __init__(self, laminas, demandas, concreto, giro: float):
+        self.laminas, self.demandas, self.concreto = laminas, tuple(demandas), concreto
+        self._c, self._s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+        self.ultima: int | None = None            # índice da demanda que recusou o último arranjo
+
+    def _barras(self, secao):
+        from estructo.concreto.secao.geometria import Barra
+        c, s = self._c, self._s
+        return [Barra(c * b.x - s * b.y, s * b.x + c * b.y, b.bitola_mm, b.aco) for b in secao.barras]
+
+    def __call__(self, secao):
+        from estructo.pilares.pilar_parede import primeira_falha_das_faixas
+        motivo, i = primeira_falha_das_faixas(self.laminas, self._barras(secao), self.demandas, self.concreto)
+        if motivo is not None:
+            self.ultima = i
+        return motivo
+
+    def previa(self, secao):
+        """Motivo se a demanda que recusou o arranjo anterior também recusa este (o texto da faixa dessa demanda, que
+        pode não ser a primeira da lista a falhar); senão None (o arranjo segue o caminho normal: seções e depois o
+        filtro inteiro)."""
+        from estructo.pilares.pilar_parede import motivo_da_demanda
+        if self.ultima is None:
+            return None
+        return motivo_da_demanda(self.laminas, self._barras(secao), self.demandas, self.concreto, self.ultima)
 
 
 def efeitos_localizados(pilar, lance, comprimento: float):
@@ -351,6 +384,47 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
     return saida
 
 
+def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) -> list[EsforcoPilar]:
+    """EO.5 (Eng. Rodrigo, 07/12/2026, D-1360): os esforços dos lances que atravessam um nível sem viga nem laje
+    (`modelo.travamento_pilar`) passam a ser de um lance só, o de cima do grupo (D-590). No lance contínuo: a base é a
+    do lance de baixo e o topo é o do lance de cima; com isso o comprimento do lance, e o ℓe = β·ℓ da 15.6, vão de um
+    nível travado ao outro (Superior → Cobertura da OBRA-3: 2,25 + 1,00 = 3,25 m).
+    O nível sem travamento não recebe carga transversal (nenhuma viga nem laje chega nele; o peso próprio é axial): o
+    momento de 1ª ordem é linear entre a base e o topo e as estações dos dois lados do nível não entram (se entrassem, o
+    ruído numérico do pórtico em relação à reta ligaria a «carga no vão», αb = 1 da 15.8.2, sem carga nenhuma).
+    Intermediárias que os lances já tinham (rebaixo, nível auxiliar) continuam; o motor aceita uma por combinação: a de
+    maior momento resultante, CONSERVADOR (D-1361). Sem nenhum grupo, a lista volta igual."""
+    from estructo.modelo import travamento_pilar as tp
+    pilares = {p.id: p for p in edificio.pilares}
+    mapas = {}
+    for pid in {e.pilar for e in esforcos}:
+        p = pilares.get(pid)
+        if p is not None:
+            m = tp.mapa_de_lances(edificio, p, tp.unir_ligado(projeto, edificio, p))
+            if m:
+                mapas[pid] = m
+    if not mapas:
+        return list(esforcos)
+    grupos: dict = {}
+    saida = []
+    for e in esforcos:
+        m = mapas.get(e.pilar)
+        alvo = m.get(e.lance) if m else None
+        if alvo is None and not (m and e.lance in m.values()):
+            saida.append(e)
+            continue
+        grupos.setdefault((e.pilar, alvo or e.lance, e.combinacao, e.estado_limite), []).append(e)
+    for (pid, alvo, _c, _el), es in grupos.items():
+        base = min((e for e in es if e.estacao == "base"), key=lambda e: e.cota)
+        topo = max((e for e in es if e.estacao == "topo"), key=lambda e: e.cota)
+        meio = [e for e in es if e.estacao == "intermediaria"]
+        saida += [replace(base, lance=alvo), replace(topo, lance=alvo)]
+        if meio:
+            m = max(meio, key=lambda e: (math.hypot(e.Mx, e.My), e.N))
+            saida.append(replace(m, lance=alvo, estacao="intermediaria"))
+    return saida
+
+
 def cota_base(por: dict) -> dict:
     """{(pilar, lance): cota da base do lance} pelos esforços (estação "base")."""
     return {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}
@@ -384,6 +458,7 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     # D-996: `extras` são esforços de outro modelo (o pórtico com a viga de transição enrijecida) que entram na
     # envoltória do dimensionamento junto com os deste
     esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem) + list(extras)
+    esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     criterios = getattr(projeto, "criterios", ()) or ()
 
     def opcoes(pilar, planta):

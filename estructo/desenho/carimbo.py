@@ -222,6 +222,10 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
         # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
         linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))
+        # EO.4 (entrega real da OBRA-3, 027/028): «Det. armadura das lajes - arm. positiva» em duas linhas, a segunda
+        # na terceira linha do assunto («ARM. POSITIVA»), que a folha de armação não usa para a escala
+        if " - " in linhas[1]:
+            linhas[1:] = linhas[1].split(" - ", 1)
     elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
@@ -382,9 +386,11 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     else:
         texto("arquivo", codigo, 4.0, 5.0, 38.0, H_ROTULO)
     texto("assunto", "ASSUNTO", 46.0, 27.5, 100.0, H_ROTULO, rotulo=True)
-    titulo = (list(dados.get("titulo", [])) + ["", ""])[:2]
+    titulo = (list(dados.get("titulo", [])) + ["", "", ""])[:3]
     texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)
     texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR)
+    if titulo[2] and dados.get("armadura"):         # EO.4: «ARM. POSITIVA» na linha da escala
+        texto("assunto", titulo[2].upper(), 66.8, 9.0, 79.2, H_VALOR)
     escala = str(dados.get("escala", ""))
     # folha de uma escala só (fôrmas): a escala na terceira linha; a de armação não a escreve (referências 005, 028)
     if escala.startswith("1:") and not dados.get("armadura"):

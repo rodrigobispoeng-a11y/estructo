@@ -15,4 +15,7 @@
   folhas de pilares; P102 e P110 com o próprio título; capturas lado a lado com a entrega.
 - Testes: `tests/test_reserva_niveis_pilar_eo5b.py` (casos montados à mão: 3 e 4 níveis, contagem diferente, grupo de
   iguais, reserva com aço na montagem).
+- Carimbo do TQS nos recortes (P303 da main levava LOCAL, PROPRIETÁRIO, AUTOR, FOLHA): sai com o recorte pelo quadro do
+  pilar do #1095 (EO.2, `moldura_do_titulo`); conferido na emissão desta fatia com o #1095 junto (nenhum texto de carimbo
+  nas reservas dos pilares).
 - Pendências: o pacote do TQS da OBRA-3 é R00 (a entrega é R01): diferenças de armadura entre os dois não são desta fatia.

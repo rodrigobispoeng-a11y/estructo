@@ -150,6 +150,9 @@ class CameraRender:
     alvo: tuple
     cima: tuple = (0.0, 0.0, 1.0)
     campo_visao: float = 30.0               # graus, vertical (como o do VTK)
+    # > 0: projeção paralela (a da folha de perspectivas, 08/12/2026), com esta meia largura da imagem em m (a meia
+    # altura sai pela proporção do filme); o campo de visão não conta
+    meia_largura_paralela: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -759,6 +762,14 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
                     "film": {"type": "hdrfilm", "width": k * int(opcoes.largura), "height": k * int(opcoes.altura),
                              "rfilter": {"type": "tent"}, "pixel_format": "rgba"},
                     "sampler": {"type": "independent", "sample_count": 1}}}
+    if camera.meia_largura_paralela > 0.0:
+        # sensor «orthographic» do Mitsuba: o filme cobre x de −1 a 1 (e y pela proporção) no espaço da câmera; a
+        # escala do to_world dá a meia largura em m (enquadramento conferido contra a imagem do VTK, 08/12/2026)
+        s_ = float(camera.meia_largura_paralela)
+        sensor = d["sensor"]
+        del sensor["fov"], sensor["fov_axis"]
+        sensor["type"] = "orthographic"
+        sensor["to_world"] = sensor["to_world"] @ mi.ScalarTransform4f().scale([s_, s_, 1.0])
     lo = hi = None
     for i, m in enumerate(malhas):
         mat = m.material or (pr.piso if m.papel == "piso" and pr.piso else

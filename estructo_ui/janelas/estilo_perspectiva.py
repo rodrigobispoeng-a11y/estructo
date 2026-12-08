@@ -94,6 +94,31 @@ class JanelaEstiloPerspectiva(QDialog):
         self.partir.clicked.connect(lambda: self._carregar(pv.estilo_pre_definido(self.estilo.currentText()),
                                                          chamadas=False))
         topo.addRow("", self.partir)
+        # Ray tracing (08/12/2026): o preset do render físico e as amostras por pixel
+        from estructo.render import raytracing as rt
+        self.preset_raytracing = QComboBox()
+        self.preset_raytracing.setObjectName("presetRaytracing")
+        for nome in pv.PRESETS_RAYTRACING:
+            self.preset_raytracing.addItem(rt.PRESETS[nome].rotulo, nome)
+        self.preset_raytracing.setCurrentIndex(max(0, self.preset_raytracing.findData(estilo.preset_raytracing)))
+        self.preset_raytracing.currentIndexChanged.connect(self._atualizar)
+        topo.addRow("Preset do ray tracing", self.preset_raytracing)
+        self.amostras_raytracing = QSpinBox()
+        self.amostras_raytracing.setRange(8, 4096)
+        self.amostras_raytracing.setSingleStep(32)
+        self.amostras_raytracing.setValue(estilo.amostras_raytracing)
+        self.amostras_raytracing.setToolTip("Mais amostras: menos granulado e render mais lento")
+        self.amostras_raytracing.valueChanged.connect(self._atualizar)
+        topo.addRow("Amostras por pixel", self.amostras_raytracing)
+        # a montagem da folha como a entrega 001 do escritório (08/12/2026)
+        self.titulos_numerados = QCheckBox("Título em cada perspectiva («PERSPECTIVA DA ESTRUTURA n»)")
+        self.bloco_viewer = QCheckBox("Bloco do Viewer 3D (QR code, instruções e nota)")
+        self.nota = QCheckBox("Nota de perspectiva ilustrativa (folha antiga)")
+        for caixa, valor in ((self.titulos_numerados, estilo.titulos_numerados),
+                             (self.bloco_viewer, estilo.bloco_viewer), (self.nota, estilo.nota)):
+            caixa.setChecked(valor)
+            caixa.toggled.connect(self._atualizar)
+            topo.addRow("", caixa)
         coluna.addLayout(topo)
         cores = QGroupBox("Cores")
         grade = QGridLayout(cores)
@@ -239,6 +264,8 @@ class JanelaEstiloPerspectiva(QDialog):
         self.altura.setValue(e.sol_altura)
         self.textura.setCurrentText(e.textura)
         self.dpi.setValue(e.dpi)
+        self.preset_raytracing.setCurrentIndex(max(0, self.preset_raytracing.findData(e.preset_raytracing)))
+        self.amostras_raytracing.setValue(e.amostras_raytracing)
         if chamadas:                 # os valores padrão do estilo não apagam os nomes das ruas
             self.chamadas.setChecked(e.chamadas)
             self.altura_chamada.setValue(e.altura_chamada)
@@ -249,11 +276,15 @@ class JanelaEstiloPerspectiva(QDialog):
             self.pavimento_isolado.setCurrentText(e.pavimento_isolado)
             self.detalhes_ampliados.setValue(e.detalhes_ampliados)
             self.link_modelo.setText(e.link_modelo)
+            self.titulos_numerados.setChecked(e.titulos_numerados)
+            self.bloco_viewer.setChecked(e.bloco_viewer)
+            self.nota.setChecked(e.nota)
         self._carregando = False
         self._atualizar()
 
     def estilo_atual(self) -> pv.EstiloPerspectiva:
-        return pv.EstiloPerspectiva(
+        # o que a janela não mostra (a ordem das quinas) fica como estava
+        return replace(self._estilo_original,
             estilo=self.estilo.currentText(), cores={g: b.cor for g, b in self.cores.items()},
             lateral_clara=self.lateral_clara.cor, lateral_escura=self.lateral_escura.cor,
             arestas=self.arestas.isChecked(), cor_aresta=self.cor_aresta.cor,
@@ -265,7 +296,11 @@ class JanelaEstiloPerspectiva(QDialog):
             altura_chamada=float(self.altura_chamada.value()),
             pavimento_isolado=self.pavimento_isolado.currentText(),
             detalhes_ampliados=int(self.detalhes_ampliados.value()),
-            link_modelo=self.link_modelo.text().strip())
+            link_modelo=self.link_modelo.text().strip(),
+            preset_raytracing=self.preset_raytracing.currentData(),
+            amostras_raytracing=int(self.amostras_raytracing.value()),
+            titulos_numerados=self.titulos_numerados.isChecked(), bloco_viewer=self.bloco_viewer.isChecked(),
+            nota=self.nota.isChecked())
 
     def criterios(self):
         return replace(self._original, estilo_perspectiva=self.estilo_atual().para_dict())
@@ -278,12 +313,17 @@ class JanelaEstiloPerspectiva(QDialog):
             return
         realista = self.estilo.currentText() == "Realista"
         trimble = self.estilo.currentText() == "Trimble"
+        raytracing = self.estilo.currentText() == "Ray tracing"
+        self.preset_raytracing.setEnabled(raytracing)
+        self.amostras_raytracing.setEnabled(raytracing)
         for w in (self.sombras, self.oclusao, self.textura, self.azimute, self.altura, self.sol_na_vista):
             w.setEnabled(realista)
         for b in (self.lateral_clara, self.lateral_escura):
             b.setEnabled(not realista and not trimble)
         for b in (*self.cores.values(), self.cor_aresta):      # Trimble: as cores e as arestas da vista 3D da tela
-            b.setEnabled(not trimble)
+            b.setEnabled(not trimble and not raytracing)       # ray tracing: as do preset
+        self.lateral_clara.setEnabled(not realista and not trimble and not raytracing)
+        self.lateral_escura.setEnabled(not realista and not trimble and not raytracing)
         for w in (*self.fachadas.values(), self.altura_chamada):
             w.setEnabled(self.chamadas.isChecked())
         erros = validar_criterios_pranchas(self.criterios())
@@ -301,7 +341,8 @@ class JanelaEstiloPerspectiva(QDialog):
         if not prismas:
             self.previa.setText("O edifício não tem elementos")
             return False
-        e = replace(self.estilo_atual(), dpi=96)
+        e = self.estilo_atual()
+        e = replace(e, dpi=96, amostras_raytracing=min(32, e.amostras_raytracing))   # prévia rápida
         ext = pv.extensao_projetada(pv.vertices_dos_prismas(prismas), "Frontal esquerda")
         altura = LADO_PREVIA
         largura = max(1, int(altura * (ext[2] - ext[0]) / max(ext[3] - ext[1], 1e-9)))

@@ -26,15 +26,48 @@ def _titulos(doc):
     return [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel == pf.NIVEL_TITULO]
 
 
-def test_padrao_e_o_da_entrega_do_escritorio():
+def test_padrao_e_o_da_entrega_do_escritorio_com_o_ray_tracing_escolhido():
     e = pv.EstiloPerspectiva()
-    assert e.estilo == "Esquemático" and not e.sombras and not e.chamadas and not e.nota and e.bloco_viewer
+    # 08/12/2026 15h19 Cuiabá: o Eng. Rodrigo escolheu o 4º preset mostrado (externo, fundo branco com contorno)
+    assert e.estilo == "Ray tracing" and e.preset_raytracing == "externo_branco"
+    assert not e.chamadas and not e.nota and e.bloco_viewer
     assert e.pavimento_isolado == "Nenhum" and e.detalhes_ampliados == 0 and e.titulos_numerados
-    assert e.cor("Lajes") == pv.COR_TOPO_ESCRITORIO and e.validar() == []
-    assert pv.estilo_pre_definido("Escritório") == e
+    assert e.validar() == [] and pv.estilo_pre_definido("Ray tracing") == e
     assert pv.EstiloPerspectiva.de_dict(e.para_dict()) == e
-    # a ordem das quinas precisa ter as 4 vistas
+    # o Esquemático cinza da entrega continua como o estilo «Escritório»
+    esc = pv.estilo_pre_definido("Escritório")
+    assert esc.estilo == "Esquemático" and esc.cor("Lajes") == pv.COR_TOPO_ESCRITORIO and not esc.sombras
+    # a ordem das quinas precisa ter as 4 vistas; o preset e as amostras, conhecidos e na faixa
     assert pv.EstiloPerspectiva(ordem_vistas=("Frontal direita",)).validar()
+    assert pv.EstiloPerspectiva(preset_raytracing="xyz").validar()
+    assert pv.EstiloPerspectiva(amostras_raytracing=2).validar()
+
+
+def test_presets_do_estilo_sao_os_do_raytracing():
+    from estructo.render import raytracing as rt
+    assert set(pv.PRESETS_RAYTRACING) == set(rt.PRESETS) and pv.PRESET_RAYTRACING_PADRAO in rt.PRESETS
+
+
+def test_camera_paralela_vira_sensor_ortografico():
+    """O sensor paralelo do Mitsuba cobre x de −1 a 1 no espaço da câmera; a escala do to_world dá a meia largura.
+    Oráculo: um retângulo de 2 × 1 m visto de frente com meia largura 2 m num filme de 200 × 100 px ocupa a metade
+    central: x de 50 a 149 e y de 25 a 74 px."""
+    mi = pytest.importorskip("mitsuba")
+    import numpy as np
+    from estructo.render import raytracing as rt
+    cam = rt.CameraRender(posicao=(0.0, 0.0, 5.0), alvo=(0.0, 0.0, 0.0), cima=(0.0, 1.0, 0.0),
+                          meia_largura_paralela=2.0)
+    mi.set_variant(rt.escolher_variante("cpu"))
+    d = rt.cena([], cam, rt.OpcoesRender(largura=200, altura=100, preset="externo_preto"))
+    assert d["sensor"]["type"] == "orthographic" and "fov" not in d["sensor"]
+    T = mi.ScalarTransform4f
+    d = {"type": "scene", "integrator": {"type": "aov", "aovs": "dd:depth"},
+         "sensor": dict(d["sensor"], film={"type": "hdrfilm", "width": 200, "height": 100,
+                                            "rfilter": {"type": "box"}}),
+         "r": {"type": "rectangle", "to_world": T().scale([1.0, 0.5, 1.0])}}
+    img = np.array(mi.render(mi.load_dict(d), spp=4))[..., 0]
+    ys, xs = np.where(img > 0)
+    assert (xs.min(), xs.max(), ys.min(), ys.max()) == (50, 149, 25, 74)
 
 
 def test_titulos_numerados_na_ordem_da_entrega_e_alinhados_por_coluna():
@@ -60,7 +93,7 @@ def test_titulos_numerados_na_ordem_da_entrega_e_alinhados_por_coluna():
 
 
 def test_sem_numerar_volta_o_titulo_geral():
-    e = replace(pv.EstiloPerspectiva(), titulos_numerados=False)
+    e = replace(pv.estilo_pre_definido("Escritório"), titulos_numerados=False)
     assert [t.texto for t in _titulos(pf.documento(_edificio(), 500.0, 700.0, e))] == [pf.TITULO]
 
 

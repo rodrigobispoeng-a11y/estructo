@@ -8,3 +8,6 @@
 - Novos campos do estilo: `titulos_numerados`, `nota`, `ordem_vistas`, `bloco_viewer`. D-1333 (hipóteses).
 - Testes: tests/test_perspectivas_folha001.py; os testes G.10 partem do estilo «Referência G.10».
 - Pendente: escolha do estilo pelo Eng. Rodrigo (cartão), ok visual da folha 001, opções novas na janela do estilo.
+- (15h19 Cuiabá) Rodrigo escolheu o preset 4: estilo «Ray tracing» (Mitsuba, «Externo, fundo branco») é o padrão,
+  em projeção paralela (sensor orthographic, sem o corte no pé das vistas); janela do estilo com o preset, as
+  amostras e as opções da folha (títulos, bloco do Viewer, nota antiga). OBRA-3: ~45 s pelas 4 quinas no processador.

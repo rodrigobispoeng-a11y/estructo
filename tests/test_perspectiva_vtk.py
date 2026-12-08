@@ -109,10 +109,17 @@ def test_janela_estilo_perspectiva(qtbot):
     adicionar_edificio(projeto, _edificio())
     j = JanelaEstiloPerspectiva(projeto)
     qtbot.addWidget(j)
-    # padrão da folha: o esquemático cinza da prancha 001 do escritório (08/12/2026; até então o Trimble)
-    assert j.estilo.currentText() == "Esquemático" and not j.sombras.isChecked() and j.cores["Lajes"].isEnabled()
-    assert j.estilo_atual().cores["Lajes"] == pv.COR_TOPO_ESCRITORIO
+    # padrão da folha: o ray tracing escolhido pelo Eng. Rodrigo para a folha 001 (08/12/2026; até então o Trimble)
+    assert j.estilo.currentText() == "Ray tracing" and j.estilo_atual() == pv.EstiloPerspectiva()
+    assert j.preset_raytracing.currentData() == "externo_branco" and j.preset_raytracing.isEnabled()
+    assert not j.cores["Lajes"].isEnabled()                          # ray tracing: o material do preset
     assert not j.barra.botao_aplicar.isEnabled()                     # nada alterado
+    j.preset_raytracing.setCurrentIndex(j.preset_raytracing.findData("externo_preto"))
+    j.bloco_viewer.setChecked(False)
+    e = j.estilo_atual()
+    assert e.preset_raytracing == "externo_preto" and not e.bloco_viewer and j.barra.botao_aplicar.isEnabled()
+    # a ordem das quinas, que a janela não mostra, fica a do estilo gravado
+    assert e.ordem_vistas == pv.ORDEM_VISTAS_ESCRITORIO
     j.estilo.setCurrentText("Realista")
     j.partir.click()
     e = j.estilo_atual()

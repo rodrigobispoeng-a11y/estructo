@@ -153,16 +153,17 @@ def test_aba_mostra_o_sinal_vermelho_e_atualiza(qtbot):
 
 
 def test_lista_de_emissao_em_vermelho_e_botao_atualizar(qtbot):
-    from estructo_ui.janelas.emissao import VERMELHO, JanelaListaEmissao
+    from estructo_ui.janelas.emissao import COLUNAS, VERMELHO, JanelaListaEmissao
     projeto, ed, folha, outra, hist, s1 = _com_folhas_emitidas()
     em.registrar_alteracao(folha, em.DETALHAMENTO, "armadura_fundacao", "S1")
     j = JanelaListaEmissao(projeto, ed)
     qtbot.addWidget(j)
-    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
-    item = j.tabela.item(linhas[folha.titulo], 3)
+    col_folha, col_status = COLUNAS.index("Folha"), COLUNAS.index("Status")   # 07/12/2026: Nº e código na frente
+    linhas = {j.tabela.item(r, col_folha).text(): r for r in range(j.tabela.rowCount())}
+    item = j.tabela.item(linhas[folha.titulo], col_status)
     assert item.text() == "● Atualizar detalhamento" and item.foreground().color().name().upper() == VERMELHO
     assert item.toolTip() == "Alterado detalhamento da fundação S1"
-    assert j.tabela.item(linhas[outra.titulo], 3).text() == EMITIDA
+    assert j.tabela.item(linhas[outra.titulo], col_status).text() == EMITIDA
     j.tabela.selectRow(linhas[outra.titulo])
     assert not j.botao_atualizar.isEnabled()
     j.tabela.selectRow(linhas[folha.titulo])

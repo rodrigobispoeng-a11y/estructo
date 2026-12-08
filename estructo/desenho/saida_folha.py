@@ -587,6 +587,9 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         elif e.texto:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
+    from estructo.desenho import template_escritorio as te
+    if te.disponivel(c):                     # 07/12/2026: o carimbo do template particular do escritório
+        te.inserir_carimbo_no_dxf(dxf, p)
     from estructo.desenho import tarja_liberacao as tl
     if tl.vai_na_folha(folha, c):            # 25/11/2026: a tarja «projeto não liberado» sobre o carimbo
         tl.inserir_no_dxf(dxf, p, c)
@@ -740,6 +743,8 @@ class _FundoReportLab(BackendInterface):
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
             entity, self.camada_ferro) or (
+            # 07/12/2026: o logotipo e as faixas do template do escritório saem nas cores dele
+            camada.startswith("TPL-") and entity.dxftype() in ("HATCH", "SOLID")) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
         if _e_hachura_de_solo(entity):
@@ -844,7 +849,10 @@ class _FundoReportLab(BackendInterface):
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
     """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
-    _pdf_do_dxf(dxf, folha, caminho, criterios)
+    # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
+    # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
+    from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA)
     return dxf
 
 
@@ -902,6 +910,9 @@ def no_papel(dxf, escala: float, margem: float = 0.0) -> tuple[float, float]:
 def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, criterios=None,
                   cinzas: bool = False) -> None:
     from reportlab.pdfgen.canvas import Canvas
+
+    from estructo.desenho import template_escritorio as te
+    te.fontes_substitutas(dxf)          # 07/12/2026: sem a Swiss 721 Cn na máquina, a Arial estreitada no lugar
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
     c.setTitle(titulo)

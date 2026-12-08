@@ -26,8 +26,8 @@ def test_sem_tela_so_no_nivel_execucao_e_em_pasta_nova(tmp_path):
     servidor = criar_servidor(sessao)
     (r, erro), = _rodar(servidor, pedido)
     assert not erro, r
-    assert sorted(Path(p).name for p in r["arquivos"]) == ["EST-LO-FUN-01_Fundações_R00.dxf",
-                                                           "EST-LO-FUN-01_Fundações_R00.pdf"]
+    assert sorted(Path(p).name for p in r["arquivos"]) == ["001-SCO-LO-ARM-FUN-GER-R00.dxf",
+                                                           "001-SCO-LO-ARM-FUN-GER-R00.pdf"]
     assert r["emitidas"] == ["Fundações"] and (folha := e.folhas[0]).status == em.EMITIDA
     assert folha.rotulo_revisao == "R00" and projeto.registro_ia[-1]["resultado"] == ss.EXECUTADA
     # pasta com arquivos: nunca grava por cima
@@ -64,7 +64,7 @@ def test_com_tela_abre_a_janela_emitir_com_o_pedido(qtbot, tmp_path, monkeypatch
         assert not erro, r
         (escolhidas, formatos, aviso), = vistas
         assert escolhidas == [e.folhas[0].id] and formatos == ["dxf"] and "Pedido da IA" in aviso.text()
-        assert [Path(p).name for p in r["arquivos"]] == ["EST-LO-FUN-01_Fundações_R00.dxf"]
+        assert [Path(p).name for p in r["arquivos"]] == ["001-SCO-LO-ARM-FUN-GER-R00.dxf"]
         assert e.folhas[0].status == em.EMITIDA
         j.pilha_configuracoes.undo()                # a revisão volta pelo desfazer da lista de emissão
         assert e.folhas[0].status == em.AGUARDANDO

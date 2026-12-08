@@ -103,11 +103,13 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         if so_livres and d.id in com_vista:
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
-        saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
+        # EO.4: a ordem pedida dentro da folha (lajes treliçadas, `trelicada_desenho.ORDEM_NA_FOLHA`) antes do nome
+        pedida = (d.aplicacao or {}).get("ordem_na_folha", 99) if isinstance(d.aplicacao, dict) else 99
+        saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, pedida, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
                               d.id in com_vista, d.verificacao, _desatualizado(edificio, d),
                              _fora(d))))
-    saida.sort(key=lambda x: x[:4])
+    saida.sort(key=lambda x: x[:5])
     return [x[-1] for x in saida]
 
 
@@ -150,7 +152,9 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
     from estructo.modelo import emissao as em
     folha = next(f for f in edificio.folhas if f.id == folha_id)
     feitas, novas, reduzidos = [], [], {}
-    titulos = {f.titulo for f in edificio.folhas}
+    # 07/12/2026 (emissão de ponta a ponta): o título se repete por pavimento («Det. armadura das vigas» no Térreo e no
+    # Tipo); a continuação conta só as folhas do mesmo pavimento (antes, a do Tipo saía «… vigas 3»)
+    titulos = {f.titulo for f in edificio.folhas if f.pavimento_id == folha.pavimento_id}
     try:
         r = puxar(edificio, folha_id, documento_ids, criterios)
         while True:

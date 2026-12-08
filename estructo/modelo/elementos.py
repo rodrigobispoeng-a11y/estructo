@@ -382,6 +382,14 @@ class Pilar:
     # S.11h (Eng. Rodrigo, 30/11/2026): giros em torno de X e de Y na base (o .POR do TQS do Mod-Padrão tem mola pequena
     # nos pilares das fachadas); None = critério do pórtico; 0 = restrito; a base articulada vale sobre a mola
     mola_base_rotacao: float | None = None      # kN·m/rad
+    # IP.1 (fundação fictícia do TQS, 07/12/2026): translação em Z na base (kN/m); None = restrito, como antes. O TQS
+    # grava a base do «pilar» FUNDACAO com APO 'EC' no .POR com as 6 molas («EEEEEE»), a de Z inclusive
+    mola_base_vertical: float | None = None     # kN/m
+    # IP.1 (D-1370): apoio elástico NA PLANTA, sem lance (o «pilar» FUNDACAO … FICTICIO com APO 'EC' do TQS numa planta
+    # elevada: no .POR do TQS é só um nó das vigas da planta com as 6 molas da base, sem barra de pilar; na grelha, o
+    # apoio elástico contínuo com as molas CML). Nasce e morre na mesma planta, com um lance só nela (a seção, 5 × 5 no
+    # TQS), que não vira sólido, barra nem desenho; não se detalha
+    apoio_na_planta: bool = False
     puncao_obrigatoria: bool = False
     detalhar: bool = True
     # PB.6 (D-1174): pilar fictício do TQS («FICTICIO» no LDF, `ColumnDetailing.isFictitious` da API V26), guardado
@@ -1263,6 +1271,8 @@ def plantas_do_pilar(edificio, pilar: Pilar) -> list:
     nível de baixo até X (a planta de fôrmas é uma vista inferior). O pilar nasce no nível da planta `nasce` e morre
     (chega) no da planta `morre`: as plantas com lance são as de cima da que nasce até a que morre, mais a própria que
     nasce quando ela se repete (os lances entre as repetições dela)."""
+    if getattr(pilar, "apoio_na_planta", False):
+        return []                     # IP.1 (D-1370): apoio na planta, sem lance (nem entre as repetições dela)
     ordenadas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     ids = [p.id for p in ordenadas]
     if pilar.nasce_pavimento_id not in ids or pilar.morre_pavimento_id not in ids:
@@ -1998,7 +2008,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     for campo in ("folga_positiva", "folga_negativa"):
         if _finito(getattr(pilar, campo)) and getattr(pilar, campo) < 0:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: folga não pode ser negativa."))
-    for campo in ("mola_base_horizontal", "mola_base_torcao", "mola_base_rotacao"):
+    for campo in ("mola_base_horizontal", "mola_base_torcao", "mola_base_rotacao", "mola_base_vertical"):
         v = getattr(pilar, campo, None)
         if v is not None and (not _finito(v) or v < 0):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: mola da base do pórtico inválida (0 = restrito)."))
@@ -2008,7 +2018,15 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.nasce_pavimento_id", f"{nome}: planta em que nasce não definida."))
     if pilar.morre_pavimento_id not in ids_pav:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: planta em que morre não definida."))
-    if pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
+    if getattr(pilar, "apoio_na_planta", False):
+        # IP.1 (D-1370): apoio elástico na planta, sem lance: nasce e morre nela, um lance só nela (a seção)
+        if pilar.nasce_pavimento_id != pilar.morre_pavimento_id:
+            p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: apoio na planta nasce e morre na mesma planta."))
+        if [lc.pavimento_id for lc in pilar.lances] != [pilar.nasce_pavimento_id]:
+            p.append(Problema(ERRO, f"{base}.lances", f"{nome}: apoio na planta tem uma seção, a da própria planta."))
+        if not pilar.vinculo.startswith("Elástico"):
+            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico."))
+    elif pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
         p.append(Problema(ERRO, f"{base}.canto_abas", f"{nome}: canto das abas desconhecido ({pilar.canto_abas})."))
@@ -2022,7 +2040,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
             p.extend(Problema(ERRO, f"{base}.lances[{k}].poligono", f"{nome}: seção poligonal com {m}.")
                      for m in erros)
     ids_lances = [lc.pavimento_id for lc in pilar.lances]
-    if plantas and ids_lances != [pv.id for pv in plantas]:
+    if plantas and not getattr(pilar, "apoio_na_planta", False) and ids_lances != [pv.id for pv in plantas]:
         p.append(Problema(ERRO, f"{base}.lances", f"{nome}: seções por planta não batem com nasce/morre."))
     for k, lc in enumerate(pilar.lances):
         if not (_positivo(lc.b) and _positivo(lc.h)):

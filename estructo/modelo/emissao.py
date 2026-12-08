@@ -16,6 +16,15 @@ from dataclasses import dataclass, field
 from estructo.modelo.elementos import _novo_id
 
 FORMATOS_FOLHA = ("A0", "A1", "A2", "A3", "A4")
+# 07/12/2026 (pedido do Eng. Rodrigo): A0 estendido do escritório, 898 mm de altura e 1200/1400/1600 mm de comprimento,
+# só para as plantas de fôrmas (e a de locação); fora da série A, não entra na troca automática de formato
+FORMATOS_ESTENDIDOS = ("A0-EXT1", "A0-EXT2", "A0-EXT3")
+CONTEUDOS_COM_ESTENDIDO = ("Formas", "Locação")
+
+
+def formatos_do_conteudo(conteudo: str) -> tuple[str, ...]:
+    """Os formatos que a folha do `conteudo` pode ter: a série A e, nas plantas de fôrmas, o A0 estendido."""
+    return FORMATOS_ESTENDIDOS + FORMATOS_FOLHA if conteudo in CONTEUDOS_COM_ESTENDIDO else FORMATOS_FOLHA
 EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR = "Em edição", "Aguardando emissão", "Emitida", "Atualizar"
 STATUS_EMISSAO = (EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR)
 # pedido do Eng. Rodrigo (25/11/2026): a fase do projeto em cada folha, escolhida na lista de emissão; enquanto não é
@@ -27,7 +36,12 @@ FASE_PADRAO = FASES_FOLHA[2]       # hipótese: a folha nova é do projeto execu
 # Conteúdo da folha, só para nomear e ordenar até o G11A (padrão de nomenclatura do escritório no G11A)
 CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Armação de vigas", "Armação de lajes",
                    "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Memorial de cálculo", "Outro",
-                   "Perspectivas")     # G.10 (26/11/2026): a folha «PERSPECTIVAS DA ESTRUTURA»
+                   "Perspectivas",     # G.10 (26/11/2026): a folha «PERSPECTIVAS DA ESTRUTURA»
+                   # 07/12/2026 (sequência das folhas do Eng. Rodrigo): as lajes protendidas em folha própria, logo
+                   # depois das lajes do pavimento, e os cortes do edifício no fim do projeto
+                   "Armação de lajes protendidas", "Cortes")
+CONTEUDO_PROTENDIDAS = "Armação de lajes protendidas"
+CONTEUDO_CORTES = "Cortes"
 # P.9f: o memorial de cálculo é um item da lista de emissão como as folhas (status, revisão, «atualizar»); sai em PDF
 CONTEUDO_MEMORIAL = "Memorial de cálculo"
 
@@ -147,7 +161,8 @@ def validar_folha(f: Folha) -> list[str]:
     nome = f.titulo or "Folha"
     if not f.titulo.strip():
         erros.append("Folha sem título.")
-    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", FORMATOS_FOLHA), ("status", STATUS_EMISSAO),
+    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", formatos_do_conteudo(f.conteudo)),
+                         ("status", STATUS_EMISSAO),
                          ("fase", FASES_FOLHA)):
         if getattr(f, campo) not in lista:
             erros.append(f"{nome}: {campo} desconhecido ({getattr(f, campo)}).")
@@ -304,14 +319,74 @@ def da_planta(folhas: list[Folha], pavimento_id: str) -> list[Folha]:
     return [f for f in folhas if f.pavimento_id == pavimento_id]
 
 
+# EO.5 (07/12/2026): pilares com o assunto da entrega real, «Armadura dos pilares».
 # P.7o: o título da folha no modelo do escritório (assunto das referências 005, 011 e 028); o pavimento vai na primeira
 # linha do assunto do carimbo, então não entra no título
 TITULOS_ESCRITORIO = {
-    "Formas": "Planta de fôrmas", "Locação": "Locação", "Cargas": "Cargas",
-    "Armação de pilares": "Det. armadura pilares", "Armação de vigas": "Det. armadura das vigas",
+    "Formas": "Planta de fôrmas", "Locação": "Planta de locação", "Cargas": "Cargas",
+    "Armação de pilares": "Armadura dos pilares", "Armação de vigas": "Det. armadura das vigas",
     "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
+    "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",
 }
+
+
+# --- sequência das folhas do projeto (pedido do Eng. Rodrigo, 07/12/2026 12h16–12h18 Cuiabá) -------------------------
+# 1 perspectivas; 2 plantas de locação (estacas, pilares, sapatas); 3 fundações (sapatas, blocos, estacas, muros de
+# arrimo, piscina e reservatórios enterrados); 4 armadura dos pilares; 5 cada pavimento de baixo para cima: planta de
+# fôrmas, armadura das vigas, das lajes, das lajes protendidas e os detalhes da protensão; 6 por fim, os cortes do
+# edifício. O memorial (item da lista de emissão) fica depois de tudo.
+GRUPOS_SEQUENCIA = {"Perspectivas": 0, "Locação": 1, "Armação de fundações": 2, "Armação de pilares": 3,
+                    "Cortes": 5, CONTEUDO_MEMORIAL: 6}
+ORDEM_NO_PAVIMENTO = {"Formas": 0, "Armação de vigas": 1, "Armação de lajes": 2, "Armação de lajes protendidas": 3,
+                      "Escadas e reservatórios": 4, "Cargas": 5, "Detalhes": 6, "Outro": 7}
+TIPO_FUNDACAO = "Fundação"
+
+
+ROTULOS_TIPO = {"Formas": "Planta de fôrmas", "Armação de pilares": "Armadura de pilares",
+                "Armação de vigas": "Armadura de vigas", "Armação de lajes": "Armadura de lajes",
+                "Armação de lajes protendidas": "Armadura de lajes protendidas",
+                "Armação de fundações": "Armadura de fundações", "Escadas e reservatórios": "Escadas e reservatórios",
+                "Perspectivas": "Perspectivas", "Cortes": "Cortes do edifício"}
+
+
+def rotulo_do_tipo(conteudo: str) -> str:
+    """O tipo da folha como aparece na lista de emissão e na marca d'água da tela (07/12/2026)."""
+    return ROTULOS_TIPO.get(conteudo, conteudo)
+
+
+def chave_da_sequencia(folha: Folha, pavimentos) -> tuple:
+    """A posição da folha na sequência padrão do projeto. `pavimentos`: os do edifício (cota e tipo). A planta de
+    fôrmas do pavimento Fundação é a planta de locação (estacas, pilares, sapatas); a folha de pavimento que não
+    existe mais vai para o fim dos pavimentos."""
+    grupo = GRUPOS_SEQUENCIA.get(folha.conteudo)
+    pav = next((p for p in pavimentos if p.id == folha.pavimento_id), None)
+    if folha.conteudo == "Formas" and pav is not None and getattr(pav, "tipo", "") == TIPO_FUNDACAO:
+        grupo = GRUPOS_SEQUENCIA["Locação"]
+    if grupo is not None:
+        return (grupo, 0.0, 0)
+    cota = float(pav.cota) if pav is not None else float("inf")
+    return (4, cota, ORDEM_NO_PAVIMENTO.get(folha.conteudo, len(ORDEM_NO_PAVIMENTO)))
+
+
+def ordenar_pela_sequencia(folhas: list[Folha], pavimentos) -> list[Folha]:
+    """As folhas na sequência padrão do projeto (`chave_da_sequencia`). Estável: as folhas de continuação («… 2») e as
+    do mesmo grupo ficam na ordem em que estavam."""
+    return sorted(folhas, key=lambda f: chave_da_sequencia(f, pavimentos))
+
+
+def alguma_emitida(folhas: list[Folha]) -> bool:
+    return any(f.revisao >= 0 for f in folhas)
+
+
+def lista_com_novas(folhas: list[Folha], novas: list[Folha], pavimentos) -> list[Folha]:
+    """A lista de emissão depois de pôr as `novas` (Gerar detalhamento, 07/12/2026): enquanto nenhuma folha foi emitida,
+    a lista inteira segue a sequência padrão (a numeração «n/N» ainda pode mudar); com folha emitida, a numeração dela
+    não muda: as novas vão no fim, na sequência entre elas (o «Ordenar pela sequência» da lista de emissão reordena
+    tudo, a pedido)."""
+    if alguma_emitida(folhas):
+        return list(folhas) + ordenar_pela_sequencia(list(novas), pavimentos)
+    return ordenar_pela_sequencia(list(folhas) + list(novas), pavimentos)
 
 
 def nome_padrao(conteudo: str, escritorio: bool = False, criterios=None) -> str:

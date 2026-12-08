@@ -64,8 +64,8 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     # altura do bloco muda o arranque); Q.9g2 (D-254): e o detalhe das estacas pelo FundaCalc; no modelo DET-PILARES (15/11/2026) a prumada a 1:35 passa da altura útil da A1
     # e se divide em trechos de lances, como os títulos «Lances 1 - 3» do modelo
     # critério «igualar pilares iguais» desligado por padrão (Eng. Rodrigo, 19/11/2026): um detalhe por pilar
-    pil = [f"{p} Lances {t}" for p in ("P6", "P7", "P10", "P11") for t in ("1 - 6", "7 - 9")] + [
-        f"{p} Lances {t}" for p in ("P1", "P2", "P3", "P4", "P5", "P8", "P9", "P12") for t in ("1 - 6", "7 - 8")]
+    # EO.5 (D-1352, decidida 07/12/2026): a vertical em 1:50, como a entrega real; a prumada inteira cabe na A1
+    pil = [f"P{k}" for k in range(1, 13)]
     assert sorted(d.nome for d in e.documentos) == sorted(["B1", "B2", "B3", "E1", "Estacas Ø40", "S3", "S4", "S5", "S6", "S7", "S8",
                                                            "VA1", "M1"] + pil)
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
@@ -88,9 +88,9 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     # P.7n2: as folhas do edifício (sem pavimento) da prancha de pilares, armação de partida (D-353)
     pilares = [f for f in e.folhas if f.conteudo == "Armação de pilares"]
     # (com os trechos de prumada do modelo DET-PILARES e um detalhe por pilar, padrão do critério «igualar pilares
-    # iguais» desligado em 19/11/2026: cinco folhas)
-    assert [(f.pavimento_id, f.titulo, f.status) for f in pilares] == [("", "Det. armadura pilares", em.AGUARDANDO)] + [
-        ("", f"Det. armadura pilares {k}", em.AGUARDANDO) for k in range(2, 6)]
+    # iguais» desligado em 19/11/2026; em 1:50 desde a D-1352: três folhas)
+    assert [(f.pavimento_id, f.titulo, f.status) for f in pilares] == [("", "Armadura dos pilares", em.AGUARDANDO)] + [
+        ("", f"Armadura dos pilares {k}", em.AGUARDANDO) for k in range(2, 4)]
     # 16/11/2026: o muro M1 pelo MuroCalc (φ' do solo de fundação no exemplo), na folha «Det. armadura dos muros»
     muros = [f for f in e.folhas if f.titulo == "Det. armadura dos muros"]
     assert [(pavs[f.pavimento_id], f.status) for f in muros] == [("Fundação", em.AGUARDANDO)]

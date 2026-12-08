@@ -46,9 +46,14 @@ def e_de_planta(edificio, folha) -> bool:
 
 
 def nome_do_arquivo(projeto, edificio, folha, formato: str, criterios=None) -> str:
-    """`<código>_<título>_<revisão>.<ext>`; a folha nunca emitida (sem revisão) sai como «R--»."""
+    """`<código>_<título>_<revisão>.<ext>`; a folha nunca emitida (sem revisão) sai como «R--». Com o código na
+    nomenclatura do escritório, que já termina na revisão (…-R00), o nome do arquivo é o próprio código (07/12/2026,
+    modelo 000-MODELO-NOMENCLATURA DE ARQUIVOS_R00)."""
+    import re
     from estructo.desenho import carimbo as cb
     codigo = cb.dados_do_carimbo(projeto, edificio, folha, criterios)["codigo"]
+    if re.search(r"-R\d{2,}$", codigo):
+        return f"{_limpo(codigo)}.{formato}"
     revisao = folha.rotulo_revisao if folha.revisao >= 0 else "R--"
     return f"{_limpo(codigo)}_{_limpo(folha.titulo)}_{revisao}.{formato}"
 

@@ -161,6 +161,77 @@ def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
     return (comprida, curta) if la.b >= la.h else (curta, comprida)
 
 
+# EO.5 (07/12/2026, OBRA-3 do Ronaldo): o desenho do TQS numera só os pisos em que o pilar tem lance; o pavimento que
+# ele atravessa sem se ligar (o 03-HALL entre o 02-SUPERIOR e a 03-COBERTURA) não tem marca, e o lance do TQS vai do
+# 02-SUPERIOR à 03-COBERTURA de uma vez. O Estructo corta o pilar em toda ocorrência, então um lance do TQS pode cobrir
+# dois do Estructo. O piso j do desenho vai para o lance do Estructo pela ALTURA: a escala vertical do desenho (cm do
+# edifício por unidade do desenho) é a mesma em todos os lances de cima, e o casamento que deixa as razões mais iguais
+# é o certo (P1: 345/172,5 = 2,0 e 325/162,5 = 2,0 pondo o piso 3 na 03-COBERTURA; 225/162,5 = 1,38 no 03-HALL).
+FOLGA_ESCALA = 0.05          # razão máx./mín. aceita como a mesma escala (o topo pode subir até a viga, T.10h)
+LIMITE_ESCALA = 1.25         # acima disso nenhum casamento é confiável: fica o pelo nome
+
+
+def _espalhamento(razoes: list[float]) -> float:
+    if not razoes or min(razoes) <= 0:
+        return math.inf
+    return max(razoes) / min(razoes)
+
+
+def _razoes(lances, y_do_piso: dict, mapa: dict[int, int]) -> list[float]:
+    """cm do edifício por unidade do desenho em cada lance do TQS a partir do segundo piso marcado (o primeiro pode
+    descer abaixo do nível da fundação, DFS)."""
+    marcas = sorted(mapa)
+    saida = []
+    for a, b in pairwise(marcas):
+        dy = y_do_piso[b] - y_do_piso[a]
+        if dy <= 1e-6:
+            return [-1.0]
+        saida.append((lances[mapa[b]].cota_topo - lances[mapa[a]].cota_topo) * 100.0 / dy)
+    return saida
+
+
+def mapa_dos_pisos(lances, y_do_piso: dict, padrao: dict[int, int | None]) -> dict[int, int]:
+    """{piso marcado no desenho (≥ 1): índice do lance do Estructo que termina nele}. `padrao`: o casamento pelo nome
+    da ocorrência (piso j = j-ésima ocorrência do edifício). Fica o padrão quando ele é completo, crescente e de escala
+    única; senão, entre os casamentos crescentes que levam o primeiro piso ao lance do padrão (ou ao primeiro), o de
+    razões mais iguais, se a razão máx./mín. dele não passa de LIMITE_ESCALA."""
+    from itertools import combinations
+    marcas = sorted(k for k in y_do_piso if k >= 1)
+    valido = all(padrao.get(k) is not None for k in marcas) and all(
+        padrao[a] < padrao[b] for a, b in pairwise(marcas))
+    base = {k: padrao[k] for k in marcas} if valido else {}
+    e_base = _espalhamento(_razoes(lances, y_do_piso, base)) if valido and len(marcas) >= 3 else math.inf
+    if valido and (len(marcas) < 3 or e_base <= 1.0 + FOLGA_ESCALA):
+        return base
+    primeiro = padrao.get(marcas[0])
+    primeiro = 0 if primeiro is None else primeiro
+    if len(marcas) < 3:
+        # uma razão só não escolhe nada: os pisos seguem os lances em ordem a partir do primeiro (o lance de cima com o
+        # topo acima do nível fica com o id no nome, T.10h, e não casa pelo nome; OBRA-3 P2)
+        return {k: primeiro + n for n, k in enumerate(marcas) if primeiro + n < len(lances)}
+    melhor, e_melhor = None, math.inf
+    for resto in combinations(range(primeiro + 1, len(lances)), len(marcas) - 1):
+        mapa = dict(zip(marcas, (primeiro, *resto)))
+        e = _espalhamento(_razoes(lances, y_do_piso, mapa))
+        if e < e_melhor - 1e-9:
+            melhor, e_melhor = mapa, e
+    if melhor is not None and e_melhor <= LIMITE_ESCALA and e_melhor < e_base - FOLGA_ESCALA:
+        return melhor
+    return base if valido else {k: v for k, v in padrao.items() if v is not None}
+
+
+def dividir(quantidade: int, alturas: list[float]) -> list[int]:
+    """`quantidade` peças repartidas pelas alturas (maiores restos primeiro), somando a quantidade."""
+    total = sum(alturas)
+    if len(alturas) <= 1 or total <= 0:
+        return [quantidade] + [0] * (len(alturas) - 1)
+    exatas = [quantidade * h / total for h in alturas]
+    partes = [math.floor(x) for x in exatas]
+    for k in sorted(range(len(alturas)), key=lambda k: (-(exatas[k] - partes[k]), k))[:quantidade - sum(partes)]:
+        partes[k] += 1
+    return partes
+
+
 def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: str = "CA-60"):
     """(lances, `ArmacaoPilar` com as posições do TQS, avisos). `lances` e `arm`: os da armação do Estructo (as
     emendas, o arranque e a geometria ficam os dela); `niveis`: nomes das instâncias do edifício, de baixo para cima.
@@ -170,15 +241,57 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     avisos = [f"armadura importada do TQS ({dados.get('arquivo') or 'DWG'})"]
     avisos += [f"TQS: {a}" for a in dados.get("avisos", [])]
     marcas = dados.get("niveis") or []
-    y_do_piso = {int(k): y for k, y in marcas}
     por_nivel = {la.nivel: i for i, la in enumerate(lances)}
+    pisos = [int(k) for k, _y in marcas]
+    casados = [por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None for j in pisos[1:]]
+    em_ordem = False
+    if marcas and pisos[0] == 0 and len(pisos) - 1 == len(lances) and (
+            None in casados or len(set(casados)) != len(casados)):
+        # D-1360 (EO.5, OBRA-3 P1): o TQS numera os níveis do desenho em ordem (0, 1, 2, 3) e o lance contínuo que
+        # atravessa o Hall sem travamento vai do piso 2 ao 3 = COBERTURA, não ao 3º pavimento do edifício (03-HALL);
+        # com o mesmo número de lances dos dois lados e o nome que não fecha, os lances casam na ordem
+        marcas = [[k, y] for k, (_n, y) in enumerate(marcas)]
+        em_ordem = True
+    y_do_piso = {int(k): y for k, y in marcas}
+
+    def pelo_nome(j: int) -> int | None:
+        if em_ordem:
+            return j - 1 if 0 < j <= len(lances) else None
+        return por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None
+
+    mapa = mapa_dos_pisos(lances, y_do_piso, {k: pelo_nome(k) for k in y_do_piso if k >= 1})
+    if any(mapa.get(k) != pelo_nome(k) for k in mapa):
+        avisos.append("pisos do desenho do TQS casados com os lances do Estructo pela altura: "
+                      + ", ".join(f"{k} → {lances[i].nivel}" for k, i in sorted(mapa.items())) + " (EO.5)")
 
     def lance_estructo(j: int) -> int | None:
-        return por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None
+        return mapa.get(j)
+
+    def vao(j: int) -> list[int]:
+        """Os lances do Estructo dentro do lance j do TQS: do de cima do piso marcado abaixo até o do piso j."""
+        i = mapa.get(j)
+        if i is None:
+            return []
+        abaixo = [mapa[k] for k in mapa if k < j]
+        return list(range(max(abaixo) + 1, i + 1)) if abaixo else [i]
+
+    def piso_do_lance(nivel: str) -> int | None:
+        """O piso do desenho do TQS no topo do lance do TQS que contém o lance do Estructo."""
+        i = por_nivel.get(nivel)
+        cobre = [k for k in mapa if i is not None and mapa[k] >= i]
+        return min(cobre, key=lambda k: mapa[k]) if cobre else None
+
+    # quantos estribos o TQS põe em cada lance (o primeiro estribo do lance): o grampo segue as camadas dele
+    def _j_do(k_f, f):
+        return lance_do_ferro.get(k_f, _lance_do_tqs(f["y"], marcas)) if f.get("y") is not None else None
 
     grupos: dict[int, dict] = {}
     topo: list = []
     lance_do_ferro = _lances_dos_estribos(dados.get("ferros", []), marcas, y_do_piso, dados.get("faixas", []))
+    estribos_do_lance: dict[int, int] = {}
+    for k_f, f in enumerate(dados.get("ferros", [])):
+        if f.get("codigo") == 4 and len(f.get("poligono") or []) == 4:
+            estribos_do_lance.setdefault(_j_do(k_f, f), int(f["qtd"]) * max(1, int(f["mult"])))
     for k_f, f in enumerate(dados.get("ferros", [])):
         n, y = int(f["n"]), f.get("y")
         if f["codigo"] == 3:
@@ -231,13 +344,30 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
             esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
-                                  "qtds": []})
+                                  "qtds": [], "y": y, "j": j})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):
             avisos.append(f"N{n}: representações diferentes no TQS ({g['tipo']} C={g['c']} e {tipo} C={c}); "
                           "fica a primeira")
             continue
         if la.nivel in g["lances"]:
             continue                       # a mesma posição desenhada duas vezes no lance
+        partes = [i] if arranque else vao(j)
+        if len(partes) > 1:
+            # o lance do TQS cobre vários do Estructo (EO.5): a barra passa por todos (as mesmas barras, contadas uma
+            # vez); estribos e grampos repartidos pela altura de cada um, o grampo pelas camadas do estribo
+            alturas = [lances[k].cota_topo - lances[k].cota_base for k in partes]
+            if tipo == "longitudinal":
+                qs = [qtd] * len(partes)
+                g["repetidas"] = g.get("repetidas", 0) + qtd * (len(partes) - 1)
+            elif tipo == "grampo" and estribos_do_lance.get(j) and qtd % estribos_do_lance[j] == 0:
+                qs = [qtd // estribos_do_lance[j] * q for q in dividir(estribos_do_lance[j], alturas)]
+            else:
+                qs = dividir(qtd, alturas)
+            for k, q in zip(partes, qs):
+                if q > 0 and lances[k].nivel not in g["lances"]:
+                    g["lances"].append(lances[k].nivel)
+                    g["qtds"].append(q)
+            continue
         g["lances"].append(la.nivel)
         g["qtds"].append(qtd)
     # T.10c2 (aceite do G11T, Ronaldo P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
@@ -245,6 +375,10 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     # com a barra que vem de baixo, quando ela cobre mais da metade dele (do pé do lance em que nasce, pelas cotas do
     # Estructo)
     ordem_lances = list(lances)
+    # EO.5 (OBRA-3 P22: N4 4 ø10 C=234,5 em y = 266,5, 44 unidades acima do piso 2): a barra nasce no y dela, não no pé
+    # do lance; com a escala do desenho, 13,95 + 44 · 2,0 / 100 + 2,345 = 17,175 m, passa do meio da 03-COBERTURA
+    previas = sorted(r for r in _razoes(lances, y_do_piso, mapa) if r > 0)
+    escala_previa = previas[len(previas) // 2] if previas else None
     com_longas = {nv for g in grupos.values() if g["tipo"] == "longitudinal" for nv in g["lances"]}
     for n, g in sorted(grupos.items()):
         if g["tipo"] != "longitudinal" or len(g["lances"]) != 1:
@@ -252,7 +386,11 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         i0 = next((i for i, la in enumerate(ordem_lances) if la.nivel == g["lances"][0]), None)
         if i0 is None:
             continue
-        fim = ordem_lances[i0].cota_base + g["c"] / 100.0
+        abaixo = [k for k in mapa if k < (g.get("j") or 0)] or ([0] if 0 in y_do_piso else [])
+        sobe = 0.0
+        if escala_previa and abaixo and g.get("y") is not None:
+            sobe = max(0.0, g["y"] - y_do_piso[max(abaixo)]) * escala_previa / 100.0
+        fim = ordem_lances[i0].cota_base + sobe + g["c"] / 100.0
         for la in ordem_lances[i0 + 1:]:
             if la.nivel in com_longas or fim < 0.5 * (la.cota_base + la.cota_topo):
                 break
@@ -270,7 +408,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         aqui = [(g["c"], n) for n, g in grupos.items() if g["tipo"] == "longitudinal" and g["lances"] == [nivel]]
         if len(aqui) > 1:
             morrem |= {n for _c, n in sorted(aqui)[:-1]}
-    posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), g.get("fisicas", sum(g["qtds"])),
+    posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]),
+                                     g.get("fisicas", sum(g["qtds"]) - g.get("repetidas", 0)),
                                      list(g["lances"]),
                                      g["medidas"], g["esp"], list(g["qtds"]), morre=n in morrem)
                      for n, g in sorted(grupos.items())) + tuple(topo)
@@ -312,7 +451,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             p_e = estribos[0][0]
             mud["estribo_mm"] = p_e.bitola_mm
             mud["aco_estribo"] = "CA-60" if p_e.bitola_mm in fe.BITOLAS["60A"] else "CA-50"
-            j = niveis.index(la.nivel) if la.nivel in niveis else None
+            j = piso_do_lance(la.nivel)
             esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9)) if j else None
             if esp or p_e.espacamento_cm:            # o do lance (P3: c/14 no lance 1, c/12 nos de cima)
                 mud["s_estribo"] = (esp or p_e.espacamento_cm) / 100.0
@@ -320,10 +459,10 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     # escala da elevação (1:35 numa folha 1:20 no Mod-Padrão): altura do lance do Estructo / vão entre os pisos no
     # desenho, nos lances de cima (o primeiro pode descer abaixo do nível da fundação, DFS do pilar no LDF)
     razoes = []
-    for j in range(2, len(niveis)):
-        i = lance_estructo(j)
-        if i is not None and j in y_do_piso and j - 1 in y_do_piso and y_do_piso[j] - y_do_piso[j - 1] > 1e-6:
-            razoes.append((lances[i].cota_topo - lances[i].cota_base) * 100.0 / (y_do_piso[j] - y_do_piso[j - 1]))
+    # (EO.5) pelos pisos marcados e casados: o lance do TQS vai do piso marcado abaixo ao de cima
+    for a, b in pairwise(sorted(mapa)):
+        if y_do_piso[b] - y_do_piso[a] > 1e-6:
+            razoes.append((lances[mapa[b]].cota_topo - lances[mapa[a]].cota_topo) * 100.0 / (y_do_piso[b] - y_do_piso[a]))
     escala = sorted(razoes)[len(razoes) // 2] if razoes else None
     i1 = lance_estructo(1)
     if escala and i1 is not None and 0 in y_do_piso and 1 in y_do_piso:

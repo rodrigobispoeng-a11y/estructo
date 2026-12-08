@@ -426,6 +426,19 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
 
 
 # ---------------------------------------------------------------- adaptador do modelo
+def _apoios_na_planta(edificio, pavimento_id: str) -> list[tuple[str, list[Ponto]]]:
+    """IP.1 (D-1370): (nome, contorno) dos apoios elásticos na planta (fundação fictícia do TQS, sem lance e fora da
+    planta de fôrmas): a viga apoia neles como num pilar que morre no nível, como o TQS detalha a V301 do ático."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    saida = []
+    for p in edificio.pilares:
+        if getattr(p, "apoio_na_planta", False) and p.nasce_pavimento_id == pavimento_id:
+            lance = p.lance(pavimento_id)
+            if lance is not None:
+                saida.append((p.nome, [tuple(q) for q in contorno_do_pilar(p, lance)]))
+    return saida
+
+
 def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
@@ -441,6 +454,7 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     figuras = [f for f in pl.figuras_da_planta(edificio, pavimento_id) if f.camada == "ativo"]
     pilares = [(f.nome, f.contornos[0]) for f in figuras
                if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")]
+    pilares += _apoios_na_planta(edificio, pavimento_id)
     fig = next((f for f in figuras if f.tipo == "Viga" and f.elemento_id == viga_id), None)
     por_id = {v.id: v for v in pavimento.vigas}
     vigas = []

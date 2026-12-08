@@ -355,22 +355,73 @@ def verificar_faixas(laminas, barras, demandas, concreto) -> str | None:
     """15.9.3: cada faixa, como pilar isolado de seção ai × h com as barras do arranjo que caem nela
     (`barras_da_faixa`), resiste a Ni com Md,tot nos dois sentidos da menor dimensão (o sinal do Md,tot do processo
     aproximado não é conhecido). Devolve o motivo da primeira faixa que não passa, ou None."""
-    from estructo.concreto.secao.elu import dentro_da_superficie
+    return primeira_falha_das_faixas(laminas, barras, demandas, concreto)[0]
+
+
+def _secoes_das_faixas(laminas, barras, concreto):
+    """{(lâmina, índice da faixa): seção da faixa}, montada sob demanda, com as barras divididas entre as lâminas."""
     from estructo.concreto.secao.geometria import SecaoConcreto
     por_id = {lam.id: lam for lam in laminas}
     barras = _barras_divididas_entre_laminas(laminas, barras)
     cache = {}
-    for d in demandas:
-        f = d.faixa
+
+    def secao(f):
         chave = (f.lamina, f.indice)
         if chave not in cache:
             lam = por_id[f.lamina]
             t0, t1 = divisao_em_faixas(lam)[f.indice - 1]
             cache[chave] = SecaoConcreto.retangular(concreto, t1 - t0, lam.espessura, barras_da_faixa(lam, t0, t1, barras))
-        sec = cache[chave]
-        for m in (f.md_tot, -f.md_tot):
-            if not dentro_da_superficie(sec, f.ni, m, 0.0):
-                return (f"pilar-parede: faixa {f.lamina}-{f.indice} ({f.largura * 100:.0f} × {f.espessura * 100:.0f} cm, "
-                        f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {f.md_tot:.2f} kN·m "
-                        f"({d.combinacao}; 15.9.3)")
-    return None
+        return cache[chave]
+    return secao
+
+
+def _resiste(sec, f) -> bool:
+    from estructo.concreto.secao.elu import dentro_da_superficie
+    return all(dentro_da_superficie(sec, f.ni, m, 0.0) for m in (f.md_tot, -f.md_tot))
+
+
+def _motivo(f, sec, combinacao) -> str:
+    return (f"pilar-parede: faixa {f.lamina}-{f.indice} ({f.largura * 100:.0f} × {f.espessura * 100:.0f} cm, "
+            f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {f.md_tot:.2f} kN·m "
+            f"({combinacao}; 15.9.3)")
+
+
+_FALHAS: dict = {}             # VI.10d7: {impressão dos argumentos: (motivo, índice)} das últimas verificações
+_FALHAS_MAX = 4096
+
+
+def primeira_falha_das_faixas(laminas, barras, demandas, concreto) -> tuple[str | None, int | None]:
+    """(motivo, índice em `demandas`) da primeira demanda que a faixa não resiste (`verificar_faixas`), ou (None, None).
+    VI.10d7: guardado pela impressão exata (pickle) dos argumentos; a uniformização entre lances refaz o lance e volta
+    ao mesmo arranjo com as mesmas demandas (mesma função, mesmos argumentos: mesmo resultado)."""
+    import hashlib
+    import pickle
+    try:
+        chave = hashlib.sha256(pickle.dumps((laminas, barras, demandas, concreto), protocol=5)).digest()
+    except Exception:          # noqa: BLE001 — argumento sem pickle: sem guardar
+        return _primeira_falha_das_faixas(laminas, barras, demandas, concreto)
+    r = _FALHAS.get(chave)
+    if r is None:
+        r = _primeira_falha_das_faixas(laminas, barras, demandas, concreto)
+        while len(_FALHAS) >= _FALHAS_MAX:
+            _FALHAS.pop(next(iter(_FALHAS)))
+        _FALHAS[chave] = r
+    return r
+
+
+def _primeira_falha_das_faixas(laminas, barras, demandas, concreto) -> tuple[str | None, int | None]:
+    secao = _secoes_das_faixas(laminas, barras, concreto)
+    for i, d in enumerate(demandas):
+        sec = secao(d.faixa)
+        if not _resiste(sec, d.faixa):
+            return _motivo(d.faixa, sec, d.combinacao), i
+    return None, None
+
+
+def motivo_da_demanda(laminas, barras, demandas, concreto, indice: int) -> str | None:
+    """VI.10d7: só a demanda `indice` (a que recusou o arranjo anterior): o motivo, no texto de `verificar_faixas`, se a
+    faixa dela não a resiste; senão None. É a mesma conta que `verificar_faixas` faz nessa demanda, então um motivo
+    aqui garante que `verificar_faixas` também recusa o arranjo (talvez por uma demanda anterior na lista)."""
+    d = demandas[indice]
+    sec = _secoes_das_faixas(laminas, barras, concreto)(d.faixa)
+    return None if _resiste(sec, d.faixa) else _motivo(d.faixa, sec, d.combinacao)

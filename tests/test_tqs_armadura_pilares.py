@@ -219,3 +219,111 @@ def test_barra_desenhada_num_lance_sobe_pelo_de_cima_sem_barra():
     assert por_n[4].lances == ["02-SUPERIOR"]
     assert [la.n_barras for la in lances[1:]] == [6, 6, 6]
     assert any("N6: desenhada no lance 03-HALL e sobe pelo 03-COBERTURA" in a for a in avisos)
+
+
+def test_pavimento_atravessado_sem_marca_no_desenho_casado_pela_altura():
+    """EO.5 (OBRA-3, P1 20/50): o desenho do TQS marca os pisos 0, 1, 2 e 3 em y = 0; 50; 222,5; 385 e o pilar do
+    Estructo tem quatro lances, 9,5–10,5 (01-TERREO); 10,5–13,95 (02-SUPERIOR); 13,95–16,2 (03-HALL, que o pilar só
+    atravessa) e 16,2–17,2 (03-COBERTURA). Oráculo à mão:
+    - escala do desenho pelo lance 2: (13,95 − 10,5) · 100 / (222,5 − 50) = 345 / 172,5 = 2,0 cm por unidade;
+    - piso 3 no 03-HALL: (16,2 − 13,95) · 100 / 162,5 = 1,385; na 03-COBERTURA: (17,2 − 13,95) · 100 / 162,5 = 2,0 →
+      o piso 3 é a 03-COBERTURA e o lance 3 do TQS cobre o 03-HALL e a 03-COBERTURA;
+    - N5 4 ø10 C=295 em y = 237,5 (lance 3) vale nos dois, 4 barras (as mesmas, contadas uma vez);
+    - N3 estribo: 11 no lance 1, 32 no 2 e 25 no lance 3 do TQS, repartidos pela altura 2,25 : 1,00 →
+      25 · 2,25 / 3,25 = 17,3 → 17 e 25 − 17 = 8; o grampo N6 (1 por camada) acompanha: 17 e 8."""
+    est = [(-1, 1), (-1, -14), (44, -14), (44, 1)]
+    dados = {"arquivo": "00010101.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 50.0], [2, 222.5], [3, 385.0]],
+             "faixas": [[-12.0, 0.0, 12.0], [0.0, 50.0, 12.0], [50.0, 237.5, 12.0], [237.5, 385.0, 12.0]],
+             "ferros": [_f(1, 0, 4, 10.0, -17.5, 175.0), _f(3, 4, 11, 5.0, 44.875, poligono=est),
+                        _f(3, 4, 32, 5.0, 123.375, poligono=est), _f(3, 4, 25, 5.0, 290.875, poligono=est),
+                        _f(6, 4, 25, 5.0, 300.0, poligono=GR),
+                        _f(4, 0, 4, 10.0, 50.0, 415.0), _f(5, 0, 4, 10.0, 237.5, 295.0)]}
+    niveis = ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR", "03-HALL", "03-COBERTURA"]
+    cotas = ((9.5, 10.5), (10.5, 13.95), (13.95, 16.2), (16.2, 17.2))
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.50, 0.20, 4, 10.0, 5.0, 0.12, arranjo=(2, 2))
+              for nv, (z0, z1) in zip(niveis[1:], cotas)]
+    lances, arm2, avisos = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados, niveis)
+    por_n = {p.numero: p for p in arm2.posicoes}
+    assert (por_n[5].lances, por_n[5].quantidades, por_n[5].quantidade) == (["03-HALL", "03-COBERTURA"], [4, 4], 4)
+    assert (por_n[3].lances, por_n[3].quantidades) == (["01-TERREO", "02-SUPERIOR", "03-HALL", "03-COBERTURA"],
+                                                       [11, 32, 17, 8])
+    assert (por_n[6].lances, por_n[6].quantidades) == (["03-HALL", "03-COBERTURA"], [17, 8])
+    assert por_n[4].lances == ["02-SUPERIOR"]
+    assert [la.n_barras for la in lances] == [4, 4, 4, 4]
+    assert not any("sem armadura no desenho do TQS" in a for a in avisos)
+    assert any("3 → 03-COBERTURA" in a for a in avisos)
+
+
+def test_topo_do_pilar_acima_do_nivel_ainda_casa_pela_altura():
+    """EO.5: o lance de cima dimensionado com o topo 34 cm acima do nível (T.10h) fica com o id do lance no nome, que
+    não está na lista das ocorrências; a altura casa: (17,54 − 13,95) / 1,625 = 2,21 contra 2,0 (razão 1,10 ≤ 1,25),
+    e no 03-HALL 1,385 (razão 1,44)."""
+    m = tp.mapa_dos_pisos([ap.LanceArmacao(nv, z0, z1, 0.5, 0.2, 4, 10.0, 5.0, 0.12) for nv, z0, z1 in
+                           (("01-TERREO", 9.5, 10.5), ("02-SUPERIOR", 10.5, 13.95), ("03-HALL", 13.95, 16.2),
+                            ("75d05763", 16.2, 17.54))],
+                          {0: 0.0, 1: 50.0, 2: 222.5, 3: 385.0}, {1: 0, 2: 1, 3: 2})
+    assert m == {1: 0, 2: 1, 3: 3}
+
+
+def test_dividir_pela_altura():
+    assert tp.dividir(25, [2.25, 1.0]) == [17, 8]
+    assert tp.dividir(7, [1.0, 1.0, 1.0]) == [3, 2, 2]
+    assert tp.dividir(5, [3.0]) == [5]
+
+
+def test_barra_que_nasce_acima_do_pe_do_lance_sobe_pelo_de_cima():
+    """EO.5 (OBRA-3 P22): pisos 0 a 4 em y = 0; 50; 222,5; 335; 385; N2 4 ø10 C=475 em y = 50; N4 4 ø10 C=234,5 em
+    y = 266,5 (lance 3), sem barra desenhada no lance 4. Oráculo à mão: escala 345 / 172,5 = 2,0; o N4 nasce em
+    13,95 + (266,5 − 222,5) · 2,0 / 100 = 14,83 m e vai a 14,83 + 2,345 = 17,175 m, acima do meio do lance 4
+    (16,7) → vale nos lances 3 e 4. Pelo pé do lance (13,95 + 2,345 = 16,295) não subiria."""
+    est = [(-1, 1), (-1, -14), (44, -14), (44, 1)]
+    dados = {"arquivo": "00010122.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 50.0], [2, 222.5], [3, 335.0], [4, 385.0]], "faixas": [],
+             "ferros": [_f(3, 0, 4, 10.0, -17.5, 175.0), _f(2, 0, 4, 10.0, 50.0, 475.0),
+                        _f(4, 0, 4, 10.0, 266.5, 234.5), _f(1, 4, 11, 5.0, 42.4, poligono=est),
+                        _f(1, 4, 37, 5.0, 123.4, poligono=est), _f(1, 4, 12, 5.0, 265.9, poligono=est),
+                        _f(1, 4, 9, 5.0, 377.4, poligono=est)]}
+    niveis = ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR", "03-HALL", "03-COBERTURA"]
+    cotas = ((9.5, 10.5), (10.5, 13.95), (13.95, 16.2), (16.2, 17.2))
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.50, 0.20, 4, 10.0, 5.0, 0.12, arranjo=(2, 2))
+              for nv, (z0, z1) in zip(niveis[1:], cotas)]
+    _l, arm2, _av = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados, niveis)
+    por_n = {p.numero: p for p in arm2.posicoes}
+    assert (por_n[4].lances, por_n[4].quantidade) == (["03-HALL", "03-COBERTURA"], 4)
+
+
+def test_dois_pisos_com_o_lance_de_cima_sem_nome_seguem_a_ordem():
+    """EO.5 (OBRA-3 P2): pisos 1 e 2 marcados, o lance de cima com o topo 30 cm acima do nível (T.10h) leva o id no
+    nome e não casa pelo nome: o piso 2 vai para o lance seguinte ao do piso 1."""
+    ls = [ap.LanceArmacao(nv, z0, z1, 0.5, 0.2, 4, 10.0, 5.0, 0.12) for nv, z0, z1 in
+          (("01-TERREO", 9.5, 10.5), ("a70d710e", 10.5, 14.25))]
+    assert tp.mapa_dos_pisos(ls, {0: 0.0, 1: 50.0, 2: 222.5}, {1: 0, 2: None}) == {1: 0, 2: 1}
+
+
+def test_nivel_do_lance_com_topo_fora_da_planta_tem_o_nome_do_pavimento():
+    """EO.5 (OBRA-3, P2 e P25): topo do pilar 30 cm acima da 02-SUPERIOR (T.10h); o nível do lance no detalhe
+    era o id do lance; agora é o nome da ocorrência da planta do lance."""
+    from types import SimpleNamespace
+    from estructo.modelo import InstanciaPavimento
+    from estructo.pilares.armacao_modelo import _nivel
+    inst = [InstanciaPavimento("t", "01-TERREO", 1, 0.0, 3.45), InstanciaPavimento("s", "02-SUPERIOR", 1, 3.45, 3.25)]
+    ed = SimpleNamespace(instancias=lambda: inst,
+                         instancias_de=lambda pid: [i for i in inst if i.pavimento_id == pid])
+    assert _nivel(ed, 3.45, "s") == "02-SUPERIOR"
+    assert _nivel(ed, 3.75, "s") == "02-SUPERIOR"
+    assert _nivel(ed, 3.75, "s#1") == "02-SUPERIOR"
+    assert _nivel(ed, 9.0, "x") == "x"
+
+
+def test_pe_do_pilar_abaixo_do_pavimento_mais_baixo_leva_o_nome_dele():
+    """EO.5 (entrega real da OBRA-3: «TOPO FUN» no pé de todos os pilares)."""
+    from types import SimpleNamespace
+    from estructo.modelo import InstanciaPavimento
+    from estructo.aplicacoes.pilares_do_modelo import nome_do_nivel_base
+    ed = SimpleNamespace(instancias=lambda: [InstanciaPavimento("f", "00-TOPO-FUND", 1, -1.0, 1.0),
+                                             InstanciaPavimento("t", "01-TERREO", 1, 0.0, 3.45)])
+    assert nome_do_nivel_base(ed, -1.4) == "00-TOPO-FUND"
+    assert nome_do_nivel_base(ed, -1.0) == "00-TOPO-FUND"
+    assert nome_do_nivel_base(ed, -0.6) == "00-TOPO-FUND"
+    assert nome_do_nivel_base(ed, 0.0) == "01-TERREO"

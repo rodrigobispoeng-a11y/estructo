@@ -35,19 +35,24 @@ from estructo.desenho import ferro_desenho as fd
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
 from estructo.desenho.ferros import texto_bitola
+from estructo.desenho.fonte_romans import largura_do_texto
 from contextvars import ContextVar
 
 # critério `detalhamento_nome_nivel` (pedido de 26/11/2026): o nome do nível escrito no detalhe; o nome completo continua
 # sendo a chave dos lances (`LanceArmacao.nivel`), só o texto muda
 NOME_COMPLETO, INICIAIS = "Nome completo", "Iniciais (FUN, TER, TIP, COB)"
-NOME_DO_NIVEL: ContextVar[str] = ContextVar("nome_do_nivel", default=NOME_COMPLETO)
+# EO.5 (07/12/2026, entrega real da OBRA-3: «TERREO», «SUPERIOR» no lance, sem o «01-» do TQS): o padrão
+NOME_CURTO = "Nome sem a numeração (01-TERREO → TERREO)"
+NOME_DO_NIVEL: ContextVar[str] = ContextVar("nome_do_nivel", default=NOME_CURTO)
 
 
 def rotulo_do_nivel(nome: str) -> str:
     """O texto do nível no detalhe pelo critério em vigor (`NOME_DO_NIVEL`)."""
+    from estructo.modelo import iniciais_do_nivel, nome_curto
     if NOME_DO_NIVEL.get() == INICIAIS:
-        from estructo.modelo import iniciais_do_nivel
-        return iniciais_do_nivel(nome)
+        return iniciais_do_nivel(nome_curto(nome))
+    if NOME_DO_NIVEL.get() == NOME_CURTO:
+        return nome_curto(nome)
     return nome
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
@@ -364,6 +369,8 @@ class _Pilar:
                 o.ferro.pontos = [(px + dx, py) for px, py in o.ferro.pontos]
                 if o.ferro.chamada is not None:
                     o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1]]
+                if o.ferro.meio_chamada is not None:
+                    o.ferro.meio_chamada = [o.ferro.meio_chamada[0] + dx, o.ferro.meio_chamada[1]]
             elif o.anotacao is not None:
                 o.anotacao.pontos = [(px + dx, py) for px, py in o.anotacao.pontos]
             elif o.primitiva is not None:
@@ -374,6 +381,43 @@ class _Pilar:
                 fx[0], fx[1] = (fx[0][0] + dx, fx[0][1]), (fx[1][0] + dx, fx[1][1])
                 o.ferro.faixa = fx
         return dx
+
+    def chamadas_fora_dos_niveis(self, niveis, folga: float) -> None:
+        """A chamada em pé de cada barra da elevação sai do meio do trecho (`ferro_desenho.representacao`) e, quando ali
+        cruza a linha de um nível (a barra do último lance passa do topo com o prolongamento: «4 N4 ø 10 C=270» × COB2,
+        pendência do P.12d6c, 07/12/2026; regra dos textos afastados das linhas, 22/11), escorrega ao longo da barra até
+        o ponto mais perto do meio em que fica a `folga` de toda linha de nível; sem lugar que caiba, fica no meio."""
+        alt = fd._altura("texto.corrente")
+        for o in self.f.objetos:
+            fe = o.ferro
+            if fe is None or fe.esquematico or fe.faixa or fe.chamada is not None or len(fe.pontos) < 2:
+                continue
+            pts = [tuple(map(float, q)) for q in fe.pontos]
+            comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+            i = max(range(len(comp)), key=lambda k: comp[k])
+            (xa, ya), (xb, yb) = pts[i], pts[i + 1]
+            if abs(xa - xb) > 1e-9 or comp[i] < 1e-9:
+                continue
+            y0, y1 = min(ya, yb), max(ya, yb)
+            meio = (y0 + y1) / 2.0
+            cham = fd.texto_chamada(fe, formato=FORMATO_ESCRITORIO)
+            # a largura real da Romans (os algarismos passam da letra média de 0,8 da altura)
+            meia = max(largura_do_texto(cham, alt), len(cham) * sd.LARGURA_LETRA * alt) * self.mm / 2.0
+            if not any(abs(yn - meio) < meia + folga for yn in niveis):
+                continue
+            # trechos da barra entre os níveis que a cortam; a ponta que é nível guarda a folga, a ponta livre não
+            cortes = sorted({y0, y1} | {yn for yn in niveis if y0 < yn < y1})
+            melhor = None
+            for lo, hi in zip(cortes, cortes[1:]):
+                lo_e = lo + (folga if any(abs(lo - yn) < 1e-9 for yn in niveis) else 0.0) + meia
+                hi_e = hi - (folga if any(abs(hi - yn) < 1e-9 for yn in niveis) else 0.0) - meia
+                if hi_e < lo_e:
+                    continue
+                c = min(max(meio, lo_e), hi_e)
+                if melhor is None or abs(c - meio) < abs(melhor - meio):
+                    melhor = c
+            if melhor is not None:
+                fe.meio_chamada = [xa, melhor]
 
     # ------------------------------------------------------------------ níveis e elevação (1:50)
     def nivel(self, nome: str, y: float, x1: float) -> None:
@@ -677,6 +721,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     # croquis largos (L e U, um estribo por retângulo) passavam por cima da cota do pé-direito, das barras e da faixa
     # (pendência do P.12d6b, 07/12/2026; regra dos textos afastados das linhas, 22/11): a elevação inteira vai para a
     # direita até ficar a 3 mm de papel da coluna dos croquis, só onde as duas se encontram na altura
+    d.chamadas_fora_dos_niveis(sorted({c for l_ in lances for c in (l_.cota_base, l_.cota_topo)}), x(1.0))
     dx = d.afastar_elevacao(esquerda, x(3.0))
     # escalas, título e moldura
     y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0), y_croquis)   # com as chamadas dos croquis
@@ -688,8 +733,9 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     f.texto(N_VISTAS, "1:50", (x_esc, lances[0].cota_base + x(1.5 + w_esc / 2)), altura_mm=ESCALA_MM,
             angulo=math.pi / 2)
     cx = f.caixa()
-    n1, n2 = 1, len(lances)
-    f.texto(N_TITULO, f"{nome} Lances {n1} - {n2}", (x(4.0), cx[3] + x(6.0)), altura_mm=TITULO_MM,
+    from estructo.aplicacoes.pilar_detalhe import texto_lances
+    f.texto(N_TITULO, f"{nome} {texto_lances(lances, 0, len(lances), sempre_intervalo=True)}",
+            (x(4.0), cx[3] + x(6.0)), altura_mm=TITULO_MM,
             alinhar="esquerda")
     cx = f.caixa()
     m = x(MARGEM_MM / 2)

@@ -207,7 +207,23 @@ def test_janela_de_nomenclatura_na_documentacao(qtbot, monkeypatch):
 
 
 # --- fase da folha e tarja «projeto não liberado» (pedidos de 25/11/2026, 23h44–23h51 Cuiabá) -----------------------
-def test_fase_da_folha_e_tarja_nao_liberado():
+def _tarja_sintetica(caminho):
+    """A tarja particular do escritório não vem ao repositório (07/12/2026): um DXF com os dois textos dela."""
+    import ezdxf
+    dxf = ezdxf.new("R2018")
+    dxf.modelspace().add_text("PROJETO NÃO LIBERADO", dxfattribs={"height": 5, "insert": (2, 20)})
+    dxf.modelspace().add_text("PARA EXECUÇÃO!", dxfattribs={"height": 5, "insert": (10, 12)})
+    dxf.saveas(caminho)
+    return caminho
+
+
+def test_sem_o_arquivo_particular_a_folha_sai_sem_tarja():
+    from estructo.desenho import tarja_liberacao as tl
+    folha = em.Folha()
+    assert not folha.liberada and tl.arquivo() is None and not tl.vai_na_folha(folha, CriteriosPranchas())
+
+
+def test_fase_da_folha_e_tarja_nao_liberado(tmp_path, monkeypatch):
     """A folha nova é do projeto executivo (hipótese) e sai com a tarja; «Liberado para obra» tira a tarja. Posição no
     carimbo do escritório (oráculo: o TARJA.dxf do escritório, 7,5 unidades por mm, inserção do bloco a 75×): canto
     inferior esquerdo a (85,3; 61,2) mm do canto do carimbo, 76,5 × 64,35 mm. No DXF, o bloco na camada NAOLIBERADO;
@@ -215,6 +231,7 @@ def test_fase_da_folha_e_tarja_nao_liberado():
     import ezdxf  # noqa: F401
     from estructo.desenho import saida_folha as sf
     from estructo.desenho import tarja_liberacao as tl
+    monkeypatch.setenv(tl.VARIAVEL, str(_tarja_sintetica(tmp_path / tl.NOME_ARQUIVO)))
     projeto, ed, folha, hist, s1, executar = _montar()
     c = CriteriosPranchas(modelo_carimbo="Escritório")
     assert em.Folha().fase == "Projeto executivo"
@@ -240,11 +257,13 @@ def test_fase_da_folha_e_tarja_nao_liberado():
     assert not tl.vai_na_folha(folha, CriteriosPranchas(tarja_nao_liberado=False))
 
 
-def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
+def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot, tmp_path, monkeypatch):
     from PySide6.QtCore import QItemSelectionModel
 
     from estructo_ui.folha.vista_folha import AbaFolha
     from estructo_ui.janelas.emissao import COLUNAS, JanelaListaEmissao
+    from estructo.desenho import tarja_liberacao as tl
+    monkeypatch.setenv(tl.VARIAVEL, str(_tarja_sintetica(tmp_path / tl.NOME_ARQUIVO)))
     projeto, ed, folha, hist, s1, executar = _montar()
     folha.fase = em.FASE_PADRAO
     ed.folhas.append(em.Folha("Vigas", "Armação de vigas", "A1"))
@@ -252,7 +271,7 @@ def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
     j = JanelaListaEmissao(projeto, ed)
     qtbot.addWidget(j)
     col = COLUNAS.index("Fase")
-    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
+    linhas = {j.tabela.item(r, COLUNAS.index("Folha")).text(): r for r in range(j.tabela.rowCount())}
     for nome in ("Fundações", "Vigas"):
         j.tabela.selectionModel().select(j.tabela.model().index(linhas[nome], 0),
                                          QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
@@ -260,7 +279,7 @@ def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
     assert j.trocar_fase(em.LIBERADO_OBRA) == 2
     fases = {f.titulo: f.fase for f in j.folhas}
     assert fases == {"Fundações": em.LIBERADO_OBRA, "Vigas": em.LIBERADO_OBRA, "Lajes": "Projeto executivo"}
-    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
+    linhas = {j.tabela.item(r, COLUNAS.index("Folha")).text(): r for r in range(j.tabela.rowCount())}
     assert j.tabela.item(linhas["Vigas"], col).text() == em.LIBERADO_OBRA
     assert ed.folhas[0].fase == "Projeto executivo" and j.alterado()      # só ao OK (a lista guarda cópias)
     # na tela: a folha não liberada mostra a tarja; liberada, não
@@ -410,10 +429,13 @@ def test_fase_no_codigo_da_folha():
     for fase in em.FASES_FOLHA:
         folha.fase = fase
         siglas.append(cb.dados_do_carimbo(projeto, ed, folha)["codigo"])
-    assert siglas == ["EST-EP-GER-01", "EST-PB-GER-01", "EST-PE-GER-01", "EST-LO-GER-01"]
+    # sem sigla de obra nos critérios, o campo sai do código (EO.5, D-1350)
+    assert siglas == ["001-SCO-EP-ARM-FUN-GER-R00", "001-SCO-PB-ARM-FUN-GER-R00", "001-SCO-PE-ARM-FUN-GER-R00",
+                      "001-SCO-LO-ARM-FUN-GER-R00"]
     projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{disciplina}-{pavimento}-{numero:02d}")
     dados = para_dicionario(projeto)
-    assert de_dicionario(dados).criterios_pranchas.modelo_codigo == "{disciplina}-{fase}-{pavimento}-{numero:02d}"
+    # 07/12/2026: os padrões antigos passam à nomenclatura do escritório, com o número no início
+    assert de_dicionario(dados).criterios_pranchas.modelo_codigo == CriteriosPranchas().modelo_codigo
     projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{numero:03d}-{disciplina}")
     assert de_dicionario(para_dicionario(projeto)).criterios_pranchas.modelo_codigo == "{numero:03d}-{disciplina}"
 

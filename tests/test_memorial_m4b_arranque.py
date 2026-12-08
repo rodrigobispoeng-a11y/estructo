@@ -49,6 +49,18 @@ def test_bitola_do_arranque():
                       "b": NS(lances=[_lance(0.0, 10.0)])})
     assert ps.bitola_do_arranque(pil, ["a", "b"]) == 16.0
     assert ps.bitola_do_arranque(pil, ["a", "c"]) is None             # pilar sem processamento
+    # IP.1: lance recusado (a exceção no lugar do resultado, sem `escolha`) conta como não dimensionado
+    from estructo.pilares.dimensoes import DimensaoInsuficiente
+    recusado = NS(pilares={"d": NS(lances=[NS(cota_base=0.0, resultado=DimensaoInsuficiente("área < 360 cm²"))])})
+    assert ps.bitola_do_arranque(recusado, ["d"]) is None
+
+
+def test_bitola_do_arranque_com_o_lance_de_baixo_recusado():
+    """07/12/2026 (WELINGTON): o lance recusado guarda a exceção no resultado; o arranque fica NÃO VERIFICADO (None),
+    como sem processamento, em vez de parar as sapatas da obra."""
+    from estructo.pilares.dimensoes import DimensaoInsuficiente
+    pil = NS(pilares={"a": NS(lances=[_lance(3.0, 20.0), NS(cota_base=0.0, resultado=DimensaoInsuficiente("b < 14"))])})
+    assert ps.bitola_do_arranque(pil, ["a"]) is None
 
 
 def test_arranque_phi16_nao_atende_contra_a_conta_a_mao():

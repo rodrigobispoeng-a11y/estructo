@@ -175,6 +175,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # D-1393 (08/12/2026, TR.2): o TQS apoia a vigota 10 cm em cada viga (OBRA-3 Cobertura: tabela de vigotas da
     # entrega LapE = LapD = 10 em vigas de 14 e 19 cm; TREFER.LST = vão livre + 20); 0 = metade da largura da viga
+    DefinicaoCriterio("lajes_trelicada_largura_vigota",
+                      "Lajes treliçadas: largura da base da vigota (conta as justapostas num vão entre blocos)",
+                      "Lajes: detalhamento", 0.13, 0.05, 0.30, "comprimento",
+                      "TQS, PARFOR.DAT «Largura da vigota trelicada» 13 cm; .GRE da OBRA-3 e da LEILA (D-1395)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
+                                                  "detalhamento de armaduras")),
     DefinicaoCriterio("lajes_trelicada_apoio_vigota",
                       "Lajes treliçadas: apoio da vigota em cada viga (0 = metade da largura)", "Lajes: detalhamento",
                       0.10, 0.0, 0.30, "comprimento", "TQS, tabela de vigotas da OBRA-3 (D-1393)",
@@ -735,6 +741,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
                                "lajes_trelicada_detalhe_tela_folha", "lajes_trelicada_parede_sobre_laje",
                                "lajes_trelicada_cobrimento_vigota", "lajes_trelicada_apoio_vigota",
+                               "lajes_trelicada_largura_vigota",
                                "lajes_cobrimento_aceito_3d",
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",

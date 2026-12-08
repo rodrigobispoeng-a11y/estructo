@@ -147,6 +147,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     adicionais = _bitolas(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id)
     tela = str(_crit(projeto, edificio, "lajes_trelicada_tela", pav.id))
     apoio_vigota = float(_crit(projeto, edificio, "lajes_trelicada_apoio_vigota", pav.id))
+    largura_vigota = float(_crit(projeto, edificio, "lajes_trelicada_largura_vigota", pav.id))
     nervuradas = (_bitolas(projeto, edificio, "lajes_nervurada_bitolas", pav.id),
                   int(round(float(_crit(projeto, edificio, "lajes_nervurada_barras_por_nervura", pav.id)))),
                   float(_crit(projeto, edificio, "lajes_nervurada_mesa_intereixo", pav.id)),
@@ -170,7 +171,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         res.lajes[laje.id] = lp
         if laje.tipo == "Treliçada":
             _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
-                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco, apoio_vigota)
+                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco, apoio_vigota,
+                       largura_vigota=largura_vigota)
             continue
         if laje.tipo == "Nervurada":
             _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, dobra, submultiplo,
@@ -357,7 +359,7 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
 
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
                submultiplo, minimo, dobra_viga, agrupamento, tela: str = "Q61",
-               reforco: tuple = (12.5, 0.50), apoio: float = 0.0) -> None:
+               reforco: tuple = (12.5, 0.50), apoio: float = 0.0, largura_vigota: float | None = None) -> None:
     """Fatia 5 (22/11/2026): vigotas (`lajes.trelicada`) e os negativos da capa pelo motor da maciça."""
     from estructo.modelo import enchimentos as en
     from estructo.modelo import pavimento_tipo as pt
@@ -382,7 +384,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.cubetas = en.cubetas_da_laje(lida)
         outra = "y" if dv == "x" else "x"
         posicoes = tl.vigotas_dos_enchimentos(lp.cubetas, dv, lp.painel.faces(outra),
-                                              en.base_da_vigota(lida.nervura.forma)) if lp.cubetas else None
+                                              en.base_da_vigota(lida.nervura.forma),
+                                              largura_vigota) if lp.cubetas else None
         trechos, avisos_trechos = None, []
         if posicoes:
             # S.5 (22/11/2026): vigotas cortadas pelos shafts apoiam nas nervuras transversais das faces (P.14f)

@@ -420,10 +420,13 @@ def negativo_na_face(mom, lado: str) -> tuple[float, list]:
     return mom.negativo_face.get(lado, 0.0), [(f.m, f.largura) for f in faixas if f.m > 0]
 
 
-def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) -> list:
+def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, largura: float | None = None) -> list:
     """Coordenadas transversais das vigotas entre as fileiras de enchimentos (D-447): uma no meio de cada intervalo
     entre duas fileiras vizinhas (n lado a lado onde o intervalo é de n bases: vigotas justapostas) e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
-    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m)."""
+    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m).
+    `largura` (D-1395, critério `lajes_trelicada_largura_vigota`): a largura da base da vigota de fábrica que conta as
+    justapostas, n = arredondado(vão / largura); o TQS conta com 13 cm (vão de 35 cm entre blocos → 3 justapostas a
+    11,67 cm, OBRA-3 e LEILA; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
     k = 1 if direcao == "x" else 0
     faixas = []
     for c in cubetas:
@@ -442,8 +445,9 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) ->
     saida = []
     for (_a0, b0), (a1, _b1) in zip(fileiras, fileiras[1:]):
         vao = a1 - b0
+        conta = largura if largura and largura > 0 else base
         if vao > 0.25 * base:
-            n = max(1, int(round(vao / base))) if base > 0 else 1
+            n = max(1, int(round(vao / conta))) if conta > 0 else 1
             saida += [b0 + (i + 0.5) * vao / n for i in range(n)]
     f0, f1 = faces
     primeira, ultima = fileiras[0][0] - base / 2, fileiras[-1][1] + base / 2

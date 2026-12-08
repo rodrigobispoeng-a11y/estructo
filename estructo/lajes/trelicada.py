@@ -40,6 +40,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import faixas as fxs
 from estructo.vigas import flexao as fx
 from estructo.vigas.parametros import rho_min_tabela
 
@@ -47,6 +48,10 @@ CATALOGO_PADRAO = ("TR08644", "TR08645", "TR12645", "TR12646", "TR16745", "TR167
                    "TR25856", "TR25858", "TR30856", "TR30858")
 ADICIONAIS_PADRAO = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0)
 GAMA_C = 1.4
+# D-1394 (08/12/2026): o banzo inferior da treliça é CA-60 (NBR 14862; o catálogo do TQS grava as treliças como «60B»)
+# e entra com fyd = 600/1,15; a adicional é CA-50. Antes (D-446, item 3) o banzo contava como CA-50, conservador.
+FYK_BANZO = 600.0
+FYK_ADICIONAL = 500.0
 
 
 class ErroTrelicada(ValueError):
@@ -189,8 +194,18 @@ class Vigota:
         return n * dm.area_barra(phi) if n else 0.0
 
     @property
+    def as_trelica_ca50(self) -> float:
+        """cm²: o banzo inferior (CA-60) em área equivalente de CA-50, pela razão das tensões de escoamento (D-1394)."""
+        return self.as_trelica * FYK_BANZO / FYK_ADICIONAL
+
+    @property
+    def as_resistente(self) -> float:
+        """cm² de CA-50 equivalentes: banzo da treliça + adicional (compara com As,nec, calculado com o CA-50)."""
+        return self.as_trelica_ca50 + self.as_adicional
+
+    @property
     def ok(self) -> bool:
-        return self.as_trelica + self.as_adicional >= self.as_necessaria - 1e-9 and self.v <= self.vrd1 + 1e-9
+        return self.as_resistente >= self.as_necessaria - 1e-9 and self.v <= self.vrd1 + 1e-9
 
 
 @dataclass
@@ -247,15 +262,18 @@ class DimensionamentoTrelicada:
 
 
 def escolher_adicional(as_falta: float, bitolas=ADICIONAIS_PADRAO, maximo: int = 2) -> tuple:
-    """(n, φ): a menor área com 1 barra; não cabendo, 2 barras; zero se não falta aço."""
+    """(n, φ): a menor área entre 1 e `maximo` barras que cobre a falta; na mesma área, menos barras (D-1394,
+    08/12/2026: o TQS arma 2 φ8 = 1,01 cm² onde 1 φ12,5 = 1,23 cm² também passaria, e 2 φ5 em vez de 1 φ8; a regra
+    antiga, 1 barra antes de 2, levava a 1 φ16 onde 2 φ10 bastam). Zero se não falta aço."""
     if as_falta <= 1e-9:
         return (0, 0.0)
-    for n in range(1, maximo + 1):
-        for b in sorted(bitolas):
-            if n * dm.area_barra(b) >= as_falta - 1e-9:
-                return (n, b)
-    raise ErroTrelicada(f"adicional de {as_falta:.2f} cm² não cabe em {maximo} barras de até "
-                        f"φ{max(bitolas):g}: aumente a altura da laje")
+    cand = [(n * dm.area_barra(b), n, b) for n in range(1, maximo + 1) for b in bitolas
+            if n * dm.area_barra(b) >= as_falta - 1e-9]
+    if not cand:
+        raise ErroTrelicada(f"adicional de {as_falta:.2f} cm² não cabe em {maximo} barras de até "
+                            f"φ{max(bitolas):g}: aumente a altura da laje")
+    _, n, b = min(cand, key=lambda c: (round(c[0], 6), c[1]))
+    return (n, b)
 
 
 def secao_da_vigota(nervura, painel, direcao: str, continuas: int) -> SecaoVigota:
@@ -277,7 +295,7 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
         raise ErroTrelicada(f"Md = {md:.2f} kN·m por vigota não cabe na seção T de h = {sec.h * 100:g} cm")
     as_calc = float(r.as_calc) if md > 1e-9 else 0.0
     vig = Vigota(coord, md, combinacao, abs(v), as_calc, float(r.as_min), tr.as_inferior, (0, 0.0))
-    vig.adicional = escolher_adicional(vig.as_necessaria - tr.as_inferior, bitolas)
+    vig.adicional = escolher_adicional(vig.as_necessaria - vig.as_trelica_ca50, bitolas)
     vig.vrd1 = vrd1(sec.bw, d, vig.as_trelica + vig.as_adicional, fck)
     if vig.v > vig.vrd1 + 1e-9:
         vig.avisos.append(f"cortante V = {vig.v:.2f} kN > VRd1 = {vig.vrd1:.2f} kN na nervura (19.4.1): aumente a "
@@ -335,11 +353,17 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         res.avisos.append("cortante das nervuras não verificado (sem a grelha)")
     faixas = sorted(mom.faixas.get(direcao, []), key=lambda f: f.coord)
     g = mom.agrupamentos.get(direcao)
+    # D-1394 (08/12/2026): as linhas das vigotas justapostas (faixa mais estreita que 3/4 do intereixo) ficam fora do
+    # agrupamento e levam o próprio pico: o m por metro delas (faixa de 9 cm) fazia o Mmáx da laje e, pelo %M1, punha
+    # 0,9 desse pico em todas as vigotas correntes (OBRA-3 L304: 18,4 kN·m em todas contra 15,7 no pico da grelha do TQS)
+    justas = {id(f) for f in faixas if f.largura < 0.75 * sec.intereixo - 1e-9}
+    if justas and g is not None and g.faixas:
+        g = fxs.agrupar([f for f in faixas if f.m > 0 and id(f) not in justas], g.pm1, g.pm2, g.regra_demais)
     zona = {id(f) for f in g.zona_max} if g is not None and g.faixas else None
 
     def m_da_faixa(f) -> float:
         # agrupamento do TQS (%M1/%M2, D-444): a zona do máximo com Mmáx, as demais com M̄ (critério das faixas)
-        if zona is None:
+        if zona is None or id(f) in justas:
             return max(f.m, 0.0)
         return g.md_zona_max if id(f) in zona else g.md_demais
 
@@ -396,10 +420,13 @@ def negativo_na_face(mom, lado: str) -> tuple[float, list]:
     return mom.negativo_face.get(lado, 0.0), [(f.m, f.largura) for f in faixas if f.m > 0]
 
 
-def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) -> list:
+def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, largura: float | None = None) -> list:
     """Coordenadas transversais das vigotas entre as fileiras de enchimentos (D-447): uma no meio de cada intervalo
     entre duas fileiras vizinhas (n lado a lado onde o intervalo é de n bases: vigotas justapostas) e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
-    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m)."""
+    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m).
+    `largura` (D-1395, critério `lajes_trelicada_largura_vigota`): a largura da base da vigota de fábrica que conta as
+    justapostas, n = arredondado(vão / largura); o TQS conta com 13 cm (vão de 35 cm entre blocos → 3 justapostas a
+    11,67 cm, OBRA-3 e LEILA; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
     k = 1 if direcao == "x" else 0
     faixas = []
     for c in cubetas:
@@ -418,8 +445,9 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) ->
     saida = []
     for (_a0, b0), (a1, _b1) in zip(fileiras, fileiras[1:]):
         vao = a1 - b0
+        conta = largura if largura and largura > 0 else base
         if vao > 0.25 * base:
-            n = max(1, int(round(vao / base))) if base > 0 else 1
+            n = max(1, int(round(vao / conta))) if conta > 0 else 1
             saida += [b0 + (i + 0.5) * vao / n for i in range(n)]
     f0, f1 = faces
     primeira, ultima = fileiras[0][0] - base / 2, fileiras[-1][1] + base / 2

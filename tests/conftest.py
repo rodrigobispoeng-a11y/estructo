@@ -13,6 +13,7 @@ os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
+os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings

@@ -70,8 +70,8 @@ class JanelaEstiloPerspectiva(QDialog):
         self._original = projeto.criterios_pranchas
         self.edificio = edificio if edificio is not None else (projeto.edificios[0] if projeto.edificios else None)
         estilo = pv.EstiloPerspectiva.de_dict(self._original.estilo_perspectiva or
-                                              pv.estilo_pre_definido("Trimble").para_dict())
-        self._estilo_original = estilo         # sem estilo nos critérios: o Trimble (não conta como alteração)
+                                              pv.EstiloPerspectiva().para_dict())
+        self._estilo_original = estilo         # sem estilo nos critérios: o padrão (não conta como alteração)
         linha = QHBoxLayout(self)
         coluna = QVBoxLayout()
         linha.addLayout(coluna)

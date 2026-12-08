@@ -1480,13 +1480,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ifc.setChecked(True)
         col.addWidget(armaduras)
         col.addWidget(ifc)
+        # G14V.12 (08/12/2026, senha por obra, decisão do Eng. Rodrigo): as pranchas no site só com a senha da obra;
+        # o 3D continua aberto pelo QR
+        from estructo.bim.viewer import publicar as pub
+        senha = QCheckBox("Pranchas só com a senha da obra (o 3D continua aberto pelo QR)")
+        senha.setObjectName("senhaPranchasViewer")
+        senha.setToolTip("O Estructo gera a senha e a mantém nas próximas publicações; o site guarda só o hash.")
+        senha.setEnabled(pub.configurado())
+        senha.setChecked(pub.configurado())
+        col.addWidget(senha)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.accepted.connect(caixa.accept)
         botoes.rejected.connect(caixa.reject)
         col.addWidget(botoes)
         if not caixa.exec():
             return None
-        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked()}
+        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked(),
+                "logins": [pub.LOGIN_OBRA] if senha.isChecked() else []}
 
     def gerar_viewer(self, edificio=None, caminho: str | None = None):
         """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
@@ -1508,7 +1518,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if opcoes is None:
             return None
         # 04/12/2026: o estilo 3D e os dados da obra vêm do projeto; armaduras e IFC pelas opções
-        exportar_viewer = partial(exportar_viewer, projeto=self.projeto, **opcoes)
+        from estructo.bim.viewer import publicar as pub
+        logins = list(opcoes.pop("logins", None) or [])
+        no_site = bool(logins) and pub.configurado()    # G14V.12: pranchas no site, com login; o 3D aberto
+        exportar_viewer = partial(exportar_viewer, projeto=self.projeto, pranchas_no_site=no_site, **opcoes)
 
         pranchas = pranchas_da_pasta(Path(caminho).parent)
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
@@ -1529,10 +1542,42 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                              self.projeto.criterios_pranchas)
             if refeitos:
                 pranchas = pranchas_da_pasta(Path(caminho).parent)
-                em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),
-                                          "Montando o viewer com o QR nas folhas…", self, "Gerar viewer")
-                self.publicar_viewer(caminho)
+                if not no_site:                         # com as pranchas no site, o HTML não as leva
+                    em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),
+                                              "Montando o viewer com o QR nas folhas…", self, "Gerar viewer")
+                    self.publicar_viewer(caminho)
+        if url and no_site:
+            self.publicar_pranchas_com_login(caminho, url, pranchas, logins)
         return caminho
+
+    def publicar_pranchas_com_login(self, caminho: str, url: str, pranchas, logins) -> dict | None:
+        """G14V.12 (pedido do Eng. Rodrigo, 08/12/2026): as folhas PDF vão ao site, só para quem entra com login e
+        senha; o 3D segue aberto. Copia o link com os acessos para a área de transferência e os mostra."""
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.bim.viewer import publicar as pub
+        try:
+            from estructo_ui.janelas import em_segundo_plano
+            acessos = em_segundo_plano.executar(lambda: pub.publicar_pranchas(caminho, pranchas, logins),
+                                                "Enviando as pranchas ao site…", self, "Gerar viewer")
+        except pub.ErroPublicacao as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        if set(acessos) == {pub.LOGIN_OBRA}:            # senha por obra (decisão de 08/12/2026)
+            texto = (f"Modelo 3D e pranchas: {url}\nSenha das pranchas (aba «Pranchas»): "
+                     f"{acessos[pub.LOGIN_OBRA]}")
+        else:
+            texto = "\n".join([f"Modelo 3D e pranchas: {url}", "Pranchas: na aba «Pranchas», entre com"]
+                              + [f"  login {login}  senha {senha}" for login, senha in acessos.items()])
+        QApplication.clipboard().setText(texto)
+        self.mostrar_acessos_viewer(texto)
+        return acessos
+
+    def mostrar_acessos_viewer(self, texto: str) -> None:
+        """Gancho dos testes: os logins e senhas das pranchas (já copiados para a área de transferência)."""
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(self, "Viewer publicado", texto + "\n\n(Copiado para a área de transferência. As "
+                                "senhas ficam no arquivo .link ao lado do viewer; o site guarda só o hash.)")
 
     def _qr_das_folhas(self, edificio) -> list[str]:
         """G14V.10: os links dos QR dos documentos já gerados (o bloco do Viewer e o QR antigo)."""

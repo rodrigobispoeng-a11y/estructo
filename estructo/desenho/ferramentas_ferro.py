@@ -753,7 +753,7 @@ def quebrar_tag_no_ponto(doc, ident: str, ponto) -> "cd.DiferencaDocumento":
     alt = float(an.altura_texto)
     inicio, fim = x_do_texto_da_tag(an, mm)
     w = largura_do_texto(texto, alt) * mm
-    lado = 1.0 if an.pontos[1][0] >= an.pontos[0][0] else -1.0
+    lado = 1.0 if an.pontos[-1][0] >= an.pontos[-2][0] else -1.0
     x0 = inicio if lado > 0 else inicio - w
     pos = float(ponto[0]) - x0                         # metros a partir do começo do texto
     espacos = [k for k, c in enumerate(texto) if c == " "]
@@ -770,7 +770,7 @@ PATAMAR_CHAMADA_MM, FOLGA_CHAMADA_MM = 2.0, 1.0
 
 def x_do_texto_da_tag(an, mm: float) -> tuple[float, float]:
     """(x do começo do texto do lado da seta, y) da chamada: o fim do patamar mais a folga."""
-    (ax, _ay), (bx, by) = an.pontos
+    (ax, _ay), (bx, by) = an.pontos[-2], an.pontos[-1]      # com dobras (DT.2c), o último trecho dá o lado
     lado = 1.0 if bx >= ax else -1.0
     return bx + lado * (PATAMAR_CHAMADA_MM + FOLGA_CHAMADA_MM) * mm, by
 

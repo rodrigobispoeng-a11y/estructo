@@ -1812,6 +1812,10 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
             q_est //= 2                         # pilar-parede (fatia 6): 2 estribos em U por camada
         if i == 0:
             q_est -= arm.estribos_fundacao      # D-420: os da fundação têm a faixa deles, abaixo do nível da base
+        if q_est <= 0:
+            # 07/12/2026 (emissão real, OBRA-4: «integer modulo by zero» nos grampos derrubava os pilares da obra toda):
+            # sem estribo no lance, o pilar vira aviso no `detalhar_ou_avisar`, como o lance sem posição de estribo
+            raise ValueError(f"sem estribo no lance {la.nivel} fora da fundação")
         if la.forma in ("L", "U", "T"):              # um estribo por retângulo (D-316): todos vão para a seção
             p_est = list(estribos)              # com as quantidades da armação (os da fundação incluídos)
         grampos = []

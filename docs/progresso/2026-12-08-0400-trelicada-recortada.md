@@ -1,4 +1,4 @@
-# 08/12/2026 — TR.2: treliçada de contorno não retangular (D-1392)
+## 08/12/2026 — TR.2: treliçada de contorno não retangular (D-1392)
 
 - `estructo/lajes/recorte.py`: contorno ortogonal (junta até 3 cm), retângulos ao longo das vigotas, painel de cada
   retângulo (lados de apoio exigem viga), trechos das vigotas pelo contorno e trechos de apoio do negativo.

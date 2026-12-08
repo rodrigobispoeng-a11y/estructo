@@ -28,6 +28,10 @@ from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL, TEXTO_IMPOSSIVEL
 from estructo.modelo.elementos import DesenhoPlanta
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
+
 LARGURAS = {"letra média": None, "Romans": largura_do_texto}
 
 

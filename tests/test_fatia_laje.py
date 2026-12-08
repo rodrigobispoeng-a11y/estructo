@@ -34,6 +34,10 @@ from estructo.vigas import processamento as vp
 
 from test_grelha_pavimento import _pilar
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
+
 
 def padrao_tqs(proj, ed) -> None:
     """Os testes das fatias 1 a 4 conferem o padrão TQS (negativo com a ponta dobrada h − 2c, qualquer cm inteiro de

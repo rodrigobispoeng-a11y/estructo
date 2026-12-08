@@ -404,3 +404,16 @@ def area_do_corte(largura_mm_modelo: float, altura_mm_modelo: float, largura_bas
             return n, area(n), n in validas
     return escalas[-1], area(escalas[-1]), escalas[-1] in validas
 
+
+
+def nota_do_corte(criterios) -> tuple[str, ...]:
+    """EO.1/OBRA-3 R02 (08/12/2026): o quadro de nota ao lado do corte esquemático, como nas plantas de fôrmas da
+    entrega (texto do escritório, em linhas como lá; vazio = sem quadro). As espessuras vêm dos critérios."""
+    if not getattr(criterios, "nota_corte", True):
+        return ()
+
+    def cm(v: float) -> str:
+        return f"{v:g}".replace(".", ",") + "cm"
+    return ("NOTA: OS NÍVEIS APRESENTADOS", "NESTE ESQUEMA SE REFEREM AO", "NÍVEL OSSO (N.O) DA ESTRUTURA", "",
+            "ESP. REGULARIZAÇÃO DE", f"CONTRAPISO: {cm(criterios.regularizacao_contrapiso)}", "",
+            "ESP. REGULARIZAÇÃO DE", f"LAJES: {cm(criterios.regularizacao_lajes)}")

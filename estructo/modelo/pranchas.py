@@ -40,6 +40,7 @@ FAIXAS = {
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "texto_minimo_corte": (0.5, 10.0), "escala_corte": (10, 5000),
+    "regularizacao_contrapiso": (0.0, 50.0), "regularizacao_lajes": (0.0, 50.0),
     "ampliacao_chamada": (1.0, 20.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
@@ -142,6 +143,11 @@ class CriteriosPranchas:
     # menor texto impresso do corte esquemático na folha de fôrmas: a escala do corte é escolhida por ele (pedido do
     # Eng. Rodrigo, 27/11/2026 12h50 Cuiabá: «pelo menos 2 mm impresso»)
     texto_minimo_corte: float = 2.0       # mm
+    # EO.1/OBRA-3 R02 (08/12/2026, entrega 002/009/012/021/029): o quadro «NOTA: OS NÍVEIS APRESENTADOS NESTE ESQUEMA SE
+    # REFEREM AO NÍVEL OSSO (N.O) DA ESTRUTURA» à esquerda do corte esquemático, com as espessuras de regularização
+    nota_corte: bool = True
+    regularizacao_contrapiso: float = 10.0  # cm
+    regularizacao_lajes: float = 5.0        # cm
     # chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026 18h58 Cuiabá): o ampliado sai na escala do desenho
     # dividida por isto, «o dobro do tamanho da escala definida no desenho» (1:50 → 1:25), configurável
     ampliacao_chamada: float = 2.0

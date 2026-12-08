@@ -852,9 +852,39 @@ class _PintorDxf:
         e.set_placement(self._m(QPointF(px, py)), align=getattr(ezdxf.enums.TextEntityAlignment, f"{vy}_{hx}"))
 
 
+ENTRELINHA_NOTA = 1.7           # da base de uma linha à da seguinte, em alturas de texto (entrega: 17 com texto 10)
+FOLGA_NOTA = 0.8                # do texto à borda do quadro, em alturas de texto
+AFASTAMENTO_NOTA = 3.0          # do quadro ao desenho do corte, em alturas de texto
+
+
+def _quadro_de_nota(doc, linhas: tuple[str, ...], h: float) -> None:
+    """EO.1/OBRA-3 R02 (08/12/2026): o quadro de nota à esquerda do corte (entrega 002), com o topo na altura do
+    topo do desenho menos um terço da altura dele (a entrega o põe à altura dos pavimentos de cima)."""
+    from ezdxf import bbox
+
+    from estructo.desenho.fonte_romans import largura_do_texto
+    msp = doc.modelspace()
+    caixa = bbox.extents(msp, fast=True)
+    if not caixa.has_data:
+        return
+    (x0, y0, _z), (_x1, y1, _z1) = caixa.extmin, caixa.extmax
+    largura = max(largura_do_texto(t, h) for t in linhas if t) + 2 * FOLGA_NOTA * h
+    altura = (len(linhas) - 1) * ENTRELINHA_NOTA * h + h + 2 * FOLGA_NOTA * h
+    direita = x0 - AFASTAMENTO_NOTA * h
+    topo = y1 - (y1 - y0) / 3.0
+    esquerda, base = direita - largura, topo - altura
+    msp.add_lwpolyline([(esquerda, base), (direita, base), (direita, topo), (esquerda, topo)], close=True,
+                       dxfattribs={"layer": "CORTE-TEXTOS"})
+    for i, t in enumerate(linhas):
+        if t:
+            msp.add_text(t, dxfattribs={"layer": "CORTE-TEXTOS", "height": h, "style": "Romans",
+                                        "insert": (esquerda + FOLGA_NOTA * h,
+                                                   topo - FOLGA_NOTA * h - h - i * ENTRELINHA_NOTA * h)})
+
+
 def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
                  pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0,
-                 fator_largura: float = 1.0):
+                 fator_largura: float = 1.0, nota: tuple[str, ...] = ()):
     """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
     devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado).
     Com `escala` (1:N), os textos saem com `texto_mm` impressos nessa escala e o título com o dobro: o desenho muda
@@ -891,6 +921,8 @@ def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = 
     if altura_texto:
         pintor.alturas_nominais = (altura_texto, 2 * altura_texto)
     desenhar(pintor, g, fonte, LARGURA_DXF, altura_texto)
+    if nota:
+        _quadro_de_nota(doc, nota, altura_texto or 0.40)
     if caminho is None:
         return doc
     doc.saveas(caminho)

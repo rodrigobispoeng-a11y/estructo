@@ -1,0 +1,43 @@
+"""EO.1/OBRA-3 R02 (08/12/2026): o quadro de nota dos níveis à esquerda do corte esquemático, como nas plantas de
+fôrmas da entrega (002, 009, 012, 021, 029): «NOTA: OS NÍVEIS APRESENTADOS / NESTE ESQUEMA SE REFEREM AO / NÍVEL OSSO
+(N.O) DA ESTRUTURA», «ESP. REGULARIZAÇÃO DE / CONTRAPISO: 10cm», «ESP. REGULARIZAÇÃO DE / LAJES: 5cm» (DXF da
+entrega, texto 10 e entrelinha 17 → 1,7 alturas). As espessuras vêm dos critérios de pranchas."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from estructo.desenho import planta_folha as plf
+from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+
+
+def test_texto_da_nota_pelos_criterios():
+    c = CriteriosPranchas()
+    assert c.nota_corte and validar_criterios_pranchas(c) == []
+    linhas = plf.nota_do_corte(c)
+    assert linhas[:3] == ("NOTA: OS NÍVEIS APRESENTADOS", "NESTE ESQUEMA SE REFEREM AO",
+                          "NÍVEL OSSO (N.O) DA ESTRUTURA")
+    assert "CONTRAPISO: 10cm" in linhas and "LAJES: 5cm" in linhas
+    assert "CONTRAPISO: 7,5cm" in plf.nota_do_corte(replace(c, regularizacao_contrapiso=7.5))
+    assert plf.nota_do_corte(replace(c, nota_corte=False)) == ()
+    assert validar_criterios_pranchas(replace(c, regularizacao_lajes=-1.0))
+
+
+def test_quadro_a_esquerda_do_corte():
+    pytest.importorskip("PySide6")
+    from estructo_ui.corte_esquematico import ENTRELINHA_NOTA, exportar_dxf
+    from tests.test_escala_texto_planta_corte_27_11 import _edificio
+    ed, pav, _h = _edificio()
+    sem = exportar_dxf(ed, None, pavimento_em_edicao=pav.id, escala=100)
+    linhas = plf.nota_do_corte(CriteriosPranchas())
+    com = exportar_dxf(ed, None, pavimento_em_edicao=pav.id, escala=100, nota=linhas)
+    xs_sem = [e.dxf.insert.x for e in sem.modelspace().query("TEXT")]
+    textos = {e.dxf.text: e for e in com.modelspace().query("TEXT")}
+    assert set(t for t in linhas if t) <= set(textos)
+    # texto de 2 mm impressos na 1:100 = 0,2 m; as linhas a 1,7 alturas uma da outra
+    a, b = textos[linhas[0]], textos[linhas[1]]
+    assert a.dxf.height == pytest.approx(0.2) and a.dxf.insert.y - b.dxf.insert.y == pytest.approx(ENTRELINHA_NOTA * 0.2)
+    # o quadro todo à esquerda do que o corte já tinha
+    quadro = [p for p in com.modelspace().query("LWPOLYLINE") if p.dxf.layer == "CORTE-TEXTOS"]
+    assert len(quadro) == 1 and max(x for x, *_ in quadro[0].get_points()) < min(xs_sem)

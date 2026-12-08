@@ -117,3 +117,32 @@ def test_recusa_do_negativo_de_continuidade_fica_na_laje(monkeypatch):
     l1, l2 = sorted(res.lajes.values(), key=lambda x: x.nome)
     assert not l1.ok and "continuidade com L2" in l1.erro
     assert l2.ok and any("L1 recusada" in a for a in l2.avisos)
+
+
+def test_justapostas_fora_do_agrupamento_d1394():
+    # D-1394: a faixa estreita das justapostas (9 cm) não faz o Mmáx do %M1/%M2 das vigotas correntes
+    from estructo.lajes import faixas as fxs
+    proj, ed, cob, laje, proc = _grelha()
+    proc.combinacoes = [cm.CombinacaoAnalise("PERM", cb.ELU, (("Permanente", 1.0),), "teste")]
+    pan = pn.painel(ed, cob, pt.ler(laje, cob.id, 1), lambda v: 0.03)
+    mom = es.momentos(proc, pan, 0.35)
+    par = dm.ParametrosLaje(fck=30.0, cobrimento=0.025)
+    d = tl.dimensionar(pan, mom, laje.nervura, par, proc).direcao
+    i = 0.42
+    # correntes a 0,42 m (largura 0,42) e três justapostas a 0,09 m no meio (largura 0,09)
+    linhas = [(0.21, i, 10.0), (0.63, i, 20.0), (1.05, i, 30.0), (1.14, 0.09, 60.0), (1.23, 0.09, 60.0),
+              (1.32, i, 28.0), (1.74, i, 20.0)]
+    mom.faixas[d] = [fxs.Faixa(d, c, b, m) for c, b, m in linhas]
+    mom.agrupamentos[d] = fxs.agrupar(mom.faixas[d], 0.90, 0.05)
+    res = tl.dimensionar(pan, mom, laje.nervura, par, proc, posicoes=[c for c, _, _ in linhas])
+    md = {round(v.coord, 2): v.md for v in res.vigotas}
+    # à mão, só as correntes: Mmáx = 30; média ponderada = (10 + 20 + 30 + 28 + 20) / 5 = 21,6; M̄ = máx(0,9·30; 21,6)
+    # = 27; Mlim = 27·1,05 = 28,35; zona do máximo = só a linha de 30 (a de 28 fica abaixo)
+    larg = tl.larguras_das_vigotas([c for c, _, _ in linhas], i)
+    assert md[1.05] == pytest.approx(30.0 * larg[1.05])
+    assert md[1.32] == pytest.approx(27.0 * larg[1.32])
+    assert md[0.21] == pytest.approx(27.0 * larg[0.21])
+    # as justapostas levam o próprio pico, pela largura delas
+    assert md[1.14] == pytest.approx(60.0 * larg[1.14])
+    # antes, com as justapostas no agrupamento: M̄ = 0,9 · 60 = 54 em todas as correntes
+    assert md[0.21] < 0.9 * 60.0 * larg[0.21]

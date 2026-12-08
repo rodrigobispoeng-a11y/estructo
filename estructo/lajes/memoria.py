@@ -203,7 +203,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
         f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm",
         f"treliça {t.nome} (NBR 14862): altura {_n(t.altura * 100, 0)} cm, banzo superior ø{t.phi_superior:g}, "
         f"diagonal ø{t.phi_diagonal:g}, banzo inferior 2 ø{t.phi_inferior:g} = {_n(t.as_inferior, 3)} cm² "
-        "(contado como CA-50, conservador; D-446)",
+        "(CA-60, contado com fyd = 600/1,15; D-1394)",
         f"esforços: grelha do pavimento, uma linha por vigota; Md por vigota = m·intereixo; {mom.barras} barras"])]
     for tipo in tr.tipos:
         vs = [v for v in tr.vigotas if v.coord in tipo.coords]
@@ -216,7 +216,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
             f"Md = {fmt.m(pior.md, False)} por vigota (alinhamento {eixo} = {_n(pior.coord)} m, {pior.combinacao})",
             f"d = {_n((s.h - par.cobrimento - t.phi_inferior / 2000) * 100, 2)} cm",
             f"As,calc = {_n(pior.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(pior.as_min, 3)} cm² (17.3.5.2.1)",
-            f"treliça: {_n(pior.as_trelica, 3)} cm²; adicional: "
+            f"treliça: {_n(pior.as_trelica, 3)} cm² de CA-60 = {_n(pior.as_trelica_ca50, 3)} cm² de CA-50; adicional: "
             + (f"{n} ø{phi:g} = {_n(pior.as_adicional, 3)} cm², com dobra de {tipo.prolongamento} cm (10φ) em "
                "cada ponta da vigota" if n else "não precisa"),
             f"vigota: apoio {tipo.lap_e} + vão livre {tipo.liv} + apoio {tipo.lap_d} = {tipo.ltot} cm",

@@ -27,7 +27,12 @@ def _achados(c):
 @pytest.fixture(scope="module")
 def trelicada():
     proj, ed, _cob, _laje = caso_trelicada()
-    docs, _av = ld.documentos(proj, ed)
+    # o teste é da geometria 3D da adicional: com o banzo contado como CA-50 (D-446, como quando o oráculo foi escrito)
+    # a L1 pede 1 ø5; com o CA-60 (D-1394) a treliça basta e não haveria adicional para conferir
+    from estructo.lajes import trelicada as tl
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(tl, "FYK_BANZO", 500.0)
+        docs, _av = ld.documentos(proj, ed)
     montagem = next(d for d in docs if d.aplicacao.get("formato") == "montagem")
     negativa = next(d for d in docs if d.aplicacao.get("face") == "superior")
     return co.do_documento(montagem), co.do_documento(negativa)

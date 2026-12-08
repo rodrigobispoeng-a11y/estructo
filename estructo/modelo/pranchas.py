@@ -75,6 +75,11 @@ class CriteriosPranchas:
     escritorio_contato: str = ""
     desenhista: str = ""                  # sigla da coluna «DES.» das revisões
     observacoes_armacao: str = OBSERVACOES_ARMACAO   # linhas separadas por \n
+    # EO.5b (08/12/2026, entrega real da OBRA-3): as observações só saem nas pranchas de armação que as levam na entrega
+    # (fundações 003, lajes 027); as de pilares (006–008) e de vigas (010–030) não têm o quadro, e a relação do aço
+    # desce até as revisões (sem ele, a OBRA-3 pedia uma 4ª folha de pilares)
+    observacoes_pilares: bool = False
+    observacoes_vigas: bool = False
     camada_faixa: str = "22"              # faixa «PROJETO ESTRUTURAL» (SOLID na camada 22, cor 1, na referência)
     cor_faixa: int = 1
     cor_faixa_pdf: str = "#A9A9A9"        # cinza da faixa no PDF 006

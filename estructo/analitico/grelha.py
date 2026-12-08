@@ -57,7 +57,8 @@ CORPO = "1"
 GL_GRELHA = (False, False, True, True, True, False)
 LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
-SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
+SENO_MINIMO = math.sin(math.radians(10))
+MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
@@ -76,7 +77,8 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_largura_faixa_malha",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
-              "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste")
+              "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste",
+              "lajes_trelicada_largura_vigota")
 
 
 def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float) -> float:
@@ -1454,7 +1456,8 @@ class _Gerador:
             # (`faixas_de_borda`, no laço das lajes); `grelha_trelicada_faixa_borda` 0 volta à vigota encostada (S.5)
             borda = self.p("grelha_trelicada_faixa_borda") >= 0.5
             faces = (math.inf, -math.inf) if borda else (-math.inf, math.inf)
-            posicoes = tl.vigotas_dos_enchimentos(cubetas, dv, faces, en.base_da_vigota(n.forma))
+            posicoes = tl.vigotas_dos_enchimentos(cubetas, dv, faces, en.base_da_vigota(n.forma),
+                                                  self.p("lajes_trelicada_largura_vigota"))
             if posicoes:
                 dados["posicoes"][dv] = posicoes
             if self.p("grelha_trelicada_travamentos") >= 0.5:
@@ -1506,6 +1509,9 @@ class _Gerador:
                     return self.secao(b, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 if nv.get("faixas_borda", {}).get(dv):     # S.5d4: com a faixa de borda, a vigota não leva a sobra
                     largura = min(largura, nv["intereixo"][dv])     # (T com a mesa do intereixo, como o .GRE do TQS)
+                bj = self.justaposta(dv, m[1] if dv == "x" else m[0])
+                if bj is not None:                        # D-1395: vigota justaposta, T própria (como o .GRE do TQS)
+                    return self.secao_justaposta(bj, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p(nv["divisor"]), 1.0
             return self.secao(largura, nv["capa"]), fj, 1.0
         b = self.faixa_de_borda(direcao, m[1] if direcao == "x" else m[0])
@@ -1535,6 +1541,41 @@ class _Gerador:
         if not nervura:
             return self.secao(largura, r.espessura), fj, 1.0
         return self.secao_nervura(s, largura), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0
+
+    def justaposta(self, dv: str, c: float) -> float | None:
+        """D-1395: largura da alma (m) da vigota justaposta na linha transversal `c`: a distância à vizinha mais perto
+        quando ela fica a menos de 3/4 do intereixo; None na vigota corrente."""
+        pos = self._nerv.get("posicoes", {}).get(dv) or []
+        if len(pos) < 2:
+            return None
+        i = min(range(len(pos)), key=lambda k: abs(pos[k] - c))
+        if abs(pos[i] - c) > 1e-3:
+            return None
+        gaps = [abs(pos[k] - pos[i]) for k in (i - 1, i + 1) if 0 <= k < len(pos)]
+        g = min(gaps)
+        return g if g < 0.75 * self._nerv["intereixo"][dv] - 1e-9 else None
+
+    def secao_justaposta(self, bw: float, h: float) -> str:
+        """D-1395 (08/12/2026): a barra da vigota justaposta é a T de alma `bw` (o vão entre os blocos dividido pelas
+        justapostas, todo maciço) na altura toda e mesa de 25 cm com a capa, como o .GRE do TQS V26 (seções 23/19 da
+        OBRA-3 e 15/22 da LEILA: bw = 11,67, bf = 25, hf = 4 cm em todas; I = 1,063E-4 m⁴ com h = 20). Antes era a T da
+        vigota corrente escalada pela largura tributária (9 cm de 49: 18 % da rigidez), e a justaposta quase não
+        carregava, o que sobrecarregava as vizinhas (OBRA-3 L304)."""
+        capa = self._nerv["capa"]
+        bf = max(MESA_JUSTAPOSTA, bw)
+        ident = ct.id_curto("S", "T_justaposta", ct.arred(bw), ct.arred(h), ct.arred(capa), ct.arred(bf))
+        if ident not in self.secoes:
+            hw = h - capa
+            a1, a2 = bw * hw, bf * capa
+            area = a1 + a2
+            y = (a1 * hw / 2 + a2 * (hw + capa / 2)) / area
+            iy = (bw * hw ** 3 / 12 + a1 * (hw / 2 - y) ** 2 + bf * capa ** 3 / 12 + a2 * (hw + capa / 2 - y) ** 2)
+            j = sec.j_retangulo(bw, hw) + sec.j_retangulo(bf, capa)
+            iz = (hw * bw ** 3 + capa * bf ** 3) / 12
+            dims = (("bw", bw), ("h", h), ("capa", capa), ("mesa", bf))
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "T_justaposta", area, iy, iz, 0.0, 0.0, j, True,
+                                                   tuple((n, ct.arred(x)) for n, x in dims))
+        return ident
 
     def secao_nervura(self, s, largura) -> str:
         """Seção T da nervura (`formas_nervura.secao_da_nervura`: trapézio mais a capa do intereixo) para a largura

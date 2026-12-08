@@ -144,7 +144,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             for i_pav, (pav, conteudo, docs_pav) in enumerate(grupos):
                 # a categoria conta como um passo; com vários pavimentos, um por pavimento
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
-                for sufixo, docs in _grupos_de_folha(docs_pav):
+                # DT.5c (cartão do Eng. Rodrigo de 08/12/2026): os típicos de furo preenchidos vão para a área de
+                # detalhes típicos da folha, depois dos detalhes das vigas
+                tipicos = [d for d in docs_pav if getattr(d, "tipo", "") == "detalhe_tipico"]
+                docs_pav = [d for d in docs_pav if getattr(d, "tipo", "") != "detalhe_tipico"]
+                usadas = []
+                for sufixo, docs in _grupos_de_folha(docs_pav) if docs_pav else ():
                     folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
                                   and f.pavimento_id == pav and f.revisao < 0
                                   and (sufixo in f.titulo if sufixo else
@@ -172,14 +177,31 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         continue
                     cm.aplicar(edificio, p.diferenca)
                     criados.append(p.diferenca)
+                    usadas.append(folha)
                     for f in p.novas:
                         edificio.folhas.append(f)
                         novas.append(f)
+                        usadas.append(f)
                     faltam = {d for d in p.nao_couberam}
                     r.nao_couberam += [d.nome for d in docs if d.id in faltam]
                     n = len(docs) - len(faltam)
                     r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {n} detalhe(s) em "
                                     f"{1 + len(p.novas)} folha(s)")
+                if tipicos:
+                    if not usadas:              # as vigas já estavam em folha: a folha do pavimento ainda não emitida
+                        usadas = [f for f in edificio.folhas if f.conteudo == conteudo and f.pavimento_id == pav
+                                  and f.revisao < 0]
+                    if not usadas:
+                        titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio, pav,
+                                                    criterios)
+                        f = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
+                        edificio.folhas.append(f)
+                        novas.append(f)
+                        usadas = [f]
+                    fora = _tipicos_nas_folhas(edificio, usadas, tipicos, criterios, criados)
+                    r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {len(tipicos)} típico(s) "
+                                    "de furo na área de detalhes típicos" + (f" ({len(fora)} fora do papel)" if fora
+                                                                             else ""))
     finally:
         for dif in reversed(criados):
             cm.reverter(edificio, dif)
@@ -195,6 +217,33 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                alterados=tuple(e for d in criados for e in d.alterados),
                                apagados=tuple(e for d in criados for e in d.apagados))
     return r
+
+
+def _tipicos_nas_folhas(edificio, folhas, docs, criterios, criados) -> list:
+    """DT.5c: cada típico (documento já no edifício) na primeira das `folhas` onde couber, como o «Adicionar detalhe
+    típico» (`folha.adicionar_detalhes_tipicos`): a área reservada aos típicos ou o pé da folha (`lugar_no_pe`), senão
+    onde couber (`lugar_livre`), senão do lado de fora do papel da última (não sai na emissão). As diferenças aplicadas
+    vão para `criados`; devolve os documentos que ficaram fora."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    fora = []
+    for doc in docs:
+        c = fl.caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+        largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+        alvo, posicao = folhas[-1], None
+        for f in folhas:
+            posicao = (fl.lugar_no_pe(edificio, f, largura, altura, criterios)
+                       or fl.lugar_livre(edificio, f, largura, altura, criterios))
+            if posicao is not None:
+                alvo = f
+                break
+        if posicao is None:
+            posicao = fl._lugar_fora(edificio, alvo, largura, altura, criterios)
+            fora.append(doc)
+        dif = fl.inserir_vista(edificio, alvo.id, doc.id, posicao=posicao, criterios=criterios)
+        cm.aplicar(edificio, dif)
+        criados.append(dif)
+    return fora
 
 
 # EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,

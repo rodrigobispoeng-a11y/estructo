@@ -613,7 +613,8 @@ class ReferenciasExternasMixin:
                                       nomes_no_andar=bool(pavimento_id) and bool(getattr(
                                           self.projeto.criterios_pranchas, "nomes_no_andar_corte", True)),
                                       base_minima_m=BASE_MINIMA_FOLHA_M if pavimento_id else 0.0,
-                                      avanco_base=AVANCO_BASE_FOLHA if pavimento_id else 0.0), 1000.0)
+                                      avanco_base=AVANCO_BASE_FOLHA if pavimento_id else 0.0,
+                                      como_entrega=bool(pavimento_id)), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

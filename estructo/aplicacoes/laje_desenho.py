@@ -59,6 +59,13 @@ def _texto(nivel, texto, ponto, altura_mm, angulo=0.0, fonte=FONTE_FERRO):
                                                                 altura_texto=altura_mm, angulo=angulo, fonte=fonte))
 
 
+def _de_viga_ou_pilar(pr):
+    """Marca a linha de viga ou de pilar da planta: os textos de armadura podem passar sobre ela (Eng. Rodrigo,
+    08/12/2026); os furos, as aberturas e a borda livre continuam contando."""
+    pr.viga_ou_pilar = True
+    return pr
+
+
 def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_viga: list | None = None) -> None:
     """Vigas e pilares do pavimento (contornos da planta de fôrmas, sem os vizinhos), com os títulos deles na posição
     da planta de fôrmas («V1 20/60», «P1 20/20»; critério `lajes_titulos_forma`, pedido de 21/11/2026)."""
@@ -102,11 +109,12 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
     for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):
-                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
+                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=_de_viga_ou_pilar(
+                    Primitiva("Linha", [tuple(a), tuple(b)]))))
         elif fig.tipo == "Pilar":
             for c in fig.contornos:
-                objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=Primitiva(
-                    "Polilinha", [tuple(p) for p in c], fechada=True)))
+                objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=_de_viga_ou_pilar(Primitiva(
+                    "Polilinha", [tuple(p) for p in c], fechada=True))))
         else:
             continue
         rotulo = fig.rotulo
@@ -1620,6 +1628,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
     fôrma 1.
     A barra representativa não muda, e os ferros sem texto encostado ficam como estão. Só troca o que deixa o custo
     dele MENOR sem encostar mais textos."""
+    import numpy as np
     from estructo.desenho import ferro_desenho as fd
     escala = mm * 1000.0
     folga = FOLGA_CHOQUE_FINAL_MM * mm
@@ -1655,8 +1664,11 @@ def _resolver_choques_finais(objetos, mm) -> None:
         segs, _c = _geometria_desenhada(rep, mm)
         ts = [t for t in rep.textos if t.texto]
         caixas = [_caixa_do_texto(t, mm) for t in ts]
-        return (segs, [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas],
-                [" N" in t.texto or "C/" in t.texto or "C=" in t.texto for t in ts])
+        caixas = [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas]
+        chama = [" N" in t.texto or "C/" in t.texto or "C=" in t.texto for t in ts]
+        # as mesmas listas em arrays para a conta vetorizada (P.12d6f: o custo ia por pares em Python puro)
+        return (segs, caixas, chama, (np.array([[p[0], p[1], q[0], q[1]] for p, q in segs]).reshape(-1, 4),
+                                      np.array(caixas).reshape(-1, 4), np.array(chama, dtype=bool)))
 
     def chamada_cruzada_pela_faixa(g) -> int:
         """A linha da faixa do próprio ferro cruzando a chamada dele (a largura «(L)» fica de fora: vai junto dela)."""
@@ -1677,28 +1689,36 @@ def _resolver_choques_finais(objetos, mm) -> None:
             saida.add("ele mesmo")
         return saida
     geo = {id(g): geometria(g) for g in ferros}
+    fixos_segs_a = np.array([[p[0], p[1], q[0], q[1]] for p, q in fixos_segs]).reshape(-1, 4)
+    fixos_caixas_a = np.array(fixos_caixas).reshape(-1, 4)
+
+    def sobrepostas_matriz(a, b, fo):
+        """`sobrepostas` de todas as caixas `a` (infladas) contra todas as `b` (desinfladas de `fo`)."""
+        if len(a) == 0 or len(b) == 0:
+            return np.zeros((len(a), len(b)), dtype=bool)
+        return ((a[:, 0:1] + folga < b[:, 2] - fo) & (b[:, 0] + fo < a[:, 2:3] - folga)
+                & (a[:, 1:2] + folga < b[:, 3] - fo) & (b[:, 1] + fo < a[:, 3:4] - folga))
 
     def custo(f, gf=None):
-        """(textos encostados, custo total) do ferro contra os outros e os textos da fôrma."""
-        segs, caixas, chama = gf or geometria(f)
+        """(textos encostados, custo total) do ferro contra os outros e os textos da fôrma (vetorizado: as mesmas
+        contas que iam por pares)."""
+        gf = gf or geometria(f)
+        caixas = gf[1]
+        segs_a, caixas_a, chama_a = gf[3]
+        outros = [geo[id(g)][3] for g in ferros if g is not f]
+        o_segs = np.concatenate([o[0] for o in outros] + [np.zeros((0, 4))])
+        o_caixas = np.concatenate([o[1] for o in outros] + [np.zeros((0, 4))])
+        o_chama = np.concatenate([o[2] for o in outros] + [np.zeros(0, dtype=bool)])
         # a chamada cruzada por linha de outro ferro pesa como texto encostado (regra de desenho técnico); a largura
         # «(L)» e os comprimentos, 1
-        pesos = [PESO_TEXTO_SOBRE_TEXTO if e else 1 for e in chama]
-        total = tt = real = 0
-        for g in ferros:
-            if g is f:
-                continue
-            sg, cg, ch = geo[id(g)]
-            tt += sum(1 for c in caixas for o in cg if _caixas_se_tocam(c, o))
-            real += sum(1 for c in caixas for o in cg if sobrepostas(c, o))
-            total += sum(w for c, w in zip(caixas, pesos) for p, q in sg if _segmento_corta_caixa(p, q, c))
-            total += sum(PESO_TEXTO_SOBRE_TEXTO if e else 1 for p, q in segs for o, e in zip(cg, ch)
-                         if _segmento_corta_caixa(p, q, o))
-        tt += sum(1 for c in caixas for o in fixos_caixas if _caixas_se_tocam(c, o))
-        real += sum(1 for c in caixas for o in fixos_caixas if sobrepostas(c, o, folga))
-        total += sum(1 for c in caixas for p, q in fixos_segs if _segmento_corta_caixa(p, q, c))
-        total += sum(1 for p, q in segs for o in fixos_caixas if _segmento_corta_caixa(p, q, o))
-        tt += sum(1 for i, c in enumerate(caixas) for o in caixas[i + 1:] if _caixas_se_tocam(c, o))
+        pesos = np.where(chama_a, PESO_TEXTO_SOBRE_TEXTO, 1)
+        tt = int(_toques_matriz(caixas_a, o_caixas).sum()) + int(_toques_matriz(caixas_a, fixos_caixas_a).sum())
+        tt += int(np.triu(_toques_matriz(caixas_a, caixas_a), 1).sum())
+        real = int(sobrepostas_matriz(caixas_a, o_caixas, folga).sum())
+        real += int(sobrepostas_matriz(caixas_a, fixos_caixas_a, 0.0).sum())
+        total = int((_cortes_matriz(o_segs, caixas_a) * pesos).sum())
+        total += int((_cortes_matriz(segs_a, o_caixas) * np.where(o_chama, PESO_TEXTO_SOBRE_TEXTO, 1)).sum())
+        total += int(_cortes_matriz(fixos_segs_a, caixas_a).sum()) + int(_cortes_matriz(segs_a, fixos_caixas_a).sum())
         total += PESO_FAIXA_NA_CHAMADA * chamada_cruzada_pela_faixa(f)
         total += 50 * fora_do_livre(f, caixas)
         # encostar (a menos da folga) pesa 20; passar por cima do outro texto, mais 20
@@ -1947,10 +1967,18 @@ FOLGA_TEXTO_LINHA_MM = 0.3            # P.12d6f: papel livre em volta de cada te
 FRACOES_CHAMADA_LINHAS = tuple(sorted((round(0.1 + 0.025 * i, 3) for i in range(33)), key=lambda x: (abs(x - 0.5), x)))
 FRACOES_FAIXA_LINHAS = (0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72, 0.2, 0.8, 0.12, 0.88)
 PASSADAS_TEXTO_LINHA = 3
+FOLGA_ENCOSTO_REAL_MM = 0.2           # o texto encolhido como no teste `colisao_textos`: encosto de verdade
+PESO_ENCOSTO_REAL = 10
+BLOQUEADORES_TEXTO_LINHA = 4          # ferros que se movem para abrir lugar a uma chamada
+CANDIDATOS_ABRIR_LUGAR = 12
+ALCANCE_OPCOES_M = 3.0                # m em volta do ferro: o que as opções dele podem alcançar
 PESO_LINHA_DE_OUTRO = 3
+AFASTAMENTOS_CHAMADA_REFORCO_MM = (5.0, 8.0, 11.0)
+FRACOES_CHAMADA_TOCO = tuple(round(0.26 + 0.04 * i, 2) for i in range(13))
 BARRAS_TEXTO_LINHA = 9                                # barras vizinhas tentadas como representativa
 # o reforço do furo pode levar a chamada além do cruzamento com o reforço da outra direção, até a ponta da barra
-FRACOES_CHAMADA_REFORCO = (0.5, 0.35, 0.65, 0.2, 0.8, 0.12, 0.88, 0.05, 0.95)
+# (a cada 2,5 %: a chamada cabe no vão entre a barra representativa do toco e o reforço da outra direção)
+FRACOES_CHAMADA_REFORCO = tuple(sorted((round(0.05 + 0.025 * i, 3) for i in range(37)), key=lambda x: (abs(x - 0.5), x)))
 
 
 def _afastar_textos_das_linhas(objetos, mm) -> None:
@@ -1975,61 +2003,121 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
     if not moveis:
         return
 
+    campos = ("pontos", "faixa", "meio_chamada", "meio_reta", "vao_chamada", "lado_chamada_laje", "lado_texto_faixa",
+              "recuo_texto_faixa_mm", "chamada_fracao", "chamada_abaixo_mm")
+    ja_desenhadas = {}
+
     def geometria(g):
+        # a mesma opção volta nas passadas seguintes e na troca conjunta: o desenho dela sai do que já foi feito
+        chave = (id(g), repr([getattr(g, c, None) for c in campos]))
+        if chave in ja_desenhadas:
+            return ja_desenhadas[chave]
         rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
         segs, _c = _geometria_desenhada(rep, mm)
-        caixas = [_caixa_do_texto(t, mm) for t in rep.textos if t.texto]
-        caixas = [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas]
-        return (np.array([[p[0], p[1], q[0], q[1]] for p, q in segs]).reshape(-1, 4),
-                np.array(caixas).reshape(-1, 4))
+        caixas = np.array([_caixa_do_texto(t, mm) for t in rep.textos if t.texto]).reshape(-1, 4)
+        saida = (np.array([[p[0], p[1], q[0], q[1]] for p, q in segs]).reshape(-1, 4), caixas + infla,
+                 caixas + encolhe)
+        ja_desenhadas[chave] = saida
+        return saida
 
-    fixos_segs, fixos_caixas = [], []
+    infla = np.array([-folga, -folga, folga, folga])
+    encolhe = -np.array([-1.0, -1.0, 1.0, 1.0]) * FOLGA_ENCOSTO_REAL_MM * mm
+    fixos_segs, fixos_caixas, fixos_est = [], [], []
     for o in objetos:
         if o.nivel in fundo:
             continue
         pr = o.primitiva
-        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2 \
+                and not getattr(pr, "viga_ou_pilar", False):     # texto de armadura pode sobrepor viga e pilar
             pts = [tuple(map(float, q)) for q in pr.pontos] + ([tuple(map(float, pr.pontos[0]))]
                                                                if getattr(pr, "fechada", False) else [])
             fixos_segs += [[p[0], p[1], q[0], q[1]] for p, q in zip(pts, pts[1:]) if math.dist(p, q) > 1e-12]
         a = o.anotacao
         if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
             fixos_caixas.append(_caixa_da_anotacao(a, mm))
+            fixos_est.append(list(np.array(fixos_caixas[-1]) + encolhe))
         g = o.ferro
         if g is not None and g not in moveis and not g.so_relacao:
             try:
-                sg, cg = geometria(g)
+                sg, cg, eg = geometria(g)
             except Exception:             # noqa: BLE001 — ferro de outro formato
                 continue
             fixos_segs += sg.tolist()
             fixos_caixas += cg.tolist()
+            fixos_est += eg.tolist()
     fixos_segs = np.array(fixos_segs).reshape(-1, 4)
     fixos_caixas = np.array(fixos_caixas).reshape(-1, 4)
+    fixos_est = np.array(fixos_est).reshape(-1, 4)
     geo = {id(g): geometria(g) for g in moveis}
 
-    def vizinhanca(f):
-        """As linhas e os textos de tudo menos o ferro `f` (fixos e os outros ferros), juntos para a conta."""
-        outros = [geo[id(g)] for g in moveis if g is not f]
-        return (np.concatenate([fixos_segs] + [o[0] for o in outros]),
-                np.concatenate([fixos_caixas] + [o[1] for o in outros]))
+    def vizinhanca(f, sem=()):
+        """As linhas e os textos de tudo menos o ferro `f` (fixos e os outros ferros), juntos para a conta; sem os
+        ferros `sem` também, quando a geometria deles entra depois."""
+        outros = [geo[id(g)] for g in moveis if g is not f and all(g is not h for h in sem)]
+        segs = np.concatenate([fixos_segs] + [o[0] for o in outros])
+        caixas = np.concatenate([fixos_caixas] + [o[1] for o in outros])
+        est = np.concatenate([fixos_est] + [o[2] for o in outros])
+        # só o que fica ao alcance das opções do ferro (a barra inteira, a chamada e a troca de barra em volta)
+        sg, cx, _e = geo[id(f)]
+        xs = np.concatenate([sg[:, 0], sg[:, 2], cx[:, 0], cx[:, 2]])
+        ys = np.concatenate([sg[:, 1], sg[:, 3], cx[:, 1], cx[:, 3]])
+        if len(xs) == 0:
+            return segs, caixas, est
+        m = ALCANCE_OPCOES_M
+        x0, x1, y0, y1 = xs.min() - m, xs.max() + m, ys.min() - m, ys.max() + m
+        ps = ((np.minimum(segs[:, 0], segs[:, 2]) <= x1) & (np.maximum(segs[:, 0], segs[:, 2]) >= x0)
+              & (np.minimum(segs[:, 1], segs[:, 3]) <= y1) & (np.maximum(segs[:, 1], segs[:, 3]) >= y0))
+        pc = (caixas[:, 0] <= x1) & (caixas[:, 2] >= x0) & (caixas[:, 1] <= y1) & (caixas[:, 3] >= y0)
+        return segs[ps], caixas[pc], est[pc]
 
-    def conta(f, gf=None, viz=None) -> int:
+    def conta(f, gf=None, viz=None, so_real=False) -> int:
         """Encostos do ferro `f`: texto × linha 1, texto × texto PESO_TEXTO_SOBRE_TEXTO, com os fixos, os outros
-        ferros e ele mesmo."""
-        segs, caixas = gf if gf is not None else geo[id(f)]
-        o_segs, o_caixas = viz if viz is not None else vizinhanca(f)
-        n = 0
-        for i, c in enumerate(caixas):
-            # a linha de outro ferro ou da fôrma pesa o triplo da do próprio ferro: a troca de uma pela outra não vale
-            # (a faixa do U da borda livre sobre a própria chamada ia para a barra vizinha, laje lisa sem viga)
-            n += PESO_LINHA_DE_OUTRO * _cortes(o_segs, c) + _cortes(segs, c)
-            n += PESO_TEXTO_SOBRE_TEXTO * (_toques(o_caixas, c) + _toques(caixas[i + 1:], c))
-        for s_ in segs:
-            n += PESO_LINHA_DE_OUTRO * _segmento_em_caixas(((s_[0], s_[1]), (s_[2], s_[3])), o_caixas)
-        return n
+        ferros e ele mesmo; duas vezes: com os textos inflados da folga (`FOLGA_TEXTO_LINHA_MM`, o afastamento que se
+        quer) e com os textos encolhidos como no teste `colisao_textos` (o encosto de verdade, que pesa
+        PESO_ENCOSTO_REAL: a troca de um quase-encosto por um encosto não vale, a de um encosto por um quase, sim)."""
+        segs, caixas, est = gf if gf is not None else geo[id(f)]
+        o_segs, o_caixas, o_est = viz if viz is not None else vizinhanca(f)
+        m = len(caixas)
+        if m == 0 and len(segs) == 0:
+            return 0
+        # só o que cai perto do ferro entra na conta: as linhas dos outros na caixa envolvente dos textos dele, os
+        # textos dos outros na envolvente dos textos e das linhas dele
+        if m and len(o_segs):
+            cx0, cy0, cx1, cy1 = caixas[:, 0].min(), caixas[:, 1].min(), caixas[:, 2].max(), caixas[:, 3].max()
+            o_segs = o_segs[(np.minimum(o_segs[:, 0], o_segs[:, 2]) <= cx1) & (np.maximum(o_segs[:, 0], o_segs[:, 2])
+                            >= cx0) & (np.minimum(o_segs[:, 1], o_segs[:, 3]) <= cy1)
+                            & (np.maximum(o_segs[:, 1], o_segs[:, 3]) >= cy0)]
+        if len(o_caixas):
+            xs = [caixas[:, 0], caixas[:, 2], segs[:, 0], segs[:, 2]]
+            ys = [caixas[:, 1], caixas[:, 3], segs[:, 1], segs[:, 3]]
+            ex0, ex1 = min(v.min() for v in xs if len(v)), max(v.max() for v in xs if len(v))
+            ey0, ey1 = min(v.min() for v in ys if len(v)), max(v.max() for v in ys if len(v))
+            perto = ((o_caixas[:, 0] <= ex1) & (o_caixas[:, 2] >= ex0) & (o_caixas[:, 1] <= ey1)
+                     & (o_caixas[:, 3] >= ey0))
+            o_caixas, o_est = o_caixas[perto], o_est[perto]
+        k = len(o_caixas)
+        # as caixas infladas e as encolhidas juntas: uma conta de matriz para as duas
+        c2 = np.concatenate([caixas, est])
+        o2 = np.concatenate([o_caixas, o_est])
+        # a linha de outro ferro ou da fôrma pesa o triplo da do próprio ferro: a troca de uma pela outra não vale
+        # (a faixa do U da borda livre sobre a própria chamada ia para a barra vizinha, laje lisa sem viga)
+        linhas = np.concatenate([np.full(len(o_segs), PESO_LINHA_DE_OUTRO), np.ones(len(segs), dtype=int)]) @ \
+            _cortes_matriz(np.concatenate([o_segs, segs]), c2) if m else np.zeros(0)
+        toques = _toques_matriz(o2, c2)
+        proprios = _toques_matriz(c2, c2)
+        sobre = _cortes_matriz(segs, o2)
 
-    campos = ("pontos", "faixa", "meio_chamada", "meio_reta", "vao_chamada", "lado_chamada_laje", "lado_texto_faixa",
-              "recuo_texto_faixa_mm", "chamada_fracao", "chamada_abaixo_mm")
+        def encostos(a, b, ob):
+            n = int(linhas[a:b].sum())
+            n += PESO_TEXTO_SOBRE_TEXTO * (int(toques[ob:ob + k, a:b].sum())
+                                           + (int(proprios[a:b, a:b].sum()) - int(np.trace(proprios[a:b, a:b]))) // 2)
+            return n + PESO_LINHA_DE_OUTRO * int(sobre[:, ob:ob + k].sum())
+        if so_real:
+            return encostos(m, 2 * m, k)
+        n = encostos(0, m, 0)
+        # o texto encolhido fica dentro do inflado: sem quase-encosto não há encosto
+        return n + PESO_ENCOSTO_REAL * encostos(m, 2 * m, k) if n else 0
+
 
     def guardar(f):
         return {c: copy.deepcopy(getattr(f, c, None)) for c in campos}
@@ -2045,13 +2133,25 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
         if f.chamada_externa is None and f.chamada_abaixo_mm is not None:
             # o reforço do furo (L.7c4): a chamada ao longo do trecho (`chamada_fracao`) e o lado (`chamada_abaixo_mm`)
             from estructo.desenho import ferro_desenho as fd_
-            lados = (-fd_.AFASTAMENTO_TEXTO_LAJE_MM, fd_.AFASTAMENTO_TEXTO_LAJE_MM + fd_._altura("texto.corrente"))
+            # junto da barra (1,5 mm) e, com linha de chamada, mais longe (P.12d6f: o texto passa da ponta do reforço
+            # da outra direção e só o toco fica no caminho)
+            lados = tuple(v for g_ in (fd_.AFASTAMENTO_TEXTO_LAJE_MM,) + AFASTAMENTOS_CHAMADA_REFORCO_MM
+                          for v in (-g_, g_ + fd_._altura("texto.corrente")))
 
-            def ao_lado(fr, d_):
+            com_faixa = bool(f.faixa and len(f.faixa) >= 2 and getattr(f, "faixa_desenhada", True)
+                             and math.dist(f.faixa[0], f.faixa[1]) > 1e-9)
+
+            def ao_lado(fr, d_, longe=False):
                 def aplicar(f):
                     f.chamada_fracao, f.chamada_abaixo_mm = fr, d_
+                    if longe:                 # a linha da faixa do feixe vai para a outra ponta, longe da chamada
+                        u = a[k] + (0.15 if fr > 0.5 else 0.85) * (b[k] - a[k])
+                        q0, q1 = list(f.faixa[0]), list(f.faixa[1])
+                        q0[k] = q1[k] = u
+                        f.faixa = [q0, q1] + list(f.faixa[2:])
                 return aplicar
-            grupos.append([ao_lado(fr, d_) for fr in FRACOES_CHAMADA_REFORCO for d_ in lados])
+            grupos.append([ao_lado(fr, d_, longe) for fr in FRACOES_CHAMADA_REFORCO for d_ in lados
+                           for longe in ((False, True) if com_faixa else (False,))])
         elif f.chamada_externa is None:
             def chamada(fr, lado, duas):
                 def aplicar(f):
@@ -2085,10 +2185,12 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                 t0, t1 = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
                 atual_t = a[1 - k]
 
-                def barra(t):
+                def barra(t, lado=None, fr_c=None):
                     def aplicar(f):
-                        fr_m = None
-                        if f.meio_chamada is not None:
+                        if lado is not None:      # a barra e o lado da chamada juntos (um sem o outro não sai)
+                            f.lado_chamada_laje = lado
+                        fr_m = fr_c
+                        if f.meio_chamada is not None and fr_m is None:
                             a_, b_ = _reta(f)
                             L_ = math.dist(a_, b_)
                             m_ = f.meio_chamada
@@ -2102,14 +2204,24 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                             f.meio_chamada, f.meio_reta = list(m_), list(m_)
                     return aplicar
                 passo = (t1 - t0) / (n - 1)
-                alvos = sorted({t0 + j * passo for j in range(1, n - 1)}, key=lambda t: abs(t - atual_t))
-                grupos.append([barra(t) for t in alvos[:BARRAS_TEXTO_LINHA]])
+                # no toco do furo as barras da ponta também valem: a de fora fica junto da face lateral do furo, que
+                # não continua (o reforço do furo cabe entre ela e o reforço da outra direção)
+                pontas = 0 if getattr(f, "toco_do_furo", None) else 1
+                alvos = sorted({t0 + j * passo for j in range(pontas, n - pontas)}, key=lambda t: abs(t - atual_t))
+                # no toco, a barra, o lado e o ponto da chamada juntos (a barra que abre lugar ao reforço leva a
+                # chamada dela para longe do reforço)
+                fracoes = (None,) + (FRACOES_CHAMADA_TOCO if getattr(f, "toco_do_furo", None) else ())
+                grupos.append([barra(t, lado, fr_c) for t in alvos[:BARRAS_TEXTO_LINHA] for lado in (None, 1.0, -1.0)
+                               for fr_c in fracoes])
         return grupos
 
     def melhorar(f) -> bool:
         """Descida coordenada do ferro `f` sozinho; True se mudou."""
         viz = vizinhanca(f)
-        atual = conta(f, viz=viz)
+
+        def total(gf):
+            return conta(f, gf, viz)
+        atual = total(None)
         mudou = False
         for grupo in opcoes(f) if atual else ():
             base = guardar(f)
@@ -2121,9 +2233,11 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                     gf = geometria(f)
                 except Exception:         # noqa: BLE001 — opção que o desenho não aceita
                     continue
-                c = conta(f, gf, viz)
+                c = total(gf)
                 if c < melhor[0]:
                     melhor = (c, guardar(f), gf)
+                    if c == 0:                # nada encosta: não há opção melhor no grupo
+                        break
             repor(f, base if melhor[1] is None else melhor[1])
             if melhor[1] is not None:
                 atual, geo[id(f)] = melhor[0], melhor[2]
@@ -2132,10 +2246,96 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                 break
         return mudou
 
-    for _passada in range(PASSADAS_TEXTO_LINHA):
+    sem_moveis = (fixos_segs, fixos_caixas, fixos_est)
+
+    def todas_as_opcoes(f):
+        """(estado, geometria) de cada opção de `f`, cada uma a partir do estado atual dele."""
+        base, saida = guardar(f), []
+        for grupo in opcoes(f):
+            for aplicar in grupo:
+                repor(f, base)
+                try:
+                    aplicar(f)
+                    saida.append((guardar(f), geometria(f)))
+                except Exception:         # noqa: BLE001 — opção que o desenho não aceita
+                    continue
+        repor(f, base)
+        return saida
+
+    def interacoes(op_a, op_b):
+        """Matriz (len(op_a) × len(op_b)) dos encostos entre cada opção de um ferro e cada opção de outro, com os
+        mesmos pesos da `conta` (linha × texto PESO_LINHA_DE_OUTRO, texto × texto PESO_TEXTO_SOBRE_TEXTO, o encosto de
+        verdade mais PESO_ENCOSTO_REAL vezes), de uma vez só."""
+        def junta(ops, k):
+            arr = [g[k] for _e, g in ops]
+            idx = np.concatenate([np.full(len(a), i) for i, a in enumerate(arr)] + [np.zeros(0, dtype=int)])
+            return np.concatenate(arr + [np.zeros((0, 4))]), idx.astype(int)
+        saida = np.zeros((len(op_a), len(op_b)))
+
+        def soma(m, ia, ib, peso):
+            r, c = np.nonzero(m)
+            np.add.at(saida, (ia[r], ib[c]), peso)
+        sa, isa = junta(op_a, 0)
+        sb, isb = junta(op_b, 0)
+        for k, extra in ((1, 1), (2, PESO_ENCOSTO_REAL)):
+            ca, ica = junta(op_a, k)
+            cb, icb = junta(op_b, k)
+            soma(_cortes_matriz(sa, cb), isa, icb, PESO_LINHA_DE_OUTRO * extra)
+            r, c = np.nonzero(_cortes_matriz(sb, ca))
+            np.add.at(saida, (ica[c], isb[r]), PESO_LINHA_DE_OUTRO * extra)
+            soma(_toques_matriz(ca, cb), ica, icb, PESO_TEXTO_SOBRE_TEXTO * extra)
+        return saida
+
+    def abrir_lugar(f) -> bool:
+        """O ferro que continua com texto encostado de verdade (o reforço do furo entre os tocos e a faixa vizinha)
+        troca de opção junto com cada ferro que se move e em que ele encosta (no máximo `BLOQUEADORES_TEXTO_LINHA`):
+        todas as opções de um contra todas as do outro, pela soma das duas contas, e a troca só fica se a soma cai."""
+        # os ferros que barram as opções de `f` livres da fôrma e dos fixos (não só a opção atual: o toco que cruza a
+        # chamada do reforço só aparece com ela fora do cruzamento com o outro reforço)
+        op_livres = [(e, gf) for e, gf in [(None, geo[id(f)])] + todas_as_opcoes(f)
+                     if conta(f, gf, sem_moveis) == 0]
+        if not op_livres:
+            return False
+        bloq = []
+        for i, g in enumerate(moveis):
+            if g is f:
+                continue
+            n = int(np.count_nonzero(interacoes(op_livres, [(None, geo[id(g)])])))
+            if n:
+                bloq.append((-n, i, g))
+        bloq = [g for _n, _i, g in sorted(bloq, key=lambda b: (b[0], b[1]))]
+        mudou = False
+        for g in bloq[:BLOQUEADORES_TEXTO_LINHA]:
+            op_f = [(None, geo[id(f)])] + todas_as_opcoes(f)
+            op_g = [(None, geo[id(g)])] + todas_as_opcoes(g)
+            viz_f, viz_g = vizinhanca(f, sem=(g,)), vizinhanca(g, sem=(f,))
+            a_f = np.array([conta(f, gf, viz_f) for _e, gf in op_f], dtype=float)
+            a_g = np.array([conta(g, gg, viz_g) for _e, gg in op_g], dtype=float)
+            total = a_f[:, None] + a_g[None, :] + 2 * interacoes(op_f, op_g)
+            i_f, i_g = np.unravel_index(int(np.argmin(total)), total.shape)
+            if total[i_f, i_g] < total[0, 0]:
+                for h, (est, gh) in ((f, op_f[i_f]), (g, op_g[i_g])):
+                    if est is not None:
+                        repor(h, est)
+                        geo[id(h)] = gh
+                mudou = True
+        return mudou
+
+    tentados = set()
+    for _passada in range(PASSADAS_TEXTO_LINHA + 2):
         mudou = False
         for f in moveis:
             mudou |= melhorar(f)
+        if not mudou:
+            # quem continua com texto encostado de verdade tenta, uma vez, abrir lugar com os vizinhos; depois a
+            # descida volta para os outros ferros se acomodarem
+            for f in moveis:
+                if id(f) not in tentados and conta(f, so_real=True):
+                    tentados.add(id(f))
+                    if abrir_lugar(f):
+                        mudou = True
+                        tentados.clear()      # os vizinhos mudaram: quem ficou preso tenta outra vez
+                        tentados.add(id(f))
         if not mudou:
             break
 
@@ -2485,6 +2685,35 @@ def _cortes(segs, cx) -> int:
         t0 = np.where(~par & (pp < 0), np.maximum(t0, r), t0)
         t1 = np.where(~par & (pp > 0), np.minimum(t1, r), t1)
     return int(np.count_nonzero(ok & (t0 <= t1)))
+
+
+def _cortes_matriz(segs, caixas):
+    """Matriz n×m: o segmento i (array n×4: x0, y0, x1, y1) passa dentro do retângulo j (array m×4), contato na borda
+    incluído. Separação por eixos: as caixas envolventes se tocam e os quatro cantos do retângulo não ficam todos do
+    mesmo lado da reta do segmento (o segmento de comprimento nulo é o ponto). P.12d6f: 2,7 vezes mais rápido que o
+    Liang–Barsky de `_cortes`, com o mesmo resultado fora dos contatos exatos na borda."""
+    import numpy as np
+    if len(segs) == 0 or len(caixas) == 0:
+        return np.zeros((len(segs), len(caixas)), dtype=bool)
+    px, py, qx, qy = segs[:, 0:1], segs[:, 1:2], segs[:, 2:3], segs[:, 3:4]
+    x0, y0, x1, y1 = caixas[:, 0], caixas[:, 1], caixas[:, 2], caixas[:, 3]
+    ok = ((np.minimum(px, qx) <= x1) & (np.maximum(px, qx) >= x0) & (np.minimum(py, qy) <= y1)
+          & (np.maximum(py, qy) >= y0))
+    # a reta do segmento, dy·x − dx·y + k, nos quatro cantos: o mínimo e o máximo saem dos extremos de cada termo
+    dx, dy = qx - px, qy - py
+    k = dx * py - dy * px
+    ax0, ax1, by0, by1 = dy * x0, dy * x1, dx * y0, dx * y1
+    lo = np.minimum(ax0, ax1) - np.maximum(by0, by1) + k
+    hi = np.maximum(ax0, ax1) - np.minimum(by0, by1) + k
+    return ok & (lo <= 0) & (hi >= 0)
+
+
+def _toques_matriz(a, b):
+    """Matriz n×m: a caixa i de `a` toca a caixa j de `b`."""
+    import numpy as np
+    if len(a) == 0 or len(b) == 0:
+        return np.zeros((len(a), len(b)), dtype=bool)
+    return ((a[:, 0:1] < b[:, 2]) & (b[:, 0] < a[:, 2:3]) & (a[:, 1:2] < b[:, 3]) & (b[:, 1] < a[:, 3:4]))
 
 
 def _toques(caixas, cx) -> int:

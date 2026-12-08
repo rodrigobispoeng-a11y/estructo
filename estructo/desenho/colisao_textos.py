@@ -38,8 +38,10 @@ def _encolher(ret, folga):
     return out
 
 
-def textos_e_linhas(doc, largura=None, niveis_fora=()):
-    """[(texto, retângulo)] e [(a, b)] do documento, em metros do desenho."""
+def textos_e_linhas(doc, largura=None, niveis_fora=(), sobre_vigas_e_pilares=False):
+    """[(texto, retângulo)] e [(a, b)] do documento, em metros do desenho. `sobre_vigas_e_pilares`: as linhas das
+    vigas e dos pilares (primitivas marcadas `viga_ou_pilar`) ficam fora (Eng. Rodrigo, 08/12/2026: nas plantas de
+    armadura os textos podem sobrepor vigas e pilares)."""
     from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL
     mm = doc.escala / 1000.0
     formato = fd.formato_dos_ferros(doc) or fd.FORMATO_ESCRITORIO
@@ -61,7 +63,8 @@ def textos_e_linhas(doc, largura=None, niveis_fora=()):
             chave = (o.nivel, o.conjunto) if o.conjunto else None
             textos.append((a.texto, _retangulo(a.pontos[0], a.texto, a.altura_texto * mm, a.angulo, False, largura),
                            chave))
-        elif o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") and o.nivel not in niveis_fora:
+        elif o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") and o.nivel not in niveis_fora \
+                and not (sobre_vigas_e_pilares and getattr(o.primitiva, "viga_ou_pilar", False)):
             pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
             linhas += list(zip(pts, pts[1:]))
     return _juntar_palavras(textos), linhas
@@ -137,11 +140,11 @@ def ret_x_ret(r1, r2) -> bool:
         _dentro(r1[0], r2)
 
 
-def colisoes(doc, folga_mm: float = 0.2, largura=None, niveis_fora=()) -> list[str]:
+def colisoes(doc, folga_mm: float = 0.2, largura=None, niveis_fora=(), sobre_vigas_e_pilares=False) -> list[str]:
     """Pares texto × texto e texto × linha que se tocam (com `folga_mm` de papel de tolerância). `largura(texto,
     altura)` troca a letra média de 0,8 da altura por outra medida da largura (a dos traços da Romans, por exemplo).
     `niveis_fora`: níveis cujas linhas não contam (no pilar, o das vistas, `pilar_desenho.N_VISTAS`)."""
-    textos, linhas = textos_e_linhas(doc, largura, niveis_fora)
+    textos, linhas = textos_e_linhas(doc, largura, niveis_fora, sobre_vigas_e_pilares)
     folga = folga_mm * doc.escala / 1000.0
     rets = [(t, _encolher(r, folga)) for t, r in textos]
     achados = []

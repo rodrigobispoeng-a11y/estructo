@@ -11,15 +11,13 @@ Fora da conta, de propósito: a tarja «IMPOSSÍVEL DIMENSIONAR» (vai por cima 
 nas lajes, os blocos de enchimento da nervurada e da treliçada (`laje_desenho.N_ENCHIMENTO`): são o fundo da laje
 inteira, como na prancha do TQS, e toda chamada fica sobre eles.
 
-Limite conhecido (fila P.12d6g no HANDOFF): na laje com furo ou abertura fora da dispensa (L4 do Térreo, abertura A1; L6
-do Tipo), as barras cortadas, o reforço em cata-vento e as barras inteiras da faixa vizinha ocupam a volta do furo em
-1:50 e alguns textos ainda encostam. Nessas lajes o teste só aceita choque DENTRO da caixa da laje; no resto da planta,
-nenhum.
+Nas plantas de lajes os textos de armadura podem sobrepor as linhas das vigas e dos pilares (Eng. Rodrigo,
+08/12/2026): essas linhas (marcadas `viga_ou_pilar`) ficam fora; os furos, as aberturas e a borda livre contam.
 
-O que o teste achou e foi corrigido (antes → depois, plantas do modelo, largura da Romans): 153 → 16 choques, todos na
-volta dos dois furos (negativo sobre a viga em uma linha que cabia em duas numa metade; chamadas e faixas só passavam
+O que o teste achou e foi corrigido (antes → depois, plantas do modelo, largura da Romans): 153 → 0 (negativo sobre a viga em uma linha que cabia em duas numa metade; chamadas e faixas só passavam
 pelo resolvedor quando havia texto sobre texto; barra representativa sobre o título do pilar; título da viga começando
-sobre a viga que chega no canto; largura do estribo de 2 ramos encostada no hexágono; «TELA» do detalhe de emenda nas
+sobre a viga que chega no canto; reforço dos furos entre os tocos e o reforço da outra direção, agora mais longe
+com linha de chamada, e o toco com a barra da ponta; largura do estribo de 2 ramos encostada no hexágono; «TELA» do detalhe de emenda nas
 pontas dos traços da diagonal); escada curta com o «SOBE» sobre a divisa do 1º degrau; muro de 3 m com a chamada do
 estribo do dente entrando nas notas."""
 import pytest
@@ -49,72 +47,49 @@ def test_tarja_impossivel_fica_fora_da_conta():
 
 
 # ------------------------------------------------------------------------------------------- edifício-modelo
+def test_linha_de_viga_ou_pilar_fica_fora_so_quando_pedido():
+    """O «N1» sobre a linha marcada `viga_ou_pilar` só deixa de contar com `sobre_vigas_e_pilares`."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    viga = Primitiva("Linha", [(-1.0, 0.05), (3.0, 0.05)])
+    viga.viga_ou_pilar = True
+    doc = dd.DocumentoDesenho(tipo="armadura_laje", nome="t", escala=50, objetos=[
+        dd.ObjetoDesenho(primitiva=viga),
+        dd.ObjetoDesenho(anotacao=DesenhoPlanta(tipo="Texto", pontos=[(0.0, 0.0)], texto="N1", altura_texto=2.0))])
+    assert ct.colisoes(doc) == ["«N1» × linha (-1.0, 0.05)–(3.0, 0.05)"]
+    assert ct.colisoes(doc, sobre_vigas_e_pilares=True) == []
+
+
+# ------------------------------------------------------------------------------------------- edifício-modelo
 @pytest.fixture(scope="module")
 def modelo():
     from estructo.aplicacoes import detalhar as dt
     from tools.exemplo_3d import projeto_exemplo
     projeto = projeto_exemplo()
     e = projeto.edificios[0]
-    zonas = {}                         # caixa das lajes com furo ou abertura, por pavimento (o limite conhecido)
-    for pav in e.pavimentos:
-        furos = [list(f) for laje in pav.lajes for f in laje.furos] + \
-            [list(a.contorno) for a in getattr(pav, "aberturas", ()) if len(a.contorno) >= 3]
-        for laje in pav.lajes:
-            xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
-            if any(min(xs) < sum(q[0] for q in f) / len(f) < max(xs) and min(ys) < sum(q[1] for q in f) / len(f)
-                   < max(ys) for f in furos):
-                zonas.setdefault(pav.nome, []).append((min(xs), min(ys), max(xs), max(ys)))
     return {"lajes": dt._lajes(projeto, e, {})[0], "escadas": dt._escadas(projeto, e)[0],
-            "muros": dt._muros(projeto, e)[0], "zonas": zonas}
-
-
-def _fora_das_zonas(doc, zonas, largura, folga_mm: float = 0.2):
-    """Os choques (como `colisao_textos.colisoes`) de textos cujo centro fica fora das caixas das lajes com furo."""
-    from estructo.aplicacoes.laje_desenho import N_ENCHIMENTO
-    textos, linhas = ct.textos_e_linhas(doc, largura, (N_ENCHIMENTO,))
-    folga = folga_mm * doc.escala / 1000.0
-    rets = [(t, ct._encolher(r, folga)) for t, r in textos]
-
-    def fora(r):
-        x, y = sum(p[0] for p in r) / 4, sum(p[1] for p in r) / 4
-        return not any(z[0] <= x <= z[2] and z[1] <= y <= z[3] for z in zonas)
-    achados = []
-    for i, (t1, r1) in enumerate(rets):
-        for t2, r2 in rets[i + 1:]:
-            if ct.ret_x_ret(r1, r2) and (fora(r1) or fora(r2)):
-                achados.append(f"«{t1}» × «{t2}»")
-        if fora(r1):
-            achados += [f"«{t1}» × linha {a}–{b}" for a, b in linhas if ct.ret_x_segmento(r1, a, b)]
-    return achados
+            "muros": dt._muros(projeto, e)[0]}
 
 
 @pytest.mark.parametrize("largura", LARGURAS)
 def test_plantas_de_lajes_do_edificio_modelo_sem_texto_encostado(modelo, largura):
+    """Todas as plantas, com os dois furos (L4 do Térreo, abertura A1; L6 do Tipo): zero."""
     from estructo.aplicacoes.laje_desenho import N_ENCHIMENTO
     docs = modelo["lajes"]
     assert len(docs) >= 9                     # positiva e negativa dos 4 pavimentos e a tela da nervurada
-    achados = {}
-    for d in docs:
-        c = _fora_das_zonas(d, modelo["zonas"].get(d.nome.split(" - ")[0], []), LARGURAS[largura])
-        assert len(c) <= len(ct.colisoes(d, largura=LARGURAS[largura], niveis_fora=(N_ENCHIMENTO,)))
-        if c:
-            achados[d.nome] = c
-    assert achados == {}
+    assert {d.nome: c for d in docs if (c := ct.colisoes(d, largura=LARGURAS[largura], niveis_fora=(N_ENCHIMENTO,),
+                                                         sobre_vigas_e_pilares=True))} == {}
 
 
-def test_zonas_do_limite_conhecido_sao_so_as_duas_lajes_com_furo(modelo):
-    """O limite conhecido não cresce: só a L4 do Térreo (abertura A1) e a L6 do Tipo (furo)."""
-    assert {k: len(v) for k, v in modelo["zonas"].items()} == {"Térreo": 1, "Tipo": 1}
-
-
-def test_plantas_sem_furo_sem_texto_encostado_nenhum(modelo):
-    """Cobertura e Reservatório (sem furo) e a tela da nervurada: zero, sem exceção nenhuma."""
-    from estructo.aplicacoes.laje_desenho import N_ENCHIMENTO
-    docs = [d for d in modelo["lajes"] if not d.nome.startswith(("Térreo", "Tipo - Armadura p", "Tipo - Armadura n"))]
-    assert len(docs) >= 5
-    for d in docs:
-        for largura in LARGURAS.values():
-            assert ct.colisoes(d, largura=largura, niveis_fora=(N_ENCHIMENTO,)) == [], d.nome
+def test_so_vigas_e_pilares_ficam_fora(modelo):
+    """O contorno dos furos e das aberturas continua contando: a marca `viga_ou_pilar` só vai nas vigas e nos
+    pilares."""
+    from estructo.aplicacoes.laje_desenho import N_FORMA, N_PILAR
+    d = next(d for d in modelo["lajes"] if d.nome == "Tipo - Armadura positiva")
+    marcadas = [o for o in d.objetos if o.primitiva is not None and getattr(o.primitiva, "viga_ou_pilar", False)]
+    assert marcadas and all(o.nivel in (N_FORMA, N_PILAR) for o in marcadas)
+    furo = [o for o in d.objetos if o.primitiva is not None and o.primitiva.tipo == "Polilinha"
+            and o.nivel == N_FORMA and getattr(o.primitiva, "fechada", False)]
+    assert furo and not any(getattr(o.primitiva, "viga_ou_pilar", False) for o in furo)
 
 
 @pytest.mark.parametrize("largura", LARGURAS)

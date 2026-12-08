@@ -198,7 +198,7 @@ function pedirLogin(){$("#lista").innerHTML="";
  $("#entrar").onsubmit=ev=>{ev.preventDefault();$("#er").textContent="";
   fetch(BASE+"/entrar",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({login:$("#lg").value,senha:$("#sn").value})})
   .then(r=>r.json().then(j=>[r.status,j])).then(([st,j])=>{if(st===200){D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}
-   else $("#er").textContent=j.erro||"Não foi possível entrar.";}).catch(()=>{$("#er").textContent="Sem conexão com o site.";});};
+   else $("#er").textContent=(D.login_obra&&st===401)?"Senha incorreta.":(j.erro||"Não foi possível entrar.");}).catch(()=>{$("#er").textContent="Sem conexão com o site.";});};
  setTimeout(()=>(D.login_obra?$("#sn"):$("#lg")).focus());}
 function abrirPrancha(k){const p=D.pranchas[k];[...$("#lista").children].forEach((e,i)=>e.classList.toggle("on",i===k));
  if(D.pranchas_site){fetch(BASE+"/pranchas/"+encodeURIComponent(p.nome),{credentials:"same-origin"}).then(r=>{if(r.status===401){pedirLogin();return null;}if(!r.ok){aviso("Prancha não encontrada.");return null;}return r.blob();}).then(b=>{if(b)mostrarPdf(b);}).catch(()=>aviso("Sem conexão com o site."));return;}

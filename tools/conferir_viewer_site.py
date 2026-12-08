@@ -3,11 +3,12 @@
 Pedido do Eng. Rodrigo (08/12/2026, «vamos voltar ao trabalho de publicação do viewer 3D no site»): confirmar que
 «Emitir › Gerar viewer» publica no site, devolve o link, e que o link alimenta o QR do bloco do Viewer 3D da folha 001
 (perspectivas). Faz o caminho que o engenheiro faria, na janela principal fora da tela:
-1. «Gerar viewer» (HTML único) e a publicação no site com a senha do computador (ESTRUCTO_VIEWER_TOKEN);
-2. baixa o link devolvido e confere que o site serve o MESMO arquivo (SHA-256) e sem indexação (X-Robots-Tag);
-3. confere o link nos critérios das perspectivas («Link do modelo 3D»);
-4. gera só a folha «Perspectivas da estrutura», emite em PDF e confere que o bloco do Viewer leva o QR do link;
-5. com OpenCV instalado, lê o QR do PDF (pdftoppm ou PyMuPDF) e confere que leva ao link.
+1. gera só a folha «Perspectivas da estrutura» e a emite em PDF na pasta (sem link ainda, como no escritório);
+2. «Gerar viewer» na mesma pasta: publica no site com a senha do computador (ESTRUCTO_VIEWER_TOKEN) e, com o QR
+   novo, regrava a folha e publica de novo com o mesmo link (G14V.10);
+3. baixa o link e confere que o site serve o MESMO arquivo (SHA-256) e sem indexação (X-Robots-Tag);
+4. confere o link nos critérios das perspectivas e no bloco do Viewer da folha já gerada;
+5. com OpenCV instalado, lê o QR do PDF da pasta e confere que leva ao link; e que esse PDF está dentro do viewer.
 
 Uso (na pasta do repositório, no computador que tem a senha do site):
     python tools/conferir_viewer_site.py <projeto.estr> <pasta de saída> [--armaduras] [--ifc]
@@ -82,7 +83,26 @@ def conferir(estr: str, saida: str, armaduras: bool = False, ifc: bool = False) 
     edificio = projeto.edificios[0]
     j = janela_sem_dialogos(projeto, edificio)
 
-    # 1. Gerar viewer (publica sozinho com a senha)
+    # 1. G14V.10: a ordem do escritório: a folha de perspectivas já gerada e emitida na pasta, ANTES do viewer
+    def so_perspectivas(self):
+        for chave, c in self.caixas.items():
+            c.setChecked(chave == gf.PERSPECTIVAS)
+        return True
+    gd.JanelaGerarDetalhamento.exec = so_perspectivas
+    t = time.perf_counter()
+    _log("gerar e emitir a folha de perspectivas (antes do viewer)")
+    j.gerar_detalhamento()
+    folhas = [f for f in edificio.folhas if f.conteudo == "Perspectivas"]
+    r["etapas"]["folha_perspectivas"] = bool(folhas)
+    if not folhas:
+        r["erro"] = "a folha de perspectivas não foi gerada"
+        return r
+    e = j.emitir_folhas(str(destino), [f.id for f in folhas], ["pdf"], sem_revisao=True, edificio=edificio)
+    pdfs = [Path(a) for a in (e.arquivos if e is not None else []) if str(a).lower().endswith(".pdf")]
+    r["pdf"] = [str(p) for p in pdfs]
+    r["tempos"]["gerar_emitir_folha"] = round(time.perf_counter() - t, 1)
+
+    # 2. Gerar viewer na mesma pasta (publica sozinho com a senha; com QR novo, regrava a folha e publica de novo)
     viewer = destino / f"{edificio.nome}-viewer.html"
     j.pedir_arquivo_viewer = lambda _s: str(viewer)
     j.pedir_opcoes_viewer = lambda: {"armaduras": armaduras, "ifc": ifc}
@@ -100,7 +120,7 @@ def conferir(estr: str, saida: str, armaduras: bool = False, ifc: bool = False) 
         r["erro"] = "o site não devolveu o link (ver a barra de estado do programa)"
         return r
 
-    # 2. o site serve o mesmo arquivo
+    # 3. o site serve o mesmo arquivo, sem indexação
     _log(f"baixando {url}")
     corpo, cab = baixar(url)
     r["sha_local"] = hashlib.sha256(viewer.read_bytes()).hexdigest()
@@ -108,39 +128,19 @@ def conferir(estr: str, saida: str, armaduras: bool = False, ifc: bool = False) 
     r["etapas"]["site_serve_o_mesmo_arquivo"] = r["sha_local"] == r["sha_site"]
     r["etapas"]["site_sem_indexacao"] = "noindex" in cab.get("x-robots-tag", "")
 
-    # 3. o link nos critérios das perspectivas
+    # 4. o link nos critérios e no bloco do Viewer da folha já gerada
     estilo = pv.EstiloPerspectiva.de_dict(projeto.criterios_pranchas.estilo_perspectiva or None)
     r["etapas"]["link_nos_criterios"] = estilo.link_modelo == url
+    r["etapas"]["bloco_viewer_com_o_link"] = any(d.aplicacao.get("qr") == url for d in pf.documentos_com_qr(edificio))
 
-    # 4. só a folha de perspectivas, emitida em PDF
-    def so_perspectivas(self):
-        for chave, c in self.caixas.items():
-            c.setChecked(chave == gf.PERSPECTIVAS)
-        return True
-    gd.JanelaGerarDetalhamento.exec = so_perspectivas
-    t = time.perf_counter()
-    _log("gerar a folha de perspectivas")
-    j.gerar_detalhamento()
-    folhas = [f for f in edificio.folhas if f.conteudo == "Perspectivas"]
-    r["tempos"]["gerar_folha"] = round(time.perf_counter() - t, 1)
-    r["etapas"]["folha_perspectivas"] = bool(folhas)
-    if not folhas:
-        r["erro"] = "a folha de perspectivas não foi gerada"
-        return r
-    docs = [d for d in edificio.documentos if (getattr(d, "aplicacao", None) or {}).get("tipo") == pf.TIPO_APLICACAO]
-    r["etapas"]["bloco_viewer_com_o_link"] = any(d.aplicacao.get("qr") == url for d in docs)
-    pasta = destino / "folhas"
-    pasta.mkdir(exist_ok=True)
-    t = time.perf_counter()
-    e = j.emitir_folhas(str(pasta), [f.id for f in folhas], ["pdf"], sem_revisao=True, edificio=edificio)
-    r["tempos"]["emitir"] = round(time.perf_counter() - t, 1)
-    pdfs = [Path(a) for a in (e.arquivos if e is not None else []) if str(a).lower().endswith(".pdf")]
-    r["pdf"] = [str(p) for p in pdfs]
-
-    # 5. o QR impresso leva ao link
+    # 5. o PDF da pasta (regravado) leva o QR, e é esse PDF que está dentro do viewer publicado
     lidos = ler_qr_do_pdf(pdfs[0]) if pdfs else []
     r["qr_lidos"] = lidos
     r["etapas"]["qr_do_pdf_leva_ao_link"] = (url in lidos) if lidos else None    # None = sem OpenCV aqui
+    if pdfs:
+        import base64
+        r["etapas"]["viewer_leva_a_folha_com_o_qr"] = base64.b64encode(pdfs[0].read_bytes()).decode("ascii") \
+            in corpo.decode("utf-8", "replace")
     arq.salvar(projeto, str(destino / "conferencia.estr"))
     return r
 

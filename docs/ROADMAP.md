@@ -1553,6 +1553,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         «1:50» fora das linhas de nível; estribo circular com a chamada embaixo do croqui
       - [x] P.12d6d Chamada em pé da barra que passa do topo (último lance) fora da linha do nível: escorrega ao longo
         da barra até 1 mm de papel do nível, pela largura real da Romans (`_Pilar.chamadas_fora_dos_niveis`)
+      - [x] P.12d6e Teste de colisão de textos (texto × texto e × linha) em vigas, blocos e sapatas, com os casos do
+        edifício-modelo e das calculadoras (`desenho/colisao_textos.py`); colisões achadas corrigidas
   - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
     ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
     - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação
@@ -2791,6 +2793,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo
+  - [x] T.10q Fundação fictícia do TQS com apoio elástico numa planta elevada (IP.1, D-1370, 07/12/2026): o FUNDACAO
+    FICTICIO com `APO 'EC' CML … ELA …` vira `Pilar.apoio_na_planta` (sem lance), nó do pórtico com as 6 molas sem
+    barra de pilar nem trecho P1, apoio elástico contínuo na grelha; as vigas apoiadas só nele deixam de ser mecanismo.
+    Teste `tests/test_tqs_apoio_na_planta.py`
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
@@ -3103,6 +3109,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d3c ROOFTOP/RESERVA: lance girado 90° troca b e h (P20, D-1265); seção que muda com um canto fixo
       importa com inserção no canto (P12 × V609, D-1266). O «resíduo alto» do 06-TIPO vinha do P12 fora do lugar
       (resíduo máximo 2e-8 depois da correção): critério do solver mantido. Nenhuma grelha fora; ΣFZ 96,1 % do TQS.
+    - [x] VI.10d7 Desempenho dos pilares-parede: a faixa da 15.9.3 que recusou um arranjo é testada antes das seções
+      nos arranjos seguintes do lance (mesma armadura; motivo da faixa nos descartados, D-1267); teto de entradas da
+      memória dividida das seções (~250 MB por processo).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

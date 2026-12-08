@@ -20,9 +20,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pedido do Eng. Rodrigo de 26/11/2026 23h16 Cuiabá: nos níveis dos detalhes (fundação, térreo...), a opção de
     # escrever só as iniciais (FUN, TER, TIP, COB); `modelo.iniciais_do_nivel`
     DefinicaoCriterio("detalhamento_nome_nivel", "Detalhamento: nome dos níveis dos pavimentos", "Detalhamento",
-                      "Nome completo", 0.0, 0.0, "adimensional", "critério do escritório (desenho)",
+                      "Nome sem a numeração (01-TERREO → TERREO)", 0.0, 0.0, "adimensional",
+                      "critério do escritório (desenho; EO.5, entrega real da OBRA-3)",
                       ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
-                      opcoes=("Nome completo", "Iniciais (FUN, TER, TIP, COB)")),
+                      opcoes=("Nome sem a numeração (01-TERREO → TERREO)", "Nome completo",
+                              "Iniciais (FUN, TER, TIP, COB)")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

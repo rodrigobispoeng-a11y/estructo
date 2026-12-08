@@ -35,9 +35,31 @@ ALTURA_NIVEL_MM = 2.0
 FOLGA_LINHA = 1.0                  # m: a linha de corte automática passa além do edifício
 NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do nível à direita do corte
 NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
-# camadas (cores ACI e espessuras em centésimos de mm, como as da planta de fôrmas)
-CAMADAS = {"CORTE-SECAO": (2, 50), "CORTE-HACHURA": (9, 13), "CORTE-VISTA": (2, 18), "CORTE-NOME": (3, 18),
-           "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+# camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
+# cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
+CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+
+
+def lineweight_dxf(espessura_mm: float) -> int:
+    """O lineweight padrão do DXF (centésimos de mm) mais perto da espessura impressa pedida: o DXF só aceita os
+    valores da tabela (0,35, 0,40, 0,20...), a 0,381 da pena do escritório vira 0,40."""
+    from ezdxf.lldxf.const import VALID_DXF_LINEWEIGHTS
+    alvo = float(espessura_mm) * 100.0
+    return min((v for v in VALID_DXF_LINEWEIGHTS if v > 0), key=lambda v: (abs(v - alvo), v))
+
+
+def camadas_do_corte(criterios=None) -> dict[str, tuple[str, int, int]]:
+    """{"secao" | "vista": (nome da camada, cor ACI, lineweight)} pelos critérios de pranchas."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios if criterios is not None else CriteriosPranchas()
+    padrao = CriteriosPranchas()
+
+    def campo(nome):
+        return getattr(c, nome, getattr(padrao, nome))
+    return {"secao": (campo("camada_corte_secao"), int(campo("cor_corte_secao")),
+                      lineweight_dxf(campo("espessura_corte_secao"))),
+            "vista": (campo("camada_corte_vista"), int(campo("cor_corte_vista")),
+                      lineweight_dxf(campo("espessura_corte_vista")))}
 ESTILO = "Romans"
 
 
@@ -50,6 +72,7 @@ class Retangulo:
     z0: float
     z1: float
     d: float = 0.0          # m: distância do plano de corte à face mais próxima (0 = cortado ou encostado no plano)
+    topos: tuple = ()       # m: topo de cada lance juntado (`_juntar_lances`), onde vai o nome do pilar
 
 
 @dataclass
@@ -150,7 +173,7 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
         if k not in vistos or r.d < vistos[k].d:
             vistos[k] = r
     g.vistos = _juntar_lances(list(vistos.values()))
-    g.cortados = _juntar_em_u(g.cortados)
+    g.cortados = _recortar_lajes(_juntar_em_u(g.cortados))
     vistos_niveis = set()
     for inst in sorted(edificio.instancias(), key=lambda i: i.cota):
         k = round(inst.cota, 3)
@@ -173,11 +196,26 @@ def _juntar_lances(rets: list) -> list:
         for r in lista[1:]:
             if r.z0 <= atual.z1 + 1e-3:
                 atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, atual.u1, atual.z0, max(atual.z1, r.z1),
-                                  min(atual.d, r.d))
+                                  min(atual.d, r.d), (*(atual.topos or (atual.z1,)), r.z1))
             else:
                 saida.append(atual)
                 atual = r
         saida.append(atual)
+    return saida
+
+
+def _recortar_lajes(rets: list) -> list:
+    """A laje (e o enchimento) cortada para na face da viga ou do pilar cortado, como no TQS (folha 031): o trecho da
+    laje que cai dentro da seção da viga sai, e a viga fica inteira, sem as linhas da laje atravessando."""
+    duros = [r for r in rets if r.tipo not in ("Laje", "Enchimento")]
+    saida = [r for r in rets if r.tipo not in ("Laje", "Enchimento")]
+    for r in rets:
+        if r.tipo not in ("Laje", "Enchimento"):
+            continue
+        buracos = [(v.u0, v.u1) for v in duros if v.z0 < r.z1 - 1e-6 and r.z0 + 1e-6 < v.z1
+                   and v.u0 < r.u1 and r.u0 < v.u1]
+        for u0, u1 in _menos(r.u0, r.u1, buracos):
+            saida.append(Retangulo(r.elemento_id, r.tipo, u0, u1, r.z0, r.z1, r.d, r.topos))
     return saida
 
 
@@ -201,6 +239,23 @@ def _juntar_em_u(rets: list) -> list:
     return saida
 
 
+NOME_PILAR_ABAIXO = 0.65   # m: o nome do pilar abaixo do topo do lance (laje e viga em cima), como na 031
+NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de cinza
+
+
+def com_hachura(r, cortados) -> bool:
+    """A seção cortada leva o cinza? Vigas, pilares, fundações: sim. Enchimento (EPS, cubeta): não. Laje: só a
+    nervura, o pedaço que fica abaixo do topo da própria laje (a capa e a laje maciça ficam brancas)."""
+    if r.tipo == "Enchimento":
+        return False
+    if r.tipo != "Laje":
+        return True
+    topo = max(x.z1 for x in cortados if x.elemento_id == r.elemento_id)
+    # nervura: abaixo da capa e estreita; a região maciça sob a capa (mais larga que NERVURA_MAX) fica branca, como a
+    # L308 na folha 031
+    return r.z1 < topo - 1e-3 and r.u1 - r.u0 <= NERVURA_MAX
+
+
 EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
 
 
@@ -208,11 +263,15 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
     """Os segmentos (u0, z0, u1, z1, em m) das arestas dos retângulos vistos que o observador enxerga: cada aresta
     menos o que fica DENTRO (interior aberto) de um retângulo cortado ou de um visto mais próximo do plano. Aresta que
     coincide com o contorno de quem tapa continua visível (o contorno é de quem está na frente também)."""
-    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0) for r in g.cortados] + [(r.u0, r.z0, r.u1, r.z1, r.d) for r in g.vistos]
+    moles = ("Laje", "Enchimento")
+    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0, r.tipo) for r in g.cortados] + [
+        (r.u0, r.z0, r.u1, r.z1, r.d, r.tipo) for r in g.vistos]
     saida = []
     tol = 1e-6
     for r in g.vistos:
-        frente = [t for t in tapam if t[4] < r.d - EPS_D or (t[4] < 0 and r.d >= 0)]
+        # na mesma profundidade, a viga e o pilar vistos tapam a laje vista (a laje não entra na viga, 07/12 18h52)
+        frente = [t for t in tapam if t[4] < r.d - EPS_D or (t[4] < 0 and r.d >= 0)
+                  or (r.tipo in moles and t[5] not in moles and t[4] <= r.d + 0.05)]
         frente = [t for t in frente if t[0] < r.u1 + tol and r.u0 - tol < t[2] and t[1] < r.z1 + tol
                   and r.z0 - tol < t[3]]
         for horizontal, fixo, a0, a1 in ((True, r.z0, r.u0, r.u1), (True, r.z1, r.u0, r.u1),
@@ -227,6 +286,12 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
                 saida.append((b0, fixo, b1, fixo) if horizontal else (fixo, b0, fixo, b1))
     # a mesma aresta de dois retângulos (lances, lajes vizinhas) uma vez só
     return list(dict.fromkeys(tuple(round(v, 4) for v in s) for s in saida))
+
+
+def _tapado(g: GeometriaCorte, r, u: float, z: float) -> bool:
+    """O ponto (u, z) do visto `r` fica dentro de um cortado ou de um visto mais perto do plano."""
+    return any(t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.cortados) or any(
+        t.d < r.d - EPS_D and t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.vistos)
 
 
 def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
@@ -261,7 +326,7 @@ def _cota(v: float) -> str:
     return f"{v:.2f}".replace(".", ",")
 
 
-def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = None):
+def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = None, criterios=None):
     """O DXF do corte em mm do modelo (x = u, y = cota): seções cortadas com contorno grosso e hachura cinza, a vista
     em traço fino, os nomes, os níveis à direita e o título com a escala embaixo."""
     import ezdxf
@@ -273,6 +338,11 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
         dxf.styles.add(ESTILO, font="romans.shx")
     for nome, (cor, peso) in CAMADAS.items():
         dxf.layers.add(nome, color=cor, lineweight=peso)
+    cam = camadas_do_corte(criterios)
+    for nome, cor, peso in cam.values():
+        if nome not in dxf.layers:
+            dxf.layers.add(nome, color=cor, lineweight=peso)
+    secao, vista = cam["secao"][0], cam["vista"][0]
     msp = dxf.modelspace()
     k = 1000.0                                            # m → mm do modelo
     mm = float(escala)                                    # mm do modelo por mm de papel
@@ -289,12 +359,17 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # pedido do Eng. Rodrigo (07/12/2026 17h10 Cuiabá): o corte é OPACO como o do TQS; da vista só sai o que o
     # observador enxerga, o que está atrás de um elemento cortado ou de um visto mais perto some
     for x0, y0, x1, y1 in linhas_visiveis(g):
-        msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": "CORTE-VISTA"})
+        msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": vista})
+    # como o corte do TQS (folha 031, pedido de 07/12/2026 18h44 Cuiabá): cinza só nas vigas, pilares, fundações e
+    # nervuras cortadas; a laje (capa e maciça) e o enchimento ficam brancos, só com o contorno. A hachura vai antes
+    # do contorno, senão cobre metade da espessura dele
     for r in g.cortados:
-        caixa(r, "CORTE-SECAO")
-        h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})
-        h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
-                                   (r.u0 * k, r.z1 * k)], is_closed=True)
+        if com_hachura(r, g.cortados):
+            h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})
+            h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
+                                       (r.u0 * k, r.z1 * k)], is_closed=True)
+    for r in g.cortados:
+        caixa(r, secao)
     # nomes: os cortados (vigas, lajes, fundações) no meio da seção; os pilares vistos, no meio de cada trecho; sem
     # sobrepor um nome a outro (regra dos textos afastados, 22/11/2026)
     nomes = _nomes(edificio)
@@ -307,18 +382,31 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     feitos = set()
     # o pedaço mais largo de cada elemento cortado recebe o nome (a laje nervurada é cortada em muitas nervuras)
     cortados = sorted((r for r in g.cortados if r.tipo != "Pilar"), key=lambda r: -(r.u1 - r.u0))
-    candidatos = [(r, False) for r in cortados] + [(r, True) for r in g.vistos if r.tipo == "Pilar"]
-    for r, pilar in candidatos:
+    # os pilares vistos do mais perto ao mais longe; o que está atrás de outro (no meio dele) não leva nome
+    pilares = sorted((r for r in g.vistos if r.tipo == "Pilar"), key=lambda r: r.d)
+    candidatos = [(r, None) for r in cortados]
+    # como a folha 031 do TQS: o nome do pilar em cada lance, logo abaixo da laje de cima, junto da face esquerda
+    for r in pilares:
+        topos = sorted({round(t, 3) for t in (r.topos or (r.z1,))})
+        candidatos += [(r, c) for c in topos]
+    for r, topo in candidatos:
+        pilar = topo is not None
         nome = nomes.get(r.elemento_id, "")
         if not nome:
             continue
-        chave = (nome, round(r.z0, 2)) if pilar else (nome, round(r.z1, 1))
+        chave = (nome, topo) if pilar else (nome, round(r.z1, 1))
         if chave in feitos:
             continue
         w = len(nome) * 0.8 * h_nome
-        cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
-        if not pilar and (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
-            cy = r.z1 * k + 0.9 * h_nome
+        if pilar:
+            cy = (topo - NOME_PILAR_ABAIXO) * k
+            if cy < r.z0 * k + h_nome or _tapado(g, r, (r.u0 + r.u1) / 2, cy / k):
+                continue
+            cx = r.u0 * k + w / 2 + 0.2 * h_nome
+        else:
+            cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
+            if (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
+                cy = r.z1 * k + 0.9 * h_nome
         x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
         if not livre(x0, y0, x1, y1):
             continue
@@ -377,7 +465,7 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
     g = geometria(edificio, corte)
     if escala is None:
         escala = escala_que_cabe(g, 600.0, 260.0)
-    dxf = dxf_do_corte(edificio, corte, escala, g)
+    dxf = dxf_do_corte(edificio, corte, escala, g, criterios)
     doc = plf.documento(TIPO, f"Corte {corte.titulo}-{corte.titulo}", dxf, escala)
     doc.aplicacao["corte_id"] = corte.id
     doc.aplicacao["corte"] = corte.titulo

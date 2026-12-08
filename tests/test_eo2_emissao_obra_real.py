@@ -293,3 +293,95 @@ def test_corte_junta_os_lances_do_pilar():
     r = ce._juntar_lances([ce.Retangulo("p", "Pilar", 0.0, 0.3, 3.0, 6.0, 2.0),
                            ce.Retangulo("p", "Pilar", 0.0, 0.3, 0.0, 3.0, 2.0)])
     assert [(x.z0, x.z1) for x in r] == [(0.0, 6.0)]
+
+
+def test_corte_cinza_so_em_nervura_viga_e_pilar():
+    """Folha 031 do TQS: capa e laje maciça brancas, enchimento branco, nervura e viga cinza. Oráculo: L1 com capa
+    17,16–17,20 e nervura 17,00–17,16; L2 maciça 3,00–3,10; V1 viga."""
+    from estructo.desenho import cortes_edificio as ce
+    capa = ce.Retangulo("l1", "Laje", 0, 4, 17.16, 17.20)
+    nerv = ce.Retangulo("l1", "Laje", 1, 1.1, 17.0, 17.16)
+    eps = ce.Retangulo("l1", "Enchimento", 1.1, 1.6, 17.0, 17.16)
+    mac = ce.Retangulo("l2", "Laje", 0, 4, 3.0, 3.1)
+    vig = ce.Retangulo("v1", "Viga", 4, 4.2, 2.6, 3.1)
+    macico = ce.Retangulo("l1", "Laje", 2, 3, 17.0, 17.16)        # região maciça sob a capa, 1 m: branca
+    todos = [capa, nerv, eps, mac, vig, macico]
+    assert [ce.com_hachura(r, todos) for r in todos] == [False, True, False, False, True, False]
+    g = ce.GeometriaCorte(5.0, cortados=todos)
+    from types import SimpleNamespace
+    ed = SimpleNamespace(pilares=[], pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    ordem = [e.dxftype() for e in dxf.modelspace() if e.dxf.layer in ("CORTE-HACHURA", "SECVIGA")]
+    assert ordem.count("HATCH") == 2 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
+
+
+def test_corte_nome_so_do_pilar_da_frente():
+    """P6 a 1 m e P1 a 8 m na mesma faixa (folha 031: aparece P6, não P1)."""
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    g = ce.GeometriaCorte(5.0, vistos=[ce.Retangulo("p1", "Pilar", 0, 0.3, 0, 3, 8.0),
+                                       ce.Retangulo("p6", "Pilar", 0, 0.3, 0, 3, 1.0)])
+    ed = SimpleNamespace(pilares=[SimpleNamespace(id="p1", nome="P1"), SimpleNamespace(id="p6", nome="P6")],
+                         pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    assert [t.dxf.text for t in dxf.modelspace().query("TEXT") if t.dxf.layer == "CORTE-NOME"] == ["P6"]
+
+
+def test_corte_nome_do_pilar_em_cada_lance():
+    """Folha 031: «P6» em cada lance, abaixo da laje de cima. Pilar de 0 a 6 m com níveis 0, 3 e 6: dois nomes, em
+    3 − 0,65 e 6 − 0,65 m (os lances juntados guardam o topo de cada um; o nível 4,5 de outro pavimento não conta)."""
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    lances = ce._juntar_lances([ce.Retangulo("p6", "Pilar", 0, 0.3, 0, 3, 1.0),
+                                ce.Retangulo("p6", "Pilar", 0, 0.3, 3, 6, 1.0)])
+    g = ce.GeometriaCorte(5.0, vistos=lances, niveis=[(0.0, "T"), (3.0, "1"), (4.5, "H"), (6.0, "2")])
+    ed = SimpleNamespace(pilares=[SimpleNamespace(id="p6", nome="P6")], pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    ys = sorted(round(t.dxf.align_point[1]) for t in dxf.modelspace().query("TEXT") if t.dxf.text == "P6")
+    assert ys == [2350, 5350]
+
+
+def test_laje_cortada_para_na_face_da_viga():
+    """Folha 031: a laje para na face da viga cortada. Laje u 0–5, viga u 2–2,2 (z 2,6–3,1, laje 3,0–3,1): a laje
+    fica em 0–2 e 2,2–5; a viga inteira."""
+    from estructo.desenho import cortes_edificio as ce
+    r = ce._recortar_lajes([ce.Retangulo("l", "Laje", 0, 5, 3.0, 3.1), ce.Retangulo("v", "Viga", 2, 2.2, 2.6, 3.1)])
+    assert sorted((x.tipo, x.u0, x.u1) for x in r) == [("Laje", 0, 2), ("Laje", 2.2, 5), ("Viga", 2, 2.2)]
+
+
+def test_laje_vista_nao_entra_na_viga_vista():
+    """Laje vista (u 0–5, z 3,0–3,1, a 2 m) e viga vista na mesma profundidade (u 2–2,2, z 2,6–3,1): a linha de baixo
+    da laje (z 3,0) não atravessa a viga."""
+    from estructo.desenho import cortes_edificio as ce
+    g = ce.GeometriaCorte(5.0, vistos=[ce.Retangulo("l", "Laje", 0, 5, 3.0, 3.1, 2.0),
+                                       ce.Retangulo("v", "Viga", 2, 2.2, 2.6, 3.1, 2.0)])
+    segs = ce.linhas_visiveis(g)
+    assert (0.0, 3.0, 2.0, 3.0) in segs and (2.2, 3.0, 5.0, 3.0) in segs
+    assert not any(s[1] == s[3] == 3.0 and s[0] < 2.1 < s[2] for s in segs)
+
+
+def test_corte_penas_dos_criterios():
+    """Camada, cor e espessura da seção cortada e da vista saem dos critérios de pranchas (revisão de 07/12/2026
+    22h54 UTC). Padrão: camadas da LAYERST de fôrmas (SECVIGA nível 30, SECVIGA2 nível 18), cores das camadas 30 e 18
+    do DXF do corte da entrega (15 e 4), espessura da seção = pena de 0,381 mm medida no PDF da entrega (lineweight
+    padrão mais perto 0,40) e da vista 0,212 mm (→ 0,20), D-1332."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+    assert ce.lineweight_dxf(0.381) == 40 and ce.lineweight_dxf(0.212) == 20 and ce.lineweight_dxf(0.35) == 35
+    g = ce.GeometriaCorte(5.0, cortados=[ce.Retangulo("v1", "Viga", 4, 4.2, 2.6, 3.1)],
+                          vistos=[ce.Retangulo("v2", "Viga", 0, 3, 2.6, 3.1, 2.0)])
+    ed = SimpleNamespace(pilares=[], pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    sec, vis = dxf.layers.get("SECVIGA"), dxf.layers.get("SECVIGA2")
+    assert (sec.color, sec.dxf.lineweight, vis.color, vis.dxf.lineweight) == (15, 40, 4, 20)
+    assert {e.dxf.layer for e in dxf.modelspace().query("LWPOLYLINE")} == {"SECVIGA"}
+    assert {e.dxf.layer for e in dxf.modelspace().query("LINE")} == {"SECVIGA2"}
+    c = replace(CriteriosPranchas(), camada_corte_vista="VISTA", cor_corte_vista=8, espessura_corte_vista=0.381)
+    assert validar_criterios_pranchas(c) == []
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g, c)
+    v = dxf.layers.get("VISTA")
+    assert (v.color, v.dxf.lineweight) == (8, 40)
+    ruim = replace(CriteriosPranchas(), cor_corte_secao=0, espessura_corte_vista=5.0)
+    assert {campo for campo, _ in validar_criterios_pranchas(ruim)} == {"cor_corte_secao", "espessura_corte_vista"}

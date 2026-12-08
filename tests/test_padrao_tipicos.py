@@ -32,6 +32,21 @@ from estructo.desenho import padrao_tipicos as pt
     ("200", False, 256, "ESTILO_TQS_0002", False, 176),
     ("120", False, 256, "CONTINUOUS", True, 23),    # camada só de linhas soltas: hachura
     ("231", False, 256, "CONTINUOUS", False, 1),
+    # DT.2 (D-1313): a linha tracejada do TQS numa camada contínua vai para o nível tracejado do estilo
+    ("ESTACA_30", False, 256, "ESTILO_TQS_0003", False, 175),
+    ("ESTACA_30", False, 256, "ESTILO_TQS_0001", False, 177),
+    ("INDICACAO", False, 256, "ESTILO_TQS_0002", False, 176),
+    ("220", False, 256, "ESTILO_TQS_0001", False, 177),
+    ("FERROLONG", False, 256, "ESTILO_TQS_0001", False, 177),
+    ("DETALHES", False, 256, "ESTILO_TQS_0003", False, 175),
+    ("COTAS", False, 256, "ESTILO_TQS_0001", False, 177),
+    ("185", False, 256, "ESTILO_TQS_0004", False, 205),
+    ("183", False, 256, "ESTILO_TQS_0005", False, 177),
+    ("EIXOS", False, 256, "ESTILO_TQS_0004", False, 205),    # já tracejado: fica
+    ("176", False, 256, "ESTILO_TQS_0002", False, 176),
+    ("VIGAINV", False, 256, "ESTILO_TQS_0001", False, 201),
+    ("170", True, 256, "ESTILO_TQS_0001", False, 170),       # texto não muda
+    ("VIGAS", False, 256, "DASHED", False, 1),               # só os estilos do TQS
 ])
 def test_nivel_da_camada(camada, texto, cor, tipo_linha, hachura, nivel):
     assert pt.nivel_da_camada(camada, texto=texto, cor=cor, tipo_linha=tipo_linha, hachura=hachura) == nivel
@@ -171,3 +186,77 @@ def test_caminho_da_padrao_pela_variavel(tmp_path, monkeypatch):
     assert dt.caminho_da_padrao() != arquivo                     # ainda não existe
     dt.gravar(dt.BibliotecaDetalhes(detalhes=[_det("X")]), arquivo)
     assert dt.caminho_da_padrao() == arquivo
+
+
+def test_tracejados_da_legenda_saem_tracejados_na_prancha(tmp_path):
+    """DT.2: as linhas tracejadas do TQS (ESTACA_30 em traço-ponto, eixo traço-dois-pontos, tracejada curta) vão para os
+    níveis tracejados da legenda e saem na prancha com o padrão de papel do TQS (0004 e 0005 saíam cheias no DT.1)."""
+    from estructo.desenho import dxf_documento as dx
+    from estructo.desenho import saida_folha as sf
+    doc = ezdxf.new("R2018")
+    msp = doc.modelspace()
+    doc.linetypes.add("ESTILO_TQS_0003", pattern=[0.91, 0.5, -0.2, 0.01, -0.2])
+    doc.linetypes.add("ESTILO_TQS_0004", pattern=[1.12, 0.5, -0.2, 0.01, -0.2, 0.01, -0.2])
+    doc.linetypes.add("ESTILO_TQS_0005", pattern=[0.4, 0.3, -0.1])
+    doc.layers.add("ESTACA_30")
+    doc.layers.add("EIXOS", linetype="ESTILO_TQS_0004")
+    doc.layers.add("183", linetype="ESTILO_TQS_0005")
+    msp.add_circle((0, 0), 15, dxfattribs={"layer": "ESTACA_30", "linetype": "ESTILO_TQS_0003"})
+    msp.add_line((-50, 0), (50, 0), dxfattribs={"layer": "EIXOS"})
+    msp.add_line((-50, 30), (50, 30), dxfattribs={"layer": "183"})
+    det, _rel = imp.importar(doc, "Teste", "Gerais", escala=50, unidade="cm", padrao_forma=True)
+    assert {n for n, _ in det.niveis} == {175, 177, 205}
+    caminho = tmp_path / ("b" + dt.EXTENSAO)
+    dt.gravar(dt.BibliotecaDetalhes(detalhes=[det], camadas={
+        "175": {"camada": "175", "cor": 7, "tipo_linha": "ESTILO_TQS_0003"},
+        "177": {"camada": "177", "cor": 7, "tipo_linha": "ESTILO_TQS_0005"},
+        "205": {"camada": "EIXOS", "cor": 170, "tipo_linha": "ESTILO_TQS_0004"}}), caminho)
+    dt.definir_biblioteca_do_escritorio(caminho)
+    try:
+        documento = dd.de_detalhe(det)
+        origem, _ = dx.exportar(documento, unidade="mm")
+        sf._cores_da_folha(origem, documento, None)
+    finally:
+        dt.definir_biblioteca_do_escritorio(None)
+    tipos = {e.dxf.layer: e.dxf.linetype for e in origem.modelspace()}
+    assert tipos == {"175": "ESTILO_TQS_0003", "177": "ESTILO_TQS_0005", "EIXOS": "ESTILO_TQS_0004"}
+    # padrão de papel do TQS (cm de papel × 10): 0005 = 3 mm de traço e 1 de vão; 0004 = 5, vão 2, ponto, vão 2...
+    def padrao(nome):
+        return [t.value for t in origem.linetypes.get(nome).pattern_tags.tags if t.code == 49]
+    assert padrao("ESTILO_TQS_0005") == pytest.approx([3.0, -1.0])
+    assert padrao("ESTILO_TQS_0004") == pytest.approx([5.0, -2.0, 0.1, -2.0, 0.1, -2.0])
+    assert all(e.dxf.ltscale == 50 for e in origem.modelspace())
+
+
+def test_organizar_nomes_categorias_e_ordem():
+    """DT.3: FOR-FURO-VIGA (cópia da junta) vira FOR-JUNTA-01, telas de piso em Pisos, legenda em Gerais, categorias na
+    ordem da emissão e nomes em ordem natural."""
+    detalhes = [_det("ESTACA-Ø100", "Fundações"), _det("FOR-FURO-VIGA", "Fôrmas"), _det("TELA-PISO-Q92A", "Lajes"),
+                _det("ESTACA-Ø30", "Fundações"), _det("PADRÃO-PENAS", "Fôrmas"), _det("DET-PISO_02-TELA", "Pisos"),
+                _det("DET-PISO_02", "Pisos"), _det("ARM-ARRIMO-100CM", "Muros de arrimo"), _det("X", "Minha")]
+    ordenados, categorias = pt.organizar(detalhes, ["Vigas", "Minha", "Fundações"])
+    assert categorias == ["Fundações", "Muros de arrimo", "Vigas", "Escadas", "Pisos", "Fôrmas", "Gerais", "Minha"]
+    assert [(d.categoria, d.nome) for d in ordenados] == [
+        ("Fundações", "ESTACA-Ø30"), ("Fundações", "ESTACA-Ø100"), ("Muros de arrimo", "ARM-ARRIMO-100CM"),
+        ("Pisos", "DET-PISO_02"), ("Pisos", "DET-PISO_02-TELA"), ("Pisos", "TELA-PISO-Q92A"),
+        ("Fôrmas", "FOR-JUNTA-01"), ("Gerais", "PADRÃO-PENAS"), ("Minha", "X")]
+
+
+def test_montar_guarda_o_id_do_detalhe_renomeado(tmp_path):
+    """DT.3: o FOR-FURO-VIGA da biblioteca atual (já inserido em projetos) continua com o mesmo id como FOR-JUNTA-01."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("padronizar_tipicos",
+                                                  Path(__file__).parents[1] / "tools" / "padronizar_tipicos.py")
+    ferramenta = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ferramenta)
+    pasta = tmp_path / "DETALHES-FÔRMAS"
+    pasta.mkdir()
+    _dxf().saveas(pasta / "FOR-FURO-VIGA.DXF")
+    legenda = tmp_path / "legenda.dxf"
+    ezdxf.new("R2018").saveas(legenda)
+    atual = dt.BibliotecaDetalhes(detalhes=[_det("FOR-FURO-VIGA", "Fôrmas", "id-antigo"), _det("MEU", "Gerais")])
+    nova, _linhas = ferramenta.montar(tmp_path, legenda, atual)
+    nomes = {d.nome: d for d in nova.detalhes}
+    assert set(nomes) == {"FOR-JUNTA-01", "MEU"}
+    assert nomes["FOR-JUNTA-01"].id == "id-antigo" and nomes["FOR-JUNTA-01"].categoria == "Fôrmas"

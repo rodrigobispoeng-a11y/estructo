@@ -77,6 +77,24 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
         if len(v) == 4:
             for a, b in ((v[0], v[2]), (v[1], v[3])):
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
+    # EO.4 (Eng. Rodrigo, 07/12/2026, folhas 027/028 da entrega real: «falta os X nos vazios»): o painel fechado por
+    # vigas e sem laje leva o X de canto a canto, como na tela da planta (`planta.vazios`) e no TQS
+    # (de face a face: as diagonais do vão livre, o painel menos as vigas e os pilares, como a 027)
+    if pav is not None:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+        figs = pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum")
+        cheios = unary_union([Polygon(c).buffer(0) for f in figs if f.tipo in ("Viga", "Pilar", "Bordo")
+                              for c in f.contornos if len(c) >= 3])
+        for contorno in pl.vazios(figs):
+            livre = Polygon(contorno).buffer(0).difference(cheios)
+            partes = [g for g in getattr(livre, "geoms", [livre]) if g.geom_type == "Polygon" and g.area > 0]
+            if not partes:
+                continue
+            g = max(partes, key=lambda g: g.area).simplify(1e-4)
+            cantos = [tuple(map(float, q)) for q in list(g.exterior.coords)[:-1]]
+            for a, b in pl.diagonais_do_vazio(cantos):
+                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [a, b])))
     # L.10n5 (D-504): a borda livre da laje (lado sem viga nenhuma) é linha de forma, como no TQS
     from estructo.lajes.painel import _sobre
     livres = []
@@ -2880,17 +2898,36 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
         if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
             do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
         _tarjar_recusadas(do_pav, pav, ruins)
-        # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 (positiva: planta, fabricação das vigotas e
-        # blocos) e 016 (negativa: tabela de vigotas, aço das vigotas e tela soldada) do escritório
+        # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
+        # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
+        # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela
+        # de vigotas; na negativa, a planta negativa, o aço das vigotas, os blocos e a tela
         if trel:
             from estructo.aplicacoes import trelicada_desenho as td
             tela = str(cr.valor_efetivo("lajes_trelicada_tela", crit, edificio.norma, edificio=edificio.id,
                                         pavimento=pav.id).valor)
-            tds = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela, do_pav)
             negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
             positivas = [d for d in do_pav if d not in negativas]
-            n_015 = 3 if len(tds) > 3 and tds[2].aplicacao.get("formato") == "blocos" else 2
-            do_pav = positivas + tds[:n_015] + negativas + tds[n_015:]
+            # o detalhe de parede sobre laje (027/028) embaixo da coluna de quadros de cada folha
+            # (EO.4) o detalhe da tela e o de parede sobre laje pelos critérios do pavimento, como a entrega real
+            def _crit(chave):
+                return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
+            parede = str(_crit("lajes_trelicada_parede_sobre_laje"))
+            tipicos = td.documentos_parede_sobre_laje(pav) if parede != "Nenhuma" else []
+            if tipicos:
+                tipicos = [d if quer else None for d, quer in
+                           zip(tipicos, (parede != "Só na negativa", parede != "Só na positiva"))]
+            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
+                                                    tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
+                                                    tipicos=tipicos)
+            tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
+            for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
+                td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
+            do_pav = pos_t + negativas + neg_t
+            for k, d in enumerate(pos_t):
+                td.marcar_folha(d, td.POSITIVA, k)
+            for k, d in enumerate(negativas + neg_t):
+                td.marcar_folha(d, td.NEGATIVA, k)
         # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
         # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
         mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]

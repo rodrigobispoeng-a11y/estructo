@@ -20,6 +20,8 @@ Coordenadas do documento: as do modelo (m), em 1:E.
 """
 from __future__ import annotations
 
+import re
+
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import math
@@ -2623,11 +2625,21 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
             "cubetas": [[float(v) for v in cx] for cx in caixas]}
 
 
+_FORA_DO_ESCOPO = re.compile(r"nesta versão|fica para a L\.\d")
+
+
+def fora_do_escopo(erro: str | None) -> bool:
+    """EO.2 (D-1330): a recusa é do alcance do detalhamento automático desta versão (`lajes.painel.ErroPainel`: «só a
+    laje retangular alinhada aos eixos entra nesta versão», «borda livre fica para a L.7c»), não do dimensionamento."""
+    return bool(_FORA_DO_ESCOPO.search(str(erro or "")))
+
+
 def _tarjar_recusadas(docs, pavimento, ruins) -> None:
     """«IMPOSSÍVEL DIMENSIONAR» (Eng. Rodrigo, 07/12/2026): a laje que o processamento recusou fica na planta sem
     ferro, com a faixa vermelha a 45° sobre a caixa do contorno dela, em cada planta (positiva e negativa) do
-    pavimento; os nomes vão em `aplicacao["impossiveis"]`."""
-    from estructo.desenho.tarja_igualado import tarjar_impossivel
+    pavimento; os nomes vão em `aplicacao["impossiveis"]`. EO.2 (D-1330): a laje fora do alcance do detalhamento
+    automático (`fora_do_escopo`) leva a tarja «NÃO DETALHADA» e vai em `aplicacao["nao_detalhadas"]`."""
+    from estructo.desenho.tarja_igualado import tarjar_impossivel, tarjar_nao_detalhada
     lajes = {laje.id: laje for laje in pavimento.lajes}
     for lp in ruins:
         laje = lajes.get(getattr(lp, "laje_id", None))
@@ -2635,10 +2647,12 @@ def _tarjar_recusadas(docs, pavimento, ruins) -> None:
         if len(pts) < 3:
             continue
         caixa = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+        escopo = fora_do_escopo(getattr(lp, "erro", None))
+        tarjar, chave = (tarjar_nao_detalhada, "nao_detalhadas") if escopo else (tarjar_impossivel, "impossiveis")
         for doc in docs:
-            if tarjar_impossivel(doc, caixa):
+            if tarjar(doc, caixa):
                 doc.aplicacao = dict(doc.aplicacao or {})
-                doc.aplicacao["impossiveis"] = [*doc.aplicacao.get("impossiveis", []), lp.nome]
+                doc.aplicacao[chave] = [*doc.aplicacao.get(chave, []), lp.nome]
 
 
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,

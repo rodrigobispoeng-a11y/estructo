@@ -36,18 +36,18 @@ PREFIXO_CAMADA = "TPL-"                   # as camadas do template na folha (cor
 
 TIPO_NOTAS = "notas_formas"
 TIPO_SIMBOLOGIA = "simbologia_formas"
-CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos (a de locação tem notas próprias)
+CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos e a de locação (EO.2)
 
 _CACHE: dict = {}
 
 
 def leva_notas(edificio, folha, criterios=None) -> bool:
-    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento (a de locação,
-    do pavimento Fundação, tem notas próprias no arquivo do escritório e fica para depois)."""
-    if folha.conteudo not in CONTEUDOS_COM_NOTAS or not disponivel(criterios):
-        return False
-    pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == folha.pavimento_id), None)
-    return not (pav is not None and pav.tipo == "Fundação")
+    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento e a planta de
+    locação (do pavimento Fundação). EO.2 (07/12/2026, achado C1 da OBRA-3): a folha «000-LOCAÇÃO» do arquivo do
+    escritório («carimbos e notas.dxf», «PLANTA DE LOCAÇÃO DE PILARES E FUNDAÇÃO») tem as mesmas notas, o mesmo
+    memorial dos escoramentos e a mesma simbologia da «000-FÔRMAS», texto a texto; só o título muda. A entrega real
+    da OBRA-3 (folha 002) também repete as notas de fôrmas."""
+    return folha.conteudo in CONTEUDOS_COM_NOTAS and disponivel(criterios)
 
 
 def arquivo_particular(nome: str, variavel: str) -> Path | None:

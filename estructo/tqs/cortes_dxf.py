@@ -1,0 +1,79 @@
+"""Cortes do edifício lidos das plantas de fôrmas do TQS (EO.2, 07/12/2026; revisão: «ponha as linhas de corte nas
+posições da entrega, lidas do original»). Sem Qt; ezdxf (MIT). Só lê.
+
+A prancha de fôrmas do TQS em DXF (na pasta da planta, ex. `008-...-FOR-TER-R00.DXF`) marca cada corte com dois
+blocos `_CORTEA` (a seta) nas pontas da linha e a letra ao lado (camada 226 na OBRA-3). A planta está nas coordenadas
+do modelo em cm (conferido na OBRA-3: o nome de cada pilar fica a menos de 50 cm do centro dele). A seta do bloco sem
+rotação aponta para +y (o lado que o corte vê, como a marca «▲A» da folha 009 da entrega); com a rotação ρ do INSERT,
+v = (−sen ρ, cos ρ). O `CortePlanta` guarda a vista à esquerda de a → b, então d = (v_y, −v_x) e `a` é a ponta de
+menor projeção em d. Profundidade 0 = até a borda do edifício (`cortes_edificio.geometria`).
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+BLOCO = "_CORTEA"
+CM = 0.01
+RAIO_LETRA = 1.5          # m: a letra do corte fica junto da seta
+
+
+def cortes_do_dxf(caminho) -> list:
+    """Os cortes (`CortePlanta`, tipo «edificio») marcados na prancha DXF; [] se não há marcas ou o arquivo não lê."""
+    import ezdxf
+    from estructo.modelo import CortePlanta
+    try:
+        doc = ezdxf.readfile(str(caminho))
+    except (OSError, ezdxf.DXFError):
+        return []
+    msp = doc.modelspace()
+    setas = [e for e in msp.query("INSERT") if e.dxf.name.upper().startswith(BLOCO)]
+    if not setas:
+        return []
+    letras = []
+    for t in msp.query("TEXT MTEXT"):
+        txt = (t.dxf.text if t.dxftype() == "TEXT" else t.text).strip()
+        if len(txt) == 1 and txt.isalpha():
+            letras.append((txt.upper(), t.dxf.insert[0] * CM, t.dxf.insert[1] * CM))
+    por_letra: dict[str, list] = {}
+    for s in setas:
+        x, y = s.dxf.insert[0] * CM, s.dxf.insert[1] * CM
+        perto = [(math.hypot(lx - x, ly - y), le) for le, lx, ly in letras]
+        perto = [p for p in perto if p[0] <= RAIO_LETRA]
+        if not perto:
+            continue
+        letra = min(perto)[1]
+        rho = math.radians(float(s.dxf.get("rotation", 0.0) or 0.0))
+        por_letra.setdefault(letra, []).append(((x, y), (-math.sin(rho), math.cos(rho))))
+    cortes = []
+    for letra in sorted(por_letra):
+        pontas = por_letra[letra]
+        if len(pontas) != 2:
+            continue
+        v = pontas[0][1]
+        d = (v[1], -v[0])
+        (p, _), (q, _) = sorted(pontas, key=lambda s: s[0][0] * d[0] + s[0][1] * d[1])
+        if math.dist(p, q) < 0.5:
+            continue
+        cortes.append(CortePlanta(letra, (round(p[0], 4), round(p[1], 4)), (round(q[0], 4), round(q[1], 4)),
+                                  "edificio", 0.0))
+    return cortes
+
+
+def importar_cortes(edificio, pastas: dict) -> list[str]:
+    """Na importação pela pasta do TQS: sem corte do edifício, os das pranchas de fôrmas (a primeira planta que os
+    tiver, de baixo para cima). Devolve os avisos."""
+    if any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
+        return []
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        pasta = pastas.get(pav.id)
+        if pasta is None or not Path(pasta).is_dir():
+            continue
+        for arq in sorted(Path(pasta).glob("*")):
+            if arq.suffix.upper() != ".DXF" or "FOR" not in arq.stem.upper():
+                continue
+            cortes = cortes_do_dxf(arq)
+            if cortes:
+                edificio.cortes = list(edificio.cortes) + cortes
+                return [f"cortes do edifício {', '.join(c.titulo for c in cortes)} lidos de {arq.name}"]
+    return []

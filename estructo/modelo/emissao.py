@@ -104,6 +104,9 @@ class Folha:
     # 27/11/2026 (pedido do Eng. Rodrigo, 12h59 Cuiabá): (largura, altura) em mm da área reservada do corte
     # esquemático nesta folha, ajustada ao corte (até uma folha A4); () = a dos critérios de pranchas
     area_corte: tuple = ()
+    # EO.2 (07/12/2026, OBRA-3): a planta de fôrmas que só cabe na escala da vista usando o pé da folha ocupa a faixa
+    # reservada aos detalhes típicos (como na entrega real: planta na altura toda, detalhes típicos ao lado dela)
+    planta_no_pe: bool = False
 
     @property
     def liberada(self) -> bool:

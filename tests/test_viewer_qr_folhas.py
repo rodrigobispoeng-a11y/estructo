@@ -87,7 +87,7 @@ def test_gerar_viewer_leva_a_folha_com_o_qr_para_dentro_do_viewer(qtbot, tmp_pat
     emt.emitir(projeto, ed, [folha.id], tmp_path, "08/12/2026", ["pdf"], sem_revisao=True)
     jp = JanelaPrincipal()
     qtbot.addWidget(jp)
-    jp.projeto = projeto
+    jp.definir_projeto(projeto)
     monkeypatch.setenv(pub.VARIAVEL_TOKEN, "senha")
     publicados = []
 

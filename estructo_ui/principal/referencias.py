@@ -610,8 +610,8 @@ class ReferenciasExternasMixin:
         nota = plf.nota_do_corte(self.projeto.criterios_pranchas) if pavimento_id else ()
         return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
                                       texto_mm=texto, fator_largura=fator, nota=nota,
-                                      nomes_no_andar=bool(getattr(self.projeto.criterios_pranchas,
-                                                                  "nomes_no_andar_corte", True))), 1000.0)
+                                      nomes_no_andar=bool(pavimento_id) and bool(getattr(
+                                          self.projeto.criterios_pranchas, "nomes_no_andar_corte", True))), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

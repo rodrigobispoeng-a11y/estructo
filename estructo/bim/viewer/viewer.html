@@ -76,6 +76,12 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 #folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
 #folha iframe,#folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
 #vazio{color:#fff;font-size:16px}
+#entrar{background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(18,46,78,.25);padding:26px 28px;width:min(340px,90%)}
+#entrar h3{margin:0 0 4px;font-size:18px}#entrar p{margin:0 0 16px;color:var(--sub);font-size:13.5px}
+#entrar label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+#entrar input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;font:inherit}
+#entrar input:focus{outline:2px solid var(--petroleo);border-color:var(--petroleo)}
+#entrar .botao{width:100%;margin-top:16px}#entrar .erro{color:#B3261E;font-size:13px;min-height:18px;margin-top:8px}
 /* projeto */
 #projeto{overflow:auto;background:#F4F5F8}
 #projeto .grade{max-width:1100px;margin:0 auto;padding:26px 20px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px;align-items:stretch}
@@ -179,14 +185,31 @@ $("#tit").textContent=D.titulo;$("#obra").textContent=SUB;
 const AP=D.aparencia,CAM=D.camera,rad=Math.PI/180;
 // ---------------------------------------------------------------- abas
 function aba(q){[["#b3d","#v3d"],["#bpr","#vpr"],["#bpj","#projeto"]].forEach(([b,s])=>{$(b).classList.toggle("on",b===q);$(s).classList.toggle("on",b===q);});if(q==="#b3d")desenhar();}
-$("#b3d").onclick=()=>aba("#b3d");$("#bpr").onclick=()=>aba("#bpr");$("#bpj").onclick=()=>aba("#bpj");
-if(location.hash==="#pranchas")setTimeout(()=>aba("#bpr"));if(location.hash==="#projeto")setTimeout(()=>aba("#bpj"));
+$("#b3d").onclick=()=>aba("#b3d");$("#bpr").onclick=()=>{aba("#bpr");abrirAbaPranchas();};$("#bpj").onclick=()=>aba("#bpj");
+if(location.hash==="#pranchas")setTimeout(()=>{aba("#bpr");abrirAbaPranchas();});if(location.hash==="#projeto")setTimeout(()=>aba("#bpj"));
 // ---------------------------------------------------------------- pranchas
-D.pranchas.forEach((p,k)=>{const d=document.createElement("div");d.innerHTML=`<svg class="ic"><use href="#i-folha"/></svg>${esc(p.titulo)}`;d.onclick=()=>abrirPrancha(k);$("#lista").appendChild(d);});
+// G14V.12 (08/12/2026): com D.pranchas_site, as folhas ficam no site e só saem depois do login (o 3D é aberto)
+const BASE=location.pathname.replace(/\/+$/,"");
+function listar(){$("#lista").innerHTML="";D.pranchas.forEach((p,k)=>{const d=document.createElement("div");d.innerHTML=`<svg class="ic"><use href="#i-folha"/></svg>${esc(p.titulo)}`;d.onclick=()=>abrirPrancha(k);$("#lista").appendChild(d);});}
+function mostrarPdf(blob){const f=$("#folha");f.innerHTML="";const e=document.createElement("iframe");e.src=URL.createObjectURL(blob);f.appendChild(e);}
+function aviso(t){$("#folha").innerHTML=`<span id="vazio">${esc(t)}</span>`;}
+function pedirLogin(){$("#lista").innerHTML="";
+ $("#folha").innerHTML=`<form id="entrar"><h3>Pranchas do projeto</h3><p>Entre com o login e a senha que o escritório enviou.</p><label for="lg">Login</label><input id="lg" autocomplete="username" autocapitalize="none" required><label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required><button class="botao prim" type="submit">Entrar</button><div class="erro" id="er"></div></form>`;
+ $("#entrar").onsubmit=ev=>{ev.preventDefault();$("#er").textContent="";
+  fetch(BASE+"/entrar",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({login:$("#lg").value,senha:$("#sn").value})})
+  .then(r=>r.json().then(j=>[r.status,j])).then(([st,j])=>{if(st===200){D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}
+   else $("#er").textContent=j.erro||"Não foi possível entrar.";}).catch(()=>{$("#er").textContent="Sem conexão com o site.";});};
+ setTimeout(()=>$("#lg").focus());}
 function abrirPrancha(k){const p=D.pranchas[k];[...$("#lista").children].forEach((e,i)=>e.classList.toggle("on",i===k));
+ if(D.pranchas_site){fetch(BASE+"/pranchas/"+encodeURIComponent(p.nome),{credentials:"same-origin"}).then(r=>{if(r.status===401){pedirLogin();return null;}if(!r.ok){aviso("Prancha não encontrada.");return null;}return r.blob();}).then(b=>{if(b)mostrarPdf(b);}).catch(()=>aviso("Sem conexão com o site."));return;}
  const f=$("#folha");f.innerHTML="";const e=document.createElement(p.pdf?"iframe":"img");
  if(p.pdf){fetch(p.uri).then(r=>r.blob()).then(b=>{e.src=URL.createObjectURL(b);});}else e.src=p.uri;f.appendChild(e);}
-if(D.pranchas.length)abrirPrancha(0);
+let pranchasAbertas=false;
+function abrirAbaPranchas(){if(!D.pranchas_site||pranchasAbertas)return;pranchasAbertas=true;
+ if(location.protocol==="file:"){aviso("As pranchas ficam no site: abra este modelo pelo link ou pelo QR code das pranchas.");return;}
+ fetch(BASE+"/pranchas",{credentials:"same-origin"}).then(r=>r.status===401?(pedirLogin(),null):r.json()).then(j=>{if(!j)return;D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}).catch(()=>aviso("Sem conexão com o site."));}
+listar();
+if(!D.pranchas_site&&D.pranchas.length)abrirPrancha(0);
 // ---------------------------------------------------------------- projeto e IFC
 function baixarIFC(){const b=Uint8Array.from(atob(D.ifc.gz),c=>c.charCodeAt(0));
  const salvar=blob=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=D.ifc.nome;document.body.appendChild(a);a.click();a.remove();};
@@ -196,7 +219,7 @@ if(D.ifc){$("#baixar").style.display="flex";$("#baixar").onclick=baixarIFC;}
 (function(){const g=$("#grade");g.innerHTML=`<h1>${esc(D.titulo)}<small>${esc(SUB)}</small></h1>`;
  (D.projeto||[]).forEach(([t,linhas])=>{if(!linhas.length)return;const c=document.createElement("div");c.className="cartao";
   c.innerHTML=`<h3>${esc(t)}</h3><dl>${linhas.map(([r,v])=>`<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;g.appendChild(c);});
- const c=document.createElement("div");c.className="cartao";c.innerHTML=`<h3>Neste arquivo</h3><ul><li>Modelo 3D da estrutura, com os dados de cada elemento.</li>${D.barras?"<li>Armaduras dos detalhes emitidos.</li>":""}${D.cabos?"<li>Cabos das lajes protendidas, com as ancoragens.</li>":""}<li>${D.pranchas.length} prancha(s) do projeto.</li>${D.ifc?`<li>Modelo IFC (${num(D.ifc.tamanho/1048576,1)} MB) para abrir em programas BIM.</li>`:""}</ul>${D.ifc?'<div class="botoes"><button class="botao prim" id="baixar2">Baixar IFC</button></div>':""}<p style="color:var(--sub);font-size:13px;margin:12px 0 0">Abre em qualquer navegador, sem instalar nada e sem internet.</p>`;
+ const c=document.createElement("div");c.className="cartao";c.innerHTML=`<h3>Neste arquivo</h3><ul><li>Modelo 3D da estrutura, com os dados de cada elemento.</li>${D.barras?"<li>Armaduras dos detalhes emitidos.</li>":""}${D.cabos?"<li>Cabos das lajes protendidas, com as ancoragens.</li>":""}<li>${D.pranchas_site?"Pranchas do projeto no site, com login e senha":D.pranchas.length+" prancha(s) do projeto"}.</li>${D.ifc?`<li>Modelo IFC (${num(D.ifc.tamanho/1048576,1)} MB) para abrir em programas BIM.</li>`:""}</ul>${D.ifc?'<div class="botoes"><button class="botao prim" id="baixar2">Baixar IFC</button></div>':""}<p style="color:var(--sub);font-size:13px;margin:12px 0 0">Abre em qualquer navegador, sem instalar nada e sem internet.</p>`;
  g.appendChild(c);if(D.ifc)$("#baixar2").onclick=baixarIFC;})();
 // ---------------------------------------------------------------- WebGL
 const b64=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer);};

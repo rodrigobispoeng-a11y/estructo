@@ -315,13 +315,15 @@ def cortantes(proc, painel, direcao: str) -> dict:
 
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
                 bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
-                trechos: dict | None = None) -> DimensionamentoTrelicada:
+                trechos: dict | None = None, negativos_de_borda: bool = True,
+                apoio: float = 0.0) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
     linha da grelha mais próxima, pelo agrupamento %M1/%M2 do TQS (as do pico com Mmáx, as demais com M̄). `trechos`
     (S.5, `trechos_das_vigotas`): coordenada → trechos da vigota cortada por abertura; cada trecho é uma vigota, com o
-    esforço da mesma linha da grelha."""
+    esforço da mesma linha da grelha. `negativos_de_borda=False` (TR.2, D-1392): a treliçada recortada faz os negativos
+    por trecho de apoio (`lajes.recorte`)."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -360,8 +362,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
             res.avisos += [f"vigota em {c:.2f} m: {a}" for a in vig.avisos]
     if not res.vigotas:
         raise ErroTrelicada(f"{painel.nome}: nenhuma vigota na grelha")
-    res.tipos = tipos(painel, direcao, res.vigotas, tr)
-    if par.negativo_de_borda:
+    res.tipos = tipos(painel, direcao, res.vigotas, tr, apoio)
+    if par.negativo_de_borda and negativos_de_borda:
         for lado in painel.lados_da_direcao(direcao):
             if painel.apoios[lado].vizinha_id:
                 continue
@@ -442,21 +444,37 @@ def _letra(i: int) -> str:
     return s
 
 
-def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
+def _cm_acima_do_meio(m: float) -> int:
+    """cm inteiros, meio centímetro para cima (D-1393: OBRA-3 L305, vão livre 425,5 cm → 426 como no TQS; o round do
+    Python ia ao par e o float 4,255 m ficava em 425,4999)."""
+    return int(math.floor(m * 100 + 0.5 + 1e-6))
+
+
+def apoio_na_viga(b: float, apoio: float = 0.0) -> int:
+    """cm de apoio da vigota numa viga de largura `b` (m). D-1393 (08/12/2026): o TQS apoia a vigota um comprimento
+    fixo em cada viga (critério `lajes_trelicada_apoio_vigota`, padrão 10 cm: OBRA-3 Cobertura, tabela de vigotas da
+    entrega com LapE = LapD = 10 em vigas de 14 e de 19 cm, e TREFER.LST = vão livre + 20 em todas as lajes), nunca
+    além da face de fora da viga. `apoio` = 0: metade da largura (a regra antiga, D-447 item 2)."""
+    if apoio <= 0:
+        return int(round(b / 2 * 100))
+    return min(int(round(apoio * 100)), int(round(b * 100)))
+
+
+def tipos(painel, direcao: str, vigotas: list, tr: Trelica, apoio: float = 0.0) -> list:
     """Tipos de vigota: mesma armação e mesmos apoio + vão livre + apoio (a vigota cortada por abertura, S.5, é tipo
     próprio). Coordenadas e inícios na ordem da coordenada e depois do início."""
     la, lb = painel.lados_da_direcao(direcao)
     f0, f1 = painel.faces(direcao)
-    lap_e = int(round(painel.apoios[la].b / 2 * 100))
-    lap_d = int(round(painel.apoios[lb].b / 2 * 100))
-    liv = int(round((f1 - f0) * 100))
+    lap_e = apoio_na_viga(painel.apoios[la].b, apoio)
+    lap_d = apoio_na_viga(painel.apoios[lb].b, apoio)
+    liv = _cm_acima_do_meio(f1 - f0)
     grupos: dict = {}
     for v in vigotas:
         if v.trecho is None:
             chave, inicio = (lap_e, liv, lap_d), f0
         else:
             u0, u1, e, d = v.trecho
-            chave, inicio = (e, int(round((u1 - u0) * 100)), d), u0
+            chave, inicio = (e, _cm_acima_do_meio(u1 - u0), d), u0
         grupos.setdefault((v.adicional, chave), []).append((v.coord, inicio))
     num = numero_da_laje(painel.nome)
     # o tipo A é o mais numeroso (como no TQS: VT1A é a vigota corrente), depois pela armação e pelo comprimento
@@ -469,7 +487,8 @@ def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
     return saida
 
 
-def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras) -> tuple[dict, list]:
+def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras,
+                        apoio: float = 0.0) -> tuple[dict, list]:
     """S.5 (22/11/2026): trechos das vigotas cortadas por abertura (shaft). Para cada coordenada transversal c, as
     aberturas cuja largura transversal contém c cortam a vigota ao longo dela; cada pedaço entre a face da viga e a
     abertura (ou entre duas aberturas) é uma vigota. Na ponta junto da abertura a vigota apoia na nervura transversal
@@ -479,7 +498,7 @@ def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras) -> tu
     coordenadas cortadas entram."""
     f0, f1 = painel.faces(direcao)
     la, lb = painel.lados_da_direcao(direcao)
-    lap_viga = (int(round(painel.apoios[la].b / 2 * 100)), int(round(painel.apoios[lb].b / 2 * 100)))
+    lap_viga = (apoio_na_viga(painel.apoios[la].b, apoio), apoio_na_viga(painel.apoios[lb].b, apoio))
     k_ao, k_tr = (0, 1) if direcao == "x" else (1, 0)          # coordenada ao longo e transversal
     tol = 1e-6
 

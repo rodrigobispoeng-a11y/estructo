@@ -27,6 +27,10 @@ from estructo.vigas import processamento as vp
 import test_flechas_grelha_nl as nl
 from test_fatia_laje import caso
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
+
 XI_1_MES = 0.68 * 0.996 ** 1 * 1 ** 0.32           # Tabela 17.1, à mão
 
 

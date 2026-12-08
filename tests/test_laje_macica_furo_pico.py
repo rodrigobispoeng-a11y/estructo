@@ -38,6 +38,10 @@ from estructo.lajes import faixas as fx
 from estructo.lajes import furos as fu
 from estructo.lajes import painel as pn
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
+
 FURO = (1.70, 2.20, 2.30, 2.80)
 
 

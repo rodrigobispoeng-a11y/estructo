@@ -38,6 +38,10 @@ import pytest
 
 from estructo.lajes import colapso as cl
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
+
 BITOLAS = (8.0, 10.0, 12.5, 16.0, 20.0)
 
 

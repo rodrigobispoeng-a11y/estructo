@@ -173,6 +173,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.desenho.tarja_igualado import tarjar
+    from estructo.aplicacoes import tipico_furo_vigas as tfv
     recusadas: list = []
     plantas, avisos = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico, recusadas)
     docs = []
@@ -193,9 +194,16 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
                 doc = imp.de_viga(viga, f"detalhe não gerado: {erro}", pav.id, edificio=edificio)
             doc.pavimento_id = pav.id
             proprios[id(vp)] = doc
+        # DT.5c (cartão do Eng. Rodrigo de 08/12/2026): o típico de furo preenchido, um por grupo de furos iguais,
+        # para a área de detalhes típicos da folha de vigas do pavimento
+        com_furos = [(vp.dimensionamento, vp.armacao) for _v, vp, _d in feitas
+                     if getattr(getattr(vp, "armacao", None), "furos", None)
+                     and getattr(vp, "dimensionamento", None) is not None]
+        tipicos, av_tipicos = tfv.documentos(pav.id, com_furos) if com_furos else ([], [])
+        avisos += [f"{pav.nome} {a}" for a in av_tipicos]
         if not any(viga is not None and viga.igualado for viga, _vp, _d in feitas):
             docs += sorted([proprios[id(vp)] for _v, vp, _d in feitas] + impossiveis.get(pav.id, []),
-                           key=lambda d: chave_natural(d.nome))
+                           key=lambda d: chave_natural(d.nome)) + tipicos
             continue
         apoios = _nomes_de_apoio(edificio)
         por_id = {viga.id: (vp, proprios[id(vp)]) for viga, vp, _d in feitas if viga is not None}
@@ -224,5 +232,5 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             for vp, _d in membros[1:]:
                 tarjar(proprios[id(vp)], nome)
                 feitos.append(proprios[id(vp)])
-        docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome))
+        docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome)) + tipicos
     return docs, avisos

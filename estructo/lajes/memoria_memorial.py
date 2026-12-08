@@ -81,7 +81,7 @@ def _trelicada(lp, itens) -> list[me.Secao]:
         pior = max(vs, key=lambda v: v.as_necessaria)
         vmax = max(vs, key=lambda v: v.v / max(v.vrd1, 1e-9))
         n, phi = tipo.adicional
-        ef = pior.as_trelica + pior.as_adicional
+        ef = pior.as_resistente
         ok_a = ef >= pior.as_necessaria - 1e-9
         ok_v = vmax.v <= vmax.vrd1 + 1e-9
         adic = f" + {n} Ø{_phi(phi)} = {_br(pior.as_adicional, 3)} cm²" if n else ""
@@ -91,7 +91,7 @@ def _trelicada(lp, itens) -> list[me.Secao]:
                 _situacao(ok_a), combinacao=pior.combinacao, expressao="As,treliça + As,adicional ≥ máx(As,calc; As,mín)",
                 calculo=(f"Md = {_tf(pior.md)} tf·m por vigota (seção T, bf = {_br(s.bf * 100, 1)} cm); As,calc = "
                          f"{_br(pior.as_calc, 3)} cm²; As,mín = {_br(pior.as_min, 3)} cm²; treliça "
-                         f"{_br(pior.as_trelica, 3)} cm²{adic}: {_br(ef, 3)} cm² {'≥' if ok_a else '<'} "
+                         f"{_br(pior.as_trelica, 3)} cm² de CA-60 = {_br(pior.as_trelica_ca50, 3)} cm² de CA-50{adic}: {_br(ef, 3)} cm² {'≥' if ok_a else '<'} "
                          f"{_br(pior.as_necessaria, 3)} cm²")),
             me.Verificacao(
                 "Cortante na vigota (sem estribos)", vmax.v / KN_POR_TF, vmax.vrd1 / KN_POR_TF, "tf",

@@ -152,13 +152,13 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
             vs = [v for v in tr.vigotas if v.coord in t.coords]
             if not vs:
                 continue
-            pior = max(vs, key=lambda v: v.as_necessaria / max(v.as_trelica + v.as_adicional, 1e-12))
+            pior = max(vs, key=lambda v: v.as_necessaria / max(v.as_resistente, 1e-12))
             vmax = max(vs, key=lambda v: abs(v.v))
             n, phi = t.adicional
             texto = f"{t.trelica}" + (f" + {n} ø{_mm(phi)}" if n else "")
             arm.append(ArmaduraLajeRel(f"Vigota {t.nome} ({t.quantidade})", "inferior", tr.direcao, float(pior.md),
                                        float(pior.as_calc), float(pior.as_min),
-                                       float(pior.as_trelica + pior.as_adicional), texto, all(v.ok for v in vs),
+                                       float(pior.as_resistente), texto, all(v.ok for v in vs),
                                        por_metro=False, vsd=float(vmax.v), vrd1=float(vmax.vrd1)))
     if nv is not None:
         geo["h"] = max((float(s.h) for s in nv.secoes.values()), default=geo.get("h"))

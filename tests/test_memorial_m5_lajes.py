@@ -100,7 +100,7 @@ def test_trelicada_vigotas_e_capa():
     vs = [v for v in l1.trelicada.vigotas if v.coord in t.coords]
     pior = max(vs, key=lambda v: v.as_necessaria)
     n, phi = t.adicional
-    assert arm.resistente == pytest.approx(pior.as_trelica + n * math.pi * (phi / 10) ** 2 / 4)
+    assert arm.resistente == pytest.approx(pior.as_trelica * 600 / 500 + n * math.pi * (phi / 10) ** 2 / 4)  # banzo CA-60
     assert arm.solicitante == pytest.approx(max(pior.as_calc, pior.as_min))
     assert cort.unidade == "tf" and cort.resistente == pytest.approx(max(vs, key=lambda v: v.v / v.vrd1).vrd1 / KN_TF)
     assert sum(1 for s in m.secoes if s.titulo.startswith("Negativ")) == len(l1.dimensionamento.camadas)

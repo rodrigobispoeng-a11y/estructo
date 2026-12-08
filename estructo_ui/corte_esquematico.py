@@ -43,6 +43,8 @@ BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
 # EO.1 folha 002 (08/12/2026, corte da entrega do TQS no DXF da 002): os andares em 1:200 (25 unidades por metro) e a
 # faixa da fundação de 1 m com 51,5 unidades, ~2 m dos de cima; na folha, a base tem no mínimo essa altura
 BASE_MINIMA_FOLHA_M = 2.0
+# e a base (a faixa da fundação) um vão lateral mais larga de cada lado, com uma sapata a mais em cada ponta (6 na 002)
+AVANCO_BASE_FOLHA = 450.0     # cm de desenho: o vão lateral (900 − 450)
 ALTURA_TEXTO = 0.40           # m, altura das maiúsculas no desenho (proporção do corte do TQS: ~1/7 do pé-direito)
 # 27/11/2026 00h08: a casa de máquinas também fica estreita (vão central), como o barrilete e o reservatório
 TIPOS_REDUZIDOS_CORTE = (*TIPOS_REDUZIDOS, "Casa de Máquinas")
@@ -154,7 +156,8 @@ def comprimir_x(u: float, fator: float) -> float:
 
 
 def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None,
-              fator_largura: float = 1.0, nomes_no_andar: bool = False, base_minima_m: float = 0.0) -> Geometria:
+              fator_largura: float = 1.0, nomes_no_andar: bool = False, base_minima_m: float = 0.0,
+              avanco_base: float = 0.0) -> Geometria:
     """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura.
 
     O desenho se ajusta sozinho à área e sem distorção (pedido de 08/11/2026): um metro na vertical
@@ -163,7 +166,9 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     com_nomes = largura >= LARGURA_COM_NOMES and not nomes_no_andar
     x_min = X_MIN_COM_NOMES if com_nomes else X_MIN_SEM_NOMES
     fator = min(max(float(fator_largura), FATOR_LARGURA_MINIMO), 1.0)
-    x_max = comprimir_x(X_MAX, fator)
+    E = max(float(avanco_base), 0.0)
+    x_min -= E                                       # o avanço da base abre espaço dos dois lados do prédio
+    x_max = comprimir_x(X_MAX, fator) + E
     escala_x_max = (largura - 2 * MARGEM) / (x_max - x_min)        # px por cm de desenho
     topo_px = MARGEM + ALTURA_TITULO + 16           # espaço para o nome da cobertura
     faixa_fundacao = max(altura * 0.06, 16.0)       # abaixo da base: blocos e estacas ou sapatas
@@ -216,8 +221,12 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     fundo_px -= deslocamento
     y_fundo = fundo_px + faixa_fundacao
 
-    def x(u: float) -> float:
+    def x_lin(u: float) -> float:
         return x0 + (comprimir_x(u, fator) - x_min) * escala_x
+
+    def x(u: float) -> float:
+        # fora do prédio (nomes, terreno, níveis) o desenho se afasta `E` para caber o avanço da base
+        return x_lin(u - E if u < B_ESQ else u + E if u > B_DIR else u)
 
     def y(cota: float) -> float:
         if cota >= c_base:
@@ -258,19 +267,23 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         alt_px = y_piso - y_teto
         largura_de = forma if forma != "cobertura" else (andares[-1].forma if andares else "normal")
         esq, dir_ = LIMITES[largura_de]           # o nível mais alto com a largura da faixa de baixo
-        contorno = QRectF(x(esq), y_teto, x(dir_) - x(esq), alt_px)
+        xe, xd = x(esq), x(dir_)
+        if forma == "fundacao" and E:
+            xe, xd = x_lin(esq - E), x_lin(dir_ + E)
+        contorno = QRectF(xe, y_teto, xd - xe, alt_px)
         espessura = (min(max(laje_px, 1.5), alt_px * 0.3) if forma != "fundacao" else alt_px * 0.4) if alt_px > 0 else 0.0
         laje = QRectF(contorno.left(), y_teto, contorno.width(), espessura) if alt_px > 0 else None
-        pilares = tuple(QRectF(x(c), y_teto + espessura, x(c + PILAR) - x(c), alt_px - espessura)
-                        for c in COLUNAS[forma]) if alt_px > 0 else ()
+        colunas = COLUNAS.get(forma, ())
+        if forma == "fundacao" and E:
+            colunas = (B_ESQ - E, *colunas, B_DIR + E - PILAR)
+        pilares = tuple(QRectF(x_lin(c), y_teto + espessura, x_lin(c + PILAR) - x_lin(c), alt_px - espessura)
+                        for c in colunas) if alt_px > 0 else ()
         andares.append(Andar(inst.nome, k, inst.pavimento_id, inst.cota, pe, contorno,
                              k in faixas_destacadas, forma, laje, pilares, planta, siglas[k]))
 
     # base mais larga: a faixa entre a fundação e o de cima ou, sem fundação, uma base de 1 m sob o mais baixo
-    if fundacao_sintetica:
-        base = QRectF(x(B_ESQ), y(c_base), x(B_DIR) - x(B_ESQ), y(baixo) - y(c_base))
-    else:
-        base = QRectF(x(B_ESQ), y(c_base), x(B_DIR) - x(B_ESQ), y(baixo) - y(c_base))
+    b_esq, b_dir = x_lin(B_ESQ - E), x_lin(B_DIR + E)
+    base = QRectF(b_esq, y(c_base), b_dir - b_esq, y(baixo) - y(c_base))
     # terreno à esquerda, no nível do térreo; sem térreo, no nível do subsolo mais alto ou no topo da base. Pedido de
     # 21/11/2026: o subsolo fica abaixo do terreno, então a hachura de solo desce ao lado dos subsolos até a base
     terreos = [a for a in andares if tipos.get(a.pavimento_id) == "Térreo"]
@@ -283,17 +296,18 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         y_terreno = base.top()
     x_terreno = x(X_TERRENO[com_nomes])
     faixa = max(min(0.8 * escala_y, 24.0), 6.0)
-    x_face = x(B_ESQ)                                              # encostado na face dos subsolos e da base
+    x_face = b_esq                                                 # encostado na face dos subsolos e da base
     terreno = QRectF(x_terreno, y_terreno, x_face - x_terreno, max(faixa, base.top() - y_terreno))
     niveis = [Nivel(y(c), c) for c in cotas]
     # o solo vai até o fundo da faixa da fundação; as peças ficam acima dele, envolvidas pelo solo (27/11/2026 00h19)
     folga_solo = max(min(0.25 * (y_fundo - base.bottom()), 0.8 * escala_y), 3.0)
     # uma peça sob cada pilar da base, inclusive os das pontas (27/11/2026 00h25 e 00h44)
-    eixos = tuple(c + PILAR / 2 for c in COLUNAS["fundacao"])
-    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo - folga_solo, eixos)
+    colunas_base = COLUNAS["fundacao"] if not E else (B_ESQ - E, *COLUNAS["fundacao"], B_DIR + E - PILAR)
+    eixos = tuple(c + PILAR / 2 for c in colunas_base)
+    pecas = _fundacao(edificio.fundacao, x_lin, escala_x, base.bottom(), y_fundo - folga_solo, eixos)
     # solo contornando a parte enterrada: à esquerda (a faixa de sempre), por baixo da base e das peças e à direita,
     # com a mesma largura da esquerda sem passar da linha de cotas (pedido de 27/11/2026 00h19)
-    x_face_dir = x(B_DIR)
+    x_face_dir = b_dir
     x_solo_dir = min(x_face_dir + (x_face - x_terreno), x(X_COTA - 150))   # livre do pé-direito cotado
     y_solo = max(y_fundo, base.bottom() + faixa)
     solo = (QPointF(x_terreno, y_terreno), QPointF(x_face, y_terreno), QPointF(x_face, base.bottom()),
@@ -896,7 +910,7 @@ def _quadro_de_nota(doc, linhas: tuple[str, ...], h: float) -> None:
 def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
                  pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0,
                  fator_largura: float = 1.0, nota: tuple[str, ...] = (), nomes_no_andar: bool = False,
-                 base_minima_m: float = 0.0):
+                 base_minima_m: float = 0.0, avanco_base: float = 0.0):
     """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
     devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado).
     Com `escala` (1:N), os textos saem com `texto_mm` impressos nessa escala e o título com o dobro: o desenho muda
@@ -908,7 +922,8 @@ def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = 
 
     fonte = QFont(fonte) if fonte is not None else QFont()
     altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
-    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura, nomes_no_andar, base_minima_m)
+    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura, nomes_no_andar, base_minima_m,
+                  avanco_base)
     niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
     if base_minima_m > 0 and len(niveis) >= 3 and niveis[-1].cota > niveis[1].cota:
         # a escala pelos andares acima da base (a base mais alta que o real, como no TQS): 1:N exato neles

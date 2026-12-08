@@ -80,3 +80,20 @@ def test_base_da_fundacao_com_dois_metros_na_folha_e_andares_em_escala():
             assert base == pytest.approx(nv[1].cota - nv[0].cota, rel=0.05) or base > nv[1].cota - nv[0].cota
         else:
             assert base == pytest.approx(esperado, rel=0.02)
+
+
+def test_base_da_folha_um_vao_mais_larga_com_seis_sapatas():
+    """Corte da 002 da entrega: a faixa da fundação passa um vão lateral de cada lado do prédio e tem uma sapata em cada
+    pilar dela (6). Oráculo: base de B_ESQ − 450 a B_DIR + 450 (cm de desenho), 4 + 2 peças."""
+    pytest.importorskip("PySide6")
+    from estructo_ui.corte_esquematico import AVANCO_BASE_FOLHA, geometria
+    from tests.test_escala_texto_planta_corte_27_11 import _edificio
+    ed, _pav, _h = _edificio()
+    ed.fundacao = "Sapatas"
+    antes = geometria(ed, 600.0, 400.0, None)
+    agora = geometria(ed, 600.0, 400.0, None, avanco_base=AVANCO_BASE_FOLHA)
+    assert len(antes.pecas) == 4 and len(agora.pecas) == 6
+    larg = lambda g: g.base.width()  # noqa: E731
+    normal = [a for a in agora.andares if a.forma == "normal"][0].retangulo.width()
+    assert larg(agora) / normal == pytest.approx((1800.0 + 900.0) / 1800.0, rel=1e-6)
+    assert larg(antes) == pytest.approx([a for a in antes.andares if a.forma == "normal"][0].retangulo.width())

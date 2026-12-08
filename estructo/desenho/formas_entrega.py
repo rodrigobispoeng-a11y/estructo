@@ -421,11 +421,11 @@ def so_o_encarte(edificio, pavimento, tracos) -> list:
 # `referencia_externa.terreno_do_documento`); sem terreno, não há locação geral.
 ESCALA_LOCACAO_GERAL = 200
 # 08/12/2026 (Eng. Rodrigo, 002): a bolha e a letra dos eixos da locação geral com o mesmo tamanho impresso da planta
-# em 1:50 (`EstiloPlanta`: raio 8 mm, letra 3,2 mm; na entrega, 8 mm e 4 mm nas duas), com o fundo cinza da bolha
+# em 1:50 (`EstiloPlanta`: raio 8 mm, letra 3,2 mm; na entrega, 8 mm e 4 mm nas duas), com o fundo cinza-claro da bolha
 _ESTILO = EstiloPlanta()
 RAIO_BOLHA_GERAL_MM = _ESTILO.eixo_raio_bolha_mm
 ALTURA_EIXO_GERAL_MM = _ESTILO.eixo_texto_mm
-COR_BOLHA_GERAL = 251                 # o cinza-escuro da bolha da planta (nível 251 do esquema)
+COR_BOLHA_GERAL = 254                 # o cinza-claro da bolha da entrega (ACI 254)
 ALTURA_LIMITE_MM = 2.0
 AFASTAMENTO_COTA_GERAL_MM = 6.0
 AFASTAMENTO_EIXO_LOTE_M = 0.5

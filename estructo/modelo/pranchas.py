@@ -155,7 +155,8 @@ class CriteriosPranchas:
     linha_regiao_chamada: str = "Tracejada"
     # 04/12/2026 18h22 Cuiabá: o corte na folha a ~60 % do que saía (1:150 → 1:250); os textos ficam com
     # `texto_minimo_corte` impressos em qualquer escala (18h56: escala livre pelo botão direito, texto fixo)
-    escala_corte: int = 250               # 1:N inicial; não cabendo, a seguinte da lista que couber
+    # 08/12/2026 (cartão, Eng. Rodrigo): 1:200, do tamanho do corte da entrega da OBRA-3 (EO.1 folha 002)
+    escala_corte: int = 200               # 1:N inicial; não cabendo, a seguinte da lista que couber
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
     # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela

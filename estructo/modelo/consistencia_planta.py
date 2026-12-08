@@ -220,6 +220,10 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
     from estructo.modelo.elementos import lances_no_nivel
     saida = {}
     for p in edificio.pilares:
+        if getattr(p, "apoio_na_planta", False):
+            if p.nasce_pavimento_id == pav.id and p.lance(pav.id) is not None:
+                _guardar(saida, p, p.lance(pav.id))              # IP.1 (D-1370): apoio elástico na planta
+            continue
         chega, sobe = lances_no_nivel(edificio, p, pav.id)
         if chega is not None and sobe is None:
             _guardar(saida, p, p.lance(pav.id), topo=True)       # D-576: o inclinado chega deslocado
@@ -313,6 +317,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
       sobre outro); ou o topo de um muro ou cortina da planta (entre as faces do fuste) contendo o centro. Sem nada
       disso, C-05, também na planta de fundação."""
     from estructo.modelo.elementos import APOIOS_PILAR
+    if getattr(pilar, "apoio_na_planta", False):
+        return True                       # IP.1 (D-1370): o apoio elástico na planta é ele mesmo o apoio
     plantas = _plantas_por_cota(edificio)
     pav = next((p for p in plantas if p.id == pilar.nasce_pavimento_id), None)
     if pav is None:

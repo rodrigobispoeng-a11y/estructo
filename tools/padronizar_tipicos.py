@@ -51,14 +51,20 @@ def camadas_da_legenda(legenda, numeros) -> dict:
 def montar(pasta, legenda, atual: dt.BibliotecaDetalhes) -> tuple[dt.BibliotecaDetalhes, list]:
     nova = dt.BibliotecaDetalhes(categorias=list(atual.categorias))
     linhas = imp.importar_pasta(pasta, nova, ESCALA, UNIDADE, CATEGORIAS, padrao_forma=True)
-    vindos = {(d.nome.lower(), d.categoria) for d in nova.detalhes}
+    # o id vem do detalhe de mesmo nome e categoria da biblioteca atual, pelo nome do arquivo ou pelo nome já organizado
+    # (DT.3: FOR-FURO-VIGA → FOR-JUNTA-01, TELA-PISO-Q92A em Pisos), para os inseridos nos projetos continuarem ligados
     por_chave = {(d.nome.lower(), d.categoria): d for d in atual.detalhes}
+    do_arquivo = {id(d): (d.nome.lower(), d.categoria) for d in nova.detalhes}
     for d in nova.detalhes:
         d.descricao = DESCRICAO
-        antigo = por_chave.get((d.nome.lower(), d.categoria))
-        if antigo is not None:
+    nova.detalhes, nova.categorias = pt.organizar(nova.detalhes, nova.categorias)
+    usados = set()
+    for d in nova.detalhes:
+        antigo = por_chave.get(do_arquivo[id(d)]) or por_chave.get((d.nome.lower(), d.categoria))
+        if antigo is not None and antigo.id not in usados:
             d.id = antigo.id
-    outros = [d for d in atual.detalhes if (d.nome.lower(), d.categoria) not in vindos]
+            usados.add(antigo.id)
+    outros = [d for d in atual.detalhes if d.id not in usados]
     nova.detalhes = outros + nova.detalhes
     for d in nova.detalhes:
         if d.categoria not in nova.categorias:

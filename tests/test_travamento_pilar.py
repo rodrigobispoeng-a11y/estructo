@@ -167,3 +167,26 @@ def test_numeros_e_nome_do_nivel_fora_da_cota():
     assert _nivel(e, 6.10, cob.id) == "Cobertura"
     assert _nivel(e, 6.10, f"{cob.id}#1") == "Cobertura"
     assert _nivel(e, 6.25, "x") == "Cobertura"
+
+
+def test_barra_importada_do_tqs_mantem_o_pe_desenhado():
+    """OBRA-3 P1 (Eng. Rodrigo, 07/12/2026: «por que esse espaço entre o ferro e o nível da cobertura?»): no desenho do
+    TQS o N5 φ10 C=295 do lance de 325 tem o pé 30 cm acima do Superior e chega à Cobertura (295 + 30 = 325). A posição
+    importada guarda esses 30 cm (o pé no desenho, y = 222,5 + 15 com 2 cm por unidade: (237,5 − 222,5) × 2 = 30), e o
+    detalhe a desenha subindo do nível, sem o vão sob o topo."""
+    from estructo.pilares import armacao as ar
+    from estructo.tqs.armadura_pilares import armacao_importada
+    from estructo.aplicacoes.pilar_detalhe import _sobe_alternada
+    lances = [ar.LanceArmacao("Superior", 0.0, 3.45, 0.19, 0.30, 4, 10.0, 5.0, 0.12, arranjo=(2, 2)),
+              ar.LanceArmacao("Cobertura", 3.45, 6.70, 0.19, 0.30, 4, 10.0, 5.0, 0.12, arranjo=(2, 2))]
+    arm = ar.armar_pilar(lances, fck=25.0, cobrimento=0.025, prolongamento_topo=0.3)
+    dados = {"niveis": [[0, 50.0], [1, 222.5], [2, 385.0]], "faixas": [],      # os 2 lances do Estructo
+             "ferros": [{"n": 4, "codigo": 0, "qtd": 4, "mult": 1, "phi": 10.0, "reto": 415, "dobra_ini": 0,
+                         "dobra_fim": 0, "y": 50.0, "poligono": []},
+                        {"n": 5, "codigo": 0, "qtd": 4, "mult": 1, "phi": 10.0, "reto": 295, "dobra_ini": 0,
+                         "dobra_fim": 0, "y": 237.5, "poligono": []}]}
+    _novos, arm2, _av = armacao_importada(lances, arm, dados, ["Fundação", "Superior", "Hall", "Cobertura"])
+    n4 = next(q for q in arm2.posicoes if q.numero == 4)
+    n5 = next(q for q in arm2.posicoes if q.numero == 5)
+    assert _sobe_alternada(n4) == 0
+    assert n5.lances == ["Cobertura"] and _sobe_alternada(n5) == 30

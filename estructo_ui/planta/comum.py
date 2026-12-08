@@ -187,9 +187,10 @@ PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "pr
                     "Cortina": ("contorno", "preenchimento"),   # P.6h1: viga de coroamento sobre as estacas
                     "Sondagem": ("contorno", "preenchimento")}  # P.17f: furo de sondagem
 # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem (faces em dois cinzas e hachura de concreto, mm de papel)
-CINZA_FACE_SAPATA = {"clara": "#C8C8C8", "escura": "#8C8C8C"}   # cinzas neutros: a plotagem
+# (07/12/2026 21h11 Rodrigo: «um pouco mais clara»; eram #C8C8C8 e #8C8C8C)
+CINZA_FACE_SAPATA = {"clara": "#DCDCDC", "escura": "#B4B4B4"}   # cinzas neutros: a plotagem
 #                                                                     troca por branco o que tem saturação
-COR_CONCRETO = "#3C3C3C"
+COR_CONCRETO = "#6E6E6E"   # 07/12/2026 21h11 (Rodrigo: mais clara; era #3C3C3C)
 PASSO_CONCRETO_MM, TRIANGULO_CONCRETO_MM, PONTO_CONCRETO_MM = 3.0, 1.0, 0.12
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)

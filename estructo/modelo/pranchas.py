@@ -75,6 +75,11 @@ class CriteriosPranchas:
     escritorio_contato: str = ""
     desenhista: str = ""                  # sigla da coluna «DES.» das revisões
     observacoes_armacao: str = OBSERVACOES_ARMACAO   # linhas separadas por \n
+    # EO.5b (08/12/2026, entrega real da OBRA-3): as observações só saem nas pranchas de armação que as levam na entrega
+    # (fundações 003, lajes 027); as de pilares (006–008) e de vigas (010–030) não têm o quadro, e a relação do aço
+    # desce até as revisões (sem ele, a OBRA-3 pedia uma 4ª folha de pilares)
+    observacoes_pilares: bool = False
+    observacoes_vigas: bool = False
     camada_faixa: str = "22"              # faixa «PROJETO ESTRUTURAL» (SOLID na camada 22, cor 1, na referência)
     cor_faixa: int = 1
     cor_faixa_pdf: str = "#A9A9A9"        # cinza da faixa no PDF 006
@@ -223,6 +228,15 @@ class CriteriosPranchas:
     # EstiloPerspectiva` em dicionário: Esquemático ou Realista, cores por grupo, sol, sombras, oclusão, textura,
     # resolução); vazio = o Esquemático da prancha 001 do escritório
     estilo_perspectiva: dict = field(default_factory=dict)
+    # EO.3 (Eng. Rodrigo, 07/12/2026, «pacote completo» da planta de fôrmas, padrão de toda obra): o título de três
+    # linhas no canto superior esquerdo da planta, as cotas internas automáticas (G.17) também na planta importada e os
+    # detalhes típicos da biblioteca padrão na folha de fôrmas; a escolha dos típicos fica lembrada por pavimento
+    # (id do pavimento → nomes dos detalhes; sem entrada, os sugeridos pelo que o pavimento tem)
+    titulo_planta_formas: bool = True
+    cotas_internas_formas: bool = True
+    tipicos_formas: bool = True
+    ambientes_formas: bool = True           # EO.3 (D-1322): nome e área dos ambientes da arquitetura ao fundo
+    tipicos_por_pavimento: dict = field(default_factory=dict)
 
 
 def _numero(v) -> bool:
@@ -273,6 +287,10 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
                                            "{planos}, {elemento}, {pavimento}, {revisao}, {disciplina}, {total} e "
                                            "{formato})."))
     erros += _erros_nomenclatura(c)
+    if not (isinstance(c.tipicos_por_pavimento, dict) and all(
+            isinstance(k, str) and isinstance(v, list) and all(isinstance(n, str) for n in v)
+            for k, v in c.tipicos_por_pavimento.items())):
+        erros.append(("tipicos_por_pavimento", "os detalhes típicos por pavimento são listas de nomes."))
     if not isinstance(c.estilo_perspectiva, dict):
         erros.append(("estilo_perspectiva", "o estilo das perspectivas é uma tabela."))
     elif c.estilo_perspectiva:

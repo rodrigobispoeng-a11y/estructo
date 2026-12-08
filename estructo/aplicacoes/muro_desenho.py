@@ -799,6 +799,22 @@ def _ficha_estribo(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: floa
 # ---------------------------------------------------------------- notas e documento
 
 
+def _direita_dos_ferros(f: sd._Folha) -> float:
+    """A maior abscissa dos ferros da folha com as chamadas deles (largura da Romans), como o DXF os desenha."""
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho.fonte_romans import largura_do_texto
+    xs = []
+    for o in f.objetos:
+        if o.ferro is None or o.ferro.so_relacao:
+            continue
+        rep = fdz.representacao(o.ferro, f.escala, FORMATO)
+        xs += [p[0] for pr in list(rep.eixo) + list(rep.faixa) for p in pr.pontos]
+        for t in rep.textos:
+            w = largura_do_texto(t.texto, t.altura_texto) * f.mm
+            xs.append(t.pontos[0][0] + abs(math.cos(t.angulo)) * w / 2 + abs(math.sin(t.angulo)) * t.altura_texto * f.mm)
+    return max(xs, default=-math.inf)
+
+
 def notas(d: am.MuroDados, det: am.DetalheTrecho) -> list[str]:
     """Notas do desenho: materiais, cobrimentos, regras de comprimento e as hipóteses conservadoras do P.6c3."""
     br_ = am._br
@@ -839,7 +855,11 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     f.texto(N_SECAO, "SEÇÃO TRANSVERSAL", ((forma[0] + forma[2]) / 2, titulo_secao_y), altura_mm=sd.TITULO_CORTE_MM)
     f.texto(N_SECAO, "SEÇÃO TRANSVERSAL - ARMAÇÃO", ((armacao[0] + armacao[2]) / 2, titulo_secao_y),
             altura_mm=sd.TITULO_CORTE_MM)
-    direita = bloco[2]
+    # os ferros desenhados só para a relação (o estribo do dente ao lado dele, os corridos) antes da tabela: a tabela, o
+    # resumo e as notas ficam à direita deles e das chamadas deles, pela largura da Romans (P.12d6f, 07/12/2026: no muro
+    # de 3 m a chamada do estribo do dente entrava nas notas)
+    _ferros_da_relacao(f, d, det, (bloco[0], bloco[1]))
+    direita = max(bloco[2], _direita_dos_ferros(f))
 
     # tabela, resumo e notas à direita, com o topo na altura do topo da seção
     xt = direita + vao
@@ -856,7 +876,6 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     for i, linha in enumerate(["NOTAS:"] + [l for n in notas(d, det) for l in quebrar(n)]):
         f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
 
-    _ferros_da_relacao(f, d, det, (bloco[0], bloco[1]))
     # título em cima, à esquerda da seção
     y1 = f.caixa()[3]
     esquerda = bloco[0]

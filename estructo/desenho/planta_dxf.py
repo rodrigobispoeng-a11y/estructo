@@ -173,6 +173,12 @@ def validar(tracos) -> list[str]:
     return erros
 
 
+LINHA_EIXO_PRINCIPAL = "EIXO_PRINCIPAL"
+# 07/12/2026 (Eng. Rodrigo, «no TQS é traço longo e dois traços curtos»): o ESTILO_TQS_0004 da entrega (- .. - ..),
+# medido no PDF da 002: traço 5,08 mm, vão 4,06, traço 1,02, vão 4,06, traço 1,02, vão 5,08 (mm de papel)
+PADRAO_EIXO_PRINCIPAL = (20.32, 5.08, -4.064, 1.016, -4.064, 1.016, -5.08)
+
+
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
            escala: float = 50.0, estilo_cota: EstiloCota | None = None,
            blocos: bool = True) -> tuple[object, RelatorioPlantaDxf]:
@@ -214,6 +220,12 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             c = cd.LayerDwg(cd.nome_padrao(objeto, parte), 7, "CONTINUOUS", 0.18)
         if c.layer not in dxf.layers:
             tipo = c.tipo_linha if c.tipo_linha in dxf.linetypes else "CONTINUOUS"
+            if (objeto, parte) == ("Eixo", "linha") and tipo == "DASHDOT":
+                # 07/12/2026 (Eng. Rodrigo, «como na versão do TQS»): o eixo principal com o traço longo da camada
+                # EIXOS do TQS (ESTILO_TQS_0004: traço longo e dois curtos)
+                tipo = LINHA_EIXO_PRINCIPAL
+                if tipo not in dxf.linetypes:
+                    dxf.linetypes.add(tipo, pattern=list(PADRAO_EIXO_PRINCIPAL), description="____ __ __ ____ __ __")
             camada = dxf.layers.add(c.layer, color=c.cor if 1 <= c.cor <= 255 else 7, linetype=tipo)
             camada.dxf.lineweight = round(cd.lineweight(c.espessura_mm) * 100)
         layers[chave] = c.layer

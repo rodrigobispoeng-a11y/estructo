@@ -584,6 +584,7 @@ def seta_aberta(p, u, mm: float) -> list:
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
 # plantas de lajes: textos de ferro e da faixa mais afastados das linhas (regra geral do Eng. Rodrigo, 22/11/2026
 # 20h57 Cuiabá: «verifique os espaçamentos dos textos em relação às linhas de ferro e linhas de cota da faixa»)
+LINHA_DE_CHAMADA_REFORCO_MIN_MM = 2.0   # P.12d6f: chamada do reforço do furo mais longe que isso leva linha de chamada
 AFASTAMENTO_TEXTO_LAJE_MM = 1.5
 SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
@@ -1201,6 +1202,14 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         for t, dd_ in zip(linhas, bases):
             ponto = (cx_ + math.sin(ang) * dd_, cy_ - math.cos(ang) * dd_)
             textos.append(_texto(t, ponto, ang, alt))
+        # P.12d6f (07/12/2026): o reforço do furo cuja chamada não cabe junto da barra (entre os tocos e o reforço da
+        # outra direção) vai mais longe, com linha de chamada da barra até o texto
+        perto = (d / mm - alt) if d > 0 else -d / mm            # papel entre a barra e o texto mais perto
+        if getattr(f, "chamada_lado_duas_linhas", False) and perto > LINHA_DE_CHAMADA_REFORCO_MIN_MM:
+            sinal = -1.0 if d > 0 else 1.0                       # para o lado do texto, na normal de leitura
+            nx_, ny_ = -math.sin(ang) * sinal, math.cos(ang) * sinal
+            fim = (perto - 0.5) * mm
+            faixa.append(Primitiva("Linha", [(cx_, cy_), (cx_ + nx_ * fim, cy_ + ny_ * fim)]))
     elif retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
         # vértices (ganchos, dobras, interior do estribo); na barra reta, acima

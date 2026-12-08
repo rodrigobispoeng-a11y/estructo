@@ -19,3 +19,8 @@
   pilar do #1095 (EO.2, `moldura_do_titulo`); conferido na emissão desta fatia com o #1095 junto (nenhum texto de carimbo
   nas reservas dos pilares).
 - Pendências: o pacote do TQS da OBRA-3 é R00 (a entrega é R01): diferenças de armadura entre os dois não são desta fatia.
+- Revisão do coordenador (08/12 01h UTC): o P902 ia sozinho para uma 4ª folha de pilares. Causa: a relação do aço enchia
+  as três folhas porque o quadro de OBSERVAÇÕES ocupa o pé da coluna dela; a entrega da OBRA-3 só tem esse quadro nas
+  pranchas de fundações e de lajes (não nas de pilares e vigas). Critérios `observacoes_pilares` e `observacoes_vigas`
+  (desligados) e `folha.com_observacoes`. OBRA-3: 42 pilares em 3 folhas (006 P1–P10, P30x, P90x; 007 P11–P20; 008
+  P21–P26, P101–P110), vigas do Térreo em 2 folhas como a entrega (antes 3), 33 folhas no total, nenhum conflito.

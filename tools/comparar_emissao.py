@@ -25,6 +25,7 @@ TIPOS = (                                   # (tipo, expressão sobre o nome sem
     ("Vigas", r"ARM-VIG|ARMADURAS?_DAS_VIGAS|VIGAS?_PROTENDIDA"),
     ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID"),
     ("Lajes", r"ARM-LAJ|ARMADURAS?_DAS_LAJES|ARM_(POSITIVA|NEGATIVA)"),
+    ("Escadas", r"ARM-ESC|ESCADA"),
     ("Cortes", r"CORTE|-COR-"),
     ("Fôrmas", r"-FOR-|FORMAS"),
 )

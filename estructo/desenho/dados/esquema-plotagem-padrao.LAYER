@@ -1882,7 +1882,7 @@
      "nivel": 91,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
-     "estilo_linha": "Tracejada",
+     "estilo_linha": "Contínua",
      "espessura_px": 1
     },
     "verificacao": {
@@ -1890,7 +1890,7 @@
      "nivel": 91,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
-     "estilo_linha": "Tracejada",
+     "estilo_linha": "Contínua",
      "espessura_px": 1
     },
     "formas": {
@@ -1898,7 +1898,7 @@
      "nivel": 1,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
-     "estilo_linha": "Tracejada",
+     "estilo_linha": "Contínua",
      "espessura_px": 1
     }
    }

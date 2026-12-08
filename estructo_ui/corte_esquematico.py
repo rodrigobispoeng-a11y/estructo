@@ -40,6 +40,9 @@ LARGURA_COM_NOMES = 380.0     # a partir desta largura aparece a coluna com o no
 ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
 BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
+# EO.1 folha 002 (08/12/2026, corte da entrega do TQS no DXF da 002): os andares em 1:200 (25 unidades por metro) e a
+# faixa da fundação de 1 m com 51,5 unidades, ~2 m dos de cima; na folha, a base tem no mínimo essa altura
+BASE_MINIMA_FOLHA_M = 2.0
 ALTURA_TEXTO = 0.40           # m, altura das maiúsculas no desenho (proporção do corte do TQS: ~1/7 do pé-direito)
 # 27/11/2026 00h08: a casa de máquinas também fica estreita (vão central), como o barrilete e o reservatório
 TIPOS_REDUZIDOS_CORTE = (*TIPOS_REDUZIDOS, "Casa de Máquinas")
@@ -151,7 +154,7 @@ def comprimir_x(u: float, fator: float) -> float:
 
 
 def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None,
-              fator_largura: float = 1.0, nomes_no_andar: bool = False) -> Geometria:
+              fator_largura: float = 1.0, nomes_no_andar: bool = False, base_minima_m: float = 0.0) -> Geometria:
     """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura.
 
     O desenho se ajusta sozinho à área e sem distorção (pedido de 08/11/2026): um metro na vertical
@@ -201,6 +204,10 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     base_px = max((c_base - baixo) * escala_y, BASE_MINIMA)
     if base_px > (c_base - baixo) * escala_y and topo > c_base:
         escala_y = min(escala_y, (disponivel - base_px) / (topo - c_base))
+    if base_minima_m > c_base - baixo and topo > c_base:
+        # a base com a altura de `base_minima_m` dos andares de cima (o corte da folha, como o do TQS)
+        escala_y = min(escala_y, disponivel / (topo - c_base + base_minima_m))
+        base_px = max(base_px, base_minima_m * escala_y)
     escala_x = escala_y / 100                       # sem distorção: 100 cm de desenho = 1 m
     # centrado na sobra: na horizontal, a largura toda; na vertical, o corte com a faixa da fundação
     x0 = MARGEM + ((largura - 2 * MARGEM) - (x_max - x_min) * escala_x) / 2
@@ -888,7 +895,8 @@ def _quadro_de_nota(doc, linhas: tuple[str, ...], h: float) -> None:
 
 def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
                  pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0,
-                 fator_largura: float = 1.0, nota: tuple[str, ...] = (), nomes_no_andar: bool = False):
+                 fator_largura: float = 1.0, nota: tuple[str, ...] = (), nomes_no_andar: bool = False,
+                 base_minima_m: float = 0.0):
     """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
     devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado).
     Com `escala` (1:N), os textos saem com `texto_mm` impressos nessa escala e o título com o dobro: o desenho muda
@@ -900,9 +908,13 @@ def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = 
 
     fonte = QFont(fonte) if fonte is not None else QFont()
     altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
-    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura, nomes_no_andar)
+    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao, fator_largura, nomes_no_andar, base_minima_m)
     niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
-    if len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
+    if base_minima_m > 0 and len(niveis) >= 3 and niveis[-1].cota > niveis[1].cota:
+        # a escala pelos andares acima da base (a base mais alta que o real, como no TQS): 1:N exato neles
+        k = (niveis[1].y - niveis[-1].y) / (niveis[-1].cota - niveis[1].cota)
+        y0, c0 = niveis[1].y, niveis[1].cota
+    elif len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
         k = (niveis[0].y - niveis[-1].y) / (niveis[-1].cota - niveis[0].cota)   # px por metro
         y0, c0 = niveis[0].y, niveis[0].cota
     else:

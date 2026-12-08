@@ -605,13 +605,14 @@ class ReferenciasExternasMixin:
         em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque. Com `escala` (04/12/2026), os
         textos saem com o texto impresso dos critérios de pranchas nessa escala."""
         from estructo.desenho import planta_folha as plf
-        from estructo_ui.corte_esquematico import exportar_dxf
+        from estructo_ui.corte_esquematico import BASE_MINIMA_FOLHA_M, exportar_dxf
         texto = float(getattr(self.projeto.criterios_pranchas, "texto_minimo_corte", 2.0))
         nota = plf.nota_do_corte(self.projeto.criterios_pranchas) if pavimento_id else ()
         return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
                                       texto_mm=texto, fator_largura=fator, nota=nota,
                                       nomes_no_andar=bool(pavimento_id) and bool(getattr(
-                                          self.projeto.criterios_pranchas, "nomes_no_andar_corte", True))), 1000.0)
+                                          self.projeto.criterios_pranchas, "nomes_no_andar_corte", True)),
+                                      base_minima_m=BASE_MINIMA_FOLHA_M if pavimento_id else 0.0), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

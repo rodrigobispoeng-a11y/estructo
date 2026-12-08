@@ -59,3 +59,24 @@ def test_nome_do_pavimento_dentro_do_andar_sem_a_coluna_da_esquerda():
     assert sigla and not (sigla & textos)
     assert any(a.nome.upper() in textos for a in agora.andares)
     assert CriteriosPranchas().nomes_no_andar_corte
+
+
+def test_base_da_fundacao_com_dois_metros_na_folha_e_andares_em_escala():
+    """Corte da 002 da entrega (DXF do TQS, unidades de 0,2 mm): andares a 25 unidades por metro (1:200) e a faixa da
+    fundação de 1 m com 51,5 (~2 m). Na folha (base_minima_m = 2): 9,50 → 10,50 desenhado com 2 m e os andares de
+    cima em escala; fora da folha, como antes (1 m)."""
+    pytest.importorskip("PySide6")
+    from estructo_ui.corte_esquematico import BASE_MINIMA_FOLHA_M, geometria
+    from tests.test_escala_texto_planta_corte_27_11 import _edificio
+    ed, _pav, _h = _edificio()
+    for base_m, esperado in ((0.0, None), (BASE_MINIMA_FOLHA_M, BASE_MINIMA_FOLHA_M)):
+        g = geometria(ed, 600.0, 400.0, None, base_minima_m=base_m)
+        nv = sorted(g.niveis, key=lambda n: n.cota)
+        if len(nv) < 3:
+            pytest.skip("edifício de teste sem dois andares acima da base")
+        k = (nv[1].y - nv[-1].y) / (nv[-1].cota - nv[1].cota)       # px por metro nos andares
+        base = (nv[0].y - nv[1].y) / k                               # a base, em metros dos andares
+        if esperado is None:
+            assert base == pytest.approx(nv[1].cota - nv[0].cota, rel=0.05) or base > nv[1].cota - nv[0].cota
+        else:
+            assert base == pytest.approx(esperado, rel=0.02)

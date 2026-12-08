@@ -438,7 +438,9 @@ def _e_hachura_do_pilar(entity, camada_hachura: str = "HACHURA") -> bool:
         return camada == camada_hachura.upper()
     if entity.dxftype() != "HATCH" or entity.dxf.hasattr("true_color"):
         return False
-    return camada == camada_hachura.upper() or entity.dxf.get("color", 256) not in (0, 256)
+    # EO.1 folha 002 (08/12/2026): a cor 7 (preto/branco) não é cor própria: a hachura do solo do corte esquemático
+    # (cor 7 depois de `_cores_da_folha`) saía como a do pilar, branca no papel
+    return camada == camada_hachura.upper() or entity.dxf.get("color", 256) not in (0, 7, 256)
 
 
 def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool:
@@ -747,8 +749,9 @@ class _FundoReportLab(BackendInterface):
             camada.startswith("TPL-") and entity.dxftype() in ("HATCH", "SOLID")) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
-        if _e_hachura_de_solo(entity):
-            self._cor_propria = COR_SOLO_PDF
+        if _e_hachura_de_solo(entity) or (entity.dxftype() == "HATCH" and not entity.dxf.get("solid_fill", 0)
+                                          and camada in ("CORTE-TERRENO", "CORTE-HACHURA")):
+            self._cor_propria = COR_SOLO_PDF     # EO.1 002: o solo do corte esquemático cinza, como a entrega
         if entity.dxftype() == "SOLID" and camada == self.camada_faixa.upper():
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
         if camada == self.camada_estribos_gabarito.upper():
@@ -884,7 +887,9 @@ ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,
 def _e_cinza(cor: str) -> bool:
     """«#rrggbb» com r = g = b: a retícula da plotagem (ACI 8, 9, 250–255), que na planta é o desnível."""
     cor = (cor or "")[:7]
-    return len(cor) == 7 and cor[1:3] == cor[3:5] == cor[5:7]
+    # EO.1 folha 002 (08/12/2026): o branco (ACI 7 resolvido no fundo claro) não é retícula: a hachura do solo e do
+    # pavimento do corte esquemático saía branca no papel branco (sumia do PDF)
+    return len(cor) == 7 and cor[1:3] == cor[3:5] == cor[5:7] and cor.lower() != "#ffffff"
 
 
 def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> None:

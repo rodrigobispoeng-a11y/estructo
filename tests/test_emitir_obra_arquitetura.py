@@ -60,3 +60,21 @@ def test_fundacao_do_edificio_pelo_que_veio_do_tqs():
     assert tipo_de_fundacao(ed) == "Sapatas"
     ed.pavimentos[0].blocos = [SimpleNamespace()] * 4
     assert tipo_de_fundacao(ed) == "Blocos sobre estacas"
+
+
+def test_branco_nao_e_reticula_cinza_no_pdf():
+    """A hachura do solo do corte esquemático (cor 7, branca no fundo claro) sumia do PDF das plantas: passava como
+    retícula cinza e saía na cor dela, branca."""
+    from estructo.desenho.saida_folha import _e_cinza
+    assert _e_cinza("#808080") and _e_cinza("#000000")
+    assert not _e_cinza("#ffffff") and not _e_cinza("#FFFFFF")
+
+
+def test_limite_do_terreno_tracejado():
+    """Lado de 10 m com traço 3 e vão 1,5: n = round((10 + 1,5) / 4,5) = 3 traços de (10 − 2 × 1,5) / 3 = 2,333 m,
+    o primeiro começando no canto e o último terminando no outro."""
+    tr = fe._tracejado([(0.0, 0.0), (10.0, 0.0), (10.0, 4.5)], 3.0, 1.5)
+    lado = [t for t in tr if t[0][1] == 0.0 and t[1][1] == 0.0]
+    assert len(lado) == 3
+    assert lado[0][0] == (0.0, 0.0) and abs(lado[-1][1][0] - 10.0) < 1e-9
+    assert abs((lado[0][1][0] - lado[0][0][0]) - 7.0 / 3.0) < 1e-9

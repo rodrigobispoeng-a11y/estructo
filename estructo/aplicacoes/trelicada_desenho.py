@@ -721,8 +721,10 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E,
         o.append(_poli(N_TELA, [(X(x0), Y(-42.22)), (X(x0 + 30), Y(-42.22)), (X(x0 + 30), Y(-12.22)),
                                 (X(x0), Y(-12.22))], True))
         _tracejado(o, N_TELA, (X(x0), Y(-42.22)), (X(x0 + 13.0), Y(-29.22)), 6.0 * mm, 2.0 * mm)
-        _tracejado(o, N_TELA, (X(x0 + 19.0), Y(-23.22)), (X(x0 + 30), Y(-12.22)), 6.0 * mm, 2.0 * mm)
-        _txt(o, N_TABELA_TEXTO, "TELA", X(x0 + 13.4), Y(-30.6), 2.2, "e", 45.0, mm)
+        # o vão da diagonal cabe o «TELA» inteiro (7,9 mm na Romans), centrado nele (P.12d6f, 07/12/2026: as pontas
+        # dos traços encostavam no texto)
+        _tracejado(o, N_TELA, (X(x0 + 20.0), Y(-22.22)), (X(x0 + 30), Y(-12.22)), 6.0 * mm, 2.0 * mm)
+        _txt(o, N_TABELA_TEXTO, "TELA", X(x0 + 14.6), Y(-29.4), 2.2, "e", 45.0, mm)
     # marcas do corte A (prancha 016): à esquerda «▲A», à direita espelhada «A▲», o triângulo cheio voltado para a
     # vista, sobre a linha de corte (NBR 10067)
     for x_tri, x_a, l0, l1 in ((7.0, 9.5, 6.8, 12.5), (73.5, 71.5, 70.5, 76.0)):

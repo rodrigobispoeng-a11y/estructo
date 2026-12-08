@@ -444,6 +444,12 @@ def _letra(i: int) -> str:
     return s
 
 
+def _cm_acima_do_meio(m: float) -> int:
+    """cm inteiros, meio centímetro para cima (D-1393: OBRA-3 L305, vão livre 425,5 cm → 426 como no TQS; o round do
+    Python ia ao par e o float 4,255 m ficava em 425,4999)."""
+    return int(math.floor(m * 100 + 0.5 + 1e-6))
+
+
 def apoio_na_viga(b: float, apoio: float = 0.0) -> int:
     """cm de apoio da vigota numa viga de largura `b` (m). D-1393 (08/12/2026): o TQS apoia a vigota um comprimento
     fixo em cada viga (critério `lajes_trelicada_apoio_vigota`, padrão 10 cm: OBRA-3 Cobertura, tabela de vigotas da
@@ -461,14 +467,14 @@ def tipos(painel, direcao: str, vigotas: list, tr: Trelica, apoio: float = 0.0) 
     f0, f1 = painel.faces(direcao)
     lap_e = apoio_na_viga(painel.apoios[la].b, apoio)
     lap_d = apoio_na_viga(painel.apoios[lb].b, apoio)
-    liv = int(round((f1 - f0) * 100))
+    liv = _cm_acima_do_meio(f1 - f0)
     grupos: dict = {}
     for v in vigotas:
         if v.trecho is None:
             chave, inicio = (lap_e, liv, lap_d), f0
         else:
             u0, u1, e, d = v.trecho
-            chave, inicio = (e, int(round((u1 - u0) * 100)), d), u0
+            chave, inicio = (e, _cm_acima_do_meio(u1 - u0), d), u0
         grupos.setdefault((v.adicional, chave), []).append((v.coord, inicio))
     num = numero_da_laje(painel.nome)
     # o tipo A é o mais numeroso (como no TQS: VT1A é a vigota corrente), depois pela armação e pelo comprimento

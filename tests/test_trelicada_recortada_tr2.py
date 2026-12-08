@@ -125,3 +125,11 @@ def test_apoio_da_vigota_de_10_cm_como_o_tqs():
     assert 651 + tl.apoio_na_viga(0.14, 0.10) + tl.apoio_na_viga(0.19, 0.10) == 671
     assert tl.apoio_na_viga(0.08, 0.10) == 8           # nunca além da face de fora da viga
     assert tl.apoio_na_viga(0.14, 0.0) == 7             # 0: metade da largura (regra antiga)
+
+
+def test_vao_livre_meio_centimetro_para_cima():
+    # D-1393: OBRA-3 L305, eixos 2,5105 e 6,9555 com vigas de 19 cm: 4,445 − 0,19 = 4,255 m → 426 cm (TQS 446 = 426
+    # + 20); o round do Python dava 425
+    from estructo.lajes import trelicada as tl
+    assert tl._cm_acima_do_meio(6.9555 - 0.095 - (2.5105 + 0.095)) == 426
+    assert tl._cm_acima_do_meio(6.51) == 651

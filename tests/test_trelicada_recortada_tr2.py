@@ -1,0 +1,116 @@
+"""TR.2 (08/12/2026, D-1392): treliçada de contorno não retangular (degraus), como as das obras reais (LEILA L202,
+REGIANE L109, OBRA-3 L304/L309). O TQS detalha cada vigota com o comprimento da laje na linha dela.
+
+Oráculos à mão no próprio teste: a decomposição do contorno em retângulos ao longo das vigotas, o vão livre de face a
+face e, na grelha com vigas rígidas, a vigota como viga biapoiada (M = q·i·l²/8, como em
+`test_fatia_laje_trelicada.test_vigotas_da_grelha_contra_viga_biapoiada`).
+"""
+from __future__ import annotations
+
+import pytest
+
+from estructo.lajes import painel as pn
+from estructo.lajes import recorte as rc
+from estructo.modelo import elementos as el
+
+
+def test_contorno_fora_do_esquadro_em_centimetros_vira_ortogonal():
+    # OBRA-3 L111: o lado x0 vai de -4,7388 a -4,7230 (1,6 cm): junta pela média; o vértice colinear sai
+    pts = [(-4.7388, -11.6395), (-3.0424, -11.6395), (-3.0424, -10.6995), (-3.0424, -6.3045), (-4.7230, -6.3045),
+           (-4.7368, -10.9745)]
+    q = rc.contorno_ortogonal(pts)
+    assert q is not None and len(q) == 4
+    x0 = (-4.7388 - 4.7230 - 4.7368) / 3
+    assert {round(p[0], 4) for p in q} == {round(x0, 4), -3.0424}
+
+
+def test_chanfro_continua_inclinado():
+    # LEILA L205: chanfro de 1,45 m a 45°: fica recusada (lado inclinado de verdade)
+    pts = [(15.2274, 22.0743), (18.0793, 22.0743), (19.5343, 20.6193), (36.8367, 20.6193), (37.9662, 21.7478),
+           (37.9662, 23.9593), (15.2274, 23.9593)]
+    assert rc.contorno_ortogonal(pts) is None
+
+
+def test_retangulos_ao_longo_das_vigotas():
+    # L de 6 × 4 sem o canto 4..6 × 3..4; vigotas em x: dois retângulos (y 0..3 de 0 a 6; y 3..4 de 0 a 4)
+    pts = [(0, 0), (6, 0), (6, 3), (4, 3), (4, 4), (0, 4)]
+    assert rc.retangulos(pts, "x") == [(0, 6, 0, 3), (0, 4, 3, 4)]
+    # vigotas em y: x 0..4 de 0 a 4 e x 4..6 de 0 a 3
+    assert rc.retangulos(pts, "y") == [(0, 4, 0, 4), (0, 3, 4, 6)]
+    # U (laje com reentrância no meio do lado): na faixa de cima dois vãos separados
+    u = [(0, 0), (6, 0), (6, 4), (4, 4), (4, 2), (2, 2), (2, 4), (0, 4)]
+    assert rc.retangulos(u, "x") == [(0, 6, 0, 2), (0, 2, 2, 4), (4, 6, 2, 4)]
+
+
+def _l_trelicada(carga=4.0):
+    """Treliçada em L (vigotas em x) sobre vigas rígidas de 20 cm: y 0..3 com vão 0..6 e y 3..4 com vão 0..4."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo.formas_nervura import FormaNervura
+    from test_grelha_pavimento import _pilar
+    ed = Edificio("Recortada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                           Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, tipo = ed.pavimentos
+    for i, (x, y) in enumerate(((0, 0), (6, 0), (6, 3), (4, 3), (4, 4), (0, 4)), start=1):
+        _pilar(ed, f"P{i}", float(x), float(y), fund, fund)
+    for nome, pts in (("V1", [(0.0, 0.0), (6.0, 0.0)]), ("V2", [(0.0, 4.0), (4.0, 4.0)]),
+                      ("V3", [(4.0, 3.0), (6.0, 3.0)]), ("V4", [(0.0, 0.0), (0.0, 4.0)]),
+                      ("V5", [(6.0, 0.0), (6.0, 3.0)]), ("V6", [(4.0, 3.0), (4.0, 4.0)])):
+        tipo.vigas.append(el.Viga(nome, b=0.20, h=3.0, pontos=pts, sem_peso_proprio=True))
+    forma = FormaNervura("TR12", "Teste", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+    laje = el.Laje("L1", tipo="Treliçada", contorno=[(0, 0), (6, 0), (6, 3), (4, 3), (4, 4), (0, 4)],
+                   espessura=0.16, nervura=el.NervuraLaje(forma, 0.04, 0.0, 0.0))
+    laje.cargas.append(el.CargaAplicada(valor=carga, descricao="revestimento"))
+    tipo.lajes.append(laje)
+    return proj, ed, tipo, laje
+
+
+def test_trechos_de_apoio_juntam_a_mesma_viga():
+    proj, ed, tipo, laje = _l_trelicada()
+    pts = rc.contorno_ortogonal(laje.contorno)
+    subs = [rc.painel_do_retangulo(tipo, laje, r, "x", lambda v: 0.03, 2.0, exige=("x0", "x1"))
+            for r in rc.retangulos(pts, "x")]
+    # vigota no retângulo de baixo: de face a face de V4 e V5 (0,1 a 5,9); no de cima de V4 a V6 (0,1 a 3,9)
+    tr = rc.trechos_do_contorno(subs, "x", [1.5, 3.5, 4.5])
+    assert tr == {1.5: [(0.1, 5.9, 10, 10)], 3.5: [(0.1, 3.9, 10, 10)]}       # 4,5 fora da laje
+    segs = rc.segmentos_de_apoio(tipo, laje, subs, "x", lambda v: 0.03, 2.0, 4.0)
+    vistos = sorted((lado, p.apoios[lado].viga, round(p.y0, 3), round(p.y1, 3)) for p, lado in segs)
+    # V4 inteira (os dois retângulos apoiam nela) vira um trecho só; V5 e V6 um cada
+    assert vistos == [("x0", "V4", 0.0, 4.0), ("x1", "V5", 0.0, 3.0), ("x1", "V6", 3.0, 4.0)]
+    assert all(p.lx == 4.0 for p, _l in segs)              # o lx da laje inteira (comprimento do negativo)
+
+
+def test_lado_de_apoio_sem_viga_recusa_com_o_lugar():
+    proj, ed, tipo, laje = _l_trelicada()
+    tipo.vigas[:] = [v for v in tipo.vigas if v.nome != "V6"]
+    with pytest.raises(pn.ErroPainel, match=r"\(4\.00; 3\.00\) a \(4\.00; 4\.00\)"):
+        rc.painel_do_retangulo(tipo, laje, (0, 4, 3, 4), "x", lambda v: 0.03, 2.0, exige=("x0", "x1"))
+
+
+def test_trelicada_em_l_dimensionada_com_vigotas_de_dois_comprimentos():
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.lajes import processamento as lpr
+    from estructo.vigas import processamento as vp
+    q = 4.0
+    proj, ed, tipo, laje = _l_trelicada(q)
+    proc = vp.resolver_grelha(proj, ed, tipo.id)
+    proc.combinacoes = [cm.CombinacaoAnalise("PERM", cb.ELU, (("Permanente", 1.0),), "teste")]
+    res = lpr.processar_pavimento(proj, ed, tipo.id, proc=proc)
+    lp = res.lajes[laje.id]
+    assert lp.ok, lp.erro
+    t = lp.trelicada
+    # dois tipos de vigota: 10 + 580 + 10 (y < 3) e 10 + 380 + 10 (y > 3)
+    comprimentos = {(tp.lap_e, tp.liv, tp.lap_d) for tp in t.tipos}
+    assert comprimentos == {(10, 580, 10), (10, 380, 10)}
+    longa = min((v for v in t.vigotas if v.coord < 3.0), key=lambda v: abs(v.coord - 1.5))
+    curta = min((v for v in t.vigotas if v.coord > 3.0), key=lambda v: abs(v.coord - 3.5))
+    assert longa.trecho[:2] == (0.1, 5.9) and curta.trecho[:2] == (0.1, 3.9)
+    # oráculo: vigota biapoiada nas vigas rígidas, M = q·i·l²/8 por vigota com l entre eixos (a grelha da treliçada
+    # quase não distribui na transversal); combinação única com fator 1
+    i = 0.42
+    assert longa.md == pytest.approx(q * i * 6.0 ** 2 / 8, rel=0.10)
+    assert curta.md < 0.6 * longa.md          # a de 4 m: (4/6)² = 0,44 da de 6 m (a agrupada fica abaixo de 0,6)
+    # um negativo de borda por trecho de apoio (V4 inteira, V5, V6), todos posicionados na armação
+    assert sorted(c.lado for c in t.negativos) == ["x0", "x1", "x1"]
+    assert lp.contorno_recortado

@@ -62,6 +62,8 @@ class Painel:
     lambda_lim: float = 2.0
     # L.7c4 (D-508): furos retangulares alinhados aos eixos, dentro da laje maciça: (x0, y0, x1, y1) m
     furos: tuple = ()
+    # TR.2 (D-1392): o trecho de apoio da treliçada recortada usa o lx da laje inteira (o painel do trecho é estreito)
+    lx_fixo: float = 0.0
 
     @property
     def vao_x(self) -> float:
@@ -73,7 +75,7 @@ class Painel:
 
     @property
     def lx(self) -> float:
-        return min(self.vao_x, self.vao_y)
+        return self.lx_fixo or min(self.vao_x, self.vao_y)
 
     @property
     def ly(self) -> float:
@@ -178,6 +180,15 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
 TOL_CONTORNO = 1e-3
 
 
+def retangular(contorno) -> bool:
+    """O contorno é um retângulo alinhado aos eixos (com o ruído de até `TOL_CONTORNO` do contorno importado)."""
+    pts = [tuple(map(float, p)) for p in contorno]
+    if len(pts) > 4:
+        pts = _sem_colineares(pts, TOL_CONTORNO)
+    xs, ys = _valores(p[0] for p in pts), _valores(p[1] for p in pts)
+    return len(pts) == 4 and len(xs) == 2 and len(ys) == 2
+
+
 def _sem_colineares(pts: list, tol: float) -> list:
     """O contorno sem os vértices a até `tol` (m) da reta entre o anterior e o seguinte (repetindo até estabilizar)."""
     while len(pts) > 3:
@@ -237,6 +248,8 @@ def _vizinha(pavimento, laje, a, b):
     for o in pavimento.lajes:
         if o.id == laje.id or not tipo or _tipo(o) != tipo:
             continue
+        if tipo == "Treliçada" and not retangular(o.contorno):
+            continue          # TR.2 (D-1392): a treliçada recortada fica com negativo de borda dos dois lados
         c = [tuple(map(float, p)) for p in o.contorno]
         if sum(_sobre(a, b, p, q) for p, q in zip(c, c[1:] + c[:1])) >= comp - 1e-3:
             return o

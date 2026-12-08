@@ -18,6 +18,7 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import esforcos as es
 from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
+from estructo.lajes import recorte as rc
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
 
@@ -36,6 +37,7 @@ class LajeProcessada:
     trelicada: tl.DimensionamentoTrelicada | None = None  # fatia 5: vigotas da treliçada
     cubetas: list = field(default_factory=list)           # fatia 5: enchimentos da laje (planta de montagem)
     nervuras_aberturas: list = field(default_factory=list)   # S.5: nervuras transversais dos shafts (planta)
+    contorno_recortado: list = field(default_factory=list)   # TR.2 (D-1392): o contorno da treliçada não retangular
     nervuras_armadas: list = field(default_factory=list)     # S.5: `aberturas.ArmaduraNervura` de cada nervura
     reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
@@ -360,9 +362,21 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
     from estructo.modelo import pavimento_tipo as pt
     lida = pt.ler(laje, pav.id, ocorrencia)
     try:
-        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
-        lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         dv = "y" if lida.nervura is not None and round(lida.nervura.angulo / 90.0) % 2 == 1 else "x"
+        subs = None
+        if pn.retangular(lida.contorno) or lida.furos:
+            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
+        else:
+            # TR.2 (D-1392): contorno com degraus; a laje se divide em retângulos ao longo das vigotas
+            pts = rc.contorno_ortogonal(lida.contorno)
+            if pts is None:
+                raise pn.ErroPainel(f"{laje.nome}: treliçada com lado inclinado fica para depois (TR.2)")
+            lp.painel = rc.painel_da_caixa(pav, lida, pts, cob_viga, lam)
+            subs = [rc.painel_do_retangulo(pav, lida, r, dv, cob_viga, lam, lp.painel.lx,
+                                           exige=("x0", "x1") if dv == "x" else ("y0", "y1"))
+                    for r in rc.retangulos(pts, dv)]
+            lp.contorno_recortado = pts
+        lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = sum(1 for lado in lp.painel.lados_da_direcao(dv) if lp.painel.apoios[lado].vizinha_id)
         lp.cubetas = en.cubetas_da_laje(lida)
         outra = "y" if dv == "x" else "x"
@@ -380,13 +394,37 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             vazios = [list(v) for v in (*[f for f in lida.furos if len(f) >= 3], *aberturas)
                       if _no_painel(v, lp.painel)]
             lp.vazios_laje = vazios
-        lp.trelicada = tl.dimensionar(lp.painel, lp.momentos, lida.nervura, par, proc, trelicas, adicionais, continuas,
-                                      posicoes, trechos)
+        if subs is not None:
+            # TR.2 (D-1392): cada vigota com o vão do retângulo dela; as de fora da laje saem
+            coords = posicoes or sorted({f.coord for f in lp.momentos.faixas.get(dv, [])})
+            do_contorno = rc.trechos_do_contorno(subs, dv, coords)
+            trechos = rc.cruzar_trechos(do_contorno, trechos or {})
+            dentro = [c for c in coords if round(c, 4) in trechos and trechos[round(c, 4)]]
+            if not dentro:
+                raise pn.ErroPainel(f"{laje.nome}: nenhuma vigota dentro do contorno (TR.2)")
+        if subs is None:
+            lp.trelicada = tl.dimensionar(lp.painel, lp.momentos, lida.nervura, par, proc, trelicas, adicionais,
+                                          continuas, posicoes, trechos)
+        else:
+            lp.trelicada = _trelicada_recortada(lp, lida, subs, dv, dentro, trechos, proc, par, malha, agrupamento,
+                                                trelicas, adicionais, continuas)
         lp.trelicada.avisos += avisos_trechos
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.trelicada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                               negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
                               negativo_dobra_no_vao=False)
+        if subs is not None and par.negativo_de_borda:
+            # TR.2 (D-1392): um negativo de borda por trecho de apoio, com o momento na face das linhas dele (D-1390)
+            for sp, lado in rc.segmentos_de_apoio(pav, lida, subs, dv, cob_viga, lam, lp.painel.lx):
+                mom = es.momentos(proc, sp, malha, *agrupamento)
+                m_face, faixas_face = tl.negativo_na_face(mom, lado)
+                cam = tl.negativo(sp, lado, dv, m_face, lp.trelicada.secao, par, borda=True, faixas=faixas_face)
+                lp.trelicada.negativos.append(cam)
+                lp.trelicada.avisos += [f"{cam.papel} {lado} ({sp.apoios[lado].viga}): {a}" for a in cam.avisos]
+                parte = am.armar(dm.DimensionamentoLaje(sp, mom, par, [cam]), dobra_extremo=dobra,
+                                 negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo,
+                                 negativo_dobra_viga_cm=dobra_viga, negativo_dobra_no_vao=False)
+                _juntar_posicoes(lp.armacao, parte.posicoes)
         if posicoes:
             # S.5 (pedido de 22/11/2026): armadura das nervuras transversais e reforço das aberturas na capa (D-447)
             from estructo.aplicacoes.trelicada_desenho import TELAS
@@ -404,6 +442,41 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.erro = str(erro)
         return
     lp.avisos += lp.trelicada.avisos + lp.armacao.avisos
+
+
+def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, agrupamento, trelicas, adicionais,
+                         continuas) -> tl.DimensionamentoTrelicada:
+    """TR.2 (D-1392): cada retângulo da laje recortada é dimensionado como uma laje retangular (as vigotas dele, o
+    agrupamento %M1/%M2 só das linhas dele: a vigota curta não leva o momento da comprida, como no TQS, OBRA-3 VT309C
+    sem adicional e VT309A com 2 ø 8); os tipos saem da laje inteira. Os negativos ficam para os trechos de apoio."""
+    sec = tl.secao_da_vigota(lida.nervura, lp.painel, dv, continuas)
+    tr = tl.escolher_trelica(trelicas, lida.nervura.forma.altura)
+    res = tl.DimensionamentoTrelicada(lp.painel, dv, sec, tr)
+    for sp in subs:
+        cs = [c for c in coords if rc.retangulo_da_vigota(subs, dv, c) is sp]
+        if not cs:
+            continue
+        mom = es.momentos(proc, sp, malha, *agrupamento)
+        parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
+                               {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False)
+        res.vigotas += parte.vigotas
+        res.avisos += [a for a in parte.avisos if a not in res.avisos]
+    res.vigotas.sort(key=lambda v: (v.coord, (v.trecho or (0,))[0]))
+    res.tipos = tl.tipos(lp.painel, dv, res.vigotas, tr)
+    return res
+
+
+def _juntar_posicoes(arm, novas) -> None:
+    """As `novas` posições na armação `arm`: iguais (face, bitola, espaçamento, trechos, papel) dividem a marca, como
+    em `armacao.armar`; as outras ganham a marca seguinte."""
+    for p in novas:
+        igual = next((q for q in arm.posicoes if (q.face, q.bitola, q.espacamento, q.trechos, q.papel)
+                      == (p.face, p.bitola, p.espacamento, p.trechos, p.papel)), None)
+        if igual is not None:
+            igual.faixas += p.faixas
+        else:
+            p.marca = len(arm.posicoes) + 1
+            arm.posicoes.append(p)
 
 
 def _pilares_sem_viga(edificio, pav, laje) -> list:

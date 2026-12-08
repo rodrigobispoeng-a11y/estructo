@@ -2150,6 +2150,17 @@ def _reta(f):
 FOLGA_CHAMADA_CRUZAMENTO_MM = 1.0   # papel livre entre a ponta da chamada e a linha que cruza a barra
 
 
+def _faixa_de_uma_barra_no_ponto(objetos) -> None:
+    """Ferro de uma barra só com faixa de comprimento: a faixa vira o ponto da barra (`ds.Faixa` recusa comprimento
+    com 1 barra; 08/12/2026, BOTANIQUE 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
+    obra inteira). Só na planta de lajes: no editor a faixa encurtada até 1 barra continua recusada."""
+    for o in objetos:
+        f = o.ferro
+        if f is not None and f.faixa and len(f.faixa) == 4 and f.faixa[3] == 1 and \
+                tuple(f.faixa[0]) != tuple(f.faixa[1]):
+            f.faixa = [f.faixa[0], f.faixa[0], *f.faixa[2:]]
+
+
 def _afastar_chamadas_das_barras(ferros, mm) -> None:
     """A chamada fica centrada no trecho reto; se a barra da outra direção ou uma linha de faixa cruza no meio dela,
     a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro).
@@ -2779,6 +2790,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas_dos_titulos([o.ferro for o in objetos if o.ferro is not None],
                                            [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao], mm)
+    _faixa_de_uma_barra_no_ponto(objetos)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _posicionar_chamadas_das_faixas_estreitas(objetos, mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)

@@ -315,13 +315,14 @@ def cortantes(proc, painel, direcao: str) -> dict:
 
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
                 bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
-                trechos: dict | None = None) -> DimensionamentoTrelicada:
+                trechos: dict | None = None, negativos_de_borda: bool = True) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
     linha da grelha mais próxima, pelo agrupamento %M1/%M2 do TQS (as do pico com Mmáx, as demais com M̄). `trechos`
     (S.5, `trechos_das_vigotas`): coordenada → trechos da vigota cortada por abertura; cada trecho é uma vigota, com o
-    esforço da mesma linha da grelha."""
+    esforço da mesma linha da grelha. `negativos_de_borda=False` (TR.2, D-1392): a treliçada recortada faz os negativos
+    por trecho de apoio (`lajes.recorte`)."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -361,7 +362,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     if not res.vigotas:
         raise ErroTrelicada(f"{painel.nome}: nenhuma vigota na grelha")
     res.tipos = tipos(painel, direcao, res.vigotas, tr)
-    if par.negativo_de_borda:
+    if par.negativo_de_borda and negativos_de_borda:
         for lado in painel.lados_da_direcao(direcao):
             if painel.apoios[lado].vizinha_id:
                 continue

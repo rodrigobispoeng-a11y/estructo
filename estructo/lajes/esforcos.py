@@ -74,6 +74,9 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         d = _direcao(b)
         largura = float(b.largura_tributaria)
         transversal = _alinhamento(snap, b, d, painel)
+        lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
+        if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
+            continue          # TR.2 (D-1392): o painel de um trecho da treliçada recortada só lê as linhas dele
         ests = cm.estacoes(snap, b.id)
         # PG.17: os esforços de cada caso em todas as estações da barra de uma vez (mesmo valor bit a bit)
         por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}

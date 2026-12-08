@@ -211,6 +211,18 @@ def titulo_sem_continuacao(edificio, folha) -> str:
                        for t in irmas) else titulo
 
 
+def _encartados_na_folha(edificio, folha, pavimento) -> list:
+    """Os pavimentos encartados na folha de fôrmas do `pavimento` (`formas_entrega.destino_do_encarte`)."""
+    if pavimento is None or folha.conteudo != "Formas":
+        return []
+    from estructo.desenho import formas_entrega as fe
+    try:
+        return [p for p in sorted(edificio.pavimentos, key=lambda q: q.cota)
+                if p.id != pavimento.id and getattr(fe.destino_do_encarte(edificio, p), "id", None) == pavimento.id]
+    except Exception:  # noqa: BLE001 (geometria inválida: o assunto fica só com o pavimento)
+        return []
+
+
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
     (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
@@ -228,18 +240,23 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
             linhas[1:] = linhas[1].split(" - ", 1)
     elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
+    encartados = _encartados_na_folha(edificio, folha, pavimento)
+    if encartados and linhas and linhas[0] == pavimento.nome:
+        # EO.3 (D-1323, entrega 012 da OBRA-3): a folha da Superior com a Cob. Hall encartada diz no assunto
+        # «PAV. SUPERIOR / COB. HALL»
+        linhas[0] = " / ".join([pavimento.nome] + [p.nome for p in encartados])
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
     revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]
     if not revisoes and folha.revisao >= 0:
         revisoes.append((folha.rotulo_revisao, folha.data_emissao, "Emissão inicial da prancha" if folha.revisao == 0 else "Revisão"))
     local = "/".join(x for x in (obra.cidade, obra.uf) if x)
-    from estructo.desenho.folha import e_armadura
+    from estructo.desenho.folha import com_observacoes, e_armadura
     from estructo.modelo.obra import formatar_documento, separar
     clientes = [separar(c) for c in getattr(obra, "clientes", [])] or [(obra.cliente, "")]
     return {
         "numero": f"{numero:03d}", "endereco": ", ".join(x for x in (obra.endereco, local) if x),
-        "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if e_armadura(folha.conteudo) else "",
+        "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if com_observacoes(folha.conteudo, c) else "",
         "escritorio": [x for x in (c.escritorio_nome, c.escritorio_endereco, c.escritorio_contato)],
         "desenhista": c.desenhista, "armadura": e_armadura(folha.conteudo),
         "obra": obra.nome, "cliente": " / ".join(n for n, _ in clientes if n), "local": local,

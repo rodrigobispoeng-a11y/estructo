@@ -214,6 +214,9 @@ class _Leitor:
     def tracos(self) -> list[pd.Traco]:
         saida: list[pd.Traco] = []
         cotas_vistas: list[str] = []
+        # EO.3: a referência com a seleção bloqueada não leva o ID no item; o traço leva (a folha a reconhece)
+        bloqueadas = {id(i): ident for ident, itens in (getattr(self.vista, "itens_referencia_bloqueada", None) or {}).items()
+                      for i in itens}
         fundo = self.vista.fundo_pintado() if hasattr(self.vista, "fundo_pintado") else None
         for item in sorted(self.vista.cena.items(), key=lambda i: i.zValue()):
             if not item.isVisible() or item.effectiveOpacity() <= 0.0:
@@ -222,7 +225,7 @@ class _Leitor:
             if classe is None:
                 continue
             objeto, parte_linha, parte_hachura, parte_texto = classe
-            ident = str(_raiz(item).data(0) or _raiz(item).data(4) or "")
+            ident = str(_raiz(item).data(0) or _raiz(item).data(4) or bloqueadas.get(id(_raiz(item)), ""))
             if _papel(_raiz(item)) == "desenho" and ident in self.cotas:
                 if ident not in cotas_vistas:                   # a cota inteira vira uma DIMENSION
                     cotas_vistas.append(ident)
@@ -314,9 +317,12 @@ def tracos_da_planta(vista) -> list[pd.Traco]:
     return _Leitor(vista).tracos()
 
 
-def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True):
+def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True,
+                           titulo: bool = False, ambientes: bool = True):
     """Grava a planta do pavimento da vista no estado fôrmas (troca e volta, se estava em outro). `config`: a
-    configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional). Devolve
+    configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional); `titulo` (EO.3,
+    07/12/2026): o título de três linhas no canto superior esquerdo, se a planta não tem título próprio; só na folha
+    (`planta_para_folha`, pelo critério): exportada à parte, a planta segue o título da tela (G.18c). Devolve
     (documento do ezdxf, relatório)."""
     from estructo.desenho import config_dwg as cd
     from estructo.desenho import esquema_plotagem as ep
@@ -335,8 +341,40 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     config = pd.config_com_layerst(config, tabela)
     estilo = getattr(vista, "estilo_projeto", None)
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
-    tracos = tracos + tracos_dos_quantitativos(vista, tracos)
+    tracos = arquitetura_ao_fundo(vista, tracos, ambientes)
+    tracos = so_o_encarte(vista, tracos)
+    tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
+
+
+def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True) -> list:
+    """EO.3 (07/12/2026, D-1322): a referência externa (arquitetura) em cinza, recortada à estrutura, com o nome e a
+    área dos ambientes (`ambientes`), como a máscara de arquitetura das folhas de fôrmas do escritório."""
+    from estructo.desenho import formas_entrega as fe
+    edificio, pav_id = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
+    if pav is None:
+        return tracos
+    return fe.arquitetura_ao_fundo(pav, tracos, vista.escala_vista, ambientes)
+
+
+def so_o_encarte(vista, tracos) -> list:
+    """EO.3 (D-1323): o pavimento pequeno encartado na folha do de baixo sai só com o que é dele."""
+    from estructo.desenho import formas_entrega as fe
+    edificio, pav_id = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
+    return fe.so_o_encarte(edificio, pav, tracos) if pav is not None else tracos
+
+
+def tracos_do_titulo(vista, tracos) -> list:
+    """EO.3 (07/12/2026): «PLANTA DE FÔRMAS DO PAVIMENTO … / NÍVEL / ESCALA» no canto superior esquerdo do desenho,
+    como nas folhas de fôrmas do escritório (`formas_entrega.tracos_do_titulo`)."""
+    from estructo.desenho import formas_entrega as fe
+    edificio, pav_id = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
+    if pav is None:
+        return []
+    return fe.tracos_do_titulo(edificio, pav, tracos, vista.escala_vista)
 
 
 def tracos_dos_quantitativos(vista, tracos) -> list:
@@ -349,6 +387,13 @@ def tracos_dos_quantitativos(vista, tracos) -> list:
         return []
     try:
         q = qp.quantitativos_do_pavimento(edificio, pav)
+        # EO.3 (D-1323): a planta que recebe um pavimento encartado (Cob. Hall na folha da Superior) soma os dois
+        from estructo.desenho import formas_entrega as fe
+        encartados = [p for p in sorted(edificio.pavimentos, key=lambda x: x.cota)
+                      if p.id != pav and getattr(fe.destino_do_encarte(edificio, p), "id", None) == pav]
+        if encartados:
+            q = qp.somar(q, [qp.quantitativos_do_pavimento(edificio, p.id) for p in encartados],
+                         "/".join([q.pavimento] + [fe.nome_curto(p) for p in encartados]))
     except Exception:                    # noqa: BLE001 (geometria inválida: a planta sai sem a tabela)
         return []
     return qp.tabela_ao_lado(tracos, q, vista.escala_vista)

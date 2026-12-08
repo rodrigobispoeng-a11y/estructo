@@ -214,13 +214,14 @@ def _distancia_segmentos(a, b) -> float:
 
 
 # textos que ficam centrados quando a altura muda (os números das cotas); os outros crescem a partir da esquerda
-def _padronizar(brutos: _Brutos, mm_papel: float, chamadas: bool = True) -> None:
+def _padronizar(brutos: _Brutos, mm_papel: float, chamadas: bool = True, juntar: bool = True) -> None:
     """DT.1: o nível de fôrmas de cada objeto (no fim da origem) e a altura padrão dos textos (`padrao_tipicos`). O
     texto que muda de altura mantém a esquerda da linha de base; o das cotas (camadas de cota), o centro."""
     from estructo.desenho import padrao_tipicos as pt
     from estructo.desenho.fonte_romans import largura_do_texto
     centrados = {pt.CAMADAS_FORMA[c] for c in ("COTAS", "DIMVIGA", "DIMPIL", "DIMLAJE", "COTEXTOS")}
-    _juntar_palavras(brutos, mm_papel)
+    if juntar:          # DT.5c: o desenho do próprio Estructo grava cada texto inteiro (as cotas coladas não se juntam)
+        _juntar_palavras(brutos, mm_papel)
     from estructo.desenho.chamadas_tipicos import converter
     if chamadas:
         converter(brutos, mm_papel)                      # DT.2b: linhas de chamada do DXF → chamadas nativas
@@ -351,7 +352,7 @@ def _linhas_do_mtext(e) -> list[tuple[str, tuple[float, float], float, float]]:
 def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
              unidade: str | None = None, entidades=None,
              no_canto: bool = True, padrao_forma: bool = False,
-             chamadas: bool = True) -> tuple[dt.DetalheTipico, Relatorio]:
+             chamadas: bool = True, juntar: bool = True) -> tuple[dt.DetalheTipico, Relatorio]:
     """`origem`: caminho do DXF ou documento do ezdxf. `unidade` manda sobre a do arquivo; sem nenhuma das duas, cm.
     P.5b (reabrir o DXF do editor): `entidades` troca o espaço do modelo por essas (uma camada, por exemplo) e
     `no_canto=False` mantém as coordenadas do arquivo (só convertidas para m), sem levar o canto para a origem; sem
@@ -573,7 +574,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
     def m(p):
         return ((p[0] - x0) * u, (p[1] - y0) * u)
     if padrao_forma:
-        _padronizar(brutos, mm_papel, chamadas)
+        _padronizar(brutos, mm_papel, chamadas, juntar)
     prims, anots, niveis_p, niveis_a = [], [], [], []
     for tipo, obj, origem in brutos:
         obj.pontos = [m(p) for p in obj.pontos]

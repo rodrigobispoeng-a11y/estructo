@@ -51,6 +51,20 @@ def e_armadura(conteudo: str) -> bool:
     return c.startswith("Armação") or c == "Escadas e reservatórios"
 
 
+def com_observacoes(conteudo: str, criterios=None) -> bool:
+    """O quadro de OBSERVAÇÕES do carimbo do escritório sai na prancha: as de armação, menos pilares e vigas quando os
+    critérios `observacoes_pilares` / `observacoes_vigas` estão desligados (EO.5b, como a entrega da OBRA-3)."""
+    if not e_armadura(conteudo):
+        return False
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    if conteudo == "Armação de pilares":
+        return bool(getattr(c, "observacoes_pilares", False))
+    if conteudo == "Armação de vigas":
+        return bool(getattr(c, "observacoes_vigas", False))
+    return True
+
+
 def papel_da_folha(folha, criterios=None) -> Papel:
     area = tuple(getattr(folha, "area_corte", ()) or ())
     if len(area) == 2:                 # 27/11/2026: a área do corte ajustada nesta folha (até A4)
@@ -80,7 +94,7 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
+    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo), com_observacoes(conteudo, c))
     if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
     elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
@@ -106,7 +120,7 @@ NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tip
 RESERVAS_LIVRES_PARA_O_CORTE_NOMES = (NOMES_RESERVAS["corte"], NOMES_RESERVAS["detalhes_tipicos"])   # 07/12/2026
 
 
-def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False) -> dict:
+def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False, observacoes: bool = True) -> dict:
     """Áreas reservadas (mm), cortadas pela moldura: notas acima do carimbo, alinhadas à direita da moldura; corte
     à esquerda do carimbo, no pé; detalhes típicos no pé, da margem esquerda até o corte (ou o carimbo). Na prancha
     de armadura valem `reservar_corte_armaduras`, `altura_detalhes_tipicos_armaduras` e `altura_notas_armaduras`."""
@@ -119,6 +133,8 @@ def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False)
             from estructo.desenho.carimbo import ALTURA_OBSERVACOES, LARGURA_ESCRITORIO
             k = (carimbo[2] - carimbo[0]) / LARGURA_ESCRITORIO
             topo, x0 = min(carimbo[3] + ALTURA_OBSERVACOES * k, moldura[3]), carimbo[0]
+            if not observacoes:      # EO.5b: sem o quadro (pilares, vigas), a reserva fica só no topo do carimbo
+                topo = carimbo[3]
         elif armadura and getattr(c, "altura_notas_armaduras", 0.0) > 0:    # 15/11/2026: só o trecho das notas
             topo = min(carimbo[3] + c.altura_notas_armaduras, moldura[3])
         saida["notas"] = (x0, carimbo[3], moldura[2], topo)
@@ -749,9 +765,13 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     # 27/11/2026: o corte é do lugar dele; 07/12/2026 (pedido do Eng. Rodrigo): e pode ficar em qualquer lugar,
     # mesmo saindo da reserva dele (com a escala maior, não cabe nela) ou passando pela dos detalhes típicos
     corte = getattr(doc, "tipo", "") == "corte_esquematico"
+    # EO.3 (07/12/2026, 002 da entrega): com o corte esquemático já na folha, o detalhe típico pode usar a sobra da
+    # reserva do corte (o cruzamento com o próprio corte segue barrado, pela caixa dele, abaixo)
+    corte_posto = tipico and any(getattr(docs.get(o.documento_id), "tipo", "") == "corte_esquematico"
+                                 for o in vistas_da_folha(edificio, folha.id) if o.id != v.id)
     for k, area in (p.reservas or {}).items():
         if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
-                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE):
+                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE) and not (corte_posto and k == "corte"):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and any(_cruza(x, relacao) for x in partes):

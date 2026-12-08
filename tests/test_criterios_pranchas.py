@@ -45,13 +45,15 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "camada_hachura_pilar", "camada_titulos", "cor_titulos",
            # P.7m5: carimbo do escritório (referências 004 e 006)
            "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
-           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
+           "observacoes_armacao", "observacoes_pilares", "observacoes_vigas", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
            # P.7p: emissão (nuvem de revisão e pasta por emissão)
            "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
            "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
            # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
-           "tarja_nao_liberado", "camada_nao_liberado"}
+           "tarja_nao_liberado", "camada_nao_liberado",
+           # EO.3 (07/12/2026): planta de fôrmas no nível da entrega do escritório
+           "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas"}
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 # G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
@@ -61,10 +63,12 @@ CODIGO = {"agente_codigo", "obra_codigo", "formato_data"}   # formato_data: EO.5
 # EO.2 (revisão de 07/12/2026 22h54 UTC): camada, cor e espessura da seção cortada e da vista do corte do edifício
 CORTES = {"camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista", "cor_corte_vista",
           "espessura_corte_vista"}
+# EO.3: os detalhes típicos escolhidos em cada pavimento (lembrados pela geração, sem campo na janela)
+LEMBRADOS = {"tipicos_por_pavimento"}
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | CODIGO | CORTES | NOMENCLATURA | PERSPECTIVAS
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | CODIGO | CORTES | NOMENCLATURA | PERSPECTIVAS | LEMBRADOS
     assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS | CODIGO | CORTES      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 

@@ -67,15 +67,23 @@ def _relacao_livre(edificio, folha, c) -> bool:
     return fl.cabe_relacao(rel, fl.papel_da_folha(folha, c)) and not any(r is not None and fl._cruza(r, rel) for r in caixas)
 
 
+def _tem_aco(doc) -> bool:
+    """O documento põe linhas na relação do aço da folha: ferros que formam barra ou, na reserva do DXF do TQS (T.8),
+    a tabela de ferros declarada. EO.5b (07/12/2026, OBRA-3 folha 008): a reserva não tem ferro inteligente, então a
+    montagem não reservava a coluna nem conferia a relação, e a tabela, que virou dupla, cobriu o P25."""
+    from estructo.desenho import relacao_ferros as rf
+    from estructo.tqs import reserva_dxf as rd
+    return bool(rf._ferros(doc)) or bool(rd.posicoes_declaradas(doc))
+
+
 def _tentar(edificio, folha, doc, c):
     """(diferença, escala) da vista do documento na folha, ou None se não cabe em nenhuma escala permitida.
 
     A relação do aço da folha cresce para baixo com cada documento com ferro (P.7d): o documento com ferro fica fora
     da coluna da relação, e com ele na folha a relação ainda tem de caber na área útil sem cruzar nenhuma vista."""
-    from estructo.desenho import relacao_ferros as rf
     from estructo.desenho import relacao_prancha as rp
     from estructo.modelo import comandos as cm
-    com_ferro = bool(rf._ferros(doc))
+    com_ferro = _tem_aco(doc)
     evitar = [rp.coluna(folha, c)] if com_ferro else []
     for escala in _escalas(doc, c):
         largura, altura = _tamanho(doc, escala)
@@ -149,7 +157,6 @@ def redistribuir(edificio, folha_id: str, criterios=None) -> ResultadoMontagem:
     «Otimizar a área útil»), cada vista no primeiro lugar livre de `folha.lugar_livre`, longe da coluna da relação do
     aço. A escala e o recorte de cada vista ficam; só a posição muda. Uma diferença só (um Ctrl+Z desfaz tudo). A vista
     que não cabe mais fica onde estava e volta em `nao_couberam` (ids das vistas)."""
-    from estructo.desenho import relacao_ferros as rf
     from estructo.desenho import relacao_prancha as rp
     from estructo.modelo import comandos as cm
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
@@ -179,7 +186,7 @@ def redistribuir(edificio, folha_id: str, criterios=None) -> ResultadoMontagem:
             if r is None:
                 continue
             largura, altura = r[2] - r[0], r[3] - r[1]
-            evitar = [rp.coluna(folha, c)] if rf._ferros(docs[v.documento_id]) else []
+            evitar = [rp.coluna(folha, c)] if _tem_aco(docs[v.documento_id]) else []
             pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar)
             if pos is None:
                 resultado.nao_couberam.append(v.id)

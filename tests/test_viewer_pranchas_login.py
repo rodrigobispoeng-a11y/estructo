@@ -87,6 +87,7 @@ def test_viewer_com_pranchas_no_site_nao_embute_as_folhas(tmp_path):
     assert dados["pranchas_site"] is True and dados["pranchas"] == [{"titulo": "Perspectivas", "nome": "001",
                                                                      "pdf": True}]
     assert "data:application/pdf" not in html and "pedirLogin" in html
+    assert "Carregando as pranchas" in html   # G14V.12b: nada de «Nenhuma prancha» enquanto o site responde
 
 
 def test_gerar_viewer_com_login_publica_as_pranchas(qtbot, tmp_path, monkeypatch):

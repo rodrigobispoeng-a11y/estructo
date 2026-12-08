@@ -484,6 +484,8 @@ class _Gerador:
         (e a laje na face)."""
         p = self.leitura.get(pilar.id, pilar)
         modo = p.vinculo
+        if getattr(p, "apoio_na_planta", False):     # IP.1 (D-1370): vigas e lajes num nó, só as molas digitadas
+            return False, False, (p.mola_translacao, p.mola_rotacao)
         if modo == "Conforme critérios":
             return self.independente, self.g11, None
         if modo == "Elástico independente":        # D-185 (TQS: molas bloqueadas na janela): G7 por viga
@@ -499,8 +501,10 @@ class _Gerador:
     def mola_calculada(self, pilar) -> bool:
         """G7 nas vigas e G11 nas lajes pela fórmula (D-183, D-186): "Conforme critérios" e, pela D-185, o elástico
         independente e a laje do elástico contínuo."""
-        return self.leitura.get(pilar.id, pilar).vinculo in ("Conforme critérios", "Elástico independente",
-                                                              "Elástico contínuo")
+        p = self.leitura.get(pilar.id, pilar)
+        if getattr(p, "apoio_na_planta", False):     # IP.1 (D-1370): sem lance, sem G7 nem G11
+            return False
+        return p.vinculo in ("Conforme critérios", "Elástico independente", "Elástico contínuo")
 
     # --- elementos da ocorrência -----------------------------------------------------------------------------------
     def ler_pilares(self) -> None:
@@ -525,6 +529,11 @@ class _Gerador:
     def _ler_pilares(self, nascem_aqui: set[str]) -> None:
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
             trechos = trechos_do_pilar(self.ed, pilar)
+            if getattr(pilar, "apoio_na_planta", False):
+                # IP.1 (D-1370): apoio elástico na planta, sem lance (fundação fictícia do TQS): apoia só ela
+                if pilar.nasce_pavimento_id == self.pav.id and not self.nivel:
+                    self._apoio_na_planta(pilar)
+                continue
             if not trechos:
                 continue
             # D-590: o lance fica guardado na ocorrência do topo dele (`TrechoPilar.topo`)
@@ -568,6 +577,20 @@ class _Gerador:
                           "não o resolve (G09)", pilar.id)
             self.leitura[pilar.id] = p
             self.pilares.append((pilar, poli, pg.centroide(poli)))
+
+    def _apoio_na_planta(self, pilar) -> None:
+        """IP.1 (D-1370, .GRE da cobertura do TQS: o nó do apoio com UZ, RX e RY nas molas do CML): o apoio elástico
+        contínuo do pilar sem lance, com a seção da planta e as molas digitadas (sem G7 nem G11)."""
+        p = pt.ler(pilar, self.pav.id, self.k)
+        lance = p.lance(self.pav.id)
+        if lance is None or p.mola_translacao is None or p.mola_rotacao is None:
+            self.erro("K3-APOIO-PLANTA", f"{pilar.nome}: apoio na planta sem seção ou sem molas", pilar.id)
+            return
+        poli = list(contorno_do_pilar(p, lance))
+        self.aviso("K3-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), molas "
+                   f"Z {p.mola_translacao:g} kN/m e giros {p.mola_rotacao:g} kN·m/rad (D-1370)", pilar.id)
+        self.leitura[pilar.id] = p
+        self.pilares.append((pilar, poli, pg.centroide(poli)))
 
     def nascendo(self, pilar) -> None:
         self.aviso("K3-CARGA-PILAR", f"{pilar.nome}: nasce em {pilar.nasce_em.lower()} nesta planta; a carga dele entra na "

@@ -514,9 +514,18 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 if lado not in lp.painel.lados_da_direcao(ta.direcao) or ta.direcao != tb.direcao:
                     continue
                 sec = ta.secao if ta.secao.h <= tb.secao.h else tb.secao
-                m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
-                cam = tl.negativo(lp.painel, lado, ta.direcao, m, sec, par, borda=False,
-                                  papel=dm.NEGATIVA_CONTINUIDADE)
+                # D-1390/D-1391: na face do apoio de cada lado, nervura a nervura (Md = m·b da barra da grelha)
+                ma, fa = tl.negativo_na_face(lp.momentos, lado)
+                mb, fb = tl.negativo_na_face(lb.momentos, lado_b)
+                faixas = None if fa is None or fb is None else fa + fb
+                try:
+                    cam = tl.negativo(lp.painel, lado, ta.direcao, max(ma, mb), sec, par, borda=False,
+                                      papel=dm.NEGATIVA_CONTINUIDADE, faixas=faixas)
+                except tl.ErroTrelicada as erro:
+                    # 08/12/2026: a recusa é da laje, não do pavimento (WELINGTON 03-COBERTURA perdia todas as lajes)
+                    lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                    lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
+                    continue
             elif lp.nervurada is not None or lb.nervurada is not None:
                 # fatia 6 (D-500 item 6): nervurada com vizinha: a nervura com a mesa tracionada governa (a de menor
                 # altura quando as duas são nervuradas)
@@ -524,8 +533,13 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None]
                 sec = min(secs, key=lambda q: q.h).como_vigota()
                 m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
-                cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
-                                  papel=dm.NEGATIVA_CONTINUIDADE)
+                try:
+                    cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
+                                      papel=dm.NEGATIVA_CONTINUIDADE)
+                except tl.ErroTrelicada as erro:
+                    lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                    lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
+                    continue
             else:
                 cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel,
                                                   lado_b, lb.momentos.negativo.get(lado_b, 0.0), par)

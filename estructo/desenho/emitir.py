@@ -150,6 +150,30 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     return resultado
 
 
+def regravar_na_pasta(projeto, edificio, folha_ids, pasta, criterios=None) -> list[str]:
+    """G14V.10 (08/12/2026): grava de novo, por cima, os arquivos (DXF e PDF) das folhas `folha_ids` que já estão em
+    `pasta` com o nome da emissão (mesma revisão, sem revisão nova). Serve para a folha das perspectivas levar o QR do
+    viewer recém-publicado para dentro do próprio viewer. Folhas de planta e memoriais ficam de fora. Devolve os
+    caminhos regravados."""
+    from pathlib import Path
+
+    from estructo.desenho import saida_folha as sf
+    feitos = []
+    for f in edificio.folhas:
+        if f.id not in folha_ids or em.e_memorial(f) or e_de_planta(edificio, f):
+            continue
+        for formato in FORMATOS:
+            caminho = Path(pasta) / nome_do_arquivo(projeto, edificio, f, formato, criterios)
+            if not caminho.is_file():
+                continue
+            if formato == "dxf":
+                sf.exportar_dxf(projeto, edificio, f, caminho, criterios)
+            else:
+                sf.exportar_pdf(projeto, edificio, f, caminho, criterios)
+            feitos.append(str(caminho))
+    return feitos
+
+
 def _emitir_planta(projeto, edificio, folha, pasta, formatos, criterios, gravar_planta, resultado) -> bool:
     """A folha de planta: o DXF da planta (P.7l1) e o PDF da folha com a planta (P.7l2). Sem DXF pedido, a planta vai
     para um arquivo temporário só para montar o PDF."""

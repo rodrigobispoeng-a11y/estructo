@@ -68,7 +68,7 @@ def test_link_validado_e_fora_da_imagem():
 
 def test_folha_com_qr_acima_da_nota_e_sem_link_sem_qr():
     projeto, ed = _projeto()
-    e = pv.estilo_pre_definido("Trimble")
+    e = pv.estilo_pre_definido(pv.REFERENCIA_G10)     # a folha G.10b4: QR antigo, acima da NOTA, sem o bloco do Viewer
     e.link_modelo = LINK
     folha = _gerar(projeto, ed, CriteriosPranchas(estilo_perspectiva=e.para_dict())).novas[0]
     vistas = fl.vistas_da_folha(ed, folha.id)
@@ -83,6 +83,7 @@ def test_folha_com_qr_acima_da_nota_e_sem_link_sem_qr():
     assert cn[3] < cq[1] < cq[3] < cp[1]          # NOTA, QR com as instruções, pavimento isolado: de baixo para cima
     # sem link: sem QR
     projeto2, ed2 = _projeto()
-    folha2 = _gerar(projeto2, ed2).novas[0]
+    folha2 = _gerar(projeto2, ed2, CriteriosPranchas(
+        estilo_perspectiva=pv.estilo_pre_definido(pv.REFERENCIA_G10).para_dict())).novas[0]
     nomes = {d.nome for d in ed2.documentos if d.id in {v.documento_id for v in fl.vistas_da_folha(ed2, folha2.id)}}
     assert "QR code do modelo 3D" not in nomes

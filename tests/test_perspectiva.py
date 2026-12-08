@@ -90,8 +90,8 @@ def test_estilo_valida_e_volta_do_dict():
     assert f == e
     ruim = pv.EstiloPerspectiva(estilo="X", cores={"Lajes": "vermelho"}, sol_altura=2.0, dpi=1000, textura="?")
     assert len(ruim.validar()) == 5
-    # grupo que falta no dado antigo volta com a cor padrão
-    assert pv.EstiloPerspectiva.de_dict({"cores": {"Lajes": "#FFFFFF"}}).cor("Estaca") == pv.COR_FUNDACAO_REF
+    # grupo que falta no dado antigo volta com a cor padrão (a do escritório, folha 001 da OBRA-3)
+    assert pv.EstiloPerspectiva.de_dict({"cores": {"Lajes": "#FFFFFF"}}).cor("Estaca") == pv.COR_TOPO_ESCRITORIO
 
 
 def test_sol_unitario_e_na_direcao_pedida():

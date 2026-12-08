@@ -14,6 +14,7 @@ Oráculos por cálculo manual (geometria analítica):
   esquerda (normal −x), à esquerda (−0,707); na «Posterior direita» (azimute 45°) as duas ficam de costas
   (normal·d < 0).
 """
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +25,9 @@ from estructo.desenho import perspectivas_chamadas as pc
 from estructo.desenho import perspectivas_folha as pf
 from estructo.geometria.solidos import Prisma
 from tests.test_cena3d import _edificio
+
+# o padrão (folha 001 do escritório) vem sem chamadas nem pavimento isolado: estes testes partem da referência G.10
+REF = pv.estilo_pre_definido(pv.REFERENCIA_G10)
 
 
 def _caixa(ident, x0, y0, x1, y1, z0, z1, tipo="Pilar", pav="P"):
@@ -132,7 +136,7 @@ def test_sobreposicao_detectada():
 
 def test_documento_com_chamadas_e_tudo_na_area():
     e = _edificio()
-    estilo = pv.EstiloPerspectiva(fachadas={"Frontal": "Rua X"})
+    estilo = replace(REF, fachadas={"Frontal": "Rua X"})
     doc = pf.documento(e, 500.0, 700.0, estilo)
     assert dd.validar(doc) == []
     chamadas = [o.anotacao for o in doc.objetos if o.nivel == pf.NIVEL_CHAMADAS]
@@ -148,7 +152,7 @@ def test_documento_com_chamadas_e_tudo_na_area():
     c = dd.caixa(doc)
     assert (c[2] - c[0]) * 1000 / doc.escala <= 500.0 + 1e-6 and (c[3] - c[1]) * 1000 / doc.escala <= 700.0 + 1e-6
     # desligadas: só as molduras e o título
-    sem = pf.documento(e, 500.0, 700.0, pv.EstiloPerspectiva(chamadas=False))
+    sem = pf.documento(e, 500.0, 700.0, replace(REF, chamadas=False))
     assert not [o for o in sem.objetos if o.nivel == pf.NIVEL_CHAMADAS]
     assert sem.escala <= doc.escala
 
@@ -169,7 +173,7 @@ def test_pavimento_isolado_automatico_nenhum_e_pelo_nome():
     teste: Térreo (laje 5 × 4 = 20 m², menos o furo 1 × 1 e a abertura 1 × 2 → a área do contorno conta: 20 m²);
     Tipo repete 2 vezes (fica de fora) e a Cobertura não tem elementos: o Térreo."""
     e = _edificio()
-    assert pf.pavimento_isolado(e, pv.EstiloPerspectiva()).nome == "Térreo"
+    assert pf.pavimento_isolado(e, REF).nome == "Térreo"
     assert pf.pavimento_isolado(e, pv.EstiloPerspectiva(pavimento_isolado="Nenhum")) is None
     assert pf.pavimento_isolado(e, pv.EstiloPerspectiva(pavimento_isolado="Tipo")).nome == "Tipo"
     assert pf.pavimento_isolado(e, pv.EstiloPerspectiva(pavimento_isolado="Inexistente")) is None
@@ -178,7 +182,7 @@ def test_pavimento_isolado_automatico_nenhum_e_pelo_nome():
 
 def test_documento_do_pavimento_titulo_e_escala_usual():
     e = _edificio()
-    pav = pf.pavimento_isolado(e, pv.EstiloPerspectiva())
+    pav = pf.pavimento_isolado(e, REF)
     doc = pf.documento_do_pavimento(e, pav, 180.0, 250.0)
     assert dd.validar(doc) == []
     assert doc.escala in pv.ESCALAS

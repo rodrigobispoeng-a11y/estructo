@@ -361,12 +361,21 @@ def _ifc_embutido(edificio, projeto, armaduras: bool, barras=None) -> dict:
 
 def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "", obra: str = "",
                    estilo: EstiloVisualizacao | None = None, projeto=None, armaduras: bool = False,
-                   ifc: bool = False, avisos: list | None = None) -> str:
+                   ifc: bool = False, avisos: list | None = None, pranchas_no_site: bool = False) -> str:
+    """`pranchas_no_site` (G14V.12, 08/12/2026): as folhas não vão dentro do arquivo; a aba «Pranchas» as pede ao
+    site, depois do login (o 3D continua aberto a quem tem o link)."""
     dados = dados_do_modelo(edificio, estilo, projeto, armaduras, avisos)
     dados["titulo"] = titulo or dados["edificio"]
     dados["obra"] = obra
-    dados["pranchas"] = [{"titulo": pr.titulo, "uri": _data_uri(pr.caminho),
-                          "pdf": Path(pr.caminho).suffix.lower() == ".pdf"} for pr in pranchas]
+    if pranchas_no_site:
+        from estructo.bim.viewer.publicar import LOGIN_OBRA as LOGIN_OBRA_SITE
+        from estructo.bim.viewer.publicar import pranchas_no_site as _no_site
+        dados["pranchas"] = [{"titulo": pr.titulo, "nome": nome, "pdf": True} for pr, nome in _no_site(pranchas)]
+        dados["pranchas_site"] = True
+        dados["login_obra"] = LOGIN_OBRA_SITE         # senha por obra: a tela pede só a senha
+    else:
+        dados["pranchas"] = [{"titulo": pr.titulo, "uri": _data_uri(pr.caminho),
+                              "pdf": Path(pr.caminho).suffix.lower() == ".pdf"} for pr in pranchas]
     barras = dados.pop("_barras_ifc", None)
     dados["ifc"] = _ifc_embutido(edificio, projeto, armaduras, barras) if ifc else None
     corpo = json.dumps(dados, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -377,12 +386,13 @@ def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "",
 
 def exportar_viewer(edificio, destino: str | Path, pranchas: Iterable[Prancha] = (), titulo: str = "",
                     obra: str = "", estilo: EstiloVisualizacao | None = None, projeto=None,
-                    armaduras: bool = False, ifc: bool = False, avisos: list | None = None) -> Path:
+                    armaduras: bool = False, ifc: bool = False, avisos: list | None = None,
+                    pranchas_no_site: bool = False) -> Path:
     """Grava o viewer. `projeto`: estilo 3D, dados da obra e o IFC; `armaduras`: barras dos detalhes gerados no 3D
     (e no IFC embutido); `ifc`: o IFC4 compactado dentro do arquivo, para baixar."""
     destino = Path(destino)
-    destino.write_text(html_do_viewer(edificio, pranchas, titulo, obra, estilo, projeto, armaduras, ifc, avisos),
-                       encoding="utf-8")
+    destino.write_text(html_do_viewer(edificio, pranchas, titulo, obra, estilo, projeto, armaduras, ifc, avisos,
+                                      pranchas_no_site), encoding="utf-8")
     return destino
 
 

@@ -184,7 +184,12 @@ def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monke
     jp.pilha_desfazer.undo()
     assert len(ed.folhas) == folhas + 1 and len(ed.documentos) == antes
     ed.folhas.pop()
-    r = gf.gerar(ed, {gf.PERSPECTIVAS})
+    # a folha G.10 (pavimento isolado e NOTA): a do padrão do escritório (08/12/2026) fica cheia com as 4 quinas e
+    # o bloco do Viewer, sem lugar para um render a mais
+    from estructo import perspectiva as pv
+    from estructo.modelo.pranchas import CriteriosPranchas
+    r = gf.gerar(ed, {gf.PERSPECTIVAS}, criterios=CriteriosPranchas(
+        estilo_perspectiva=pv.estilo_pre_definido(pv.REFERENCIA_G10).para_dict()))
     ed.folhas.extend(r.novas)
     cm.aplicar(ed, r.diferenca)
     antes = len(ed.documentos)

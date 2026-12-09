@@ -326,6 +326,29 @@ def inserir_estaca(edificio, bloco_id: str, ponto: Ponto, espacamento_min: float
                      alterados=alterar(edificio, bloco_id, estacas=estacas, arranjo="").alterados)
 
 
+def inserir_broca(edificio, pavimento_id: str, ponto: Ponto, diametro: float = 0.25, profundidade: float = 2.0,
+                  nome: str = "") -> Diferenca:
+    """BR.2 (Eng. Rodrigo, 09/12/2026): Fundações › Estaca broca. Uma broca (`Pilar` com `estaca_broca`, D-1400) sob a
+    viga baldrame clicada na planta `pavimento_id`, centrada no eixo dela, com o diâmetro e a profundidade (do fundo da
+    viga à ponta, D-1401) dados; ver `fundacoes.estacas.broca.nova`. Sem nome, o próximo «Pn» livre."""
+    from estructo.fundacoes.estacas import broca
+    if not nome:
+        usados = {p.nome for p in edificio.pilares}
+        k = len(edificio.pilares) + 1
+        while f"P{k}" in usados:
+            k += 1
+        nome = f"P{k}"
+    elif any(p.nome == nome for p in edificio.pilares):
+        raise ComandoRecusado(f"já existe o pilar {nome}")
+    try:
+        pilar = broca.nova(edificio, pavimento_id, tuple(map(float, ponto)), diametro, profundidade, nome)
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from erro
+    from estructo.modelo.comandos import criar
+    dif = criar(edificio, pilar)
+    return Diferenca(f"Inserir estaca broca {nome} ø{diametro * 100:g}", edificio.id, criados=dif.criados)
+
+
 def _no_do_bloco(bloco, ref: str) -> bool:
     """`ref` cita uma estaca ou um pilar do bloco, ou um nó derivado deles (`<pilar>.k`, `S.<nó>`, `A.<nó>`,
     `<estaca>.M…`), na convenção de nomes de `bielas.montar`."""

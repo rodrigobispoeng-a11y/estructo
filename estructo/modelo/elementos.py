@@ -457,6 +457,9 @@ class Pilar:
 class Viga:
     nome: str = "V1"
     id: str = field(default_factory=_novo_id)
+    # OBRA-3 R02 (cartão do Eng. Rodrigo, 09/12/2026): título próprio da viga no TQS ('VP101' da V901), lido do LDF; as
+    # plantas e os detalhes mostram o título (`nome_exibido`), o nome (número do LDF) fica para a ponte; "" = o nome
+    titulo_tqs: str = ""
     alinhamento: str = ALINHAMENTOS_VIGA[0]
     b: float = 0.14                    # m
     h: float = 0.40                    # m
@@ -2903,3 +2906,18 @@ def validar_escada(e: Escada, base: str) -> list:
                                                       f"de {BLONDEL_MIN * 100:g} a {BLONDEL_MAX * 100:g} cm."))
     p.extend(problemas_das_cargas(e, base, nome))
     return p
+
+
+def nome_exibido(elemento) -> str:
+    """O nome que as plantas e os detalhes mostram (cartão do Eng. Rodrigo, 09/12/2026, OBRA-3 R02): o título próprio
+    do TQS quando há ('VP101' da V901, 'PB4' do P904), como as pranchas do escritório; senão o nome. O nome (número do
+    LDF) continua sendo a chave da ponte com o TQS."""
+    return (getattr(elemento, "titulo_tqs", "") or "").strip() or elemento.nome
+
+
+def nomes_exibidos(edificio) -> dict[str, str]:
+    """{nome: título do TQS} dos pilares e vigas do edifício que têm título próprio (`nome_exibido`)."""
+    saida = {p.nome: nome_exibido(p) for p in getattr(edificio, "pilares", ()) or ()}
+    for pav in getattr(edificio, "pavimentos", ()) or ():
+        saida.update({v.nome: nome_exibido(v) for v in getattr(pav, "vigas", ()) or ()})
+    return {k: v for k, v in saida.items() if k != v}

@@ -231,10 +231,10 @@ class _Viga:
                     d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, self.yt(0.5 * (ap.s0 + ap.s1)) if na_ponta
                                                          else self._fundo_lado(s_lado)))
                 self._quebra(a, b, -PILAR_ABAIXO)
-                d.texto(N_TEXTOS, ap.nome, (b + 0.1, -PILAR_ABAIXO), T_APOIO)
+                d.texto(N_TEXTOS, ent.rotulo(ap.nome), (b + 0.1, -PILAR_ABAIXO), T_APOIO)
             else:
                 d.poli(N_TEXTOS, [(a, 0.0), (b, 0.0), (b, H), (a, H)], fechada=True)
-                d.texto(N_TEXTOS, ap.nome, (a, -NOME_APOIO), T_APOIO)
+                d.texto(N_TEXTOS, ent.rotulo(ap.nome), (a, -NOME_APOIO), T_APOIO)
         # ponta livre (balanço): a linha de fechamento da extremidade (pedido do Eng. Rodrigo, 18/11/2026)
         for x in (ini, fim):
             if not any(self.X(ap.s0) - 1e-6 <= x <= self.X(ap.s1) + 1e-6 for ap in apoios):
@@ -260,7 +260,7 @@ class _Viga:
             yt = self.yt(cg.s)
             yb = max(yt - cg.h * 100 / E, self.yb(cg.s))
             d.poli(N_TEXTOS, [(a, yt), (a, yb), (b, yb), (b, yt)])
-            d.texto(N_TEXTOS, cg.nome, (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
+            d.texto(N_TEXTOS, self.ent.rotulo(cg.nome), (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
         # pilar que nasce na viga (D-410): o trecho de pilar acima da face de cima, espelho do pilar de apoio
         # (quebra no alto e nome à direita, no topo)
         for pn in getattr(self.arm, "pilares_nascendo", []):
@@ -268,7 +268,7 @@ class _Viga:
             for x in (a, b):
                 d.linha(N_TEXTOS, (x, H), (x, H + PILAR_ACIMA))
             self._quebra(a, b, H + PILAR_ACIMA)
-            d.texto(N_TEXTOS, pn.nome, (b + 0.1, H + 0.05), T_APOIO)
+            d.texto(N_TEXTOS, self.ent.rotulo(pn.nome), (b + 0.1, H + 0.05), T_APOIO)
             # arranque do pilar (pedido do Eng. Rodrigo, 18/11/2026, exemplo P109 do escritório): dois ferros em L,
             # só representativos (as barras são do detalhe do pilar), por dentro das faces com c + φt + φ/2, da
             # quebra até pouco acima dos positivos, com o pé para fora do pilar do tamanho da largura dele
@@ -1422,7 +1422,7 @@ class _Viga:
             dist = f"{abs(borda - ap.s1) * 100:.1f}"
             d.cota((x0, yp), (hx0, yp), (0.0, 1.0), dist, nivel=N_COTAS, afastamento=0.0, origem=0.0,
                     nivel_linha=N_COTA_PONTA)
-            d.texto(N_TEXTOS_ARMACAO, ap.nome, (x0 - 0.15 - pd.largura(ap.nome), yp - 0.1))
+            d.texto(N_TEXTOS_ARMACAO, self.ent.rotulo(ap.nome), (x0 - 0.15 - pd.largura(self.ent.rotulo(ap.nome)), yp - 0.1))
         return x1, yb
 
     def _forma_furo(self, p, x0: float, y0: float) -> float:

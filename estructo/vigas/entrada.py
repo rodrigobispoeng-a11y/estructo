@@ -130,6 +130,13 @@ class VigaEntrada:
     # desnível entre duas lajes (`vigas.desnivel_laje`); vazio = viga sem desnível de laje
     desnivel_laje: tuple = ()
     desnivel_laje_minima: bool = True          # critério `vigas_desnivel_laje_minima` (D-1167)
+    # OBRA-3 R02 (cartão do Eng. Rodrigo, 09/12/2026): ((nome, título do TQS), ...) dos apoios, das vigas apoiadas e
+    # dos pilares que nascem com título próprio no TQS ('PB4' do P904): o detalhe mostra o título (`rotulo`)
+    rotulos: tuple = ()
+
+    def rotulo(self, nome: str) -> str:
+        """O nome que o detalhe mostra para o apoio/viga/pilar `nome` (o título do TQS, se houver)."""
+        return dict(self.rotulos).get(nome, nome)
 
     def desnivel(self, s: float) -> float:
         """m (≥ 0) do topo em s abaixo do topo mais alto da viga (D-798); 0 com o topo alinhado."""
@@ -482,6 +489,9 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     if pontas != (0.0, 0.0):
         ent = dataclasses.replace(ent, pontas=pontas)
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
+    rotulos = el.nomes_exibidos(edificio)
+    if rotulos:
+        ent = dataclasses.replace(ent, rotulos=tuple(sorted(rotulos.items())))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
     if extras:
         ent = dataclasses.replace(ent, cortes_extras=extras)

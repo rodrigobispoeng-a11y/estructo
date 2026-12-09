@@ -312,12 +312,14 @@ def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
 
 
 def _nomes(edificio) -> dict[str, str]:
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    from estructo.modelo.elementos import nome_exibido
+    # o título do TQS quando há (VP101 da V901, PB4 do P904; cartão do Eng. Rodrigo, 09/12/2026)
+    nomes = {p.id: nome_exibido(p) for p in edificio.pilares}
     for pav in edificio.pavimentos:
         for chave in ("vigas", "lajes", "escadas", "blocos", "sapatas", "muros", "vigas_alavanca", "cortinas",
                       "paredes"):
             for x in getattr(pav, chave, ()) or ():
-                nomes[x.id] = getattr(x, "nome", "") or ""
+                nomes[x.id] = (nome_exibido(x) if getattr(x, "nome", "") else "") or ""
     return nomes
 
 

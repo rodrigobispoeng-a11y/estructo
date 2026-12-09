@@ -534,6 +534,8 @@ def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: in
         extensao = pv.extensao_projetada(pv.vertices_dos_prismas(prismas), vista, elevacao)
     escala_px = estilo.dpi / 300.0 if fator <= 1.0 else estilo.dpi / 300.0 / fator
     papel = pv.rgb(estilo.fundo)
+    if estilo.estilo == "Ray tracing":
+        return _ray_tracing(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao)
     contato = estilo.estilo == "Realista" and estilo.sombras
     if estilo.estilo == "Trimble":
         arr = _cena_trimble(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao, papel, escala_px)
@@ -558,6 +560,47 @@ def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: in
         arr = np.clip(np.round(arr), 0, 255).astype(np.uint8)
     buf = io.BytesIO()
     Image.fromarray(arr).save(buf, "PNG")
+    return buf.getvalue()
+
+
+# Ray tracing na folha (08/12/2026): o maior lado da imagem; a folha estica a imagem até a caixa da figura. No
+# processador, 1 600 px × 128 amostras levam ~30 s por quina (a 300 dpi a figura de uma folha A1 passaria de 3 000 px)
+LADO_MAXIMO_RAYTRACING_PX = 1600
+FOLGA_RAYTRACING = 0.02          # fração da caixa a mais em volta (o contorno das arestas não encosta na borda)
+
+
+def _ray_tracing(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao) -> bytes:
+    """PNG do render físico (Mitsuba, preset do estilo) em projeção paralela, enquadrado na `extensao` como as outras
+    perspectivas: a câmera olha o centro da caixa da vista pela direção da quina, com «cima» = o z do modelo no plano."""
+    from PIL import Image
+
+    from estructo.render import raytracing as rt
+    from estructo_ui.vista3d.renderizar import malhas_dos_prismas
+    fator = max(largura_px, altura_px) / LADO_MAXIMO_RAYTRACING_PX
+    if fator > 1.0:
+        largura_px, altura_px = max(1, round(largura_px / fator)), max(1, round(altura_px / fator))
+    d = np.asarray(pv.direcao_da_vista(vista, elevacao), float)
+    direita, cima = (np.asarray(v, float) for v in pv.base_da_vista(tuple(d)))
+    pts = np.asarray(pv.vertices_dos_prismas(prismas), float)
+    prof = pts @ d
+    u0, v0, u1, v1 = extensao
+    centro = (u0 + u1) / 2 * direita + (v0 + v1) / 2 * cima + (prof.min() + prof.max()) / 2 * d
+    distancia = float(prof.max() - prof.min()) + 50.0
+    # a folga em volta, com a imagem maior na mesma proporção, e depois recortada de volta à caixa
+    k = 1.0 + 2.0 * FOLGA_RAYTRACING
+    lf, af = round(largura_px * k), round(altura_px * k)
+    cam = rt.CameraRender(posicao=tuple(centro + distancia * d), alvo=tuple(centro), cima=tuple(cima),
+                          meia_largura_paralela=(u1 - u0) / 2 * lf / largura_px)
+    op = rt.OpcoesRender(largura=lf, altura=af, amostras=int(estilo.amostras_raytracing), passadas=1,
+                         preset=estilo.preset_raytracing)
+    img = np.asarray(rt.renderizar(malhas_dos_prismas(prismas), cam, op))
+    if img.shape[-1] == 4:                      # fundo transparente: o papel
+        a = img[..., 3:4].astype(float) / 255.0
+        img = np.round(img[..., :3] * a + np.array(pv.rgb(estilo.fundo)) * 255 * (1 - a)).astype(np.uint8)
+    x0, y0 = (lf - largura_px) // 2, (af - altura_px) // 2
+    img = img[y0:y0 + altura_px, x0:x0 + largura_px]
+    buf = io.BytesIO()
+    Image.fromarray(np.ascontiguousarray(img)).save(buf, "PNG")
     return buf.getvalue()
 
 

@@ -35,7 +35,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho import ferro_desenho as fdz
-from estructo.desenho.ferro_desenho import FONTE_FERRO, Ferro
+from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FONTE_FERRO, Ferro
 from estructo.modelo.elementos import DesenhoPlanta
 
 # níveis do desenho de elemento, pelas categorias de PADRAO-DESENHO-ARMACAO 3.2 (números observados no TQS)
@@ -283,7 +283,16 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
             f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
         if len(d.pilares) > 1:
             xs, ys = zip(*contorno)
-            f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
+            yt = min(ys) - 1.0 * t
+            if d.h0 is not None:
+                # o nome não fica sobre a face da plataforma logo abaixo do pilar: passa para baixo dela (regra do Eng.
+                # Rodrigo de 22/11/2026; achado pelo teste de colisão de textos em 07/12/2026, S3 do edifício-modelo,
+                # «P10» e «P11» sobre a linha da plataforma a 5 cm do pilar)
+                y_plat = plataforma(d)[2]
+                h = TEXTO_MM * f.mm
+                if yt - h / 2 - AFASTAMENTO_TEXTO_MM * f.mm < y_plat < min(ys):
+                    yt = y_plat - 1.0 * t
+            f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, yt))
     faixas, pilha = {}, {"x": 0, "y": 0}
     for pos in arm.posicoes:
         f.conjunto = pos.nome                      # a barra na planta e a linha até a faixa (23/11/2026)
@@ -644,7 +653,9 @@ def _cotas_planta(f: _Folha, d: sp.SapataDados, compativel: bool = True) -> None
             f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
     for eixo, meia, lado in (("x", bx, (0.0, 1.0)), ("y", ly, (-1.0, 0.0))):
         k0, k1 = (0, 1) if eixo == "x" else (2, 3)
-        vs = sorted({-meia, meia, *[v for _, c in d.pilares for v in _caixa(c)[k0:k1 + 1]]})
+        # faces iguais a menos do arredondamento (os dois pilares da S3 alinhados) são uma só: sem trecho «0» na
+        # cadeia (visto pelo teste de colisão de textos, 07/12/2026)
+        vs = sorted({round(v, 6) for v in (-meia, meia, *[v for _, c in d.pilares for v in _caixa(c)[k0:k1 + 1]])})
         vs = [v for v in vs if -meia - 1e-9 <= v <= meia + 1e-9]
         centrado = len(d.pilares) == 1 and abs(sum(_caixa(d.pilares[0][1])[k0:k1 + 1])) < 1e-9
 
@@ -1016,7 +1027,7 @@ def _titulo_corte(f: _Folha, objetos: list, nome: str) -> None:
 
 
 def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = MAGRO_PADRAO,
-              letras: tuple = ("A", "B")) -> dd.DocumentoDesenho:
+              letras: tuple = ("A", "B"), titulos_corte: bool = True) -> dd.DocumentoDesenho:
     """Documento "armadura_fundacao" da sapata no arranjo do SapataCalc (REFERENCIA-SAPATACALC 3): título e escala em
     cima; planta com as marcas dos cortes; à direita, o CORTE B-B girado e os croquis das paralelas a y (girados,
     superior antes da inferior); abaixo da planta, o CORTE A-A e os croquis das paralelas a x; tabela de ferros,
@@ -1045,7 +1056,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
         _girar_90(bb)
         cx = f.caixa(bb)
         _transladar(bb, direita + vao - cx[0], 0.0)
-        _titulo_corte(f, bb, f"CORTE {letra}-{letra}")
+        if titulos_corte:
+            _titulo_corte(f, bb, f"CORTE {letra}-{letra}")
         direita = f.caixa()[2]
     for pos in _por_direcao(arm, "y"):
         n0 = len(f.objetos)
@@ -1062,7 +1074,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     aa = _corte(f, arm, "x", magro)
     cx = f.caixa(aa)
     _transladar(aa, 0.0, planta[1] - vao - cx[3])
-    _titulo_corte(f, aa, f"CORTE {letras[0]}-{letras[0]}")
+    if titulos_corte:      # 08/12/2026: sem eles por critério (`titulos_corte_sapatas`), como a entrega
+        _titulo_corte(f, aa, f"CORTE {letras[0]}-{letras[0]}")
     baixo = f.caixa(f.objetos[n_baixo:])[1]
     for pos in _por_direcao(arm, "x"):
         n0 = len(f.objetos)
@@ -1108,6 +1121,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
             alinhar="esquerda")
     doc.aplicacao = {"tipo": "sapata", "dados": sp.para_dict(d), "magro": magro, "escala": escala_pedida,
                      "formato": FORMATO, "objetos": [o.id for o in doc.objetos]}
+    if not titulos_corte:
+        doc.aplicacao["titulos_corte"] = False      # o refazer do formulário mantém a escolha
     return doc
 
 
@@ -1134,9 +1149,10 @@ def validar_aplicacao(app: dict) -> list[str]:
     return erros
 
 
-def novo(d: sp.SapataDados, escala: int | None = None, magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
+def novo(d: sp.SapataDados, escala: int | None = None, magro: float = MAGRO_PADRAO,
+         titulos_corte: bool = True) -> dd.DocumentoDesenho:
     """Documento novo da sapata (P.6a3a): detalha e desenha."""
-    return documento(sp.detalhar(d), escala, magro)
+    return documento(sp.detalhar(d), escala, magro, titulos_corte=titulos_corte)
 
 
 def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = None,
@@ -1147,7 +1163,7 @@ def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = No
     aplicação)."""
     from estructo.desenho import comandos_documento as cd
     try:
-        novo_doc = novo(d, escala, magro)
+        novo_doc = novo(d, escala, magro, titulos_corte=doc.aplicacao.get("titulos_corte", True) is not False)
     except ValueError as erro:
         raise cd.ComandoRecusado(str(erro)) from erro
     gerados = set(doc.aplicacao.get("objetos", [])) if doc.aplicacao.get("tipo") == "sapata" else set()

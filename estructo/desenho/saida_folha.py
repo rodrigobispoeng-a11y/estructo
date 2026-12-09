@@ -304,9 +304,19 @@ def _tracejada_de_papel(origem) -> None:
         origem.linetypes.add(LINHA_TRACEJADA, pattern=[total, *padrao], description="__ __ __")
 
 
-# tipo de linha do TQS gravado na legenda → padrão de papel do Estructo (os outros ficam contínuos na prancha)
+# DT.2: os outros dois estilos da legenda de fôrmas do escritório (PADRÃO-PENAS), com o padrão do próprio TQS (a tabela
+# de tipos de linha dos DXFs do TQS, em cm de papel): ESTILO_TQS_0004, traço-dois-pontos dos EIXOS (205), 5 mm de traço,
+# vão 2, ponto, vão 2, ponto, vão 2; ESTILO_TQS_0005, a LINHA TRACEJADA (177), 3 mm de traço e 1 mm de vão. Antes do
+# DT.2 os dois saíam contínuos na prancha (pendência do DT.1).
+LINHA_TQS_EIXO2 = "ESTILO_TQS_0004"
+LINHA_TQS_EIXO2_PADRAO_MM = (11.2, 5.0, -2.0, 0.1, -2.0, 0.1, -2.0)
+LINHA_TQS_CURTA = "ESTILO_TQS_0005"
+LINHA_TQS_CURTA_PADRAO_MM = (4.0, 3.0, -1.0)
+
+# tipo de linha do TQS gravado na legenda → padrão de papel do Estructo
 _PADROES_TQS_MM = {LINHA_TQS: LINHA_TQS_PADRAO_MM, LINHA_TQS_LONGA: LINHA_TQS_LONGA_PADRAO_MM,
-                   LINHA_TQS_EIXO: LINHA_TQS_EIXO_PADRAO_MM}
+                   LINHA_TQS_EIXO: LINHA_TQS_EIXO_PADRAO_MM, LINHA_TQS_EIXO2: LINHA_TQS_EIXO2_PADRAO_MM,
+                   LINHA_TQS_CURTA: LINHA_TQS_CURTA_PADRAO_MM}
 
 
 def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
@@ -342,8 +352,8 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
             continue
         e.dxf.layer = novo
         e.dxf.color = 256
-        if e.dxf.hasattr("true_color"):
-            e.dxf.discard("true_color")
+        if e.dxf.hasattr("true_color") and e.dxftype() not in ("HATCH", "SOLID"):
+            e.dxf.discard("true_color")                 # DT.2c: a hachura com cor própria (sólido preto) fica
         if e.dxf.hasattr("lineweight"):
             e.dxf.lineweight = -1                           # pela camada
         tipo_linha = origem.layers.get(novo).dxf.linetype.upper()
@@ -428,7 +438,9 @@ def _e_hachura_do_pilar(entity, camada_hachura: str = "HACHURA") -> bool:
         return camada == camada_hachura.upper()
     if entity.dxftype() != "HATCH" or entity.dxf.hasattr("true_color"):
         return False
-    return camada == camada_hachura.upper() or entity.dxf.get("color", 256) not in (0, 256)
+    # EO.1 folha 002 (08/12/2026): a cor 7 (preto/branco) não é cor própria: a hachura do solo do corte esquemático
+    # (cor 7 depois de `_cores_da_folha`) saía como a do pilar, branca no papel
+    return camada == camada_hachura.upper() or entity.dxf.get("color", 256) not in (0, 7, 256)
 
 
 def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool:
@@ -695,6 +707,13 @@ def espessura_impressa_do_nivel(doc, nome_nivel: str) -> float:
     return espessura_impressa_mm(lw / 100.0 if lw is not None else 0.25, categoria_do_nivel(nome_nivel))
 
 
+
+def clarear(cor: str, transparencia: float) -> str:
+    """A cor #RRGGBB vista sobre o papel branco com `transparencia` % (0 = cheia, 100 = branco)."""
+    t = max(0.0, min(100.0, float(transparencia))) / 100.0
+    r, g, b = (int(cor[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(v * (1 - t) + 255 * t):02X}" for v in (r, g, b))
+
 class _FundoReportLab(BackendInterface):
     """Backend do `ezdxf.addons.drawing` que desenha num canvas do reportlab (unidades do DXF em mm)."""
 
@@ -705,6 +724,10 @@ class _FundoReportLab(BackendInterface):
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
         self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
+        self.cor_enchimentos_planta = "#C0C0C0"
+        self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
+        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
+        self.transparencia_protendida_planta = 60
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
@@ -727,6 +750,9 @@ class _FundoReportLab(BackendInterface):
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
         self._pena = self.penas_camadas.get(camada)
+        # DT.2c: a hachura com cor própria (o sólido preto dos típicos) fica na cor dela, com a espessura da pena
+        self._cor_entidade = (properties.color[:7] if self._pena is not None and entity.dxftype() in ("HATCH", "SOLID")
+                              and entity.dxf.hasattr("true_color") else None)
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
             entity, self.camada_ferro) or (
@@ -734,14 +760,39 @@ class _FundoReportLab(BackendInterface):
             camada.startswith("TPL-") and entity.dxftype() in ("HATCH", "SOLID")) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
-        if _e_hachura_de_solo(entity):
-            self._cor_propria = COR_SOLO_PDF
+        if _e_hachura_de_solo(entity) or (entity.dxftype() == "HATCH" and not entity.dxf.get("solid_fill", 0)
+                                          and camada in ("CORTE-TERRENO", "CORTE-HACHURA")):
+            self._cor_propria = COR_SOLO_PDF     # EO.1 002: o solo do corte esquemático cinza, como a entrega
         if entity.dxftype() == "SOLID" and camada == self.camada_faixa.upper():
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
         if camada == self.camada_estribos_gabarito.upper():
             self._cor_propria = self.cor_estribos_gabarito      # os estribos dentro da viga (18/11/2026)
         if camada == self.camada_enchimentos.upper():
             self._cor_propria = self.cor_enchimentos            # os blocos de EPS da treliçada (22/11/2026)
+        if self.cinzas and camada.startswith("CUBETA-ENCHIMENTO"):
+            # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
+            # 012; Eng. Rodrigo, 09/12/2026)
+            self._cor_propria = self.cor_enchimentos_planta
+        if self.cinzas and camada in ("VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"):
+            # a viga protendida: fundo amarelo e listras laranja, clareados pela transparência (Eng. Rodrigo,
+            # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
+            cor = self.cor_protendida_planta if camada == "VIGA-PROTENDIDA" else self.cor_listras_protendida_planta
+            self._cor_propria = clarear(cor, self.transparencia_protendida_planta)
+        if self.cinzas and "COTA" in camada:
+            # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
+            # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
+            self._cor_propria = COR_COTA_PLANTA_PDF
+        self._largura_propria = None
+        if self.cinzas and camada == "EIXO-LINHA":
+            # as linhas dos eixos principais em azul (as bolhas seguem pretas), como a camada EIXOS do TQS (002 da
+            # entrega), com a pena grossa dela: com 0,18 mm metade das linhas afinava ou sumia na tela conforme a
+            # posição (07/12/2026 22h40 Cuiabá, Rodrigo: «linhas de eixos que ainda parecem estar em escalas diferentes»)
+            self._cor_propria = COR_EIXO_PLANTA_PDF
+            self._largura_propria = ESPESSURA_EIXO_PLANTA_PDF
+        if self.cinzas and "VIZINHO" in camada:
+            # EO.3 (07/12/2026, D-1322): a arquitetura ao fundo (e o pavimento vizinho) em cinza, como a máscara de
+            # arquitetura das folhas de fôrmas do escritório (nível 153 impresso em cinza)
+            self._cor_propria = self.cor_arquitetura_planta     # areia (Eng. Rodrigo, 09/12/2026)
 
     def exit_entity(self, entity) -> None:
         pass
@@ -758,7 +809,7 @@ class _FundoReportLab(BackendInterface):
     def _caneta(self, properties) -> None:
         from reportlab.lib.colors import HexColor
         if self._pena is not None:                          # DT.1: a pena da camada da fôrma
-            cor = HexColor(self._pena[0])
+            cor = HexColor(getattr(self, "_cor_entidade", None) or self._pena[0])
             self.c.setStrokeColor(cor)
             self.c.setFillColor(cor)
             self.c.setLineWidth(self._pena[1] * self.k)
@@ -768,7 +819,8 @@ class _FundoReportLab(BackendInterface):
         self.c.setFillColor(cor)
         categoria = ("ferro" if self._e_ferro else "titulos" if self._camada == self.camada_titulos
                      else "arranques" if self._camada == self.camada_arranques else "")
-        self.c.setLineWidth(espessura_impressa_mm(float(properties.lineweight), categoria) * self.k)
+        self.c.setLineWidth((getattr(self, "_largura_propria", None)
+                             or espessura_impressa_mm(float(properties.lineweight), categoria)) * self.k)
 
     def draw_point(self, pos, properties) -> None:
         self._caneta(properties)
@@ -839,14 +891,25 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
     # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
     from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
-    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA)
+    # EO.2: nos cortes do edifício a hachura do que é cortado sai cinza, como na entrega real (OBRA-3, folha 031)
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA + ("Cortes",))
     return dxf
+
+
+# (07/12/2026 21h Rodrigo: o pavimento vizinho e a arquitetura em cinza-claro; as cotas na cor 12, como no TQS; os
+# eixos principais em azul, como a camada EIXOS do TQS, cor 170)
+COR_FUNDO_PLANTA_PDF = "#DCC9A6"      # areia (critério cor_arquitetura_planta_pdf; era cinza #CCCCCC até 09/12/2026)
+COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
+COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
+ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,381 mm)
 
 
 def _e_cinza(cor: str) -> bool:
     """«#rrggbb» com r = g = b: a retícula da plotagem (ACI 8, 9, 250–255), que na planta é o desnível."""
     cor = (cor or "")[:7]
-    return len(cor) == 7 and cor[1:3] == cor[3:5] == cor[5:7]
+    # EO.1 folha 002 (08/12/2026): o branco (ACI 7 resolvido no fundo claro) não é retícula: a hachura do solo e do
+    # pavimento do corte esquemático saía branca no papel branco (sumia do PDF)
+    return len(cor) == 7 and cor[1:3] == cor[3:5] == cor[5:7] and cor.lower() != "#ffffff"
 
 
 def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> None:
@@ -928,6 +991,11 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
+    fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
+    fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
+    fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
+    fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf
+    fundo.transparencia_protendida_planta = cr.transparencia_protendida_planta_pdf
     fundo.camada_nao_liberado = cr.camada_nao_liberado
     fundo.penas_camadas = penas_das_camadas(dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)

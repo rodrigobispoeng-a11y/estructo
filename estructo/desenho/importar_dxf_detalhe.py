@@ -119,21 +119,128 @@ def _juntar_palavras(brutos: _Brutos, mm_papel: float) -> None:
         brutos[:] = [b for k, b in enumerate(brutos) if k not in apagar]
 
 
+POCHE_PASSO_MM = 0.4          # DT.2c: linhas paralelas a até 0,4 mm de papel umas das outras pintam o miolo
+POCHE_MINIMO = 6              # linhas no conjunto
+
+
+def _poches(brutos: _Brutos, mm_papel: float) -> int:
+    """DT.2c (revisão do Eng. Rodrigo, 07/12/2026: «o selante preto do piso deve sair preto»): no DXF do escritório o
+    preenchimento preto é feito de linhas paralelas coladas (o selante do piso, na camada da hachura do concreto),
+    que a pena cinza da hachura deixava claro. Cada conjunto de 6 ou mais linhas paralelas a até 0,4 mm de papel
+    umas das outras vira uma hachura sólida preta (nível 153, sólida 100 %) do contorno delas. Devolve quantas."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    passo = POCHE_PASSO_MM / mm_papel
+    grupos: dict = {}
+    for k, (tipo, obj, origem) in enumerate(brutos):
+        if tipo != "prim" or obj.tipo != "Linha" or len(obj.pontos) != 2:
+            continue
+        (x1, y1), (x2, y2) = obj.pontos
+        comp = math.hypot(x2 - x1, y2 - y1)
+        if comp <= 1e-9:
+            continue
+        ang = math.atan2(y2 - y1, x2 - x1) % math.pi
+        grupos.setdefault((origem[0], round(math.degrees(ang) * 2) % 360), []).append((k, ang))
+    apagar, novas = set(), []
+    for (_camada, _a), itens in grupos.items():
+        if len(itens) < POCHE_MINIMO:
+            continue
+        pai = {k: k for k, _ in itens}
+
+        def raiz(k):
+            while pai[k] != k:
+                pai[k] = pai[pai[k]]
+                k = pai[k]
+            return k
+        for i, (k1, _a1) in enumerate(itens):
+            for k2, _a2 in itens[i + 1:]:
+                if _distancia_segmentos(brutos[k1][1].pontos, brutos[k2][1].pontos) <= passo:
+                    pai[raiz(k1)] = raiz(k2)
+        conjuntos: dict = {}
+        for k, _ in itens:
+            conjuntos.setdefault(raiz(k), []).append(k)
+        for ks in conjuntos.values():
+            if len(ks) < POCHE_MINIMO:
+                continue
+            ang = itens[0][1]
+            ux, uy = math.cos(ang), math.sin(ang)
+            nx, ny = -uy, ux                              # normal das linhas: o afastamento entre elas
+            faixas: dict = {}
+            for k in ks:
+                (x1, y1), (x2, y2) = brutos[k][1].pontos
+                off = round((x1 * nx + y1 * ny) / (0.05 * passo))
+                s1, s2 = sorted((x1 * ux + y1 * uy, x2 * ux + y2 * uy))
+                a_, b_ = faixas.get(off, (s1, s2))
+                faixas[off] = (min(a_, s1), max(b_, s2))
+            ordem = sorted(faixas)
+            corridas, atual = [], [ordem[0]]
+            for o1, o2 in zip(ordem, ordem[1:]):
+                (a1, b1), (a2, b2) = faixas[o1], faixas[o2]
+                if (o2 - o1) * 0.05 * passo > passo * 1.01 or min(b1, b2) <= max(a1, a2):
+                    corridas.append(atual)
+                    atual = []
+                atual.append(o2)
+            corridas.append(atual)
+            for corrida in corridas:
+                if len(corrida) < POCHE_MINIMO:
+                    continue                              # poucas linhas: traço partido ou hachura comum
+                # o contorno segue as pontas das linhas (miolo preenchido como no original, também fora do convexo)
+                lado_a = [(faixas[o][0], o * 0.05 * passo) for o in corrida]
+                lado_b = [(faixas[o][1], o * 0.05 * passo) for o in reversed(corrida)]
+                contorno = [(s_ * ux + d_ * nx, s_ * uy + d_ * ny) for s_, d_ in lado_a + lado_b]
+                area = abs(sum(p_[0] * q_[1] - q_[0] * p_[1]
+                               for p_, q_ in zip(contorno, contorno[1:] + contorno[:1]))) / 2
+                if area <= passo * passo * POCHE_MINIMO:
+                    continue
+                apagar.update(k for k in ks if round((brutos[k][1].pontos[0][0] * nx + brutos[k][1].pontos[0][1]
+                                                      * ny) / (0.05 * passo)) in set(corrida))
+                novas.append(("anot", DesenhoPlanta(tipo="Hachura", pontos=contorno, padrao_hachura="Sólida",
+                                                    cor="#000000"), ("153", 256, "CONTINUOUS", "SOLID")))
+    if apagar:
+        brutos[:] = [b for k, b in enumerate(brutos) if k not in apagar]
+        for x in novas:
+            list.append(brutos, x)
+    return len(novas)
+
+
+def _distancia_segmentos(a, b) -> float:
+    """Menor distância entre os segmentos `a` e `b` (sem cruzamento: nas pontas)."""
+    def ponto_seg(p, s):
+        (ax, ay), (bx, by) = s
+        dx, dy = bx - ax, by - ay
+        n2 = dx * dx + dy * dy
+        t = 0.0 if n2 == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / n2))
+        return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+    return min(ponto_seg(a[0], b), ponto_seg(a[1], b), ponto_seg(b[0], a), ponto_seg(b[1], a))
+
+
 # textos que ficam centrados quando a altura muda (os números das cotas); os outros crescem a partir da esquerda
-def _padronizar(brutos: _Brutos, mm_papel: float) -> None:
+def _padronizar(brutos: _Brutos, mm_papel: float, chamadas: bool = True, juntar: bool = True) -> None:
     """DT.1: o nível de fôrmas de cada objeto (no fim da origem) e a altura padrão dos textos (`padrao_tipicos`). O
     texto que muda de altura mantém a esquerda da linha de base; o das cotas (camadas de cota), o centro."""
     from estructo.desenho import padrao_tipicos as pt
     from estructo.desenho.fonte_romans import largura_do_texto
     centrados = {pt.CAMADAS_FORMA[c] for c in ("COTAS", "DIMVIGA", "DIMPIL", "DIMLAJE", "COTEXTOS")}
-    _juntar_palavras(brutos, mm_papel)
+    if juntar:          # DT.5c: o desenho do próprio Estructo grava cada texto inteiro (as cotas coladas não se juntam)
+        _juntar_palavras(brutos, mm_papel)
+    from estructo.desenho.chamadas_tipicos import converter
+    if chamadas:
+        converter(brutos, mm_papel)                      # DT.2b: linhas de chamada do DXF → chamadas nativas
+    _poches(brutos, mm_papel)                            # DT.2c: preenchimento em linhas juntas → sólido preto
     tipos_da_camada: dict[str, Counter] = {}
     for _t, _obj, origem in brutos:
         tipos_da_camada.setdefault(origem[0], Counter())[origem[3]] += 1
     hachuras = {c for c, n in tipos_da_camada.items() if set(n) == {"LINE"} and n["LINE"] >= pt.MINIMO_HACHURA}
     for k, (tipo, obj, (camada, cor, tipo_linha, _dxf)) in enumerate(brutos):
         texto = tipo == "anot" and obj.tipo == "Texto"
-        nivel = pt.nivel_da_camada(camada, texto=texto, cor=cor, tipo_linha=tipo_linha, hachura=camada in hachuras)
+        chamada = tipo == "anot" and obj.tipo == "Chamada"       # DT.2b: no nível do texto dela, altura da fôrma
+        nivel = pt.nivel_da_camada(camada, texto=texto or chamada, cor=cor, tipo_linha=tipo_linha,
+                                   hachura=camada in hachuras)
+        if chamada:
+            obj.altura_texto = pt.altura_padrao(obj.altura_texto, nivel)
+            obj.tamanho_seta = pt.SETA_CHAMADA_TIPICOS_MM             # DT.2c: seta como a do original
+        if (tipo == "anot" and obj.tipo == "Hachura" and obj.padrao_hachura == "Sólida"
+                and nivel in pt.NIVEIS_SOLIDO_PRETO and not obj.cor):
+            obj.cor = "#000000"                                      # DT.2c: sólido preto como no original
         if texto:
             antes = obj.altura_texto
             novo = pt.altura_padrao(antes, nivel)
@@ -244,13 +351,15 @@ def _linhas_do_mtext(e) -> list[tuple[str, tuple[float, float], float, float]]:
 
 def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
              unidade: str | None = None, entidades=None,
-             no_canto: bool = True, padrao_forma: bool = False) -> tuple[dt.DetalheTipico, Relatorio]:
+             no_canto: bool = True, padrao_forma: bool = False,
+             chamadas: bool = True, juntar: bool = True) -> tuple[dt.DetalheTipico, Relatorio]:
     """`origem`: caminho do DXF ou documento do ezdxf. `unidade` manda sobre a do arquivo; sem nenhuma das duas, cm.
     P.5b (reabrir o DXF do editor): `entidades` troca o espaço do modelo por essas (uma camada, por exemplo) e
     `no_canto=False` mantém as coordenadas do arquivo (só convertidas para m), sem levar o canto para a origem; sem
     nada para importar, devolve o detalhe vazio em vez de recusar.
     DT.1 (07/12/2026): `padrao_forma` põe cada objeto no nível de fôrmas da camada de onde veio e os textos nas alturas da
-    planta de fôrmas (`padrao_tipicos`); sem ele, tudo no nível 1 «Geral», como antes."""
+    planta de fôrmas (`padrao_tipicos`); sem ele, tudo no nível 1 «Geral», como antes. `chamadas=False` (DT.5): o
+    desenho já traz as chamadas nativas e as linhas do DXF não viram chamada (a cota perto do símbolo do corte virava)."""
     import ezdxf
     from estructo.modelo.elementos import DesenhoPlanta
     doc = origem if hasattr(origem, "modelspace") else ezdxf.readfile(str(Path(origem)))
@@ -340,6 +449,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             poli(pts, bool(getattr(e, "closed", False)))
         elif t in ("TEXT", "MTEXT"):
             texto = e.plain_text()                       # TEXT: %%c, %%d e %%p viram Ø, ° e ± (J.20d)
+            texto = texto.replace("\t", "  ")         # 09/12/2026: o TAB das notas do TQS («-\tfck») saía «?» no PDF
             if not texto.strip():
                 continue
             altura = float(e.dxf.char_height if t == "MTEXT" else e.dxf.height)
@@ -465,7 +575,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
     def m(p):
         return ((p[0] - x0) * u, (p[1] - y0) * u)
     if padrao_forma:
-        _padronizar(brutos, mm_papel)
+        _padronizar(brutos, mm_papel, chamadas, juntar)
     prims, anots, niveis_p, niveis_a = [], [], [], []
     for tipo, obj, origem in brutos:
         obj.pontos = [m(p) for p in obj.pontos]
@@ -483,6 +593,8 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
         por_objeto = niveis_p + niveis_a
         detalhe.niveis = [[n, pt.nome_do_nivel(n)] for n in sorted(set(por_objeto))]
         detalhe.nivel_objetos = por_objeto
+        from estructo.desenho.chamadas_tipicos import afastar
+        afastar(detalhe)                                 # DT.2d: chamada nenhuma sobre texto, texto nenhum sobre linha
     if not no_canto and not (prims or anots):
         return detalhe, rel                              # P.5b: camada sem nada que entre; o relatório conta o resto
     erros = dt.validar_detalhe(detalhe)

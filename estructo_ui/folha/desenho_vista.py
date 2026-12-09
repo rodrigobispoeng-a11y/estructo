@@ -173,11 +173,7 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
     desenho da folha (textos, cotas, ferros, tabelas), ajustado ao retângulo com margem de 2 %. None se não há o que
     desenhar. Pedido de 16/11/2026: na tela, o esquema do CAD, fundo preto com as cores das camadas (o PDF continua
     monocromático); antes o traço saía preto e sumia no tema escuro. `escuro` fica pela assinatura de quem chama."""
-    from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QPainter, QPixmap
-
     largura, altura = max(int(largura), 16), max(int(altura), 16)
-    fundo = QColor(FUNDO_CAD)
     chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura, "nitida")
     if chave in _PREVIAS:
         return _PREVIAS[chave]
@@ -195,15 +191,27 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
             _CENAS.clear()
         _CENAS[chave_cena] = (vista, caixa)
     vista, caixa = _CENAS[chave_cena]
-    cena = vista.cena
+    imagem = imagem_da_cena(vista.cena, caixa, largura, altura)
+    if len(_PREVIAS) > 40:
+        _PREVIAS.clear()
+    _PREVIAS[chave] = imagem
+    return imagem
+
+
+def imagem_da_cena(cena, caixa, largura: int, altura: int):
+    """A cena do editor (y para cima) desenhada no retângulo `largura` × `altura`, centrada, margem de 2 %, fundo do
+    CAD: a imagem da prévia (`previa_do_documento`; DT.4, 08/12/2026: também a prévia da janela Detalhes típicos)."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QGuiApplication, QPainter, QPixmap
+
+    largura, altura = max(int(largura), 16), max(int(altura), 16)
     # nitidez como a do TQS (Eng. Rodrigo, 23/11/2026 12h40): a imagem na densidade real da tela (antes 2x fixo, que a
     # tela de 125 %/150 % reduzia e borrava) e o traço sem suavização, um pixel cheio na cor da camada
-    from PySide6.QtGui import QGuiApplication
     tela = QGuiApplication.primaryScreen()
     dpr = max(1.0, float(tela.devicePixelRatio()) if tela is not None else 1.0)
     imagem = QPixmap(round(largura * dpr), round(altura * dpr))
     imagem.setDevicePixelRatio(dpr)
-    imagem.fill(fundo)
+    imagem.fill(QColor(FUNDO_CAD))
     pintor = QPainter(imagem)
     pintor.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
@@ -215,7 +223,4 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
     pintor.scale(1.0, -1.0)
     cena.render(pintor, destino, caixa, Qt.AspectRatioMode.KeepAspectRatio)
     pintor.end()
-    if len(_PREVIAS) > 40:
-        _PREVIAS.clear()
-    _PREVIAS[chave] = imagem
     return imagem

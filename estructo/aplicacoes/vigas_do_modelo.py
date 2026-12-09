@@ -148,8 +148,10 @@ def _desenho_protendida(vp, viga, gabarito, protensao):
 def _nomes_de_apoio(edificio) -> set[str]:
     """Os nomes de pilares e vigas: no detalhe são rótulos dos apoios e não mudam a armação (a viga igualada sai com
     os rótulos dos apoios da primeira do grupo, como as outras igualações)."""
+    from estructo.modelo.elementos import nomes_exibidos
     return ({p.nome for p in edificio.pilares}
-            | {v.nome for pav in edificio.pavimentos for v in pav.vigas})
+            | {v.nome for pav in edificio.pavimentos for v in pav.vigas}
+            | set(nomes_exibidos(edificio).values()))           # os títulos do TQS que o detalhe mostra (09/12/2026)
 
 
 def chaves_de_igualacao(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -> dict[str, tuple]:
@@ -173,21 +175,39 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.desenho.tarja_igualado import tarjar
+    from estructo.aplicacoes import tipico_furo_vigas as tfv
     recusadas: list = []
     plantas, avisos = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico, recusadas)
     docs = []
     impossiveis: dict = {}                          # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026), por pavimento
     for pav, viga, motivo in recusadas:
         impossiveis.setdefault(pav.id, []).append(imp.de_viga(viga, motivo, pav.id, edificio=edificio))
+    from estructo.modelo.elementos import nomes_exibidos
     for pav, feitas in plantas:
+        exibido = nomes_exibidos(edificio, pav)     # 'VP101' da V901 (cartão do Eng. Rodrigo, 09/12/2026)
         proprios = {}
         for viga, vp, desenhar in feitas:
-            doc = desenhar(vp.nome)
+            try:
+                doc = desenhar(exibido.get(vp.nome, vp.nome))
+            except ValueError as erro:
+                # 07/12/2026 (emissão real, obra BOTANIQUE: «V425 N8: quantidade deve ser inteiro positivo»): a viga
+                # cujo desenho falha sai só com a geometria e a tarja, com o aviso; antes nenhuma viga da obra saía
+                if viga is None:
+                    raise
+                avisos.append(f"{pav.nome} {vp.nome}: detalhe não gerado ({erro})")
+                doc = imp.de_viga(viga, f"detalhe não gerado: {erro}", pav.id, edificio=edificio)
             doc.pavimento_id = pav.id
             proprios[id(vp)] = doc
+        # DT.5c (cartão do Eng. Rodrigo de 08/12/2026): o típico de furo preenchido, um por grupo de furos iguais,
+        # para a área de detalhes típicos da folha de vigas do pavimento
+        com_furos = [(vp.dimensionamento, vp.armacao) for _v, vp, _d in feitas
+                     if getattr(getattr(vp, "armacao", None), "furos", None)
+                     and getattr(vp, "dimensionamento", None) is not None]
+        tipicos, av_tipicos = tfv.documentos(pav.id, com_furos) if com_furos else ([], [])
+        avisos += [f"{pav.nome} {a}" for a in av_tipicos]
         if not any(viga is not None and viga.igualado for viga, _vp, _d in feitas):
             docs += sorted([proprios[id(vp)] for _v, vp, _d in feitas] + impossiveis.get(pav.id, []),
-                           key=lambda d: chave_natural(d.nome))
+                           key=lambda d: chave_natural(d.nome)) + tipicos
             continue
         apoios = _nomes_de_apoio(edificio)
         por_id = {viga.id: (vp, proprios[id(vp)]) for viga, vp, _d in feitas if viga is not None}
@@ -208,7 +228,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             if len(membros) == 1:
                 feitos.append(proprios[id(membros[0][0])])
                 continue
-            nome = "=".join(vp.nome for vp, _d in membros)
+            nome = "=".join(exibido.get(vp.nome, vp.nome) for vp, _d in membros)
             doc = membros[0][1](nome)
             doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
             marcar_multiplicador(doc)
@@ -216,5 +236,5 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             for vp, _d in membros[1:]:
                 tarjar(proprios[id(vp)], nome)
                 feitos.append(proprios[id(vp)])
-        docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome))
+        docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome)) + tipicos
     return docs, avisos

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import DETALHAR_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra
@@ -36,6 +36,8 @@ CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
 CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
 TOL = 1e-3      # m
 TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no fim de viga curva) é descartado
+# BR.1 (D-1402): maior diâmetro de pilar circular reconhecido como estaca broca (critério `brocas_diametro_maximo`)
+_DIAMETRO_BROCA = 0.30
 
 
 def _pax(extras: str) -> int:
@@ -187,6 +189,15 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             pil._dft_tqs = True              # só nesta importação: o `_topo_dos_pilares` não o refaz
         if "EMCONTSOL" in extras:
             pil.ambiente = "Solo"
+        # BR.1 (D-1402, hipótese): o TQS não tem estaca broca; o escritório a lança como pilar circular que nasce no
+        # solo sem fundação (NAS sem AP, sem HFUN/FUNDACAO) e morre na planta seguinte, com «DFS d» na planta em que
+        # nasce = a base rebaixada d cm (OBRA-3 R02, P904/P905: «C 25 … DFS 100», pé-direito 1,00 m, C=200 na entrega)
+        if (forma == "Circular" and not inclinado and not misto and iu == i0 + 1 and not p0.apoio
+                and not p0.altura_fundacao and p1.b <= _DIAMETRO_BROCA + 1e-9):
+            pil.estaca_broca = True
+            pil.rebaixo_base = max(0.0, float(p0.dfs or 0.0))
+            avisos.append(f"{pil.titulo_tqs or nome}: pilar circular ø{p1.b * 100:g} que nasce no solo sem fundação; "
+                          "importado como estaca broca (D-1402)")
         if inclinado:
             bx, by = _centro(pt0.planta.contorno_pilar(p0))
             tx, ty = _centro(ptu.planta.contorno_pilar(pu))
@@ -382,7 +393,8 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             for k, d in zip(uteis, dfs_trechos):
                 por_dfs[d] = por_dfs.get(d, 0.0) + comps[k]
             dfs_viga = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -dfs_trechos.index(d)))
-        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga)
+        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga,
+                    titulo_tqs=v.titulo if v.titulo and v.titulo != v.nome else "")   # 'VP101' da V901 (09/12/2026)
         # PB.7 (D-1175): «CORTINA» nas dimensões (`V901 S1 19.0/340.0 … COBR 4.00 CORTINA`) é o «Simula cortina» do TQS
         # (`BeamDetailing.simulatesCurtain`)
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()
@@ -390,6 +402,11 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             nova.ambiente = "Solo"
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 do Ronaldo)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
+        # OBRA-3 R02 (09/12/2026): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «… VOL … PROTENDIDA») é a viga
+        # protendida do TQS (a entrega a detalha na folha «VIGAS PROTENDIDAS», com os cabos); com «FAI», a faixa
+        # protendida (D-1338, hipótese)
+        if "PROTENDIDA" in (v.extras or "").split():
+            nova.protensao = PROTENSAO_VIGA[2] if nova.viga_faixa else PROTENSAO_VIGA[1]
         # PB.8b (D-1252): «TOR t» e «FLE f» = divisores da inércia à torção e à flexão da viga no TQS
         # (`BeamInertia`), os mesmos campos do Estructo (`Viga.divisor_torcao`, `divisor_flexao`); «COMPAT» nas
         # dimensões = «Detalhamento: de compatibilização» (`BeamDetailing.detailable` 2)

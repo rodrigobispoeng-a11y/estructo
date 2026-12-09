@@ -71,12 +71,12 @@ def test_enviar_ao_lado_do_2d_e_desfazer(tmp_path):
 
 
 def test_vista_do_modelo_na_folha_de_perspectivas(renderizador_falso):  # noqa: F811
-    from tests.test_perspectivas_folha import _gerar
+    from tests.test_perspectivas_folha import CRIT_REF, _gerar
     from tests.test_perspectivas_folha import _projeto as _projeto_persp
     projeto, ed = _projeto_persp()
     with pytest.raises(cm.ComandoRecusado):                                # sem a folha de perspectivas
         d3.enviar_vista_3d(ed, _jpeg(), 1500, 600, 12.0, "Edifício")
-    folha = _gerar(projeto, ed).novas[0]
+    folha = _gerar(projeto, ed, CRIT_REF).novas[0]    # a folha G.10 (a do escritório fica sem lugar livre)
     dif = d3.enviar_vista_3d(ed, _jpeg(), 1500, 600, 12.0, "Edifício")
     cm.aplicar(ed, dif)
     nova = ed.vistas_folha[-1]

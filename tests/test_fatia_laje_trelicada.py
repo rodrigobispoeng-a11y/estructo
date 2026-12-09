@@ -80,10 +80,12 @@ def test_vigota_flexao_adicional_e_cortante():
     as_ = _as_mao(6.0, 42, d)
     assert v.as_calc == pytest.approx(as_, rel=1e-3)
     assert v.as_min < as_                        # ρmín·Ac = 0,441 cm² e Md,mín menores
-    # falta As − 2·φ5 = 1,066 − 0,393 = 0,673 cm²: 1 φ8 (0,503) não basta; 1 φ10 (0,785)
+    # D-1394: banzo 2·φ5 CA-60 = 0,393 · 600/500 = 0,471 cm² de CA-50; falta 1,066 − 0,471 = 0,595 cm²:
+    # 1 φ8 (0,503) não basta; a menor área que basta é 2 φ6,3 (0,623), abaixo de 1 φ10 (0,785)
     assert v.as_trelica == pytest.approx(2 * math.pi * 0.25 ** 2)
-    assert v.adicional == (1, 10.0)
-    rho1 = (v.as_trelica + math.pi * 1.0 ** 2 / 4) * 1e-4 / (0.09 * d / 100)
+    assert v.as_trelica_ca50 == pytest.approx(2 * math.pi * 0.25 ** 2 * 1.2)
+    assert v.adicional == (2, 6.3)
+    rho1 = (v.as_trelica + 2 * math.pi * 0.63 ** 2 / 4) * 1e-4 / (0.09 * d / 100)
     fctd = 0.7 * 0.3 * 30 ** (2 / 3) / 1.4 * 1000
     vrd1 = 0.25 * fctd * (1.6 - d / 100) * (1.2 + 40 * rho1) * 0.09 * d / 100
     assert v.vrd1 == pytest.approx(vrd1, rel=1e-6)
@@ -294,8 +296,10 @@ def test_tabela_de_aco_das_vigotas_como_a_prancha_016():
 
 
 def test_documentos_da_trelicada_na_ordem_das_pranchas():
-    """As duas treliçadas com blocos: positiva, fabricação e blocos (015); depois a negativa, a tabela de vigotas e a
-    tela (016). Cada tipo tem uma célula de fabricação e a relação de blocos soma todos os blocos distribuídos."""
+    """As duas treliçadas com blocos. Ordem desde a EO.4 (Eng. Rodrigo, 07/12/2026: «como a entrega real», folhas 027
+    e 028 da OBRA-3; antes era a das pranchas 015/016): positiva, fabricação com a tabela de vigotas embaixo; depois a
+    negativa e o aço das vigotas com os blocos embaixo (a tela só com o critério ligado). Cada tipo tem uma célula de fabricação e a relação de blocos soma todos os
+    blocos distribuídos."""
     from estructo.modelo import enchimentos as en, comandos as cmd
     from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
     proj, ed, tipo = _duas()
@@ -306,8 +310,10 @@ def test_documentos_da_trelicada_na_ordem_das_pranchas():
     docs, _avisos = ld.documentos(proj, ed)
     nomes = [d.nome for d in docs]
     assert nomes == ["Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
-                     "Tipo - Relação de blocos de enchimento", "Tipo - Armadura negativa",
-                     "Tipo - Tabela de vigotas treliçadas", "Tipo - Tela soldada das lajes treliçadas"]
+                     "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas"]
+    # a tabela de vigotas embaixo da fabricação e os blocos embaixo do aço das vigotas (EO.4)
+    assert docs[1].aplicacao["quadros"] == ["Tipo - Tabela de vigotas treliçadas"]
+    assert docs[3].aplicacao["quadros"] == ["Tipo - Relação de blocos de enchimento"]
     n_blocos = sum(len(l.nervura.vazios) for l in tipo.lajes)
     from estructo.lajes import processamento as lpr
     res = lpr.processar_pavimento(proj, ed, tipo.id)
@@ -655,3 +661,13 @@ def test_positiva_importada_do_tqs_na_planta_de_montagem():
     assert [(f.marca, f.quantidade, f.comprimento_cm) for f in ferros] == [(2, 55, 165)]
     doc = td.documento_montagem(ed, tipo, lajes, nome=f"{tipo.nome} - Armadura positiva das lajes treliçadas")
     assert all(o.ferro is None or o.ferro.marca != 2 or o.ferro.quantidade != 55 for o in doc.objetos)
+
+
+def test_adicional_pela_menor_area_como_o_tqs():
+    # D-1394: a menor área entre 1 e 2 barras (áreas π·φ²/4: φ5 0,196; φ6,3 0,312; φ8 0,503; φ10 0,785;
+    # φ12,5 1,227; φ16 2,011)
+    assert tl.escolher_adicional(1.29) == (2, 10.0)        # 2 φ10 = 1,571 < 1 φ16 = 2,011 (1 φ12,5 = 1,227 não basta)
+    assert tl.escolher_adicional(0.95) == (2, 8.0)         # 2 φ8 = 1,005 < 1 φ12,5 = 1,227 (VT309 do TQS)
+    assert tl.escolher_adicional(0.35) == (2, 5.0)         # 2 φ5 = 0,393 < 1 φ8 = 0,503 (VT305 do TQS)
+    assert tl.escolher_adicional(0.70) == (1, 10.0)        # 1 φ10 = 0,785 < 2 φ8 = 1,005
+    assert tl.escolher_adicional(0.19) == (1, 5.0)

@@ -50,7 +50,10 @@ def test_fck_dos_protendidos_e_pavimento_protendido():
     assert e.fck_do_pavimento(tipo) == 35.0 and e.fck_do_pavimento(tipo, pilares=True) == 40.0
     assert e.fck_do_pavimento(terreo) == 30.0
     e.fck_protendidos = 45.0
-    assert e.fck_do_pavimento(tipo) == 45.0 and e.fck_protendido(terreo) == 45.0
+    assert e.fck_do_pavimento(tipo) == 45.0 and e.fck_protendido(terreo) == 35.0
+    # Eng. Rodrigo, 09/12/2026: a viga protendida passa a ter classe própria (`fck_vigas_protendidas`)
+    e.fck_vigas_protendidas = 40.0
+    assert e.fck_protendido(terreo) == 40.0 and e.fck_do_pavimento(tipo) == 45.0
 
 
 def test_fck_dos_protendidos_fora_das_classes_e_erro():

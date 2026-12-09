@@ -9,6 +9,9 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
+                                [--obra obra.json] [--arquitetura planta.dxf]
+                                [--arquitetura-pav 01-TERREO=planta-terreo.dxf ...]
+Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
 from __future__ import annotations
@@ -29,9 +32,20 @@ def _log(texto: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {texto}", flush=True)
 
 
-def importar(pasta_tqs: str, rotulo: str):
+def obra_do_arquivo(caminho: str | None, rotulo: str, nome_tqs: str):
+    """EO.5 (07/12/2026): os dados da obra (nome, clientes «Nome | CPF/CNPJ», endereço, cidade, UF, autores) de um JSON
+    do material privado, como o engenheiro preencheria nos Dados do projeto; sem arquivo, só o nome (rótulo)."""
+    from estructo.modelo import Obra
+    dados = json.loads(Path(caminho).read_text(encoding="utf-8")) if caminho else {}
+    clientes = list(dados.get("clientes") or [])
+    return Obra(nome=dados.get("nome") or rotulo or nome_tqs, cliente=clientes[0].split("|")[0].strip() if clientes
+                else "", clientes=clientes, cidade=dados.get("cidade", ""), uf=dados.get("uf", ""),
+                endereco=dados.get("endereco", ""), autores=list(dados.get("autores") or ["Eng. Rodrigo"]))
+
+
+def importar(pasta_tqs: str, rotulo: str, obra: str | None = None):
     """(projeto, edificio, avisos) da obra do TQS, com ids reproduzíveis (VI.10b5)."""
-    from estructo.modelo import Obra, Projeto
+    from estructo.modelo import Projeto
     from estructo.tqs import edificio_pasta as ep
     from tools.validar_obra import _fck_do_tqs
     fck_v, fck_p = _fck_do_tqs(pasta_tqs)
@@ -39,7 +53,7 @@ def importar(pasta_tqs: str, rotulo: str):
     edificio, avisos = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}")
     if fck_p:
         edificio.fck_pilares = fck_p
-    projeto = Projeto(obra=Obra(rotulo or edificio.nome, autores=["Eng. Rodrigo"]), edificios=[edificio])
+    projeto = Projeto(obra=obra_do_arquivo(obra, rotulo, edificio.nome), edificios=[edificio])
     return projeto, edificio, list(avisos)
 
 
@@ -51,6 +65,10 @@ def janela_sem_dialogos(projeto, edificio):
     from estructo_ui.janelas import andamento as ja
     from estructo_ui.janelas import gerar_detalhamento as gd
     ja.JanelaAndamento.exec = lambda self: self.executar_aqui()
+    # A vista 3D não entra na emissão: sem tela, ela só gasta tempo, e um contorno que não triangula
+    # (OBRA-2) derrubava a rodada inteira. O defeito da vista fica no relatório como achado.
+    from estructo_ui.vista3d import widget as w3d
+    w3d.Vista3D.carregar = lambda self, *a, **k: None
 
     def aceitar(self):              # «Gerar detalhamento»: tudo marcado, todos os pavimentos
         for c in self.caixas.values():
@@ -68,29 +86,83 @@ def janela_sem_dialogos(projeto, edificio):
     return j
 
 
-def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf")) -> dict:
+def ligar_arquitetura(edificio, caminho: str) -> None:
+    """A planta da arquitetura (DXF, em m, nas coordenadas do modelo do TQS) como referência externa do pavimento mais
+    baixo, como o engenheiro faria no programa: dela sai o limite do terreno da locação geral dos eixos (D-1325). Uma
+    vez só: a referência que já está no pavimento não se repete. Fica oculta na planta (a planta de locação da
+    entrega não tem a arquitetura ao fundo; a locação geral a desenha assim mesmo)."""
+    from pathlib import Path as _P
+
+    from estructo.desenho import referencia_externa as rx
+    from estructo.modelo import comandos as cm
+    pav = min(edificio.pavimentos, key=lambda p: p.cota)
+    alvo = str(_P(caminho).resolve())
+    if any(rx.config(d).get("arquivo") == alvo for d in rx.referencias_do_pavimento(pav)):
+        return
+    _log(f"arquitetura {_P(caminho).name} no pavimento {pav.nome}")
+    cm.aplicar(edificio, rx.inserir_referencia(edificio, pav.id, caminho, "m"))
+    cm.aplicar(edificio, rx.configurar_referencia(edificio, pav.desenhos[-1].id, visivel=False))
+
+
+def ligar_arquitetura_do_pavimento(edificio, nome: str, caminho: str) -> None:
+    """OBRA-3 R02, folha 010 (09/12/2026): a planta da arquitetura de cada pavimento (DXF em m, nas coordenadas do
+    modelo) como referência externa VISÍVEL dele, como o engenheiro faria no programa: a planta de fôrmas a desenha em
+    cinza ao fundo com os ambientes (D-1322), como as folhas 009, 012 e 021 da entrega. Uma vez só por arquivo."""
+    from pathlib import Path as _P
+
+    from estructo.desenho import referencia_externa as rx
+    from estructo.modelo import comandos as cm
+    pav = next((p for p in edificio.pavimentos if p.nome.strip().upper() == nome.strip().upper()), None)
+    if pav is None:
+        _log(f"arquitetura: pavimento {nome} não existe; {_P(caminho).name} não ligada")
+        return
+    alvo = str(_P(caminho).resolve())
+    if any(rx.config(d).get("arquivo") == alvo for d in rx.referencias_do_pavimento(pav)):
+        return
+    _log(f"arquitetura {_P(caminho).name} visível no pavimento {pav.nome}")
+    cm.aplicar(edificio, rx.inserir_referencia(edificio, pav.id, caminho, "m"))
+
+
+def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
+                obra: str | None = None, arquitetura: str | None = None,
+                arquitetura_pav: dict[str, str] | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
     destino.mkdir(parents=True, exist_ok=True)
     resumo: dict = {"rotulo": rotulo, "pasta_tqs": str(pasta_tqs), "tempos": {}, "avisos": []}
     t = time.perf_counter()
-    _log(f"importando {pasta_tqs}")
-    projeto, edificio, avisos = importar(pasta_tqs, rotulo)
-    resumo["avisos"] += [f"Importação: {a}" for a in avisos]
+    ja_processado = str(pasta_tqs).lower().endswith(".estr")
+    if ja_processado:               # o .estr de uma rodada anterior: só gera e emite (folhas sem refazer o cálculo)
+        _log(f"abrindo {pasta_tqs}")
+        projeto = arq.abrir(pasta_tqs)
+        edificio = projeto.edificios[0]
+    else:
+        _log(f"importando {pasta_tqs}")
+        projeto, edificio, avisos = importar(pasta_tqs, rotulo, obra)
+        resumo["avisos"] += [f"Importação: {a}" for a in avisos]
     resumo["tempos"]["importar"] = round(time.perf_counter() - t)
     j = janela_sem_dialogos(projeto, edificio)
 
     t = time.perf_counter()
     grupos = tuple(grupos or (g[0] for g in pr.GRUPOS))
-    _log(f"processamento global com detalhamento: {', '.join(grupos)}")
-    r = j.processar_global(grupos, edificio=edificio, detalhar=True)
+    r = None
+    if not ja_processado:
+        _log(f"processamento global com detalhamento: {', '.join(grupos)}")
+        r = j.processar_global(grupos, edificio=edificio, detalhar=True)
     resumo["tempos"]["processar"] = round(time.perf_counter() - t)
     if r is not None:
         resumo["erros_processamento"] = {str(k): str(v) for k, v in r.erros.items()}
         resumo["avisos"] += [f"Detalhamento: {a}" for a in (r.avisos_detalhes or [])]
         resumo["detalhes"] = len(r.detalhes or [])
     resumo["documentos"] = len(edificio.documentos)
+
+    if arquitetura:
+        ligar_arquitetura(edificio, arquitetura)
+        resumo["arquitetura"] = str(arquitetura)
+    for nome, caminho in (arquitetura_pav or {}).items():
+        ligar_arquitetura_do_pavimento(edificio, nome, caminho)
+        resumo.setdefault("arquitetura_pav", {})[nome] = str(caminho)
 
     t = time.perf_counter()
     _log("gerar detalhamento (todas as categorias)")
@@ -107,6 +179,18 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     _log(f"emitindo {len(edificio.folhas)} folha(s)")
     pasta_folhas = destino / "folhas"
     pasta_folhas.mkdir(exist_ok=True)
+    # A sobreposição que trava a emissão no programa (pedido de 25/11/2026) fica no resumo como achado, e a folha sai
+    # assim mesmo, para a comparação com a entrega mostrar o desenho (BOTANIQUE: corte esquemático sobre as notas)
+    from estructo.desenho import folha as fl
+    conflitos_reais = fl.conflitos_da_folha
+    resumo["conflitos"] = {}
+
+    def anotar(ed, folha, criterios, _orig=conflitos_reais):
+        c = _orig(ed, folha, criterios)
+        if c:
+            resumo["conflitos"][folha.titulo] = list(c)
+        return []
+    fl.conflitos_da_folha = anotar
     try:
         e = j.emitir_folhas(str(pasta_folhas), [f.id for f in edificio.folhas], list(formatos), sem_revisao=True,
                             edificio=edificio)
@@ -115,6 +199,7 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
             resumo["avisos"] += [f"Emissão: {a}" for a in e.avisos]
     except Exception:                       # noqa: BLE001
         resumo["erro_emitir"] = traceback.format_exc()
+    fl.conflitos_da_folha = conflitos_reais
     resumo["tempos"]["emitir"] = round(time.perf_counter() - t)
     resumo["folhas"] = [{"titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
                          "pavimento": f.pavimento_id} for f in edificio.folhas]
@@ -128,12 +213,23 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
 
 
 def main(argv=None) -> int:
+    # Processos de trabalho como no Windows (spawn): no Linux o padrão (fork) copia o Qt e o VTK já carregados e os
+    # processos do pórtico morriam no meio (FERNANDO, RAQUEL: «process pool terminated abruptly»).
+    import multiprocessing
+    multiprocessing.set_start_method("spawn", force=True)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")
     ap.add_argument("--rotulo", default="")
+    ap.add_argument("--obra", default=None, help="JSON com os dados da obra (privado): nome, clientes, endereco, "
+                                                 "cidade, uf, autores")
+    ap.add_argument("--arquitetura", default=None, help="DXF da planta da arquitetura (em m) para o limite do terreno "
+                                                        "da locação geral dos eixos")
+    ap.add_argument("--arquitetura-pav", action="append", default=[], metavar="PAVIMENTO=DXF",
+                    help="planta da arquitetura (DXF em m) de um pavimento, ao fundo da planta de fôrmas dele")
     a = ap.parse_args(argv)
-    emitir_obra(a.pasta_tqs, a.saida, a.rotulo)
+    arq_pav = dict(x.split("=", 1) for x in a.arquitetura_pav)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav)
     return 0
 
 

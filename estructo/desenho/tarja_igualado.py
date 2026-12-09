@@ -90,6 +90,23 @@ def tarjar_impossivel(doc: dd.DocumentoDesenho, caixa: tuple | None = None, limi
                       caixa=caixa, limite=limite)
 
 
+# --- tarja «NÃO DETALHADA» (EO.2, 07/12/2026, D-1330) -------------------------------------------------------------
+# A laje que o detalhamento automático não cobre nesta versão (contorno não retangular, borda livre, furo inclinado:
+# `lajes.painel.ErroPainel` «… entra nesta versão», «… fica para a L.7c») não é impossível de dimensionar: a tarja
+# «IMPOSSÍVEL DIMENSIONAR» afirmava um defeito do projeto que não existe (OBRA-3: L106, L111, L201, L301…, todas com
+# armação na entrega real). Ela sai sem ferro, com a mesma faixa vermelha e o texto «NÃO DETALHADA», para o
+# engenheiro detalhar à mão no editor; o motivo vai à Central de avisos.
+N_TARJA_NAO_DETALHADA = 243
+NOME_NIVEL_NAO_DETALHADA = "Tarja NÃO DETALHADA"
+TEXTO_NAO_DETALHADA = "NÃO DETALHADA"
+
+
+def tarjar_nao_detalhada(doc: dd.DocumentoDesenho, caixa: tuple | None = None, limite: tuple | None = None) -> bool:
+    """A tarja «NÃO DETALHADA» a 45°, como a `tarjar_impossivel`. Devolve se pôs."""
+    return _por_tarja(doc, N_TARJA_NAO_DETALHADA, NOME_NIVEL_NAO_DETALHADA, TEXTO_NAO_DETALHADA,
+                      angulo=ANGULO_IMPOSSIVEL, caixa=caixa, limite=limite)
+
+
 def _por_tarja(doc: dd.DocumentoDesenho, numero: int, nome_nivel: str, texto: str, angulo: float | None = None,
                caixa: tuple | None = None, limite: tuple | None = None) -> bool:
     """A faixa vermelha com o texto, no nível `numero` (a geometria da figura do BE13): na diagonal da caixa do

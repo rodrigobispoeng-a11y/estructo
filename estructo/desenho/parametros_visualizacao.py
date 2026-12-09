@@ -24,6 +24,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("viga.nos", "Nós", (("Viga", "no"),)),
         ("viga.furos", "Furos em vigas", (("Furo de viga", "quadro"), ("Furo de viga", "titulo"))),
         ("viga.desniveis", "Desníveis hachurados", (("Viga", "desnivel_negativo"), ("Viga", "desnivel_positivo"))),
+        ("viga.protendidas", "Vigas protendidas hachuradas", (("Viga", "protendida"), ("Viga", "protendida_listras"))),
     ),
     "Pilares": (
         ("pilar.secao", "Seção", (("Pilar", "contorno"), ("Pilar", "preenchimento"), ("Pilar", "hachura_continua"),
@@ -64,7 +65,8 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("outros.notas", "Notas", (("Nota", "caixa"), ("Nota", "texto"))),
         ("outros.niveis", "Níveis", (("Nível", "simbolo"), ("Nível", "texto"))),
         ("outros.inclinacoes", "Inclinações", (("Inclinação", "seta"), ("Inclinação", "texto"))),
-        ("outros.titulo_planta", "Título da planta", (("Título", "texto"), ("Título", "linha"))),
+        ("outros.titulo_planta", "Título da planta", (("Título", "texto"), ("Título", "linha"), ("Título", "quadro"),
+                                                         ("Título", "limite"))),
         ("outros.nuvens", "Nuvens de revisão", (("Nuvem", "linha"), ("Nuvem", "texto"))),
         ("outros.chamadas", "Textos com chamada", (("Chamada", "linha"), ("Chamada", "texto"))),
         ("outros.tags", "Tags", (("Tag", "forma"), ("Tag", "texto"))),

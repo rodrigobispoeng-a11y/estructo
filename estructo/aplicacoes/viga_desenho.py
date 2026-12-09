@@ -231,10 +231,10 @@ class _Viga:
                     d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, self.yt(0.5 * (ap.s0 + ap.s1)) if na_ponta
                                                          else self._fundo_lado(s_lado)))
                 self._quebra(a, b, -PILAR_ABAIXO)
-                d.texto(N_TEXTOS, ap.nome, (b + 0.1, -PILAR_ABAIXO), T_APOIO)
+                d.texto(N_TEXTOS, ent.rotulo(ap.nome), (b + 0.1, -PILAR_ABAIXO), T_APOIO)
             else:
                 d.poli(N_TEXTOS, [(a, 0.0), (b, 0.0), (b, H), (a, H)], fechada=True)
-                d.texto(N_TEXTOS, ap.nome, (a, -NOME_APOIO), T_APOIO)
+                d.texto(N_TEXTOS, ent.rotulo(ap.nome), (a, -NOME_APOIO), T_APOIO)
         # ponta livre (balanço): a linha de fechamento da extremidade (pedido do Eng. Rodrigo, 18/11/2026)
         for x in (ini, fim):
             if not any(self.X(ap.s0) - 1e-6 <= x <= self.X(ap.s1) + 1e-6 for ap in apoios):
@@ -260,7 +260,7 @@ class _Viga:
             yt = self.yt(cg.s)
             yb = max(yt - cg.h * 100 / E, self.yb(cg.s))
             d.poli(N_TEXTOS, [(a, yt), (a, yb), (b, yb), (b, yt)])
-            d.texto(N_TEXTOS, cg.nome, (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
+            d.texto(N_TEXTOS, self.ent.rotulo(cg.nome), (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
         # pilar que nasce na viga (D-410): o trecho de pilar acima da face de cima, espelho do pilar de apoio
         # (quebra no alto e nome à direita, no topo)
         for pn in getattr(self.arm, "pilares_nascendo", []):
@@ -268,7 +268,7 @@ class _Viga:
             for x in (a, b):
                 d.linha(N_TEXTOS, (x, H), (x, H + PILAR_ACIMA))
             self._quebra(a, b, H + PILAR_ACIMA)
-            d.texto(N_TEXTOS, pn.nome, (b + 0.1, H + 0.05), T_APOIO)
+            d.texto(N_TEXTOS, self.ent.rotulo(pn.nome), (b + 0.1, H + 0.05), T_APOIO)
             # arranque do pilar (pedido do Eng. Rodrigo, 18/11/2026, exemplo P109 do escritório): dois ferros em L,
             # só representativos (as barras são do detalhe do pilar), por dentro das faces com c + φt + φ/2, da
             # quebra até pouco acima dos positivos, com o pé para fora do pilar do tamanho da largura dele
@@ -545,6 +545,11 @@ class _Viga:
                                     ys[k] = min(ys[k], ys[k + 1] - fundo - T - 0.15 - g / E)
             if face == am.INFERIOR:
                 self.y_inf_fora = min(ys) if ys else y0
+            # as chamadas verticais das cotas das pontas soltas desta face (na ponta e na face do pilar), que as
+            # chamadas das barras evitam (`_meio_da_chamada`)
+            self._linhas_cota_face = sorted({self.X(v) for k, ln in enumerate(linhas) for b in ln
+                                             for p in [self._cotas_das_pontas(b, ys[k], face == am.SUPERIOR)] if p
+                                             for v in (p[4], p[5])})
             for k, ln in enumerate(linhas):
                 y = ys[k]
                 for b in ln:
@@ -772,7 +777,7 @@ class _Viga:
         if True:
             xa, xb = sorted((self.X(s), self.X(face)))
             # 1º: logo acima da barra, com o valor entre a barra e a linha (exemplo do escritório); depois mais longe
-            cand = [y + COTA_SOBRE_BARRA, y + 0.75, y + 1.05, y + 1.4, y + 1.75]
+            cand = [y + COTA_SOBRE_BARRA, y + 0.75, y + 1.05, y + 1.4, y + 1.75, y + 2.1, y + 2.45]
             if cima:
                 cand += [y - CHAMADA_SUP_2 - 0.2, y - CHAMADA_SUP_2 - 0.55]
                 cand = [c for c in cand if c > self.H + 2.7]
@@ -780,20 +785,39 @@ class _Viga:
                 cand += [y - CHAMADA_INF - 0.2, y - CHAMADA_INF - 0.55, y - CHAMADA_INF - 0.9]
                 cand = [c for c in cand if c < -1.3]
             def caixas(yc):
-                cx = [(xa - 0.25, xb + 0.25 + (0.5 if xb - xa < 0.5 else 0.0),
-                       *((yc - 0.12, yc + 0.32) if yc > y else (yc - 0.32, yc + 0.12)))]   # o valor do lado de fora (06/12)
-                lo, hi = sorted((yc, y))
-                return cx + [(x - 0.03, x + 0.03, lo + 0.13, hi - 0.06, ("ext", round(x, 3))) for x in (xa, xb)]
+                # a geometria real da cota (`_cota` → `pd._Det.cota` → `estilos_cota.em_tracos`): o valor com a
+                # largura da Romans (caixa de 4 termos, a de texto), a linha de cota e as duas chamadas verticais
+                # (07/12/2026; antes uma caixa larga de xa − 0,25 a xb + 0,25 no lugar do valor e da linha, e as
+                # chamadas sem as pontas, que passam 0,18 da linha e cruzavam a chamada da barra vizinha)
+                c = ec.em_tracos((xa, y), (xb, y), (0.0, 1.0 if yc > y else -1.0), str(valor), 0.1,
+                                 afastamento=abs(yc - y), origem=CHAMADA_PONTA)
+                ix, iy = c.insercao
+                cx = [(ix - 0.05, ix + c.largura + 0.05, iy - 0.03, iy + c.altura + 0.03)]
+                for (p, q) in c.linhas[:3]:                    # a linha de cota e as duas chamadas
+                    x0_, x1_ = sorted((p[0], q[0]))
+                    y0_, y1_ = sorted((p[1], q[1]))
+                    if abs(x1_ - x0_) < 1e-9:
+                        cx.append((x0_ - 0.03, x0_ + 0.03, y0_, y1_, ("ext", round(x0_, 3))))
+                    else:
+                        cx.append((x0_, x1_, y0_ - 0.07, y1_ + 0.07, "linha_cota"))   # 1 mm do texto
+                return cx
 
             def choques(yc):
+                # pesos (regra do Eng. Rodrigo de 22/11/2026, texto nunca sobre linha, conferida pelo teste de
+                # colisão de textos, 07/12/2026): o valor da cota sobre qualquer coisa ou a chamada vertical cruzando
+                # um texto (chamada, valor do trecho reto, valor de outra cota) pesa 10; a chamada vertical cruzando
+                # só uma linha (a barra, a perna dela) pesa 1. Antes todo choque valia 1 e, empatado, ganhava a
+                # posição mais perto da barra, com o valor sobre a chamada da barra vizinha (V1 do térreo, «190»)
                 n = 0
-                for c in caixas(yc):
+                for k, c in enumerate(caixas(yc)):
                     for o in self.ocupado:
                         if len(o) > 4 and o[4] == id(b):
                             continue                       # a própria barra
                         if len(c) > 4 and len(o) > 4 and c[4] == o[4]:
                             continue                       # chamadas na mesma face do pilar se sobrepõem
-                        n += c[0] < o[1] and o[0] < c[1] and c[2] < o[3] and o[2] < c[3]
+                        if c[0] < o[1] and o[0] < c[1] and c[2] < o[3] and o[2] < c[3]:
+                            texto = len(o) == 4 or o[4] in ("cham", "reto", "costela", "dobrada")
+                            n += 10 if k == 0 or texto else 1
                 return n
 
             # a primeira posição sem choque; sem nenhuma livre, a de menos choques (a ordem desempata)
@@ -810,8 +834,47 @@ class _Viga:
         barra (`CHAMADA_PONTA`) a 0,18 além da linha; tiques de 0,15 a 45°; o valor (0,2) do lado de fora da linha, a
         0,1 dela (`AFASTA_COTA`), no meio ou, sem lugar entre as chamadas, depois da ponta direita."""
         lado = 1.0 if y > y_barra else -1.0
-        self.d.cota((xa, y_barra), (xb, y_barra), (0.0, lado), txt, nivel=N_COTAS, afastamento=abs(y - y_barra),
-                    origem=CHAMADA_PONTA, nivel_linha=N_COTA_PONTA)
+        # como `pd._Det.cota`, mas a chamada vertical que passaria por uma chamada de barra, pelo valor do trecho reto
+        # ou pelo valor de outra cota é interrompida nele, como as faces (`_sem_textos`; regra do Eng. Rodrigo de
+        # 22/11/2026, texto nunca sobre linha; achado pelo teste de colisão de textos em 07/12/2026: V3 do 1º
+        # pavimento, a chamada da ponta do N5 no vão entre «ø 10» e «C=278» do N7, sem lugar livre para a cota)
+        c = ec.em_tracos((xa, y_barra), (xb, y_barra), (0.0, lado), txt, 0.1, afastamento=abs(y - y_barra),
+                         origem=CHAMADA_PONTA)
+        # a cota auxiliar do editor (`cota_auxiliar`) chama isto sem a viga desenhada: as chamadas saem inteiras
+        sem_textos = getattr(self, "_sem_textos", None)
+        for i, (p, q) in enumerate(c.linhas):
+            if sem_textos is not None and i in (1, 2) and abs(p[0] - q[0]) < 1e-9:
+                for a, b in sem_textos(p[0], min(p[1], q[1]), max(p[1], q[1])):
+                    self.d.linha(N_COTAS, (p[0], a), (p[0], b))
+            else:
+                self.d.linha(N_COTA_PONTA if i == 0 else N_COTAS, p, q)
+        self.d.texto(N_COTAS, txt, c.insercao, c.altura, c.angulo)
+
+    def _meio_da_chamada(self, b: am.BarraViga, y: float, cima: bool, x0: float, x1: float, w: float) -> float:
+        """x do meio da chamada embaixo da barra: no meio dela, a menos que uma chamada vertical da cota da ponta solta
+        da própria barra (na ponta e na face do pilar) a atravesse (regra do Eng. Rodrigo de 22/11/2026, texto nunca
+        sobre linha; achado pelo teste de colisão de textos em 07/12/2026: V3 do 1º pavimento, a chamada «2 N4 ø 10
+        C=274» cortada pela linha da face do P10). Então a chamada vai para o meio do pedaço da barra de um lado dessa
+        linha onde ela cabe (o maior) ou, sem pedaço que caiba, anda para o lado até sair dela (no máximo 1 cm)."""
+        meio = (x0 + x1) / 2
+        plano = self._cotas_das_pontas(b, y, cima)
+        proprias = {self.X(plano[4]), self.X(plano[5])} if plano else set()
+        outras = set(getattr(self, "_linhas_cota_face", [])) - proprias
+        if not proprias and not outras:
+            return meio
+        folga = 0.1
+
+        def custo(m):
+            def corta(xl):
+                return m - w / 2 - folga < xl < m + w / 2 + folga
+            return 10 * sum(map(corta, proprias)) + sum(map(corta, outras))
+        # o meio, o meio de cada pedaço da barra entre as linhas e o meio andando para os lados até 1,5 cm; o de
+        # menos linhas cortadas (as da própria cota pesam mais) e, empatado, o mais perto do meio da barra
+        cortes = sorted({x0, x1} | {xl for xl in proprias | outras if x0 < xl < x1})
+        cands = [meio] + [min(max(meio, a + w / 2 + folga), c - w / 2 - folga) for a, c in zip(cortes, cortes[1:])
+                          if c - a >= w + 2 * folga]
+        cands += [meio + sx * i * 0.05 for i in range(1, 31) for sx in (1, -1)]
+        return min(cands, key=lambda m: (custo(m), round(abs(m - meio), 6)))
 
     def _chamada_em_duas(self, b: am.BarraViga) -> bool:
         """Positivo mais curto que a chamada numa linha: a chamada embaixo dele em duas linhas («2 N6 ø 12.5» e «C=95»)."""
@@ -887,8 +950,10 @@ class _Viga:
         # pele: «2x4 N6 ø 8» (faces × barras por face), como na 028
         q = [f"2x{b.qtd // 2}" if b.face == am.PELE else str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
         c = f"C={b.comprimento}"
-        meio = (x0 + x1) / 2
-        if (cima and not reta) or self._chamada_em_duas(b):
+        duas = (cima and not reta) or self._chamada_em_duas(b)
+        meio = self._meio_da_chamada(b, y, cima, x0, x1, max(pd.comprimento_linha(q), pd.largura(c)) if duas
+                                     else pd.comprimento_linha(q + [c]))
+        if duas:
             # embaixo da barra curta, também em duas linhas (U de suspensão N6 da V204; pedido do Eng. Rodrigo,
             # 29/11/2026: «quebre em duas linhas»)
             w = pd.comprimento_linha(q)
@@ -1143,7 +1208,14 @@ class _Viga:
         lw = pd.largura(ww)
         if e.aberto or e.fechado or e.em_c:                    # a largura embaixo (o lado de cima tem as pontas)
             yt = y0 - 0.06 - T
-            d.texto(N_TEXTOS_ARMACAO, ww, ((x0 + x1) / 2 - lw / 2, yt))
+            xt = (x0 + x1) / 2 - lw / 2
+            if interno is None and nf > 1:
+                # 4 ramos fechados (torção): embaixo da última forma, como a do interno nos 6 ramos; embaixo da
+                # primeira a perna da segunda forma cortava o valor (teste de colisão de textos, 07/12/2026: seção
+                # 25/70 de 4 ramos da calculadora de viga, «13»)
+                _p, _wi, dx = formas[-1]
+                yt, xt = y_base - 0.06 - T, xt + dx
+            d.texto(N_TEXTOS_ARMACAO, ww, (xt, yt))
         else:
             # largura paralela ao gancho inclinado, por cima dele (pedido do Eng. Rodrigo, 17/11/2026)
             xa, ya, xb, yb = x1, y1, x0 + 0.065 * wg, y1 + 0.35 * wg
@@ -1273,21 +1345,38 @@ class _Viga:
         self._furo_x(hx0, hy0, hx1, hy1, fa.circular)
         # barras a 2,75 cm do furo (V5: 54,80 e 53,98 com o furo de 54,09 a 54,69)
         ys, yi = hy1 + sec(2.75), hy0 - sec(2.75)
+        textos = []                       # caixas (x0, x1, y0, y1) das chamadas, que as linhas verticais contornam
         for p, y, dy in ((sup, ys, 0.05), (inf, yi, -0.25)):
             if p is None:                                    # o furo do TQS sem barras (T.10e2)
                 continue
             bx0, bx1 = xc - sec(p.reto / 2), xc + sec(p.reto / 2)
+            q = [str(p.qtd), f"N{self.arm.marca(p)}", f"ø {texto_bitola(p.phi)}", f"C={p.comprimento}"]
             with d.no_conjunto(f"N{self.arm.marca(p)}"):     # a barra do furo e a chamada dela (varredura 24/11)
                 d.ferro(Ferro(pontos=[(bx0, y), (bx1, y)], bitola=p.phi, aco=self.arm.aco_de(p), marca=self.arm.marca(p),
                               quantidade=p.qtd, tipo="reto", comprimento_cm=p.comprimento, esquematico=True,
                               ampliacao=E / S))
-                d.palavras(N_TEXTOS_ARMACAO, [str(p.qtd), f"N{self.arm.marca(p)}", f"ø {texto_bitola(p.phi)}",
-                                              f"C={p.comprimento}"], (bx0 + 0.18, y + dy))
+                d.palavras(N_TEXTOS_ARMACAO, q, (bx0 + 0.18, y + dy))
+            textos.append((bx0 + 0.18, bx0 + 0.18 + pd.comprimento_linha(q), y + dy, y + dy + T))
+
+        def vertical(nivel, x, y0_, y1_):
+            # regra do Eng. Rodrigo de 22/11/2026 (texto nunca sobre linha), achada pelo teste de colisão de textos em
+            # 07/12/2026 (Det. F1 da V1 do 1º pavimento): o estribo e a linha de chamada param 0,08 antes das chamadas
+            # das barras do furo e seguem depois delas, como as faces da elevação (`_sem_textos`)
+            lo, hi = sorted((y0_, y1_))
+            cortes = sorted((max(lo, t[2] - 0.08), min(hi, t[3] + 0.08)) for t in textos
+                            if t[0] - 0.05 < x < t[1] + 0.05 and t[2] - 0.08 < hi and t[3] + 0.08 > lo)
+            yy = lo
+            for a_, b_ in cortes:
+                if a_ > yy + 1e-9:
+                    d.linha(nivel, (x, yy), (x, a_))
+                yy = max(yy, b_)
+            if hi > yy + 1e-9:
+                d.linha(nivel, (x, yy), (x, hi))
         # o trecho além do furo, à altura do meio do furo, com as linhas de chamada até a barra de cima (V5: «22»)
         yc_f = (hy0 + hy1) / 2
         for xa, xb, xe in (((xc - sec(sup.reto / 2), hx0, xc - sec(sup.reto / 2)),
                             (hx1, xc + sec(sup.reto / 2), xc + sec(sup.reto / 2))) if sup is not None else ()):
-            d.linha(N_FACES, (xe, yc_f), (xe, ys))
+            vertical(N_FACES, xe, yc_f, ys)
             self._cota_furo(xa, xb, yc_f, _cm(sup.ancoragem))
         # estribos dos banzos (a/n, o 1º a meio passo) e de suspensão (V5: 1ø6.3 de cada lado)
         for papel, ya, yb_ in (("sup", ys, y_topo - sec(c)), ("inf", yb + sec(c), yi)):
@@ -1295,13 +1384,13 @@ class _Viga:
             if e is not None:
                 for i in range(e.qtd):
                     x = hx0 + (i + 0.5) * (hx1 - hx0) / e.qtd
-                    d.linha(N_FERRO, (x, ya), (x, yb_))
+                    vertical(N_FERRO, x, ya, yb_)
         s = fa.peca("suspensao", "estribo")
         n_lado = s.qtd // 2 // s.por_posicao if s is not None else 0       # posições de cada lado (FR.6b: 4 ramos)
         dxs = self._xs_suspensao(n_lado, fa.faixa) if n_lado else []
         for dx in dxs:
             for x in (hx0 - sec(dx), hx1 + sec(dx)):
-                d.linha(N_FERRO, (x, yb + sec(c)), (x, y_topo - sec(c)))
+                vertical(N_FERRO, x, yb + sec(c), y_topo - sec(c))
         txt_s = (f"{n_lado}ø{texto_bitola(s.phi)}" + (f" ({s.ramos}R)" if s.ramos > 2 else "")) if dxs else ""
         for x, sx in (((hx0 - sec(dxs[0]), -1.0), (hx1 + sec(dxs[0]), 1.0)) if dxs else ()):
             xp = x + sx * 0.92
@@ -1314,7 +1403,10 @@ class _Viga:
         for xa, xb, v in ((hx0 - fx, hx0, fa.faixa), (hx0, hx1, a), (hx1, hx1 + fx, fa.faixa)):
             self._cota_furo(xa, xb, yq, _cm(v))
         # símbolo do corte: do meio do furo para baixo, seta para a esquerda (V5: «F8»)
-        d.linha(N_COTA_PONTA, (xc, hy0), (xc, yb - 0.8))
+        # a linha do símbolo passa pelo meio da cota do furo: para antes do valor dela e segue embaixo da linha da cota
+        cf = ec.em_tracos((hx0, yq), (hx1, yq), (0.0, 1.0), _cm(a), 0.1, afastamento=0.0, origem=0.0)
+        textos.append((cf.insercao[0], cf.insercao[0] + cf.largura, cf.insercao[1], cf.insercao[1] + cf.altura))
+        vertical(N_COTA_PONTA, xc, hy0, yb - 0.8)
         ya_ = yb - 1.2
         d.poli(N_TEXTOS, [(xc, yb - 0.8), (xc, ya_), (xc - 0.4, ya_), (xc - 0.4, ya_ + 0.1), (xc - 0.6, ya_),
                           (xc - 0.4, ya_ - 0.1), (xc - 0.4, ya_)])
@@ -1326,11 +1418,11 @@ class _Viga:
             borda = fa.s - fa.largura / 200.0
             ap = min(pilares, key=lambda q: (q.s1 > borda + 1e-9, abs(borda - q.s1)))
             yp = yb - 2.0
-            d.linha(N_FACES, (hx0, hy0), (hx0, yp))
+            vertical(N_FACES, hx0, hy0, yp)
             dist = f"{abs(borda - ap.s1) * 100:.1f}"
             d.cota((x0, yp), (hx0, yp), (0.0, 1.0), dist, nivel=N_COTAS, afastamento=0.0, origem=0.0,
                     nivel_linha=N_COTA_PONTA)
-            d.texto(N_TEXTOS_ARMACAO, ap.nome, (x0 - 0.15 - pd.largura(ap.nome), yp - 0.1))
+            d.texto(N_TEXTOS_ARMACAO, self.ent.rotulo(ap.nome), (x0 - 0.15 - pd.largura(self.ent.rotulo(ap.nome)), yp - 0.1))
         return x1, yb
 
     def _forma_furo(self, p, x0: float, y0: float) -> float:

@@ -17,6 +17,7 @@ COMANDOS_PONTO_MODELADOR = {
     "ligacao_pilar": ("LigacaoPilar", "", 2),             # Vigas › Ligação forçada: a ponta da viga e o pilar
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
+    "broca": ("EstacaBroca", "", 1),                      # Fundações › Estaca broca (BR.2): o ponto sobre a viga baldrame
     "capitel": ("Capitel", "", 2),                        # Lajes › Capitéis: dois cantos dentro da nervurada
     "capitel_poligono": ("CapitelPoligonal", "", 10 ** 6),  # Lajes › Capitel poligonal (L.10n6): vértices e Enter
     "nervura_linha": ("InserirNervura", "", 2),           # Lajes › Inserir nervuras: início e fim da nervura
@@ -42,6 +43,7 @@ DICAS = {
     "pilares_janela": ("Vários pilares em janela", "clique dois cantos opostos: um pilar em cada cruzamento de eixos "
                        "dentro da janela que ainda não tem pilar"),
     "estaca": ("Inserir estacas", "clique dentro do bloco onde vai a estaca (o diâmetro é o das estacas dele)"),
+    "broca": ("Estaca broca", "clique sobre a viga baldrame onde vai a broca (diâmetro e profundidade na janela)"),
     "capitel": ("Capitéis", "clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo "
                 "dele saem"),
     "capitel_poligono": ("Capitel poligonal", "clique os vértices do capitel (lados paralelos às nervuras: L, T, U, "
@@ -55,7 +57,8 @@ DICAS = {
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
-                    "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas", "capitel": "lajes.capiteis",
+                    "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas",
+                    "broca": "fundacoes.estaca_broca", "capitel": "lajes.capiteis",
                     "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
                     "radier": "lajes.radier"}
@@ -89,6 +92,7 @@ class ComandosModelador:
                                                                              "Vínculos e molas"))
         r.definir_acao("pilares.interferencias", self.interferencias_de_pilares)
         r.definir_acao("fundacoes.estacas", lambda: self.iniciar_ponto("estaca"))
+        r.definir_acao("fundacoes.estaca_broca", lambda: self.iniciar_ponto("broca"))
         r.definir_acao("fundacoes.cota", self.cota_fundacao)
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
@@ -148,6 +152,8 @@ class ComandosModelador:
             return self.pilares_nos_cruzamentos((x0, y0, x1, y1))
         if tipo == "InserirEstaca":
             return self.inserir_estaca(planta, tuple(pontos[0]))
+        if tipo == "EstacaBroca":
+            return self.inserir_broca(planta, tuple(pontos[0]))
         if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
@@ -498,6 +504,32 @@ class ComandosModelador:
         esp = cr.valor_efetivo("blocos_espacamento_min_d", crit, e.norma, edificio=e.id).valor
         folga = cr.valor_efetivo("blocos_folga_borda", crit, e.norma, edificio=e.id).valor
         return self.executar("Inserir estacas", lambda: cmd.inserir_estaca(e, bloco.id, ponto, esp, folga))
+
+    def pedir_broca(self):
+        """Gancho dos testes: (diâmetro m, profundidade m) ou None; a janela lembra o último pedido."""
+        from estructo_ui.janelas.modelador_dialogos import JanelaEstacaBroca
+        janela = JanelaEstacaBroca(*getattr(self, "_ultima_broca", (0.25, 2.0)), self.j)
+        if janela.exec() != JanelaEstacaBroca.DialogCode.Accepted:
+            return None
+        pedido = janela.pedido()
+        if pedido is not None:
+            self._ultima_broca = pedido
+        return pedido
+
+    def inserir_broca(self, planta, ponto) -> bool:
+        """BR.2: Fundações › Estaca broca, sob a viga baldrame clicada na planta ativa (`cmd.inserir_broca`)."""
+        from estructo.modelo import comandos_modelador as cmd
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        if e is None or not pav_id:
+            self.avisar("Estaca broca: abra a planta da viga baldrame")
+            return False
+        pedido = self.pedir_broca()
+        if pedido is None:
+            return False
+        d, prof = pedido
+        from estructo_ui.janelas import elementos as jel
+        nome = jel.novo_pilar(e, self.j.projeto.padroes_titulo if self.j.projeto else None).nome    # o título padrão
+        return self.executar("Estaca broca", lambda: cmd.inserir_broca(e, pav_id, ponto, d, prof, nome))
 
     def pedir_cota_fundacao(self):
         """Gancho dos testes: (referência, cota) ou None."""

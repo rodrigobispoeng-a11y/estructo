@@ -524,6 +524,18 @@ class ReferenciasExternasMixin:
                                               + ", ".join(f.titulo for f in r.novas + r.alteradas)))
         if not r.diferenca.vazia and not self._executar_dominio(r.diferenca):
             return None
+        if r.cortes:
+            # EO.2 (07/12/2026): os cortes automáticos do edifício (sem nenhum lançado) ficam no modelo, como os
+            # lançados à mão: a linha e a letra aparecem nas plantas e a marca leva à folha de cortes
+            from estructo_ui.desfazer import AlterarValor
+
+            def escrever(cortes, e=e):
+                e.cortes = list(cortes)
+                if self.projeto is not None:
+                    self.projeto.registrar_alteracao()
+            self.pilha_desfazer.push(AlterarValor(f"Cortes do edifício {', '.join(c.titulo for c in r.cortes)}",
+                                                  f"cortes:{e.id}", lambda e=e: list(e.cortes), escrever,
+                                                  list(e.cortes) + list(r.cortes)))
         partes = r.resumo or ["nada novo a pôr em folha"]
         if r.nao_couberam:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
@@ -568,6 +580,8 @@ class ReferenciasExternasMixin:
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
+        # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
+        vista.eixos_de_um_lado = True
         try:
             if escala:
                 vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
@@ -577,7 +591,11 @@ class ReferenciasExternasMixin:
             except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
                 config = cd.padrao()
             tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
-            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm")
+            crit = self.projeto.criterios_pranchas if self.projeto is not None else None
+            titulo = bool(getattr(crit, "titulo_planta_formas", True))
+            ambientes = bool(getattr(crit, "ambientes_formas", True))
+            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
+                                                  ambientes=ambientes)
             return dxf, vista.escala_vista
         finally:
             vista.deleteLater()
@@ -587,10 +605,16 @@ class ReferenciasExternasMixin:
         em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque. Com `escala` (04/12/2026), os
         textos saem com o texto impresso dos critérios de pranchas nessa escala."""
         from estructo.desenho import planta_folha as plf
-        from estructo_ui.corte_esquematico import exportar_dxf
+        from estructo_ui.corte_esquematico import AVANCO_BASE_FOLHA, BASE_MINIMA_FOLHA_M, exportar_dxf
         texto = float(getattr(self.projeto.criterios_pranchas, "texto_minimo_corte", 2.0))
+        nota = plf.nota_do_corte(self.projeto.criterios_pranchas) if pavimento_id else ()
         return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
-                                      texto_mm=texto, fator_largura=fator), 1000.0)
+                                      texto_mm=texto, fator_largura=fator, nota=nota,
+                                      nomes_no_andar=bool(pavimento_id) and bool(getattr(
+                                          self.projeto.criterios_pranchas, "nomes_no_andar_corte", True)),
+                                      base_minima_m=BASE_MINIMA_FOLHA_M if pavimento_id else 0.0,
+                                      avanco_base=AVANCO_BASE_FOLHA if pavimento_id else 0.0,
+                                      como_entrega=bool(pavimento_id)), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

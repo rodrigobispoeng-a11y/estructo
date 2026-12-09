@@ -85,6 +85,8 @@ PASSO_BARRAS = 0.7           # barras de posições diferentes no mesmo lance
 FAIXA_DEPOIS_BARRA = 1.2     # linha da faixa à direita da última barra
 FAIXA_A, FAIXA_B = -0.12, 0.32   # bases das duas linhas do texto da faixa (uma de cada lado da linha): 1,2 mm livres
 FAIXA_CENTRO = -0.08         # centro do texto da faixa abaixo do meio do lance
+FOLGA_FAIXA_NIVEL = 0.1      # texto da faixa a 1 mm das linhas dos níveis
+FAIXA_LINHA = FAIXA_B - FAIXA_A  # entre as linhas do texto da faixa (a 2ª linha da direita no lance curto)
 COTA_BARRA = 0.45            # linha de cota do embutimento (e da espera) à esquerda da barra
 RECUO_TITULO = 0.3           # título alinhado à esquerda, isto para dentro da moldura (23/11/2026)
 FOLGA_TITULO = 0.4           # do topo das letras do título à linha de cima da moldura (23/11/2026)
@@ -336,6 +338,8 @@ class _Barra:
     tirante: bool = False              # tirante (fatia 7): as dobras longas afastam a faixa dos estribos
     traspasse_cm: int = 0              # tirante (fatia 7): o traspasse acima do nível de cima, cotado
     repete_pe: bool = False            # FR.2b: arranque do grupo alternado; gancho e embutimento já cotados no outro
+    continua: bool = False             # a mesma barra do lance de baixo passando (T.10c2): só na seção, sem nova elevação
+    afasta_cota: float = 0.0           # prumada: a cota à esquerda além da barra do lance de baixo (cm de papel)
 
 
 def _n(*itens) -> list:
@@ -1397,7 +1401,13 @@ def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> Non
         d.poli(N_TEXTOS, [(x_a - 0.08 * k, b - sinal * 0.24 * k), (x_a, b), (x_a + 0.08 * k, b - sinal * 0.24 * k)])
     txt = str(valor_cm)
     h = d.estilo.pe_direito
-    d.texto(N_TEXTOS, txt, (x_a + h / 2, meio - largura(txt, h) / 2), h, 90.0)
+    w = largura(txt, h)
+    # o valor acima do nome do nível de baixo, com 1 mm livre, quando cabe abaixo do nível de cima (lance curto, P1 do
+    # Ronaldo: «100» sobre «TOPO-FUND»; Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»)
+    y_txt = max(meio - w / 2, limites[-1.0])
+    if y_txt + w > y1 - 0.1:
+        y_txt = meio - w / 2
+    d.texto(N_TEXTOS, txt, (x_a + h / 2, y_txt), h, 90.0)
 
 
 def _fora_do_nivel(palavras, inicio: float, nivel: float | None, folga: float = 0.05) -> float:
@@ -1478,7 +1488,10 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
                   tipo="reto" if len(pts) == 2 else "generico", comprimento_cm=b.pos.comprimento_cm, arcos=[]))
     if b.cota_esq is not None:
         lo, hi = sorted((pe, b.nivel_cota))
-        _cota_vertical(d, x, lo, hi, f"{round(b.cota_esq * 100):d}")
+        _cota_vertical(d, x - b.afasta_cota, lo, hi, f"{round(b.cota_esq * 100):d}")
+        if b.afasta_cota:
+            # a linha de chamada do pé da barra (a ponta de cima) vai até perto dela, a 0,2 como as outras
+            d.linha(N_TEXTOS, (x - b.afasta_cota - 0.2, hi), (x - 0.2, hi))
     if b.tirante and b.traspasse_cm:
         # tirante (Eng. Rodrigo, 20/11/2026): o traspasse cotado à direita da barra, do nível de cima ao fim dele, para
         # deixar explícito que ele é maior que o dos pilares (α0t do critério, D-426); à direita porque, na prumada, a
@@ -1551,7 +1564,19 @@ def _texto_faixa(d: _Det, x_f: float, y0: float, y1: float, q: int, marca: int, 
     a = [f"{pecas}XN{marca}" if pecas > 1 else f"N{marca}"] + [f"{g}XN{m}" if g > 1 else f"N{m}" for m, g in grampos] + [f"{k}XN{m}" if k > 1 else f"N{m}" for m, k in outros]
     b = [str(q), palavras_bitola(phi_t), f"C/{s_txt}"]
     centro = (y0 + y1) / 2 + FAIXA_CENTRO
+    livre = y1 - y0 - 2 * FOLGA_FAIXA_NIVEL
+    if y1 > y0 and max(comprimento_linha(a), comprimento_linha(b)) <= livre:
+        # cabe entre os níveis: sem encostar neles (o centro −0,08 levava o pé do texto para o nível de baixo)
+        L = max(comprimento_linha(a), comprimento_linha(b))
+        centro = min(max(centro, y0 + FOLGA_FAIXA_NIVEL + L / 2), y1 - FOLGA_FAIXA_NIVEL - L / 2)
     d.palavras(N_TEXTOS, a, (x_f + FAIXA_A, centro - comprimento_linha(a) / 2), T, 90.0)
+    if y1 > y0 and comprimento_linha(b) > livre and len(b) == 3:
+        # lance curto (térreo de 1,00 m do Ronaldo, P1: «9 ø 5 C/12» com 2,0 no lance de 2,0 encostava nos dois níveis;
+        # Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»): «C/s» numa segunda linha à direita
+        b1, b2 = b[:2], b[2:]
+        d.palavras(N_TEXTOS, b1, (x_f + FAIXA_B, centro - comprimento_linha(b1) / 2), T, 90.0)
+        d.palavras(N_TEXTOS, b2, (x_f + FAIXA_B + FAIXA_LINHA, centro - comprimento_linha(b2) / 2), T, 90.0)
+        return
     d.palavras(N_TEXTOS, b, (x_f + FAIXA_B, centro - comprimento_linha(b) / 2), T, 90.0)
 
 
@@ -1607,11 +1632,19 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
             if sobe:
                 # FR.2b (D-1160): o grupo da emenda alternada nasce acima do nível, cotado à esquerda
                 saida.append(_Barra(p, q, simb, base + sobe / E, cota_esq=sobe / 100.0, nivel_cota=base))
-                continue
-            # a que não tem barra acima no mesmo alinhamento morre (●), regra do Eng. Rodrigo de 19/11/2026
-            saida.append(_dobrada(p, q, base - desce * 100.0 / E, la, E)
-                         or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb, base - desce * 100.0 / E,
-                                   cota_esq=desce or None, nivel_cota=base if desce else None))
+            else:
+                # a que não tem barra acima no mesmo alinhamento morre (●), regra do Eng. Rodrigo de 19/11/2026
+                saida.append(_dobrada(p, q, base - desce * 100.0 / E, la, E)
+                             or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb,
+                                       base - desce * 100.0 / E, cota_esq=desce or None,
+                                       nivel_cota=base if desce else None))
+            if i and lances[i - 1].nivel in p.lances and p.quantidade < sum(p.quantidades or [0]):
+                # OBRA-3 R02 P11/P14/P15/P22 (Eng. Rodrigo, 08/12/2026: «por que o último lance tem um comprimento
+                # grande?»): a barra do TQS que sobe do lance de baixo (T.10c2: as mesmas barras nos dois lances, a
+                # quantidade conta uma vez) já está desenhada lá com o comprimento inteiro; aqui ela só passa: entra
+                # na seção, mas não nasce de novo. A posição repetida lance a lance (barra própria em cada um, a
+                # quantidade é a soma) segue desenhada em cada lance
+                saida[-1].continua = True
     # chumbadores (fatia 5, PE44 do escritório): cruzam o nível de cima, com a parte de baixo cotada à esquerda
     topo_l = la.cota_topo * 100.0 / E
     for p, q in _das_posicoes(arm, "chumbador", la.nivel):
@@ -1647,6 +1680,18 @@ def _com_niveis(docs, lances, nivel_base: str):
         if isinstance(doc.aplicacao, dict):
             doc.aplicacao["niveis"] = niveis
     return docs
+
+
+def texto_lances(lances, a: int, b: int, *, deslocamento: int = 0, sempre_intervalo: bool = False) -> str:
+    """«Lance k» ou «Lances i - j» dos lances[a:b] do pilar. Com a numeração do edifício nos lances (D-1360,
+    `LanceArmacao.numeros`), os números do TQS: «P101 Lances 3 - 4» (nasce no Superior), «P1 Lances 1 - 4» (o lance
+    contínuo pelo Hall leva o 3 e o 4), «P301 Lance 5»; sem ela, a ordem no pilar (a partir de `deslocamento`)."""
+    ini, fim = getattr(lances[a], "numeros", ()), getattr(lances[b - 1], "numeros", ())
+    if ini and fim:
+        i, j = ini[0], fim[1]
+        return f"Lance {i}" if i == j else f"Lances {i} - {j}"
+    i, j = deslocamento + a + 1, deslocamento + b
+    return f"Lance {i}" if i == j and not sempre_intervalo else f"Lances {i} - {j}"
 
 
 def _lances_ap(lances) -> list[dict]:
@@ -1746,9 +1791,10 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     (L, U, circular, engarrafamento) ainda saem pelo desenho anterior (`pilar_desenho.documento`), um documento.
     `vezes`: pilares iguais; o «nX» vai à direita do título, já com o lugar reservado (sem cruzar nada).
     `altura_max_cm`: altura útil da folha (cm de papel); a prumada maior se divide em trechos de lances.
-    `nome_nivel`: critério `detalhamento_nome_nivel` (nome completo, padrão, ou só as iniciais: FUN, TER, TIP1)."""
+    `nome_nivel`: critério `detalhamento_nome_nivel` (o nome sem a numeração do TQS, padrão desde a EO.5; o completo; ou só
+    as iniciais: FUN, TER, TIP1)."""
     from estructo.aplicacoes import pilar_desenho as pdz
-    marca = pdz.NOME_DO_NIVEL.set(nome_nivel or pdz.NOME_COMPLETO)
+    marca = pdz.NOME_DO_NIVEL.set(nome_nivel or pdz.NOME_CURTO)
     try:
         return _documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
                            aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque, arranjos=arranjos,
@@ -1799,6 +1845,10 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
             q_est //= 2                         # pilar-parede (fatia 6): 2 estribos em U por camada
         if i == 0:
             q_est -= arm.estribos_fundacao      # D-420: os da fundação têm a faixa deles, abaixo do nível da base
+        if q_est <= 0:
+            # 07/12/2026 (emissão real, OBRA-4: «integer modulo by zero» nos grampos derrubava os pilares da obra toda):
+            # sem estribo no lance, o pilar vira aviso no `detalhar_ou_avisar`, como o lance sem posição de estribo
+            raise ValueError(f"sem estribo no lance {la.nivel} fora da fundação")
         if la.forma in ("L", "U", "T"):              # um estribo por retângulo (D-316): todos vão para a seção
             p_est = list(estribos)              # com as quantidades da armação (os da fundação incluídos)
         grampos = []
@@ -1859,12 +1909,12 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
         a = b
     if len(trechos) == 1:
         # um lance só: «P1 Lance 1», como o título do modelo do lance isolado («P7 Lance 4»), não «Lances 1 - 1»
-        t = f"{nome} Lance 1" if len(lances) == 1 else f"{nome} Lances 1 - {len(lances)}"
+        t = f"{nome} {texto_lances(lances, 0, len(lances))}"
         return _com_niveis([_documento(nome, t, trechos[0][2], E, S, modelo,
                                        {"dados": dados, "lances": _lances_ap(lances)})], lances, nivel_base)
     docs = []
     for a, b, d in trechos:
-        t = f"{nome} Lances {a + 1} - {b}"
+        t = f"{nome} {texto_lances(lances, a, b, sempre_intervalo=True)}"
         ap = {"dados": dados} if a == 0 else {"tipo": "pilar_lance", "pilar": nome}
         docs.append(_documento(t, t, d, E, S, modelo, {**ap, "lances": _lances_ap(lances[a:b])}))
     return _com_niveis(docs, lances, nivel_base)
@@ -2017,9 +2067,10 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     for la in lances:
         _nivel(d, la.nivel, la.cota_topo * 100.0 / E, x_n, x_r)
     fundo_esq = math.inf
-    for i, ((la, p_est, q_est, grampos, barras, _e), (g, info, dy, dy_max)) in enumerate(zip(partes, grupos)):
+    dys = _dys_de_cima_para_baixo(d, grupos)
+    for i, ((la, p_est, q_est, grampos, barras, _e), (g, info, _dy, dy_max)) in enumerate(zip(partes, grupos)):
         p_est, ests = _estribos(p_est, q_est)
-        dy = _dy_livre(d, g, dy, dy_max)          # centrado no lance; fora dos nomes e dos grupos vizinhos
+        dy = dys[i]                               # centrado no lance; fora dos nomes e dos grupos vizinhos
         fundo_esq = min(fundo_esq, info["fundo"] + dy)
         _anexar(d, g, 0.0, dy)
         yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
@@ -2027,7 +2078,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
         xb = X_B - (PRUMADA_ALTERNA if (ini + i) % 2 else 0.0)
         com_simbolo = True   # símbolo em todos os locais (Eng. Rodrigo, 19/11/2026)
         # a engarrafada e o chumbador (fatia 5) mais à direita, longe do pé-direito e do nome do nível
-        ordem = sorted(barras, key=lambda b: 0 if b.pos.tipo == "arranque" else 1 if (
+        ordem = sorted((b for b in barras if not b.continua), key=lambda b: 0 if b.pos.tipo == "arranque" else 1 if (
             getattr(b.pos, "engarrafa", False) or b.pos.tipo == "chumbador") else 2)
         x = xb
         for j, b in enumerate(ordem):
@@ -2035,6 +2086,11 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
                 # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela; FR.2c2: a do embutimento do
                 # arranque até o fundo, à esquerda dele, passaria pela chamada do grupo curto
                 x -= GAP_COTA_LONGA
+            if b.cota_esq is not None and b.nivel_cota is not None and b.pe > b.nivel_cota and ini + i > 0 \
+                    and not (ini + i) % 2:
+                # o pé acima do nível (P22 N6, 88 cm): a barra do lance de baixo passa 0,4 à esquerda, sob a cota;
+                # a cota vai além dela (Eng. Rodrigo, 08/12/2026: «verifique a sobreposição de textos»)
+                b.afasta_cota = PRUMADA_ALTERNA
             _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25, acima_a_esquerda=True)
             if j == 0 and _sobe_no_reservatorio(arm, b, cima_do_ultimo is None and i == len(partes) - 1):
                 # FR.2a (procedimento França 9300, D-1069): quanto a barra sobe acima do fundo do reservatório
@@ -2056,8 +2112,8 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     d.texto(N_TEXTOS, f"1:{S}", (1.57, fundo + 0.21), estilo.escala_texto)
     d.texto(N_TEXTOS, f"1:{E}", (x_r - 0.06, _y_escala_vertical(cx[1], y0, f"1:{E}", estilo)), estilo.escala_texto,
             90.0)
-    titulo = (f"{nome} Lance {ini + 1}" if len(lances) == 1 and ini == 0 and cima_do_ultimo is None
-              else f"{nome} Lances {ini + 1} - {ini + len(lances)}")
+    titulo = f"{nome} " + texto_lances(lances, 0, len(lances), deslocamento=ini,
+                                        sempre_intervalo=not (len(lances) == 1 and ini == 0 and cima_do_ultimo is None))
     x_t, esq = _x_titulo(largura_titulo(titulo, vezes), esq, x_r)
     y_tit = _titulo(d, titulo, vezes, x_t, y_tit)
     _moldura(d, esq, x_r, fundo, max(y_tit + T_TITULO + FOLGA_TITULO, cx[3] + 0.12))
@@ -2199,6 +2255,36 @@ def _dy_livre(d: _Det, g: _Det, dy0: float, dy_max: float = math.inf, passo: flo
             if not _colide(_transladar(Fg, 0.0, d.p(dy)), Fd):
                 return dy
     return min(dy0, dy_max)
+
+
+def _dys_de_cima_para_baixo(d: _Det, grupos, passo: float = 0.05, alcance: float = 4.0) -> list[float]:
+    """O deslocamento vertical (cm) de cada grupo da seção (`grupos`: (g, info, dy0, dy_max)), postos de cima para
+    baixo: o grupo do lance de cima, que não sobe além do topo (`dy_max`), fica no lugar dele e o de baixo desce até
+    não cruzar nada (`_dy_livre`). OBRA-3 R02 P21/P22 (Eng. Rodrigo, 08/12/2026: «verifique a sobreposição de
+    textos»): postos de baixo para cima, o grupo da Cobertura de 1,00 m não tinha para onde ir (o do Hall embaixo, o
+    topo em cima) e ficava sobre ele. Sem colisão o resultado é o mesmo (cada grupo no centro do lance)."""
+    Fd = _formas(d.objetos, d.E)
+    dys = [0.0] * len(grupos)
+    for i in reversed(range(len(grupos))):
+        g, _info, dy0, dy_max = grupos[i]
+        # o grupo com os textos 1 mm maiores (folga negativa): entre um grupo e outro fica pelo menos esse vão (P21:
+        # «C/12 C=87» do croqui encostava no «30» da seção de baixo)
+        Fg = _formas(g.objetos, d.E, folga_cm=-0.1)
+        dy = min(dy0, dy_max)
+        for k in range(int(alcance / passo) + 1):
+            achou = False
+            for c in ((dy0,) if k == 0 else (dy0 + k * passo, dy0 - k * passo)):
+                if c > dy_max + 1e-9:
+                    continue
+                if not _colide(_transladar(Fg, 0.0, d.p(c)), Fd):
+                    dy, achou = c, True
+                    break
+            if achou:
+                break
+        dys[i] = dy
+        Fm = _transladar(_formas(g.objetos, d.E), 0.0, d.p(dy))
+        Fd = (Fd[0] + Fm[0], Fd[1] + Fm[1])
+    return dys
 
 
 def _titulo(d: _Det, titulo: str, vezes: int, x: float, y: float, passo: float = 0.1) -> float:

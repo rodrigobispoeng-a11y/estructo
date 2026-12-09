@@ -11,6 +11,7 @@ Unidades: mm de papel. O resultado (`ElementoCarimbo`, linhas e textos) é o que
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from estructo.modelo.emissao import SIGLAS_FASE
@@ -101,14 +102,12 @@ def ajustar(texto: str, largura: float, altura: float, fator: float = FATOR_LARG
 
 
 def _sigla(edificio, pavimento_id: str) -> str:
+    """A sigla do pavimento no código (EO.5, D-1350): a editada na lista de pavimentos ou a do nome; pavimento repetido
+    tem uma só (hipótese, D-342)."""
     if not pavimento_id:
         return SIGLA_DO_EDIFICIO
-    from estructo.modelo import siglas_das_ocorrencias
-    tipos = {p.id: p.tipo for p in edificio.pavimentos}
-    instancias = edificio.instancias()
-    siglas = siglas_das_ocorrencias([tipos.get(i.pavimento_id, "Tipo") for i in instancias])
-    # pavimento repetido: a sigla da primeira ocorrência (hipótese, D-342)
-    return next((s for i, s in zip(instancias, siglas) if i.pavimento_id == pavimento_id), SIGLA_DO_EDIFICIO)
+    from estructo.modelo import siglas_dos_pavimentos
+    return siglas_dos_pavimentos(edificio).get(pavimento_id) or SIGLA_DO_EDIFICIO
 
 
 def _fck(edificio, folha, pavimento) -> float:
@@ -141,6 +140,7 @@ PARTES_DO_CONTEUDO = {
     "Perspectivas": ("PER", "GER"), "Formas": ("FOR", "FOR"), "Locação": ("PLA", "LOC"), "Cargas": ("PLA", "DET"),
     "Armação de pilares": ("ARM", "PIL"), "Armação de vigas": ("ARM", "VIG"), "Armação de lajes": ("ARM", "LAJ"),
     "Armação de lajes protendidas": ("ARM", "PRO"), "Escadas e reservatórios": ("ARM", "ESC"),
+    "Armação de vigas protendidas": ("ARM", "VIG"),          # 016-SCO-PE-ARM-VIG-SUP da OBRA-3
     "Cortes": ("CRT", "FOR"), "Detalhes": ("DET", "DET"), "Memorial": ("GER", "CAL"),
 }
 ELEMENTO_DA_FUNDACAO = {"Sapatas": "SAP", "Blocos sobre estacas": "BLC"}     # senão FUN (tipos mistos ou radier)
@@ -152,12 +152,14 @@ def _sem_acento(texto: str) -> str:
 
 
 def codigo_da_obra(edificio, criterios, projeto=None) -> str:
-    """OBRA (3 a 10 caracteres): o dos critérios; vazio, as iniciais das palavras do nome da obra (sem projeto, do
-    edifício), completadas com as letras seguintes até 3 (hipótese, D-1300: «Residencial Aurora» → RAE, «Edifício
-    Exemplo 3D» → EE3)."""
-    proprio = str(getattr(criterios, "obra_codigo", "") or "").strip().upper()
-    if proprio:
-        return proprio
+    """OBRA (3 a 10 caracteres): o dos critérios. Vazio (EO.5, D-1350, emissão real da OBRA-3 sem sigla de obra): sem
+    sigla, o campo sai do código (`codigo_da_folha`). `sigla_automatica_da_obra` guarda a regra das iniciais."""
+    return str(getattr(criterios, "obra_codigo", "") or "").strip().upper()
+
+
+def sigla_automatica_da_obra(edificio, projeto=None) -> str:
+    """As iniciais das palavras do nome da obra (sem projeto, do edifício), completadas com as letras seguintes até 3
+    (hipótese da D-1300: «Residencial Aurora» → RAE, «Edifício Exemplo 3D» → EE3), para sugerir o critério."""
     obra = getattr(getattr(projeto, "obra", None), "nome", "") or edificio.nome or ""
     palavras = [p for p in "".join(ch if ch.isalnum() else " " for ch in _sem_acento(obra)).upper().split()]
     sigla = "".join(p[0] for p in palavras)[:10]
@@ -190,7 +192,41 @@ def codigo_da_folha(edificio, folha, criterios, folhas=None, projeto=None) -> st
               "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), ""),
               "agente": getattr(criterios, "agente_codigo", "SCO"), "obra": codigo_da_obra(edificio, criterios, projeto),
               "planos": planos, "elemento": elemento, "revisao": max(int(getattr(folha, "revisao", 0) or 0), 0)}
-    return criterios.modelo_codigo.format(**campos)
+    codigo = criterios.modelo_codigo.format(**campos)
+    # campo vazio (a obra sem sigla, EO.5): o separador dele some, sem «--» nem hífen nas pontas
+    return re.sub(r"-{2,}", "-", codigo).strip("-")
+
+
+def titulo_sem_continuacao(edificio, folha) -> str:
+    """O título da folha no carimbo sem o número da folha de continuação («Armadura dos pilares 2» → «Armadura dos
+    pilares»). EO.5 (decisão do Eng. Rodrigo, 07/12/2026, entrega real da OBRA-3: as três folhas de pilares com o mesmo
+    assunto): o número da folha já distingue as continuações; a lista de emissão continua com o título numerado. Só sai
+    o número quando há outra folha do mesmo conteúdo e pavimento com o título de base (ou numerado)."""
+    titulo = folha.titulo
+    base, _, n = titulo.rpartition(" ")
+    if not base or not n.isdigit():
+        return titulo
+    irmas = {f.titulo for f in getattr(edificio, "folhas", []) if f is not folha and f.conteudo == folha.conteudo
+             and f.pavimento_id == folha.pavimento_id}
+    return base if any(t == base or (t.rpartition(" ")[0] == base and t.rpartition(" ")[2].isdigit())
+                       for t in irmas) else titulo
+
+
+def _encartados_na_folha(edificio, folha, pavimento) -> list:
+    """Os pavimentos encartados na folha de fôrmas do `pavimento` (`formas_entrega.destino_do_encarte`)."""
+    if pavimento is None or folha.conteudo != "Formas":
+        return []
+    from estructo.desenho import formas_entrega as fe
+    try:
+        return [p for p in sorted(edificio.pavimentos, key=lambda q: q.cota)
+                if p.id != pavimento.id and getattr(fe.destino_do_encarte(edificio, p), "id", None) == pavimento.id]
+    except Exception:  # noqa: BLE001 (geometria inválida: o assunto fica só com o pavimento)
+        return []
+
+
+TERCEIRA_LINHA_FORMAS = "Quantitativos/det. típico"
+# OBRA-3 R02 (09/12/2026): a 016 da entrega diz «02-SUPERIOR / DET. ARMADURA VIGAS / VIGAS PROTENDIDAS»
+TERCEIRA_LINHA_VIGAS_PROTENDIDAS = "Vigas protendidas"
 
 
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
@@ -200,24 +236,61 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     obra = projeto.obra
     pavimento = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
     numero, total = numero_da_folha(edificio, folha)
-    linhas = folha.titulo.split("\n", 1)
+    linhas = titulo_sem_continuacao(edificio, folha).split("\n", 1)
     if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
         # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
         linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))
+        # EO.4 (entrega real da OBRA-3, 027/028): «Det. armadura das lajes - arm. positiva» em duas linhas, a segunda
+        # na terceira linha do assunto («ARM. POSITIVA»), que a folha de armação não usa para a escala
+        if " - " in linhas[1]:
+            linhas[1:] = linhas[1].split(" - ", 1)
+        # EO.1/OBRA-3 R02 (folha 002 da entrega, 08/12/2026): a planta da Fundação (a de locação) diz em cima o que
+        # ela loca, «LOCAÇÃO DE SAPATAS E PILARES», e não o nome do pavimento (o título da planta sem «PLANTA DE»)
+        from estructo.modelo.emissao import TIPO_FUNDACAO
+        if (pavimento is not None and getattr(pavimento, "tipo", "") == TIPO_FUNDACAO
+                and folha.conteudo in ("Formas", "Locação")):
+            from estructo.desenho.formas_entrega import _primeira_linha
+            linhas[0] = _primeira_linha(edificio, pavimento).removeprefix("PLANTA DE ")
     elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
+    encartados = _encartados_na_folha(edificio, folha, pavimento)
+    if encartados and linhas and linhas[0] == pavimento.nome:
+        # EO.3 (D-1323, entrega 012 da OBRA-3): a folha da Superior com a Cob. Hall encartada diz no assunto
+        # «PAV. SUPERIOR / COB. HALL»; OBRA-3 R02 (09/12/2026): com os nomes curtos, como a entrega, e a terceira linha
+        # «QUANTITATIVOS/DET. TÍPICO» das plantas de fôrmas do escritório
+        from estructo.desenho.formas_entrega import nome_curto, nome_do_encarte
+        linhas[0] = " / ".join([f"PAV. {nome_curto(pavimento)}"] + [nome_do_encarte(p) for p in encartados])
+        if getattr(c, "modelo_carimbo", "") == "Escritório" and len(linhas) == 2:
+            linhas.append(TERCEIRA_LINHA_FORMAS)
+    elif (getattr(c, "modelo_carimbo", "") == "Escritório" and folha.conteudo == "Formas" and pavimento is not None
+          and linhas and linhas[0] == pavimento.nome):
+        # OBRA-3 R02, folha 010 (09/12/2026): as plantas de fôrmas da entrega (009, 021, 029) dizem «PAVIMENTO
+        # TÉRREO / PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO»: o nome curto do pavimento e, na terceira linha, o
+        # que a folha leva além da planta (a tabela de consumo e os detalhes típicos), no lugar da escala
+        from estructo.desenho.formas_entrega import nome_curto
+        linhas[0] = f"PAVIMENTO {nome_curto(pavimento)}"
+        if len(linhas) == 2:
+            linhas.append(TERCEIRA_LINHA_FORMAS)
+    if (getattr(c, "modelo_carimbo", "") == "Escritório" and folha.conteudo == "Armação de vigas protendidas"
+            and len(linhas) == 2):
+        # «DET. ARMADURA DAS VIGAS PROTENDIDAS» (o título da folha, diferente do das vigas para não virar «(2)») em
+        # duas linhas, como a entrega: «DET. ARMADURA DAS VIGAS» e «VIGAS PROTENDIDAS»
+        sufixo = " protendidas"
+        if linhas[1].lower().endswith(sufixo):
+            linhas[1] = linhas[1][:-len(sufixo)]
+        linhas.append(TERCEIRA_LINHA_VIGAS_PROTENDIDAS)
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
     revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]
     if not revisoes and folha.revisao >= 0:
         revisoes.append((folha.rotulo_revisao, folha.data_emissao, "Emissão inicial da prancha" if folha.revisao == 0 else "Revisão"))
     local = "/".join(x for x in (obra.cidade, obra.uf) if x)
-    from estructo.desenho.folha import e_armadura
+    from estructo.desenho.folha import com_observacoes, e_armadura
     from estructo.modelo.obra import formatar_documento, separar
     clientes = [separar(c) for c in getattr(obra, "clientes", [])] or [(obra.cliente, "")]
     return {
         "numero": f"{numero:03d}", "endereco": ", ".join(x for x in (obra.endereco, local) if x),
-        "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if e_armadura(folha.conteudo) else "",
+        "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if com_observacoes(folha.conteudo, c) else "",
         "escritorio": [x for x in (c.escritorio_nome, c.escritorio_endereco, c.escritorio_contato)],
         "desenhista": c.desenhista, "armadura": e_armadura(folha.conteudo),
         "obra": obra.nome, "cliente": " / ".join(n for n, _ in clientes if n), "local": local,
@@ -297,7 +370,8 @@ def _autor(texto: str) -> tuple[str, str]:
 ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "Viga", "Armação de lajes": "Laje",
                        "Armação de fundações": "Fundação", "Escadas e reservatórios": "Escada",
                        "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas",
-                       "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes"}
+                       "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes",
+                       "Armação de vigas protendidas": "Viga protendida"}
 
 
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:
@@ -349,7 +423,8 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     texto("faixa", "PROJETO ESTRUTURAL", 2.0, 36.2, 144.0, H_NOME, centro=True)
     # data, arquivo (código da folha), assunto (título em duas linhas)
     texto("data", "DATA", 4.0, 27.5, 38.0, H_ROTULO, rotulo=True)
-    texto("data", te.data_do_carimbo(dados.get("data", "")) if modelo else dados.get("data", ""),
+    texto("data", te.data_do_carimbo(dados.get("data", ""), getattr(criterios, "formato_data", "dd/mm/aaaa"))
+          if modelo else dados.get("data", ""),
           9.5, 22.0, 32.5, H_VALOR)
     texto("arquivo", "ARQ. ESTRUTURAL", 4.0, 11.7, 38.0, H_ROTULO, rotulo=True)
     codigo = str(dados.get("codigo", ""))
@@ -363,12 +438,14 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     else:
         texto("arquivo", codigo, 4.0, 5.0, 38.0, H_ROTULO)
     texto("assunto", "ASSUNTO", 46.0, 27.5, 100.0, H_ROTULO, rotulo=True)
-    titulo = (list(dados.get("titulo", [])) + ["", ""])[:2]
+    titulo = (list(dados.get("titulo", [])) + ["", "", ""])[:3]
     texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)
     texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR)
+    if titulo[2]:          # EO.4: «ARM. POSITIVA»; fôrmas: «QUANTITATIVOS/DET. TÍPICO» (na linha da escala)
+        texto("assunto", titulo[2].upper(), 66.8, 9.0, 79.2, H_VALOR)
     escala = str(dados.get("escala", ""))
     # folha de uma escala só (fôrmas): a escala na terceira linha; a de armação não a escreve (referências 005, 028)
-    if escala.startswith("1:") and not dados.get("armadura"):
+    if escala.startswith("1:") and not dados.get("armadura") and not titulo[2]:
         texto("assunto", f"ESCALA {escala}", 66.8, 9.0, 79.2, H_VALOR)
     # folha: número grande, traço e formato
     texto("folha", "FOLHA", 150.0, 38.3, 23.0, H_ROTULO, rotulo=True)

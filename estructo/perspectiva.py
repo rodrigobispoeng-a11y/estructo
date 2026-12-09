@@ -113,7 +113,12 @@ LADOS_DO_EDIFICIO = ("Frontal", "Lateral direita", "Posterior", "Lateral esquerd
 # --- estilo -------------------------------------------------------------------------------------------------------
 # «Trimble» (pedido do Eng. Rodrigo de 28/11/2026 14h40 Cuiabá: «quero usar o estilo do Trimble nas perspectivas da
 # prancha»): a aparência da vista 3D da tela (Trimble Connect medido, #676), desenhada fora da tela; padrão da folha
-ESTILOS = ("Trimble", "Esquemático", "Realista")
+ESTILOS = ("Trimble", "Esquemático", "Realista", "Ray tracing")
+# «Ray tracing» (08/12/2026 15h19 Cuiabá, o Eng. Rodrigo escolheu o 4º dos presets mostrados na folha 001: «Externo,
+# fundo branco», com contorno das arestas): o render físico do Mitsuba (estructo.render.raytracing), em projeção
+# paralela na caixa da figura, como as outras; os nomes são as chaves de raytracing.PRESETS
+PRESETS_RAYTRACING = ("externo_sol", "interno_branco", "externo_escuro", "externo_branco", "externo_preto")
+PRESET_RAYTRACING_PADRAO = "externo_branco"
 TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular", "Concreto desgastado", "Reboco")
 # as três últimas são fotos PBR (Poly Haven, CC0) enviadas pelo Eng. Rodrigo em 27/11/2026; as outras, procedurais
 # grupos de cor da perspectiva (o tipo do prisma da `geometria.solidos` cai num deles)
@@ -129,6 +134,15 @@ COR_CONCRETO_REF = "#D4D4BF"
 COR_FUNDACAO_REF = "#E4E2AE"
 CORES_PADRAO = {g: COR_CONCRETO_REF for g in GRUPOS} | {"Fundações": COR_FUNDACAO_REF}
 COR_LATERAL_CLARA, COR_LATERAL_ESCURA, COR_ARESTA_REF = "#9F9F9F", "#828282", "#8A8A61"
+# EO.1/OBRA-3 R02 (08/12/2026, pedido do Eng. Rodrigo: a folha 001 igual à entrega do escritório): cores medidas na
+# prancha 001-SCO-PE-PERSPECTIVAS-R00 da entrega (PDF, 100 dpi, 12 cores): topo #BDC2C6 (cinza-azulado claro), faces
+# laterais #6C6C6D e #5D5D5D, arestas #4B4B4B; as fundações na mesma cor do topo. É o padrão (`EstiloPerspectiva`).
+COR_TOPO_ESCRITORIO = "#BDC2C6"
+COR_LATERAL_CLARA_ESC, COR_LATERAL_ESCURA_ESC, COR_ARESTA_ESC = "#6C6C6D", "#5D5D5D", "#4B4B4B"
+CORES_ESCRITORIO = {g: COR_TOPO_ESCRITORIO for g in GRUPOS}
+# a ordem das quinas na entrega (1 a 4, linha a linha): posterior direita, frontal direita, posterior esquerda,
+# frontal esquerda (OBRA-3 R00; hipótese D-1333 de que é a regra do escritório)
+ORDEM_VISTAS_ESCRITORIO = ("Posterior direita", "Frontal direita", "Posterior esquerda", "Frontal esquerda")
 # cor de partida do Realista: concreto cinza-claro, sem o bege da referência
 COR_CONCRETO_REALISTA = "#BDBAB2"
 
@@ -142,7 +156,8 @@ def rgb(c: str) -> tuple[float, float, float]:
 
 
 # o que é desenho da folha (não muda a imagem renderizada)
-FOLHA_SO = ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado", "detalhes_ampliados", "link_modelo")
+FOLHA_SO = ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado", "detalhes_ampliados", "link_modelo",
+            "titulos_numerados", "nota", "ordem_vistas", "bloco_viewer")
 
 
 @dataclass
@@ -150,35 +165,48 @@ class EstiloPerspectiva:
     """O estilo das perspectivas (critério do projeto). Esquemático: cores chapadas por orientação da face, como o
     «Shaded» do AutoCAD da referência (topo na cor do grupo, laterais em dois cinzas fixos). Realista: luz do sol
     com sombras projetadas, oclusão de ambiente e textura de concreto."""
-    estilo: str = "Trimble"
-    cores: dict = field(default_factory=lambda: dict(CORES_PADRAO))      # grupo → #RRGGBB
-    lateral_clara: str = COR_LATERAL_CLARA     # Esquemático: faces voltadas para ±x
-    lateral_escura: str = COR_LATERAL_ESCURA   # Esquemático: faces voltadas para ±y
+    # padrão desde 08/12/2026: o ray tracing «Externo, fundo branco» escolhido pelo Eng. Rodrigo para a folha 001; as
+    # cores abaixo (as da entrega do escritório, ver COR_TOPO_ESCRITORIO) valem no Esquemático
+    estilo: str = "Ray tracing"
+    cores: dict = field(default_factory=lambda: dict(CORES_ESCRITORIO))  # grupo → #RRGGBB
+    lateral_clara: str = COR_LATERAL_CLARA_ESC     # Esquemático: faces voltadas para ±x
+    lateral_escura: str = COR_LATERAL_ESCURA_ESC   # Esquemático: faces voltadas para ±y
     arestas: bool = True
-    cor_aresta: str = COR_ARESTA_REF
+    cor_aresta: str = COR_ARESTA_ESC
     sol_azimute: float = 325.0                 # graus, anti-horário, de onde vem a luz (ver `sol_na_vista`)
     sol_altura: float = 45.0                   # graus acima do horizonte
     # o sol acompanha a vista (padrão): o azimute conta a partir do da câmera, e as quatro quinas saem com as duas
     # fachadas iluminadas, uma mais que a outra; desligado, o azimute é o do modelo (+x = 0°), um sol só
     sol_na_vista: bool = True
-    sombras: bool = True
-    oclusao: bool = True
-    textura: str = "Concreto aparente"
+    sombras: bool = False
+    oclusao: bool = False
+    textura: str = "Nenhuma"
     fundo: str = "#FFFFFF"
     dpi: int = 300
     # G.10b1 (28/11/2026): chamadas automáticas nas quinas (fachadas, reservatório, contenções, escadas), com o nome
     # da rua de cada lado do edifício (lado → texto; vazio = só «FACHADA FRONTAL») e a altura do texto no papel
-    chamadas: bool = True
+    chamadas: bool = False                     # 08/12/2026: a entrega do escritório não tem chamadas
     fachadas: dict = field(default_factory=dict)
     altura_chamada: float = 2.0
     # G.10b2 (28/11/2026): a perspectiva isolada de um pavimento, no alto à direita da folha: «Automático», «Nenhum»
     # ou o nome do pavimento
-    pavimento_isolado: str = "Automático"
+    pavimento_isolado: str = "Nenhum"          # 08/12/2026: a entrega não tem o pavimento isolado
     # G.10b3 (28/11/2026): quantos detalhes ampliados (contenções, escadas, reservatório) em moldura tracejada; 0 = sem
-    detalhes_ampliados: int = 2
+    detalhes_ampliados: int = 0
     # G.10b4 (28/11/2026): o link do modelo 3D (Trimble Connect, visualizador web): com ele, a folha leva o QR code e as
     # INSTRUÇÕES acima da NOTA, como a prancha 001; vazio = sem QR
     link_modelo: str = ""
+    # EO.1/OBRA-3 R02 (08/12/2026), como a entrega 001 do escritório: «PERSPECTIVA DA ESTRUTURA n» em negrito acima
+    # de cada figura (sem o título da folha); a NOTA de perspectiva ilustrativa só se pedida; a ordem das quinas
+    titulos_numerados: bool = True
+    nota: bool = False
+    ordem_vistas: tuple = ORDEM_VISTAS_ESCRITORIO
+    # 08/12/2026 14h43 (perspectivas.dxf do escritório): o bloco do Viewer 3D no alto da coluna do carimbo (imagem do
+    # celular, QR do `link_modelo` ou o lugar dele, INSTRUÇÕES e NOTA); no lugar da NOTA e do QR antigos (G.10b4)
+    bloco_viewer: bool = True
+    # Ray tracing: o preset (luz, fundo, material) e as amostras por pixel (mais = menos granulado, mais lento)
+    preset_raytracing: str = PRESET_RAYTRACING_PADRAO
+    amostras_raytracing: int = 128
 
     def cor(self, tipo: str) -> str:
         return self.cores.get(GRUPO_DO_TIPO.get(tipo, "Vigas"), COR_CONCRETO_REF)
@@ -214,6 +242,12 @@ class EstiloPerspectiva:
         if not isinstance(link, str) or (link and (not link.startswith(("https://", "http://")) or len(link) > 1000
                                                    or any(c.isspace() for c in link))):
             erros.append("Perspectiva: link do modelo 3D inválido (endereço http ou https, sem espaços).")
+        if sorted(self.ordem_vistas or ()) != sorted(VISTAS):
+            erros.append("Perspectiva: a ordem das vistas deve ter as quatro quinas, cada uma uma vez.")
+        if self.preset_raytracing not in PRESETS_RAYTRACING:
+            erros.append(f"Perspectiva: preset de ray tracing '{self.preset_raytracing}' desconhecido.")
+        if not (isinstance(self.amostras_raytracing, int) and 8 <= self.amostras_raytracing <= 4096):
+            erros.append("Perspectiva: amostras do ray tracing fora de 8 a 4096.")
         if not 1.0 <= float(self.altura_chamada) <= 5.0:
             erros.append("Perspectiva: altura do texto das chamadas fora de 1,0 a 5,0 mm.")
         return erros
@@ -229,23 +263,41 @@ class EstiloPerspectiva:
     def de_dict(cls, dados: dict | None) -> EstiloPerspectiva:
         nomes = {f.name for f in fields(cls)}
         e = cls(**{k: v for k, v in (dados or {}).items() if k in nomes})
-        e.cores = dict(CORES_PADRAO) | dict(e.cores or {})
+        e.cores = dict(CORES_ESCRITORIO) | dict(e.cores or {})
         e.fachadas = dict(e.fachadas or {})
+        e.ordem_vistas = tuple(e.ordem_vistas or ORDEM_VISTAS_ESCRITORIO)
         return e
+
+
+REFERENCIA_G10 = "Referência G.10"
 
 
 def estilo_pre_definido(nome: str) -> EstiloPerspectiva:
     """Os pontos de partida: «Trimble» (o da vista 3D da tela), «Esquemático» (o da referência) e «Realista» (concreto
     cinza com textura)."""
     if nome == "Trimble":
-        return EstiloPerspectiva(estilo="Trimble", sombras=False, oclusao=False, textura="Nenhuma")
-    if nome == "Esquemático":
-        return EstiloPerspectiva(estilo="Esquemático", sombras=False, oclusao=False, textura="Nenhuma")
+        return EstiloPerspectiva(estilo="Trimble", cores=dict(CORES_PADRAO), lateral_clara=COR_LATERAL_CLARA,
+                                 lateral_escura=COR_LATERAL_ESCURA, cor_aresta=COR_ARESTA_REF, sombras=False,
+                                 oclusao=False, textura="Nenhuma")
+    if nome == "Esquemático":       # o da referência de 26/11 (bege); o padrão é o da entrega (cinza)
+        return EstiloPerspectiva(estilo="Esquemático", cores=dict(CORES_PADRAO), lateral_clara=COR_LATERAL_CLARA,
+                                 lateral_escura=COR_LATERAL_ESCURA, cor_aresta=COR_ARESTA_REF, sombras=False,
+                                 oclusao=False, textura="Nenhuma")
+    if nome == "Escritório":        # a prancha 001 da entrega (08/12/2026): o Esquemático cinza
+        return EstiloPerspectiva(estilo="Esquemático")
+    if nome == "Ray tracing":       # o padrão (08/12/2026): a folha 001 com o preset escolhido pelo Eng. Rodrigo
+        return EstiloPerspectiva()
+    if nome == REFERENCIA_G10:      # o padrão até 08/12/2026 (G.10/G.10b): Trimble, chamadas, pavimento isolado, NOTA
+        return EstiloPerspectiva(estilo="Trimble", cores=dict(CORES_PADRAO), lateral_clara=COR_LATERAL_CLARA,
+                                 lateral_escura=COR_LATERAL_ESCURA, cor_aresta=COR_ARESTA_REF, sombras=True,
+                                 oclusao=True, textura="Concreto aparente", chamadas=True,
+                                 pavimento_isolado="Automático", detalhes_ampliados=2, titulos_numerados=False,
+                                 nota=True, ordem_vistas=VISTAS_PADRAO, bloco_viewer=False)
     if nome == "Realista":
         cores = {g: COR_CONCRETO_REALISTA for g in GRUPOS} | {"Fundações": "#C9C3A8"}
         # textura padrão: a foto «Concreto granular» (escolha do Eng. Rodrigo em 27/11/2026 00h42)
         return EstiloPerspectiva(estilo="Realista", cores=cores, arestas=False, cor_aresta="#5A5A5A",
-                                 textura="Concreto granular")
+                                 textura="Concreto granular", sombras=True, oclusao=True)
     raise ValueError(f"estilo '{nome}' desconhecido")
 
 

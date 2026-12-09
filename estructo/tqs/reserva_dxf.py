@@ -145,13 +145,20 @@ def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: d
     titulos = [df.TextoDXF(r_x, r_y, r_h, 0.0, "", "", -1) for r_x, r_y, r_h in _titulos_do_arquivo(des)]
     x0, y0, x1, y1 = lei.caixa
     margem = 2.0 * reg.altura
+    # EO.2 (07/12/2026, OBRA-3, folhas 009–011): na prancha de pilares do TQS cada pilar fica num quadro fechado
+    # (camada INDICACAO) com o título dentro; sem ele, a região pelo «título mais próximo» levava ao último pilar de
+    # cada linha o carimbo do cliente, a tabela e os quadros dos vizinhos. Com o quadro, só o que está dentro dele
+    quadro = moldura_do_titulo(des, reg)
+    if quadro is not None:
+        x0, y0, x1, y1 = quadro
+        margem = 0.25 * reg.altura
     s = lei.escala or float(lei.escala_desenho)          # cm por unidade do arquivo
     meu = next((k for k, t in enumerate(titulos) if abs(t.x - reg.x) < 1e-9 and abs(t.y - reg.y) < 1e-9), None)
     grupos: dict[int, list] = {}
     for e, (rx, ry) in des.entidades:
         if not (x0 - margem <= rx <= x1 + margem and y0 - margem <= ry <= y1 + margem):
             continue
-        if meu is not None and df._dono(rx, ry, titulos) != meu:
+        if quadro is None and meu is not None and df._dono(rx, ry, titulos) != meu:
             continue
         if _maior_que(e, (x1 - x0) + 2 * margem, (y1 - y0) + 2 * margem):
             continue                                      # moldura, carimbo, linhas da prancha
@@ -177,6 +184,47 @@ def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: d
         return None
     return dd.DocumentoDesenho(tipo=tipo_doc, nome=lei.nome, escala=lei.escala_desenho, niveis=niveis,
                                objetos=objetos)
+
+
+def moldura_do_titulo(des: df.DesenhoDXF, reg) -> tuple[float, float, float, float] | None:
+    """O menor quadro fechado de 4 lados (polilinha retangular, alinhada aos eixos) que contém o ponto do título do
+    elemento e tem pelo menos 5 alturas do título de cada lado: o quadro que o TQS desenha em volta de cada pilar da
+    prancha (EO.2). Os quadros maiores que a metade da folha (a moldura da prancha) ficam de fora. None sem quadro."""
+    h = float(reg.altura or 0.0)
+    if h <= 0:
+        return None
+    todos = [(e, p) for e, p in des.entidades if e.dxftype() in ("LWPOLYLINE", "POLYLINE")]
+    xs = [p[0] for _e, p in des.entidades] or [0.0]
+    ys = [p[1] for _e, p in des.entidades] or [0.0]
+    meia_folha = 0.5 * max(max(xs) - min(xs), max(ys) - min(ys))
+    melhor = None
+    for e, _p in todos:
+        try:
+            t = e.dxftype()
+            if t == "POLYLINE" and not e.is_2d_polyline:
+                continue
+            pts = [(float(v[0]), float(v[1])) for v in (e.vertices_in_wcs() if t == "LWPOLYLINE" else e.points_in_wcs())]
+            fechada = bool(e.closed if t == "LWPOLYLINE" else e.is_closed)
+        except Exception:
+            continue
+        if not fechada and len(pts) == 5 and pts[0] == pts[-1]:
+            fechada = True
+        if pts and pts[0] == pts[-1]:
+            pts = pts[:-1]
+        if not fechada or len(pts) != 4:
+            continue
+        qx0, qy0 = min(x for x, _ in pts), min(y for _, y in pts)
+        qx1, qy1 = max(x for x, _ in pts), max(y for _, y in pts)
+        if any(min(abs(x - qx0), abs(x - qx1)) > 1e-6 or min(abs(y - qy0), abs(y - qy1)) > 1e-6 for x, y in pts):
+            continue                                         # não é retângulo alinhado aos eixos
+        w, hh = qx1 - qx0, qy1 - qy0
+        if w < 5 * h or hh < 5 * h or max(w, hh) > meia_folha:
+            continue
+        if not (qx0 <= reg.x <= qx1 and qy0 <= reg.y <= qy1):
+            continue
+        if melhor is None or w * hh < (melhor[2] - melhor[0]) * (melhor[3] - melhor[1]):
+            melhor = (qx0, qy0, qx1, qy1)
+    return melhor
 
 
 def _titulos_do_arquivo(des: df.DesenhoDXF):
@@ -332,10 +380,14 @@ def e_reserva(doc) -> bool:
     return str(a.get("tipo") or "").startswith(APLICACAO)
 
 
-def documento_do_elemento(tipo: str, elem, pavimento_id: str):
-    """O documento de reserva do elemento para o projeto (ids novos), com a aplicação «reserva_tqs»."""
+def documento_do_elemento(tipo: str, elem, pavimento_id: str, edificio=None):
+    """O documento de reserva do elemento para o projeto (ids novos), com a aplicação «reserva_tqs». Com o edifício, os
+    nomes dos níveis do pilar saem os do modelo (`renomear_niveis_do_pilar`)."""
     from estructo.desenho import documento as dd
     doc = dd.de_dict(copy.deepcopy(elem.desenho_tqs["documento"]))
+    if int(elem.desenho_tqs.get("iguais") or 1) > 1:
+        so_o_elemento(doc, elem.nome)
+    sobras = renomear_niveis_do_pilar(doc, edificio, elem) if tipo == "pilar" and edificio is not None else []
     novo = dd.DocumentoDesenho(tipo=doc.tipo, nome=elem.nome, escala=doc.escala, niveis=doc.niveis,
                                objetos=[dd.ObjetoDesenho(o.nivel, o.primitiva, o.anotacao, ferro=o.ferro)
                                         for o in doc.objetos])
@@ -343,6 +395,8 @@ def documento_do_elemento(tipo: str, elem, pavimento_id: str):
     novo.aplicacao = {"tipo": aplicacao_da_reserva(tipo), "elemento": tipo, "elemento_id": elem.id, "arquivo": r.get("arquivo", ""),
                       "tabela": copy.deepcopy(r.get("tabela") or []), "iguais": int(r.get("iguais") or 1),
                       "pendencias": list(r.get("pendencias") or []), "conferido": bool(r.get("conferido"))}
+    if sobras:
+        novo.aplicacao["niveis_do_tqs"] = sobras
     novo.pavimento_id = pavimento_id
     return novo
 
@@ -359,7 +413,10 @@ def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
         do_elem, do_grupo = [], []
         for d in saida:
             a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
-            if d.tipo != tipo_doc or a.get("tipo") not in apps:
+            # EO.2 (07/12/2026, OBRA-3 P101/P103/P105): o detalhe «IMPOSSÍVEL DIMENSIONAR» do elemento também sai; a
+            # reserva traz a armadura do TQS (ficavam os dois na folha)
+            app = a.get("elemento") if a.get("tipo") == "impossivel_dimensionar" else a.get("tipo")
+            if d.tipo != tipo_doc or app not in apps:
                 continue
             if pav is not None and d.pavimento_id != pav.id:
                 continue                                  # a V1 de outro pavimento não é este elemento
@@ -372,8 +429,117 @@ def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
             continue
         pav_id = pav.id if pav is not None else (do_elem[0].pavimento_id if do_elem else "")
         saida = [d for d in saida if not any(d is x for x in do_elem)]
-        saida.append(documento_do_elemento(tipo, elem, pav_id))
+        novo = documento_do_elemento(tipo, elem, pav_id, edificio)
+        if novo.aplicacao.get("niveis_do_tqs"):
+            avisos.append(f"{elem.nome}: nível do desenho do TQS sem nível do modelo casado, ficou o nome do TQS: "
+                          + ", ".join(novo.aplicacao["niveis_do_tqs"]) + " (D-1353)")
+        saida.append(novo)
     return saida, avisos
+
+
+# --- nomes dos níveis do pilar ---------------------------------------------------------------------------------------
+# EO.5b (07/12/2026, OBRA-3 do Ronaldo, P104–P106 na folha 008): o desenho de pilar do TQS escreve o nome de cada nível
+# (camada INDICACAO, nível 216 da reserva) com o título que o pavimento tinha quando o TQS-Pilar rodou («1o Andar»,
+# «Cobertura», «TOPO_FUN» no DXF R00); a entrega R01 e o detalhe nativo do Estructo escrevem o nome do pavimento
+# («SUPERIOR», «COBERTURA»). A reserva troca o texto pelo nível do modelo no mesmo critério do detalhe nativo
+# (`pilar_desenho.rotulo_do_nivel`). Casamento (D-1353, hipótese): os textos de baixo para cima, um por linha de nível,
+# vão aos níveis do pilar na mesma ordem: os do lance contínuo (o TQS não desenha o pavimento atravessado sem travamento,
+# EO.5a) ou, se a contagem não bater, os de todos os pavimentos; sem contagem igual, o de baixo vai à base, o de cima ao
+# topo e os do meio pelo nome (sem acento e sem a numeração), e o que não casar fica como está, com aviso.
+def _chave_nome(nome: str) -> str:
+    import unicodedata
+
+    from estructo.modelo import nome_curto
+    t = unicodedata.normalize("NFKD", nome_curto(str(nome or ""))).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"[^A-Z0-9]", "", t)
+
+
+def niveis_do_pilar(edificio, pilar, unir: bool = True) -> list:
+    """As ocorrências de pavimento (`Instancia`, de baixo para cima) em que o desenho do pilar marca nível: a base do
+    primeiro lance e o topo de cada lance (com `unir`, os lances contínuos sem travamento são um só, como o TQS)."""
+    from estructo.modelo.travamento_pilar import grupos_de_trechos
+    try:
+        grupos = grupos_de_trechos(edificio, pilar, unir=unir)
+    except (StopIteration, ValueError, KeyError):     # pilar sem planta de nascimento/morte no modelo
+        return []
+    grupos = [g for g in grupos if g]
+    if not grupos:
+        return []
+    return [grupos[0][0].base] + [g[-1].topo for g in grupos]
+
+
+_MULTIPLICIDADE = re.compile(r"^\s*\d+\s*[xX]\s*$")
+
+
+def so_o_elemento(doc, nome: str) -> None:
+    """EO.5b (07/12/2026, OBRA-3 P102=P110 na folha 008): o desenho de um grupo de iguais do TQS sai uma vez por
+    elemento (D-1016, a tabela já leva a quantidade de um), então o título leva só o nome do elemento («P102=P110 Lances
+    3 - 4» → «P102 Lances 3 - 4») e a marca de quantidade do TQS («2X», camada INDICACAO) sai: com ela o desenho dizia
+    duas vezes o aço de um pilar."""
+    tirar = []
+    for o in doc.objetos:
+        a = o.anotacao
+        if a is None or getattr(a, "tipo", "") != "Texto":
+            continue
+        if o.nivel == df.NIVEL_TITULO:
+            m = df._NOME_ELEMENTO.match(a.texto or "")
+            if m and "=" in m.group(0) and nome in re.split(r"\s*=\s*", m.group(0)):
+                a.texto = nome + (a.texto or "")[m.end():]
+        elif _MULTIPLICIDADE.match(a.texto or ""):
+            tirar.append(o)
+    doc.objetos = [o for o in doc.objetos if not any(o is t for t in tirar)]
+
+
+def _textos_de_nivel(doc) -> list:
+    """Os textos de nível da reserva (nível 216, camada INDICACAO do TQS), um por linha de nível, de baixo para cima."""
+    linhas: list[list] = []
+    for o in doc.objetos:
+        a = o.anotacao
+        if o.nivel != df.NIVEL_DA_CAMADA["INDICACAO"] or a is None or getattr(a, "tipo", "") != "Texto":
+            continue
+        if not (a.texto or "").strip() or not a.pontos or _MULTIPLICIDADE.match(a.texto):
+            continue
+        y = float(a.pontos[0][1])
+        tol = 0.5 * float(a.altura_texto or 0.0) * max(1, int(doc.escala or 1)) / 1000.0
+        linha = next((li for li in linhas if abs(li[0] - y) <= max(tol, 1e-3)), None)
+        if linha is None:
+            linhas.append([y, [a]])
+        else:
+            linha[1].append(a)
+    return [li[1] for li in sorted(linhas, key=lambda li: li[0])]
+
+
+def renomear_niveis_do_pilar(doc, edificio, pilar) -> list[str]:
+    """Troca no documento de reserva do pilar o nome de cada nível pelo do modelo (D-1353). Devolve os textos que
+    ficaram como estavam (sem nível do modelo casado)."""
+    from estructo.aplicacoes.pilar_desenho import rotulo_do_nivel
+    linhas = _textos_de_nivel(doc)
+    if not linhas:
+        return []
+    casados: dict[int, object] = {}
+    for unir in (True, False):
+        niveis = niveis_do_pilar(edificio, pilar, unir=unir)
+        if niveis and len(niveis) == len(linhas):
+            casados = dict(enumerate(niveis))
+            break
+    if not casados:
+        niveis = niveis_do_pilar(edificio, pilar, unir=False)
+        if niveis:
+            casados = {0: niveis[0], len(linhas) - 1: niveis[-1]}
+            por_nome = {_chave_nome(i.nome): i for i in niveis[1:-1]}
+            for k in range(1, len(linhas) - 1):
+                i = por_nome.get(_chave_nome(linhas[k][0].texto))
+                if i is not None:
+                    casados[k] = i
+    sobras = []
+    for k, textos in enumerate(linhas):
+        inst = casados.get(k)
+        for a in textos:
+            if inst is not None and getattr(inst, "nome", ""):
+                a.texto = rotulo_do_nivel(inst.nome)
+            else:
+                sobras.append(a.texto.strip())
+    return sobras
 
 
 # --- aço declarado (tabela de ferros do DXF) -------------------------------------------------------------------------

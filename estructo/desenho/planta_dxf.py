@@ -37,6 +37,18 @@ ESTILO_COTA = "Romans"
 FONTE_COTA = "romans.shx"
 TIPOS = ("linha", "hachura", "texto", "cota")
 ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
+
+
+def _ordem_de_desenho(t) -> tuple[int, int, int]:
+    """Arquitetura ao fundo (objeto «Vizinho») primeiro, depois a estrutura por tipo (`ORDEM_DOS_TIPOS`), e as cotas
+    (objeto «Cota» ou traço «cota») por último. Entre as hachuras, as sólidas atrás das de linhas (09/12/2026: as
+    listras laranja da viga protendida sobre o fundo amarelo)."""
+    listras = int(t.tipo == "hachura" and t.padrao != "SOLID")
+    if t.objeto == "Vizinho":
+        return (0, ORDEM_DOS_TIPOS[t.tipo], listras)
+    if t.objeto == "Cota" or t.tipo == "cota":
+        return (2, ORDEM_DOS_TIPOS[t.tipo], listras)
+    return (1, ORDEM_DOS_TIPOS[t.tipo], listras)
 # P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
 DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
@@ -173,6 +185,12 @@ def validar(tracos) -> list[str]:
     return erros
 
 
+LINHA_EIXO_PRINCIPAL = "EIXO_PRINCIPAL"
+# 07/12/2026 (Eng. Rodrigo, «no TQS é traço longo e dois traços curtos»): o ESTILO_TQS_0004 da entrega (- .. - ..),
+# medido no PDF da 002: traço 5,08 mm, vão 4,06, traço 1,02, vão 4,06, traço 1,02, vão 5,08 (mm de papel)
+PADRAO_EIXO_PRINCIPAL = (20.32, 5.08, -4.064, 1.016, -4.064, 1.016, -5.08)
+
+
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
            escala: float = 50.0, estilo_cota: EstiloCota | None = None,
            blocos: bool = True) -> tuple[object, RelatorioPlantaDxf]:
@@ -214,6 +232,12 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             c = cd.LayerDwg(cd.nome_padrao(objeto, parte), 7, "CONTINUOUS", 0.18)
         if c.layer not in dxf.layers:
             tipo = c.tipo_linha if c.tipo_linha in dxf.linetypes else "CONTINUOUS"
+            if (objeto, parte) == ("Eixo", "linha") and tipo == "DASHDOT":
+                # 07/12/2026 (Eng. Rodrigo, «como na versão do TQS»): o eixo principal com o traço longo da camada
+                # EIXOS do TQS (ESTILO_TQS_0004: traço longo e dois curtos)
+                tipo = LINHA_EIXO_PRINCIPAL
+                if tipo not in dxf.linetypes:
+                    dxf.linetypes.add(tipo, pattern=list(PADRAO_EIXO_PRINCIPAL), description="____ __ __ ____ __ __")
             camada = dxf.layers.add(c.layer, color=c.cor if 1 <= c.cor <= 255 else 7, linetype=tipo)
             camada.dxf.lineweight = round(cd.lineweight(c.espessura_mm) * 100)
         layers[chave] = c.layer
@@ -244,7 +268,20 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     tracos, insercoes = (_separar_blocos(dxf, tracos, layer_da, pt, rel) if blocos else (tracos, []))
 
     # ordem das entidades = ordem de desenho no CAD: hachuras atrás, depois as linhas e os textos por cima
-    for t in sorted(tracos, key=lambda t: ORDEM_DOS_TIPOS[t.tipo]):
+    # (Eng. Rodrigo, 09/12/2026, folha 010 da OBRA-3 R02): a referência da arquitetura («Vizinho») sempre por baixo
+    # de tudo e as cotas sempre por cima de todas as camadas
+    # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02): as peças (EPS das treliçadas, cubetas) logo acima da
+    # arquitetura e abaixo das linhas das vigas, dos pilares e das cotas
+    def pecas():
+        for nome_bloco, layer, ponto, rotacao in insercoes:
+            msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
+            rel.entidades["INSERT"] += 1
+            rel.por_layer[layer] += 1
+            rel.blocos[nome_bloco] += 1
+        insercoes.clear()
+    for t in sorted(tracos, key=_ordem_de_desenho):
+        if insercoes and _ordem_de_desenho(t)[0] > 0:
+            pecas()
         nome = layer_da(t.objeto, t.parte)
         atrib = {"layer": nome}
         novas = []
@@ -282,6 +319,12 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 if t.padrao == "acumulada":                 # 21/11/2026: seta alongada só no eixo medido (p2)
                     sobre.pop("dimtsz", None)
                     sobre.update(dimsah=1, dimblk1="NONE", dimblk2="OPEN30", dimasz=3 * estilo_cota.simbolo_mm * papel)
+                # OBRA-3 R02 folha 010 (09/12/2026): o ezdxf põe o texto do lado esquerdo do sentido p1 → p2; a cota
+                # medida da direita para a esquerda (as da fôrma do TQS na corrente de baixo) saía com o texto embaixo
+                # da linha. Os pontos em ordem crescente: o texto sempre em cima (vertical: à esquerda), como a entrega
+                k_ = 0 if orient == "horizontal" else 1
+                if p2[k_] < p1[k_]:
+                    p1, p2 = p2, p1
                 dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
                                          text=texto, dxfattribs=atrib, override=sobre)
             dim.render()
@@ -303,11 +346,7 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
         for e in novas:
             rel.entidades[e.dxftype()] += 1
             rel.por_layer[nome] += 1
-    for nome_bloco, layer, ponto, rotacao in insercoes:          # as peças por cima da laje, como as linhas
-        msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
-        rel.entidades["INSERT"] += 1
-        rel.por_layer[layer] += 1
-        rel.blocos[nome_bloco] += 1
+    pecas()                                                       # só arquitetura (ou nada) antes delas
     if caminho is not None:
         from estructo.desenho import dxf_documento as dx
         dx.gravar_sem_lineweight(dxf, caminho)          # 05/12/2026: espessura pela layer e pelo CTB

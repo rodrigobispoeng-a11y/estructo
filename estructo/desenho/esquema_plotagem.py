@@ -50,7 +50,9 @@ PARTES: dict[str, dict[str, str]] = {
               "centro": "linha", "titulo": "texto", "dimensao": "texto"},
     "Viga": {"face": "linha", "oculta": "linha",       # T.10f: face rente ao fundo da laje (viga invertida), tracejada
              "preenchimento": "hachura", "eixo": "linha", "no": "linha", "apoio": "linha",
-             "titulo": "texto", "dimensao": "texto", "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
+             "titulo": "texto", "dimensao": "texto", "desnivel_negativo": "hachura", "desnivel_positivo": "hachura",
+             # 09/12/2026 (Eng. Rodrigo, folha 012 da OBRA-3): a viga protendida com fundo amarelo e listras laranja
+             "protendida": "hachura", "protendida_listras": "hachura"},
     "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto",
              "desnivel_negativo": "hachura", "desnivel_positivo": "hachura",
              "direcao": "linha"},                      # P.11a: símbolo da direção das vigotas (P.7l1: layer própria)
@@ -81,7 +83,9 @@ PARTES: dict[str, dict[str, str]] = {
     "Nota": {"caixa": "hachura", "texto": "texto"},
     "Nível": {"simbolo": "linha", "texto": "texto"},
     "Inclinação": {"seta": "linha", "texto": "texto"},
-    "Título": {"texto": "texto", "linha": "linha"},
+    "Título": {"texto": "texto", "linha": "linha",
+               "quadro": "linha",                     # EO.3: quadro tracejado do pavimento encartado na folha vizinha
+               "limite": "linha"},                    # EO.1 002: limite do terreno da locação geral (tracejado, 0,5)
     "Nuvem": {"linha": "linha", "texto": "texto"},
     "Chamada": {"linha": "linha", "texto": "texto"},
     "Tag": {"forma": "linha", "texto": "texto"},
@@ -92,9 +96,10 @@ PARTES: dict[str, dict[str, str]] = {
 NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachura_continua": "Hachura (continua)",
                 "morre": "Pilar que morre", "titulo": "Título", "dimensao": "Dimensão", "face": "Faces",
                 "eixo": "Eixo", "no": "Nós", "apoio": "Ícone de apoio", "diagonais": "Diagonais", "linha": "Linha",
-                "quadro": "Quadro", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
+                "quadro": "Quadro", "limite": "Limite do terreno", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
                 "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
+                "protendida": "Viga protendida (fundo)", "protendida_listras": "Viga protendida (listras)",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
                 "interno": "Face menor", "estacas": "Estacas", "secao": "Seção rebatida",
                 "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)",

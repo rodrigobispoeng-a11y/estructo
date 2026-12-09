@@ -7,13 +7,18 @@ import math
 from collections import Counter
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QGraphicsScene, QGraphicsView, QGroupBox,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
+                               QMessageBox, QPushButton, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from estructo.desenho import detalhes_tipicos as dt
+from estructo_ui.folha.desenho_vista import FUNDO_CAD
+from estructo_ui.ribbon import quebrar_rotulo
+from estructo_ui.tema import ESPACOS
+from estructo_ui.tema.qt import icone
 
 
 def _linha_da_cota(a) -> list:
@@ -90,7 +95,7 @@ class JanelaDetalhesTipicos(QDialog):
         self.editar_bim = editar_bim         # 05/12/2026: editar_bim(id do detalhe BIM salvo) → reabre na janela 3D
         self.setWindowTitle("Detalhes típicos")
         self.setObjectName("janelaDetalhesTipicos")
-        self.resize(900, 560)
+        self.resize(1240, 720)
         self.caminho = Path(caminho)
         self.biblioteca = dt.abrir(self.caminho)
         # 01/12/2026: os detalhes BIM salvos no modelo entram numa categoria especial (não gravada na biblioteca)
@@ -106,6 +111,11 @@ class JanelaDetalhesTipicos(QDialog):
         self.varios = varios
         self.escolhidos: list[dt.DetalheTipico] = []
         coluna = QVBoxLayout(self)
+        # DT.4 (08/12/2026): as ferramentas em botões grandes com desenho próprio, em grupos, no topo (regra de
+        # 06/12/2026 da frente «Aparência e botões»: ícone de 32 px, selo na cor da ação, rótulo embaixo)
+        faixa = QHBoxLayout()
+        faixa.setSpacing(6)
+        coluna.addLayout(faixa)
         linha = QHBoxLayout()
         coluna.addLayout(linha, 1)
 
@@ -125,11 +135,23 @@ class JanelaDetalhesTipicos(QDialog):
             b.clicked.connect(acao)
             botoes_cat.addWidget(b)
         esq.addLayout(botoes_cat)
-        linha.addLayout(esq, 1)
+        painel_cat = QWidget()                          # DT.4: os nomes das categorias são curtos; a largura vai à lista
+        painel_cat.setLayout(esq)
+        esq.setContentsMargins(0, 0, 0, 0)
+        painel_cat.setMaximumWidth(240)
+        linha.addWidget(painel_cat, 0)
 
-        # detalhes da categoria
+        # detalhes da categoria (DT.4: com a quantidade no título e a busca em todas as categorias)
         meio = QVBoxLayout()
-        meio.addWidget(QLabel("Detalhes"))
+        self.titulo_detalhes = QLabel("Detalhes")
+        self.titulo_detalhes.setObjectName("tituloDetalhes")
+        meio.addWidget(self.titulo_detalhes)
+        self.busca = QLineEdit()
+        self.busca.setObjectName("buscaDetalhes")
+        self.busca.setPlaceholderText("Procurar em todas as categorias")
+        self.busca.setClearButtonEnabled(True)
+        self.busca.textChanged.connect(lambda _t: self._listar_detalhes())
+        meio.addWidget(self.busca)
         self.detalhes = QListWidget()
         self.detalhes.setObjectName("listaDetalhes")
         if varios:
@@ -137,79 +159,99 @@ class JanelaDetalhesTipicos(QDialog):
         self.detalhes.currentRowChanged.connect(lambda _r: self._mostrar())
         self.detalhes.itemDoubleClicked.connect(lambda _i: self.inserir())
         meio.addWidget(self.detalhes, 1)
-        linha.addLayout(meio, 1)
+        linha.addLayout(meio, 4)
 
-        # prévia e dados
+        # prévia e dados: DT.4, o mesmo desenho do editor e da folha (Romans, chamadas, hachuras, cores das camadas)
         dir_ = QVBoxLayout()
         self.cena = QGraphicsScene(self)
         self.previa = QGraphicsView(self.cena)
         self.previa.setObjectName("previaDetalhe")
         self.previa.setMinimumSize(360, 280)
-        self.previa.scale(1, -1)                         # y do detalhe para cima, como na planta
-        self.previa.setBackgroundBrush(QBrush(QColor("#FFFFFF")))
+        self.previa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.previa.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.previa.setBackgroundBrush(QBrush(QColor(FUNDO_CAD)))
+        self.previa.setFrameShape(QFrame.Shape.NoFrame)
+        self.previa.viewport().installEventFilter(self)     # a área já com o tamanho novo
+        self._vistas: dict[int, tuple] = {}         # id do detalhe na memória → (VistaDocumento, caixa)
         dir_.addWidget(self.previa, 1)
         self.info = QLabel("")
         self.info.setObjectName("infoDetalhe")
         self.info.setWordWrap(True)
         dir_.addWidget(self.info)
-        linha.addLayout(dir_, 2)
+        linha.addLayout(dir_, 7)
 
-        # cadastro
-        form = QFormLayout()
+        # cadastro: as opções dos botões do grupo Cadastrar, numa linha só
+        form = QHBoxLayout()
         self.nome = QLineEdit()
         self.nome.setObjectName("nomeDetalhe")
         self.nome.setPlaceholderText("Nome do detalhe novo (importar ou da seleção)")
-        form.addRow("Nome", self.nome)
+        form.addWidget(QLabel("Nome"))
+        form.addWidget(self.nome, 3)
         self.escala = QSpinBox()
         self.escala.setObjectName("escalaDetalhe")
         self.escala.setRange(1, 1000)
         self.escala.setValue(dt.ESCALA_PADRAO)
         self.escala.setPrefix("1:")
-        form.addRow("Escala do detalhe", self.escala)
+        form.addSpacing(8)
+        form.addWidget(QLabel("Escala do detalhe"))
+        form.addWidget(self.escala)
         self.unidade = QComboBox()
         self.unidade.setObjectName("unidadeDxf")
         self.unidade.addItem("Do arquivo (sem unidade: cm)", None)
         for u in ("cm", "mm", "m"):
             self.unidade.addItem(u, u)
-        form.addRow("Unidade do DXF", self.unidade)
+        form.addSpacing(8)
+        form.addWidget(QLabel("Unidade do DXF"))
+        form.addWidget(self.unidade, 1)
         coluna.addLayout(form)
         rodape = QHBoxLayout()
-        self.botao_importar = QPushButton("Importar DXF…")
-        self.botao_importar.setObjectName("importarDxfDetalhe")
-        self.botao_importar.clicked.connect(self.importar_dxf)
-        self.botao_pasta = QPushButton("Importar pasta…")
-        self.botao_pasta.setObjectName("importarPastaDetalhes")
-        self.botao_pasta.setToolTip("Cada DXF da pasta vira um detalhe; cada subpasta, uma categoria. Usa a escala e a "
-                                    "unidade escolhidas abaixo; arquivos repetidos ficam de fora")
-        self.botao_pasta.clicked.connect(self.importar_pasta)
+        self.botao_importar = self._botao("Importar DXF", "dt_importar_dxf", "importarDxfDetalhe",
+                                          "Um DXF vira um detalhe da categoria escolhida, na escala e na unidade "
+                                          "escolhidas abaixo", self.importar_dxf)
+        self.botao_pasta = self._botao("Importar pasta", "dt_importar_pasta", "importarPastaDetalhes",
+                                       "Cada DXF da pasta vira um detalhe; cada subpasta, uma categoria. Usa a escala "
+                                       "e a unidade escolhidas abaixo; arquivos repetidos ficam de fora",
+                                       self.importar_pasta)
         self.ultimo_relatorio: list = []
-        self.botao_separar = QPushButton("Separar folha DXF…")
-        self.botao_separar.setObjectName("separarFolhaDxf")
-        self.botao_separar.setToolTip("Uma folha com vários detalhes lado a lado vira vários detalhes (pela distância "
-                                      "entre eles), com prévia e nomes; usa a escala e a unidade escolhidas abaixo")
-        self.botao_separar.clicked.connect(self.separar_folha)
-        self.botao_selecao = QPushButton("Criar da seleção na planta")
-        self.botao_selecao.setObjectName("detalheDaSelecao")
-        self.botao_selecao.setToolTip("Textos, cotas, hachuras e notas selecionados e as linhas e formas de "
-                                      "construção visíveis viram um detalhe na escala escolhida")
+        self.botao_separar = self._botao("Separar folha DXF", "dt_separar_folha", "separarFolhaDxf",
+                                         "Uma folha com vários detalhes lado a lado vira vários detalhes (pela "
+                                         "distância entre eles), com prévia e nomes; usa a escala e a unidade "
+                                         "escolhidas abaixo", self.separar_folha)
+        self.botao_selecao = self._botao("Da seleção na planta", "dt_da_selecao", "detalheDaSelecao",
+                                         "Textos, cotas, hachuras e notas selecionados e as linhas e formas de "
+                                         "construção visíveis viram um detalhe na escala escolhida", self.da_selecao)
         self.botao_selecao.setEnabled(criar_da_selecao is not None)
-        self.botao_selecao.clicked.connect(self.da_selecao)
-        self.botao_editar = QPushButton("Editar…")
-        self.botao_editar.setObjectName("editarDetalhe")
-        self.botao_editar.setToolTip("Abre o detalhe no editor (ferramentas de desenho, níveis, desfazer) e grava de "
-                                     "volta na biblioteca")
-        self.botao_editar.clicked.connect(self.editar)
-        self.botao_padrao = QPushButton("Atualizar pela biblioteca padrão")
-        self.botao_padrao.setObjectName("atualizarBibliotecaPadrao")
-        self.botao_padrao.setToolTip("Traz os detalhes típicos padrão do escritório (camadas e textos da planta de "
-                                     "fôrmas): os que faltam entram e os de mesmo nome são trocados pelos do padrão")
-        self.botao_padrao.setEnabled(dt.caminho_da_padrao() is not None)
-        self.botao_padrao.clicked.connect(self.atualizar_pela_padrao)
-        self.botao_apagar = QPushButton("Apagar detalhe")
-        self.botao_apagar.setObjectName("apagarDetalhe")
-        self.botao_apagar.clicked.connect(self.apagar_detalhe)
+        self.botao_editar = self._botao("Editar", "editar_detalhe_tipico", "editarDetalhe",
+                                        "Abre o detalhe no editor (ferramentas de desenho, níveis, desfazer) e grava "
+                                        "de volta na biblioteca", self.editar)
+        self.botao_padrao = self._botao("Atualizar pela padrão", "aplicar_biblioteca", "atualizarBibliotecaPadrao",
+                                        "Atualizar pela biblioteca padrão: traz os detalhes típicos padrão do "
+                                        "escritório (camadas e textos da planta de fôrmas); os que faltam entram e os "
+                                        "de mesmo nome são trocados pelos do padrão", self.atualizar_pela_padrao)
+        if dt.caminho_da_padrao() is None:
+            self.botao_padrao.setEnabled(False)
+            self.botao_padrao.setToolTip("A biblioteca padrão do escritório não está instalada (pasta "
+                                         f"{dt.PASTA_PADRAO} ao lado do programa)")
+        self.botao_apagar = self._botao("Apagar detalhe", "apagar", "apagarDetalhe",
+                                        "Apaga o detalhe escolhido da biblioteca (pede confirmação)",
+                                        self.apagar_detalhe)
+        for titulo, botoes in (("Biblioteca", (self.botao_padrao,)),
+                               ("Cadastrar", (self.botao_importar, self.botao_pasta, self.botao_separar,
+                                              self.botao_selecao)),
+                               ("Detalhe", (self.botao_editar, self.botao_apagar))):
+            caixa = QGroupBox(titulo)
+            caixa.setMinimumWidth(caixa.fontMetrics().horizontalAdvance(titulo) + 28)
+            lay = QHBoxLayout(caixa)
+            lay.setContentsMargins(4, 2, 4, 2)
+            lay.setSpacing(2)
+            for b in botoes:
+                lay.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+            faixa.addWidget(caixa)
+        faixa.addStretch(1)
         self.botao_inserir = QPushButton("Inserir na planta")
         self.botao_inserir.setObjectName("inserirDetalhe")
+        self.botao_inserir.setIcon(icone("inserir_detalhe_tipico"))
+        self.botao_inserir.setIconSize(QSize(ESPACOS.icone_pequeno_px, ESPACOS.icone_pequeno_px))
         self.botao_inserir.setDefault(True)
         self.botao_inserir.setEnabled(False)
         self.pode_inserir = pode_inserir
@@ -221,17 +263,38 @@ class JanelaDetalhesTipicos(QDialog):
         self.botao_inserir.clicked.connect(self.inserir)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
-        for b in (self.botao_importar, self.botao_pasta, self.botao_separar, self.botao_selecao, self.botao_editar,
-                  self.botao_padrao, self.botao_apagar):
-            rodape.addWidget(b)
-        rodape.addStretch(1)
+        self.mensagem = QLabel("")
+        self.mensagem.setObjectName("mensagemDetalhes")
+        self.mensagem.setWordWrap(True)
+        rodape.addWidget(self.mensagem, 1)
         rodape.addWidget(self.botao_inserir)
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
-        self.mensagem = QLabel("")
-        self.mensagem.setObjectName("mensagemDetalhes")
-        coluna.addWidget(self.mensagem)
         self._listar_categorias()
+
+    def _botao(self, rotulo: str, nome_icone: str, nome: str, dica: str, acao) -> QToolButton:
+        """DT.4: botão grande do padrão AB.1 (ícone de 32 px, rótulo embaixo em até duas linhas)."""
+        b = QToolButton()
+        b.setObjectName(nome)
+        b.setText(quebrar_rotulo(rotulo))
+        b.setIcon(icone(nome_icone))
+        b.setIconSize(QSize(ESPACOS.icone_grande_px, ESPACOS.icone_grande_px))
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        b.setProperty("grande", True)
+        b.setAutoRaise(True)
+        b.setMinimumWidth(64)
+        b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        b.setToolTip(dica)
+        b.clicked.connect(acao)
+        return b
+
+    def eventFilter(self, alvo, evento) -> bool:
+        try:
+            if evento.type() == QEvent.Type.Resize and alvo is self.previa.viewport():
+                self._mostrar_desenho()
+        except RuntimeError:                          # a janela já foi destruída
+            pass
+        return super().eventFilter(alvo, evento)
 
     # --- ganchos dos testes --------------------------------------------------------------------------------------
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
@@ -280,9 +343,18 @@ class JanelaDetalhesTipicos(QDialog):
         self.detalhes.blockSignals(True)
         self.detalhes.clear()
         cat = self.categoria_atual()
-        for d in dt.da_categoria(self.biblioteca, cat) if cat else []:
-            item = QListWidgetItem(f"{d.nome}  (1:{d.escala})")
+        procura = self.busca.text().strip().lower()
+        if procura:          # DT.4: a busca passa por todas as categorias e mostra a de cada achado
+            achados = [d for c in self.biblioteca.categorias for d in dt.da_categoria(self.biblioteca, c)
+                       if procura in d.nome.lower() or procura in (d.descricao or "").lower()]
+            self.titulo_detalhes.setText(f"Detalhes com «{self.busca.text().strip()}» ({len(achados)})")
+        else:
+            achados = dt.da_categoria(self.biblioteca, cat) if cat else []
+            self.titulo_detalhes.setText(f"Detalhes ({len(achados)})" if cat else "Detalhes")
+        for d in achados:
+            item = QListWidgetItem(f"{d.nome}  (1:{d.escala})" + (f" — {d.categoria}" if procura else ""))
             item.setData(Qt.ItemDataRole.UserRole, d.id)
+            item.setToolTip(d.descricao or d.nome)
             self.detalhes.addItem(item)
             if d.id == escolher:
                 self.detalhes.setCurrentItem(item)
@@ -315,9 +387,51 @@ class JanelaDetalhesTipicos(QDialog):
             self._previa_imagem(self.imagens_do_modelo.get(d.id))
             self.info.setText(f"{d.nome} — detalhe BIM salvo no modelo, escala 1:{d.escala}. {d.descricao}")
             return
-        desenhar_previa(self.cena, self.previa, d)
+        self._mostrar_desenho()
         self.info.setText(f"{d.nome} — {d.categoria}, escala 1:{d.escala}; {len(d.primitivas)} traço(s) e "
                           f"{len(d.anotacoes)} anotação(ões). {d.descricao}")
+
+    def _vista_de(self, d: dt.DetalheTipico):
+        """O detalhe montado na vista do editor (guardada: trocar de detalhe e voltar não remonta)."""
+        chave = (id(d), d.id)
+        if chave not in self._vistas:
+            from estructo.desenho import documento as dd
+            from estructo_ui.desenho2d.documento_vista import VistaDocumento
+            try:
+                vista = VistaDocumento(dd.de_detalhe(d))
+            except Exception:                         # noqa: BLE001 — detalhe que o editor não abre: prévia simples
+                return None, None
+            caixa = vista.cena.itemsBoundingRect()
+            if len(self._vistas) > 12:
+                for v, _c in self._vistas.values():
+                    v.deleteLater()
+                self._vistas.clear()
+            self._vistas[chave] = (vista, caixa)
+        return self._vistas[chave]
+
+    def _mostrar_desenho(self) -> None:
+        """DT.4 (08/12/2026): a prévia é o desenho do editor e da folha (textos em Romans, chamadas com seta, cotas,
+        hachuras, cores das camadas no fundo do CAD), do tamanho da área; antes, um esboço de traço único."""
+        if not hasattr(self, "detalhes"):
+            return
+        d = self.detalhe_atual()
+        if d is None or (d.parametros or {}).get("detalhe_bim"):
+            return
+        from estructo_ui.folha.desenho_vista import imagem_da_cena
+        self.cena.clear()
+        vista, caixa = self._vista_de(d)
+        if vista is None or caixa.isEmpty():
+            self.previa.resetTransform()
+            self.previa.scale(1, -1)                 # o esboço tem y para cima, como a planta
+            self.cena.setSceneRect(QRectF())
+            desenhar_previa(self.cena, self.previa, d)
+            return
+        area = self.previa.viewport().size()
+        largura, altura = max(area.width(), 16), max(area.height(), 16)
+        self.cena.addPixmap(imagem_da_cena(vista.cena, caixa, largura, altura))
+        self.cena.setSceneRect(QRectF(0.0, 0.0, largura, altura))
+        self.previa.resetTransform()
+        self.previa.centerOn(largura / 2, altura / 2)
 
     def _previa_imagem(self, jpeg) -> None:
         from PySide6.QtGui import QPixmap
@@ -326,6 +440,8 @@ class JanelaDetalhesTipicos(QDialog):
         pix = QPixmap()
         pix.loadFromData(jpeg)
         item = self.cena.addPixmap(pix)
+        self.previa.resetTransform()
+        self.cena.setSceneRect(item.boundingRect())
         self.previa.fitInView(item, Qt.AspectRatioMode.KeepAspectRatio)
 
     # --- categorias ------------------------------------------------------------------------------------------------

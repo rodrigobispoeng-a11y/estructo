@@ -33,6 +33,9 @@ from estructo.vigas import processamento as vp
 
 from test_fatia_laje import caso
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
 E_C30 = 26838405.317753144          # kN/m² (8.2.8, C30, granito)
 X_MEIO = 8.05                        # alinhamento da malha mais perto do meio do vão longo
 
@@ -207,6 +210,7 @@ def test_converge_com_a_taxa_minima(pav):
 # ---------------------------------------------------------------- L.6d: flecha diferida (17.3.2.1.2, Tabela 17.1)
 
 from estructo.lajes import flecha_diferida as fd          # noqa: E402
+
 
 
 def test_alfa_f_a_mao():

@@ -28,6 +28,7 @@ Coordenadas: as do modelo (m), em 1:E; os quadros e tabelas em mm de papel × E/
 """
 from __future__ import annotations
 
+import copy
 import math
 from collections import Counter
 
@@ -398,29 +399,38 @@ def _celula_fabricacao(objetos, x0, y0, laje, tipo, mm) -> None:
     _cota_fabricacao(objetos, lambda x: X(x + FAB_ROTULO), Y, y_cota, tipo, mm)
 
 
-def documento_fabricacao(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """«Projeto de fabricação de vigotas treliçadas — Sem escala»: uma célula por tipo, 3 por linha."""
+def documento_fabricacao(pavimento, processadas: list, escala: int = ld.E, pares: int = FAB_PARES,
+                         linhas: int | None = None) -> dd.DocumentoDesenho:
+    """«Projeto de fabricação de vigotas treliçadas — Sem escala»: uma célula por tipo, `pares` por linha (prancha
+    015). Com `linhas` (EO.4, folha 027 da entrega real), por coluna: cada par de colunas desce até `linhas` células
+    e o resto vai ao par seguinte; a grade de cada par só até a última célula dele."""
     mm = escala / 1000.0
     objetos: list = []
     tipos = [(lp.nome, t) for lp in processadas for t in lp.trelicada.tipos]
     par = FAB_ROTULO + FAB_DESENHO
-    largura = par * FAB_PARES
-    linhas = max(1, math.ceil(len(tipos) / FAB_PARES))
+    n = max(len(tipos), 1)
+    if linhas is None:
+        linhas = max(1, math.ceil(n / pares))
+        lugar = [divmod(k, pares) for k in range(len(tipos))]               # (linha, par)
+        por_par = [linhas] * pares
+    else:
+        pares = max(1, math.ceil(n / linhas))
+        lugar = [(k % linhas, k // linhas) for k in range(len(tipos))]
+        por_par = [min(linhas, n - j * linhas) for j in range(pares)]
+        linhas = max(por_par)
     # quadro do título sobre o primeiro par
     objetos.append(_poli(N_TABELA, [(0, 0), (par * mm, 0), (par * mm, FAB_TITULO * mm), (0, FAB_TITULO * mm)], True))
     _txt(objetos, N_TABELA_TEXTO, "Projeto de fabricação de vigotas treliçadas", 2.2 * mm, (FAB_TITULO - 3.9) * mm,
          TEXTO_MM, mm=mm)
     _txt(objetos, N_TABELA_TEXTO, "Sem escala", 2.1 * mm, 2.0 * mm, TEXTO_MM, mm=mm)
-    fundo = -linhas * FAB_LINHA
-    for i in range(linhas + 1):
-        objetos.append(_linha(N_TABELA, (0, -i * FAB_LINHA * mm), (largura * mm, -i * FAB_LINHA * mm)))
-    for j in range(FAB_PARES + 1):
-        objetos.append(_linha(N_TABELA, (j * par * mm, 0), (j * par * mm, fundo * mm)))
-        if j < FAB_PARES:
-            x = (j * par + FAB_ROTULO) * mm
-            objetos.append(_linha(N_TABELA, (x, 0), (x, fundo * mm)))
-    for k, (laje, t) in enumerate(tipos):
-        i, j = divmod(k, FAB_PARES)
+    for j, nl in enumerate(por_par):            # cada par: linhas horizontais e as três verticais até a última célula
+        x0, x1 = j * par, (j + 1) * par
+        for i in range(nl + 1):
+            objetos.append(_linha(N_TABELA, (x0 * mm, -i * FAB_LINHA * mm), (x1 * mm, -i * FAB_LINHA * mm)))
+        fundo = -nl * FAB_LINHA
+        for x in (x0, x0 + FAB_ROTULO, x1):
+            objetos.append(_linha(N_TABELA, (x * mm, 0), (x * mm, fundo * mm)))
+    for (laje, t), (i, j) in zip(tipos, lugar):
         _celula_fabricacao(objetos, j * par, -i * FAB_LINHA, laje, t, mm)
     return _doc(f"{pavimento.nome} - Projeto de fabricação de vigotas treliçadas", "fabricacao", escala, objetos,
                 processadas)
@@ -435,6 +445,21 @@ def letra_do_bloco(i: int) -> str:
     return chr(66 + a) + chr(65 + b)
 
 
+def nome_do_enchimento(forma) -> str:
+    """«EPS Unidirecional H12/40/100» (fabricante, tipo e bloco). EO.4: a fôrma importada do TQS chama-se «LDF L302
+    H12/40/100» e o fabricante já traz o tipo («EPS Unidirecional»); o nome na relação é o do bloco, como na 028 da
+    entrega real, e as lajes com o mesmo bloco somam numa linha só."""
+    if forma is None:
+        return "Enchimento"
+    bloco = forma.nome
+    if bloco.startswith("LDF "):
+        partes = bloco.split()
+        bloco = partes[-1] if len(partes) > 2 else ""
+    fab = (forma.fabricante or "").strip()
+    tipo = "" if "unidirecional" in fab.lower() else "Unidirecional"
+    return " ".join(x for x in (fab, tipo, bloco) if x)
+
+
 def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, int]]:
     """Por enchimento: (nome «EPS Unidirecional H12/40/100», [(letra, quantidade, largura cm, comprimento cm)],
     inteiros, cortados). Largura transversal às vigotas, a total (em cima, a da planta: o bloco 40 × 100 do
@@ -443,7 +468,7 @@ def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, i
     for lp in processadas:
         laje = next((x for x in pavimento.lajes if x.id == lp.laje_id), None)
         forma = laje.nervura.forma if laje is not None and laje.nervura is not None else None
-        nome = f"{forma.fabricante} Unidirecional {forma.nome}".strip() if forma is not None else "Enchimento"
+        nome = nome_do_enchimento(forma)
         cheio = None if forma is None else (round(max(forma.vazio_inferior_x, forma.vazio_superior_x) * 100),
                                             round(forma.comprimento * 100))
         cont = por_forma.setdefault(nome, [Counter(), cheio])[0]
@@ -642,7 +667,8 @@ def _de_tabela(o, d, mm) -> None:
 
 
 def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016)."""
+    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016). Desde a EO.4 a
+    emissão usa as duas separadas (`documento_tabela_vigotas`, `documento_aco_vigotas`); esta fica para o editor."""
     from estructo.desenho import tabela_aco as ta
     mm = escala / 1000.0
     o: list = []
@@ -651,6 +677,25 @@ def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.Do
     x = (sum(w for _t, _u, w in COLUNAS_VIGOTAS) + 15.0) * mm
     _de_tabela(o, ta.desenho(blocos, resumo, (x, 0.0), escala), mm)
     return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
+
+
+def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
+    """EO.4 (entrega real da OBRA-3, folha 027): só a «Tabela de Vigotas Treliçadas», que vai na folha da positiva."""
+    mm = escala / 1000.0
+    o: list = []
+    _tabela_vigotas(o, processadas, mm)
+    return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
+
+
+def documento_aco_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
+    """EO.4 (entrega real da OBRA-3, folha 028): a tabela de aço das vigotas («VT302A   (X7)», treliça e adicional)
+    com o resumo, que vai na folha da negativa."""
+    from estructo.desenho import tabela_aco as ta
+    mm = escala / 1000.0
+    o: list = []
+    blocos, resumo = tabela_aco_vigotas(processadas)
+    _de_tabela(o, ta.desenho(blocos, resumo, (0.0, 0.0), escala), mm)
+    return _doc(f"{pavimento.nome} - Aço das vigotas treliçadas", "aco_vigotas", escala, o, processadas)
 
 
 # -------------------------------------------------------------------------------- tela soldada (016)
@@ -676,8 +721,10 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E,
         o.append(_poli(N_TELA, [(X(x0), Y(-42.22)), (X(x0 + 30), Y(-42.22)), (X(x0 + 30), Y(-12.22)),
                                 (X(x0), Y(-12.22))], True))
         _tracejado(o, N_TELA, (X(x0), Y(-42.22)), (X(x0 + 13.0), Y(-29.22)), 6.0 * mm, 2.0 * mm)
-        _tracejado(o, N_TELA, (X(x0 + 19.0), Y(-23.22)), (X(x0 + 30), Y(-12.22)), 6.0 * mm, 2.0 * mm)
-        _txt(o, N_TABELA_TEXTO, "TELA", X(x0 + 13.4), Y(-30.6), 2.2, "e", 45.0, mm)
+        # o vão da diagonal cabe o «TELA» inteiro (7,9 mm na Romans), centrado nele (P.12d6f, 07/12/2026: as pontas
+        # dos traços encostavam no texto)
+        _tracejado(o, N_TELA, (X(x0 + 20.0), Y(-22.22)), (X(x0 + 30), Y(-12.22)), 6.0 * mm, 2.0 * mm)
+        _txt(o, N_TABELA_TEXTO, "TELA", X(x0 + 14.6), Y(-29.4), 2.2, "e", 45.0, mm)
     # marcas do corte A (prancha 016): à esquerda «▲A», à direita espelhada «A▲», o triângulo cheio voltado para a
     # vista, sobre a linha de corte (NBR 10067)
     for x_tri, x_a, l0, l1 in ((7.0, 9.5, 6.8, 12.5), (73.5, 71.5, 70.5, 76.0)):
@@ -736,15 +783,150 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E,
     return _doc(f"{pavimento.nome} - {nome}", "tela", escala, o, processadas)
 
 
+ENTRE_QUADROS_MM = 10.0
+
+
+def empilhar(de_cima, de_baixo, escala: int, espaco_mm: float = ENTRE_QUADROS_MM) -> None:
+    """EO.4: os objetos de `de_baixo` entram em `de_cima`, alinhados à esquerda e `espaco_mm` abaixo dele (quadros e
+    tabelas, só primitivas e anotações). O nome de `de_baixo` entra em `aplicacao["quadros"]`."""
+    from estructo.desenho import folha as fl
+    a, b = fl.caixa_ocupada(de_cima), fl.caixa_ocupada(de_baixo)
+    if a is None or b is None:
+        return
+    dx, dy = a[0] - b[0], (a[1] - espaco_mm * escala / 1000.0) - b[3]
+    for o in de_baixo.objetos:
+        for el in (o.primitiva, o.anotacao):
+            if el is not None:
+                el.pontos = [(q[0] + dx, q[1] + dy, *q[2:]) for q in el.pontos]
+        de_cima.objetos.append(o)
+    numeros = {n.numero for n in de_cima.niveis}
+    de_cima.niveis += [n for n in de_baixo.niveis if n.numero not in numeros]
+    ap = dict(de_cima.aplicacao or {})
+    ap["objetos"] = [o.id for o in de_cima.objetos]
+    ap["quadros"] = [*ap.get("quadros", []), de_baixo.nome]
+    de_cima.aplicacao = ap
+
+
+# EO.4 (Eng. Rodrigo, 07/12/2026, «Sim, como a entrega real»): as lajes do pavimento com treliçadas saem em duas
+# folhas, como as 027 (positiva) e 028 (negativa) da entrega real da OBRA-3. Cada documento leva em `aplicacao` a folha
+# (`FOLHA_LAJES`) e a ordem dentro dela (`ORDEM_NA_FOLHA`), que o «Gerar detalhamento» segue
+FOLHA_LAJES, ORDEM_NA_FOLHA = "folha_lajes", "ordem_na_folha"
+POSITIVA, NEGATIVA = "positiva", "negativa"
+
+
+def marcar_folha(doc, folha: str, ordem: int) -> None:
+    doc.aplicacao = dict(doc.aplicacao or {})
+    doc.aplicacao[FOLHA_LAJES] = folha
+    doc.aplicacao[ORDEM_NA_FOLHA] = ordem
+
+
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,
-                          docs_existentes=()) -> list:
-    """Os documentos das treliçadas do pavimento, na ordem das pranchas 015 e 016."""
-    docs = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
-                               nome_positiva(pavimento, docs_existentes)),
-            documento_fabricacao(pavimento, processadas, escala)]
+                          docs_existentes=(), tipicos=()) -> tuple[list, list]:
+    """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
+    (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
+    vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
+    # a fabricação com a tabela de vigotas e o detalhe de parede sobre laje embaixo, e o aço das vigotas com os blocos
+    # embaixo, numa coluna cada, como na 027/028 (e para caberem ao lado da planta na montagem em linhas da folha). A
+    # fabricação preenche por coluna, como na 027: a primeira coluna desce até a altura útil e o resto vai à seguinte;
+    # se nem uma linha couber com o detalhe de parede, ele sai desta folha. `tipicos`: [positiva, negativa], None = sem
+    tipicos = list(tipicos or ()) + [None, None]
+    tabela = documento_tabela_vigotas(pavimento, processadas, escala)
+    for com_tipico in (True, False):
+        tipico = tipicos[0] if com_tipico else None
+        resto = _altura_mm(tabela, escala) + ENTRE_QUADROS_MM
+        if tipico is not None:
+            resto += _altura_mm(tipico, escala) + ENTRE_QUADROS_MM
+        linhas = max(1, int((ALTURA_MAXIMA_COLUNA_MM - FAB_TITULO - resto) // FAB_LINHA))
+        fab = documento_fabricacao(pavimento, processadas, escala, linhas=linhas)
+        if _altura_mm(fab, escala) + resto <= ALTURA_MAXIMA_COLUNA_MM or tipico is None:
+            break
+    empilhar(fab, tabela, escala)
+    if tipico is not None:
+        empilhar(fab, copy.deepcopy(tipico), escala)
+    pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
+                              nome_positiva(pavimento, docs_existentes)), fab]
+    aco = documento_aco_vigotas(pavimento, processadas, escala)
     if any(lp.cubetas for lp in processadas):
-        docs.append(documento_blocos(pavimento, processadas, escala))
-    docs.append(documento_tabelas(pavimento, processadas, escala))
+        empilhar(aco, documento_blocos(pavimento, processadas, escala), escala)
+    neg = [aco]
     if tela in TELAS:
-        docs.append(documento_tela(pavimento, processadas, tela, escala))
-    return docs
+        neg.append(documento_tela(pavimento, processadas, tela, escala))
+    if tipicos[1] is not None:
+        empilhar(neg[-1], tipicos[1], escala)
+    return pos, neg
+
+
+ALTURA_MAXIMA_COLUNA_MM = 540.0      # a altura útil da A1 (574 mm de moldura) menos os afastamentos
+
+
+def _altura_mm(doc, escala: int) -> float:
+    from estructo.desenho import folha as fl
+    c = fl.caixa_ocupada(doc)
+    return 0.0 if c is None else (c[3] - c[1]) * 1000.0 / escala
+
+
+# EO.4 (folhas 027 e 028 da entrega real): o detalhe típico «Detalhe de parede sobre laje» (vigotas justapostas sob
+# a alvenaria) nas duas folhas, da biblioteca do escritório (DT.1, fora do repositório)
+TIPICO_PAREDE_SOBRE_LAJE = "LAJ-VIGOTA-JUSTAPOSTA"
+
+
+def documentos_parede_sobre_laje(pavimento, biblioteca=None) -> list:
+    """Dois documentos (um por folha) com o detalhe típico da biblioteca do escritório, ou [] quando ele não está lá."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import tipico_parametrico as tp
+    modelo = dt.procurar(biblioteca if biblioteca is not None else dt.biblioteca_do_escritorio(),
+                         TIPICO_PAREDE_SOBRE_LAJE)
+    if modelo is None:
+        return []
+    saida = []
+    for folha in (POSITIVA, NEGATIVA):
+        doc = tp.preencher(modelo, {}, None, nome=f"{pavimento.nome} - Detalhe de parede sobre laje ({folha})")
+        doc.tipo = TIPO_TABELA
+        doc.aplicacao = {"tipo": ld.TIPO, "formato": "tipico", "modelo": modelo.id, "lajes": [],
+                         "objetos": [o.id for o in doc.objetos]}
+        saida.append(doc)
+    return saida
+
+
+# níveis da planta positiva das maciças que entram na planta de montagem (EO.4): tudo menos a fôrma, os títulos dela e
+# o título da planta, que a montagem já desenha
+NIVEIS_FORA_DA_JUNCAO = (ld.N_FORMA, ld.N_PILAR, ld.N_ROTULO, ld.N_TITULO, ld.N_ESCALA, N_ENCHIMENTO)
+
+
+def juntar_positivas(montagem, positiva, trelicadas: list, com_ferros: bool = True) -> None:
+    """EO.4: a planta positiva das maciças entra na planta de montagem das treliçadas (uma planta «Armadura positiva»
+    só, como a folha 027 da entrega real). Os objetos dela (ferros, nomes das maciças, tarjas) vão para a montagem com
+    os mesmos ids, e os dados de `aplicacao` (lajes, papéis, distribuição e lajes do 3D, recusadas) se somam. O nome
+    das treliçadas já está na montagem; `com_ferros` False deixa de fora os ferros (armação do TQS, que a montagem já
+    traz inteira)."""
+    nomes_trel = {lp.nome for lp in trelicadas} | {f"h={round(lp.painel.h * 100):d}" for lp in trelicadas}
+    ap_m, ap_p = dict(montagem.aplicacao or {}), positiva.aplicacao or {}
+    ids_trel = {str(lp.laje_id) for lp in trelicadas}
+    papeis = ap_p.get("papeis") or {}
+    novos = []
+    for o in positiva.objetos:
+        if o.nivel in NIVEIS_FORA_DA_JUNCAO or (not com_ferros and o.ferro is not None):
+            continue
+        papel = papeis.get(o.id)
+        if papel and str(papel[0]) in ids_trel:     # barras das nervuras das treliçadas: a montagem já as tem
+            continue
+        if o.nivel == ld.N_NOME and o.anotacao is not None and o.anotacao.texto in nomes_trel:
+            continue
+        novos.append(o)
+    # por baixo do título e da escala (os dois últimos da montagem), por cima dos blocos
+    corte = len(montagem.objetos) - sum(1 for o in montagem.objetos if o.nivel in (ld.N_TITULO, ld.N_ESCALA))
+    montagem.objetos[corte:corte] = novos
+    niveis = {n.numero for n in montagem.niveis}
+    montagem.niveis += [n for n in positiva.niveis if n.numero not in niveis
+                        and n.numero not in NIVEIS_FORA_DA_JUNCAO]
+    ap_m["lajes"] = list(dict.fromkeys([*ap_m.get("lajes", []), *ap_p.get("lajes", [])]))
+    ap_m["objetos"] = [o.id for o in montagem.objetos]
+    ids_3d = {l3.get("id") for l3 in ap_m.get("lajes_3d") or ()}
+    ap_m["lajes_3d"] = [*(ap_m.get("lajes_3d") or ()), *(l3 for l3 in ap_p.get("lajes_3d") or ()
+                                                          if l3.get("id") not in ids_3d)]
+    for chave in ("papeis", "distribuicao_3d"):
+        if ap_p.get(chave):
+            ap_m[chave] = {**(ap_m.get(chave) or {}), **ap_p[chave]}
+    if ap_p.get("impossiveis"):
+        ap_m["impossiveis"] = [*ap_m.get("impossiveis", []), *ap_p["impossiveis"]]
+    montagem.aplicacao = ap_m

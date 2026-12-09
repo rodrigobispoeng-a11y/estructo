@@ -289,3 +289,14 @@ def desenho(linhas: list[LinhaCabo], origem, escala: float = 1000.0, aco: str = 
 
 def linhas_de_dicts(dados) -> list[LinhaCabo]:
     return [LinhaCabo(**d) for d in (dados or [])]
+
+
+def linha_do_tqs(linha: dict, calculada: dict) -> dict:
+    """A linha da tabela de protensão do TQS (`protensao_tqs.LinhaProtensao` como dict, OBRA-3 R02 09/12/2026, D-1339)
+    no formato de `LinhaCabo.como_dict`; a massa linear fica a do critério (a da linha calculada)."""
+    return LinhaCabo(str(linha.get("cabo") or calculada.get("cabo", "C1")), int(linha["cordoalhas"]),
+                     float(linha["diametro"]), int(linha["quantidade"]), float(linha["comp_unitario"]),
+                     float(linha["comp_total"]), int(linha["ativas"]), int(linha["passivas"]),
+                     int(linha.get("intermediarias") or 0), float(linha.get("along_ini") or 0.0),
+                     float(linha.get("along_fin") or 0.0),
+                     float(calculada.get("massa_linear", MASSA_LINEAR[12.7]))).como_dict()

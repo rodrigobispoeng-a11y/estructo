@@ -179,6 +179,9 @@ class Pavimento:
     # pavimento com elementos protendidos (lajes protendidas; pedido do Eng. Rodrigo, 23/11/2026): vigas e lajes da
     # planta inteira recebem o fck dos protendidos do edifício (`Edificio.fck_protendidos`)
     protendido: bool = False
+    # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha (TER, SUP, HALL, COB, ATC), editável na lista de
+    # pavimentos; vazia = a do nome (`sigla_do_pavimento`)
+    sigla: str = ""
     vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
     lajes: list[Laje] = field(default_factory=list)   # lajes desta planta (H.1)
     aberturas: list[Abertura] = field(default_factory=list)   # aberturas nas lajes desta planta (H.1)
@@ -280,6 +283,9 @@ class Edificio:
     # fck dos elementos marcados como protendidos (vigas e vigas-faixa protendidas; pedido do Eng. Rodrigo, 23/11/2026):
     # só eles; padrão C35, a classe mínima do concreto protendido na CAA II (NBR 6118:2023, tabela 7.1)
     fck_protendidos: float = 35.0
+    # pedido do Eng. Rodrigo (09/12/2026, OBRA-3 R02): classe própria das vigas protendidas (as marcadas no modelador),
+    # separada da dos elementos protendidos (lajes protendidas e a planta marcada «Protendido»)
+    fck_vigas_protendidas: float = 35.0
     # Durabilidade do edifício (NBR 6118 seções 6 e 7): copiada da região do projeto ao criar
     caa: str = "II"
     controle_rigoroso: bool = False
@@ -357,8 +363,9 @@ class Edificio:
     def fck_protendido(self, pavimento: "Pavimento") -> float:
         """fck de um elemento protendido (viga marcada no modelador), em qualquer planta: o dos protendidos do edifício.
         Na planta marcada «Protendido», vigas e lajes todas já recebem esse fck (`fck_do_pavimento`). D-530, decidida
-        pelo Eng. Rodrigo em 23/11/2026."""
-        return float(self.fck_protendidos)
+        pelo Eng. Rodrigo em 23/11/2026; desde 09/12/2026 a classe própria das vigas protendidas
+        (`fck_vigas_protendidas`)."""
+        return float(self.fck_vigas_protendidas)
 
     def instancias(self) -> list[InstanciaPavimento]:
         """Pavimentos expandidos pelas repetições, de baixo para cima.
@@ -463,6 +470,52 @@ def nomes_automaticos(pavimentos: list[tuple[str, str, float, int]]) -> list[str
 SIGLAS_PAVIMENTO = {"Fundação": "FUN", "Garagem": "GAR", "Térreo": "TER", "Mezanino": "MEZ", "Penthouse": "PEN",
                     "Ático": "ATC", "Barrilete": "BAR", "Casa de Máquinas": "CMQ", "Reservatório": "CXA",
                     "Cobertura": "COB"}
+
+
+# EO.5 (07/12/2026, D-1350; emissão real da OBRA-3: 009-SCO-PE-FORMAS-TERREO, siglas TER, SUP, HALL, COB, ATC): a sigla
+# do pavimento no código da folha sai do NOME (sem a numeração do TQS, «01-TERREO» → TER), pelas palavras conhecidas;
+# palavra desconhecida de até 4 letras fica inteira («HALL»), maior fica com as 3 primeiras; o número que sobra no nome
+# vai colado («Tipo 2» → TIP2). Sem letra no nome, ou duas plantas com a mesma sigla, fica a do tipo (D-342).
+SIGLAS_DO_NOME = {"TERREO": "TER", "SUPERIOR": "SUP", "COBERTURA": "COB", "ATICO": "ATC", "FUNDACAO": "FUN",
+                  "FUNDACOES": "FUN", "SUBSOLO": "SS", "GARAGEM": "GAR", "MEZANINO": "MEZ", "PENTHOUSE": "PEN",
+                  "BARRILETE": "BAR", "RESERVATORIO": "CXA", "TIPO": "TIP", "PILOTIS": "PIL", "LAZER": "LAZ"}
+_NUMERACAO = re.compile(r"^\s*\d+\s*[-–_.]\s*")
+
+
+def nome_curto(nome: str) -> str:
+    """O nome do pavimento sem a numeração do TQS na frente («01-TERREO» → «TERREO»; «00-TOPO-FUND» → «TOPO-FUND»)."""
+    texto = _NUMERACAO.sub("", str(nome or ""), count=1).strip()
+    return texto or str(nome or "").strip()
+
+
+def sigla_do_nome(nome: str) -> str:
+    import unicodedata
+    texto = unicodedata.normalize("NFKD", nome_curto(nome)).encode("ascii", "ignore").decode().upper()
+    palavras = re.findall(r"[A-Z]+", texto)
+    if not palavras:
+        return ""
+    primeira = next((p for p in palavras if p in SIGLAS_DO_NOME), palavras[0])
+    sigla = SIGLAS_DO_NOME.get(primeira) or (primeira if len(primeira) <= 4 else primeira[:3])
+    return sigla + "".join(re.findall(r"\d+", texto))
+
+
+def siglas_dos_pavimentos(edificio) -> dict[str, str]:
+    """{id do pavimento: sigla no código da folha}: a editada; senão a do nome; senão (ou repetida) a do tipo."""
+    tipos = {p.id: p.tipo for p in edificio.pavimentos}
+    instancias = edificio.instancias()
+    do_tipo: dict[str, str] = {}
+    for i, s in zip(instancias, siglas_das_ocorrencias([tipos.get(i.pavimento_id, "Tipo") for i in instancias])):
+        do_tipo.setdefault(i.pavimento_id, s)
+    do_nome = {p.id: sigla_do_nome(p.nome) for p in edificio.pavimentos}
+    contagem: dict[str, int] = {}
+    for s in do_nome.values():
+        contagem[s] = contagem.get(s, 0) + 1
+    saida = {}
+    for p in edificio.pavimentos:
+        propria = str(getattr(p, "sigla", "") or "").strip().upper()
+        auto = do_nome[p.id] if do_nome[p.id] and contagem[do_nome[p.id]] == 1 else do_tipo.get(p.id, "")
+        saida[p.id] = propria or auto
+    return saida
 
 
 # Iniciais do nome do nível nos detalhes (pedido do Eng. Rodrigo, 26/11/2026 23h16 Cuiabá: «FUN, TER, SUP, TIP, COB»):
@@ -899,7 +952,8 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             p.append(Problema(ERRO, f"{base}.caa", f"{e.nome}: classe de agressividade desconhecida ({e.caa})."))
         fcks = [("fck", "vigas e lajes", e.fck), ("fck_pilares", "pilares", e.fck_pilares),
                 ("fck_fundacoes", "fundações", e.fck_fundacoes),
-                ("fck_protendidos", "elementos protendidos", e.fck_protendidos)]
+                ("fck_protendidos", "elementos protendidos", e.fck_protendidos),
+                ("fck_vigas_protendidas", "vigas protendidas", e.fck_vigas_protendidas)]
         fcks += [(f"pavimentos[{k}].fck", f"vigas e lajes de {pv.nome}", pv.fck) for k, pv in enumerate(e.pavimentos)
                  if pv.fck is not None]
         fcks += [(f"pavimentos[{k}].fck_pilares", f"pilares de {pv.nome}", pv.fck_pilares)

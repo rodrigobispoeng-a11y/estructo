@@ -58,23 +58,22 @@ def test_angulo_novo_redistribui_e_tira_as_justapostas():
 
 
 def test_simbolo_da_direcao_das_vigotas():
-    # laje 4 × 2 a 0°: extensão em x 4,0 → comprimento 2,0 (no máximo); centro 0,45 abaixo do título (2,0; 1,0) →
-    # (2,0; 0,55); linha de (1,0; 0,55) a (3,0; 0,55); setas de 0,15 a ±155° da direção na ponta direita e a ±25° na
-    # esquerda: ponta direita → (3 + 0,15·cos 155°, 0,55 ± 0,15·sin 155°) = (2,8641; 0,55 ± 0,0634)
+    """Pedido do Eng. Rodrigo (09/12/2026, folha 012 da OBRA-3 R02): o símbolo idêntico ao _LAJPRE da entrega do TQS.
+    Oráculo à mão, pelo bloco do DXF da entrega: (0,0)-(1,0), (0,0)-(0,3; −0,1), (1,0)-(0,7; 0,1), escala 75 cm.
+    Laje a 0°, título em (2,0; 1,0): linha de (1,625; 1,32) a (2,375; 1,32); meias setas em (1,85; 1,245) e
+    (2,15; 1,395). A 90°: do começo do título (2,0 − 0,30) subindo, de (1,70; 1,32) a (1,70; 2,07); meia seta da
+    ponta de baixo para (1,70 + 0,075; 1,32 + 0,225)."""
     contorno = ((0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (0.0, 2.0))
     laje = Laje(contorno=list(contorno), nervura=NervuraLaje(forma=EPS, angulo=0.0))
     s = pl.simbolo_direcao_vigotas(laje, contorno, (2.0, 1.0))
-    assert len(s) == 5
-    assert s[0][0] == pytest.approx((1.0, 0.55)) and s[0][1] == pytest.approx((3.0, 0.55))
-    pontas = sorted(b for a, b in s[1:3])
-    assert pontas[0] == pytest.approx((3 + 0.15 * math.cos(math.radians(155)), 0.55 - 0.15 * math.sin(math.radians(155))))
-    assert pontas[1] == pytest.approx((3 + 0.15 * math.cos(math.radians(155)), 0.55 + 0.15 * math.sin(math.radians(155))))
-    esquerda = sorted(b for a, b in s[3:])
-    assert esquerda[0] == pytest.approx((1 + 0.15 * math.cos(math.radians(25)), 0.55 - 0.15 * math.sin(math.radians(25))))
-    # laje curta (1,0 em x): metade 0,5 → sobe ao mínimo de 0,60; bidirecional ou sem fôrma: nada
+    assert len(s) == 3
+    assert s[0][0] == pytest.approx((1.625, 1.32)) and s[0][1] == pytest.approx((2.375, 1.32))
+    assert s[1][1] == pytest.approx((1.85, 1.245)) and s[2][1] == pytest.approx((2.15, 1.395))
+    vert = Laje(contorno=list(contorno), nervura=NervuraLaje(forma=EPS, angulo=90.0))
+    s = pl.simbolo_direcao_vigotas(vert, contorno, (2.0, 1.0))
+    assert s[0][0] == pytest.approx((1.70, 1.32)) and s[0][1] == pytest.approx((1.70, 2.07))
+    assert s[1][1] == pytest.approx((1.775, 1.545))
     curta = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
-    s = pl.simbolo_direcao_vigotas(laje, curta, (0.5, 0.5))
-    assert math.dist(*s[0]) == pytest.approx(0.60)
     assert pl.simbolo_direcao_vigotas(Laje(contorno=list(curta)), curta, (0.5, 0.5)) == ()
     bi = Laje(contorno=list(curta), nervura=NervuraLaje(forma=ITEM.forma))
     assert pl.simbolo_direcao_vigotas(bi, curta, (0.5, 0.5)) == ()

@@ -55,6 +55,14 @@ def test_bitola_do_arranque():
     assert ps.bitola_do_arranque(recusado, ["d"]) is None
 
 
+def test_bitola_do_arranque_com_o_lance_de_baixo_recusado():
+    """07/12/2026 (WELINGTON): o lance recusado guarda a exceção no resultado; o arranque fica NÃO VERIFICADO (None),
+    como sem processamento, em vez de parar as sapatas da obra."""
+    from estructo.pilares.dimensoes import DimensaoInsuficiente
+    pil = NS(pilares={"a": NS(lances=[_lance(3.0, 20.0), NS(cota_base=0.0, resultado=DimensaoInsuficiente("b < 14"))])})
+    assert ps.bitola_do_arranque(pil, ["a"]) is None
+
+
 def test_arranque_phi16_nao_atende_contra_a_conta_a_mao():
     lb = 1.6 / 4 * 500 / 1.15 / FBD
     assert lb == pytest.approx(53.37, abs=0.01)

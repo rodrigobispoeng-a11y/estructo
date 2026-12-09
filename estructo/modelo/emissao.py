@@ -39,8 +39,12 @@ CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Arm
                    "Perspectivas",     # G.10 (26/11/2026): a folha «PERSPECTIVAS DA ESTRUTURA»
                    # 07/12/2026 (sequência das folhas do Eng. Rodrigo): as lajes protendidas em folha própria, logo
                    # depois das lajes do pavimento, e os cortes do edifício no fim do projeto
-                   "Armação de lajes protendidas", "Cortes")
+                   "Armação de lajes protendidas", "Cortes",
+                   # OBRA-3 R02 (09/12/2026, folha 016 da entrega): as vigas protendidas em folha própria, logo depois
+                   # das vigas do pavimento (passiva, elevação dos cabos e tabela de protensão)
+                   "Armação de vigas protendidas")
 CONTEUDO_PROTENDIDAS = "Armação de lajes protendidas"
+CONTEUDO_VIGAS_PROTENDIDAS = "Armação de vigas protendidas"
 CONTEUDO_CORTES = "Cortes"
 # P.9f: o memorial de cálculo é um item da lista de emissão como as folhas (status, revisão, «atualizar»); sai em PDF
 CONTEUDO_MEMORIAL = "Memorial de cálculo"
@@ -104,6 +108,9 @@ class Folha:
     # 27/11/2026 (pedido do Eng. Rodrigo, 12h59 Cuiabá): (largura, altura) em mm da área reservada do corte
     # esquemático nesta folha, ajustada ao corte (até uma folha A4); () = a dos critérios de pranchas
     area_corte: tuple = ()
+    # EO.2 (07/12/2026, OBRA-3): a planta de fôrmas que só cabe na escala da vista usando o pé da folha ocupa a faixa
+    # reservada aos detalhes típicos (como na entrega real: planta na altura toda, detalhes típicos ao lado dela)
+    planta_no_pe: bool = False
 
     @property
     def liberada(self) -> bool:
@@ -319,14 +326,16 @@ def da_planta(folhas: list[Folha], pavimento_id: str) -> list[Folha]:
     return [f for f in folhas if f.pavimento_id == pavimento_id]
 
 
+# EO.5 (07/12/2026): pilares com o assunto da entrega real, «Armadura dos pilares».
 # P.7o: o título da folha no modelo do escritório (assunto das referências 005, 011 e 028); o pavimento vai na primeira
 # linha do assunto do carimbo, então não entra no título
 TITULOS_ESCRITORIO = {
     "Formas": "Planta de fôrmas", "Locação": "Planta de locação", "Cargas": "Cargas",
-    "Armação de pilares": "Det. armadura pilares", "Armação de vigas": "Det. armadura das vigas",
+    "Armação de pilares": "Armadura dos pilares", "Armação de vigas": "Det. armadura das vigas",
     "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
     "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",
+    "Armação de vigas protendidas": "Det. armadura das vigas protendidas",
 }
 
 
@@ -337,14 +346,16 @@ TITULOS_ESCRITORIO = {
 # edifício. O memorial (item da lista de emissão) fica depois de tudo.
 GRUPOS_SEQUENCIA = {"Perspectivas": 0, "Locação": 1, "Armação de fundações": 2, "Armação de pilares": 3,
                     "Cortes": 5, CONTEUDO_MEMORIAL: 6}
-ORDEM_NO_PAVIMENTO = {"Formas": 0, "Armação de vigas": 1, "Armação de lajes": 2, "Armação de lajes protendidas": 3,
-                      "Escadas e reservatórios": 4, "Cargas": 5, "Detalhes": 6, "Outro": 7}
+ORDEM_NO_PAVIMENTO = {"Formas": 0, "Armação de vigas": 1, "Armação de vigas protendidas": 1.5, "Armação de lajes": 2,
+                      "Armação de lajes protendidas": 3, "Escadas e reservatórios": 4, "Cargas": 5, "Detalhes": 6,
+                      "Outro": 7}
 TIPO_FUNDACAO = "Fundação"
 
 
 ROTULOS_TIPO = {"Formas": "Planta de fôrmas", "Armação de pilares": "Armadura de pilares",
                 "Armação de vigas": "Armadura de vigas", "Armação de lajes": "Armadura de lajes",
                 "Armação de lajes protendidas": "Armadura de lajes protendidas",
+                "Armação de vigas protendidas": "Armadura de vigas protendidas",
                 "Armação de fundações": "Armadura de fundações", "Escadas e reservatórios": "Escadas e reservatórios",
                 "Perspectivas": "Perspectivas", "Cortes": "Cortes do edifício"}
 

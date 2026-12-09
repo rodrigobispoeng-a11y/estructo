@@ -51,6 +51,20 @@ def e_armadura(conteudo: str) -> bool:
     return c.startswith("Armação") or c == "Escadas e reservatórios"
 
 
+def com_observacoes(conteudo: str, criterios=None) -> bool:
+    """O quadro de OBSERVAÇÕES do carimbo do escritório sai na prancha: as de armação, menos pilares e vigas quando os
+    critérios `observacoes_pilares` / `observacoes_vigas` estão desligados (EO.5b, como a entrega da OBRA-3)."""
+    if not e_armadura(conteudo):
+        return False
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    if conteudo == "Armação de pilares":
+        return bool(getattr(c, "observacoes_pilares", False))
+    if conteudo in ("Armação de vigas", "Armação de vigas protendidas"):
+        return bool(getattr(c, "observacoes_vigas", False))
+    return True
+
+
 def papel_da_folha(folha, criterios=None) -> Papel:
     area = tuple(getattr(folha, "area_corte", ()) or ())
     if len(area) == 2:                 # 27/11/2026: a área do corte ajustada nesta folha (até A4)
@@ -59,7 +73,12 @@ def papel_da_folha(folha, criterios=None) -> Papel:
         from estructo.modelo.pranchas import CriteriosPranchas
         criterios = replace(criterios or CriteriosPranchas(), largura_corte=float(area[0]),
                             altura_corte=float(area[1]))
-    return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+    p = papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+    if getattr(folha, "planta_no_pe", False) and p.reservas and "detalhes_tipicos" in p.reservas:
+        # EO.2 (07/12/2026): a planta de fôrmas desce até o pé da folha; os detalhes típicos vão ao lado dela
+        from dataclasses import replace
+        p = replace(p, reservas={k: r for k, r in p.reservas.items() if k != "detalhes_tipicos"})
+    return p
 
 
 def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
@@ -75,9 +94,17 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
+    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo), com_observacoes(conteudo, c))
     if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
+    elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
+        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos
+    elif conteudo == CONTEUDO_VIGAS_PROTENDIDAS and getattr(c, "notas_vigas_protendidas", None):
+        # OBRA-3 R02, folha 016 (09/12/2026): a coluna do carimbo inteira é das notas das protendidas, como a entrega
+        reservas = dict(reservas, notas=(carimbo[0], carimbo[3], moldura[2], moldura[3]))
+        pe = float(getattr(c, "altura_pe_vigas_protendidas", 0.0) or 0.0)
+        if pe > 0:           # o pé da folha (atenções, notas de protensão, ancoragens) é dos típicos
+            reservas["detalhes_tipicos"] = (moldura[0], moldura[1], carimbo[0], min(moldura[1] + pe, moldura[3]))
     return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 
@@ -95,11 +122,12 @@ def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
     return c.largura_selo, c.altura_selo
 
 
+CONTEUDO_VIGAS_PROTENDIDAS = "Armação de vigas protendidas"      # emissao.CONTEUDO_VIGAS_PROTENDIDAS (sem importar)
 NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tipicos": "detalhes típicos"}
 RESERVAS_LIVRES_PARA_O_CORTE_NOMES = (NOMES_RESERVAS["corte"], NOMES_RESERVAS["detalhes_tipicos"])   # 07/12/2026
 
 
-def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False) -> dict:
+def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False, observacoes: bool = True) -> dict:
     """Áreas reservadas (mm), cortadas pela moldura: notas acima do carimbo, alinhadas à direita da moldura; corte
     à esquerda do carimbo, no pé; detalhes típicos no pé, da margem esquerda até o corte (ou o carimbo). Na prancha
     de armadura valem `reservar_corte_armaduras`, `altura_detalhes_tipicos_armaduras` e `altura_notas_armaduras`."""
@@ -112,6 +140,8 @@ def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False)
             from estructo.desenho.carimbo import ALTURA_OBSERVACOES, LARGURA_ESCRITORIO
             k = (carimbo[2] - carimbo[0]) / LARGURA_ESCRITORIO
             topo, x0 = min(carimbo[3] + ALTURA_OBSERVACOES * k, moldura[3]), carimbo[0]
+            if not observacoes:      # EO.5b: sem o quadro (pilares, vigas), a reserva fica só no topo do carimbo
+                topo = carimbo[3]
         elif armadura and getattr(c, "altura_notas_armaduras", 0.0) > 0:    # 15/11/2026: só o trecho das notas
             topo = min(carimbo[3] + c.altura_notas_armaduras, moldura[3])
         saida["notas"] = (x0, carimbo[3], moldura[2], topo)
@@ -291,11 +321,13 @@ def vistas_da_folha(edificio, folha_id: str) -> list[VistaFolha]:
 
 
 def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
-                evitar=()) -> tuple[float, float] | None:
+                evitar=(), voltar_ao_topo: bool = True) -> tuple[float, float] | None:
     """Canto inferior esquerdo (mm) do primeiro lugar livre para um retângulo de largura × altura, varrendo a área
     útil de cima para baixo e da esquerda para a direita, com o espaçamento dos critérios entre as vistas (a
     montagem automática pelos critérios é a P.7e). `evitar`: retângulos a mais tratados como ocupados (a P.7e passa
-    a relação do aço já crescida com a vista nova). None se não couber."""
+    a relação do aço já crescida com a vista nova). `voltar_ao_topo` (só nas linhas): sem lugar depois do último
+    detalhe, procura do alto da folha; a montagem passa False (ordem estrita, nada volta a preencher um vão de
+    cima). None se não couber."""
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
@@ -321,7 +353,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
         caixas = [caixa_no_papel(v, docs[v.documento_id]) for v in vistas_da_folha(edificio, folha.id)
                   if v.documento_id in docs]
         return _em_linhas([r for r in caixas if r is not None], largura, altura, p, ocupados,
-                          (x0, y0, x1, y1), c.espacamento_vertical, passo)
+                          (x0, y0, x1, y1), c.espacamento_vertical, passo, voltar_ao_topo)
     y = y1 - altura
     while y >= y0 - 1e-9:
         x = x0
@@ -334,7 +366,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     return None
 
 
-def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo):
+def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo, voltar_ao_topo=True):
     """Pedido de 15/11/2026 01h34 Cuiabá: os detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda
     para a direita e de cima para baixo. A linha atual é a do último detalhe na ordem de leitura (o mesmo topo); o novo entra à
     direita dele, no primeiro lugar livre da linha. Sem lugar, abre a linha de baixo: topo = a base mais baixa da linha
@@ -364,7 +396,11 @@ def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo):
         return descendo(y1, x0)
     ultima = min(caixas, key=lambda r: (round(r[3], 6), -r[2]))   # o último na ordem de leitura
     # depois do último não coube (por exemplo, uma vista posta à mão no pé da folha): procura do alto da folha
-    return descendo(ultima[3], ultima[2]) or descendo(y1, x0)
+    # OBRA-3 R02, folha 011 (Eng. Rodrigo, 08/12/2026: ordem crescente, da esquerda para a direita e de cima para
+    # baixo): na montagem o detalhe que vem depois não volta ao alto da folha preencher o vão (V28 entrava depois da
+    # V16); sem lugar depois do último, vai para a folha de continuação
+    pos = descendo(ultima[3], ultima[2])
+    return pos if pos is not None or not voltar_ao_topo else descendo(y1, x0)
 
 
 # --- comandos (diferença e desfazer) ---------------------------------------------------------------------------------
@@ -742,13 +778,22 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     # 27/11/2026: o corte é do lugar dele; 07/12/2026 (pedido do Eng. Rodrigo): e pode ficar em qualquer lugar,
     # mesmo saindo da reserva dele (com a escala maior, não cabe nela) ou passando pela dos detalhes típicos
     corte = getattr(doc, "tipo", "") == "corte_esquematico"
+    # EO.3 (07/12/2026, 002 da entrega): com o corte esquemático já na folha, o detalhe típico pode usar a sobra da
+    # reserva do corte (o cruzamento com o próprio corte segue barrado, pela caixa dele, abaixo)
+    corte_posto = tipico and any(getattr(docs.get(o.documento_id), "tipo", "") == "corte_esquematico"
+                                 for o in vistas_da_folha(edificio, folha.id) if o.id != v.id)
     for k, area in (p.reservas or {}).items():
         if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
-                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE):
+                and not (corte and k in RESERVAS_LIVRES_PARA_O_CORTE) and not (corte_posto and k == "corte"):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and any(_cruza(x, relacao) for x in partes):
-        saida.append("sobre a relação do aço")
+        from estructo.desenho import relacao_prancha as rp
+        # 09/12/2026: na folha das protendidas a relação pode morar no vão de dentro do detalhe (pelos objetos dele)
+        if not rp._com_coluna_de_notas(folha, criterios) or any(
+                _cruza(x, q) for x in rp.caixas_dos_objetos(v, doc)
+                for q in rp.caixas(rp.desenho(edificio, folha, criterios))):
+            saida.append("sobre a relação do aço")
     for outra in vistas_da_folha(edificio, folha.id):
         if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:
             continue

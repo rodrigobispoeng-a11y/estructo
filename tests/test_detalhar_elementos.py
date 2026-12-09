@@ -22,15 +22,19 @@ def _doc(e, nome):
 
 def test_primeira_vez_cria_todos_e_segunda_nao_muda_nada(modelo):
     p, e = modelo
+    # a vertical em 1:35 (o padrão até a D-1352): a prumada do P2 se divide em trechos, que este teste cobre
+    from estructo.modelo import Criterio
+    p.criterios.append(Criterio("pilares_escala_elevacao", "1:35", "edifício", e.id))
     r = dtl.detalhar(p, e)
     assert len(r.novos) == len(r.diferenca.criados) > 0 and not r.refeitos and not r.desatualizados
     cm.aplicar(e, r.diferenca)
     nomes = {d.nome for d in e.documentos}
     assert {"P2 Lances 1 - 6", "B2", "E1", "VA1"} <= nomes     # um de cada aplicação (o pilar em trechos, DET-PILARES)
     assert all(d.verificacao == vf.GERADA and not d.desatualizado for d in e.documentos)
-    # «vigas» pede-se à parte; o desenho do DXF do TQS (T.8, «reserva_tqs») só existe em elemento importado sem DWG
+    # «vigas» pede-se à parte; o desenho do DXF do TQS (T.8, «reserva_tqs») só existe em elemento importado sem DWG; o
+    # edifício-modelo não tem estaca broca (BR.1)
     assert {dtl.chave(d)[:2] for d in e.documentos} == {k for t in dtl.PADRAO for k in dtl.DETALHES_DO_TIPO[t]
-                                                        if not k[1].startswith("reserva_tqs")}
+                                                        if not k[1].startswith("reserva_tqs") and k[1] != "broca"}
     r2 = dtl.detalhar(p, e)
     assert r2.diferenca.vazia and len(r2.iguais) == len(r.novos)
     cm.reverter(e, r.diferenca)                                # um desfazer tira tudo

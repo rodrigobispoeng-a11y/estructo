@@ -28,10 +28,12 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            # áreas reservadas da folha (pedido de 14/11/2026)
            "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
            "texto_minimo_corte",  # pedido de 27/11/2026 12h50: menor texto impresso do corte
+           "nota_corte", "regularizacao_contrapiso", "regularizacao_lajes",  # EO.1 OBRA-3 R02 (08/12): nota do corte
            "ampliacao_chamada",   # pedido de 04/12/2026: escala da chamada de detalhe (1:50 → 1:25)
            "linha_regiao_chamada",   # pedido de 04/12/2026 19h38: retângulo da região tracejado, configurável
-           "escala_corte",  # pedido de 04/12/2026 18h22: corte na folha em 1:250 (~60 %), texto fixo
-           "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
+           "escala_corte",  # 04/12/2026 18h22: corte na folha em 1:250 (~60 %); 08/12/2026: 1:200 (cartão)
+           "nomes_no_andar_corte",  # 08/12/2026 (EO.1 002): nome do pavimento dentro do andar, como a entrega
+           "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras", "titulos_corte_sapatas",
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
            "cor_ferro", "cor_hachura_pilar",
            # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras
@@ -45,24 +47,34 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "camada_hachura_pilar", "camada_titulos", "cor_titulos",
            # P.7m5: carimbo do escritório (referências 004 e 006)
            "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
-           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
+           "observacoes_armacao", "observacoes_pilares", "observacoes_vigas", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
            # P.7p: emissão (nuvem de revisão e pasta por emissão)
            "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
            "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
+           "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf",  # 09/12/2026 (OBRA-3 R02, folha 012)
+           "cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf", "transparencia_protendida_planta_pdf",
            # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
-           "tarja_nao_liberado", "camada_nao_liberado"}
+           "tarja_nao_liberado", "camada_nao_liberado",
+           # EO.3 (07/12/2026): planta de fôrmas no nível da entrega do escritório
+           "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas"}
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 # G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
 PERSPECTIVAS = {"estilo_perspectiva"}
 # 07/12/2026: agente e obra da nomenclatura do escritório no código da folha (grupo do carimbo)
-CODIGO = {"agente_codigo", "obra_codigo"}
+CODIGO = {"agente_codigo", "obra_codigo", "formato_data"}   # formato_data: EO.5 (D-1350)
+# EO.2 (revisão de 07/12/2026 22h54 UTC): camada, cor e espessura da seção cortada e da vista do corte do edifício
+CORTES = {"camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista", "cor_corte_vista",
+          "espessura_corte_vista"}
+# EO.3: os detalhes típicos escolhidos em cada pavimento (lembrados pela geração, sem campo na janela)
+LEMBRADOS = {"tipicos_por_pavimento", "tipicos_vigas_protendidas", "notas_vigas_protendidas",
+             "altura_pe_vigas_protendidas"}   # + 09/12/2026: pé da folha das protendidas
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | CODIGO | NOMENCLATURA | PERSPECTIVAS
-    assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS | CODIGO      # cada um tem campo na janela
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | CODIGO | CORTES | NOMENCLATURA | PERSPECTIVAS | LEMBRADOS
+    assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS | CODIGO | CORTES      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 
 

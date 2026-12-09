@@ -55,8 +55,7 @@ def test_exportar_o_corte_numa_escala_mantem_o_texto_impresso(qtbot):
 
 def test_corte_comeca_na_escala_inicial_menor_que_antes():
     ed, pav, hist = _edificio()
-    c = CriteriosPranchas()
-    assert c.escala_corte == 250
+    c = CriteriosPranchas(escala_corte=250)
     r, pedidos, _ = _gerar(ed, pav, hist, c, (10000, 20000))
     docs, vistas = _vistas(ed, r.novas[0])
     vc = vistas["corte_esquematico"]
@@ -66,14 +65,30 @@ def test_corte_comeca_na_escala_inicial_menor_que_antes():
     assert plf.menor_texto_mm(plf.dxf_do_documento(docs[vc.documento_id])) / vc.escala == pytest.approx(2.0)
 
 
+def test_escala_inicial_padrao_e_a_da_entrega():
+    """Decisão do Eng. Rodrigo (08/12/2026 20h21 UTC, cartão): o corte esquemático em 1:200, do tamanho do corte da
+    entrega da OBRA-3 (002 e 009: 10 m de altura em ~55 mm, ~1:185). Os testes acima seguem em 1:250 explícito,
+    porque conferem o mecanismo da escala inicial, não o padrão. Oráculo: 10 × 20 m em 1:200 → 50 × 100 mm, cabe
+    em 80 × 140 → 1:200."""
+    ed, pav, hist = _edificio()
+    c = CriteriosPranchas()
+    assert c.escala_corte == 200
+    r, pedidos, _ = _gerar(ed, pav, hist, c, (10000, 20000))
+    docs, vistas = _vistas(ed, r.novas[0])
+    vc = vistas["corte_esquematico"]
+    assert vc.escala == 200 and pedidos == [200]
+    cc = fl.caixa_no_papel(vc, docs[vc.documento_id])
+    assert (cc[2] - cc[0], cc[3] - cc[1]) == pytest.approx((50.0, 100.0))
+
+
 def test_corte_que_nao_cabe_aumenta_a_area_e_depois_a_escala():
     ed, pav, hist = _edificio()
-    r, pedidos, _ = _gerar(ed, pav, hist, CriteriosPranchas(), (30000, 40000))
+    r, pedidos, _ = _gerar(ed, pav, hist, CriteriosPranchas(escala_corte=250), (30000, 40000))
     folha = r.novas[0]
     _, vistas = _vistas(ed, folha)
     assert vistas["corte_esquematico"].escala == 250 and folha.area_corte == pytest.approx((130.0, 170.0))
     ed, pav, hist = _edificio()
-    r, pedidos, _ = _gerar(ed, pav, hist, CriteriosPranchas(), (60000, 80000))
+    r, pedidos, _ = _gerar(ed, pav, hist, CriteriosPranchas(escala_corte=250), (60000, 80000))
     folha = r.novas[0]
     _, vistas = _vistas(ed, folha)
     assert vistas["corte_esquematico"].escala == 300 and folha.area_corte == pytest.approx((210.0, 276.7), abs=0.1)
@@ -83,7 +98,7 @@ def test_corte_que_nao_cabe_aumenta_a_area_e_depois_a_escala():
 def test_escala_livre_pelo_botao_direito_refaz_o_corte(qtbot):
     from estructo_ui.folha.vista_folha import AbaFolha
     ed, pav, hist = _edificio()
-    c = CriteriosPranchas()
+    c = CriteriosPranchas(escala_corte=250)
     r, _, corte = _gerar(ed, pav, hist, c, (10000, 20000))
     folha = r.novas[0]
     aba = AbaFolha(hist.projeto, ed, folha.id, hist.executar)
@@ -114,7 +129,7 @@ def fl_ponto(caixa):
 def test_o_mesmo_desenho_nao_entra_duas_vezes_nas_folhas():
     from estructo.modelo.emissao import VistaFolha
     ed, pav, hist = _edificio()
-    r, _, _ = _gerar(ed, pav, hist, CriteriosPranchas(), (10000, 20000))
+    r, _, _ = _gerar(ed, pav, hist, CriteriosPranchas(escala_corte=250), (10000, 20000))
     v = fl.vistas_da_folha(ed, r.novas[0].id)[0]
     copia = VistaFolha(v.folha_id, v.documento_id, v.escala, (v.posicao[0] + 50, v.posicao[1]), tuple(v.origem),
                        (), v.nome)

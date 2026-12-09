@@ -39,7 +39,7 @@ def test_titulo_em_duas_linhas_vale_como_esta():
 
 def test_titulo_sugerido_no_modelo_do_escritorio():
     assert em.titulo_sugerido("Armação de vigas", "Térreo", [], escritorio=True) == "Det. armadura das vigas"
-    assert em.titulo_sugerido("Armação de pilares", "", [], escritorio=True) == "Det. armadura pilares"
+    assert em.titulo_sugerido("Armação de pilares", "", [], escritorio=True) == "Armadura dos pilares"
     assert em.titulo_sugerido("Formas", "Tipo", [], escritorio=True) == "Planta de fôrmas"
     # duas folhas do mesmo pavimento: a segunda numerada; de outro pavimento, o mesmo título (o pavimento vai no carimbo)
     f = em.Folha("Det. armadura das vigas", "Armação de vigas", "A1", "p1")
@@ -75,3 +75,88 @@ def test_armacao_sem_escala_no_assunto():
     assert "ESCALA 1:25" not in textos
     d["armadura"] = False
     assert "ESCALA 1:25" in [x.texto for x in cb.desenhar(p, d, CriteriosPranchas()) if x.tipo == "texto"]
+
+
+def test_continuacao_com_o_mesmo_assunto_no_carimbo():
+    """EO.5 (decisão do Eng. Rodrigo, 07/12/2026): as folhas de continuação levam o assunto da primeira, sem o número
+    («ARMADURA DOS PILARES» nas três folhas da entrega real da OBRA-3); a lista de emissão mantém o número."""
+    from types import SimpleNamespace
+    from estructo.desenho.carimbo import titulo_sem_continuacao
+    f1 = em.Folha("Armadura dos pilares", "Armação de pilares", "A1", "")
+    f2 = em.Folha("Armadura dos pilares 2", "Armação de pilares", "A1", "")
+    f3 = em.Folha("Armadura dos pilares 3", "Armação de pilares", "A1", "")
+    ed = SimpleNamespace(folhas=[f1, f2, f3])
+    assert [titulo_sem_continuacao(ed, f) for f in (f1, f2, f3)] == ["Armadura dos pilares"] * 3
+    sozinha = em.Folha("Corte 2", "Cortes", "A1", "")
+    assert titulo_sem_continuacao(SimpleNamespace(folhas=[sozinha]), sozinha) == "Corte 2"
+
+
+def test_assunto_da_locacao_diz_o_que_loca():
+    """EO.1/OBRA-3 R02 (08/12/2026), entrega 002 (002-SCO-PE-FOR-LOC-R01): ASSUNTO «LOCAÇÃO DE SAPATAS E PILARES» em
+    cima e «PLANTA DE LOCAÇÃO» embaixo (o título da planta sem «PLANTA DE»), não o nome do pavimento Fundação."""
+    from estructo.modelo.elementos import Sapata
+    e = Edificio("Ed", pavimentos=[Pavimento("00-TOPO-FUND", 0.0, 3.0)])
+    pav = e.pavimentos[0]
+    pav.tipo = em.TIPO_FUNDACAO
+    f = em.Folha("Planta de locação", "Formas", "A1", pav.id)
+    e.folhas.append(f)
+    projeto = Projeto(obra=Obra("Obra"), edificios=[e])
+    c = CriteriosPranchas()
+    pav.sapatas = [Sapata.__new__(Sapata)]
+    linhas = cb.dados_do_carimbo(projeto, e, f, c)["titulo"]
+    assert linhas[:2] == ["LOCAÇÃO DE SAPATAS E PILARES", "Planta de locação"]
+    pav.sapatas = []
+    assert cb.dados_do_carimbo(projeto, e, f, c)["titulo"][0] == "LOCAÇÃO DOS PILARES"
+    # pavimento comum: a planta de fôrmas diz «PAVIMENTO» e o nome curto (test_assunto_das_formas_como_a_entrega)
+    assert _assunto("Planta de fôrmas", "Formas", "02-Terreo")[0] == "PAVIMENTO TERREO"
+
+
+def test_assunto_das_formas_como_a_entrega():
+    """OBRA-3 R02, folha 010 (09/12/2026): as plantas de fôrmas da entrega real (009, 021, 029) dizem no assunto
+    «PAVIMENTO TÉRREO / PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO» (no lugar da escala); a de armação de vigas do
+    mesmo pavimento (010 da entrega) segue «01-TERREO / ARMADURA DE VIGAS»."""
+    e = Edificio("Ed", pavimentos=[Pavimento("01-TERREO", 0.0, 3.0)])
+    e.pavimentos[0].tipo = "Térreo"
+    f = em.Folha("Planta de fôrmas", "Formas", "A1", e.pavimentos[0].id)
+    e.folhas.append(f)
+    c = CriteriosPranchas()
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, c)
+    d["escala"] = "1:50"
+    textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
+              if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+    assert textos == ["PAVIMENTO TÉRREO", "PLANTA DE FÔRMAS", "QUANTITATIVOS/DET. TÍPICO"]
+    assert _assunto("Det. armadura das vigas", "Armação de vigas", "01-TERREO")[0] == "01-TERREO"
+
+
+def test_assunto_da_folha_com_pavimento_encartado(monkeypatch):
+    """OBRA-3 R02, 012 da entrega: a folha da Superior com a Cob. Hall encartada diz «PAV. SUPERIOR / COB. HALL /
+    PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO» (antes: «02-SUPERIOR / 03-HALL», sem a terceira linha)."""
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 13.95, 3.0), Pavimento("03-HALL", 16.2, 3.0)])
+    f = em.Folha("Planta de fôrmas", "Formas", "A1", e.pavimentos[0].id)
+    e.folhas.append(f)
+    monkeypatch.setattr(cb, "_encartados_na_folha", lambda ed, fo, pav: [e.pavimentos[1]])
+    c = CriteriosPranchas()
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, c)
+    d["escala"] = "1:50"
+    textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
+              if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+    assert textos == ["PAV. SUPERIOR / COB. HALL", "PLANTA DE FÔRMAS", "QUANTITATIVOS/DET. TÍPICO"]
+
+
+def test_assunto_da_folha_das_vigas_protendidas():
+    """OBRA-3 R02, 016 da entrega: «02-SUPERIOR / DET. ARMADURA VIGAS / VIGAS PROTENDIDAS»; o título da folha é o
+    próprio das protendidas, para não sair «(2)» depois da folha das vigas do pavimento."""
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 13.95, 3.0)])
+    c = CriteriosPranchas()
+    pav = e.pavimentos[0]
+    vigas = em.Folha(em.titulo_sugerido("Armação de vigas", pav.nome, e.folhas, True, pav.id, c), "Armação de vigas",
+                     "A1", pav.id)
+    e.folhas.append(vigas)
+    titulo = em.titulo_sugerido("Armação de vigas protendidas", pav.nome, e.folhas, True, pav.id, c)
+    assert "(2)" not in titulo
+    f = em.Folha(titulo, "Armação de vigas protendidas", "A1", pav.id)
+    e.folhas.append(f)
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, c)
+    textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
+              if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+    assert textos == ["02-SUPERIOR", "DET. ARMADURA DAS VIGAS", "VIGAS PROTENDIDAS"]

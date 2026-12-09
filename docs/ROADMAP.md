@@ -1553,6 +1553,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         «1:50» fora das linhas de nível; estribo circular com a chamada embaixo do croqui
       - [x] P.12d6d Chamada em pé da barra que passa do topo (último lance) fora da linha do nível: escorrega ao longo
         da barra até 1 mm de papel do nível, pela largura real da Romans (`_Pilar.chamadas_fora_dos_niveis`)
+      - [x] P.12d6e Teste de colisão de textos (texto × texto e × linha) em vigas, blocos e sapatas, com os casos do
+        edifício-modelo e das calculadoras (`desenho/colisao_textos.py`); colisões achadas corrigidas
   - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
     ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
     - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação
@@ -3118,6 +3120,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d3c ROOFTOP/RESERVA: lance girado 90° troca b e h (P20, D-1265); seção que muda com um canto fixo
       importa com inserção no canto (P12 × V609, D-1266). O «resíduo alto» do 06-TIPO vinha do P12 fora do lugar
       (resíduo máximo 2e-8 depois da correção): critério do solver mantido. Nenhuma grelha fora; ΣFZ 96,1 % do TQS.
+    - [x] VI.10d7 Desempenho dos pilares-parede: a faixa da 15.9.3 que recusou um arranjo é testada antes das seções
+      nos arranjos seguintes do lance (mesma armadura; motivo da faixa nos descartados, D-1267); teto de entradas da
+      memória dividida das seções (~250 MB por processo).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 
@@ -3360,3 +3365,18 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   recusados: vigas, pilares, sapatas, blocos, muros e lajes (na planta); crivo da recusa na D-1290 (07/12/2026)
 - [x] ID.1b selecionar e apagar a tarja (IGUALADO e IMPOSSÍVEL DIMENSIONAR) no editor de armaduras (07/12/2026).
 - [ ] ID.2 Viga alavanca, escadas, piscinas e cortinas recusadas com a mesma tarja; nome da laje recusada na planta
+
+## Fase BR — Estaca broca (pedido do Eng. Rodrigo, 09/12/2026; D-1400..D-1409)
+
+Broca = estaca escavada à mão, de pequeno diâmetro, 2 a 2,5 m, só para apoio de viga baldrame. Caso real: OBRA-3 R02,
+P904/P905 («PB4=PB5» na entrega). Detalhe = o da estaca pelo FundaCalc (D-254), como o «BROCA Ø30 - ESCAVADA» da
+biblioteca do escritório.
+
+- [x] BR.1 Domínio (`Pilar.estaca_broca`), comprimento do fundo do baldrame à base (D-1401), detalhe pelo FundaCalc na
+  prancha de fundações (detalhador «brocas»), fora da folha de pilares, importação do TQS reconhece a broca (D-1402) e
+  lê o «DFS» da base; critérios `brocas_tipo` e `brocas_diametro_maximo`.
+- [x] BR.2 Ferramenta «Estaca broca» na aba Fundações do modelador (clique sobre a viga baldrame; diâmetro e
+  profundidade na janela; comando de domínio `inserir_broca`, D-1403) e marca «Estaca broca» nas propriedades do pilar.
+- [ ] BR.3 Carga da broca pela reação do pórtico/grelha (verificação estrutural e geotécnica pelo FundaCalc com a
+  sondagem, quando houver) e a armadura acima da mínima quando a carga pedir.
+- [ ] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce.

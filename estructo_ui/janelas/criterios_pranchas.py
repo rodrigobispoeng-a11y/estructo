@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Projeto
 from estructo.modelo.emissao import FORMATOS_FOLHA
 from estructo.modelo.pranchas import (
-    APRESENTACOES_RESUMO, FAIXAS, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+    APRESENTACOES_RESUMO, FAIXAS, FORMATOS_DATA, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -41,15 +41,19 @@ ROTULOS = {
     "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
     "altura_texto_carimbo": "Altura do texto", "altura_titulo_carimbo": "Altura do título",
     "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
-    "agente_codigo": "Agente no código (AGE)", "obra_codigo": "Obra no código (vazio = iniciais)",
+    "agente_codigo": "Agente no código (AGE)", "obra_codigo": "Obra no código (vazio = sem sigla)",
+    "formato_data": "Data no carimbo",
     "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
     "altura_corte": "Altura do corte",
-    "texto_minimo_corte": "Texto impresso do corte", "escala_corte": "Escala inicial do corte (1:N)",
+    "texto_minimo_corte": "Texto impresso do corte", "escala_corte": "Escala inicial do corte (1:N)", "nomes_no_andar_corte": "Nome do pavimento dentro do andar (corte)",
+    "nota_corte": "Nota dos níveis (nível osso) ao lado do corte",
+    "regularizacao_contrapiso": "Regularização de contrapiso (cm)", "regularizacao_lajes": "Regularização de lajes (cm)",
     "ampliacao_chamada": "Ampliação da chamada de detalhe (1:50 → 1:25 com 2)",
     "linha_regiao_chamada": "Linha do retângulo da região no desenho de origem", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
     "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
+    "titulos_corte_sapatas": "Sapatas: títulos dos cortes (CORTE A-A, B-B)",
     "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
     "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar (DXF, ACI)",
     "cor_hachura_pilar_pdf": "Cor da hachura do pilar (PDF e tela)",
@@ -63,6 +67,8 @@ ROTULOS = {
     "modelo_carimbo": "Modelo do carimbo", "escritorio_nome": "Escritório (nome)",
     "escritorio_endereco": "Escritório (endereço)", "escritorio_contato": "Escritório (telefone e e-mail)",
     "desenhista": "Desenhista (sigla nas revisões)", "observacoes_armacao": "Observações da armação",
+    "observacoes_pilares": "Observações também na armação de pilares",
+    "observacoes_vigas": "Observações também na armação de vigas",
     "camada_faixa": "Camada da faixa «PROJETO ESTRUTURAL»", "cor_faixa": "Cor da faixa (DXF)",
     "cor_faixa_pdf": "Cor da faixa (PDF e tela)",
     "nuvem_revisao": "Nuvem de revisão nos detalhes alterados", "camada_nuvem": "Camada da nuvem de revisão",
@@ -78,12 +84,27 @@ ROTULOS = {
     "camada_enchimentos": "Camada dos blocos de enchimento",
     "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
+    "cor_enchimentos_planta_pdf": "Cor do EPS na planta de fôrmas (PDF)",
+    "cor_protendida_planta_pdf": "Cor do fundo da viga protendida na planta de fôrmas (PDF)",
+    "cor_listras_protendida_planta_pdf": "Cor das listras da viga protendida na planta de fôrmas (PDF)",
+    "transparencia_protendida_planta_pdf": "Transparência da hachura da viga protendida (%)",
+    "cor_arquitetura_planta_pdf": "Cor da arquitetura ao fundo na planta de fôrmas (PDF)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
+    # EO.3 (07/12/2026): a planta de fôrmas no nível da entrega do escritório
+    "titulo_planta_formas": "Título «PLANTA DE FÔRMAS DO PAVIMENTO…» no canto da planta",
+    "cotas_internas_formas": "Cotas internas automáticas na planta que ainda não foi cotada",
+    "tipicos_formas": "Detalhes típicos sugeridos ao lado da planta",
+    "ambientes_formas": "Nome e área dos ambientes da arquitetura ao fundo",
+    "camada_corte_secao": "Camada da seção cortada", "cor_corte_secao": "Cor da seção cortada (ACI)",
+    "espessura_corte_secao": "Espessura impressa da seção cortada (mm)",
+    "camada_corte_vista": "Camada do que está em vista", "cor_corte_vista": "Cor do que está em vista (ACI)",
+    "espessura_corte_vista": "Espessura impressa do que está em vista (mm)",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
-          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO}
+          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO,
+          "formato_data": FORMATOS_DATA}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
     ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
@@ -93,15 +114,17 @@ GRUPOS = (
                         "relacao_por_prancha")),
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
-    ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
-                 "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
+    ("Carimbo", ("modelo_carimbo", "formato_data", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+                 "observacoes_armacao", "observacoes_pilares", "observacoes_vigas", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
+    ("Planta de fôrmas", ("titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas")),
     ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
                  "camada_nao_liberado")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",
                                 "agente_codigo", "obra_codigo")),
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
-                                   "altura_corte", "texto_minimo_corte", "escala_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
-                                   "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
+                                   "altura_corte", "texto_minimo_corte", "escala_corte", "nomes_no_andar_corte", "nota_corte", "regularizacao_contrapiso",
+                                   "regularizacao_lajes", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
+                                   "tabela_aco_no_canto_armaduras", "titulos_corte_sapatas", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
     ("Chamada de detalhe", ("ampliacao_chamada", "linha_regiao_chamada")),
     ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
@@ -112,7 +135,12 @@ GRUPOS = (
                                                "camada_hachura_pilar", "camada_titulos", "cor_titulos")),
     ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
                                         "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
-    ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf")),
+    ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
+                                                  "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf")),
+    ("Vigas protendidas: hachura na planta de fôrmas", ("cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf",
+                                                         "transparencia_protendida_planta_pdf")),
+    ("Cortes do edifício", ("camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista",
+                            "cor_corte_vista", "espessura_corte_vista")),
 )
 
 
@@ -203,10 +231,10 @@ class JanelaCriteriosPranchas(QDialog):
             campo = QDoubleSpinBox()
             minimo, maximo = FAIXAS[chave]
             campo.setRange(minimo, maximo)
-            campo.setDecimals(1)
+            campo.setDecimals(3 if chave.startswith("espessura") else 1)   # penas: 0,381 e 0,212 mm (EO.2)
             campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
             campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
-            campo.setSingleStep(0.5 if "carimbo" in chave else 1.0)
+            campo.setSingleStep(0.5 if "carimbo" in chave else 0.01 if chave.startswith("espessura") else 1.0)
             campo.setValue(valor)
             campo.valueChanged.connect(lambda *_: self._atualizar())
         campo.setObjectName(f"campo_{chave}")
@@ -224,7 +252,7 @@ class JanelaCriteriosPranchas(QDialog):
             elif isinstance(campo, QLineEdit):
                 valores[chave] = campo.text()
             else:
-                valores[chave] = round(campo.value(), 1)
+                valores[chave] = round(campo.value(), campo.decimals())
         return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:

@@ -119,11 +119,19 @@ class _Desenho:
             self._faixas_partida(L, ya, yb)
         self._afastar_faixas(L)
         # «SOBE» no começo do eixo, fora dos textos das faixas (escritos à esquerda da linha delas)
-        x_sobe, w_sobe = 0.6 * t, 4.5 * t
+        # e fora das divisas dos degraus (P.12d6f, 07/12/2026: na escada curta o «SOBE» cruzava a do 1º degrau), com a
+        # largura da Romans
+        from estructo.desenho.fonte_romans import largura_do_texto
+        x_sobe = 0.6 * t
+        w_sobe = max(4.5 * t, largura_do_texto("SOBE", sd.TEXTO_MM) * f.mm)
         xs_f = sorted(v[0][0] for v in self.faixas.values())
-        for x in xs_f:
-            if x_sobe + w_sobe > x - 1.8 * t and x_sobe < x + 0.3 * t:
-                x_sobe = x + 0.6 * t
+        ocupado = [(x - 1.8 * t, x + 0.3 * t) for x in xs_f] + \
+            [(s - 0.3 * t, s + 0.3 * t) for s in es.inicios_dos_pisos(e)[1:-1]]
+        for _ in range(len(ocupado) + 1):
+            bate = [hi for lo, hi in ocupado if x_sobe + w_sobe > lo and x_sobe < hi]
+            if not bate:
+                break
+            x_sobe = max(bate) + 0.3 * t
         f.texto(N_INDICACAO, "SOBE", (x_sobe, 0.8 * t), alinhar="esquerda")
         # a linha de subida interrompida sob os textos das faixas (texto nunca sobre linha, 23/11)
         x0 = 0.0

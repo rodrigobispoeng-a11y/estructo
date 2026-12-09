@@ -30,6 +30,10 @@ from estructo.lajes import processamento as lp
 
 from test_fatia_laje_continuidade import caso_duas
 
+# D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
+pytestmark = pytest.mark.usefixtures("faixas_d444")
+
+
 
 def _f(coord, m, b=0.5):
     return fx.Faixa("x", coord, b, m)

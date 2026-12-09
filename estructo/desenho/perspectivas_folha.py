@@ -43,6 +43,13 @@ NOTA = ("NOTA",
         "PROJETISTA RESPONSÁVEL.")
 
 
+# EO.1/OBRA-3 R02 (08/12/2026): o título de cada figura como a entrega 001 do escritório, «PERSPECTIVA DA ESTRUTURA n»
+# no canto de cima à esquerda da célula da figura; letra e tamanho do título da planta de fôrmas (pedido do Eng.
+# Rodrigo, 08/12/2026 14h39 Cuiabá): a 1ª linha do título de fôrmas, 5,0 mm no nível de título
+TITULO_FIGURA = "PERSPECTIVA DA ESTRUTURA {n}"
+ALTURA_TITULO_FIGURA_MM = 5.0
+AFASTAMENTO_TITULO_FIGURA_MM = 4.0
+
 TIPO_TITULO = "perspectiva_titulo"
 
 
@@ -68,16 +75,19 @@ def estilo_do_documento(doc, criterios=None) -> pv.EstiloPerspectiva:
 
 # --- arranjo ------------------------------------------------------------------------------------------------------
 def arranjo(tamanhos: list[tuple[float, float]], largura_mm: float, altura_mm: float, reserva_topo_mm: float = 0.0,
-            espaco_mm: float = ESPACO_FIGURAS_MM, passo: int | None = PASSO_ESCALA) -> tuple[int, int]:
+            espaco_mm: float = ESPACO_FIGURAS_MM, passo: int | None = PASSO_ESCALA,
+            reserva_linha_mm: float = 0.0) -> tuple[int, int]:
     """(colunas, escala 1:N) da grade que deixa as figuras maiores: para cada número de colunas, a escala que faz a
     soma das larguras de cada linha (mais os espaços) caber na largura e a soma das alturas das linhas (mais os
-    espaços e o título) caber na altura; fica a de menor N (empate: menos colunas)."""
+    espaços, o título e `reserva_linha_mm` por linha, o título de cada figura) caber na altura; fica a de menor N
+    (empate: menos colunas)."""
     n = len(tamanhos)
     melhor = None
     for colunas in range(1, n + 1):
         linhas = [tamanhos[k:k + colunas] for k in range(0, n, colunas)]
         livre_l = largura_mm - (colunas - 1) * espaco_mm
-        livre_a = altura_mm - reserva_topo_mm - (len(linhas) - 1) * espaco_mm
+        livre_a = (altura_mm - reserva_topo_mm - (len(linhas) - 1) * espaco_mm
+                   - len(linhas) * reserva_linha_mm)
         if livre_l <= 0 or livre_a <= 0:
             continue
         soma_l = max(sum(w for w, _ in lin) for lin in linhas)
@@ -102,6 +112,11 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
     de cima à esquerda da área, y para baixo: um lugar a mais, fora da área, onde os detalhes ampliados podem ficar
     (o vazio da coluna do carimbo, 28/11/2026); a área continua sendo a das figuras gerais."""
     estilo = estilo or pv.EstiloPerspectiva()
+    if vistas == pv.VISTAS_PADRAO:                  # a ordem das quinas do estilo (a da entrega do escritório)
+        vistas = tuple(estilo.ordem_vistas or pv.VISTAS_PADRAO)
+    # 08/12/2026: com os títulos numerados (a entrega 001), cada figura tem o seu e a folha fica sem o título geral
+    numerar = bool(getattr(estilo, "titulos_numerados", False)) and titulo == TITULO
+    reserva_linha = (ALTURA_TITULO_FIGURA_MM + AFASTAMENTO_TITULO_FIGURA_MM) if numerar else 0.0
     prismas = pv.prismas_da_perspectiva(edificio, pavimentos)
     if not prismas:
         raise ValueError("o edifício não tem elementos para a perspectiva")
@@ -112,8 +127,8 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
     largura_titulo = largura_texto_mm(titulo, altura_titulo_mm)
     if largura_titulo > largura_mm:
         altura_titulo_mm = max(2.5, altura_titulo_mm * largura_mm / largura_titulo)
-    reserva = altura_titulo_mm * 2.5 + (ALTURA_SUBTITULO_MM * 1.6 if subtitulo else 0.0)
-    colunas, escala = arranjo(tamanhos, largura_mm, altura_mm, reserva, passo=passo)
+    reserva = 0.0 if numerar else altura_titulo_mm * 2.5 + (ALTURA_SUBTITULO_MM * 1.6 if subtitulo else 0.0)
+    colunas, escala = arranjo(tamanhos, largura_mm, altura_mm, reserva, passo=passo, reserva_linha_mm=reserva_linha)
     # G.10b1: as chamadas passam da caixa da imagem (textos fora do edifício); a figura cresce com elas e a escala
     # sobe até tudo caber (os textos têm tamanho fixo no papel, então crescem em m quando a escala sobe)
     chamadas = [[] for _ in vistas]
@@ -127,7 +142,8 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             chamadas = [pc.chamadas_da_figura(f, escala, estilo.altura_chamada) for f in preparadas]
             margens = [pc.extensao(c, w, h) for c, (w, h) in zip(chamadas, tamanhos)]
             totais = [(w + m[0] + m[2], h + m[1] + m[3]) for (w, h), m in zip(tamanhos, margens)]
-            colunas_t, escala_t = arranjo(totais, largura_mm, altura_mm, reserva, passo=passo)
+            colunas_t, escala_t = arranjo(totais, largura_mm, altura_mm, reserva, passo=passo,
+                                          reserva_linha_mm=reserva_linha)
             if escala_t <= escala:
                 colunas = colunas_t
                 break
@@ -144,13 +160,16 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
         dd.NivelDesenho(NIVEL_TITULO, "Título"), dd.NivelDesenho(NIVEL_CHAMADAS, NOME_NIVEL_CHAMADAS),
         dd.NivelDesenho(NIVEL_DETALHES, NOME_NIVEL_DETALHES)])
     linhas = [list(range(k, min(k + colunas, len(vistas)))) for k in range(0, len(vistas), colunas)]
-    altura_linhas = [max(figuras_[i][1] for i in lin) for lin in linhas]
+    titulo_linha = reserva_linha * m                # o título de cada figura, em cima da linha dela
+    altura_linhas = [max(figuras_[i][1] for i in lin) + titulo_linha for lin in linhas]
     y = sum(altura_linhas) + espaco * (len(linhas) - 1)
     figs, ids, postos = [], [], []
+    titulos, objs_titulo = [], []               # (coluna, x) e o texto de cada título numerado
     grupos: dict[str, int] = {}                  # objeto → figura geral dele (−1: o título); `separar` usa
     grupo_figs: list[int] = []
-    for lin, h in zip(linhas, altura_linhas):
-        y -= h
+    for lin, h_com in zip(linhas, altura_linhas):
+        y -= h_com
+        h = h_com - titulo_linha
         x = 0.0
         for j, i in enumerate(lin):
             w, hf = figuras_[i]
@@ -173,8 +192,21 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
                 oc = dd.ObjetoDesenho(NIVEL_CHAMADAS, anotacao=pc.anotacao(c, ix, iy, estilo.altura_chamada))
                 doc.objetos.append(oc)
                 grupos[oc.id] = i
+            if numerar:                             # «PERSPECTIVA DA ESTRUTURA n» no alto da célula, à esquerda
+                x_cel = celula * j if iguais else x
+                titulos.append((j, x_cel))
+                ot = _texto(TITULO_FIGURA.format(n=i + 1), x_cel,
+                            y + h + AFASTAMENTO_TITULO_FIGURA_MM * m, ALTURA_TITULO_FIGURA_MM, NIVEL_TITULO)
+                doc.objetos.append(ot)
+                grupos[ot.id] = i
+                objs_titulo.append(ot)
             x += w + espaco
         y -= espaco
+    # os títulos de uma coluna alinhados à esquerda (a entrega alinha 1 com 3 e 2 com 4), no x da figura mais à
+    # direita dela: mais à esquerda, o título da linha de baixo invadia a coluna da figura vizinha e a montagem da
+    # folha o empurrava de volta (os dois saíam desalinhados)
+    for (j, _x), ot in zip(titulos, objs_titulo):
+        ot.anotacao.pontos = [(max(x for jj, x in titulos if jj == j), ot.anotacao.pontos[0][1])]
     topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
     base_titulo = topo + (ALTURA_SUBTITULO_MM * 1.6 * m if subtitulo else 0.0)
     obj_titulo = _texto(titulo, 0.0, base_titulo + altura_titulo_mm * 1.5 * m, altura_titulo_mm, NIVEL_TITULO,
@@ -202,7 +234,8 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             figs.append(asdict(pv.Perspectiva(vista=vistas[d.figura], pavimentos=tuple(pavimentos), caixa=d.imagem,
                                               recorte=d.recorte)))
             grupo_figs.append(d.figura)
-    doc.objetos.append(obj_titulo)
+    if not numerar:
+        doc.objetos.append(obj_titulo)
     if subtitulo:
         doc.objetos.append(_texto(subtitulo.replace("{escala}", str(escala)), 0.0,
                                   topo + ALTURA_SUBTITULO_MM * 1.2 * m, ALTURA_SUBTITULO_MM, NIVEL_TEXTOS))
@@ -676,3 +709,158 @@ def tamanho_do_qr_mm() -> tuple[float, float]:
 def tamanho_da_nota_mm() -> tuple[float, float]:
     larg = max(largura_texto_mm(l, ALTURA_NOTA_MM * (1.2 if k == 0 else 1.0)) for k, l in enumerate(NOTA))
     return larg, ALTURA_NOTA_MM * 1.7 * (len(NOTA) - 1) + ALTURA_NOTA_MM * 1.2
+
+
+# --- bloco do Viewer 3D (EO.1/OBRA-3 R02, 08/12/2026) ----------------------------------------------------------------
+# Pedido do Eng. Rodrigo (08/12/2026 14h43 Cuiabá, com o «perspectivas.dxf» do escritório): «adicione essas notas e
+# deixe um espaço para inserir o QR code que leva ao Viewer3D que ficará hospedado no site» (o cliente lê o QR e vê o
+# modelo 3D no navegador, no viewer HTML já aprovado). O bloco fica no alto da coluna do carimbo, como no espaço de
+# papel «PERSPECTIVAS» do DXF: a imagem do celular (112,35 × 84,77 mm, objeto OLE do DXF), o QR à direita dela, as
+# INSTRUÇÕES 5 mm abaixo da imagem e a NOTA 46,6 mm abaixo das instruções (medidas do DXF, mm de papel). A imagem do
+# celular é material do escritório: fica na biblioteca particular (fora do repositório); sem ela, o bloco sai sem a
+# imagem. Sem o link do modelo, o lugar do QR fica marcado por um quadrado fino com «QR CODE» no meio.
+ARQUIVO_CELULAR = "celular-qr.png"
+VARIAVEL_CELULAR = "ESTRUCTO_CELULAR_QR"
+CELULAR_MM = (112.35, 84.77)
+TELA_DO_CELULAR = (138, 67, 290, 262, 450, 342)       # a tela branca (px: x0, y0, x1, y1) na imagem de 450 × 342 px
+LADO_QR_VIEWER_MM, FOLGA_QR_VIEWER_MM = 45.0, 4.0
+LADO_QR_NA_TELA_MM = 26.0
+ALTURA_TEXTO_VIEWER_MM = 3.0
+ENTRELINHA_VIEWER = 1.9                                 # vezes a altura do texto, da linha de base à seguinte
+INSTRUCOES_VIEWER_TOPO_MM, NOTA_VIEWER_TOPO_MM = 89.9, 136.5   # do alto da imagem ao alto dos textos
+LARGURA_TEXTOS_VIEWER_MM = 157.8
+INSTRUCOES_VIEWER = ("INSTRUÇÕES:", "", "1. Faça leitura do QR code acima;", "",
+                     "2. Espere o modelo 3D da estrutura ser carregado;")
+NOTA_VIEWER = ("Essa perspectiva 3D deve servir apenas a título de ilustração da estrutura. A estrutura deverá ser "
+               "executada conforme planta de fôrmas, detalhamentos de fundações, pilares, vigas e lajes bem como "
+               "cortes integrantes deste projeto. Qualquer incompatibilidade deverá ser comunicada ao projetista "
+               "responsável.")
+
+
+def imagem_do_celular() -> str | None:
+    """O PNG do celular da biblioteca particular do escritório, ou None."""
+    from estructo.desenho import template_escritorio as te
+    c = te.arquivo_particular(ARQUIVO_CELULAR, VARIAVEL_CELULAR)
+    return str(c) if c is not None else None
+
+
+def quebrar_linhas(texto: str, largura_mm: float, altura_mm: float) -> list[str]:
+    """O parágrafo em linhas que cabem em `largura_mm` (Romans do Estructo), quebrando nos espaços."""
+    linhas, atual = [], ""
+    for palavra in texto.split():
+        tentativa = f"{atual} {palavra}".strip()
+        if atual and largura_texto_mm(tentativa, altura_mm) > largura_mm:
+            linhas.append(atual)
+            atual = palavra
+        else:
+            atual = tentativa
+    if atual:
+        linhas.append(atual)
+    return linhas
+
+
+def _qr_em(doc, link: str, x0: float, y0: float, lado: float) -> None:
+    """O QR do `link` com o canto inferior esquerdo (sem a zona de silêncio) em (x0, y0) e `lado` (m do documento)."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    mat = modulos_do_qr(link)
+    n = len(mat)
+    passo = lado / (n - 8)
+    for i, linha in enumerate(mat):
+        y1 = y0 + (n - 4 - i) * passo
+        j = 0
+        while j < n:
+            if not linha[j]:
+                j += 1
+                continue
+            k = j
+            while k < n and linha[k]:
+                k += 1
+            xa, xb = x0 + (j - 4) * passo, x0 + (k - 4) * passo
+            doc.objetos.append(dd.ObjetoDesenho(NIVEL_QR, anotacao=DesenhoPlanta(
+                tipo="Hachura", pontos=[(xa, y1 - passo), (xb, y1 - passo), (xb, y1), (xa, y1)],
+                padrao_hachura="Sólida", cor="#000000", borda_hachura="Sem borda")))
+            j = k
+
+
+def documento_do_viewer(link: str = "", escala: int = 50, imagem: str | None = None,
+                        nome: str = "Viewer 3D: QR code e notas") -> dd.DocumentoDesenho:
+    """O bloco do Viewer 3D (m do documento, o alto à esquerda da imagem do celular em (0, 0), y para cima): a imagem
+    do celular (`imagem`, o PNG; None = a da biblioteca particular), o QR do `link` à direita dela e outro na tela do
+    celular, as INSTRUÇÕES e a NOTA. Sem link, o lugar do QR à direita fica marcado (quadrado e «QR CODE»)."""
+    import base64
+    import io
+    m = escala / 1000.0
+    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala, niveis=[
+        dd.NivelDesenho(NIVEL_TEXTOS, "Textos"), dd.NivelDesenho(NIVEL_MOLDURA, NOME_NIVEL_MOLDURA),
+        dd.NivelDesenho(NIVEL_TITULO, "Título"), dd.NivelDesenho(NIVEL_QR, "QR code")])
+    wc, hc = CELULAR_MM[0] * m, CELULAR_MM[1] * m
+    figs, ids = [], []
+    caminho = imagem if imagem is not None else imagem_do_celular()
+    if caminho:
+        from PIL import Image
+        with Image.open(caminho) as im:
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=92)
+        o = dd.ObjetoDesenho(NIVEL_MOLDURA, primitiva=pd.retangulo((0.0, -hc, wc, 0.0)))
+        doc.objetos.append(o)
+        ids.append(o.id)
+        figs.append(asdict(pv.Perspectiva(caixa=(0.0, -hc, wc, 0.0),
+                                          imagem=base64.b64encode(buf.getvalue()).decode("ascii"))))
+    lado = LADO_QR_VIEWER_MM * m
+    xq = wc + FOLGA_QR_VIEWER_MM * m
+    yq = -hc / 2 - lado / 2
+    if link:
+        _qr_em(doc, link, xq, yq, lado)
+        if caminho:                                  # o mesmo QR na tela do celular, como na ilustração
+            x0, y0, x1, y1, wpx, hpx = TELA_DO_CELULAR
+            cx, cy = (x0 + x1) / 2 / wpx * wc, -(y0 + y1) / 2 / hpx * hc
+            ls = LADO_QR_NA_TELA_MM * m
+            _qr_em(doc, link, cx - ls / 2, cy - ls / 2, ls)
+    else:
+        doc.objetos.append(dd.ObjetoDesenho(NIVEL_QR, primitiva=pd.retangulo((xq, yq, xq + lado, yq + lado))))
+        t = _texto("QR CODE", 0.0, 0.0, ALTURA_TEXTO_VIEWER_MM, NIVEL_TEXTOS)
+        largura = largura_texto_mm("QR CODE", ALTURA_TEXTO_VIEWER_MM) * m
+        t.anotacao.pontos = [(xq + lado / 2 - largura / 2, yq + lado / 2 - ALTURA_TEXTO_VIEWER_MM / 2 * m)]
+        doc.objetos.append(t)
+    h = ALTURA_TEXTO_VIEWER_MM
+    passo = h * ENTRELINHA_VIEWER * m
+    y = -INSTRUCOES_VIEWER_TOPO_MM * m - h * m
+    for k, linha in enumerate(INSTRUCOES_VIEWER):
+        if linha:
+            doc.objetos.append(_texto(linha, 0.0, y - k * passo, h, NIVEL_TITULO if k == 0 else NIVEL_TEXTOS))
+    y = -NOTA_VIEWER_TOPO_MM * m - h * m
+    doc.objetos.append(_texto("NOTA", 0.0, y, h, NIVEL_TITULO))
+    for k, linha in enumerate(quebrar_linhas(NOTA_VIEWER, LARGURA_TEXTOS_VIEWER_MM, h), 2):
+        doc.objetos.append(_texto(linha, 0.0, y - k * passo, h, NIVEL_TEXTOS))
+    doc.aplicacao = {"tipo": TIPO_APLICACAO, "objetos": ids, "coluna_das_notas": True, "qr": link,
+                     "dados": {"estilo": pv.EstiloPerspectiva().para_dict(), "figuras": figs, "pavimentos": []}}
+    return doc
+
+
+# --- G14V.10 (08/12/2026): o link do viewer publicado chega às folhas já geradas ------------------------------------
+def documentos_com_qr(edificio) -> list:
+    """Os documentos do edifício que levam o QR do modelo 3D: o bloco do Viewer 3D e o QR antigo (G.10b4)."""
+    return [d for d in edificio.documentos if isinstance(getattr(d, "aplicacao", None), dict) and "qr" in d.aplicacao
+            and (d.aplicacao.get("coluna_das_notas") or d.aplicacao.get("tipo") == "perspectiva_nota")]
+
+
+def ligar_qr_dos_documentos(edificio, link: str):
+    """A diferença (comando de domínio, uma ação no desfazer) que refaz com o `link` os documentos de QR já gerados
+    (o bloco do Viewer guarda o QR do momento em que a folha foi gerada; trocar o link nos critérios não o refazia).
+    O tamanho do bloco é o mesmo com ou sem link, então a vista na folha não sai do lugar. None se nada muda."""
+    from estructo.modelo import comandos as cm
+    entradas = []
+    for d in documentos_com_qr(edificio):
+        if d.aplicacao.get("qr", "") == link:
+            continue
+        if d.aplicacao.get("coluna_das_notas"):
+            novo = documento_do_viewer(link, escala=d.escala, nome=d.nome)
+        elif link:
+            novo = documento_do_qr(link, escala=d.escala, nome=d.nome)
+        else:
+            continue
+        entradas += cm.alterar(edificio, d.id, niveis=novo.niveis, objetos=novo.objetos,
+                               aplicacao=novo.aplicacao).alterados
+    if not entradas:
+        return None
+    return cm.Diferenca("Ligar o QR das perspectivas ao viewer", edificio.id, alterados=tuple(entradas))

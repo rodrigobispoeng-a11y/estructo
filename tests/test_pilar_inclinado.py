@@ -218,7 +218,9 @@ def test_armacao_em_verdadeira_grandeza():
     from estructo.aplicacoes import pilares_do_modelo as pm
     _, ed, p, *_ = _modelo()
     p.cobrimento, p.fck = 0.025, 25.0
-    lances, *_r, arm = pm.armar(ed, p)
+    # o modelo do teste não tem viga nem laje no Térreo: com a D-1360 os dois lances seriam um só; aqui o assunto é a
+    # verdadeira grandeza lance a lance, então a junção fica desligada (critério pilares_unir_lances_sem_travamento)
+    lances, *_r, arm = pm.armar(ed, p, arranque={"unir_lances": False})
     assert [(la.cota_base, la.cota_topo) for la in lances] == [pytest.approx((0.0, 3.02655), abs=1e-5),
                                                                pytest.approx((3.02655, 6.05310), abs=1e-5)]
     longs = {x.comprimento_cm for x in arm.posicoes if x.tipo == "longitudinal"}

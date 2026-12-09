@@ -18,7 +18,7 @@ PASTA_DO_TIPO = {
     "armadura_pilar": "pilares", "armadura_fundacao": "fundacoes", "armadura_muro": "contencoes",
     "armadura_escada": "escadas", "armadura_piscina": "contencoes", "forma_piscina": "contencoes",      # PS.5b: a piscina fica em Geotecnia
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
-    "perspectiva": "desenhos", "corte_esquematico": "desenhos",
+    "perspectiva": "desenhos", "corte_esquematico": "desenhos", "corte_edificio": "desenhos",
     "ampliado_formas": "desenhos", "ampliado_armaduras": "desenhos",      # chamada de detalhe (04/12/2026)
 }
 PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes")      # o resto é pasta do pavimento
@@ -103,11 +103,13 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         if so_livres and d.id in com_vista:
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
-        saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
+        # EO.4: a ordem pedida dentro da folha (lajes treliçadas, `trelicada_desenho.ORDEM_NA_FOLHA`) antes do nome
+        pedida = (d.aplicacao or {}).get("ordem_na_folha", 99) if isinstance(d.aplicacao, dict) else 99
+        saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, pedida, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
                               d.id in com_vista, d.verificacao, _desatualizado(edificio, d),
                              _fora(d))))
-    saida.sort(key=lambda x: x[:4])
+    saida.sort(key=lambda x: x[:5])
     return [x[-1] for x in saida]
 
 

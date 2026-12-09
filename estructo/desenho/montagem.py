@@ -62,24 +62,46 @@ def _relacao_livre(edificio, folha, c) -> bool:
     if rel is None:
         return True
     docs = {d.id: d for d in edificio.documentos}
+    from estructo.desenho import relacao_prancha as rp
+    if rp._com_coluna_de_notas(folha, c):
+        # 09/12/2026 (VP201 da OBRA-3): na folha das protendidas a relação pode ficar no vão de dentro de um detalhe
+        caixas = [b for v in fl.vistas_da_folha(edificio, folha.id) if v.documento_id in docs
+                  for b in rp.caixas_dos_objetos(v, docs[v.documento_id])]
+        pedacos = rp.caixas(rp.desenho(edificio, folha, c))
+        papel = fl.papel_da_folha(folha, c)
+        return all(fl.cabe_relacao(q, papel) for q in pedacos) and \
+            not any(fl._cruza(r, q) for r in caixas for q in pedacos)
     caixas = [fl.caixa_no_papel(v, docs[v.documento_id]) for v in fl.vistas_da_folha(edificio, folha.id)
               if v.documento_id in docs]
     return fl.cabe_relacao(rel, fl.papel_da_folha(folha, c)) and not any(r is not None and fl._cruza(r, rel) for r in caixas)
 
 
-def _tentar(edificio, folha, doc, c):
+def _tem_aco(doc) -> bool:
+    """O documento põe linhas na relação do aço da folha: ferros que formam barra ou, na reserva do DXF do TQS (T.8),
+    a tabela de ferros declarada. EO.5b (07/12/2026, OBRA-3 folha 008): a reserva não tem ferro inteligente, então a
+    montagem não reservava a coluna nem conferia a relação, e a tabela, que virou dupla, cobriu o P25."""
+    from estructo.desenho import relacao_ferros as rf
+    from estructo.tqs import reserva_dxf as rd
+    return bool(rf._ferros(doc)) or bool(rd.posicoes_declaradas(doc))
+
+
+def _tentar(edificio, folha, doc, c, voltar_ao_topo=True):
     """(diferença, escala) da vista do documento na folha, ou None se não cabe em nenhuma escala permitida.
 
     A relação do aço da folha cresce para baixo com cada documento com ferro (P.7d): o documento com ferro fica fora
     da coluna da relação, e com ele na folha a relação ainda tem de caber na área útil sem cruzar nenhuma vista."""
-    from estructo.desenho import relacao_ferros as rf
     from estructo.desenho import relacao_prancha as rp
     from estructo.modelo import comandos as cm
-    com_ferro = bool(rf._ferros(doc))
+    com_ferro = _tem_aco(doc)
     evitar = [rp.coluna(folha, c)] if com_ferro else []
+    # OBRA-3 R02, entrega 026 (09/12/2026): na folha das protendidas com a coluna de notas, o detalhe que não cabe ao
+    # lado da coluna da relação passa por cima dela, e a relação começa logo abaixo dele (`relacao_prancha.desenho`)
+    por_cima = com_ferro and rp._com_coluna_de_notas(folha, c)
     for escala in _escalas(doc, c):
         largura, altura = _tamanho(doc, escala)
-        pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar)
+        pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar, voltar_ao_topo)
+        if pos is None and por_cima:
+            pos = fl.lugar_livre(edificio, folha, largura, altura, c, [], voltar_ao_topo)
         if pos is None:
             continue
         try:
@@ -120,12 +142,21 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
         docs.sort(key=lambda d: (posicao.get(d.id, len(posicao)), chave_natural(d.nome)))
     else:
         docs.sort(key=lambda d: chave_natural(d.nome))
-    feitas, resultado, atual = [], ResultadoMontagem(None), 0
+    feitas, resultado, atual, montadas = [], ResultadoMontagem(None), 0, set()
     try:
         for doc in docs:
+            if not otimizar and resultado.nao_couberam:
+                # OBRA-3 R02, folha 006 (Eng. Rodrigo, 08/12/2026 21h31 Cuiabá): em ordem crescente, da esquerda para a
+                # direita e de cima para baixo; o que vem depois de um que não coube não volta para trás preencher o
+                # vão (P303 entrava antes do P11): segue com ele para a folha de continuação
+                resultado.nao_couberam.append(doc.id)
+                continue
             inicio = 0 if otimizar else atual
             for k in range(inicio, len(folhas)):
-                tentativa = _tentar(edificio, folhas[k], doc, c)
+                # OBRA-3 R02, folha 011: depois do primeiro detalhe que a montagem pôs na folha, o seguinte não volta
+                # ao alto dela preencher um vão (a V28 entrava depois da V16); antes dele, uma vista posta à mão no pé
+                # da folha não impede começar do alto
+                tentativa = _tentar(edificio, folhas[k], doc, c, otimizar or k not in montadas)
                 if tentativa is not None:
                     dif, escala = tentativa
                     cm.aplicar(edificio, dif)                  # a próxima vista vê esta
@@ -133,6 +164,7 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
                     if escala != doc.escala:
                         resultado.reduzidos[doc.id] = (doc.escala, escala)
                     atual = k
+                    montadas.add(k)
                     break
             else:
                 resultado.nao_couberam.append(doc.id)
@@ -149,7 +181,6 @@ def redistribuir(edificio, folha_id: str, criterios=None) -> ResultadoMontagem:
     «Otimizar a área útil»), cada vista no primeiro lugar livre de `folha.lugar_livre`, longe da coluna da relação do
     aço. A escala e o recorte de cada vista ficam; só a posição muda. Uma diferença só (um Ctrl+Z desfaz tudo). A vista
     que não cabe mais fica onde estava e volta em `nao_couberam` (ids das vistas)."""
-    from estructo.desenho import relacao_ferros as rf
     from estructo.desenho import relacao_prancha as rp
     from estructo.modelo import comandos as cm
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
@@ -179,7 +210,7 @@ def redistribuir(edificio, folha_id: str, criterios=None) -> ResultadoMontagem:
             if r is None:
                 continue
             largura, altura = r[2] - r[0], r[3] - r[1]
-            evitar = [rp.coluna(folha, c)] if rf._ferros(docs[v.documento_id]) else []
+            evitar = [rp.coluna(folha, c)] if _tem_aco(docs[v.documento_id]) else []
             pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar)
             if pos is None:
                 resultado.nao_couberam.append(v.id)

@@ -324,8 +324,10 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)
             vp.dimensionamento = dimensionamento_da_passiva(vp.entrada, vp.esforco, vp.protensao, par)
-            vp.armacao = am.armar_viga(vp.dimensionamento,
-                                       am.ParametrosArmacao(tipo_estribo=getattr(v, "tipo_estribo", "Automático")))
+            # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): a passiva segue os critérios de detalhamento das vigas de
+            # concreto armado (bitola de flexão por seção, barras por face, folga para menos barras); antes saía com os
+            # padrões da armação (Ø16 em 4 camadas de 2 barras no apoio da VP201, onde Ø20 dá menos camadas)
+            vp.armacao = am.armar_viga(vp.dimensionamento, pv.parametros_armacao(projeto, edificio, v))
         except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue

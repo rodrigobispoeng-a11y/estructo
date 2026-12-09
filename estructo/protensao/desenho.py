@@ -154,6 +154,25 @@ def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[li
     return [dd.NivelDesenho(n, t) for n, t in sorted(niveis.items())], objetos
 
 
+NOTA_SEM_CABOS = "CABOS NÃO DETALHADOS:"
+ALTURA_NOTA_SEM_CABOS = 0.2           # cm de papel (2 mm, o texto das cotas)
+
+
+def _nota_sem_cabos(doc, x0: float, erro: str) -> None:
+    """Sem detalhe dos cabos, o motivo escrito na folha abaixo da passiva (decisão do Eng. Rodrigo, 09/12/2026, VP102
+    da OBRA-3: 4 placas numa face 26 × 30 que comporta 3 → «Manter sem cabo, com aviso» até o projeto ser revisto):
+    duas linhas, «CABOS NÃO DETALHADOS:» e a primeira frase do motivo."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    y_min, _ = _limites_y(doc.objetos)
+    k = 0.5                                       # m reais por cm de papel a 1:50
+    h = ALTURA_NOTA_SEM_CABOS * k
+    motivo = erro.split(". ")[0].rstrip(".") + "."
+    for i, linha in enumerate((NOTA_SEM_CABOS, motivo)):
+        doc.objetos.append(dd.ObjetoDesenho(nivel=vd.N_TEXTOS, anotacao=DesenhoPlanta(
+            tipo="Texto", pontos=[(x0, y_min - FOLGA_ABAIXO / 2 - i * 1.6 * h)], texto=linha,
+            altura_texto=ALTURA_NOTA_SEM_CABOS * 10.0, fonte="Romans")))
+
+
 def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarito: bool = False,
               ponta_protensao: float | None = None, massa_cordoalha: float | None = None,
               fretagem: dict | None = None):
@@ -171,6 +190,8 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
         dxf, det, a = cabos.documento_dxf(prot, vp.entrada, nome, viga_modelo)
     except ValueError as erro:
         info["erro"] = str(erro)
+        info["avisos"].append(f"Cabos não detalhados: {erro}")
+        _nota_sem_cabos(doc, vp.entrada.s_inicio, str(erro))
         doc.aplicacao[CHAVE_APLICACAO] = info
         return doc
     y_min, _ = _limites_y(doc.objetos)
@@ -198,6 +219,9 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
                      ponta=ptab.PONTA_PROTENSAO if ponta_protensao is None else float(ponta_protensao),
                      massa_linear=ptab.MASSA_LINEAR[12.7] if massa_cordoalha is None else float(massa_cordoalha),
                  ).como_dict()]})
+    linha_tqs = (getattr(viga_modelo, "protensao_tqs", None) or {}).get("linha")
+    if linha_tqs:              # D-1339: a linha da tabela de protensão do TQS (PRO####T), como ele a escreveu
+        info["tabela"] = [ptab.linha_do_tqs(linha_tqs, info["tabela"][0])]
     try:                       # W.8: cordoalhas e ancoragens em 3D («Ferros em 3D» do editor)
         info["modelo_3d"] = cabos.modelo_3d(det, a)
     except (ValueError, IndexError, KeyError) as erro:

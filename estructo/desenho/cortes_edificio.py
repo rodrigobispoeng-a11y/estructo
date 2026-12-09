@@ -1,0 +1,488 @@
+"""Cortes do edifício como folhas (EO.2, pedido do Eng. Rodrigo de 07/12/2026: categoria «Cortes» no Gerar
+detalhamento, com as folhas de cortes do edifício). Sem Qt; ezdxf (MIT).
+
+A entrega real da OBRA-3 tem duas folhas de cortes (031 «Cortes A-B» e 032 «Cortes C-D»): a seção vertical do
+edifício inteiro, com o que o plano corta (vigas, lajes, nervuras, fundações) e o que se vê além dele (pilares, vigas e
+lajes ao fundo), o nome dos elementos e os níveis à direita. Aqui:
+
+- os cortes são os do edifício (`Edificio.cortes`, tipo «edificio»: linha a → b na planta, a vista para a esquerda
+  de a → b até a `profundidade`); sem nenhum, `cortes_automaticos` propõe dois (A-A na direção x e B-B na direção y,
+  pelo meio do edifício, olhando para o lado de maior extensão), que a tela grava no modelo como os cortes lançados à
+  mão (a EO.3 desenha as marcas nas plantas a partir de `Edificio.cortes`);
+- a geometria vem dos sólidos do modelo (`geometria.solidos.solidos_do_edificio`, ADR-0006): o trecho de cada prisma
+  sobre a linha de corte é a seção cortada [u0, u1] × [z0, z1] (`corte_rebatido.intervalos_dentro`); a parte dentro
+  da faixa entre o plano e a profundidade é a vista (`corte_rebatido._trechos_u`), sem remoção de linhas ocultas
+  (como o corte do TQS em arame, hipótese D-1331);
+- o desenho é um DXF em mm do modelo (x = u, y = cota absoluta), guardado como os desenhos da tela
+  (`planta_folha.documento`, tipo `TIPO`), com o título «CORTE A-A» e a escala embaixo e os níveis à direita.
+
+Não muda o edifício: devolve documentos e cortes; quem chama grava pelos comandos (MCP, PLANEJAMENTO 10.1).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo import corte_rebatido as cr
+
+TIPO = "corte_edificio"
+CONTEUDO = "Cortes"
+ESCALAS = (50, 75, 100, 125, 150, 200)
+ALTURA_TITULO_MM = 4.0             # o título dos detalhes (regra de 27/11/2026)
+ALTURA_ESCALA_MM = 2.5
+ALTURA_NOME_MM = 1.8               # nomes dos elementos (como os da planta de fôrmas)
+ALTURA_NIVEL_MM = 2.0
+FOLGA_LINHA = 1.0                  # m: a linha de corte automática passa além do edifício
+NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do nível à direita do corte
+NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
+# camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
+# cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
+CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+
+
+def lineweight_dxf(espessura_mm: float) -> int:
+    """O lineweight padrão do DXF (centésimos de mm) mais perto da espessura impressa pedida: o DXF só aceita os
+    valores da tabela (0,35, 0,40, 0,20...), a 0,381 da pena do escritório vira 0,40."""
+    from ezdxf.lldxf.const import VALID_DXF_LINEWEIGHTS
+    alvo = float(espessura_mm) * 100.0
+    return min((v for v in VALID_DXF_LINEWEIGHTS if v > 0), key=lambda v: (abs(v - alvo), v))
+
+
+def camadas_do_corte(criterios=None) -> dict[str, tuple[str, int, int]]:
+    """{"secao" | "vista": (nome da camada, cor ACI, lineweight)} pelos critérios de pranchas."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios if criterios is not None else CriteriosPranchas()
+    padrao = CriteriosPranchas()
+
+    def campo(nome):
+        return getattr(c, nome, getattr(padrao, nome))
+    return {"secao": (campo("camada_corte_secao"), int(campo("cor_corte_secao")),
+                      lineweight_dxf(campo("espessura_corte_secao"))),
+            "vista": (campo("camada_corte_vista"), int(campo("cor_corte_vista")),
+                      lineweight_dxf(campo("espessura_corte_vista")))}
+ESTILO = "Romans"
+
+
+@dataclass
+class Retangulo:
+    elemento_id: str
+    tipo: str
+    u0: float
+    u1: float
+    z0: float
+    z1: float
+    d: float = 0.0          # m: distância do plano de corte à face mais próxima (0 = cortado ou encostado no plano)
+    topos: tuple = ()       # m: topo de cada lance juntado (`_juntar_lances`), onde vai o nome do pilar
+
+
+@dataclass
+class GeometriaCorte:
+    comprimento: float
+    cortados: list = field(default_factory=list)       # Retangulo: o que o plano corta
+    vistos: list = field(default_factory=list)         # Retangulo: o que se vê além do plano
+    niveis: list = field(default_factory=list)         # (cota, nome) das ocorrências dos pavimentos
+
+
+# --- cortes automáticos ------------------------------------------------------------------------------------------------
+def _pontos_em_planta(edificio) -> list[tuple[float, float]]:
+    pts = [(float(p.x), float(p.y)) for p in edificio.pilares]
+    for pav in edificio.pavimentos:
+        for lj in pav.lajes:
+            pts += [(float(x), float(y)) for x, y in (getattr(lj, "contorno", None) or ())]
+    return pts
+
+
+def cortes_automaticos(edificio, usados=()) -> list:
+    """Quatro cortes do edifício (D-1331), como a entrega real da OBRA-3 (folhas 031 A-B e 032 C-D): «A» e «C» na
+    direção x, a 1/3 e 2/3 da extensão em y, e «B» e «D» na direção y, a 1/3 e 2/3 da extensão em x, olhando para o
+    lado de maior extensão a partir da linha, com a profundidade até a borda do edifício. As letras pulam as `usadas`."""
+    from estructo.modelo import CortePlanta
+    pts = _pontos_em_planta(edificio)
+    if len(pts) < 2:
+        return []
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    if x1 - x0 <= 1e-6 or y1 - y0 <= 1e-6:
+        return []
+    letras = iter(c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c not in set(usados))
+    f = FOLGA_LINHA
+    saida = []
+    for t in (1 / 3, 2 / 3):
+        yc = _meio_livre(edificio, y0 + t * (y1 - y0), "y")
+        xc = _meio_livre(edificio, x0 + t * (x1 - x0), "x")
+        # a esquerda de a → b é a vista: a → b para +x olha para +y; a → b para −y olha para +x. Olha para o lado
+        # maior a partir da linha
+        if y1 - yc >= yc - y0:
+            saida.append(CortePlanta(next(letras), (x0 - f, yc), (x1 + f, yc), "edificio", round(y1 - yc + f, 3)))
+        else:
+            saida.append(CortePlanta(next(letras), (x1 + f, yc), (x0 - f, yc), "edificio", round(yc - y0 + f, 3)))
+        if x1 - xc >= xc - x0:
+            saida.append(CortePlanta(next(letras), (xc, y1 + f), (xc, y0 - f), "edificio", round(x1 - xc + f, 3)))
+        else:
+            saida.append(CortePlanta(next(letras), (xc, y0 - f), (xc, y1 + f), "edificio", round(xc - x0 + f, 3)))
+    return saida
+
+
+def _meio_livre(edificio, valor: float, eixo: str) -> float:
+    """O meio do edifício, afastado 30 cm de um eixo de pilar que caia sobre ele (o corte não corre ao longo da face
+    de um pilar, onde a seção fica ambígua)."""
+    cotas = [float(p.x if eixo == "x" else p.y) for p in edificio.pilares]
+    for _ in range(10):
+        perto = [c for c in cotas if abs(c - valor) < 0.30]
+        if not perto:
+            return round(valor, 3)
+        valor = max(perto) + 0.30
+    return round(valor, 3)
+
+
+# --- geometria ---------------------------------------------------------------------------------------------------------
+def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
+    """O que o corte corta e o que ele vê (m: u ao longo de a → b, z cota absoluta). Profundidade 0 = até a borda do
+    edifício."""
+    from estructo.geometria.solidos import solidos_do_edificio
+    a, b = tuple(corte.a), tuple(corte.b)
+    comprimento = math.dist(a, b)
+    g = GeometriaCorte(comprimento)
+    if comprimento <= 1e-6:
+        return g
+    prof = float(getattr(corte, "profundidade", 0.0) or 0.0)
+    if prof <= 1e-6:
+        pts = _pontos_em_planta(edificio)
+        d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
+        n = (-d[1], d[0])
+        prof = max([(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in pts] + [0.0]) + 0.5
+    d, n, faixa = cr._faixa_da_vista(a, b, prof)
+    solidos = solidos if solidos is not None else solidos_do_edificio(edificio)
+    for ident, prismas in solidos.items():
+        for pr in prismas:
+            contorno = tuple(getattr(pr, "contorno", ()) or ())
+            if len(contorno) < 3 or pr.z1 - pr.z0 <= 1e-6:
+                continue
+            furos = tuple(getattr(pr, "furos", ()) or ())
+            for u0, u1 in cr.intervalos_dentro(a, b, contorno, furos):
+                g.cortados.append(Retangulo(ident, pr.tipo, u0, u1, pr.z0, pr.z1))
+            trechos = cr._trechos_u(contorno, faixa, a, d, comprimento, furos)
+            if trechos:
+                # a face mais próxima do observador (para esconder o que ela tapa, como o corte do TQS)
+                dist = max(0.0, min((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in contorno))
+                for u0, u1 in trechos:
+                    g.vistos.append(Retangulo(ident, pr.tipo, u0, u1, pr.z0, pr.z1, dist))
+    vistos = {}                               # os pedaços de mesma caixa (lances, nervuras) uma vez só, o mais perto
+    for r in g.vistos:
+        k = (r.elemento_id, round(r.u0, 3), round(r.u1, 3), round(r.z0, 3), round(r.z1, 3))
+        if k not in vistos or r.d < vistos[k].d:
+            vistos[k] = r
+    g.vistos = _juntar_lances(list(vistos.values()))
+    g.cortados = _recortar_lajes(_juntar_em_u(g.cortados))
+    vistos_niveis = set()
+    for inst in sorted(edificio.instancias(), key=lambda i: i.cota):
+        k = round(inst.cota, 3)
+        if k not in vistos_niveis:
+            vistos_niveis.add(k)
+            g.niveis.append((inst.cota, inst.nome))
+    return g
+
+
+def _juntar_lances(rets: list) -> list:
+    """Os trechos de um mesmo elemento com a mesma faixa em u que se encostam em z (os lances de um pilar) viram um
+    retângulo só: o corte do TQS não traça a junta entre lances."""
+    grupos: dict = {}
+    for r in rets:
+        grupos.setdefault((r.elemento_id, r.tipo, round(r.u0, 3), round(r.u1, 3)), []).append(r)
+    saida = []
+    for lista in grupos.values():
+        lista.sort(key=lambda r: r.z0)
+        atual = lista[0]
+        for r in lista[1:]:
+            if r.z0 <= atual.z1 + 1e-3:
+                atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, atual.u1, atual.z0, max(atual.z1, r.z1),
+                                  min(atual.d, r.d), (*(atual.topos or (atual.z1,)), r.z1))
+            else:
+                saida.append(atual)
+                atual = r
+        saida.append(atual)
+    return saida
+
+
+def _recortar_lajes(rets: list) -> list:
+    """A laje (e o enchimento) cortada para na face da viga ou do pilar cortado, como no TQS (folha 031): o trecho da
+    laje que cai dentro da seção da viga sai, e a viga fica inteira, sem as linhas da laje atravessando."""
+    duros = [r for r in rets if r.tipo not in ("Laje", "Enchimento")]
+    saida = [r for r in rets if r.tipo not in ("Laje", "Enchimento")]
+    for r in rets:
+        if r.tipo not in ("Laje", "Enchimento"):
+            continue
+        buracos = [(v.u0, v.u1) for v in duros if v.z0 < r.z1 - 1e-6 and r.z0 + 1e-6 < v.z1
+                   and v.u0 < r.u1 and r.u0 < v.u1]
+        for u0, u1 in _menos(r.u0, r.u1, buracos):
+            saida.append(Retangulo(r.elemento_id, r.tipo, u0, u1, r.z0, r.z1, r.d, r.topos))
+    return saida
+
+
+def _juntar_em_u(rets: list) -> list:
+    """Os pedaços cortados de um mesmo elemento com a mesma altura que se encostam em u (as nervuras e as faixas de
+    uma laje) viram uma seção só: a entrega não traça a divisão das nervuras na laje cortada."""
+    grupos: dict = {}
+    for r in rets:
+        grupos.setdefault((r.elemento_id, r.tipo, round(r.z0, 3), round(r.z1, 3)), []).append(r)
+    saida = []
+    for lista in grupos.values():
+        lista.sort(key=lambda r: r.u0)
+        atual = lista[0]
+        for r in lista[1:]:
+            if r.u0 <= atual.u1 + 1e-3:
+                atual = Retangulo(atual.elemento_id, atual.tipo, atual.u0, max(atual.u1, r.u1), atual.z0, atual.z1)
+            else:
+                saida.append(atual)
+                atual = r
+        saida.append(atual)
+    return saida
+
+
+NOME_PILAR_ABAIXO = 0.65   # m: o nome do pilar abaixo do topo do lance (laje e viga em cima), como na 031
+NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de cinza
+
+
+def com_hachura(r, cortados) -> bool:
+    """A seção cortada leva o cinza? Vigas, pilares, fundações: sim. Enchimento (EPS, cubeta): não. Laje: só a
+    nervura, o pedaço que fica abaixo do topo da própria laje (a capa e a laje maciça ficam brancas)."""
+    if r.tipo == "Enchimento":
+        return False
+    if r.tipo != "Laje":
+        return True
+    topo = max(x.z1 for x in cortados if x.elemento_id == r.elemento_id)
+    # nervura: abaixo da capa e estreita; a região maciça sob a capa (mais larga que NERVURA_MAX) fica branca, como a
+    # L308 na folha 031
+    return r.z1 < topo - 1e-3 and r.u1 - r.u0 <= NERVURA_MAX
+
+
+EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
+
+
+def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]]:
+    """Os segmentos (u0, z0, u1, z1, em m) das arestas dos retângulos vistos que o observador enxerga: cada aresta
+    menos o que fica DENTRO (interior aberto) de um retângulo cortado ou de um visto mais próximo do plano. Aresta que
+    coincide com o contorno de quem tapa continua visível (o contorno é de quem está na frente também)."""
+    moles = ("Laje", "Enchimento")
+    tapam = [(r.u0, r.z0, r.u1, r.z1, -1.0, r.tipo) for r in g.cortados] + [
+        (r.u0, r.z0, r.u1, r.z1, r.d, r.tipo) for r in g.vistos]
+    saida = []
+    tol = 1e-6
+    for r in g.vistos:
+        # na mesma profundidade, a viga e o pilar vistos tapam a laje vista (a laje não entra na viga, 07/12 18h52)
+        frente = [t for t in tapam if t[4] < r.d - EPS_D or (t[4] < 0 and r.d >= 0)
+                  or (r.tipo in moles and t[5] not in moles and t[4] <= r.d + 0.05)]
+        frente = [t for t in frente if t[0] < r.u1 + tol and r.u0 - tol < t[2] and t[1] < r.z1 + tol
+                  and r.z0 - tol < t[3]]
+        for horizontal, fixo, a0, a1 in ((True, r.z0, r.u0, r.u1), (True, r.z1, r.u0, r.u1),
+                                         (False, r.u0, r.z0, r.z1), (False, r.u1, r.z0, r.z1)):
+            buracos = []
+            for t in frente:
+                if horizontal and t[1] + tol < fixo < t[3] - tol:
+                    buracos.append((t[0], t[2]))
+                elif not horizontal and t[0] + tol < fixo < t[2] - tol:
+                    buracos.append((t[1], t[3]))
+            for b0, b1 in _menos(a0, a1, buracos):
+                saida.append((b0, fixo, b1, fixo) if horizontal else (fixo, b0, fixo, b1))
+    # a mesma aresta de dois retângulos (lances, lajes vizinhas) uma vez só
+    return list(dict.fromkeys(tuple(round(v, 4) for v in s) for s in saida))
+
+
+def _tapado(g: GeometriaCorte, r, u: float, z: float) -> bool:
+    """O ponto (u, z) do visto `r` fica dentro de um cortado ou de um visto mais perto do plano."""
+    return any(t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.cortados) or any(
+        t.d < r.d - EPS_D and t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.vistos)
+
+
+def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
+    """[a0, a1] menos a união dos intervalos abertos `buracos` (trechos de menos de 1 mm somem)."""
+    partes = [(a0, a1)]
+    for b0, b1 in sorted(buracos):
+        novas = []
+        for p0, p1 in partes:
+            if b1 <= p0 or b0 >= p1:
+                novas.append((p0, p1))
+                continue
+            if b0 > p0:
+                novas.append((p0, b0))
+            if b1 < p1:
+                novas.append((b1, p1))
+        partes = novas
+    return [(p0, p1) for p0, p1 in partes if p1 - p0 > 1e-3]
+
+
+def _nomes(edificio) -> dict[str, str]:
+    from estructo.modelo.elementos import nome_exibido
+    # o título do TQS quando há (VP101 da V901, PB4 do P904; cartão do Eng. Rodrigo, 09/12/2026)
+    nomes = {p.id: nome_exibido(p) for p in edificio.pilares}
+    for pav in edificio.pavimentos:
+        for chave in ("vigas", "lajes", "escadas", "blocos", "sapatas", "muros", "vigas_alavanca", "cortinas",
+                      "paredes"):
+            for x in getattr(pav, chave, ()) or ():
+                nomes[x.id] = (nome_exibido(x) if getattr(x, "nome", "") else "") or ""
+    return nomes
+
+
+# --- desenho -----------------------------------------------------------------------------------------------------------
+def _cota(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = None, criterios=None):
+    """O DXF do corte em mm do modelo (x = u, y = cota): seções cortadas com contorno grosso e hachura cinza, a vista
+    em traço fino, os nomes, os níveis à direita e o título com a escala embaixo."""
+    import ezdxf
+    from ezdxf.enums import TextEntityAlignment
+    g = g if g is not None else geometria(edificio, corte)
+    dxf = ezdxf.new("R2018")
+    dxf.header["$INSUNITS"] = 4
+    if ESTILO not in dxf.styles:
+        dxf.styles.add(ESTILO, font="romans.shx")
+    for nome, (cor, peso) in CAMADAS.items():
+        dxf.layers.add(nome, color=cor, lineweight=peso)
+    cam = camadas_do_corte(criterios)
+    for nome, cor, peso in cam.values():
+        if nome not in dxf.layers:
+            dxf.layers.add(nome, color=cor, lineweight=peso)
+    secao, vista = cam["secao"][0], cam["vista"][0]
+    msp = dxf.modelspace()
+    k = 1000.0                                            # m → mm do modelo
+    mm = float(escala)                                    # mm do modelo por mm de papel
+
+    def caixa(r, camada):
+        msp.add_lwpolyline([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k), (r.u0 * k, r.z1 * k)],
+                           close=True, dxfattribs={"layer": camada})
+
+    def texto(t, x, y, h_mm, camada, alinhar=TextEntityAlignment.MIDDLE_CENTER, rot=0.0):
+        e = msp.add_text(t, height=h_mm * mm, dxfattribs={"layer": camada, "style": ESTILO, "rotation": rot})
+        e.set_placement((x, y), align=alinhar)
+        return e
+
+    # pedido do Eng. Rodrigo (07/12/2026 17h10 Cuiabá): o corte é OPACO como o do TQS; da vista só sai o que o
+    # observador enxerga, o que está atrás de um elemento cortado ou de um visto mais perto some
+    for x0, y0, x1, y1 in linhas_visiveis(g):
+        msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": vista})
+    # como o corte do TQS (folha 031, pedido de 07/12/2026 18h44 Cuiabá): cinza só nas vigas, pilares, fundações e
+    # nervuras cortadas; a laje (capa e maciça) e o enchimento ficam brancos, só com o contorno. A hachura vai antes
+    # do contorno, senão cobre metade da espessura dele
+    for r in g.cortados:
+        if com_hachura(r, g.cortados):
+            h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-HACHURA"})
+            h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
+                                       (r.u0 * k, r.z1 * k)], is_closed=True)
+    for r in g.cortados:
+        caixa(r, secao)
+    # nomes: os cortados (vigas, lajes, fundações) no meio da seção; os pilares vistos, no meio de cada trecho; sem
+    # sobrepor um nome a outro (regra dos textos afastados, 22/11/2026)
+    nomes = _nomes(edificio)
+    ocupados: list[tuple[float, float, float, float]] = []
+    h_nome = ALTURA_NOME_MM * mm
+
+    def livre(x0, y0, x1, y1):
+        return not any(x0 < o[2] and o[0] < x1 and y0 < o[3] and o[1] < y1 for o in ocupados)
+
+    feitos = set()
+    # o pedaço mais largo de cada elemento cortado recebe o nome (a laje nervurada é cortada em muitas nervuras)
+    cortados = sorted((r for r in g.cortados if r.tipo != "Pilar"), key=lambda r: -(r.u1 - r.u0))
+    # os pilares vistos do mais perto ao mais longe; o que está atrás de outro (no meio dele) não leva nome
+    pilares = sorted((r for r in g.vistos if r.tipo == "Pilar"), key=lambda r: r.d)
+    candidatos = [(r, None) for r in cortados]
+    # como a folha 031 do TQS: o nome do pilar em cada lance, logo abaixo da laje de cima, junto da face esquerda
+    for r in pilares:
+        topos = sorted({round(t, 3) for t in (r.topos or (r.z1,))})
+        candidatos += [(r, c) for c in topos]
+    for r, topo in candidatos:
+        pilar = topo is not None
+        nome = nomes.get(r.elemento_id, "")
+        if not nome:
+            continue
+        chave = (nome, topo) if pilar else (nome, round(r.z1, 1))
+        if chave in feitos:
+            continue
+        w = len(nome) * 0.8 * h_nome
+        if pilar:
+            cy = (topo - NOME_PILAR_ABAIXO) * k
+            if cy < r.z0 * k + h_nome or _tapado(g, r, (r.u0 + r.u1) / 2, cy / k):
+                continue
+            cx = r.u0 * k + w / 2 + 0.2 * h_nome
+        else:
+            cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
+            if (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
+                cy = r.z1 * k + 0.9 * h_nome
+        x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
+        if not livre(x0, y0, x1, y1):
+            continue
+        ocupados.append((x0 - 0.3 * h_nome, y0 - 0.3 * h_nome, x1 + 0.3 * h_nome, y1 + 0.3 * h_nome))
+        feitos.add(chave)
+        texto(nome, cx, cy, ALTURA_NOME_MM, "CORTE-NOME")
+    todos = g.cortados + g.vistos
+    if not todos:
+        return dxf
+    u_min = min(r.u0 for r in todos) * k
+    u_max = max(r.u1 for r in todos) * k
+    z_min = min(r.z0 for r in todos) * k
+    # níveis à direita: linha e cota de cada piso (como os níveis vermelhos da folha 031 da entrega real)
+    xa = u_max + NIVEL_AFASTAMENTO * k
+    xb = xa + NIVEL_COMPRIMENTO * k
+    for cota, _nome in g.niveis:
+        y = cota * k
+        msp.add_line((xa, y), (xb, y), dxfattribs={"layer": "CORTE-NIVEL"})
+        tri = 1.2 * mm
+        msp.add_lwpolyline([(xb - 2 * tri, y), (xb - 2.5 * tri, y + tri), (xb - 1.5 * tri, y + tri)], close=True,
+                           dxfattribs={"layer": "CORTE-NIVEL"})
+        texto(_cota(cota), xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
+              TextEntityAlignment.BOTTOM_CENTER)
+    # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
+    cotas = sorted({round(c, 3) for c, _n in g.niveis})
+    if len(cotas) > 1:
+        xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
+        msp.add_line((xv, cotas[0] * k), (xv, cotas[-1] * k), dxfattribs={"layer": "CORTE-NIVEL"})
+        for z0, z1 in zip(cotas, cotas[1:]):
+            texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
+                  TextEntityAlignment.BOTTOM_CENTER, 90.0)
+    titulo = f"CORTE {corte.titulo}-{corte.titulo}"
+    yt = z_min - 8.0 * mm
+    texto(titulo, u_min, yt, ALTURA_TITULO_MM, "CORTE-TITULO", TextEntityAlignment.BOTTOM_LEFT)
+    texto(f"ESCALA 1:{escala}", u_min, yt - 2.0 * mm, ALTURA_ESCALA_MM, "CORTE-TITULO", TextEntityAlignment.TOP_LEFT)
+    return dxf
+
+
+def escala_que_cabe(g: GeometriaCorte, largura_mm: float, altura_mm: float) -> int:
+    """A primeira de `ESCALAS` em que o corte (com os níveis e o título) cabe em largura × altura de papel."""
+    todos = g.cortados + g.vistos
+    if not todos:
+        return ESCALAS[0]
+    w = (max(r.u1 for r in todos) - min(r.u0 for r in todos) + NIVEL_AFASTAMENTO + NIVEL_COMPRIMENTO) * 1000.0
+    h = (max(r.z1 for r in todos) - min(r.z0 for r in todos)) * 1000.0
+    for e in ESCALAS:
+        if w / e <= largura_mm and h / e + 16.0 <= altura_mm:
+            return e
+    return ESCALAS[-1]
+
+
+def documento(edificio, corte, escala: int | None = None, criterios=None):
+    """O documento do corte (desenho pronto, `planta_folha.documento`) com o id e a letra do corte em `aplicacao`. Sem
+    `escala`, a que cabe em meia folha A1 útil (dois cortes por folha, como a 031 da entrega real)."""
+    from estructo.desenho import planta_folha as plf
+    g = geometria(edificio, corte)
+    if escala is None:
+        escala = escala_que_cabe(g, 600.0, 260.0)
+    dxf = dxf_do_corte(edificio, corte, escala, g, criterios)
+    doc = plf.documento(TIPO, f"Corte {corte.titulo}-{corte.titulo}", dxf, escala)
+    doc.aplicacao["corte_id"] = corte.id
+    doc.aplicacao["corte"] = corte.titulo
+    return doc
+
+
+def e_corte_do_edificio(doc) -> bool:
+    from estructo.desenho import planta_folha as plf
+    return plf.e_desenho_da_tela(doc) and doc.tipo == TIPO
+
+
+def folha_do_corte(edificio, corte_id: str):
+    """A folha onde está o desenho do corte `corte_id` (para a marca do corte nas plantas levar o número da folha,
+    EO.3); None se o corte não está em folha."""
+    docs = {d.id for d in edificio.documentos
+            if e_corte_do_edificio(d) and (d.aplicacao or {}).get("corte_id") == corte_id}
+    ids = {v.folha_id for v in edificio.vistas_folha if v.documento_id in docs}
+    return next((f for f in edificio.folhas if f.id in ids), None)

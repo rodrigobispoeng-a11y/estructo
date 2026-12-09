@@ -79,7 +79,7 @@ class Detalhador:
 
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
-PADRAO = ("pilares", "blocos", "sapatas", "escadas")
+PADRAO = ("pilares", "blocos", "sapatas", "brocas", "escadas")
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 
 
@@ -188,6 +188,11 @@ def _blocos(projeto, edificio, proc=None):
     return docs, avisos
 
 
+def _brocas(projeto, edificio):
+    from estructo.fundacoes.estacas import broca
+    return broca.documentos(projeto, edificio)
+
+
 def _sapatas(projeto, edificio, proc=None):
     """Sapatas isoladas e vigas alavanca (a sapata de divisa e a do equilíbrio saem no detalhe da alavanca, P.6a4),
     com os dados iniciais das aplicações completados pelo modelo (`do_modelo`), como a prancha da P.7h."""
@@ -200,6 +205,7 @@ def _sapatas(projeto, edificio, proc=None):
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.desenho.tarja_igualado import tarjar
     docs, avisos = [], []
+    titulos = bool(getattr(getattr(projeto, "criterios_pranchas", None), "titulos_corte_sapatas", False))
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
         em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
@@ -246,13 +252,13 @@ def _sapatas(projeto, edificio, proc=None):
             exigidos = {s.id: exigido_da_sapata(proc, s.id) for s, _d in pares}
             nome = "=".join(d.nome for d in membros)
             try:
-                doc = sd.novo(replace(membros[0], nome=nome))
+                doc = sd.novo(replace(membros[0], nome=nome), titulos_corte=titulos)
                 doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
                 guardar_exigido(doc, ca.juntar(*exigidos.values()))
                 marcar_multiplicador(doc)
                 docs.append(doc)
                 for s, d in pares[1:]:
-                    proprio = sd.novo(d)
+                    proprio = sd.novo(d, titulos_corte=titulos)
                     proprio.pavimento_id = pav.id
                     guardar_exigido(proprio, exigidos[s.id])
                     tarjar(proprio, nome)
@@ -614,6 +620,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
                                                  ("armadura_fundacao", "reserva_tqs_sapata")},
          lambda c: _sapatas(c.projeto, c.edificio, c.sapatas), lambda c: chaves_sapatas(c.edificio, c.sapatas),
          ("sapata",)),
+    # BR.1 (D-1400): estaca broca, o pilar marcado, detalhada como estaca pelo FundaCalc na prancha de fundações
+    _det("brocas", "Estacas broca (FundaCalc)", {("armadura_fundacao", "broca")},
+         lambda c: _brocas(c.projeto, c.edificio)),
     _det("muros", "Muros de arrimo (MuroCalc)", {("armadura_fundacao", "muro")},
          lambda c: _muros(c.projeto, c.edificio, _guardar(c, "muros"))),
     _det("cortinas", "Cortinas de estacas (MuroCalc)",
@@ -622,7 +631,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
     _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio)),
-    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga")},
+    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),
+                                                                ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
     _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
          lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos, c.lajes)),

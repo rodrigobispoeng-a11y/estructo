@@ -39,14 +39,16 @@ TIPOS = ("linha", "hachura", "texto", "cota")
 ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
 
 
-def _ordem_de_desenho(t) -> tuple[int, int]:
+def _ordem_de_desenho(t) -> tuple[int, int, int]:
     """Arquitetura ao fundo (objeto «Vizinho») primeiro, depois a estrutura por tipo (`ORDEM_DOS_TIPOS`), e as cotas
-    (objeto «Cota» ou traço «cota») por último."""
+    (objeto «Cota» ou traço «cota») por último. Entre as hachuras, as sólidas atrás das de linhas (09/12/2026: as
+    listras laranja da viga protendida sobre o fundo amarelo)."""
+    listras = int(t.tipo == "hachura" and t.padrao != "SOLID")
     if t.objeto == "Vizinho":
-        return (0, ORDEM_DOS_TIPOS[t.tipo])
+        return (0, ORDEM_DOS_TIPOS[t.tipo], listras)
     if t.objeto == "Cota" or t.tipo == "cota":
-        return (2, ORDEM_DOS_TIPOS[t.tipo])
-    return (1, ORDEM_DOS_TIPOS[t.tipo])
+        return (2, ORDEM_DOS_TIPOS[t.tipo], listras)
+    return (1, ORDEM_DOS_TIPOS[t.tipo], listras)
 # P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
 DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`

@@ -11,8 +11,11 @@ def test_formas_sem_hachuras_nem_cargas_e_modelo_com_cargas():
     esquema = ep.padrao()
     formas = pv.do_estado(esquema, "formas")
     modelo = pv.do_estado(esquema, "modelador")
-    for item in ("viga.desniveis", "laje.desniveis", "outros.cargas"):
-        assert formas[item] is False, item
+    assert formas["outros.cargas"] is False
+    # Eng. Rodrigo, 09/12/2026 (folha 012 da OBRA-3 R02): «adicione a hachura cinza de lajes e vigas com desnível»,
+    # com 70 % de transparência, como a entrega (antes, 23/11/2026, as fôrmas saíam sem a hachura de desnível)
+    for item in ("viga.desniveis", "laje.desniveis"):
+        assert formas[item] is True, item
     assert modelo["outros.cargas"] is True
     assert pv.ITENS["outros.cargas"][0] == "Cargas"
     forma = next(m for m in modelos_iniciais() if m.nome == "Fôrmas")

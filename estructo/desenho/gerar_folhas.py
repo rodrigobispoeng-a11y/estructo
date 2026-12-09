@@ -51,10 +51,14 @@ def conteudo_do_documento(doc, categoria: str) -> str:
     """O conteúdo da folha que recebe o detalhe da `categoria` (pasta da árvore): a planta e a elevação dos cabos das
     lajes protendidas vão para a folha «Armação de lajes protendidas» (07/12/2026); o resto, pela pasta."""
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
-    from estructo.modelo.emissao import CONTEUDO_PROTENDIDAS
+    from estructo.modelo.emissao import CONTEUDO_PROTENDIDAS, CONTEUDO_VIGAS_PROTENDIDAS
+    from estructo.protensao.desenho import CHAVE_APLICACAO
     aplic = getattr(doc, "aplicacao", None)
     if categoria == "lajes" and isinstance(aplic, dict) and aplic.get("tipo") in APLICACOES_PROTENDIDAS:
         return CONTEUDO_PROTENDIDAS
+    if categoria == "vigas" and isinstance(aplic, dict) and CHAVE_APLICACAO in aplic:
+        # OBRA-3 R02 (09/12/2026, folha 016 da entrega): a viga protendida (passiva e cabos) em folha própria
+        return CONTEUDO_VIGAS_PROTENDIDAS
     return CONTEUDO_DA_PASTA[categoria]
 
 
@@ -221,6 +225,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {len(tipicos)} típico(s) "
                                     "de furo na área de detalhes típicos" + (f" ({len(fora)} fora do papel)" if fora
                                                                              else ""))
+                if conteudo == em.CONTEUDO_VIGAS_PROTENDIDAS and usadas:
+                    _tipicos_das_protendidas(edificio, usadas[-1], criterios, criados, r)
         if CORTES in categorias:
             passo(ROTULOS[CORTES])
             criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
@@ -268,6 +274,41 @@ def _tipicos_nas_folhas(edificio, folhas, docs, criterios, criados) -> list:
         cm.aplicar(edificio, dif)
         criados.append(dif)
     return fora
+
+
+def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
+    """OBRA-3 R02, folha 016 (09/12/2026): o pé da folha das vigas protendidas como a entrega do escritório (atenções,
+    convenção dos cabos, notas de protensão, DET.01/DET.02 e detalhes das ancoragens): os detalhes típicos da
+    biblioteca nomeados em `tipicos_vigas_protendidas`, como o «Adicionar detalhe típico» (o pé da folha, senão onde
+    couber). A folha que já tem algum detalhe típico fica como está (a escolha do usuário)."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    docs = {d.id: d for d in edificio.documentos}
+    if any(getattr(docs.get(v.documento_id), "tipo", "") == "detalhe_tipico"
+           for v in fl.vistas_da_folha(edificio, folha.id)):
+        return
+    from estructo.desenho import detalhes_tipicos as dt
+    por_nome = {}
+    # a biblioteca do usuário é uma cópia da padrão feita uma vez (DT.1): o típico que entrou depois na padrão vem dela
+    bibs = [biblioteca_de_tipicos()]
+    if dt.caminho_da_padrao() is not None:
+        try:
+            bibs.append(dt.abrir(dt.caminho_da_padrao()))
+        except (dt.ArquivoInvalido, OSError, ValueError):
+            pass
+    for bib in bibs:
+        for d in (bib.detalhes if bib is not None else ()):
+            por_nome.setdefault(d.nome, d)
+    detalhes = [por_nome[n] for n in getattr(c, "tipicos_vigas_protendidas", []) if n in por_nome]
+    if not detalhes:
+        return
+    dif, fora = fl.adicionar_detalhes_tipicos(edificio, folha.id, detalhes, c)
+    cm.aplicar(edificio, dif)
+    criados.append(dif)
+    r.resumo.append(f"Vigas protendidas: detalhes típicos {', '.join(d.nome for d in detalhes)}"
+                    + (f" ({len(fora)} fora do papel)" if fora else ""))
 
 
 # EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,

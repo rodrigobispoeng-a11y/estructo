@@ -140,6 +140,7 @@ PARTES_DO_CONTEUDO = {
     "Perspectivas": ("PER", "GER"), "Formas": ("FOR", "FOR"), "Locação": ("PLA", "LOC"), "Cargas": ("PLA", "DET"),
     "Armação de pilares": ("ARM", "PIL"), "Armação de vigas": ("ARM", "VIG"), "Armação de lajes": ("ARM", "LAJ"),
     "Armação de lajes protendidas": ("ARM", "PRO"), "Escadas e reservatórios": ("ARM", "ESC"),
+    "Armação de vigas protendidas": ("ARM", "VIG"),          # 016-SCO-PE-ARM-VIG-SUP da OBRA-3
     "Cortes": ("CRT", "FOR"), "Detalhes": ("DET", "DET"), "Memorial": ("GER", "CAL"),
 }
 ELEMENTO_DA_FUNDACAO = {"Sapatas": "SAP", "Blocos sobre estacas": "BLC"}     # senão FUN (tipos mistos ou radier)
@@ -224,6 +225,8 @@ def _encartados_na_folha(edificio, folha, pavimento) -> list:
 
 
 TERCEIRA_LINHA_FORMAS = "Quantitativos/det. típico"
+# OBRA-3 R02 (09/12/2026): a 016 da entrega diz «02-SUPERIOR / DET. ARMADURA VIGAS / VIGAS PROTENDIDAS»
+TERCEIRA_LINHA_VIGAS_PROTENDIDAS = "Vigas protendidas"
 
 
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
@@ -268,6 +271,14 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         linhas[0] = f"PAVIMENTO {nome_curto(pavimento)}"
         if len(linhas) == 2:
             linhas.append(TERCEIRA_LINHA_FORMAS)
+    if (getattr(c, "modelo_carimbo", "") == "Escritório" and folha.conteudo == "Armação de vigas protendidas"
+            and len(linhas) == 2):
+        # «DET. ARMADURA DAS VIGAS PROTENDIDAS» (o título da folha, diferente do das vigas para não virar «(2)») em
+        # duas linhas, como a entrega: «DET. ARMADURA DAS VIGAS» e «VIGAS PROTENDIDAS»
+        sufixo = " protendidas"
+        if linhas[1].lower().endswith(sufixo):
+            linhas[1] = linhas[1][:-len(sufixo)]
+        linhas.append(TERCEIRA_LINHA_VIGAS_PROTENDIDAS)
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
     revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]
@@ -359,7 +370,8 @@ def _autor(texto: str) -> tuple[str, str]:
 ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "Viga", "Armação de lajes": "Laje",
                        "Armação de fundações": "Fundação", "Escadas e reservatórios": "Escada",
                        "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas",
-                       "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes"}
+                       "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes",
+                       "Armação de vigas protendidas": "Viga protendida"}
 
 
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:

@@ -39,8 +39,12 @@ CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Arm
                    "Perspectivas",     # G.10 (26/11/2026): a folha «PERSPECTIVAS DA ESTRUTURA»
                    # 07/12/2026 (sequência das folhas do Eng. Rodrigo): as lajes protendidas em folha própria, logo
                    # depois das lajes do pavimento, e os cortes do edifício no fim do projeto
-                   "Armação de lajes protendidas", "Cortes")
+                   "Armação de lajes protendidas", "Cortes",
+                   # OBRA-3 R02 (09/12/2026, folha 016 da entrega): as vigas protendidas em folha própria, logo depois
+                   # das vigas do pavimento (passiva, elevação dos cabos e tabela de protensão)
+                   "Armação de vigas protendidas")
 CONTEUDO_PROTENDIDAS = "Armação de lajes protendidas"
+CONTEUDO_VIGAS_PROTENDIDAS = "Armação de vigas protendidas"
 CONTEUDO_CORTES = "Cortes"
 # P.9f: o memorial de cálculo é um item da lista de emissão como as folhas (status, revisão, «atualizar»); sai em PDF
 CONTEUDO_MEMORIAL = "Memorial de cálculo"
@@ -331,6 +335,7 @@ TITULOS_ESCRITORIO = {
     "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
     "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",
+    "Armação de vigas protendidas": "Det. armadura das vigas protendidas",
 }
 
 
@@ -341,14 +346,16 @@ TITULOS_ESCRITORIO = {
 # edifício. O memorial (item da lista de emissão) fica depois de tudo.
 GRUPOS_SEQUENCIA = {"Perspectivas": 0, "Locação": 1, "Armação de fundações": 2, "Armação de pilares": 3,
                     "Cortes": 5, CONTEUDO_MEMORIAL: 6}
-ORDEM_NO_PAVIMENTO = {"Formas": 0, "Armação de vigas": 1, "Armação de lajes": 2, "Armação de lajes protendidas": 3,
-                      "Escadas e reservatórios": 4, "Cargas": 5, "Detalhes": 6, "Outro": 7}
+ORDEM_NO_PAVIMENTO = {"Formas": 0, "Armação de vigas": 1, "Armação de vigas protendidas": 1.5, "Armação de lajes": 2,
+                      "Armação de lajes protendidas": 3, "Escadas e reservatórios": 4, "Cargas": 5, "Detalhes": 6,
+                      "Outro": 7}
 TIPO_FUNDACAO = "Fundação"
 
 
 ROTULOS_TIPO = {"Formas": "Planta de fôrmas", "Armação de pilares": "Armadura de pilares",
                 "Armação de vigas": "Armadura de vigas", "Armação de lajes": "Armadura de lajes",
                 "Armação de lajes protendidas": "Armadura de lajes protendidas",
+                "Armação de vigas protendidas": "Armadura de vigas protendidas",
                 "Armação de fundações": "Armadura de fundações", "Escadas e reservatórios": "Escadas e reservatórios",
                 "Perspectivas": "Perspectivas", "Cortes": "Cortes do edifício"}
 

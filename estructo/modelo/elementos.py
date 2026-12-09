@@ -531,6 +531,9 @@ class Viga:
     # médio que valem no cálculo (`Tracado.edicoes`: ["ponto", x m, y cm] | ["trecho", x1, x2, y cm])
     protensao_ajustes: dict[str, Any] = field(default_factory=dict)
     cabo_edicoes: list[list[Any]] = field(default_factory=list)
+    # OBRA-3 R02 (09/12/2026, D-1339): o cabo e a linha da tabela de protensão do TQS (`tqs.cabos_vigas`, dos
+    # PRO####E/T.DXF da planta); vazio = o cabo calculado pelo Estructo
+    protensao_tqs: dict[str, Any] = field(default_factory=dict)
     # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
     # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""

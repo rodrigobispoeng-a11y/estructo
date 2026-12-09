@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import DETALHAR_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra
@@ -402,6 +402,11 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             nova.ambiente = "Solo"
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 do Ronaldo)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
+        # OBRA-3 R02 (09/12/2026): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «… VOL … PROTENDIDA») é a viga
+        # protendida do TQS (a entrega a detalha na folha «VIGAS PROTENDIDAS», com os cabos); com «FAI», a faixa
+        # protendida (D-1338, hipótese)
+        if "PROTENDIDA" in (v.extras or "").split():
+            nova.protensao = PROTENSAO_VIGA[2] if nova.viga_faixa else PROTENSAO_VIGA[1]
         # PB.8b (D-1252): «TOR t» e «FLE f» = divisores da inércia à torção e à flexão da viga no TQS
         # (`BeamInertia`), os mesmos campos do Estructo (`Viga.divisor_torcao`, `divisor_flexao`); «COMPAT» nas
         # dimensões = «Detalhamento: de compatibilização» (`BeamDetailing.detailable` 2)

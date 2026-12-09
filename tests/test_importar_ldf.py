@@ -624,3 +624,20 @@ def test_secao_que_diminui_com_canto_fixo_vira_insercao_no_canto():
     n2b = _ldf("  PK 3 MOR\n", "  PK R 150.0/25.0 BASE 50.0,15.0\n")
     e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2b), 25.0)
     assert e.pilares[0].insercao == "Centro" and any("fora do eixo" in a for a in avisos)
+
+
+def test_viga_protendida_do_tqs_marcada():
+    """OBRA-3 R02 (09/12/2026, D-1338): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «S1 120.0/30.0 … FAI FLE 0.50 VOL
+    … PROTENDIDA») marca a viga protendida; com «FAI», a faixa protendida; sem a palavra, não."""
+    texto = TOPO_DESNIVEL.replace("VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00",
+                                  "VD1 S1 120.0/30.0 FAI FLE 0.50 VOL 95542.87 2866286.15 PROTENDIDA")
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, _avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    vigas = {v.nome: v for p in e.pavimentos for v in p.vigas}
+    assert vigas["VD1"].protensao == "Viga faixa protendida"
+    assert vigas["VD2"].protensao == "Não"
+    texto = TOPO_DESNIVEL.replace("VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00", "VD1 S1 26.0/50.0 VOL 1.0 2.0 PROTENDIDA")
+    e, _avisos = edificio_de_ldf("Teste", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+                                           PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))], 25.0)
+    assert {v.nome: v.protensao for p in e.pavimentos for v in p.vigas}["VD1"] == "Viga protendida"

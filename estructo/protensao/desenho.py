@@ -198,6 +198,9 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
                      ponta=ptab.PONTA_PROTENSAO if ponta_protensao is None else float(ponta_protensao),
                      massa_linear=ptab.MASSA_LINEAR[12.7] if massa_cordoalha is None else float(massa_cordoalha),
                  ).como_dict()]})
+    linha_tqs = (getattr(viga_modelo, "protensao_tqs", None) or {}).get("linha")
+    if linha_tqs:              # D-1339: a linha da tabela de protensão do TQS (PRO####T), como ele a escreveu
+        info["tabela"] = [ptab.linha_do_tqs(linha_tqs, info["tabela"][0])]
     try:                       # W.8: cordoalhas e ancoragens em 3D («Ferros em 3D» do editor)
         info["modelo_3d"] = cabos.modelo_3d(det, a)
     except (ValueError, IndexError, KeyError) as erro:

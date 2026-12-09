@@ -110,6 +110,16 @@ def documento_dxf(prot, entrada, nome: str, viga_modelo=None):
     """(documento ezdxf da elevação dos cabos e cortes, DetalheCabos, ajustes) da viga."""
     a = ajustes(viga_modelo)
     cabo, viga = cabo_e_viga(prot, entrada, nome)
+    tqs = getattr(viga_modelo, "protensao_tqs", None) or {}
+    if tqs.get("cabo"):
+        # OBRA-3 R02 (09/12/2026, D-1339): o cabo do TQS (PRO####E) no lugar do calculado, com as cordoalhas da
+        # tabela de protensão dele (PRO####T); a viga (gabarito e apoios) continua a do Estructo
+        from estructo.tqs.cabos_vigas import cabo_do_tqs
+        cabo = cabo_do_tqs(tqs)
+        linha = tqs.get("linha") or {}
+        if linha.get("cordoalhas") and linha.get("quantidade") and getattr(viga_modelo, "protensao_ajustes", {}).get(
+                "ativas") is None:
+            a["ativas"] = int(linha["cordoalhas"]) * int(linha["quantidade"])
     det = detalhe(cabo, viga, a)
     aj = ped.para_ajustes(a)
     doc = pdxf.documento(det, gabarito_sem_pilares(viga.gabarito, viga.apoios), (), titulo=TITULO_ELEVACAO,

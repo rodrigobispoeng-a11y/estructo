@@ -81,8 +81,8 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .ifc .ctl{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 10px;margin-top:10px;font-size:13.5px;color:var(--sub)}
 .ifc .cores{display:flex;align-items:center;gap:8px}
 .ifc .cores .chip.on{box-shadow:0 0 0 2px var(--petroleo)}
-.ifc .acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.ifc .acoes .botao{padding:8px 6px;font-size:13.5px}.ifc .acoes .botao.on{background:var(--claro);border-color:var(--petroleo);color:var(--petroleo2)}
+.ifc .acoes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px}
+.ifc .acoes .botao{flex-direction:column;gap:2px;padding:7px 4px;font-size:12.5px;min-width:0}.ifc .acoes .botao.on{background:var(--claro);border-color:var(--petroleo);color:var(--petroleo2)}
 .ifc .estado{font-size:12.5px;color:var(--sub);margin-top:6px}
 #tudo{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:none;z-index:3}
 #dica{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(30,38,51,.86);color:#fff;padding:9px 16px;border-radius:24px;font-size:14px;z-index:2;white-space:nowrap;transition:opacity .6s}
@@ -474,7 +474,7 @@ function cartaoCoord(c,i){const d=document.createElement("div");d.className="ifc
   <div><b title="${esc(c.nome)}">${esc(c.nome)}</b><small>${esc(c.disciplina)} · ${c.elementos} elemento(s)</small></div><i class="bola"></i></div>
   <div class="ctl"><span>Transparência</span><input type=range min=0 max=95 value="${transp}" title="Transparência deste modelo">
   <span>Cor</span><div class="cores"><button class="chip orig" title="Cores do próprio IFC"></button><input type=color title="Uma cor para o modelo inteiro"><span class="valor"></span></div></div>
-  <div class="acoes"><button class="botao arestas" title="Mostrar as arestas deste modelo"><svg class="ic"><use href="#i-arestas"/></svg>Arestas</button><button class="botao so" title="Mostrar só este modelo das disciplinas"><svg class="ic"><use href="#i-isolar"/></svg>Só este</button></div>
+  <div class="acoes"><button class="botao arestas" title="Mostrar as arestas deste modelo"><svg class="ic"><use href="#i-arestas"/></svg>Arestas</button><button class="botao so" title="Mostrar só este modelo das disciplinas"><svg class="ic"><use href="#i-isolar"/></svg>Só este</button><button class="botao ver" title="Aproximar a vista deste modelo"><svg class="ic"><use href="#i-alvo"/></svg>Aproximar</button></div>
   <div class="estado"></div>`;
  const pintar=()=>{d.className="ifc"+(c.on?"":" off");d.querySelector(".olho use").setAttribute("href",c.on?"#i-olho":"#i-oculto");
   const bola=d.querySelector(".bola");bola.style.background=c.corUso?hex(c.corUso):"conic-gradient(#c3bfb7 0 50%,#fff 0)";
@@ -487,6 +487,7 @@ function cartaoCoord(c,i){const d=document.createElement("div");d.className="ifc
  d.querySelector("input[type=color]").oninput=e=>{c.corUso=rgb(e.target.value);pintar();desenhar();};
  d.querySelector(".arestas").onclick=()=>{c.ar=!c.ar;pintar();desenhar();};
  d.querySelector(".so").onclick=()=>{CO.forEach(x=>x.on=x===c);CO.forEach(x=>x.pintar());desenhar();};
+ d.querySelector(".ver").onclick=()=>{c.on=true;pintar();enquadrar([{lo:c.lo,hi:c.lo.map((x,e)=>x+c.passo[e]*65535)}]);};
  c.pintar=pintar;pintar();return d;}
 if(CO.length){$("#t-coord").style.display="flex";CO.forEach((c,i)=>$("#coordlista").appendChild(cartaoCoord(c,i)));
  $("#coordtodos").onclick=()=>{CO.forEach(c=>{c.on=true;c.pintar();});desenhar();};

@@ -2808,6 +2808,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     (VSd ≤ Vc com compressão; só a 18.4.3), critério `pilares_dispensa_minimo_cortante_tqs`
   - [x] T.10r5 IP.2g (D-1375, 08/12/2026): mola e giro da laje com a rigidez da análise global (15.7.3, lajes 0,3 e
     vigas 0,4), como o Modelo VI do TQS; Leila P302 base 1,01 tf·m (TQS 1,33)
+  - [x] T.10r6 IP.2h (D-1376, 09/12/2026): nó mestre com elos rígidos aos nós de laje da seção do pilar que nasce em
+    laje, como as barras RIGID do TQS; Leila P303 4,9 → 11,0 cm²
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

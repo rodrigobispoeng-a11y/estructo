@@ -67,6 +67,38 @@ def _no_mais_perto(snap: ct.AnalysisSnapshot, ponto, tipos=("grelha_laje",)) -> 
     return min(nos, key=lambda n: (round(math.hypot(snap.no(n).x - ponto[0], snap.no(n).y - ponto[1]), 9), n))
 
 
+def raio_do_pilar(pilar) -> float:
+    """IP.2h (D-1376): metade da maior dimensão da seção do primeiro lance (m), o alcance da mesa rígida na laje."""
+    lances = getattr(pilar, "lances", None) or []
+    if not lances:
+        return 0.0
+    return max(float(getattr(lances[0], "b", 0.0) or 0.0), float(getattr(lances[0], "h", 0.0) or 0.0)) / 2.0
+
+
+def com_mestre(snap: ct.AnalysisSnapshot, ponto, raio: float):
+    """IP.2h (D-1376): como o TQS liga o nó do pilar que nasce em laje aos nós da laje nos cantos da seção por barras
+    rígidas (FOR0007M.GRE da Leila: material RIGID), um nó mestre no centro do pilar com elos rígidos a cada nó de laje
+    a até `raio` + 0,05 m. Sem nó nesse alcance (ou `raio` = 0), o nó de laje mais perto. Devolve (snapshot, nó)."""
+    from estructo.analitico import grelha
+    nos = sorted({n for b in snap.barras if b.tipo.startswith("grelha_") and b.tipo != "grelha_viga"
+                  for n in (b.no_i, b.no_j)})
+    perto = [n for n in nos if raio > 0.0
+             and math.hypot(snap.no(n).x - ponto[0], snap.no(n).y - ponto[1]) <= raio + 0.05 + 1e-9]
+    if len(perto) < 2:
+        return snap, _no_mais_perto(snap, ponto)
+    base = snap.no(perto[0])
+    origem = (ct.OrigemAnalitica("", 0, "no", None, base.ocorrencia, 1, "mestre_pilar_na_laje"),)
+    mestre = replace(base, id=ct.id_curto("N", "mestre_laje", round(ponto[0], 4), round(ponto[1], 4)), x=float(ponto[0]),
+                     y=float(ponto[1]), origem=origem)
+    elos = tuple(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", mestre.id, n), "elo_rigido", mestre.id, n,
+                                   (0.0, 0.0, 1.0), "", "", snap.barras[0].formulacao, grelha.LIVRE, grelha.LIVRE,
+                                   None, None, None, None, (), "",
+                                   (ct.OrigemAnalitica("", 0, "trecho_rigido", None, base.ocorrencia, 1,
+                                                       "mestre_pilar_na_laje"),))
+                 for n in perto)
+    return ct.com_hash(replace(snap, nos=(*snap.nos, mestre), barras=(*snap.barras, *elos))), mestre.id
+
+
 def _guardados(cache: dict | None) -> dict | None:
     from estructo.analitico import grelha
     g = getattr(grelha._MESAS, "guardados", None)       # PG.7/PG.16: o processamento global guarda por bloco
@@ -74,7 +106,7 @@ def _guardados(cache: dict | None) -> dict | None:
 
 
 def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto, *, alcance: float = 0.50,
-                   no_do_apoio: str | None = None, cache: dict | None = None) -> tuple[float, float, float, str] | None:
+                   no_do_apoio: str | None = None, cache: dict | None = None, raio: float = 0.0) -> tuple[float, float, float, str] | None:
     """(kz kN/m, krx kN·m/rad, kry kN·m/rad, nó da grelha) no ponto (x, y) da planta; None sem grelha que resolva ou sem
     nó de laje a até `alcance` m. `no_do_apoio`: o id do elemento do vínculo da grelha no ponto (o apoio elástico da
     IP.1), cujo nó recebe os casos unitários. `cache`: dicionário da chamada (o pórtico passa o dele); dentro de
@@ -83,7 +115,7 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
     from estructo.analitico.solver import snapshot as ss
     guardados = _guardados(cache)
     base = ("mola_laje_15.7.3", id(edificio), grelha._chave_criterios(projeto), pavimento_id, ocorrencia)
-    chave = base + (round(ponto[0], 4), round(ponto[1], 4), no_do_apoio)
+    chave = base + (round(ponto[0], 4), round(ponto[1], 4), no_do_apoio, round(raio, 4))
     if guardados is not None and chave in guardados and guardados[chave][0] is edificio:
         return guardados[chave][1]
     snap = None
@@ -97,13 +129,13 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
             _ESTADO.ativo = False
         if guardados is not None:
             guardados[base] = (edificio, snap)
-    saida = _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss)
+    saida = _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, raio)
     if guardados is not None:
         guardados[chave] = (edificio, saida)
     return saida
 
 
-def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss):
+def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, raio=0.0):
     if snap.erros:
         return None
     no = None
@@ -112,7 +144,7 @@ def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss):
         if no is None:
             return None
     else:
-        no = _no_mais_perto(snap, ponto)
+        snap, no = com_mestre(snap, ponto, raio)
         if no is None or math.hypot(snap.no(no).x - ponto[0], snap.no(no).y - ponto[1]) > alcance + 1e-9:
             return None
     conjunto = snap.casos[0].conjunto_id if snap.casos else "grelha"

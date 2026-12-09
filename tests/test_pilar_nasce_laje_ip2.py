@@ -207,3 +207,22 @@ def test_giro_da_laje_carregada_entra_como_momento_na_base():
     s0 = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     t0 = transferencia.transferir_edificio(proj, ed, s0, isolar=False).portico
     assert not [c for c in t0.cargas_nodais if c.origem[0].motivo == "giro_da_laje"]
+
+
+def test_mesa_rigida_na_secao_do_pilar_enrijece_a_mola():
+    """IP.2h (D-1376): como o TQS (barras rígidas do nó do pilar aos nós de laje da seção), a mola usa um nó mestre
+    ligado por elos rígidos aos nós de laje a até raio + 0,05 m. Oráculo (teorema da energia, Rayleigh: vínculo a mais
+    não diminui a rigidez): carga no mestre = carga no nó n da estrutura com os vínculos rígidos, então cada termo
+    k (FZ, MX, MY) do mestre é ≥ o do nó n sozinho, para todo nó n ligado."""
+    proj, ed, piso, _cob, _p3 = _caso()
+    g = mola_laje.reduzida(grelha.gerar(proj, ed, piso.id, 1), *mola_laje.reducoes(proj, ed))
+    gm, mestre = mola_laje.com_mestre(g, (3.0, 3.0), 0.30)
+    ligados = [b.no_j for b in gm.barras if b.no_i == mestre]
+    assert len(ligados) >= 2 and all(gm.no(n).x != 3.0 or gm.no(n).y != 3.0 for n in ligados)
+    from estructo.analitico.solver import snapshot as ss
+    km = mola_laje._calcular(g, piso.id, 1, (3.0, 3.0), 0.5, None, ss, 0.30)
+    for n in ligados:
+        p = g.no(n)
+        kn = mola_laje._calcular(g, piso.id, 1, (p.x, p.y), 0.5, None, ss, 0.0)
+        assert all(a >= b * (1 - 1e-9) for a, b in zip(km[:3], kn[:3]))
+    assert mola_laje.raio_do_pilar(_p3) == pytest.approx(0.10)

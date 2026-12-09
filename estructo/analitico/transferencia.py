@@ -386,16 +386,18 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
         if g is None or g.erros:
             continue
         no_pt = portico.no(v.no)
-        no_g = ml._no_mais_perto(g, (no_pt.x, no_pt.y))
+        # IP.2h (D-1376): o mesmo nó mestre da mola, com a mesa rígida na seção do pilar
+        gm, no_g = ml.com_mestre(g, (no_pt.x, no_pt.y), ml.raio_do_pilar(pilar))
         if no_g is None:
             continue
-        if chave not in resolvidas:
+        chave_r = (chave, no_g)
+        if chave_r not in resolvidas:
             try:                                           # IP.2g (D-1375): a rigidez da mola (15.7.3)
-                resolvidas[chave] = cm.resolver_casos(ml.reduzida(g, *ml.reducoes(projeto, edificio)))
+                resolvidas[chave_r] = cm.resolver_casos(ml.reduzida(gm, *ml.reducoes(projeto, edificio)))
             except Exception:                              # noqa: BLE001 (grelha que não resolve: sem giro)
-                resolvidas[chave] = {}
+                resolvidas[chave_r] = {}
         origem = (ct.OrigemAnalitica(pilar.id, 0, "carga", None, o.ocorrencia, 1, "giro_da_laje"),)
-        for caso, r in resolvidas[chave].items():
+        for caso, r in resolvidas[chave_r].items():
             if caso not in casos or no_g not in r.deslocamentos:
                 continue
             d = r.deslocamentos[no_g]

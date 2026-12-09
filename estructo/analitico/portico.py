@@ -78,6 +78,11 @@ class _Estacao:
     muro_apoio: list = field(default_factory=list)   # S.7e2: (muro não integrado, ocorrência) sob a viga aqui
 
 
+def ml_raio(pilar) -> float:
+    from estructo.analitico import mola_laje as ml
+    return ml.raio_do_pilar(pilar)
+
+
 class _Gerador:
     def __init__(self, projeto, edificio) -> None:
         self.projeto, self.ed = projeto, edificio
@@ -432,7 +437,7 @@ class _Gerador:
         self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
                    "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
 
-    def molas_da_laje(self, pavimento_id: str, ocorrencia: int, ponto, apoio: str | None = None):
+    def molas_da_laje(self, pavimento_id: str, ocorrencia: int, ponto, apoio: str | None = None, raio: float = 0.0):
         """IP.2c (D-1372): (kz, krx, kry) que a laje da planta dá ao ponto (`mola_laje`), ou None com o critério
         `portico_mola_da_laje` em 0, dentro do próprio cálculo das molas (o pórtico das mesas da grelha) ou sem grelha
         que resolva (aviso)."""
@@ -442,7 +447,7 @@ class _Gerador:
         if not hasattr(self, "_cache_molas"):
             self._cache_molas = {}
         r = ml.molas_no_ponto(self.projeto, self.ed, pavimento_id, ocorrencia, ponto, no_do_apoio=apoio,
-                              cache=self._cache_molas)
+                              cache=self._cache_molas, raio=raio)
         if r is None:
             self.aviso("K2-MOLA-LAJE", f"sem a rigidez da laje em ({ponto[0]:.2f}; {ponto[1]:.2f}) m: a grelha da planta "
                        "não resolve ou não tem nó de laje perto; fica o apoio sem ela (D-1372)", apoio or pavimento_id)
@@ -478,7 +483,8 @@ class _Gerador:
             # se apoia nesses pilares fica solto (Leila: ático com 82 m no PP e γz 4,3).
             # IP.2c (D-1372): com o critério `portico_mola_da_laje`, a base fica nas molas que a laje dá ao ponto (UZ, RX
             # e RY tirados da grelha da planta, `mola_laje`), como a laje do Modelo VI do TQS; sem elas, o apoio vertical
-            molas = self.molas_da_laje(pilar.nasce_pavimento_id, ocorrencia, self.xyz(no)[:2])
+            molas = self.molas_da_laje(pilar.nasce_pavimento_id, ocorrencia, self.xyz(no)[:2],
+                                       raio=ml_raio(pilar))       # IP.2h (D-1376): mesa rígida na seção
             if molas is not None:
                 kz, krx, kry = molas
                 self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (False,) * 6,

@@ -444,6 +444,11 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             return [(p, q) for p in posicoes if p.tipo == tipo for nv, q in zip(p.lances, p.quantidades)
                     if nv == nivel]
         longas, estribos, grampos = doz("longitudinal"), doz("estribo"), doz("grampo")
+        if not longas:
+            # OBRA-3 R02 P16 (Eng. Rodrigo, 08/12/2026): lance 1 sem longitudinal própria no desenho do TQS; as barras
+            # dele são as do arranque, que passa o lance inteiro (N1 C=190 de y=−20 no térreo de 1,00 m). Sem isto a
+            # seção ficava com o arranjo do dimensionamento do Estructo (26 barras)
+            longas = doz("arranque")
         if la.nivel in sem_tqs:
             avisos.append(f"lance {la.nivel}: sem armadura no desenho do TQS; fica a do Estructo")
             novos.append(la)

@@ -327,3 +327,26 @@ def test_pe_do_pilar_abaixo_do_pavimento_mais_baixo_leva_o_nome_dele():
     assert nome_do_nivel_base(ed, -1.0) == "00-TOPO-FUND"
     assert nome_do_nivel_base(ed, -0.6) == "00-TOPO-FUND"
     assert nome_do_nivel_base(ed, 0.0) == "01-TERREO"
+
+
+def test_lance_so_com_o_arranque_do_tqs_fica_com_as_barras_do_arranque():
+    """OBRA-3 R02, P16 14/60 (Eng. Rodrigo, 08/12/2026 21h20 Cuiabá: «por que a seção tem mais ferros?»): no desenho
+    do TQS o lance 1 (térreo de 1,00 m, pisos 0 e 1 em y = 0 e 50) não tem barra longitudinal própria: o N1 8 ø12,5
+    C = 190 nasce em y = −20 (arranque) e passa o lance inteiro (−20 + 190 = 170 > 50); o N5 8 ø12,5 nasce no piso 1.
+    A seção do lance 1 ficava com o arranjo do dimensionamento do Estructo (26 barras, 13 × 2). Oráculo à mão: as
+    barras do lance 1 são as 8 do N1; N4 12 × 2 grampos em 12 camadas → 2 grampos por camada → 4 barras na face de 60
+    e 2 na de 14 → arranjo (2, 4) (b = 14 em x), o mesmo do lance 2."""
+    est = [(-1.255, 1.255), (-1.255, -7.745), (53.745, -7.745), (53.745, 1.255)]
+    gr = [(0, 7.745), (0, -1.255)]
+    dados = {"arquivo": "00010116.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 50.0], [2, 222.5]],
+             "faixas": [[-18.0, 50.0, 12.0], [50.0, 222.5, 12.0]],
+             "ferros": [_f(1, 0, 8, 12.5, -20.0, 190.0), _f(3, 4, 12, 6.3, 42.12, poligono=est),
+                        {**_f(4, 4, 12, 6.3, 35.63, poligono=gr), "mult": 2}, _f(5, 0, 8, 12.5, 50.0, 455.0),
+                        _f(6, 4, 34, 6.3, 123.1, poligono=est), {**_f(7, 4, 34, 6.3, 156.4, poligono=gr), "mult": 2}]}
+    lances = [ap.LanceArmacao("01-TERREO", 9.5, 10.5, 0.14, 0.60, 26, 12.5, 6.3, 0.12, arranjo=(2, 13)),
+              ap.LanceArmacao("02-SUPERIOR", 10.5, 13.95, 0.14, 0.60, 8, 12.5, 6.3, 0.12, arranjo=(2, 4))]
+    lances, _arm, _av = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                             ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR"])
+    assert (lances[0].n_barras, lances[0].bitola_mm, lances[0].arranjo) == (8, 12.5, (2, 4))
+    assert (lances[1].n_barras, lances[1].arranjo) == (8, (2, 4))

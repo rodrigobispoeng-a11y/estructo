@@ -71,6 +71,10 @@ class ParametrosViga:
     # compatibilidade com a rigidez à torção reduzida, 14.6.6.2 e 17.5.1.2), como o «limite mínimo de momento de torção»
     # do CAD/Vigas do TQS (VC8_LIMDMT = 5 %); critério `vigas_torcao_limite_trd2`, 0 desliga
     torcao_limite_trd2: float = 0.05
+    # VI.10b9b (D-1281, decisão do Eng. Rodrigo 09/12/2026): o TSd do vão é o maior |T| da envoltória lido em
+    # `torcao_pontos_leitura` pontos igualmente espaçados entre as faces dos apoios, como o CAD/Vigas do TQS (13 pontos
+    # por vão, sem média); critério `vigas_torcao_pontos_leitura`, 0 = pico em todos os pontos do diagrama
+    torcao_pontos_leitura: int = 13
 
     @property
     def d_linha(self) -> float:
@@ -250,6 +254,21 @@ def extremo(xs: tuple[float, ...], ys: tuple[float, ...], a: float, b: float, ma
     """(x, valor) do máximo (ou mínimo) da série linear por trechos em [a, b]."""
     pts = _no_intervalo(xs, ys, a, b)
     return max(pts, key=lambda p: p[1]) if maior else min(pts, key=lambda p: p[1])
+
+
+def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: float, pontos: int) -> float:
+    """TSd do vão entre as faces a e b (D-1281): o maior |T| da envoltória em `pontos` seções igualmente espaçadas
+    (as duas faces incluídas), como o CAD/Vigas do TQS (13 pontos por vão, sem média). Na face vale o lado de dentro
+    do vão; num salto no meio, o maior dos dois lados. `pontos` < 2: o pico em todos os pontos do diagrama."""
+    if pontos < 2 or b - a <= TOL:
+        return extremo(xs, t_abs, a, b, maior=True)[1]
+    maior = 0.0
+    for i in range(pontos):
+        x = a + (b - a) * i / (pontos - 1)
+        vs = _valores(xs, t_abs, x)
+        v = vs[-1] if i == 0 else vs[0] if i == pontos - 1 else max(vs)
+        maior = max(maior, v)
+    return maior
 
 
 # ---------------------------------------------------------------- envoltória decalada (18.3.2.3.1)
@@ -612,7 +631,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     for v in _vaos(entrada):
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
-        _, tsd = extremo(env.x, env.t_abs, v.s0, v.s1, maior=True)
+        tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura)       # D-1281
         vsd = max(abs(vmax), abs(vmin))
         bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
         d_cm = (h - dl) * CM

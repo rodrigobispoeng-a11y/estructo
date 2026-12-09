@@ -449,7 +449,7 @@
      "nivel": 9,
      "hachura_nivel": 9,
      "hachura_transparencia": 70,
-     "hachura_padrao": "Cruzada diagonal",
+     "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
     }
@@ -613,7 +613,7 @@
      "nivel": 9,
      "hachura_nivel": 9,
      "hachura_transparencia": 70,
-     "hachura_padrao": "Cruzada diagonal",
+     "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
     }

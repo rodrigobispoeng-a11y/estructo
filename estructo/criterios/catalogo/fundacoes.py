@@ -94,6 +94,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                               "Estaca Franki (fuste apiloado)")),
     DefinicaoCriterio("estacas_comprimento", "Estacas: comprimento quando a estaca não o tem", "Blocos sobre estacas",
                       12.0, 1.0, 60.0, "comprimento", "D-255 (hipótese, só para o detalhe)", _B_ESC, _BLOCOS),
+    # BR.1 (D-1400, D-1402): estaca broca (escavada à mão, pequeno diâmetro, só sob viga baldrame), detalhe do FundaCalc
+    DefinicaoCriterio("brocas_tipo", "Estacas broca: tipo da estaca no detalhe do FundaCalc",
+                      "Blocos sobre estacas",
+                      "Escavada sem fluido estabilizante", 0.0, 0.0, "adimensional",
+                      "NBR 6122:2022, tabela 4 (escavada sem fluido); D-1400", _B_ESC, ("detalhamento de armaduras",),
+                      tipo="escolha", opcoes=("Escavada sem fluido estabilizante", "Estaca Strauss")),
+    DefinicaoCriterio("brocas_diametro_maximo", "Estacas broca: maior diâmetro reconhecido como broca na importação do TQS",
+                      "Blocos sobre estacas", 0.30, 0.15, 0.50, "comprimento",
+                      "D-1402 (pilar circular que nasce no solo sem fundação e morre na planta seguinte)", _B_ESC,
+                      ("detalhamento de armaduras",)),
     # Q.7 (D-650, hipóteses até a resposta): bloco flexível pelo modelo sólido sobre as molas das estacas
     DefinicaoCriterio("blocos_flexivel", "Blocos: dimensionamento do bloco flexível", "Blocos sobre estacas",
                       "automático (D-211)", 0.0, 0.0, "adimensional",
@@ -160,6 +170,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha", "blocos_braco_bielas",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)
+    "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
 }

@@ -131,6 +131,12 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
     feitas, resultado, atual = [], ResultadoMontagem(None), 0
     try:
         for doc in docs:
+            if not otimizar and resultado.nao_couberam:
+                # OBRA-3 R02, folha 006 (Eng. Rodrigo, 08/12/2026 21h31 Cuiabá): em ordem crescente, da esquerda para a
+                # direita e de cima para baixo; o que vem depois de um que não coube não volta para trás preencher o
+                # vão (P303 entrava antes do P11): segue com ele para a folha de continuação
+                resultado.nao_couberam.append(doc.id)
+                continue
             inicio = 0 if otimizar else atual
             for k in range(inicio, len(folhas)):
                 tentativa = _tentar(edificio, folhas[k], doc, c)

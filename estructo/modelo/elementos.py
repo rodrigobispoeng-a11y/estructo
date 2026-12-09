@@ -2915,9 +2915,12 @@ def nome_exibido(elemento) -> str:
     return (getattr(elemento, "titulo_tqs", "") or "").strip() or elemento.nome
 
 
-def nomes_exibidos(edificio) -> dict[str, str]:
-    """{nome: título do TQS} dos pilares e vigas do edifício que têm título próprio (`nome_exibido`)."""
+def nomes_exibidos(edificio, pavimento=None) -> dict[str, str]:
+    """{nome: título do TQS} dos pilares e vigas do edifício que têm título próprio (`nome_exibido`). Com `pavimento`,
+    só as vigas dele: o número do LDF se repete entre plantas (V901 é a VP101 no Superior e a VP201 na Cobertura da
+    OBRA-3; sem o pavimento a última ganhava e a VP101 saía como VP201 no detalhe, 09/12/2026)."""
     saida = {p.nome: nome_exibido(p) for p in getattr(edificio, "pilares", ()) or ()}
-    for pav in getattr(edificio, "pavimentos", ()) or ():
+    pavs = [pavimento] if pavimento is not None else getattr(edificio, "pavimentos", ()) or ()
+    for pav in pavs:
         saida.update({v.nome: nome_exibido(v) for v in getattr(pav, "vigas", ()) or ()})
     return {k: v for k, v in saida.items() if k != v}

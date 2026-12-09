@@ -183,8 +183,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     for pav, viga, motivo in recusadas:
         impossiveis.setdefault(pav.id, []).append(imp.de_viga(viga, motivo, pav.id, edificio=edificio))
     from estructo.modelo.elementos import nomes_exibidos
-    exibido = nomes_exibidos(edificio)          # 'VP101' da V901 (cartão do Eng. Rodrigo, 09/12/2026)
     for pav, feitas in plantas:
+        exibido = nomes_exibidos(edificio, pav)     # 'VP101' da V901 (cartão do Eng. Rodrigo, 09/12/2026)
         proprios = {}
         for viga, vp, desenhar in feitas:
             try:

@@ -416,14 +416,21 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         aqui = [(g["c"], n) for n, g in grupos.items() if g["tipo"] == "longitudinal" and g["lances"] == [nivel]]
         if len(aqui) > 1:
             morrem |= {n for _c, n in sorted(aqui)[:-1]}
+    def _um_pe(g) -> bool:
+        # um lance só, ou a mesma barra subindo pelo de cima (T.10c2, «fisicas»): o pé é um só, no lance de baixo.
+        # OBRA-3 R02 P21/P22 (Eng. Rodrigo, 08/12/2026: «no P22 a barra não deve ir até a cobertura?»): o N6 φ10
+        # C=234,5 nasce 88 cm acima do Superior (y 266,5 no desenho, piso 2 em 222,5, escala 2) e chega ao topo da
+        # Cobertura; sem o pé, partia do Superior e parava 9 cm acima do Hall
+        return len(g["lances"]) == 1 or "fisicas" in g
+
     # o pé acima do nível vai como o grupo da emenda alternada (FR.2b, D-1160: medidas_cm = (quanto sobe,)), que o
     # detalhe e a colocação já desenham assim, cotado à esquerda
     posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]),
                                      g.get("fisicas", sum(g["qtds"]) - g.get("repetidas", 0)),
                                      list(g["lances"]),
-                                     (g["sobe"],) if g.get("sobe") and len(g["lances"]) == 1 else g["medidas"],
+                                     (g["sobe"],) if g.get("sobe") and _um_pe(g) else g["medidas"],
                                      g["esp"], list(g["qtds"]), morre=n in morrem,
-                                     alternada=bool(g.get("sobe")) and len(g["lances"]) == 1)
+                                     alternada=bool(g.get("sobe")) and _um_pe(g))
                      for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo
     # nesses lances, numeradas depois das do TQS

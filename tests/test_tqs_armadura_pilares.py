@@ -350,3 +350,23 @@ def test_lance_so_com_o_arranque_do_tqs_fica_com_as_barras_do_arranque():
                                              ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR"])
     assert (lances[0].n_barras, lances[0].bitola_mm, lances[0].arranjo) == (8, 12.5, (2, 4))
     assert (lances[1].n_barras, lances[1].arranjo) == (8, (2, 4))
+
+
+def test_barra_que_sobe_pelo_lance_de_cima_guarda_o_pe_acima_do_nivel():
+    """OBRA-3 R02, P22 (Eng. Rodrigo, 08/12/2026 22h09 Cuiabá: «no P22 a barra não deve ir até a cobertura?»). Desenho
+    do TQS: pisos 0..4 em y = 0; 50; 222,5; 335; 385 (Superior 345 cm = 172,5 → escala 2,0). O N6 4 ø10 C = 234,5 em
+    y = 266,5 está no lance 3 (Hall, 225 cm) e sobe pela Cobertura (100 cm), sem barra própria (T.10c2). Oráculo à
+    mão: pé (266,5 − 222,5) × 2 = 88 cm acima do Superior; 13,95 + 0,88 + 2,345 = 17,175 ≈ topo 17,20. A posição
+    fica nos dois lances, contada uma vez (4), com o pé de 88 cm (grupo da emenda alternada, FR.2b)."""
+    dados = {"arquivo": "00010122.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 50.0], [2, 222.5], [3, 335.0], [4, 385.0]],
+             "faixas": [[-12.0, 50.0, 12.0], [50.0, 266.5, 12.0], [266.5, 335.0, 12.0], [335.0, 385.0, 12.0]],
+             "ferros": [_f(4, 0, 4, 12.5, 50.0, 485.0), _f(5, 0, 4, 12.5, -17.5, 185.0),
+                        _f(6, 0, 4, 10.0, 266.5, 234.5)]}
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.14, 0.30, 4, 12.5, 5.0, 0.12, arranjo=(2, 2))
+              for nv, z0, z1 in (("01-TERREO", 9.5, 10.5), ("02-SUPERIOR", 10.5, 13.95), ("03-HALL", 13.95, 16.2),
+                                 ("03-COBERTURA", 16.2, 17.2))]
+    _l, arm2, _av = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                         ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR", "03-HALL", "03-COBERTURA"])
+    n6 = next(p for p in arm2.posicoes if p.numero == 6)
+    assert (n6.lances, n6.quantidade, n6.alternada, n6.medidas_cm) == (["03-HALL", "03-COBERTURA"], 4, True, (88,))

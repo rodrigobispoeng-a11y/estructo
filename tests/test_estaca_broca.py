@@ -127,7 +127,11 @@ def test_detalhe_das_brocas_iguais_pelo_fundacalc():
     assert (d["n_barras"], d["phi_l"], d["phi_t"], d["s"]) == (6, 10.0, 5.0, 12.0)   # oráculo do cabeçalho
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
     assert "PB4=PB5 BROCA ø25 - ESCAVADA" in textos and "2X" in textos
-    assert any("DA VIGA" in t for t in textos) and any("40Ø = 40 cm NA VIGA" in t or "NA VIGA" in t for t in textos)
+    assert any("DA VIGA" in t for t in textos)
+    # Eng. Rodrigo, 09/12/2026: 1:25, sem espaçador plástico e sem as notas (fck, estribos, cobrimento, arranque)
+    assert doc.escala == 25 and "(ESCALA 1:25)" in textos
+    assert not any("ESPAÇADOR" in t or "ROLETE" in t or "CONCRETO" in t or "COBRIMENTO" in t or "ESTRIBOS" in t
+                   or "ARRANQUE 40" in t for t in textos)
     # relação: as duas brocas (6 N2 cada e os estribos)
     rel = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.so_relacao]
     assert sum(f.quantidade for f in rel if f.bitola == 10.0) == 12

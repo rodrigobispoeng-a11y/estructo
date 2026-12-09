@@ -23,10 +23,11 @@ import math
 
 from estructo.desenho.montagem import chave_natural
 from estructo.fundacoes.estacas import detalhe as de
-from estructo.fundacoes.estacas.fundacalc import dxf_armadura as dx
 
 TIPO_PADRAO = "Escavada sem fluido estabilizante"
 APOIO = "VIGA"
+# Eng. Rodrigo, 09/12/2026: «detalhe da broca na escala 1/25», sem espaçador e sem notas (`enxuto`)
+ESCALA = 25
 ORDEM_NA_FOLHA = "ordem_na_folha"      # `trelicada_desenho.ORDEM_NA_FOLHA`, lida por `arvore_detalhes`
 # o rótulo do tipo no título, como o do detalhe «BROCA Ø30 - ESCAVADA» do escritório
 _ROTULO_TIPO = {"Escavada sem fluido estabilizante": "ESCAVADA", "Estaca Strauss": "STRAUSS"}                       # «NÍVEL FUNDO DA VIGA» e «ARRANQUE 40Ø … NA VIGA» no detalhe do FundaCalc
@@ -138,8 +139,8 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
         rotulo = "=".join(nome(p) for p in membros)
         try:
             res, ra, par = de.dimensionar(est, disponiveis=disponiveis)
-            doc = de.documento_de_resultado(res, ra, par, len(membros), rotulo, dx.ESCALA_PADRAO, apoio=APOIO,
-                                            titulos=False)
+            doc = de.documento_de_resultado(res, ra, par, len(membros), rotulo, ESCALA, apoio=APOIO,
+                                            titulos=False, enxuto=True)
         except (ValueError, KeyError, ZeroDivisionError) as erro:
             avisos.append(f"{rotulo}: {erro}")
             continue

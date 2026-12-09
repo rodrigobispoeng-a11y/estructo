@@ -32,7 +32,7 @@ from typing import Iterable, Sequence
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
 from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
-from estructo.modelo.elementos import excentricidade_do_trecho
+from estructo.modelo.elementos import excentricidade_do_trecho, viga_protendida
 from estructo.modelo.elementos import nome_exibido
 from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
                                         retangulo_pilar)
@@ -69,6 +69,7 @@ class Figura:
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
+    protendida: bool = False                # viga: «Viga protendida» ou «Viga faixa protendida» (hachura própria)
     campo_titulo: str = "deslocamento_titulo"   # campo do modelo que o grip do título grava (21/11/2026 23h37)
     # m, o deslocamento gravado do título (em 1:50, já somado em `posicao_rotulo`); a vista 1:N corrige para N/50 dele
     # (`figura_na_escala`, fila CD de 05/12/2026); None = título no lugar automático
@@ -365,7 +366,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             deslocamento_titulo=_vetor_ou_none(v.deslocamento_titulo),
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
                             eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
-                            dimensoes_trecho=tuple(dims_trecho)))
+                            dimensoes_trecho=tuple(dims_trecho), protendida=viga_protendida(v)))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]

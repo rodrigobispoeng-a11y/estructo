@@ -271,3 +271,14 @@ def test_eps_por_baixo_das_vigas_e_pilares():
     tipos = [e.dxftype() for e in dxf.modelspace()]
     camadas = [e.dxf.layer for e in dxf.modelspace()]
     assert camadas[0] == "VIZINHO-LINHA" and tipos[1] == "INSERT" and tipos.count("INSERT") == 1
+
+
+def test_hachura_solida_atras_das_listras():
+    """09/12/2026 (viga protendida, D-1337): o fundo sólido amarelo fica atrás das listras laranja, qualquer que seja a
+    ordem em que a cena entrega as duas hachuras."""
+    q = ((0.0, 0.0), (2.0, 0.0), (2.0, 0.3), (0.0, 0.3))
+    tracos = [pd.Traco("Viga", "protendida_listras", "hachura", (q,), padrao="ANSI31"),
+              pd.Traco("Viga", "protendida", "hachura", (q,), padrao="SOLID")]
+    dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
+    assert [e.dxf.layer for e in dxf.modelspace() if e.dxftype() == "HATCH"] == \
+        ["VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"]

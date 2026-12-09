@@ -2247,7 +2247,9 @@ def _dys_de_cima_para_baixo(d: _Det, grupos, passo: float = 0.05, alcance: float
     dys = [0.0] * len(grupos)
     for i in reversed(range(len(grupos))):
         g, _info, dy0, dy_max = grupos[i]
-        Fg = _formas(g.objetos, d.E)
+        # o grupo com os textos 1 mm maiores (folga negativa): entre um grupo e outro fica pelo menos esse vão (P21:
+        # «C/12 C=87» do croqui encostava no «30» da seção de baixo)
+        Fg = _formas(g.objetos, d.E, folga_cm=-0.1)
         dy = min(dy0, dy_max)
         for k in range(int(alcance / passo) + 1):
             achou = False
@@ -2260,7 +2262,7 @@ def _dys_de_cima_para_baixo(d: _Det, grupos, passo: float = 0.05, alcance: float
             if achou:
                 break
         dys[i] = dy
-        Fm = _transladar(Fg, 0.0, d.p(dy))
+        Fm = _transladar(_formas(g.objetos, d.E), 0.0, d.p(dy))
         Fd = (Fd[0] + Fm[0], Fd[1] + Fm[1])
     return dys
 

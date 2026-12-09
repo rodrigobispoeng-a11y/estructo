@@ -335,7 +335,7 @@ TITULOS_ESCRITORIO = {
     "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
     "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",
-    "Armação de vigas protendidas": "Det. armadura das vigas",
+    "Armação de vigas protendidas": "Det. armadura das vigas protendidas",
 }
 
 

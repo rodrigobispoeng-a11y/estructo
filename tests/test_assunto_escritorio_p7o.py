@@ -141,3 +141,22 @@ def test_assunto_da_folha_com_pavimento_encartado(monkeypatch):
     textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
               if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
     assert textos == ["PAV. SUPERIOR / COB. HALL", "PLANTA DE FÔRMAS", "QUANTITATIVOS/DET. TÍPICO"]
+
+
+def test_assunto_da_folha_das_vigas_protendidas():
+    """OBRA-3 R02, 016 da entrega: «02-SUPERIOR / DET. ARMADURA VIGAS / VIGAS PROTENDIDAS»; o título da folha é o
+    próprio das protendidas, para não sair «(2)» depois da folha das vigas do pavimento."""
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 13.95, 3.0)])
+    c = CriteriosPranchas()
+    pav = e.pavimentos[0]
+    vigas = em.Folha(em.titulo_sugerido("Armação de vigas", pav.nome, e.folhas, True, pav.id, c), "Armação de vigas",
+                     "A1", pav.id)
+    e.folhas.append(vigas)
+    titulo = em.titulo_sugerido("Armação de vigas protendidas", pav.nome, e.folhas, True, pav.id, c)
+    assert "(2)" not in titulo
+    f = em.Folha(titulo, "Armação de vigas protendidas", "A1", pav.id)
+    e.folhas.append(f)
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, c)
+    textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
+              if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+    assert textos == ["02-SUPERIOR", "DET. ARMADURA DAS VIGAS", "VIGAS PROTENDIDAS"]

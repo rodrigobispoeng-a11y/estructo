@@ -273,6 +273,11 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
             linhas.append(TERCEIRA_LINHA_FORMAS)
     if (getattr(c, "modelo_carimbo", "") == "Escritório" and folha.conteudo == "Armação de vigas protendidas"
             and len(linhas) == 2):
+        # «DET. ARMADURA DAS VIGAS PROTENDIDAS» (o título da folha, diferente do das vigas para não virar «(2)») em
+        # duas linhas, como a entrega: «DET. ARMADURA DAS VIGAS» e «VIGAS PROTENDIDAS»
+        sufixo = " protendidas"
+        if linhas[1].lower().endswith(sufixo):
+            linhas[1] = linhas[1][:-len(sufixo)]
         linhas.append(TERCEIRA_LINHA_VIGAS_PROTENDIDAS)
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão

@@ -235,6 +235,16 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     return ed
 
 
+def fck_dos_protendidos_do_tqs(edificio) -> None:
+    """OBRA-3 R02 (09/12/2026): o TQS não tem classe de concreto própria para os protendidos; a viga protendida
+    (LDF «PROTENDIDA», D-1338) é calculada com o fck das vigas e lajes (VIGAS/ESTRIB.LST da Superior: «FCK = 400
+    KGF/CM2», a entrega 016 diz C40). Com alguma viga protendida importada, `Edificio.fck_protendidos` (D-530, que vai
+    nas notas da folha das vigas protendidas) fica com o fck das vigas e lajes, não com o padrão do Estructo."""
+    from estructo.modelo.elementos import viga_protendida
+    if any(viga_protendida(v) for p in edificio.pavimentos for v in p.vigas):
+        edificio.fck_protendidos = edificio.fck
+
+
 def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
     """VI.10 (06/12/2026): o cobrimento de cada viga do TQS vai para `Viga.cobrimento` (m). Sem ele, a viga ficava com
     o cobrimento do Estructo pela CAA, e nas de 14 cm a torção caía em bw − 2·c1 < A/u (NBR 6118:2023 17.5.1.4.1) e o
@@ -333,6 +343,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         if ed.fck.vigas_lajes is not None and abs(ed.fck.vigas_lajes - fck) > 0.05:
             avisos.append(f"fck de vigas e lajes C{fck:g} na importação × C{ed.fck.vigas_lajes:g} no "
                           f"{ed.fck.origem_vigas_lajes} do TQS; vale o escolhido na importação")
+    fck_dos_protendidos_do_tqs(edificio)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
     # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)

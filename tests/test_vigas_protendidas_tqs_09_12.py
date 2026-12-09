@@ -105,3 +105,18 @@ def test_fck_do_pe_das_protendidas_vem_do_edificio(monkeypatch):
     textos = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")
     assert textos == ["1. fck > 45 MPa", "25"]
     assert det.anotacoes[0].texto == "1. fck > {FCK_PROTENDIDOS} MPa"          # a biblioteca não muda
+
+
+def test_fck_dos_protendidos_igual_ao_das_vigas_do_tqs():
+    """O TQS não separa a classe dos protendidos: com viga protendida importada, fck_protendidos = fck das vigas."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import PROTENSAO_VIGA
+    from estructo.tqs.edificio_pasta import fck_dos_protendidos_do_tqs
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 3.0, 3.0)])
+    e.fck = 40.0
+    e.pavimentos[0].vigas.append(Viga("V1"))
+    fck_dos_protendidos_do_tqs(e)
+    assert e.fck_protendidos == 35.0                    # sem protendida: o padrão fica
+    e.pavimentos[0].vigas[0].protensao = PROTENSAO_VIGA[1]
+    fck_dos_protendidos_do_tqs(e)
+    assert e.fck_protendidos == 40.0

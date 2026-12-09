@@ -78,3 +78,45 @@ def test_pe_da_folha_das_protendidas_com_os_tipicos_da_biblioteca(monkeypatch):
     assert nomes == ["VIG-PROT-PE-DA-FOLHA"] and len(criados) == 1
     gf._tipicos_das_protendidas(e, f, c, criados, r)          # de novo: não repete
     assert len(fl.vistas_da_folha(e, f.id)) == 1
+
+
+def test_fck_do_pe_das_protendidas_vem_do_edificio(monkeypatch):
+    """Pedido do Eng. Rodrigo (09/12/2026): o fck das notas do pé da folha é paramétrico, dos dados do edifício
+    (fck dos protendidos) e o fckj do critério de protensão (padrão 25 MPa, 17.2.4.3.2)."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import folha as fl
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import Edificio
+    from estructo.modelo import emissao as em
+    from estructo.modelo.elementos import DesenhoPlanta
+    from estructo.modelo.pranchas import CriteriosPranchas
+    det = dt.DetalheTipico("VIG-PROT-PE-DA-FOLHA", "Protensão", 50,
+                           primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (10.0, 2.0)])],
+                           anotacoes=[DesenhoPlanta(tipo="Texto", pontos=[(1.0, 1.0)], texto="1. fck > {FCK_PROTENDIDOS} MPa"),
+                                      DesenhoPlanta(tipo="Texto", pontos=[(1.0, 0.5)], texto="{FCKJ_PROTENSAO}")])
+    monkeypatch.setattr(gf, "biblioteca_de_tipicos", lambda: dt.BibliotecaDetalhes(detalhes=[det]))
+    e = Edificio("Ed")
+    e.fck_protendidos = 45.0
+    f = em.Folha("Det. armadura das vigas protendidas", em.CONTEUDO_VIGAS_PROTENDIDAS, "A1", "")
+    e.folhas.append(f)
+    gf._tipicos_das_protendidas(e, f, CriteriosPranchas(), [], NS(resumo=[]))
+    docs = {d.id: d for d in e.documentos}
+    doc = docs[fl.vistas_da_folha(e, f.id)[0].documento_id]
+    textos = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")
+    assert textos == ["1. fck > 45 MPa", "25"]
+    assert det.anotacoes[0].texto == "1. fck > {FCK_PROTENDIDOS} MPa"          # a biblioteca não muda
+
+
+def test_fck_dos_protendidos_igual_ao_das_vigas_do_tqs():
+    """O TQS não separa a classe dos protendidos: com viga protendida importada, fck_protendidos = fck das vigas."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import PROTENSAO_VIGA
+    from estructo.tqs.edificio_pasta import fck_dos_protendidos_do_tqs
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 3.0, 3.0)])
+    e.fck = 40.0
+    e.pavimentos[0].vigas.append(Viga("V1"))
+    fck_dos_protendidos_do_tqs(e)
+    assert e.fck_protendidos == 35.0                    # sem protendida: o padrão fica
+    e.pavimentos[0].vigas[0].protensao = PROTENSAO_VIGA[1]
+    fck_dos_protendidos_do_tqs(e)
+    assert e.fck_protendidos == 40.0

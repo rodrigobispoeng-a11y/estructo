@@ -31,6 +31,8 @@ _GRELHANL = re.compile(r"^\s*([-\d.]+)\s+FCK\s*\(TF/M2\)", re.IGNORECASE)
 _CRESCRIT_EC = re.compile(r"^\s*([-\d.]+)\s*\$\s*M\S*dulo de elasticidade do concreto", re.IGNORECASE)
 _SAPATA = re.compile(r"fck do concreto \(kgf/cm2\)\s*=\s*([\d.]+)", re.IGNORECASE)
 _BLOCO = re.compile(r"^\s*fck\s*=\s*([\d.]+)\s*kgf/cm2", re.IGNORECASE)
+# «FCK = 400 KGF/CM2» (ESTRIB.LST) e «fck = 400 kgf/cm2» (RELGER.LST)
+_FCK_VIGAS = re.compile(r"fck\s*=\s*([\d.]+)\s*kgf/cm2", re.IGNORECASE)
 
 
 @dataclass
@@ -122,6 +124,25 @@ def ler_fck(pasta: str | Path) -> FckPasta:
     return r
 
 
+def fck_vigas_das_plantas(pasta: str | Path) -> dict[str, tuple[float, str]]:
+    """T.10o2 (10ª rodada VI.10, 09/12/2026): {planta: (fck MPa, arquivo)} com que o TQS dimensionou as vigas de cada
+    planta, pelo `VIGAS/ESTRIB.LST` (sai completo a cada processamento das vigas) ou, sem ele, pelo `VIGAS/RELGER.LST`.
+    Na OBRA-3 o edifício está em C40 (CRITESC), mas só o 02-SUPERIOR foi dimensionado em C40; as outras plantas, em C30.
+    Planta sem as duas listagens fica de fora."""
+    raiz = Path(pasta)
+    saida: dict[str, tuple[float, str]] = {}
+    if not raiz.is_dir():
+        return saida
+    for sub in sorted((d for d in raiz.iterdir() if d.is_dir()), key=lambda d: d.name.lower()):
+        vigas = _filho(sub, "VIGAS")
+        for nome in ("ESTRIB.LST", "RELGER.LST"):
+            v = _primeira(_linhas(_filho(vigas, nome)), _FCK_VIGAS)
+            if v:
+                saida[sub.name] = (v / 10.0, f"{sub.name}/VIGAS/{nome}")
+                break
+    return saida
+
+
 def listagens_desatualizadas(pasta: str | Path, fck_vigas_lajes: float) -> list[str]:
     """Plantas cujo RELGER.LST das vigas foi gerado com outro fck: o fck do edifício mudou depois do último
     processamento delas no TQS, e a comparação de aço com essas plantas não é com o mesmo concreto."""
@@ -135,4 +156,4 @@ def listagens_desatualizadas(pasta: str | Path, fck_vigas_lajes: float) -> list[
     return saida
 
 
-__all__ = ["FckPasta", "ler_fck", "listagens_desatualizadas"]
+__all__ = ["FckPasta", "fck_vigas_das_plantas", "ler_fck", "listagens_desatualizadas"]

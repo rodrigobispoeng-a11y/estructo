@@ -745,7 +745,9 @@ class JanelaEdificio(QDialog):
         for campo, rotulo in (("fck", "Concreto de vigas e lajes"), ("fck_pilares", "Concreto de pilares"),
                               ("fck_fundacoes", "Concreto de fundações"),
                               # só os elementos marcados como protendidos (Eng. Rodrigo, 23/11/2026)
-                              ("fck_protendidos", "Concreto de elementos protendidos")):
+                              ("fck_protendidos", "Concreto de elementos protendidos"),
+                              # classe própria das vigas protendidas (Eng. Rodrigo, 09/12/2026)
+                              ("fck_vigas_protendidas", "Concreto de vigas protendidas")):
             caixa_fck = QComboBox()
             caixa_fck.setObjectName(f"{campo}Edificio")
             for f in CLASSES_FCK:
@@ -998,7 +1000,7 @@ class JanelaEdificio(QDialog):
     @staticmethod
     def _resumo(e: Edificio) -> tuple:
         return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
-                e.fck_protendidos,
+                e.fck_protendidos, e.fck_vigas_protendidas,
                 e.caa, e.controle_rigoroso, e.caa_nota_a, e.caa_nota_b, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
                 astuple(e.vento), astuple(e.empuxo))
 
@@ -1682,8 +1684,8 @@ class JanelaEdificio(QDialog):
         self.nota_fck.setText(
             (f"Classe mínima para a CAA {e.caa_projeto}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
             + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos. O fck de elementos "
-            "protendidos vale só para as vigas marcadas como protendidas no modelador; na planta marcada «Protendido» (aba "
-            "Pavimentos), vigas e lajes da planta inteira recebem esse fck.")
+            "protendidos vale na planta marcada «Protendido» (aba Pavimentos): vigas e lajes da planta inteira recebem "
+            "esse fck. As vigas marcadas como protendidas no modelador usam o fck das vigas protendidas.")
         self._mostrar_instancias()
         self._atualizar_remover()
 

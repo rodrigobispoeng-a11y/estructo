@@ -41,6 +41,9 @@ def fcks_do_edificio(edificio: Edificio) -> list[float]:
         valores += [pav.fck, pav.fck_pilares]
         if pav.protendido:
             valores.append(edificio.fck_protendidos)
+        from estructo.modelo.elementos import viga_protendida
+        if any(viga_protendida(v) for v in getattr(pav, "vigas", [])):
+            valores.append(edificio.fck_vigas_protendidas)
     return sorted({float(v) for v in valores if isinstance(v, (int, float)) and math.isfinite(v) and v > 0})
 
 

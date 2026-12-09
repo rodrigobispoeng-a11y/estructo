@@ -242,7 +242,7 @@ def fck_dos_protendidos_do_tqs(edificio) -> None:
     nas notas da folha das vigas protendidas) fica com o fck das vigas e lajes, não com o padrão do Estructo."""
     from estructo.modelo.elementos import viga_protendida
     if any(viga_protendida(v) for p in edificio.pavimentos for v in p.vigas):
-        edificio.fck_protendidos = edificio.fck
+        edificio.fck_vigas_protendidas = edificio.fck
 
 
 def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:

@@ -207,6 +207,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         bruto["edificios"] = [
             _construir(Edificio, {
                 **e,
+                # 09/12/2026: o fck das vigas protendidas separado do dos protendidos; o arquivo de antes fica com o
+                # dos protendidos, que era o das vigas marcadas
+                "fck_vigas_protendidas": e.get("fck_vigas_protendidas", e.get("fck_protendidos", 35.0)),
                 "pavimentos": [_construir(Pavimento, _com_vigas(p, f"edificios[{i}].pavimentos[{k}]"),
                                           f"edificios[{i}].pavimentos[{k}]")
                                for k, p in enumerate(converter_altura_antiga(e.get("pavimentos", [])))],

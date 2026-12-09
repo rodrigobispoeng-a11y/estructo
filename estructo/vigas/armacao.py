@@ -51,7 +51,7 @@ from types import SimpleNamespace
 
 import dataclasses
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.concreto import ancoragem as anc
 from estructo.desenho import ferros
@@ -1313,6 +1313,10 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")
 
     # negativos de cada apoio
+    # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): apoios na MESMA zona de Md < 0 (a protendida com o negativo corrido
+    # de P9 a P103) davam uma barra longa idêntica por apoio, empilhadas em camadas (4 × 2 Ø10 iguais); a longa de um
+    # apoio que já cobre a zona com área suficiente serve aos outros, só esticada até cobrir as ancoragens deles
+    longas_da_zona: dict[tuple, BarraViga] = {}
     for apoio in apoios:
         sf = flex.get(f"Apoio {apoio.nome}")
         if sf is None:
@@ -1366,8 +1370,25 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                 elif (lado == 0 and pa <= ini + 1e-6) or (lado == 1 and pb >= fim - 1e-6):
                     ganchos[lado] = perna_minima(phi_v, pv.fyk)          # ponta livre do balanço
             rot = "longo" if cap == 0.0 else "curto"
+            zona = (round(t[0], 3), round(t[1], 3))
+            ja = longas_da_zona.get(zona) if cap == 0.0 else None
+            if ja is not None and ja.qtd * pm.area_barra(ja.phi) >= qtd * pm.area_barra(phi_v) - 1e-9 \
+                    and ja.mrd_barra * ja.qtd >= m_rd * qtd / nb - 1e-9:
+                novo = ja
+                if max(pa, ini) < novo.s0:
+                    novo = replace(novo, s0=max(pa, ini), gancho_e=ganchos[0])
+                if min(pb, fim) > novo.s1:
+                    novo = replace(novo, s1=min(pb, fim), gancho_d=ganchos[1])
+                if novo is not ja:
+                    barras[next(i for i, x in enumerate(barras) if x is ja)] = novo
+                    longas_da_zona[zona] = novo
+                comprimentos.append((f"{qtd} Ø{_b(phi_v)} superior, {apoio.nome} ({rot})",
+                                     f"coberto por: {novo.descricao}", f"Md < 0 de {_n(t[0], 3)} a {_n(t[1], 3)} m"))
+                continue
             b = barra(SUPERIOR, qtd, phi_v, pa, pb, ganchos[0], ganchos[1], f"negativo de {apoio.nome} ({rot})",
                       m_rd / nb)
+            if cap == 0.0:
+                longas_da_zona.setdefault(zona, b)
             crit_txt = "Md < 0" if cap == 0.0 else f"|Md| > {_n(cap)} kN·m (capacidade das longas)"
             comprimentos.append((f"{qtd} Ø{_b(phi_v)} superior, {apoio.nome} ({rot})",
                                  f"s = {_n(b.s0, 3)} a {_n(b.s1, 3)} m",

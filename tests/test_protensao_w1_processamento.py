@@ -275,3 +275,40 @@ def test_afastar_textos_da_linha_da_cota_e_do_eixo():
     t_h, t_v = list(m.query("TEXT"))
     assert t_h.dxf.insert.y == pytest.approx(folga)
     assert 200.0 - t_v.dxf.insert.x == pytest.approx(folga)
+
+
+def test_passiva_segue_os_criterios_de_bitola_das_vigas(monkeypatch):
+    """OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): a passiva da protendida usa os mesmos critérios de detalhamento
+    das vigas de concreto armado (bitola de flexão por seção, barras por face, folga), não os padrões da armação
+    (Ø16 fixo, sem limite de barras, que davam 4 camadas de 2 Ø16 no apoio)."""
+    from estructo.vigas import armacao as am
+    proj, ed, ter, v = _caso()
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    usados = []
+    original = am.armar_viga
+    monkeypatch.setattr(am, "armar_viga", lambda dim, par: usados.append(par) or original(dim, par))
+    pp.processar_protendidas(proj, ed, proc)
+    assert proc.vigas[v.id].erro is None
+    assert usados == [pr.parametros_armacao(proj, ed, v)]
+    assert usados[0].bitolas_flexao == (10.0, 12.5, 16.0, 20.0, 25.0) and usados[0].max_barras_flexao == 4
+
+
+def test_corte_das_ancoragens_na_escala_do_corte_da_secao():
+    """Eng. Rodrigo (09/12/2026): o corte das ancoragens ativa/passiva na mesma escala do corte da seção de concreto
+    armado (1:25), com a elevação em 1:50."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.protensao.vigacalc import protensao_dxf as pdxf
+    assert (vd.E, vd.S) == (50, 25) and vd.E / pdxf.CORTE == vd.S
+
+
+def test_negativos_da_mesma_zona_nao_se_empilham():
+    """OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): apoios na mesma zona de Md < 0 davam uma longa idêntica por
+    apoio (4 camadas de 2 Ø10 iguais); a longa que já cobre a zona com área suficiente serve aos outros apoios."""
+    proj, ed, ter, v = _caso(L=8.0, g=1.0, q=0.5, apoios=3)      # sem o ajuste: 3 longas 2 Ø12,5 iguais
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    assert vp.erro is None
+    sup = [(b.phi, round(b.s0, 3), round(b.s1, 3)) for b in vp.armacao.barras
+           if b.face == "superior" and b.papel == "principal"]
+    assert len(sup) == len(set(sup))

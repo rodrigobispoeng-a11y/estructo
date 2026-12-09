@@ -23,3 +23,16 @@ def test_blocos_outros_conteudos_e_fora_do_escritorio_ficam():
         "Armação de fundações — Fundação"
     proprio = SimpleNamespace(nomes_folhas={C: "Fundações"})
     assert _titulo_das_sapatas(ed, C, "Fundações", True, proprio) == "Fundações"
+
+
+def test_sapata_sem_titulos_de_corte_com_as_marcas():
+    """Pedido do Eng. Rodrigo (08/12/2026 23h57 UTC): sem «CORTE A-A/B-B», com as letras das marcas A e B na planta;
+    o refazer do formulário mantém a escolha."""
+    from estructo.aplicacoes import sapata_desenho as sd
+    from tests.test_aplicacao_sapata_desenho import _dados
+    textos = lambda doc: [o.anotacao.texto for o in doc.objetos if getattr(o.anotacao, "texto", None)]  # noqa: E731
+    com, sem = sd.novo(_dados()), sd.novo(_dados(), titulos_corte=False)
+    assert any(t.startswith("CORTE ") for t in textos(com))
+    assert not any(t.startswith("CORTE ") for t in textos(sem))
+    assert textos(sem).count("A") == textos(com).count("A") >= 2 and textos(sem).count("B") >= 2
+    assert sem.aplicacao["titulos_corte"] is False

@@ -1027,7 +1027,7 @@ def _titulo_corte(f: _Folha, objetos: list, nome: str) -> None:
 
 
 def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = MAGRO_PADRAO,
-              letras: tuple = ("A", "B")) -> dd.DocumentoDesenho:
+              letras: tuple = ("A", "B"), titulos_corte: bool = True) -> dd.DocumentoDesenho:
     """Documento "armadura_fundacao" da sapata no arranjo do SapataCalc (REFERENCIA-SAPATACALC 3): título e escala em
     cima; planta com as marcas dos cortes; à direita, o CORTE B-B girado e os croquis das paralelas a y (girados,
     superior antes da inferior); abaixo da planta, o CORTE A-A e os croquis das paralelas a x; tabela de ferros,
@@ -1056,7 +1056,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
         _girar_90(bb)
         cx = f.caixa(bb)
         _transladar(bb, direita + vao - cx[0], 0.0)
-        _titulo_corte(f, bb, f"CORTE {letra}-{letra}")
+        if titulos_corte:
+            _titulo_corte(f, bb, f"CORTE {letra}-{letra}")
         direita = f.caixa()[2]
     for pos in _por_direcao(arm, "y"):
         n0 = len(f.objetos)
@@ -1073,7 +1074,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     aa = _corte(f, arm, "x", magro)
     cx = f.caixa(aa)
     _transladar(aa, 0.0, planta[1] - vao - cx[3])
-    _titulo_corte(f, aa, f"CORTE {letras[0]}-{letras[0]}")
+    if titulos_corte:      # 08/12/2026: sem eles por critério (`titulos_corte_sapatas`), como a entrega
+        _titulo_corte(f, aa, f"CORTE {letras[0]}-{letras[0]}")
     baixo = f.caixa(f.objetos[n_baixo:])[1]
     for pos in _por_direcao(arm, "x"):
         n0 = len(f.objetos)
@@ -1119,6 +1121,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
             alinhar="esquerda")
     doc.aplicacao = {"tipo": "sapata", "dados": sp.para_dict(d), "magro": magro, "escala": escala_pedida,
                      "formato": FORMATO, "objetos": [o.id for o in doc.objetos]}
+    if not titulos_corte:
+        doc.aplicacao["titulos_corte"] = False      # o refazer do formulário mantém a escolha
     return doc
 
 
@@ -1145,9 +1149,10 @@ def validar_aplicacao(app: dict) -> list[str]:
     return erros
 
 
-def novo(d: sp.SapataDados, escala: int | None = None, magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
+def novo(d: sp.SapataDados, escala: int | None = None, magro: float = MAGRO_PADRAO,
+         titulos_corte: bool = True) -> dd.DocumentoDesenho:
     """Documento novo da sapata (P.6a3a): detalha e desenha."""
-    return documento(sp.detalhar(d), escala, magro)
+    return documento(sp.detalhar(d), escala, magro, titulos_corte=titulos_corte)
 
 
 def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = None,
@@ -1158,7 +1163,7 @@ def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = No
     aplicação)."""
     from estructo.desenho import comandos_documento as cd
     try:
-        novo_doc = novo(d, escala, magro)
+        novo_doc = novo(d, escala, magro, titulos_corte=doc.aplicacao.get("titulos_corte", True) is not False)
     except ValueError as erro:
         raise cd.ComandoRecusado(str(erro)) from erro
     gerados = set(doc.aplicacao.get("objetos", [])) if doc.aplicacao.get("tipo") == "sapata" else set()

@@ -31,7 +31,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "ampliacao_chamada",   # pedido de 04/12/2026: escala da chamada de detalhe (1:50 → 1:25)
            "linha_regiao_chamada",   # pedido de 04/12/2026 19h38: retângulo da região tracejado, configurável
            "escala_corte",  # pedido de 04/12/2026 18h22: corte na folha em 1:250 (~60 %), texto fixo
-           "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
+           "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras", "titulos_corte_sapatas",
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
            "cor_ferro", "cor_hachura_pilar",
            # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras

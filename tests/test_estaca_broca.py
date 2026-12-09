@@ -142,3 +142,11 @@ def test_broca_fora_da_folha_de_pilares_e_no_detalhar():
     projeto = Projeto(obra=Obra("BR1"), edificios=[e])
     docs, _ = dt.gerar(projeto, e, tipos=("brocas",))
     assert [d.nome for d in docs] == ["PB4=PB5"]
+
+
+def test_broca_vai_depois_dos_outros_detalhes_da_folha():
+    from estructo.aplicacoes import trelicada_desenho as td
+    e, _ = _importar()
+    docs, _ = broca.documentos(Projeto(obra=Obra("BR1"), edificios=[e]), e)
+    assert broca.ORDEM_NA_FOLHA == td.ORDEM_NA_FOLHA
+    assert docs[0].aplicacao[td.ORDEM_NA_FOLHA] > 99

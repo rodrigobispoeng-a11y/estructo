@@ -27,6 +27,7 @@ from estructo.fundacoes.estacas.fundacalc import dxf_armadura as dx
 
 TIPO_PADRAO = "Escavada sem fluido estabilizante"
 APOIO = "VIGA"
+ORDEM_NA_FOLHA = "ordem_na_folha"      # `trelicada_desenho.ORDEM_NA_FOLHA`, lida por `arvore_detalhes`
 # o rótulo do tipo no título, como o do detalhe «BROCA Ø30 - ESCAVADA» do escritório
 _ROTULO_TIPO = {"Escavada sem fluido estabilizante": "ESCAVADA", "Estaca Strauss": "STRAUSS"}                       # «NÍVEL FUNDO DA VIGA» e «ARRANQUE 40Ø … NA VIGA» no detalhe do FundaCalc
 
@@ -155,8 +156,10 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
                 doc.niveis.append(dd.NivelDesenho(n, nome_nivel))
         doc.objetos = list(doc.objetos) + list(f.objetos)
         doc.tipo = "armadura_fundacao"
+        # na folha, depois das sapatas e dos blocos (padrão 99 de `arvore_detalhes.detalhes_para_puxar`): o detalhe
+        # pequeno fecha a prancha de fundações e não empurra a última sapata para a folha seguinte
         doc.aplicacao = {**doc.aplicacao, "tipo": "broca", "elementos": [p.id for p in membros],
-                         "comprimento": est.comprimento, "diametro": est.diametro}
+                         "comprimento": est.comprimento, "diametro": est.diametro, ORDEM_NA_FOLHA: 100}
         doc.pavimento_id = membros[0].nasce_pavimento_id
         docs.append(doc)
     return docs, avisos

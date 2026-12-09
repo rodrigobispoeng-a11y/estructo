@@ -304,11 +304,43 @@ def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
     detalhes = [por_nome[n] for n in getattr(c, "tipicos_vigas_protendidas", []) if n in por_nome]
     if not detalhes:
         return
+    campos = campos_das_protendidas(edificio)
+    detalhes = [_com_campos(d, campos) for d in detalhes]
     dif, fora = fl.adicionar_detalhes_tipicos(edificio, folha.id, detalhes, c)
     cm.aplicar(edificio, dif)
     criados.append(dif)
     r.resumo.append(f"Vigas protendidas: detalhes típicos {', '.join(d.nome for d in detalhes)}"
                     + (f" ({len(fora)} fora do papel)" if fora else ""))
+
+
+def _mpa(v: float) -> str:
+    return f"{float(v):g}".replace(".", ",")
+
+
+def campos_das_protendidas(edificio, sobrescritas=()) -> dict[str, str]:
+    """Os campos paramétricos dos típicos das vigas protendidas (pedido do Eng. Rodrigo, 09/12/2026: «o fck é um texto
+    paramétrico, obtido a partir dos dados do edifício»): FCK_PROTENDIDOS = `Edificio.fck_protendidos` (Dados do
+    edifício › Materiais, D-530) e FCKJ_PROTENSAO = o fckj no ato da protensão do critério `protensao_fckj`
+    (o mesmo do dimensionamento), ambos em MPa."""
+    from estructo import criterios as cr
+    fckj = cr.valor_efetivo("protensao_fckj", sobrescritas, getattr(edificio, "norma", ""),
+                            edificio=getattr(edificio, "id", None)).valor
+    return {"FCK_PROTENDIDOS": _mpa(edificio.fck_protendidos), "FCKJ_PROTENSAO": _mpa(fckj)}
+
+
+def _com_campos(detalhe, campos: dict):
+    """Cópia do detalhe típico com os campos «{NOME}» dos textos trocados pelos valores (`tipico_parametrico.CAMPO`);
+    campo sem valor fica como está, para aparecer na conferência."""
+    import copy
+
+    from estructo.desenho import tipico_parametrico as tp
+    if not any(a.texto and "{" in a.texto for a in detalhe.anotacoes):
+        return detalhe
+    novo = copy.deepcopy(detalhe)
+    for a in novo.anotacoes:
+        if a.texto and "{" in a.texto:
+            a.texto = tp.CAMPO.sub(lambda m: str(campos.get(m.group(1), m.group(0))), a.texto)
+    return novo
 
 
 # EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,

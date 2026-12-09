@@ -448,10 +448,12 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
         if usada is not None:
             _locacao_geral_na_folha(edificio, folha, pavimento, doc, c, por, r)
+        if usada is not None:
+            # OBRA-3 R02 (folha 012 da entrega): o pavimento encartado (a Cob. Hall) vai no alto, logo ao lado da
+            # planta, antes dos detalhes típicos, que ocupam o que sobra junto das notas
+            _encartes_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
-        if usada is not None:
-            _encartes_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
     return difs
 
 
@@ -677,7 +679,8 @@ def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -
 
 def _encartes_na_folha(edificio, folha, pavimento, planta_doc, planta, c, por, r) -> None:
     """EO.3 (D-1323): os pavimentos pequenos encartados nesta folha (`formas_entrega.destino_do_encarte`), na escala da
-    planta, no primeiro lugar livre entre a planta e as notas (depois dos detalhes típicos, à esquerda deles)."""
+    planta, no primeiro lugar livre entre a planta e as notas, de cima para baixo e junto da planta (a 012 da entrega
+    da OBRA-3 põe a Cob. Hall no alto, ao lado da planta, e os detalhes típicos à direita e abaixo dela)."""
     from estructo.desenho import documento as dd
     from estructo.desenho import folha as fl
     from estructo.desenho import formas_entrega as fe
@@ -694,15 +697,16 @@ def _encartes_na_folha(edificio, folha, pavimento, planta_doc, planta, c, por, r
         doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, n, enc.id)
         cx = dd.caixa(doc)
         w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
-        pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c) or \
-            fl.lugar_livre(edificio, folha, w, h, c)
+        pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c,
+                             junto_da_planta=True) or fl.lugar_livre(edificio, folha, w, h, c)
         if pos is None or por(doc, [(n, pos)]) is None:
             r.nao_couberam.append(nome)
         else:
             r.resumo.append(f"{nome}: encartado na folha de {pavimento.nome}")
 
 
-def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> tuple[float, float] | None:
+def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c,
+                   junto_da_planta: bool = False) -> tuple[float, float] | None:
     """Canto inferior esquerdo (mm) do primeiro lugar livre da `zona` (x0, y0, x1, y1 em mm de papel), varrendo da
     direita para a esquerda (junto das notas) e de cima para baixo, fora das vistas da folha (com o espaçamento dos critérios), do
     carimbo e das reservas que não são a dos detalhes típicos."""
@@ -723,6 +727,17 @@ def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> t
     x0, y0, x1, y1 = zona
     # em coluna junto das notas, como na entrega (009: as esperas no topo e os cobrimentos embaixo delas): da direita
     # para a esquerda e, em cada posição, de cima para baixo
+    if junto_da_planta:            # o encarte: de cima para baixo e, em cada altura, da esquerda (junto da planta)
+        y = y1 - altura
+        while y >= y0 - 1e-9:
+            x = x0
+            while x + largura <= x1 + 1e-9:
+                rr = (x, y, x + largura, y + altura)
+                if not any(fl._cruza(rr, o) for o in ocupados):
+                    return (x, y)
+                x += 5.0
+            y -= 5.0
+        return None
     x = x1 - largura
     while x >= x0 - 1e-9:
         y = y1 - altura

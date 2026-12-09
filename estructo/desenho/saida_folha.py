@@ -756,8 +756,10 @@ class _FundoReportLab(BackendInterface):
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
         if camada == self.camada_estribos_gabarito.upper():
             self._cor_propria = self.cor_estribos_gabarito      # os estribos dentro da viga (18/11/2026)
-        if camada == self.camada_enchimentos.upper():
-            self._cor_propria = self.cor_enchimentos            # os blocos de EPS da treliçada (22/11/2026)
+        if camada == self.camada_enchimentos.upper() or (self.cinzas and camada.startswith("CUBETA-ENCHIMENTO")):
+            # os blocos de EPS da treliçada (22/11/2026); na planta de fôrmas, a camada da parte do EPS (OBRA-3 R02,
+            # folha 012 da entrega: BLOCOEPS/208 impressos em cinza claro; saíam pretos)
+            self._cor_propria = self.cor_enchimentos
         if self.cinzas and "COTA" in camada:
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)

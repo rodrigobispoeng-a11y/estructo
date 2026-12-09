@@ -108,12 +108,20 @@ def destino_do_encarte(edificio, pavimento):
     return abaixo[-1] if abaixo else None
 
 
+def nome_do_encarte(pavimento) -> str:
+    """O nome do pavimento encartado, no título dele e no assunto da folha: «COB. HALL» (OBRA-3 R02, 012 da entrega:
+    «COB. HALL ENTRADA» no título e «PAV. SUPERIOR / COB. HALL» no assunto). Hipótese D-1336: o pavimento pequeno
+    encartado é a cobertura de um bloco baixo (hall, guarita); o «ENTRADA» é da arquitetura e não sai do modelo."""
+    nome = nome_curto(pavimento)
+    return nome if nome.startswith(("COB", "ÁTICO", "ATICO")) else f"COB. {nome}"
+
+
 def linhas_do_titulo(edificio, pavimento, escala: float) -> list[tuple[str, float]]:
     """[(texto, altura em mm de papel)] das três linhas do título, de cima para baixo."""
     instancias = edificio.instancias_de(pavimento.id) if hasattr(edificio, "instancias_de") else []
     cota = instancias[0].cota if instancias else pavimento.cota
     encartado = hasattr(edificio, "pavimentos") and destino_do_encarte(edificio, pavimento) is not None
-    textos = (nome_curto(pavimento) if encartado else _primeira_linha(edificio, pavimento), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
+    textos = (nome_do_encarte(pavimento) if encartado else _primeira_linha(edificio, pavimento), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
     return list(zip(textos, ALTURAS_TITULO_MM))
 
 

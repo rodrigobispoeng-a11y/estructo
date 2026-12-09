@@ -273,3 +273,19 @@ def test_tique_da_cota_no_dxf_tem_o_tamanho_do_estilo():
         (linha,) = dxf.blocks.get(i.dxf.name).query("LINE")
         comp = (linha.dxf.end - linha.dxf.start).magnitude * i.dxf.xscale
         assert comp == pytest.approx(7.5, abs=1e-6)
+
+
+def test_ponto_medido_no_prolongamento_da_face():
+    """OBRA-3 R02 (09/12/2026, folha 010): a FOR0003.DWG do Térreo cota o P24 14/40 (faces x 3,83 e 4,23, y −10,284 a
+    −10,144) com os pontos 14,5 cm abaixo dele, em y −10,429: vale a face na mesma coordenada com o ponto ao lado
+    dela, a até 20 cm (D-1335); a 32 cm não vale, nem o centro do pilar (só faces)."""
+    from estructo.tqs import cotas_forma as cf
+    from estructo.tqs import formas_dxf as fd
+    linhas = [("pilar P24", ((3.83, -10.284), (3.83, -10.144))), ("pilar P24", ((4.23, -10.284), (4.23, -10.144))),
+              ("centro do pilar P9", ((5.0, -10.2), (5.0, -10.2)))]
+    coords = fd._coordenadas(linhas, (1.0, 0.0))
+    assert not fd._referencia((3.83, -10.429), (1.0, 0.0), coords, fd.TOLERANCIA_M)[0]
+    assert cf._face_ao_lado((3.83, -10.429), (1.0, 0.0), coords, fd.TOLERANCIA_M)
+    assert cf._face_ao_lado((4.23, -10.429), (1.0, 0.0), coords, fd.TOLERANCIA_M)
+    assert not cf._face_ao_lado((3.83, -10.60), (1.0, 0.0), coords, fd.TOLERANCIA_M)
+    assert not cf._face_ao_lado((5.0, -10.35), (1.0, 0.0), coords, fd.TOLERANCIA_M)

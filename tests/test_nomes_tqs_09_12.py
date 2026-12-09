@@ -26,3 +26,13 @@ def test_importacao_guarda_o_titulo_da_viga():
 
     from estructo.tqs import importar_ldf
     assert "titulo_tqs=v.titulo" in inspect.getsource(importar_ldf)
+
+
+def test_numero_repetido_entre_plantas_fica_com_o_titulo_da_sua_planta():
+    """OBRA-3: a V901 é a VP101 no Superior e a VP201 na Cobertura; o detalhe da VP101 saía como VP201 (a última
+    planta ganhava). Por pavimento, cada uma com o seu título."""
+    sup = NS(vigas=[Viga("V901", titulo_tqs="VP101")])
+    cob = NS(vigas=[Viga("V901", titulo_tqs="VP201")])
+    ed = NS(pilares=[], pavimentos=[sup, cob])
+    assert nomes_exibidos(ed, sup) == {"V901": "VP101"}
+    assert nomes_exibidos(ed, cob) == {"V901": "VP201"}

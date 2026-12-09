@@ -489,7 +489,7 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     if pontas != (0.0, 0.0):
         ent = dataclasses.replace(ent, pontas=pontas)
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
-    rotulos = el.nomes_exibidos(edificio)
+    rotulos = el.nomes_exibidos(edificio, pavimento)
     if rotulos:
         ent = dataclasses.replace(ent, rotulos=tuple(sorted(rotulos.items())))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())

@@ -370,15 +370,16 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         if pn.retangular(lida.contorno) or lida.furos:
             lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
         else:
-            # TR.2 (D-1392): contorno com degraus; a laje se divide em retângulos ao longo das vigotas
-            pts = rc.contorno_ortogonal(lida.contorno)
-            if pts is None:
-                raise pn.ErroPainel(f"{laje.nome}: treliçada com lado inclinado fica para depois (TR.2)")
+            # TR.2 (D-1392): contorno com degraus; a laje se divide em retângulos ao longo das vigotas. TR.2b (D-1397):
+            # o lado inclinado (chanfro) vira degraus, um por vigota, depois que as vigotas estão posicionadas
+            lido = rc.contorno_com_chanfros(lida.contorno)
+            if lido is None:
+                raise pn.ErroPainel(f"{laje.nome}: contorno da treliçada degenerado (TR.2)")
+            pts, chanfros = lido
+            if chanfros:
+                chanfros = rc.chanfros_com_pilares(chanfros, _pilares_da_planta(edificio, pav))
             lp.painel = rc.painel_da_caixa(pav, lida, pts, cob_viga, lam)
-            subs = [rc.painel_do_retangulo(pav, lida, r, dv, cob_viga, lam, lp.painel.lx,
-                                           exige=("x0", "x1") if dv == "x" else ("y0", "y1"))
-                    for r in rc.retangulos(pts, dv)]
-            lp.contorno_recortado = pts
+            subs = []
         lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = sum(1 for lado in lp.painel.lados_da_direcao(dv) if lp.painel.apoios[lado].vizinha_id)
         lp.cubetas = en.cubetas_da_laje(lida)
@@ -401,8 +402,16 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         if subs is not None:
             # TR.2 (D-1392): cada vigota com o vão do retângulo dela; as de fora da laje saem
             coords = posicoes or sorted({f.coord for f in lp.momentos.faixas.get(dv, [])})
+            if chanfros:
+                pts = rc.escalonar(pts, dv, coords)
+                if pts is None:
+                    raise pn.ErroPainel(f"{laje.nome}: o chanfro da treliçada não vira degraus (TR.2b)")
+            subs = [rc.painel_do_retangulo(pav, lida, r, dv, cob_viga, lam, lp.painel.lx,
+                                           exige=("x0", "x1") if dv == "x" else ("y0", "y1"), chanfros=chanfros)
+                    for r in rc.retangulos(pts, dv)]
+            lp.contorno_recortado = pts
             intereixo = tl.secao_da_vigota(lida.nervura, lp.painel, dv, continuas).intereixo
-            do_contorno = rc.trechos_do_contorno(subs, dv, coords, apoio, intereixo)
+            do_contorno = rc.trechos_do_contorno(subs, dv, coords, apoio, intereixo, chanfros)
             trechos = rc.cruzar_trechos(do_contorno, trechos or {})
             dentro = [c for c in coords if round(c, 4) in trechos and trechos[round(c, 4)]]
             if not dentro:
@@ -420,7 +429,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                               negativo_dobra_no_vao=False)
         if subs is not None and par.negativo_de_borda:
             # TR.2 (D-1392): um negativo de borda por trecho de apoio, com o momento na face das linhas dele (D-1390)
-            for sp, lado in rc.segmentos_de_apoio(pav, lida, subs, dv, cob_viga, lam, lp.painel.lx):
+            for sp, lado in rc.segmentos_de_apoio(pav, lida, subs, dv, cob_viga, lam, lp.painel.lx, chanfros):
                 mom = es.momentos(proc, sp, malha, *agrupamento)
                 m_face, faixas_face = tl.negativo_na_face(mom, lado)
                 cam = tl.negativo(sp, lado, dv, m_face, lp.trelicada.secao, par, borda=True, faixas=faixas_face)
@@ -429,6 +438,24 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                 parte = am.armar(dm.DimensionamentoLaje(sp, mom, par, [cam]), dobra_extremo=dobra,
                                  negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo,
                                  negativo_dobra_viga_cm=dobra_viga, negativo_dobra_no_vao=False)
+                _so_no_trecho(parte.posicoes)
+                _juntar_posicoes(lp.armacao, parte.posicoes)
+            # TR.2b (D-1397): um negativo de borda por chanfro, com o momento na face do degrau mais solicitado
+            for sg, lado, degraus in rc.segmentos_de_chanfro(pav, lida, subs, dv, cob_viga, lam, lp.painel.lx,
+                                                             chanfros):
+                pior = None
+                for sp in degraus:
+                    m_face, faixas_face = tl.negativo_na_face(es.momentos(proc, sp, malha, *agrupamento), lado)
+                    if pior is None or abs(m_face) > abs(pior[0]):
+                        pior = (m_face, faixas_face)
+                mom = es.momentos(proc, sg, malha, *agrupamento)
+                cam = tl.negativo(sg, lado, dv, pior[0], lp.trelicada.secao, par, borda=True, faixas=pior[1])
+                lp.trelicada.negativos.append(cam)
+                lp.trelicada.avisos += [f"{cam.papel} {lado} ({sg.apoios[lado].viga}): {a}" for a in cam.avisos]
+                parte = am.armar(dm.DimensionamentoLaje(sg, mom, par, [cam]), dobra_extremo=dobra,
+                                 negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo,
+                                 negativo_dobra_viga_cm=dobra_viga, negativo_dobra_no_vao=False)
+                _so_no_trecho(parte.posicoes)
                 _juntar_posicoes(lp.armacao, parte.posicoes)
         if posicoes:
             # S.5 (pedido de 22/11/2026): armadura das nervuras transversais e reforço das aberturas na capa (D-447)
@@ -471,6 +498,14 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
     return res
 
 
+def _so_no_trecho(posicoes) -> None:
+    """TR.2b: a faixa do negativo de um trecho de apoio da recortada (ou de um chanfro) é desenhada só na largura do
+    trecho, não de face a face da laje inteira (a planta negativa da LEILA L205 tinha 7 linhas de 22,57 m)."""
+    for p in posicoes:
+        for f in p.faixas:
+            f.parcial = True
+
+
 def _juntar_posicoes(arm, novas) -> None:
     """As `novas` posições na armação `arm`: iguais (face, bitola, espaçamento, trechos, papel) dividem a marca, como
     em `armacao.armar`; as outras ganham a marca seguinte."""
@@ -482,6 +517,17 @@ def _juntar_posicoes(arm, novas) -> None:
         else:
             p.marca = len(arm.posicoes) + 1
             arm.posicoes.append(p)
+
+
+def _pilares_da_planta(edificio, pav) -> list:
+    """TR.2b (D-1397): [(id, nome, polígono)] das seções dos pilares que cortam a planta `pav`."""
+    from estructo.puncao import do_modelo as pdm
+    saida = []
+    for p in sorted(edificio.pilares, key=lambda x: x.nome):
+        sec = pdm.secao_do_pilar(edificio, pav, p)
+        if sec is not None:
+            saida.append((p.id, p.nome, [tuple(q) for q in sec[0]]))
+    return saida
 
 
 def _pilares_sem_viga(edificio, pav, laje) -> list:

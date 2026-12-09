@@ -3363,7 +3363,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
             do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
     if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
         do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
-    _tarjar_recusadas(do_pav, pav, ruins)
+    # OBRA-3 R02 (019/020, cartão de 09/12/2026): a laje que o TQS detalhou (vigotas importadas) não leva a tarja: a
+    # folha sai com o detalhamento dele
+    from estructo.tqs.vigotas_tqs import CHAVE as _VT
+    _tqs_inf = ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR) or {}).get(_VT) or {}
+    _do_tqs = {t["laje"] for t in _tqs_inf.get("tipos", ())} if _tqs_inf.get("vigotas") else set()
+    _tarjar_recusadas(do_pav, pav, [lp for lp in ruins if lp.nome not in _do_tqs])
     # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
     # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
     # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela

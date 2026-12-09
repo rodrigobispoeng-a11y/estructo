@@ -166,6 +166,36 @@ def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, i
         objetos.append(ld._texto(N_TIPO_VIGOTA, tipo.nome, (x, u), TIPO_VIGOTA_MM, math.pi / 2))
 
 
+def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys: list) -> None:
+    """As vigotas, os tipos e as letras dos blocos da planta positiva do TQS (`tqs.vigotas_tqs`, cm da planta → m), e
+    o nome e a espessura das lajes que o Estructo não processou (o TQS detalhou; L108 e L113 da OBRA-3 R02)."""
+    from estructo.tqs import vigotas_tqs as vt
+
+    def m(p):
+        return (p[0] / 100.0, p[1] / 100.0)
+    for v in dados.get("vigotas", ()):
+        pts = [m(q) for q in vt.contorno(v)]
+        objetos.append(_poli(N_VIGOTA, pts, True))
+        xs += [q[0] for q in pts]
+        ys += [q[1] for q in pts]
+        for a, b in vt.linhas_do_apoio(v, LINHAS_APOIO):
+            objetos.append(_linha(N_VIGOTA, m(a), m(b)))
+        objetos.append(ld._texto(N_TIPO_VIGOTA, v["nome"], m((v["x"], v["y"])), TIPO_VIGOTA_MM, v["angulo"]))
+    for le in dados.get("letras", ()):
+        c = m((le["x"], le["y"]))
+        objetos.append(ld._texto(N_TIPO_VIGOTA, le["letra"], c, TIPO_VIGOTA_MM))
+    nomes = dados.get("nomes", ())
+    do_tqs = {t["laje"] for t in dados.get("tipos", ())}
+    for i, n in enumerate(nomes):
+        laje = n["texto"] if n["texto"].startswith("L") else None
+        if laje is None or laje in com_nome or laje not in do_tqs:
+            continue
+        objetos.append(ld._texto(ld.N_NOME, laje, m((n["x"], n["y"])), NOME_LAJE_MM, n["angulo"]))
+        prox = nomes[i + 1] if i + 1 < len(nomes) else None
+        if prox is not None and prox["texto"].startswith("h="):
+            objetos.append(ld._texto(ld.N_NOME, prox["texto"], m((prox["x"], prox["y"])), H_LAJE_MM, prox["angulo"]))
+
+
 def _caixa(a, mm):
     pts = ld._caixa_texto(a, mm, False)
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -258,6 +288,12 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
     xs, ys = [], []
     vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3]
     vazios += [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
+    # OBRA-3 R02 (019, cartão de 09/12/2026): a planta importada com as vigotas que o TQS detalhou leva as dele
+    from estructo.tqs.vigotas_tqs import CHAVE as VIGOTAS_TQS
+    tqs = ((getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(ld.dm.INFERIOR) or {}).get(VIGOTAS_TQS) or {}
+    vig_tqs = tqs.get("vigotas") or []
+    if vig_tqs:
+        _vigotas_do_tqs(objetos, tqs, {lp.nome for lp in processadas}, mm, xs, ys)
     for lp in processadas:
         tr, p = lp.trelicada, lp.painel
         xs += [p.x0, p.x1]
@@ -267,7 +303,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             objetos.append(_poli(N_ENCHIMENTO, c.contorno, True))
         for nerv in getattr(lp, "nervuras_aberturas", ()):     # S.5: nervuras transversais dos shafts
             objetos.append(_poli(N_VIGOTA, nerv, True))
-        for tipo in tr.tipos:
+        for tipo in (() if vig_tqs else tr.tipos):
             inicios = tipo.inicios or [None] * len(tipo.coords)
             for coord, inicio in zip(tipo.coords, inicios):
                 _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio)

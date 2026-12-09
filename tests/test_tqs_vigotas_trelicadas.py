@@ -82,3 +82,22 @@ def test_relacao_de_blocos_do_tqs():
 def test_texto_do_tqs():
     assert vt.texto("Treli‡adas") == "Treliçadas"
     assert vt.texto("VÆos / Apoios") == "Vãos / Apoios"
+
+
+def test_vigota_na_planta_do_tqs():
+    """A VT102A da ARP0004 da OBRA-3 R02 (coordenadas copiadas à mão): base de −280,7 a −15,2 cm entre y = 424,5 e
+    433,5, rótulo logo acima e o apoio de 10 cm em 4 linhas em cada ponta."""
+    from estructo.tqs.dwg_ferros import DesenhoTQS, LinhaDWG
+    linhas = [LinhaDWG(-280.7, 424.5, -15.2, 424.5), LinhaDWG(-280.7, 433.5, -15.2, 433.5),
+              LinhaDWG(-15.2, 424.5, -15.2, 433.5), LinhaDWG(-280.7, 424.5, -280.7, 433.5)]
+    for y in (424.5, 427.5, 430.5, 433.5):
+        linhas += [LinhaDWG(-290.7, y, -280.7, y), LinhaDWG(-15.2, y, -5.2, y)]
+    des = DesenhoTQS(textos=[TextoDWG(-250.67, 436.05, 10.0, "VT102A"), TextoDWG(-100.0, 500.0, 10.0, "BK")],
+                     linhas=linhas)
+    (v,) = vt.vigotas_da_planta(des)
+    assert v["nome"] == "VT102A"
+    assert (round(v["u0"], 1), round(v["u1"], 1), round(v["v0"], 1), round(v["v1"], 1)) == \
+        (-280.7, -15.2, 424.5, 433.5)
+    assert (v["lap_e"], v["lap_d"]) == (10.0, 10.0)
+    assert len(vt.linhas_do_apoio(v)) == 8
+    assert vt.letras_dos_blocos(des) == [{"letra": "BK", "x": -100.0, "y": 500.0}]

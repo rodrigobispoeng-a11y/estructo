@@ -146,6 +146,18 @@ def ler_planta(pasta_planta: str | Path) -> dict | None:
     if "TABENC" in arqs:
         dados["blocos"] = [list(x) for x in relacao_blocos(ler_dwg_tqs(arqs["TABENC"]).textos)]
         dados["arquivos"].append(arqs["TABENC"].name)
+    # a posição de cada vigota e as letras dos blocos, da planta positiva do TQS (ARP<nnnn>)
+    arp = sorted(p for k, p in arqs.items() if re.fullmatch(r"ARP\d+[HV]?", k))
+    if arp:
+        dados["vigotas"], dados["letras"] = [], []
+        for p in arp:
+            des = ler_dwg_tqs(p)
+            dados["vigotas"] += vigotas_da_planta(des, {t["vigota"] for t in tipos})
+            dados["letras"] += letras_dos_blocos(des)
+            dados.setdefault("nomes", [])
+            dados["nomes"] += [{"texto": texto(t.texto).strip(), "x": t.x, "y": t.y, "angulo": t.angulo}
+                               for t in des.textos if re.fullmatch(r"L\d+[A-Z]?|h=\d+", texto(t.texto).strip())]
+            dados["arquivos"].append(p.name)
     return dados
 
 
@@ -180,3 +192,71 @@ def tipos_por_laje(dados: dict) -> dict[str, list]:
             TipoVigotaTQS(t["vigota"], [0.0] * int(t["n"]), t["lap_e"], t["liv"], t["lap_d"], t["trelica"], adic,
                           ltot_tqs=t["ltot"], de_tqs=t.get("de", 0), unit_tqs=t.get("unit_adic", 0)))
     return saida
+
+
+def _uv(angulo: float):
+    """As funções (x, y) → (u, v) e de volta, com u ao longo do texto e v para cima dele."""
+    import math
+    c, s = math.cos(angulo), math.sin(angulo)
+    return (lambda x, y: (x * c + y * s, -x * s + y * c)), (lambda u, v: (u * c - v * s, u * s + v * c))
+
+
+def vigotas_da_planta(desenho, nomes=None) -> list[dict]:
+    """As vigotas que o TQS desenhou na planta de armação positiva (ARP): para cada rótulo «VT…», o retângulo da base
+    logo abaixo dele (duas linhas paralelas ao texto) e as linhas do apoio em cada ponta. Coordenadas da planta em cm
+    (as do LDF). Cada vigota: {nome, x, y, angulo (rad, o do texto), u0, u1 (vão livre ao longo do texto), v0, v1
+    (bordas da base), lap_e, lap_d (apoios em cm)}. `nomes`: só esses tipos."""
+    rotulos = [t for t in desenho.textos if re.fullmatch(r"VT\d+[A-Z]*", texto(t.texto).strip().upper())
+               and (nomes is None or texto(t.texto).strip() in nomes)]
+    saida = []
+    for t in rotulos:
+        para, de = _uv(t.angulo)
+        ut, vt = para(t.x, t.y)
+        longas, curtas = [], []
+        for ln in desenho.linhas:
+            (a_u, a_v), (b_u, b_v) = para(ln.x1, ln.y1), para(ln.x2, ln.y2)
+            if abs(a_v - b_v) > 0.05:
+                continue
+            u0, u1 = sorted((a_u, b_u))
+            item = (u0, u1, (a_v + b_v) / 2)
+            (longas if u1 - u0 > 40.0 else curtas).append(item)
+        # o lado de cima da base: a longa logo abaixo do texto, com o texto dentro do vão
+        cima = [x for x in longas if x[0] - 1.0 <= ut <= x[1] and -15.0 <= x[2] - vt <= 0.5]
+        if not cima:
+            continue
+        u0, u1, v1 = max(cima, key=lambda x: x[2])
+        baixo = [x for x in longas if abs(x[0] - u0) < 1.0 and abs(x[1] - u1) < 1.0 and 4.0 <= v1 - x[2] <= 20.0]
+        if not baixo:
+            continue
+        v0 = max(baixo, key=lambda x: x[2])[2]
+        lap_e = max([u0 - x[0] for x in curtas if abs(x[1] - u0) < 0.5 and v0 - 0.5 <= x[2] <= v1 + 0.5] + [0.0])
+        lap_d = max([x[1] - u1 for x in curtas if abs(x[0] - u1) < 0.5 and v0 - 0.5 <= x[2] <= v1 + 0.5] + [0.0])
+        saida.append({"nome": texto(t.texto).strip(), "x": t.x, "y": t.y, "angulo": t.angulo,
+                      "u0": u0, "u1": u1, "v0": v0, "v1": v1, "lap_e": round(lap_e, 1), "lap_d": round(lap_d, 1)})
+    return saida
+
+
+def contorno(vigota: dict) -> list[tuple[float, float]]:
+    """Os quatro cantos da base da vigota (cm da planta)."""
+    _para, de = _uv(vigota["angulo"])
+    return [de(vigota["u0"], vigota["v0"]), de(vigota["u1"], vigota["v0"]), de(vigota["u1"], vigota["v1"]),
+            de(vigota["u0"], vigota["v1"])]
+
+
+def linhas_do_apoio(vigota: dict, n: int = 4) -> list[tuple[tuple, tuple]]:
+    """As `n` linhas do apoio em cada ponta, como o TQS desenha (cm da planta)."""
+    _para, de = _uv(vigota["angulo"])
+    saida = []
+    for i in range(n):
+        v = vigota["v0"] + i * (vigota["v1"] - vigota["v0"]) / (n - 1)
+        if vigota["lap_e"] > 0:
+            saida.append((de(vigota["u0"] - vigota["lap_e"], v), de(vigota["u0"], v)))
+        if vigota["lap_d"] > 0:
+            saida.append((de(vigota["u1"], v), de(vigota["u1"] + vigota["lap_d"], v)))
+    return saida
+
+
+def letras_dos_blocos(desenho) -> list[dict]:
+    """As letras dos blocos de enchimento na planta do TQS (ARP): {letra, x, y} em cm da planta."""
+    return [{"letra": texto(t.texto).strip(), "x": t.x, "y": t.y} for t in desenho.textos
+            if re.fullmatch(r"[A-Z]{1,2}", texto(t.texto).strip())]

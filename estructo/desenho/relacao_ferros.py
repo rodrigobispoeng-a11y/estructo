@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.desenho import barra as br
 from estructo.desenho import ferro_desenho as fdz
@@ -38,6 +38,8 @@ class Aviso:
 class DesenhoTabela:
     linhas: list                  # dt.Primitiva "Linha": a grade
     textos: list                  # elementos.DesenhoPlanta "Texto" em Romans; o ponto é o meio da base (centro-baixo)
+    # 09/12/2026: as caixas (mm) das tabelas postas cada uma num lugar (folha das protendidas); vazio = uma caixa só
+    pedacos: list = field(default_factory=list)
 
 
 def _ferros(doc) -> list:

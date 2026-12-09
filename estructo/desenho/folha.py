@@ -99,6 +99,12 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
     elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
         reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos
+    elif conteudo == CONTEUDO_VIGAS_PROTENDIDAS and getattr(c, "notas_vigas_protendidas", None):
+        # OBRA-3 R02, folha 016 (09/12/2026): a coluna do carimbo inteira é das notas das protendidas, como a entrega
+        reservas = dict(reservas, notas=(carimbo[0], carimbo[3], moldura[2], moldura[3]))
+        pe = float(getattr(c, "altura_pe_vigas_protendidas", 0.0) or 0.0)
+        if pe > 0:           # o pé da folha (atenções, notas de protensão, ancoragens) é dos típicos
+            reservas["detalhes_tipicos"] = (moldura[0], moldura[1], carimbo[0], min(moldura[1] + pe, moldura[3]))
     return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 
@@ -116,6 +122,7 @@ def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
     return c.largura_selo, c.altura_selo
 
 
+CONTEUDO_VIGAS_PROTENDIDAS = "Armação de vigas protendidas"      # emissao.CONTEUDO_VIGAS_PROTENDIDAS (sem importar)
 NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tipicos": "detalhes típicos"}
 RESERVAS_LIVRES_PARA_O_CORTE_NOMES = (NOMES_RESERVAS["corte"], NOMES_RESERVAS["detalhes_tipicos"])   # 07/12/2026
 
@@ -781,7 +788,12 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and any(_cruza(x, relacao) for x in partes):
-        saida.append("sobre a relação do aço")
+        from estructo.desenho import relacao_prancha as rp
+        # 09/12/2026: na folha das protendidas a relação pode morar no vão de dentro do detalhe (pelos objetos dele)
+        if not rp._com_coluna_de_notas(folha, criterios) or any(
+                _cruza(x, q) for x in rp.caixas_dos_objetos(v, doc)
+                for q in rp.caixas(rp.desenho(edificio, folha, criterios))):
+            saida.append("sobre a relação do aço")
     for outra in vistas_da_folha(edificio, folha.id):
         if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:
             continue

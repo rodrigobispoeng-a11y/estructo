@@ -135,3 +135,56 @@ def test_fck_proprio_das_vigas_protendidas(tmp_path):
     d["projeto"]["edificios"][0].pop("fck_vigas_protendidas")
     d["projeto"]["edificios"][0]["fck_protendidos"] = 45.0
     assert prov.de_dicionario(d).edificios[0].fck_vigas_protendidas == 45.0
+
+
+def test_coluna_de_notas_das_protendidas_no_alto_da_coluna_do_carimbo(monkeypatch):
+    """Entrega 016: a coluna de notas (memorial dos escoramentos, concreto, protensão, normas) mora no alto da coluna
+    do carimbo, encostada à esquerda dele, com o fck e o Eci das vigas protendidas; a relação do aço fica à esquerda
+    da coluna."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import folha as fl
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.desenho import relacao_prancha as rp
+    from estructo.modelo import Edificio
+    from estructo.modelo import emissao as em
+    from estructo.modelo.elementos import DesenhoPlanta
+    from estructo.modelo.pranchas import CriteriosPranchas
+    # 17,5 × 37,76 cm de papel na escala 1:50: a coluna da 016, da moldura ao carimbo
+    notas = dt.DetalheTipico("VIG-PROT-NOTAS", "Protensão", 50,
+                             primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (8.75, 18.88)])],
+                             anotacoes=[DesenhoPlanta(tipo="Texto", pontos=[(1.0, 18.0)],
+                                                      texto="fck = {FCK_PROTENDIDOS} MPa (Eci = {ECI_PROTENDIDOS} GPa)")])
+    monkeypatch.setattr(gf, "biblioteca_de_tipicos", lambda: dt.BibliotecaDetalhes(detalhes=[notas]))
+    e = Edificio("Ed")
+    e.fck_vigas_protendidas = 40.0
+    f = em.Folha("Det. armadura das vigas protendidas", em.CONTEUDO_VIGAS_PROTENDIDAS, "A1", "")
+    e.folhas.append(f)
+    c = CriteriosPranchas(modelo_carimbo="Escritório")
+    assert c.notas_vigas_protendidas == ["VIG-PROT-NOTAS"]
+    gf._tipicos_das_protendidas(e, f, c, [], NS(resumo=[]))
+    p = fl.papel_da_folha(f, c)
+    assert p.reservas["notas"] == (p.carimbo[0], p.carimbo[3], p.moldura[2], p.moldura[3])
+    docs = {d.id: d for d in e.documentos}
+    v = fl.vistas_da_folha(e, f.id)[0]
+    caixa = fl.caixa_no_papel(v, docs[v.documento_id])
+    assert abs(caixa[0] - p.carimbo[0]) < 1e-6 and abs(caixa[3] - p.moldura[3]) < 1e-6
+    assert fl.conflitos_da_posicao(e, f, v.id, v.posicao, c) == []
+    textos = [o.anotacao.texto for o in docs[v.documento_id].objetos if o.anotacao is not None]
+    assert textos == ["fck = 40 MPa (Eci = 35,4 GPa)"]          # Eci = 5600·√40 (NBR 6118 8.2.8, granito)
+    assert not rp.no_canto(f, c) and rp.coluna(f, c)[2] == p.carimbo[0]
+    sem = CriteriosPranchas(modelo_carimbo="Escritório", notas_vigas_protendidas=[])
+    assert rp.no_canto(f, sem) and fl.papel_da_folha(f, sem).reservas["notas"][3] == p.carimbo[3]
+
+
+def test_tab_das_notas_do_tqs_vira_espacos(tmp_path):
+    """As notas da 016 do TQS têm TAB depois do travessão («-\\tfck = 40 MPa»); a fonte do PDF não tem o caractere."""
+    import ezdxf
+
+    from estructo.desenho import importar_dxf_detalhe as imp
+    d = ezdxf.new()
+    d.modelspace().add_text("-\tfck = 40 MPa", dxfattribs={"height": 0.2, "insert": (0.0, 0.0)})
+    d.modelspace().add_line((0.0, -1.0), (5.0, -1.0))
+    d.saveas(tmp_path / "n.dxf")
+    det, _ = imp.importar(str(tmp_path / "n.dxf"), "N", "Protensão", escala=50, unidade="cm", padrao_forma=True,
+                          chamadas=False)
+    assert [a.texto for a in det.anotacoes if a.tipo == "Texto"] == ["-  fck = 40 MPa"]

@@ -175,6 +175,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     if folha is None:
                         titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
                                                     pav, criterios)
+                        titulo = _titulo_das_sapatas(edificio, conteudo, titulo, escritorio, criterios)
                         if sufixo:      # EO.4: as treliçadas em folhas positiva e negativa
                             titulo = _com_sufixo(titulo, sufixo, edificio.folhas, pav)
                         folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
@@ -610,6 +611,20 @@ def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None
             postos.append(det.nome)
     if postos:
         r.resumo.append(f"Detalhes típicos — {pavimento.nome}: " + ", ".join(postos))
+
+
+def _titulo_das_sapatas(edificio, conteudo: str, titulo: str, escritorio: bool, criterios) -> str:
+    """OBRA-3 R02, folha 003 (08/12/2026): fundação só em sapatas sai «Armadura das sapatas», o assunto da entrega do
+    escritório; o nome padrão dos critérios (quando preenchido) e os outros tipos de fundação ficam como estão."""
+    from estructo.modelo import emissao as em
+    padrao = em.TITULOS_ESCRITORIO.get(conteudo, "")
+    if (not escritorio or conteudo != "Armação de fundações" or getattr(edificio, "fundacao", "") != "Sapatas"
+            or em.nome_padrao(conteudo, escritorio, criterios) != padrao or not titulo.startswith(padrao)):
+        return titulo
+    return TITULO_SAPATAS + titulo[len(padrao):]
+
+
+TITULO_SAPATAS = "Armadura das sapatas"
 
 
 def _zona_ao_lado(edificio, folha, planta_doc, c):

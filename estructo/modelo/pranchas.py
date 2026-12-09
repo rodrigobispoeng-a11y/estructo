@@ -166,6 +166,9 @@ class CriteriosPranchas:
     # geral do aço no canto de cima à direita (no alto da coluna de notas), sem o corte esquemático e com a faixa de
     # detalhes típicos mais baixa (65 mm tirados do croqui, hipótese), da margem esquerda até o carimbo
     tabela_aco_no_canto_armaduras: bool = True
+    # EO.1 folha 003 da OBRA-3 (Eng. Rodrigo, 08/12/2026 23h57 UTC): as sapatas sem os títulos «CORTE A-A/B-B», como a
+    # entrega do escritório; as marcas A e B na planta ficam (cartão: «Manter como está» para as marcas)
+    titulos_corte_sapatas: bool = False
     reservar_corte_armaduras: bool = False
     # pedido de 15/11/2026 01h34 Cuiabá: na prancha de armadura há poucas notas e poucos detalhes típicos, e a folha
     # deve levar mais detalhamentos: a faixa do pé fica livre (0) e as notas ocupam só um trecho acima do carimbo,

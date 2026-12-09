@@ -200,6 +200,7 @@ def _sapatas(projeto, edificio, proc=None):
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.desenho.tarja_igualado import tarjar
     docs, avisos = [], []
+    titulos = bool(getattr(getattr(projeto, "criterios_pranchas", None), "titulos_corte_sapatas", False))
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
         em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
@@ -246,13 +247,13 @@ def _sapatas(projeto, edificio, proc=None):
             exigidos = {s.id: exigido_da_sapata(proc, s.id) for s, _d in pares}
             nome = "=".join(d.nome for d in membros)
             try:
-                doc = sd.novo(replace(membros[0], nome=nome))
+                doc = sd.novo(replace(membros[0], nome=nome), titulos_corte=titulos)
                 doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
                 guardar_exigido(doc, ca.juntar(*exigidos.values()))
                 marcar_multiplicador(doc)
                 docs.append(doc)
                 for s, d in pares[1:]:
-                    proprio = sd.novo(d)
+                    proprio = sd.novo(d, titulos_corte=titulos)
                     proprio.pavimento_id = pav.id
                     guardar_exigido(proprio, exigidos[s.id])
                     tarjar(proprio, nome)

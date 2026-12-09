@@ -85,6 +85,8 @@ PASSO_BARRAS = 0.7           # barras de posições diferentes no mesmo lance
 FAIXA_DEPOIS_BARRA = 1.2     # linha da faixa à direita da última barra
 FAIXA_A, FAIXA_B = -0.12, 0.32   # bases das duas linhas do texto da faixa (uma de cada lado da linha): 1,2 mm livres
 FAIXA_CENTRO = -0.08         # centro do texto da faixa abaixo do meio do lance
+FOLGA_FAIXA_NIVEL = 0.1      # texto da faixa a 1 mm das linhas dos níveis
+FAIXA_LINHA = FAIXA_B - FAIXA_A  # entre as linhas do texto da faixa (a 2ª linha da direita no lance curto)
 COTA_BARRA = 0.45            # linha de cota do embutimento (e da espera) à esquerda da barra
 RECUO_TITULO = 0.3           # título alinhado à esquerda, isto para dentro da moldura (23/11/2026)
 FOLGA_TITULO = 0.4           # do topo das letras do título à linha de cima da moldura (23/11/2026)
@@ -1399,7 +1401,13 @@ def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> Non
         d.poli(N_TEXTOS, [(x_a - 0.08 * k, b - sinal * 0.24 * k), (x_a, b), (x_a + 0.08 * k, b - sinal * 0.24 * k)])
     txt = str(valor_cm)
     h = d.estilo.pe_direito
-    d.texto(N_TEXTOS, txt, (x_a + h / 2, meio - largura(txt, h) / 2), h, 90.0)
+    w = largura(txt, h)
+    # o valor acima do nome do nível de baixo, com 1 mm livre, quando cabe abaixo do nível de cima (lance curto, P1 do
+    # Ronaldo: «100» sobre «TOPO-FUND»; Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»)
+    y_txt = max(meio - w / 2, limites[-1.0])
+    if y_txt + w > y1 - 0.1:
+        y_txt = meio - w / 2
+    d.texto(N_TEXTOS, txt, (x_a + h / 2, y_txt), h, 90.0)
 
 
 def _fora_do_nivel(palavras, inicio: float, nivel: float | None, folga: float = 0.05) -> float:
@@ -1556,7 +1564,19 @@ def _texto_faixa(d: _Det, x_f: float, y0: float, y1: float, q: int, marca: int, 
     a = [f"{pecas}XN{marca}" if pecas > 1 else f"N{marca}"] + [f"{g}XN{m}" if g > 1 else f"N{m}" for m, g in grampos] + [f"{k}XN{m}" if k > 1 else f"N{m}" for m, k in outros]
     b = [str(q), palavras_bitola(phi_t), f"C/{s_txt}"]
     centro = (y0 + y1) / 2 + FAIXA_CENTRO
+    livre = y1 - y0 - 2 * FOLGA_FAIXA_NIVEL
+    if y1 > y0 and max(comprimento_linha(a), comprimento_linha(b)) <= livre:
+        # cabe entre os níveis: sem encostar neles (o centro −0,08 levava o pé do texto para o nível de baixo)
+        L = max(comprimento_linha(a), comprimento_linha(b))
+        centro = min(max(centro, y0 + FOLGA_FAIXA_NIVEL + L / 2), y1 - FOLGA_FAIXA_NIVEL - L / 2)
     d.palavras(N_TEXTOS, a, (x_f + FAIXA_A, centro - comprimento_linha(a) / 2), T, 90.0)
+    if y1 > y0 and comprimento_linha(b) > livre and len(b) == 3:
+        # lance curto (térreo de 1,00 m do Ronaldo, P1: «9 ø 5 C/12» com 2,0 no lance de 2,0 encostava nos dois níveis;
+        # Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»): «C/s» numa segunda linha à direita
+        b1, b2 = b[:2], b[2:]
+        d.palavras(N_TEXTOS, b1, (x_f + FAIXA_B, centro - comprimento_linha(b1) / 2), T, 90.0)
+        d.palavras(N_TEXTOS, b2, (x_f + FAIXA_B + FAIXA_LINHA, centro - comprimento_linha(b2) / 2), T, 90.0)
+        return
     d.palavras(N_TEXTOS, b, (x_f + FAIXA_B, centro - comprimento_linha(b) / 2), T, 90.0)
 
 

@@ -336,6 +336,7 @@ class _Barra:
     tirante: bool = False              # tirante (fatia 7): as dobras longas afastam a faixa dos estribos
     traspasse_cm: int = 0              # tirante (fatia 7): o traspasse acima do nível de cima, cotado
     repete_pe: bool = False            # FR.2b: arranque do grupo alternado; gancho e embutimento já cotados no outro
+    continua: bool = False             # a mesma barra do lance de baixo passando (T.10c2): só na seção, sem nova elevação
 
 
 def _n(*itens) -> list:
@@ -1612,6 +1613,13 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
             saida.append(_dobrada(p, q, base - desce * 100.0 / E, la, E)
                          or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb, base - desce * 100.0 / E,
                                    cota_esq=desce or None, nivel_cota=base if desce else None))
+            if i and lances[i - 1].nivel in p.lances and p.quantidade < sum(p.quantidades or [0]):
+                # OBRA-3 R02 P11/P14/P15/P22 (Eng. Rodrigo, 08/12/2026: «por que o último lance tem um comprimento
+                # grande?»): a barra do TQS que sobe do lance de baixo (T.10c2: as mesmas barras nos dois lances, a
+                # quantidade conta uma vez) já está desenhada lá com o comprimento inteiro; aqui ela só passa: entra
+                # na seção, mas não nasce de novo. A posição repetida lance a lance (barra própria em cada um, a
+                # quantidade é a soma) segue desenhada em cada lance
+                saida[-1].continua = True
     # chumbadores (fatia 5, PE44 do escritório): cruzam o nível de cima, com a parte de baixo cotada à esquerda
     topo_l = la.cota_topo * 100.0 / E
     for p, q in _das_posicoes(arm, "chumbador", la.nivel):
@@ -2044,7 +2052,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
         xb = X_B - (PRUMADA_ALTERNA if (ini + i) % 2 else 0.0)
         com_simbolo = True   # símbolo em todos os locais (Eng. Rodrigo, 19/11/2026)
         # a engarrafada e o chumbador (fatia 5) mais à direita, longe do pé-direito e do nome do nível
-        ordem = sorted(barras, key=lambda b: 0 if b.pos.tipo == "arranque" else 1 if (
+        ordem = sorted((b for b in barras if not b.continua), key=lambda b: 0 if b.pos.tipo == "arranque" else 1 if (
             getattr(b.pos, "engarrafa", False) or b.pos.tipo == "chumbador") else 2)
         x = xb
         for j, b in enumerate(ordem):

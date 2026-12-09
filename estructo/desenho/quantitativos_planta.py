@@ -17,7 +17,9 @@ Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747
   Eng. Rodrigo em 28/11/2026): sai a célula de intereixo_x × intereixo_y em volta de cada vazio, e só a parte maciça
   (faixas, capitéis, bordas) entra;
 - escada: fundo (área em planta);
-- sapata, bloco e viga alavanca: laterais (perímetro × altura);
+- sapata: laterais do rodapé (perímetro × altura da borda h0), como a «Área de Formas» do TQS Fundações (DIMSAP.LST
+  da OBRA-3 R02, 08/12/2026: S1 80 × 80 × 40, h0 30 → 3,2 × 0,30 = 0,96 m²); a parte inclinada não leva fôrma;
+- bloco e viga alavanca: laterais (perímetro × altura);
 - muro e cortina: só o concreto (fôrma pela memória do muro).
 Volume do prisma: V = A·h (área pela fórmula do agrimensor, O'Rourke, Computational Geometry in C, 2ª ed., 1.3).
 """
@@ -40,6 +42,7 @@ class Quantitativo:
     repeticoes: int
     linhas: list = field(default_factory=list)       # (grupo, fôrma m², concreto m³), na ordem de GRUPOS
     area: float = 0.0          # m², área do pavimento: a projeção em planta das peças (a base das taxas do TQS)
+    nomes: dict = field(default_factory=dict)        # grupo → o nome da coluna na tabela, quando não é o do grupo
 
     @property
     def forma(self) -> float:
@@ -57,6 +60,14 @@ def _perimetro(p) -> float:
 
 def _toca_em_planta(a, b) -> bool:
     return a[0] <= b[3] and a[3] >= b[0] and a[1] <= b[4] and a[4] >= b[1]
+
+
+def _sapata(edificio, elemento_id: str):
+    for pav in edificio.pavimentos:
+        for s in getattr(pav, "sapatas", []):
+            if s.id == elemento_id:
+                return s
+    return None
 
 
 def _largura_da_viga(edificio, elemento_id: str) -> float | None:
@@ -155,7 +166,13 @@ def _laterais_da_viga(viga, comprimento: float, lajes) -> float:
 
 def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
     """Fôrma (m²) de uma peça recortada, pelas regras do cabeçalho do módulo."""
-    if p.tipo in ("Pilar", "Sapata", "Bloco", "VigaAlavanca"):
+    if p.tipo == "Sapata":
+        s_ = _sapata(edificio, p.elemento_id)
+        if s_ is not None and s_.contorno:
+            h0 = float(getattr(s_, "altura_borda", 0.0) or 0.0) or float(s_.altura)
+            return pg.comprimento(list(s_.contorno) + [s_.contorno[0]]) * min(h0, float(s_.altura))
+        return _perimetro(p) * p.altura
+    if p.tipo in ("Pilar", "Bloco", "VigaAlavanca"):
         return _perimetro(p) * p.altura
     if p.tipo == "Viga":
         b = _largura_da_viga(edificio, p.elemento_id) or 0.0
@@ -214,8 +231,19 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> 
         concreto[g] += p.volume
         forma[g] += _forma_da_peca(edificio, p, lajes, lajes_do_modelo)
     linhas = [(g, forma[g], concreto[g]) for g in GRUPOS if concreto[g] > 1e-9 or forma[g] > 1e-9]
-    return Quantitativo(pav.nome, int(getattr(pav, "repeticoes", 1) or 1), linhas,
-                        _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]))
+    # EO.1/OBRA-3 R02 (entrega 002, 08/12/2026): na planta de locação a tabela diz «FUNDAÇÃO» na primeira célula e a
+    # coluna leva o que a fundação tem («SAPATAS», «BLOCOS»), não o nome do pavimento nem «FUNDAÇÕES»
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    nome, nomes = pav.nome, {}
+    if getattr(pav, "tipo", "") == TIPO_FUNDACAO:
+        nome = "Fundação"
+        tipos = {p.tipo for p in pecas if GRUPO_DO_TIPO[p.tipo] == "Fundações"}
+        if tipos == {"Sapata"}:
+            nomes["Fundações"] = "Sapatas"
+        elif tipos == {"Bloco"}:
+            nomes["Fundações"] = "Blocos"
+    return Quantitativo(nome, int(getattr(pav, "repeticoes", 1) or 1), linhas,
+                        _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]), nomes)
 
 
 def somar(principal: Quantitativo, outros: list, nome: str) -> Quantitativo:
@@ -228,7 +256,8 @@ def somar(principal: Quantitativo, outros: list, nome: str) -> Quantitativo:
             forma[g] = forma.get(g, 0.0) + f
             concreto[g] = concreto.get(g, 0.0) + c
     linhas = [(g, forma.get(g, 0.0), concreto.get(g, 0.0)) for g in GRUPOS if g in forma]
-    return Quantitativo(nome, principal.repeticoes, linhas, principal.area + sum(q.area for q in outros))
+    return Quantitativo(nome, principal.repeticoes, linhas, principal.area + sum(q.area for q in outros),
+                        dict(principal.nomes))
 
 
 # --------------------------------------------------------------------------------------------- tabela na planta
@@ -260,7 +289,7 @@ def tracos_da_tabela(q: Quantitativo, canto: tuple[float, float], escala: float)
     terceira linha."""
     k = escala / 1000.0                                     # m do modelo por mm de papel
     x0, y0 = canto
-    colunas = [g.upper() for g, _f, _c in q.linhas] + ["TOTAL"]
+    colunas = [q.nomes.get(g, g).upper() for g, _f, _c in q.linhas] + ["TOTAL"]
     concreto = [_n(c, 2) if c > 1e-9 else "-" for _g, _f, c in q.linhas] + [_n(q.concreto, 2)]
     forma = [_n(f, 2) if f > 1e-9 else "-" for _g, f, _c in q.linhas] + [_n(q.forma, 2)]
     rotulo = q.pavimento.upper() + (f" (×{q.repeticoes})" if q.repeticoes > 1 else "")

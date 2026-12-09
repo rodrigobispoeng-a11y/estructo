@@ -375,7 +375,20 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     # VI.10d2b (OBRA-4): as RPUs do editor de lajes protendidas do TQS, pelos binários da planta (D-1261)
     from estructo.tqs.importar_rpus import importar_rpus
     avisos += importar_rpus(edificio, pastas)
+    # EO.1 folha 002 (08/12/2026, OBRA-3): o tipo de fundação dos Dados do edifício pelo que veio do TQS, para o
+    # corte esquemático desenhar as sapatas (ou os blocos) e o solo como a entrega
+    edificio.fundacao = tipo_de_fundacao(edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
+
+
+def tipo_de_fundacao(edificio) -> str:
+    """«Sapatas» ou «Blocos sobre estacas» pelo elemento de fundação que o modelo tem (o que tiver mais, havendo
+    os dois); sem nenhum, o que já estava nos Dados do edifício."""
+    n_sap = sum(len(getattr(p, "sapatas", ()) or ()) for p in edificio.pavimentos)
+    n_blo = sum(len(getattr(p, "blocos", ()) or ()) for p in edificio.pavimentos)
+    if not n_sap and not n_blo:
+        return edificio.fundacao
+    return "Sapatas" if n_sap >= n_blo else "Blocos sobre estacas"
 
 
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:

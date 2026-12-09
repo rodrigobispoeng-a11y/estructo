@@ -238,6 +238,13 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         # na terceira linha do assunto («ARM. POSITIVA»), que a folha de armação não usa para a escala
         if " - " in linhas[1]:
             linhas[1:] = linhas[1].split(" - ", 1)
+        # EO.1/OBRA-3 R02 (folha 002 da entrega, 08/12/2026): a planta da Fundação (a de locação) diz em cima o que
+        # ela loca, «LOCAÇÃO DE SAPATAS E PILARES», e não o nome do pavimento (o título da planta sem «PLANTA DE»)
+        from estructo.modelo.emissao import TIPO_FUNDACAO
+        if (pavimento is not None and getattr(pavimento, "tipo", "") == TIPO_FUNDACAO
+                and folha.conteudo in ("Formas", "Locação")):
+            from estructo.desenho.formas_entrega import _primeira_linha
+            linhas[0] = _primeira_linha(edificio, pavimento).removeprefix("PLANTA DE ")
     elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
     encartados = _encartados_na_folha(edificio, folha, pavimento)

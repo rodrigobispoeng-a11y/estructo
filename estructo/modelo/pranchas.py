@@ -40,6 +40,7 @@ FAIXAS = {
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "texto_minimo_corte": (0.5, 10.0), "escala_corte": (10, 5000),
+    "regularizacao_contrapiso": (0.0, 50.0), "regularizacao_lajes": (0.0, 50.0),
     "ampliacao_chamada": (1.0, 20.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
@@ -142,6 +143,11 @@ class CriteriosPranchas:
     # menor texto impresso do corte esquemático na folha de fôrmas: a escala do corte é escolhida por ele (pedido do
     # Eng. Rodrigo, 27/11/2026 12h50 Cuiabá: «pelo menos 2 mm impresso»)
     texto_minimo_corte: float = 2.0       # mm
+    # EO.1/OBRA-3 R02 (08/12/2026, entrega 002/009/012/021/029): o quadro «NOTA: OS NÍVEIS APRESENTADOS NESTE ESQUEMA SE
+    # REFEREM AO NÍVEL OSSO (N.O) DA ESTRUTURA» à esquerda do corte esquemático, com as espessuras de regularização
+    nota_corte: bool = True
+    regularizacao_contrapiso: float = 10.0  # cm
+    regularizacao_lajes: float = 5.0        # cm
     # chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026 18h58 Cuiabá): o ampliado sai na escala do desenho
     # dividida por isto, «o dobro do tamanho da escala definida no desenho» (1:50 → 1:25), configurável
     ampliacao_chamada: float = 2.0
@@ -149,7 +155,11 @@ class CriteriosPranchas:
     linha_regiao_chamada: str = "Tracejada"
     # 04/12/2026 18h22 Cuiabá: o corte na folha a ~60 % do que saía (1:150 → 1:250); os textos ficam com
     # `texto_minimo_corte` impressos em qualquer escala (18h56: escala livre pelo botão direito, texto fixo)
-    escala_corte: int = 250               # 1:N inicial; não cabendo, a seguinte da lista que couber
+    # 08/12/2026 (cartão, Eng. Rodrigo): 1:200, do tamanho do corte da entrega da OBRA-3 (EO.1 folha 002)
+    escala_corte: int = 200               # 1:N inicial; não cabendo, a seguinte da lista que couber
+    # EO.1 folha 002 (08/12/2026, revisão contra a entrega): no corte da folha, o nome do pavimento dentro do andar e
+    # sem a coluna de nomes da esquerda, como o corte esquemático das pranchas do escritório
+    nomes_no_andar_corte: bool = True
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
     # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela

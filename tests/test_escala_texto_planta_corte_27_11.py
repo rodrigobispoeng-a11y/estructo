@@ -87,7 +87,7 @@ def test_area_do_corte_ate_a4():
 
 def test_corte_que_nao_cabe_aumenta_a_area_reservada():
     ed, pav, hist = _edificio()
-    c = CriteriosPranchas()
+    c = CriteriosPranchas(escala_corte=250)
     r = _gerar(ed, pav, hist, c, (30000, 40000), 400.0)
     folha = r.novas[0]
     assert folha.area_corte == (160.0, 210.0)
@@ -109,7 +109,7 @@ def test_folha_que_ja_existe_volta_com_a_area_ajustada():
     from estructo.modelo.emissao import Folha
     ed, pav, hist = _edificio()
     ed.folhas.append(Folha("Planta de fôrmas", "Formas", "A1", pav.id))
-    r = _gerar(ed, pav, hist, CriteriosPranchas(), (60000, 40000), 400.0)
+    r = _gerar(ed, pav, hist, CriteriosPranchas(escala_corte=250), (60000, 40000), 400.0)
     assert not r.novas and len(r.alteradas) == 1 and ed.folhas[0].area_corte == (250.0, 170.0)
     _docs, vistas = _vistas(ed, ed.folhas[0])
     assert vistas["corte_esquematico"].escala == 250
@@ -118,7 +118,7 @@ def test_folha_que_ja_existe_volta_com_a_area_ajustada():
 
 def test_corte_que_cabe_com_texto_de_2mm_fica_centrado_na_area():
     ed, pav, hist = _edificio()
-    c = CriteriosPranchas()
+    c = CriteriosPranchas(escala_corte=250)
     r = _gerar(ed, pav, hist, c, (10000, 20000), 400.0)
     folha = r.novas[0]
     docs, vistas = _vistas(ed, folha)
@@ -140,7 +140,7 @@ def test_criterio_do_menor_texto():
 
 def test_trocar_a_escala_da_planta_refaz_os_textos_na_proporcao():
     ed, pav, hist = _edificio()
-    r = _gerar(ed, pav, hist, CriteriosPranchas(), (10000, 20000), 400.0)
+    r = _gerar(ed, pav, hist, CriteriosPranchas(escala_corte=250), (10000, 20000), 400.0)
     docs, vistas = _vistas(ed, r.novas[0])
     vp = vistas["planta_formas"]
     planta = docs[vp.documento_id]

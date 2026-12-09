@@ -28,9 +28,11 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            # áreas reservadas da folha (pedido de 14/11/2026)
            "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
            "texto_minimo_corte",  # pedido de 27/11/2026 12h50: menor texto impresso do corte
+           "nota_corte", "regularizacao_contrapiso", "regularizacao_lajes",  # EO.1 OBRA-3 R02 (08/12): nota do corte
            "ampliacao_chamada",   # pedido de 04/12/2026: escala da chamada de detalhe (1:50 → 1:25)
            "linha_regiao_chamada",   # pedido de 04/12/2026 19h38: retângulo da região tracejado, configurável
-           "escala_corte",  # pedido de 04/12/2026 18h22: corte na folha em 1:250 (~60 %), texto fixo
+           "escala_corte",  # 04/12/2026 18h22: corte na folha em 1:250 (~60 %); 08/12/2026: 1:200 (cartão)
+           "nomes_no_andar_corte",  # 08/12/2026 (EO.1 002): nome do pavimento dentro do andar, como a entrega
            "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras", "titulos_corte_sapatas",
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
            "cor_ferro", "cor_hachura_pilar",

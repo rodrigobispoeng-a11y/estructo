@@ -67,6 +67,23 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 #ficha .cores{display:flex;gap:8px;align-items:center;padding:0 18px 16px}
 .chip{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--linha);cursor:pointer;padding:0}
 .chip.orig{background:conic-gradient(#c3bfb7 0 50%,#fff 0)}
+/* G14V.13: IFC da coordenação, um cartão por modelo */
+#p-coord .botoes{display:grid;grid-template-columns:1fr 1fr;gap:8px}#p-coord .botoes .botao{padding:9px 6px}
+.ifc{border:1px solid var(--linha);border-radius:12px;padding:10px 12px 12px;margin:10px 0}
+.ifc.off{background:#F6F8FA}.ifc.off .cab b{color:var(--sub)}
+.ifc .cab{display:flex;align-items:center;gap:10px}
+.ifc .cab b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ifc .cab small{display:block;color:var(--sub);font-size:12.5px}
+.ifc .cab div{flex:1;min-width:0}
+.ifc .olho{width:44px;height:44px;border:1px solid var(--linha);border-radius:10px;background:#fff;cursor:pointer;display:grid;place-items:center;flex:none;color:var(--petroleo2)}
+.ifc .olho:hover{border-color:var(--petroleo)}.ifc.off .olho{color:var(--sub)}
+.ifc .bola{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--linha)}
+.ifc .ctl{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 10px;margin-top:10px;font-size:13.5px;color:var(--sub)}
+.ifc .cores{display:flex;align-items:center;gap:8px}
+.ifc .cores .chip.on{box-shadow:0 0 0 2px var(--petroleo)}
+.ifc .acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.ifc .acoes .botao{padding:8px 6px;font-size:13.5px}.ifc .acoes .botao.on{background:var(--claro);border-color:var(--petroleo);color:var(--petroleo2)}
+.ifc .estado{font-size:12.5px;color:var(--sub);margin-top:6px}
 #tudo{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:none;z-index:3}
 #dica{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(30,38,51,.86);color:#fff;padding:9px 16px;border-radius:24px;font-size:14px;z-index:2;white-space:nowrap;transition:opacity .6s}
 /* pranchas */
@@ -119,6 +136,8 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <symbol id="i-oculto" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.6M6.4 6.5A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.3-1.1"/></symbol>
 <symbol id="i-vidro" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 16 16 8M8 11.5 11.5 8M12.5 16 16 12.5" opacity=".6"/></symbol>
 <symbol id="i-ferro" viewBox="0 0 24 24"><path d="M4 18h16M4 13h16M7 6v15M12 6v15M17 6v15"/></symbol>
+<symbol id="i-coord" viewBox="0 0 24 24"><path d="M3.5 20.5V9l6-4 6 4v11.5z"/><path d="M12 7.3V3.5h8.5v17H15.5"/><path d="M7.5 20.5v-5h4v5M17.5 7.5v.01M17.5 11v.01M17.5 14.5v.01"/></symbol>
+<symbol id="i-arestas" viewBox="0 0 24 24"><path d="M4 8l8-4.5L20 8v8l-8 4.5L4 16z"/><path d="M4 8l8 4.5L20 8M12 12.5V20.5"/></symbol>
 <symbol id="i-predio" viewBox="0 0 24 24"><path d="M5 21V4h9v17M14 9h5v12M3 21h18"/><path d="M8 7.5h3M8 11h3M8 14.5h3M16.5 12.5v.01M16.5 16v.01"/></symbol>
 </defs></svg>
 <header><div class="marca"><div class="logo"><svg class="ic" style="color:#fff"><use href="#i-predio"/></svg></div><div><b id="tit"></b><small id="obra"></small></div></div>
@@ -133,6 +152,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
  <button data-p="p-camadas" title="Mostrar ou esconder pavimentos e tipos de elemento"><svg class="ic"><use href="#i-camadas"/></svg>Camadas</button>
  <button data-p="p-corte" title="Cortar o modelo com uma caixa"><svg class="ic"><use href="#i-corte"/></svg>Corte</button>
  <button data-p="p-medir" id="t-medir" title="Medir distância, ponto, ângulo e inclinação"><svg class="ic"><use href="#i-regua"/></svg>Medir</button>
+ <button data-p="p-coord" id="t-coord" style="display:none" title="Modelos das outras disciplinas (arquitetura, instalações…): mostrar, esconder, cor e transparência de cada um"><svg class="ic"><use href="#i-coord"/></svg>Disciplinas</button>
  <button data-p="p-aparencia" title="Transparência, cores e armaduras"><svg class="ic"><use href="#i-paleta"/></svg>Aparência</button>
  <hr>
  <button data-p="p-ajuda" title="Como usar"><svg class="ic"><use href="#i-ajuda"/></svg>Ajuda</button>
@@ -159,6 +179,9 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
   <div class="linha" id="linhacab" style="display:none"><label><input id="cabon" type="checkbox" checked> Mostrar os cabos de protensão</label></div>
   <div class="linha"><label><input id="armvidro" type="checkbox" checked> Concreto transparente com as armaduras</label></div>
   <div id="legarm"></div></div></div>
+<div class="painel" id="p-coord"><h3>Disciplinas</h3><p class="ajuda">Os modelos das outras disciplinas, na mesma origem da estrutura. Ajuste cada um à parte: mostrar, esconder, transparência e cor.</p>
+ <div class="botoes"><button class="botao" id="coordtodos"><svg class="ic"><use href="#i-olho"/></svg>Mostrar todos</button><button class="botao" id="coordnenhum"><svg class="ic"><use href="#i-oculto"/></svg>Esconder todos</button></div>
+ <div id="coordlista"></div></div>
 <div class="painel" id="p-ajuda"><h3>Como usar</h3><ul style="padding-left:18px;margin:6px 0;color:var(--sub)">
  <li><b>Girar:</b> arraste com o botão esquerdo (ou um dedo).</li><li><b>Mover:</b> arraste com o botão direito, com Shift ou com dois dedos.</li>
  <li><b>Aproximar:</b> roda do mouse ou pinça com dois dedos.</li><li><b>Ver dados de um elemento:</b> toque nele.</li>
@@ -220,7 +243,7 @@ if(D.ifc){$("#baixar").style.display="flex";$("#baixar").onclick=baixarIFC;}
 (function(){const g=$("#grade");g.innerHTML=`<h1>${esc(D.titulo)}<small>${esc(SUB)}</small></h1>`;
  (D.projeto||[]).forEach(([t,linhas])=>{if(!linhas.length)return;const c=document.createElement("div");c.className="cartao";
   c.innerHTML=`<h3>${esc(t)}</h3><dl>${linhas.map(([r,v])=>`<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;g.appendChild(c);});
- const c=document.createElement("div");c.className="cartao";c.innerHTML=`<h3>Neste arquivo</h3><ul><li>Modelo 3D da estrutura, com os dados de cada elemento.</li>${D.barras?"<li>Armaduras dos detalhes emitidos.</li>":""}${D.cabos?"<li>Cabos das lajes protendidas, com as ancoragens.</li>":""}<li>${D.pranchas_site?"Pranchas do projeto no site, com senha":D.pranchas.length+" prancha(s) do projeto"}.</li>${D.ifc?`<li>Modelo IFC (${num(D.ifc.tamanho/1048576,1)} MB) para abrir em programas BIM.</li>`:""}</ul>${D.ifc?'<div class="botoes"><button class="botao prim" id="baixar2">Baixar IFC</button></div>':""}<p style="color:var(--sub);font-size:13px;margin:12px 0 0">Abre em qualquer navegador, sem instalar nada e sem internet.</p>`;
+ const c=document.createElement("div");c.className="cartao";c.innerHTML=`<h3>Neste arquivo</h3><ul><li>Modelo 3D da estrutura, com os dados de cada elemento.</li>${D.barras?"<li>Armaduras dos detalhes emitidos.</li>":""}${D.cabos?"<li>Cabos das lajes protendidas, com as ancoragens.</li>":""}<li>${D.pranchas_site?"Pranchas do projeto no site, com senha":D.pranchas.length+" prancha(s) do projeto"}.</li>${(D.coordenacao||[]).map(c=>`<li>Modelo da disciplina ${esc(c.disciplina)}: ${esc(c.nome)}.</li>`).join("")}${D.ifc?`<li>Modelo IFC (${num(D.ifc.tamanho/1048576,1)} MB) para abrir em programas BIM.</li>`:""}</ul>${D.ifc?'<div class="botoes"><button class="botao prim" id="baixar2">Baixar IFC</button></div>':""}<p style="color:var(--sub);font-size:13px;margin:12px 0 0">Abre em qualquer navegador, sem instalar nada e sem internet.</p>`;
  g.appendChild(c);if(D.ifc)$("#baixar2").onclick=baixarIFC;})();
 // ---------------------------------------------------------------- WebGL
 const b64=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer);};
@@ -378,7 +401,7 @@ function corDe(p){if(p.pintura)return p.pintura;if(modoCor==="pav")return PALETA
 function alfaDe(p){let a=p.op*opacGlobal;if(p.vidro)a=Math.min(a,.3);if(armOn&&armVidro&&(lotesArm.length||(cabOn&&lotesCab.length)))a=Math.min(a,.22);return a;}
 let MAT=null;
 function uniformes(modo){MAT=matriz();gl.uniformMatrix4fv(L.m,false,MAT.M);gl.uniform3fv(L.olho,MAT.E);gl.uniform3fv(L.luz,MAT.luz);
- gl.uniform3fv(L.cmin,caixa.lo);gl.uniform3fv(L.cmax,caixa.hi);gl.uniform1f(L.modo,modo);gl.uniform1f(L.cap,cheia?1:0);gl.uniform3fv(L.secao,AP.corte);gl.uniform3fv(L.hachura,AP.hachura||AP.corte);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.linha,0);gl.uniform1f(L.puxa,0);gl.uniform1f(L.teste,0);gl.disableVertexAttribArray(L.c);}
+ gl.uniform3fv(L.cmin,caixa.lo.map((v,e)=>v<=min[e]?-1e9:v));gl.uniform3fv(L.cmax,caixa.hi.map((v,e)=>v>=max[e]?1e9:v));gl.uniform1f(L.modo,modo);gl.uniform1f(L.cap,cheia?1:0);gl.uniform3fv(L.secao,AP.corte);gl.uniform3fv(L.hachura,AP.hachura||AP.corte);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.linha,0);gl.uniform1f(L.puxa,0);gl.uniform1f(L.teste,0);gl.disableVertexAttribArray(L.c);}
 function faces(p,c,a){gl.uniform3fv(L.cor,c);gl.uniform3fv(L.blo,p.lo);gl.uniform3fv(L.bhi,p.hi);gl.uniform1f(L.alfa,a);gl.bindBuffer(gl.ARRAY_BUFFER,p.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,p.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,p.n);}
 function arestas(p,c,a){if(!p.nl)return;gl.uniform1f(L.modo,1);gl.uniform3fv(L.cor,c);gl.uniform1f(L.alfa,a);gl.bindBuffer(gl.ARRAY_BUFFER,p.bl);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
@@ -413,6 +436,63 @@ function ancoragens(pick,vis){gl.uniform1f(L.inst,1);[L.io,L.idr].forEach(a=>gl.
   if(vidro){gl.disable(gl.BLEND);gl.depthMask(true);}}
  [L.io,L.idr,L.c].forEach(a=>inst.vertexAttribDivisorANGLE(a,0));[L.io,L.idr,L.c].forEach(a=>gl.disableVertexAttribArray(a));
  gl.uniform1f(L.inst,0);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.alfa,1);}
+// ---------------------------------------------------------------- G14V.13: IFC da coordenação (09/12/2026)
+// Uma camada por IFC: vértices soldados em 16 bits na caixa da camada, triângulos e arestas vivas em gzip (montados no
+// Estructo, `estructo/bim/viewer/coordenacao.py`). Não entram na escolha pelo toque (como na vista 3D).
+const COR_AR_IFC=[.25,.27,.30];
+const CO=(D.coordenacao||[]).map(c=>Object.assign({},c,{on:c.visivel!==false,corUso:c.cor?rgb(c.cor):null,opac:c.op??1,ar:c.arestas!==false,pronto:false,erro:""}));
+async function gunzip(s,T){const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const r=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();return new T(r);}
+// índices: diferença do anterior em int32 com os bytes separados por posição (coordenacao.codificar_indices)
+function indices(b){const n=b.length>>2,r=new Uint32Array(n);let acc=0;
+ for(let k=0;k<n;k++){acc+=(b[k]|(b[n+k]<<8)|(b[2*n+k]<<16)|(b[3*n+k]<<24));r[k]=acc;}return r;}
+async function carregarCoord(c){const[d,bi,ba]=await Promise.all([gunzip(c.v,Uint16Array),gunzip(c.i,Uint8Array),gunzip(c.a,Uint8Array)]);
+ const ix=indices(bi),ar=indices(ba),P=new Float32Array(c.nv*3);
+ // vértices: x de todos, y de todos, z de todos, cada um como diferença do anterior módulo 2¹⁶ (coordenacao.codificar_vertices)
+ for(let e=0;e<3;e++){let acc=0;const o=e*c.nv;for(let k=0;k<c.nv;k++){acc=(acc+d[o+k])&65535;P[k*3+e]=c.lo[e]+acc*c.passo[e];}}
+ const n=ix.length,pos=new Float32Array(n*3),nor=new Float32Array(n*3),cor=new Float32Array(n*3);
+ for(let t=0;t<n;t+=3){const a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
+  const ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],wx=P[d]-P[a],wy=P[d+1]-P[a+1],wz=P[d+2]-P[a+2];
+  let nx=uy*wz-uz*wy,ny=uz*wx-ux*wz,nz=ux*wy-uy*wx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+  for(const[j,s]of[[0,a],[1,b],[2,d]]){const o=(t+j)*3;pos[o]=P[s];pos[o+1]=P[s+1];pos[o+2]=P[s+2];nor[o]=nx;nor[o+1]=ny;nor[o+2]=nz;}}
+ let o=0;for(const[k,h]of c.cores){const v=rgb(h);for(let t=0;t<k*3;t++,o++)cor.set(v,o*3);}
+ const lin=new Float32Array(ar.length*3);for(let k=0;k<ar.length;k++){const s=ar[k]*3;lin[k*3]=P[s];lin[k*3+1]=P[s+1];lin[k*3+2]=P[s+2];}
+ Object.assign(c,{bp:buf(pos),bn:buf(nor),bc:buf(cor),bl:buf(lin),n,nl:ar.length,pronto:true});}
+function coordFaces(c,a){gl.uniform1f(L.cap,0);gl.uniform1f(L.teste,0);gl.uniform1f(L.alfa,a);
+ if(c.corUso){gl.uniform1f(L.porVertice,0);gl.uniform3fv(L.cor,c.corUso);}
+ else{gl.enableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,1);gl.bindBuffer(gl.ARRAY_BUFFER,c.bc);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);}
+ gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
+ gl.drawArrays(gl.TRIANGLES,0,c.n);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.cap,cheia?1:0);}
+function coordArestas(c,a){if(!c.ar||!c.nl)return;gl.uniform1f(L.modo,1);gl.uniform3fv(L.cor,COR_AR_IFC);gl.uniform1f(L.alfa,a);
+ gl.bindBuffer(gl.ARRAY_BUFFER,c.bl);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
+ gl.uniform1f(L.puxa,3e-5);gl.drawArrays(gl.LINES,0,c.nl);gl.uniform1f(L.puxa,0);gl.uniform1f(L.modo,0);}
+// opacas junto com a estrutura opaca; transparentes depois das peças transparentes (sem escrever profundidade)
+function coordenacao(vidro){CO.forEach(c=>{if(!c.on||!c.pronto||(c.opac<.999)!==vidro)return;coordFaces(c,c.opac);if(arestasOn)coordArestas(c,vidro?Math.min(1,c.opac*1.6):1);});}
+function cartaoCoord(c,i){const d=document.createElement("div");d.className="ifc"+(c.on?"":" off");
+ const transp=Math.round((1-c.opac)*100);
+ d.innerHTML=`<div class="cab"><button class="olho" title="Mostrar ou esconder este modelo"><svg class="ic"><use href="#${c.on?"i-olho":"i-oculto"}"/></svg></button>
+  <div><b title="${esc(c.nome)}">${esc(c.nome)}</b><small>${esc(c.disciplina)} · ${c.elementos} elemento(s)</small></div><i class="bola"></i></div>
+  <div class="ctl"><span>Transparência</span><input type=range min=0 max=95 value="${transp}" title="Transparência deste modelo">
+  <span>Cor</span><div class="cores"><button class="chip orig" title="Cores do próprio IFC"></button><input type=color title="Uma cor para o modelo inteiro"><span class="valor"></span></div></div>
+  <div class="acoes"><button class="botao arestas" title="Mostrar as arestas deste modelo"><svg class="ic"><use href="#i-arestas"/></svg>Arestas</button><button class="botao so" title="Mostrar só este modelo das disciplinas"><svg class="ic"><use href="#i-isolar"/></svg>Só este</button></div>
+  <div class="estado"></div>`;
+ const pintar=()=>{d.className="ifc"+(c.on?"":" off");d.querySelector(".olho use").setAttribute("href",c.on?"#i-olho":"#i-oculto");
+  const bola=d.querySelector(".bola");bola.style.background=c.corUso?hex(c.corUso):"conic-gradient(#c3bfb7 0 50%,#fff 0)";
+  d.querySelector(".chip.orig").classList.toggle("on",!c.corUso);d.querySelector("input[type=color]").value=c.corUso?hex(c.corUso):"#bbbbbb";
+  d.querySelector(".cores .valor").textContent=c.corUso?"":"do IFC";d.querySelector(".arestas").classList.toggle("on",c.ar);
+  d.querySelector(".estado").textContent=c.erro||(c.pronto?"":"Carregando o modelo…");};
+ d.querySelector(".olho").onclick=()=>{c.on=!c.on;pintar();desenhar();};
+ d.querySelector("input[type=range]").oninput=e=>{c.opac=1-e.target.value/100;desenhar();};
+ d.querySelector(".chip.orig").onclick=()=>{c.corUso=null;pintar();desenhar();};
+ d.querySelector("input[type=color]").oninput=e=>{c.corUso=rgb(e.target.value);pintar();desenhar();};
+ d.querySelector(".arestas").onclick=()=>{c.ar=!c.ar;pintar();desenhar();};
+ d.querySelector(".so").onclick=()=>{CO.forEach(x=>x.on=x===c);CO.forEach(x=>x.pintar());desenhar();};
+ c.pintar=pintar;pintar();return d;}
+if(CO.length){$("#t-coord").style.display="flex";CO.forEach((c,i)=>$("#coordlista").appendChild(cartaoCoord(c,i)));
+ $("#coordtodos").onclick=()=>{CO.forEach(c=>{c.on=true;c.pintar();});desenhar();};
+ $("#coordnenhum").onclick=()=>{CO.forEach(c=>{c.on=false;c.pintar();});desenhar();};
+ CO.forEach(c=>{if(!window.DecompressionStream){c.erro="Este navegador é antigo para abrir o modelo; atualize-o.";c.pintar();return;}
+  carregarCoord(c).then(()=>{c.pintar();desenhar();}).catch(()=>{c.erro="Não foi possível abrir o modelo.";c.pintar();});});}
 const SELF=AP.face_selecao,SELC=AP.contorno_selecao;
 function cortada(p){for(let e=0;e<3;e++)if(p.lo[e]<caixa.lo[e]||p.hi[e]>caixa.hi[e])return true;return false;}
 function cortando(){for(let e=0;e<3;e++)if(caixa.lo[e]>min[e]+1e-6||caixa.hi[e]<max[e]-1e-6)return true;return false;}
@@ -430,11 +510,13 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
   gl.uniform1f(L.teste,2);opacos.filter(cortada).forEach(p=>faces(p,corDe(p),1));gl.uniform1f(L.teste,0);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.polygonOffset(1,1);}
  if(arestasOn)opacos.forEach(p=>{if(p.g!==selE){arestas(p,corDe(p).map(x=>x*AP.fator_aresta),1);silhueta(p,corDe(p).map(x=>x*AP.fator_aresta),1);}});
 
+ coordenacao(false);
  armaduras(false);
  // transparentes: de trás para a frente, sem escrever profundidade e só as faces da frente
  const E=MAT.E;vidros.sort((a,b)=>Math.hypot(b.c[0]-E[0],b.c[1]-E[1],b.c[2]-E[2])-Math.hypot(a.c[0]-E[0],a.c[1]-E[1],a.c[2]-E[2]));
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
  vidros.forEach(p=>{const a=alfaDe(p);faces(p,p.g===selE?SELF:corDe(p),a);if(arestasOn&&p.g!==selE)arestas(p,corDe(p).map(x=>x*AP.fator_aresta),Math.min(1,a*2.2));});
+ coordenacao(true);
  gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND);
  if(sel>=0&&sel<pecas.length)pecas.filter(p=>p.g===pecas[sel].g&&visivel(p)).forEach(p=>{arestas(p,SELC,1);silhueta(p,SELC,1);});}
 function ajustar(){const r=window.devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=ov.width=w;cv.height=ov.height=h;}gl.viewport(0,0,cv.width,cv.height);}

@@ -294,6 +294,12 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 if t.padrao == "acumulada":                 # 21/11/2026: seta alongada só no eixo medido (p2)
                     sobre.pop("dimtsz", None)
                     sobre.update(dimsah=1, dimblk1="NONE", dimblk2="OPEN30", dimasz=3 * estilo_cota.simbolo_mm * papel)
+                # OBRA-3 R02 folha 010 (09/12/2026): o ezdxf põe o texto do lado esquerdo do sentido p1 → p2; a cota
+                # medida da direita para a esquerda (as da fôrma do TQS na corrente de baixo) saía com o texto embaixo
+                # da linha. Os pontos em ordem crescente: o texto sempre em cima (vertical: à esquerda), como a entrega
+                k_ = 0 if orient == "horizontal" else 1
+                if p2[k_] < p1[k_]:
+                    p1, p2 = p2, p1
                 dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
                                          text=texto, dxfattribs=atrib, override=sobre)
             dim.render()

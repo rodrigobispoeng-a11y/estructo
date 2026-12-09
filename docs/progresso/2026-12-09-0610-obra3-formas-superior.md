@@ -7,3 +7,6 @@
 - Assunto «PAV. SUPERIOR / COB. HALL / PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO» e título do encarte «COB. HALL»
   (D-1336, hipótese).
 - Testes: test_assunto_da_folha_com_pavimento_encartado; test_eo3_formas_entrega com «COB. HALL».
+- Pedidos do Eng. Rodrigo (09/12/2026 02h28 Cuiabá): as linhas do EPS abaixo das linhas de vigas e pilares (os INSERT
+  das peças logo depois da arquitetura em `planta_dxf.gravar`); arquitetura ao fundo em areia (`#DCC9A6`) e EPS em
+  cinza claro na planta de fôrmas, cores nos critérios (`cor_arquitetura_planta_pdf`, `cor_enchimentos_planta_pdf`).

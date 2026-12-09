@@ -84,6 +84,8 @@ ROTULOS = {
     "camada_enchimentos": "Camada dos blocos de enchimento",
     "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
+    "cor_enchimentos_planta_pdf": "Cor do EPS na planta de fôrmas (PDF)",
+    "cor_arquitetura_planta_pdf": "Cor da arquitetura ao fundo na planta de fôrmas (PDF)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
     # EO.3 (07/12/2026): a planta de fôrmas no nível da entrega do escritório
@@ -130,7 +132,8 @@ GRUPOS = (
                                                "camada_hachura_pilar", "camada_titulos", "cor_titulos")),
     ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
                                         "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
-    ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf")),
+    ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
+                                                  "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf")),
     ("Cortes do edifício", ("camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista",
                             "cor_corte_vista", "espessura_corte_vista")),
 )

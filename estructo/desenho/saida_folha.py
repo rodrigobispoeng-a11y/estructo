@@ -717,6 +717,8 @@ class _FundoReportLab(BackendInterface):
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
         self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
+        self.cor_enchimentos_planta = "#C0C0C0"
+        self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
@@ -756,10 +758,12 @@ class _FundoReportLab(BackendInterface):
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
         if camada == self.camada_estribos_gabarito.upper():
             self._cor_propria = self.cor_estribos_gabarito      # os estribos dentro da viga (18/11/2026)
-        if camada == self.camada_enchimentos.upper() or (self.cinzas and camada.startswith("CUBETA-ENCHIMENTO")):
-            # os blocos de EPS da treliçada (22/11/2026); na planta de fôrmas, a camada da parte do EPS (OBRA-3 R02,
-            # folha 012 da entrega: BLOCOEPS/208 impressos em cinza claro; saíam pretos)
-            self._cor_propria = self.cor_enchimentos
+        if camada == self.camada_enchimentos.upper():
+            self._cor_propria = self.cor_enchimentos            # os blocos de EPS da treliçada (22/11/2026)
+        if self.cinzas and camada.startswith("CUBETA-ENCHIMENTO"):
+            # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
+            # 012; Eng. Rodrigo, 09/12/2026)
+            self._cor_propria = self.cor_enchimentos_planta
         if self.cinzas and "COTA" in camada:
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
@@ -774,7 +778,7 @@ class _FundoReportLab(BackendInterface):
         if self.cinzas and "VIZINHO" in camada:
             # EO.3 (07/12/2026, D-1322): a arquitetura ao fundo (e o pavimento vizinho) em cinza, como a máscara de
             # arquitetura das folhas de fôrmas do escritório (nível 153 impresso em cinza)
-            self._cor_propria = COR_FUNDO_PLANTA_PDF
+            self._cor_propria = self.cor_arquitetura_planta     # areia (Eng. Rodrigo, 09/12/2026)
 
     def exit_entity(self, entity) -> None:
         pass
@@ -880,7 +884,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 
 # (07/12/2026 21h Rodrigo: o pavimento vizinho e a arquitetura em cinza-claro; as cotas na cor 12, como no TQS; os
 # eixos principais em azul, como a camada EIXOS do TQS, cor 170)
-COR_FUNDO_PLANTA_PDF = "#CCCCCC"      # ACI 254
+COR_FUNDO_PLANTA_PDF = "#DCC9A6"      # areia (critério cor_arquitetura_planta_pdf; era cinza #CCCCCC até 09/12/2026)
 COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
 COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
 ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,381 mm)
@@ -973,6 +977,8 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
+    fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
+    fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
     fundo.camada_nao_liberado = cr.camada_nao_liberado
     fundo.penas_camadas = penas_das_camadas(dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)

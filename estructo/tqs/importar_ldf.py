@@ -36,6 +36,8 @@ CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
 CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
 TOL = 1e-3      # m
 TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no fim de viga curva) é descartado
+# BR.1 (D-1402): maior diâmetro de pilar circular reconhecido como estaca broca (critério `brocas_diametro_maximo`)
+_DIAMETRO_BROCA = 0.30
 
 
 def _pax(extras: str) -> int:
@@ -187,6 +189,15 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             pil._dft_tqs = True              # só nesta importação: o `_topo_dos_pilares` não o refaz
         if "EMCONTSOL" in extras:
             pil.ambiente = "Solo"
+        # BR.1 (D-1402, hipótese): o TQS não tem estaca broca; o escritório a lança como pilar circular que nasce no
+        # solo sem fundação (NAS sem AP, sem HFUN/FUNDACAO) e morre na planta seguinte, com «DFS d» na planta em que
+        # nasce = a base rebaixada d cm (OBRA-3 R02, P904/P905: «C 25 … DFS 100», pé-direito 1,00 m, C=200 na entrega)
+        if (forma == "Circular" and not inclinado and not misto and iu == i0 + 1 and not p0.apoio
+                and not p0.altura_fundacao and p1.b <= _DIAMETRO_BROCA + 1e-9):
+            pil.estaca_broca = True
+            pil.rebaixo_base = max(0.0, float(p0.dfs or 0.0))
+            avisos.append(f"{pil.titulo_tqs or nome}: pilar circular ø{p1.b * 100:g} que nasce no solo sem fundação; "
+                          "importado como estaca broca (D-1402)")
         if inclinado:
             bx, by = _centro(pt0.planta.contorno_pilar(p0))
             tx, ty = _centro(ptu.planta.contorno_pilar(pu))

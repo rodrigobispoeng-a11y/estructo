@@ -28,3 +28,16 @@ def test_posicao_repetida_lance_a_lance_segue_desenhada_em_cada_lance():
     arm = ap.ArmacaoPilar(posicoes=(n2,), traspasses_cm={})
     cima, _e = pd._barras_do_lance(arm, lances, 1, 50, 0.0)
     assert [b.continua for b in cima] == [False]
+
+
+def test_barra_com_pe_acima_do_nivel_tambem_so_passa_no_lance_de_cima():
+    """P22: o N6 com o pé 88 cm acima do Superior (grupo da emenda alternada) sobe pela Cobertura; lá só passa."""
+    lances = [ap.LanceArmacao("03-HALL", 13.95, 16.2, 0.14, 0.30, 4, 10.0, 5.0, 0.12, arranjo=(2, 2)),
+              ap.LanceArmacao("03-COBERTURA", 16.2, 17.2, 0.14, 0.30, 4, 10.0, 5.0, 0.12, arranjo=(2, 2))]
+    n6 = ap.PosicaoPilar(6, "longitudinal", 10.0, 234, 4, ["03-HALL", "03-COBERTURA"], (88,), quantidades=[4, 4],
+                         alternada=True)
+    arm = ap.ArmacaoPilar(posicoes=(n6,), traspasses_cm={})
+    baixo, _e = pd._barras_do_lance(arm, lances, 0, 50, 0.0)
+    cima, _e = pd._barras_do_lance(arm, lances, 1, 50, 0.0)
+    assert [b.continua for b in baixo] == [False] and baixo[0].cota_esq == 0.88
+    assert [b.continua for b in cima] == [True]

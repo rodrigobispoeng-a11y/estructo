@@ -1608,11 +1608,12 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
             if sobe:
                 # FR.2b (D-1160): o grupo da emenda alternada nasce acima do nível, cotado à esquerda
                 saida.append(_Barra(p, q, simb, base + sobe / E, cota_esq=sobe / 100.0, nivel_cota=base))
-                continue
-            # a que não tem barra acima no mesmo alinhamento morre (●), regra do Eng. Rodrigo de 19/11/2026
-            saida.append(_dobrada(p, q, base - desce * 100.0 / E, la, E)
-                         or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb, base - desce * 100.0 / E,
-                                   cota_esq=desce or None, nivel_cota=base if desce else None))
+            else:
+                # a que não tem barra acima no mesmo alinhamento morre (●), regra do Eng. Rodrigo de 19/11/2026
+                saida.append(_dobrada(p, q, base - desce * 100.0 / E, la, E)
+                             or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb,
+                                       base - desce * 100.0 / E, cota_esq=desce or None,
+                                       nivel_cota=base if desce else None))
             if i and lances[i - 1].nivel in p.lances and p.quantidade < sum(p.quantidades or [0]):
                 # OBRA-3 R02 P11/P14/P15/P22 (Eng. Rodrigo, 08/12/2026: «por que o último lance tem um comprimento
                 # grande?»): a barra do TQS que sobe do lance de baixo (T.10c2: as mesmas barras nos dois lances, a

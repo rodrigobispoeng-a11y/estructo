@@ -62,6 +62,15 @@ def _relacao_livre(edificio, folha, c) -> bool:
     if rel is None:
         return True
     docs = {d.id: d for d in edificio.documentos}
+    from estructo.desenho import relacao_prancha as rp
+    if rp._com_coluna_de_notas(folha, c):
+        # 09/12/2026 (VP201 da OBRA-3): na folha das protendidas a relação pode ficar no vão de dentro de um detalhe
+        caixas = [b for v in fl.vistas_da_folha(edificio, folha.id) if v.documento_id in docs
+                  for b in rp.caixas_dos_objetos(v, docs[v.documento_id])]
+        pedacos = rp.caixas(rp.desenho(edificio, folha, c))
+        papel = fl.papel_da_folha(folha, c)
+        return all(fl.cabe_relacao(q, papel) for q in pedacos) and \
+            not any(fl._cruza(r, q) for r in caixas for q in pedacos)
     caixas = [fl.caixa_no_papel(v, docs[v.documento_id]) for v in fl.vistas_da_folha(edificio, folha.id)
               if v.documento_id in docs]
     return fl.cabe_relacao(rel, fl.papel_da_folha(folha, c)) and not any(r is not None and fl._cruza(r, rel) for r in caixas)

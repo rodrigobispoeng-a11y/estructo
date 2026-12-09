@@ -42,7 +42,7 @@ FAIXAS = {
     "texto_minimo_corte": (0.5, 10.0), "escala_corte": (10, 5000),
     "regularizacao_contrapiso": (0.0, 50.0), "regularizacao_lajes": (0.0, 50.0),
     "ampliacao_chamada": (1.0, 20.0),
-    "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
+    "altura_detalhes_tipicos": (0.0, 300.0), "altura_pe_vigas_protendidas": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
@@ -267,6 +267,9 @@ class CriteriosPranchas:
     # concreto, carregamentos, cobrimentos, protensão, normas), detalhes típicos da biblioteca postos no alto da coluna
     # do carimbo; com ela, a relação do aço fica à esquerda da coluna, como a entrega. Lista vazia = sem a coluna.
     notas_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-NOTAS"])
+    # com a coluna de notas, o pé da folha (os típicos acima) fica reservado nesta altura (mm), à esquerda do carimbo:
+    # os detalhes e a relação do aço não descem nele (o pé da 016 tem 101 mm, a 10 mm da moldura)
+    altura_pe_vigas_protendidas: float = 120.0
 
 
 def _numero(v) -> bool:

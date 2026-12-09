@@ -354,10 +354,6 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     return saida
 
 
-import os as _os
-_RECALQUE_DA_LAJE = _os.environ.get("IP2I_UZ") == "1"     # experimento (D-1377): recalque da laje fora por padrão
-
-
 def _rigidez_acoplada(portico: ct.AnalysisSnapshot, v) -> list | None:
     """IP.2i (D-1377): a rigidez 3 × 3 (UZ, RX, RY) da mola acoplada da laje no vínculo (k = E × coef, D-183, com o
     fator de módulo do material, D-261), ou None se o vínculo não a tem."""
@@ -429,7 +425,7 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
             if kmat is None:
                 m = (molas["RX"] * float(d[3]), molas["RY"] * float(d[4]), 0.0)
             else:                                          # IP.2i (D-1377): K·u0 com os termos cruzados
-                u0 = (float(d[2]) if _RECALQUE_DA_LAJE else 0.0, float(d[3]), float(d[4]))
+                u0 = (0.0, float(d[3]), float(d[4]))      # recalque da laje fora (D-1373)
                 # a laje dentro do pórtico (TQS) tem K e u0 com o mesmo E: K·u0 é o da grelha (o fator do pórtico some)
                 ku = [sum(kmat[i][j] * u0[j] for j in range(3)) for i in range(3)]
                 f, m = (0.0, 0.0, ku[0]), (ku[1], ku[2], 0.0)

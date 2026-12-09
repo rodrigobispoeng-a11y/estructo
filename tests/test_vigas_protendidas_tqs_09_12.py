@@ -96,7 +96,7 @@ def test_fck_do_pe_das_protendidas_vem_do_edificio(monkeypatch):
                                       DesenhoPlanta(tipo="Texto", pontos=[(1.0, 0.5)], texto="{FCKJ_PROTENSAO}")])
     monkeypatch.setattr(gf, "biblioteca_de_tipicos", lambda: dt.BibliotecaDetalhes(detalhes=[det]))
     e = Edificio("Ed")
-    e.fck_protendidos = 45.0
+    e.fck_vigas_protendidas = 45.0
     f = em.Folha("Det. armadura das vigas protendidas", em.CONTEUDO_VIGAS_PROTENDIDAS, "A1", "")
     e.folhas.append(f)
     gf._tipicos_das_protendidas(e, f, CriteriosPranchas(), [], NS(resumo=[]))
@@ -116,7 +116,22 @@ def test_fck_dos_protendidos_igual_ao_das_vigas_do_tqs():
     e.fck = 40.0
     e.pavimentos[0].vigas.append(Viga("V1"))
     fck_dos_protendidos_do_tqs(e)
-    assert e.fck_protendidos == 35.0                    # sem protendida: o padrão fica
+    assert e.fck_vigas_protendidas == 35.0              # sem protendida: o padrão fica
     e.pavimentos[0].vigas[0].protensao = PROTENSAO_VIGA[1]
     fck_dos_protendidos_do_tqs(e)
-    assert e.fck_protendidos == 40.0
+    assert e.fck_vigas_protendidas == 40.0 and e.fck_protendidos == 35.0
+
+
+def test_fck_proprio_das_vigas_protendidas(tmp_path):
+    """Pedido do Eng. Rodrigo (09/12/2026): fck exclusivo das vigas protendidas nos dados do edifício; a viga marcada
+    usa esse, não o dos elementos protendidos; o arquivo de antes (sem o campo) fica com o dos protendidos."""
+    from estructo.modelo import Edificio, Pavimento
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 3.0, 3.0)])
+    e.fck_protendidos, e.fck_vigas_protendidas = 35.0, 40.0
+    assert e.fck_protendido(e.pavimentos[0]) == 40.0
+    from estructo.modelo import arquivo_provisorio as prov
+    from estructo.modelo import Projeto
+    d = prov.para_dicionario(Projeto(edificios=[e]))
+    d["projeto"]["edificios"][0].pop("fck_vigas_protendidas")
+    d["projeto"]["edificios"][0]["fck_protendidos"] = 45.0
+    assert prov.de_dicionario(d).edificios[0].fck_vigas_protendidas == 45.0

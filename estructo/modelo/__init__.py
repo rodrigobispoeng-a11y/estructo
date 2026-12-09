@@ -283,6 +283,9 @@ class Edificio:
     # fck dos elementos marcados como protendidos (vigas e vigas-faixa protendidas; pedido do Eng. Rodrigo, 23/11/2026):
     # só eles; padrão C35, a classe mínima do concreto protendido na CAA II (NBR 6118:2023, tabela 7.1)
     fck_protendidos: float = 35.0
+    # pedido do Eng. Rodrigo (09/12/2026, OBRA-3 R02): classe própria das vigas protendidas (as marcadas no modelador),
+    # separada da dos elementos protendidos (lajes protendidas e a planta marcada «Protendido»)
+    fck_vigas_protendidas: float = 35.0
     # Durabilidade do edifício (NBR 6118 seções 6 e 7): copiada da região do projeto ao criar
     caa: str = "II"
     controle_rigoroso: bool = False
@@ -360,8 +363,9 @@ class Edificio:
     def fck_protendido(self, pavimento: "Pavimento") -> float:
         """fck de um elemento protendido (viga marcada no modelador), em qualquer planta: o dos protendidos do edifício.
         Na planta marcada «Protendido», vigas e lajes todas já recebem esse fck (`fck_do_pavimento`). D-530, decidida
-        pelo Eng. Rodrigo em 23/11/2026."""
-        return float(self.fck_protendidos)
+        pelo Eng. Rodrigo em 23/11/2026; desde 09/12/2026 a classe própria das vigas protendidas
+        (`fck_vigas_protendidas`)."""
+        return float(self.fck_vigas_protendidas)
 
     def instancias(self) -> list[InstanciaPavimento]:
         """Pavimentos expandidos pelas repetições, de baixo para cima.
@@ -948,7 +952,8 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             p.append(Problema(ERRO, f"{base}.caa", f"{e.nome}: classe de agressividade desconhecida ({e.caa})."))
         fcks = [("fck", "vigas e lajes", e.fck), ("fck_pilares", "pilares", e.fck_pilares),
                 ("fck_fundacoes", "fundações", e.fck_fundacoes),
-                ("fck_protendidos", "elementos protendidos", e.fck_protendidos)]
+                ("fck_protendidos", "elementos protendidos", e.fck_protendidos),
+                ("fck_vigas_protendidas", "vigas protendidas", e.fck_vigas_protendidas)]
         fcks += [(f"pavimentos[{k}].fck", f"vigas e lajes de {pv.nome}", pv.fck) for k, pv in enumerate(e.pavimentos)
                  if pv.fck is not None]
         fcks += [(f"pavimentos[{k}].fck_pilares", f"pilares de {pv.nome}", pv.fck_pilares)

@@ -325,7 +325,7 @@ def campos_das_protendidas(edificio, sobrescritas=()) -> dict[str, str]:
     from estructo import criterios as cr
     fckj = cr.valor_efetivo("protensao_fckj", sobrescritas, getattr(edificio, "norma", ""),
                             edificio=getattr(edificio, "id", None)).valor
-    return {"FCK_PROTENDIDOS": _mpa(edificio.fck_protendidos), "FCKJ_PROTENSAO": _mpa(fckj)}
+    return {"FCK_PROTENDIDOS": _mpa(edificio.fck_vigas_protendidas), "FCKJ_PROTENSAO": _mpa(fckj)}
 
 
 def _com_campos(detalhe, campos: dict):

@@ -378,7 +378,9 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             r.resumo.append(f"Corte esquemático — {pavimento.nome}: área reservada ajustada a "
                             f"{folha.area_corte[0]:g} × {folha.area_corte[1]:g} mm, em 1:{n}")
         doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, n, pavimento.id)
-        pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
+        # centrado na largura e assentado no pé da área (08/12/2026, folha 002 da OBRA-3: como na entrega, o corte junto
+        # do pé da folha deixa acima dele a altura do detalhe típico da sapata)
+        pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a)
         if por(doc, [(n, pos)]) is None:
             r.nao_couberam.append(doc.nome)
     elif corte is not None and plf.TIPO_CORTE not in tem and area is not None:

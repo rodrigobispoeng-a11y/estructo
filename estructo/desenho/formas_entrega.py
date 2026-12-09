@@ -17,6 +17,8 @@ from __future__ import annotations
 import math
 import re
 
+from estructo.estilo_planta import EstiloPlanta
+
 # --- título da planta ------------------------------------------------------------------------------------------------
 # (altura das maiúsculas em mm de papel, distância da linha de base à da linha seguinte em mm): medidos na entrega
 ALTURAS_TITULO_MM = (5.0, 3.75, 2.5)
@@ -418,8 +420,12 @@ def so_o_encarte(edificio, pavimento, tracos) -> list:
 # DOS EIXOS / LOC. EIXOS EM RELAÇÃO AO TERRENO / ESCALA 1/200». O terreno vem da referência externa (layers do terreno,
 # `referencia_externa.terreno_do_documento`); sem terreno, não há locação geral.
 ESCALA_LOCACAO_GERAL = 200
-RAIO_BOLHA_GERAL_MM = 3.5
-ALTURA_EIXO_GERAL_MM = 2.5
+# 08/12/2026 (Eng. Rodrigo, 002): a bolha e a letra dos eixos da locação geral com o mesmo tamanho impresso da planta
+# em 1:50 (`EstiloPlanta`: raio 8 mm, letra 3,2 mm; na entrega, 8 mm e 4 mm nas duas), com o fundo cinza-claro da bolha
+_ESTILO = EstiloPlanta()
+RAIO_BOLHA_GERAL_MM = _ESTILO.eixo_raio_bolha_mm
+ALTURA_EIXO_GERAL_MM = _ESTILO.eixo_texto_mm
+COR_BOLHA_GERAL = 254                 # o cinza-claro da bolha da entrega (ACI 254)
 ALTURA_LIMITE_MM = 2.0
 AFASTAMENTO_COTA_GERAL_MM = 6.0
 AFASTAMENTO_EIXO_LOTE_M = 0.5
@@ -481,6 +487,54 @@ def _arquitetura_no_lote(referencia, caixa) -> list:
     return [pd.Traco("Vizinho", "linha", "linha", tuple(aneis))] if aneis else []
 
 
+ESPESSURA_LIMITE_MM = 0.5     # «LIMITE DO TERRENO» em negrito, como a 002 da entrega
+TRACO_LIMITE_MM = (3.0, 1.5)  # traço e vão do limite do terreno no papel (como na 002 da entrega, a olho)
+
+
+def _tracejado(poligono, traco: float, vao: float) -> tuple:
+    """Os traços (segmentos) do polígono fechado, cada lado começando e terminando num traço inteiro."""
+    import math as _m
+    saida = []
+    for a, b in zip(poligono, list(poligono[1:]) + [poligono[0]]):
+        L = _m.dist(a, b)
+        if L <= 1e-9:
+            continue
+        n = max(int(round((L + vao) / (traco + vao))), 1)
+        t = (L - (n - 1) * vao) / n if n > 1 else L          # o traço ajustado ao lado
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        for i in range(n):
+            s0 = i * (t + vao)
+            s1 = s0 + t
+            saida.append(((a[0] + ux * s0, a[1] + uy * s0), (a[0] + ux * s1, a[1] + uy * s1)))
+    return tuple(saida)
+
+
+def _sapatas_da_locacao_geral(edificio, pavimento) -> list:
+    """EO.1 folha 002 (08/12/2026, revisão contra a entrega): as sapatas na locação geral dos eixos como na 002 do
+    escritório: a base e, na chanfrada, o topo plano (colarinho) com as quatro arestas dos cantos da base aos dele."""
+    from estructo.desenho import planta_dxf as pd
+    from estructo.modelo import sapatas as sp
+    saida = []
+    for s in getattr(pavimento, "sapatas", ()) or ():
+        if len(s.contorno) < 3:
+            continue
+        base = tuple(sp.contorno_na_planta(s))
+        saida.append(pd.Traco("Sapata", "contorno", "linha", (base,), True))
+        try:
+            topo = sp.plataforma(edificio, pavimento.id, s)
+        except Exception:  # noqa: BLE001 (sem o topo, só a base)
+            topo = None
+        if topo is None or not sp.retangular(s):
+            continue
+        u0, u1, v0, v1 = topo
+        cantos_topo = [sp.para_planta(s, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+        b0, b1, c0, c1 = sp._caixa(s.contorno)
+        cantos_base = [sp.para_planta(s, q) for q in ((b0, c0), (b1, c0), (b1, c1), (b0, c1))]
+        saida.append(pd.Traco("Sapata", "contorno", "linha", (tuple(cantos_topo),), True))
+        saida.append(pd.Traco("Sapata", "contorno", "linha", tuple((a, b) for a, b in zip(cantos_base, cantos_topo))))
+    return saida
+
+
 def tracos_da_locacao_geral(edificio, pavimento, escala: int = ESCALA_LOCACAO_GERAL) -> list:
     """Os traços (m do modelo) da locação geral dos eixos do `pavimento` (o da Fundação), como a 002 da entrega: o
     limite do terreno com o nome em cada lado, a arquitetura ao fundo, os pilares, os eixos das pontas com a bolha de
@@ -503,7 +557,9 @@ def tracos_da_locacao_geral(edificio, pavimento, escala: int = ESCALA_LOCACAO_GE
     horizontais = [x for x in eixos if x not in verticais]
     saida = list(_arquitetura_no_lote(referencia, (x0, y0, x1, y1)))
     # o limite do terreno, com o nome no meio de cada lado, por dentro
-    saida.append(pd.Traco("Título", "linha", "linha", (tuple(lote),), True))
+    # tracejado e grosso, como a 002: os traços desenhados (o tipo de linha do bloco da vista saía cheio no PDF)
+    saida.append(pd.Traco("Título", "limite", "linha", _tracejado(lote, TRACO_LIMITE_MM[0] * k,
+                                                                  TRACO_LIMITE_MM[1] * k)))
     h = ALTURA_LIMITE_MM * k
     rot = "LIMITE DO TERRENO"
     w = fr.largura_do_texto(rot, h)
@@ -521,7 +577,7 @@ def tracos_da_locacao_geral(edificio, pavimento, escala: int = ESCALA_LOCACAO_GE
         d = 0.8 * h if dentro else -1.8 * h
         saida.append(pd.Traco("Texto", "texto", "texto",
                               (((mx - ux * w / 2 + nx * d, my - uy * w / 2 + ny * d),),), texto=rot, altura=h,
-                              angulo=ang))
+                              angulo=ang, espessura_mm=ESPESSURA_LIMITE_MM))
     # os pilares que nascem na fundação (o lance do pavimento ou, na fundação, o do primeiro pavimento acima)
     cotas = {pv.id: pv.cota for pv in edificio.pavimentos}
     acima = [pv for pv in sorted(edificio.pavimentos, key=lambda q: q.cota) if pv.cota > pavimento.cota]
@@ -539,6 +595,7 @@ def tracos_da_locacao_geral(edificio, pavimento, escala: int = ESCALA_LOCACAO_GE
             continue
         if len(contorno) >= 3:
             saida.append(pd.Traco("Pilar", "contorno", "linha", (tuple(contorno),), True))
+    saida.extend(_sapatas_da_locacao_geral(edificio, pavimento))
     # os eixos das pontas (o primeiro e o último de cada direção), com a bolha de um lado (em cima e à esquerda)
     r = RAIO_BOLHA_GERAL_MM * k
     he = ALTURA_EIXO_GERAL_MM * k
@@ -574,6 +631,8 @@ def tracos_da_locacao_geral(edificio, pavimento, escala: int = ESCALA_LOCACAO_GE
             ini, fim = (x0 - 2 * dc - r, ye), (x1 + dc, ye)
             centro = (ini[0] - r, ye)
         saida.append(pd.Traco("Eixo", "linha", "linha", ((ini, fim),)))
+        saida.append(pd.Traco("Eixo", "bolha", "hachura", (_circulo(centro, r),), padrao="SOLID",
+                              cor=COR_BOLHA_GERAL))
         saida.append(pd.Traco("Eixo", "bolha", "linha", (_circulo(centro, r),), True))
         we = fr.largura_do_texto(eixo.nome, he)
         saida.append(pd.Traco("Eixo", "texto", "texto", (((centro[0] - we / 2, centro[1] - he / 2),),),

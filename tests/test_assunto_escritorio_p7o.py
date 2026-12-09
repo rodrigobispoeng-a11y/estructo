@@ -89,3 +89,23 @@ def test_continuacao_com_o_mesmo_assunto_no_carimbo():
     assert [titulo_sem_continuacao(ed, f) for f in (f1, f2, f3)] == ["Armadura dos pilares"] * 3
     sozinha = em.Folha("Corte 2", "Cortes", "A1", "")
     assert titulo_sem_continuacao(SimpleNamespace(folhas=[sozinha]), sozinha) == "Corte 2"
+
+
+def test_assunto_da_locacao_diz_o_que_loca():
+    """EO.1/OBRA-3 R02 (08/12/2026), entrega 002 (002-SCO-PE-FOR-LOC-R01): ASSUNTO «LOCAÇÃO DE SAPATAS E PILARES» em
+    cima e «PLANTA DE LOCAÇÃO» embaixo (o título da planta sem «PLANTA DE»), não o nome do pavimento Fundação."""
+    from estructo.modelo.elementos import Sapata
+    e = Edificio("Ed", pavimentos=[Pavimento("00-TOPO-FUND", 0.0, 3.0)])
+    pav = e.pavimentos[0]
+    pav.tipo = em.TIPO_FUNDACAO
+    f = em.Folha("Planta de locação", "Formas", "A1", pav.id)
+    e.folhas.append(f)
+    projeto = Projeto(obra=Obra("Obra"), edificios=[e])
+    c = CriteriosPranchas()
+    pav.sapatas = [Sapata.__new__(Sapata)]
+    linhas = cb.dados_do_carimbo(projeto, e, f, c)["titulo"]
+    assert linhas[:2] == ["LOCAÇÃO DE SAPATAS E PILARES", "Planta de locação"]
+    pav.sapatas = []
+    assert cb.dados_do_carimbo(projeto, e, f, c)["titulo"][0] == "LOCAÇÃO DOS PILARES"
+    # pavimento comum: segue o nome do pavimento
+    assert _assunto("Planta de fôrmas", "Formas", "02-Terreo")[0] == "02-TERREO"

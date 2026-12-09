@@ -28,7 +28,8 @@ def _cor_valida(cor) -> bool:
 @dataclass
 class EstiloPlanta:
     # eixos de locação (J.3i): os valores iniciais são os do desenho até 10/11/2026
-    eixo_texto_mm: float = 3.2           # altura das maiúsculas do nome na bolha (21/11/2026 23h27: a do título)
+    eixo_texto_mm: float = 4.0           # altura das maiúsculas do nome na bolha (08/12/2026, cartão: 4 mm como a
+    #                                      entrega do escritório, em todas as plantas; antes 3,2, a do título, 21/11)
     eixo_raio_bolha_mm: float = 8.0      # 21/11/2026 23h07: círculo de 80 cm em 1:50 (Eng. Rodrigo)
     eixo_tipo_linha: str = "Traço-ponto"
     eixo_espessura_mm: float = 0.18      # espessura impressa da linha do eixo

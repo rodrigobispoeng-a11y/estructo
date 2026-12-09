@@ -603,7 +603,7 @@ class DesenhoPlantaMixin:
         caneta.setCosmetic(True)
         for contorno in self.vazios:
             caminho = QPainterPath()
-            for a, b in pl.diagonais_do_vazio(contorno):
+            for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras)):
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
             item = QGraphicsPathItem(caminho)

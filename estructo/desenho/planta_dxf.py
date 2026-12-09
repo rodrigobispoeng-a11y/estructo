@@ -37,6 +37,16 @@ ESTILO_COTA = "Romans"
 FONTE_COTA = "romans.shx"
 TIPOS = ("linha", "hachura", "texto", "cota")
 ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
+
+
+def _ordem_de_desenho(t) -> tuple[int, int]:
+    """Arquitetura ao fundo (objeto «Vizinho») primeiro, depois a estrutura por tipo (`ORDEM_DOS_TIPOS`), e as cotas
+    (objeto «Cota» ou traço «cota») por último."""
+    if t.objeto == "Vizinho":
+        return (0, ORDEM_DOS_TIPOS[t.tipo])
+    if t.objeto == "Cota" or t.tipo == "cota":
+        return (2, ORDEM_DOS_TIPOS[t.tipo])
+    return (1, ORDEM_DOS_TIPOS[t.tipo])
 # P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
 DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
@@ -256,7 +266,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     tracos, insercoes = (_separar_blocos(dxf, tracos, layer_da, pt, rel) if blocos else (tracos, []))
 
     # ordem das entidades = ordem de desenho no CAD: hachuras atrás, depois as linhas e os textos por cima
-    for t in sorted(tracos, key=lambda t: ORDEM_DOS_TIPOS[t.tipo]):
+    # (Eng. Rodrigo, 09/12/2026, folha 010 da OBRA-3 R02): a referência da arquitetura («Vizinho») sempre por baixo
+    # de tudo e as cotas sempre por cima de todas as camadas
+    for t in sorted(tracos, key=_ordem_de_desenho):
         nome = layer_da(t.objeto, t.parte)
         atrib = {"layer": nome}
         novas = []

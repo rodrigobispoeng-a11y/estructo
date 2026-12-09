@@ -2316,6 +2316,45 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 
 
+FRESTA_VAZIO = 0.02          # m: tiras mais finas que 2 × isto não contam como vão livre (vazio_nas_faces)
+
+
+def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tuple[Ponto, ...]:
+    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
+    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
+    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
+    sobra; sem sobra (ou sem shapely), o contorno como veio."""
+    try:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+    except ImportError:          # pragma: no cover
+        return tuple(contorno)
+    try:
+        livre = Polygon(contorno)
+        solidos = []
+        for f in figuras:
+            if f.camada != "ativo" or f.tipo not in ("Viga", "Pilar", "Laje", "Bordo"):
+                continue
+            for anel in f.contornos:
+                if len(anel) >= 3:
+                    pol = Polygon(anel)
+                    solidos.append(pol if pol.is_valid else pol.buffer(0))
+        if solidos:
+            livre = livre.difference(unary_union(solidos))
+        # as frestas entre as faces (vigas que não se tocam, eixos fora da face) deixam tiras finas: uma abertura
+        # morfológica (encolhe e cresce `FRESTA_VAZIO`, cantos vivos) tira as tiras e os bicos
+        livre = livre.buffer(-FRESTA_VAZIO, join_style=2).buffer(FRESTA_VAZIO, join_style=2)
+        partes = list(getattr(livre, "geoms", [livre]))
+        partes = [q for q in partes if q.geom_type == "Polygon" and q.area > 1e-6]
+        if not partes:
+            return tuple(contorno)
+        maior = max(partes, key=lambda q: q.area).simplify(1e-3)
+        pts = list(maior.exterior.coords)[:-1]
+        return tuple((float(x), float(y)) for x, y in pts) if len(pts) >= 3 else tuple(contorno)
+    except Exception:            # noqa: BLE001 (geometria inválida: o X fica no painel)
+        return tuple(contorno)
+
+
 def _recorte_convexo(sujeito: list[Ponto], recorte: Sequence[Ponto]) -> list[Ponto]:
     """Sutherland–Hodgman (Foley et al., "Computer Graphics", 2ª ed., seção 3.14.1): o polígono `sujeito` recortado
     pelo convexo anti-horário `recorte`."""

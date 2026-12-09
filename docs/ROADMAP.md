@@ -2812,6 +2812,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     laje, como as barras RIGID do TQS; Leila P303 4,9 → 11,0 cm²
   - [x] T.10r7 IP.2i (D-1377, 09/12/2026): rigidez 3 × 3 da laje com os termos cruzados na base do pilar que nasce em
     laje, critério `portico_mola_da_laje_acoplada`; Leila P302 base 1,00 → 1,33 tf·m (TQS 1,33)
+  - [ ] T.10r8 IP.2k (fila, decisão do Eng. Rodrigo em 09/12/2026 de fechar a IP.2 sem ela): Leila P302–P307 com Md a
+    0,76–0,93 do LISPIL do TQS; recalque da laje e diafragma rígido não explicam; resto na divisão dos giros base/topo
+    (o TQS gira menos no topo; hipótese: a laje do ático dentro do pórtico, Modelo VI)
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

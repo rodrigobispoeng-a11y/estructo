@@ -223,6 +223,9 @@ def _encartados_na_folha(edificio, folha, pavimento) -> list:
         return []
 
 
+TERCEIRA_LINHA_FORMAS = "Quantitativos/det. típico"
+
+
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
     (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
@@ -252,6 +255,15 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         # EO.3 (D-1323, entrega 012 da OBRA-3): a folha da Superior com a Cob. Hall encartada diz no assunto
         # «PAV. SUPERIOR / COB. HALL»
         linhas[0] = " / ".join([pavimento.nome] + [p.nome for p in encartados])
+    elif (getattr(c, "modelo_carimbo", "") == "Escritório" and folha.conteudo == "Formas" and pavimento is not None
+          and linhas and linhas[0] == pavimento.nome):
+        # OBRA-3 R02, folha 010 (09/12/2026): as plantas de fôrmas da entrega (009, 021, 029) dizem «PAVIMENTO
+        # TÉRREO / PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO»: o nome curto do pavimento e, na terceira linha, o
+        # que a folha leva além da planta (a tabela de consumo e os detalhes típicos), no lugar da escala
+        from estructo.desenho.formas_entrega import nome_curto
+        linhas[0] = f"PAVIMENTO {nome_curto(pavimento)}"
+        if len(linhas) == 2:
+            linhas.append(TERCEIRA_LINHA_FORMAS)
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
     revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]
@@ -413,11 +425,11 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     titulo = (list(dados.get("titulo", [])) + ["", "", ""])[:3]
     texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)
     texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR)
-    if titulo[2] and dados.get("armadura"):         # EO.4: «ARM. POSITIVA» na linha da escala
+    if titulo[2]:          # EO.4: «ARM. POSITIVA»; fôrmas: «QUANTITATIVOS/DET. TÍPICO» (na linha da escala)
         texto("assunto", titulo[2].upper(), 66.8, 9.0, 79.2, H_VALOR)
     escala = str(dados.get("escala", ""))
     # folha de uma escala só (fôrmas): a escala na terceira linha; a de armação não a escreve (referências 005, 028)
-    if escala.startswith("1:") and not dados.get("armadura"):
+    if escala.startswith("1:") and not dados.get("armadura") and not titulo[2]:
         texto("assunto", f"ESCALA {escala}", 66.8, 9.0, 79.2, H_VALOR)
     # folha: número grande, traço e formato
     texto("folha", "FOLHA", 150.0, 38.3, 23.0, H_ROTULO, rotulo=True)

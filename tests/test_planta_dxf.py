@@ -212,6 +212,37 @@ def test_cota_linear_e_alinhada_como_dimension():
         pd.gravar([pd.Traco("Cota", "linha", "cota", (((0, 0), (1, 0)),), padrao="linear")])
 
 
+def test_cota_medida_da_direita_para_a_esquerda_com_o_texto_em_cima():
+    """OBRA-3 R02 folha 010 (09/12/2026): a fôrma do TQS mede parte da corrente de baixo da direita para a esquerda
+    (188,3 e 225 do Térreo) e o texto saía embaixo da linha; a entrega 009 tem todos em cima. Oráculo: linha de cota em
+    y = −1 (cm × 100 no arquivo), texto acima dela nos dois sentidos; na vertical, à esquerda."""
+    for pts in ((((2.0, 0.0), (0.0, 0.0), (1.0, -1.0)),), (((0.0, 0.0), (2.0, 0.0), (1.0, -1.0)),)):
+        dxf, _ = pd.gravar([pd.Traco("Cota", "linha", "cota", pts, padrao="linear", orientacao="horizontal")],
+                           _cfg(), escala=50.0)
+        (dim,) = dxf.modelspace().query("DIMENSION")
+        assert dim.dxf.text_midpoint.y > -100.0
+    dxf, _ = pd.gravar([pd.Traco("Cota", "linha", "cota", (((0.0, 2.0), (0.0, 0.0), (-1.0, 1.0)),), padrao="linear",
+                                 orientacao="vertical")], _cfg(), escala=50.0)
+    (dim,) = dxf.modelspace().query("DIMENSION")
+    assert dim.dxf.text_midpoint.x < -100.0
+
+
+def test_arquitetura_por_baixo_e_cotas_por_cima():
+    """Eng. Rodrigo, 09/12/2026 (folha 010 da OBRA-3 R02): a referência da arquitetura fica por baixo de todas as linhas
+    e as cotas por cima de todas as camadas. Oráculo: na ordem do modelspace, o traço «Vizinho» primeiro (antes até da
+    hachura) e a cota e o texto de cota por último."""
+    tracos = [pd.Traco("Cota", "linha", "cota", (((0.0, 0.0), (2.0, 0.0), (1.0, 0.5)),), padrao="linear"),
+              pd.Traco("Viga", "contorno", "linha", (((0.0, 0.0), (2.0, 0.0)),)),
+              pd.Traco("Vizinho", "linha", "linha", (((0.0, 1.0), (2.0, 1.0)),)),
+              pd.Traco("Cota", "texto", "texto", (((0.0, 2.0),),), texto="X", altura=0.1),
+              pd.Traco("Pilar", "hachura", "hachura", (((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)),), padrao="SOLID")]
+    dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
+    tipos = [e.dxftype() for e in dxf.modelspace()]
+    camadas = [e.dxf.layer for e in dxf.modelspace()]
+    assert tipos[-1] == "DIMENSION" and tipos[-2] == "TEXT" and tipos[1] == "HATCH"
+    assert camadas[0] == "VIZINHO-LINHA" and camadas.count("VIZINHO-LINHA") == 1
+
+
 def test_cota_da_planta_sai_como_dimension(janela_planta, tmp_path):
     """Uma cota linear lançada na planta do Tipo sai como uma DIMENSION na layer COTAS (LAYERST), com a medida."""
     from estructo.modelo.elementos import DesenhoPlanta

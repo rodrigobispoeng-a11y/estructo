@@ -50,6 +50,25 @@ def _posicao_da_linha(cota) -> tuple[float, float]:
     return tuple(cota.linha) if cota.linha is not None else tuple(cota.posicao)
 
 
+AFASTAMENTO_CHAMADA = 0.20   # m: até onde o ponto medido pode ficar além da ponta da face (D-1335, hipótese)
+
+
+def _face_ao_lado(p, d, coords, tol: float) -> bool:
+    """OBRA-3 R02 (09/12/2026, folha 010): a fôrma do TQS do Térreo (FOR0003.DWG) cota o P24 14/40 e o P25 com o
+    ponto medido 14,5 cm abaixo da face de baixo deles, no prolongamento da face (o TQS afasta a origem da linha de
+    chamada do elemento): na mesma coordenada da face (até `tol`) e fora dela de lado, a até `AFASTAMENTO_CHAMADA`.
+    Só faces de elementos (não centros nem eixos, que pegariam o P2 deslocado no centro da S7 de `_referencia`)."""
+    n = (-d[1], d[0])
+    c, lat = p[0] * d[0] + p[1] * d[1], p[0] * n[0] + p[1] * n[1]
+    for x in coords:
+        if x[3].startswith(("centro", "eixo")) or x[1] == x[2]:
+            continue
+        if abs(x[0] - c) <= tol and x[1] - AFASTAMENTO_CHAMADA <= lat <= x[2] + AFASTAMENTO_CHAMADA \
+                and abs(x[4] - x[5]) <= tol:
+            return True
+    return False
+
+
 def cotas_da_forma(edificio, pavimento, formas, tol: float | None = None):
     """(desenhos, avisos): as `DesenhoPlanta` das cotas da fôrma do TQS que se refazem no Estructo, prontas para entrar
     em `pavimento.desenhos`, e os avisos das que ficam de fora."""
@@ -75,7 +94,8 @@ def cotas_da_forma(edificio, pavimento, formas, tol: float | None = None):
             ok = all(any(_dist_segmento(q, seg) <= tol for _r, seg in linhas) for q in (cota.a, cota.b))
         else:
             coords = fd._coordenadas(linhas, cota.direcao)
-            ok = all(fd._referencia(q, cota.direcao, coords, tol)[0] for q in (cota.a, cota.b))
+            ok = all(fd._referencia(q, cota.direcao, coords, tol)[0] or _face_ao_lado(q, cota.direcao, coords, tol)
+                     for q in (cota.a, cota.b))
         if not ok:
             fora.append(cota)
             continue

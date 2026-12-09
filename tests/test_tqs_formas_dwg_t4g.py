@@ -147,3 +147,19 @@ def test_dwg_sem_dxf_na_pasta_da_planta(tmp_path):
 def test_arquivo_que_nao_e_dwg_do_tqs():
     with pytest.raises(ErroDWGTQS):
         entidades_dwg(b"AC1015" + b"\0" * 64)
+
+
+def test_com_duas_formas_vale_a_da_planta(tmp_path):
+    """OBRA-3 R02 (09/12/2026, folha 010): a pasta 01-TERREO tinha a FOR0003.DWG da planta (com FOR0003.GRE, .ESF,
+    FOR0003M.GRD...) e uma FOR0004.DWG copiada da Superior; vale a que tem os arquivos da planta, não a de número
+    maior (que trazia as cotas da Superior para o Térreo)."""
+    for nome in ("FOR0003.DWG", "FOR0004.DWG"):
+        (tmp_path / nome).write_bytes(b"")
+    for nome in ("FOR0003.GRE", "FOR0003.ESF", "FOR0003M.GRD"):
+        (tmp_path / nome).write_bytes(b"")
+    arq, avisos = fd.arquivo_de_formas(tmp_path)
+    assert arq.name == "FOR0003.DWG" and avisos == ["%s: 2 fôrmas em DWG; conferida a FOR0003.DWG" % tmp_path.name]
+    # sem os arquivos da planta, segue o de número maior
+    for nome in ("FOR0003.GRE", "FOR0003.ESF", "FOR0003M.GRD"):
+        (tmp_path / nome).unlink()
+    assert fd.arquivo_de_formas(tmp_path)[0].name == "FOR0004.DWG"

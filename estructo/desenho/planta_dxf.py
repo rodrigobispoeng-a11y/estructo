@@ -37,6 +37,16 @@ ESTILO_COTA = "Romans"
 FONTE_COTA = "romans.shx"
 TIPOS = ("linha", "hachura", "texto", "cota")
 ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
+
+
+def _ordem_de_desenho(t) -> tuple[int, int]:
+    """Arquitetura ao fundo (objeto «Vizinho») primeiro, depois a estrutura por tipo (`ORDEM_DOS_TIPOS`), e as cotas
+    (objeto «Cota» ou traço «cota») por último."""
+    if t.objeto == "Vizinho":
+        return (0, ORDEM_DOS_TIPOS[t.tipo])
+    if t.objeto == "Cota" or t.tipo == "cota":
+        return (2, ORDEM_DOS_TIPOS[t.tipo])
+    return (1, ORDEM_DOS_TIPOS[t.tipo])
 # P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
 DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
@@ -256,7 +266,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     tracos, insercoes = (_separar_blocos(dxf, tracos, layer_da, pt, rel) if blocos else (tracos, []))
 
     # ordem das entidades = ordem de desenho no CAD: hachuras atrás, depois as linhas e os textos por cima
-    for t in sorted(tracos, key=lambda t: ORDEM_DOS_TIPOS[t.tipo]):
+    # (Eng. Rodrigo, 09/12/2026, folha 010 da OBRA-3 R02): a referência da arquitetura («Vizinho») sempre por baixo
+    # de tudo e as cotas sempre por cima de todas as camadas
+    for t in sorted(tracos, key=_ordem_de_desenho):
         nome = layer_da(t.objeto, t.parte)
         atrib = {"layer": nome}
         novas = []
@@ -294,6 +306,12 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 if t.padrao == "acumulada":                 # 21/11/2026: seta alongada só no eixo medido (p2)
                     sobre.pop("dimtsz", None)
                     sobre.update(dimsah=1, dimblk1="NONE", dimblk2="OPEN30", dimasz=3 * estilo_cota.simbolo_mm * papel)
+                # OBRA-3 R02 folha 010 (09/12/2026): o ezdxf põe o texto do lado esquerdo do sentido p1 → p2; a cota
+                # medida da direita para a esquerda (as da fôrma do TQS na corrente de baixo) saía com o texto embaixo
+                # da linha. Os pontos em ordem crescente: o texto sempre em cima (vertical: à esquerda), como a entrega
+                k_ = 0 if orient == "horizontal" else 1
+                if p2[k_] < p1[k_]:
+                    p1, p2 = p2, p1
                 dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
                                          text=texto, dxfattribs=atrib, override=sobre)
             dim.render()

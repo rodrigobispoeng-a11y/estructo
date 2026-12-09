@@ -1015,16 +1015,25 @@ class PlantaConferida:
 
 
 def arquivo_de_formas(pasta_planta: Path) -> tuple[Path | None, list[str]]:
-    """O `FOR<nnnn>.DXF` da planta (o TQS grava um por planta, com o número dela). Com mais de um, o de número
-    maior, com aviso. T.4g: sem DXF (o TQS com licença acadêmica não exporta), o `FOR<nnnn>.DWG` nativo do TQS."""
+    """O `FOR<nnnn>.DXF` da planta (o TQS grava um por planta, com o número dela). Com mais de um, o da planta: o
+    número que tem os outros arquivos da planta (`FOR<nnnn>.GRE`, `.ESF`, `FOR<nnnn>M.*`...); empatados, o de número
+    maior; com aviso. T.4g: sem DXF (o TQS com licença acadêmica não exporta), o `FOR<nnnn>.DWG` nativo do TQS.
+
+    OBRA-3 R02 (09/12/2026, folha 010): a pasta 01-TERREO tinha, além da FOR0003.DWG da planta, uma FOR0004.DWG
+    copiada da Superior; o «de número maior» trazia as cotas da Superior para o Térreo (59 de fora, as cadeias
+    externas incompletas)."""
     import re
+    arquivos = [f for f in pasta_planta.iterdir() if f.is_file()]
     for ext in ("DXF", "DWG"):
-        achados = sorted(f for f in pasta_planta.iterdir()
-                         if f.is_file() and re.fullmatch(rf"FOR\d+\.{ext}", f.name.upper()))
+        achados = sorted(f for f in arquivos if re.fullmatch(rf"FOR\d+\.{ext}", f.name.upper()))
         if achados:
-            avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em {ext}; conferida a {achados[-1].name}"] \
+            def irmaos(f):
+                raiz = f.stem.upper()
+                return sum(1 for g in arquivos if g.stem.upper() in (raiz, raiz + "M") and g != f)
+            escolhido = max(achados, key=lambda f: (irmaos(f), f.name.upper()))
+            avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em {ext}; conferida a {escolhido.name}"] \
                 if len(achados) > 1 else []
-            return achados[-1], avisos
+            return escolhido, avisos
     return None, []
 
 

@@ -107,5 +107,22 @@ def test_assunto_da_locacao_diz_o_que_loca():
     assert linhas[:2] == ["LOCAÇÃO DE SAPATAS E PILARES", "Planta de locação"]
     pav.sapatas = []
     assert cb.dados_do_carimbo(projeto, e, f, c)["titulo"][0] == "LOCAÇÃO DOS PILARES"
-    # pavimento comum: segue o nome do pavimento
-    assert _assunto("Planta de fôrmas", "Formas", "02-Terreo")[0] == "02-TERREO"
+    # pavimento comum: a planta de fôrmas diz «PAVIMENTO» e o nome curto (test_assunto_das_formas_como_a_entrega)
+    assert _assunto("Planta de fôrmas", "Formas", "02-Terreo")[0] == "PAVIMENTO TERREO"
+
+
+def test_assunto_das_formas_como_a_entrega():
+    """OBRA-3 R02, folha 010 (09/12/2026): as plantas de fôrmas da entrega real (009, 021, 029) dizem no assunto
+    «PAVIMENTO TÉRREO / PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO» (no lugar da escala); a de armação de vigas do
+    mesmo pavimento (010 da entrega) segue «01-TERREO / ARMADURA DE VIGAS»."""
+    e = Edificio("Ed", pavimentos=[Pavimento("01-TERREO", 0.0, 3.0)])
+    e.pavimentos[0].tipo = "Térreo"
+    f = em.Folha("Planta de fôrmas", "Formas", "A1", e.pavimentos[0].id)
+    e.folhas.append(f)
+    c = CriteriosPranchas()
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, c)
+    d["escala"] = "1:50"
+    textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
+              if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+    assert textos == ["PAVIMENTO TÉRREO", "PLANTA DE FÔRMAS", "QUANTITATIVOS/DET. TÍPICO"]
+    assert _assunto("Det. armadura das vigas", "Armação de vigas", "01-TERREO")[0] == "01-TERREO"

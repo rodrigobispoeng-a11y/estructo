@@ -263,6 +263,10 @@ class CriteriosPranchas:
     # OBRA-3 R02, folha 016 (09/12/2026): o pé da folha das vigas protendidas (atenções, convenção dos cabos, notas de
     # protensão, DET.01/DET.02 e detalhes das ancoragens) vem destes detalhes típicos da biblioteca, nesta ordem
     tipicos_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-PE-DA-FOLHA"])
+    # OBRA-3 R02, folha 016 (09/12/2026): a coluna de notas da folha das vigas protendidas (memorial dos escoramentos,
+    # concreto, carregamentos, cobrimentos, protensão, normas), detalhes típicos da biblioteca postos no alto da coluna
+    # do carimbo; com ela, a relação do aço fica à esquerda da coluna, como a entrega. Lista vazia = sem a coluna.
+    notas_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-NOTAS"])
 
 
 def _numero(v) -> bool:
@@ -325,6 +329,9 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     if not (isinstance(c.tipicos_vigas_protendidas, list)
             and all(isinstance(n, str) for n in c.tipicos_vigas_protendidas)):
         erros.append(("tipicos_vigas_protendidas", "os detalhes típicos das vigas protendidas são uma lista de nomes."))
+    if not (isinstance(c.notas_vigas_protendidas, list)
+            and all(isinstance(n, str) for n in c.notas_vigas_protendidas)):
+        erros.append(("notas_vigas_protendidas", "as notas das vigas protendidas são uma lista de nomes."))
     if not isinstance(c.estilo_perspectiva, dict):
         erros.append(("estilo_perspectiva", "o estilo das perspectivas é uma tabela."))
     elif c.estilo_perspectiva:

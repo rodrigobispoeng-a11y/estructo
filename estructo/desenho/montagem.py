@@ -85,9 +85,14 @@ def _tentar(edificio, folha, doc, c, voltar_ao_topo=True):
     from estructo.modelo import comandos as cm
     com_ferro = _tem_aco(doc)
     evitar = [rp.coluna(folha, c)] if com_ferro else []
+    # OBRA-3 R02, entrega 026 (09/12/2026): na folha das protendidas com a coluna de notas, o detalhe que não cabe ao
+    # lado da coluna da relação passa por cima dela, e a relação começa logo abaixo dele (`relacao_prancha.desenho`)
+    por_cima = com_ferro and rp._com_coluna_de_notas(folha, c)
     for escala in _escalas(doc, c):
         largura, altura = _tamanho(doc, escala)
         pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar, voltar_ao_topo)
+        if pos is None and por_cima:
+            pos = fl.lugar_livre(edificio, folha, largura, altura, c, [], voltar_ao_topo)
         if pos is None:
             continue
         try:

@@ -90,10 +90,13 @@ def largura_mm() -> float:
 
 def no_canto(folha, criterios=None) -> bool:
     """Prancha de armadura com a tabela geral no canto de cima à direita (no alto da coluna de notas)."""
-    from estructo.desenho.folha import e_armadura
+    from estructo.desenho.folha import CONTEUDO_VIGAS_PROTENDIDAS, e_armadura
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
-    return e_armadura(getattr(folha, "conteudo", "")) and c.tabela_aco_no_canto_armaduras
+    conteudo = getattr(folha, "conteudo", "")
+    if conteudo == CONTEUDO_VIGAS_PROTENDIDAS and getattr(c, "notas_vigas_protendidas", None):
+        return False         # 09/12/2026: a coluna do carimbo é das notas das protendidas; a relação, à esquerda dela
+    return e_armadura(conteudo) and c.tabela_aco_no_canto_armaduras
 
 
 def _limite_direito(folha, criterios=None) -> tuple[float, object]:
@@ -124,6 +127,33 @@ def coluna(folha, criterios=None) -> tuple[float, float, float, float]:
     return (limite - FOLGA_MM - largura_mm(), p.moldura[1], limite, p.moldura[3])
 
 
+def _com_coluna_de_notas(folha, criterios=None) -> bool:
+    """A folha das vigas protendidas com a coluna de notas da entrega 016 (09/12/2026)."""
+    from estructo.desenho.folha import CONTEUDO_VIGAS_PROTENDIDAS
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    return getattr(folha, "conteudo", "") == CONTEUDO_VIGAS_PROTENDIDAS and bool(getattr(c, "notas_vigas_protendidas",
+                                                                                         None))
+
+
+def _abaixo_dos_detalhes(edificio, folha, x0: float, x1: float, criterios=None) -> float:
+    """OBRA-3 R02, entrega 026 (09/12/2026): o detalhe largo no alto da folha passa por cima da coluna da relação, e
+    a relação começa logo abaixo dele, encostada nas notas. Devolve o y (mm) mais baixo dos detalhes de armadura que
+    cruzam a faixa x0–x1 (os típicos e as notas não contam); sem nenhum, o topo da moldura."""
+    from estructo.desenho import folha as fl
+    p = fl.papel_da_folha(folha, criterios)
+    docs = {d.id: d for d in edificio.documentos}
+    y = p.moldura[3]
+    for v in fl.vistas_da_folha(edificio, folha.id):
+        doc = docs.get(v.documento_id)
+        if doc is None or getattr(doc, "tipo", "") == "detalhe_tipico":
+            continue
+        r = fl.caixa_no_papel(v, doc)
+        if r is not None and r[0] < x1 and r[2] > x0:
+            y = min(y, r[1])
+    return y
+
+
 def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
     c = criterios
@@ -134,6 +164,8 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     limite, p = _limite_direito(folha, c)
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
+    if _com_coluna_de_notas(folha, c):
+        y = min(y, _abaixo_dos_detalhes(edificio, folha, x, limite, c) - FOLGA_MM)
     from estructo.desenho import tabela_aco as ta
     tabela = [(b.titulo, b.linhas) for b in blocos]
     piso = _piso(folha, p, c)

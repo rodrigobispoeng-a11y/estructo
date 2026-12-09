@@ -68,7 +68,7 @@ CODIGO = {"agente_codigo", "obra_codigo", "formato_data"}   # formato_data: EO.5
 CORTES = {"camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista", "cor_corte_vista",
           "espessura_corte_vista"}
 # EO.3: os detalhes típicos escolhidos em cada pavimento (lembrados pela geração, sem campo na janela)
-LEMBRADOS = {"tipicos_por_pavimento", "tipicos_vigas_protendidas"}   # + 09/12/2026: pé da folha das protendidas
+LEMBRADOS = {"tipicos_por_pavimento", "tipicos_vigas_protendidas", "notas_vigas_protendidas"}   # + 09/12/2026: pé da folha das protendidas
 
 
 def test_todos_os_itens_do_doc05():

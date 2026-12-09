@@ -390,6 +390,11 @@ class Pilar:
     # apoio elástico contínuo com as molas CML). Nasce e morre na mesma planta, com um lance só nela (a seção, 5 × 5 no
     # TQS), que não vira sólido, barra nem desenho; não se detalha
     apoio_na_planta: bool = False
+    # BR.1 (Eng. Rodrigo, 09/12/2026, D-1400): estaca broca, a estaca escavada à mão, de pequeno diâmetro (2 a 2,5 m),
+    # que só apoia viga baldrame. Fica no modelo como o TQS a lança (pilar circular que nasce no solo, sem fundação,
+    # com a base rebaixada pelo `rebaixo_base`), para a grelha, o pórtico e a ponte não mudarem; não sai na folha de
+    # pilares: é detalhada como estaca pelo FundaCalc (`fundacoes.estacas.broca`), na prancha de fundações
+    estaca_broca: bool = False
     puncao_obrigatoria: bool = False
     detalhar: bool = True
     # PB.6 (D-1174): pilar fictício do TQS («FICTICIO» no LDF, `ColumnDetailing.isFictitious` da API V26), guardado

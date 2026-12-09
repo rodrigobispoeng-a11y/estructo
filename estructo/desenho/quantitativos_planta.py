@@ -269,6 +269,19 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> 
                         _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]), nomes)
 
 
+def com_nome_da_entrega(edificio, pavimento_id: str, q: Quantitativo) -> Quantitativo:
+    """OBRA-3 R02 folha 010 (09/12/2026): na planta de fôrmas a primeira célula da tabela diz «PAVIMENTO TÉRREO», como
+    a entrega 009 (o nome curto do pavimento, `formas_entrega.nome_curto`); a Fundação segue com «FUNDAÇÃO»."""
+    from dataclasses import replace
+
+    from estructo.desenho.formas_entrega import nome_curto
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or getattr(pav, "tipo", "") == TIPO_FUNDACAO:
+        return q
+    return replace(q, pavimento=f"Pavimento {nome_curto(pav)}")
+
+
 def somar(principal: Quantitativo, outros: list, nome: str) -> Quantitativo:
     """EO.3 (D-1323, entrega 012 da OBRA-3): a tabela da folha com um pavimento encartado soma os dois por grupo, com
     o nome dos dois na primeira célula («PAV. SUPERIOR/HALL»)."""

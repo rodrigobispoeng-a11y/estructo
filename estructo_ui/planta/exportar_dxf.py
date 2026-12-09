@@ -394,6 +394,8 @@ def tracos_dos_quantitativos(vista, tracos) -> list:
         if encartados:
             q = qp.somar(q, [qp.quantitativos_do_pavimento(edificio, p.id) for p in encartados],
                          "/".join([q.pavimento] + [fe.nome_curto(p) for p in encartados]))
+        else:
+            q = qp.com_nome_da_entrega(edificio, pav, q)
     except Exception:                    # noqa: BLE001 (geometria inválida: a planta sai sem a tabela)
         return []
     return qp.tabela_ao_lado(tracos, q, vista.escala_vista)

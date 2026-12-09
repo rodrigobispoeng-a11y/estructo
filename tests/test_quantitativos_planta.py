@@ -139,3 +139,13 @@ def test_pilar_conta_so_o_pe_direito_como_o_tqs():
     assert p.volume == pytest.approx(0.270, abs=1e-9)
     assert qp._forma_da_peca(e, p, [], {}) == pytest.approx(3.600, abs=1e-9)
     assert qp._no_pe_direito(e, terreo, [pilar]) == [pilar]
+
+
+def test_tabela_da_planta_de_formas_diz_pavimento_e_o_nome_curto():
+    """OBRA-3 R02 folha 010 (09/12/2026): a entrega 009 escreve «PAVIMENTO TÉRREO» na primeira célula da tabela."""
+    e, tipo = _edificio()
+    terreo = e.pavimentos[0]
+    terreo.nome = "01-TERREO"
+    q = qp.com_nome_da_entrega(e, terreo.id, qp.quantitativos_do_pavimento(e, terreo.id))
+    textos = [t.texto for t in qp.tracos_da_tabela(q, (0.0, 0.0), 50) if t.tipo == "texto"]
+    assert "PAVIMENTO TÉRREO" in textos and "01-TERREO" not in textos

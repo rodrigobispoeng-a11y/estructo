@@ -10,3 +10,6 @@
 - Pedidos do Eng. Rodrigo (09/12/2026 02h28 Cuiabá): as linhas do EPS abaixo das linhas de vigas e pilares (os INSERT
   das peças logo depois da arquitetura em `planta_dxf.gravar`); arquitetura ao fundo em areia (`#DCC9A6`) e EPS em
   cinza claro na planta de fôrmas, cores nos critérios (`cor_arquitetura_planta_pdf`, `cor_enchimentos_planta_pdf`).
+- Pedidos do Eng. Rodrigo (09/12/2026 02h44 Cuiabá): hachura cinza com 70 % de transparência nas lajes e vigas com
+  desnível no estado fôrmas do esquema de plotagem padrão (antes invisível); símbolo da direção das vigotas idêntico
+  ao bloco _LAJPRE da entrega (linha de 75 cm com meia seta de lados opostos, acima do título).

@@ -416,10 +416,10 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
+     "hachura_transparencia": 70,
      "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -445,10 +445,10 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
+     "hachura_transparencia": 70,
      "hachura_padrao": "Cruzada diagonal",
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -580,10 +580,10 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
+     "hachura_transparencia": 70,
      "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -609,10 +609,10 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
+     "hachura_transparencia": 70,
      "hachura_padrao": "Cruzada diagonal",
      "estilo_linha": "Contínua",
      "espessura_px": 1

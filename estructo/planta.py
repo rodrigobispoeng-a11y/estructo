@@ -1213,34 +1213,37 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
     return posicao, angulo, "inicio" if u[0] * w[0] + u[1] * w[1] > 0 else "fim"
 
 
-DIRECAO_VIGOTAS_MIN, DIRECAO_VIGOTAS_MAX = 0.60, 2.00      # m: comprimento do símbolo na planta
-DIRECAO_VIGOTAS_SETA = 0.15                                 # m: perna da seta, a 25° da linha
-DIRECAO_VIGOTAS_ABAIXO = 0.45                               # m: o símbolo passa abaixo do título
+# Símbolo da direção das vigotas = o bloco _LAJPRE da fôrma do TQS (pedido do Eng. Rodrigo, 09/12/2026, folha 012 da
+# OBRA-3 R02: «deixe o símbolo idêntico» ao da entrega): linha de comprimento L com meia seta em cada ponta, de lados
+# opostos ((0,0)-(1,0), (0,0)-(0,3; −0,1), (1,0)-(0,7; 0,1), em L), inserido com L = 75 cm acima do título
+DIRECAO_VIGOTAS_L = 0.75                                    # m (escala 75 do _LAJPRE na 012 da entrega, em cm)
+DIRECAO_VIGOTAS_ACIMA = 0.32                                # m: da linha de base do título até o símbolo (entrega:
+                                                            # 52 cm acima do «h=», o título 20 cm acima dele)
+DIRECAO_VIGOTAS_MEIO_TITULO = 0.30                          # m: o título começa ~meia largura à esquerda do ponto
 
 
 def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto], ...]:
-    """P.11a: linha na direção das vigotas (ângulo da fôrma) com seta nas duas pontas, como a convenção usual de laje
-    armada numa direção, deslocada para baixo do título. Comprimento: metade da extensão da laje nessa direção, entre
-    0,60 e 2,00 m. Bidirecional ou sem fôrma: sem símbolo."""
+    """P.11a: o símbolo da direção das vigotas (ângulo da fôrma) acima do título, como o _LAJPRE do TQS: na direção
+    horizontal, sobre o título; na vertical, a partir do começo do título, subindo. Bidirecional ou sem fôrma: sem
+    símbolo."""
     n = getattr(laje, "nervura", None)
     if n is None or n.forma.tipo == "bidirecional":
         return ()
     a = math.radians(n.angulo)
     u = (math.cos(a), math.sin(a))
-    v = (-u[1], u[0])
-    if v[1] > 0 or (abs(v[1]) < 1e-12 and v[0] < 0):        # "abaixo" do título: o lado de y menor
-        v = (-v[0], -v[1])
-    ts = [p[0] * u[0] + p[1] * u[1] for p in contorno]
-    comp = min(max((max(ts) - min(ts)) / 2, DIRECAO_VIGOTAS_MIN), DIRECAO_VIGOTAS_MAX)
-    c = (posicao[0] + v[0] * DIRECAO_VIGOTAS_ABAIXO, posicao[1] + v[1] * DIRECAO_VIGOTAS_ABAIXO)
-    p0 = (c[0] - u[0] * comp / 2, c[1] - u[1] * comp / 2)
-    p1 = (c[0] + u[0] * comp / 2, c[1] + u[1] * comp / 2)
-    saida = [(p0, p1)]
-    for ponta, sentido in ((p1, 1.0), (p0, -1.0)):
-        for giro in (math.radians(155), math.radians(-155)):
-            d = (math.cos(a + giro) * sentido, math.sin(a + giro) * sentido)
-            saida.append((ponta, (ponta[0] + d[0] * DIRECAO_VIGOTAS_SETA, ponta[1] + d[1] * DIRECAO_VIGOTAS_SETA)))
-    return tuple(saida)
+    if u[1] < -1e-12 or (abs(u[1]) <= 1e-12 and u[0] < 0):   # o mesmo símbolo para θ e θ + 180°
+        u = (-u[0], -u[1])
+    v = (-u[1], u[0])                                         # a normal à esquerda (o +y do bloco)
+    L = DIRECAO_VIGOTAS_L
+    if abs(u[0]) >= abs(u[1]):                                # sobre o título, centrado nele
+        p0 = (posicao[0] - u[0] * L / 2, posicao[1] + DIRECAO_VIGOTAS_ACIMA - u[1] * L / 2)
+    else:                                                     # do começo do título para cima
+        p0 = (posicao[0] - DIRECAO_VIGOTAS_MEIO_TITULO, posicao[1] + DIRECAO_VIGOTAS_ACIMA)
+    p1 = (p0[0] + u[0] * L, p0[1] + u[1] * L)
+
+    def em(x, y):
+        return (p0[0] + (u[0] * x + v[0] * y) * L, p0[1] + (u[1] * x + v[1] * y) * L)
+    return ((p0, p1), (p0, em(0.3, -0.1)), (p1, em(0.7, 0.1)))
 
 
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:

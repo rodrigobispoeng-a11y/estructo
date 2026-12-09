@@ -148,8 +148,10 @@ def _desenho_protendida(vp, viga, gabarito, protensao):
 def _nomes_de_apoio(edificio) -> set[str]:
     """Os nomes de pilares e vigas: no detalhe são rótulos dos apoios e não mudam a armação (a viga igualada sai com
     os rótulos dos apoios da primeira do grupo, como as outras igualações)."""
+    from estructo.modelo.elementos import nomes_exibidos
     return ({p.nome for p in edificio.pilares}
-            | {v.nome for pav in edificio.pavimentos for v in pav.vigas})
+            | {v.nome for pav in edificio.pavimentos for v in pav.vigas}
+            | set(nomes_exibidos(edificio).values()))           # os títulos do TQS que o detalhe mostra (09/12/2026)
 
 
 def chaves_de_igualacao(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -> dict[str, tuple]:
@@ -180,11 +182,13 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
     impossiveis: dict = {}                          # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026), por pavimento
     for pav, viga, motivo in recusadas:
         impossiveis.setdefault(pav.id, []).append(imp.de_viga(viga, motivo, pav.id, edificio=edificio))
+    from estructo.modelo.elementos import nomes_exibidos
     for pav, feitas in plantas:
+        exibido = nomes_exibidos(edificio, pav)     # 'VP101' da V901 (cartão do Eng. Rodrigo, 09/12/2026)
         proprios = {}
         for viga, vp, desenhar in feitas:
             try:
-                doc = desenhar(vp.nome)
+                doc = desenhar(exibido.get(vp.nome, vp.nome))
             except ValueError as erro:
                 # 07/12/2026 (emissão real, obra BOTANIQUE: «V425 N8: quantidade deve ser inteiro positivo»): a viga
                 # cujo desenho falha sai só com a geometria e a tarja, com o aviso; antes nenhuma viga da obra saía
@@ -224,7 +228,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             if len(membros) == 1:
                 feitos.append(proprios[id(membros[0][0])])
                 continue
-            nome = "=".join(vp.nome for vp, _d in membros)
+            nome = "=".join(exibido.get(vp.nome, vp.nome) for vp, _d in membros)
             doc = membros[0][1](nome)
             doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
             marcar_multiplicador(doc)

@@ -33,6 +33,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
 from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
 from estructo.modelo.elementos import excentricidade_do_trecho, viga_protendida
+from estructo.modelo.elementos import nome_exibido
 from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
                                         retangulo_pilar)
 
@@ -251,7 +252,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
-                            titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
+                            titulo=nome_exibido(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
                             campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
@@ -358,7 +359,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             trechos_de[viga.id] = [(pontos[i], pontos[i + 1], float(por_trecho.get(i, (float(v.b),))[0]),
                                     excentricidade_do_trecho(v, i), v.alinhamento) for i in validos]
         apoios[viga.id] = set(v.apoios)
-        saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
+        saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=nome_exibido(viga),
                             dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,

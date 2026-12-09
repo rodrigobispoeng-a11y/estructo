@@ -30,7 +30,9 @@ TXT_EIXO = 14.0
 R_EIXO = 16.0
 TICK = 3.0                     # traço de cota a 45°
 LTSCALE = 25.0                 # escala dos tipos de linha (traço-ponto dos eixos) em 1:50
-CORTE = 2.5                    # ampliação do corte das ancoragens e das seções
+CORTE = 2.0                    # ampliação do corte das ancoragens e das seções: 1:25 com a elevação em 1:50, a
+#                                escala do corte da seção das vigas de concreto armado (viga_desenho.S; Eng. Rodrigo,
+#                                09/12/2026, VP201 da OBRA-3; era 2,5 = 1:20, do FNSvigas)
 
 CAMADAS = {                    # nome: cor ACI (monocromático como a prancha; cabos em azul)
     "PROT-GABARITO": 7, "PROT-HACHURA": 254, "PROT-CABOS": 5, "PROT-ANCORAGENS": 4,

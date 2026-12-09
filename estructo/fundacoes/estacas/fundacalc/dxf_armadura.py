@@ -327,7 +327,7 @@ def volume_concreto(res: calc.Resultado) -> float:
 def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros,
               qtd_estacas: int = 1, obra: str = "", escala: int = ESCALA_PADRAO,
               com_tabelas: bool = True, apoio: str = "BLOCO",
-              cota_topo: float = 0.0, titulos: bool = True) -> bytes:
+              cota_topo: float = 0.0, titulos: bool = True, enxuto: bool = False) -> bytes:
     """DXF da armação da estaca verificada em `ra` (resultado de armadura.verificar), com a
     disposição da prancha de referência: níveis, seção e estribo à esquerda; elevação com
     hachura de solo; chamadas, enrijecedor e observações à direita; ponta e anéis embaixo.
@@ -337,7 +337,11 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     Estructo (P.6h3, cortina de estacas): `titulos=False` deixa de fora o cabeçalho («ARMAÇÃO DAS ESTACAS…», a linha do
     FundaCalc e o bloco «ESTACAS Ø / ESCALA / x»); quem chama põe o título no padrão dos outros detalhes da prancha
-    (pedido do Eng. Rodrigo, 27/11/2026: «compatibilize os tamanhos de texto dos títulos»)."""
+    (pedido do Eng. Rodrigo, 27/11/2026: «compatibilize os tamanhos de texto dos títulos»).
+
+    Estructo (BR.1, estaca broca): `enxuto=True` deixa de fora a indicação do espaçador plástico, as notas (fck,
+    agregado, estribos, cobrimento, arranque, cotas) e a vista da ponta da estaca sem cone (pedido do Eng. Rodrigo,
+    09/12/2026: «elimine a indicação de espaçador plástico e notas sobre estribos, fck, cobrimento, etc»)."""
     if not ra.aplicavel:
         raise ValueError(ra.motivo or "Estaca sem armadura a detalhar.")
     qtd_estacas = max(int(qtd_estacas), 1)
@@ -507,8 +511,10 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.cota((xd, y_ct), (xd, y0), (xa, 0), _n(dt.arranque), vertical=True)
     # os dois textos começam 1,5 mm acima do nível do fundo do apoio, para não cruzar a linha de nível quando
     # o arranque é mais curto que o texto (27/11/2026)
-    f.texto("ARRANQUE", (xa + 4.5, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
-    f.texto(f"40Ø = {_n(dt.arranque)}", (xa + 7.5, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
+    # BR.1 (broca, `enxuto`): os textos afastados do valor da cota do arranque, que ficava por cima de «ARRANQUE»
+    da = 3.0 if enxuto else 0.0
+    f.texto("ARRANQUE", (xa + 4.5 + da, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
+    f.texto(f"40Ø = {_n(dt.arranque)}", (xa + 7.5 + da, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
 
     # ------------------------------------------------------------ chamadas à direita
     x_ch = xd + solo + 4
@@ -530,10 +536,11 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     y_esp = niveis_esp[0]
     x_esp = xd + solo + 16
     y_txt = y_esp + 3
-    f.linha((xd - r_esp, y_esp), (x_esp, y_txt), TEXTO)
-    f.texto("ESPAÇADOR PLÁSTICO", (x_esp + 1.5, y_txt), 2.2, A.BOTTOM_LEFT, 90)
-    f.texto(f"TIPO ROLETE {_n(a.cobrimento_cm * 10)} mm", (x_esp + 5, y_txt), 2.2,
-            A.BOTTOM_LEFT, 90)
+    if not enxuto:
+        f.linha((xd - r_esp, y_esp), (x_esp, y_txt), TEXTO)
+        f.texto("ESPAÇADOR PLÁSTICO", (x_esp + 1.5, y_txt), 2.2, A.BOTTOM_LEFT, 90)
+        f.texto(f"TIPO ROLETE {_n(a.cobrimento_cm * 10)} mm", (x_esp + 5, y_txt), 2.2,
+                A.BOTTOM_LEFT, 90)
     if dt.cone:
         x_obs = x_esp + 12
         for k, s in enumerate(("OBS.:", "SOLDAR ESTRIBOS NA ARMAÇÃO PRINCIPAL",
@@ -638,6 +645,8 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
               "", f"COBRIMENTO NOMINAL {_n(a.cobrimento_cm)} cm",
               f"ARRANQUE 40Ø = {_n(dt.arranque)} cm " + ("NO BLOCO" if apoio == "BLOCO" else f"NA {apoio}"),
                             "COTAS EM cm, SEM GANCHOS E TRASPASSES"]
+    if enxuto:
+        notas = []
     for k, s in enumerate(notas):
         if s:
             f.texto(s, (xr0, y_not - k * 3.6), 2.2)
@@ -645,7 +654,8 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     # ------------------------------------------------------------ ponta da armadura e anéis
     yp = min(y_pb - 8, y_notas - 4) - ds / 2   # abaixo da hachura da ponta e das notas
-    f.circulo((xc, yp), ds / 2)
+    if not (enxuto and not dt.cone):
+        f.circulo((xc, yp), ds / 2)
     if dt.cone:
         dp = 2 * dt.r_ponta * sc
         f.conjunto = "N2"                     # a gaiola na ponta: as barras N2 cortadas
@@ -674,7 +684,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
                     A.MIDDLE_CENTER)
             xk += max(rk, 13)
             f.conjunto = ""
-    else:
+    elif not enxuto:
         f.cota((xc - ds / 2, yp), (xc + ds / 2, yp), (0, yp - ds / 2 - 4), _n(dt.d))
 
     if not com_tabelas:                     # Estructo (Q.9g2): tabela geral da folha

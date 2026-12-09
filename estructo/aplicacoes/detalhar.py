@@ -79,7 +79,7 @@ class Detalhador:
 
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
-PADRAO = ("pilares", "blocos", "sapatas", "escadas")
+PADRAO = ("pilares", "blocos", "sapatas", "brocas", "escadas")
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 
 
@@ -186,6 +186,11 @@ def _blocos(projeto, edificio, proc=None):
             docs += d
             avisos += a
     return docs, avisos
+
+
+def _brocas(projeto, edificio):
+    from estructo.fundacoes.estacas import broca
+    return broca.documentos(projeto, edificio)
 
 
 def _sapatas(projeto, edificio, proc=None):
@@ -615,6 +620,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
                                                  ("armadura_fundacao", "reserva_tqs_sapata")},
          lambda c: _sapatas(c.projeto, c.edificio, c.sapatas), lambda c: chaves_sapatas(c.edificio, c.sapatas),
          ("sapata",)),
+    # BR.1 (D-1400): estaca broca, o pilar marcado, detalhada como estaca pelo FundaCalc na prancha de fundações
+    _det("brocas", "Estacas broca (FundaCalc)", {("armadura_fundacao", "broca")},
+         lambda c: _brocas(c.projeto, c.edificio)),
     _det("muros", "Muros de arrimo (MuroCalc)", {("armadura_fundacao", "muro")},
          lambda c: _muros(c.projeto, c.edificio, _guardar(c, "muros"))),
     _det("cortinas", "Cortinas de estacas (MuroCalc)",

@@ -96,6 +96,59 @@ def comprimento(edificio, pilar) -> tuple[float, list[str]]:
     return round(L, 4), avisos
 
 
+def _projetar(ponto, pontos) -> tuple[float, float]:
+    """O ponto do eixo (polilinha) mais perto de `ponto`."""
+    px, py = ponto
+    melhor, alvo = math.inf, (px, py)
+    for (ax, ay), (bx, by) in itertools.pairwise(pontos):
+        vx, vy = bx - ax, by - ay
+        L2 = vx * vx + vy * vy
+        t = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / L2))
+        q = (ax + t * vx, ay + t * vy)
+        d = math.hypot(px - q[0], py - q[1])
+        if d < melhor:
+            melhor, alvo = d, q
+    return alvo
+
+
+def nova(edificio, pavimento_id: str, ponto, diametro_m: float = 0.25, profundidade: float = 2.0,
+         nome_pilar: str = "P1"):
+    """BR.2: a broca lançada no modelador, sob a viga baldrame da planta `pavimento_id` mais perto do clique (a até meia
+    largura + o raio do eixo dela), centrada no eixo da viga. Nasce na planta de baixo e morre na da viga; `profundidade`
+    é o comprimento do fundo da viga à ponta (D-1401), guardado como `rebaixo_base` abaixo da planta de baixo (D-1403).
+    Recusa (ValueError) sem viga no clique, sem planta abaixo ou com profundidade que não chega à planta de baixo."""
+    from estructo.modelo import elementos as el
+    pavs = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    pav = next((p for p in pavs if p.id == pavimento_id), None)
+    if pav is None:
+        raise ValueError("escolha a planta da viga baldrame")
+    d, prof = float(diametro_m), float(profundidade)
+    if not 0.10 <= d <= 0.50:
+        raise ValueError("diâmetro da broca entre 10 e 50 cm")
+    if prof <= 0:
+        raise ValueError("profundidade da broca maior que zero")
+    vigas = [(v, _distancia_ao_eixo(ponto, v.pontos)) for v in getattr(pav, "vigas", []) if len(v.pontos) >= 2]
+    vigas = [(v, dist) for v, dist in vigas if dist <= v.b / 2 + d / 2 + 1e-6]
+    if not vigas:
+        raise ValueError(f"clique sobre uma viga baldrame da planta {pav.nome}")
+    viga = min(vigas, key=lambda t: t[1])[0]
+    baixo = [p for p in pavs if p.cota < pav.cota - 1e-9]
+    if not baixo:
+        raise ValueError(f"não há planta abaixo de {pav.nome} para a broca nascer")
+    baixo = baixo[-1]
+    fundo = pav.cota - (viga.dfs or 0.0) - viga.h
+    rebaixo = round(prof - (fundo - baixo.cota), 4)
+    if rebaixo < -1e-6:
+        raise ValueError(f"a broca precisa de pelo menos {texto_cm(fundo - baixo.cota)} cm de profundidade para chegar "
+                         f"à planta {baixo.nome}")
+    x, y = _projetar(ponto, viga.pontos)
+    pilar = el.Pilar(nome=nome_pilar, x=round(x, 9), y=round(y, 9), nasce_em=el.APOIOS_PILAR[0],
+                     nasce_pavimento_id=baixo.id, morre_pavimento_id=pav.id,
+                     lances=[el.LancePilar(pav.id, d, d)], estaca_broca=True, rebaixo_base=max(0.0, rebaixo))
+    el.definir_forma(pilar, "Circular")
+    return pilar
+
+
 def _valor(chave: str, criterios, edificio, elemento: str | None = None):
     from estructo import criterios as cr
     return cr.valor_efetivo(chave, criterios or (), getattr(edificio, "norma", "NBR 6118:2023"),

@@ -337,6 +337,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("fundacoes.viga_alavanca", "Viga alavanca", "viga_alavanca",  # P.6i2
                                      palavras=("viga de equilíbrio", "divisa")),
                                   _p("fundacoes.estacas", "Inserir estacas", "estacas"),
+                                  # BR.2 (Eng. Rodrigo, 09/12/2026): broca escavada à mão sob a viga baldrame
+                                  _p("fundacoes.estaca_broca", "Estaca broca", "estaca_broca",
+                                     palavras=("broca", "estaca escavada", "baldrame")),
                                   # 13/11/2026 (Eng. Rodrigo): fundação associada sob vários pilares escolhidos na planta
                                   _p("fundacoes.associar_pilares", "Associar pilares", "pilares_associados",
                                      palavras=("bloco associado", "sapata associada", "pilares associados")))),

@@ -123,6 +123,9 @@ DICAS_BOTOES = {
     "lajes.radier": 'Clique dois cantos opostos do radier na planta de fundação; a espessura vem dos critérios de modelagem.',
     # --- Modelo › Fundações -------------------------------------------------------------------------------------------
     "fundacoes.estacas": 'Clique dentro do bloco onde vai a estaca; o diâmetro é o das estacas dele.',
+    "fundacoes.estaca_broca": "Clique sobre a viga baldrame onde vai a broca; o diâmetro e a profundidade (do fundo da "
+                              "viga à ponta) vêm da janela. A broca nasce na planta de baixo e é detalhada como estaca "
+                              "na prancha de fundações.",
     "fundacoes.dados": 'Abre a janela do lançamento da fundação escolhida (bloco, sapata ou viga alavanca), preenchida, para editar.',
     "fundacoes.cota": "Fixa a cota de topo ou de base das fundações escolhidas; as demais medidas se ajustam.",
     "fundacoes.alterar": 'Abre a janela do lançamento da fundação escolhida (bloco, sapata ou viga alavanca), preenchida, para alterar.',

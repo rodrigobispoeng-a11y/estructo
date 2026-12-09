@@ -556,7 +556,7 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
 def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N3c: grava em cada planta importada a armação das lajes dos desenhos ARP/ARN do TQS da pasta da planta. Só
     lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_lajes import ler_planta
+    from estructo.tqs.armadura_lajes import INFERIOR, ler_planta
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -569,8 +569,20 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
             avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
             continue
         if dados:
+            # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)
+            # vão com a positiva, para a folha das treliçadas sair com o detalhamento dele
+            from estructo.tqs import vigotas_tqs as vt
+            try:
+                vigotas = vt.ler_planta(p.ldf.parent) if INFERIOR in dados else None
+            except (OSError, ErroDWGTQS) as erro:
+                vigotas = None
+                avisos.append(f"{p.nome}: vigotas treliçadas do TQS não lidas ({erro})")
+            if vigotas:
+                dados[INFERIOR][vt.CHAVE] = vigotas
             pav.armadura_lajes_tqs = dados
             arqs = [a for d in dados.values() for a in d["arquivos"]]
+            if vigotas:
+                arqs += vigotas["arquivos"]
             avisos.append(f"{p.nome}: armação das lajes importada dos desenhos do TQS ({', '.join(arqs)})")
     return avisos
 

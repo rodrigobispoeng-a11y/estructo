@@ -3383,10 +3383,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         if tipicos:
             tipicos = [d if quer else None for d, quer in
                        zip(tipicos, (parede != "Só na negativa", parede != "Só na positiva"))]
+        tqs_pos = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR)
+        from estructo.tqs.vigotas_tqs import CHAVE as VIGOTAS_TQS
         pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
                                                 tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
-                                                tipicos=tipicos)
-        tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
+                                                tipicos=tipicos, tqs=(tqs_pos or {}).get(VIGOTAS_TQS))
+        tqs_pos = bool(tqs_pos)
         for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
             td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
         do_pav = pos_t + negativas + neg_t

@@ -487,11 +487,12 @@ def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, i
     return saida
 
 
-def documento_blocos(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """«Relação de blocos de enchimento» e, 5 mm abaixo, a «Estimativa de consumo de blocos»."""
+def documento_blocos(pavimento, processadas: list, escala: int = ld.E, rel=None) -> dd.DocumentoDesenho:
+    """«Relação de blocos de enchimento» e, 5 mm abaixo, a «Estimativa de consumo de blocos». `rel`: a relação já
+    pronta (a do TQS, `tqs.vigotas_tqs.relacao_blocos`); sem ela, a das cubetas das `processadas`."""
     mm = escala / 1000.0
     o: list = []
-    rel = relacao_blocos(pavimento, processadas)
+    rel = relacao_blocos(pavimento, processadas) if rel is None else rel
     W = REL_COLUNAS[-1]
     X = lambda x: x * mm                            # noqa: E731
     Y = lambda y: -y * mm                           # noqa: E731
@@ -807,6 +808,27 @@ def empilhar(de_cima, de_baixo, escala: int, espaco_mm: float = ENTRE_QUADROS_MM
     de_cima.aplicacao = ap
 
 
+def ao_lado(esquerda, direita, escala: int, espaco_mm: float = ENTRE_QUADROS_MM) -> None:
+    """OBRA-3 R02 (018): os objetos de `direita` entram em `esquerda`, alinhados por cima e `espaco_mm` à direita dele,
+    como `empilhar` faz para baixo."""
+    from estructo.desenho import folha as fl
+    a, b = fl.caixa_ocupada(esquerda), fl.caixa_ocupada(direita)
+    if a is None or b is None:
+        return
+    dx, dy = (a[2] + espaco_mm * escala / 1000.0) - b[0], a[3] - b[3]
+    for o in direita.objetos:
+        for el in (o.primitiva, o.anotacao):
+            if el is not None:
+                el.pontos = [(q[0] + dx, q[1] + dy, *q[2:]) for q in el.pontos]
+        esquerda.objetos.append(o)
+    numeros = {n.numero for n in esquerda.niveis}
+    esquerda.niveis += [n for n in direita.niveis if n.numero not in numeros]
+    ap = dict(esquerda.aplicacao or {})
+    ap["objetos"] = [o.id for o in esquerda.objetos]
+    ap["quadros"] = [*ap.get("quadros", []), direita.nome]
+    esquerda.aplicacao = ap
+
+
 # EO.4 (Eng. Rodrigo, 07/12/2026, «Sim, como a entrega real»): as lajes do pavimento com treliçadas saem em duas
 # folhas, como as 027 (positiva) e 028 (negativa) da entrega real da OBRA-3. Cada documento leva em `aplicacao` a folha
 # (`FOLHA_LAJES`) e a ordem dentro dela (`ORDEM_NA_FOLHA`), que o «Gerar detalhamento» segue
@@ -820,8 +842,21 @@ def marcar_folha(doc, folha: str, ordem: int) -> None:
     doc.aplicacao[ORDEM_NA_FOLHA] = ordem
 
 
+def processadas_do_tqs(pavimento, dados: dict) -> list:
+    """OBRA-3 R02, folhas 019/020 (09/12/2026, cartão «Dados do TQS, desenho do Estructo»): as lajes treliçadas da
+    planta importada com as vigotas que o TQS detalhou (`tqs.vigotas_tqs`), no formato que a fabricação, a tabela de
+    vigotas e o aço das vigotas leem (nome, id e `trelicada.tipos`), na ordem da tabela do TQS."""
+    from types import SimpleNamespace
+
+    from estructo.tqs.vigotas_tqs import tipos_por_laje
+    ids = {laje.nome: laje.id for laje in pavimento.lajes}
+    return [SimpleNamespace(nome=nome, laje_id=ids.get(nome, ""), cubetas=[],
+                            trelicada=SimpleNamespace(tipos=tipos, direcao="x"))
+            for nome, tipos in tipos_por_laje(dados).items()]
+
+
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,
-                          docs_existentes=(), tipicos=()) -> tuple[list, list]:
+                          docs_existentes=(), tipicos=(), tqs: dict | None = None) -> tuple[list, list]:
     """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
     (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
     vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
@@ -830,25 +865,70 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     # fabricação preenche por coluna, como na 027: a primeira coluna desce até a altura útil e o resto vai à seguinte;
     # se nem uma linha couber com o detalhe de parede, ele sai desta folha. `tipicos`: [positiva, negativa], None = sem
     tipicos = list(tipicos or ()) + [None, None]
-    tabela = documento_tabela_vigotas(pavimento, processadas, escala)
-    for com_tipico in (True, False):
-        tipico = tipicos[0] if com_tipico else None
-        resto = _altura_mm(tabela, escala) + ENTRE_QUADROS_MM
-        if tipico is not None:
-            resto += _altura_mm(tipico, escala) + ENTRE_QUADROS_MM
-        linhas = max(1, int((ALTURA_MAXIMA_COLUNA_MM - FAB_TITULO - resto) // FAB_LINHA))
-        fab = documento_fabricacao(pavimento, processadas, escala, linhas=linhas)
-        if _altura_mm(fab, escala) + resto <= ALTURA_MAXIMA_COLUNA_MM or tipico is None:
-            break
-    empilhar(fab, tabela, escala)
+    # a planta importada do TQS com as tabelas dele (TRETAB): a fabricação, a tabela e o aço das vigotas são os do TQS
+    tab = processadas_do_tqs(pavimento, tqs) if tqs and tqs.get("tipos") else processadas
+    tabela = documento_tabela_vigotas(pavimento, tab, escala)
+    n_tipos = max(1, sum(len(lp.trelicada.tipos) for lp in tab))
+
+    def fabricacao(com_tabela: bool):
+        for com_tipico in (True, False):
+            tipico = tipicos[0] if com_tipico else None
+            resto = (_altura_mm(tabela, escala) + ENTRE_QUADROS_MM) if com_tabela else 0.0
+            if tipico is not None:
+                resto += _altura_mm(tipico, escala) + ENTRE_QUADROS_MM
+            linhas = max(1, int((ALTURA_MAXIMA_COLUNA_MM - FAB_TITULO - resto) // FAB_LINHA))
+            fab = documento_fabricacao(pavimento, tab, escala, linhas=linhas)
+            if _altura_mm(fab, escala) + resto <= ALTURA_MAXIMA_COLUNA_MM or tipico is None:
+                return fab, tipico, linhas
+        return fab, tipico, linhas
+    # OBRA-3 R02 (entrega 017/018, 09/12/2026): a fabricação ocupa o menor número de colunas. A tabela de vigotas e
+    # o detalhe de parede ficam embaixo dela só se não a espalham por mais colunas; senão a tabela vai para a folha da
+    # negativa, ao lado do aço das vigotas, e o detalhe vira um quadro solto da positiva (como na 017/018; na 027,
+    # com menos tipos, tudo coube embaixo)
+    def colunas(linhas):
+        return math.ceil(n_tipos / linhas)
+    fab, tipico, linhas = fabricacao(True)
+    tabela_na_positiva, tipico_solto = True, None
+    f1, t1, l1 = fabricacao(False)
+    linhas_cheia = max(1, int((ALTURA_MAXIMA_COLUNA_MM - FAB_TITULO) // FAB_LINHA))
+    if colunas(l1) < colunas(linhas):
+        fab, tipico, linhas, tabela_na_positiva = f1, t1, l1, False
+    if colunas(linhas_cheia) < colunas(linhas):
+        # nem o detalhe de parede embaixo: a fabricação na altura toda, em colunas equilibradas (017: 11 e 10)
+        tabela_na_positiva = False
+        linhas = math.ceil(n_tipos / colunas(linhas_cheia))
+        fab = documento_fabricacao(pavimento, tab, escala, linhas=linhas)
+        if tipico is not None or tipicos[0] is not None:
+            tipico_solto, tipico = copy.deepcopy(tipicos[0]), None
+    if tabela_na_positiva:
+        empilhar(fab, tabela, escala)
     if tipico is not None:
         empilhar(fab, copy.deepcopy(tipico), escala)
     pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
                               nome_positiva(pavimento, docs_existentes)), fab]
-    aco = documento_aco_vigotas(pavimento, processadas, escala)
-    if any(lp.cubetas for lp in processadas):
-        empilhar(aco, documento_blocos(pavimento, processadas, escala), escala)
+    if tipico_solto is not None:
+        pos.append(tipico_solto)
+    aco = documento_aco_vigotas(pavimento, tab, escala)
+    blocos = None
+    if tqs and tqs.get("blocos"):
+        blocos = documento_blocos(pavimento, processadas, escala, [tuple(b) for b in tqs["blocos"]])
+    elif any(lp.cubetas for lp in processadas):
+        blocos = documento_blocos(pavimento, processadas, escala)
     neg = [aco]
+    if not tabela_na_positiva:
+        # 018: a tabela de vigotas em cima, o aço das vigotas e os blocos lado a lado embaixo dela (a tabela é larga e
+        # a relação de blocos, comprida: em colunas soltas não cabiam ao lado da planta)
+        if blocos is not None:
+            ao_lado(aco, blocos, escala)
+            blocos = None
+        empilhar(tabela, aco, escala)
+        neg = [tabela]
+    if blocos is not None:
+        # embaixo do último quadro da coluna se couber na altura útil; senão numa coluna própria (018: 71 blocos)
+        if _altura_mm(neg[-1], escala) + ENTRE_QUADROS_MM + _altura_mm(blocos, escala) <= ALTURA_MAXIMA_COLUNA_MM:
+            empilhar(neg[-1], blocos, escala)
+        else:
+            neg.append(blocos)
     if tela in TELAS:
         neg.append(documento_tela(pavimento, processadas, tela, escala))
     if tipicos[1] is not None:

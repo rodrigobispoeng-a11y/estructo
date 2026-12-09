@@ -2633,6 +2633,68 @@ def fundacao_de_cada_pilar(figuras) -> dict[str, str]:
     return saida
 
 
+CHAR_TITULO = 0.95            # largura de um caractere do título (Romans), em alturas de texto
+ALTURA_CAIXA_PILAR_MM = 7.0   # mm de papel: nome (3,2) + vão + seção (2,4) do título do pilar
+PASSOS_AFASTAR_MM = (8.0, 12.0, 16.0)   # mm de papel: distâncias tentadas ao afastar o título
+
+
+def _caixa_titulo_pilar(f: Figura, ancora: Ponto, k: float) -> tuple[float, float, float, float]:
+    """Caixa (m) do título do pilar com o canto de cima à esquerda em `ancora` (o texto desce e vai à direita)."""
+    largura = max(len(f.titulo or "") * ALTURAS_TEXTO_MM["titulo"],
+                  len(f.dimensao or "") * ALTURAS_TEXTO_MM["dimensao"]) * CHAR_TITULO * k
+    return (ancora[0], ancora[1] - ALTURA_CAIXA_PILAR_MM * k, ancora[0] + largura, ancora[1])
+
+
+def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) -> list[Figura]:
+    """Títulos de pilares próximos sem sobreposição (OBRA-3 R02 folha 012, 09/12/2026: P104 sobre P2, P107 sobre P7;
+    a entrega afasta o título e liga com linha de chamada). Em ordem de cima para baixo e da esquerda para a direita,
+    o título que encosta num título já posto ou noutro pilar vai para o primeiro lugar livre em volta (direita,
+    baixo, cima, esquerda; 8, 12 e 16 mm de papel) e fica como movido, o que lhe dá a linha de chamada (PLA-37).
+    Título movido pelo grip fica onde está. Só para a plotagem: o modelo não muda."""
+    k = denominador / 1000.0
+    pilares = [f for f in figuras if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos and f.titulo]
+    if len(pilares) < 2:
+        return list(figuras)
+    caixas_pilar = {f.elemento_id: _caixa_de(f.contornos) for f in pilares}
+
+    def livre(f, caixa, postas) -> bool:
+        if any(_tocam(caixa, c) for c in postas):
+            return False
+        return not any(_tocam(caixa, cp) for ident, cp in caixas_pilar.items() if ident != f.elemento_id)
+
+    postas = [_caixa_titulo_pilar(f, f.posicao_rotulo, k) for f in pilares if f.titulo_movido]
+    novas: dict[str, Figura] = {}
+    for f in sorted((f for f in pilares if not f.titulo_movido),
+                    key=lambda f: (-round(f.posicao_rotulo[1], 3), round(f.posicao_rotulo[0], 3))):
+        caixa = _caixa_titulo_pilar(f, f.posicao_rotulo, k)
+        if livre(f, caixa, postas):
+            postas.append(caixa)
+            continue
+        x0, y0, x1, y1 = caixas_pilar[f.elemento_id]
+        alto = ALTURA_CAIXA_PILAR_MM * k
+        escolhida = None
+        for passo in PASSOS_AFASTAR_MM:
+            d = passo * k
+            bx, by = f.posicao_rotulo
+            w, m = caixa[2] - caixa[0], d / 2
+            for ancora in ((bx + d, by), (bx, by - d), (bx + d, by - d),        # direita, baixo, baixo à direita
+                           (x0, y1 + alto + m), (x1 + m, y1 + alto + m),        # em cima, em cima à direita
+                           (x0 - m - w, by)):                                  # à esquerda
+                c = _caixa_titulo_pilar(f, ancora, k)
+                if livre(f, c, postas) and not _tocam(c, (x0, y0, x1, y1)):
+                    escolhida = (ancora, c)
+                    break
+            if escolhida:
+                break
+        if escolhida is None:
+            postas.append(caixa)
+            continue
+        ancora, c = escolhida
+        postas.append(c)
+        novas[f.elemento_id] = replace(f, posicao_rotulo=ancora, titulo_movido=True)
+    return [novas.get(f.elemento_id, f) if f.tipo == "Pilar" and f.camada == "ativo" else f for f in figuras]
+
+
 def pilares_sobre_fundacao(figuras) -> set[str]:
     """Pedido do Eng. Rodrigo (21/11/2026): pilares que nascem sobre uma sapata ou um bloco (figura "Bloco" da camada
     ativa): o centro da seção dentro do contorno da fundação. No modo de plotagem eles ficam sem os traços a 45°."""

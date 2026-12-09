@@ -232,6 +232,8 @@ class DesenhoPlantaMixin:
                               if f.camada == "ativo" and f.tipo == "Laje"} if apoios else {}
         # 21/11/2026: no modo de plotagem o pilar que nasce sobre a sapata ou o bloco fica sem os traços a 45°
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
+        if self.modo_plotagem:       # 09/12/2026 (OBRA-3 folha 012): títulos de pilares próximos afastados
+            self.figuras = pl.afastar_titulos_de_pilares(self.figuras, self.escala_vista)
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
@@ -893,6 +895,19 @@ class DesenhoPlantaMixin:
                              QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
             hachura.setData(1, "hachura_clara")
             itens.append(hachura)
+        if f.protendida and self.hachuras_ligadas:
+            # 09/12/2026 (Eng. Rodrigo, folha 012 da OBRA-3): a viga protendida com o fundo amarelo e as listras
+            # laranja, transparentes (cor, opacidade e padrão das partes «protendida» e «protendida_listras»)
+            for parte in ("protendida", "protendida_listras"):
+                if not self.parte_visivel("Viga", parte):
+                    continue
+                p = self.parte("Viga", parte)
+                camada_h = QGraphicsPathItem(_aneis(f), item)
+                camada_h.setPen(Qt.PenStyle.NoPen)
+                camada_h.setBrush(QBrush(QColor(self.fundo_parte("Viga", parte)),
+                                         ESTILOS_HACHURA.get(p.hachura_padrao, Qt.BrushStyle.SolidPattern)))
+                camada_h.setData(1, parte)
+                itens.append(camada_h)
         detalhes = _detalhes(f, f.elemento_id in getattr(self, "_pilares_na_fundacao", ()))
         if not detalhes.isEmpty():
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
@@ -1329,7 +1344,8 @@ class DesenhoPlantaMixin:
                 if not self.parte_visivel(f.tipo, linha_p):
                     item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
-                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina"):   # cores fixas
+                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina", "protendida",
+                                    "protendida_listras"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)

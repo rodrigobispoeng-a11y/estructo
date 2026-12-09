@@ -126,3 +126,18 @@ def test_assunto_das_formas_como_a_entrega():
               if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
     assert textos == ["PAVIMENTO TÉRREO", "PLANTA DE FÔRMAS", "QUANTITATIVOS/DET. TÍPICO"]
     assert _assunto("Det. armadura das vigas", "Armação de vigas", "01-TERREO")[0] == "01-TERREO"
+
+
+def test_assunto_da_folha_com_pavimento_encartado(monkeypatch):
+    """OBRA-3 R02, 012 da entrega: a folha da Superior com a Cob. Hall encartada diz «PAV. SUPERIOR / COB. HALL /
+    PLANTA DE FÔRMAS / QUANTITATIVOS/DET. TÍPICO» (antes: «02-SUPERIOR / 03-HALL», sem a terceira linha)."""
+    e = Edificio("Ed", pavimentos=[Pavimento("02-SUPERIOR", 13.95, 3.0), Pavimento("03-HALL", 16.2, 3.0)])
+    f = em.Folha("Planta de fôrmas", "Formas", "A1", e.pavimentos[0].id)
+    e.folhas.append(f)
+    monkeypatch.setattr(cb, "_encartados_na_folha", lambda ed, fo, pav: [e.pavimentos[1]])
+    c = CriteriosPranchas()
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, c)
+    d["escala"] = "1:50"
+    textos = [x.texto for x in cb.desenhar(fl.papel_da_folha(f, c), d, c)
+              if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+    assert textos == ["PAV. SUPERIOR / COB. HALL", "PLANTA DE FÔRMAS", "QUANTITATIVOS/DET. TÍPICO"]

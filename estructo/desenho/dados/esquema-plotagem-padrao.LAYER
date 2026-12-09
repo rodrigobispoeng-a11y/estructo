@@ -416,10 +416,10 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
+     "hachura_transparencia": 70,
      "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -445,11 +445,69 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
-     "hachura_padrao": "Cruzada diagonal",
+     "hachura_transparencia": 70,
+     "hachura_padrao": "Sólida",
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "protendida": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 2,
+     "hachura_transparencia": 60,
+     "hachura_padrao": "Sólida",
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 2,
+     "hachura_transparencia": 60,
+     "hachura_padrao": "Sólida",
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 2,
+     "hachura_transparencia": 60,
+     "hachura_padrao": "Sólida",
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "protendida_listras": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 30,
+     "hachura_nivel": 30,
+     "hachura_transparencia": 60,
+     "hachura_padrao": "Diagonal",
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 30,
+     "hachura_nivel": 30,
+     "hachura_transparencia": 60,
+     "hachura_padrao": "Diagonal",
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 30,
+     "hachura_nivel": 30,
+     "hachura_transparencia": 60,
+     "hachura_padrao": "Diagonal",
      "estilo_linha": "Contínua",
      "espessura_px": 1
     }
@@ -580,10 +638,10 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
+     "hachura_transparencia": 70,
      "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -609,11 +667,11 @@
      "espessura_px": 1
     },
     "formas": {
-     "visivel": false,
+     "visivel": true,
      "nivel": 9,
      "hachura_nivel": 9,
-     "hachura_transparencia": 50,
-     "hachura_padrao": "Cruzada diagonal",
+     "hachura_transparencia": 70,
+     "hachura_padrao": "Sólida",
      "estilo_linha": "Contínua",
      "espessura_px": 1
     }

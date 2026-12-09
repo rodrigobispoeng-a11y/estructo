@@ -189,7 +189,8 @@ def test_pavimento_pequeno_vai_encartado_na_folha_de_baixo():
     assert fe.destino_do_encarte(e, hall) is sup
     assert fe.destino_do_encarte(e, atico) is None and fe.destino_do_encarte(e, sup) is None
     # título só com o nome (folha 012: «COB. HALL ENTRADA / NÍVEL / ESCALA») e quadro tracejado em volta
-    assert fe.linhas_do_titulo(e, hall, 50)[0] == ("HALL", 5.0)
+    # OBRA-3 R02 (09/12/2026, D-1336): «COB. HALL», como a 012 da entrega (o «ENTRADA» é da arquitetura)
+    assert fe.linhas_do_titulo(e, hall, 50)[0] == ("COB. HALL", 5.0)
     t = fe.tracos_do_titulo(e, hall, [pd.Traco("Viga", "face", "linha", (((0.0, 0.0), (4.0, 3.0)),))], 50)
     quadro = [x for x in t if x.parte == "quadro"]
     assert len(quadro) == 1 and len(quadro[0].pontos) > 4                          # em pedaços (tracejado)

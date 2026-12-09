@@ -39,14 +39,16 @@ TIPOS = ("linha", "hachura", "texto", "cota")
 ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
 
 
-def _ordem_de_desenho(t) -> tuple[int, int]:
+def _ordem_de_desenho(t) -> tuple[int, int, int]:
     """Arquitetura ao fundo (objeto «Vizinho») primeiro, depois a estrutura por tipo (`ORDEM_DOS_TIPOS`), e as cotas
-    (objeto «Cota» ou traço «cota») por último."""
+    (objeto «Cota» ou traço «cota») por último. Entre as hachuras, as sólidas atrás das de linhas (09/12/2026: as
+    listras laranja da viga protendida sobre o fundo amarelo)."""
+    listras = int(t.tipo == "hachura" and t.padrao != "SOLID")
     if t.objeto == "Vizinho":
-        return (0, ORDEM_DOS_TIPOS[t.tipo])
+        return (0, ORDEM_DOS_TIPOS[t.tipo], listras)
     if t.objeto == "Cota" or t.tipo == "cota":
-        return (2, ORDEM_DOS_TIPOS[t.tipo])
-    return (1, ORDEM_DOS_TIPOS[t.tipo])
+        return (2, ORDEM_DOS_TIPOS[t.tipo], listras)
+    return (1, ORDEM_DOS_TIPOS[t.tipo], listras)
 # P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
 DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
@@ -268,7 +270,18 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     # ordem das entidades = ordem de desenho no CAD: hachuras atrás, depois as linhas e os textos por cima
     # (Eng. Rodrigo, 09/12/2026, folha 010 da OBRA-3 R02): a referência da arquitetura («Vizinho») sempre por baixo
     # de tudo e as cotas sempre por cima de todas as camadas
+    # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02): as peças (EPS das treliçadas, cubetas) logo acima da
+    # arquitetura e abaixo das linhas das vigas, dos pilares e das cotas
+    def pecas():
+        for nome_bloco, layer, ponto, rotacao in insercoes:
+            msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
+            rel.entidades["INSERT"] += 1
+            rel.por_layer[layer] += 1
+            rel.blocos[nome_bloco] += 1
+        insercoes.clear()
     for t in sorted(tracos, key=_ordem_de_desenho):
+        if insercoes and _ordem_de_desenho(t)[0] > 0:
+            pecas()
         nome = layer_da(t.objeto, t.parte)
         atrib = {"layer": nome}
         novas = []
@@ -333,11 +346,7 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
         for e in novas:
             rel.entidades[e.dxftype()] += 1
             rel.por_layer[nome] += 1
-    for nome_bloco, layer, ponto, rotacao in insercoes:          # as peças por cima da laje, como as linhas
-        msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
-        rel.entidades["INSERT"] += 1
-        rel.por_layer[layer] += 1
-        rel.blocos[nome_bloco] += 1
+    pecas()                                                       # só arquitetura (ou nada) antes delas
     if caminho is not None:
         from estructo.desenho import dxf_documento as dx
         dx.gravar_sem_lineweight(dxf, caminho)          # 05/12/2026: espessura pela layer e pelo CTB

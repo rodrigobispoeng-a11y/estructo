@@ -216,6 +216,16 @@ class CriteriosPranchas:
     camada_enchimentos: str = "BLOCOEPS"
     cor_enchimentos: int = 9              # ACI, cinza claro
     cor_enchimentos_pdf: str = "#C0C0C0"
+    # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02: «diferencie as cores da arquitetura e das linhas do EPS»,
+    # «deixe a arquitetura em uma cor de areia ou marrom bem claro»): na planta de fôrmas o EPS em cinza claro, como a
+    # entrega, e a arquitetura ao fundo (e o pavimento vizinho) em areia
+    cor_enchimentos_planta_pdf: str = "#C0C0C0"
+    cor_arquitetura_planta_pdf: str = "#DCC9A6"
+    # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02: «hachura amarela com listras laranjas com transparência de
+    # uns 60%» nas vigas protendidas, D-1337): o fundo e as listras na planta de fôrmas, clareados pela transparência
+    cor_protendida_planta_pdf: str = "#FFD400"
+    cor_listras_protendida_planta_pdf: str = "#FF8000"
+    transparencia_protendida_planta_pdf: int = 60       # %: 0 = cor cheia, 100 = some
     # pedido do Eng. Rodrigo (25/11/2026, Documentação › Folhas › «Nomenclatura das folhas»): por conteúdo da folha
     # («Armação de vigas»...), o nome padrão das folhas novas (modelo com {planta}; vazio = o nome de sempre) e os
     # formatos em ordem de preferência («A1», ou «A0, A1»: o primeiro em que o desenho cabe; vazio = `formato`)
@@ -276,9 +286,14 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for f in fields(c):
         if f.type in ("bool", bool) and not isinstance(getattr(c, f.name), bool):
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
-    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf", "cor_enchimentos_pdf"):
+    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf", "cor_enchimentos_pdf",
+                  "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf", "cor_protendida_planta_pdf",
+                  "cor_listras_protendida_planta_pdf"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
+    t = c.transparencia_protendida_planta_pdf
+    if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 100:
+        erros.append(("transparencia_protendida_planta_pdf", "transparência da viga protendida deve ser de 0 a 100 %."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
                   "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado",

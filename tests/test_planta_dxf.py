@@ -257,3 +257,28 @@ def test_cota_da_planta_sai_como_dimension(janela_planta, tmp_path):
     assert len(dims) == 1 and dims[0].dxf.layer == "COTAS"
     assert dims[0].get_measurement() == pytest.approx(400.0)
     assert not dxf.modelspace().query("TEXT[layer=='COTAS']")           # nada da cota explodido
+
+
+def test_eps_por_baixo_das_vigas_e_pilares():
+    """Eng. Rodrigo, 09/12/2026 (folha 012 da OBRA-3 R02): as linhas do EPS ficam abaixo das linhas da viga e do pilar.
+    Oráculo: no modelspace, a arquitetura primeiro, depois o INSERT do EPS, e só então a viga e o pilar."""
+    q = ((0.0, 0.0), (0.4, 0.0), (0.4, 1.0), (0.0, 1.0))
+    tracos = [pd.Traco("Viga", "contorno", "linha", (((0.0, 0.0), (2.0, 0.0)),)),
+              pd.Traco("Cubeta", "enchimento_trelicada", "linha", (q,), True, elemento_id="L1#cubeta:0"),
+              pd.Traco("Pilar", "contorno", "linha", (((0.0, 0.0), (0.2, 0.2)),)),
+              pd.Traco("Vizinho", "linha", "linha", (((0.0, 1.0), (2.0, 1.0)),))]
+    dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
+    tipos = [e.dxftype() for e in dxf.modelspace()]
+    camadas = [e.dxf.layer for e in dxf.modelspace()]
+    assert camadas[0] == "VIZINHO-LINHA" and tipos[1] == "INSERT" and tipos.count("INSERT") == 1
+
+
+def test_hachura_solida_atras_das_listras():
+    """09/12/2026 (viga protendida, D-1337): o fundo sólido amarelo fica atrás das listras laranja, qualquer que seja a
+    ordem em que a cena entrega as duas hachuras."""
+    q = ((0.0, 0.0), (2.0, 0.0), (2.0, 0.3), (0.0, 0.3))
+    tracos = [pd.Traco("Viga", "protendida_listras", "hachura", (q,), padrao="ANSI31"),
+              pd.Traco("Viga", "protendida", "hachura", (q,), padrao="SOLID")]
+    dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
+    assert [e.dxf.layer for e in dxf.modelspace() if e.dxftype() == "HATCH"] == \
+        ["VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"]

@@ -166,9 +166,10 @@ def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, i
         objetos.append(ld._texto(N_TIPO_VIGOTA, tipo.nome, (x, u), TIPO_VIGOTA_MM, math.pi / 2))
 
 
-def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys: list) -> None:
+def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys: list) -> list:
     """As vigotas, os tipos e as letras dos blocos da planta positiva do TQS (`tqs.vigotas_tqs`, cm da planta → m), e
-    o nome e a espessura das lajes que o Estructo não processou (o TQS detalhou; L108 e L113 da OBRA-3 R02)."""
+    o nome e a espessura de toda laje que o TQS detalhou, na posição e no ângulo da planta dele (entrega 017: L101 e L103
+    na horizontal; L108 e L113 da OBRA-3 R02 o Estructo nem processa)."""
     from estructo.tqs import vigotas_tqs as vt
 
     def m(p):
@@ -181,19 +182,64 @@ def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys
         for a, b in vt.linhas_do_apoio(v, LINHAS_APOIO):
             objetos.append(_linha(N_VIGOTA, m(a), m(b)))
         objetos.append(ld._texto(N_TIPO_VIGOTA, v["nome"], m((v["x"], v["y"])), TIPO_VIGOTA_MM, v["angulo"]))
+    # letras e círculos no nível dos blocos (cinza na entrega 027, e o tipo da vigota que se afasta não as leva)
     for le in dados.get("letras", ()):
         c = m((le["x"], le["y"]))
-        objetos.append(ld._texto(N_TIPO_VIGOTA, le["letra"], c, TIPO_VIGOTA_MM))
+        if le.get("circulo"):                 # a letra no meio do círculo, como na planta do TQS (entrega 017/027)
+            cx, cy, r = le["circulo"]
+            w = largura_do_texto(le["letra"], TIPO_VIGOTA_MM) * mm
+            c = (cx / 100.0 - w / 2, cy / 100.0 - TIPO_VIGOTA_MM * mm / 2)
+        objetos.append(ld._texto(N_ENCHIMENTO, le["letra"], c, TIPO_VIGOTA_MM))
+        if le.get("circulo"):
+            objetos.append(_poli(N_ENCHIMENTO, [m((cx + r * math.cos(2 * math.pi * i / 48),
+                                                    cy + r * math.sin(2 * math.pi * i / 48))) for i in range(48)],
+                                 True))
     nomes = dados.get("nomes", ())
     do_tqs = {t["laje"] for t in dados.get("tipos", ())}
+    grupos = []
     for i, n in enumerate(nomes):
         laje = n["texto"] if n["texto"].startswith("L") else None
-        if laje is None or laje in com_nome or laje not in do_tqs:
+        if laje is None or laje not in do_tqs:
             continue
-        objetos.append(ld._texto(ld.N_NOME, laje, m((n["x"], n["y"])), NOME_LAJE_MM, n["angulo"]))
+        grupo = [ld._texto(ld.N_NOME, laje, m((n["x"], n["y"])), NOME_LAJE_MM, n["angulo"])]
         prox = nomes[i + 1] if i + 1 < len(nomes) else None
         if prox is not None and prox["texto"].startswith("h="):
-            objetos.append(ld._texto(ld.N_NOME, prox["texto"], m((prox["x"], prox["y"])), H_LAJE_MM, prox["angulo"]))
+            grupo.append(ld._texto(ld.N_NOME, prox["texto"], m((prox["x"], prox["y"])), H_LAJE_MM, prox["angulo"]))
+        objetos += grupo
+        grupos.append(grupo)
+    return grupos
+
+
+def _afastar_nomes_dos_ferros(objetos, grupos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0) -> None:
+    """O nome e o h= de uma laje (posição da planta do TQS) que caem sobre o texto de um ferro descem ou sobem juntos,
+    de 1 em 1 mm, até ficarem livres (OBRA-3 R02 019: «L103» sobre «C=850» da N1, que o Estructo escreve do outro lado
+    da barra)."""
+    from estructo.desenho import ferro_desenho as fd
+    rot = []
+    for o in objetos:
+        if o.ferro is not None:
+            for t in fd.representacao(o.ferro, mm * 1000.0, formato=fd.FORMATO_LAJE).textos:
+                pts = ld._caixa_texto(t, mm, True)
+                rot.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
+                            max(q[1] for q in pts)))
+    f = folga_mm * mm
+
+    def cruza(grupo):
+        return any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3]
+                   for c in (_caixa(o.anotacao, mm) for o in grupo) for r in rot)
+    for grupo in grupos:
+        if not cruza(grupo):
+            continue
+        orig = [o.anotacao.pontos[0] for o in grupo]
+        for k in range(1, 61):
+            d = (k + 1) // 2 * passo_mm * mm * (-1 if k % 2 else 1)
+            for o, (x, y) in zip(grupo, orig):
+                o.anotacao.pontos = [(x, y + d)]
+            if not cruza(grupo):
+                break
+        else:
+            for o, p in zip(grupo, orig):
+                o.anotacao.pontos = [p]
 
 
 def _caixa(a, mm):
@@ -292,8 +338,10 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
     from estructo.tqs.vigotas_tqs import CHAVE as VIGOTAS_TQS
     tqs = ((getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(ld.dm.INFERIOR) or {}).get(VIGOTAS_TQS) or {}
     vig_tqs = tqs.get("vigotas") or []
+    do_tqs = {t["laje"] for t in tqs.get("tipos", ())}
+    nomes_tqs = []
     if vig_tqs:
-        _vigotas_do_tqs(objetos, tqs, {lp.nome for lp in processadas}, mm, xs, ys)
+        nomes_tqs = _vigotas_do_tqs(objetos, tqs, {lp.nome for lp in processadas}, mm, xs, ys)
     for lp in processadas:
         tr, p = lp.trelicada, lp.painel
         xs += [p.x0, p.x1]
@@ -307,6 +355,8 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             inicios = tipo.inicios or [None] * len(tipo.coords)
             for coord, inicio in zip(tipo.coords, inicios):
                 _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio)
+        if vig_tqs and lp.nome in do_tqs:   # o nome e o h= vêm da planta do TQS (`_vigotas_do_tqs`)
+            continue
         # nome e espessura dentro do bloco do meio, entre as duas vigotas do meio
         cs = sorted({v.coord for v in tr.vigotas})
         k = max(len(cs) // 2, 1)
@@ -353,6 +403,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         for lp in processadas:
             novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
             objetos += novos
+    _afastar_nomes_dos_ferros(objetos, nomes_tqs, mm)
     _afastar_tipos_dos_rotulos(objetos, mm, base=_base_vigota(pavimento, processadas[0]) if processadas else 0.09)
     ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala,
                                    mm, (N_TIPO_VIGOTA,))

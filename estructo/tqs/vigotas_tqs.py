@@ -15,6 +15,7 @@ importada dos ARP).
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -257,6 +258,17 @@ def linhas_do_apoio(vigota: dict, n: int = 4) -> list[tuple[tuple, tuple]]:
 
 
 def letras_dos_blocos(desenho) -> list[dict]:
-    """As letras dos blocos de enchimento na planta do TQS (ARP): {letra, x, y} em cm da planta."""
-    return [{"letra": texto(t.texto).strip(), "x": t.x, "y": t.y} for t in desenho.textos
-            if re.fullmatch(r"[A-Z]{1,2}", texto(t.texto).strip())]
+    """As letras dos blocos de enchimento na planta do TQS (ARP): {letra, x, y} em cm da planta, com o círculo em volta
+    (`circulo`: x, y, raio; OBRA-3 R02 ARP0004: raio 12,5 cm na letra simples e 32,5 cm nos blocos cortados, «BK»)."""
+    letras = []
+    for t in desenho.textos:
+        s = texto(t.texto).strip()
+        if not re.fullmatch(r"[A-Z]{1,2}", s):
+            continue
+        le = {"letra": s, "x": t.x, "y": t.y}
+        perto = [c for c in getattr(desenho, "circulos", ()) if math.dist((c[0], c[1]), (t.x, t.y)) < 1.5 * c[2]]
+        if perto:
+            c = min(perto, key=lambda c: math.dist((c[0], c[1]), (t.x, t.y)))
+            le["circulo"] = [c[0], c[1], c[2]]
+        letras.append(le)
+    return letras

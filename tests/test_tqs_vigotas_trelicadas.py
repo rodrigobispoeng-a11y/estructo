@@ -101,3 +101,26 @@ def test_vigota_na_planta_do_tqs():
     assert (v["lap_e"], v["lap_d"]) == (10.0, 10.0)
     assert len(vt.linhas_do_apoio(v)) == 8
     assert vt.letras_dos_blocos(des) == [{"letra": "BK", "x": -100.0, "y": 500.0}]
+
+
+def test_letras_dos_blocos_com_circulo():
+    # ARP0004 da OBRA-3 R02 (entrega 017): «P» em (4,90; 873,05) com o círculo de raio 12,5 centrado 5 cm à direita e
+    # acima; «BK» em (−100; 500) com o de 32,5 cm a 15 cm; a letra sem círculo por perto fica sem
+    from estructo.tqs.dwg_ferros import DesenhoTQS
+    des = DesenhoTQS(textos=[TextoDWG(4.898, 873.054, 10.0, "P"), TextoDWG(-100.0, 500.0, 10.0, "BK"),
+                             TextoDWG(300.0, 300.0, 10.0, "A")],
+                     circulos=[(9.898, 878.054, 12.5), (-85.0, 515.0, 32.5), (400.0, 400.0, 12.5)])
+    le = {x["letra"]: x for x in vt.letras_dos_blocos(des)}
+    assert le["P"]["circulo"] == [9.898, 878.054, 12.5]
+    assert le["BK"]["circulo"] == [-85.0, 515.0, 32.5]
+    assert "circulo" not in le["A"]
+
+
+def test_circulo_no_dwg_r10():
+    # entidade CIRCLE do R10: tipo 3, cabeçalho de 8 bytes e x, y, raio em double
+    import struct
+    from estructo.tqs import dwg_ferros as df
+    ent = bytes([3, 0]) + struct.pack("<H", 32) + bytes(4) + struct.pack("<3d", 1.0, 2.0, 12.5)
+    cab = bytearray(df.ASSINATURA_R10 + bytes(0x20 - len(df.ASSINATURA_R10)))
+    struct.pack_into("<ii", cab, 0x14, len(cab), len(cab) + len(ent))
+    assert df.ler_dwg_tqs(bytes(cab) + ent).circulos == [(1.0, 2.0, 12.5)]

@@ -324,16 +324,16 @@ def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
 
 
 def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None,
-             volta: dict | None = None, semente_ids: str | None = None, fck_vigas_por_planta: bool = False):
+             volta: dict | None = None, semente_ids: str | None = None, fck_vigas_por_planta: bool = True):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
     de avisos (os da pasta e os da montagem pelo LDF). PB.3: os critérios lidos pela API do TQS (`volta`, ou o
     `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz.
     `semente_ids` (VI.10b5, achado C9): os ids dos objetos saem da sequência reproduzível dessa semente
     (`modelo.ids.ids_reproduziveis`), e a mesma pasta importada de novo dá o mesmo edifício, id por id; sem ela, ids
     aleatórios, como na importação pela tela.
-    `fck_vigas_por_planta` (T.10o2, para a comparação com o TQS): cada planta fica com o fck com que o TQS dimensionou
-    as vigas dela (ESTRIB/RELGER), quando difere do edifício; sem ele (importação pela tela), o fck do edifício vale em
-    todas e as plantas com listagem de outro fck só avisam (D-1215)."""
+    `fck_vigas_por_planta` (T.10o2, D-1215 DECIDIDA pelo Eng. Rodrigo em 09/12/2026, «fck da listagem de cada planta»,
+    também na importação pela tela): cada planta fica com o fck com que o TQS dimensionou as vigas dela (ESTRIB/RELGER),
+    quando difere do edifício; com False, o fck do edifício vale em todas e essas plantas só avisam."""
     if semente_ids is not None:
         from estructo.modelo.ids import ids_reproduziveis
         with ids_reproduziveis(semente_ids):

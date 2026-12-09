@@ -403,20 +403,20 @@ def test_t10o_fck_da_raiz_do_tqs_na_importacao(pasta):
 def test_t10o2_fck_das_vigas_por_planta(pasta):
     """T.10o2 (10ª rodada VI.10, OBRA-3): edifício em C40 (CRITESC) e a Fundacao com as vigas dimensionadas em C30
     pelo TQS (ESTRIB.LST «FCK = 300 KGF/CM2», de antes da mudança); a Cobertura em C40 pelo RELGER («fck = 400»).
-    Comparação (`fck_vigas_por_planta`): Fundacao C30 = 300/10, Cobertura sem fck próprio (= edifício C40).
-    Importação pela tela: todas em C40, aviso na Fundacao."""
+    Padrão (D-1215 decidida: comparação e tela): Fundacao C30 = 300/10, Cobertura sem fck próprio (= edifício C40).
+    Com `fck_vigas_por_planta=False`: todas em C40, aviso na Fundacao."""
     (pasta / "CRITESC.DAT").write_bytes(b"        400.000 Resist concr \xe0 compressao kgf/cm2\r\n")
     (pasta / "Fundacao" / "VIGAS").mkdir()
     (pasta / "Fundacao" / "VIGAS" / "ESTRIB.LST").write_bytes(b"  FCK = 300 KGF/CM2   FYK = 5000 KGF/CM2\r\n")
     (pasta / "Cobertura" / "VIGAS").mkdir()
     (pasta / "Cobertura" / "VIGAS" / "RELGER.LST").write_bytes(b"  fck = 400 kgf/cm2\r\n")
-    e, avisos = importar(ler_pasta(pasta), 40.0, fck_vigas_por_planta=True)
+    e, avisos = importar(ler_pasta(pasta), 40.0)
     fund = next(p for p in e.pavimentos if p.nome == "Fundacao")
     cob = next(p for p in e.pavimentos if p.nome == "Cobertura")
     assert (fund.fck, cob.fck) == (pytest.approx(30.0), None)
     assert e.fck_do_pavimento(fund) == pytest.approx(30.0) and e.fck_do_pavimento(cob) == pytest.approx(40.0)
     assert any(a.startswith("Fundacao: vigas e lajes em C30") and "ESTRIB.LST" in a for a in avisos)
-    e2, avisos2 = importar(ler_pasta(pasta), 40.0)
+    e2, avisos2 = importar(ler_pasta(pasta), 40.0, fck_vigas_por_planta=False)
     assert all(p.fck is None for p in e2.pavimentos)
     assert any(a.startswith("Fundacao: o TQS dimensionou as vigas em C30") for a in avisos2)
 

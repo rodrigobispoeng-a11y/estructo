@@ -76,7 +76,7 @@ def _tem_aco(doc) -> bool:
     return bool(rf._ferros(doc)) or bool(rd.posicoes_declaradas(doc))
 
 
-def _tentar(edificio, folha, doc, c):
+def _tentar(edificio, folha, doc, c, voltar_ao_topo=True):
     """(diferença, escala) da vista do documento na folha, ou None se não cabe em nenhuma escala permitida.
 
     A relação do aço da folha cresce para baixo com cada documento com ferro (P.7d): o documento com ferro fica fora
@@ -87,7 +87,7 @@ def _tentar(edificio, folha, doc, c):
     evitar = [rp.coluna(folha, c)] if com_ferro else []
     for escala in _escalas(doc, c):
         largura, altura = _tamanho(doc, escala)
-        pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar)
+        pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar, voltar_ao_topo)
         if pos is None:
             continue
         try:
@@ -128,7 +128,7 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
         docs.sort(key=lambda d: (posicao.get(d.id, len(posicao)), chave_natural(d.nome)))
     else:
         docs.sort(key=lambda d: chave_natural(d.nome))
-    feitas, resultado, atual = [], ResultadoMontagem(None), 0
+    feitas, resultado, atual, montadas = [], ResultadoMontagem(None), 0, set()
     try:
         for doc in docs:
             if not otimizar and resultado.nao_couberam:
@@ -139,7 +139,10 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
                 continue
             inicio = 0 if otimizar else atual
             for k in range(inicio, len(folhas)):
-                tentativa = _tentar(edificio, folhas[k], doc, c)
+                # OBRA-3 R02, folha 011: depois do primeiro detalhe que a montagem pôs na folha, o seguinte não volta
+                # ao alto dela preencher um vão (a V28 entrava depois da V16); antes dele, uma vista posta à mão no pé
+                # da folha não impede começar do alto
+                tentativa = _tentar(edificio, folhas[k], doc, c, otimizar or k not in montadas)
                 if tentativa is not None:
                     dif, escala = tentativa
                     cm.aplicar(edificio, dif)                  # a próxima vista vê esta
@@ -147,6 +150,7 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
                     if escala != doc.escala:
                         resultado.reduzidos[doc.id] = (doc.escala, escala)
                     atual = k
+                    montadas.add(k)
                     break
             else:
                 resultado.nao_couberam.append(doc.id)

@@ -314,11 +314,13 @@ def vistas_da_folha(edificio, folha_id: str) -> list[VistaFolha]:
 
 
 def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
-                evitar=()) -> tuple[float, float] | None:
+                evitar=(), voltar_ao_topo: bool = True) -> tuple[float, float] | None:
     """Canto inferior esquerdo (mm) do primeiro lugar livre para um retângulo de largura × altura, varrendo a área
     útil de cima para baixo e da esquerda para a direita, com o espaçamento dos critérios entre as vistas (a
     montagem automática pelos critérios é a P.7e). `evitar`: retângulos a mais tratados como ocupados (a P.7e passa
-    a relação do aço já crescida com a vista nova). None se não couber."""
+    a relação do aço já crescida com a vista nova). `voltar_ao_topo` (só nas linhas): sem lugar depois do último
+    detalhe, procura do alto da folha; a montagem passa False (ordem estrita, nada volta a preencher um vão de
+    cima). None se não couber."""
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
@@ -344,7 +346,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
         caixas = [caixa_no_papel(v, docs[v.documento_id]) for v in vistas_da_folha(edificio, folha.id)
                   if v.documento_id in docs]
         return _em_linhas([r for r in caixas if r is not None], largura, altura, p, ocupados,
-                          (x0, y0, x1, y1), c.espacamento_vertical, passo)
+                          (x0, y0, x1, y1), c.espacamento_vertical, passo, voltar_ao_topo)
     y = y1 - altura
     while y >= y0 - 1e-9:
         x = x0
@@ -357,7 +359,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     return None
 
 
-def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo):
+def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo, voltar_ao_topo=True):
     """Pedido de 15/11/2026 01h34 Cuiabá: os detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda
     para a direita e de cima para baixo. A linha atual é a do último detalhe na ordem de leitura (o mesmo topo); o novo entra à
     direita dele, no primeiro lugar livre da linha. Sem lugar, abre a linha de baixo: topo = a base mais baixa da linha
@@ -387,7 +389,11 @@ def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo):
         return descendo(y1, x0)
     ultima = min(caixas, key=lambda r: (round(r[3], 6), -r[2]))   # o último na ordem de leitura
     # depois do último não coube (por exemplo, uma vista posta à mão no pé da folha): procura do alto da folha
-    return descendo(ultima[3], ultima[2]) or descendo(y1, x0)
+    # OBRA-3 R02, folha 011 (Eng. Rodrigo, 08/12/2026: ordem crescente, da esquerda para a direita e de cima para
+    # baixo): na montagem o detalhe que vem depois não volta ao alto da folha preencher o vão (V28 entrava depois da
+    # V16); sem lugar depois do último, vai para a folha de continuação
+    pos = descendo(ultima[3], ultima[2])
+    return pos if pos is not None or not voltar_ao_topo else descendo(y1, x0)
 
 
 # --- comandos (diferença e desfazer) ---------------------------------------------------------------------------------

@@ -51,3 +51,30 @@ def test_viga_protendida_em_folha_propria():
     comum = NS(aplicacao={})
     assert conteudo_do_documento(protendida, "vigas") == "Armação de vigas protendidas"
     assert conteudo_do_documento(comum, "vigas") == "Armação de vigas"
+
+
+def test_pe_da_folha_das_protendidas_com_os_tipicos_da_biblioteca(monkeypatch):
+    """Entrega 016: o pé da folha das vigas protendidas (notas de protensão, DET.01/DET.02, ancoragens) vem do detalhe
+    típico nomeado nos critérios; folha que já tem típico fica como está."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import folha as fl
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import emissao as em
+    from estructo.modelo import Edificio
+    from estructo.modelo.pranchas import CriteriosPranchas
+    det = dt.DetalheTipico("VIG-PROT-PE-DA-FOLHA", "Protensão", 50,
+                           primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (10.0, 2.0)])])
+    outro = dt.DetalheTipico("OUTRO", "Protensão", 50, primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (1.0, 1.0)])])
+    monkeypatch.setattr(gf, "biblioteca_de_tipicos", lambda: dt.BibliotecaDetalhes(detalhes=[outro, det]))
+    e = Edificio("Ed")
+    f = em.Folha("Det. armadura das vigas protendidas", em.CONTEUDO_VIGAS_PROTENDIDAS, "A1", "")
+    e.folhas.append(f)
+    criados, r = [], NS(resumo=[])
+    c = CriteriosPranchas()
+    assert c.tipicos_vigas_protendidas == ["VIG-PROT-PE-DA-FOLHA"]
+    gf._tipicos_das_protendidas(e, f, c, criados, r)
+    docs = {d.id: d for d in e.documentos}
+    nomes = [docs[v.documento_id].nome for v in fl.vistas_da_folha(e, f.id)]
+    assert nomes == ["VIG-PROT-PE-DA-FOLHA"] and len(criados) == 1
+    gf._tipicos_das_protendidas(e, f, c, criados, r)          # de novo: não repete
+    assert len(fl.vistas_da_folha(e, f.id)) == 1

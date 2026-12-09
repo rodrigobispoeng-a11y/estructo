@@ -394,6 +394,10 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
             objetos += novos
     _afastar_nomes_dos_ferros(objetos, nomes_tqs, mm)
+    if tqs_face and vig_tqs:
+        # OBRA-3 R02, folha 019 (09/12/2026): a chamada dos ferros do TQS que encosta em outro texto (N3 × N7 na L109,
+        # título do P15) procura outro ponto ao longo da barra, como nas plantas das maciças (L.7c6)
+        ld._resolver_choques_finais(objetos, mm)
     _afastar_tipos_dos_rotulos(objetos, mm, base=_base_vigota(pavimento, processadas[0]) if processadas else 0.09)
     ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala,
                                    mm, (N_TIPO_VIGOTA,))
@@ -1061,19 +1065,35 @@ def juntar_positivas(montagem, positiva, trelicadas: list, com_ferros: bool = Tr
     ap_m, ap_p = dict(montagem.aplicacao or {}), positiva.aplicacao or {}
     ids_trel = {str(lp.laje_id) for lp in trelicadas}
     papeis = ap_p.get("papeis") or {}
-    novos = []
+    novos, grupos, pula_h = [], [], False
     for o in positiva.objetos:
         if o.nivel in NIVEIS_FORA_DA_JUNCAO or (not com_ferros and o.ferro is not None):
             continue
         papel = papeis.get(o.id)
         if papel and str(papel[0]) in ids_trel:     # barras das nervuras das treliçadas: a montagem já as tem
             continue
-        if o.nivel == ld.N_NOME and o.anotacao is not None and o.anotacao.texto in nomes_trel:
-            continue
+        if o.nivel == ld.N_NOME and o.anotacao is not None:
+            texto = o.anotacao.texto
+            # o nome da treliçada e o h= logo depois dele (a montagem já os tem); o h= das maciças fica (OBRA-3 R02,
+            # 019: a L105 maciça perdia o «h=16» porque a treliçada também tinha 16 cm)
+            if texto.startswith("h="):
+                if pula_h:
+                    pula_h = False
+                    continue
+                if grupos and len(grupos[-1]) == 1:
+                    grupos[-1].append(o)
+            elif texto in nomes_trel:
+                pula_h = True
+                continue
+            else:
+                pula_h = False
+                grupos.append([o])
         novos.append(o)
     # por baixo do título e da escala (os dois últimos da montagem), por cima dos blocos
     corte = len(montagem.objetos) - sum(1 for o in montagem.objetos if o.nivel in (ld.N_TITULO, ld.N_ESCALA))
     montagem.objetos[corte:corte] = novos
+    # o nome e o h= das maciças que caem sobre a chamada de um ferro da montagem descem ou sobem juntos (019: L105)
+    _afastar_nomes_dos_ferros(montagem.objetos, grupos, (montagem.escala or ld.E) / 1000.0)
     niveis = {n.numero for n in montagem.niveis}
     montagem.niveis += [n for n in positiva.niveis if n.numero not in niveis
                         and n.numero not in NIVEIS_FORA_DA_JUNCAO]

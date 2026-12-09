@@ -142,6 +142,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                 if abs(a[1] - yy) <= 0.12 and min(a[0], b[0]) <= x1_ and max(a[0], b[0]) >= x0_:
                     return True
         return False
+    rot_pilares: list = []                      # caixas dos títulos de pilares já postos
     for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):
@@ -185,6 +186,22 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                     if esq:
                         x_txt = min(p[0] for p in pts) - (0.5 + larg) * mm
             if fig.titulo:
+                # OBRA-3 R02, folha 019 (P104 sobre o P2, 09/12/2026): o título que cairia sobre o de outro pilar vai
+                # para o outro canto do pilar (embaixo à esquerda, em cima à direita, em cima à esquerda)
+                larg = largura_do_texto(fig.titulo, ROTULO_MM) * mm
+                x0p, x1p = min(p[0] for p in pts), max(p[0] for p in pts)
+                y1p = max(p[1] for p in pts)
+                opcoes = [(x_txt, base), (x0p - 0.5 * mm - larg, base), (x1p + 0.5 * mm, y1p + 0.5 * mm),
+                          (x0p - 0.5 * mm - larg, y1p + 0.5 * mm)]
+
+                def _caixa_rot(q):
+                    return (q[0], q[1], q[0] + larg, q[1] + ROTULO_MM * mm)
+
+                def _livre(q):
+                    c = _caixa_rot(q)
+                    return not any(c[0] < r[2] and r[0] < c[2] and c[1] < r[3] and r[1] < c[3] for r in rot_pilares)
+                x_txt, base = next((q for q in opcoes if _livre(q)), opcoes[0])
+                rot_pilares.append(_caixa_rot((x_txt, base)))
                 objetos.append(_texto(N_ROTULO, fig.titulo, (x_txt, base), ROTULO_MM))
             if dimensao:                             # dimensão menor que o nome (22/11/2026)
                 objetos.append(_texto(N_ROTULO, dimensao, (x_txt, base - desce * mm), DIMENSAO_MM))

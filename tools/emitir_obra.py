@@ -10,6 +10,7 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
                                 [--obra obra.json] [--arquitetura planta.dxf]
+                                [--arquitetura-pav 01-TERREO=planta-terreo.dxf ...]
 Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
@@ -103,8 +104,28 @@ def ligar_arquitetura(edificio, caminho: str) -> None:
     cm.aplicar(edificio, rx.configurar_referencia(edificio, pav.desenhos[-1].id, visivel=False))
 
 
+def ligar_arquitetura_do_pavimento(edificio, nome: str, caminho: str) -> None:
+    """OBRA-3 R02, folha 010 (09/12/2026): a planta da arquitetura de cada pavimento (DXF em m, nas coordenadas do
+    modelo) como referência externa VISÍVEL dele, como o engenheiro faria no programa: a planta de fôrmas a desenha em
+    cinza ao fundo com os ambientes (D-1322), como as folhas 009, 012 e 021 da entrega. Uma vez só por arquivo."""
+    from pathlib import Path as _P
+
+    from estructo.desenho import referencia_externa as rx
+    from estructo.modelo import comandos as cm
+    pav = next((p for p in edificio.pavimentos if p.nome.strip().upper() == nome.strip().upper()), None)
+    if pav is None:
+        _log(f"arquitetura: pavimento {nome} não existe; {_P(caminho).name} não ligada")
+        return
+    alvo = str(_P(caminho).resolve())
+    if any(rx.config(d).get("arquivo") == alvo for d in rx.referencias_do_pavimento(pav)):
+        return
+    _log(f"arquitetura {_P(caminho).name} visível no pavimento {pav.nome}")
+    cm.aplicar(edificio, rx.inserir_referencia(edificio, pav.id, caminho, "m"))
+
+
 def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
-                obra: str | None = None, arquitetura: str | None = None) -> dict:
+                obra: str | None = None, arquitetura: str | None = None,
+                arquitetura_pav: dict[str, str] | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
@@ -139,6 +160,9 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     if arquitetura:
         ligar_arquitetura(edificio, arquitetura)
         resumo["arquitetura"] = str(arquitetura)
+    for nome, caminho in (arquitetura_pav or {}).items():
+        ligar_arquitetura_do_pavimento(edificio, nome, caminho)
+        resumo.setdefault("arquitetura_pav", {})[nome] = str(caminho)
 
     t = time.perf_counter()
     _log("gerar detalhamento (todas as categorias)")
@@ -201,8 +225,11 @@ def main(argv=None) -> int:
                                                  "cidade, uf, autores")
     ap.add_argument("--arquitetura", default=None, help="DXF da planta da arquitetura (em m) para o limite do terreno "
                                                         "da locação geral dos eixos")
+    ap.add_argument("--arquitetura-pav", action="append", default=[], metavar="PAVIMENTO=DXF",
+                    help="planta da arquitetura (DXF em m) de um pavimento, ao fundo da planta de fôrmas dele")
     a = ap.parse_args(argv)
-    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura)
+    arq_pav = dict(x.split("=", 1) for x in a.arquitetura_pav)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav)
     return 0
 
 

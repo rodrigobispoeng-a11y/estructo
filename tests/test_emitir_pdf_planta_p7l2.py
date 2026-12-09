@@ -60,8 +60,11 @@ def test_folha_com_a_planta_no_bloco():
     # o centro da planta (2500, 500) cm cai no centro de B (338, 372)
     assert ins.dxf.insert.x + 2500.0 * 0.2 == pytest.approx(338.0)
     assert ins.dxf.insert.y + 500.0 * 0.2 == pytest.approx(372.0)
-    # a escala no carimbo; P.7m5: no do escritório, na terceira linha do assunto
-    assert "ESCALA 1:50" in {t.dxf.text for t in dxf.modelspace().query("TEXT")}
+    # a escala no carimbo; P.7m5: no do escritório, na terceira linha do assunto. OBRA-3 R02 folha 010 (09/12/2026):
+    # na planta de fôrmas, como as da entrega, a terceira linha é «QUANTITATIVOS/DET. TÍPICO» (a escala fica no título
+    # da planta)
+    textos = {t.dxf.text for t in dxf.modelspace().query("TEXT")}
+    assert "QUANTITATIVOS/DET. TÍPICO" in textos and "ESCALA 1:50" not in textos
     assert dxf.header["$LTSCALE"] == pytest.approx(50.0)
     assert len(dxf.blocks.get(sf.BLOCO_PLANTA).query("LWPOLYLINE")) == 1
 

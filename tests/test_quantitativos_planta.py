@@ -122,3 +122,20 @@ def test_sapata_forma_so_no_rodape_como_o_tqs_e_tabela_da_locacao():
     textos = [t.texto for t in qp.tracos_da_tabela(q, (0.0, 0.0), 50) if t.tipo == "texto"]
     assert "FUNDAÇÃO" in textos and "SAPATAS" in textos and "FUNDAÇÕES" not in textos
     assert "0,96" in textos
+
+
+def test_pilar_conta_so_o_pe_direito_como_o_tqs():
+    """OBRA-3 R02 (09/12/2026, folha 010): no 01-TERREO.LST do TQS o P1 19/30 tem 0,98 m² de fôrma e 0,06 m³ (pé-direito
+    de 1,00 m, da Fundação a +9,50 ao Térreo a +10,50), embora o pilar nasça 0,40 m abaixo, no topo da sapata; o total
+    dos pilares do Térreo é 30,96 m² e 1,76 m³ (D-1334). Oráculo à mão: pilar 30 × 30 de −0,40 a 3,00 na planta da
+    cota 3,00, com a de baixo na cota 0: concreto 0,30·0,30·3,00 = 0,270 m³ e fôrma 4·0,30·3,00 = 3,600 m² (o trecho
+    de −0,40 a 0 fica fora); na planta mais baixa, nada muda."""
+    from estructo.geometria.solidos import Prisma
+    e, tipo = _edificio()
+    terreo = e.pavimentos[0]
+    quad = ((-0.15, -0.15), (0.15, -0.15), (0.15, 0.15), (-0.15, 0.15))
+    pilar = Prisma("P1:t:1", "P1", "Pilar", tipo.id, 1, quad, z0=-0.40, z1=3.0)
+    (p,) = qp._no_pe_direito(e, tipo, [pilar])
+    assert p.volume == pytest.approx(0.270, abs=1e-9)
+    assert qp._forma_da_peca(e, p, [], {}) == pytest.approx(3.600, abs=1e-9)
+    assert qp._no_pe_direito(e, terreo, [pilar]) == [pilar]

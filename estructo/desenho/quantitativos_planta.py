@@ -8,7 +8,10 @@ uma vez só, no elemento de maior prioridade. Uma ocorrência do pavimento (a pl
 total das repetições vai na última linha.
 
 Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747, conservadoras onde há dúvida):
-- pilar: perímetro × altura do lance (sem descontar as faces encostadas nas vigas, a favor da segurança da compra);
+- pilar: perímetro × altura do lance (sem descontar as faces encostadas nas vigas, a favor da segurança da compra),
+  contado só do nível do pavimento de baixo até o do pavimento, como o TQS (01-TERREO.LST da OBRA-3 R02, 09/12/2026:
+  P1 19/30 com 0,98 m² e 0,06 m³ no Térreo, pé-direito de 1,00 m; os pilares nascem 0,40 m abaixo, no topo das
+  sapatas, e esse trecho não entra na tabela do pavimento; hipótese D-1334);
 - viga: fundo (área em planta, já sem os pilares) + duas laterais de comprimento L = área/b (entre as faces dos
   apoios); cada face desconta a espessura da laje que encosta nela, e a face externa da viga de borda fica com a
   altura cheia (como o TQS, conferido no EST-TESTE-VALIDACAO em 29/11/2026);
@@ -199,6 +202,24 @@ class QuantElemento:
     concreto: float = 0.0      # m³
 
 
+def _no_pe_direito(edificio, pavimento, pecas) -> list:
+    """Os pilares da planta cortados embaixo no nível do pavimento de baixo (o pé-direito, como o TQS: cabeçalho do
+    módulo, D-1334); as outras peças passam iguais. O pavimento mais baixo fica como está."""
+    from dataclasses import replace
+
+    from estructo.geometria.solidos import SolidoMalha
+    abaixo = [float(q.cota) for q in edificio.pavimentos if float(q.cota) < float(pavimento.cota) - 1e-6]
+    if not abaixo:
+        return list(pecas)
+    piso = max(abaixo)
+    saida = []
+    for p in pecas:
+        if p.tipo == "Pilar" and p.z0 < piso - 1e-6 < p.z1 and not isinstance(p, SolidoMalha):
+            p = replace(p, z0=piso)
+        saida.append(p)
+    return saida
+
+
 def quantitativos_por_elemento(edificio, recortados=None) -> list[QuantElemento]:
     """Os mesmos números da planta de fôrmas, separados por elemento (pedido do Eng. Rodrigo, 29/11/2026: «e quanto
     ao resumo de materiais por elemento?»). A soma por grupo é a de `quantitativos_do_pavimento`."""
@@ -206,7 +227,8 @@ def quantitativos_por_elemento(edificio, recortados=None) -> list[QuantElemento]
         recortados = _recortados(edificio)
     saida: dict = {}
     for pav in edificio.pavimentos:
-        pecas = [p for p in recortados if p.pavimento_id == pav.id and p.ocorrencia == 1]
+        pecas = _no_pe_direito(edificio, pav, [p for p in recortados if p.pavimento_id == pav.id
+                                               and p.ocorrencia == 1])
         lajes = [p for p in pecas if p.tipo == "Laje"]
         lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
         for p in pecas:
@@ -221,7 +243,8 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> 
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     if recortados is None:
         recortados = _recortados(edificio)
-    pecas = [p for p in recortados if p.pavimento_id == pavimento_id and p.ocorrencia == 1]
+    pecas = _no_pe_direito(edificio, pav, [p for p in recortados if p.pavimento_id == pavimento_id
+                                           and p.ocorrencia == 1])
     lajes = [p for p in pecas if p.tipo == "Laje"]
     lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
     forma = dict.fromkeys(GRUPOS, 0.0)

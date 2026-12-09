@@ -51,6 +51,22 @@ AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
 ESPACO_TITULO_MM = 6.0           # livre entre o topo do desenho e a base da escala do título (22/11/2026)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
+
+
+def titulo_da_planta(pavimento, nome: str) -> str:
+    """O título escrito na planta de lajes: «PAV. SUPERIOR - Armadura Positiva» para o documento «02-SUPERIOR -
+    Armadura positiva» (pedido do Rodrigo, 09/12/2026, folha 019 da OBRA-3 R02: o «02-» é só a ordem das pastas no
+    TQS). Cobertura e ático sem o «PAV.», como no assunto das fôrmas (`formas_entrega.nome_do_encarte`). O nome do
+    documento não muda (as folhas e a lista o usam)."""
+    from estructo.desenho.formas_entrega import nome_curto
+    if getattr(pavimento, "titulo_planta_livre", False):       # a calculadora de lajes: «L1 - Armadura positiva»
+        return nome
+    curto = nome_curto(pavimento)
+    pav = curto if curto.startswith(("COB", "ÁTICO", "ATICO")) else f"PAV. {curto}"
+    resto = nome[len(pavimento.nome):] if nome.startswith(pavimento.nome) else f" - {nome}"
+    for r in ROTULOS.values():
+        resto = resto.replace(r, r.title())
+    return f"{pav}{resto}"
 TIPO = "laje"
 BITOLA_COM_ARCO = 12.5           # mm: abaixo dela os cantos das dobras ficam vivos na planta (Eng. Rodrigo, 21/11/2026)
 
@@ -137,9 +153,12 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                     "Polilinha", [tuple(p) for p in c], fechada=True))))
         else:
             continue
-        rotulo = fig.rotulo
+        rotulo = fig.titulo
         if not titulos or not rotulo:
             continue
+        # só o título de vigas e pilares nas plantas de lajes, sem a dimensão (pedido do Rodrigo, 09/12/2026, folha 019
+        # da OBRA-3 R02; antes «V1 20/60» e «P1» com «20/20» abaixo, de 22/11/2026)
+        dimensao = None
         if fig.tipo == "Pilar" and fig.contornos:
             # pilar: o nome e, em linha própria logo abaixo, a dimensão (22/11/2026), a partir do vértice inferior
             # direito do contorno, para fora do pilar (texto começando à direita do vértice, descendo)
@@ -152,7 +171,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
             # fora da laje, onde não há ferro (o título caía sobre as chamadas dos negativos da faixa maciça)
             desce = 0.6 * ROTULO_MM + DIMENSAO_MM
             if livres and not na_borda_livre(pts, "base"):
-                larg = max(largura_do_texto(fig.titulo or "", ROTULO_MM), largura_do_texto(fig.dimensao or "", DIMENSAO_MM))
+                larg = max(largura_do_texto(fig.titulo or "", ROTULO_MM), largura_do_texto(dimensao or "", DIMENSAO_MM))
                 esq, dir_ = na_borda_livre(pts, "esq"), na_borda_livre(pts, "dir")
                 if na_borda_livre(pts, "topo") and not dir_:
                     base = max(p[1] for p in pts) + (0.5 + desce) * mm
@@ -167,8 +186,8 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                         x_txt = min(p[0] for p in pts) - (0.5 + larg) * mm
             if fig.titulo:
                 objetos.append(_texto(N_ROTULO, fig.titulo, (x_txt, base), ROTULO_MM))
-            if fig.dimensao:                         # dimensão menor que o nome (22/11/2026)
-                objetos.append(_texto(N_ROTULO, fig.dimensao, (x_txt, base - desce * mm), DIMENSAO_MM))
+            if dimensao:                             # dimensão menor que o nome (22/11/2026)
+                objetos.append(_texto(N_ROTULO, dimensao, (x_txt, base - desce * mm), DIMENSAO_MM))
             continue
         ang = math.radians(fig.angulo_rotulo)
         x, y = fig.posicao_rotulo
@@ -179,7 +198,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
         x, y = x + lado * nrm[0] * AFASTA_TITULO_VIGA_MM * mm, y + lado * nrm[1] * AFASTA_TITULO_VIGA_MM * mm
         # a anotação «Texto» guarda a inserção à esquerda: centro e fim recuam a largura real da Romans
         # o nome com ROTULO_MM e a dimensão menor (DIMENSAO_MM) na mesma linha, depois de um espaço (22/11/2026)
-        partes = [(fig.titulo or rotulo, ROTULO_MM)] + ([(fig.dimensao, DIMENSAO_MM)] if fig.titulo and fig.dimensao
+        partes = [(fig.titulo or rotulo, ROTULO_MM)] + ([(dimensao, DIMENSAO_MM)] if fig.titulo and dimensao
                                                          else [])
         esp = largura_do_texto(" ", ROTULO_MM)
         total = sum(largura_do_texto(t, h) for t, h in partes) + esp * (len(partes) - 1)
@@ -3260,11 +3279,14 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             elif o.ferro is not None:
                 from estructo.desenho import ferro_desenho as fd
                 r = fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE)
+                # a caixa inteira do texto (girado ou com descendente), não só a linha de base + altura: sem os
+                # títulos «20/20» dos pilares (09/12/2026) a chamada do ferro chega a ser o mais alto da planta
                 y1 = max([y1] + [p[1] for pr in list(r.eixo) + list(r.faixa) for p in pr.pontos]
-                         + [t.pontos[0][1] + t.altura_texto * mm for t in r.textos])
+                         + [max(q[1] for q in _caixa_texto(t, mm, True)) for t in r.textos])
         base_escala = y1 + ESPACO_TITULO_MM * mm
         objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, base_escala), ESCALA_MM))
-        objetos.append(_texto(N_TITULO, nome, (x0, base_escala + 2.2 * ESCALA_MM * mm), TITULO_MM))
+        objetos.append(_texto(N_TITULO, titulo_da_planta(pavimento, nome), (x0, base_escala + 2.2 * ESCALA_MM * mm),
+                              TITULO_MM))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS] +
                               ([dd.NivelDesenho(N_ENCHIMENTO, "Enchimentos")]

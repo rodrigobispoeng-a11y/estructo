@@ -167,7 +167,7 @@ def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, i
 
 
 def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys: list) -> list:
-    """As vigotas, os tipos e as letras dos blocos da planta positiva do TQS (`tqs.vigotas_tqs`, cm da planta → m), e
+    """As vigotas e os tipos da planta positiva do TQS (`tqs.vigotas_tqs`, cm da planta → m), e
     o nome e a espessura de toda laje que o TQS detalhou, na posição e no ângulo da planta dele (entrega 017: L101 e L103
     na horizontal; L108 e L113 da OBRA-3 R02 o Estructo nem processa)."""
     from estructo.tqs import vigotas_tqs as vt
@@ -182,18 +182,8 @@ def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys
         for a, b in vt.linhas_do_apoio(v, LINHAS_APOIO):
             objetos.append(_linha(N_VIGOTA, m(a), m(b)))
         objetos.append(ld._texto(N_TIPO_VIGOTA, v["nome"], m((v["x"], v["y"])), TIPO_VIGOTA_MM, v["angulo"]))
-    # letras e círculos no nível dos blocos (cinza na entrega 027, e o tipo da vigota que se afasta não as leva)
-    for le in dados.get("letras", ()):
-        c = m((le["x"], le["y"]))
-        if le.get("circulo"):                 # a letra no meio do círculo, como na planta do TQS (entrega 017/027)
-            cx, cy, r = le["circulo"]
-            w = largura_do_texto(le["letra"], TIPO_VIGOTA_MM) * mm
-            c = (cx / 100.0 - w / 2, cy / 100.0 - TIPO_VIGOTA_MM * mm / 2)
-        objetos.append(ld._texto(N_ENCHIMENTO, le["letra"], c, TIPO_VIGOTA_MM))
-        if le.get("circulo"):
-            objetos.append(_poli(N_ENCHIMENTO, [m((cx + r * math.cos(2 * math.pi * i / 48),
-                                                    cy + r * math.sin(2 * math.pi * i / 48))) for i in range(48)],
-                                 True))
+    # sem as letras e os círculos dos blocos de EPS na planta (pedido do Rodrigo, 09/12/2026): a letra fica só na
+    # relação de blocos
     nomes = dados.get("nomes", ())
     do_tqs = {t["laje"] for t in dados.get("tipos", ())}
     grupos = []
@@ -418,7 +408,8 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
                 y1 = max(y1, o.anotacao.pontos[0][1] + o.anotacao.altura_texto * mm)
         base_escala = y1 + ld.ESPACO_TITULO_MM * mm
         objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (min(xs), base_escala), ld.ESCALA_MM))
-        objetos.append(ld._texto(ld.N_TITULO, nome, (min(xs), base_escala + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
+        objetos.append(ld._texto(ld.N_TITULO, ld.titulo_da_planta(pavimento, nome),
+                                 (min(xs), base_escala + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
     doc = dd.DocumentoDesenho(tipo=TIPO_MONTAGEM, nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS_MONTAGEM], objetos=objetos)
     doc.aplicacao = {"tipo": ld.TIPO, "formato": "montagem", "formato_ferros": ld.FORMATO_LAJE, "escala": escala,

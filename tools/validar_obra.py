@@ -58,8 +58,10 @@ def _fck_adotado(lido, fck_v, edificio) -> str:
                 "RELGER da 1ª planta" if fck_v else "padrão do Estructo, TQS sem fck em texto")
     origem_p = f.origem_pilares if f and f.pilares is not None else "igual ao de vigas e lajes"
     origem_f = f.origem_fundacoes if f and f.fundacoes is not None else "igual ao de vigas e lajes"
-    return (f"vigas/lajes C{edificio.fck:g} ({origem_v}), pilares C{edificio.fck_pilares:g} ({origem_p}), "
-            f"fundações C{edificio.fck_fundacoes:g} ({origem_f})")
+    plantas = [f"{p.nome} C{p.fck:g}" for p in edificio.pavimentos if p.fck is not None]
+    return (f"vigas/lajes C{edificio.fck:g} ({origem_v}"
+            + (f"; plantas pela listagem de vigas do TQS: {', '.join(plantas)}" if plantas else "")
+            + f"), pilares C{edificio.fck_pilares:g} ({origem_p}), fundações C{edificio.fck_fundacoes:g} ({origem_f})")
 
 
 def _pavimento(edificio, planta: str):
@@ -147,7 +149,8 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     fck_v, fck_p = _fck_do_tqs(pasta_tqs)
     lido = ep.ler_pasta(pasta_tqs)
     # VI.10b5 (C9): ids reproduzíveis, para a mesma obra dar o mesmo edifício em todas as rodadas
-    edificio, avisos_imp = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}")
+    edificio, avisos_imp = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}",
+                                       fck_vigas_por_planta=True)   # T.10o2: igual com igual, planta a planta
     if fck_p:
         edificio.fck_pilares = fck_p
     tempos["importar"] = time.perf_counter() - t
@@ -177,9 +180,6 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
                "fck adotado": _fck_adotado(lido, fck_v, edificio),
                "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}
-    if fck_v:
-        from estructo.tqs.criterios_pasta import listagens_desatualizadas
-        avisos += [f"Listagem do TQS desatualizada: {a}" for a in listagens_desatualizadas(pasta_tqs, fck_v)]
     rel = ob.consolidar(rotulo or edificio.nome, areas, estab, [*erros, *avisos, *(f"Importação: {a}" for a in
                                                                                   avisos_imp)],
                         versao, time.strftime("%d/%m/%Y %H:%M"), medidas)

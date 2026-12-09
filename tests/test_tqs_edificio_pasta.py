@@ -398,3 +398,43 @@ def test_t10o_fck_da_raiz_do_tqs_na_importacao(pasta):
     # fck escolhido na importação diferente do TQS: vale o escolhido, com aviso
     e2, avisos2 = importar(ler_pasta(pasta), 30.0)
     assert e2.fck == pytest.approx(30.0) and any("C40 no CRITESC.DAT" in a for a in avisos2)
+
+
+def test_t10o2_fck_das_vigas_por_planta(pasta):
+    """T.10o2 (10ª rodada VI.10, OBRA-3): edifício em C40 (CRITESC) e a Fundacao com as vigas dimensionadas em C30
+    pelo TQS (ESTRIB.LST «FCK = 300 KGF/CM2», de antes da mudança); a Cobertura em C40 pelo RELGER («fck = 400»).
+    Comparação (`fck_vigas_por_planta`): Fundacao C30 = 300/10, Cobertura sem fck próprio (= edifício C40).
+    Importação pela tela: todas em C40, aviso na Fundacao."""
+    (pasta / "CRITESC.DAT").write_bytes(b"        400.000 Resist concr \xe0 compressao kgf/cm2\r\n")
+    (pasta / "Fundacao" / "VIGAS").mkdir()
+    (pasta / "Fundacao" / "VIGAS" / "ESTRIB.LST").write_bytes(b"  FCK = 300 KGF/CM2   FYK = 5000 KGF/CM2\r\n")
+    (pasta / "Cobertura" / "VIGAS").mkdir()
+    (pasta / "Cobertura" / "VIGAS" / "RELGER.LST").write_bytes(b"  fck = 400 kgf/cm2\r\n")
+    e, avisos = importar(ler_pasta(pasta), 40.0, fck_vigas_por_planta=True)
+    fund = next(p for p in e.pavimentos if p.nome == "Fundacao")
+    cob = next(p for p in e.pavimentos if p.nome == "Cobertura")
+    assert (fund.fck, cob.fck) == (pytest.approx(30.0), None)
+    assert e.fck_do_pavimento(fund) == pytest.approx(30.0) and e.fck_do_pavimento(cob) == pytest.approx(40.0)
+    assert any(a.startswith("Fundacao: vigas e lajes em C30") and "ESTRIB.LST" in a for a in avisos)
+    e2, avisos2 = importar(ler_pasta(pasta), 40.0)
+    assert all(p.fck is None for p in e2.pavimentos)
+    assert any(a.startswith("Fundacao: o TQS dimensionou as vigas em C30") for a in avisos2)
+
+
+def test_t10o2_protendida_com_o_fck_da_sua_planta(pasta):
+    """A protendida no 02-SUPERIOR (C40) e o resto em C30: a classe das vigas protendidas é a da planta dela (40),
+    não a do edifício (30)."""
+    from estructo.modelo import Edificio, Pavimento, Viga
+    from estructo.modelo.elementos import PROTENSAO_VIGA
+    from estructo.tqs.edificio_pasta import fck_dos_protendidos_do_tqs
+    e = Edificio("Ed", pavimentos=[Pavimento("01-TERREO", 0.0, 3.0), Pavimento("02-SUPERIOR", 3.0, 3.0)])
+    e.fck = 30.0
+    e.pavimentos[1].fck = 40.0
+    e.pavimentos[0].vigas.append(Viga("V1"))
+    e.pavimentos[1].vigas.append(Viga("V2", protensao=PROTENSAO_VIGA[1]))
+    av = []
+    fck_dos_protendidos_do_tqs(e, av)
+    assert e.fck_vigas_protendidas == pytest.approx(40.0) and av == []
+    e.pavimentos[0].vigas[0].protensao = PROTENSAO_VIGA[1]       # protendidas em C30 e C40: a maior, com aviso
+    fck_dos_protendidos_do_tqs(e, av)
+    assert e.fck_vigas_protendidas == pytest.approx(40.0) and "C30, C40" in av[0]

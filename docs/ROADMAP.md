@@ -2790,6 +2790,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     D-1215): vigas e lajes pelo CRITESC.DAT da raiz (conferido com GRELHANL e CRESCRIT), pilares pelo SELEC, fundações
     pela FUNDAC; janela de importação preenchida; validação por obra avisa RELGER com fck antigo. Teste
     `tests/test_tqs_criterios_pasta.py`
+  - [x] T.10o2 fck das vigas por planta na comparação (10ª rodada VI.10, 09/12/2026, D-1215): o TQS da OBRA-3 dimensionou
+    as vigas do 02-SUPERIOR em C40 e as das outras plantas em C30 (ESTRIB.LST); `importar(..., fck_vigas_por_planta=True)`
+    na validação põe o fck da listagem em cada planta; pela tela, só aviso. Classe das vigas protendidas = fck da
+    planta delas
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

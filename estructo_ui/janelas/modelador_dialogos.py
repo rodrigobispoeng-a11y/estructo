@@ -69,6 +69,32 @@ class JanelaCotaFundacao(QDialog):
         return (self.referencia.currentData(), v) if isinstance(v, float) else None
 
 
+class JanelaEstacaBroca(QDialog):
+    """BR.2, Fundações › Estaca broca: o diâmetro (cm) e a profundidade, do fundo da viga baldrame à ponta (m, D-1401;
+    Eng. Rodrigo, 09/12/2026: «normalmente com 2 a 2,5 m de profundidade»)."""
+
+    def __init__(self, diametro: float = 0.25, profundidade: float = 2.0, pai=None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaEstacaBroca")
+        self.setWindowTitle("Estaca broca")
+        forma = QFormLayout(self)
+        self.diametro = CampoNumerico("comprimento", diametro, unidade="cm", casas=0,
+                                      minimo=0.10, maximo=0.50)
+        forma.addRow("Diâmetro", self.diametro)
+        self.profundidade = CampoNumerico("comprimento", profundidade, unidade="m", casas=2,
+                                          minimo=0.50, maximo=6.0)
+        forma.addRow("Profundidade (do fundo da viga à ponta)", self.profundidade)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        forma.addRow(botoes)
+
+    def pedido(self) -> tuple[float, float] | None:
+        d, p = self.diametro.valor(), self.profundidade.valor()
+        return (d, p) if isinstance(d, float) and isinstance(p, float) else None
+
+
 class JanelaEditarEixos(QDialog):
     """Modelo › Editar eixos: uma linha por eixo, com o nome e as duas pontas (m) editáveis."""
 

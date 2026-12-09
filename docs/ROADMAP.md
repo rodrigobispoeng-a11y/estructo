@@ -3364,8 +3364,8 @@ biblioteca do escritório.
 - [x] BR.1 Domínio (`Pilar.estaca_broca`), comprimento do fundo do baldrame à base (D-1401), detalhe pelo FundaCalc na
   prancha de fundações (detalhador «brocas»), fora da folha de pilares, importação do TQS reconhece a broca (D-1402) e
   lê o «DFS» da base; critérios `brocas_tipo` e `brocas_diametro_maximo`.
-- [ ] BR.2 Ferramenta «Estaca broca» na aba Fundações do modelador (clique sobre a viga baldrame; diâmetro e
-  profundidade na janela) e marca «Estaca broca» nas propriedades do pilar.
+- [x] BR.2 Ferramenta «Estaca broca» na aba Fundações do modelador (clique sobre a viga baldrame; diâmetro e
+  profundidade na janela; comando de domínio `inserir_broca`, D-1403) e marca «Estaca broca» nas propriedades do pilar.
 - [ ] BR.3 Carga da broca pela reação do pórtico/grelha (verificação estrutural e geotécnica pelo FundaCalc com a
   sondagem, quando houver) e a armadura acima da mínima quando a carga pedir.
 - [ ] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce.

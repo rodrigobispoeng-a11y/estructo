@@ -154,3 +154,38 @@ def test_broca_vai_depois_dos_outros_detalhes_da_folha():
     docs, _ = broca.documentos(Projeto(obra=Obra("BR1"), edificios=[e]), e)
     assert broca.ORDEM_NA_FOLHA == td.ORDEM_NA_FOLHA
     assert docs[0].aplicacao[td.ORDEM_NA_FOLHA] > 99
+
+
+# --- BR.2: Fundações › Estaca broca no modelador ------------------------------------------------------------------------
+def test_inserir_broca_sob_a_viga_baldrame():
+    """Clique a 5 cm do eixo da V1 (x = 1,00 m): a broca fica no eixo, nasce no topo da fundação e morre no térreo.
+    Oráculo à mão: profundidade 2,00 m do fundo da viga (0,70 m) → ponta em −1,30 m → rebaixo = 1,30 m abaixo da cota
+    0,00 da planta de baixo; comprimento (D-1401) = 0,70 − (−1,30) = 2,00 m."""
+    from estructo.modelo import comandos_modelador as cmd
+    e, _av = _importar()
+    baixo, cima = sorted(e.pavimentos, key=lambda p: p.cota)
+    dif = cmd.inserir_broca(e, cima.id, (1.0, 0.05), 0.25, 2.0)
+    from estructo.modelo.comandos import aplicar
+    aplicar(e, dif)
+    p = next(x for x in e.pilares if x.id == dif.criados[0].id)
+    assert p.estaca_broca and p.forma == "Circular"
+    assert (p.x, p.y) == pytest.approx((1.0, 0.0))
+    assert (p.nasce_pavimento_id, p.morre_pavimento_id) == (baixo.id, cima.id)
+    assert p.lances[0].b == pytest.approx(0.25)
+    assert p.rebaixo_base == pytest.approx(1.30)
+    assert broca.comprimento(e, p)[0] == pytest.approx(2.00)
+    assert p.nome not in {"P1", "P2"} and "estaca broca" in dif.descricao
+
+
+def test_inserir_broca_recusa_fora_da_viga_e_curta():
+    from estructo.modelo import comandos_modelador as cmd
+    from estructo.modelo.comandos import ComandoRecusado
+    e, _av = _importar()
+    cima = max(e.pavimentos, key=lambda p: p.cota)
+    with pytest.raises(ComandoRecusado, match="viga baldrame"):
+        cmd.inserir_broca(e, cima.id, (1.0, 1.0), 0.25, 2.0)       # 1 m ao lado da V1
+    with pytest.raises(ComandoRecusado, match="70 cm"):
+        cmd.inserir_broca(e, cima.id, (1.0, 0.0), 0.25, 0.5)       # fundo da viga a 0,70 m da planta de baixo
+    baixo = min(e.pavimentos, key=lambda p: p.cota)
+    with pytest.raises(ComandoRecusado):
+        cmd.inserir_broca(e, baixo.id, (1.0, 0.0), 0.25, 2.0)      # sem viga nem planta abaixo

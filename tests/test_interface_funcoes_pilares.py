@@ -16,7 +16,8 @@ from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
 from tests.test_vista_planta import _pav
 
 LOTE_3 = ("pilares.inserir_em_eixos", "colocar.pilar.janela", "pilares.secoes_por_planta", "pilares.vinculos",
-          "pilares.interferencias", "fundacoes.estacas", "fundacoes.cota", "fundacoes.importar")
+          "pilares.interferencias", "fundacoes.estacas", "fundacoes.estaca_broca", "fundacoes.cota",
+          "fundacoes.importar")
 
 
 def _eixos(ed):
@@ -173,3 +174,27 @@ def test_importar_sapata_do_sapatacalc(janela_planta, tmp_path):  # noqa: F811
     dados["columns"][0]["id"] = "P99"
     with pytest.raises(cm.ComandoRecusado, match="P99"):
         cmd.sapatas_do_sapatacalc(ed, fund.id, dados)
+
+
+def test_estaca_broca_pelo_clique_sobre_a_viga(janela_planta):  # noqa: F811
+    """BR.2: Fundações › Estaca broca, clique a 3 cm do eixo de uma baldrame 14/30 do Térreo (cota 0,00), em y = 50.
+    A janela pede ø25 e 2,00 m: fundo da viga −0,30 → ponta −2,30 → rebaixo = 1,30 m abaixo da Fundação (−1,00)."""
+    from estructo.fundacoes.estacas import broca
+    from estructo.modelo.elementos import Viga
+    janela, planta, ed, _tipo = janela_planta
+    terreo, fund = _pav(ed, "Térreo"), _pav(ed, "Fundação")
+    terreo.vigas.append(Viga("VB1", b=0.14, h=0.30, pontos=[(40.0, 50.0), (46.0, 50.0)]))
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(terreo.id))
+    janela.comandos_modelador.pedir_broca = lambda: (0.25, 2.0)
+    n = len(ed.pilares)
+    janela.registro.executar("fundacoes.estaca_broca")
+    assert planta.comando == "broca"
+    planta.ponto_escolhido((43.0, 50.03))
+    assert len(ed.pilares) == n + 1
+    p = ed.pilares[-1]
+    assert p.estaca_broca and (p.x, p.y) == (pytest.approx(43.0), pytest.approx(50.0))
+    assert (p.nasce_pavimento_id, p.morre_pavimento_id) == (fund.id, terreo.id)
+    assert p.rebaixo_base == pytest.approx(1.30)
+    assert broca.comprimento(ed, p)[0] == pytest.approx(2.0)
+    janela.pilha_desfazer.undo()
+    assert len(ed.pilares) == n

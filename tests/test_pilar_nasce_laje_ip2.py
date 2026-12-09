@@ -136,6 +136,7 @@ def test_mola_da_laje_com_a_rigidez_da_analise_global():
 def test_com_a_mola_da_laje_a_base_vira_apoio_elastico():
     """IP.2c (D-1372): a base do P3 leva as três molas da grelha (UZ, RX, RY), sem restrição rígida."""
     proj, ed, piso, _cob, p3 = _caso()
+    proj.criterios.append(Criterio("portico_mola_da_laje_acoplada", 0.0, "edifício", ed.id))   # só a diagonal
     kz, krx, kry, _no = mola_laje.molas_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))
     s = portico.gerar(proj, ed)
     assert s.erros == []
@@ -191,6 +192,7 @@ def test_giro_da_laje_carregada_entra_como_momento_na_base():
     proj, ed, piso, _cob, p3 = _caso()
     for chave in ("inercia_lajes", "inercia_vigas"):
         proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("portico_mola_da_laje_acoplada", 0.0, "edifício", ed.id))   # só a diagonal
     s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
     v = _base(t, p3)
@@ -226,3 +228,75 @@ def test_mesa_rigida_na_secao_do_pilar_enrijece_a_mola():
         kn = mola_laje._calcular(g, piso.id, 1, (p.x, p.y), 0.5, None, ss, 0.0)
         assert all(a >= b * (1 - 1e-9) for a, b in zip(km[:3], kn[:3]))
     assert mola_laje.raio_do_pilar(_p3) == pytest.approx(0.10)
+
+
+def _flexibilidade_lancada(proj, ed, piso, no):
+    """Matriz de flexibilidade 3 × 3 (UZ para cima, RX, RY) no nó da grelha do Piso 1 pelas cargas lançadas (CargaPontual
+    de 10 kN e de 10 kN·m, D-461), coluna a coluna: a diferença entre as grelhas com e sem a carga (estrutura linear)."""
+    ponto = grelha.gerar(proj, ed, piso.id, 1).no(no)
+    f = [[0.0] * 3 for _ in range(3)]
+    for j, (comp, sinal) in enumerate(((2, -1.0), (3, 1.0), (4, 1.0))):       # FZ da carga lançada é para baixo
+        valores = [0.0] * 5
+        valores[comp] = 10.0
+        carga = el.CargaPontual("C1", pontos=[(ponto.x, ponto.y)], permanente=valores)
+        sem, com = _uz_da_carga(proj, ed, piso, carga)
+        caso = next(c for c in com.resultados if c != "PP" and any(
+            abs(com.resultados[c].deslocamentos[no][i] - sem.resultados[c].deslocamentos[no][i]) > 1e-12
+            for i in range(6)))
+        for i, idx in enumerate((2, 3, 4)):
+            f[i][j] = sinal * (com.resultados[caso].deslocamentos[no][idx] - sem.resultados[caso].deslocamentos[no][idx]) / 10.0
+    return f
+
+
+def test_rigidez_acoplada_da_laje_e_a_inversa_da_flexibilidade_inteira():
+    """IP.2i (D-1377). Oráculo: K·F = I (Soriano, *Análise de Estruturas*, cap. 5: a rigidez condensada num nó é a
+    inversa da flexibilidade dele), com F medida pelas cargas lançadas (caminho independente dos casos unitários). Os
+    termos cruzados existem (o P3 fica fora do centro da laje: Z e giro acoplados) e a diagonal de K passa a de 1/Fii
+    (a mola só diagonal da D-1372 é mais mole)."""
+    import numpy as np
+    proj, ed, piso, _cob, _p3 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
+    k, no = mola_laje.rigidez_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))
+    f = _flexibilidade_lancada(proj, ed, piso, no)
+    assert np.allclose(np.array(k) @ np.array(f), np.eye(3), atol=1e-6)
+    assert np.allclose(k, np.array(k).T, rtol=1e-9)
+    kz, krx, kry, _n = mola_laje.molas_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))
+    assert abs(k[0][1]) + abs(k[0][2]) > 1e-3 * k[0][0]
+    for kii, kd in zip((k[0][0], k[1][1], k[2][2]), (kz, krx, kry)):
+        assert kii >= kd * (1 - 1e-9)
+
+
+def test_base_na_rigidez_acoplada_e_giro_por_k_vezes_u0():
+    """IP.2i (D-1377): com o padrão (`portico_mola_da_laje_acoplada` = 1) a base do P3 é uma mola de coeficientes (k = E ×
+    coef, D-183) que devolve K com o Ecs do material do pilar; a carga da laje carregada no nó é K·(0, θx0, θy0)
+    (Thévenin, Soriano cap. 5; recalque da laje fora, D-1373), com θ0 da grelha à parte."""
+    from estructo.analitico.solver.snapshot import modulos
+    proj, ed, piso, _cob, p3 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
+    k, _no = mola_laje.rigidez_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0), raio=mola_laje.raio_do_pilar(p3))
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    assert t.erros == []
+    v = _base(t, p3)
+    assert v.restricoes == (False,) * 6 and v.molas == () and v.mola_regra.regra == "laje_IP2i"
+    mat = next(m for m in t.materiais if m.id == v.mola_regra.material_id)
+    e = modulos(mat.fck)[0]
+    gls = ("UZ", "RX", "RY")
+    for a, b, c in v.mola_regra.coeficientes:
+        assert e * c == pytest.approx(k[gls.index(a)][gls.index(b)], rel=1e-9)
+    assert any(d.codigo == "K2-NASCE-LAJE" and "D-1377" in d.mensagem for d in t.diagnosticos)
+    assert any(b.origem and b.origem[0].motivo == "faixa_laje_pilar_solto" and v.no in (b.no_i, b.no_j)
+               for b in t.barras)                                               # o plano continua nas faixas
+    g = grelha.carregada(proj, ed, piso.id, 1, 0)
+    gm, no_g = mola_laje.com_mestre(g, (3.0, 3.0), mola_laje.raio_do_pilar(p3))
+    r = cm.resolver_casos(mola_laje.reduzida(gm, *mola_laje.reducoes(proj, ed)))
+    cargas_gl = {c.caso: c for c in t.cargas_nodais if c.no == v.no and c.origem[0].motivo == "giro_da_laje"}
+    assert cargas_gl
+    for caso, c in cargas_gl.items():
+        d = r[caso].deslocamentos[no_g]
+        u0 = (0.0, d[3], d[4])
+        ku = [sum(k[i][j] * u0[j] for j in range(3)) for i in range(3)]
+        assert c.forca == pytest.approx((0.0, 0.0, ku[0]), abs=1e-9)
+        assert c.momento == pytest.approx((ku[1], ku[2], 0.0), rel=1e-9, abs=1e-12)

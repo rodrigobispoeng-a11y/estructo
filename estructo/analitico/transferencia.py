@@ -354,6 +354,29 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     return saida
 
 
+import os as _os
+_RECALQUE_DA_LAJE = _os.environ.get("IP2I_UZ") == "1"     # experimento (D-1377): recalque da laje fora por padrão
+
+
+def _rigidez_acoplada(portico: ct.AnalysisSnapshot, v) -> list | None:
+    """IP.2i (D-1377): a rigidez 3 × 3 (UZ, RX, RY) da mola acoplada da laje no vínculo (k = E × coef, D-183, com o
+    fator de módulo do material, D-261), ou None se o vínculo não a tem."""
+    from estructo.analitico.solver.snapshot import modulos
+    regra = v.mola_regra
+    if regra is None or regra.regra != "laje_IP2i" or not regra.coeficientes:
+        return None
+    mat = next((m for m in portico.materiais if m.id == regra.material_id), None)
+    if mat is None:
+        return None
+    e = modulos(mat.fck)[0]                        # sem o fator do pórtico: a rigidez da grelha (o chamador multiplica)
+    gls = ("UZ", "RX", "RY")
+    k = [[0.0] * 3 for _ in range(3)]
+    for a, b, c in regra.coeficientes:
+        i, j = gls.index(a), gls.index(b)
+        k[i][j] = k[j][i] = e * c
+    return k
+
+
 def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
     """IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela. Com a mola da laje (D-1372) a
     base é o equivalente de Thévenin da grelha no ponto: mola k em série com o giro θ0 da laje sem o pilar (a grelha da
@@ -378,7 +401,8 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
     for v in portico.vinculos:
         o = next((o for o in v.origem if o.motivo == "base_pilar" and o.elemento_id in pilares), None)
         molas = dict(v.molas)
-        if o is None or "RX" not in molas or "RY" not in molas:
+        kmat = _rigidez_acoplada(portico, v)               # IP.2i (D-1377), K da grelha (sem o fator do pórtico)
+        if o is None or (kmat is None and ("RX" not in molas or "RY" not in molas)):
             continue
         pilar = pilares[o.elemento_id]
         chave = (pilar.nasce_pavimento_id, o.ocorrencia)
@@ -401,9 +425,16 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
             if caso not in casos or no_g not in r.deslocamentos:
                 continue
             d = r.deslocamentos[no_g]
-            m = (molas["RX"] * float(d[3]), molas["RY"] * float(d[4]), 0.0)
-            if abs(m[0]) + abs(m[1]) > 1e-9:
-                saida.append(ct.CargaNodal(ct.id_curto("GL", caso, v.no), caso, v.no, (0.0, 0.0, 0.0), m, origem))
+            f = (0.0, 0.0, 0.0)
+            if kmat is None:
+                m = (molas["RX"] * float(d[3]), molas["RY"] * float(d[4]), 0.0)
+            else:                                          # IP.2i (D-1377): K·u0 com os termos cruzados
+                u0 = (float(d[2]) if _RECALQUE_DA_LAJE else 0.0, float(d[3]), float(d[4]))
+                # a laje dentro do pórtico (TQS) tem K e u0 com o mesmo E: K·u0 é o da grelha (o fator do pórtico some)
+                ku = [sum(kmat[i][j] * u0[j] for j in range(3)) for i in range(3)]
+                f, m = (0.0, 0.0, ku[0]), (ku[1], ku[2], 0.0)
+            if abs(m[0]) + abs(m[1]) + abs(f[2]) > 1e-9:
+                saida.append(ct.CargaNodal(ct.id_curto("GL", caso, v.no), caso, v.no, f, m, origem))
     return saida
 
 

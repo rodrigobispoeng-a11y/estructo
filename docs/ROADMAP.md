@@ -2810,6 +2810,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     vigas 0,4), como o Modelo VI do TQS; Leila P302 base 1,01 tf·m (TQS 1,33)
   - [x] T.10r6 IP.2h (D-1376, 09/12/2026): nó mestre com elos rígidos aos nós de laje da seção do pilar que nasce em
     laje, como as barras RIGID do TQS; Leila P303 4,9 → 11,0 cm²
+  - [x] T.10r7 IP.2i (D-1377, 09/12/2026): rigidez 3 × 3 da laje com os termos cruzados na base do pilar que nasce em
+    laje, critério `portico_mola_da_laje_acoplada`; Leila P302 base 1,00 → 1,33 tf·m (TQS 1,33)
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

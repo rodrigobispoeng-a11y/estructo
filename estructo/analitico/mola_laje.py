@@ -106,7 +106,8 @@ def _guardados(cache: dict | None) -> dict | None:
 
 
 def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto, *, alcance: float = 0.50,
-                   no_do_apoio: str | None = None, cache: dict | None = None, raio: float = 0.0) -> tuple[float, float, float, str] | None:
+                   no_do_apoio: str | None = None, cache: dict | None = None, raio: float = 0.0,
+                   completo: bool = False) -> tuple[float, float, float, str] | None:
     """(kz kN/m, krx kN·m/rad, kry kN·m/rad, nó da grelha) no ponto (x, y) da planta; None sem grelha que resolva ou sem
     nó de laje a até `alcance` m. `no_do_apoio`: o id do elemento do vínculo da grelha no ponto (o apoio elástico da
     IP.1), cujo nó recebe os casos unitários. `cache`: dicionário da chamada (o pórtico passa o dele); dentro de
@@ -117,7 +118,7 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
     base = ("mola_laje_15.7.3", id(edificio), grelha._chave_criterios(projeto), pavimento_id, ocorrencia)
     chave = base + (round(ponto[0], 4), round(ponto[1], 4), no_do_apoio, round(raio, 4))
     if guardados is not None and chave in guardados and guardados[chave][0] is edificio:
-        return guardados[chave][1]
+        return _quatro(guardados[chave][1]) if not completo else guardados[chave][1]
     snap = None
     if guardados is not None and base in guardados and guardados[base][0] is edificio:
         snap = guardados[base][1]
@@ -132,7 +133,20 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
     saida = _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, raio)
     if guardados is not None:
         guardados[chave] = (edificio, saida)
-    return saida
+    return saida if completo else _quatro(saida)
+
+
+def _quatro(saida):
+    return None if saida is None else saida[:4]
+
+
+def rigidez_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto, **kw):
+    """IP.2i (D-1377): (K 3 × 3 em UZ, RX, RY, kN/m e kN·m/rad, nó) no ponto, ou None. Mesmos argumentos de
+    `molas_no_ponto`."""
+    r = molas_no_ponto(projeto, edificio, pavimento_id, ocorrencia, ponto, completo=True, **kw)
+    if r is None or r[4] is None:
+        return None
+    return r[4], r[3]
 
 
 def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, raio=0.0):
@@ -159,4 +173,16 @@ def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, r
     dz, rx, ry = abs(float(d[0][2])), abs(float(d[1][3])), abs(float(d[2][4]))
     if min(dz, rx, ry) <= 0.0:
         return None
-    return (1.0 / dz, 1.0 / rx, 1.0 / ry, no)
+    # IP.2i (D-1377): a matriz de flexibilidade inteira (UZ, RX, RY) no nó, com a carga vertical para cima (o caso FZ é
+    # para baixo), e a rigidez acoplada K = F⁻¹ (Soriano, cap. 5); simétrica pelo teorema de Maxwell-Betti
+    import numpy as np
+    f = np.array([[-float(d[0][i]) for i in (2, 3, 4)], [float(d[1][i]) for i in (2, 3, 4)],
+                  [float(d[2][i]) for i in (2, 3, 4)]])
+    f = (f + f.T) / 2.0
+    try:
+        k = np.linalg.inv(f)
+    except np.linalg.LinAlgError:
+        k = None
+    if k is None or np.any(np.linalg.eigvalsh((k + k.T) / 2.0) <= 0.0):
+        k = None
+    return (1.0 / dz, 1.0 / rx, 1.0 / ry, no, None if k is None else tuple(tuple(float(x) for x in row) for row in k))

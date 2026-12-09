@@ -60,7 +60,7 @@ def com_observacoes(conteudo: str, criterios=None) -> bool:
     c = criterios or CriteriosPranchas()
     if conteudo == "Armação de pilares":
         return bool(getattr(c, "observacoes_pilares", False))
-    if conteudo == "Armação de vigas":
+    if conteudo in ("Armação de vigas", "Armação de vigas protendidas"):
         return bool(getattr(c, "observacoes_vigas", False))
     return True
 

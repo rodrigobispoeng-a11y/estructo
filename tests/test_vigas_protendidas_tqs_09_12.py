@@ -1,0 +1,53 @@
+"""OBRA-3 R02 (09/12/2026): vigas protendidas do TQS com os cabos e a tabela dele (PRO####E/T.DXF, D-1339) e em
+folha própria, como a 016 da entrega («02-SUPERIOR / DET. ARMADURA VIGAS / VIGAS PROTENDIDAS»)."""
+from types import SimpleNamespace as NS
+
+from estructo.desenho.gerar_folhas import conteudo_do_documento
+from estructo.modelo.elementos import Viga
+from estructo.protensao import tabela as ptab
+from estructo.protensao.vigacalc import protensao_tqs as ptqs
+from estructo.tqs import cabos_vigas as cv
+
+
+def _cabo(nome, qtd, altura, comprimento):
+    return ptqs.CaboTQS(nome, qtd, [(0.0, altura / 2), (comprimento, altura / 2)], [(0.0, altura / 2)], altura,
+                        [[(0.0, 0.0), (comprimento, 0.0), (comprimento, altura), (0.0, altura)]], "P", "A",
+                        "LONGITUDINAIS")
+
+
+def test_cada_cabo_vai_para_a_viga_da_mesma_altura_e_comprimento(tmp_path, monkeypatch):
+    # OBRA-3: C1 h = 30, 834 cm → VP101 (120/30, eixo de 8,15 m); C2 h = 50, 1114 cm → VP102 (26/50 e 26/30)
+    (tmp_path / "PRO0004E.DXF").write_text("")
+    (tmp_path / "PRO0004T.DXF").write_text("")
+    cabos = [_cabo("C1", 7, 30.0, 834.3), _cabo("C2", 2, 50.0, 1113.7)]
+    linha = ptqs.LinhaProtensao("C1", 3, 12.7, 7, 8.9, 186.7, 21, 21, 0, 0.0, 56.0)
+    monkeypatch.setattr(ptqs, "ler_cabos", lambda _c: cabos)
+    monkeypatch.setattr(ptqs, "ler_tabela", lambda _c: ptqs.TabelaProtensao("CP190 RB 12.7 - 12.7", "Mono", [linha]))
+    v1 = Viga("V901", b=1.2, h=0.30, pontos=[(0.0, 0.0), (8.15, 0.0)], protensao="Viga faixa protendida")
+    v2 = Viga("V902", b=0.26, h=0.30, pontos=[(0.0, 0.0), (10.99, 0.0)], protensao="Viga protendida")
+    v2.secoes_trecho = [{"b": 0.26, "h": 0.50, "trecho": 0}]
+    comum = Viga("V1", b=0.19, h=0.30, pontos=[(0.0, 0.0), (8.15, 0.0)])
+    pav = NS(id="s", nome="SUP", vigas=[comum, v1, v2])
+    avisos = cv.importar_cabos_das_vigas(NS(pavimentos=[pav]), {"s": tmp_path})
+    assert v1.protensao_tqs["cabo"]["nome"] == "C1" and v1.protensao_tqs["linha"]["ativas"] == 21
+    assert v2.protensao_tqs["cabo"]["nome"] == "C2" and v2.protensao_tqs["linha"] is None
+    assert comum.protensao_tqs == {}
+    assert len(avisos) == 2
+    c = cv.cabo_do_tqs(v1.protensao_tqs)
+    assert (c.nome, c.quantidade, c.altura, c.ancoragem_fim) == ("C1", 7, 30.0, "A")
+
+
+def test_linha_da_tabela_como_o_tqs_escreveu():
+    linha = {"cabo": "C1", "cordoalhas": 3, "diametro": 12.7, "quantidade": 7, "comp_unitario": 8.9,
+             "comp_total": 186.7, "ativas": 21, "passivas": 21, "intermediarias": 0, "along_ini": 0.0,
+             "along_fin": 56.0}
+    d = ptab.linha_do_tqs(linha, {"cabo": "C1", "massa_linear": 0.89})
+    assert (d["cordoalhas"], d["quantidade"], d["total"], d["ativas"], d["along_fim"], d["massa_linear"]) == \
+        (3, 7, 186.7, 21, 56.0, 0.89)
+
+
+def test_viga_protendida_em_folha_propria():
+    protendida = NS(aplicacao={"protensao": {}})
+    comum = NS(aplicacao={})
+    assert conteudo_do_documento(protendida, "vigas") == "Armação de vigas protendidas"
+    assert conteudo_do_documento(comum, "vigas") == "Armação de vigas"

@@ -51,10 +51,14 @@ def conteudo_do_documento(doc, categoria: str) -> str:
     """O conteúdo da folha que recebe o detalhe da `categoria` (pasta da árvore): a planta e a elevação dos cabos das
     lajes protendidas vão para a folha «Armação de lajes protendidas» (07/12/2026); o resto, pela pasta."""
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
-    from estructo.modelo.emissao import CONTEUDO_PROTENDIDAS
+    from estructo.modelo.emissao import CONTEUDO_PROTENDIDAS, CONTEUDO_VIGAS_PROTENDIDAS
+    from estructo.protensao.desenho import CHAVE_APLICACAO
     aplic = getattr(doc, "aplicacao", None)
     if categoria == "lajes" and isinstance(aplic, dict) and aplic.get("tipo") in APLICACOES_PROTENDIDAS:
         return CONTEUDO_PROTENDIDAS
+    if categoria == "vigas" and isinstance(aplic, dict) and CHAVE_APLICACAO in aplic:
+        # OBRA-3 R02 (09/12/2026, folha 016 da entrega): a viga protendida (passiva e cabos) em folha própria
+        return CONTEUDO_VIGAS_PROTENDIDAS
     return CONTEUDO_DA_PASTA[categoria]
 
 

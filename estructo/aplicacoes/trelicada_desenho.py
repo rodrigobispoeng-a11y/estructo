@@ -267,12 +267,16 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             if cruza(_caixa(a, mm)):
                 a.pontos = [(x, y)]
             else:
+                rot.append(_caixa(a, mm))
                 continue
         for _ in range(60):
             if not cruza(_caixa(a, mm)):
                 break
             x, y = (x, y + passo_mm * mm) if vertical else (x + passo_mm * mm, y)
             a.pontos = [(x, y)]
+        # OBRA-3 R02, 019 (09/12/2026): vigotas coladas (VT103A/VT103B/VT103A a 6 cm) tinham os tipos uns sobre os
+        # outros; o tipo já posto passa a contar para os seguintes, que andam ao longo da vigota
+        rot.append(_caixa(a, mm))
 
 
 def _caixa_do_texto(o, mm) -> list:

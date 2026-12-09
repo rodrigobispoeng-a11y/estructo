@@ -197,9 +197,10 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                 def _caixa_rot(q):
                     return (q[0], q[1], q[0] + larg, q[1] + ROTULO_MM * mm)
 
-                def _livre(q):
+                def _livre(q, f=1.0 * mm):            # 1 mm de folga: a fonte da plotagem é mais larga que a Romans
                     c = _caixa_rot(q)
-                    return not any(c[0] < r[2] and r[0] < c[2] and c[1] < r[3] and r[1] < c[3] for r in rot_pilares)
+                    return not any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3]
+                                   for r in rot_pilares)
                 x_txt, base = next((q for q in opcoes if _livre(q)), opcoes[0])
                 rot_pilares.append(_caixa_rot((x_txt, base)))
                 objetos.append(_texto(N_ROTULO, fig.titulo, (x_txt, base), ROTULO_MM))

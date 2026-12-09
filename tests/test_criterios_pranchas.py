@@ -53,6 +53,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
            "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
            "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf",  # 09/12/2026 (OBRA-3 R02, folha 012)
+           "cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf", "transparencia_protendida_planta_pdf",
            # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
            "tarja_nao_liberado", "camada_nao_liberado",
            # EO.3 (07/12/2026): planta de fôrmas no nível da entrega do escritório

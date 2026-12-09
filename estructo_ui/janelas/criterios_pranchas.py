@@ -85,6 +85,9 @@ ROTULOS = {
     "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
     "cor_enchimentos_planta_pdf": "Cor do EPS na planta de fôrmas (PDF)",
+    "cor_protendida_planta_pdf": "Cor do fundo da viga protendida na planta de fôrmas (PDF)",
+    "cor_listras_protendida_planta_pdf": "Cor das listras da viga protendida na planta de fôrmas (PDF)",
+    "transparencia_protendida_planta_pdf": "Transparência da hachura da viga protendida (%)",
     "cor_arquitetura_planta_pdf": "Cor da arquitetura ao fundo na planta de fôrmas (PDF)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
@@ -134,6 +137,8 @@ GRUPOS = (
                                         "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
     ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
                                                   "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf")),
+    ("Vigas protendidas: hachura na planta de fôrmas", ("cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf",
+                                                         "transparencia_protendida_planta_pdf")),
     ("Cortes do edifício", ("camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista",
                             "cor_corte_vista", "espessura_corte_vista")),
 )

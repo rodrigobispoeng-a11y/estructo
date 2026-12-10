@@ -178,7 +178,7 @@ def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
     # D-1423 (BOT.2, hipótese): a barra com as duas pontas no mesmo nó (a viga que fecha a abertura do pilar em U, ligada
     # pelos offsets ao nó do pilar nas duas pontas) leva o desaprumo das cargas dela ao nó, sem o momento de torção da
     # excentricidade. Com o J simbólico do pilar poligonal (D-180), esse torçor girava o pilar sem rigidez (sistema quase
-    # singular); o TQS aplica as forças horizontais nos nós (.POR do Botanique, casos de vento), e no edifício real a viga
+    # singular); o TQS aplica as forças horizontais nos nós (.POR da OBRA-7, casos de vento), e no edifício real a viga
     # fecha a seção do núcleo no piso, que resiste a esse torçor.
     lacos = {b.id: b for b in snap.barras if b.no_i == b.no_j}
     comp = {}

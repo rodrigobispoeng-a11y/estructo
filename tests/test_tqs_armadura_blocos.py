@@ -181,7 +181,7 @@ def _fe(n, qtd, phi, b, h, esp, faixa):
     return {**_f(n, 2, qtd, phi, b=b, h=h, esp=esp), "cobrimento": 3.0, "faixas": [list(faixa)]}
 
 
-# B3 da Yara (T.10e3): N1 3 ø8 70/70 c/20 (faixa na elevação), N2 3 ø10 67,4/48 (faixa em y na planta, de (43,1; 276,5)
+# B3 da OBRA-2 (T.10e3): N1 3 ø8 70/70 c/20 (faixa na elevação), N2 3 ø10 67,4/48 (faixa em y na planta, de (43,1; 276,5)
 # a (43,1; 340,5)) e N3 3 ø10 67,4/50 (faixa em x, de (51,6; 349) a (115,6; 349)); tabela do TQS: N2 C=229, N3 C=233
 DADOS_UMA = {"origem": "TQS", "arquivo": "0001B003.DWG", "avisos": [], "ferros": [
     _fe(1, 3, 8.0, 70.0, 70.0, 20.0, (45.9, 107.5, 40.4, 162.5)),
@@ -204,7 +204,7 @@ def test_bloco_de_1_estaca_estribo_horizontal_e_verticais_do_tqs():
 
 
 def test_cinta_com_o_c_da_tabela_do_tqs():
-    """D-528 (Eng. Rodrigo, 06/12/2026, «C da tabela do TQS»; Rangel B11/B18: tabela 537, perímetro + 40ø = 542): com a
+    """D-528 (Eng. Rodrigo, 06/12/2026, «C da tabela do TQS»; OBRA-1 B11/B18: tabela 537, perímetro + 40ø = 542): com a
     linha da tabela de ferros do TQS da posição da cinta, o C é o dela; sem tabela, o perímetro + 40ø (456, acima)."""
     c = _contrato(3)
     dados = dict(DADOS_3, tabela=[["50A", 3, 10.0, 3, 450, 1350]])

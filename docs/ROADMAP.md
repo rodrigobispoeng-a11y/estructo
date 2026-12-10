@@ -2828,6 +2828,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.10r8 IP.2k (fila, decisão do Eng. Rodrigo em 09/12/2026 de fechar a IP.2 sem ela): Leila P302–P307 com Md a
     0,76–0,93 do LISPIL do TQS; recalque da laje e diafragma rígido não explicam; resto na divisão dos giros base/topo
     (o TQS gira menos no topo; hipótese: a laje do ático dentro do pórtico, Modelo VI)
+    - [x] T.10r8a IP.2k1 (10/12) Recalque da laje carregada na base (D-1410, `portico_recalque_da_laje`): uz e N da base
+      iguais ao TQS (P302 −28 × −30 mm, 0,90 × 0,88 tf); momento quase igual. Resto diagnosticado: laje no pórtico do
+      Modelo VI (cobertura e ático); decisão do Eng. Rodrigo
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

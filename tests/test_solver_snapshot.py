@@ -170,17 +170,13 @@ def test_grelha_com_laje_equilibrio():
 
 
 def test_capacidades_bloqueiam_molas_g7():
-    """Mola sem fórmula (eixo da viga fora do pilar circular no G7, D-794; a L e a viga inclinada têm fórmula desde a
-    D-375, o G7 e o G11 retos desde o S.2b2b-4 e o S.3c-1): sem resultado."""
-    proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
+    """Mola sem fórmula: sem resultado. Exemplo: eixo da viga fora do pilar em L (D-375; a L com a viga cortando tem
+    as cordas). Antes o exemplo era o eixo fora do pilar circular, que desde a TR.3 (D-1433) não apoia a viga, como o
+    TQS (GREFOR.LST do FERNANDO)."""
+    from test_mola_pilar_poligonal_d375 import _com_l
+    proj, ed, cob, _laje = _com_l(_caso(plastifica=False, vigas=()))
     cob.lajes.clear()
-    # D-375: a L com viga inclinada ganhou a regra das cordas; sem fórmula continua o eixo da viga fora do pilar
-    # circular (Ø 0,40, eixo em y = 0,21; o apoio vem da largura da viga, D-794)
-    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.21), (4.0, 0.21)]))
-    p1 = ed.pilares[0]
-    p1.forma = "Circular"
-    for lc in p1.lances:
-        lc.b = lc.h = 0.40
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(-0.15, 0.21), (4.0, 0.21)]))
     s = _gerar(proj, ed, cob)
     s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),))
     with pytest.raises(ss.Bloqueado) as erro:

@@ -130,22 +130,10 @@ def _base_vigota(pavimento, lp) -> float:
 
 
 # --------------------------------------------------------------------------------------------- planta (015)
-def _largura_sapata(edificio, pavimento) -> float:
-    """m, largura da sapata da vigota de fábrica (critério `lajes_trelicada_largura_vigota`, 13 cm; o desenho não
-    recebe o projeto, vale o padrão do catálogo)."""
-    from estructo import criterios as cr
-    try:
-        return float(cr.valor_efetivo("lajes_trelicada_largura_vigota", (), edificio.norma, edificio=edificio.id,
-                                      pavimento=pavimento.id).valor)
-    except Exception:          # noqa: BLE001 — edifício sem norma (testes de desenho): o padrão
-        return 0.13
-
-
-def _faixas_das_justapostas(coords, base: float, sapata: float, intereixo: float) -> dict:
-    """{coord arredondada: (centro desenhado, largura desenhada)} das vigotas justapostas (Eng. Rodrigo, 10/12/2026,
-    FERNANDO L202): no grupo de n lado a lado, as das pontas aparecem com a nervura (`base`, 9 cm) mais a aba da sapata
-    do lado livre (2 cm: (13 − 9)/2), as do meio com a sapata inteira (`sapata`, 13 cm), porque não há EPS em cima da
-    base delas; todas encostadas, o grupo centrado no intervalo entre os blocos. Vigota sozinha fica de fora."""
+def _faixas_das_justapostas(coords, intereixo: float) -> dict:
+    """{coord arredondada: (centro desenhado, largura desenhada)} das vigotas justapostas: encostadas, cada uma com o
+    passo do grupo (vão entre os blocos / n), como a planta positiva do TQS (OBRA-2 025, VT105B e VT116E: 3 × 11,7 cm
+    no vão de 35 cm; escolha do Eng. Rodrigo no cartão de 10/12/2026). Vigota sozinha fica de fora."""
     cs = sorted({round(c, 4) for c in coords})
     grupos, atual = [], []
     for c in cs:
@@ -158,14 +146,10 @@ def _faixas_das_justapostas(coords, base: float, sapata: float, intereixo: float
     if len(atual) > 1:
         grupos.append(atual)
     saida = {}
-    ponta = base + max(sapata - base, 0.0) / 2
     for g in grupos:
-        n = len(g)
-        larguras = [ponta] + [sapata] * (n - 2) + [ponta]
-        inicio = (g[0] + g[-1]) / 2 - sum(larguras) / 2       # centrado no intervalo (os blocos encostam nos dois lados)
-        for c, w in zip(g, larguras):
-            saida[c] = (inicio + w / 2, w)
-            inicio += w
+        passo = (g[-1] - g[0]) / (len(g) - 1)
+        for c in g:
+            saida[c] = (c, passo)
     return saida
 
 
@@ -416,7 +400,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         for nerv in getattr(lp, "nervuras_aberturas", ()):     # S.5: nervuras transversais dos shafts
             objetos.append(_poli(N_VIGOTA, nerv, True))
         forma = _forma_da_laje(pavimento, lp)
-        juntas = _faixas_das_justapostas([c for t in tr.tipos for c in t.coords], base, _largura_sapata(edificio, pavimento),
+        juntas = _faixas_das_justapostas([c for t in tr.tipos for c in t.coords],
                                          forma.intereixo_x if forma is not None else 0.49) if not vig_tqs else {}
         for tipo in (() if vig_tqs else tr.tipos):
             inicios = tipo.inicios or [None] * len(tipo.coords)

@@ -1198,6 +1198,16 @@ class _Gerador:
             limite = abs(s_vizinho - s_apoio) / 2
             s = s_apoio + sentido * min(extensao, limite)
             base = "altura_viga"
+            # D-1554 (OBRA-4, núcleos P8/P9 no .POR do TQS V26: V409, V410, V411 e V425): a viga desenhada até a face
+            # (ou pouco dentro dela) também tem o trecho deformável até a face menos a fração da altura, entrando no
+            # pilar além do ponto desenhado; não passa do eixo da parede em que entra (meio da corda do eixo da viga
+            # dentro do pilar, a partir da face)
+            alvo = face - sentido * self.p("portico_trecho_rigido_fracao_h") * viga.h
+            # (só no pilar poligonal, onde foi conferida; no retangular segue o ponto desenhado até medir no TQS)
+            if len(est.poligono) > 4 and (s_apoio - alvo) * sentido > pg.TOL:
+                meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
+                s = alvo if (alvo - meio) * sentido >= 0.0 else meio
+                s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite
         x, y = _ponto_em(eixo, s)
         nx, ny, nz = self.xyz(est.pilar_no)
         ident = self.offset(est.pilar_no, (x - nx, y - ny, z - nz), base, (x, y, z), "ligacao_viga_pilar")
@@ -1938,6 +1948,30 @@ def _saida_do_poligono(eixo, poli, s, sentido) -> float:
     if not adiante:
         return acum[-1] if sentido > 0 else 0.0
     return min(adiante, key=lambda c: abs(c - s))
+
+
+def _corda_no_poligono(eixo, poli, s, sentido) -> float:
+    """D-1554: comprimento da reta do eixo (o trecho da ponta, prolongado) dentro do polígono, a partir de s andando no
+    sentido dado, até a primeira saída (0 se não entra)."""
+    total = pg.comprimento(eixo)
+    if sentido > 0:
+        a, b = (eixo[0], eixo[1]) if s < pg.TOL else (eixo[-2], eixo[-1])
+    else:
+        a, b = (eixo[-2], eixo[-1]) if s > total - pg.TOL else (eixo[0], eixo[1])
+    L = math.dist(a, b)
+    if L <= pg.TOL:
+        return 0.0
+    d = ((b[0] - a[0]) / L * sentido, (b[1] - a[1]) / L * sentido)
+    p = _ponto_em(eixo, s)
+    longe = (p[0] + d[0] * 1e3, p[1] + d[1] * 1e3)
+    cortes = [t * 1e3 for c, e in zip(poli, poli[1:] + poli[:1])
+              if (t := _corte_segmentos(p, longe, c, e)) is not None and t * 1e3 > 1e-6]
+    if not cortes:
+        return 0.0
+    meio = min(cortes) / 2
+    if pg.ponto_no_poligono((p[0] + d[0] * meio, p[1] + d[1] * meio), poli) == pg.FORA:
+        return 0.0
+    return min(cortes)
 
 
 def _corte_segmentos(a, b, c, d) -> float | None:

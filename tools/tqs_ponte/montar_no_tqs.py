@@ -128,7 +128,7 @@ def casos_de_grelha(dados: dict) -> dict[str, int]:
 
 
 EMPUXO = "EMPU"                  # TQSBuild.PREFIXOEMPU
-NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', Guilherme-Anna)
+NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', OBRA-5)
 
 
 def tem_empuxo(dados: dict) -> bool:

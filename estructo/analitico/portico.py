@@ -415,7 +415,7 @@ class _Gerador:
                            "linear (não linearidade no G09)", pilar.id)
 
     def pilares_sobre_pilares(self) -> None:
-        """D-1420 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR: a barra do 1º lance do P702, «NAS AP20»,
+        """D-1420 (hipótese conferida no pórtico do TQS, OBRA-7 FOR0001.POR: a barra do 1º lance do P702, «NAS AP20»,
         vai do topo dele ao nó do topo do P20 com offset rígido de (0,275; −0,500) m na base, e o P929 sobre o P702 da
         mesma forma): o pilar que nasce em «Pilar, sapata, …» com a seção sobre a de um pilar com nó no nível (área
         comum, não só o centro dentro: P702 e P20 se sobrepõem 25 × 20 cm com os centros fora) não tem vínculo próprio:
@@ -547,11 +547,11 @@ class _Gerador:
             return                        # o nó da base é da viga de transição (D-20); conferido depois das vigas
         if pilar.nasce_em == "Laje":
             # IP.2 (D-1371, hipótese): no TQS o pórtico avisa «Pilar nasce no piso N mas não aparece apoiando em viga
-            # ==>> criada restrição de apoio» (PORFOR.LST da obra Leila, V22). No Modelo IV do Estructo a laje não está no
+            # ==>> criada restrição de apoio» (PORFOR.LST da obra OBRA-10, V22). No Modelo IV do Estructo a laje não está no
             # pórtico: a base fica apoiada na vertical (a laje recebe a normal na grelha, `pilares_nascendo`), presa no
             # plano do piso por faixas da laje (`faixas_de_laje`, D-1050) e com os giros livres (a laje não engasta o
             # pilar no Modelo IV; a favor da segurança no topo do lance e nas vigas de cima). Sem o apoio, o piso que só
-            # se apoia nesses pilares fica solto (Leila: ático com 82 m no PP e γz 4,3).
+            # se apoia nesses pilares fica solto (OBRA-10: ático com 82 m no PP e γz 4,3).
             # IP.2c (D-1372): com o critério `portico_mola_da_laje`, a base fica nas molas que a laje dá ao ponto (UZ, RX
             # e RY tirados da grelha da planta, `mola_laje`), como a laje do Modelo VI do TQS; sem elas, o apoio vertical
             acoplada = self.rigidez_da_laje(pilar, no, ocorrencia, origem)
@@ -813,7 +813,7 @@ class _Gerador:
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
             # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
-            # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 do Ronaldo tem FLE 0,5
+            # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 da OBRA-3 tem FLE 0,5
             ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
             mods = tuple((c, (1.0, fy * ffle, fiz if fiz is not None else fy, fj))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
@@ -1687,7 +1687,7 @@ def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
 
 
 def _trechos_dentro(eixo, dentro, poli) -> list[tuple[float, float]]:
-    """D-1421 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR, V1030 sobre as abas do P13 em U): a viga que
+    """D-1421 (hipótese conferida no pórtico do TQS, OBRA-7 FOR0001.POR, V1030 sobre as abas do P13 em U): a viga que
     cruza um pilar não convexo duas vezes (uma aba, a abertura, a outra aba) apoia em cada travessia, cada uma com o seu
     trecho rígido até o nó do pilar, e segue contínua entre elas (com os nós dos encontros no meio, a V1010); antes o
     trecho rígido ia da primeira à última travessia e a viga que chega no meio ficava solta (mecanismo). Abscissas

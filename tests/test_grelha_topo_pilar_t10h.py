@@ -1,4 +1,4 @@
-"""Achado da VI.10 (Ronaldo, 06/12/2026) na T.10h: com o topo do pilar acompanhando as vigas que chegam nele
+"""Achado da VI.10 (OBRA-3, 06/12/2026) na T.10h: com o topo do pilar acompanhando as vigas que chegam nele
 (`Pilar.desnivel_topo`), o lance de baixo deixava de terminar na cota da planta e a grelha ficava sem a mola G7
 (K3-G7-SEM-LANCE). A mola continua medida até a planta, como antes da T.10h.
 

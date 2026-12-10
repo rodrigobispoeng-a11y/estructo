@@ -370,7 +370,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
             if not getattr(v, "armadura_tqs", None) or not _tem_torcao(vp.esforco):
                 raise
             # D-1013 (T.5N2d): a viga com a armadura do TQS sai com o detalhe dele mesmo quando o Estructo não a
-            # dimensiona por causa da torção (Guilherme-Anna: vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O erro
+            # dimensiona por causa da torção (OBRA-5: vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O erro
             # continua no resultado da viga (Central, `erro_calculo`); o dimensionamento sem a torção serve só para
             # montar o desenho (cortes), que sai sem as exigências do cálculo (`viga_desenho.documento(sem_calculo=)`),
             # que seriam contra a segurança
@@ -512,7 +512,7 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
 def _suspensoes(proc: ProcessamentoGrelha) -> None:
     """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra. A viga com a armadura importada
     do TQS fica com a do desenho dele (a suspensão já está nas posições do TQS): `suspender` acrescentaria estribos e
-    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 do Guilherme-Anna)."""
+    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 da OBRA-5)."""
     for vid, cargas_ in cargas_indiretas(proc).items():
         vp = proc.vigas[vid]
         if getattr(vp.armacao, "origem", "") == "TQS":

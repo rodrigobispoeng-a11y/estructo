@@ -9,7 +9,7 @@ def test_carregar_ifc_habilitado_e_aceita(qtbot):
     from PySide6.QtWidgets import QDialog, QPushButton
 
     from estructo_ui.vista3d.painel_ifc import DialogoDisciplinaIFC
-    d = DialogoDisciplinaIFC("E26027-CLINICA-VATS_0.IFC")
+    d = DialogoDisciplinaIFC("OBRA-6.IFC")
     qtbot.addWidget(d)
     botao = next(b for b in d.findChildren(QPushButton) if b.text() == "Carregar")
     assert botao.isEnabled()

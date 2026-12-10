@@ -1,7 +1,7 @@
 """D-798 (recomendação adotada em 29/11/2026, fatia «Guardar desnível da viga por trecho»): o desnível do topo de cada
 trecho fica na viga, em `secoes_trecho` («dfs» do trecho), e a viga continua uma só, como no TQS.
 
-Caso real: V209 do 02-TERREO do Guilherme-Anna, reproduzida aqui só com a geometria (nenhum arquivo do TQS no
+Caso real: V209 do 02-TERREO da OBRA-5, reproduzida aqui só com a geometria (nenhum arquivo do TQS no
 repositório). LDF: nós 20 (17,768376; 1725,991179), 10 (151,280039; …), 21 (279,751901; …), 22 (615,183353; …),
 23 (1057,856924; …) cm; «V209 S1 19.0/30.0 DFS 20.00 S2 19.0/50.0 S3 19.0/50.0 S4 19.0/50.0».
 

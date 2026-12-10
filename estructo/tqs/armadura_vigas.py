@@ -66,13 +66,13 @@ VER_DETALHE = re.compile(r"Ver\s+Det\.\s*(F\d+(?:\s*/\s*F\d+)*)$", re.IGNORECASE
 
 
 def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
-    """T.10e2: os furos da viga no desenho do TQS (V122 da Yara, «Ver Det. F1»). Na elevação o TQS marca o furo com um
+    """T.10e2: os furos da viga no desenho do TQS (V122 da OBRA-2, «Ver Det. F1»). Na elevação o TQS marca o furo com um
     X (duas diagonais da mesma caixa); com as quatro linhas da caixa em volta, o furo é retangular (a caixa); sem elas,
     circular, o X inscrito a 45° (diâmetro = lado × √2; V122: X de 14,2 cm → ø20, a «20» da cota do detalhe). O nome é o
     do «Ver Det. Fk» mais perto. Medidas em cm do desenho: centro (x, y), largura e altura, e do topo da viga ao topo
     do furo (a face de cima da viga é a linha horizontal longa logo acima do furo)."""
     ver = [(t, VER_DETALHE.match(t.texto.strip())) for t in desenho.textos]
-    # «Ver Det. F1 / F2» (Rangel V108): um texto para dois furos; os nomes vão aos furos da esquerda para a direita
+    # «Ver Det. F1 / F2» (OBRA-1 V108): um texto para dois furos; os nomes vão aos furos da esquerda para a direita
     ver = [(t, [n.strip().upper() for n in m.group(1).split("/")]) for t, m in ver if m]
     if not ver:
         return []
@@ -105,7 +105,7 @@ def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
             topo = min((y for y in faixas if y >= cy + altura / 2 - 0.2), default=None)
             if topo is None:
                 continue
-            # vários nomes no texto (Rangel V108: F1 ø10 à direita do F2 ø5): o do detalhe com a cota da largura
+            # vários nomes no texto (OBRA-1 V108: F1 ø10 à direita do F2 ø5): o do detalhe com a cota da largura
             # mais perto; sem a cota, da esquerda para a direita
             nome = min(livres, key=lambda n: (abs(larguras.get(n, math.inf) - largura), livres.index(n)))
             vistos.add(nome)
@@ -142,7 +142,7 @@ def _ferros_dos_furos(desenho: DesenhoTQS, lista: list, furos: list) -> None:
     dets = [(t, n) for t, n in dets if n in nomes]
     if not dets:
         return
-    # a elevação acaba antes do primeiro título à direita dela («Corte A», «Det. F1»; V122 da Yara: Corte A em 757,
+    # a elevação acaba antes do primeiro título à direita dela («Corte A», «Det. F1»; V122 da OBRA-2: Corte A em 757,
     # Det. F1 em 1106, com as barras N6 e N7 do detalhe em 1082, à esquerda do título centrado)
     titulos = [t.x for t in desenho.textos if re.match(r"(Corte|Det\.)\s", t.texto.strip(), re.IGNORECASE)
                and not VER_DETALHE.match(t.texto.strip())]
@@ -176,8 +176,7 @@ ALTURA_MAX_CM = 600.0
 
 def _na_alma(f, ys: list) -> bool:
     """O ferro reto do TQS é armadura de pele (17.3.5.2.3 da NBR 6118): alguma linha dele na elevação fica no meio
-    da altura da viga, entre as faces de cima e de baixo e longe das duas. O DWG não tem um campo para a pele (V201 do
-    Guilherme-Anna: N7 e N8 ø8 3×2 iguais aos positivos em todos os campos, só desenhados a 25, 42 e 59 cm da face de
+    da altura da viga, entre as faces de cima e de baixo e longe das duas. O DWG não tem um campo para a pele (V201 da OBRA-5: N7 e N8 ø8 3×2 iguais aos positivos em todos os campos, só desenhados a 25, 42 e 59 cm da face de
     baixo de uma viga de 80); entravam como barras de baixo (Eng. Rodrigo, 29/11/2026)."""
     for ln in f.linhas:
         baixo = [y for y in ys if y <= ln.y]
@@ -220,7 +219,7 @@ def mapa_de_vigas(pasta_vigas: str | Path) -> dict[str, Path]:
         return saida
     projeto = projetos.pop()
     por_stem = {p.stem.upper(): p for p in desenhos}
-    # o desenho tem o número da viga (Guilherme-Anna: V201 → <projeto>0201.DWG, V901 → 0901, fora da ordem do
+    # o desenho tem o número da viga (OBRA-5: V201 → <projeto>0201.DWG, V901 → 0901, fora da ordem do
     # NOMVIG.DAT; no Mod-Padrão V1..V10 → 0001..0010 coincide com a ordem); as numeradas primeiro, para que um nome
     # fora do formato (PAR1, ordem 1) não tome o desenho da V1
     numero = {nome: re.fullmatch(r"V(\d{1,4})", nome.upper()) for nome in nomes}
@@ -259,7 +258,7 @@ def _acos_da_tabela(dados: dict) -> dict[int, str]:
 def _aco_da_posicao(n: int, phi: float, acos_tabela: dict[int, str], padrao: str) -> str:
     """T.5N2d: aço da posição N: o da tabela de ferros do TQS, se a bitola existe nele (NBR 7480); sem ele, o
     `padrao` se a bitola for dele, senão o outro aço que a tem (ø5 → 60A, ø6,3 → 50A). Uma viga pode ter estribos de
-    dois aços (Guilherme-Anna V204: N10 ø5 CA-60, N11 ø6,3 CA-50) e barras de CA-60 (V207 N2 ø5); um aço só por viga
+    dois aços (OBRA-5 V204: N10 ø5 CA-60, N11 ø6,3 CA-50) e barras de CA-60 (V207 N2 ø5); um aço só por viga
     derrubava o Detalhar."""
     for aco in (acos_tabela.get(n), padrao, "50A", "60A"):
         if aco in fe.BITOLAS and phi in fe.BITOLAS[aco]:
@@ -271,8 +270,8 @@ TOL_ALINHAR_CM = 1.0
 
 
 def origem_do_desenho(entrada, faces: list | tuple = ()) -> float:
-    """s (m) do x = 0 do desenho da viga do TQS: o eixo do primeiro apoio (Mod-Padrão V1/V8; Guilherme-Anna V204, N1
-    a −12,5 dentro do P4) ou, com a viga começando em balanço, a ponta livre (T.5N2d, D-1014: V202 do Guilherme-Anna,
+    """s (m) do x = 0 do desenho da viga do TQS: o eixo do primeiro apoio (Mod-Padrão V1/V8; OBRA-5 V204, N1
+    a −12,5 dentro do P4) ou, com a viga começando em balanço, a ponta livre (T.5N2d, D-1014: V202 da OBRA-5,
     balanço de 151 cm antes do P2: a N2 2 ø20 reto 917 a x = 160 termina a 1077 cm, a ponta da viga de 1073; a faixa N10
     0 → 157 c/12 é a do balanço)."""
     if not entrada.apoios:
@@ -290,7 +289,7 @@ def origem_do_desenho(entrada, faces: list | tuple = ()) -> float:
 def _origem_pelas_faces(entrada, faces) -> float | None:
     """s (m) do x = 0 do TQS pelas faces dos apoios: o deslocamento que leva mais faces dos apoios do Estructo sobre as
     linhas verticais da elevação do TQS (pelo menos duas, ±1 cm). O x = 0 nem sempre é o eixo do primeiro apoio: na V207
-    do Guilherme-Anna é a face de fora do P14 (P14 de 0 a 30), e as barras saíam 19 cm além da ponta (Eng. Rodrigo,
+    da OBRA-5 é a face de fora do P14 (P14 de 0 a 30), e as barras saíam 19 cm além da ponta (Eng. Rodrigo,
     29/11/2026: «os ferros da armadura longitudinal estão ultrapassando o gabarito da viga»)."""
     lados = [s * am.CM for a in entrada.apoios for s in (a.s0, a.s1)]
     ini = getattr(entrada, "s_inicio", -math.inf) * am.CM - TOL_ALINHAR_CM

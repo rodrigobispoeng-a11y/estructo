@@ -376,7 +376,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     avisos += _fck_das_plantas(ed, edificio, fck_vigas_por_planta)
     fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
-    # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
+    # T.10f (OBRA-1): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
     numeros = {}
     for pt in plantas:

@@ -1,4 +1,4 @@
-"""Uma viga cujo desenho falha não derruba o detalhamento das outras (07/12/2026, emissão real da obra BOTANIQUE:
+"""Uma viga cujo desenho falha não derruba o detalhamento das outras (07/12/2026, emissão real da obra OBRA-7:
 «V425 N8: quantidade deve ser inteiro positivo» e nenhuma viga da obra saía). Oráculo à mão: V1 sai no detalhe dela,
 V2 sai com a geometria e a tarja, com o aviso que nomeia a viga e o erro."""
 from types import SimpleNamespace as NS

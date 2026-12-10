@@ -166,14 +166,13 @@ class VigaEntrada:
         return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
 
     def mesa_apoio(self, ap) -> tuple[float, float, float] | None:
-        """(abas, hf, maior aba) sobre o apoio: a menor dos vãos vizinhos (14.6.2.2: nos apoios, a largura do trecho de
-        positivos onde ela resulta mínima); um vizinho sem mesa: None."""
+        """(abas, hf, maior aba) sobre o apoio: a do vão vizinho de MAIOR mesa (D-1631, conferido no TQS da OBRA-2: o
+        RELGER dá a cada ponta de vão a mínima do negativo com a T do próprio vão, e a barra do apoio cobre a maior; no
+        negativo a mesa fica tracionada e só pesa na armadura mínima, 17.3.5.2.1, onde a maior é a favor da
+        segurança). None: nenhum vizinho com mesa."""
         vizinhos = [v for v in self.vaos if v.apoio_esq is ap or v.apoio_dir is ap]
-        lidas = [self.mesa_vao(v) for v in vizinhos]
-        if not lidas or any(x is None for x in lidas):
-            return None
-        abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
-        return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
+        lidas = [x for x in (self.mesa_vao(v) for v in vizinhos) if x is not None]
+        return max(lidas, key=lambda x: (x[0], x[1])) if lidas else None
 
     def rotulo(self, nome: str) -> str:
         """O nome que o detalhe mostra para o apoio/viga/pilar `nome` (o título do TQS, se houver)."""

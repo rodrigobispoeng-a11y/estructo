@@ -649,8 +649,8 @@ def secao_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float]:
 
 
 def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, float] | None:
-    """(abas, hf, maior aba) em m da mesa da seção de flexão em s (VT.1, D-1631): sobre o apoio, a menor dos vãos
-    vizinhos; no vão, a menor do vão que contém s (o mais perto, se s cai num apoio). None: retangular."""
+    """(abas, hf, maior aba) em m da mesa da seção de flexão em s (VT.1, D-1631): sobre o apoio, a do vizinho de
+    maior mesa (`VigaEntrada.mesa_apoio`); no vão, a menor do vão que contém s (o mais perto, se s cai num apoio). None: retangular."""
     if not entrada.mesas:
         return None
     if apoio is not None:

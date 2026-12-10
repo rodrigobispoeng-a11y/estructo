@@ -134,11 +134,13 @@ def test_mesa_da_entrada_vao_e_apoio():
     assert ent.mesa_em(3.0) == pytest.approx((0.50, 0.10, 0.40))          # hf: a menor das abas (D-1630)
     assert ent.mesa_vao(vaos[0]) == pytest.approx((0.50, 0.10, 0.50))     # menor soma, menor hf, maior aba
     assert ent.mesa_vao(vaos[1]) == pytest.approx((0.60, 0.12, 0.30))
-    assert ent.mesa_apoio(a[1]) == pytest.approx((0.50, 0.10, 0.50))      # a menor dos vizinhos
+    # sobre o apoio, a do vizinho de maior mesa (D-1631: o TQS dá a cada ponta de vão a mínima com a T do próprio vão)
+    assert ent.mesa_apoio(a[1]) == pytest.approx((0.60, 0.12, 0.30))
     sem = VigaEntrada("V", "V", 0.20, 0.50, 10.0, a, vaos,
                       mesas=((0.0, 2.5, 0.0, 0.0, 0.0, 0.0), (2.5, 10.0, 0.30, 0.12, 0.30, 0.12)))
     assert sem.mesa_vao(vaos[0]) is None                                   # trecho sem laje: retangular
-    assert sem.mesa_apoio(a[1]) is None
+    assert sem.mesa_apoio(a[1]) == pytest.approx((0.60, 0.12, 0.30))      # o vizinho sem laje não anula a T do outro
+    assert sem.mesa_apoio(a[0]) is None                                    # só o vão sem laje: retangular
     assert sem.mesa_apoio(a[2]) == pytest.approx((0.60, 0.12, 0.30))
 
 

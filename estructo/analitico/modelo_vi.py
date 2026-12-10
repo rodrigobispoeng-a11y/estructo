@@ -1,7 +1,7 @@
 """VI.2a (ADR-0016): lajes dentro do pórtico, como o Modelo VI do TQS. Sem Qt.
 
 No Modelo VI do TQS («vigas, pilares e lajes discretizados») as barras de laje da grelha de TODAS as plantas entram no
-pórtico espacial; as vigas ficam divididas nos nós em que a laje chega (Leila: 681 barras na cobertura, 106 no ático),
+pórtico espacial; as vigas ficam divididas nos nós em que a laje chega (OBRA-10: 681 barras na cobertura, 106 no ático),
 com as reduções de rigidez da análise global (NBR 6118, 15.7.3: lajes `inercia_lajes`, vigas como no pórtico). Aqui:
 
 - barras de laje (`grelha_laje`) da grelha de cada planta da transferência, com os nós internos de 6 GL; a seção e a

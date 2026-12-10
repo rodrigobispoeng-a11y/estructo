@@ -1,4 +1,4 @@
-"""T.1b3 (D-796; térreo do Guilherme-Anna): a distância mínima ao contorno (K.3d6b, CRITGRE 5 cm, D-97, D-192) só
+"""T.1b3 (D-796; térreo da OBRA-5): a distância mínima ao contorno (K.3d6b, CRITGRE 5 cm, D-97, D-192) só
 valia para lados paralelos à linha da malha (|sen·cos| ≤ 1e-4). A V213 do térreo é 0,23° fora do eixo; a linha x = 0
 corria a 2 mm da face dela e criava barras de laje de 2 mm, e o resíduo numérico desses nós travava a transferência ao
 pórtico (S3-RESIDUO). Hipótese: o lado até 1° da linha conta como paralelo, e sai o trecho da linha onde a distância à
@@ -22,7 +22,7 @@ def test_linha_perto_de_lado_quase_paralelo_sai():
 
 
 def test_linha_que_cruza_a_face_quase_paralela_perde_o_trecho_perto_dela():
-    """Como no térreo do Guilherme-Anna: a V3 de (−0,02; 0) a (0,02; 2,50) (0,92°); a face dela vai de x = 0,08 a
+    """Como no térreo da OBRA-5: a V3 de (−0,02; 0) a (0,02; 2,50) (0,92°); a face dela vai de x = 0,08 a
     0,12 e cruza a linha x = 0,10 em y = 1,25. A distância da linha à face, |0,02 − 0,016·y|, fica abaixo de 5 cm em
     todo o vão: a linha x = 0,10 sai inteira (com a origem da malha em 0,10); as outras ficam."""
     proj, ed, cob = _com(grelha_origem_x=0.10)

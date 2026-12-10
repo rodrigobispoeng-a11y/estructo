@@ -10,4 +10,4 @@
 - Testes: `test_grelhas_dos_pavimentos_em_paralelo_dao_o_mesmo_resultado` (esforços, dimensionamento, armação,
   flechas e o N de cada peça iguais ao serial) e `test_marcas_da_armacao_sobrevivem_ao_pickle_e_a_copia`.
 
-Guilherme-Anna, nuvem, 3 processos: impressão digital igual à do serial (ids normalizados); vigas 29 → 22 s.
+OBRA-5, nuvem, 3 processos: impressão digital igual à do serial (ids normalizados); vigas 29 → 22 s.

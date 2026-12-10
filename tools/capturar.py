@@ -1290,7 +1290,7 @@ def criar(nome: str):
         if nome == "armaduras_3d_ir":
             tela.ir_para_colisao()
         return tela
-    if nome in ("d798_v209_planta", "d798_v209_3d"):   # D-798: V209 do Guilherme-Anna com o desnível do S1
+    if nome in ("d798_v209_planta", "d798_v209_3d"):   # D-798: V209 da OBRA-5 com o desnível do S1
         # a pasta do TQS não vai para o repositório: ESTRUCTO_PASTA_TQS aponta a cópia de trabalho
         from estructo.geometria import recorte_malha as rm
         from estructo.modelo import Obra, Projeto
@@ -1298,7 +1298,7 @@ def criar(nome: str):
         from estructo_ui.janela_principal import JanelaPrincipal
         recortar = rm.recortar_solido
 
-        def _recortar(p, cortadores):         # pendência antiga do Guilherme-Anna (escada E1 não recorta no 3D)
+        def _recortar(p, cortadores):         # pendência antiga da OBRA-5 (escada E1 não recorta no 3D)
             try:
                 return recortar(p, cortadores)
             except ValueError:
@@ -1320,7 +1320,7 @@ def criar(nome: str):
             return janela
         janela = JanelaPrincipal()
         janela.resize(1600, 900)
-        janela.definir_projeto(Projeto(obra=Obra("Guilherme-Anna (conferência)", autores=["Eng. Rodrigo"]),
+        janela.definir_projeto(Projeto(obra=Obra("OBRA-5 (conferência)", autores=["Eng. Rodrigo"]),
                                        edificios=[e]))
         janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
         combo = janela.barra_topo.pavimento

@@ -50,7 +50,7 @@ def _resolver(malha, cargas=(), nodais=None, vinculos_extra=()):
         return snap, ss.resolver_snapshot(snap, "PP")
     from estructo.analitico.solver import nucleo as nu
     original = nu.resolver
-    indice = {n.id: k for k, n in enumerate(snap.nos)}
+    indice = {n.id: k for k, n in enumerate(ss._nos_em_ordem(snap))}  # ordem do solver (A2: pela geometria)
 
     def com_nodais(p, metodo="auto"):
         for ident, f in nodais.items():

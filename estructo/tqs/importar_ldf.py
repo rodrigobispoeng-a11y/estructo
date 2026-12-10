@@ -546,6 +546,14 @@ def _escada(laje, planta: PlantaLDF):
     if len(vs) < 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
         return "contorno sem quatro vértices com DFS"
     dfs = sorted({round(v.dfs, 6) for v in vs})
+    if len(dfs) > 2:
+        # D-1672 (OBRA-4, L8004 do 03-TIPO_01: DFS 342, 342, 342, 248,47, 171, 171): vértice de nível intermediário
+        # é um ponto no lado do lance (o TQS marca onde o lado cruza a borda de outra laje); o pé e o topo são os
+        # vértices dos níveis extremos, e os intermediários saem do contorno do lance
+        vs = [v for v in vs if round(v.dfs, 6) in (dfs[0], dfs[-1])]
+        dfs = [dfs[0], dfs[-1]]
+        if len(vs) < 4:
+            return "o pé e o topo não têm dois vértices cada"
     if len(dfs) != 2:
         return "os cantos não estão em dois níveis"
     if len(vs) > 4:
@@ -642,7 +650,14 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     usados: set[int] = set()
     for laje in planta.lajes:
-        if laje.escada:
+        rampa = laje.escada and "LANCE" not in laje.opcoes
+        if rampa:
+            # VI.10d9b (D-1673, OBRA-4 L8005 'R5' e L8002 'R2'): «INC» sem «LANCE» é rampa. O TQS a põe na grelha como
+            # laje plana em projeção (GREFOR.LST: área entre faces e PP = área × h × γ, sem 1/cos α), apoiada nas
+            # vigas do contorno (as inclinadas, D-1671); o PAX -1 dela não é um nível auxiliar
+            avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) importada como laje plana na grelha, no nível "
+                          "da planta, como o TQS (D-1673)")
+        elif laje.escada:
             escada = _escada(laje, planta)
             if isinstance(escada, str):
                 avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada: {escada}")
@@ -655,7 +670,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
             pav.escadas.append(escada)
             continue
-        nivel = _pax(laje.extras)
+        nivel = 0 if rampa else _pax(laje.extras)
         if nivel < 0:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue

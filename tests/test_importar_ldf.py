@@ -471,6 +471,26 @@ def test_lance_sem_dfs_fica_fora():
     assert any("LE: escada (LANCE/INC) não importada: contorno sem quatro vértices com DFS" in a for a in avisos)
 
 
+def test_rampa_inc_sem_lance_vira_laje_da_grelha():
+    """VI.10d9b (D-1673): laje «INC» sem «LANCE» é rampa (OBRA-4 L8005 'R5', PAX -1, DFS 262 → 0). O TQS a põe na grelha
+    como laje plana em projeção (GREFOR.LST da OBRA-4: área 81,76 m² entre faces, PP 40,88 tf = 81,76 × 0,20 × 2,5, sem
+    1/cos α). Aqui: a laje entra no nível da planta (não no PAX -1), contorno em planta 1,75 × 1,00, espessura 12 cm, com
+    a carga ADI e um aviso; nenhuma escada."""
+    rampa = ESCADA.replace("LE 'E1' GRE LANCE 25.00 17.50 8 AREA", "LE 'R1' GRE AREA").replace(
+        "LE 12.000", "LE 12.000 PAX -1 LARM 1 1")
+    plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(rampa, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    pav = e.pavimentos[0]
+    assert not pav.escadas
+    (laje,) = pav.lajes
+    assert laje.nome == "LE" and laje.espessura == pytest.approx(0.12)
+    assert laje.nivel_auxiliar == 0 and laje.rebaixo == pytest.approx(0.0)
+    assert [c for q in sorted(laje.contorno) for c in q] == pytest.approx([0.0, 0.0, 0.0, 1.0, 1.75, 0.0, 1.75, 1.0])
+    assert [(c.natureza, round(c.valor, 6)) for c in laje.cargas] == [("Permanente", 0.980665)]
+    assert any("LE: rampa (INC sem LANCE) importada como laje plana na grelha" in a for a in avisos)
+    assert not any("LE: escada" in a or "PAX -1" in a for a in avisos)
+
+
 def test_ponta_livre_do_balanco_b_da_v26():
     """T.4g: o LDF do TQS V26 marca a ponta livre do balanço com «B» (EST-ENC-T: «V4 EIXO 10B 3AV1 … 11 B», com a
     continuação «-» na linha de baixo). Lida como «N» (sem apoio): VX com 3 nós, ponta livre, pilar PA e ponta livre."""

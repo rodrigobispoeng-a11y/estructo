@@ -56,7 +56,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
-                  "portico_vtn", "portico_transicao_multiplicador"):
+                  "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -297,8 +297,11 @@ class _Gerador:
                     return tuple((x + ddx - lance.dx, y + ddy - lance.dy) for x, y in poligono)
                 primeiro, ultimo = k == 0, k == len(niveis) - 1
                 # hipótese da especificação (3), D-51: a altura da fundação, quando preenchida, substitui o rebaixo
-                ajuste_base = (p.altura_fundacao or p.rebaixo_base) if primeiro else 0.0
-                if primeiro and p.altura_fundacao and p.rebaixo_base:
+                # D-1552: o TQS apoia o pilar na cota do nascimento (a HFUN não desce a base); a regra antiga fica no
+                # critério `portico_base_na_altura_fundacao`
+                hfun = p.altura_fundacao if self.p("portico_base_na_altura_fundacao") >= 0.5 else None
+                ajuste_base = (hfun or p.rebaixo_base) if primeiro else 0.0
+                if primeiro and hfun and p.rebaixo_base:
                     self.aviso("K2-BASE", f"{pilar.nome}: altura da fundação e rebaixo preenchidos; vale a altura da "
                                "fundação (D-51)", pilar.id)
                 if primeiro and ajuste_base < -pg.TOL:

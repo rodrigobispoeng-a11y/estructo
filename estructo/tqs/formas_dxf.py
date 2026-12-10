@@ -43,13 +43,13 @@ TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direç�
 TOLERANCIA_PARALELO_COTA = 0.02  # T.10f: até ~1,1°, a face fora de esquadro também é ponto de cota (na posição dele)
 SENO_MAXIMO_COBERTURA = 0.02    # T.4g: linha que cobre outra (o desvio de posição é conferido a `tol` no trecho comum)
 CAMADAS_LINHAS = ("VIGAS", "237", "234", "BURACO")   # faces das vigas, bordas livres e furos (FOR0014 do CalcPunc)
-# T.10f (Rangel 02-SUPERIOR, FOR0004.DWG): as bordas livres das lajes em balanço (L101, L102, L103, L111, L114) vêm
+# T.10f (OBRA-1 02-SUPERIOR, FOR0004.DWG): as bordas livres das lajes em balanço (L101, L102, L103, L111, L114) vêm
 # no nível 234, não no 237; as coordenadas batem com as bordas do Estructo a menos de 0,1 mm
 CAMADAS_BORDAS = ("237", "234")
-# T.10f (Ronaldo 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face da viga invertida rente ao fundo da laje sai
+# T.10f (OBRA-3 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face da viga invertida rente ao fundo da laje sai
 # tracejada no nível 201 (a de dentro da platibanda V301, y = 10,616 m)
 CAMADA_FACES_OCULTAS = "201"
-# T.10f (Yara 02-COBERTURA, FOR0004.DWG): a face da V118 14/30 junto à L107 rebaixada 25 cm (o degrau entre o fundo da
+# T.10f (OBRA-2 02-COBERTURA, FOR0004.DWG): a face da V118 14/30 junto à L107 rebaixada 25 cm (o degrau entre o fundo da
 # laje e o da viga) vem no nível 101, não na VIGAS; vale como referência das faces do Estructo (só num sentido)
 CAMADA_DEGRAUS = "101"
 # T.10f (OBRA-1 02-SUPERIOR, FOR0004.DWG, P18): a seção de cima do pilar que muda de seção na planta (o «PSU» do LDF) vem
@@ -59,7 +59,7 @@ CAMADA_SECAO_SUPERIOR = "241"
 # T.10f (OBRA-2 02-COBERTURA, FOR0004.DXF): o DXF exportado pelo TQS dá nome ao nível pelo LAYERST.DAT da fôrma
 # («VIGAINV,201,0,7»); o DWG nativo traz o número. Nome do DXF → nível usado aqui
 NIVEIS_POR_NOME = {"VIGAINV": CAMADA_FACES_OCULTAS, "VAZIOS": CAMADA_SECAO_SUPERIOR}
-# T.10n: o nível em que algumas fôrmas do TQS desenham os eixos de locação (Rangel FOR0002.DWG: linhas no 105, círculos
+# T.10n: o nível em que algumas fôrmas do TQS desenham os eixos de locação (OBRA-1 FOR0002.DWG: linhas no 105, círculos
 # no 28, títulos no 29 TITEIXOS, nenhuma no 205 EIXOS). Só vale sem nenhuma linha EIXOS, e só a linha com um TITEIXOS a
 # até `DISTANCIA_TITULO_EIXO` de uma das pontas.
 CAMADAS_EIXO_ALTERNATIVAS = ("105",)
@@ -246,7 +246,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
         return perto[0][1] if perto and perto[0][0] <= DISTANCIA_TITULO_EIXO else ""
 
     eixos = [(titulo(linha), linha) for linha in linhas_eixo]
-    if not eixos:                 # T.10n (Rangel FOR0002.DWG): eixos no nível 105; só a linha com título na ponta
+    if not eixos:                 # T.10n (OBRA-1 FOR0002.DWG): eixos no nível 105; só a linha com título na ponta
         eixos = [(t, linha) for linha in eixo_alternativo if (t := titulo(linha)) and math.dist(*linha) > 1e-9]
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
@@ -337,7 +337,7 @@ def _texto_desniveis(viga) -> str:
 
 def nomes_na_forma(planta_ldf) -> tuple[dict[str, str], set[str]]:
     """Pelo LDF da planta: o nome que a fôrma do TQS escreve em cada viga, pilar ou laje com título (`V901 'PAR1'` →
-    «PAR1», as cortinas do Guilherme-Anna; `P901 'PB1'`, `L8001 'E1'`) e as vigas fictícias (`FIC`), que a fôrma não
+    «PAR1», as cortinas da OBRA-5; `P901 'PB1'`, `L8001 'E1'`) e as vigas fictícias (`FIC`), que a fôrma não
     nomeia. Os números do LDF têm prefixo por tipo (V, P, L), então um dicionário só serve aos três."""
     titulos = {v.nome: v.titulo for v in planta_ldf.vigas if v.titulo}
     titulos.update({x.nome: x.titulo for x in (*planta_ldf.pilares, *planta_ldf.lajes) if x.titulo})
@@ -710,8 +710,7 @@ def _lajes(figs, formas: FormasTQS, titulos, saida: list[Diferenca], edificio=No
     «h=..» logo abaixo dele é a espessura dela, e o nome, se cair dentro de uma laje do Estructo, cai dentro dessa.
     Laje do Estructo sem nome na fôrma do TQS também é diferença (só se a fôrma tiver nomes de laje).
     Desnível do topo («-17» abaixo do nome = 17 cm abaixo; `Laje.rebaixo` positivo para baixo): cada DIMLAJE numérico
-    é do nome mais próximo acima dele (até 30 cm para o lado e `DISTANCIA_DESNIVEL_LAJE` abaixo: no FOR0006 do
-    Guilherme-Anna o «-127» da L402 está 1,07 m abaixo); laje rebaixada no Estructo sem número na fôrma também sai.
+    é do nome mais próximo acima dele (até 30 cm para o lado e `DISTANCIA_DESNIVEL_LAJE` abaixo: no FOR0006 da OBRA-5 o «-127» da L402 está 1,07 m abaixo); laje rebaixada no Estructo sem número na fôrma também sai.
     Nome de escada lançada em qualquer planta do edifício não é diferença (a E1 do Térreo aparece também no Subsolo)."""
     from estructo.geometria import poligonos as pg
     lajes = [f for f in figs if f.tipo == "Laje"]
@@ -778,10 +777,10 @@ def _sapatas(pav, figs, formas: FormasTQS, tol, saida: list[Diferenca]) -> int:
     camada SAPATAS do TQS; o título da camada «73» mais perto da base é o da sapata. Arestas da camada SAPATAS que não
     são de nenhuma sapata do Estructo também são diferença (uma por grupo próximo)."""
     from estructo.geometria import poligonos as pg
-    # T.10f (Yara, 00-FUNDAÇÃO): o TQS desenha os blocos na mesma camada SAPATAS; sem eles, os 48 blocos saíam como
+    # T.10f (OBRA-2, 00-FUNDAÇÃO): o TQS desenha os blocos na mesma camada SAPATAS; sem eles, os 48 blocos saíam como
     # «linhas de sapata na fôrma do TQS sem sapata do Estructo»
     ids_sapatas = {s.id for s in getattr(pav, "sapatas", [])}
-    # Rangel (FOR0002): o bloco fora da camada SAPATAS (nenhuma linha nela) não se confere por ela
+    # OBRA-1 (FOR0002): o bloco fora da camada SAPATAS (nenhuma linha nela) não se confere por ela
     ids = ids_sapatas | ({b.id for b in getattr(pav, "blocos", [])} if formas.sapatas else set())
     sapatas = [f for f in figs if f.elemento_id in ids]
     if not sapatas and not formas.sapatas:
@@ -880,7 +879,7 @@ MARGEM_EIXO_BLOCO = 1.0   # m: D-1213 (hipótese) quanto o eixo do bloco passa d
 
 
 def _eixos_dos_blocos(pav) -> list[tuple[str, Segmento]]:
-    """T.10n (Rangel 00-TOPO-FUND, FOR0002.DWG): o TQS desenha os dois eixos de cada bloco (nível 139, pela origem, nas
+    """T.10n (OBRA-1 00-TOPO-FUND, FOR0002.DWG): o TQS desenha os dois eixos de cada bloco (nível 139, pela origem, nas
     direções do bloco) e a fôrma cota do eixo de locação até eles, num ponto qualquer da linha, não no centro. Cada
     eixo do bloco é referência: passa pela origem e vai `MARGEM_EIXO_BLOCO` além do contorno (D-1213, hipótese)."""
     from estructo.modelo import blocos as bl
@@ -902,7 +901,7 @@ def _eixos_dos_blocos(pav) -> list[tuple[str, Segmento]]:
 
 def _coordenadas(linhas, d: Ponto) -> list[tuple]:
     """As linhas perpendiculares à direção `d`: (coordenada ao longo de `d`, faixa lateral mín., máx., rótulo, e a
-    reta: coordenada e posição lateral nas duas pontas). T.10f (Yara 02-COBERTURA, V147 fora de esquadro 3 mm em
+    reta: coordenada e posição lateral nas duas pontas). T.10f (OBRA-2 02-COBERTURA, V147 fora de esquadro 3 mm em
     2,44 m, igual no TQS e no Estructo): a face quase perpendicular (seno até `TOLERANCIA_PARALELO_COTA`) também vale, e
     a coordenada dela é tomada na posição lateral do ponto medido (`_referencia`), não numa ponta."""
     n = (-d[1], d[0])

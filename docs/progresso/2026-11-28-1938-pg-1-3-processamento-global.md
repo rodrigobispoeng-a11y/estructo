@@ -1,7 +1,7 @@
 ## 28/11/2026 — PG.1 a PG.3: processamento global mais rápido, mesmo resultado bit a bit
 
 Pedido do Eng. Rodrigo (28/11, 18h31 Cuiabá): «precisamos reduzir o tempo de processamento», «sem comprometer
-completamente o uso do PC», «esse mesmo edifício no TQS não passa de 5 min». Caso medido: Guilherme-Anna importado do
+completamente o uso do PC», «esse mesmo edifício no TQS não passa de 5 min». Caso medido: OBRA-5 importado do
 TQS (thread «Importar edifício detalhado do TQS», branch local/t1b2 com a main trazida), na nuvem, 1 processo.
 
 Perfil (cProfile) antes:
@@ -25,7 +25,7 @@ O que mudou:
   `esforcos` usa esta. 30 % mais rápido por chamada. Teste `test_esforcos_numa_passada_igual_bit_a_bit` (N, M e a
   matriz tangente em bytes, todas as seções do teste do ES.4).
 
-Resultado (Guilherme-Anna, nuvem, 1 processo, sem cProfile): 860 s → 520 s (pórtico 35 → 14 s, vigas 68 → 38 s,
+Resultado (OBRA-5, nuvem, 1 processo, sem cProfile): 860 s → 520 s (pórtico 35 → 14 s, vigas 68 → 38 s,
 pilares 715 → 427 s). Impressão digital do `ResultadoGlobal` inteiro (vigas, pilares, sapatas, blocos, detalhes,
 avisos; floats em hexadecimal, uuid semeado, chaves por id() trocadas pelos valores) IGUAL antes e depois. Edifício-modelo:
 mesma conferência contra a main.

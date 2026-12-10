@@ -44,7 +44,11 @@ LARGURA_CORTE_MM = 786.0
 ALTURA_CORTE_MM = 260.0
 # camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
 # cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
-CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-NIVEL-TRACO": (7, 18),
+           "CORTE-TITULO": (3, 35)}
+NIVEL_INICIO_MM = 1.0              # mm de papel entre o desenho e o começo da linha vermelha do nível
+NIVEL_TRIANGULO_MM = 1.8          # mm de papel: altura do triângulo vermelho da marca de nível (entrega 031)
+NIVEL_TRACO_MM = 1.5               # mm de papel de cada traço (e de cada vão) do tracejado do nível
 
 
 def lineweight_dxf(espessura_mm: float) -> int:
@@ -261,14 +265,9 @@ NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de ci
 def com_hachura(r, cortados) -> bool:
     """A seção cortada leva o cinza? Vigas, pilares, fundações: sim. Enchimento (EPS, cubeta): não. Laje: só a
     nervura, o pedaço que fica abaixo do topo da própria laje (a capa e a laje maciça ficam brancas)."""
-    if r.tipo == "Enchimento":
-        return False
-    if r.tipo != "Laje":
-        return True
-    topo = max(x.z1 for x in cortados if x.elemento_id == r.elemento_id)
-    # nervura: abaixo da capa e estreita; a região maciça sob a capa (mais larga que NERVURA_MAX) fica branca, como a
-    # L308 na folha 031
-    return r.z1 < topo - 1e-3 and r.u1 - r.u0 <= NERVURA_MAX
+    # Eng. Rodrigo, 10/12/2026 (033/034 × 031/032 da entrega: «seções do corte que estão ficando sem hachura»): todo
+    # concreto cortado leva o cinza, a capa e a laje maciça também (L104, L306, L314 da entrega); só o EPS fica branco
+    return r.tipo != "Enchimento"
 
 
 EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
@@ -301,6 +300,12 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
                 saida.append((b0, fixo, b1, fixo) if horizontal else (fixo, b0, fixo, b1))
     # a mesma aresta de dois retângulos (lances, lajes vizinhas) uma vez só
     return list(dict.fromkeys(tuple(round(v, 4) for v in s) for s in saida))
+
+
+def _tapa_cortado(g: GeometriaCorte, r, caixa) -> bool:
+    """O texto na `caixa` (m) cai sobre outra seção cortada (o nome da viga fora dela não pisa em pilar ou laje)?"""
+    u0, z0, u1, z1 = caixa
+    return any(x is not r and x.u0 < u1 and u0 < x.u1 and x.z0 < z1 and z0 < x.z1 for x in g.cortados)
 
 
 def _tapado(g: GeometriaCorte, r, u: float, z: float) -> bool:
@@ -411,7 +416,8 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
         nome = nomes.get(r.elemento_id, "")
         if not nome:
             continue
-        chave = (nome, topo) if pilar else (nome, round(r.z1, 1))
+        # Eng. Rodrigo (10/12/2026, cortes 033/034): o pilar visto leva o título uma vez só, no primeiro lance livre
+        chave = ("pilar", nome) if pilar else (nome, round(r.z1, 1))
         if chave in feitos:
             continue
         w = len(nome) * 0.8 * h_nome
@@ -424,8 +430,17 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
             cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
             if (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
                 cy = r.z1 * k + 0.9 * h_nome
-        x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
-        if not livre(x0, y0, x1, y1):
+        lugares = [(cx, cy)]
+        if r.tipo == "Viga":
+            # Eng. Rodrigo (10/12/2026, cortes 033/034): o nome da viga de preferência no canto inferior direito da
+            # seção cortada, logo à direita da face e junto do fundo, como a 031 da entrega; senão o lugar de antes
+            lugares.insert(0, (r.u1 * k + 0.3 * h_nome + w / 2, r.z0 * k + 0.8 * h_nome))
+        for cx, cy in lugares:
+            x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
+            if livre(x0, y0, x1, y1) and (pilar or r.tipo != "Viga" or (cx, cy) == lugares[-1]
+                                          or not _tapa_cortado(g, r, (x0 / k, y0 / k, x1 / k, y1 / k))):
+                break
+        else:
             continue
         ocupados.append((x0 - 0.3 * h_nome, y0 - 0.3 * h_nome, x1 + 0.3 * h_nome, y1 + 0.3 * h_nome))
         feitos.add(chave)
@@ -439,19 +454,36 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # níveis à direita: linha e cota de cada piso (como os níveis vermelhos da folha 031 da entrega real)
     xa = u_max + NIVEL_AFASTAMENTO * k
     xb = xa + NIVEL_COMPRIMENTO * k
+    # OBRA-3 R02 (10/12/2026, lado a lado com a 031/032 da entrega): a linha vermelha do nível sai de junto do desenho
+    # até a linha vertical, segue tracejada em preto até a marca, a marca é um triângulo vermelho cheio e a cota fica
+    # sublinhada em cima dele
+    xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
     for cota, _nome in g.niveis:
         y = cota * k
-        msp.add_line((xa, y), (xb, y), dxfattribs={"layer": "CORTE-NIVEL"})
-        tri = 1.2 * mm
-        msp.add_lwpolyline([(xb - 2 * tri, y), (xb - 2.5 * tri, y + tri), (xb - 1.5 * tri, y + tri)], close=True,
-                           dxfattribs={"layer": "CORTE-NIVEL"})
-        texto(_cota(cota), xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
-              TextEntityAlignment.BOTTOM_CENTER)
+        msp.add_line((u_max + NIVEL_INICIO_MM * mm, y), (xv, y), dxfattribs={"layer": "CORTE-NIVEL"})
+        x = xv
+        while x < xb - 1e-6:                     # tracejado em segmentos (o mesmo no CAD e no PDF)
+            msp.add_line((x + NIVEL_TRACO_MM * mm / 2, y), (min(x + 1.5 * NIVEL_TRACO_MM * mm, xb), y),
+                         dxfattribs={"layer": "CORTE-NIVEL-TRACO"})
+            x += 2 * NIVEL_TRACO_MM * mm
+        tri = NIVEL_TRIANGULO_MM * mm
+        marca = [(xb - 2 * tri, y), (xb - 2.5 * tri, y + tri), (xb - 1.5 * tri, y + tri)]
+        msp.add_lwpolyline(marca, close=True, dxfattribs={"layer": "CORTE-NIVEL"})
+        h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-NIVEL"})
+        h.paths.add_polyline_path(marca, is_closed=True)
+        # o sublinhado e a cota alinhados à direita, na ponta direita do triângulo (Eng. Rodrigo, 10/12/2026)
+        rotulo = _cota(cota)
+        xr = xb - 1.5 * tri
+        texto(rotulo, xr, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL", TextEntityAlignment.BOTTOM_RIGHT)
+        largura = len(rotulo) * 0.75 * ALTURA_NIVEL_MM * mm + 0.5 * mm
+        msp.add_line((xr - largura, y + tri + 0.4 * mm), (xr, y + tri + 0.4 * mm), dxfattribs={"layer": "CORTE-NIVEL"})
     # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
     cotas = sorted({round(c, 3) for c, _n in g.niveis})
     if len(cotas) > 1:
-        xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
         msp.add_line((xv, cotas[0] * k), (xv, cotas[-1] * k), dxfattribs={"layer": "CORTE-NIVEL"})
+        t = 0.6 * mm                              # o traço a 45° em cada nível, como a cota da entrega
+        for z in cotas:
+            msp.add_line((xv - t, z * k - t), (xv + t, z * k + t), dxfattribs={"layer": "CORTE-NIVEL"})
         for z0, z1 in zip(cotas, cotas[1:]):
             texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
                   TextEntityAlignment.BOTTOM_CENTER, 90.0)

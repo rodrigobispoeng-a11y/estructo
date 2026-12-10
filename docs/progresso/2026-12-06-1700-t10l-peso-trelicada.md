@@ -11,6 +11,6 @@
   chave colada no número («ESX100.0000»; antes lia 0 e só acertava por coincidência quando o bloco tinha 100 cm).
 - Teste com oráculo à mão `tests/test_tqs_trelicada_t10l.py` (3): leitura colada; somatório da treliçada desconta
   (γc − γEPS)·V de cada bloco (−3,097970 kN para 2 blocos de 100 × 40 × 12 e 1 de 60 × 40 × 12); CAPITEL e BURACO.
-- Guilherme-Anna (VNERV com coordenadas positivas): somatório igual ao de antes, 2253,22 kN.
+- OBRA-5 (VNERV com coordenadas positivas): somatório igual ao de antes, 2253,22 kN.
 - Pendente: rodada da OBRA-1 na VI.10 com a correção (PP esperado perto do TQS; a grelha da treliçada passa a ter as
   vigotas pelos blocos, S.5, e os esforços mudam junto).

@@ -114,6 +114,13 @@ def casos_do_edificio(projeto, edificio) -> tuple[list[CasoDeVento], list[str]]:
     return casos, avisos
 
 
+def _pela_posicao(item) -> tuple:
+    """A2 (revisão do código, 10/12/2026): os nós de um piso pela posição, não pela ordem das barras (que segue o id):
+    a ordem decide as somas da distribuição da força do piso."""
+    no = item[0]
+    return (round(no.x, 6), round(no.y, 6), round(no.z, 6), no.id)
+
+
 def _nos_dos_pisos(snap: ct.AnalysisSnapshot, cotas, recebe) -> dict[int, list[tuple[ct.NoAnalitico, str]]]:
     """{índice do piso: [(nó de topo de lance de pilar, id do pilar)]}. `recebe`: ids dos pilares que recebem vento."""
     nos = {n.id: n for n in snap.nos}
@@ -128,7 +135,7 @@ def _nos_dos_pisos(snap: ct.AnalysisSnapshot, cotas, recebe) -> dict[int, list[t
         k = min(range(len(cotas)), key=lambda i: abs(cotas[i] - topo.z))
         if abs(cotas[k] - topo.z) <= TOL_COTA:
             achados.setdefault(k, {})[topo.id] = (topo, b.origem[0].elemento_id)
-    return {k: list(v.values()) for k, v in achados.items()}
+    return {k: sorted(v.values(), key=_pela_posicao) for k, v in achados.items()}     # A2: soma pela posição
 
 
 def _nos_da_base(snap: ct.AnalysisSnapshot, cota: float, recebe) -> list[tuple[ct.NoAnalitico, str]]:
@@ -149,8 +156,8 @@ def _nos_da_base(snap: ct.AnalysisSnapshot, cota: float, recebe) -> list[tuple[c
         if abs(baixo.z - cota) <= TOL_COTA:
             pe[baixo.id] = (baixo, b.origem[0].elemento_id)
     if pe:
-        return list(pe.values())
-    return [(nos[v.no], por_no[v.no]) for v in snap.vinculos if v.no in por_no]
+        return sorted(pe.values(), key=_pela_posicao)
+    return sorted(((nos[v.no], por_no[v.no]) for v in snap.vinculos if v.no in por_no), key=_pela_posicao)
 
 
 def distribuir(posicoes, forca: float, extensao: tuple[float, float], alvo: float) -> tuple[list[float], float]:

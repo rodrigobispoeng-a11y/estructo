@@ -29,11 +29,10 @@ import math
 import struct
 from pathlib import Path
 
-from estructo.tqs.dwg_ferros import ASSINATURA_R10, ErroDWGTQS
+from estructo.tqs.dwg_r10 import conteudo, entidades_r10, texto_r10
 from estructo.tqs.formas_dxf import EntidadeForma
 
-_LINHA, _CIRCULO, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE, _PROPRIA = 1, 3, 7, 17, 19, 20, 22
-_TAM_CABECALHO_PROPRIO = 264
+_LINHA, _CIRCULO, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE = 1, 3, 7, 17, 19, 20
 _IPOCOT = b"IPOCOT"
 
 # Nível do TQS → nome da camada no DXF exportado pelo TQS (só os que `formas_dxf` usa). Os outros ficam pelo número.
@@ -81,56 +80,34 @@ def _cota_associativa(bloco: bytes, camada: str) -> EntidadeForma | None:
 
 
 def entidades_dwg(origem: str | Path | bytes) -> list[EntidadeForma]:
-    """As entidades da fôrma no DWG do TQS, na ordem do arquivo (a ordem importa para as cotas do DXF)."""
-    d = origem if isinstance(origem, bytes) else Path(origem).read_bytes()
-    if d[:6] != ASSINATURA_R10:
-        raise ErroDWGTQS(f"não é um DWG R10 do TQS (assinatura {d[:6]!r})")
-    inicio, fim = struct.unpack_from("<ii", d, 0x14)
-    if not (0 < inicio <= fim <= len(d)):
-        raise ErroDWGTQS("seção de entidades fora do arquivo")
+    """As entidades da fôrma no DWG do TQS, na ordem do arquivo (a ordem importa para as cotas do DXF). Arquivo
+    cortado ou fora do formato: `ErroDWGTQS` (leitor único `dwg_r10`, T1+T2 da revisão de 10/12/2026)."""
     saida: list[EntidadeForma] = []
-    p, poli = inicio, None
-    while p < fim:
-        if p + 8 > fim:
-            raise ErroDWGTQS(f"entidade incompleta em {p}")
-        tipo, tam = d[p], struct.unpack_from("<H", d, p + 2)[0]
-        nivel, opcoes = struct.unpack_from("<HH", d, p + 4)
-        if tam < 8 or p + tam > len(d):
-            raise ErroDWGTQS(f"entidade de tamanho inválido em {p}")
-        if tipo == _PROPRIA and tam == _TAM_CABECALHO_PROPRIO:
-            # T.10f (FOR0003/0006/0007 do Ronaldo): o mesmo prefixo do bit 0x80 de `dwg_ferros.ler_dwg_tqs`
-            if d[p + 7] & 0x80:
-                tam += struct.unpack_from("<H", d, p + tam + 2)[0]
-            n = struct.unpack_from("<i", d, p + tam)[0]
-            if n < 0 or p + tam + 4 + n > len(d):
-                raise ErroDWGTQS(f"bloco da entidade própria incompleto em {p}")
-            if d[p + 8:p + 14] == _IPOCOT:
-                cota = _cota_associativa(d[p + tam + 4:p + tam + 4 + n], NOMES_CAMADAS.get(nivel, str(nivel)))
+    poli = None
+    for e in entidades_r10(conteudo(origem)):
+        camada = NOMES_CAMADAS.get(e.nivel, str(e.nivel))
+        if e.propria:
+            if e.nome == _IPOCOT:
+                cota = _cota_associativa(e.bloco, camada)
                 if cota is not None:
                     saida.append(cota)
-            p += tam + 4 + n
             continue
-        r = d[p:p + tam]
-        camada = NOMES_CAMADAS.get(nivel, str(nivel))
-        if tipo == _LINHA and tam >= 40:
+        r, tipo = e.registro, e.tipo
+        if tipo == _LINHA and len(r) >= 40:
             x1, y1, x2, y2 = struct.unpack_from("<4d", r, 8)
             saida.append(EntidadeForma(camada, "LINE", ((x1, y1), (x2, y2))))
-        elif tipo == _CIRCULO and tam >= 32:
+        elif tipo == _CIRCULO and len(r) >= 32:
             x, y, raio = struct.unpack_from("<3d", r, 8)
             saida.append(EntidadeForma(camada, "CIRCLE", ((x, y),), raio=raio))
-        elif tipo == _TEXTO and tam >= 34:
-            x, y, _h = struct.unpack_from("<3d", r, 8)
-            n = struct.unpack_from("<H", r, 32)[0]
-            s = r[34:34 + n].split(b"\0")[0].decode("cp1252", "replace")
-            ang = struct.unpack_from("<d", r, 34 + n)[0] if opcoes & 1 and tam >= 42 + n else 0.0
+        elif tipo == _TEXTO and (t := texto_r10(e)) is not None:
+            x, y, _h, s, ang = t
             saida.append(EntidadeForma(camada, "TEXT", ((x, y),), texto=_texto_limpo(s), rotacao=math.degrees(ang)))
         elif tipo == _POLILINHA:
-            fechada = bool(opcoes & 1 and tam > 8 and r[8] & 1)
+            fechada = bool(e.opcoes & 1 and len(r) > 8 and r[8] & 1)
             poli = (camada, fechada, [])
-        elif tipo == _VERTICE and poli is not None and tam >= 24:
+        elif tipo == _VERTICE and poli is not None and len(r) >= 24:
             poli[2].append(struct.unpack_from("<2d", r, 8))
         elif tipo == _FIM_SEQ and poli is not None:
             saida.append(EntidadeForma(poli[0], "POLYLINE", tuple(poli[2]), poli[1]))
             poli = None
-        p += tam
     return saida

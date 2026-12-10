@@ -1,4 +1,4 @@
-"""T.10 (achado da VI.10 no Rangel, 02-SUPERIOR, L102): sacada com uma cunha entre duas bordas livres, ligada ao resto
+"""T.10 (achado da VI.10 na OBRA-1, 02-SUPERIOR, L102): sacada com uma cunha entre duas bordas livres, ligada ao resto
 da laje só por um canto. No TQS (FOR0004M.GRE) a cunha se liga por barras sobre as bordas do contorno; no Estructo as
 barras da cunha ficavam sem caminho até um apoio (K3-SEM-APOIO) e o cálculo parava.
 

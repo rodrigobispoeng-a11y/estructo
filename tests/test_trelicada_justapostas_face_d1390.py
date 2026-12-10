@@ -103,7 +103,7 @@ def test_vigota_corrente_continua_com_o_intereixo():
 
 
 def test_recusa_do_negativo_de_continuidade_fica_na_laje(monkeypatch):
-    # WELINGTON 03-COBERTURA: o negativo de continuidade que não cabia levava o pavimento inteiro
+    # OBRA-13 03-COBERTURA: o negativo de continuidade que não cabia levava o pavimento inteiro
     from estructo.lajes import processamento as lpr
     proj, ed, tipo = _duas()
     original = tl.negativo

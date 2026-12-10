@@ -15,3 +15,5 @@ sortedcontainers==2.4.0
 # Só nos testes: leitor de QR independente (G.10b4, oráculo do QR code da folha das perspectivas); Apache-2.0, não vai
 # na distribuição.
 zxing-cpp==3.2.0.post1
+# Só nos testes: verificador de importações sem uso (revisão do código I4, 10/12/2026); MIT, não vai na distribuição.
+ruff==0.17.6

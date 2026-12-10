@@ -13,7 +13,8 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos
+from estructo.geometria.poligonos import ponto_no_poligono
+from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos, comprimento
 from estructo.tqs.rpu_dat import V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento
 
 CM = 0.01
@@ -41,20 +42,58 @@ def rpu_do_tqs(entrada: EntradaRPP, reg: RegistroRPU) -> RegiaoProtensaoUniforme
     """A RPU do Estructo a partir da entrada do índice e do registro vivo.
 
     Eixo do .RPP no centro da faixa (conferido: o meio do eixo cai no centro dos 4 cantos do registro) → alinhamento
-    «Central». Lado −1 da listagem de perdas → «Ativa à esquerda» (início do eixo); +1 → «Ativa à direita»
-    (HIPÓTESE D-1261: P0 maior em x = 0 nas RPUs com −1, 119 de 127 na OBRA-4)."""
+    «Central». Lado −1 da listagem de perdas → «Ativa à direita» (fim do eixo); +1 → «Ativa à esquerda» (D-1268,
+    conferido na listagem: com −1 a acomodação e os ângulos de desvio partem do último ponto do perfil; substitui a
+    hipótese invertida da D-1261)."""
     return RegiaoProtensaoUniforme(
         nome=f"RPU {entrada.numero}",
         pontos=[(round(x * CM, 4), round(y * CM, 4)) for x, y in entrada.eixo],
         largura=round(entrada.largura * CM, 4),
         alinhamento="Central",
-        ancoragem="Ativa à esquerda" if reg.lado_ativo < 0 else "Ativa à direita",
+        ancoragem="Ativa à direita" if reg.lado_ativo < 0 else "Ativa à esquerda",
         direcao=_DIRECAO.get(entrada.direcao, "Principal"),
         numero_cabos=int(reg.num_cabos),
         cordoalhas_por_cabo=max(int(reg.cordoalhas_por_cabo), 1),
         perfil=_perfil(reg) if reg.num_pontos >= 2 else [],
         descricao="importada do TQS (EAGLPRO)",
     )
+
+
+def _ponto_no_eixo(pontos, frac: float):
+    total = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
+    alvo = frac * total
+    for a, b in zip(pontos, pontos[1:]):
+        L = math.dist(a, b)
+        if alvo <= L or (a, b) == (pontos[-2], pontos[-1]):
+            t = alvo / L if L > 1e-12 else 0.0
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        alvo -= L
+    return pontos[-1]
+
+
+def espessura_sob_a_rpu(pavimento, rpu: RegiaoProtensaoUniforme) -> float | None:
+    """Espessura (m) da laje do pavimento sob o eixo da RPU: a primeira que contém um dos pontos do eixo a 50, 25, 75,
+    10 e 90 % do comprimento (o meio pode cair num furo ou numa viga); None se nenhuma contém."""
+    pts = rpu.pontos
+    if len(pts) < 2:
+        return None
+    lajes = [l for l in getattr(pavimento, "lajes", []) or [] if len(getattr(l, "contorno", None) or []) >= 3]
+    for frac in (0.5, 0.25, 0.75, 0.1, 0.9):
+        p = _ponto_no_eixo(pts, frac)
+        for laje in lajes:
+            if ponto_no_poligono(p, laje.contorno) != "fora":
+                return float(laje.espessura)
+    return None
+
+
+def altura_da_rpu(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU, pavimento) -> None:
+    """«Altura da laje na RPU» (LP.3c2) a partir da altura gravada no registro do TQS, quando difere da espessura da
+    laje sob a RPU: uma faixa só, do início ao fim. Na OBRA-4 o TQS grava 22 cm (mesa 12) em RPUs de laje PavPlus de
+    20/10 (VI.10d5d, D-1515: altura dada no editor; o LDF só tem 20)."""
+    h = reg.altura * CM
+    e = espessura_sob_a_rpu(pavimento, rpu)
+    if h > 0 and e is not None and abs(h - e) > 0.005:
+        rpu.alturas = [(0.0, round(comprimento(rpu), 4), round(h, 4))]
 
 
 def rtes_do_tqs(indice, rpus_por_numero: dict[int, RegiaoProtensaoUniforme]
@@ -118,6 +157,7 @@ def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
         por_numero = {}
         for reg in vivas:
             rpu = rpu_do_tqs(entradas[reg.numero], reg)
+            altura_da_rpu(rpu, reg, pav)
             pav.rpus.append(rpu)
             novas.append(rpu)
             por_numero[reg.numero] = rpu

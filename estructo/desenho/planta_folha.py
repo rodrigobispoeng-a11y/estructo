@@ -48,10 +48,6 @@ def e_corte(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_CORTE
 
 
-def e_notas(doc) -> bool:
-    return e_desenho_da_tela(doc) and doc.tipo in (TIPO_NOTAS, TIPO_SIMBOLOGIA)
-
-
 def e_tabela(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_TABELA
 
@@ -279,6 +275,11 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
                 esticar_tabela(tabela, float(largura) * float(escala or tabela_doc.escala))
             extra = _trocar_dxf_simples(edificio, tabela_doc, tabela, escala, None)
             return cm.Diferenca(dif.descricao, edificio.id, alterados=dif.alterados + extra.alterados)
+    elif e_planta(doc) and _regiao_da_tabela(dxf_do_documento(doc)) is None:
+        # 10/12/2026 (OBRA-3 R02, folha 014): a planta encartada (Cob. Hall) não tem desenho de tabela próprio (o
+        # consumo dela soma na tabela do Superior) e foi montada sem a tabela; refeita ao emitir, ela voltava com a
+        # tabela ao lado, a caixa crescia 7 m e a folha travava por sobreposição. Sem a tabela, como foi montada.
+        dxf, _tabela = separar_tabela(dxf)
     return _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
 
 

@@ -46,7 +46,7 @@ Registro (cabeçalho de 724 bytes a partir do mágico, posição `p`):
 | 180 | int | cordoalhas por cabo |
 | 188 | int | número de cabos |
 | 236 | int | 12345 (sentinela) |
-| 240 | int | −1 / +1: o mesmo campo que abre a listagem de perdas (ponta ativa) |
+| 240 | int | −1 / +1: o mesmo campo que abre a listagem de perdas (ponta ativa: −1 no fim do perfil, x = L; +1 no início; D-1268) |
 
 Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois todas as excentricidades…), passo npts.
 
@@ -54,12 +54,14 @@ Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois t
 |---|---|---|
 | 0 | x ao longo da RPU, cm | conferido |
 | 1 | excentricidade do cabo a partir do CG, cm | conferido |
-| 33 | P0 (após perdas imediatas), tf por cabo | conferido |
-| 35 | P∞, tf por cabo | conferido pela razão P∞/P0 da listagem |
+| 33 | P0 (após perdas imediatas), tf da RPU INTEIRA (todos os cabos) | conferido (VI.10d5c, D-1512) |
+| 35 | P∞, tf da RPU inteira | conferido pela razão P∞/P0 da listagem e pelo Mcab (D-1512) |
 | 36, 37, 40 | altura, largura e CG da seção, cm | hipótese (valores constantes coerentes) |
-| 3/4, 5/6, 7/8, 9/10, 11/12 | 5 diagramas de momento, à esquerda e à direita do ponto | hipótese |
+| 38 | soma das larguras das nervuras no corte, cm (0 = maciça) | conferido pelo Mcab, 127/127 RPUs (D-1512) |
+| 39 | espessura da MESA, cm (nervura = altura − mesa) | conferido pelo Mcab, 127/127 RPUs (D-1512) |
+| 3/4, 5/6, 7/8, 9/10, 11/12 | (mínimo, máximo) de M/b na faixa da RPU, tf·m/m, nas barras de laje da grelha ELU (b = largura da seção da barra): ato (PP), QP, frequente, rara e HIPERESTÁTICO de protensão | conferido na grelha FOR000nM (VI.10d5c, D-1511): PP mediana 0,006–0,012 tf·m/m; hiper 0,011–0,054 onde a grelha é da mesma rodada |
 | 28–32 | cópia dos 5 diagramas (antes da edição?) | hipótese |
-| 13, 34 | momento do cabo com P∞ e com P0 (razão = P∞/P0) | hipótese |
+| 13, 34 | Mcab por metro com P∞ e com P0, tf·m/m: P·(e + k)/b, k = núcleo do lado OPOSTO ao cabo (e > 0: I/(A·(h − yc)); e ≤ 0: −I/(A·yc)), seção T pela mesa (39) e nervuras (38); sinal oposto ao `mcab_do_cabo` do Estructo | conferido, 8328/8328 valores a 0,2 % (`rpu_dat.mcab_por_metro`, D-1512) |
 | 14–19 | tensões (3 pares topo/fundo) | hipótese |
 | 22–25 | armadura passiva por face | hipótese |
 | demais | zeros ou não decifrados | — |

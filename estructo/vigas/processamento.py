@@ -355,6 +355,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
+        _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
@@ -446,6 +447,69 @@ def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
         vp.entrada = replace(vp.entrada, mesas=mesas)
 
 
+def lajes_ao_lado(pav, viga, entrada) -> tuple:
+    """VT.1b (D-1633): as lajes encostadas na viga, por vão, para o corte (`VigaEntrada.lajes_lado`): no meio de cada
+    vão, um ponto a meia largura da viga mais 2 cm de cada lado do eixo; a laje (sem furo nem abertura ali) que contém
+    o ponto entra com o topo relativo ao topo da viga e a espessura (a capa, na nervurada e na treliçada, como a mesa
+    da grelha, D-1056). A laje que não toca a altura da viga fica de fora."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import desnivel_do_nivel
+    eixo = [tuple(map(float, q)) for q in entrada.eixo]
+    if len(eixo) < 2:
+        return ()
+    k = math.cos(entrada.inclinacao) if entrada.inclinacao else 1.0       # s da entrada em verdadeira grandeza
+    furos = {}
+    for a in getattr(pav, "aberturas", ()) or ():
+        if len(getattr(a, "contorno", ()) or ()) >= 3:
+            furos.setdefault(a.laje_id, []).append([tuple(map(float, q)) for q in a.contorno])
+    lajes = [la for la in pav.lajes if len(la.contorno or ()) >= 3]
+    saida = []
+    for vao in entrada.vaos:
+        s = 0.5 * (vao.s0 + vao.s1) * k
+        acc, m, d = 0.0, None, None
+        for a, b in zip(eixo, eixo[1:]):
+            L = math.dist(a, b)
+            if L > 1e-9 and (acc + L >= s - 1e-9 or (a, b) == (eixo[-2], eixo[-1])):
+                t = min(max((s - acc) / L, 0.0), 1.0)
+                m, d = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+                break
+            acc += L
+        if m is None:
+            continue
+        sv = 0.5 * (vao.s0 + vao.s1)
+        b_v, h_v = entrada.secao_vao(vao) if entrada.secoes else (entrada.b, entrada.h)
+        topo_v = desnivel_do_nivel(pav, getattr(viga, "nivel_auxiliar", 0)) + (
+            entrada.desnivel(sv) + min(dd for _s, dd in entrada.desniveis) if entrada.desniveis else float(viga.dfs or 0.0))
+        for lado, n in (("esq", (-d[1], d[0])), ("dir", (d[1], -d[0]))):
+            q = (m[0] + n[0] * (b_v / 2 + 0.02), m[1] + n[1] * (b_v / 2 + 0.02))
+            for la in lajes:
+                if pg.ponto_no_poligono(q, la.contorno) == pg.FORA:
+                    continue
+                vazios = [f for f in (getattr(la, "furos", ()) or ()) if len(f) >= 3] + furos.get(la.id, [])
+                if any(pg.ponto_no_poligono(q, f) != pg.FORA for f in vazios):
+                    continue
+                esp = float(la.espessura)
+                capa = float(getattr(getattr(la, "nervura", None), "capa", 0.0) or 0.0)
+                if la.tipo != "Maciça" and capa > 0.0:
+                    esp = capa
+                topo = desnivel_do_nivel(pav, getattr(la, "nivel_auxiliar", 0)) + float(la.rebaixo or 0.0) - topo_v
+                if esp > 0.0 and topo < h_v - 1e-6 and topo + esp > 1e-6:
+                    saida.append((vao.s0, vao.s1, lado, round(topo, 4), round(esp, 4)))
+                break
+    return tuple(saida)
+
+
+def _lajes_do_corte(pav, v, vp: VigaProcessada) -> None:
+    """VT.1b (D-1633): as lajes encostadas vão na entrada da viga para o desenho do corte."""
+    try:
+        lajes = lajes_ao_lado(pav, v, vp.entrada)
+    except (ValueError, AttributeError, TypeError) as erro:     # o desenho do corte não derruba o dimensionamento
+        vp.avisos.append(f"corte da viga sem as lajes ao lado ({erro})")
+        return
+    if lajes:
+        vp.entrada = replace(vp.entrada, lajes_lado=lajes)
+
+
 def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:
     """FR.4c2 (procedimento França 9504, D-1167): o negativo da laje junto da viga de desnível, pela grelha, vai na
     entrada da viga (`VigaEntrada.desnivel_laje`) para somar num ramo do estribo. Na rampa, o eixo da entrada já está
@@ -490,6 +554,7 @@ def viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo: str) -> VigaProc
     from estructo.tqs.armadura_vigas import armacao_importada
     vp = VigaProcessada(v.id, v.nome)
     vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
+    _lajes_do_corte(pav, v, vp)                                                 # VT.1b (D-1633)
     ent = vp.entrada
     xs = (ent.s_inicio, ent.s_fim)
     vp.esforco = EsforcoViga(v.id, esf.SOLVER, (esf.DiagramaViga("sem esforços", esf.ELU, xs, (0.0, 0.0),

@@ -137,6 +137,21 @@ class VigaEntrada:
     # grelha do pavimento (a T das barras de viga, que o pórtico calcula, K.3d7a): ((s0, s1, b_esq, hf_esq, b_dir,
     # hf_dir), ...) em m; vazio = seção retangular (critério `vigas_secao_t` desligado ou viga sem laje ao lado)
     mesas: tuple = ()
+    # VT.1b (Eng. Rodrigo, 10/12/2026: «em seções T, o TQS representa a mesa no corte da viga»; entregas da OBRA-2):
+    # as lajes encostadas na viga, para o corte: ((s0, s1, lado, topo, espessura), ...) em m, lado "esq"/"dir" do
+    # sentido do eixo, topo = quanto o topo da laje fica abaixo do topo da viga (negativo: acima); a espessura é a da
+    # laje maciça ou a capa da nervurada/treliçada, como o TQS desenha. Só desenho: o cálculo usa `mesas`
+    lajes_lado: tuple = ()
+
+    def lajes_em(self, s: float) -> tuple[tuple[str, float, float], ...]:
+        """((lado, topo, espessura), ...) em m das lajes encostadas no trecho que contém s (o mais perto, se s cai fora
+        de todos, como no corte do apoio)."""
+        if not self.lajes_lado:
+            return ()
+        trechos = sorted({(t[0], t[1]) for t in self.lajes_lado})
+        s0, s1 = min(trechos, key=lambda t: 0.0 if t[0] - 1e-9 <= s <= t[1] + 1e-9
+                     else min(abs(s - t[0]), abs(s - t[1])))
+        return tuple((t[2], t[3], t[4]) for t in self.lajes_lado if (t[0], t[1]) == (s0, s1))
 
     def mesa_em(self, s: float) -> tuple[float, float, float] | None:
         """(abas, hf, maior aba) em m da mesa no trecho que contém s (o mais perto, se s cai fora de todos): abas = soma das duas
@@ -611,6 +626,7 @@ def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
         secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes),
         desniveis=tuple((s0 * k, d) for s0, d in ent.desniveis), inclinacao=alfa, avisos=ent.avisos + (aviso,),
         mesas=tuple((m[0] * k, m[1] * k, *m[2:]) for m in ent.mesas),
+        lajes_lado=tuple((t[0] * k, t[1] * k, *t[2:]) for t in ent.lajes_lado),
         pontas=tuple(p * k for p in ent.pontas))
 
 

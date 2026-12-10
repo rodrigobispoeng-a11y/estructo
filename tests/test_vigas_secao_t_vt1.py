@@ -175,3 +175,40 @@ def test_edificio_le_a_mesa_da_grelha():
     v1 = next(v for v in proc.vigas.values() if v.nome == "V1")
     assert v1.entrada.mesas == ()
     assert all(s.resultado.sec.bf == pytest.approx(20.0) for s in v1.dimensionamento.flexao)
+
+
+# VT.1b (D-1633, Eng. Rodrigo 10/12/2026: «em seções T, o TQS representa a mesa no corte da viga»). Oráculo: as 158
+# seções de corte das vigas entregues da OBRA-2 (material privado): a laje encostada é uma aba de 0,50 a 1:25
+# (12,5 cm reais) com a espessura e o nível da laje e a ponta aberta; vista na seta do corte (para o início da viga),
+# a laje da direita do eixo fica à esquerda do desenho (V201, V206) e a da esquerda à direita (V205, V209).
+def test_lajes_encostadas_vao_ao_corte():
+    from test_fatia_laje import caso
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.vigas import processamento as vp
+    proj, ed, ter, laje = caso()
+    laje.rebaixo = 0.05                    # 5 cm abaixo do topo da viga: a aba desce junto
+    proc = vp.processar_pavimento(proj, ed, ter.id, servico=False)
+    v1 = next(v for v in proc.vigas.values() if v.nome == "V1")         # (0, 0) → (7, 0): a laje fica à esquerda
+    assert [t[2:] for t in v1.entrada.lajes_lado] == [("esq", pytest.approx(0.05), pytest.approx(0.10))]
+    v = vd._Viga(v1.dimensionamento, v1.armacao)
+    corte = v.cortes[0]
+    assert corte.lajes == (("esq", pytest.approx(5.0), pytest.approx(10.0)),)
+    abas = v.abas_do_corte(corte)
+    assert abas == {"esq": [], "dir": [(pytest.approx(5.0), pytest.approx(10.0))]}       # à direita do desenho
+    bw, h = v.sec(20.0), v.sec(60.0)
+    a = v.sec(vd.ABA_CORTE)
+    pts, abertas = v.contorno_do_corte(0.0, 0.0, bw, h, abas)
+    y15, y5 = -v.sec(15.0), -v.sec(5.0)
+    esperado = [(0, -h), (bw, -h), (bw, y15), (bw + a, y15), (bw + a, y5), (bw, y5), (bw, 0), (0, 0)]
+    assert [c for q in pts for c in q] == pytest.approx([c for q in esperado for c in q])
+    assert abertas == {3}                                                # a ponta da aba, sem linha
+    trechos = vd._trechos_abertos(pts, abertas)
+    assert len(trechos) == 1 and tuple(trechos[0][0]) == pytest.approx((bw + a, y5))
+    assert tuple(trechos[0][-1]) == pytest.approx((bw + a, y15))
+
+
+def test_corte_sem_laje_fica_retangular():
+    from estructo.aplicacoes import viga_desenho as vd
+    pts, abertas = vd._Viga.contorno_do_corte(type("S", (), {"sec": lambda self, x: x / vd.S})(), 0.0, 0.0, 1.0, 2.0, {"esq": [], "dir": []})
+    assert pts == [(0.0, -2.0), (1.0, -2.0), (1.0, 0.0), (0.0, 0.0)] and abertas == set()
+    assert vd._trechos_abertos(pts, abertas) == [pts]

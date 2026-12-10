@@ -2103,6 +2103,8 @@ class CorteSecao:
     estribo: int | None               # marca do estribo do vão (None: dentro de um apoio sem estribo)
     pele: int | None                  # marca da armadura de pele (as posições da pele entram com a V.7)
     avisos: tuple[str, ...] = ()
+    # VT.1b: lajes encostadas na viga em s ((lado, topo, espessura), ...) em cm, como em `VigaEntrada.lajes_em`
+    lajes: tuple = ()
 
 
 CORTE_PEDIDO = "Corte pedido"
@@ -2268,7 +2270,8 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
         saida.append(CorteSecao(f"{letra}-{letra}", rotulo, x, bw, h,
                                 tuple(sorted(pecas, key=lambda q: (q.y, q.x))),
                                 arm.marca(est) if est else None, arm.marca(pele) if pele else None,
-                                tuple(avisos)))
+                                tuple(avisos),
+                                tuple((lado, topo * CM, esp * CM) for lado, topo, esp in ent.lajes_em(x))))
     return saida
 
 

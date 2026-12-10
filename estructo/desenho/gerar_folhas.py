@@ -620,8 +620,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
 
 def _cotar_planta(edificio, pavimento, escala: int, difs) -> bool:
     """EO.3 (Eng. Rodrigo, 07/12/2026): a planta de fôrmas que nunca passou pela cotagem automática (G.17) a recebe ao
-    gerar a folha, também a importada do TQS. Se a planta já tem cotas (as do TQS ou lançadas à mão), só as internas
-    (vigas internas e aberturas), para não repetir as externas; sem nenhuma, todas. Depois disso, «Cotar
+    gerar a folha, também a importada do TQS. Se a planta já tem cotas (as do TQS ou lançadas à mão), nenhuma (D-1472);
+    sem nenhuma, todas. Depois disso, «Cotar
     automaticamente» e as edições do usuário mandam (o registro da cotagem fica na planta). Devolve se mudou."""
     from estructo.desenho import cotagem_automatica as ca
     from estructo.modelo import comandos as cm
@@ -629,8 +629,11 @@ def _cotar_planta(edificio, pavimento, escala: int, difs) -> bool:
         return False
     if any(d.cota_auto for d in pavimento.desenhos):
         return False
-    tem_cotas = any(d.tipo.startswith("Cota") for d in pavimento.desenhos)
-    especies = ("Aberturas", "Vigas internas") if tem_cotas else ca.ESPECIES
+    if any(d.tipo.startswith("Cota") for d in pavimento.desenhos):
+        # D-1472 (10/12/2026, OBRA-1 × entrega): com as cotas do TQS (ou lançadas à mão), nenhuma automática; as
+        # cadeias de través das vigas internas atravessavam a planta e a entrega não as tem
+        return False
+    especies = ca.ESPECIES
     try:
         dif = ca.cotar(edificio, [pavimento.id], escala / 1000.0, especies)
     except cm.ComandoRecusado:

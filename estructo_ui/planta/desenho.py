@@ -278,6 +278,8 @@ class DesenhoPlantaMixin:
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
+        if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
+            self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
         self._desenhar_vazios()
         self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
@@ -627,7 +629,7 @@ class DesenhoPlantaMixin:
 
     def _desenhar_vazios(self) -> None:
         """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
-        self.vazios = pl.vazios(self.figuras)
+        self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
         caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
         caneta.setCosmetic(True)
         for contorno in self.vazios:
@@ -916,6 +918,11 @@ class DesenhoPlantaMixin:
             # aqui fica cinza sólido, como o pilar que morre (pedido de 11/11/2026 09h07), sem a hachura inclinada
             regiao = _aneis(f).subtracted(_aneis(pl.Figura(f.elemento_id, "Pilar", "", (f.contorno_abaixo,)))) \
                 if f.contorno_abaixo else _aneis(f)
+            if f.tipo == "Laje" and f.camada == "ativo":
+                # D-1620 (Eng. Rodrigo, 10/12/2026, fôrma da Cobertura da OBRA-2: «a hachura deve ir até a face e não
+                # até o eixo»): o contorno da laje vai aos eixos das vigas; a hachura do desnível para nas faces das
+                # vigas e dos pilares do pavimento
+                regiao = regiao.subtracted(self._faces_dos_apoios())
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
             hachura.setBrush(self.pincel_do_desnivel(f) if f.parte_do_desnivel else
@@ -1361,12 +1368,43 @@ class DesenhoPlantaMixin:
         f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
         return getattr(f, "campo_titulo", "deslocamento_titulo") if f is not None else "deslocamento_titulo"
 
+    def _faces_dos_apoios(self) -> QPainterPath:
+        """D-1620: as seções das vigas e dos pilares do pavimento ativo, juntas, para tirar da hachura das lajes.
+        Guardadas até o próximo redesenho (a lista de figuras é a mesma)."""
+        chave = id(self.figuras)
+        if getattr(self, "_faces_apoios", (None, None))[0] != chave:
+            caminho = QPainterPath()
+            caminho.setFillRule(Qt.FillRule.WindingFill)
+            for f in self.figuras:
+                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos:
+                    caminho.addPath(_aneis(f))
+            self._faces_apoios = (chave, caminho.simplified())
+        return self._faces_apoios[1]
+
     def arranjo_na_fundacao(self) -> dict[str, tuple[float, float]]:
         """Ctrl+P (pedidos de 21/11/2026 23h29 e 23h37): o título e a dimensão do pilar que nasce na sapata ou no bloco
         vão para logo abaixo do rótulo da fundação, alinhados à esquerda com ele (folga de `FOLGA_ROTULO_PILAR_MM`).
         Devolve {pilar: deslocamento_titulo_nascimento} só dos pilares ainda sem ele (o arranjo gravado e o que o grip
         ajustou ficam); a janela grava no modelo e o arranjo vale também no modelador."""
         novos: dict[str, tuple[float, float]] = {}
+        for pilar, (el, delta) in self._deltas_na_fundacao().items():
+            atual = el.deslocamento_titulo or (0.0, 0.0)
+            novos[pilar] = (float(atual[0] + delta.x()), float(atual[1] + delta.y()))
+        return novos
+
+    def arranjar_fundacao_na_folha(self) -> None:
+        """D-1549 (Eng. Rodrigo, 10/12/2026, locação da OBRA-1: «Alinhe os títulos de pilares com os títulos de
+        blocos», «O ctrl + p no modelador já faz esse alinhamento»): a planta da folha, feita fora da tela, leva o mesmo
+        arranjo do Ctrl+P (`arranjo_na_fundacao`) nos pilares que ainda não o têm gravado; só os textos da cena se
+        movem, o modelo não muda."""
+        for pilar, (_el, delta) in self._deltas_na_fundacao().items():
+            item = self.rotulos[pilar]
+            item.setPos(item.pos() + delta)
+
+    def _deltas_na_fundacao(self) -> dict:
+        """{pilar: (elemento, deslocamento na cena)} do arranjo do Ctrl+P, só dos pilares sem
+        `deslocamento_titulo_nascimento`."""
+        novos: dict = {}
         if self.edificio is None:
             return novos
         pilares_ed = {p.id: p for p in self.edificio.pilares}
@@ -1398,8 +1436,7 @@ class DesenhoPlantaMixin:
                 el = pilares_ed.get(pilar)
                 if el is None or el.deslocamento_titulo_nascimento is not None:
                     continue                          # já arranjado (ou ajustado pelo grip): fica
-                atual = el.deslocamento_titulo or (0.0, 0.0)
-                novos[pilar] = (float(atual[0] + delta.x()), float(atual[1] + delta.y()))
+                novos[pilar] = (el, delta)
         return novos
 
     @staticmethod

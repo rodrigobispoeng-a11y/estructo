@@ -139,11 +139,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_trelicas",
                       "Lajes treliçadas: catálogo de treliças (designação TR hh s d i)", "Lajes: dimensionamento",
                       ("TR08644", "TR08645", "TR12645", "TR12646", "TR16745", "TR16746", "TR20745", "TR20756",
-                       "TR25856", "TR25858", "TR30856", "TR30858"), 0.0, 0.0, "adimensional",
-                      "NBR 14862, designação das treliças (D-445)", ("escritório", "edifício"),
+                       "TR25856", "TR25858", "TR30856", "TR30858", "TR08634", "TR08635", "TR16645", "TR16646",
+                       "TR25756"), 0.0, 0.0, "adimensional",
+                      "NBR 14862, designação das treliças (D-445); catálogo Belgo + ARMTRE.DAT do TQS do escritório "
+                      "(D-1441)", ("escritório", "edifício"),
                       ("dimensionamento de lajes",), tipo="lista",
-                      opcoes=("TR08644", "TR08645", "TR12645", "TR12646", "TR16745", "TR16746", "TR20745",
-                              "TR20756", "TR25856", "TR25858", "TR30856", "TR30858")),
+                      opcoes=("TR08634", "TR08635", "TR08644", "TR08645", "TR12645", "TR12646", "TR16645", "TR16646",
+                              "TR16745", "TR16746", "TR20745", "TR20756", "TR25756", "TR25856", "TR25858", "TR30856",
+                              "TR30858")),
     DefinicaoCriterio("lajes_trelicada_bitolas_adicional",
                       "Lajes treliçadas: bitolas da armadura adicional da vigota (mm)", "Lajes: dimensionamento",
                       (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0), 0.0, 0.0, "adimensional",
@@ -262,11 +265,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # TR.5b (10/12/2026, D-1451): «Tolerância da LN» do TQS (Lajes > Treliçadas > Cisalhamento, LJT_PERCEMAXLNCIS):
     # onde V > VRd1 com momento positivo, a treliça colabora no cortante se o banzo superior está acima da LN ou no
-    # máximo esta porcentagem da altura abaixo dela; no momento negativo, só com o banzo superior na face de cima
+    # máximo esta porcentagem da altura abaixo dela; no momento negativo, só com o banzo superior na face de cima.
+    # TR.5d (D-1451 fechada): 5 % = o padrão do TQS V26 (SUPORTE\LAJES\PRJ-0000.INL) e o de todas as obras do escritório,
+    # lido pelo próprio leitor de critérios do TQS (NCRITEST.DLL, CriteriosDeProjeto.Ler); no .INL, 1º campo da 2ª linha
+    # depois de «MASTRE3»
     DefinicaoCriterio("lajes_trelicada_tolerancia_ln",
                       "Lajes treliçadas: tolerância da LN para a treliça colaborar no cortante (% da altura)",
-                      "Lajes: dimensionamento", 10.0, 0.0, 50.0, "adimensional",
-                      "TQS, critério «Tolerância da LN» das treliçadas; 19.4.2 e 17.4.2.2 (D-1451, valor hipótese)",
+                      "Lajes: dimensionamento", 5.0, 0.0, 50.0, "adimensional",
+                      "TQS, critério «Tolerância da LN» das treliçadas (padrão 5 %); 19.4.2 e 17.4.2.2 (D-1451)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
@@ -704,6 +710,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Sim", 0.0, 0.0, "adimensional",
                       "critério do TQS (Detalhamento › Pontos de inflexão); Não = a %C do vão", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    # VI.10d5h (D-1610): perfil automático pelo diagrama (critério do Eng. Rodrigo: o Mcab cobre o diagrama)
+    DefinicaoCriterio("lajes_prot_baixo_no_pico",
+                      "Lajes protendidas: ponto baixo do cabo no pico do momento positivo do vão", "Lajes: protensão",
+                      "Sim", 0.0, 0.0, "adimensional",
+                      "D-1610 (OBRA-4, tensões QP); Não = %B nos vãos extremos e o meio nos internos, como o TQS",
+                      _TODOS, ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_conferir_apoios",
+                      "Lajes protendidas: apoios do perfil conferidos pelo momento negativo do diagrama",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "D-1610/D-1611 (OBRA-4, tensões QP): sai o pilar/viga sem momento negativo que vença o "
+                      "positivo, entra o negativo forte sem pilar/viga; vão sem M+ fica no alto; alto pela laje mais "
+                      "fina; ponta contínua ancora acima do CG; Não = só a projeção", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -733,7 +753,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
-        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas")},
+        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas",
+        "baixo_no_pico", "conferir_apoios")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

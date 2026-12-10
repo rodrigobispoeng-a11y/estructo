@@ -159,9 +159,12 @@ def test_valores_da_atirantada_a_mao(c12):
     assert campos["ITEM_DESLIGAMENTO"] == "16 - DESLIGAMENTO DOS TIRANTES PROVISÓRIOS." and campos["ITEM_FINAL"] == "17"
 
 
-def test_detalhar_a_atirantada_com_e_sem_o_modelo(tmp_path, c12):
+def test_detalhar_a_atirantada_com_e_sem_o_modelo(tmp_path, c12, monkeypatch):
     from estructo.aplicacoes import detalhar as dtl
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     proj, ed, _c, _r = c12
+    # o caso não atende no ELU (arrancamento do tirante da linha 2): sem o crivo da ID.2 (D-1291), fora deste teste
+    monkeypatch.setattr(imp, "recusa_cortina", lambda res: None)
     dt.definir_biblioteca_do_escritorio(None)
     try:
         docs, avisos = dtl.gerar(proj, ed, ("cortinas",))

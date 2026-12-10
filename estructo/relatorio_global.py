@@ -74,6 +74,8 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
         for va in getattr(r.sapatas, "alavancas", {}).values():
             if not va.ok:
                 add(ERRO, "Sapatas", "", va.nome, f"viga alavanca sem dimensionamento ({va.erro})")
+            for falha in getattr(va, "avisos", None) or ():       # ID.2: serviço, o detalhe sai armado (D-1290)
+                add(AVISO, "Sapatas", "", va.nome, f"viga alavanca não atende em serviço: {falha}")
     if r.blocos is not None:
         for b in r.blocos.blocos.values():
             if not b.ok:

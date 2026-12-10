@@ -418,7 +418,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                 raise pn.ErroPainel(f"{laje.nome}: nenhuma vigota dentro do contorno (TR.2)")
         if subs is None:
             lp.trelicada = tl.dimensionar(lp.painel, lp.momentos, lida.nervura, par, proc, trelicas, adicionais,
-                                          continuas, posicoes, trechos, apoio=apoio)
+                                          continuas, posicoes, trechos, apoio=apoio, cubetas=lp.cubetas)
         else:
             lp.trelicada = _trelicada_recortada(lp, lida, subs, dv, dentro, trechos, proc, par, malha, agrupamento,
                                                 trelicas, adicionais, continuas, apoio)
@@ -431,7 +431,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             # TR.2 (D-1392): um negativo de borda por trecho de apoio, com o momento na face das linhas dele (D-1390)
             for sp, lado in rc.segmentos_de_apoio(pav, lida, subs, dv, cob_viga, lam, lp.painel.lx, chanfros):
                 mom = es.momentos(proc, sp, malha, *agrupamento)
-                m_face, faixas_face = tl.negativo_na_face(mom, lado)
+                m_face, faixas_face = tl.negativo_na_face(mom, lado, lp.cubetas, dv)
                 cam = tl.negativo(sp, lado, dv, m_face, lp.trelicada.secao, par, borda=True, faixas=faixas_face)
                 lp.trelicada.negativos.append(cam)
                 lp.trelicada.avisos += [f"{cam.papel} {lado} ({sp.apoios[lado].viga}): {a}" for a in cam.avisos]
@@ -445,7 +445,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                                                                        lp.painel.lx, chanfros):
                 pior = None
                 for sp in degraus:
-                    m_face, faixas_face = tl.negativo_na_face(es.momentos(proc, sp, malha, *agrupamento), lado)
+                    m_face, faixas_face = tl.negativo_na_face(es.momentos(proc, sp, malha, *agrupamento), lado,
+                                                              lp.cubetas, dv)
                     if pior is None or abs(m_face) > abs(pior[0]):
                         pior = (m_face, faixas_face)
                 mom = es.momentos(proc, sg, malha, *agrupamento)
@@ -644,8 +645,9 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                     continue
                 sec = ta.secao if ta.secao.h <= tb.secao.h else tb.secao
                 # D-1390/D-1391: na face do apoio de cada lado, nervura a nervura (Md = m·b da barra da grelha)
-                ma, fa = tl.negativo_na_face(lp.momentos, lado)
-                mb, fb = tl.negativo_na_face(lb.momentos, lado_b)
+                # TR.4 (D-1435): cada linha com a largura de concreto embaixo pelos enchimentos da laje dela
+                ma, fa = tl.negativo_na_face(lp.momentos, lado, lp.cubetas, ta.direcao)
+                mb, fb = tl.negativo_na_face(lb.momentos, lado_b, lb.cubetas, tb.direcao)
                 faixas = None if fa is None or fb is None else fa + fb
                 try:
                     cam = tl.negativo(lp.painel, lado, ta.direcao, max(ma, mb), sec, par, borda=False,

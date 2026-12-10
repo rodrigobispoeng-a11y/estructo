@@ -19,14 +19,14 @@ from pathlib import Path
 TIPOS = (                                   # (tipo, expressão sobre o nome sem acento, espaços como «_»), na ordem
     ("Metálica", r"-MET-"),                 # antes de tudo: «EST-MET-COB-METALICA-PERSPECTIVAS», «LOC-PONTALETES»
     ("Perspectivas", r"PERSPECT|-PER-"),
-    ("Fundações", r"ARM-FUN|ARMADURAS?_D[AO]S_(FUNDA|SAPATA|BLOCO)"),   # e os nomes por extenso (entregas de 2025)
+    ("Fundações", r"ARM-(FUN|BLC|SAP)|ARMADURAS?_D[AO]S_(FUNDA|SAPATA|BLOCO)"),   # e os nomes por extenso (entregas de 2025)
     ("Locação", r"-LOC-|LOCACAO"),             # depois de Fundações: ARM-FUN-LOC é armadura
     ("Pilares", r"ARM-PIL|ARMADURAS?_(DOS_)?PILARES"),
     ("Vigas", r"ARM-VIG|ARMADURAS?_DAS_VIGAS|VIGAS?_PROTENDIDA"),
     ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID|-PROT-"),
     ("Lajes", r"ARM-LAJ|ARMADURAS?_DAS_LAJES|ARM_(POSITIVA|NEGATIVA)|ARM-(COM|POS|NEG)(-PUN)?-LAJ"),
     ("Escadas", r"ARM-ESC|ESCADA"),
-    ("Cortes", r"CORTE|-COR-"),
+    ("Cortes", r"CORTE|-COR-|-CRT-"),       # «023-SCO-PE-CRT-FOR-GER» (OBRA-1, 10/12) é corte, não fôrma
     ("Fôrmas", r"-FOR-|FORMAS"),
 )
 

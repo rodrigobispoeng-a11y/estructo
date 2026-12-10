@@ -1,7 +1,8 @@
 """G14V.1: visualizador leve para cliente e obra (pacote HTML único, sem o Estructo).
 
 `exportar_viewer` grava um arquivo `.html` que abre em qualquer navegador (celular da obra, computador do cliente),
-sem instalar nada e sem internet: o modelo 3D vai embutido como malha (posições e índices em base64) e as pranchas
+sem instalar nada e sem internet: o modelo 3D vai embutido como malha (G14V.6: um bloco só, compactado, ver
+`geometria_compacta`) e as pranchas
 (PDF ou PNG) vão embutidas como data URI. O desenho é WebGL puro, escrito aqui (sem three.js nem CDN), no estilo
 Trimble aprovado no #676: cinza 0.75/0.75/0.73 por tipo (`estilo3d.CORES_TIPO`), câmera axonométrica az −50°,
 elevação 23°, campo 49°, seleção com contorno amarelo #FDCB14. O QR das pranchas (G.10b4, `link_modelo`, PR #726)
@@ -14,6 +15,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import math
 import mimetypes
 import struct
 from dataclasses import dataclass, field
@@ -115,6 +117,45 @@ def _b64(fmt: str, valores: Sequence) -> str:
     return base64.b64encode(struct.pack(f"<{len(valores)}{fmt}", *valores)).decode("ascii")
 
 
+def geometria_compacta(malhas: Sequence) -> dict:
+    """G14V.6 (10/12/2026): a malha de todas as peças num bloco só, sem perda (o float32 de cada coordenada e cada
+    índice voltam iguais), para o arquivo ficar pequeno. `malhas`: (vértices, triângulos, arestas) de cada peça, na
+    ordem de `pecas`; cada peça guarda só as contagens (nv, ni, na).
+    - "v": x de todos os vértices, depois y de todos, depois z (float32), em gzip: coordenadas vizinhas se repetem e
+      o gzip as acha, o que não acontece com x, y, z intercalados (OBRA-4: 1,58 MB → 0,07 MB);
+    - "i" e "a": índices locais de cada peça (triângulos e pares das arestas), em sequência, como diferença do anterior
+      com os bytes separados por posição (`coordenacao.codificar_indices`, o mesmo dos IFC da coordenação), em gzip.
+    O viewer desfaz tudo em JavaScript (`abrirGeo`); `pecas_da_geometria` é o mesmo em Python."""
+    import numpy as np
+    from estructo.bim.viewer.coordenacao import _gz, codificar_indices
+    v = [np.asarray(m[0], dtype=np.float32).reshape(-1, 3) for m in malhas]
+    t = [np.asarray(m[1], dtype=np.int64).reshape(-1) for m in malhas]
+    a = [np.asarray(m[2], dtype=np.int64).reshape(-1) for m in malhas]
+    junta = (lambda x, forma: np.concatenate(x) if x else np.zeros(forma))
+    vv = junta(v, (0, 3)).astype(np.float32)
+    return {"v": _gz(np.ascontiguousarray(vv.T).reshape(-1)),
+            "i": _gz(codificar_indices(junta(t, 0)).astype(np.uint8)),
+            "a": _gz(codificar_indices(junta(a, 0)).astype(np.uint8))}
+
+
+def pecas_da_geometria(dados: dict) -> list[tuple]:
+    """Inverso de `geometria_compacta` (o que o viewer faz em `abrirGeo`): (vértices (n, 3) float32, índices dos
+    triângulos, índices das arestas) de cada peça de `dados["pecas"]`."""
+    import gzip
+
+    import numpy as np
+    from estructo.bim.viewer.coordenacao import decodificar_indices
+    g = dados["geo"]
+    des = (lambda s, tipo: np.frombuffer(gzip.decompress(base64.b64decode(s)), dtype=tipo))
+    vv = des(g["v"], "<f4").reshape(3, -1).T
+    ix, ar = decodificar_indices(des(g["i"], np.uint8)), decodificar_indices(des(g["a"], np.uint8))
+    saida, ov, oi, oa = [], 0, 0, 0
+    for p in dados["pecas"]:
+        saida.append((vv[ov:ov + p["nv"]], ix[oi:oi + p["ni"]], ar[oa:oa + p["na"]]))
+        ov, oi, oa = ov + p["nv"], oi + p["ni"], oa + p["na"]
+    return saida
+
+
 @dataclass
 class Prancha:
     titulo: str
@@ -180,6 +221,7 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
     nomes = nomes_dos_elementos(edificio)
     nomes_pav = {pv.id: (pv.nome or pv.id) for pv in getattr(edificio, "pavimentos", [])}
     pecas = []
+    geo: list = []
     por_chave: dict[str, list] = {}
     for p in cena.exibidos.values():
         if p.tipo in TIPOS_FORA:
@@ -193,15 +235,14 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
         cor = getattr(p, "cor", None) if isinstance(p, SolidoMalha) else None
         chave = _chave(p.elemento_id, p.pavimento_id)
         por_chave.setdefault(chave, []).append(p)
+        geo.append((m.vertices, m.triangulos, arestas))
         pecas.append({
             "id": p.id, "elemento": _nome_da_peca(p.elemento_id, nomes), "tipo": p.tipo,
             "pavimento": nomes_pav.get(p.pavimento_id, p.pavimento_id), "e": chave, "o": int(p.ocorrencia),
             "cor": [round(c, 4) for c in (cor or estilo.cor(p.tipo))],
             "op": round(float(getattr(p, "opacidade", 1.0) or 1.0) * estilo.opacidade(p.tipo), 3),
             "volume": round(abs(m.volume()), 4),
-            "v": _b64("f", [c for v in m.vertices for c in v]),
-            "i": _b64("I", [i for t in m.triangulos for i in t]),
-            "a": _b64("I", [i for a in arestas for i in a]),
+            "nv": len(m.vertices), "ni": 3 * len(m.triangulos), "na": 2 * len(arestas),
             **({"curva": 1} if curva else {}),
         })
     fichas = inf.elementos(edificio, por_chave)
@@ -211,7 +252,7 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
     dados = {"versao": VERSAO_PACOTE, "edificio": getattr(edificio, "nome", "") or "Edifício",
              "pavimentos": [nomes_pav[pv.id] for pv in sorted(getattr(edificio, "pavimentos", []),
                                                                key=lambda q: q.cota)] or list(nomes_pav.values()),
-             "pecas": pecas, "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
+             "pecas": pecas, "geo": geometria_compacta(geo), "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
              "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None, "cabos": None,
              "medicao": _unidade_de_medicao()}
     if armaduras:
@@ -249,7 +290,7 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
     coordenadas do mundo, bitola e posição; a ficha do elemento ganha a lista das posições."""
     from estructo.bim.exportar_ifc import barras_do_edificio
     from estructo.bim.viewer import informacoes as inf
-    from estructo.colisao.cena import cor_da_bitola
+    from estructo.colisao.cena import LADOS, PASSO_ARCO, cor_da_bitola
     barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes)
     if avisos is not None:
         avisos.extend(av)
@@ -268,11 +309,40 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
             ficha["grupos"].insert(1, ["Armadura", total + [
                 (pos, f"{q} × Ø {inf._n(bit, 1).replace(',0', '')} mm, {inf._n(t, 1)} m") for pos, bit, q, t in linhas]])
     bitolas = sorted({float(b.bitola) for b in barras})
+    eixos = [_eixo_e_raio(b) for b in barras]
     return {"chaves": chaves, "k": [indice[_chave(b.elemento_id, b.pavimento_id)] for b in barras],
             "d": [float(b.bitola) for b in barras], "pos": [b.posicao for b in barras],
-            "n": [len(b.pontos) for b in barras],
-            "p": _b64("f", [c for b in barras for pt in b.pontos for c in pt]),
+            "n": [len(e) for e, _f, _r in eixos],
+            "f": [k for k, (_e, f, _r) in enumerate(eixos) if f],
+            "r": [r for _e, _f, r in eixos], "passo": PASSO_ARCO, "lados": LADOS,
+            "p": _b64("f", [float(c) for e, _f, _r in eixos for pt in e for c in pt]),
             "cores": {f"{d:g}": [round(c, 3) for c in cor_da_bitola(d)] for d in bitolas}}, todas
+
+
+# G14V.14 (10/12/2026, Eng. Rodrigo: «as barras possuem geometria estranha, distorcida»): o viewer fazia um tubo de 8
+# lados só sobre os cantos da poligonal, com os anéis das quinas esticados (gancho de estribo achatado, quina viva).
+# Agora o viewer refaz o eixo da vista 3D (`colisao.cena.eixo_de_exibicao`: cada canto vira o arco de raio
+# r = D/2 + ø/2, pino da NBR 6118 9.4.2.3 / 9.4.6.1, amostrado a cada PASSO_ARCO) e varre a seção de LADOS lados.
+# Vão só os cantos e o r de cada barra (o arquivo não cresce); `eixoReal` do viewer.html faz os arcos como o Python
+# (test_viewer_barras_reais confere um contra o outro).
+def _eixo_e_raio(b) -> tuple[list, bool, float]:
+    """(cantos do eixo, fecha?, raio da dobra no eixo em m). Estribo/anel vai sem o ponto repetido do fechamento.
+    Barra que a curva recusa (trecho curto para o raio, dobra de 180° num canto) vai com r = 0: a poligonal crua."""
+    from estructo.colisao import barra3d as b3
+    pts = [tuple(map(float, p)) for p in b.pontos]
+    fechada = bool(getattr(b, "fechada", False))
+    if fechada and len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
+        pts = pts[:-1]
+    if fechada and len(pts) < 3:
+        fechada = False
+    barra = b3.Barra3D("v", tuple(pts), float(b.bitola), getattr(b, "aco", "50A") or "50A",
+                       getattr(b, "uso", "longitudinal") or "longitudinal", fechada, getattr(b, "pino", None))
+    try:
+        b3.curva(barra)
+        r = b3.raio_dobra(barra)
+    except (ValueError, ZeroDivisionError):
+        r = 0.0
+    return pts, fechada, round(float(r), 6)
 
 
 def _cabos(edificio, projeto, chaves_pecas: set, fichas: dict, avisos: list | None) -> dict | None:

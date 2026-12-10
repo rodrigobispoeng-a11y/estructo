@@ -183,6 +183,18 @@ def se_sobrepoem(p1: Sequence[Ponto], p2: Sequence[Ponto]) -> bool:
     return (ponto_no_poligono(p1[0], p2) != FORA) or (ponto_no_poligono(p2[0], p1) != FORA)
 
 
+def area_comum(p1: Sequence[Ponto], p2: Sequence[Ponto]) -> float:
+    """Área (m²) do interior comum aos dois polígonos simples (interseção booleana, shapely); 0 quando só se tocam
+    na borda ou não se tocam."""
+    if not se_sobrepoem(p1, p2):
+        return 0.0
+    from shapely.geometry import Polygon
+    a, b = Polygon([tuple(q) for q in p1]), Polygon([tuple(q) for q in p2])
+    if not (a.is_valid and b.is_valid):
+        a, b = a.buffer(0), b.buffer(0)
+    return float(a.intersection(b).area)
+
+
 def problemas_polilinha(pontos: Sequence[Ponto]) -> list[str]:
     """Eixo de viga: 2 pontos ou mais, sem trecho nulo, sem voltar sobre si e sem se cruzar."""
     if len(pontos) < 2:

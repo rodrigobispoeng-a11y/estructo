@@ -441,9 +441,9 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome} {v.nome}: desnível diferente nos nós do meio; ficam o do início e o do fim")
         if any(getattr(a, "vinculo", ()) for a in nos_v):
             avisos.append(f"{pt.nome} {v.nome}: vinculação do TQS nos nós "
-                          f"{[(a.no, ' '.join(str(x) for x in a.vinculo if x is not None)) for a in nos_v if a.vinculo]}"
+                          f"{[(a.no, ' '.join(str(x) for g in (a.vinculos or (a.vinculo,)) for x in g if x is not None)) for a in nos_v if a.vinculo]}"
                           " (engaste parcial à esquerda/direita do apoio) não modelada: a viga fica contínua no apoio "
-                          "(hipótese D-1264)")
+                          "(hipótese D-1264, D-1430)")
         if any(a.tipo == "PF" for a in nos_v):
             avisos.append(f"{pt.nome} {v.nome}: apoio em pilar fictício do TQS (PF) nos nós "
                           f"{[a.no for a in nos_v if a.tipo == 'PF']}; o Estructo não tem esse apoio e a viga fica "
@@ -1115,6 +1115,12 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                 avisos.append(f"{pil.nome}: nasce na fundação {ref.titulo or ref.nome} do TQS em {pt0.nome} sem HFUN; "
                               "preencha a altura da fundação")
             continue
+        if ref is not None:
+            # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (Botanique,
+            # P702 sobre o P20); antes caía na viga que passa ali e o pórtico ficava sem caminho até o apoio
+            pil.nasce_em = abaixo
+            if apoio_do_pilar(e, pil):
+                continue
         for candidato in (abaixo, viga, laje):
             pil.nasce_em = candidato
             if apoio_do_pilar(e, pil):

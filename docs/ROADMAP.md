@@ -3419,4 +3419,4 @@ biblioteca do escritório.
   passo «Estacas broca» no processamento global e avisos BR-01 a BR-05 na Central (D-1404, D-1405). A armadura do
   detalhe fica a do FundaCalc para a Padm estrutural, que cobre toda carga aceita (Nk acima dela é erro BR-01).
 - [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
-  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.
+  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Conferida no TQS (EST-BR4-BROCA, 10/12).

@@ -8,7 +8,8 @@ por 9,80665)."""
 import pytest
 
 from estructo.analitico import grelha, portico
-from estructo.modelo import ERRO, Obra, Projeto, validar
+from estructo.analitico import mola_laje
+from estructo.modelo import ERRO, Criterio, Obra, Projeto, validar
 from estructo.modelo.elementos import plantas_do_pilar, trechos_do_pilar
 from estructo.tqs import ida
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
@@ -88,7 +89,9 @@ def test_ficticio_com_apoio_elastico_vira_apoio_na_planta():
 
 def test_portico_apoia_as_vigas_no_no_da_planta_com_as_6_molas():
     e, _ = _importar()
-    snap = portico.gerar(Projeto(obra=Obra("IP1"), edificios=[e]), e)
+    proj = Projeto(obra=Obra("IP1"), edificios=[e])
+    proj.criterios.append(Criterio("portico_mola_da_laje", 0.0, "edifício", e.id))   # as 6 molas do CML (D-1370)
+    snap = portico.gerar(proj, e)
     assert not [d for d in snap.diagnosticos if d.gravidade == "erro"], snap.diagnosticos
     ids = {p.nome: p.id for p in e.pilares}
     assert not [b for b in snap.barras if b.origem and b.origem[0].elemento_id in (ids["P8"], ids["P9"])]
@@ -154,3 +157,20 @@ def test_apoio_nao_entra_no_detalhamento_dos_pilares():
     feitos, avisos = pm._armados(e)
     assert [p.nome for p, *_r in feitos] == ["P1", "P2"]
     assert not any("P8" in a or "P9" in a for a in avisos)
+
+
+def test_com_a_mola_da_laje_o_apoio_na_planta_tem_uz_e_giros_da_grelha():
+    """IP.2c/2d (D-1372): no pórtico, UZ, RX e RY do apoio elástico passam a ser a rigidez da grelha da planta no nó do
+    apoio (inversa da flexibilidade, oráculo em test_pilar_nasce_laje_ip2); UX, UY e RZ ficam as do CML (o plano)."""
+    e, _ = _importar()
+    proj = Projeto(obra=Obra("IP1"), edificios=[e])
+    snap = portico.gerar(proj, e)
+    ids = {p.nome: p.id for p in e.pilares}
+    (vp9,) = [x for x in snap.vinculos if any(o.elemento_id == ids["P9"] for o in x.origem)]
+    k = 9.80665
+    planta = snap.no(vp9.no)
+    pav = next(p for p in e.pavimentos if abs(p.cota - planta.z) < 1e-6)
+    kz, krx, kry, _no = mola_laje.molas_no_ponto(proj, e, pav.id, 1, (planta.x, planta.y), no_do_apoio=ids["P9"])
+    assert dict(vp9.molas) == pytest.approx({"UX": 0.06 * k, "UY": 0.06 * k, "UZ": kz, "RX": krx, "RY": kry,
+                                             "RZ": 0.05 * k})
+    assert kz > 0.0 and krx > 0.0 and kry > 0.0   # aqui sem laje: só a ponta da V3 e a mola da grelha (0,01 tf/m)

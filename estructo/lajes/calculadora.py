@@ -161,6 +161,7 @@ def _so_a_laje(ed, pav, lp):
     nos = {(round(p.x, 6), round(p.y, 6)) for p in pilares}
     pav2 = copy.copy(pav)
     pav2.nome = lp.nome
+    pav2.titulo_planta_livre = True      # o título é «<laje> - Armadura positiva», sem o «PAV.» do pavimento
     pav2.vigas = [v for v in pav.vigas if all((round(q[0], 6), round(q[1], 6)) in nos for q in v.pontos)]
     pav2.lajes = [la for la in pav.lajes if la.id == lp.laje_id]
     ed2 = copy.copy(ed)

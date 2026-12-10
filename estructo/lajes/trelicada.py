@@ -478,14 +478,21 @@ def _cm_acima_do_meio(m: float) -> int:
     return int(math.floor(m * 100 + 0.5 + 1e-6))
 
 
-def apoio_na_viga(b: float, apoio: float = 0.0) -> int:
+def apoio_na_viga(b: float, apoio: float = 0.0, pela_largura: bool = True) -> int:
     """cm de apoio da vigota numa viga de largura `b` (m). D-1393 (08/12/2026): o TQS apoia a vigota um comprimento
     fixo em cada viga (critério `lajes_trelicada_apoio_vigota`, padrão 10 cm: OBRA-3 Cobertura, tabela de vigotas da
     entrega com LapE = LapD = 10 em vigas de 14 e de 19 cm, e TREFER.LST = vão livre + 20 em todas as lajes), nunca
-    além da face de fora da viga. `apoio` = 0: metade da largura (a regra antiga, D-447 item 2)."""
+    além da face de fora da viga. `apoio` = 0: metade da largura (a regra antiga, D-447 item 2).
+    D-1398 (09/12/2026): viga mais larga que o dobro do apoio: metade da largura arredondada para cima de 5 em 5 cm
+    (LEILA, desenho 027 do TQS: 15 cm na V208 de 30 cm e na V212 de 19 cm a 45°, que a vigota cruza em 27 cm; 10 cm
+    nas de 14 e 19 cm retas). `pela_largura` = False (apoio em pilar, TR.2b): só o fixo."""
     if apoio <= 0:
         return int(round(b / 2 * 100))
-    return min(int(round(apoio * 100)), int(round(b * 100)))
+    a = int(round(apoio * 100))
+    meia = b / 2 * 100
+    if pela_largura and meia > a + 1e-6:
+        a = int(math.ceil(meia / 5 - 1e-6) * 5)
+    return min(a, int(round(b * 100)))
 
 
 def tipos(painel, direcao: str, vigotas: list, tr: Trelica, apoio: float = 0.0) -> list:

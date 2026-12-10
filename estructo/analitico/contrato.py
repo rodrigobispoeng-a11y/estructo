@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any
+from typing import Any, Callable
 
 VERSAO_ESQUEMA = 9       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
                          # 5: fator do módulo no material (D-261); 6: carga distribuída parcial (S.3e, D-184);
@@ -266,6 +266,45 @@ class CargaSuperficie:
     pressao: tuple[float, float, float, float]
     q: tuple[float, float, float]
     origem: tuple[OrigemAnalitica, ...]
+
+
+def chave_de_carga(c) -> tuple:
+    """A2 (revisão do código, 10/12/2026; lição do VI.10b5, D-1226): ordem das cargas do snapshot pelo que elas são
+    (barra, nó ou casca, depois o conteúdo), não pelo id, que leva o id do elemento (UUID) e muda a cada importação.
+    A ordem decide a soma das cargas da mesma barra; cargas de conteúdo igual somam igual em qualquer ordem, e o id só
+    as separa no texto canônico."""
+    if isinstance(c, CargaBarra):
+        return (c.barra_id, c.caso, c.trecho is not None, c.trecho or (0.0, 0.0), c.q, c.id)
+    if isinstance(c, CargaConcentrada):
+        return (c.barra_id, c.caso, c.posicao, c.forca, c.momento, c.id)
+    if isinstance(c, CargaNodal):
+        return (c.no, c.caso, c.forca, c.momento, c.id)
+    if isinstance(c, CargaSuperficie):
+        return (c.casca_id, c.caso, c.pressao, c.q, c.id)
+    mj = getattr(c, "momento_j", None)
+    return (c.barra_id, c.caso, c.momento, mj is None, mj or (0.0, 0.0, 0.0), c.id)
+
+
+def ordem_de_cargas(snap) -> Callable[[Any], tuple]:
+    """A2: chave de ordem das cargas de `snap` pela geometria do que as recebe (pontas da barra e tipo, nó ou nós da
+    casca, 6 casas) e depois `chave_de_carga`: a soma de todas as cargas do snapshot (γz, balanços, resultantes) fica
+    na mesma ordem com quaisquer ids. Para a tupla de cargas do snapshot montado; carga de barra que não está no
+    snapshot vai para o fim, pela `chave_de_carga`."""
+    xyz = {n.id: (round(n.x, 6), round(n.y, 6), round(n.z, 6)) for n in snap.nos}
+    nada = (1e300, 1e300, 1e300)
+    barra = {b.id: (tuple(sorted((xyz.get(b.no_i, nada), xyz.get(b.no_j, nada)))), b.tipo) for b in snap.barras}
+    casca = {c.id: tuple(sorted(xyz.get(n, nada) for n in c.nos)) for c in snap.cascas}
+
+    def chave(c) -> tuple:
+        k = chave_de_carga(c)
+        if isinstance(c, CargaNodal):
+            g = ((xyz.get(c.no, nada),), "")
+        elif isinstance(c, CargaSuperficie):
+            g = (casca.get(c.casca_id, (nada,)), "")
+        else:
+            g = barra.get(c.barra_id, ((nada,), ""))
+        return (g, k)
+    return chave
 
 
 @dataclass(frozen=True)

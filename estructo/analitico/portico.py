@@ -37,6 +37,7 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
 from estructo.modelo.elementos import (APOIOS_PILAR, recebe_no_x, plantas_do_pilar, trecho_em, trechos_ao_longo,
                                        trechos_do_pilar)
+from estructo.modelo.ids import ordem_estavel
 
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
@@ -117,6 +118,11 @@ class _Gerador:
             nome = f"{chave}@{pav.id}"
             self.par.setdefault(nome, ct.Parametro(nome, float(v.valor), f"pavimento ({pav.nome})"))
         return float(v.valor)
+
+    def _ordem_barra(self, b) -> tuple:
+        """A2 (revisão do código, 10/12/2026): barras do snapshot pela geometria (pontas e tipo), não pelo id, que leva o
+        do elemento: quem percorre `snap.barras` soma na mesma ordem com quaisquer ids."""
+        return (tuple(sorted((tuple(self.nos[b.no_i]["xyz"]), tuple(self.nos[b.no_j]["xyz"])))), b.tipo, b.id)
 
     def aviso(self, codigo, msg, ident=""):
         self.diag.append(ct.Diagnostico("aviso", codigo, msg, ident))
@@ -239,7 +245,7 @@ class _Gerador:
 
     def pilares(self) -> None:
         auxiliares = sorted(self.niveis_auxiliares(), key=lambda a: a[:4])
-        for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
+        for pilar in sorted(self.ed.pilares, key=ordem_estavel):
             com_abas = pilar.forma in ("Em L", "Em U", "Em T") and all(lc.abas for lc in pilar.lances)      # K.2e3
             if pilar.forma not in ("Retangular", "Circular") and not com_abas \
                     and not all(lc.poligono for lc in pilar.lances):
@@ -595,7 +601,7 @@ class _Gerador:
         for pav in self.ed.pavimentos:
             fck = self.ed.fck_do_pavimento(pav)
             for inst in self.ed.instancias_de(pav.id):
-                vigas = [(v, pt.ler(v, pav.id, inst.indice)) for v in sorted(pav.vigas, key=lambda x: x.id)]
+                vigas = [(v, pt.ler(v, pav.id, inst.indice)) for v in sorted(pav.vigas, key=ordem_estavel)]
                 niveis = sorted({n for _v, r in vigas for n in [getattr(r, "nivel_auxiliar", 0)]
                                  if isinstance(n, int) and not isinstance(n, bool) and n > 0} | {0})
                 for n in niveis:                    # K.9a2: cada nível auxiliar à parte, na cota dele (D-112)
@@ -860,7 +866,7 @@ class _Gerador:
             if len(ra.contorno) >= 3:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
         saida = []
-        for laje in sorted(pav.lajes, key=lambda x: x.id):
+        for laje in sorted(pav.lajes, key=ordem_estavel):
             r = pt.ler(laje, pav.id, inst.indice)
             if len(r.contorno) < 3 or getattr(r, "nivel_auxiliar", 0) != getattr(self, "_nivel", 0):
                 continue                                  # K.9a2: mesa só das lajes do mesmo nível da viga
@@ -1137,7 +1143,7 @@ class _Gerador:
         for inst in self.instancias:
             pav = pavs[inst.pavimento_id]
             lajes = []
-            for laje in sorted(pav.lajes, key=lambda x: x.id):
+            for laje in sorted(pav.lajes, key=ordem_estavel):
                 r = pt.ler(laje, pav.id, inst.indice)
                 if len(r.contorno) < 3 or getattr(r, "nivel_auxiliar", 0):
                     continue                              # K.9a2: o patamar no nível auxiliar não é o piso
@@ -1332,7 +1338,7 @@ class _Gerador:
         f_elu = float(self.p("inercia_pilares"))
         for inst in self.instancias:
             pav = self.pavs[inst.pavimento_id]
-            for m in sorted(getattr(pav, "muros", ()) or (), key=lambda x: x.id):
+            for m in sorted(getattr(pav, "muros", ()) or (), key=ordem_estavel):
                 if not m.integrado:
                     self.muro_isolado(m, pav, inst)
                     continue
@@ -1435,7 +1441,7 @@ class _Gerador:
             xb, yb, zb = self.xyz(base)
             if abs(zb - z_topo) <= 1e-3 and dist((xb, yb)) <= tt / 2.0 + folga + pg.TOL:
                 saida.append((xb, yb))
-        for v in sorted(pav.vigas, key=lambda x: x.id):
+        for v in sorted(pav.vigas, key=ordem_estavel):
             r = pt.ler(v, pav.id, inst.indice)
             if _nivel(r) != 0 or len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
                 continue
@@ -1509,7 +1515,7 @@ class _Gerador:
         saida = []
         for inst in self.instancias:
             pav = self.pavs[inst.pavimento_id]
-            for e in sorted(getattr(pav, "escadas", ()) or (), key=lambda x: x.id):
+            for e in sorted(getattr(pav, "escadas", ()) or (), key=ordem_estavel):
                 v = esc.viga_inclinada(self.ed, e, pav.id, inst.indice)
                 if v is None:
                     continue
@@ -1658,14 +1664,14 @@ class _Gerador:
         hash_origem = revisoes.calcular_hash(self.projeto, self.ed)
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], ct.TODOS_GL, CORPO, d["planta_id"], d["ocorrencia"],
                                            tuple(sorted(d["origem"], key=_chave_origem)))
-                            for i, d in self.nos.items()), key=lambda n: n.id))
+                            for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         conjuntos = (ct.ConjuntoRigidez("ELS", "P9: rigidez integral"),
                      ct.ConjuntoRigidez("ELU_horizontal", "P8: inercia_vigas e inercia_pilares; vento e horizontais"),
                      ct.ConjuntoRigidez("ELU_vertical", "P8 e MULAXI (P5) na área dos pilares; casos verticais"))
         snap = ct.AnalysisSnapshot(
             ct.VERSAO_ESQUEMA, self.projeto.revisao, hash_origem, "IV", GERADOR,
             tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
-            tuple(sorted(self.barras, key=lambda b: b.id)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
+            tuple(sorted(self.barras, key=self._ordem_barra)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
             tuple(sorted(self.materiais.values(), key=lambda x: x.id)),
             tuple(sorted(self.offsets.values(), key=lambda x: x.id)), tuple(sorted(self.vinculos, key=lambda x: x.id)),
             conjuntos, tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))),

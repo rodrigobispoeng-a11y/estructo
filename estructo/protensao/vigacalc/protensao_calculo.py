@@ -1281,6 +1281,9 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
         p_req = max((p_necessaria(k, tr_max) for k in range(m.n)), default=0.0)
         n = max(1, math.ceil(p_req / p_inf - 1e-9))
         p_inf = perdas(tr_max, sp, par, n, cg, agr[0], agr[1]).pinf_medio
+    # BOT.3 (OBRA-7, 06-LAZER): a estimativa pela carga balanceada pode passar do n_max; sem isso o laço não rodava e
+    # o resultado era None. Fica o n_max, com o aviso de que nenhum número de cordoalhas passou.
+    n = min(n, par.n_max)
     best = None
     while n <= par.n_max:
         res = _calcular(cg, sp, fck, par, tr_max, n, agr, elu=False)

@@ -284,9 +284,10 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     parametros = tuple(p for p in portico.parametros if p.chave != "grelhas_transferidas") + (
         ct.Parametro("grelhas_transferidas", tuple(sorted((*anteriores, *rastros))),
                      "S.3b: grelhas (pavimento, ocorrência, nível auxiliar, hash) transferidas ao pórtico (ANA-02)"),)
-    concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=lambda c: c.id))
-    distribuidas = tuple(sorted((*portico.cargas, *novas_q), key=lambda c: c.id))
-    nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=lambda c: c.id))
+    ordem = ct.ordem_de_cargas(portico)                 # A2: pela geometria de quem recebe, não pelo id
+    concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=ordem))
+    distribuidas = tuple(sorted((*portico.cargas, *novas_q), key=ordem))
+    nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=ordem))
     novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
                                parametros=parametros, cargas_nodais=nodais))
     return Transferencia(novo, balanco, tuple(diag), tuple(sorted(nos_muros, key=lambda c: c.id)), tuple(fora))
@@ -455,7 +456,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
     if giros:
-        nodais = tuple(sorted((*t.portico.cargas_nodais, *giros), key=lambda c: c.id))
+        nodais = tuple(sorted((*t.portico.cargas_nodais, *giros), key=ct.ordem_de_cargas(t.portico)))
         t = replace(t, portico=ct.com_hash(replace(t.portico, cargas_nodais=nodais)))
     aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
                            "(ANA-02, S.3b); parede ou escada sobre a viga chega à viga do pórtico como carga "
@@ -560,7 +561,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         s0, s1 = sorted(b.origem[0].intervalo)
         comp_g = math.dist(a, d)
         feitos, cobertos = [], []
-        for bp in sorted(pt.vigas.get((viga_id, k), ()), key=lambda x: x.id):
+        for bp in sorted(pt.vigas.get((viga_id, k), ()), key=lambda x: (sorted(x.origem[0].intervalo), x.id)):
             i0, i1 = sorted(bp.origem[0].intervalo)
             if i1 <= s0 + 1e-9 or i0 >= s1 - 1e-9:
                 continue

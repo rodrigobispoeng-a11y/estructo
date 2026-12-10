@@ -171,6 +171,29 @@ def forca_da_combinacao(ev, rpu, finalidade: str, c: dict) -> float | None:
     return float(c.get("gama_p_ato", 1.1)) * el.forca_no_ato(ev, rpu, c)
 
 
+def forcas_da_combinacao(ev, rpu, finalidade: str, c: dict) -> list[float]:
+    """Força de protensão por metro (kN/m) em cada estação da elevação (`ev.estacoes`) para as tensões da combinação:
+    a força do cabo NO PONTO, depois do atrito e da acomodação (`elevacao_rpu.perdas_da_rpu`, critérios μ, k,
+    acomodação e Ep da Central): γp·P(t = 0)(x) no ato (17.2.4.3.2) e P∞(x) = (1 − perda)·P(t = 0)(x) nas demais.
+    Como o TQS: nas tensões do EAGLPRO a força normal é a do ponto (conferido na OBRA-4, 1 986 pontos de seção
+    retangular, 95 % a menos de 0,5 % de P(x) e 8 % da maior força; D-1510, que revê o item 3 da D-1271 nas tensões)."""
+    from estructo.lajes import elevacao_rpu as el
+    pr = el.perdas_da_rpu(ev, rpu, float(c.get("mu", el.MU_ENGRAXADA)), float(c.get("k", el.K_ENGRAXADA)),
+                          float(c.get("acomodacao", el.ACOMODACAO_MM)), float(c.get("ep", el.EP_MPA)))
+    if (finalidade or "").lower() == el.FINALIDADE_ATO:
+        g = float(c.get("gama_p_ato", 1.1))
+        return [g * p / ev.largura for p in pr.p_t0]
+    return [p / ev.largura for p in pr.p_inf]
+
+
+def forca_no_ponto(ev, forcas: list[float] | None, x: float) -> float | None:
+    """A força por metro de `forcas_da_combinacao` na abscissa x (m), por interpolação linear entre as estações."""
+    if not forcas:
+        return None
+    import numpy as np
+    return float(np.interp(x, ev.estacoes, forcas))
+
+
 # --- tensões excedidas (relatório) ---------------------------------------------------------------------
 @dataclass
 class Excesso:
@@ -184,8 +207,9 @@ class Excesso:
 
 
 def tensoes_excedidas(ev, env, finalidades: list[str], fck: float, c: dict, rpu=None) -> list[Excesso]:
-    """Trechos contínuos de estações em que σ passa do limite da combinação (modo Tensões: Pinf, ou γp·P0 no ato com
-    a `rpu` dada, e o momento de projeto de cada combinação; limites de `elevacao_rpu.limites_pelos_criterios`)."""
+    """Trechos contínuos de estações em que σ passa do limite da combinação (modo Tensões: com a `rpu` dada, a força
+    do cabo no ponto, P∞(x) ou γp·P(t = 0)(x) no ato, D-1510; sem ela, a Pinf da elevação; e o momento de projeto de
+    cada combinação; limites de `elevacao_rpu.limites_pelos_criterios`)."""
     from estructo.lajes import elevacao_rpu as el
     saida: list[Excesso] = []
     s0 = env.s[0]
@@ -194,10 +218,10 @@ def tensoes_excedidas(ev, env, finalidades: list[str], fck: float, c: dict, rpu=
         lc, lt = el.limites_pelos_criterios(fin, fck, c)
         if lc is None or (fin.lower() == el.FINALIDADE_ATO and rpu is None):
             continue
-        p = forca_da_combinacao(ev, rpu, fin, c) if rpu is not None else None
+        forcas = forcas_da_combinacao(ev, rpu, fin, c) if rpu is not None else None
         mp = el.momentos_de_projeto(env.por_metro(k), [v[k] for v in env.pico_max], [v[k] for v in env.pico_min],
                                     *el.criterios_de_momento(fin, c))
-        sig = [ev.tensoes(x, m, p) for x, m in zip(env.s, mp)]
+        sig = [ev.tensoes(x, m, forca_no_ponto(ev, forcas, x)) for x, m in zip(env.s, mp)]
         for f, fibra in ((0, "superior"), (1, "inferior")):
             for tipo, limite in (("tração", lt), ("compressão", -lc)):
                 aberto = None

@@ -28,7 +28,6 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from estructo.desenho import documento as dd
-from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola

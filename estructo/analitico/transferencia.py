@@ -37,7 +37,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
-from estructo.analitico import cargas, grelha
+from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import nucleo as nu

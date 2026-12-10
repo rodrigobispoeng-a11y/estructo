@@ -23,7 +23,7 @@ import math
 
 from dataclasses import dataclass, field, replace
 
-from estructo.analitico import cargas, grelha
+from estructo.analitico import grelha
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am

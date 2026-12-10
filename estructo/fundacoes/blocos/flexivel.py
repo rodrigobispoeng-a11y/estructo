@@ -421,7 +421,7 @@ def _dimensionar(bloco: Bloco, carga: Carregamento, g: _Geometria, malha_xy, res
                  avisos: list) -> ResultadoFlexivel:
     """Itens 2 a 5 do cabeçalho com as resultantes de seção `res(eixo, posição, faixa)` → (N, V, Vh, M) e as reações
     {estaca: (Rx, Ry, Rz)} de um carregamento (do sólido resolvido ou da superposição dos unitários)."""
-    dl, d, d_sup, mat, cortes_v, s1 = g.dl, g.d, g.d_sup, g.mat, g.cortes_v, g.s1
+    d, d_sup, mat, cortes_v, s1 = g.d, g.d_sup, g.mat, g.cortes_v, g.s1
     h = bloco.altura
     cont = list(bloco.contorno)
 

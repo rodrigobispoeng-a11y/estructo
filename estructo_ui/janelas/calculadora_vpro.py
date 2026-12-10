@@ -20,7 +20,7 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-                               QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QMainWindow,
+                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QMainWindow,
                                QMessageBox, QPushButton, QSlider, QSpinBox, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
@@ -307,7 +307,6 @@ class AreaGrafica(QWidget):
         p.setPen(self._caneta(BRANCO))
         p.drawLine(QPointF(0, y0), QPointF(L, y0))
         stub = 0.35 * h
-        (a0, a1), (b0, b1) = v.apoios[0], v.apoios[-1]
         p.drawLine(QPointF(0, y0), QPointF(0, y0 + h + stub))
         p.drawLine(QPointF(L, y0), QPointF(L, y0 + h + stub))
         livres = [0.0]

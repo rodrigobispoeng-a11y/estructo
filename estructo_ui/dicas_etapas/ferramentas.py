@@ -1,0 +1,36 @@
+"""Dicas dos botões: Ferramentas (I2 da revisão do código, 10/12/2026: um arquivo por
+etapa; `dicas_botoes.DICAS_BOTOES` junta todos)."""
+from __future__ import annotations
+
+DICAS = {
+    # --- Ferramentas ----------------------------------------------------------------------------------------------
+    "janela.paineis": "Mostra ou esconde os painéis da janela (árvore, itens da pasta, propriedades, tabelas).",
+    "ver.tema": "Troca entre o tema claro e o escuro na hora, com as janelas abertas. A escolha fica para as próximas aberturas.",
+    "janela.restaurar_layout": "Volta os painéis e as janelas para a arrumação de fábrica.",
+    "ver.minimizar_ribbon": "Deixa o ribbon só com a linha de abas (Ctrl+F1 ou duplo clique numa aba alterna).",
+    "ver.area_maxima": 'Esconde os painéis e recolhe o ribbon (F11); de novo, volta como estava.',
+    "ferramentas.compactar": 'Gera uma cópia única do projeto salvo para enviar ou arquivar (backup, conferência ou completo). Salve antes.',
+    "ferramentas.restaurar": 'Abre um modelo compactado e devolve os resultados guardados nele à pasta ao lado.',
+    "ferramentas.versoes": 'Lista as versões que o salvamento automático guardou ao lado do projeto (pasta Obra_versoes), com data e hora: abrir uma como cópia ou restaurar sobre o projeto (a atual vira versão antes).',
+    "ferramentas.limpar_edificio": 'Apaga do edifício os resultados do processamento, os desenhos de armação e, se marcadas, as folhas emitidas. A janela mostra quanto há de cada e confirma.',
+    "ferramentas.estilos_planta": "Estilos da planta: cores, espessuras e textos de cada elemento na tela.",
+    "ferramentas.blocos": "Biblioteca de blocos de detalhes (símbolos e desenhos padrão) do escritório.",
+    "calculadora.viga": "Calculadora de seção de viga: flexão, cisalhamento e fissuração, fora do modelo.",
+    "calculadora.viga_protendida": "Calculadora de viga protendida (monocordoalha engraxada): com a viga protendida "
+                                   "escolhida na planta, puxa geometria e esforços do modelo; sem ela, viga avulsa "
+                                   "biapoiada. Cabos, tensões, ELU, cortante e detalhe da passiva.",
+    "calculadora.laje_protendida": "Calculadora de laje protendida numa faixa de 1 m (cordoalhas por metro): tensões, "
+                                   "número de cordoalhas, passiva e cortante sem estribos, fora do modelo.",
+    "calculadora.pilar": "Calculadora de pilar isolado: esforços, efeitos de 2ª ordem e armação, fora do modelo.",
+    "calculadora.secao_obliqua": "Seção qualquer em flexão oblíqua: superfície e curvas de interação.",
+    "calculadora.sapata": "Calculadora de sapata isolada (motor do SapataCalc), fora do modelo.",
+    "calculadora.alavanca": "Calculadora de viga alavanca com a sapata de divisa, fora do modelo.",
+    "calculadora.bloco": "Calculadora de bloco sobre estacas, fora do modelo.",
+    "calculadora.muro": "Calculadora de muro de arrimo em L (motor do MuroCalc): estabilidade e armação, fora do modelo.",
+    "calculadora.puncao": "Calculadora de punção em laje lisa (motor do PunçãoCalc), fora do modelo.",
+    "calculadora.estaca": "Calculadora de estaca isolada pela sondagem SPT (motor do FundaCalc), fora do modelo.",
+    "calculadora.laje": "Calculadora de laje maciça retangular sobre vigas (grelha e armadura das lajes), fora do modelo.",
+    "calculadora.chumbamento": "Calculadora de chumbamento químico de barras da viga em concreto existente (ancoragem "
+                               "por aderência da NBR 6118, procedimento França 9406), fora do modelo.",
+    "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
+}

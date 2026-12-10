@@ -10,7 +10,6 @@ from dataclasses import dataclass
 
 from estructo.analitico import els_grelha as eg
 from estructo.analitico.solver import snapshot as ss
-from estructo.fundacoes.blocos import cargas as cb
 
 ETAPAS_MINIMAS = 10          # pontos da curva (o critério `grelha_nl_etapas` pode pedir mais)
 

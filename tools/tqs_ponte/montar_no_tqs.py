@@ -1368,6 +1368,10 @@ class Montador:
             for v in n["vazios"]:
                 fm = f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
                 fm.averageSizeX, fm.averageSizeY = v["dx"], v["dy"]
+                if "ang" in v:
+                    # PB.8e (D-1256): `SlabMould.rotationAngle` (graus, BASME_FORNER_GEO_ANG_DEF no tqs-3.0.23); sem
+                    # ele a fôrma fica no ANG da laje (o VNERV a 270° do original voltava a 90°)
+                    fm.rotationAngle = v["ang"]
             return
         dl.slabMouldXSpace, dl.slabMouldYSpace = n["x"][0], n["y"][0]
         for v in n["vazios"]:
@@ -1379,7 +1383,6 @@ class Montador:
         deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
         seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
         2ª rodada na V26, 29/11/2026) e a nova seção é copiada da anterior. Hipótese D-681 a confirmar no TQS."""
-        M = self.M
         col, fins = pilar
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")

@@ -34,8 +34,8 @@ from estructo.geometria import snaps
 from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
 from estructo.modelo.elementos import excentricidade_do_trecho, viga_protendida
 from estructo.modelo.elementos import nome_exibido
-from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
-                                        retangulo_pilar)
+from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha,
+                                        eixo_no_centroide)
 
 Ponto = tuple[float, float]
 
@@ -580,7 +580,7 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
             f0, f1 = alt[k][0], alt[k + 1][0]
             if abs(f0 - f1) <= tol:
                 continue
-            a, no, b = trechos[k][0], trechos[k][1], trechos[k + 1][1]
+            a, no = trechos[k][0], trechos[k][1]
             u = _unitario(a, no)
             raso_antes = f0 > f1                            # o trecho k é o raso (fundo mais alto)
             fundo_raso, fundo_fundo = max(f0, f1), min(f0, f1)

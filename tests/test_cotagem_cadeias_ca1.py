@@ -4,8 +4,8 @@ Planta 10 × 6 m (coordenadas em m): vigas de 20 cm no contorno e uma no meio (x
 cantos (P1..P4) e o P5 (20 × 40) no meio da viga do meio, de y = 3,00 a 3,40. Oráculo à mão:
 - R2 (envoltória vista de baixo): só as faces dos pilares dos cantos, 0 | 0,20 | 9,80 | 10 (a viga do meio morre na
   de baixo, sem degrau; o P5 está escondido atrás da viga de baixo).
-- R4 (cadeias internas que medem em x): uma linha atravessa os dois painéis: 20 | 470 | 20 | 470 | 20 cm.
-- R7 (pilar localizado): em y, nenhuma cadeia passa pelas faces do P5 (3,00 e 3,40); a cadeia curta ao lado dele vai
+- R7 (cadeias internas que medem em x): uma linha atravessa os dois painéis: 20 | 470 | 20 | 470 | 20 cm.
+- R8 (pilar localizado): em y, nenhuma cadeia passa pelas faces do P5 (3,00 e 3,40); a cadeia curta ao lado dele vai
   até a face vizinha mais perto: a de baixo da viga de cima (5,80, a 2,40 m) e não a de cima da de baixo (0,20, a
   2,80 m): 3,00 | 3,40 | 5,80 → 40 e 240 cm.
 """

@@ -257,7 +257,7 @@ def extremo_dos_titulos(caixas, sinal: int, outro: int, base: float) -> float:
     return ext
 
 
-# --- R4: cadeias internas corridas ------------------------------------------------------------------------------------
+# --- R7: cadeias internas corridas ------------------------------------------------------------------------------------
 def paineis(sol, figuras, m: float):
     """Os painéis da planta: os vazios fechados por pilares, vigas e muros e as lajes (menos os sólidos), cada um
     como (polígono, caixa). Sem os estreitos demais (folga entre vigas duplas)."""
@@ -448,7 +448,7 @@ def caixas_das_cotas(internas, k: int, m: float):
     return saida
 
 
-# --- R7: todo pilar localizado nas duas direções -----------------------------------------------------------------------
+# --- R8: todo pilar localizado nas duas direções -----------------------------------------------------------------------
 AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)   # mm de papel da face do pilar às posições testadas da linha
 VIZINHA_MINIMA = 0.03        # m: face vizinha mais perto que isso do pilar (viga desalinhada 1 cm) não prende a cadeia
 ALCANCE_FORA = 3.0            # m: linha por fora da planta prende-se a uma coordenada cotada até esta distância do pilar
@@ -459,7 +459,7 @@ def _medido(c, medidos):
 
 
 def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, caixas=()):
-    """R7 (CA.1, D-1485): o pilar que nenhuma cadeia de `k` localiza (as duas faces dele em `k` fora de toda cadeia, as
+    """R8 (CA.1, D-1485): o pilar que nenhuma cadeia de `k` localiza (as duas faces dele em `k` fora de toda cadeia, as
     externas e as internas) ganha uma cadeia curta ao lado dele, dentro do painel vizinho: das faces já cotadas mais
     próximas (ou das faces dos sólidos que a linha corta) até as faces do pilar, projetadas na linha. As entregas
     fazem isso com as cadeias «25 39» e «35 14» ao lado dos pilares no meio das vigas (OBRA-1, folha 010).

@@ -212,7 +212,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             linhas.append(("faces", _cadeia([(c, a, q) for c, _o, a, q in faces]), False))
 
         if len(refs) >= 2 and (de_eixos or ALINHAMENTOS_SEM_EIXOS in especies):
-            # R3 (CA.1, D-1481): sem eixos de locação, as entregas não cotam os centros dos pilares
+            # R5 (CA.1, D-1481): sem eixos de locação, as entregas não cotam os centros dos pilares
             if "Eixos dos pilares" in especies:
                 linhas.append(("eixos", [(a1, q1, a2, q2) for (_c1, a1, q1), (_c2, a2, q2) in zip(refs, refs[1:])],
                                False))
@@ -221,7 +221,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                                              for _c, a, q in _acumulada_legivel(refs, metros_por_mm)], True))
 
         if "Total" in especies:
-            # R5 (CA.1, D-1484): de ponta a ponta da cadeia externa do lado (o que se vê dele, até a profundidade
+            # R4 (CA.1, D-1484): de ponta a ponta da cadeia externa do lado (o que se vê dele, até a profundidade
             # máxima), como o TQS (OBRA-1 010: 809 à esquerda, 1199 à direita, não a altura toda da planta)
             pts = cc.envoltoria(envolt, k, outro, -1, mapa)
             if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
@@ -241,7 +241,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                                       acum, "" if acum else f"auto|{especie}|{ori}"))
 
         if QUATRO_LADOS in especies:
-            # R2/R5 (CA.1, D-1480): do lado oposto (em cima e à direita) as faces vistas de lá e a total, como nas
+            # R1/R4 (CA.1, D-1480): do lado oposto (em cima e à direita) as faces vistas de lá e a total, como nas
             # entregas e no TQS
             topo = caixa[outro + 2]
             if TITULOS_FORA in especies:
@@ -268,10 +268,10 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                                           f"auto|{especie}|{ori}"))
 
         if CADEIAS_INTERNAS in especies:
-            # R4 (CA.1, D-1483): cadeias corridas pelos painéis, largura dos sólidos cortados e vãos livres
+            # R7 (CA.1, D-1483): cadeias corridas pelos painéis, largura dos sólidos cortados e vãos livres
             internas = cc.cadeias_internas(sol, figuras, k, outro, metros_por_mm, caixas)
             caixas += cc.caixas_das_cotas(internas, k, metros_por_mm)     # as da outra direção desviam dos textos
-            # R7 (D-1485): todo pilar localizado nas duas direções
+            # R8 (D-1485): todo pilar localizado nas duas direções
             medidos = {q[k] for c in saida if c.orientacao == ori for q in c.pontos[:2]}
             medidos.update(v for _p, cr in internas for cs in cr for v in cs)
             dos_pilares = cc.cadeias_dos_pilares(sol, figuras, k, outro, metros_por_mm, medidos, caixas)

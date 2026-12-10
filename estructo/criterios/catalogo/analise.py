@@ -263,6 +263,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "a diagonal)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1377, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # IP.2k (D-1410): o recalque da laje carregada na base do pilar que nasce nela (a base desce com a laje)
+    DefinicaoCriterio("portico_recalque_da_laje",
+                      "Pórtico: base do pilar que nasce em laje recebe o recalque da laje carregada (1 sim, 0 só os "
+                      "giros)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1410, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
     # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
     DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
@@ -599,6 +605,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
+    "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),

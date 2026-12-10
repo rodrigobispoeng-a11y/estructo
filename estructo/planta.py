@@ -212,6 +212,30 @@ def _dimensao_pilar(pilar, lance) -> str:
     return f"{_cm(lance.b)}/{_cm(lance.h)}"
 
 
+SUFIXO_INCLINADO = " (INC)"
+
+
+def titulo_do_pilar_na_planta(pilar) -> str:
+    """O título do pilar na planta; o inclinado leva « (INC)» depois do nome (Eng. Rodrigo, 10/12/2026, OBRA-3 R02
+    folha 023: «pilares inclinados sempre tem após o título: (INC)»)."""
+    nome = nome_exibido(pilar)
+    if getattr(pilar, "inclinado", False) and getattr(pilar, "estiramento", None):
+        return nome + SUFIXO_INCLINADO
+    return nome
+
+
+def _contorno_do_pilar_na_planta(p, lance, topo: bool):
+    """A seção do pilar desenhada na planta. O inclinado sai com a seção transversal (b × h, sem o esticamento do
+    corte horizontal da D-576), no lugar do ponto de inserção naquele nível, como o TQS: na OBRA-3 R02 (folha 023, Eng.
+    Rodrigo, 10/12/2026: «o pilar P801 está com o topo avançando o limite do P108») o P801 14/40 chega sobre o P108
+    14/40 e o corte esticado (58 cm) passava das faces dele."""
+    if not (getattr(p, "inclinado", False) and getattr(p, "estiramento", None)):
+        return contorno_do_pilar(p, lance, topo=topo)
+    from estructo.geometria.solidos import _contorno_vertical
+    dx, dy = (lance.dx_topo, lance.dy_topo) if topo else (lance.dx, lance.dy)
+    return tuple((x + dx, y + dy) for x, y in _contorno_vertical(p, lance))
+
+
 def _figuras_pilares(edificio, pavimento) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
@@ -226,7 +250,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
             continue
         # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
         topo = situacao != "nasce"
-        base = _anti_horario(contorno_do_pilar(p, lance, topo=topo))
+        base = _anti_horario(_contorno_do_pilar_na_planta(p, lance, topo))
         ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
         dimensao = _dimensao_pilar(pilar, lance)
         abaixo, superior = (), ""
@@ -252,7 +276,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
-                            titulo=nome_exibido(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
+                            titulo=titulo_do_pilar_na_planta(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
                             campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
@@ -1144,15 +1168,22 @@ def inicio_da_viga(pontos: Sequence[Ponto]) -> int:
     return 0 if p0[1] >= pn[1] else len(pontos) - 1
 
 
+# OBRA-3 R02 folha 023 (Eng. Rodrigo, 10/12/2026: «a V320 está invertida em relação ao projeto original»): a última
+# ponta da V320 importada sai 0,6 mm à esquerda das outras (2,05267 × 2,05328); a direção geral dava 90,005° e o título
+# ia para a ponta de cima, lido de cima para baixo. Até 0,5° da vertical a viga é vertical (lida de baixo para cima).
+TOLERANCIA_VERTICAL_GRAUS = 0.5
+TRECHO_MINIMO_ROTULO = 0.05   # m: trecho da ponta mais curto que isso não dá o ângulo do título (usa o seguinte)
+
+
 def ponta_do_titulo(pontos: Sequence[Ponto], invertido: bool = False) -> int:
     """Índice da ponta onde fica o título: o início no sentido de leitura (Eng. Rodrigo, 09/11/2026: "extremidade
     esquerda, do ponto de vista do observador"): na horizontal a da esquerda; na vertical, com o texto lido de baixo
     para cima, a de baixo. Vale a direção geral, da primeira à última ponta."""
     p0, pn = pontos[0], pontos[-1]
     geral = math.degrees(math.atan2(pn[1] - p0[1], pn[0] - p0[0]))
-    if geral > 90.0 + 1e-9:
+    if geral > 90.0 + TOLERANCIA_VERTICAL_GRAUS:
         geral -= 180.0
-    elif geral <= -90.0 + 1e-9:
+    elif geral <= -90.0 + TOLERANCIA_VERTICAL_GRAUS:
         geral += 180.0
     if invertido:                          # J.15h: lido do outro lado, o início de leitura é a outra ponta
         geral += 180.0
@@ -1191,7 +1222,9 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
     título fica sempre acima da face superior, em qualquer escala; a vista põe o texto acima desse ponto). J.15h:
     `invertido` gira o título 180° (ângulo de −180 a 180): começa na outra ponta e fica do lado da outra face."""
     k = ponta_do_titulo(pontos, invertido)          # a mesma ponta da faixa que `_figuras_vigas` passa (revisor M1)
-    s, q = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+    seq = list(pontos) if k == 0 else list(reversed(pontos))
+    s = seq[0]
+    q = next((p for p in seq[1:] if math.dist(p, s) >= TRECHO_MINIMO_ROTULO), seq[1])
     w = (q[0] - s[0], q[1] - s[1])
     n = math.hypot(*w)
     w = (w[0] / n, w[1] / n)
@@ -1248,6 +1281,39 @@ def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto
     return ((p0, p1), (p0, em(0.3, -0.1)), (p1, em(0.7, 0.1)))
 
 
+FOLGA_MINIMA_TITULO_LAJE = 0.15   # m: centróide mais perto da borda que isto conta como fora da laje
+
+
+def ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
+    """Onde vai o título da laje (m): o centróide do contorno; se ele cai fora da laje (contorno em «L» ou «U»), o
+    ponto da laje mais longe das bordas (polo de inacessibilidade), achado por malha e refinado em volta do melhor.
+    OBRA-3 R02 folha 023 (10/12/2026): o centróide da L314 (em «U») caía junto do P18 e o título saía sobre o pilar;
+    a entrega 021 escreve o título no vão maior da laje."""
+    c = pg.centroide(contorno)
+    pts = [tuple(map(float, q)) for q in contorno]
+    arestas = list(zip(pts, pts[1:] + pts[:1]))
+
+    def folga(p):
+        return min(pg.distancia_ponto_segmento(p, a, b) for a, b in arestas)
+    if pg.ponto_no_poligono(c, pts) == pg.DENTRO and folga(c) >= FOLGA_MINIMA_TITULO_LAJE:
+        return c
+    x0, y0, x1, y1 = _caixa_de((pts,))
+    melhor, dist = c, -1.0
+    for _ in range(4):                                       # malha cada vez mais fina em volta do melhor
+        dx, dy = (x1 - x0) / divisoes, (y1 - y0) / divisoes
+        for i in range(divisoes + 1):
+            for j in range(divisoes + 1):
+                p = (x0 + i * dx, y0 + j * dy)
+                if pg.ponto_no_poligono(p, pts) != pg.DENTRO:
+                    continue
+                d = folga(p)
+                if d > dist + 1e-9:
+                    melhor, dist = p, d
+        x0, x1 = melhor[0] - 2 * dx, melhor[0] + 2 * dx
+        y0, y1 = melhor[1] - 2 * dy, melhor[1] + 2 * dy
+    return melhor if dist >= 0 else c
+
+
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.consistencia_planta import titulos_sobre_vazio
@@ -1270,7 +1336,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             continue
         contorno = _anti_horario(lj.contorno)
         furos = tuple(_anti_horario(f) for f in lj.furos if len(f) >= 3)
-        posicao = pg.centroide(contorno)
+        posicao = ponto_do_titulo_da_laje(contorno)
         desl = laje.deslocamento_titulo
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
@@ -2646,6 +2712,25 @@ def _caixa_titulo_pilar(f: Figura, ancora: Ponto, k: float) -> tuple[float, floa
     return (ancora[0], ancora[1] - ALTURA_CAIXA_PILAR_MM * k, ancora[0] + largura, ancora[1])
 
 
+def _caixa_titulo_viga(f: Figura, k: float) -> tuple[float, float, float, float]:
+    """Caixa (m) aproximada do título da viga («V314 10/75», nome e seção numa linha) no ponto e no ângulo dele, com a
+    base do texto no ponto: a caixa do retângulo girado."""
+    a = ALTURAS_TEXTO_MM
+    comp = (len(f.titulo or "") * a["titulo"] + (len(f.dimensao or "") + 1) * a["dimensao"]) * CHAR_TITULO * k
+    alto = a["titulo"] * k
+    ang = math.radians(f.angulo_rotulo or 0.0)
+    u, n = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+    ini = {"inicio": 0.0, "fim": -comp}.get(f.ancora_rotulo, -comp / 2.0)
+    x, y = f.posicao_rotulo
+    cantos = [(x + u[0] * t + n[0] * h, y + u[1] * t + n[1] * h) for t in (ini, ini + comp) for h in (0.0, alto)]
+    xs, ys = [c[0] for c in cantos], [c[1] for c in cantos]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _mesma_caixa(a, b, tol: float = 0.01) -> bool:
+    return all(abs(p - q) <= tol for p, q in zip(a, b))
+
+
 def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) -> list[Figura]:
     """Títulos de pilares próximos sem sobreposição (OBRA-3 R02 folha 012, 09/12/2026: P104 sobre P2, P107 sobre P7;
     a entrega afasta o título e liga com linha de chamada). Em ordem de cima para baixo e da esquerda para a direita,
@@ -2657,11 +2742,18 @@ def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) ->
     if len(pilares) < 2:
         return list(figuras)
     caixas_pilar = {f.elemento_id: _caixa_de(f.contornos) for f in pilares}
+    # o lugar novo do título não cai sobre o título de uma viga (o P801 (INC) ia para cima do título da V314, OBRA-3
+    # R02 folha 023)
+    caixas_vigas = [_caixa_titulo_viga(f, k) for f in figuras if f.tipo == "Viga" and f.camada == "ativo" and f.titulo]
 
     def livre(f, caixa, postas) -> bool:
         if any(_tocam(caixa, c) for c in postas):
             return False
-        return not any(_tocam(caixa, cp) for ident, cp in caixas_pilar.items() if ident != f.elemento_id)
+        # o pilar no mesmo lugar (o inclinado P801 que chega sobre o P108, OBRA-3 R02 folha 023) conta como o próprio:
+        # o título dele vai para um lugar livre em volta dos dois
+        proprio = caixas_pilar[f.elemento_id]
+        return not any(_tocam(caixa, cp) for ident, cp in caixas_pilar.items()
+                       if ident != f.elemento_id and not _mesma_caixa(cp, proprio))
 
     postas = [_caixa_titulo_pilar(f, f.posicao_rotulo, k) for f in pilares if f.titulo_movido]
     novas: dict[str, Figura] = {}
@@ -2682,7 +2774,8 @@ def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) ->
                            (x0, y1 + alto + m), (x1 + m, y1 + alto + m),        # em cima, em cima à direita
                            (x0 - m - w, by)):                                  # à esquerda
                 c = _caixa_titulo_pilar(f, ancora, k)
-                if livre(f, c, postas) and not _tocam(c, (x0, y0, x1, y1)):
+                if livre(f, c, postas) and not _tocam(c, (x0, y0, x1, y1)) \
+                        and not any(_tocam(c, cv) for cv in caixas_vigas):
                     escolhida = (ancora, c)
                     break
             if escolhida:
@@ -2694,6 +2787,86 @@ def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) ->
         postas.append(c)
         novas[f.elemento_id] = replace(f, posicao_rotulo=ancora, titulo_movido=True)
     return [novas.get(f.elemento_id, f) if f.tipo == "Pilar" and f.camada == "ativo" else f for f in figuras]
+
+
+LARGURA_NIVEL_LAJE_MM = 20.0      # mm de papel: o símbolo e o texto do nível da laje («+17,20 m»)
+PASSO_AFASTAR_LAJE_MM = 2.0       # mm de papel entre as posições tentadas ao escorregar o título da laje
+ALCANCE_AFASTAR_LAJE_MM = 60.0    # mm de papel: o mais longe que o título escorrega
+
+
+def caixa_titulo_laje(f: Figura, ponto: Ponto, k: float) -> tuple[float, float, float, float]:
+    """Caixa (m) do título da laje com o ponto do título em `ponto`: o nome em cima (centrado, base no ponto), o h=
+    embaixo e a marca de nível automática `MARCA_NIVEL_ABAIXO_MM` abaixo do ponto (`posicoes_marcas_nivel` da tela)."""
+    a = ALTURAS_TEXTO_MM
+    largura = max(len(f.titulo or "") * a["titulo"], len(f.dimensao or "") * a["dimensao"]) * CHAR_TITULO
+    if f.nivel is not None and f.marcas_nivel is None:
+        largura = max(largura, LARGURA_NIVEL_LAJE_MM)
+        baixo = MARCA_NIVEL_ABAIXO_MM + 1.0
+    else:
+        baixo = a["dimensao"] + 1.0
+    # o nome fica todo acima do ponto com a caixa inteira da fonte (≈ 1,5 vez a altura da letra) e 1 mm de folga
+    caixa = (ponto[0] - (largura / 2 + 1.0) * k, ponto[1] - baixo * k, ponto[0] + (largura / 2 + 1.0) * k,
+             ponto[1] + (1.5 * a["titulo"] + 1.0) * k)
+    if f.direcao:            # o símbolo da direção das vigotas, acima do título, anda junto com ele
+        dx, dy = ponto[0] - f.posicao_rotulo[0], ponto[1] - f.posicao_rotulo[1]
+        xs = [x + dx for seg in f.direcao for x, _y in seg]
+        ys = [y + dy for seg in f.direcao for _x, y in seg]
+        caixa = (min(caixa[0], min(xs)), min(caixa[1], min(ys)), max(caixa[2], max(xs)), max(caixa[3], max(ys)))
+    return caixa
+
+
+def afastar_titulos_de_lajes(figuras: Sequence[Figura], denominador: float) -> list[Figura]:
+    """Título da laje fora de cima dos pilares (OBRA-3 R02 folha 023, 10/12/2026: L306, faixa de 46 cm, com o título
+    sobre o P9). O título que encosta na seção de um pilar escorrega ao longo da laje (na direção mais comprida dela
+    primeiro, depois na outra) até o lugar livre mais perto sem pilar nem título de pilar, com o ponto ainda dentro da
+    laje, como a entrega (L306 entre o P8 e o P9). Título movido pelo grip e laje com marcas de nível gravadas ficam
+    como estão. Só para a plotagem: o modelo não muda. Chamar depois de `afastar_titulos_de_pilares` (os títulos dos
+    pilares já no lugar final)."""
+    k = denominador / 1000.0
+    pilares = [f for f in figuras if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos]
+    lajes = [f for f in figuras if f.tipo == "Laje" and f.camada == "ativo" and f.contornos and f.titulo
+             and not f.titulo_movido and not f.sem_contorno]
+    if not pilares or not lajes:
+        return list(figuras)
+    m = 1.0 * k                                   # 1 mm de papel de folga em volta do pilar e do título dele
+    secoes = [_caixa_de(f.contornos) for f in pilares]
+    ocupados = secoes + [_caixa_titulo_pilar(f, f.posicao_rotulo, k) for f in pilares if f.titulo]
+    ocupados = [(c[0] - m, c[1] - m, c[2] + m, c[3] + m) for c in ocupados]
+    novas: dict[str, Figura] = {}
+    for f in lajes:
+        # só o título sobre a seção de um pilar escorrega: encostar só no título do pilar fica como está (nas lajes
+        # pequenas do Superior, aprovadas em 09/12, o lugar livre caía sobre vigas e cotas, que a busca não vê)
+        if not any(_tocam(caixa_titulo_laje(f, f.posicao_rotulo, k), o) for o in secoes):
+            continue
+        x0, y0, x1, y1 = _caixa_de(f.contornos)
+        eixos = [(0.0, 1.0), (1.0, 0.0)] if (y1 - y0) >= (x1 - x0) else [(1.0, 0.0), (0.0, 1.0)]
+        bx, by = f.posicao_rotulo
+        escolhido = None
+        passos = int(ALCANCE_AFASTAR_LAJE_MM / PASSO_AFASTAR_LAJE_MM)
+        for n in range(1, passos + 1):
+            d = n * PASSO_AFASTAR_LAJE_MM * k
+            for ux, uy in eixos:
+                for s in (1.0, -1.0):
+                    p = (bx + s * ux * d, by + s * uy * d)
+                    if pg.ponto_no_poligono(p, f.contornos[0]) != pg.DENTRO:
+                        continue
+                    c = caixa_titulo_laje(f, p, k)
+                    if not any(_tocam(c, o) for o in ocupados):
+                        escolhido = p
+                        break
+                if escolhido:
+                    break
+            if escolhido:
+                break
+        if escolhido is None:
+            continue
+        dx, dy = escolhido[0] - bx, escolhido[1] - by
+        direcao = tuple(tuple((x + dx, y + dy) for x, y in seg) for seg in f.direcao) if f.direcao else f.direcao
+        novas[f.elemento_id] = replace(f, posicao_rotulo=escolhido, direcao=direcao)
+        ocupados.append(caixa_titulo_laje(f, escolhido, k))
+    if not novas:
+        return list(figuras)
+    return [novas.get(f.elemento_id, f) if f.tipo == "Laje" and f.camada == "ativo" else f for f in figuras]
 
 
 def pilares_sobre_fundacao(figuras) -> set[str]:

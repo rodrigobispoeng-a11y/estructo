@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import math
 import mimetypes
 import struct
 from dataclasses import dataclass, field
@@ -249,7 +250,7 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
     coordenadas do mundo, bitola e posição; a ficha do elemento ganha a lista das posições."""
     from estructo.bim.exportar_ifc import barras_do_edificio
     from estructo.bim.viewer import informacoes as inf
-    from estructo.colisao.cena import cor_da_bitola
+    from estructo.colisao.cena import LADOS, PASSO_ARCO, cor_da_bitola
     barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes)
     if avisos is not None:
         avisos.extend(av)
@@ -268,11 +269,40 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
             ficha["grupos"].insert(1, ["Armadura", total + [
                 (pos, f"{q} × Ø {inf._n(bit, 1).replace(',0', '')} mm, {inf._n(t, 1)} m") for pos, bit, q, t in linhas]])
     bitolas = sorted({float(b.bitola) for b in barras})
+    eixos = [_eixo_e_raio(b) for b in barras]
     return {"chaves": chaves, "k": [indice[_chave(b.elemento_id, b.pavimento_id)] for b in barras],
             "d": [float(b.bitola) for b in barras], "pos": [b.posicao for b in barras],
-            "n": [len(b.pontos) for b in barras],
-            "p": _b64("f", [c for b in barras for pt in b.pontos for c in pt]),
+            "n": [len(e) for e, _f, _r in eixos],
+            "f": [k for k, (_e, f, _r) in enumerate(eixos) if f],
+            "r": [r for _e, _f, r in eixos], "passo": PASSO_ARCO, "lados": LADOS,
+            "p": _b64("f", [float(c) for e, _f, _r in eixos for pt in e for c in pt]),
             "cores": {f"{d:g}": [round(c, 3) for c in cor_da_bitola(d)] for d in bitolas}}, todas
+
+
+# G14V.14 (10/12/2026, Eng. Rodrigo: «as barras possuem geometria estranha, distorcida»): o viewer fazia um tubo de 8
+# lados só sobre os cantos da poligonal, com os anéis das quinas esticados (gancho de estribo achatado, quina viva).
+# Agora o viewer refaz o eixo da vista 3D (`colisao.cena.eixo_de_exibicao`: cada canto vira o arco de raio
+# r = D/2 + ø/2, pino da NBR 6118 9.4.2.3 / 9.4.6.1, amostrado a cada PASSO_ARCO) e varre a seção de LADOS lados.
+# Vão só os cantos e o r de cada barra (o arquivo não cresce); `eixoReal` do viewer.html faz os arcos como o Python
+# (test_viewer_barras_reais confere um contra o outro).
+def _eixo_e_raio(b) -> tuple[list, bool, float]:
+    """(cantos do eixo, fecha?, raio da dobra no eixo em m). Estribo/anel vai sem o ponto repetido do fechamento.
+    Barra que a curva recusa (trecho curto para o raio, dobra de 180° num canto) vai com r = 0: a poligonal crua."""
+    from estructo.colisao import barra3d as b3
+    pts = [tuple(map(float, p)) for p in b.pontos]
+    fechada = bool(getattr(b, "fechada", False))
+    if fechada and len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
+        pts = pts[:-1]
+    if fechada and len(pts) < 3:
+        fechada = False
+    barra = b3.Barra3D("v", tuple(pts), float(b.bitola), getattr(b, "aco", "50A") or "50A",
+                       getattr(b, "uso", "longitudinal") or "longitudinal", fechada, getattr(b, "pino", None))
+    try:
+        b3.curva(barra)
+        r = b3.raio_dobra(barra)
+    except (ValueError, ZeroDivisionError):
+        r = 0.0
+    return pts, fechada, round(float(r), 6)
 
 
 def _cabos(edificio, projeto, chaves_pecas: set, fichas: dict, avisos: list | None) -> dict | None:

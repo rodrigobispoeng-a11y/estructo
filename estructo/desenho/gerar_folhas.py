@@ -498,23 +498,40 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         if chave not in feitas:
             feitas[chave] = planta(pav) if escala is None else planta(pav, escala)
         return feitas[chave]
-    for i, formato in enumerate(formatos):
-        antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
-        folha.formato = formato
-        info = {"so_na_vista": i < len(formatos) - 1}     # nos formatos de passagem, sem refazer em outras escalas
-        difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
-        if i == len(formatos) - 1 or "vista" not in info or info["usada"] == info["vista"]:
-            if i and info.get("usada") == info.get("vista"):
-                r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
-            elif i:
-                r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato}, o maior; nem nele coube em "
-                                f"1:{info.get('vista')}")
-            return difs
+    def desfazer(difs, antes):
         for dif in reversed(difs):
             cm.reverter(edificio, dif)
         folha.area_corte, folha.planta_no_pe = antes[0], antes[1]
         del r.resumo[antes[2]:]
         del r.nao_couberam[antes[3]:]
+    for i, formato in enumerate(formatos):
+        antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
+        folha.formato = formato
+        info = {"so_na_vista": i < len(formatos) - 1}     # nos formatos de passagem, sem refazer em outras escalas
+        difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
+        ultimo = i == len(formatos) - 1
+        if not ultimo and "vista" in info and info["usada"] != info["vista"]:
+            desfazer(difs, antes)
+            continue
+        if i and info.get("usada") == info.get("vista"):
+            r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
+            return difs
+        if not (i and ultimo and info.get("usada")):
+            return difs
+        # 10/12/2026 (OBRA-7, fôrmas em 1:75 no A0 de 1400 mm da entrega): nem no maior formato coube na escala da
+        # vista; a planta fica na escala que coube, no menor formato em que ela cabe
+        usada = info["usada"]
+        desfazer(difs, antes)
+        for formato_menor in formatos:
+            antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
+            folha.formato = formato_menor
+            info = {"escala_fixa": usada}
+            difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
+            if info.get("usada") == usada or formato_menor == formatos[-1]:
+                r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato_menor} em 1:{usada} (1:"
+                                f"{info.get('vista')} não coube nem no {formatos[-1]})")
+                return difs
+            desfazer(difs, antes)
     return []
 
 
@@ -629,8 +646,9 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         usada = None
         # na escala da vista; não cabendo, nas seguintes, a planta refeita em cada uma (os textos mantêm a altura
         # impressa, pedido de 27/11/2026 12h50)
-        for e in [n] + [x for x in plf.ESCALAS_PLANTA if x > n]:
-            if e != n and info is not None and info.get("so_na_vista"):
+        fixa = (info or {}).get("escala_fixa")
+        for e in ([int(fixa)] if fixa else [n] + [x for x in plf.ESCALAS_PLANTA if x > n]):
+            if e != n and info is not None and info.get("so_na_vista") and not fixa:
                 break
             if e != n:
                 dxf = planta(pavimento.id, e)[0]

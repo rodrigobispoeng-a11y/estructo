@@ -253,3 +253,32 @@ def test_comprimento_minimo_da_gaiola_pelo_criterio():
     assert padrao.tipos["helice"]["comp_arm_min"] == pytest.approx(6.0)
     tres = em.parametros(ed, (Criterio("estacas_armadura_comprimento_min", 3.0, "edifício", ed.id),))
     assert tres.tipos["helice"]["comp_arm_min"] == pytest.approx(4.0)
+
+
+def test_planta_que_nao_cabe_nem_no_maior_fica_no_menor_formato_da_escala_reduzida():
+    """10/12/2026 (OBRA-7, fôrmas da entrega em 1:75 no A0 de 1400 mm): planta de 76 × 20 m não cabe em 1:50 nem no
+    A0-EXT3 (1520 mm de papel); em 1:75 tem 1013 × 267 mm e já cabe num formato menor que o A0-EXT3: a folha fica nele,
+    não no maior."""
+    import ezdxf
+
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo import comandos as cm
+    from tests.test_elementos_fisicos import _edificio as ed_base
+
+    dxf = ezdxf.new("R2018")
+    dxf.modelspace().add_lwpolyline([(0, 0), (76000, 0), (76000, 20000), (0, 20000)], close=True)
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, ed_base())
+    pav = sorted(ed.pavimentos, key=lambda p: -p.cota)[0]
+    c = CriteriosPranchas(cotas_internas_formas=False, tipicos_formas=False)
+    r = gf.gerar(ed, {"formas"}, [pav.id], c, planta=lambda pid, escala=None: (dxf, 50))
+    ed.folhas.extend(r.novas)
+    cm.Historico(projeto).executar(r.diferenca)
+    folha = r.novas[0]
+    docs = {d.id: d for d in ed.documentos}
+    escala = next(v.escala for v in ed.vistas_folha if v.folha_id == folha.id
+                  and docs[v.documento_id].tipo == plf.TIPO_PLANTA)
+    assert escala == 75
+    assert gf.SEQUENCIA_FORMATOS_PLANTA.index(folha.formato) < gf.SEQUENCIA_FORMATOS_PLANTA.index("A0-EXT3")

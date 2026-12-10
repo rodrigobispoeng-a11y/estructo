@@ -212,6 +212,30 @@ def _dimensao_pilar(pilar, lance) -> str:
     return f"{_cm(lance.b)}/{_cm(lance.h)}"
 
 
+SUFIXO_INCLINADO = " (INC)"
+
+
+def titulo_do_pilar_na_planta(pilar) -> str:
+    """O título do pilar na planta; o inclinado leva « (INC)» depois do nome (Eng. Rodrigo, 10/12/2026, OBRA-3 R02
+    folha 023: «pilares inclinados sempre tem após o título: (INC)»)."""
+    nome = nome_exibido(pilar)
+    if getattr(pilar, "inclinado", False) and getattr(pilar, "estiramento", None):
+        return nome + SUFIXO_INCLINADO
+    return nome
+
+
+def _contorno_do_pilar_na_planta(p, lance, topo: bool):
+    """A seção do pilar desenhada na planta. O inclinado sai com a seção transversal (b × h, sem o esticamento do
+    corte horizontal da D-576), no lugar do ponto de inserção naquele nível, como o TQS: na OBRA-3 R02 (folha 023, Eng.
+    Rodrigo, 10/12/2026: «o pilar P801 está com o topo avançando o limite do P108») o P801 14/40 chega sobre o P108
+    14/40 e o corte esticado (58 cm) passava das faces dele."""
+    if not (getattr(p, "inclinado", False) and getattr(p, "estiramento", None)):
+        return contorno_do_pilar(p, lance, topo=topo)
+    from estructo.geometria.solidos import _contorno_vertical
+    dx, dy = (lance.dx_topo, lance.dy_topo) if topo else (lance.dx, lance.dy)
+    return tuple((x + dx, y + dy) for x, y in _contorno_vertical(p, lance))
+
+
 def _figuras_pilares(edificio, pavimento) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
@@ -226,7 +250,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
             continue
         # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
         topo = situacao != "nasce"
-        base = _anti_horario(contorno_do_pilar(p, lance, topo=topo))
+        base = _anti_horario(_contorno_do_pilar_na_planta(p, lance, topo))
         ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
         dimensao = _dimensao_pilar(pilar, lance)
         abaixo, superior = (), ""
@@ -252,7 +276,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
-                            titulo=nome_exibido(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
+                            titulo=titulo_do_pilar_na_planta(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
                             campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
@@ -2679,6 +2703,25 @@ def _caixa_titulo_pilar(f: Figura, ancora: Ponto, k: float) -> tuple[float, floa
     return (ancora[0], ancora[1] - ALTURA_CAIXA_PILAR_MM * k, ancora[0] + largura, ancora[1])
 
 
+def _caixa_titulo_viga(f: Figura, k: float) -> tuple[float, float, float, float]:
+    """Caixa (m) aproximada do título da viga («V314 10/75», nome e seção numa linha) no ponto e no ângulo dele, com a
+    base do texto no ponto: a caixa do retângulo girado."""
+    a = ALTURAS_TEXTO_MM
+    comp = (len(f.titulo or "") * a["titulo"] + (len(f.dimensao or "") + 1) * a["dimensao"]) * CHAR_TITULO * k
+    alto = a["titulo"] * k
+    ang = math.radians(f.angulo_rotulo or 0.0)
+    u, n = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+    ini = {"inicio": 0.0, "fim": -comp}.get(f.ancora_rotulo, -comp / 2.0)
+    x, y = f.posicao_rotulo
+    cantos = [(x + u[0] * t + n[0] * h, y + u[1] * t + n[1] * h) for t in (ini, ini + comp) for h in (0.0, alto)]
+    xs, ys = [c[0] for c in cantos], [c[1] for c in cantos]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _mesma_caixa(a, b, tol: float = 0.01) -> bool:
+    return all(abs(p - q) <= tol for p, q in zip(a, b))
+
+
 def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) -> list[Figura]:
     """Títulos de pilares próximos sem sobreposição (OBRA-3 R02 folha 012, 09/12/2026: P104 sobre P2, P107 sobre P7;
     a entrega afasta o título e liga com linha de chamada). Em ordem de cima para baixo e da esquerda para a direita,
@@ -2690,11 +2733,18 @@ def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) ->
     if len(pilares) < 2:
         return list(figuras)
     caixas_pilar = {f.elemento_id: _caixa_de(f.contornos) for f in pilares}
+    # o lugar novo do título não cai sobre o título de uma viga (o P801 (INC) ia para cima do título da V314, OBRA-3
+    # R02 folha 023)
+    caixas_vigas = [_caixa_titulo_viga(f, k) for f in figuras if f.tipo == "Viga" and f.camada == "ativo" and f.titulo]
 
     def livre(f, caixa, postas) -> bool:
         if any(_tocam(caixa, c) for c in postas):
             return False
-        return not any(_tocam(caixa, cp) for ident, cp in caixas_pilar.items() if ident != f.elemento_id)
+        # o pilar no mesmo lugar (o inclinado P801 que chega sobre o P108, OBRA-3 R02 folha 023) conta como o próprio:
+        # o título dele vai para um lugar livre em volta dos dois
+        proprio = caixas_pilar[f.elemento_id]
+        return not any(_tocam(caixa, cp) for ident, cp in caixas_pilar.items()
+                       if ident != f.elemento_id and not _mesma_caixa(cp, proprio))
 
     postas = [_caixa_titulo_pilar(f, f.posicao_rotulo, k) for f in pilares if f.titulo_movido]
     novas: dict[str, Figura] = {}
@@ -2715,7 +2765,8 @@ def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) ->
                            (x0, y1 + alto + m), (x1 + m, y1 + alto + m),        # em cima, em cima à direita
                            (x0 - m - w, by)):                                  # à esquerda
                 c = _caixa_titulo_pilar(f, ancora, k)
-                if livre(f, c, postas) and not _tocam(c, (x0, y0, x1, y1)):
+                if livre(f, c, postas) and not _tocam(c, (x0, y0, x1, y1)) \
+                        and not any(_tocam(c, cv) for cv in caixas_vigas):
                     escolhida = (ancora, c)
                     break
             if escolhida:

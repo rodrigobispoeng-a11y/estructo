@@ -62,7 +62,10 @@ def test_planta_de_cima_mostra_o_topo_e_o_grip_na_ponta():
     _, ed, p, fund, _ter, cob = _modelo()
     f = next(f for f in figuras_da_planta(ed, cob.id) if f.elemento_id == p.id)
     assert f.situacao == "morre" and f.eixo == ((pytest.approx(0.80), pytest.approx(0.0)),)
-    assert _caixa(f.contornos[0])[0] == pytest.approx(0.80 - 0.201770, abs=1e-6)
+    # 10/12/2026 (Rodrigo, OBRA-3 P801 × P108): a planta mostra a seção real b × h no lugar do lance (sem o
+    # estiramento do corte horizontal, que fica no 3D e nos volumes) e o título ganha « (INC)»
+    assert _caixa(f.contornos[0]) == pytest.approx((0.80 - 0.20, -0.10, 0.80 + 0.20, 0.10), abs=1e-6)
+    assert f.titulo.endswith(" (INC)")
     f0 = next(f for f in figuras_da_planta(ed, fund.id) if f.elemento_id == p.id)
     assert f0.situacao == "nasce" and f0.eixo == ((0.0, 0.0),)
 

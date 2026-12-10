@@ -1,0 +1,79 @@
+"""Pedidos do Eng. Rodrigo de 10/12/2026 na folha 023 (fôrma da Cobertura da OBRA-3 R02).
+
+- face oculta da viga invertida com o traço do TQS (camada VIGAINV, ESTILO_TQS_0001: 0,7/−0,3 cm × LTSCALE 50 em 1:50
+  = 7 mm de traço e 3 mm de vão no papel); o DASHED do ezdxf (1,27/0,25) saía como linha cheia no PDF;
+- pilar que morre em cinza escuro no PDF (#727272, lido na entrega 021), não preto;
+- título do pilar inclinado com « (INC)»; o P801 que chega sobre o P108 (mesma seção) tem o título posto em volta dos
+  dois, fora do título da viga de baixo.
+"""
+from __future__ import annotations
+
+import ezdxf
+import pytest
+
+from estructo import planta as pl
+from estructo.desenho import planta_dxf as pd
+from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+
+
+def _linha(objeto, parte):
+    return pd.Traco(objeto, parte, "linha", (((0.0, 0.0), (1.0, 0.0)),))
+
+
+def test_face_oculta_da_viga_com_o_traco_do_tqs():
+    dxf, _rel = pd.gravar([_linha("Viga", "face"), _linha("Viga", "oculta")], unidade="cm", escala=50.0)
+    camadas = {e.dxf.layer for e in dxf.modelspace()}
+    tipos = {dxf.layers.get(c).dxf.linetype for c in camadas}
+    assert pd.LINHA_VIGA_OCULTA in tipos
+    lt = dxf.linetypes.get(pd.LINHA_VIGA_OCULTA)
+    # 7 mm de traço e 3 mm de vão (padrão total 10)
+    assert pd.PADRAO_VIGA_OCULTA == (10.0, 7.0, -3.0)
+    assert lt is not None
+
+
+def test_cor_do_pilar_que_morre_no_criterio():
+    c = CriteriosPranchas()
+    assert c.cor_pilar_morre_planta_pdf == "#727272"
+    c.cor_pilar_morre_planta_pdf = "preto"
+    assert any(campo == "cor_pilar_morre_planta_pdf" for campo, _m in validar_criterios_pranchas(c))
+
+
+class _P:
+    def __init__(self, nome, inclinado, estiramento):
+        self.nome, self.titulo_tqs, self.inclinado, self.estiramento = nome, "", inclinado, estiramento
+
+
+def test_titulo_do_pilar_inclinado_com_inc():
+    assert pl.titulo_do_pilar_na_planta(_P("P801", True, (1.4, 1.0, 0.0))) == "P801 (INC)"
+    assert pl.titulo_do_pilar_na_planta(_P("P108", False, None)) == "P108"
+
+
+def _quadrado(x0, y0, b, h):
+    return ((x0, y0), (x0 + b, y0), (x0 + b, y0 + h), (x0, y0 + h))
+
+
+def test_pilar_sobre_outro_tem_o_titulo_fora_do_titulo_da_viga():
+    # 1:50, k = 0,05 m por mm de papel. P108 e P801 14/40 no mesmo lugar; títulos no canto de baixo à direita.
+    secao = _quadrado(0.0, 0.0, 0.14, 0.40)
+    p108 = pl.Figura("a", "Pilar", "P108", (secao,), titulo="P108", dimensao="14/40", posicao_rotulo=(0.15, -0.02))
+    p801 = pl.Figura("b", "Pilar", "P801", (secao,), titulo="P801 (INC)", dimensao="14/40",
+                     posicao_rotulo=(0.15, -0.02))
+    # V314 por baixo, título horizontal na linha y = −0,60 a partir de x = −0,2 (caixa ~ 3,2 mm × 50 = 0,16 m de alto)
+    v314 = pl.Figura("v", "Viga", "V314", (_quadrado(-0.5, -0.80, 6.0, 0.10),), titulo="V314", dimensao="10/75",
+                     posicao_rotulo=(-0.20, -0.75), ancora_rotulo="inicio")
+    saida = {f.elemento_id: f for f in pl.afastar_titulos_de_pilares([p108, p801, v314], 50.0)}
+    k = 0.05
+    c108 = pl._caixa_titulo_pilar(saida["a"], saida["a"].posicao_rotulo, k)
+    c801 = pl._caixa_titulo_pilar(saida["b"], saida["b"].posicao_rotulo, k)
+    assert not pl._tocam(c108, c801)
+    assert not pl._tocam(c801, pl._caixa_titulo_viga(v314, k))
+    assert saida["b"].titulo_movido and not saida["a"].titulo_movido
+
+
+def test_caixa_do_titulo_da_viga_vertical():
+    # «V1 14/50» a 90°, centrado em (0; 0): comprimento (2·3,2 + 6·2,4)·0,95 mm = 19,76 mm; altura 3,2 mm, para a
+    # esquerda da linha de base (normal (−1; 0))
+    v = pl.Figura("v", "Viga", "V1", (), titulo="V1", dimensao="14/50", angulo_rotulo=90.0)
+    x0, y0, x1, y1 = pl._caixa_titulo_viga(v, 1.0)
+    assert (x0, x1) == pytest.approx((-3.2, 0.0), abs=1e-9)
+    assert (y0, y1) == pytest.approx((-9.88, 9.88), abs=1e-9)

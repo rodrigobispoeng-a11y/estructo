@@ -726,6 +726,7 @@ class _FundoReportLab(BackendInterface):
         self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
         self.cor_enchimentos_planta = "#C0C0C0"
         self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
+        self.cor_pilar_morre_planta = "#727272"
         self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
         self.transparencia_protendida_planta = 60
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
@@ -773,6 +774,10 @@ class _FundoReportLab(BackendInterface):
             # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
             # 012; Eng. Rodrigo, 09/12/2026)
             self._cor_propria = self.cor_enchimentos_planta
+        if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
+                and entity.dxf.get("solid_fill", 0):
+            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
+            self._cor_propria = self.cor_pilar_morre_planta
         if self.cinzas and camada in ("VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"):
             # a viga protendida: fundo amarelo e listras laranja, clareados pela transparência (Eng. Rodrigo,
             # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
@@ -992,6 +997,7 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
     fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
+    fundo.cor_pilar_morre_planta = cr.cor_pilar_morre_planta_pdf
     fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
     fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
     fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf

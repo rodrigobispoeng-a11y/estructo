@@ -14,3 +14,14 @@
   inacessibilidade com oráculo à mão; título escorregando na faixa).
 - Pendências: colisões de títulos de vigas com pilares e níveis (V320 × P12, V319 × nível da L308, V304 × P101),
   ordem dos típicos (a entrega põe os dois «Corte das lajes» no alto).
+
+### Pedidos do Eng. Rodrigo na revisão da 023 (10/12/2026)
+
+- Face oculta das vigas invertidas com o traço da camada VIGAINV do TQS (ESTILO_TQS_0001, 7 mm/3 mm no papel); o DASHED
+  do ezdxf saía como linha cheia no PDF. As platibandas seguem como o TQS e a entrega: face interna tracejada, borda cheia;
+  a VP201 tracejada nas pontas 19/50 (fundo rente à laje).
+- Pilar que morre em cinza escuro no PDF (critério `cor_pilar_morre_planta_pdf`, #727272 lido na entrega 021).
+- Pilar inclinado na planta com a seção b × h no lugar do lance (sem o esticamento do corte da D-576, que fica no 3D e
+  nos volumes) e título com « (INC)»; P801 dentro do P108.
+- Títulos de pilares afastados: o pilar no mesmo lugar conta como o próprio e o lugar novo não cai sobre o título de
+  uma viga (P801 (INC) acima do P108, fora da V314).

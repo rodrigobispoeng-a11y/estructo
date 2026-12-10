@@ -1933,7 +1933,11 @@ class _Gerador:
             _dt, corte, v, eixo = melhor
             x, y = p0[0] + corte * d[0], p0[1] + corte * d[1]
             s = _abscissa(eixo, (x, y))
-            perto = min((e for e, _t, _r in self.estacoes[v.id] if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
+            # D-1427 (BOT.3, OBRA-7 V802/V901 na 06-LAZER): os vértices do eixo (viga poligonal) também viram nó da
+            # viga; linha de laje a 2–5 mm de um vértice dava barra de viga de 2 mm e a grelha carregada ficava quase
+            # singular. Os vértices entram como estações candidatas, como as do D-1224.
+            candidatas = [e for e, _t, _r in self.estacoes[v.id]] + list(_acumulados(eixo))[1:-1]
+            perto = min((e for e in candidatas if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
                         key=lambda e: abs(e - s), default=None)
             if perto is not None and perto != s:          # D-1224: usa o nó da estação a menos de 5 mm
                 s = perto

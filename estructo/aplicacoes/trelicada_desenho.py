@@ -1007,6 +1007,13 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
     elif tabela_na_positiva:
         empilhar(fab, tabela, escala)
+    elif _altura_mm(tabela, escala) <= (ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala)
+                                        - ENTRE_PLANTA_E_QUADRO_MM) \
+            and _largura_mm(tabela, escala) <= _largura_mm(montagem, escala):
+        # D-1475 (pedido de 10/12/2026: a tabela de vigotas preferencialmente na positiva): sem lugar embaixo da
+        # fabricação, ela vai na positiva, embaixo da planta (no mesmo documento), se couber ali (021 da entrega da OBRA-1)
+        tabela_na_positiva = True
+        empilhar(montagem, tabela, escala, ENTRE_PLANTA_E_QUADRO_MM)
     if tipico is not None:
         empilhar(fab, copy.deepcopy(tipico), escala)
     pos = [montagem, fab]

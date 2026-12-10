@@ -17,6 +17,9 @@ from tools.comparar_emissao import tipo_da_folha
     ("010-SCO-PE-ARM-VIG-TER-R00.PDF", "Vigas"),
     ("027-SCO-PE-ARM-LAJ-COB-R00.PDF", "Lajes"),
     ("031-SCO-PE-CORTES-A-B-R00.PDF", "Cortes"),
+    ("023-SCO-PE-CRT-FOR-GER-R00.PDF", "Cortes"),
+    ("003-SCO-PE-ARM-BLC-GER-R00.pdf", "Fundações"),   # blocos emitidos pelo Estructo (OBRA-1, 10/12)
+    ("002-SCO-PE-PLA-BLC-LOC-R00.pdf", "Locação"),     # OBRA-1 (10/12): CRT = cortes, antes de -FOR-
     ("EST-PE-TER-04_Planta_de_fôrmas_R--.pdf", "Fôrmas"),
     ("EST-PE-TER-22_Det_armadura_das_vigas_R--.pdf", "Vigas"),
     ("EST-PE-GER-13_Det_armadura_pilares_R--.pdf", "Pilares"),

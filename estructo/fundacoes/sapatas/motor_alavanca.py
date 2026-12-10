@@ -67,9 +67,30 @@ def projeto(edificio, pavimento, va, comb_s1, comb_s2, gama_c: float, gama_reate
     return p, dados, d2
 
 
+class FalhaDaEnvoltoria(ValueError):
+    """A envoltória da sapata do equilíbrio tem falhas (`motor.envoltoria`): ELU ou solo (ID.2, D-1291)."""
+
+
+def de_servico(check: dict) -> bool:
+    """A verificação do SapataCalc é de serviço (recalque com interação, distorção angular: «(ELS)» no fim do nome):
+    não recusa o detalhe (D-1290)."""
+    return str(check.get("verificacao", "")).rstrip().endswith("(ELS)")
+
+
 def falhas(res: dict) -> list[str]:
     """Verificações da viga alavanca e da sapata de divisa que não atendem (o detalhe é recusado, como na sapata)."""
     return [f"{k['verificacao']}: {k['detalhe']}" for k in res.get("checks") or [] if k.get("estado") == "Não atende"]
+
+
+def falhas_elu(res: dict) -> list[str]:
+    """As `falhas` que recusam o detalhe (ID.2, D-1291): todas menos as de serviço."""
+    return [f"{k['verificacao']}: {k['detalhe']}" for k in res.get("checks") or []
+            if k.get("estado") == "Não atende" and not de_servico(k)]
+
+
+def falhas_servico(res: dict) -> list[str]:
+    return [f"{k['verificacao']}: {k['detalhe']}" for k in res.get("checks") or []
+            if k.get("estado") == "Não atende" and de_servico(k)]
 
 
 def dados_calculados(dados, res: dict):
@@ -111,7 +132,7 @@ def armadura_sapata2(res: dict, d2):
     nome = p2["columns"][0]["id"]
     env = motor.envoltoria(p2, s2["analysis"], {nome: nome})
     if env.get("falhas"):
-        raise ValueError("; ".join(env["falhas"]))
+        raise FalhaDaEnvoltoria("; ".join(env["falhas"]))
     return dataclasses.replace(d2, malhas=dict(env["malhas"]), estribos=env.get("estribos"),
                                camada_externa=env.get("camada_externa") or "x")
 
@@ -123,4 +144,5 @@ def calcular(edificio, pavimento, va, comb_s1, comb_s2, gama_c: float, gama_reat
     return dict(projeto=p, resultado=lv_motor.analisar(p), dados=dados, dados_s2=d2)
 
 
-__all__ = ["armadura_sapata2", "calcular", "dados_calculados", "falhas", "projeto"]
+__all__ = ["FalhaDaEnvoltoria", "armadura_sapata2", "calcular", "dados_calculados", "de_servico", "falhas", "falhas_elu",
+           "falhas_servico", "projeto"]

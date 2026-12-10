@@ -3294,6 +3294,26 @@ def _tarjar_recusadas(docs, pavimento, ruins) -> None:
             if tarjar(doc, caixa):
                 doc.aplicacao = dict(doc.aplicacao or {})
                 doc.aplicacao[chave] = [*doc.aplicacao.get(chave, []), lp.nome]
+                _nome_da_recusada(doc, laje, lp.nome, caixa)
+
+
+def _nome_da_recusada(doc, laje, nome: str, caixa) -> None:
+    """ID.2 (D-1291): o nome e a espessura da laje recusada, que saíam das barras dela (D-960) e sumiam, no quarto de
+    cima à esquerda da caixa, longe da faixa a 45° (que vai do canto de baixo à esquerda ao de cima à direita)."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    if any(o.nivel == N_NOME and o.anotacao is not None and o.anotacao.texto == nome for o in doc.objetos):
+        return
+    if doc.nivel(N_NOME) is None:
+        doc.niveis.append(dd.NivelDesenho(N_NOME, dict(NIVEIS)[N_NOME]))
+    mm = doc.escala / 1000.0
+    x0, y0, x1, y1 = caixa
+    larg = largura_do_texto(nome, NOME_MM * mm)
+    base = (x0 + 0.25 * (x1 - x0) - larg / 2, y0 + 0.75 * (y1 - y0))
+    doc.objetos.append(_texto(N_NOME, nome, base, NOME_MM))
+    h = getattr(laje, "espessura", None)
+    if h:
+        doc.objetos.append(_texto(N_NOME, f"h={round(float(h) * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
+                                  DIM_MM))
 
 
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,

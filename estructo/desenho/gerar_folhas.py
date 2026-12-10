@@ -232,7 +232,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                     "de furo na área de detalhes típicos" + (f" ({len(fora)} fora do papel)" if fora
                                                                              else ""))
                 if conteudo == em.CONTEUDO_VIGAS_PROTENDIDAS and usadas:
-                    _tipicos_das_protendidas(edificio, usadas[-1], criterios, criados, r)
+                    _tipicos_nas_folhas_das_protendidas(edificio, usadas, criterios, criados, r)
         if CORTES in categorias:
             passo(ROTULOS[CORTES])
             criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
@@ -280,6 +280,14 @@ def _tipicos_nas_folhas(edificio, folhas, docs, criterios, criados) -> list:
         cm.aplicar(edificio, dif)
         criados.append(dif)
     return fora
+
+
+def _tipicos_nas_folhas_das_protendidas(edificio, folhas, criterios, criados, r) -> None:
+    """D-1627 (OBRA-9 R02, entrega 032–035): TODA folha das vigas protendidas tem a coluna de notas e o pé da folha
+    (atenções, convenção dos cabos, notas de protensão, ancoragens), não só a última; a reserva deles já existe em
+    todas (`folha.papel`)."""
+    for f in folhas:
+        _tipicos_das_protendidas(edificio, f, criterios, criados, r)
 
 
 def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:

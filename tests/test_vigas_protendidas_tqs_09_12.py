@@ -188,3 +188,13 @@ def test_tab_das_notas_do_tqs_vira_espacos(tmp_path):
     det, _ = imp.importar(str(tmp_path / "n.dxf"), "N", "Protensão", escala=50, unidade="cm", padrao_forma=True,
                           chamadas=False)
     assert [a.texto for a in det.anotacoes if a.tipo == "Texto"] == ["-  fck = 40 MPa"]
+
+
+def test_notas_e_pe_em_todas_as_folhas_das_protendidas_d1627(monkeypatch):
+    # OBRA-9 R02: 4 folhas de protendidas na entrega (032–035), todas com as notas e o pé da folha
+    from estructo.desenho import gerar_folhas as gf
+    vistas = []
+    monkeypatch.setattr(gf, "_tipicos_das_protendidas", lambda e, f, c, cr, r: vistas.append(f))
+    folhas = [NS(id="a"), NS(id="b"), NS(id="c")]
+    gf._tipicos_nas_folhas_das_protendidas(NS(), folhas, None, [], NS(resumo=[]))
+    assert vistas == folhas

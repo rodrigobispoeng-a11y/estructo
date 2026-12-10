@@ -18,7 +18,12 @@ O que mudou:
 
 Medido no edifício-modelo (global pórtico + vigas + pilares + fundações, 1 processo, as duas rodadas ao mesmo tempo,
 contra a main 8ce1618): texto do global IGUAL depois de normalizar endereços de memória; pilares 388 → 269 s (−31 %);
-total 529 → 407 s. Bancada de seções (4 seções × 40 N, varredura + aproveitamentos + curva): 5,9 → 3,4 s, iguais.
+total 529 → 407 s.
+
+OBRA-4 (pilares com a 2ª ordem forçada, γz recusado → 1,0, só para medir tempo; 3 processos, uma rodada por vez):
+do fim do pórtico até ~562 dos 627 lances, main 784 s, ramo 556 s (−29 %). Nenhuma das duas termina na nuvem: o processo
+principal passa de 10 GB e é morto por falta de memória perto do fim dos lances, na main também (não é deste item).
+Bancada de seções (4 seções × 40 N, varredura + aproveitamentos + curva): 5,9 → 3,4 s, iguais.
 
 Testes: `tests/test_brent_lote.py` (oráculo `scipy.optimize.brentq`: 5 000 casos com funções lisas, com quebra e com
 degraus, raiz igual bit a bit; passo travado igual às buscas sozinhas; varredura em lote igual à busca de antes, uma

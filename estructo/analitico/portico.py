@@ -797,7 +797,12 @@ class _Gerador:
                 else:
                     ult.s1 = max(ult.s1, e.s1)
                 continue
-            if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo != "pilar":
+            if ult is not None and abs(e.s0 - ult.s1) <= JUNTAR_ESTACOES and e.tipo != "pilar" and \
+                    (abs(e.s0 - ult.s1) <= pg.TOL or ult.tipo != "pilar"):
+                # D-1442 (10/12/2026, OBRA-4): estações a menos de JUNTAR_ESTACOES viram um nó só. Duas vigas com
+                # desnível que se sobrepõem na ponta davam encontros a 0,66 cm um do outro: trechos de viga de 0,66,
+                # 1,4 e 2,4 cm (rigidez 12EI/L³ de 1,4e13) e o resíduo do pórtico no limite de 1e-6 (o FLE da grelha,
+                # #1198, só empurrava de um lado para o outro do limite)
                 ult.encontros += e.encontros
                 ult.apoio_viga = ult.apoio_viga or e.apoio_viga
                 ult.muro_nos += e.muro_nos
@@ -1611,9 +1616,11 @@ class _Gerador:
                     chave = (pav_id, ocorrencia, tuple(sorted((viga_id, outra_id))), ct.arred(ponto[0]), ct.arred(ponto[1]))
                     por_ponto[chave].append((viga_id, no))
         vigas = {v.id: v for p in self.ed.pavimentos for v in p.vigas}
+        feitos = set()
         for chave, itens in sorted(por_ponto.items()):
             nos = sorted({n for _v, n in itens})
-            if len(nos) == 2:
+            if len(nos) == 2 and tuple(nos) not in feitos:   # D-1442: dois encontros juntados no mesmo par de nós
+                feitos.add(tuple(nos))
                 origens = [(vid, vigas[vid].revisao, chave[1]) for vid in sorted({v for v, _n in itens})]
                 self.elo(nos[0], nos[1], origens, "encontro_vigas")
 
@@ -1891,6 +1898,12 @@ def _corte_retas(a, b, c, d) -> tuple[float, float] | None:
         return None
     t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
     return (a[0] + t * r[0], a[1] + t * r[1])
+
+
+# D-1442 (10/12/2026): distância ao longo da viga abaixo da qual duas estações (encontro, vértice, ponta) viram um nó só;
+# trecho de viga de poucos centímetros no pórtico só piora o condicionamento (hipótese: 5 cm, menor que qualquer
+# largura de viga ou dimensão de pilar)
+JUNTAR_ESTACOES = 0.05
 
 
 def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:

@@ -210,6 +210,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "D-1167 (o mesmo 1 cm da separação do negativo da laje, D-1166)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     # VI.10b8 (D-1229): resíduo da torção de compatibilidade desprezado abaixo de uma fração de TRd2, como o TQS
+    # VT.1 (D-1630, 10/12/2026): seção T no dimensionamento das vigas do edifício, com a mesa da grelha (14.6.2.2)
+    DefinicaoCriterio("vigas_secao_t",
+                      "Vigas: dimensionar com a mesa colaborante das lajes (seção T), a mesma da grelha (1 sim, como o "
+                      "TQS; 0 retangular)",
+                      "Vigas: dimensionamento", 1.0, 0.0, 1.0, "adimensional",
+                      "NBR 6118:2023 14.6.2.2, 17.2.2, 17.3.5.2.1 e 18.3.7; TQS-Vigas usa a seção T no "
+                      "dimensionamento e nas armaduras mínimas (docs.tqs.com.br id 3586), D-1630",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
     DefinicaoCriterio("vigas_torcao_limite_trd2",
                       "Vigas: torção: TSd abaixo desta fração de TRd2 é desprezada no dimensionamento (0 considera "
                       "qualquer torção)",

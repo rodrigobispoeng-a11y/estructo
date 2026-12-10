@@ -519,6 +519,29 @@ def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     return (tuple(sorted((a, c))), b.id)
 
 
+def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
+    """D-1550: (nó do pilar, viga, ocorrência) → pontos físicos dos lados, quando um trecho da viga tem as duas pontas
+    ligadas ao mesmo pilar (viga que atravessa as duas abas de um U ou núcleo, sem nó no meio). Com o braço rígido do
+    lado do pilar, o nó único da ligação deixava esse trecho com as duas pontas no mesmo nó (sem rigidez) e o pórtico em
+    mecanismo (OBRA-7, 10/12/2026); cada lado ganha o seu nó, como as duas ligações do TQS (D-1421)."""
+    lados: dict = {}
+    for b in barras:
+        if b.mola_i is None or b.mola_j is None or not b.mola_i.comprimento or not b.mola_j.comprimento:
+            continue
+        if b.no_i != b.no_j:
+            continue
+        org = b.origem[0] if b.origem else None
+        chave = (b.no_i, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+        for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
+            o = offsets[off] if off else (0.0, 0.0, 0.0)
+            p = pontos[indice[no]]
+            fisico = tuple(p[k] + o[k] for k in range(3))
+            pts = lados.setdefault(chave, [])
+            if all(math.dist(fisico, q) > 1e-6 for q in pts):
+                pts.append(fisico)
+    return lados
+
+
 def _nos_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
     """A2 (revisão do código, 10/12/2026; lição do VI.10b5, D-1226): os nós na ordem da geometria, não na do id. O id
     do nó de apoio da grelha leva o id do pilar e da viga (UUID, muda a cada importação), e a ordem dos nós decide a
@@ -596,7 +619,8 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     # resultado de uma rodada para outra
     barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
-    ligacoes_p1: dict = {}                             # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo)
+    ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
+    lados_p1 = _lados_das_ligacoes(barras, pontos, indice, offsets)
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
@@ -645,19 +669,30 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 continue
             org = b.origem[0] if b.origem else None
             chave = (no, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+            if chave in lados_p1:            # D-1550: viga que entra duas vezes no mesmo pilar (abas do U): um nó por lado
+                fisico = a if sentido > 0 else c
+                chave = chave + (min(range(len(lados_p1[chave])),
+                                     key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
             if chave not in ligacoes_p1:
                 # do nó do pilar para dentro da barra que cria a ligação (a outra barra da mesma viga, do outro lado do
                 # apoio, liga no mesmo nó da viga pelo offset recontado)
+                # D-1550 (VI.10d8, .POR da OBRA-4): no TQS o trecho rígido fica do lado do PILAR (centro do pilar →
+                # ponto da ligação → 0,10 m flexível → nó da viga). O braço rígido é o offset da ponta da barra que
+                # cria a ligação e entra como offset da própria ligação; assim o giro de um pilar largo (núcleo,
+                # pilar-parede) vira deslocamento vertical da ponta da viga, como no TQS. Antes o braço ficava do
+                # lado da viga, depois da ligação, e o acoplamento pelo giro se perdia (pórtico mais flexível)
                 t = tuple(sentido * x for x in tx)
                 p = pontos[indice[no]]
+                braco = tuple(o)
                 k_viga = len(pontos)
-                pontos.append(tuple(p[k] + lm * t[k] for k in range(3)))
-                ligacoes_p1[chave] = (k_viga, lm, t)
+                pontos.append(tuple(p[k] + braco[k] + lm * t[k] for k in range(3)))
+                ligacoes_p1[chave] = (k_viga, lm, t, braco)
                 # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e torção
                 # da ligação são as da viga (×10 nelas mudou o N do P7 da FRONTEIRA em menos de 0,1 tf)
-                elementos.append(nu.Elemento(indice[no], k_viga, **_propriedades_ligacao_p1(mola, base)))
-            k_viga, lm0, t = ligacoes_p1[chave]
-            pontas.append((k_viga, tuple(o[k] - lm0 * t[k] for k in range(3))))
+                elementos.append(nu.Elemento(indice[no], k_viga, offset_i=braco,
+                                             **_propriedades_ligacao_p1(mola, base)))
+            k_viga, lm0, t, braco = ligacoes_p1[chave]
+            pontas.append((k_viga, tuple(o[k] - braco[k] - lm0 * t[k] for k in range(3))))
         partes[b.id] = (len(elementos), len(elementos))
         elementos.append(nu.Elemento(pontas[0][0], pontas[1][0], iy=iy, lib_i=tuple(b.liberacoes_i),
                                      lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],

@@ -22,6 +22,8 @@
   singular ou não positiva: `Mecanismo` (sem resultado, PLANEJAMENTO: zero resultado com mecanismo).
 - S.7b0 (ADR-0012): cascas planas de 4 nós (`casca.Casca`) entram na mesma montagem, com a pressão como carga nodal
   equivalente; os esforços por metro saem em `Resultado.cascas`.
+- VI.1 (ADR-0016): superelementos (`superelemento.condensar`, condensação estática de Guyan) entram na montagem com a
+  rigidez e as cargas condensadas nos nós de ligação.
 - S.10 (D-292, D-365): modos de vibração pelo problema de autovalores generalizado K·φ = ω²·M·φ (Clough e Penzien,
   *Dynamics of Structures*, 2.ª ed., cap. 11 e 12). Massa tirada do peso das cargas do problema, m = |Fz|/g (só a
   componente vertical global; g = 9,80665 m/s², `unidades.G_PADRAO`), igual nas três translações: carga distribuída
@@ -123,6 +125,8 @@ class Problema:
     # termos fora da diagonal da mola do nó (GL a, GL b, k), simétricos: mola de eixo inclinado (G7 em viga inclinada)
     molas_acopladas: dict[int, tuple[tuple[int, int, float], ...]] = field(default_factory=dict)
     cascas: list = field(default_factory=list)            # S.7b0: `casca.Casca` (ADR-0012)
+    # VI.1 (ADR-0016): superelementos condensados (`superelemento.Montado`: nós globais, K e F nos 6 GL de cada nó)
+    superelementos: list = field(default_factory=list)
 
 
 @dataclass
@@ -428,6 +432,12 @@ def _montar(p: Problema):
         colunas.append(np.tile(c.gl, 24))
         valores.append(kg.ravel())
         np.add.at(F, c.gl, c.t.T @ c.f)
+    for se in p.superelementos:               # VI.1 (ADR-0016): K e F condensados, somados como os de um elemento
+        gl = np.array([6 * no + k for no in se.nos for k in range(6)], dtype=int)
+        linhas.append(np.repeat(gl, len(gl)))
+        colunas.append(np.tile(gl, len(gl)))
+        valores.append(np.asarray(se.k, float).ravel())
+        np.add.at(F, gl, np.asarray(se.f, float))
     mola = np.zeros(6 * n)
     for no, ks in p.molas.items():
         mola[6 * no:6 * no + 6] += ks

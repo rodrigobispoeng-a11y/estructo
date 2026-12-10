@@ -143,3 +143,30 @@ def test_camada_de_nervuras_no_renderer_liga_de_perto_e_some_de_longe():
         assert r.lote_nervuras.solido is None
     finally:
         janela.Finalize()
+
+
+def test_render_recebe_as_nervuras_de_perto_e_nao_de_longe():
+    """P.4e3d3b: o render (ray tracing) leva as mesmas nervuras da vista; barra translúcida fica lisa; o corte recorta."""
+    pytest.importorskip("PySide6")
+    from dataclasses import replace
+
+    from estructo.cena3d import PlanoCorte
+    from estructo.colisao import cena as cn
+    from estructo.render import raytracing as rt
+    from estructo_ui.vista3d.renderizar import malhas_das_nervuras
+    b = b3.Barra3D("N1", ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), 16.0)
+    prismas = cn.solidos([b])
+    n = nv.Nervuras()
+    n.definir([b])
+    perto = rt.CameraRender(posicao=(0.5, -0.15, 0.05), alvo=(0.5, 0.0, 0.0), campo_visao=30.0)
+    longe = rt.CameraRender(posicao=(0.5, -60.0, 20.0), alvo=(0.5, 0.0, 0.0), campo_visao=30.0)
+    m = malhas_das_nervuras(n, prismas, perto, 1600, 1000)
+    assert len(m) == 1 and len(m[0].triangulos) > 1000
+    assert m[0].material.metalico > 0                             # o aço da barra, como em malhas_dos_prismas
+    assert malhas_das_nervuras(n, prismas, longe, 1600, 1000) == []
+    assert malhas_das_nervuras(n, [replace(prismas[0], opacidade=0.5)], perto, 1600, 1000) == []
+    assert malhas_das_nervuras(None, prismas, perto, 1600, 1000) == []
+    metade = PlanoCorte(ponto=(0.5, 0.0, 0.0), normal=(-1.0, 0.0, 0.0))
+    cortada = malhas_das_nervuras(n, prismas, perto, 1600, 1000, corte=metade)
+    assert len(cortada) == 1
+    assert cortada[0].vertices[:, 0].max() <= 0.5 + 1e-9          # só sobra o lado x ≤ 0,5

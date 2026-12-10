@@ -60,6 +60,7 @@ UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
+TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
@@ -2742,7 +2743,10 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
                 if c1 < t1 - pg.TOL:
                     novos.append((c1, t1))
             trechos = novos
-    trechos = [(t0, t1) for t0, t1 in trechos if t1 - t0 > pg.TOL]
+    # BOT.2 (Botanique L303/L407): lasca de laje de menos de 1 mm entre a face de um pilar e o bordo (contorno e pilar
+    # importados com 0,16 mm de diferença) não é trecho de linha: virava barra de 0,16 mm até o apoio, que a união com
+    # o apoio G11 deixava com comprimento zero (K6-BARRA-CURTA e divisão por zero na carga da laje)
+    trechos = [(t0, t1) for t0, t1 in trechos if t1 - t0 > TRECHO_MINIMO]
     # K.3c (D-56): a reta pode correr colada na face de um obstáculo ou no bordo só em parte do trecho. Parte-se o trecho
     # nos vértices que ficam sobre a reta e cada pedaço fica só se tiver laje de um lado; pedaços contíguos se juntam.
     cortes = sorted({_parametro(p0, d, q) for poli in (contorno, *obstaculos) for q in poli

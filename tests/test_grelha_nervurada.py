@@ -197,3 +197,14 @@ def test_sem_vazio_inteiro_alinha_pelo_vazio_corrente_d1422():
     lajes = _de_tipo(s, "grelha_laje")
     assert sorted({round(_pontos(s, b)[0][0], 6) for b in lajes if _direcao(s, b) == "y"}) == [0.65, 1.3, 1.95]
     assert sorted({round(_pontos(s, b)[0][1], 6) for b in lajes if _direcao(s, b) == "x"}) == [0.65, 1.3]
+
+
+def test_lasca_de_laje_menor_que_1mm_nao_vira_trecho_bot2():
+    """BOT.2 (Botanique L303/L407): pilar importado a 0,16 mm do bordo da laje. Na reta x = 1 (ao longo de y), a laje
+    vai de y = 0 a 3 e o pilar ocupa y de 0,00016 a 0,30: sobram a lasca (0; 0,00016), que sai por ter menos de 1 mm,
+    e o trecho (0,30; 3,00)."""
+    from estructo.analitico.grelha import _intervalos
+    contorno = [(0.0, 0.0), (2.0, 0.0), (2.0, 3.0), (0.0, 3.0)]
+    pilar = [(0.9, 0.00016), (1.1, 0.00016), (1.1, 0.30), (0.9, 0.30)]
+    trechos = _intervalos((1.0, 0.0), (0.0, 1.0), (contorno, [pilar]))
+    assert trechos == [pytest.approx((0.30, 3.0))]

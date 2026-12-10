@@ -704,6 +704,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Sim", 0.0, 0.0, "adimensional",
                       "critério do TQS (Detalhamento › Pontos de inflexão); Não = a %C do vão", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    # VI.10d5h (D-1610): perfil automático pelo diagrama (critério do Eng. Rodrigo: o Mcab cobre o diagrama)
+    DefinicaoCriterio("lajes_prot_baixo_no_pico",
+                      "Lajes protendidas: ponto baixo do cabo no pico do momento positivo do vão", "Lajes: protensão",
+                      "Sim", 0.0, 0.0, "adimensional",
+                      "D-1610 (OBRA-4, tensões QP); Não = %B nos vãos extremos e o meio nos internos, como o TQS",
+                      _TODOS, ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_conferir_apoios",
+                      "Lajes protendidas: apoios do perfil conferidos pelo momento negativo do diagrama",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "D-1610 (OBRA-4, tensões QP): sai o pilar/viga sem momento negativo, entra o negativo forte "
+                      "sem pilar/viga; Não = só a projeção", _TODOS, ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -733,7 +745,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
-        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas")},
+        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas",
+        "baixo_no_pico", "conferir_apoios")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

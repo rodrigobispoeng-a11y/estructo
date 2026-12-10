@@ -402,6 +402,41 @@ def pontos_notaveis(s: list[float], m_max: list[float], m_min: list[float]) -> l
     return saida
 
 
+RAIO_APOIO = 0.5      # m: janela em volta do apoio para achar o momento negativo dele
+DISTANCIA_APOIO_NOVO = 1.0   # m: apoio do diagrama mais perto que isso de um apoio da planta é o mesmo apoio
+FATOR_APOIO_NOVO = 2.0       # o apoio que só o diagrama mostra pede negativo de 2 × a fração do M(+) (D-1610)
+
+
+def apoios_conferidos(planta: list[float], diagrama: list[float], s: list[float], m_min: list[float],
+                      fracao: float, folga: float) -> list[float]:
+    """Apoios internos do perfil conferidos pelo diagrama (VI.10d5h, D-1610; critério do Eng. Rodrigo de 10/12/2026:
+    o Mcab cobre o diagrama, então o cabo sobe onde o momento é negativo e desce onde é positivo).
+    - Fica o apoio da planta (pilar ou viga) com momento negativo em volta: envoltória mínima abaixo de
+      −fração·maior |M| a até RAIO_APOIO. Sem isso (viga que só encosta, borda), o cabo não sobe ali.
+    - Entra o apoio do diagrama (mínimo local da envoltória mínima, `pontos_notaveis`) que a planta não tem (mais de
+      DISTANCIA_APOIO_NOVO de um dela), a pelo menos `folga` das pontas (a curvatura mínima: perto da ancoragem o
+      cabo já está subindo ao CG) e com negativo de pelo menos FATOR_APOIO_NOVO × a fração (prova mais forte, porque
+      não há pilar nem viga ali). Dois apoios novos a menos de `folga` um do outro ficam no mais negativo."""
+    escala = max([abs(v) for v in m_min] + [1e-12])
+
+    def minimo(x: float) -> float:
+        return min([v for xi, v in zip(s, m_min) if abs(xi - x) <= RAIO_APOIO + 1e-9] + [0.0])
+
+    ficam = [x for x in planta if minimo(x) < -fracao * escala]
+    candidatos = [x for x in diagrama
+                  if s[0] + folga <= x <= s[-1] - folga
+                  and all(abs(x - y) > DISTANCIA_APOIO_NOVO for y in planta)
+                  and minimo(x) < -FATOR_APOIO_NOVO * fracao * escala]
+    novos: list[float] = []
+    for x in sorted(candidatos):
+        if novos and x - novos[-1] < folga:
+            if minimo(x) < minimo(novos[-1]):
+                novos[-1] = x
+            continue
+        novos.append(x)
+    return sorted(ficam + novos)
+
+
 # --- perfil ---------------------------------------------------------------------------------------
 def perfil_parabolico(notaveis: list[PontoNotavel], z_cg, z_min, z_max,
                       inflexao: float = INFLEXAO, nome: str = "RPU") -> vpro.Cabo:
@@ -573,6 +608,9 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         from estructo.lajes import perfil_cabo as pc
         pelo_diagrama = detalhamento.apoios == pc.APOIOS[2] or apoios is None
         internos = ([p.s for p in notaveis if p.tipo == "apoio"] if pelo_diagrama else sorted(apoios))
+        if not pelo_diagrama and getattr(detalhamento, "conferir_apoios", False):
+            internos = apoios_conferidos(internos, [p.s for p in notaveis if p.tipo == "apoio"], s, m_min,
+                                         detalhamento.m_positivo, detalhamento.curvatura_minima)
         baixos = [p.s for p in notaveis if p.tipo == "baixo"] if detalhamento.apoios == pc.APOIOS[2] else None
         cabo, nts = pc.perfil_detalhado(s[-1] - s[0], [x - s[0] for x in internos], z_cg, z_lo, z_hi, detalhamento,
                                         rpu.ancoragem, [x - s[0] for x in s], list(m_max), baixos, rpu.nome)

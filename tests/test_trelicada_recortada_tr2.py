@@ -25,7 +25,7 @@ def test_contorno_fora_do_esquadro_em_centimetros_vira_ortogonal():
 
 
 def test_chanfro_continua_inclinado():
-    # LEILA L205: chanfro de 1,45 m a 45°: fica recusada (lado inclinado de verdade)
+    # LEILA L205: chanfro de 1,45 m a 45°: não vira ortogonal (TR.2b: vira degraus por vigota, `recorte.escalonar`)
     pts = [(15.2274, 22.0743), (18.0793, 22.0743), (19.5343, 20.6193), (36.8367, 20.6193), (37.9662, 21.7478),
            (37.9662, 23.9593), (15.2274, 23.9593)]
     assert rc.contorno_ortogonal(pts) is None

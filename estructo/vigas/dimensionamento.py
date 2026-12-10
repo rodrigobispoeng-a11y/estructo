@@ -75,6 +75,12 @@ class ParametrosViga:
     # `torcao_pontos_leitura` pontos igualmente espaçados entre as faces dos apoios, como o CAD/Vigas do TQS (13 pontos
     # por vão, sem média); critério `vigas_torcao_pontos_leitura`, 0 = pico em todos os pontos do diagrama
     torcao_pontos_leitura: int = 13
+    # VI.10b9c (D-1282, hipótese até a decisão do Eng. Rodrigo): antes da leitura, |T| é a média numa faixa de
+    # `torcao_faixa_media` × h centrada no ponto (cortada nas faces), para que o par de momentos das vigotas que chegam
+    # desencontradas dos dois lados da viga (torção de compatibilidade num trecho de poucos centímetros, 17.5.1.2) não
+    # vire TSd; a torção de equilíbrio, que se acumula ao longo da viga, passa pela média. Critério
+    # `vigas_torcao_faixa_media`, 0 desliga (leitura direta do diagrama)
+    torcao_faixa_media: float = 2.0
 
     @property
     def d_linha(self) -> float:
@@ -256,10 +262,41 @@ def extremo(xs: tuple[float, ...], ys: tuple[float, ...], a: float, b: float, ma
     return max(pts, key=lambda p: p[1]) if maior else min(pts, key=lambda p: p[1])
 
 
-def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: float, pontos: int) -> float:
+def media_na_faixa(xs: tuple[float, ...], ys: tuple[float, ...], a: float, b: float) -> float:
+    """Média da série linear por trechos (saltos = dois pontos com o mesmo x) em [a, b]: integral exata dos trapézios
+    dividida por b − a; fora da série vale o valor da ponta."""
+    if b - a <= TOL:
+        return max(_valores(xs, ys, a))
+    total = 0.0
+    if a < xs[0]:
+        total += ys[0] * (min(b, xs[0]) - a)
+    if b > xs[-1]:
+        total += ys[-1] * (b - max(a, xs[-1]))
+    for x0, x1, y0, y1 in zip(xs, xs[1:], ys, ys[1:]):
+        lo, hi = max(a, x0), min(b, x1)
+        if hi - lo <= 0.0 or x1 - x0 <= 0.0:
+            continue
+        def y(x):
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        total += (y(lo) + y(hi)) / 2 * (hi - lo)
+    return total / (b - a)
+
+
+def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: float, pontos: int,
+               faixa: float = 0.0) -> float:
     """TSd do vão entre as faces a e b (D-1281): o maior |T| da envoltória em `pontos` seções igualmente espaçadas
     (as duas faces incluídas), como o CAD/Vigas do TQS (13 pontos por vão, sem média). Na face vale o lado de dentro
-    do vão; num salto no meio, o maior dos dois lados. `pontos` < 2: o pico em todos os pontos do diagrama."""
+    do vão; num salto no meio, o maior dos dois lados. `pontos` < 2: o pico em todos os pontos do diagrama.
+    `faixa` (m) > 0 (D-1282): em cada seção, a média de |T| em [x − faixa/2, x + faixa/2] cortada nas faces (com
+    `pontos` < 2, nas seções do diagrama e nas faces)."""
+    if faixa > TOL and b - a > TOL:
+        def lido(x):
+            return media_na_faixa(xs, t_abs, max(a, x - faixa / 2), min(b, x + faixa / 2))
+        if pontos < 2:
+            secoes = [a, b] + [x for x in xs if a < x < b]
+        else:
+            secoes = [a + (b - a) * i / (pontos - 1) for i in range(pontos)]
+        return max(lido(x) for x in secoes)
     if pontos < 2 or b - a <= TOL:
         return extremo(xs, t_abs, a, b, maior=True)[1]
     maior = 0.0
@@ -631,9 +668,10 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     for v in _vaos(entrada):
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
-        tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura)       # D-1281
-        vsd = max(abs(vmax), abs(vmin))
         bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
+        tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,      # D-1281
+                         par.torcao_faixa_media * h)                                     # D-1282
+        vsd = max(abs(vmax), abs(vmin))
         d_cm = (h - dl) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None

@@ -2839,9 +2839,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     fundação no meio do prédio (P702 sobre o P20, como a barra 12493 do .POR); viga que cruza as duas abas de um pilar
     em U apoia em cada aba e segue contínua pela abertura (V1030 no P13, barras 13413/13414 do .POR). Pórtico resolve
     os casos verticais e o desaprumo em X
-  - [ ] T.10r10 BOT.2: desaprumo em Y do Botanique quase singular: grelha do 11-TELHADO não monta (L902 nervurada
-    «sem vazio inteiro»), então P913/P914/P922/P923 nascem na laje sem a rigidez dela (giros livres, D-1371); e torção do
-    núcleo P13 (J simbólico do poligonal, D-180) nos tipos
+  - [x] T.10r10 BOT.2 (D-1422, D-1423, 10/12/2026): desaprumo em Y do Botanique resolve. Nervurada sem vazio inteiro
+    alinha a malha pelo vazio corrente (L202, L801, L902: a grelha do TELHADO monta e P913/P914/P922/P923 ganham a mola
+    da laje); o desaprumo das cargas da viga que fecha o U do P13 (duas pontas no mesmo nó) vai ao nó, sem o torçor que
+    só o J simbólico (D-180) resistia. Os 7 casos do pórtico resolvem
+  - [ ] T.10r11 BOT.3: grelhas que ainda não montam no Botanique: 01-TOPO-FUND1 (K3-NO-SOLTO) e 06-LAZER (L413 sem
+    apoio); a lasca de 0,16 mm da 05-GARAGEM saiu na BOT.2
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

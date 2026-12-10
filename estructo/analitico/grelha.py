@@ -33,7 +33,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 
 from estructo import criterios as cr
@@ -63,6 +63,7 @@ UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
+TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
@@ -1422,6 +1423,16 @@ class _Gerador:
             cx, cy = map(float, v.centro)
             bases.append((cx - gx / 2, cx + gx / 2, cy - gy / 2, cy + gy / 2))
         cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
+        medidos = [v for v in n.vazios if v.medida_x and v.medida_y]
+        if cheio is None and medidos:
+            # D-1422 (hipótese, Botanique L202/L801/L902): a nervurada importada do LDF traz todos os vazios com as duas
+            # medidas (47 × 47 cm na fôrma de 61), nenhum «inteiro»; o vazio mais comum com as duas medidas (o corrente)
+            # alinha a malha. Vazio cortado numa direção só (uma medida) não alinha: segue o erro
+            medidas = Counter((round(float(v.medida_x), 4), round(float(v.medida_y), 4)) for v in medidos)
+            mx, my = max(medidas, key=lambda m: (medidas[m], m[0] * m[1]))
+            cheio = next(v for v in medidos if (round(float(v.medida_x), 4), round(float(v.medida_y), 4)) == (mx, my))
+            self.aviso("K3-NERVURA-ALINHAMENTO", f"{laje.nome}: sem vazio inteiro; malha alinhada pelo vazio corrente "
+                       f"({mx * 100:g} × {my * 100:g} cm, hipótese D-1422)", laje.id)
         if cheio is None:
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: nervurada sem vazio inteiro para alinhar as linhas da malha", laje.id)
             return None
@@ -2735,7 +2746,10 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
                 if c1 < t1 - pg.TOL:
                     novos.append((c1, t1))
             trechos = novos
-    trechos = [(t0, t1) for t0, t1 in trechos if t1 - t0 > pg.TOL]
+    # BOT.2 (Botanique L303/L407): lasca de laje de menos de 1 mm entre a face de um pilar e o bordo (contorno e pilar
+    # importados com 0,16 mm de diferença) não é trecho de linha: virava barra de 0,16 mm até o apoio, que a união com
+    # o apoio G11 deixava com comprimento zero (K6-BARRA-CURTA e divisão por zero na carga da laje)
+    trechos = [(t0, t1) for t0, t1 in trechos if t1 - t0 > TRECHO_MINIMO]
     # K.3c (D-56): a reta pode correr colada na face de um obstáculo ou no bordo só em parte do trecho. Parte-se o trecho
     # nos vértices que ficam sobre a reta e cada pedaço fica só se tiver laje de um lado; pedaços contíguos se juntam.
     cortes = sorted({_parametro(p0, d, q) for poli in (contorno, *obstaculos) for q in poli

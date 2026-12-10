@@ -293,7 +293,7 @@ class _Gerador:
                     self.aviso("K2-BASE", f"{pilar.nome}: ajuste da base negativo ignorado", pilar.id)
                     ajuste_base = 0.0
                 if ultimo:
-                    z1 -= p.desnivel_topo
+                    z1 -= self.rebaixo_do_topo(pilar, p)
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
                 no_nivel = self.no(*em(z0), z0, pav.id, inst.indice, origem_no)
                 if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U", "Em T")):
@@ -407,6 +407,23 @@ class _Gerador:
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
                            "linear (não linearidade no G09)", pilar.id)
+
+    def rebaixo_do_topo(self, pilar, p) -> float:
+        """D-1520 (VI.5, FERNANDO, FOR0001.POR do TQS V22): o topo do pilar no pórtico desce só pelo rebaixo próprio
+        («DFT» do TQS, `Pilar.desnivel_topo` diferente do topo pelas vigas e lajes); o topo que só acompanha o DFS das
+        vigas e o rebaixo da laje (T.10h) fica na cota da planta, como o TQS: a barra 921 do P206 (vigas DFS −70 na
+        Cobertura) vai de 4,08 a 7,30 (planta), e a 330 do P102 («DFT 25») de 0,45 a 3,83 (4,08 da Superior
+        − 0,25), com as vigas da planta ligadas a esse nó nos dois casos. O desenho e o 3D continuam com o topo da T.10h."""
+        desn = float(p.desnivel_topo or 0.0)
+        if abs(desn) <= pg.TOL:
+            return 0.0
+        from estructo.tqs.importar_ldf import topo_pelas_vigas_e_lajes
+        auto = topo_pelas_vigas_e_lajes(self.ed, pilar)
+        if auto is not None and abs(auto - desn) <= 1e-4:
+            self.aviso("K2-TOPO-PLANTA", f"{pilar.nome}: topo no pórtico na cota da planta; o desnível de "
+                       f"{-desn * 100:+.0f} cm só acompanha as vigas e a laje (como o TQS, D-1520)", pilar.id)
+            return 0.0
+        return desn
 
     def pilares_sobre_pilares(self) -> None:
         """D-1420 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR: a barra do 1º lance do P702, «NAS AP20»,

@@ -250,14 +250,9 @@ NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de ci
 def com_hachura(r, cortados) -> bool:
     """A seção cortada leva o cinza? Vigas, pilares, fundações: sim. Enchimento (EPS, cubeta): não. Laje: só a
     nervura, o pedaço que fica abaixo do topo da própria laje (a capa e a laje maciça ficam brancas)."""
-    if r.tipo == "Enchimento":
-        return False
-    if r.tipo != "Laje":
-        return True
-    topo = max(x.z1 for x in cortados if x.elemento_id == r.elemento_id)
-    # nervura: abaixo da capa e estreita; a região maciça sob a capa (mais larga que NERVURA_MAX) fica branca, como a
-    # L308 na folha 031
-    return r.z1 < topo - 1e-3 and r.u1 - r.u0 <= NERVURA_MAX
+    # Eng. Rodrigo, 10/12/2026 (033/034 × 031/032 da entrega: «seções do corte que estão ficando sem hachura»): todo
+    # concreto cortado leva o cinza, a capa e a laje maciça também (L104, L306, L314 da entrega); só o EPS fica branco
+    return r.tipo != "Enchimento"
 
 
 EPS_D = 1e-3      # m: o que está a menos de 1 mm de profundidade de outro não o tapa
@@ -445,12 +440,12 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
         msp.add_lwpolyline(marca, close=True, dxfattribs={"layer": "CORTE-NIVEL"})
         h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-NIVEL"})
         h.paths.add_polyline_path(marca, is_closed=True)
+        # o sublinhado e a cota alinhados à direita, na ponta direita do triângulo (Eng. Rodrigo, 10/12/2026)
         rotulo = _cota(cota)
-        texto(rotulo, xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
-              TextEntityAlignment.BOTTOM_CENTER)
-        meia = 0.5 * len(rotulo) * 0.75 * ALTURA_NIVEL_MM * mm + 0.5 * mm
-        msp.add_line((xb - 2 * tri - meia, y + tri + 0.4 * mm), (xb - 2 * tri + meia, y + tri + 0.4 * mm),
-                     dxfattribs={"layer": "CORTE-NIVEL"})
+        xr = xb - 1.5 * tri
+        texto(rotulo, xr, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL", TextEntityAlignment.BOTTOM_RIGHT)
+        largura = len(rotulo) * 0.75 * ALTURA_NIVEL_MM * mm + 0.5 * mm
+        msp.add_line((xr - largura, y + tri + 0.4 * mm), (xr, y + tri + 0.4 * mm), dxfattribs={"layer": "CORTE-NIVEL"})
     # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
     cotas = sorted({round(c, 3) for c, _n in g.niveis})
     if len(cotas) > 1:

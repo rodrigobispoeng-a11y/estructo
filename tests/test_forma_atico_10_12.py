@@ -84,3 +84,23 @@ def test_niveis_do_corte_vermelhos_com_tracejado_e_triangulo_cheio():
     assert ce.CAMADAS["CORTE-NIVEL"][0] == 1 and ce.CAMADAS["CORTE-NIVEL-TRACO"][0] == 7
     from estructo.desenho import saida_folha as sf
     assert sf.COR_COTA_PLANTA_PDF == "#A50000"
+
+
+def test_planta_de_lajes_so_na_regiao_da_laje_pequena():
+    """Cartão de 10/12/2026 (032 do Ático): a laje pequena diante da estrutura recorta a planta em volta dela."""
+    from types import SimpleNamespace as N
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import documento as dd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    laje = N(contorno=_ret(0.0, 0.0, 1.6, 1.6))
+    pav = N(lajes=[laje], vigas=[N(pontos=[(0.0, 0.0), (10.0, 0.0)]), N(pontos=[(0.0, 8.0), (10.0, 8.0)])],
+            aberturas=[])
+    j = ld.janela_das_lajes(pav)
+    assert j == (-0.6, -0.6, 2.2, 2.2)
+    assert ld.janela_das_lajes(N(lajes=[N(contorno=_ret(0.0, 0.0, 10.0, 8.0))], vigas=pav.vigas, aberturas=[])) is None
+    objetos = [dd.ObjetoDesenho(nivel=1, primitiva=Primitiva("Linha", [(0.0, 0.0), (10.0, 0.0)])),
+               dd.ObjetoDesenho(nivel=1, primitiva=Primitiva("Linha", [(5.0, 5.0), (9.0, 5.0)]))]
+    rotulos = [{"origem": (0.5, 0.1)}, {"origem": (8.0, 0.1)}]
+    ld._recortar(objetos, rotulos, j)
+    assert len(objetos) == 1 and objetos[0].primitiva.pontos == [(0.0, 0.0), (2.2, 0.0)]
+    assert rotulos == [{"origem": (0.5, 0.1)}]

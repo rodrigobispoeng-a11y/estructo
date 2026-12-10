@@ -258,6 +258,8 @@ class CriteriosPranchas:
     # do Ático e do Hall em A2), até o mínimo; desligado, fica o primeiro dos formatos preferidos
     menor_formato_vigas: bool = True
     formato_minimo_vigas: str = "A2"
+    menor_formato_lajes: bool = True        # o mesmo nas folhas de lajes (032 do Ático, cartão de 10/12/2026)
+    formato_minimo_lajes: str = "A2"
     # G.10 (26/11/2026 23h22 Cuiabá): o estilo das perspectivas da folha «Perspectivas» (`estructo.perspectiva.
     # EstiloPerspectiva` em dicionário: Esquemático ou Realista, cores por grupo, sol, sombras, oclusão, textura,
     # resolução); vazio = o Esquemático da prancha 001 do escritório
@@ -385,6 +387,7 @@ def _erros_nomenclatura(c: CriteriosPranchas) -> list[tuple[str, str]]:
               or len(set(lista)) != len(lista)):
             erros.append(("formatos_folhas", f"{conteudo}: formatos de {', '.join(formatos_do_conteudo(conteudo))}, "
                                              "sem repetir."))
-    if c.formato_minimo_vigas not in ("A1", "A2", "A3", "A4"):
-        erros.append(("formato_minimo_vigas", "formato mínimo das folhas de vigas: A1, A2, A3 ou A4."))
+    for campo, nome in (("formato_minimo_vigas", "vigas"), ("formato_minimo_lajes", "lajes")):
+        if getattr(c, campo) not in ("A1", "A2", "A3", "A4"):
+            erros.append((campo, f"formato mínimo das folhas de {nome}: A1, A2, A3 ou A4."))
     return erros

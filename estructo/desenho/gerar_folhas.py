@@ -432,11 +432,12 @@ def _no_menor_formato(edificio, folha, docs, p, conteudo, criterios):
     numa folha só (`criterios.menor_formato_vigas`). Devolve a montagem que vale; a folha fica com o formato dela."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.modelo import emissao as em
-    if conteudo != "Armação de vigas" or not getattr(criterios, "menor_formato_vigas", False) or p.novas \
-            or p.nao_couberam:
+    # e a folha de lajes (cartão de 10/12/2026: a 032 do Ático, só a L401, em formato menor)
+    sufixo = {"Armação de vigas": "vigas", "Armação de lajes": "lajes"}.get(conteudo)
+    if sufixo is None or not getattr(criterios, f"menor_formato_{sufixo}", False) or p.novas or p.nao_couberam:
         return p
     serie = [f for f in em.FORMATOS_FOLHA if f.startswith("A") and len(f) == 2]
-    minimo = getattr(criterios, "formato_minimo_vigas", "A2")
+    minimo = getattr(criterios, f"formato_minimo_{sufixo}", "A2")
     if folha.formato not in serie or minimo not in serie:
         return p
     original = folha.formato

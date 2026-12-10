@@ -296,23 +296,24 @@ def test_corte_junta_os_lances_do_pilar():
 
 
 def test_corte_cinza_so_em_nervura_viga_e_pilar():
-    """Folha 031 do TQS: capa e laje maciça brancas, enchimento branco, nervura e viga cinza. Oráculo: L1 com capa
-    17,16–17,20 e nervura 17,00–17,16; L2 maciça 3,00–3,10; V1 viga."""
+    """Pedido do Eng. Rodrigo (10/12/2026, substitui a leitura de 07/12 da folha 031): todo concreto cortado é cinza
+    (capa, laje maciça, nervura, viga); só o enchimento fica branco. L1 com capa 17,16–17,20 e nervura 17,00–17,16;
+    L2 maciça 3,00–3,10; V1 viga."""
     from estructo.desenho import cortes_edificio as ce
     capa = ce.Retangulo("l1", "Laje", 0, 4, 17.16, 17.20)
     nerv = ce.Retangulo("l1", "Laje", 1, 1.1, 17.0, 17.16)
     eps = ce.Retangulo("l1", "Enchimento", 1.1, 1.6, 17.0, 17.16)
     mac = ce.Retangulo("l2", "Laje", 0, 4, 3.0, 3.1)
     vig = ce.Retangulo("v1", "Viga", 4, 4.2, 2.6, 3.1)
-    macico = ce.Retangulo("l1", "Laje", 2, 3, 17.0, 17.16)        # região maciça sob a capa, 1 m: branca
+    macico = ce.Retangulo("l1", "Laje", 2, 3, 17.0, 17.16)        # região maciça sob a capa, 1 m
     todos = [capa, nerv, eps, mac, vig, macico]
-    assert [ce.com_hachura(r, todos) for r in todos] == [False, True, False, False, True, False]
+    assert [ce.com_hachura(r, todos) for r in todos] == [True, True, False, True, True, True]
     g = ce.GeometriaCorte(5.0, cortados=todos)
     from types import SimpleNamespace
     ed = SimpleNamespace(pilares=[], pavimentos=[])
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
     ordem = [e.dxftype() for e in dxf.modelspace() if e.dxf.layer in ("CORTE-HACHURA", "SECVIGA")]
-    assert ordem.count("HATCH") == 2 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
+    assert ordem.count("HATCH") == 5 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
 
 
 def test_corte_nome_so_do_pilar_da_frente():

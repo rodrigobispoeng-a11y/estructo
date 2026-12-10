@@ -107,6 +107,9 @@ class VerticeLaje:
     dfs: float | None = None
     # T.10f (OBRA-2, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
     engaste: bool = False
+    # D-1670 (OBRA-4, L603 do ROOFTOP «8 APO 9 20»): apoio articulado imposto à borda no Modelador («L1/L2 Vincular»);
+    # na grelha do TQS a articulação não entra explicitamente (docs.tqs.com.br, doc. 3779), e aqui também não
+    articulado: bool = False
 
 
 @dataclass(frozen=True)
@@ -483,6 +486,8 @@ class _Leitor:
                 atual["livre"] = True
             elif t == "ENG":
                 atual["engaste"] = True
+            elif t == "APO":
+                atual["articulado"] = True
             elif t == "DFS":
                 j += 1
                 atual["dfs"] = _num(n, resto[j]) * CM

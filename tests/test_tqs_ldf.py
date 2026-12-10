@@ -216,6 +216,22 @@ def test_borda_engastada_eng_no_vertice():
     assert not any("ENG" in a for a in planta.avisos)
 
 
+def test_apoio_articulado_apo_no_vertice():
+    """D-1670 (OBRA-4: «L603 GRE AREA 2048744.61 … 8 APO 9 20 …», L601, L604, lances L8011/L8012 do TIPO etc.): «APO»
+    depois do vértice é o apoio articulado imposto à borda no Modelador do TQS («L1/L2 Vincular», docs.tqs.com.br, doc.
+    3779 «Geometria de lajes em planta»: articulações não entram explicitamente na grelha). A laje é lida (antes:
+    «vértice ilegível 'APO'» e ela saía da importação COM as cargas: 205 m² do ROOFTOP e os lances de escada de todos os
+    pisos); o vértice guarda a marca e nada mais muda."""
+    texto = LDF.replace("  LB      GRE PATAMAR AREA 99.00     5 LIV    2     4     6 ANG 90.000",
+                        "  LB      GRE PATAMAR AREA 99.00     5 APO    2     4 APO DFS 10.0     6 ANG 90.000")
+    planta = ler_ldf(texto, FATOR)
+    lb = next(x for x in planta.lajes if x.nome == "LB")
+    assert [v.articulado for v in lb.vertices] == [True, False, True, False]
+    assert [v.no for v in lb.vertices] == [5, 2, 4, 6]
+    assert lb.vertices[2].dfs == pytest.approx(0.10)
+    assert not any("APO" in a for a in planta.avisos)
+
+
 def test_vinculacao_are_ard_no_eixo_da_viga():
     """VI.10d3b (OBRA-4, 01-TÉRREO, D-1264): «ARE ENG 0.50» / «ARD ENG 0.50» depois do apoio no EIXO da viga (texto
     inventado no mesmo formato). Antes o eixo era «ilegível» e a viga saía da importação; a viga que apoiava nela ficava

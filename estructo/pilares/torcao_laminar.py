@@ -108,7 +108,6 @@ def divisoes(altura: float, largura: float) -> int:
 
 def rigidez_torcao(faixas: list[Faixa], altura: float, e: float = 1.0) -> float:
     """Mz (por radiano) do modelo isolado do lance com o topo girado em torno da vertical que passa pelo centroide."""
-    import numpy as np
     from estructo.analitico.solver import nucleo as nu
     if len(faixas) < 2 or altura <= TOL:
         return 0.0

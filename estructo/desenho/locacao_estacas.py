@@ -32,9 +32,12 @@ def _chave_natural(nome: str):
 
 
 def blocos_com_estacas(edificio) -> list:
-    """(pavimento, bloco) de todos os blocos com estacas do edifício, na ordem da numeração."""
+    """(pavimento, bloco) de todos os blocos com estacas do edifício, na ordem da numeração: por pavimento (o de baixo,
+    a Fundação, primeiro) e, nele, pela ordem natural dos nomes (OBRA-7 002: os BE do 01-TOPO-FUND1 levam E1…E100,
+    e os B do nível de cima seguem dali, D-1492)."""
+    ordem = {p.id: i for i, p in enumerate(edificio.pavimentos)}
     pares = [(p, b) for p in edificio.pavimentos for b in getattr(p, "blocos", []) or [] if b.estacas]
-    return sorted(pares, key=lambda pb: (_chave_natural(pb[1].nome), pb[1].id))
+    return sorted(pares, key=lambda pb: (ordem[pb[0].id], _chave_natural(pb[1].nome), pb[1].id))
 
 
 def tem_estacas(edificio) -> bool:

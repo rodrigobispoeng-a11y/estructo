@@ -182,3 +182,15 @@ def test_locacao_das_estacas_so_com_cotas_de_fora_sem_vigas_e_lajes():
     laje = pd.Traco("Laje", "contorno", "linha", (((0, 4), (10, 4)),))
     saida = le.so_o_da_locacao([pilar, fora_h, fora_v, dentro, viga, laje])
     assert saida == [pilar, fora_h, fora_v]
+
+
+def test_numeracao_pelo_pavimento_de_baixo_primeiro():
+    """D-1492 (OBRA-7 002): as estacas da Fundação numeradas antes das do outro nível de topo de bloco, mesmo com nome
+    que viria antes na ordem natural («B1» no nível de cima)."""
+    ed, fund = _edificio()
+    outro = ed.pavimentos[1]
+    outro.blocos.append(el.BlocoEstacas("B1", id="B1", origem=(9.0, 0.0), angulo=0.0,
+                                        contorno=[(-0.6, -0.6), (0.6, -0.6), (0.6, 0.6), (-0.6, 0.6)], altura=0.8,
+                                        estacas=[ct.Estaca("E1", 0.0, 0.0, 0.40)], pilares=[]))
+    numeros = le.numeros_das_estacas(ed)
+    assert numeros[("BE1", 0)] == 1 and numeros[("BE10", 1)] == 6 and numeros[("B1", 0)] == 7

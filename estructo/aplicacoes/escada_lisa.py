@@ -365,6 +365,12 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     for e in getattr(pavimento, "escadas", []):
         if e.id in da_piscina:
             continue
+        motivo = recusa_da_escada(edificio, pavimento, e)
+        if motivo is not None:          # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta e o corte com a tarja
+            from estructo.aplicacoes import impossivel_dimensionar as imp
+            avisos.append(f"{e.nome}: impossível dimensionar ({motivo})")
+            docs.append(imp.de_escada(e, motivo, pavimento.id, getattr(pavimento, "repeticoes", 1) or 1))
+            continue
         try:
             # P.6g3: pela aplicação, com os dados gravados no detalhe para a reconciliação; «6X» ao lado do nome (P.7q)
             doc = ea.novo(ea.dados_da_escada(edificio, pavimento, e))
@@ -374,3 +380,14 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
         docs.append(doc)
         avisos += ea.avisos_do_calculo(edificio, pavimento, e)       # P.12c-escada4
     return docs, avisos
+
+
+def recusa_da_escada(edificio, pavimento, escada) -> str | None:
+    """O motivo da escada lisa reta que o cálculo (`escada_lisa_dimensionamento`) não dimensiona no ELU
+    (`impossivel_dimensionar.recusa_escada`); None para as que dimensionam ou não têm cálculo."""
+    from estructo.aplicacoes import escada_apoios as eap
+    from estructo.aplicacoes import escada_lisa_dimensionamento as edim
+    from estructo.aplicacoes import impossivel_dimensionar as imp
+    apoios, _avisos = eap.apoios_no_corte(edificio, pavimento, escada)
+    dim = edim.dimensionar(escada, apoios, cobrimento_da_escada(edificio), float(edificio.fck_do_pavimento(pavimento)))
+    return imp.recusa_escada(dim)

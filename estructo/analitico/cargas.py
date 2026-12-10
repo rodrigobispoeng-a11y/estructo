@@ -429,6 +429,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag,
                                     som.area_entre_faces(projeto, edificio))                     # D-467
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
+    momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
     momentos += impactos
@@ -974,6 +975,16 @@ def _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, di
     cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
     diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
     return _juntar_cobertura(cargas, "carga_regiao", "CR")
+
+
+def _regioes_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    """D-1453 (lista do revisor da TR.4b): no pórtico, as partes da região que caem em viga ou pilar, como a cobertura
+    e o reservatório (D-461); as da laje chegam pela transferência da grelha. Sem isto a parte sobre a viga (região que
+    encosta no contorno da laje, no eixo da viga) e a sobre pilar sem barra (D-1437) não chegavam ao pórtico."""
+    avisos: list = []
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
+                                  lambda pav, k: _parcelas_das_regioes(pav, k))
+    return _juntar_cobertura(cargas, "carga_regiao", "CR") if cargas else []
 
 
 # --- reservatório circular (D-470) ------------------------------------------------------------------------------------

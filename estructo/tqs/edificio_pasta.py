@@ -483,7 +483,7 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
         if pav is None or not mapa:
             continue
-        for v in pav.vigas:                     # D-1624: a viga fora do NOMVIG.DAT pelo número do desenho
+        for v in pav.vigas:                     # D-1692: a viga fora do NOMVIG.DAT pelo número do desenho
             if v.nome not in mapa and (arq := desenho_pelo_numero(pasta, mapa, v.nome)) is not None:
                 mapa[v.nome] = arq
         lidas = 0

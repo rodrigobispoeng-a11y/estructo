@@ -237,7 +237,7 @@ def mapa_de_vigas(pasta_vigas: str | Path) -> dict[str, Path]:
 
 
 def desenho_pelo_numero(pasta_vigas: str | Path, mapa: dict[str, Path], nome: str) -> Path | None:
-    """D-1624 (OBRA-9 R02, Superior): a viga «V<número>» fora do NOMVIG.DAT com o desenho ``<projeto><número>.DWG``
+    """D-1692 (OBRA-9 R02, Superior): a viga «V<número>» fora do NOMVIG.DAT com o desenho ``<projeto><número>.DWG``
     que nenhuma outra tomou. As protendidas V901–V907 (VP201… no LDF) têm 00040901.DWG… na pasta VIGAS, sem nome no
     NOMVIG.DAT, e saíam «sem desenho» (D-1547 as tirava das folhas)."""
     m = re.fullmatch(r"V(\d{1,4})", nome.upper())

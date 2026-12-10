@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 
 from estructo import criterios as cr
@@ -1388,6 +1388,16 @@ class _Gerador:
             cx, cy = map(float, v.centro)
             bases.append((cx - gx / 2, cx + gx / 2, cy - gy / 2, cy + gy / 2))
         cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
+        medidos = [v for v in n.vazios if v.medida_x and v.medida_y]
+        if cheio is None and medidos:
+            # D-1422 (hipótese, Botanique L202/L801/L902): a nervurada importada do LDF traz todos os vazios com as duas
+            # medidas (47 × 47 cm na fôrma de 61), nenhum «inteiro»; o vazio mais comum com as duas medidas (o corrente)
+            # alinha a malha. Vazio cortado numa direção só (uma medida) não alinha: segue o erro
+            medidas = Counter((round(float(v.medida_x), 4), round(float(v.medida_y), 4)) for v in medidos)
+            mx, my = max(medidas, key=lambda m: (medidas[m], m[0] * m[1]))
+            cheio = next(v for v in medidos if (round(float(v.medida_x), 4), round(float(v.medida_y), 4)) == (mx, my))
+            self.aviso("K3-NERVURA-ALINHAMENTO", f"{laje.nome}: sem vazio inteiro; malha alinhada pelo vazio corrente "
+                       f"({mx * 100:g} × {my * 100:g} cm, hipótese D-1422)", laje.id)
         if cheio is None:
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: nervurada sem vazio inteiro para alinhar as linhas da malha", laje.id)
             return None

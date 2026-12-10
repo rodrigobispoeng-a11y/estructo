@@ -181,3 +181,19 @@ def test_forma_a_89_999_graus_conta_como_90_d1222():
                                                                                                          rel=1e-5)
     proj, ed, cob, _laje = _caso(angulo=89.9)
     assert "K3-TIPO-LAJE" in {d.codigo for d in _gerar(proj, ed, cob).erros}
+
+
+def test_sem_vazio_inteiro_alinha_pelo_vazio_corrente_d1422():
+    """D-1422 (hipótese; Botanique L202/L801/L902, vazios do LDF de 47 × 47 na fôrma de 61): todos os vazios com as duas
+    medidas, nenhum inteiro. O mais comum (dois de 0,55 × 0,55 nos centros do caso) alinha a malha; o cortado de
+    0,30 × 0,55 fora da modulação, em (2,20; 0,975), não. Linhas a meio intereixo dos centros, como no caso com os
+    vazios inteiros: x = 0,65, 1,30, 1,95 e y = 0,65, 1,30; aviso K3-NERVURA-ALINHAMENTO, sem erro."""
+    proj, ed, cob, laje = _caso(vazios=())
+    laje.nervura.vazios = [el.VazioLaje((2.20, 0.975), 0.30, 0.55), el.VazioLaje((0.975, 0.975), 0.55, 0.55),
+                           el.VazioLaje((1.625, 0.975), 0.55, 0.55)]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert "K3-NERVURA-ALINHAMENTO" in {d.codigo for d in s.diagnosticos}
+    lajes = _de_tipo(s, "grelha_laje")
+    assert sorted({round(_pontos(s, b)[0][0], 6) for b in lajes if _direcao(s, b) == "y"}) == [0.65, 1.3, 1.95]
+    assert sorted({round(_pontos(s, b)[0][1], 6) for b in lajes if _direcao(s, b) == "x"}) == [0.65, 1.3]

@@ -211,6 +211,11 @@ class DesenhoPlantaMixin:
         figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
         if getattr(self, "locacao_conjunta", False):
             figuras += self._figuras_das_outras_fundacoes()
+        if getattr(self, "forma_sem_locacao", False):      # D-1623: na folha de fôrmas, sem o que vai na locação
+            from estructo.desenho import locacao_estacas as le
+            pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+            if pav is not None:
+                figuras = le.figuras_da_forma(self.edificio, pav, figuras)
         # o título levado pelo grip na escala da vista (gravado em 1:50, vale N/50; fila CD de 05/12/2026)
         figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
         return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)

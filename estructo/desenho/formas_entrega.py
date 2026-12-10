@@ -108,7 +108,12 @@ def destino_do_encarte(edificio, pavimento):
         return None
     i = estruturais.index(pavimento)
     abaixo = [p for p in estruturais[:i] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
-    return abaixo[-1] if abaixo else None
+    if abaixo:
+        return abaixo[-1]
+    # D-1623 (OBRA-9, 010 da entrega): o pequeno sem pavimento grande embaixo (o Subsolo de vigas sobre as sapatas)
+    # vai na folha do de cima
+    acima = [p for p in estruturais[i + 1:] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
+    return acima[0] if acima else None
 
 
 def nome_do_encarte(pavimento) -> str:

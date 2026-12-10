@@ -282,3 +282,41 @@ def test_planta_que_nao_cabe_nem_no_maior_fica_no_menor_formato_da_escala_reduzi
                   and docs[v.documento_id].tipo == plf.TIPO_PLANTA)
     assert escala == 75
     assert gf.SEQUENCIA_FORMATOS_PLANTA.index(folha.formato) < gf.SEQUENCIA_FORMATOS_PLANTA.index("A0-EXT3")
+
+
+def test_pavimento_de_sapatas_com_vigas_tem_folha_de_formas_d1623():
+    """D-1623 (OBRA-9): o Subsolo tem sapatas e as vigas V1–V4, sem lajes; entra na locação, mas tem a sua planta de
+    fôrmas, como na entrega («PLANTA DE FÔRMAS DO PAV. SUBSOLO»). Sem vigas, segue só na locação (D-1494)."""
+    from estructo.modelo.elementos import Viga
+    ed, fund = _edificio()
+    outro = Pavimento("Subsolo", 2.0, 1.0, "Outro")
+    ed.pavimentos.insert(1, outro)
+    outro.blocos.append(el.BlocoEstacas("BE20", id="BE20", origem=(30.0, 0.0), angulo=0.0,
+                                        contorno=[(-0.85, -0.35), (0.85, -0.35), (0.85, 0.35), (-0.85, 0.35)],
+                                        altura=0.70, estacas=[ct.Estaca("E1", -0.50, 0.0, 0.40),
+                                                              ct.Estaca("E2", 0.50, 0.0, 0.40)]))
+    assert le.so_na_locacao(ed, outro)
+    outro.vigas.append(Viga("V1"))
+    assert not le.so_na_locacao(ed, outro)
+
+
+def test_forma_do_pavimento_da_locacao_so_com_vigas_e_pilares_delas_d1623():
+    """D-1623 (OBRA-9): a fôrma do Subsolo (sapatas e vigas) leva as vigas e os pilares em que elas tocam; a sapata e o
+    pilar solto ficam só na locação. Pavimento sem fundações: as figuras como estão."""
+    from estructo.modelo.elementos import Viga
+    from estructo.planta import Figura
+    ed, fund = _edificio()
+    outro = Pavimento("Subsolo", 2.0, 1.0, "Outro")
+    ed.pavimentos.insert(1, outro)
+    outro.blocos.append(el.BlocoEstacas("BE20", id="BE20", origem=(30.0, 0.0), angulo=0.0,
+                                        contorno=[(-0.85, -0.35), (0.85, -0.35), (0.85, 0.35), (-0.85, 0.35)],
+                                        altura=0.70, estacas=[ct.Estaca("E1", -0.50, 0.0, 0.40),
+                                                              ct.Estaca("E2", 0.50, 0.0, 0.40)]))
+    outro.vigas.append(Viga("V1"))
+    q = lambda x0, y0, x1, y1: ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    viga = Figura("v", "Viga", "V1", (q(0.0, 0.0, 4.0, 0.14),))
+    p_junto = Figura("p1", "Pilar", "P1", (q(-0.19, -0.05, 0.0, 0.25),))
+    p_longe = Figura("p2", "Pilar", "P2", (q(20.0, 0.0, 20.19, 0.3),))
+    bloco = Figura("b", "Bloco", "BE20", (q(29.15, -0.35, 30.85, 0.35),))
+    assert le.figuras_da_forma(ed, outro, [viga, p_junto, p_longe, bloco]) == [viga, p_junto]
+    assert le.figuras_da_forma(ed, fund, [viga, p_longe, bloco]) == [viga, p_longe, bloco]

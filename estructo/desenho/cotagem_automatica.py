@@ -280,7 +280,9 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             # R8 (D-1485): todo pilar localizado nas duas direções
             medidos = {q[k] for c in saida if c.orientacao == ori for q in c.pontos[:2]}
             medidos.update(v for _p, cr in internas for cs in cr for v in cs)
-            dos_pilares = cc.cadeias_dos_pilares(sol, figuras, k, outro, metros_por_mm, medidos, caixas)
+            ja = [(c.pontos[2][outro], *sorted((c.pontos[0][k], c.pontos[1][k]))) for c in saida if c.orientacao == ori]
+            ja += [(p_, cs[0], cs[-1]) for p_, cr in internas for cs in cr]
+            dos_pilares = cc.cadeias_dos_pilares(sol, figuras, k, outro, metros_por_mm, medidos, caixas, ja)
             caixas += cc.caixas_das_cotas(dos_pilares, k, metros_por_mm)
             for n, (pos, corridas) in enumerate([*internas, *dos_pilares]):
                 for j, cs in enumerate(corridas):
@@ -347,10 +349,7 @@ def _numeros_livres(saida, metros_por_mm, ocupadas):
         c1, c2 = sorted((c.pontos[0][k], c.pontos[1][k]))
         pos = c.pontos[2][1 - k]
         outra = linhas["vertical" if k == 0 else "horizontal"]
-        obst = ocupadas + outra
-        n = len(obst)
-        desl = cc.deslocamento_livre(c1, c2, pos, k, m, obst)
-        ocupadas.append(obst[n])                       # a caixa escolhida
+        desl = cc.deslocamento_livre(c1, c2, pos, k, m, ocupadas, outra)   # a caixa escolhida entra em ocupadas
         if desl:
             saida[i] = replace(c, deslocamento=desl)
     return saida

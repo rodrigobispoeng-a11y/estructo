@@ -505,7 +505,7 @@ def caixas_das_cotas(internas, k: int, m: float):
 
 
 # --- R8: todo pilar localizado nas duas direções -----------------------------------------------------------------------
-AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)   # mm de papel da face do pilar às posições testadas da linha
+AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0)   # mm de papel da face do pilar às posições testadas da linha
 PASSO_INCLINACAO = 0.005       # m: a linha ao lado para ver se a face cortada é inclinada (D-1487)
 INCLINACAO_MINIMA = 0.05       # 1:20; face mais inclinada que isso é de sólido em diagonal
 TRECHO_EIXO_MINIMO = 0.05    # m: eixo mais perto que isso da face do pilar excêntrico não entra na cadeia das faces
@@ -523,7 +523,7 @@ def _medido(c, medidos):
     return any(abs(c - v) <= MEDIDA_MINIMA for v in medidos)
 
 
-def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, caixas=()):
+def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, caixas=(), linhas=()):
     """R8 (CA.1, D-1485): o pilar que nenhuma cadeia de `k` localiza (as duas faces dele em `k` fora de toda cadeia, as
     externas e as internas) ganha uma cadeia curta ao lado dele, dentro do painel vizinho: das faces já cotadas mais
     próximas (ou das faces dos sólidos que a linha corta) até as faces do pilar, projetadas na linha. As entregas
@@ -585,8 +585,7 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
                     presa, cs = min(opcoes, key=lambda o: (not o[0], _miudas(o[1]), o[1][-1] - o[1][0]))
                 linha = LineString([(cs[0], pos), (cs[-1], pos)] if k == 0 else [(pos, cs[0]), (pos, cs[-1])])
                 textos = sum(1 for r in caixas if r.intersects(linha))
-                textos += 2 * sum(1 for c1, c2 in zip(cs, cs[1:])
-                                  if any(_caixa_do_texto(c1, c2, pos, k, m).intersects(r) for r in caixas))
+                textos += 2 * sum(1 for c1, c2 in zip(cs, cs[1:]) if _sem_lugar(c1, c2, pos, k, m, caixas))
                 # presa ao resto, sem texto atravessado, sem trecho miúdo, a mais curta, a mais perto
                 nota = (not presa, textos, _miudas(cs), round(cs[-1] - cs[0]), d)
                 if melhor is None or nota < melhor[0]:
@@ -606,11 +605,22 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
         else:
             c2 = sorted({*saida[junta][1][0], *cs})
             saida[junta] = (pos, [[c for i, c in enumerate(c2) if i == 0 or c - c2[i - 1] >= VIZINHA_MINIMA]])
-    saida += _fileiras(pilares, k, m, medidos, [(p2, c2[0], c2[-1]) for p2, (c2,) in saida])
+    saida += _fileiras(pilares, k, m, medidos, [*linhas, *((p2, c2[0], c2[-1]) for p2, (c2,) in saida)], caixas)
     return saida
 
 
-def _fileiras(pilares, k: int, m: float, medidos, linhas=()):
+def _sem_lugar(c1, c2, pos, k: int, m: float, caixas) -> bool:
+    """O número do trecho c1–c2 na linha `pos` cai sobre um título: no meio, se cabe entre as chamadas; se não cabe,
+    nas duas posições por fora, logo depois das pontas (para onde `deslocamento_livre` o levaria)."""
+    from estructo.desenho.cotas import largura_do_texto_mm
+    w = (largura_do_texto_mm(f"{round((c2 - c1) * 100, 1):g}", ALTURA_COTA_MM) + 0.6) * m
+    if w <= c2 - c1:
+        return any(_caixa_do_texto(c1, c2, pos, k, m).intersects(r) for r in caixas)
+    fora = (c2 - c1) / 2 + w / 2 + 1.0 * m
+    return all(any(caixa_do_numero(c1, c2, pos, k, m, s * fora).intersects(r) for r in caixas) for s in (1, -1))
+
+
+def _fileiras(pilares, k: int, m: float, medidos, linhas=(), caixas=()):
     """Os pilares que ainda ficaram sem cota (soltos, sem painel nem coordenada cotada perto, como no topo da
     fundação): uma cadeia pela fileira deles, ao lado, com as faces de todos os pilares alinhados (os que encostam na
     faixa do pilar) e presa à coordenada já cotada mais perto, como a locação dos pilares das entregas."""
@@ -629,12 +639,25 @@ def _fileiras(pilares, k: int, m: float, medidos, linhas=()):
         cs = [c for j, c in enumerate(faces) if j == 0 or c - faces[j - 1] >= VIZINHA_MINIMA]
         if len(cs) < 2:
             continue
-        pos = max((b2[3] if k == 0 else b2[2]) for b2 in fila) + AFASTAMENTO_PILAR_MM[1] * m
+        base = max((b2[3] if k == 0 else b2[2]) for b2 in fila)
         # longe das linhas de cota de pilar que já correm ali (OBRA-7 Telhado: duas linhas a 1 mm, números um
-        # sobre o outro)
+        # sobre o outro; OBRA-7 topo da fundação: fileira sobre a cadeia externa) e, entre as posições testadas, a
+        # primeira sem número sobre título (OBRA-8 1º Lazer)
         linhas = list(linhas)
-        while any(abs(pos - p2) < SEPARACAO_MM * m and a2 < cs[-1] and cs[0] < b2 for p2, a2, b2 in linhas):
-            pos += SEPARACAO_MM * m
+
+        def livre(pos):
+            return not any(abs(pos - p2) < SEPARACAO_MM * m and a2 < cs[-1] and cs[0] < b2 for p2, a2, b2 in linhas)
+
+        def toca(pos):
+            return sum(1 for c1, c2 in zip(cs, cs[1:]) if any(_caixa_do_texto(c1, c2, pos, k, m).intersects(r)
+                                                             for r in caixas))
+        livres = [base + d * m for d in AFASTAMENTO_PILAR_MM[1:] if livre(base + d * m)]
+        if not livres:
+            pos = base + AFASTAMENTO_PILAR_MM[1] * m
+            while not livre(pos):
+                pos += SEPARACAO_MM * m
+            livres = [pos]
+        pos = min(livres, key=lambda p: (toca(p), p - base))
         linhas.append((pos, cs[0], cs[-1]))
         medidos.update(cs)
         saida.append((pos, [cs]))
@@ -642,6 +665,7 @@ def _fileiras(pilares, k: int, m: float, medidos, linhas=()):
 
 
 # --- R10: número da cota fora dos títulos e dos outros números (D-1486) ------------------------------------------------
+PESO_LEVE = 0.1               # linha de cota da outra direção: cruzá-la pesa menos que tocar um título
 PASSO_DESLOCAMENTO_MM = 1.0   # mm de papel entre as posições testadas do texto ao longo da linha
 
 
@@ -658,10 +682,10 @@ def caixa_do_numero(c1, c2, pos, k: int, m: float, deslocamento: float = 0.0):
             else box(2 * pos - b, meio - w / 2, 2 * pos - a, meio + w / 2))
 
 
-def deslocamento_livre(c1, c2, pos, k: int, m: float, ocupadas) -> float:
+def deslocamento_livre(c1, c2, pos, k: int, m: float, ocupadas, leves=()) -> float:
     """O deslocamento (m do modelo, ao longo da linha, a partir do meio) que tira o número da cota de cima de um título
     ou de outro número já posto, dentro das linhas de chamada (ou, sem lugar ali, logo depois de uma ponta, por fora);
-    0 se no meio está livre ou se não há lugar livre. A
+    0 se no meio está livre; sem lugar livre, a posição de menor área coberta. A
     caixa escolhida entra em `ocupadas` (o número seguinte desvia dele)."""
     from estructo.desenho.cotas import largura_do_texto_mm
     texto = f"{round((c2 - c1) * 100, 1):g}"
@@ -673,12 +697,20 @@ def deslocamento_livre(c1, c2, pos, k: int, m: float, ocupadas) -> float:
     # sem lugar entre as chamadas: o número logo depois de uma das pontas, por fora (cota apertada, como no CAD)
     fora = (c2 - c1) / 2 + w / 2 + 1.0 * m
     opcoes += [s * (fora + i * passo) for i in range(0, 4) for s in (1, -1)]
-    if True:
-        for d in opcoes:
-            r = caixa_do_numero(c1, c2, pos, k, m, d)
-            if not any(r.intersects(o) and r.intersection(o).area > (0.2 * m) ** 2 for o in ocupadas):
-                escolhido = d
-                break
+    # sem posição livre: a de menor área coberta. Cruzar a linha fina de outra cota cobre pouco e pesa menos que
+    # ficar sobre um título ou outro número (OBRA-8 1º Lazer: «99,5» ficava no meio, sobre o título)
+    melhor = None
+    for d in opcoes:
+        r = caixa_do_numero(c1, c2, pos, k, m, d)
+        area = sum(r.intersection(o).area for o in ocupadas if r.intersects(o))
+        area += sum(PESO_LEVE * r.intersection(o).area for o in leves if r.intersects(o))
+        if area <= (0.2 * m) ** 2:
+            melhor = (0.0, d)
+            break
+        if melhor is None or area < melhor[0] - 1e-12:
+            melhor = (area, d)
+    if melhor is not None:
+        escolhido = melhor[1]
     ocupadas.append(caixa_do_numero(c1, c2, pos, k, m, escolhido))
     return round(escolhido, 4)
 

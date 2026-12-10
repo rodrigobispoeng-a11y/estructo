@@ -49,7 +49,10 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 
 ## Pendências
 
-- Poucos números ainda tocam um título onde não há lugar para andar (0 a 4 por planta).
+- Poucos números ainda tocam um título onde não há lugar para andar (0 a 3 por planta, em cantos apertados como a parede
+  inclinada da OBRA-10 Cobertura). Sem posição livre, o número fica onde cobre menos: cruzar a linha de outra cota
+  pesa 1/10 de tocar um título (`PESO_LEVE`); as cadeias de pilar testam até 15 mm de papel e a fileira fica longe das
+  cadeias já postas, externas incluídas.
 - Critérios (Formas): `formas_cotagem_degrau` (0,10 m), `formas_cotagem_profundidade` (5 m) e
   `formas_cotagem_profundidade_pontas` (8 m), lidos pelo «Cotar automaticamente». Os demais parâmetros de desenho
   (afastamentos em mm de papel, trecho miúdo) seguem como constantes do módulo.

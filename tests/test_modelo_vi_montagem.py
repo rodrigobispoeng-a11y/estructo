@@ -167,3 +167,25 @@ def test_vi3b_pilar_entre_as_linhas_da_laje_ganha_nos_na_secao():
     z0 = sum(v[2] for v in r0["PP"].reacoes.values())
     z6 = sum(v[2] for v in r6["PP"].reacoes.values())
     assert z6 == pytest.approx(z0 + 25.0 * 0.12 * 5.8 ** 2, rel=1e-6)
+
+
+def test_vi_viga_retangular_no_portico_sem_mesa_d1414():
+    """D-1414: no Modelo VI a laje já está no pórtico, então a viga entra retangular (sem a mesa colaborante da P11),
+    como o TQS. Oráculo (geometria da seção): I = b·h³/12 da própria viga; no IV a mesma viga ganha a seção T."""
+    from estructo.analitico import cargas
+    proj, ed, piso, cob, p3 = _caso()
+    ids = {v.id: v for v in piso.vigas}
+    tipos = {}
+    for modelo in ("IV", "VI"):
+        ed.modelo_estrutural = modelo
+        s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+        secoes = {x.id: x for x in s.secoes}
+        barras = [b for b in s.barras if b.tipo == "portico" and b.origem[0].elemento_id in ids]
+        tipos[modelo] = {secoes[b.secao_id].forma for b in barras}
+        if modelo == "VI":
+            for b in barras:
+                v = ids[b.origem[0].elemento_id]
+                assert secoes[b.secao_id].iy == pytest.approx(v.b * v.h ** 3 / 12, rel=1e-9) or \
+                    secoes[b.secao_id].iz == pytest.approx(v.b * v.h ** 3 / 12, rel=1e-9)
+    assert "T" in tipos["IV"]
+    assert tipos["VI"] == {"Retangular"}

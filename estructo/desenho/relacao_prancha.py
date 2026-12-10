@@ -164,8 +164,9 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     limite, p = _limite_direito(folha, c)
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
-    if _com_coluna_de_notas(folha, c):
-        y = min(y, _abaixo_dos_detalhes(edificio, folha, x, limite, c) - FOLGA_MM)
+    # (10/12/2026, BOTANIQUE 002: também sem a coluna de notas; o detalhe das estacas posto no alto, ao lado das
+    # notas de fôrmas, ficava por baixo da relação)
+    y = min(y, _abaixo_dos_detalhes(edificio, folha, x, limite, c) - FOLGA_MM)
     from estructo.desenho import tabela_aco as ta
     tabela = [(b.titulo, b.linhas) for b in blocos]
     piso = _piso(folha, p, c)

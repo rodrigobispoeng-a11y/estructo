@@ -166,3 +166,27 @@ def locacao_do_documento(edificio, documento_id: str) -> str:
         if v.documento_id == documento_id and v.folha_id in folhas:
             return getattr(folhas[v.folha_id], "locacao", "")
     return ""
+
+
+def so_o_da_locacao(tracos: list) -> list:
+    """10/12/2026 (BOTANIQUE 002, D-1495): a planta de locação das estacas da entrega leva só os eixos com as cadeias
+    de cota de fora do prédio, os pilares e as estacas; tira as vigas e lajes (de qualquer nível de fundação) e as
+    cotas internas da planta de fôrmas (as que ficam dentro do retângulo dos pilares e blocos). As cotas de cada
+    estaca (`tracos_das_estacas`) entram depois."""
+    xs, ys = [], []
+    for t in tracos:
+        if t.objeto in ("Pilar", "Bloco") and t.tipo == "linha":
+            for anel in t.pontos:
+                for x, y in anel:
+                    xs.append(x)
+                    ys.append(y)
+    if not xs:
+        return [t for t in tracos if t.objeto not in ("Viga", "Laje")]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+
+    def de_fora(t) -> bool:
+        p1, p2, linha = t.pontos[0][:3]
+        horizontal = t.orientacao == "horizontal" or (
+            t.orientacao != "vertical" and abs(p2[0] - p1[0]) >= abs(p2[1] - p1[1]))
+        return not (y0 <= linha[1] <= y1) if horizontal else not (x0 <= linha[0] <= x1)
+    return [t for t in tracos if t.objeto not in ("Viga", "Laje") and not (t.tipo == "cota" and not de_fora(t))]

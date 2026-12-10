@@ -349,7 +349,8 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     tracos = so_o_encarte(vista, tracos)
     if getattr(vista, "locacao", ""):
         # 10/12/2026 (BOTANIQUE 002): a planta de locação das estacas leva o número e as cotas de cada estaca
-        tracos = tracos + tracos_das_estacas(vista)
+        from estructo.desenho import locacao_estacas as le
+        tracos = le.so_o_da_locacao(tracos) + tracos_das_estacas(vista)
     tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
 

@@ -38,7 +38,7 @@ def estacas(edificio, pavimento, criterios=()) -> list[tuple[de.Estaca, list[str
     return [(tipos[k], grupos[k]) for k in grupos]
 
 
-def documentos(edificio, pavimento, criterios=()) -> tuple[list, list[str]]:
+def documentos(edificio, pavimento, criterios=(), escala: float = ESCALA) -> tuple[list, list[str]]:
     """(documentos, avisos): um detalhe por grupo de estacas iguais, com o `pavimento_id` do pavimento."""
     lista = estacas(edificio, pavimento, criterios)
     diametros = [round(e.diametro, 4) for e, _ in lista]
@@ -49,7 +49,7 @@ def documentos(edificio, pavimento, criterios=()) -> tuple[list, list[str]]:
         if diametros.count(round(est.diametro, 4)) > 1:
             nome += f" L={est.comprimento:g} m"
         try:
-            doc, _res, _ra = de.documento(est, len(nomes), nome, escala=ESCALA, disponiveis=disponiveis)
+            doc, _res, _ra = de.documento(est, len(nomes), nome, escala=escala, disponiveis=disponiveis)
         except (ValueError, KeyError, ZeroDivisionError) as erro:
             avisos.append(f"{nome}: {erro}")
             continue

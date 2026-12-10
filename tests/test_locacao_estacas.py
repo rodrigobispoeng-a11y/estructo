@@ -168,3 +168,17 @@ def test_detalhe_das_estacas_em_1_25_na_folha_das_estacas():
     nas_estacas = {v.documento_id for v in ed.vistas_folha if v.folha_id == folha.id}
     assert {d.id for d in docs} <= nas_estacas
     assert all(v.escala == 25 for v in ed.vistas_folha if v.documento_id in {d.id for d in docs})
+
+
+def test_locacao_das_estacas_so_com_cotas_de_fora_sem_vigas_e_lajes():
+    """D-1495: fica a cadeia de cota de fora do retângulo dos pilares (eixos); saem a cota interna, a viga e a laje."""
+    from estructo.desenho import locacao_estacas as le
+    from estructo.desenho import planta_dxf as pd
+    pilar = pd.Traco("Pilar", "contorno", "linha", (((0, 0), (10, 0), (10, 8), (0, 8)),), fechada=True)
+    fora_h = pd.Traco("Cota", "linha", "cota", (((0, 0), (5, 0), (2, 9.5)),), orientacao="horizontal")
+    fora_v = pd.Traco("Cota", "linha", "cota", (((0, 0), (0, 8), (-1.5, 4)),))
+    dentro = pd.Traco("Cota", "linha", "cota", (((2, 3), (6, 3), (4, 3.5)),))
+    viga = pd.Traco("Viga", "face", "linha", (((0, 4), (10, 4)),))
+    laje = pd.Traco("Laje", "contorno", "linha", (((0, 4), (10, 4)),))
+    saida = le.so_o_da_locacao([pilar, fora_h, fora_v, dentro, viga, laje])
+    assert saida == [pilar, fora_h, fora_v]

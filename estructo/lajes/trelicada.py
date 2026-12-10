@@ -68,7 +68,7 @@ MASSA_TRELICA = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646"
                  "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
                  "TR30856": 1.823, "TR30858": 2.168}
 # D-1441 (10/12/2026): o catálogo de treliças do escritório no TQS (ARMTRE.DAT «Armações Treliçadas Puma», o mesmo nas
-# 8 obras reais) tem treliças que o Belgo não tem; a OBRA-1 e a RAQUEL usam a TR16645 nas lajes de 16 cm, que o
+# 8 obras reais) tem treliças que o Belgo não tem; a OBRA-1 e a OBRA-11 usam a TR16645 nas lajes de 16 cm, que o
 # Estructo trocava pela TR16745. kg/m da coluna 7 do ARMTRE.DAT; nos nomes que os dois catálogos têm, vale o Belgo (D-449).
 MASSA_TRELICA_TQS = {"TR08634": 0.627, "TR08635": 0.722, "TR16645": 0.954, "TR16646": 1.100, "TR25756": 1.602}
 CATALOGO_ESCRITORIO = CATALOGO_PADRAO + tuple(MASSA_TRELICA_TQS)
@@ -134,7 +134,7 @@ def escolher_trelica(nomes, altura_enchimento: float) -> Trelica:
         raise ErroTrelicada(f"nenhuma treliça do catálogo cabe no enchimento de {altura_enchimento * 100:g} cm")
     h = max(t.altura for t in cabem)
     # a mais alta que cabe, com o menor banzo inferior (a adicional completa a área) e, entre essas, a mais leve, como o
-    # TQS (D-1441: TR16645 0,954 kg/m e não TR16745 1,028 nas lajes de 16 cm da OBRA-1 e da RAQUEL)
+    # TQS (D-1441: TR16645 0,954 kg/m e não TR16745 1,028 nas lajes de 16 cm da OBRA-1 e da OBRA-11)
     return min((t for t in cabem if abs(t.altura - h) < 1e-9),
                key=lambda t: (t.phi_inferior, massa_trelica(t.nome), t.phi_superior))
 

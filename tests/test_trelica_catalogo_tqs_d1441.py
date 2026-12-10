@@ -4,7 +4,7 @@ Oráculo: ARMTRE.DAT do TQS do escritório, «[Armações Treliçadas Puma]», i
 base, ø superior, ø diagonal, ø inferior, kg/m, passo):
     "TR16645", 16.00, 8.00, 6.00, 4.20, 5.00, .954, 20.00
     "TR16745", 16.00, 8.00, 7.00, 4.20, 5.00, 1.028, 20.00
-e a TREFER.LST das obras (OBRA-1 Superior L105/L106/Cobertura L201/L202, RAQUEL Superior L108/L111): o TQS arma as
+e a TREFER.LST das obras (OBRA-1 Superior L105/L106/Cobertura L201/L202, OBRA-11 Superior L108/L111): o TQS arma as
 lajes de enchimento 16 cm com a TR16645. Com o mesmo banzo inferior (ø5), a TR16645 pesa 0,954 contra 1,028 kg/m.
 """
 from estructo.lajes import trelicada as tl

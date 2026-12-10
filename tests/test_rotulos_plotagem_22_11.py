@@ -182,3 +182,22 @@ def test_bloco_com_a_hachura_da_sapata():
     ed, fund, b = _bloco()
     (fig,) = [f for f in pl.figuras_da_planta(ed, fund.id) if f.elemento_id == b.id and f.camada == "ativo"]
     assert fig.faces == ((fig.contornos[0], "clara"),)
+def test_planta_da_folha_leva_o_arranjo_do_ctrl_p_sem_gravar(qtbot):
+    """D-1549 (Eng. Rodrigo, 10/12/2026, locação da OBRA-1: «Alinhe os títulos de pilares com os títulos de blocos»,
+    «O ctrl + p no modelador já faz esse alinhamento»): a planta da folha (vista fora da tela, `arranjar_fundacao`)
+    sai com o título do pilar alinhado à esquerda com o rótulo do bloco, embaixo dele, e o modelo não muda."""
+    from estructo_ui.planta.vista import VistaPlanta
+    ed, fund, b = _bloco()
+    v = VistaPlanta()
+    qtbot.addWidget(v)
+    v.arranjar_fundacao = True
+    v.carregar(ed, fund.id)
+    v.definir_estado_plotagem("formas")
+    blo, pil = v.rotulos[b.id], v.rotulos["P1"]
+    caixa_b = blo.sceneBoundingRect().united(blo.mapRectToScene(blo.childrenBoundingRect()))
+    assert pil.sceneBoundingRect().left() == pytest.approx(caixa_b.left(), abs=1e-6)
+    assert pil.sceneBoundingRect().center().y() > caixa_b.bottom() - 1e-6 or \
+        pil.sceneBoundingRect().center().y() < caixa_b.top() + 1e-6           # fora do rótulo do bloco
+    assert ed.pilares[0].deslocamento_titulo_nascimento is None
+    (resto,) = v.arranjo_na_fundacao().values()      # já arranjado na cena: o Ctrl+P não teria o que mover
+    assert resto == pytest.approx((0.0, 0.0), abs=1e-9)

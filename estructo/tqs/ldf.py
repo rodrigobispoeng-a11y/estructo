@@ -97,6 +97,9 @@ class PilarLDF:
     altura_fundacao: float | None = None
     dfs: float | None = None
     extras: str = ""
+    # D-1553: «DSC 1» nas dimensões (`shearWallDiscretization` da API, «inércia à torção laminar») e as faixas que o TQS
+    # gravou em «LAMINAS <pilar> <n>», um retângulo fechado por faixa (m, o referencial do LDF: só a forma importa)
+    laminas: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -386,6 +389,8 @@ class _Leitor:
         self.tabela = tabela
         self.p = PlantaLDF()
         self.por_nome = {}
+        self._ultimo_pilar = None
+        self._laminas_faltam = 0
 
     def no(self, n, numero):
         if numero not in self.p.nos:
@@ -510,6 +515,21 @@ class _Leitor:
     # --- DIMENSOES ---
     def dimensoes(self, n, linha):
         nome, texto = (linha.split(None, 1) + [""])[:2]
+        # D-1553: «LAMINAS <pilar> <n>» depois das dimensões do pilar, e as n faixas, uma por linha («x,y; ...;»)
+        if nome == "LAMINAS":
+            numeros = texto.split()
+            if self._ultimo_pilar is None or len(numeros) < 2:
+                raise ValueError(f"linha {n}: LAMINAS sem pilar antes")
+            self._laminas_faltam = int(float(numeros[1]))
+            self._ultimo_pilar.laminas = []
+            return
+        if self._laminas_faltam and re.match(rf"\s*{NUMERO}\s*,", linha):
+            pontos = _pares(linha)
+            if len(pontos) >= 2 and math.dist(pontos[0], pontos[-1]) < 1e-9:
+                pontos = pontos[:-1]
+            self._ultimo_pilar.laminas.append(pontos)
+            self._laminas_faltam -= 1
+            return
         obj = self.por_nome.get(nome)
         if obj is None:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
@@ -539,6 +559,7 @@ class _Leitor:
             obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
+            self._ultimo_pilar, self._laminas_faltam = obj, 0
         else:
             self.dimensoes_laje(n, obj, texto)
 

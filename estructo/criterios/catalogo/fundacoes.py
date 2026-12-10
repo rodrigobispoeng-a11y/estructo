@@ -94,6 +94,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                               "Estaca Franki (fuste apiloado)")),
     DefinicaoCriterio("estacas_comprimento", "Estacas: comprimento quando a estaca não o tem", "Blocos sobre estacas",
                       12.0, 1.0, 60.0, "comprimento", "D-255 (hipótese, só para o detalhe)", _B_ESC, _BLOCOS),
+    # 10/12/2026 (OBRA-7 002, D-1498): a gaiola da estaca comprimida que não precisa de armadura em todo o comprimento
+    # vai até este comprimento a partir do topo (NBR 6122:2022, tabela 4: 4,0 m na hélice e escavada com fluido; as
+    # entregas do escritório usam 6,0 m); o maior entre este e o da tabela 4
+    DefinicaoCriterio("estacas_armadura_comprimento_min", "Estacas: comprimento mínimo da armadura (gaiola)",
+                      "Blocos sobre estacas", 6.0, 2.0, 30.0, "comprimento",
+                      "NBR 6122:2022, tabela 4 (mínimo 4,0 m); D-1498 (6,0 m das entregas do escritório, recomendação)", _B_ESC, _BLOCOS),
     # BR.1 (D-1400, D-1402): estaca broca (escavada à mão, pequeno diâmetro, só sob viga baldrame), detalhe do FundaCalc
     DefinicaoCriterio("brocas_tipo", "Estacas broca: tipo da estaca no detalhe do FundaCalc",
                       "Blocos sobre estacas",
@@ -168,7 +174,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha", "blocos_braco_bielas",
-                                   "estacas_comprimento")},
+                                   "estacas_comprimento", "estacas_armadura_comprimento_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)
     "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)

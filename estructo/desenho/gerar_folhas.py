@@ -123,12 +123,17 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     try:
         if FORMAS in categorias:
             from estructo.desenho import formas_entrega as fe
+            from estructo.desenho import locacao_estacas as le
             for p in pav_formas:
                 passo(f"Planta de fôrmas e corte — {p.nome}")
+                if le.so_na_locacao(edificio, p):
+                    r.resumo.append(f"Fôrmas — {p.nome}: na planta de locação (D-1494)")
+                    continue
                 if fe.destino_do_encarte(edificio, p) is not None and not any(
                         x.conteudo == "Formas" and x.pavimento_id == p.id for x in edificio.folhas):
                     continue                # EO.3 (D-1323): vai encartado na folha do pavimento de baixo
-                f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id), None)
+                f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id
+                          and not getattr(x, "locacao", "")), None)
                 if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
                     i = edificio.folhas.index(f)
                     edificio.folhas[i] = copy.copy(f)
@@ -144,6 +149,9 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
                 # a folha já emitida também recebe: a planta já saía nela ao emitir (P.7l), o conteúdo é o mesmo
                 criados += _planta_e_corte(edificio, f, p, planta, corte, criterios, r)
+                if getattr(p, "tipo", "") == em.TIPO_FUNDACAO and le.tem_estacas(edificio):
+                    criados += _locacao_das_estacas(edificio, p, planta, corte, criterios, r, escritorio, novas,
+                                                    trocadas)
         if PERSPECTIVAS in categorias:
             passo("Perspectivas da estrutura")
         if PERSPECTIVAS in categorias and not any(f.conteudo == "Perspectivas" for f in edificio.folhas):
@@ -191,7 +199,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         novas.append(folha)
                     p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
                     for d, erro in fora:
-                        # 07/12/2026 (emissão real, obra OBRA-7: «P404 N1: marca repetida no elemento» no
+                        # 07/12/2026 (emissão real, OBRA-7: «P404 N1: marca repetida no elemento» no
                         # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
                         r.nao_couberam.append(d.nome)
                         r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "
@@ -245,7 +253,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         for i, original, copia in trocadas:
             edificio.folhas[i] = original
             if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()) or \
-                    copia.planta_no_pe != original.planta_no_pe:
+                    copia.planta_no_pe != original.planta_no_pe or copia.formato != original.formato:
                 r.alteradas.append(copia)
     r.novas = novas
     r.diferenca = cm.Diferenca("Gerar detalhamento", edificio.id,
@@ -480,7 +488,94 @@ def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
     return None, fora
 
 
+def _locacao_das_estacas(edificio, pavimento, planta, corte, criterios, r, escritorio, novas, trocadas) -> list:
+    """10/12/2026 (regra geral do Eng. Rodrigo, OBRA-7 002 e 003): a obra em blocos sobre estacas sai com duas plantas
+    de locação, a das estacas (esta folha, `Folha.locacao` "estacas") e a dos blocos e pilares (a planta de fôrmas do
+    pavimento Fundação), com o mesmo arranjo da entrega: corte esquemático, locação geral e detalhes típicos."""
+    from estructo.desenho import locacao_estacas as le
+    from estructo.modelo import emissao as em
+    f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == pavimento.id
+              and getattr(x, "locacao", "") == le.LOCACAO_ESTACAS), None)
+    if f is not None:
+        i = edificio.folhas.index(f)
+        edificio.folhas[i] = copy.copy(f)
+        trocadas.append((i, f, edificio.folhas[i]))
+        f = edificio.folhas[i]
+    else:
+        f = em.Folha(em.titulo_sugerido("Locação das estacas", pavimento.nome, edificio.folhas, escritorio,
+                                        pavimento.id, criterios),
+                     "Formas", em.formatos_preferidos("Formas", criterios)[0], pavimento.id, locacao=le.LOCACAO_ESTACAS)
+        edificio.folhas.append(f)
+        novas.append(f)
+        r.resumo.append(f"Locação das estacas — {pavimento.nome}: folha {f.titulo}")
+    planta_estacas = None
+    if planta is not None:
+        def planta_estacas(pav, escala=None):
+            return planta(pav, escala, locacao=le.LOCACAO_ESTACAS)
+    return _planta_e_corte(edificio, f, pavimento, planta_estacas, corte, criterios, r)
+
+
+# 10/12/2026 (OBRA-7, D-1493): a planta de fôrmas ou de locação que não cabe na escala da vista sobe de formato antes
+# de cair de escala, até o A0 estendido do escritório (a entrega leva a locação em 1:50 no A0 de 1600 mm e as fôrmas no de
+# 1400 mm); só na folha ainda não emitida
+SEQUENCIA_FORMATOS_PLANTA = ("A4", "A3", "A2", "A1", "A0", "A0-EXT1", "A0-EXT2", "A0-EXT3")
+
+
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:
+    """A planta e o corte na folha (`_planta_e_corte_no_formato`); a planta que só cabe numa escala menor que a da vista
+    tenta antes os formatos maiores da `SEQUENCIA_FORMATOS_PLANTA` (D-1493), e fica no primeiro em que coube na escala
+    da vista (no último, na escala que couber)."""
+    from estructo.modelo import comandos as cm
+    if (planta is None or folha.revisao >= 0 or folha.formato not in SEQUENCIA_FORMATOS_PLANTA
+            or not getattr(criterios, "formato_cresce_planta", True)):
+        return _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criterios, r)
+    formatos = SEQUENCIA_FORMATOS_PLANTA[SEQUENCIA_FORMATOS_PLANTA.index(folha.formato):]
+    feitas = {}
+
+    def planta_lembrada(pav, escala=None):
+        # a mesma planta em cada formato tentado (as cotas automáticas entram e saem iguais): feita uma vez só
+        chave = (pav, escala, len(pavimento.desenhos))
+        if chave not in feitas:
+            feitas[chave] = planta(pav) if escala is None else planta(pav, escala)
+        return feitas[chave]
+    def desfazer(difs, antes):
+        for dif in reversed(difs):
+            cm.reverter(edificio, dif)
+        folha.area_corte, folha.planta_no_pe = antes[0], antes[1]
+        del r.resumo[antes[2]:]
+        del r.nao_couberam[antes[3]:]
+    for i, formato in enumerate(formatos):
+        antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
+        folha.formato = formato
+        info = {"so_na_vista": i < len(formatos) - 1}     # nos formatos de passagem, sem refazer em outras escalas
+        difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
+        ultimo = i == len(formatos) - 1
+        if not ultimo and "vista" in info and info["usada"] != info["vista"]:
+            desfazer(difs, antes)
+            continue
+        if i and info.get("usada") == info.get("vista"):
+            r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
+            return difs
+        if not (i and ultimo and info.get("usada")):
+            return difs
+        # 10/12/2026 (OBRA-7, fôrmas em 1:75 no A0 de 1400 mm da entrega): nem no maior formato coube na escala da
+        # vista; a planta fica na escala que coube, no menor formato em que ela cabe
+        usada = info["usada"]
+        desfazer(difs, antes)
+        for formato_menor in formatos:
+            antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
+            folha.formato = formato_menor
+            info = {"escala_fixa": usada}
+            difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
+            if info.get("usada") == usada or formato_menor == formatos[-1]:
+                r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato_menor} em 1:{usada} (1:"
+                                f"{info.get('vista')} não coube nem no {formatos[-1]})")
+                return difs
+            desfazer(difs, antes)
+    return []
+
+
+def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criterios, r, info=None) -> list:
     """A planta de fôrmas na área útil (na escala da vista; não cabendo, na seguinte de `ESCALAS_PLANTA`) e o corte
     esquemático no lugar reservado a ele, se a folha ainda não os tem. Devolve as diferenças já aplicadas."""
     from estructo.desenho import documento as dd
@@ -508,6 +603,16 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             return escala
         cm.reverter(edificio, difs.pop())          # não entrou na folha: o documento não fica solto no projeto
         return None
+
+    def so_a_vista(doc, escala, pos):
+        """A vista de um documento que já está no projeto (o detalhe das estacas)."""
+        try:
+            dif = fl.inserir_vista(edificio, folha.id, doc.id, escala=escala, posicao=pos, criterios=c)
+        except cm.ComandoRecusado:
+            return None
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+        return escala
 
     # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra
     area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
@@ -576,11 +681,15 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         n = int(n)
         if getattr(c, "cotas_internas_formas", True) and _cotar_planta(edificio, pavimento, n, difs):
             dxf = planta(pavimento.id)[0]         # a planta com as cotas novas
-        nome = f"Planta de fôrmas — {pavimento.nome}"
+        nome = (f"Planta de locação das estacas — {pavimento.nome}" if getattr(folha, "locacao", "")
+                else f"Planta de fôrmas — {pavimento.nome}")
         usada = None
         # na escala da vista; não cabendo, nas seguintes, a planta refeita em cada uma (os textos mantêm a altura
         # impressa, pedido de 27/11/2026 12h50)
-        for e in [n] + [x for x in plf.ESCALAS_PLANTA if x > n]:
+        fixa = (info or {}).get("escala_fixa")
+        for e in ([int(fixa)] if fixa else [n] + [x for x in plf.ESCALAS_PLANTA if x > n]):
+            if e != n and info is not None and info.get("so_na_vista") and not fixa:
+                break
             if e != n:
                 dxf = planta(pavimento.id, e)[0]
             # 07/12/2026: a tabela de consumo sai da planta e vai sobre o carimbo, alinhada pela direita dele
@@ -603,6 +712,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
                     break
         if usada is not None and tabela is not None:
             _tabela_sobre_o_carimbo(edificio, folha, doc, tabela, usada, c, por)
+        if info is not None:
+            info.update(usada=usada, vista=n, nome=nome)
         if usada is None:
             r.nao_couberam.append(nome)
         elif usada != n:
@@ -613,6 +724,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             # OBRA-3 R02 (folha 012 da entrega): o pavimento encartado (a Cob. Hall) vai no alto, logo ao lado da
             # planta, antes dos detalhes típicos, que ocupam o que sobra junto das notas
             _encartes_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
+        if usada is not None and getattr(folha, "locacao", ""):
+            _estacas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r, por)
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
     return difs
@@ -744,6 +857,50 @@ def tipicos_do_pavimento(edificio, pavimento, criterios, biblioteca) -> list:
     for d in biblioteca.detalhes:
         por_nome.setdefault(d.nome, d)
     return [por_nome[n] for n in nomes if n in por_nome]
+
+
+def _estacas_na_folha(edificio, folha, pavimento, planta_doc, c, vista, r, por=None) -> None:
+    """10/12/2026 (Eng. Rodrigo, OBRA-7 002): o detalhe da armação das estacas (o do FundaCalc, D-254) vai na folha da
+    locação das estacas, na escala do documento (1:25, `estacas_do_modelo.ESCALA`), no alto da faixa entre a planta e as
+    notas, antes dos detalhes típicos; sai das folhas dos blocos (já tem vista, não fica livre)."""
+    from estructo.desenho import folha as fl
+    from estructo.desenho import locacao_estacas as le
+    pavs = {pavimento.id} | {p.id for p in le.outras_fundacoes(edificio, pavimento)}
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    docs = sorted((d for d in edificio.documentos if le.e_detalhe_de_estaca(d) and d.pavimento_id in pavs
+                   and d.id not in com_vista), key=lambda d: d.nome)
+    zona = _zona_ao_lado(edificio, folha, planta_doc, c)
+    postos = []
+    for doc in docs:
+        cx = fl.caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+        larg, alt = (cx[2] - cx[0]) * 1000.0 / doc.escala, (cx[3] - cx[1]) * 1000.0 / doc.escala
+        pos = _lugar_na_zona(edificio, folha, larg, alt, zona, c) or fl.lugar_livre(edificio, folha, larg, alt, c)
+        if pos is None:
+            r.nao_couberam.append(doc.nome)
+            continue
+        if vista(doc, doc.escala, pos) is not None:
+            postos.append(doc.nome)
+    docs_proj = {d.id: d for d in edificio.documentos}
+    ja_tem = any((getattr(docs_proj.get(v.documento_id), "aplicacao", None) or {}).get("estacas")
+                 for v in fl.vistas_da_folha(edificio, folha.id))
+    if por is not None and not ja_tem:
+        # D-1497 (OBRA-7 002): a tabela «FUNDAÇÃO» (blocos, diâmetro, número e comprimento das estacas) logo depois
+        from estructo.desenho import documento as dd
+        from estructo.desenho import planta_folha as plf
+        dxf = le.dxf_da_tabela(edificio, pavimento, le.linhas_da_fundacao(edificio, pavimento))
+        if dxf is not None:
+            tab = plf.documento(plf.TIPO_TABELA, f"Fundação — {pavimento.nome}", dxf, le.ESCALA_TABELA, pavimento.id)
+            tab.aplicacao["estacas"] = True
+            cx = dd.caixa(tab)
+            larg, alt = ((cx[2] - cx[0]) * 1000.0 / le.ESCALA_TABELA, (cx[3] - cx[1]) * 1000.0 / le.ESCALA_TABELA)
+            pos = _lugar_na_zona(edificio, folha, larg, alt, zona, c) or fl.lugar_livre(edificio, folha, larg, alt, c)
+            if pos is None:
+                r.nao_couberam.append(tab.nome)
+            else:
+                por(tab, [(le.ESCALA_TABELA, pos)])
+                postos.append("tabela Fundação")
+    if postos:
+        r.resumo.append(f"Locação das estacas — {pavimento.nome}: " + ", ".join(postos))
 
 
 def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None:
@@ -951,9 +1108,16 @@ def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
     for f in p.novas:
         edificio.folhas.append(f)
         novas.append(f)
+    usadas = {v.folha_id for v in edificio.vistas_folha}
+    if folha in novas and folha.id not in usadas:
+        # OBRA-7 (10/12/2026): o corte maior que a folha nova foi todo para a continuação (que cresce até caber); a
+        # folha nova vazia sai
+        edificio.folhas.remove(folha)
+        novas.remove(folha)
     faltam = set(p.nao_couberam)
     r.nao_couberam += [d.nome for d in docs if d.id in faltam]
-    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {1 + len(p.novas)} folha(s)")
+    n_folhas = len({v.folha_id for v in edificio.vistas_folha if v.documento_id in {d.id for d in docs}})
+    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {n_folhas} folha(s)")
     return difs
 
 

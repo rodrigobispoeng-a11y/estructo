@@ -233,11 +233,33 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None, degrau: float = D
     # D-1484: a face do pilar manda; degrau de viga a menos de `PERTO_DO_PILAR` de uma face de pilar sai (o TQS
     # cota «245» da face do P2 à do P9, sem o degrau da V5 a 16 cm do P9), menos as pontas da cadeia
     ordem = sorted(pontos)
+
+    def frente(c):
+        return sinal * pontos[c].ponto[outro]
+    # D-1488: degrau bem à frente da face de pilar mais perto dele (mais que `RECUO_MINIMO` para fora) é quem fica: a
+    # face do pilar recuado cede (OBRA-1 Térreo, entrega: «296 31 443», a face direita do P29, 2 m atrás e a 17 cm do
+    # BC2, sai). Degrau no mesmo alinhamento ou atrás continua cedendo ao pilar (D-1484).
+    vistos, ganhou = [], []         # degraus a menos de 5 cm um do outro são um só (viga e pilar redondo na ponta)
+    for c in ordem:
+        if c not in pontos or c in (ordem[0], ordem[-1]) or any(abs(c - v) < TRECHO_EIXO_MINIMO for v in vistos):
+            continue
+        vistos.append(c)
+        perto = [d for d in ordem if d in de_pilar and d in pontos and d != c and abs(c - d) < PERTO_DO_PILAR]
+        if perto:
+            d = min(perto, key=lambda d: abs(c - d))
+            if frente(c) - frente(d) > RECUO_MINIMO and not any(abs(d - x) < abs(c - d) for x in ordem
+                                                         if x != d and x in pontos and frente(x) >= frente(d) - TOL
+                                                         and min(c, d) < x < max(c, d)):
+                de_pilar.discard(d)
+                del pontos[d]
+                ganhou.append(c)
+    ordem = sorted(pontos)
     pil = [c for c in ordem if c in de_pilar]
     saida = []
     for i, c in enumerate(ordem):
         ponta = i in (0, len(ordem) - 1)
-        if c not in de_pilar and not ponta and any(abs(c - d) < PERTO_DO_PILAR for d in pil):
+        if c not in de_pilar and not ponta and not any(abs(c - g) < TRECHO_EIXO_MINIMO for g in ganhou) \
+                and any(abs(c - d) < PERTO_DO_PILAR for d in pil):
             continue
         # pontos a menos de 1 cm viram um; e degrau a menos de 5 cm de outro ponto que não é de pilar também (OBRA-10
         # Superior: «11,4 4,7» entre dois degraus de viga), menos entre duas faces de pilar
@@ -507,6 +529,7 @@ def caixas_das_cotas(internas, k: int, m: float):
 AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0)   # mm de papel da face do pilar às posições testadas da linha
 PASSO_INCLINACAO = 0.005       # m: a linha ao lado para ver se a face cortada é inclinada (D-1487)
 INCLINACAO_MINIMA = 0.05       # 1:20; face mais inclinada que isso é de sólido em diagonal
+RECUO_MINIMO = 1.0             # m: face de pilar recuada mais que isso cede ao degrau da frente perto dela (D-1488)
 TRECHO_EIXO_MINIMO = 0.05    # m: eixo mais perto que isso da face do pilar excêntrico não entra na cadeia das faces
 TRECHO_MIUDO = 0.15          # m: trecho menor que isso aperta o texto; a cadeia do pilar evita
 VIZINHA_MINIMA = 0.03        # m: face vizinha mais perto que isso do pilar (viga desalinhada 1 cm) não prende a cadeia

@@ -38,7 +38,7 @@ NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do níve
 # camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
 # cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
 CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-NIVEL-TRACO": (7, 18),
-           "CORTE-TITULO": (3, 35)}
+           "CORTE-TITULO": (3, 35), "CORTE-CONTINUA": (7, 18)}
 NIVEL_INICIO_MM = 1.0              # mm de papel entre o desenho e o começo da linha vermelha do nível
 NIVEL_TRIANGULO_MM = 1.8          # mm de papel: altura do triângulo vermelho da marca de nível (entrega 031)
 NIVEL_TRACO_MM = 1.5               # mm de papel de cada traço (e de cada vão) do tracejado do nível
@@ -85,6 +85,10 @@ class GeometriaCorte:
     cortados: list = field(default_factory=list)       # Retangulo: o que o plano corta
     vistos: list = field(default_factory=list)         # Retangulo: o que se vê além do plano
     niveis: list = field(default_factory=list)         # (cota, nome) das ocorrências dos pavimentos
+    # D-1601: o trecho de altura deste desenho do corte (parte k de n, de baixo para cima) e as cotas onde o desenho
+    # foi cortado (linhas tracejadas de continuação); None = o corte inteiro
+    parte: tuple | None = None          # (k, n)
+    cortes_z: tuple = ()                # m
 
 
 # --- cortes automáticos ------------------------------------------------------------------------------------------------
@@ -473,30 +477,87 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
             texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
                   TextEntityAlignment.BOTTOM_CENTER, 90.0)
     titulo = f"CORTE {corte.titulo}-{corte.titulo}"
+    if g.parte is not None:
+        titulo += f" (PARTE {g.parte[0]}/{g.parte[1]})"
+    for z in g.cortes_z:
+        # D-1601: o corte continua na outra parte: linha tracejada de ponta a ponta onde o desenho foi cortado
+        x = u_min
+        while x < u_max - 1e-6:
+            msp.add_line((x, z * k), (min(x + 2 * NIVEL_TRACO_MM * mm, u_max), z * k),
+                         dxfattribs={"layer": "CORTE-CONTINUA"})
+            x += 3 * NIVEL_TRACO_MM * mm
     yt = z_min - 8.0 * mm
     texto(titulo, u_min, yt, ALTURA_TITULO_MM, "CORTE-TITULO", TextEntityAlignment.BOTTOM_LEFT)
     texto(f"ESCALA 1:{escala}", u_min, yt - 2.0 * mm, ALTURA_ESCALA_MM, "CORTE-TITULO", TextEntityAlignment.TOP_LEFT)
     return dxf
 
 
-def escala_que_cabe(g: GeometriaCorte, largura_mm: float, altura_mm: float) -> int:
-    """A primeira de `ESCALAS` em que o corte (com os níveis e o título) cabe em largura × altura de papel."""
+def escala_que_cabe(g: GeometriaCorte, largura_mm: float, altura_mm: float, escalas=ESCALAS) -> int:
+    """A primeira de `escalas` em que o corte (com os níveis e o título) cabe em largura × altura de papel; nenhuma,
+    a última."""
     todos = g.cortados + g.vistos
     if not todos:
-        return ESCALAS[0]
+        return escalas[0]
     w = (max(r.u1 for r in todos) - min(r.u0 for r in todos) + NIVEL_AFASTAMENTO + NIVEL_COMPRIMENTO) * 1000.0
     h = (max(r.z1 for r in todos) - min(r.z0 for r in todos)) * 1000.0
-    for e in ESCALAS:
+    for e in escalas:
         if w / e <= largura_mm and h / e + 16.0 <= altura_mm:
             return e
-    return ESCALAS[-1]
+    return escalas[-1]
 
 
-def documento(edificio, corte, escala: int | None = None, criterios=None):
+# D-1601 (Eng. Rodrigo, 10/12/2026 12h10 UTC, cortes da OBRA-7: «Divida cortes grandes em mais folhas. Deixe os cortes
+# com escala 1:50 ou 1:75 no máximo»): o corte que não cabe em 1:75 vai em partes de altura, cada uma numa folha
+ESCALAS_CORTE = (50, 75)
+ALTURA_PARTE_MM = 500.0            # mm de papel de cada parte (a altura útil de uma folha A1, com o título)
+FOLGA_PARTE = 0.5                  # m acima da laje onde o desenho é cortado entre duas partes
+
+
+def partes_do_corte(g: GeometriaCorte, escala: int, altura_mm: float = ALTURA_PARTE_MM) -> list[tuple[float, float]]:
+    """As faixas de cota [za, zb] (m) das partes, de baixo para cima: cada uma com até `altura_mm` de papel na
+    `escala`, cortadas `FOLGA_PARTE` acima do nível mais alto que cabe (o desenho não corta uma laje); uma só quando
+    o corte inteiro cabe."""
+    todos = g.cortados + g.vistos
+    if not todos:
+        return []
+    z0, z1 = min(r.z0 for r in todos), max(r.z1 for r in todos)
+    altura = (altura_mm - 16.0) * escala / 1000.0           # m que cabem numa parte (16 mm do título)
+    niveis = sorted({round(c, 3) for c, _n in g.niveis})
+    faixas, a = [], z0
+    while z1 - a > altura + 1e-6:
+        limite = a + altura
+        cortes = [c + FOLGA_PARTE for c in niveis if a + 0.25 * altura < c + FOLGA_PARTE <= limite]
+        b = max(cortes) if cortes else limite
+        faixas.append((a, b))
+        a = b
+    faixas.append((a, z1))
+    return faixas
+
+
+def parte(g: GeometriaCorte, za: float, zb: float, k: int, n: int) -> GeometriaCorte:
+    """A geometria do corte só entre as cotas za e zb (as caixas recortadas, os níveis de dentro), parte k de n."""
+    from dataclasses import replace
+
+    def recorte(rets):
+        saida = []
+        for r in rets:
+            if r.z1 <= za + 1e-9 or r.z0 >= zb - 1e-9:
+                continue
+            saida.append(replace(r, z0=max(r.z0, za), z1=min(r.z1, zb),
+                                 topos=tuple(t for t in r.topos if za < t <= zb)))
+        return saida
+    h = GeometriaCorte(g.comprimento, recorte(g.cortados), recorte(g.vistos),
+                       [(c, nm) for c, nm in g.niveis if za - 1e-6 <= c <= zb + 1e-6])
+    h.parte = (k, n)
+    h.cortes_z = tuple(z for z, borda in ((za, k > 1), (zb, k < n)) if borda)
+    return h
+
+
+def documento(edificio, corte, escala: int | None = None, criterios=None, g: GeometriaCorte | None = None):
     """O documento do corte (desenho pronto, `planta_folha.documento`) com o id e a letra do corte em `aplicacao`. Sem
     `escala`, a que cabe em meia folha A1 útil (dois cortes por folha, como a 031 da entrega real)."""
     from estructo.desenho import planta_folha as plf
-    g = geometria(edificio, corte)
+    g = g if g is not None else geometria(edificio, corte)
     if escala is None:
         escala = escala_que_cabe(g, 600.0, 260.0)
     dxf = dxf_do_corte(edificio, corte, escala, g, criterios)
@@ -504,6 +565,31 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
     doc.aplicacao["corte_id"] = corte.id
     doc.aplicacao["corte"] = corte.titulo
     return doc
+
+
+def documentos(edificio, corte, criterios=None, largura_mm: float = 600.0, altura_mm: float = 260.0) -> list:
+    """D-1601: os documentos do corte. Cabe em `largura_mm` × `altura_mm` em 1:50 ou 1:75: um só (`documento`);
+    senão em 1:75 (a maior permitida), em partes de altura (`partes_do_corte`), «CORTE A-A (PARTE 1/2)», uma
+    por folha (a parte tem a altura de uma folha inteira)."""
+    from estructo.desenho import planta_folha as plf
+    g = geometria(edificio, corte)
+    inteira = escala_que_cabe(g, largura_mm, altura_mm, ESCALAS)
+    if inteira <= ESCALAS_CORTE[-1]:
+        return [documento(edificio, corte, inteira, criterios, g)]
+    escala = ESCALAS_CORTE[-1]
+    faixas = partes_do_corte(g, escala)
+    if len(faixas) <= 1:
+        return [documento(edificio, corte, escala, criterios, g)]
+    docs = []
+    for k, (za, zb) in enumerate(faixas, start=1):
+        h = parte(g, za, zb, k, len(faixas))
+        dxf = dxf_do_corte(edificio, corte, escala, h, criterios)
+        doc = plf.documento(TIPO, f"Corte {corte.titulo}-{corte.titulo} ({k}/{len(faixas)})", dxf, escala)
+        doc.aplicacao["corte_id"] = corte.id
+        doc.aplicacao["corte"] = corte.titulo
+        doc.aplicacao["parte"] = [k, len(faixas)]
+        docs.append(doc)
+    return docs
 
 
 def e_corte_do_edificio(doc) -> bool:

@@ -928,11 +928,11 @@ def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
     for corte in cortes:
         if corte.id in ja:
             continue
-        doc = ce.documento(edificio, corte, criterios=criterios)
-        dif = fl.documento_no_projeto(edificio, doc)
-        cm.aplicar(edificio, dif)
-        difs.append(dif)
-        docs.append(doc)
+        for doc in ce.documentos(edificio, corte, criterios=criterios):    # D-1601: o corte alto em partes
+            dif = fl.documento_no_projeto(edificio, doc)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+            docs.append(doc)
     if not docs:
         return difs
     folha = next((f for f in reversed(edificio.folhas) if f.conteudo == ce.CONTEUDO and not f.pavimento_id

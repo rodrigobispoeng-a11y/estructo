@@ -67,6 +67,11 @@ class ErroTrelicada(ValueError):
 MASSA_TRELICA = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646": 1.016, "TR16745": 1.032,
                  "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
                  "TR30856": 1.823, "TR30858": 2.168}
+# D-1441 (10/12/2026): o catálogo de treliças do escritório no TQS (ARMTRE.DAT «Armações Treliçadas Puma», o mesmo nas
+# 8 obras reais) tem treliças que o Belgo não tem; a OBRA-1 e a OBRA-11 usam a TR16645 nas lajes de 16 cm, que o
+# Estructo trocava pela TR16745. kg/m da coluna 7 do ARMTRE.DAT; nos nomes que os dois catálogos têm, vale o Belgo (D-449).
+MASSA_TRELICA_TQS = {"TR08634": 0.627, "TR08635": 0.722, "TR16645": 0.954, "TR16646": 1.100, "TR25756": 1.602}
+CATALOGO_ESCRITORIO = CATALOGO_PADRAO + tuple(MASSA_TRELICA_TQS)
 PASSO_DIAGONAL = 0.20
 LARGURA_BANZOS = 0.08
 
@@ -75,7 +80,9 @@ def massa_trelica(nome: str) -> float:
     """kg/m da treliça `nome` (catálogo; fora dele, pelos fios: ρ·π·φ²/4 de cada fio, diagonal com o comprimento real
     no passo de 20 cm e banzos inferiores a 8 cm)."""
     t = trelica_do_nome(nome)
-    return MASSA_TRELICA[t.nome] if t.nome in MASSA_TRELICA else massa_pelos_fios(t)
+    if t.nome in MASSA_TRELICA:
+        return MASSA_TRELICA[t.nome]
+    return MASSA_TRELICA_TQS[t.nome] if t.nome in MASSA_TRELICA_TQS else massa_pelos_fios(t)
 
 
 def massa_pelos_fios(t: Trelica) -> float:
@@ -126,7 +133,10 @@ def escolher_trelica(nomes, altura_enchimento: float) -> Trelica:
     if not cabem:
         raise ErroTrelicada(f"nenhuma treliça do catálogo cabe no enchimento de {altura_enchimento * 100:g} cm")
     h = max(t.altura for t in cabem)
-    return min((t for t in cabem if abs(t.altura - h) < 1e-9), key=lambda t: (t.phi_inferior, t.phi_superior))
+    # a mais alta que cabe, com o menor banzo inferior (a adicional completa a área) e, entre essas, a mais leve, como o
+    # TQS (D-1441: TR16645 0,954 kg/m e não TR16745 1,028 nas lajes de 16 cm da OBRA-1 e da OBRA-11)
+    return min((t for t in cabem if abs(t.altura - h) < 1e-9),
+               key=lambda t: (t.phi_inferior, massa_trelica(t.nome), t.phi_superior))
 
 
 def largura_colaborante(bw: float, intereixo: float, a: float) -> float:
@@ -515,7 +525,7 @@ def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
                 bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
                 trechos: dict | None = None, negativos_de_borda: bool = True,
-                apoio: float = 0.0, cubetas=None) -> DimensionamentoTrelicada:
+                apoio: float = 0.0, cubetas=None, vizinhas=()) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
@@ -523,7 +533,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     (S.5, `trechos_das_vigotas`): coordenada → trechos da vigota cortada por abertura; cada trecho é uma vigota, com o
     esforço da mesma linha da grelha. `negativos_de_borda=False` (TR.2, D-1392): a treliçada recortada faz os negativos
     por trecho de apoio (`lajes.recorte`). `cubetas` (TR.4, D-1435): os enchimentos da laje, para a largura de concreto
-    embaixo de cada linha no negativo (`largura_comprimida`); sem eles, a nervura em todas as linhas."""
+    embaixo de cada linha no negativo (`largura_comprimida`); sem eles, a nervura em todas as linhas. `vizinhas` (TR.5d,
+    D-1455): vigotas de outro retângulo da recortada ao lado destas, só para a largura (`larguras_das_vigotas`)."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -552,7 +563,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
 
     coords = list(posicoes) if posicoes else [f.coord for f in faixas]
     linha = {c: min(faixas, key=lambda x: abs(x.coord - c)) for c in coords}    # a linha da grelha mais próxima (D-447)
-    larguras = larguras_das_vigotas(coords, sec.intereixo)
+    larguras = larguras_das_vigotas(coords, sec.intereixo, vizinhas)
     for c in sorted(coords):
         f = linha[c]
         # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas
@@ -585,15 +596,21 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     return res
 
 
-def larguras_das_vigotas(coords, intereixo: float) -> dict:
+def larguras_das_vigotas(coords, intereixo: float, vizinhas=()) -> dict:
     """D-1391: {c: largura (m) que a vigota em c leva}: metade da distância a cada vizinha (sem vizinha de um lado, metade
     do intereixo), no máximo o intereixo. Nas vigotas correntes dá o intereixo (como antes); nas justapostas, a largura
-    da barra da grelha delas (OBRA-3 L103: 0,0875 e 0,288 m)."""
+    da barra da grelha delas (OBRA-3 L103: 0,0875 e 0,288 m).
+    TR.5d (D-1455): `vizinhas` são vigotas que não entram na saída mas contam como vizinhas (as do retângulo ao lado na
+    treliçada recortada). Sem elas, a vigota da borda de um retângulo levava meio intereixo do lado do outro retângulo,
+    onde a vizinha está bem mais perto (OBRA-9 Superior L210, justaposta em −0,078: 0,303 m em vez de 0,117 m, com V e
+    Md 2,6 vezes maiores que os da barra da grelha)."""
     cs = sorted(set(coords))
+    todas = sorted(set(cs) | {float(v) for v in vizinhas})
     saida = {}
-    for i, c in enumerate(cs):
-        esq = c - cs[i - 1] if i > 0 else intereixo
-        dir_ = cs[i + 1] - c if i + 1 < len(cs) else intereixo
+    for c in cs:
+        i = todas.index(c)
+        esq = c - todas[i - 1] if i > 0 else intereixo
+        dir_ = todas[i + 1] - c if i + 1 < len(todas) else intereixo
         saida[c] = min(intereixo, (esq + dir_) / 2)
     return saida
 
@@ -674,6 +691,83 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
     if ultima <= f1 + 1e-6:
         saida.append(ultima)
     return sorted(round(c, 4) for c in saida)
+
+
+def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), largura: float = 0.13,
+                            pilares: Sequence = ()) -> list:
+    """VI.3d (D-1413, hipótese pelo .GRE do TQS V26, OBRA-10 Cobertura L305 junto dos P305–P307 que nascem nela): o
+    bloco que falta no meio de uma coluna de blocos (os blocos das duas colunas vizinhas cobrem o buraco) é região
+    maciça, e o TQS a discretiza como as justapostas: n = arredondado(largura do vão / `largura`) barras retangulares
+    ao longo da vigota (vão / n × h, seção 25 do FOR0007M.GRE: 3 × 13,33 cm no vão de 40 cm), e na transversal uma
+    barra no meio de cada faixa do buraco (largura = a faixa), com as faces do pilar que cai no buraco dividindo as
+    faixas (no TQS, 22,115 e 22,2268 de cada lado da face 22,144 do P305) e uma faixa de 4/3 · `largura` em cada ponta
+    (quando a da ponta passa de 1,5 vez isso). As longitudinais vão da primeira à última
+    transversal; as transversais, da vigota antes à vigota depois do buraco e do pilar.
+
+    Devolve [{"longitudinais": [t...], "b": vão / n, "limite": (s0, s1), "transversais": [(c, b, (t0, t1))],
+    "buraco": (s0, s1, t0, t1)}]: s ao longo da vigota, t na transversal. `pilares`: contornos dos pilares da planta."""
+    k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
+    kt = 1 - k
+    colunas: list = []                             # [t0, t1, [(s0, s1), ...]]
+    for c in cubetas:
+        s = [q[k] for q in c.contorno]
+        t = [q[kt] for q in c.contorno]
+        t0, t1, s0, s1 = min(t), max(t), min(s), max(s)
+        for col in colunas:
+            if t0 < col[1] - 1e-3 and t1 > col[0] + 1e-3:
+                col[0], col[1] = min(col[0], t0), max(col[1], t1)
+                col[2].append((s0, s1))
+                break
+        else:
+            colunas.append([t0, t1, [(s0, s1)]])
+    colunas.sort(key=lambda col: col[0])
+
+    def coberto(blocos, a, b):
+        tot, fim = 0.0, a
+        for s0, s1 in sorted(blocos):
+            lo, hi = max(s0, fim), min(s1, b)
+            if hi > lo:
+                tot += hi - lo
+                fim = hi
+        return tot
+
+    saida = []
+    for i, (t0, t1, blocos) in enumerate(colunas):
+        if i == 0 or i == len(colunas) - 1:
+            continue
+        w = t1 - t0
+        ordem = sorted(blocos)
+        fim = ordem[0][1]
+        for s0, s1 in ordem[1:]:
+            a, b = fim, s0
+            fim = max(fim, s1)
+            if b - a < max(w, 0.05) - 1e-9:        # faixa estreita: é nervura de travamento (D-1280), não buraco
+                continue
+            if any(coberto(colunas[j][2], a, b) < 0.5 * (b - a) for j in (i - 1, i + 1)):
+                continue                           # a faixa atravessa as colunas: travamento (D-1280)
+            n = max(1, int(round(w / largura))) if largura > 0 else 1
+            cortes, lo_t, hi_t = {a, b}, t0, t1
+            for poli in pilares:
+                ps = [q[k] for q in poli]
+                pt = [q[kt] for q in poli]
+                if min(pt) < t1 - 1e-6 and max(pt) > t0 + 1e-6 and min(ps) < b - 1e-6 and max(ps) > a + 1e-6:
+                    cortes |= {v for v in (min(ps), max(ps)) if a + 1e-6 < v < b - 1e-6}
+                    lo_t, hi_t = min(lo_t, min(pt)), max(hi_t, max(pt))
+            cortes = sorted(cortes)
+            # faixa da ponta do buraco: no TQS a primeira transversal fica a 2/3 de `largura` da ponta (21,3963 com o
+            # buraco a 21,309: faixa de 17,39 cm, seção 33); a faixa longa da ponta se divide ali
+            d = 4.0 / 3.0 * largura
+            if len(cortes) >= 2 and cortes[1] - cortes[0] > 1.5 * d:
+                cortes.insert(1, cortes[0] + d)
+            if len(cortes) >= 2 and cortes[-1] - cortes[-2] > 1.5 * d:
+                cortes.insert(-1, cortes[-1] - d)
+            antes = [v for v in vigotas if v <= lo_t + 1e-6]
+            depois = [v for v in vigotas if v >= hi_t - 1e-6]
+            lim_t = (max(antes) if antes else lo_t, min(depois) if depois else hi_t)
+            transv = [(round((p + q) / 2, 9), q - p, lim_t) for p, q in zip(cortes, cortes[1:])]
+            saida.append({"longitudinais": [round(t0 + (j + 0.5) * w / n, 9) for j in range(n)], "b": w / n,
+                          "limite": (transv[0][0], transv[-1][0]), "transversais": transv, "buraco": (a, b, t0, t1)})
+    return saida
 
 
 def numero_da_laje(nome: str) -> str:

@@ -573,15 +573,15 @@ def _ocorrencias(edificio) -> list[Marcador]:
             m(codigo, ERRO_C, f"{texto} na planta {pav.nome} (erro grave: a escada fica lançada, mas o processamento "
               "não roda).", _meio_da_escada(esc), ide)
         if getattr(edificio, "modelo_estrutural", "IV") != "VI":
-            # VI.4 (ADR-0016): o TQS não aceita pilar nascendo em laje no modelo IV (exige o VI, lajes no pórtico); o
-            # Estructo processa com a aproximação da IP.2 (base na rigidez acoplada da laje, D-1377) e avisa
+            # VI.4 (ADR-0016): o TQS não aceita pilar nascendo em laje no modelo IV (exige o VI, lajes no pórtico); VI.4b
+            # (Eng. Rodrigo, 10/12/2026): erro grave, bloqueia o processamento, como o TQS
             for pilar in edificio.pilares:
                 if pilar.nasce_pavimento_id == pav.id and pilar.nasce_em == "Laje":
                     centro = pg.centroide(list(secoes[pilar.id])) if pilar.id in secoes else (pilar.x, pilar.y)
-                    m("C-12", AVISO_C, f"C-12: {pilar.nome} nasce em laje na planta {pav.nome} com o edifício no modelo "
-                      f"{edificio.modelo_estrutural}: o TQS exige o modelo VI (lajes no pórtico) nesse caso; no modelo "
-                      "IV a base fica na rigidez da laje (aproximação). Troque o modelo estrutural para VI.",
-                      centro, pilar.id)
+                    m("C-12", ERRO_C, f"C-12: {pilar.nome} nasce em laje na planta {pav.nome} com o edifício no modelo "
+                      f"{edificio.modelo_estrutural}: pilar nascendo em laje só no modelo VI (lajes no pórtico), como o "
+                      "TQS. Troque o modelo estrutural para VI (erro grave: o pilar fica lançado, mas o processamento "
+                      "não roda).", centro, pilar.id)
         for lj in pav.lajes:
             if lj.sem_contorno:
                 m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",

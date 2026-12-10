@@ -175,17 +175,17 @@ def _blocos(projeto, edificio, proc=None):
     from estructo.aplicacoes import blocos_do_modelo as bm
     from estructo.aplicacoes import estacas_do_modelo as em
     docs, avisos = [], []
-    for pav in edificio.pavimentos:
-        if getattr(pav, "blocos", None):
-            d, a = bm.documentos(edificio, pav, getattr(projeto, "criterios", ()) or (), proc=proc)
-            # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc, na mesma prancha
-            de, ae = em.documentos(edificio, pav, getattr(projeto, "criterios", ()) or ())
-            d, a = d + de, a + ae
-            for doc in d:
-                doc.pavimento_id = pav.id
-            docs += d
-            avisos += a
-    return docs, avisos
+    com_blocos = [pav for pav in edificio.pavimentos if getattr(pav, "blocos", None)]
+    for pav in com_blocos:
+        d, a = bm.documentos(edificio, pav, getattr(projeto, "criterios", ()) or (), proc=proc)
+        for doc in d:
+            doc.pavimento_id = pav.id
+        docs += d
+        avisos += a
+    # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc; 10/12/2026 (OBRA-7): um detalhe por armação, de todos os
+    # pavimentos, no primeiro (vai à folha da locação das estacas, `gerar_folhas._estacas_na_folha`)
+    de, ae = em.documentos_por_armacao(edificio, com_blocos, getattr(projeto, "criterios", ()) or ())
+    return docs + de, avisos + ae
 
 
 def _brocas(projeto, edificio):

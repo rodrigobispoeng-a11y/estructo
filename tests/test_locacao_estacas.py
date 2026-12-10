@@ -205,3 +205,21 @@ def test_cota_da_fila_de_estacas_ao_eixo():
     verticais = sorted((round(t.pontos[0][0][1], 3), round(t.pontos[0][1][1], 3)) for t in tracos
                        if t.tipo == "cota" and t.orientacao == "vertical")
     assert verticais == [(0.0, 0.65)] * 3
+
+
+def test_detalhe_das_estacas_por_armacao_com_ponta_variavel():
+    """OBRA-7 002 («ESTACAS Ø40» com os comprimentos na locação): estacas de mesma armação e comprimentos diferentes,
+    em dois pavimentos, num detalhe só, com todas elas na quantidade e o nível da ponta «VAR.»."""
+    import dataclasses
+
+    from estructo.aplicacoes import estacas_do_modelo as em
+    ed, fund = _edificio()
+    for b in fund.blocos:
+        b.estacas = [dataclasses.replace(e, comprimento=15.0 if b.nome == "BE1" else 20.0) for e in b.estacas]
+    docs, avisos = em.documentos_por_armacao(ed, [fund])
+    assert avisos == [] and [d.nome for d in docs] == ["Estacas Ø40"]
+    doc = docs[0]
+    assert doc.pavimento_id == fund.id and le.e_detalhe_de_estaca(doc) and doc.escala == em.ESCALA
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and hasattr(o.anotacao, "texto")]
+    assert em.PONTA_VARIAVEL in textos
+    assert any("x6" == t.strip() for t in textos)

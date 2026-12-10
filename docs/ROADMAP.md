@@ -2822,6 +2822,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       (`solver/superelemento.py`, `Problema.superelementos`); oráculos: balanço à mão e pórtico com laje maciça e
       nervurada igual ao modelo completo
     - [ ] VI.2 Montagem do pórtico em VI com a grelha reduzida de cada planta (nó mestre do pilar, diafragma)
+      - [x] VI.2a (10/12) `modelo_vi.incorporar_lajes`: barras de laje no pórtico, vigas divididas, base do pilar que
+        nasce em laje por elos (D-1411); Leila monta e resolve
+      - [ ] VI.2b Ligar ao processamento quando `modelo_estrutural = "VI"` (junto com a VI.3) e sem as aproximações IP.2
     - [ ] VI.3 Cargas das plantas direto no superelemento (sem ANA-02 em VI)
     - [ ] VI.4 Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV
     - [ ] VI.5 Comparação: Leila e edifício EST-… com laje maciça rodado no TQS em Modelo VI

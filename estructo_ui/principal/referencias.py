@@ -467,6 +467,7 @@ class ReferenciasExternasMixin:
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
+        vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
         try:
             vista.carregar(edificio, pavimento_id)
             try:
@@ -589,6 +590,7 @@ class ReferenciasExternasMixin:
         vista.forma_sem_locacao = not locacao   # D-1691: a fôrma do pavimento com sapatas e vigas leva só as vigas
         if locacao == le.LOCACAO_ESTACAS:
             vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
+        vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
         try:
             if escala:
                 vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala

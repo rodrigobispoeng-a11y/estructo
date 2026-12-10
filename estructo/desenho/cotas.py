@@ -195,7 +195,7 @@ def _cota_acumulada(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float
 
 
 def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tipo: str, par: ParametrosCota,
-               mm: Callable[[float], float], exibido: str = "") -> GeometriaCota:
+               mm: Callable[[float], float], exibido: str = "", deslocamento: float = 0.0) -> GeometriaCota:
     """Linha de cota de a a b (já na posição) com as linhas de chamada desde base1 e base2 (pontos medidos)."""
     u = _unit(_sub(b, a)) or (1.0, 0.0)
     alem = mm(par.alem_mm) if par.alem_mm else 0.0
@@ -216,6 +216,8 @@ def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tip
     embaixo = bool(par.texto_por_fora and fora_do_objeto is not None
                    and fora_do_objeto[0] * normal[0] + fora_do_objeto[1] * normal[1] < 0)
     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    if deslocamento:                                   # CA.1: texto deslocado ao longo da linha (cotagem automática)
+        meio = _soma(meio, u, deslocamento)
     texto = formatar(tipo, valor, par)
     # o que aparece: o texto próprio com "<>" trocado pela medida (revisor J.15g4), senão a medida
     conteudo = exibido.replace("<>", texto) if exibido else texto
@@ -257,7 +259,7 @@ def largura_do_texto_mm(texto: str, altura_mm: float, romans: bool = False) -> f
 
 
 def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Callable[[float], float],
-              orientacao: str = "", exibido: str = "", modo: str = "") -> GeometriaCota | None:
+              orientacao: str = "", exibido: str = "", modo: str = "", deslocamento: float = 0.0) -> GeometriaCota | None:
     """Geometria da cota em metros do modelo; `mm(v)` converte mm de papel em metros (escala da vista).
     None quando os pontos não definem a medida (pontos coincidentes, arco por pontos alinhados)."""
     pts = [(float(x), float(y)) for x, y in pontos]
@@ -277,7 +279,7 @@ def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Calla
             a, b, p1, p2 = b, a, p2, p1                     # da esquerda para a direita, de baixo para cima
         if modo == "acumulada":
             return _cota_acumulada(a, b, p1, p2, valor, tipo, par, mm, exibido, ponta)
-        return _cota_reta(a, b, p1, p2, valor, tipo, par, mm, exibido)
+        return _cota_reta(a, b, p1, p2, valor, tipo, par, mm, exibido, deslocamento)
     if tipo == "Cota alinhada":
         p1, p2, pos = pts
         u = _unit(_sub(p2, p1))

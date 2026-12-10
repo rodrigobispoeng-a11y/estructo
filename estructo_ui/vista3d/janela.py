@@ -1196,7 +1196,8 @@ class JanelaVista3D(QWidget):
         # com a caixa (ou o plano) de corte ligado, o render recorta as peças como a vista (01/12/2026)
         d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera(),
                               enviar=getattr(self, "enviar_render", None),
-                              corte=getattr(self.vista.renderer, "corte", None))
+                              corte=getattr(self.vista.renderer, "corte", None),
+                              nervuras=getattr(self.vista.renderer, "nervuras", None))
         d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         d.show()
         self.dialogo_render = d

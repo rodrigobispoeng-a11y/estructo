@@ -241,3 +241,15 @@ def test_tabela_fundacao_por_diametro_numero_e_comprimento():
     assert "BE2, BE10" in textos and "80,0" in textos and "400 mm" in textos
     assert "TOTAL ESTACAS Ø40 = 6 ESTACAS" in textos and "TOTAL = 110,00 m" in textos
     assert le.dxf_da_tabela(ed, fund, []) is None
+
+
+def test_comprimento_minimo_da_gaiola_pelo_criterio():
+    """D-1498: com o critério em 6,0 m (o das entregas), a gaiola da estaca comprimida vai a 6,0 m do topo (C da N2 =
+    600 + arranque); no padrão, 4,0 m da NBR 6122, tabela 4 (C = 400 + arranque)."""
+    from estructo.aplicacoes import estacas_do_modelo as em
+    from estructo.modelo import Criterio
+    ed, fund = _edificio()
+    padrao = em.parametros(ed)
+    assert padrao.tipos["helice"]["comp_arm_min"] == pytest.approx(4.0)
+    seis = em.parametros(ed, (Criterio("estacas_armadura_comprimento_min", 6.0, "edifício", ed.id),))
+    assert seis.tipos["helice"]["comp_arm_min"] == pytest.approx(6.0)

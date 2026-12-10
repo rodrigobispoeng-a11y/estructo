@@ -62,6 +62,18 @@ def documentos(edificio, pavimento, criterios=(), escala: float = ESCALA) -> tup
 PONTA_VARIAVEL = "VAR."
 
 
+def parametros(edificio, criterios=()):
+    """Os parâmetros do FundaCalc com o comprimento mínimo da gaiola do critério `estacas_armadura_comprimento_min`
+    (D-1498): o maior entre ele e o da NBR 6122:2022, tabela 4, de cada tipo."""
+    from estructo.fundacoes.estacas.fundacalc import parametros as pm
+    par = pm.Parametros()
+    minimo = float(_valor("estacas_armadura_comprimento_min", criterios, edificio))
+    for tipo in par.tipos.values():
+        if tipo.get("comp_arm_min", 0.0) > 0.0:
+            tipo["comp_arm_min"] = max(tipo["comp_arm_min"], minimo)
+    return par
+
+
 def documentos_por_armacao(edificio, pavimentos, criterios=(), escala: float = ESCALA) -> tuple[list, list[str]]:
     """10/12/2026 (OBRA-7, folha 002 da entrega: «ESTACAS Ø40», «Ø60A», «Ø60B»): as estacas dos blocos de todos os
     `pavimentos` num detalhe por ARMAÇÃO (diâmetro, tipo e as mesmas posições de aço do FundaCalc), não por
@@ -69,12 +81,13 @@ def documentos_por_armacao(edificio, pavimentos, criterios=(), escala: float = E
     cada uma vai na planta de locação). O detalhe é o da estaca mais comprida do grupo. Mais de uma armação no mesmo
     diâmetro: «Ø60A», «Ø60B»… Os documentos levam o `pavimento_id` do primeiro pavimento."""
     disponiveis = tuple(float(b) for b in _valor("bitolas_disponiveis", criterios, edificio))
+    par = parametros(edificio, criterios)
     grupos: dict[tuple, list] = {}            # chave da armação → [(estaca, nomes)]
     avisos = []
     for pav in pavimentos:
         for est, nomes in estacas(edificio, pav, criterios):
             try:
-                res, ra, _par = de.dimensionar(est, None, disponiveis)
+                res, ra, _par = de.dimensionar(est, par, disponiveis)
                 chave = (round(est.diametro, 4), est.tipo, tuple(de.pecas(res, ra, 1)))
             except (ValueError, KeyError, ZeroDivisionError) as erro:
                 avisos.append(f"Estacas Ø{est.diametro * 100:g} L={est.comprimento:g} m: {erro}")
@@ -95,7 +108,7 @@ def documentos_por_armacao(edificio, pavimentos, criterios=(), escala: float = E
             nome += chr(ord("A") + letras[chave[0]] - 1)
         variavel = len({round(e.comprimento, 3) for e, _n in membros}) > 1
         try:
-            doc, _res, _ra = de.documento(est, qtd, nome, escala=escala, disponiveis=disponiveis,
+            doc, _res, _ra = de.documento(est, qtd, nome, par=par, escala=escala, disponiveis=disponiveis,
                                           ponta=PONTA_VARIAVEL if variavel else None)
         except (ValueError, KeyError, ZeroDivisionError) as erro:
             avisos.append(f"{nome}: {erro}")

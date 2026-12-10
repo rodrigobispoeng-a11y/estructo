@@ -522,9 +522,11 @@ class _Gerador:
             pilar, poli, _c = item
             if pilar.nasce_em != APOIOS_PILAR[3]:
                 continue                     # vinculado no solo: apoio próprio, mesmo junto de outro pilar
-            # sobreposto de fato (o centroide de um dentro do outro), não só encostado (pilares justapostos)
+            # sobreposto de fato (o centroide de um dentro do outro ou, D-1420, área em comum: P702 sobre o P20 do
+            # Botanique com os centros fora), não só encostado (pilares justapostos)
             baixo = next((p for p, pb in chegam if pg.ponto_no_poligono(pg.centroide(poli), pb) == pg.DENTRO
-                          or pg.ponto_no_poligono(pg.centroide(pb), poli) == pg.DENTRO), None)
+                          or pg.ponto_no_poligono(pg.centroide(pb), poli) == pg.DENTRO
+                          or pg.area_comum(poli, pb) > pg.TOL ** 2), None)
             if baixo is not None:
                 self.pilares.remove(item)
                 self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: nasce sobre o {baixo.nome}; a planta apoia só no "

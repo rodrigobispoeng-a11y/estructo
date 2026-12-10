@@ -60,7 +60,7 @@ MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardwa
 # A grelha é uma malha 2D: a banda depois do RCM cresce com a raiz do número de nós e o custo n·b² da banda passa o da
 # LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
 BANDA_LARGA = 64
-RESIDUO_RELATIVO = 1e-6      # resíduo ‖K·x − f‖ / ‖f‖ acima disso: mecanismo (sem resultado)
+RESIDUO_RELATIVO = 1e-6      # resíduo escalado ‖D^-½(K·x − f)‖ / ‖D^-½f‖ acima disso: mecanismo (D-1443)
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
@@ -793,9 +793,18 @@ def _conferir_pivos(pivo, diag_original) -> None:
 
 
 def _conferir(kl, x, f) -> None:
-    """Resíduo relativo: solução sem sentido vira mecanismo, nunca resultado."""
+    """Resíduo relativo: solução sem sentido vira mecanismo, nunca resultado.
+
+    D-1443 (10/12/2026, decisão do Eng. Rodrigo, cartão «resíduo escalado»): o resíduo é medido escalado pela diagonal,
+    ‖D^-½·(K·x − f)‖ / ‖D^-½·f‖ com D = diag(K). No pórtico da OBRA-4 a diagonal vai de 3,6 a 1e12: o resíduo bruto era
+    dominado pelos GL rígidos (arredondamento de ε·‖K‖·‖x‖) e ficava entre 3e-7 e 9,5e-7, passando ou falhando no limite
+    de 1e-6 conforme a máquina; o escalado dá 1e-9. O mecanismo verdadeiro continua pego pelo pivô (`_conferir_pivos`)
+    e pela solução não finita."""
     if not np.all(np.isfinite(x)):
         raise Mecanismo("solução não finita (mecanismo)")
-    escala = max(np.linalg.norm(f), 1e-300)
-    if np.linalg.norm(kl @ x - f) > RESIDUO_RELATIVO * escala:
+    d = np.abs(kl.diagonal())
+    s = np.zeros_like(d)
+    np.divide(1.0, np.sqrt(d), out=s, where=d > 0.0)
+    escala = max(np.linalg.norm(s * f), 1e-300)
+    if np.linalg.norm(s * (kl @ x - f)) > RESIDUO_RELATIVO * escala:
         raise Mecanismo("resíduo alto: sistema quase singular (mecanismo)")

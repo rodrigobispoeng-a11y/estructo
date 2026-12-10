@@ -24,8 +24,8 @@ fila = _carregar("fila")
 venv_ci = _carregar("venv_ci")
 
 
-def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None):
-    return {"number": n, "title": f"PR {n}", "draft": draft, "base": {"ref": "main"},
+def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None, base="main"):
+    return {"number": n, "title": f"PR {n}", "draft": draft, "base": {"ref": base},
             "head": {"sha": sha, "ref": ref or f"ramo-{n}"}, "labels": [{"name": r} for r in rotulos]}
 
 
@@ -113,6 +113,20 @@ class ApiFalsa:
         self.acoes.append(("comentar", n))
 
     conflito_no_lote = ()
+    trava_ocupada = False
+
+    def travar(self, ramo, validade_s):
+        if self.trava_ocupada:
+            return False
+        self.acoes.append(("travar", ramo))
+        return True
+
+    def destravar(self, ramo):
+        self.acoes.append(("destravar", ramo))
+
+    def mudar_base(self, n, base):
+        self.acoes.append(("mudar_base", n, base))
+        self.prs[n]["base"]["ref"] = base
 
     def mover_ramo(self, ramo, sha):
         self.acoes.append(("mover_ramo", ramo, sha))
@@ -878,3 +892,64 @@ def test_tirar_fila_conflito_devolve_o_pr_a_fila():
         assert so_conflito in corpo, job
     grupo = texto.split("concurrency:", 1)[1].split("cancel-in-progress", 1)[0]
     assert "github.event.label.name != 'fila-conflito' && github.run_id" in grupo
+
+
+# --- sempre em lote (10/12/2026, Eng. Rodrigo: «sempre que possível, mesclar em lote») ------------------------------
+def test_empilhados_entram_na_fila_logo_depois_do_pr_de_baixo():
+    prs = [_pr(5, "e"), _pr(3, "c", base="ramo-1"), _pr(1, "a"), _pr(4, "d", base="ramo-3"),
+           _pr(6, "f", base="ramo-9"), _pr(9, "i", rotulos=())]
+    assert [p["number"] for p in fila.na_fila(prs)] == [1, 3, 4, 5]   # o 6 está sobre um PR sem `pronto`: fica fora
+
+
+def test_cadeia_empilhada_vai_inteira_no_mesmo_lote(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d")],
+                   atras={s: 1 for s in "abcd"})
+    _avancar(api)
+    assert _tipos(api, "disparar") == [("disparar", "fila/lote", {"escopo": "pr", "lote": "#1@a,#2@b,#3@c,#4@d"})]
+    assert ("travar", fila.RAMO_TRAVA) in api.acoes and api.acoes[-1] == ("destravar", fila.RAMO_TRAVA)
+
+
+def test_empilhado_cujo_pr_de_baixo_deu_conflito_nao_entra_nem_vai_um_a_um(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   conflito={1})
+    api.conflito_no_lote = (1,)
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#3@c,#4@d"
+    assert not [a for a in api.acoes if a[0] in ("atualizar", "disparar") and a[1] in (2, "ramo-2")]
+
+
+def test_lote_verde_com_cadeia_muda_a_base_do_empilhado_depois_de_mesclar_o_de_baixo(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base")] == [("mesclar", 1), ("mudar_base", 2),
+                                                                             ("mesclar", 2)]
+
+
+def test_empilhado_nao_mescla_com_o_pr_de_baixo_aberto(lote):
+    api = ApiFalsa([_pr(1, "x9"), _pr(2, "b", base="ramo-1")], atras={"x9": 0, "b": 1})
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])                   # o 1 mudou de commit: não mescla por este lote
+    assert not _tipos(api, "mesclar") and not _tipos(api, "mudar_base")
+
+
+def test_empilhado_vai_por_cima_do_lote_em_que_esta_o_pr_de_baixo(lote, monkeypatch):
+    monkeypatch.setenv("CI_HOSPEDADO", "1")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c", base="ramo-1"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   em_curso=[_lote_rodando()])
+    _avancar(api)
+    assert _tipos(api, "disparar") == [("disparar", "fila/lote2", {"escopo": "pr", "lote": "#3@c,#4@d",
+                                                                   "base": "#1@a,#2@b"})]
+
+
+def test_pronto_sozinho_espera_o_pre_teste_dos_outros_para_ir_em_lote(lote):
+    agora = fila.dt.datetime.now(fila.dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1},
+                   rodadas={"b": [_evento(21, None, status="in_progress", criada=agora)]})
+    _avancar(api)
+    assert not _tipos(api, "disparar") and not _tipos(api, "atualizar")
+
+
+def test_outra_fila_montando_o_lote_esta_para(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1})
+    api.trava_ocupada = True
+    _avancar(api)
+    assert not _tipos(api, "disparar") and not _tipos(api, "juntar") and not _tipos(api, "atualizar")

@@ -250,28 +250,6 @@ def _ganchos_livres(e: b3.Barra3D, outras, contatos=()) -> bool:
     return not any(e.id in o.ids for o in oc.interpenetracoes([e] + perto, contatos))
 
 
-def _pontas_livres(e: b3.Barra3D, outras) -> bool:
-    """As pontas dos ganchos (do vértice da dobra à ponta) longe das outras barras: eixos a (øe + øl)/2, sem envolvente."""
-    from estructo.colisao import distancia as dist
-    pontas = ((e.pontos[0], e.pontos[1]), (e.pontos[-2], e.pontos[-1]))
-    pts_p = [p for par in pontas for p in par]
-    folga = 0.03
-    lo = [min(p[k] for p in pts_p) - folga for k in range(3)]
-    hi = [max(p[k] for p in pts_p) + folga for k in range(3)]
-    for lb in outras:                              # de qualquer elemento: a barra de baixo engarrafa no lance de cima
-        if lb.id == e.id:
-            continue
-        lim = (e.bitola + lb.bitola) / 2000.0 - 1e-6
-        pts = list(lb.pontos) + ([lb.pontos[0]] if lb.fechada else [])
-        for a, z in zip(pts, pts[1:]):
-            if any(max(a[k], z[k]) < lo[k] or min(a[k], z[k]) > hi[k] for k in range(3)):
-                continue
-            for p, q in pontas:
-                if dist.segmentos(p, q, a, z)[0] < lim:
-                    return False
-    return True
-
-
 def _esc(p, n) -> float:
     return p[0] * n[0] + p[1] * n[1] + p[2] * n[2]
 

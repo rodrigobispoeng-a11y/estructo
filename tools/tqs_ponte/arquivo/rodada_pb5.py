@@ -4,11 +4,11 @@ pilar inclinado vão pela API do TQS V26 e voltam sem diferença.
 Dois edifícios, para uma falha não esconder a outra: EST-PB5 (tudo menos o pilar inclinado) e EST-PB5-INC (só o
 pilar inclinado), os dois a partir do edifício de teste sem perda (`tools.edificio_teste_tqs --sem-perda`).
 
-1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.rodada_pb5 preparar DEST`
+1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.arquivo.rodada_pb5 preparar DEST`
    grava DEST/pb5/{original.estr, ida.json} e DEST/pb5-inc/{original.estr, ida.json}.
 2. TQS (segundo plano), para cada pasta: `python tools/tqs_ponte/janelas.py -- <python do TQS>
    tools/tqs_ponte/montar_no_tqs.py DEST/pb5/ida.json --tudo --nome EST-PB5` (e pb5-inc → EST-PB5-INC).
-3. Estructo: `python -m tools.tqs_ponte.rodada_pb5 conferir DEST/pb5 C:\TQS\EST-PB5` (idem pb5-inc)
+3. Estructo: `python -m tools.tqs_ponte.arquivo.rodada_pb5 conferir DEST/pb5 C:\TQS\EST-PB5` (idem pb5-inc)
    a volta de um edifício que o TQS não mudou tem de vir vazia (o que o LDF não traz aparece nas linhas); imprime as
    linhas do LDF das peças da rodada (DIMENSOES, cargas, BURACO, furo, pilar) para a PB.5b ler o furo em viga e o
    pilar inclinado na volta.

@@ -1037,11 +1037,6 @@ ICONES = {
 ALTURA_FAIXA = 136        # abas + botão grande (ícone 32 px e rótulo em duas linhas) + título do grupo
 
 
-def el_apoios(edificio, pavimento, rpu):
-    from estructo.lajes import elevacao_rpu as el
-    return el.apoios_na_rpu(edificio, pavimento, rpu)
-
-
 # dicas dos comandos do perfil (prompts do EAGLPRO, levantamento de 05/12/2026, parafraseados)
 DICAS_PERFIL = {
     "excentricidade_ponto": "Excentricidade num ponto: no ponto escolhido (clique) ou numa abscissa digitada.",
@@ -1317,8 +1312,6 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             n += 1
         return f"{prefixo} {n}"
 
-    def area_update(self) -> None:
-        self.area.update()
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)

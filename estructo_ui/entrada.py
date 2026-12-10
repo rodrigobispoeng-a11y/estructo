@@ -136,8 +136,6 @@ class CampoNumerico(QWidget):
         self.rotulo_unidade.setText(unidade)
         self.definir_valor(self._valor)  # volta ao último valor válido, na unidade nova
 
-    def texto_mensagem(self) -> str:
-        return self.mensagem.texto.text() if self.mensagem.isVisible() or not self._valido else ""
 
     # --- interno -----------------------------------------------------------------------
     def _limites_texto(self, valor_interno: float) -> str | None:

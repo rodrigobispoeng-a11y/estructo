@@ -1,12 +1,12 @@
 r"""Rodada da PB.7b no TQS (D-1176): reações das lajes que travam a cortina de estacas como cargas horizontais no caso
 EMPU e o pilar «Simula cortina» em contato com o solo vão pela API do TQS V26 e voltam sem diferença.
 
-1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.rodada_pb7b preparar DEST`
+1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.arquivo.rodada_pb7b preparar DEST`
    grava DEST/pb7b/{original.estr, ida.json} e imprime as forças esperadas por planta (tf).
 2. TQS (segundo plano, com o janelas.py da main, PR #1022): `python tools/tqs_ponte/janelas.py -- <python do TQS>
    tools/tqs_ponte/montar_no_tqs.py DEST/pb7b/ida.json --tudo --nome EST-PB7B`; depois `<python do TQS>
    tools/tqs_ponte/ler_do_tqs.py EST-PB7B --saida DEST/pb7b/volta.json`.
-3. Estructo: `python -m tools.tqs_ponte.rodada_pb7b conferir DEST/pb7b C:\TQS\EST-PB7B --volta DEST/pb7b/volta.json`
+3. Estructo: `python -m tools.tqs_ponte.arquivo.rodada_pb7b conferir DEST/pb7b C:\TQS\EST-PB7B --volta DEST/pb7b/volta.json`
    a volta tem de vir vazia; imprime as linhas do LDF do P15 e das cargas concentradas (para ver como o TQS grava o
    «Simula cortina» do pilar e as cargas só com FX/FY) e as linhas «SOMA F. EXTERNAS» e «REACOES DOS APOIOS NC. 5»
    das listagens do pórtico (FOR*.LST), para conferir se o pórtico do TQS recebe as forças horizontais do caso EMPU e

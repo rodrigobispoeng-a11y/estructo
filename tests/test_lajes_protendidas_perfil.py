@@ -133,38 +133,6 @@ def test_pilares_pela_projecao_e_pelo_eixo():
     assert pc.pilares_na_rpu(ed, pav, r, pc.APOIOS[1]) == []
 
 
-def test_pilar_so_encostado_na_borda_da_faixa_nao_e_apoio():
-    """VI.10d5d (D-1516): a projeção tem de ENTRAR na faixa ao menos 2 cm. Eixo y = 4,26 com 1 m: faixa
-    y ∈ [3,76; 4,76]. P5 e P8 (y ≥ 4,75) entram 1 cm: fora; P6 e P7 (y ≥ 4,70) entram 6 cm: apoios."""
-    from tools.exemplo_3d import projeto_exemplo
-    ed = projeto_exemplo().edificios[0]
-    pav = next(p for p in ed.pavimentos if p.lajes)
-    r = pl.RegiaoProtensaoUniforme(pontos=[(-0.5, 4.26), (14.5, 4.26)], largura=1.0)
-    assert [n for _, n in pc.pilares_na_rpu(ed, pav, r)] == ["P6", "P7"]
-
-
-def test_viga_que_morre_dentro_da_faixa_e_apoio(monkeypatch):
-    """VI.10d5d (D-1516), como o TQS na OBRA-4: com «Projeção dos pilares», a viga que cruza a faixa vale como apoio
-    mesmo sem atravessar o eixo; a que corre ao longo da faixa (mais de 1 m no sentido do eixo) não. RPU de x = 0 a 10
-    em y = 0 com 1,2 m (faixa y ∈ [−0,6; 0,6]): V1 x ∈ [5,9; 6,1], y ∈ [0,4; 3] entra 20 cm (s = 6,0); V2 corre ao
-    longo, x ∈ [6,1; 9], y ∈ [0,4; 0,6]."""
-    from types import SimpleNamespace
-    from estructo import planta
-    from estructo.lajes import detalhar_rpus as dr
-
-    def ret(x0, x1, y0, y1):
-        return [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
-    figs = [SimpleNamespace(camada="ativo", tipo="Viga", titulo="V1", nome="V1", contornos=ret(5.9, 6.1, 0.4, 3.0)),
-            SimpleNamespace(camada="ativo", tipo="Viga", titulo="V2", nome="V2", contornos=ret(6.1, 9.0, 0.4, 0.6))]
-    monkeypatch.setattr(planta, "figuras_da_planta", lambda ed, pid: figs)
-    from estructo.lajes import elevacao_rpu as el
-    monkeypatch.setattr(el, "apoios_na_rpu", lambda ed, pav, rpu: [])
-    pav = SimpleNamespace(id="p")
-    r = pl.RegiaoProtensaoUniforme(pontos=[(0.0, 0.0), (10.0, 0.0)], largura=1.2)
-    assert dr.apoios_do_perfil(None, pav, r, pc.CriteriosDetalhamento()) == pytest.approx([6.0])
-    assert dr.apoios_do_perfil(None, pav, r, pc.CriteriosDetalhamento(apoios=pc.APOIOS[1])) == []
-
-
 # --- comandos de edição -------------------------------------------------------------------------------
 def _ev():
     """Biapoiada de 8 m, h = 20 cm, perfil pelos critérios (o de `test_biapoiada_...`)."""

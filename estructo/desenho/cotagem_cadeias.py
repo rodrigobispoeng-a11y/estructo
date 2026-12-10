@@ -240,7 +240,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None, degrau: float = D
         ponta = i in (0, len(ordem) - 1)
         if c not in de_pilar and not ponta and any(abs(c - d) < PERTO_DO_PILAR for d in pil):
             continue
-        # pontos a menos de 1 cm viram um; e degrau a menos de 5 cm de outro ponto que não é de pilar também (LEILA
+        # pontos a menos de 1 cm viram um; e degrau a menos de 5 cm de outro ponto que não é de pilar também (numa casa,
         # Superior: «11,4 4,7» entre dois degraus de viga), menos entre duas faces de pilar
         junto = MEDIDA_MINIMA if (c in de_pilar and saida and saida[-1][0] in de_pilar) else TRECHO_EIXO_MINIMO
         if saida and c - saida[-1][0] < junto:
@@ -330,7 +330,7 @@ def _corridas(uniao, interior, k: int, pos: float, lo: float, hi: float, m: floa
     from shapely.geometry import Point
     trechos = _intervalos_solidos(uniao, k, pos, lo, hi)
     # sólido inclinado (viga em diagonal): a face cortada anda com a linha e a medida até ela é um número qualquer
-    # («27,2 51,4» na viga inclinada do Fernando); a viga inclinada se cota pelas pontas, não pelo meio, então ele
+    # («27,2 51,4» na viga inclinada de uma das casas); a viga inclinada se cota pelas pontas, não pelo meio, então ele
     # corta a cadeia como o sólido deitado ao longo da linha (D-1487)
     perto = _intervalos_solidos(uniao, k, pos + PASSO_INCLINACAO, lo, hi)
 
@@ -630,7 +630,7 @@ def _fileiras(pilares, k: int, m: float, medidos, linhas=()):
         if len(cs) < 2:
             continue
         pos = max((b2[3] if k == 0 else b2[2]) for b2 in fila) + AFASTAMENTO_PILAR_MM[1] * m
-        # longe das linhas de cota de pilar que já correm ali (Botanique Telhado: duas linhas a 1 mm, números um
+        # longe das linhas de cota de pilar que já correm ali (OBRA-7 Telhado: duas linhas a 1 mm, números um
         # sobre o outro)
         linhas = list(linhas)
         while any(abs(pos - p2) < SEPARACAO_MM * m and a2 < cs[-1] and cs[0] < b2 for p2, a2, b2 in linhas):

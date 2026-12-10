@@ -4,5 +4,5 @@
   faces de pilar (R9).
 - Viga inclinada corta a cadeia interna (R11); vazios lado a lado numa cadeia só e fileira de pilares afastada das
   outras linhas (R12), D-1487.
-- 66 plantas de 9 obras: número sobre número 0 em todas (Botanique Tipo tinha 10); número sobre título 0 a 4.
+- 66 plantas de 9 obras: número sobre número 0 em todas (OBRA-7 Tipo tinha 10); número sobre título 0 a 4.
 - Pendente: ok visual do Eng. Rodrigo no #1191.

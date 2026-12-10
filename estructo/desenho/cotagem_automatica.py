@@ -358,7 +358,7 @@ def _numeros_livres(saida, metros_por_mm, ocupadas):
 
 def _juntar_aberturas(cotas, k: int) -> list[CotaAuto]:
     """D-1487 (CA.1): vazios lado a lado na mesma linha de cota (shafts gêmeos, laje lisa sem viga entre eles) davam
-    cadeias sobrepostas, da mesma viga a cada vazio, com os números um sobre o outro (Botanique, Tipo: «1644,7» sobre
+    cadeias sobrepostas, da mesma viga a cada vazio, com os números um sobre o outro (OBRA-7, Tipo: «1644,7» sobre
     «1597,7»). Como nas entregas, vira uma cadeia só: face da viga → vazio 1 → vazio 2 → face da viga."""
     grupos: list[list[CotaAuto]] = []
     for c in cotas:

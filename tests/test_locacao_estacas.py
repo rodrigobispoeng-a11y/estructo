@@ -119,3 +119,20 @@ def test_planta_grande_sobe_de_formato_antes_de_cair_de_escala():
                       and docs[v.documento_id].tipo == plf.TIPO_PLANTA)
         assert folha.formato == formato
         assert (escala == 50) == cresce
+
+
+def test_blocos_de_outro_nivel_entram_na_locacao():
+    """D-1494: um pavimento «Outro» com o bloco BE20 (sem lajes) entra na locação da Fundação: as estacas dele recebem
+    número (E7 e E8, depois de BE1, BE2 e BE10) e cota, e ele não tem folha de fôrmas própria."""
+    ed, fund = _edificio()
+    outro = Pavimento("Topo fund 2", 2.0, 1.0, "Outro")
+    ed.pavimentos.insert(1, outro)
+    outro.blocos.append(el.BlocoEstacas("BE20", id="BE20", origem=(30.0, 0.0), angulo=0.0,
+                                        contorno=[(-0.85, -0.35), (0.85, -0.35), (0.85, 0.35), (-0.85, 0.35)],
+                                        altura=0.70, estacas=[ct.Estaca("E1", -0.50, 0.0, 0.40),
+                                                              ct.Estaca("E2", 0.50, 0.0, 0.40)]))
+    assert le.outras_fundacoes(ed, fund) == [outro]
+    assert le.so_na_locacao(ed, outro) and not le.so_na_locacao(ed, fund)
+    textos = {t.texto for t in le.tracos_das_estacas(ed, fund, 50) if t.tipo == "texto"}
+    assert {"E7", "E8"} <= textos
+    assert le.outras_fundacoes(ed, outro) == []

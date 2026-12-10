@@ -588,6 +588,7 @@ class ReferenciasExternasMixin:
         # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
         vista.eixos_de_um_lado = True
         vista.locacao = locacao
+        vista.locacao_conjunta = True       # D-1494: a planta de locação leva as outras fundações (só a da Fundação)
         if locacao == le.LOCACAO_ESTACAS:
             vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
         try:

@@ -127,6 +127,9 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             from estructo.desenho import locacao_estacas as le
             for p in pav_formas:
                 passo(f"Planta de fôrmas e corte — {p.nome}")
+                if le.so_na_locacao(edificio, p):
+                    r.resumo.append(f"Fôrmas — {p.nome}: na planta de locação (D-1494)")
+                    continue
                 if fe.destino_do_encarte(edificio, p) is not None and not any(
                         x.conteudo == "Formas" and x.pavimento_id == p.id for x in edificio.folhas):
                     continue                # EO.3 (D-1323): vai encartado na folha do pavimento de baixo

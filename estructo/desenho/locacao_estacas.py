@@ -41,6 +41,28 @@ def tem_estacas(edificio) -> bool:
     return bool(blocos_com_estacas(edificio))
 
 
+def outras_fundacoes(edificio, pavimento) -> list:
+    """Os outros pavimentos com blocos ou sapatas que entram na planta de locação do pavimento Fundação (BOTANIQUE:
+    os blocos da torre no 03-TOPO-FUND2, topo −0,38, e os da periferia no 01-TOPO-FUND1, topo −3,82, na mesma locação
+    da entrega, 002 e 003; hipótese D-1494). Outro pavimento que não é Fundação: nenhum."""
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO:
+        return []
+    return [p for p in sorted(edificio.pavimentos, key=lambda x: x.cota)
+            if p is not pavimento and getattr(p, "tipo", "") != TIPO_FUNDACAO
+            and (getattr(p, "blocos", None) or getattr(p, "sapatas", None))]
+
+
+def so_na_locacao(edificio, pavimento) -> bool:
+    """O pavimento só de fundações (blocos ou sapatas, sem lajes) que já sai inteiro na planta de locação: não tem
+    folha de fôrmas própria (a entrega do BOTANIQUE não tem folha do 03-TOPO-FUND2)."""
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    if getattr(pavimento, "lajes", None):
+        return False
+    return any(pavimento in outras_fundacoes(edificio, f) for f in edificio.pavimentos
+               if getattr(f, "tipo", "") == TIPO_FUNDACAO)
+
+
 def numeros_das_estacas(edificio) -> dict[tuple[str, int], int]:
     """{(id do bloco, índice da estaca no bloco): número} de todas as estacas do edifício, de 1 em diante."""
     saida, n = {}, 0
@@ -86,7 +108,9 @@ def tracos_das_estacas(edificio, pavimento, escala: float) -> list:
     numeros = numeros_das_estacas(edificio)
     h = TEXTO_NUMERO_MM * k
     saida = []
-    for b in [b for b in getattr(pavimento, "blocos", []) or [] if b.estacas]:
+    blocos = [(p, b) for p in [pavimento] + outras_fundacoes(edificio, pavimento)
+              for b in getattr(p, "blocos", []) or [] if b.estacas]
+    for pav_b, b in blocos:
         try:
             centros = [(e, c) for e, c in bl.estacas_na_planta(b)]
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
@@ -101,7 +125,7 @@ def tracos_das_estacas(edificio, pavimento, escala: float) -> list:
             base = (cx - largura - 0.15 * h, cy - r - FOLGA_NUMERO_MM * k - h)
             saida.append(pd.Traco("Texto", "texto", "texto", ((base,),), texto=texto, altura=h,
                                   elemento_id=b.id))
-        pontos = [c for _e, c in centros] + _centros_dos_pilares(edificio, pavimento, b)
+        pontos = [c for _e, c in centros] + _centros_dos_pilares(edificio, pav_b, b)
         raio = max(float(e.diametro) / 2 for e in b.estacas)
         xs = _cadeia([p[0] for p in pontos])
         ys = _cadeia([p[1] for p in pontos])

@@ -126,6 +126,33 @@ def test_cortes_rebatidos_do_dxf_do_tqs(tmp_path):
     assert sorted((a[0], b[0])) == pytest.approx([0.5, 1.7])
 
 
+def test_encaixe_pela_capa_antes_da_laje_cheia(tmp_path):
+    """OBRA-3 R02, V306 (10/12/2026): o TQS corta a capa (5 cm) e o encaixe pelo prisma cheio da laje aceitava outra
+    linha. Viga 20 × 50 em x ∈ [1,0; 1,2]; laje treliçada à direita com capa de 5 cm em toda parte e uma vigota de
+    y ∈ [3,04; 3,13] (paralela ao corte). A seção do TQS pela linha y = 3,0 (capa só): (50 cm de capa). Pela laje
+    desenhada (capa e nervuras) a linha é y = 3,0, com nota 0. Um grupo que o TQS traça com a laje cheia onde o
+    modelo tem capa (simplificação do TQS, L304) não encaixa na laje desenhada e volta ao prisma cheio."""
+    from types import SimpleNamespace
+
+    from estructo.tqs import cortes_rebatidos_dxf as crd
+
+    def prisma(tipo, x0, x1, y0, y1, z0, z1):
+        return SimpleNamespace(tipo=tipo, elemento_id=tipo, contorno=((x0, y0), (x1, y0), (x1, y1), (x0, y1)),
+                               furos=(), z0=z0, z1=z1)
+    vigas = [prisma("Viga", 1.0, 1.2, -5.0, 5.0, -0.5, 0.0)]
+    vista = [prisma("Laje", 1.2, 5.0, -5.0, 5.0, -0.05, 0.0), prisma("Laje", 1.2, 5.0, 3.04, 3.13, -0.2, -0.05)]
+    macicas = [prisma("Laje", 1.2, 5.0, -5.0, 5.0, -0.2, 0.0)]
+    capa = [[(1.0, 3.0), (1.7, 3.0), (1.7, 2.95), (1.2, 2.95), (1.2, 2.5), (1.0, 2.5), (1.0, 3.0)]]
+    a, b, nota = crd.encaixe(capa, vigas, vista, macicas, 0.0)
+    assert nota == pytest.approx(0.0, abs=1e-9)
+    assert a[1] == pytest.approx(3.0) and b[1] == pytest.approx(3.0)
+    cheia = [[(1.0, 3.0), (1.7, 3.0), (1.7, 2.8), (1.2, 2.8), (1.2, 2.5), (1.0, 2.5), (1.0, 3.0)]]
+    so_capa = [prisma("Laje", 1.2, 5.0, -5.0, 5.0, -0.05, 0.0)]
+    assert crd.linha_do_grupo(cheia, vigas + so_capa, 0.0) is None
+    a, b, nota = crd.encaixe(cheia, vigas, so_capa, macicas, 0.0)
+    assert nota <= crd.TOLERANCIA and a[1] == pytest.approx(3.0)
+
+
 def test_corte_rebatido_na_laje_com_vazios_mostra_capa_e_nervuras():
     """Eng. Rodrigo, 10/12/2026: «quando o corte passa pela capa de concreto, a espessura indicada é da capa; se cruza
     nervuras, deve mostrar as nervuras». Laje 5,0 × 4,0 m com a cubeta T80 do `test_enchimentos_3d` (pegada 0,70,

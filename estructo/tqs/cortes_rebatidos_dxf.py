@@ -129,9 +129,15 @@ def linha_do_grupo(grupo, prismas, cota):
     return melhor
 
 
+def encaixe(grupo, vigas, vista, macicas, cota):
+    """A linha do grupo pela laje como é desenhada (capa e nervuras) e, sem encaixe, pela laje cheia."""
+    return linha_do_grupo(grupo, list(vigas) + list(vista), cota) or linha_do_grupo(grupo, list(vigas) + list(macicas),
+                                                                                    cota)
+
+
 def cortes_do_dxf(caminho, edificio, pavimento_id: str) -> tuple[list, list[str]]:
     """Os cortes rebatidos (`CortePlanta` tipo «local») da prancha DXF, e os avisos dos grupos sem encaixe."""
-    from estructo.geometria.solidos import solidos_da_laje, solidos_da_viga
+    from estructo.geometria.solidos import solidos_da_laje, solidos_da_laje_na_vista, solidos_da_viga
     from estructo.modelo import CortePlanta
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     instancias = edificio.instancias_de(pavimento_id) if pav is not None else []
@@ -142,14 +148,17 @@ def cortes_do_dxf(caminho, edificio, pavimento_id: str) -> tuple[list, list[str]
         return [], []
     cota = instancias[0].cota
     prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
+    # 10/12/2026 (OBRA-3 R02 folha 023, V306): o encaixe pelo prisma cheio da laje aceitava uma linha 4 cm ao lado
+    # da do TQS (vértices internos do TQS a 4 cm das faces, abaixo da tolerância) e o corte caía numa vigota onde o
+    # TQS corta a capa. Primeiro a laje como é desenhada (capa e nervuras, a mesma de `secoes_do_pavimento`); só o
+    # grupo que o TQS traça com a laje cheia (simplificação dele) volta ao prisma cheio
+    vista = [s for lj in pav.lajes for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
+             if s.ocorrencia == 1 and s.tipo == "Laje"]
     macicas = [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
                if s.ocorrencia == 1]
-    # a seção desenhada tem capa e nervuras (`corte_rebatido.secoes_do_pavimento`); o encaixe com o TQS (que traça o
-    # contorno da laje inteira) é pelo prisma cheio, que dá a mesma linha
-    prismas_encaixe = prismas + macicas
     cortes, sem = [], 0
     for g in gs:
-        achado = linha_do_grupo(g, prismas_encaixe, cota)
+        achado = encaixe(g, prismas, vista, macicas, cota)
         if achado is None:
             sem += 1
             continue

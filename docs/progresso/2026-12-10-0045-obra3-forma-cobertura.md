@@ -38,3 +38,12 @@
   (`solidos_da_laje_na_vista`: no EPS a espessura da capa, na nervura a seção cheia); a ponta cortada da laje fica
   aberta, sem a linha de fechamento e sem o símbolo de interrupção (substitui o contorno que seguia a interrupção, de
   23/11); contorno com a pena da seção dos cortes (0,381 mm, SECVIGA da entrega) no PDF.
+
+### Encaixe dos cortes rebatidos pela laje desenhada (10/12/2026)
+
+O EPS importado já estava na posição do TQS (conferido bloco a bloco na L304 e na L305). A diferença da capa × nervura
+no rebatido da V306 vinha da linha do corte: o encaixe com o DXF do TQS usava o prisma cheio da laje, e uma linha 4 cm
+ao lado (sobre uma vigota da L305) passava na tolerância. Agora o encaixe é primeiro pela laje como é desenhada (capa e
+nervuras, `cortes_rebatidos_dxf.encaixe`) e só volta ao prisma cheio quando o TQS traça a laje cheia (L304: o TQS
+simplifica e desenha os 20 cm, o Estructo mostra capa e nervura, pela regra do Eng. Rodrigo). 17 de 17 cortes na
+Cobertura; V306 em x = 5,24 m como o TQS. Teste `test_encaixe_pela_capa_antes_da_laje_cheia`.

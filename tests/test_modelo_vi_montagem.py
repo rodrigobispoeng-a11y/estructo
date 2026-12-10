@@ -142,3 +142,28 @@ def test_vi3_cargas_das_lajes_dentro_do_portico():
     n4 = abs(r6["Permanente"].esforcos[alto.id][0])
     assert n3 + n4 == pytest.approx(30.0, rel=1e-6)
     assert n3 < 15.0 < n4
+
+
+def test_vi3b_pilar_entre_as_linhas_da_laje_ganha_nos_na_secao():
+    """VI.3b (D-1412): pilar que nasce na laje fora dos nós dela (P3 deslocado para (3,17; 3,17), entre as linhas da
+    malha): as barras de laje que passam pela seção ganham nó no ponto mais perto do centro, ligado à base por elo (como
+    os nós da laje na seção do pilar no .GRE do TQS), sem o anel de nós vizinhos (aviso VI-NASCE-LAJE). Oráculo: o peso
+    da laje continua todo no pórtico (Σ reações do PP = pórtico + 25 × 0,12 × 5,8²) depois da divisão das barras."""
+    from estructo.analitico import cargas, transferencia
+    from estructo.analitico import combinacoes as cm
+    from estructo.modelo import elementos as el
+    proj, ed, piso, cob, p3 = _caso()
+    ed.modelo_estrutural = "VI"
+    p3.x, p3.y = 3.17, 3.17
+    cob.vigas[0].pontos = [(3.17, 3.17), (6.0, 3.0)]
+    el.sincronizar_lances(ed, p3)
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    assert t.erros == []
+    assert not any(d.codigo == "VI-NASCE-LAJE" for d in t.diagnosticos)
+    elos = [b for b in t.barras if b.tipo == "elo_rigido" and b.origem[0].motivo == "vi_base_nasce_laje"]
+    assert elos
+    r0, r6 = cm.resolver_casos(s), cm.resolver_casos(t)
+    z0 = sum(v[2] for v in r0["PP"].reacoes.values())
+    z6 = sum(v[2] for v in r6["PP"].reacoes.values())
+    assert z6 == pytest.approx(z0 + 25.0 * 0.12 * 5.8 ** 2, rel=1e-6)

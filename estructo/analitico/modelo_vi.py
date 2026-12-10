@@ -14,8 +14,9 @@ com as reduções de rigidez da análise global (NBR 6118, 15.7.3: lajes `inerci
 - apoios da grelha nas vigas (`apoio_viga_grelha`) saem: a viga é do pórtico. Apoio de laje em pilar sem viga (G11):
   elo rígido ao nó do pilar na cota (como as barras RIGID do .GRE do TQS);
 - pilar que nasce em laje: sai a aproximação da IP.2 (vínculo/mola da base e faixas no plano) e a base liga por elos
-  rígidos aos nós de laje dentro da seção (nó mestre do pilar, como o FOR0007M.GRE; D-1376); sem nó dentro, aos nós à
-  distância do mais próximo (+5 cm) (hipótese, D-1411).
+  rígidos aos nós de laje dentro da seção (nó mestre do pilar, como o FOR0007M.GRE; D-1376); sem nó dentro, as
+  barras de laje que passam pela seção ganham nó no ponto mais perto do centro (VI.3b, D-1412); sem barra pela seção,
+  aos nós à distância do mais próximo (+5 cm) (hipótese, D-1411).
 
 As cargas das lajes direto nas barras de laje são a VI.3; a condensação (`solver.superelemento`, VI.1) é otimização
 da solução e não muda resultado.
@@ -52,6 +53,7 @@ class _Montagem:
         self.diagnosticos = list(snap.diagnosticos)
         self.cortes: dict[str, list[tuple[float, str]]] = {}     # barra do pórtico → [(t, nó novo)]
         self.pedacos: dict[str, tuple[float, list[tuple[float, float, str]]]] = {}   # barra → (L, [(ta, tb, nova)])
+        self.pedacos_laje: dict = {}    # VI.3b: barras de laje divididas na seção do pilar (mesmo formato)
         self.novas: list[ct.BarraAnalitica] = []
         self._por_viga = None       # barras do pórtico por elemento (viga)
         self._grade = None          # nós do pórtico original por célula de TOL (busca dos coincidentes)
@@ -173,6 +175,37 @@ class _Montagem:
         novo = self.no_novo(g, chave)
         lista.append((t, novo))
         return novo
+
+    # --- nós de laje na seção do pilar que nasce na laje (VI.3b, D-1412) -------------------------------------------
+    def dividir_lajes_na_secao(self, xb, r: float, chave, pilar_id: str) -> list[str]:
+        novos, saida = [], []
+        for b in self.novas:
+            if b.tipo != "grelha_laje":
+                saida.append(b)
+                continue
+            pa, pb = self.xyz(b.no_i), self.xyz(b.no_j)
+            dx, dy = pb[0] - pa[0], pb[1] - pa[1]
+            l2 = dx * dx + dy * dy
+            t = ((xb[0] - pa[0]) * dx + (xb[1] - pa[1]) * dy) / l2 if l2 > 1e-12 else -1.0
+            if not (1e-6 < t < 1.0 - 1e-6) or abs(pa[2] - xb[2]) > TOL or abs(pb[2] - xb[2]) > TOL:
+                saida.append(b)
+                continue
+            px, py = pa[0] + t * dx, pa[1] + t * dy
+            if math.hypot(px - xb[0], py - xb[1]) > r:
+                saida.append(b)
+                continue
+            ident = ct.id_curto("N", "vi", chave, b.id, "secao", pilar_id)
+            ref = self.nos[b.no_i]
+            self.nos[ident] = ct.NoAnalitico(ident, ct.arred(px), ct.arred(py), pa[2], TODOS, "1", ref.planta_id,
+                                             ref.ocorrencia, ref.origem)
+            comp = math.sqrt(l2 + (pb[2] - pa[2]) ** 2)
+            ids = (ct.id_curto("B", b.id, "secao", 0), ct.id_curto("B", b.id, "secao", 1))
+            saida.append(replace(b, id=ids[0], no_j=ident, liberacoes_j=(False,) * 6, mola_j=None))
+            saida.append(replace(b, id=ids[1], no_i=ident, liberacoes_i=(False,) * 6, mola_i=None))
+            self.pedacos_laje[b.id] = (comp, [(0.0, t, ids[0]), (t, 1.0, ids[1])])
+            novos.append(ident)
+        self.novas = saida
+        return novos
 
     # --- divisão das vigas ----------------------------------------------------------------------------------------
     def dividir_vigas(self) -> None:
@@ -366,8 +399,12 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             r = _raio_do_pilar(pilar)
             dist = {k: math.hypot(m.nos[k].x - xb[0], m.nos[k].y - xb[1]) for k in laje_nos if k != base}
             dentro = [k for k, d in dist.items() if d <= r]
+            if not dentro:
+                # VI.3b (D-1412): como o TQS, que tem nós da laje na seção do pilar (barras RIGID do .GRE), as barras de
+                # laje que passam pela seção ganham um nó no ponto mais perto do centro (dentro da seção)
+                dentro = m.dividir_lajes_na_secao(xb, r, chave, pilar.id)
             if not dentro and dist:
-                # sem nó de laje na seção: os nós no anel do mais próximo (hipótese, D-1411)
+                # sem barra de laje pela seção: os nós no anel do mais próximo (hipótese, D-1411)
                 dmin = min(dist.values())
                 dentro = [k for k, d in dist.items() if d <= dmin + 0.05]
                 m.aviso("VI-NASCE-LAJE", f"pilar que nasce em laje sem nó de laje na seção: ligado aos {len(dentro)} "
@@ -377,6 +414,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 m.elo(base, k, orig, "vi_base_nasce_laje")
 
     m.dividir_vigas()
+    if mapas is not None:
+        mapas["_pedacos_laje"] = dict(m.pedacos_laje)
     barras = tuple(m.barras) + tuple(m.novas)
     usados_off = {o for b in barras for o in (b.offset_i, b.offset_j) if o}
     novo = replace(snap, nos=tuple(sorted(m.nos.values(), key=lambda n: n.id)), barras=barras,
@@ -430,6 +469,12 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
                  cargas_concentradas=tuple(sorted(cc, key=lambda c: c.id)),
                  cargas_nodais=tuple(sorted(nod, key=lambda c: c.id)),
                  engastamentos=tuple(sorted(eng, key=lambda c: c.id)))
+    pedacos = mapas.get("_pedacos_laje") or {}
+    for _ in range(8):                                  # VI.3b: barras de laje divididas na seção (pedaço de pedaço)
+        if not any(c.barra_id in pedacos for c in (*vi.cargas, *vi.cargas_concentradas, *vi.engastamentos)):
+            break
+        vi = replace(vi, **{k: tuple(sorted(v, key=lambda c: c.id))
+                            for k, v in _cargas_nos_pedacos(vi, pedacos).items()})
     t = tr.transferir(ct.com_hash(vi), grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
                            "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "

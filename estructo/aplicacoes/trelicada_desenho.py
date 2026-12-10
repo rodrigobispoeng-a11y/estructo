@@ -166,6 +166,26 @@ def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, i
         objetos.append(ld._texto(N_TIPO_VIGOTA, tipo.nome, (x, u), TIPO_VIGOTA_MM, math.pi / 2))
 
 
+def _nome_horizontal(objetos, nome: str, h_texto: str | None, centro, mm: float) -> None:
+    """Nome da laje com o «h=» embaixo, na horizontal, a caixa do par centrada em `centro` (m)."""
+    w = max(largura_do_texto(nome, NOME_LAJE_MM),
+            largura_do_texto(h_texto, H_LAJE_MM) if h_texto else 0.0) * mm
+    alto = ((ENTRE_NOME_H_MM if h_texto else 0.0) + NOME_LAJE_MM) * mm
+    x0, y_h = centro[0] - w / 2, centro[1] - alto / 2
+    objetos.append(ld._texto(ld.N_NOME, nome, (x0, y_h + (ENTRE_NOME_H_MM * mm if h_texto else 0.0)), NOME_LAJE_MM))
+    if h_texto:
+        objetos.append(ld._texto(ld.N_NOME, h_texto, (x0, y_h), H_LAJE_MM))
+
+
+def _caixa_texto_girado(p, texto: str, tam_mm: float, mm: float, angulo: float) -> tuple:
+    """(x0, y0, x1, y1), m, do texto de `tam_mm` (papel) inserido em `p` (canto de baixo à esquerda), girado de `angulo`
+    rad; `mm` = m do modelo por mm de papel."""
+    w, altura = largura_do_texto(texto, tam_mm) * mm, tam_mm * mm
+    c, s = math.cos(angulo), math.sin(angulo)
+    cantos = [(p[0] + u * c - v * s, p[1] + u * s + v * c) for u, v in ((0, 0), (w, 0), (0, altura), (w, altura))]
+    return (min(q[0] for q in cantos), min(q[1] for q in cantos), max(q[0] for q in cantos), max(q[1] for q in cantos))
+
+
 def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys: list) -> list:
     """As vigotas e os tipos da planta positiva do TQS (`tqs.vigotas_tqs`, cm da planta → m), e
     o nome e a espessura de toda laje que o TQS detalhou, na posição e no ângulo da planta dele (entrega 017: L101 e L103
@@ -191,10 +211,18 @@ def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys
         laje = n["texto"] if n["texto"].startswith("L") else None
         if laje is None or laje not in do_tqs:
             continue
-        grupo = [ld._texto(ld.N_NOME, laje, m((n["x"], n["y"])), NOME_LAJE_MM, n["angulo"])]
         prox = nomes[i + 1] if i + 1 < len(nomes) else None
-        if prox is not None and prox["texto"].startswith("h="):
-            grupo.append(ld._texto(ld.N_NOME, prox["texto"], m((prox["x"], prox["y"])), H_LAJE_MM, prox["angulo"]))
+        h_txt = prox if prox is not None and prox["texto"].startswith("h=") else None
+        # Rodrigo 10/12/2026: título e dimensão SEMPRE na horizontal; o TQS deixa em pé na laje de vigotas em y (FERNANDO
+        # L202): o par fica no centro do que o TQS escreveu, deitado
+        caixas = [_caixa_texto_girado(m((n["x"], n["y"])), laje, NOME_LAJE_MM, mm, n["angulo"])]
+        if h_txt is not None:
+            caixas.append(_caixa_texto_girado(m((h_txt["x"], h_txt["y"])), h_txt["texto"], H_LAJE_MM, mm,
+                                              h_txt["angulo"]))
+        cx = (min(c[0] for c in caixas) + max(c[2] for c in caixas)) / 2
+        cy = (min(c[1] for c in caixas) + max(c[3] for c in caixas)) / 2
+        grupo: list = []
+        _nome_horizontal(grupo, laje, h_txt["texto"] if h_txt is not None else None, (cx, cy), mm)
         objetos += grupo
         grupos.append(grupo)
     return grupos
@@ -372,19 +400,15 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         candidatos.sort(key=lambda tu: (abs(tu[1] - (f0 + f1) / 2) > 0.6, abs(tu[0] - t_meio)))
 
         def livre(t, u):
-            return not any(_caixa_no_vazio(tr.direcao, u, t, w, alto, v, folga)
+            # o texto é horizontal nas duas direções: com vigotas em y a caixa é w em x (t) e alto em y (u)
+            cw, ca = (w, alto) if tr.direcao == "x" else (alto, w)
+            return not any(_caixa_no_vazio(tr.direcao, u, t, cw, ca, v, folga)
                            for v, folga in [*((v, 0.05) for v in (*vazios, *getattr(lp, "nervuras_aberturas", ()))),
                                             *((v, 0.0) for v in tipos_txt)])
         meio_t, meio_u = next(((t, u) for t, u in candidatos if livre(t, u)), candidatos[0])
-        if tr.direcao == "x":
-            x0, y_h = meio_u - w / 2, meio_t - alto / 2
-            objetos.append(ld._texto(ld.N_NOME, lp.nome, (x0, y_h + ENTRE_NOME_H_MM * mm), NOME_LAJE_MM))
-            objetos.append(ld._texto(ld.N_NOME, texto, (x0, y_h), H_LAJE_MM))
-        else:
-            y0, x_h = meio_u - w / 2, meio_t + alto / 2
-            objetos.append(ld._texto(ld.N_NOME, lp.nome, (x_h - ENTRE_NOME_H_MM * mm, y0), NOME_LAJE_MM,
-                                     math.pi / 2))
-            objetos.append(ld._texto(ld.N_NOME, texto, (x_h, y0), H_LAJE_MM, math.pi / 2))
+        # Rodrigo 10/12/2026: título e dimensão da laje SEMPRE na horizontal (pode ficar sobre as vigotas)
+        cx, cy = (meio_u, meio_t) if tr.direcao == "x" else (meio_t, meio_u)
+        _nome_horizontal(objetos, lp.nome, texto, (cx, cy), mm)
     # T.10f (Ronaldo, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
     # montagem no lugar das barras das nervuras do Estructo, como na `laje_desenho.documento`. Com a positiva das
     # maciças em outra planta («… das lajes treliçadas»), os ferros do TQS ficam nela (não se contam duas vezes)

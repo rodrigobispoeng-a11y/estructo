@@ -106,3 +106,39 @@ def test_pilar_na_mesma_reta_fora_do_lado_nao_atrapalha():
     v, b = pn._varias_vigas(SimpleNamespace(vigas=vigas), (0.0, 0.0), (0.0, 5.0), [pilar_longe])
     # de 0 a 5: V1 cobre 2,0 m (0 a 2) e V2 3,0 m (2 a 5): a de nome é V2, a largura a menor (14 cm)
     assert (v.nome, b) == ("V2", 0.14)
+
+
+def test_titulo_e_dimensao_da_trelicada_sempre_na_horizontal():
+    # pedido do Eng. Rodrigo (10/12/2026): título e «h=» da laje sempre na horizontal, mesmo com as vigotas em y (pode
+    # ficar sobre as vigotas)
+    from estructo.analitico import combinacoes as cm
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.lajes import processamento as lpr
+    from estructo.vigas import processamento as vp
+    proj, ed, tipo, laje = _laje(com_pilar=True)
+    proc = vp.resolver_grelha(proj, ed, tipo.id)
+    proc.combinacoes = [cm.CombinacaoAnalise("PERM", cb.ELU, (("Permanente", 1.0),), "teste")]
+    lp = lpr.processar_pavimento(proj, ed, tipo.id, proc=proc).lajes[laje.id]
+    doc = td.documento_montagem(ed, tipo, [lp])
+    textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel == ld.N_NOME
+              and o.anotacao.texto in ("L1", "h=16")]
+    assert {t.texto for t in textos} == {"L1", "h=16"}
+    assert all(abs(t.angulo) < 1e-9 for t in textos)
+    nome = next(t for t in textos if t.texto == "L1")
+    h = next(t for t in textos if t.texto == "h=16")
+    assert nome.pontos[0][1] > h.pontos[0][1]               # o nome em cima, o h= embaixo
+    assert 0.0 < nome.pontos[0][0] < 6.0 and 0.0 < nome.pontos[0][1] < 4.0     # dentro da laje
+
+
+def test_caixa_do_texto_em_pe_do_tqs():
+    # texto de 10 mm de largura e 3,2 de altura girado 90° em (1, 1) na escala 1:50 (mm = 0,05 m/mm): ocupa x de
+    # 1 − 0,16 a 1 e y de 1 a 1 + largura·0,05
+    import math
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.desenho.fonte_romans import largura_do_texto
+    x0, y0, x1, y1 = td._caixa_texto_girado((1.0, 1.0), "L202", 3.2, 0.05, math.pi / 2)
+    w = largura_do_texto("L202", 3.2) * 0.05
+    assert (x0, x1) == (pytest.approx(1.0 - 0.16), pytest.approx(1.0))
+    assert (y0, y1) == (pytest.approx(1.0), pytest.approx(1.0 + w))

@@ -3412,4 +3412,5 @@ biblioteca do escritório.
   profundidade na janela; comando de domínio `inserir_broca`, D-1403) e marca «Estaca broca» nas propriedades do pilar.
 - [ ] BR.3 Carga da broca pela reação do pórtico/grelha (verificação estrutural e geotécnica pelo FundaCalc com a
   sondagem, quando houver) e a armadura acima da mínima quando a carga pedir.
-- [ ] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce.
+- [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
+  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.

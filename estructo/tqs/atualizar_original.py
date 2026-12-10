@@ -564,7 +564,9 @@ class _Plano:
                      {**a, "compat": a.get("trabalho") == "Compatibilização"}, (
                          ("compat", "pilar de compatibilização",
                           lambda o, v: setattr(o, "trabalho", "Compatibilização" if v else "Compressão")),
-                         ("dft", "rebaixo do topo (cm)", lambda o, v: setattr(o, "desnivel_topo", (v or 0.0) / CM))))
+                         ("dft", "rebaixo do topo (cm)", lambda o, v: setattr(o, "desnivel_topo", (v or 0.0) / CM)),
+                         # BR.4 (D-1406): DFS da base da estaca broca
+                         ("dfs", "rebaixo da base (cm)", lambda o, v: setattr(o, "rebaixo_base", (v or 0.0) / CM))))
         lb, lt, la = ({ci._chave(lc["planta"]): lc for lc in p["lances"]} for p in (b, t, a))
         alvo = None             # (planta, centro em cm) que o lance tem de ter depois da mudança
         for kp in sorted(lb.keys() & lt.keys() & la.keys()):

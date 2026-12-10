@@ -176,6 +176,12 @@ def test_ctrl_p_grava_o_arranjo_e_vale_no_modelador(qtbot):
     assert pilar.deslocamento_titulo_nascimento == desl              # segundo Ctrl+P: nada a refazer
 
 
+def test_bloco_com_a_hachura_da_sapata():
+    """D-1621 (Eng. Rodrigo, 10/12/2026: «adicione hachura na planta como blocos de fundação, igual a hachura de
+    sapata»): a figura do bloco leva o topo como face «clara», que a plotagem pinta de cinza com o concreto."""
+    ed, fund, b = _bloco()
+    (fig,) = [f for f in pl.figuras_da_planta(ed, fund.id) if f.elemento_id == b.id and f.camada == "ativo"]
+    assert fig.faces == ((fig.contornos[0], "clara"),)
 def test_planta_da_folha_leva_o_arranjo_do_ctrl_p_sem_gravar(qtbot):
     """D-1549 (Eng. Rodrigo, 10/12/2026, locação da OBRA-1: «Alinhe os títulos de pilares com os títulos de blocos»,
     «O ctrl + p no modelador já faz esse alinhamento»): a planta da folha (vista fora da tela, `arranjar_fundacao`)

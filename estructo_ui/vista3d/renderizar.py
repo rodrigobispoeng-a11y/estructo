@@ -65,14 +65,15 @@ ARESTAS_PADRAO = {"ferro": 0.5, "concreto": 1.0, "corte": 3.0}
 ARESTAS_ROTULOS = (("ferro", "Aresta dos ferros"), ("concreto", "Aresta do concreto"), ("corte", "Aresta do corte"))
 
 
-def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=None) -> list:
+def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=None, corte_concreto=()) -> list:
     """As malhas do render pelos sólidos mostrados. Edifício: a laje mais baixa com o papel «piso» (piso polido do
     preset interno) e o resto «concreto», com o material do preset. Ferros em 3D: cada barra com a cor dela (aço
     colorido, como na vista) e o concreto translúcido com a opacidade da vista; os marcadores de colisão ficam de
     fora. Com `corte` (o da vista: plano, caixa ou região), cada sólido é recortado e a face cortada fechada
     (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo, 01/12/2026). A face cortada do
     concreto sai com `cor_corte` (sRGB, fosca; None = a cor da peça); a dos ferros fica com a cor da barra. `arestas`
-    ({"ferro", "concreto", "corte"}: espessura do traço, ARESTAS_PADRAO) dá a aresta de cada malha."""
+    ({"ferro", "concreto", "corte"}: espessura do traço, ARESTAS_PADRAO) dá a aresta de cada malha. `corte_concreto`
+    (planos): recortam só o concreto, com a face cortada (o trecho de aço exposto do preset Armaduras)."""
     esp = dict(ARESTAS_PADRAO, **(arestas or {}))
     from estructo.cena3d import planos_do_corte
     from estructo.render import corte as rc
@@ -101,8 +102,10 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
         grupos.setdefault(chave, []).append(p)
     saida = []
     cortes: dict = {}             # opacidade da peça → (vértices, triângulos, contagem) da face cortada
+    todos_planos = planos
     for (modo, valor), lista in grupos.items():
         ferro = modo == "cor" and valor.metalico > 0
+        planos = todos_planos if ferro else (*todos_planos, *corte_concreto)
         if planos:
             # um sólido por vez: a tampa de cada um fecha só a seção dele (sólidos que se encostam ou se cruzam, como
             # a viga no pilar, não viram um contorno só)
@@ -145,6 +148,80 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
     return saida
 
 
+
+FRACAO_EXPOSTA = 0.35       # preset Armaduras: fração do comprimento do concreto sem concreto (aço exposto)
+
+
+def planos_trecho_exposto(prismas, alvo, fracao: float = FRACAO_EXPOSTA) -> tuple:
+    """Preset Armaduras (Eng. Rodrigo, 10/12/2026: «deixe um trecho com o aço exposto, sem concreto»): o plano que tira
+    o concreto do lado + do maior lado da caixa do concreto (no pilar, a parte de cima, como a espera antes da
+    concretagem do lance), perpendicular a ele e passando pelo `alvo` da câmera, para a imagem mostrar as duas partes:
+    concreto de um lado do centro, aço exposto do outro. Alvo fora da peça: tira a `fracao` da ponta +. Sem concreto,
+    nenhum plano."""
+    from estructo.cena3d import PlanoCorte
+    caixas = [p.caixa for p in prismas if p.tipo not in ("Ferro", "Colisão", "Cubeta")]
+    if not caixas or fracao <= 0.0:
+        return ()
+    c = np.array(caixas, dtype=np.float64)
+    lo, hi = c[:, :3].min(axis=0), c[:, 3:].max(axis=0)
+    k = int(np.argmax(hi - lo))
+    a = float(alvo[k])
+    folga = 0.02 * (hi[k] - lo[k])
+    corte = a if lo[k] + folga < a < hi[k] - folga else hi[k] - fracao * (hi[k] - lo[k])
+    ponto = (lo + hi) / 2.0
+    ponto[k] = corte
+    n = np.zeros(3)
+    n[k] = -1.0                       # mantém o lado − (o resto da peça)
+    return (PlanoCorte(ponto=tuple(map(float, ponto)), normal=tuple(map(float, n))),)
+
+ORCAMENTO_NERVURAS_RENDER = 3_000_000     # triângulos de nervura no render (o dobro da vista: imagem maior)
+
+
+def malhas_das_nervuras(nervuras, prismas, camera: rt.CameraRender, largura: int, altura: int, corte=None,
+                        aresta: float | None = None) -> list:
+    """Nervuras das barras no render (P.4e3d3b, 10/12/2026): os mesmos trechos da vista (`colisao.nervuras`), escolhidos
+    pela câmera e pela resolução do render, com o material da barra (o de `malhas_dos_prismas`). A barra escondida,
+    translúcida ou fora dos sólidos mostrados fica lisa. Com `corte`, recortadas sem tampa (a do tubo liso fecha)."""
+    if nervuras is None or not nervuras.barras:
+        return []
+    from estructo.cena3d import planos_do_corte
+    from estructo.colisao import nervuras as nv
+    from estructo.render import corte as rc
+    por_barra = {p.elemento_id: p for p in prismas if p.tipo == "Ferro"}
+    fora = frozenset(i for i in nervuras.barras
+                     if i not in por_barra or float(getattr(por_barra[i], "opacidade", 1.0)) < 1.0)
+    paralela = camera.meia_largura_paralela > 0
+    visada = nv.Visada(camera.posicao, camera.alvo, camera.cima, camera.campo_visao, paralela,
+                       camera.meia_largura_paralela * altura / max(largura, 1), max(int(largura), 1),
+                       max(int(altura), 1))
+    if not nervuras.com_caixas:
+        nervuras.definir_caixas({i: p.caixa for i, p in por_barra.items()})
+    escolhidos = nv.escolher(nervuras.trechos(visada, fora=fora), visada, orcamento=ORCAMENTO_NERVURAS_RENDER,
+                             fora=fora)
+    planos = planos_do_corte(corte)
+    grupos: dict = {}
+    for t in escolhidos:
+        p = por_barra[t.ident]
+        cor = getattr(p, "cor", None) or (0.6, 0.6, 0.6)
+        v, tri = nervuras.malha(t)
+        if planos:
+            if rc.fora_da_caixa(v, planos):
+                continue
+            if not rc.dentro_da_caixa(v, planos):
+                v, tri = rc.recortar(v, tri, planos, tampar=False)
+                if not len(tri):
+                    continue
+        grupos.setdefault(tuple(cor), []).append((v, tri))
+    saida = []
+    for cor, lista in grupos.items():
+        base = np.concatenate(([0], np.cumsum([len(v) for v, _t in lista])[:-1]))
+        v = np.concatenate([v for v, _t in lista])
+        t = np.concatenate([tri + b for (_v, tri), b in zip(lista, base)])
+        saida.append(rt.MalhaRender(v, t, material=rt.Material(cor=_linear(cor), rugosidade=0.35, metalico=0.2,
+                                                               especular=0.5),
+                                    aresta=ARESTAS_PADRAO["ferro"] if aresta is None else aresta))
+    return saida
+
 def camera_do_vtk(camera, largura: int, altura: int) -> rt.CameraRender:
     """A câmera da vista (estructo.cena3d.Camera) para o render. O ângulo do VTK é o vertical, como o do render. A
     projeção ortogonal vira perspectiva estreita (10°) recuada até ver a mesma altura (escala_ortogonal)."""
@@ -183,7 +260,7 @@ class _Trabalho(QThread):
 
 
 class DialogoRenderizar(QDialog):
-    def __init__(self, pai, prismas, camera, enviar=None, corte=None) -> None:
+    def __init__(self, pai, prismas, camera, enviar=None, corte=None, nervuras=None) -> None:
         """`enviar(jpeg, largura_px, altura_px)`: leva a imagem à folha de perspectivas (quem abriu a janela grava no
         projeto, com desfazer); devolve o aviso ou levanta ValueError com o motivo. Sem ele, o botão não aparece."""
         super().__init__(pai)
@@ -192,6 +269,7 @@ class DialogoRenderizar(QDialog):
         self.setWindowTitle("Renderizar (ray tracing)")
         self.prismas, self.camera_vista = list(prismas), camera
         self.corte = corte                 # o corte da vista (plano, caixa ou região): o render recorta as peças
+        self.nervuras = nervuras           # P.4e3d3b: nervuras das barras perto da câmera (colisao.nervuras.Nervuras)
         self.cor_corte = COR_CORTE_PADRAO
         self.imagem: np.ndarray | None = None
         self.trabalho: _Trabalho | None = None
@@ -448,8 +526,13 @@ class DialogoRenderizar(QDialog):
             self._falhou(str(e))
             return
         camera = camera_do_vtk(self.camera_vista, op.largura, op.altura)
-        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte, self.cor_corte,
-                                                       {k: c.value() for k, c in self.arestas.items()}), camera, op, variante=v)
+        exposto = (planos_trecho_exposto(self.prismas, camera.alvo)
+                   if rt.preset(op.preset).trecho_exposto else ())
+        malhas = malhas_dos_prismas(self.prismas, self.corte, self.cor_corte,
+                                    {k: c.value() for k, c in self.arestas.items()}, corte_concreto=exposto)
+        malhas += malhas_das_nervuras(self.nervuras, self.prismas, camera, op.largura * op.superamostragem,
+                                      op.altura * op.superamostragem, self.corte, self.arestas["ferro"].value())
+        self.trabalho = _Trabalho(malhas, camera, op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.parcial.connect(self._mostrar)

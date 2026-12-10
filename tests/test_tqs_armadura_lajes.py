@@ -136,8 +136,8 @@ def test_segunda_dobra_na_ponta_do_negativo():
                                                                     (2.878, -0.12)]
 
 
-def test_bitola_sem_solucao_do_tqs_sai_da_armacao_d1622(tmp_path):
-    """D-1622 (OBRA-9, Superior): o TQS desenha ø50 c/5 nas posições de laje sem solução (N99, N100 do ARN). A posição
+def test_bitola_sem_solucao_do_tqs_sai_da_armacao_d1690(tmp_path):
+    """D-1690 (OBRA-9, Superior): o TQS desenha ø50 c/5 nas posições de laje sem solução (N99, N100 do ARN). A posição
     sai da armação importada com aviso, as outras ficam; antes a ø50 derrubava as plantas de lajes do pavimento."""
     from estructo.modelo import Edificio, Pavimento
     from estructo.tqs.edificio_pasta import armaduras_das_lajes

@@ -12,7 +12,7 @@ import pytest
 from estructo.analitico import cargas as cg
 from estructo.analitico import grelha, portico
 from estructo.cargas import somatorios as som
-from estructo.modelo import arquivo
+from estructo.modelo import Criterio, arquivo
 from estructo.modelo import elementos as el
 
 from test_cargas_k4a import _caso, _pilares
@@ -140,6 +140,8 @@ def test_portico_lance_com_altura_de_fundacao_reparte_pela_altura():
     proj, ed, _tipo, _laje = _com_cargas()
     for pl in ed.pilares:
         pl.altura_fundacao = 1.0
+    # D-1552: a regra da base que desce a altura da fundação ficou no critério (o padrão é a do TQS, sem descer)
+    proj.criterios.append(Criterio("portico_base_na_altura_fundacao", 1.0, "edifício", ed.id))
     p = cg.carregar_portico(proj, ed, portico.gerar(proj, ed))
     assert cg.balanco(p)["PP"][0] == pytest.approx(46.5, rel=1e-12)
     pilares = {pl.id for pl in ed.pilares}

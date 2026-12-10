@@ -1,6 +1,6 @@
 ## 10/12/2026 — T.10r8c: eixo da viga no plano do piso no Modelo VI (D-1560)
 
-- Thread «Igualar o P304 e o P307 da Leila ao TQS». Empilhado no #1250 (IP.2k, D-1414).
+- Thread «Igualar o P304 e o P307 da OBRA-10 ao TQS». Empilhado no #1250 (IP.2k, D-1414).
 - `portico.py`: no Modelo VI a barra da viga fica na cota do piso (sem o zc), como o FOR0001.POR do TQS (nenhum offset
   vertical). O `modelo_vi` deixa de criar os offsets «vi_laje_viga» (laje e viga no mesmo plano).
 - Teste: `tests/test_vi_viga_no_plano_d1560.py` (sem offset vertical no VI; IV continua com −h/2; equilíbrio).

@@ -187,11 +187,16 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
                       **({"nervura": nervura} if nervura is not None else {})})
-    # PB.8e (D-1256): a carga no ponto de um pilar que nasce em viga vai como as outras. Nos originais (levantamento de
-    # 10/12/2026) o TQS a guarda na planta em que o pilar nasce: no pilar «NAS COMPAT» como carga do pilar, no pilar
-    # «NAS» como CON da viga de apoio a 0–3 cm do nó. A parada da rodada EST-PB8-O6 (D-1178) foi com o pilar sem a
-    # «Compatibilização», que só vai desde a PB.8b (D-1252).
+    # PB.8e (D-1256, rodada 1): a API só cria carga concentrada por ponto; o TQS não a liga ao pilar «NAS COMPAT» (sai
+    # CON da viga de apoio, só no caso G) e, na OBRA-2, a CON da V802 no nó do P108 derrubou o FXEXTME. Fica no Estructo
+    nascem = _pilares_que_nascem_em_viga(edificio, pav)
     for c in pav.cargas_pontuais:
+        sobre = next((n for n, pol in nascem if pg.ponto_no_poligono(tuple(c.ponto), pol) != pg.FORA), None)
+        if sobre is not None:
+            avisos.append(f"{pav.nome}, carga {c.nome}: no pilar {sobre}, que nasce em viga nesta planta; o TQS a "
+                          "pendura no nó da viga e o FXEXTME para (rodadas EST-PB8-O6, EST-PB8E): fica no Estructo "
+                          "(D-1178, D-1256)")
+            continue
         for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
             if not any(abs(x) > 0 for x in valores):
                 continue
@@ -1178,6 +1183,15 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
     nervura["vazios"] = ficam
 
 
+def _pilares_que_nascem_em_viga(edificio, pav) -> list[tuple[str, list]]:
+    """(nome, contorno da seção, m) dos pilares que nascem em viga na planta (o 1º lance, que chega à de cima)."""
+    saida = []
+    for p in edificio.pilares:
+        if p.nasce_pavimento_id == pav.id and p.nasce_em == "Viga" and p.lances:
+            saida.append((p.nome, list(solidos.contorno_do_pilar(p, p.lances[0]))))
+    return saida
+
+
 def _retangulo(contorno, tol: float = 1e-4):
     """O contorno de 4 vértices que é um retângulo: (centro, b, h, ângulo do 1º lado em rad, de 0 a π), m; senão None.
     b é o 1º lado (do vértice 0 ao 1), h o 2º."""
@@ -1457,12 +1471,14 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
         for lj in p["lajes"]:
             c = [tuple(q) for q in lj["contorno"]]
             erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c])
-            if erro == ["vértice repetido"] and _fechadura(c):
+            fechadura = erro == ["vértice repetido"] and _fechadura(c)
+            if fechadura:
                 # PB.8e (D-1256): L203 da OBRA-1, anel em balanço gravado pelo TQS como um polígono só, com o «corte de
                 # fechadura» (a diagonal percorrida na ida e na volta): o corte vai como um contorno auxiliar só
                 erro = []
-            # PB.8e (D-1256): a lasca da L102 (3,9°) é o contorno do próprio TQS e não cruza nada: vai como está (a
-            # rodada 10 da PB.8, que a deixou no Estructo, foi antes das correções de nó e fundação das PB.8b–8d)
+            # PB.8e (D-1256, rodada 1): mandada como está, a L102 com a lasca de 3,9° nasceu no TQS com outra área
+            # (48 260 × 51 526 cm² do original) e o FXEXTME da planta parou: a lasca continua no Estructo
+            erro = erro or ([] if fechadura else _lasca(c))
             if erro:
                 # rodada 9 (L102 da OBRA-1): contorno que volta e cruza outro lado (polígono não simples); o contorno
                 # auxiliar dele derruba o FXEXTME e o TQS não fecha a laje como no Estructo
@@ -1528,6 +1544,26 @@ def _fechadura(contorno) -> bool:
         return False
     repetidos = {q for k, q in enumerate(c) if any(math.dist(q, r) <= 1e-3 for r in c[k + 1:])}
     return all(any(_no_segmento(q, a, b) for a, b in cortes) for q in repetidos) and abs(pg.area(c)) > 0
+
+
+ANGULO_LASCA = 5.0       # graus: abaixo disso o vértice é uma lasca (pico quase degenerado)
+
+
+def _lasca(contorno) -> list[str]:
+    """Rodada 10 (L102 da OBRA-1): o lado que volta 311 cm quase sobre o anterior (3,9°, 21 cm de altura) não cruza
+    nada nem repete vértice, mas o contorno auxiliar dele derruba o FXEXTME. Vértice com ângulo abaixo de ANGULO_LASCA
+    entre os dois lados = lasca."""
+    n = len(contorno)
+    for i in range(n):
+        a, b, c = contorno[i - 1], contorno[i], contorno[(i + 1) % n]
+        u, v = (a[0] - b[0], a[1] - b[1]), (c[0] - b[0], c[1] - b[1])
+        lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu < 1e-9 or lv < 1e-9:
+            continue
+        cos = max(-1.0, min(1.0, (u[0] * v[0] + u[1] * v[1]) / (lu * lv)))
+        if math.degrees(math.acos(cos)) < ANGULO_LASCA:
+            return [f"lasca de {math.degrees(math.acos(cos)):.1f}° no vértice ({b[0]:g}; {b[1]:g})"]
+    return []
 
 
 def _carga_dentro(carga: dict, contorno) -> bool:

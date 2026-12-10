@@ -116,14 +116,17 @@ def test_dfs_da_fundacao_vai_no_baserecess_do_bloco_e_dos_pilares():
     assert dfs == [("fundacao_dfs", "Fundação", "S1", 10.0, ("P1",))]
 
 
-def test_lasca_sem_cruzamento_vai_ao_tqs_como_esta():
-    """PB.8e (D-1256, L102): o 2º lado volta 311 cm com 21 cm de altura (atan(21/311) = 3,86°) sem cruzar nada; é o
-    contorno do próprio TQS e vai como está, com os dois lados livres."""
+def test_lasca_sem_cruzamento_deixa_a_laje_no_estructo():
+    """Rodada 10 (L102): o 2º lado volta 311 cm com 21 cm de altura; ângulo à mão atan(21/311) = 3,86° < 5°. Na rodada
+    EST-PB8E (D-1256) a L102 mandada como está nasceu com outra área e o FXEXTME parou: continua no Estructo."""
     p = _planta([[0, 0], [346, 0], [35, 21], [28, 28], [0, 900]])
     ida._bordos_livres([p], [], avisos := [])
-    assert [lj["nome"] for lj in p["lajes"]] == ["L1"] and not avisos
-    assert [[0, 0], [346, 0]] not in p["lajes"][0]["bordos_livres"]          # sobre a V1
-    assert [[346, 0], [35, 21]] in p["lajes"][0]["bordos_livres"]
+    assert p["lajes"] == []
+    assert "lasca de 3.9° no vértice (346; 0)" in avisos[0]
+
+
+def test_angulo_de_90_nao_e_lasca():
+    assert ida._lasca([(0, 0), (400, 0), (400, 300), (0, 300)]) == []
 
 
 def test_anel_com_corte_de_fechadura_vai_com_o_corte_uma_vez():

@@ -316,7 +316,7 @@ def _no_ponto(F, M, x, unif, pont, lado) -> tuple[float, ...]:
     fx, fy, fz = F
     mx, my, mz = M
     # (−x·e1) × Fi = (0, x·Fz, −x·Fy)
-    mx, my, mz = mx, my + x * fz, mz - x * fy
+    my, mz = my + x * fz, mz - x * fy
 
     def junta(p, f, m=(0.0, 0.0, 0.0)):
         nonlocal fx, fy, fz, mx, my, mz

@@ -359,14 +359,6 @@ def _caixa_no_vazio(direcao, u, t, w, alto, vazio, folga=0.05) -> bool:
     return x0 < max(vx) + folga and x1 > min(vx) - folga and y0 < max(vy) + folga and y1 > min(vy) - folga
 
 
-def _meio_do_bloco(tr, cubetas, fracao: float) -> float:
-    f0, f1 = tr.painel.faces(tr.direcao)
-    alvo = f0 + (f1 - f0) * fracao
-    k = 0 if tr.direcao == "x" else 1
-    meios = [(min(q[k] for q in c.contorno) + max(q[k] for q in c.contorno)) / 2 for c in cubetas]
-    return min(meios, key=lambda u: abs(u - alvo)) if meios else alvo
-
-
 def nome_positiva(pavimento, docs_existentes=()) -> str:
     """«<pav> - Armadura positiva» (prancha 015); com a positiva das maciças no mesmo pavimento, «… das lajes
     treliçadas»."""
@@ -808,19 +800,6 @@ def _de_tabela(o, d, mm) -> None:
     for t in d.textos:
         x, y = t.pontos[0]
         _txt(o, N_TABELA_TEXTO, t.texto, x, y, t.altura_texto, "c", mm=mm)
-
-
-def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016). Desde a EO.4 a
-    emissão usa as duas separadas (`documento_tabela_vigotas`, `documento_aco_vigotas`); esta fica para o editor."""
-    from estructo.desenho import tabela_aco as ta
-    mm = escala / 1000.0
-    o: list = []
-    _tabela_vigotas(o, processadas, mm)
-    blocos, resumo = tabela_aco_vigotas(processadas)
-    x = (sum(w for _t, _u, w in COLUNAS_VIGOTAS) + 15.0) * mm
-    _de_tabela(o, ta.desenho(blocos, resumo, (x, 0.0), escala), mm)
-    return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
 
 
 def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:

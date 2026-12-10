@@ -32,7 +32,7 @@ from functools import wraps
 from estructo.aplicacoes import muro as am
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import (N_BARRA, N_BARRA_CORTE, N_COTA, N_FERRO, N_FORMA, N_NOTAS, N_SECAO,
-                                                N_TABELA, N_TITULO, TEXTO_MM, TITULO_MM, VAO, quebrar)
+                                                N_TABELA, N_TITULO, TEXTO_MM, VAO, quebrar)
 from estructo.desenho import documento as dd
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import relacao_ferros as rf

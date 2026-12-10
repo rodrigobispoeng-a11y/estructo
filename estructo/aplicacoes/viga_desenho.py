@@ -450,15 +450,6 @@ class _Viga:
         cortante no mesmo trecho e não podem cair sobre a mesma linha."""
         return self.H + Y_ESTRIBOS + (DY_SUSPENSAO if e.suspensao else 0.0)
 
-    def posicoes_estribos(self) -> list[float]:
-        """s (m) de cada estribo: os `qtd` de cada trecho igualmente espaçados de s0 a s1."""
-        saida = []
-        for e in sorted(self.arm.estribos, key=lambda e: e.s0):
-            if e.papel == "interno":             # mesmas posições do externo
-                continue
-            n = max(int(e.qtd), 1)
-            saida += [e.s0 + (e.s1 - e.s0) * i / (n - 1) if n > 1 else (e.s0 + e.s1) / 2 for i in range(n)]
-        return saida
 
     def estribos_no_gabarito(self) -> None:
         """Linha de cada estribo dentro da viga, entre as faces de baixo e de cima menos o cobrimento (pedido do Eng.

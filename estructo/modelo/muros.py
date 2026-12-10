@@ -792,7 +792,7 @@ def aviso_sobrecarga_do_muro(edificio, m: Muro, base: str, projeto=None) -> list
     """D-450: AVISO quando o q efetivo do muro (o do edifício ou o sobreposto) fica abaixo do critério
     `muros_sobrecarga_minima` (20 kPa). Só aviso: o engenheiro pode justificar um valor menor."""
     from estructo.modelo import AVISO, Problema
-    from estructo.modelo.empuxo import Empuxo, sobrecarga_minima
+    from estructo.modelo.empuxo import sobrecarga_minima
     from estructo.unidades import KN_POR_TF
     q = m.sobrecarga if getattr(m, "sobrecarga", None) is not None else getattr(
         getattr(edificio, "empuxo", None), "sobrecarga", None)

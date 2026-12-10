@@ -93,7 +93,6 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
 
     `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
     de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
-    from estructo.desenho import arvore_detalhes as ad
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:

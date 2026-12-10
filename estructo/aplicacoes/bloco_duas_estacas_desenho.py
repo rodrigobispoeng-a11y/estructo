@@ -32,7 +32,6 @@ from dataclasses import asdict
 from estructo.aplicacoes import bloco_desenho as bd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro, seta_aberta
-from estructo.desenho.ferros import texto_bitola
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 from estructo.modelo.elementos import DesenhoPlanta
@@ -252,34 +251,6 @@ class _Duas(bd._Desenho):
                                      centro[1] + r * math.sin(math.radians(a))) for a in range(0, 360, 45)],
             padrao_hachura="Sólida")))
 
-    def _chamadas_secao(self, pontos: dict, x_face: float) -> None:
-        """Chamadas como no corte de vigas (viga_desenho.corte): «4 ø 16» à direita da seção, base 0,9 mm abaixo do
-        centro da barra, linha tracejada (ESTILO_TQS_0002, INDICACAO) do centro da barra da direita até 0,9 mm antes do
-        texto; a pele «5x2 ø 6.3» com as linhas das barras da face direita convergindo num ponto antes do texto."""
-        f = self.f
-        mm = f.mm
-        xr = x_face + ROT_DX_MM * mm
-
-        def texto(palavras: list, base: float) -> None:
-            x = xr                                 # uma palavra por TEXT, como no corte de vigas
-            for w in palavras:
-                f.objetos.append(dd.ObjetoDesenho(nivel=N_TEXTOS_ARMACAO, anotacao=DesenhoPlanta(
-                    tipo="Texto", pontos=[(x, base)], texto=w, altura_texto=T_ROT_MM, angulo=0.0, fonte="Romans")))
-                x += T_ROT_MM * mm * (len(w) + 1)
-        dir_ = sorted((p for p in pontos["pele"] if p[0] > self.cy), key=lambda p: p[1])
-        if dir_:
-            f.conjunto = f"N{self.pele.marca}"
-            ym = (dir_[0][1] + dir_[-1][1]) / 2.0
-            for u, z in dir_:
-                f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - 1.1 * mm, ym)])
-            texto([f"{len(dir_)}x2", f"ø {texto_bitola(self.pele.bitola)}"], ym - ROT_BASE_MM * mm)
-        for chave, peca in (("tirante", self.tir), ("superior", self.sup)):
-            if pontos[chave]:
-                f.conjunto = f"N{peca.marca}"
-                u, z = max(pontos[chave])
-                f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - ROT_BASE_MM * mm, z)])
-                texto([str(len(pontos[chave])), f"ø {texto_bitola(peca.bitola)}"], z - ROT_BASE_MM * mm)
-        f.conjunto = ""
 
     # ------------------------------------------------------------------ croquis
     @bd._da_peca

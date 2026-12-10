@@ -757,7 +757,6 @@ def pecas_de_documento_antigo(dicts) -> list:
 
 
 def _bloco(doc) -> Colocacao:
-    from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.contrato import bloco_de_dict
     app = doc.aplicacao
     bloco = bloco_de_dict(app["dados"])

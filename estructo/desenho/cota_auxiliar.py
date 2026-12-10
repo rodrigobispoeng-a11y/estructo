@@ -19,7 +19,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from estructo.desenho.detalhes_tipicos import Primitiva
 
 NIVEL_FACES = 234                  # `viga_desenho.N_FACES`
 COTA_SOBRE_BARRA_MM, COTA_ALEM_MM, TIQUE_MM, PONTA_AMARRADA = 4.0, 1.8, 1.5, 0.05

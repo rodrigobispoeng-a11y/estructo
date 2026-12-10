@@ -27,7 +27,8 @@ from dataclasses import dataclass, field, replace
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, CargaAplicada, CargaLinearLaje,
+                                       CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra, chave_vazio

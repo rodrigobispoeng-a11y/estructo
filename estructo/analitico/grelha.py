@@ -2361,7 +2361,6 @@ class _Gerador:
         """K.3d7a: seções T das vigas desta ocorrência pela regra do pórtico (P11, NBR 6118, item 14.6.2.2, D-53), para
         a mesma mesa nos dois modelos. O pórtico é gerado com a mesa ligada (o critério da grelha é `grelha_secao_t`,
         independente do `portico_secao_t`). Viga → [(s0, s1, seção)] pelo eixo analítico, o mesmo dos dois geradores."""
-        from estructo.analitico import portico
         from estructo.modelo import Criterio
         criterios = [c for c in self.projeto.criterios if c.chave != "portico_secao_t"]
         criterios.append(Criterio("portico_secao_t", 1.0, "edifício", self.ed.id))

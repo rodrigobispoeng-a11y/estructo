@@ -64,6 +64,7 @@ UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
+LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
@@ -738,14 +739,22 @@ class _Gerador:
             # VI.10d3b (G1 da OBRA-4, D-1263): a ponta que já está dentro de um pilar apoia só nele; o pilar justaposto
             # a 3 cm (P962 ao lado do P964) não ganha um segundo apoio na mesma ponta, que ficava sem barra (K3-NO-SOLTO)
             dentro = [any(min(f) - 1e-3 <= s <= max(f) + 1e-3 for f in faixas.values() if f) for s in (0.0, total)]
+            pela_face = defaultdict(list)                # ponta → pilares que apoiam a ponta pela face
             for pilar, poli, c in self.pilares:
-                faixa = list(faixas[pilar.id])
+                if faixas[pilar.id]:
+                    continue
                 for ja, (s, q, desenhada) in zip(dentro, ((0.0, eixo[0], r.pontos[0]), (total, eixo[-1], r.pontos[-1]))):
                     # ponta encostada na face; ou a linha desenhada chega ao pilar e a excentricidade tira o eixo dele
-                    if not faixa and not ja and (_distancia_poligono(q, poli) <= r.b / 2 + 1e-3
-                                                 or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3) \
+                    if not ja and (_distancia_poligono(q, poli) <= r.b / 2 + 1e-3
+                                   or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3) \
                             and not self._eixo_fora_do_circulo(pilar, poli, eixo, s):
-                        faixa += [s, s]
+                        pela_face[s].append((pilar, poli, c))
+            estacao_face = self._estacoes_pela_face(eixo, r, pela_face)
+            for pilar, poli, c in self.pilares:
+                faixa = list(faixas[pilar.id])
+                if pilar.id in estacao_face:
+                    s = estacao_face[pilar.id]
+                    faixa += [s, s]
                 if not faixa:
                     continue
                 s0, s1 = min(faixa), max(faixa)
@@ -765,6 +774,29 @@ class _Gerador:
                 self.zonas[v.id].append((s0, s1, s, no))
                 self.zona_pilar[(v.id, pilar.id)] = (s0, s1)
                 self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
+
+    @staticmethod
+    def _estacoes_pela_face(eixo, r, pela_face) -> dict:
+        """{pilar: abscissa do apoio} dos pilares que apoiam a ponta da viga pela face. Um pilar só: a ponta. BOT.3
+        (D-1424, OBRA-7 V12 de 125 cm na fresta de 3 cm entre o P505 e o P506): dois ou mais na mesma ponta caíam no
+        mesmo ponto, e o segundo apoio ficava sem barra (K3-NO-SOLTO); o TQS apoia a V12 em cada pilar num nó próprio do
+        eixo (nós 9 e 10 do LDF). Então cada pilar, na ordem dos nomes, fica no vértice do eixo ainda livre mais perto
+        da projeção do centro dele, entre os vértices a até b/2 do pilar (sem vértice livre, a ponta)."""
+        saida = {}
+        acum = _acumulados(eixo)
+        for ponta, pilares in pela_face.items():
+            if len(pilares) == 1:
+                saida[pilares[0][0].id] = ponta
+                continue
+            usados = set()
+            for pilar, poli, c in sorted(pilares, key=lambda t: (t[0].nome, t[2])):     # desempate pelo nome (D-1226)
+                proj = _abscissa(eixo, c)
+                livres = [s for s, q in zip(acum, eixo) if round(s, 6) not in usados
+                          and _distancia_poligono(q, poli) <= r.b / 2 + 1e-3]
+                s = min(livres, key=lambda t: (abs(t - proj), t)) if livres else ponta
+                usados.add(round(s, 6))
+                saida[pilar.id] = s
+        return saida
 
     def _eixo_fora_do_circulo(self, pilar, poli, eixo, s) -> bool:
         """TR.3 (D-1433, OBRA-9 P26 Ø 40 no Subsolo, Térreo e Superior): a viga encostada no pilar circular com o eixo
@@ -1907,7 +1939,11 @@ class _Gerador:
             _dt, corte, v, eixo = melhor
             x, y = p0[0] + corte * d[0], p0[1] + corte * d[1]
             s = _abscissa(eixo, (x, y))
-            perto = min((e for e, _t, _r in self.estacoes[v.id] if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
+            # D-1427 (BOT.3, OBRA-7 V802/V901 na 06-LAZER): os vértices do eixo (viga poligonal) também viram nó da
+            # viga; linha de laje a 2–5 mm de um vértice dava barra de viga de 2 mm e a grelha carregada ficava quase
+            # singular. Os vértices entram como estações candidatas, como as do D-1224.
+            candidatas = [e for e, _t, _r in self.estacoes[v.id]] + list(_acumulados(eixo))[1:-1]
+            perto = min((e for e in candidatas if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
                         key=lambda e: abs(e - s), default=None)
             if perto is not None and perto != s:          # D-1224: usa o nó da estação a menos de 5 mm
                 s = perto
@@ -2469,6 +2505,46 @@ class _Gerador:
                 self.aviso("K3-BORDA-LIGADA", f"{laje.nome}: trecho de laje sem caminho até um apoio ligado por "
                            f"{novas} barra(s) ao longo do contorno (como as barras de contorno do TQS)", laje.id)
 
+    def tirar_lascas_soltas(self) -> None:
+        """BOT.3 (D-1425, OBRA-7 L413 no 06-LAZER): a viga poligonal curva (V802) deixa, entre os retângulos dos
+        trechos, cunhas de laje de 1 cm por onde a reta da malha passa; a barra dessa cunha não toca em nada (nem viga
+        nem o resto da laje) e a grelha parava em K3-SEM-APOIO. Grupo só de barras de laje, sem caminho até um apoio e
+        com menos de `LASCA_SOLTA` de comprimento somado, sai com aviso: a carga de uma cunha de 1 cm é desprezível."""
+        lajes = [b for b in self.barras if b.tipo == "grelha_laje"]
+        soltas = self._barras_soltas(lajes)
+        if not soltas:
+            return
+        pai = {n: n for n in self.nos}
+
+        def raiz(n):
+            while pai[n] != n:
+                pai[n] = pai[pai[n]]
+                n = pai[n]
+            return n
+        for b in self.barras:
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+        grupos = defaultdict(list)
+        for b in self.barras:
+            grupos[raiz(b.no_i)].append(b)
+        tirar = set()
+        for b in soltas:
+            g = grupos[raiz(b.no_i)]
+            if all(x.tipo == "grelha_laje" for x in g) and \
+                    sum(math.dist(self.nos[x.no_i]["xyz"], self.nos[x.no_j]["xyz"]) for x in g) < LASCA_SOLTA:
+                tirar |= {x.id for x in g}
+        if not tirar:
+            return
+        nos = {n for b in self.barras if b.id in tirar for n in (b.no_i, b.no_j)}
+        por_laje = Counter(b.origem[0].elemento_id for b in self.barras if b.id in tirar and b.origem)
+        self.barras = [b for b in self.barras if b.id not in tirar]
+        for n in nos - {x for b in self.barras for x in (b.no_i, b.no_j)}:
+            if not any(v.no == n for v in self.vinculos.values()):
+                del self.nos[n]
+        nomes = {x.id: x.nome for x in self.pav.lajes}
+        for e, n in sorted(por_laje.items()):
+            self.aviso("K3-LASCA-SOLTA", f"{nomes.get(e, e)}: {n} barra(s) de lasca de laje sem "
+                       f"ligação (menos de {LASCA_SOLTA * 100:g} cm) fora da grelha (D-1425)", e)
+
     def _barras_soltas(self, barras) -> list:
         """As barras da lista que não chegam a um apoio pela grelha montada até aqui."""
         pai = {n: n for n in self.nos}
@@ -2531,6 +2607,7 @@ class _Gerador:
         self.apoiar_vigas_nos_muros()
         self.elos_de_encontro()
         self.ligar_pelas_bordas()
+        self.tirar_lascas_soltas()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
         # no nível auxiliar, o pilar que só atravessa o nível (sem viga nem laje dele) não é aviso

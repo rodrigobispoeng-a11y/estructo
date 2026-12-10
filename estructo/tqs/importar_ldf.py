@@ -1113,6 +1113,15 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
     for pil in e.pilares:
         i0, pt0, p0 = next((i, pt, p) for i, pt in enumerate(plantas) for p in pt.planta.pilares if p.nome == pil.nome)
         if i0 == 0:
+            # BOT.3 (D-1426, OBRA-7 01-TOPO-FUND1: P507, P508 e P510 «NAS LAJE» na planta mais baixa): no TQS o pilar
+            # nasce na laje da própria planta (no .GRE, nó com as 6 molas de 0,01, sem apoio); antes ficava «Vinculado no
+            # solo» e virava apoio da laje na grelha, sem fórmula de mola (G11 sem lance abaixo)
+            if "LAJE" in p0.extras.split():
+                pil.nasce_em = laje
+                if not apoio_do_pilar(e, pil):
+                    pil.nasce_em = solo
+                    avisos.append(f"{pil.nome}: «NAS LAJE» em {pt0.nome} sem laje embaixo; importado como vinculado no "
+                                  "solo")
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:

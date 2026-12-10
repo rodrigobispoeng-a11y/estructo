@@ -174,12 +174,18 @@ class VistaElevacaoRpu(QWidget):
         return el.momentos_de_projeto(self.momentos(), mx, mn, *el.criterios_de_momento(self.finalidade(), c))
 
     def tensoes(self) -> tuple[list[float], list[float]]:
-        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf e o momento de
-        projeto (modo Tensões)."""
+        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com a força do cabo no ponto
+        (P∞(x), ou γp·P(t = 0)(x) no ato; D-1510) e o momento de projeto (modo Tensões)."""
+        from estructo.lajes import detalhar_rpus as dt
         sup, inf = [], []
+        forcas = None
+        if getattr(self, "rpu", None) is not None:              # força do cabo no ponto, como o TQS (D-1510)
+            forcas = self._memo(f"forcas:{self.combinacao}",
+                                lambda: dt.forcas_da_combinacao(self.ev, self.rpu, self.finalidade(), self.criterios))
         pc = self.p_combinacao()
         for x, m in zip(self.env.s, self.momentos_de_projeto()):
-            a, b = self.ev.tensoes(x, m, pc)
+            px = dt.forca_no_ponto(self.ev, forcas, x)
+            a, b = self.ev.tensoes(x, m, pc if px is None else px)
             sup.append(a)
             inf.append(b)
         return sup, inf

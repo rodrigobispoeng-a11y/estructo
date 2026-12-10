@@ -3153,6 +3153,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d3c ROOFTOP/RESERVA: lance girado 90° troca b e h (P20, D-1265); seção que muda com um canto fixo
       importa com inserção no canto (P12 × V609, D-1266). O «resíduo alto» do 06-TIPO vinha do P12 fora do lugar
       (resíduo máximo 2e-8 depois da correção): critério do solver mantido. Nenhuma grelha fora; ΣFZ 96,1 % do TQS.
+    - [x] VI.10d5a Tensões das lajes protendidas com a força do cabo no ponto (P∞(x); γp·P(t = 0)(x) no ato), como
+      o TQS grava no RPU-DAT da OBRA-4 (95 % dos pontos a 0,5 % de P(x)); antes, a maior força da RPU (D-1510).
     - [x] VI.10d7 Desempenho dos pilares-parede: a faixa da 15.9.3 que recusou um arranjo é testada antes das seções
       nos arranjos seguintes do lance (mesma armadura; motivo da faixa nos descartados, D-1267); teto de entradas da
       memória dividida das seções (~250 MB por processo).

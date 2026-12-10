@@ -134,13 +134,16 @@ def test_pilares_pela_projecao_e_pelo_eixo():
 
 
 def test_pilar_so_encostado_na_borda_da_faixa_nao_e_apoio():
-    """VI.10d5d (D-1516): a projeção tem de ENTRAR na faixa ao menos 2 cm. Eixo y = 4,26 com 1 m: faixa
-    y ∈ [3,76; 4,76]. P5 e P8 (y ≥ 4,75) entram 1 cm: fora; P6 e P7 (y ≥ 4,70) entram 6 cm: apoios."""
+    """VI.10d5d/e (D-1516/D-1517): a projeção tem de ENTRAR na faixa ao menos 1 mm (no TQS, o P8 encostado na borda
+    não é apoio e o P19, que entra 5 mm, é). Eixo y = 4,2504 com 1 m: faixa y ∈ [3,7504; 4,7504]. P5 e P8 (y ≥ 4,75)
+    entram 0,4 mm: fora; P6 e P7 (y ≥ 4,70) entram 5,04 cm: apoios."""
     from tools.exemplo_3d import projeto_exemplo
     ed = projeto_exemplo().edificios[0]
     pav = next(p for p in ed.pavimentos if p.lajes)
-    r = pl.RegiaoProtensaoUniforme(pontos=[(-0.5, 4.26), (14.5, 4.26)], largura=1.0)
+    r = pl.RegiaoProtensaoUniforme(pontos=[(-0.5, 4.2504), (14.5, 4.2504)], largura=1.0)
     assert [n for _, n in pc.pilares_na_rpu(ed, pav, r)] == ["P6", "P7"]
+    r = pl.RegiaoProtensaoUniforme(pontos=[(-0.5, 4.2550), (14.5, 4.2550)], largura=1.0)   # entram 5 mm: apoios
+    assert [n for _, n in pc.pilares_na_rpu(ed, pav, r)] == ["P5", "P6", "P7", "P8"]
 
 
 def test_viga_que_morre_dentro_da_faixa_e_apoio(monkeypatch):

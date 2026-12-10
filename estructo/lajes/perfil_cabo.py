@@ -30,8 +30,8 @@ from estructo.protensao import vpro
 APOIOS = ("Projeção dos pilares", "Pilares no eixo", "Diagrama de momentos")
 FOLGA_PONTA = 1.0          # m: pilar com o centro a menos disso de uma ponta da RPU é o apoio da ancoragem (D-1157)
 JUNTAR_PILARES = 0.5       # m: pilares lado a lado na largura da RPU (centros mais perto que isso) são um apoio só
-PENETRACAO_MINIMA = 0.02   # m: na «Projeção dos pilares», o apoio tem de ENTRAR na faixa ao menos isso; o que só encosta
-                           # na borda não conta (OBRA-4 × TQS, VI.10d5d, D-1516)
+PENETRACAO_MINIMA = 0.001  # m: na «Projeção dos pilares», o apoio tem de ENTRAR na faixa ao menos isso; o que só encosta
+                           # na borda não conta (OBRA-4 × TQS, VI.10d5d/e, D-1516/D-1517: o P19 entra 5 mm e é apoio)
 ESPACAMENTO_PONTOS = 50.0  # cm, «Espaçamento máximo entre pontos» do EAGLPRO (valor padrão do prompt)
 
 

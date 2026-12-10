@@ -578,7 +578,8 @@ def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):
     frio = rodar()
     assert nu._MEMORIA_GEOMETRIA and sn._MEMORIA_EIXOS
     assert rodar() == frio
-    _L, rot, f, t, _gl, linhas, _col = next(iter(nu._MEMORIA_GEOMETRIA.values()))
+    _L, rot, t, _gl, linhas, _col = next(iter(nu._MEMORIA_GEOMETRIA.values()))   # A1: cargas fora da geometria
+    f = next(iter(nu._MEMORIA_ELEMENTOS.values())).f
     for m in (rot, f, t, linhas):
         with pytest.raises(ValueError):
             m[0] = np.float64(1.0)

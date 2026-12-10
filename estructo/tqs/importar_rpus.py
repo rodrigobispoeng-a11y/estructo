@@ -41,14 +41,15 @@ def rpu_do_tqs(entrada: EntradaRPP, reg: RegistroRPU) -> RegiaoProtensaoUniforme
     """A RPU do Estructo a partir da entrada do índice e do registro vivo.
 
     Eixo do .RPP no centro da faixa (conferido: o meio do eixo cai no centro dos 4 cantos do registro) → alinhamento
-    «Central». Lado −1 da listagem de perdas → «Ativa à esquerda» (início do eixo); +1 → «Ativa à direita»
-    (HIPÓTESE D-1261: P0 maior em x = 0 nas RPUs com −1, 119 de 127 na OBRA-4)."""
+    «Central». Lado −1 da listagem de perdas → «Ativa à direita» (fim do eixo); +1 → «Ativa à esquerda» (D-1268,
+    conferido na listagem: com −1 a acomodação e os ângulos de desvio partem do último ponto do perfil; substitui a
+    hipótese invertida da D-1261)."""
     return RegiaoProtensaoUniforme(
         nome=f"RPU {entrada.numero}",
         pontos=[(round(x * CM, 4), round(y * CM, 4)) for x, y in entrada.eixo],
         largura=round(entrada.largura * CM, 4),
         alinhamento="Central",
-        ancoragem="Ativa à esquerda" if reg.lado_ativo < 0 else "Ativa à direita",
+        ancoragem="Ativa à direita" if reg.lado_ativo < 0 else "Ativa à esquerda",
         direcao=_DIRECAO.get(entrada.direcao, "Principal"),
         numero_cabos=int(reg.num_cabos),
         cordoalhas_por_cabo=max(int(reg.cordoalhas_por_cabo), 1),

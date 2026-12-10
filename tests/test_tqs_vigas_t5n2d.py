@@ -1,6 +1,6 @@
-"""T.5N2d: vigas importadas do TQS com as marcas, as posições e os aços do desenho do TQS (Guilherme-Anna, 02-TERREO).
+"""T.5N2d: vigas importadas do TQS com as marcas, as posições e os aços do desenho do TQS (OBRA-5, 02-TERREO).
 
-Oráculo: a tabela de ferros que o próprio TQS emitiu para as vigas do Guilherme-Anna (`*_TB.LST`, prancha 017 a 020),
+Oráculo: a tabela de ferros que o próprio TQS emitiu para as vigas da OBRA-5 (`*_TB.LST`, prancha 017 a 020),
 com as contas à mão abaixo; os campos do DWG nos arquivos sintéticos são os lidos nos desenhos reais (inventário
 docs/inventario/TQS-DWG-FERROS.md, só leitura, nada do TQS no repositório):
 
@@ -221,7 +221,7 @@ def test_origem_do_desenho_na_ponta_do_balanco():
 
 # ---------------------------------------------------------------- pedidos do Eng. Rodrigo, 29/11/2026 (revisão visual)
 def test_ponta_da_viga_vai_ate_a_face_de_fora_da_viga_que_esta_na_ponta():
-    """Canto em L sem apoio (V201 × V213 do Guilherme-Anna): o eixo para no eixo da V213 (b = 12) e a viga vai até a
+    """Canto em L sem apoio (V201 × V213 da OBRA-5): o eixo para no eixo da V213 (b = 12) e a viga vai até a
     face de fora dela, 12/2 = 6 cm além (como o TQS desenha). Na ponta com apoio, nada muda. Oblíqua a 60°: a face
     de fora fica a (b/2)/sen 60° pelo eixo da viga."""
     from estructo.vigas import entrada as en
@@ -240,7 +240,7 @@ def test_ponta_da_viga_vai_ate_a_face_de_fora_da_viga_que_esta_na_ponta():
 
 
 def test_pele_do_tqs_pela_posicao_na_altura_e_origem_pelas_faces():
-    """V201 do Guilherme-Anna (12/80): N7 3×2 ø8 desenhado a 25,5, 42,3 e 59,0 cm da face de baixo (557,5 a 637,5) é
+    """V201 da OBRA-5 (12/80): N7 3×2 ø8 desenhado a 25,5, 42,3 e 59,0 cm da face de baixo (557,5 a 637,5) é
     pele; N3 2 ø10 a 4 cm da face de baixo é positivo e N4 2 ø10 (2ª camada, «1x») não é pele. V207: o x = 0 do TQS é a
     face de fora do P14 (P14 de 0 a 30 no desenho; no Estructo de −0,204 a 0,096): s = −0,204 + x/100."""
     from types import SimpleNamespace as NS

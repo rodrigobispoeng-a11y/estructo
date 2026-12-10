@@ -413,7 +413,7 @@ class _Gerador:
                            "linear (não linearidade no G09)", pilar.id)
 
     def rebaixo_do_topo(self, pilar, p, nivel=None) -> float:
-        """D-1520 (VI.5, FERNANDO, FOR0001.POR do TQS V22): o topo do pilar no pórtico desce só pelo rebaixo próprio
+        """D-1520 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o topo do pilar no pórtico desce só pelo rebaixo próprio
         («DFT» do TQS, `Pilar.desnivel_topo` diferente do topo pelas vigas e lajes); o topo que só acompanha o DFS das
         vigas e o rebaixo da laje (T.10h) fica na cota da planta, como o TQS: a barra 921 do P206 (vigas DFS −70 na
         Cobertura) vai de 4,08 a 7,30 (planta), e a 330 do P102 («DFT 25») de 0,45 a 3,83 (4,08 da Superior
@@ -641,7 +641,7 @@ class _Gerador:
         if nivel == 0:
             # D-1521 (FOR0001.POR do TQS: os nós das vigas ficam na cota da planta, com ou sem DFS): a viga que chega a
             # um pilar com o topo mantido na planta (D-1520) vai ao pórtico sem o DFS, com os nós no meio da alma como
-            # uma viga da planta; com o DFS, ligava ao topo por um braço rígido de até DFS + h/2 (WELINGTON Ático,
+            # uma viga da planta; com o DFS, ligava ao topo por um braço rígido de até DFS + h/2 (OBRA-13 Ático,
             # vigas 14/20 DFS 150: 1,60 m). A seção T, os muros e o desenho continuam com o DFS
             for v, _r in vigas:
                 if any(e.tipo == "pilar" and (e.pilar_id, pav.id, inst.indice) in self._topo_na_planta for e in estacoes.get(v.id, ())):

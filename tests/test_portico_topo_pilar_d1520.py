@@ -1,7 +1,7 @@
-"""D-1520 (VI.5, FERNANDO, 10/12/2026): o topo do pilar no pórtico espacial.
+"""D-1520 (VI.5, OBRA-9, 10/12/2026): o topo do pilar no pórtico espacial.
 
 O pórtico do Estructo subia o pilar até o topo da viga mais alta que chega nele (T.10h, `Pilar.desnivel_topo`); o TQS
-não faz isso. Oráculo: o pórtico do TQS V22 do FERNANDO (ESPACIAL/FOR0001.POR, lido nó a nó, PORFOR.LST para a barra
+não faz isso. Oráculo: o pórtico do TQS V22 do OBRA-9 (ESPACIAL/FOR0001.POR, lido nó a nó, PORFOR.LST para a barra
 de cada pilar):
 - P206 morre na Cobertura (planta 7,30) com as vigas DFS −70 chegando nele e sem «DFT» no LDF: a barra 921 vai do nó
   653 (z 4,08) ao 855 (z 7,30, a planta), e as vigas da planta (barras 961 e 1215) ligam no nó 855, a 7,30.

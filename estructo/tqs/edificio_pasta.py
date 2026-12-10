@@ -619,6 +619,26 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
             + (f"; sem tabela: {', '.join(sem)}" if sem else "")]
 
 
+def _tirar_bitolas_sem_solucao(planta: str, dados: dict) -> list[str]:
+    """D-1690 (OBRA-9 Superior, 10/12/2026): o TQS desenha ø50 nas posições de laje sem solução, como nas vigas
+    (`armadura_vigas.bitolas_fora_da_norma`). A posição sai da armação importada, com aviso; o resto da planta fica.
+    Antes, a barra ø50 derrubava as plantas de lajes do pavimento inteiro («ø 50.0 não é bitola nominal»)."""
+    from estructo.desenho import ferros as fe
+    nominais = {b for bs in fe.BITOLAS.values() for b in bs}
+    avisos = []
+    for d in dados.values():
+        fora = [f for f in d.get("ferros", ()) if float(f["phi"]) not in nominais]
+        if not fora:
+            continue
+        d["ferros"] = [f for f in d["ferros"] if f not in fora]
+        texto = ", ".join(f"N{f.get('n_tqs', f['n'])} ø{float(f['phi']):g}" for f in fora)
+        aviso = (f"{planta}: {texto} de {', '.join(d.get('arquivos', ()))} fora da armação importada: não é bitola "
+                 "nominal (NBR 7480); o TQS desenha ø50 onde não achou solução")
+        d.setdefault("avisos", []).append(aviso)
+        avisos.append(aviso)
+    return avisos
+
+
 def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N3c: grava em cada planta importada a armação das lajes dos desenhos ARP/ARN do TQS da pasta da planta. Só
     lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
@@ -634,6 +654,7 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
             continue
+        avisos += _tirar_bitolas_sem_solucao(p.nome, dados)
         if dados:
             # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)
             # vão com a positiva, para a folha das treliçadas sair com o detalhamento dele

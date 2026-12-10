@@ -265,11 +265,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # TR.5b (10/12/2026, D-1451): «Tolerância da LN» do TQS (Lajes > Treliçadas > Cisalhamento, LJT_PERCEMAXLNCIS):
     # onde V > VRd1 com momento positivo, a treliça colabora no cortante se o banzo superior está acima da LN ou no
-    # máximo esta porcentagem da altura abaixo dela; no momento negativo, só com o banzo superior na face de cima
+    # máximo esta porcentagem da altura abaixo dela; no momento negativo, só com o banzo superior na face de cima.
+    # TR.5d (D-1451 fechada): 5 % = o padrão do TQS V26 (SUPORTE\LAJES\PRJ-0000.INL) e o de todas as obras do escritório,
+    # lido pelo próprio leitor de critérios do TQS (NCRITEST.DLL, CriteriosDeProjeto.Ler); no .INL, 1º campo da 2ª linha
+    # depois de «MASTRE3»
     DefinicaoCriterio("lajes_trelicada_tolerancia_ln",
                       "Lajes treliçadas: tolerância da LN para a treliça colaborar no cortante (% da altura)",
-                      "Lajes: dimensionamento", 10.0, 0.0, 50.0, "adimensional",
-                      "TQS, critério «Tolerância da LN» das treliçadas; 19.4.2 e 17.4.2.2 (D-1451, valor hipótese)",
+                      "Lajes: dimensionamento", 5.0, 0.0, 50.0, "adimensional",
+                      "TQS, critério «Tolerância da LN» das treliçadas (padrão 5 %); 19.4.2 e 17.4.2.2 (D-1451)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)

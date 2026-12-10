@@ -1383,6 +1383,9 @@ def _nivel(d: _Det, nome: str, y: float, x_n: float, x_r: float) -> None:
     d.texto(N_INDICACAO, nome, (x_n + 0.8 * k - h * len(nome), y + e.nome_dy), h)
 
 
+FOLGA_PE_DIREITO_CURTO = 0.1      # cm de papel entre o nome do nível e o valor do lance curto (D-1543)
+
+
 def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> None:
     """Setas abertas (TEXTARM) a 0,7 k do meio, de 0,6 k, ponta de 0,24 k × 0,08 k, e o valor em pé no meio."""
     k = d.estilo.seta
@@ -1404,9 +1407,15 @@ def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> Non
     # o valor acima do nome do nível de baixo, com 1 mm livre, quando cabe abaixo do nível de cima (lance curto, P1 do
     # OBRA-3: «100» sobre «TOPO-FUND»; Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»)
     y_txt = max(meio - w / 2, limites[-1.0])
+    x_txt = x_a + h / 2
     if y_txt + w > y1 - 0.1:
+        # D-1543 (OBRA-2, 10/12/2026): o lance curto não cabe o valor acima do nome do nível de baixo; o valor vai à
+        # direita do fim do nome (alinhado pela direita em x_a + nivel_a_seta - 0,4 k + 0,8 k), em pé no meio do lance,
+        # em vez de cair sobre o nome («50» sobre «FUNDAÇÃO» nos pilares da OBRA-2; a entrega também sobrepõe)
+        fim_do_nome = x_a - e.nivel_a_seta + 0.8 * e.nivel
         y_txt = meio - w / 2
-    d.texto(N_TEXTOS, txt, (x_a + h / 2, y_txt), h, 90.0)
+        x_txt = max(x_txt, fim_do_nome + FOLGA_PE_DIREITO_CURTO + h)
+    d.texto(N_TEXTOS, txt, (x_txt, y_txt), h, 90.0)
 
 
 def _fora_do_nivel(palavras, inicio: float, nivel: float | None, folga: float = 0.05) -> float:

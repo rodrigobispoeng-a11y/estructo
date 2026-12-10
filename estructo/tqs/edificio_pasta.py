@@ -376,6 +376,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     avisos += _fck_das_plantas(ed, edificio, fck_vigas_por_planta)
     fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
+    avisos += modelo_do_porfor(ed.pasta, edificio)              # VI.2b (ADR-0016)
     # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
     numeros = {}
@@ -427,6 +428,34 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     # corte esquemático desenhar as sapatas (ou os blocos) e o solo como a entrega
     edificio.fundacao = tipo_de_fundacao(edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
+
+
+def ler_modelo_porfor(conteudo: bytes | str) -> str | None:
+    """VI.2b (ADR-0016): o modelo estrutural da listagem do pórtico do TQS (ESPACIAL/PORFOR.LST), bloco «Modelo das
+    lajes»: «vigas, pilares e lajes discretizados» = Modelo VI (laje no pórtico); outro texto do bloco = Modelo IV.
+    None se o bloco não está na listagem."""
+    texto = conteudo.decode("latin-1") if isinstance(conteudo, bytes) else conteudo
+    linhas = [_normal(x) for x in texto.splitlines()]
+    for i, linha in enumerate(linhas):
+        if linha.strip().startswith("modelo das lajes"):
+            for seguinte in linhas[i + 1:i + 5]:
+                t = seguinte.strip(" =\t")
+                if not t:
+                    continue
+                return "VI" if "lajes discretizados" in t else "IV"
+    return None
+
+
+def modelo_do_porfor(pasta, edificio) -> list[str]:
+    """Aplica `ler_modelo_porfor` ao edifício (a API do TQS, `volta`, ainda pode trocar depois)."""
+    arq = Path(pasta) / "ESPACIAL" / "PORFOR.LST"
+    if not arq.is_file():
+        return []
+    modelo = ler_modelo_porfor(arq.read_bytes())
+    if modelo is None or modelo == edificio.modelo_estrutural:
+        return []
+    edificio.modelo_estrutural = modelo
+    return [f"modelo estrutural {modelo} lido do ESPACIAL/PORFOR.LST do TQS (Modelo das lajes)"]
 
 
 def tipo_de_fundacao(edificio) -> str:

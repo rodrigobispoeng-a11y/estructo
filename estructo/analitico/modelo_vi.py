@@ -51,6 +51,7 @@ class _Montagem:
         self.vinculos = list(snap.vinculos)
         self.diagnosticos = list(snap.diagnosticos)
         self.cortes: dict[str, list[tuple[float, str]]] = {}     # barra do pórtico → [(t, nó novo)]
+        self.pedacos: dict[str, tuple[float, list[tuple[float, float, str]]]] = {}   # barra → (L, [(ta, tb, nova)])
         self.novas: list[ct.BarraAnalitica] = []
         self._por_viga = None       # barras do pórtico por elemento (viga)
         self._grade = None          # nós do pórtico original por célula de TOL (busca dos coincidentes)
@@ -196,17 +197,58 @@ class _Montagem:
                                                   "vi_laje_viga")
                 pontos.append((t, no, off))
             pontos.append((1.0, b.no_j, b.offset_j))
+            self.pedacos[b.id] = (math.dist(pi_, pj), [])
             for k in range(len(pontos) - 1):
                 (ta, na, oa), (tb, nb, ob) = pontos[k], pontos[k + 1]
                 intervalo = (ct.arred(a0 + ta * (a1 - a0)), ct.arred(a0 + tb * (a1 - a0))) if o0.intervalo else None
                 origem = tuple(replace(o, intervalo=intervalo) for o in b.origem)
                 ident = ct.id_curto("B", b.id, "vi", k)
+                self.pedacos[b.id][1].append((ta, tb, ident))
                 saida.append(replace(b, id=ident, no_i=na, no_j=nb, offset_i=oa, offset_j=ob, origem=origem,
                                      liberacoes_i=b.liberacoes_i if k == 0 else (False,) * 6,
                                      liberacoes_j=b.liberacoes_j if k == len(pontos) - 2 else (False,) * 6,
                                      mola_i=b.mola_i if k == 0 else None,
                                      mola_j=b.mola_j if k == len(pontos) - 2 else None))
         self.barras = saida
+
+
+def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
+    """As cargas do pórtico nas barras divididas passam aos pedaços, na mesma posição ao longo do trecho deformável
+    (cada pedaço é um pedaço do mesmo trecho: [ta·L, tb·L])."""
+    cargas, concentradas, engastes = [], [], []
+    for cb in snap.cargas:
+        if cb.barra_id not in pedacos:
+            cargas.append(cb)
+            continue
+        comp, lista = pedacos[cb.barra_id]
+        a, b = cb.trecho if cb.trecho is not None else (0.0, comp)
+        for ta, tb, nova in lista:
+            la, lb = ta * comp, tb * comp
+            lo, hi = max(a, la), min(b, lb)
+            if hi - lo <= 1e-9:
+                continue
+            trecho = None if (cb.trecho is None) else (ct.arred(lo - la), ct.arred(hi - la))
+            cargas.append(replace(cb, id=ct.id_curto("Q", cb.id, nova), barra_id=nova, trecho=trecho))
+    for cc in snap.cargas_concentradas:
+        if cc.barra_id not in pedacos:
+            concentradas.append(cc)
+            continue
+        comp, lista = pedacos[cc.barra_id]
+        ta, tb, nova = next(((ta, tb, n) for ta, tb, n in lista if cc.posicao <= tb * comp + 1e-9), lista[-1])
+        concentradas.append(replace(cc, id=ct.id_curto("C", cc.id, nova), barra_id=nova,
+                                    posicao=ct.arred(min(max(cc.posicao - ta * comp, 0.0), (tb - ta) * comp))))
+    for e in snap.engastamentos:
+        if e.barra_id not in pedacos:
+            engastes.append(e)
+            continue
+        _comp, lista = pedacos[e.barra_id]
+        mj = e.momento_j if e.momento_j is not None else e.momento
+        for ta, tb, nova in lista:
+            ma = tuple(ct.arred(e.momento[k] + ta * (mj[k] - e.momento[k])) for k in range(3))
+            mb = tuple(ct.arred(e.momento[k] + tb * (mj[k] - e.momento[k])) for k in range(3))
+            engastes.append(replace(e, id=ct.id_curto("E", e.id, nova), barra_id=nova, momento=ma,
+                                    momento_j=None if e.momento_j is None else mb))
+    return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes)}
 
 
 def _celula(x, y, z) -> tuple[int, int, int]:
@@ -239,9 +281,11 @@ def _raio_do_pilar(pilar) -> float:
     return 0.5 * math.hypot(float(getattr(lc, "b", 0.2) or 0.2), float(getattr(lc, "h", 0.2) or 0.2))
 
 
-def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None) -> ct.AnalysisSnapshot:
+def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None) -> ct.AnalysisSnapshot:
     """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
-    (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI)."""
+    (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI). As cargas do pórtico nas vigas divididas
+    passam aos pedaços. `mapas` (dict, opcional) recebe, por (planta, ocorrência, nível), o nó do pórtico de cada nó da
+    grelha que entrou."""
     f_laje = _criterio(projeto, edificio, "inercia_lajes")
     m = _Montagem(snap, f_laje)
     pilares = {p.id: p for p in edificio.pilares}
@@ -285,6 +329,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None)
             if ident is None:
                 ident = m.no_novo(n, chave)
             mapa[gid] = ident
+        if mapas is not None:
+            mapas[chave] = mapa
         for b in g.barras:
             if b.tipo != "grelha_laje":
                 continue
@@ -338,5 +384,56 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None)
                    materiais=tuple(sorted(m.materiais.values(), key=lambda x: x.id)),
                    offsets=tuple(sorted((o for o in m.offsets.values() if o.id in usados_off), key=lambda o: o.id)),
                    vinculos=tuple(m.vinculos), diagnosticos=tuple(m.diagnosticos),
-                   estrategia=f"{snap.estrategia} + lajes no pórtico (Modelo VI, ADR-0016)", hash="")
+                   estrategia=f"{snap.estrategia} + lajes no pórtico (Modelo VI, ADR-0016)", hash="",
+                   **_cargas_nos_pedacos(snap, m.pedacos))
     return ct.com_hash(novo)
+
+
+def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list, *, agregado: str, metodo: str,
+                  isolar: bool):
+    """VI.2b/VI.3 (ADR-0016): no Modelo VI as lajes entram no pórtico (`incorporar_lajes`) com as cargas delas nas
+    próprias barras (as da grelha carregada: distribuídas, concentradas, nodais e engastamentos de protensão), sem a
+    transferência grelha → vigas (ANA-02). Só as cargas de outros elementos sobre as vigas da grelha (parede, escada)
+    vão às vigas do pórtico como na D-184 (`transferencia.transferir(..., so_vigas=True)`). Sem as aproximações da IP.2
+    (giro e recalque da laje, carga do pilar que nasce em laje pela grelha): o pilar está no pórtico, apoiado na laje.
+    A grelha que não carregou fica de fora com o aviso S3-GRELHA-FORA, como no Modelo IV."""
+    from estructo.analitico import transferencia as tr
+    boas = [g for g in grelhas if not isinstance(g, tuple)]
+    entradas = []
+    for g in boas:
+        pav, k = tr._parametro(g, "planta")
+        entradas.append((pav, k, tr._parametro(g, "nivel_auxiliar", 0), g))
+    mapas: dict = {}
+    vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas)
+    casos = {c.id for c in vi.casos}
+    q, cc, nod, eng = list(vi.cargas), list(vi.cargas_concentradas), list(vi.cargas_nodais), list(vi.engastamentos)
+    for pav, k, nivel, g in entradas:
+        chave = (pav, k, nivel)
+        lajes = {b.id for b in g.barras if b.tipo == "grelha_laje"}
+        mapa = mapas.get(chave, {})
+
+        def nova(bid):
+            return ct.id_curto("B", "vi", chave, bid)
+        for c in g.cargas:
+            if c.barra_id in lajes and c.caso in casos:
+                q.append(replace(c, id=ct.id_curto("Q", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+        for c in g.cargas_concentradas:
+            if c.barra_id in lajes and c.caso in casos:
+                cc.append(replace(c, id=ct.id_curto("C", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+        for c in g.engastamentos:
+            if c.barra_id in lajes and c.caso in casos:
+                eng.append(replace(c, id=ct.id_curto("E", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+        for c in g.cargas_nodais:
+            if c.no in mapa and c.caso in casos:
+                nod.append(replace(c, id=ct.id_curto("N", "vi", chave, c.id), no=mapa[c.no]))
+    vi = replace(vi, cargas=tuple(sorted(q, key=lambda c: c.id)),
+                 cargas_concentradas=tuple(sorted(cc, key=lambda c: c.id)),
+                 cargas_nodais=tuple(sorted(nod, key=lambda c: c.id)),
+                 engastamentos=tuple(sorted(eng, key=lambda c: c.id)))
+    t = tr.transferir(ct.com_hash(vi), grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
+    aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
+                           "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "
+                           "pórtico como carga distribuída no trecho exato (D-184)")
+    diagnosticos = tuple(sorted({d for d in t.portico.diagnosticos if d.codigo != "K4-LAJES-PORTICO"} | {aviso},
+                                key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
+    return replace(t, portico=ct.com_hash(replace(t.portico, diagnosticos=diagnosticos)))

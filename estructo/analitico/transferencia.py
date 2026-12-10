@@ -217,12 +217,13 @@ class _Corpos:
 
 
 def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.AGREGADO_PADRAO,
-               metodo: str = "auto", isolar: bool = False) -> Transferencia:
+               metodo: str = "auto", isolar: bool = False, so_vigas: bool = False) -> Transferencia:
     """Resolve cada grelha (todos os casos dela) e acrescenta ao pórtico as cargas concentradas das lajes. Grelha
     bloqueada: `snapshot.Bloqueado`. Ponto sem correspondente no pórtico: diagnóstico de erro no pórtico devolvido (o
     solver não o resolve). `isolar` (VI.10d3a): a grelha que falha (exceção ou erro da transferência dela) fica de
     fora sozinha, com o aviso S3-GRELHA-FORA; `grelhas` pode trazer, no lugar da grelha, a tupla (pavimento,
-    ocorrência, nível, exceção) da grelha que nem carregou."""
+    ocorrência, nível, exceção) da grelha que nem carregou. `so_vigas` (VI.3, ADR-0016): só as cargas de outros
+    elementos sobre as vigas da grelha (D-184); as lajes já estão no pórtico com as cargas delas (Modelo VI)."""
     pt = _Portico(portico)
     casos_portico = {c.id for c in portico.casos}
     novas: list[ct.CargaConcentrada] = []
@@ -256,12 +257,13 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
             ja.add(g.hash)
             rastros.append((pav, k, nivel, g.hash))
             _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo, novas_q,
-                               novas_n, nos_muros)
+                               novas_n, nos_muros, so_vigas)
             continue
         # VI.10d3a: a grelha entra inteira ou não entra; as listas próprias dela só se somam se tudo deu certo
         d_g, bal_g, nv, nq, nn, nm = [], {}, [], [], [], []
         try:
-            _transferir_grelha(g, pav, k, nivel, pt, casos_portico, nv, d_g, bal_g, agregado, metodo, nq, nn, nm)
+            _transferir_grelha(g, pav, k, nivel, pt, casos_portico, nv, d_g, bal_g, agregado, metodo, nq, nn, nm,
+                               so_vigas)
         except Exception as erro:                          # noqa: BLE001 (Bloqueado, Mecanismo, resíduo do solver)
             deixar_de_fora(pav, k, nivel, _motivo(erro))
             continue
@@ -451,6 +453,10 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
+    if getattr(edificio, "modelo_estrutural", "IV") == "VI":     # VI.2b/VI.3 (ADR-0016): lajes dentro do pórtico
+        from estructo.analitico import modelo_vi
+        return modelo_vi.transferir_vi(projeto, edificio, portico, grelhas, agregado=agregado, metodo=metodo,
+                                       isolar=isolar)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
@@ -466,7 +472,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
 
 
 def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, diag, balanco, agregado, metodo,
-                       novas_q, novas_n, nos_muros):
+                       novas_q, novas_n, nos_muros, so_vigas=False):
     nos = {n.id: n for n in g.nos}
     barras = {b.id: b for b in g.barras}
     corpos = _Corpos(g)
@@ -615,14 +621,16 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         if caso not in casos_portico:
             diag.append(ct.Diagnostico("erro", "S3-CASO", f"caso {caso} da grelha não existe no pórtico"))
             continue
-        if agregado == m6118.AGREGADO_PADRAO and metodo == "auto":       # PG.16: o resultado guardado no global
-            r = grelha.resolvido(g, caso)
-        else:
-            r = ss.resolver_snapshot(g, caso, agregado=agregado, metodo=metodo)
         forca = defaultdict(lambda: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
         origem_no = defaultdict(set)
         entrada_f, entrada_m = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
-        for b in lajes:
+        if so_vigas:                                     # VI.3: a laje está no pórtico; sem resolver a grelha
+            r = None
+        elif agregado == m6118.AGREGADO_PADRAO and metodo == "auto":     # PG.16: o resultado guardado no global
+            r = grelha.resolvido(g, caso)
+        else:
+            r = ss.resolver_snapshot(g, caso, agregado=agregado, metodo=metodo)
+        for b in (lajes if r is not None else ()):
             e, eixos = r.esforcos[b.id], r.eixos[b.id]
             for no_id, fl, ml, off in ((b.no_i, e[0:3], e[3:6], b.offset_i), (b.no_j, e[6:9], e[9:12], b.offset_j)):
                 f = _vezes(_global(fl, eixos), -1.0)           # a barra no nó: o contrário do esforço na ponta
@@ -647,7 +655,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             f = _vezes(cb.q, comp)
             meio = _vezes(_soma(a, d), 0.5)
             if b.tipo == "grelha_laje":
-                entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
+                if not so_vigas:
+                    entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
             elif b.tipo == "grelha_viga" and cb.origem and cb.origem[0].elemento_id not in vigas_da_grelha:
                 entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
                 cargas_viga.append((cb, b, a, d))

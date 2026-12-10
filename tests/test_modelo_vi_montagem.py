@@ -105,3 +105,40 @@ def test_dividir_a_viga_nao_muda_o_portico():
     # tolerância: o contrato arredonda coordenadas e offsets a `ct.CASAS` casas (1e-9 m), o que basta para 1e-7 relativo
     for n in s.nos:
         assert r1.deslocamentos[n.id] == pytest.approx(r0.deslocamentos[n.id], rel=1e-6, abs=1e-12)
+
+
+def _resolvido(modelo):
+    from estructo.analitico import cargas, transferencia
+    from estructo.analitico import combinacoes as cm
+    proj, ed, piso, cob, p3 = _caso()
+    ed.modelo_estrutural = modelo
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    return ed, p3, s, t, cm.resolver_casos(t)
+
+
+def test_vi3_cargas_das_lajes_dentro_do_portico():
+    """VI.3: no Modelo VI a laje leva as cargas dela dentro do pórtico (sem a transferência ANA-02). Oráculos (estática):
+    - Σ reações verticais do caso = cargas do pórtico (vigas e pilares, `carregar_portico`) + peso da laje L1 entre as
+      faces das vigas: 25 kN/m³ × 0,12 m × (6,00 − 0,20)² m² = 100,92 kN (NBR 6120, tabela 1);
+    - corpo livre da cobertura no caso Permanente: N(P3) + N(P4 entre 3 e 6 m) = 10 kN/m × 3 m = 30 kN (a divisão
+      entre os dois depende do recalque da laje sob o P3, que agora existe: o P3 leva menos de 15 kN)."""
+    from estructo.analitico import combinacoes as cm
+    _ed, p3, s, t6, r6 = _resolvido("VI")
+    assert t6.erros == []
+    assert any(d.codigo == "VI-LAJES-NO-PORTICO" for d in t6.diagnosticos)
+    assert any(b.tipo == "grelha_laje" for b in t6.barras)
+    r0 = cm.resolver_casos(s)                     # só as cargas do pórtico (apoio da IP.2 na base do P3)
+    laje = {"PP": 25.0 * 0.12 * 5.8 ** 2}
+    for caso in r6:
+        z0 = sum(v[2] for v in r0[caso].reacoes.values())
+        z6 = sum(v[2] for v in r6[caso].reacoes.values())
+        assert z6 == pytest.approx(z0 + laje.get(caso, 0.0), rel=1e-6, abs=1e-6), caso
+    p4 = next(p for p in _ed.pilares if p.nome == "P4")
+    lance = next(b for b in t6.barras if b.tipo == "portico" and b.origem[0].elemento_id == p3.id)
+    alto = next(b for b in t6.barras if b.tipo == "portico" and b.origem[0].elemento_id == p4.id
+                and min(t6.no(b.no_i).z, t6.no(b.no_j).z) >= 3.0 - 1e-6)
+    n3 = abs(r6["Permanente"].esforcos[lance.id][0])
+    n4 = abs(r6["Permanente"].esforcos[alto.id][0])
+    assert n3 + n4 == pytest.approx(30.0, rel=1e-6)
+    assert n3 < 15.0 < n4

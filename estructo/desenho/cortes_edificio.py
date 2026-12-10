@@ -35,6 +35,13 @@ ALTURA_NIVEL_MM = 2.0
 FOLGA_LINHA = 1.0                  # m: a linha de corte automática passa além do edifício
 NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do nível à direita do corte
 NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
+# D-1479 (10/12/2026, OBRA-2 × entrega 031/032): a estaca entra no corte só com o trecho de cima, aberto embaixo (na
+# entrega, 37,7 mm em 1:50 = 1,9 m abaixo do bloco); inteira, a estaca de 10 m ou mais fazia o corte cair para 1:100
+ESTACA_NO_CORTE = 1.9              # m
+# a largura útil de meia folha A1 para um corte (dois cortes por folha, um sobre o outro, como a 031): a largura toda
+# da área útil (841 − 25 − 10 − 2 × 10 = 786 mm; antes 600) e metade da altura
+LARGURA_CORTE_MM = 786.0
+ALTURA_CORTE_MM = 260.0
 # camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
 # cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
 CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
@@ -172,8 +179,8 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
         k = (r.elemento_id, round(r.u0, 3), round(r.u1, 3), round(r.z0, 3), round(r.z1, 3))
         if k not in vistos or r.d < vistos[k].d:
             vistos[k] = r
-    g.vistos = _juntar_lances(list(vistos.values()))
-    g.cortados = _recortar_lajes(_juntar_em_u(g.cortados))
+    g.vistos = _encurtar_estacas(_juntar_lances(list(vistos.values())))
+    g.cortados = _encurtar_estacas(_recortar_lajes(_juntar_em_u(g.cortados)))
     vistos_niveis = set()
     for inst in sorted(edificio.instancias(), key=lambda i: i.cota):
         k = round(inst.cota, 3)
@@ -181,6 +188,14 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
             vistos_niveis.add(k)
             g.niveis.append((inst.cota, inst.nome))
     return g
+
+
+def _encurtar_estacas(rets: list) -> list:
+    """D-1479: a estaca fica com `ESTACA_NO_CORTE` abaixo do topo dela (o resto não entra no corte)."""
+    for r in rets:
+        if r.tipo == "Estaca" and r.z1 - r.z0 > ESTACA_NO_CORTE:
+            r.z0 = r.z1 - ESTACA_NO_CORTE
+    return rets
 
 
 def _juntar_lances(rets: list) -> list:
@@ -466,7 +481,7 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
     from estructo.desenho import planta_folha as plf
     g = geometria(edificio, corte)
     if escala is None:
-        escala = escala_que_cabe(g, 600.0, 260.0)
+        escala = escala_que_cabe(g, LARGURA_CORTE_MM, ALTURA_CORTE_MM)
     dxf = dxf_do_corte(edificio, corte, escala, g, criterios)
     doc = plf.documento(TIPO, f"Corte {corte.titulo}-{corte.titulo}", dxf, escala)
     doc.aplicacao["corte_id"] = corte.id

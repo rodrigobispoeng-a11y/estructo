@@ -9,4 +9,8 @@
 - D-1521 (mesmo PR): a viga que chega a pilar com topo na planta vai ao pórtico sem o DFS (nós a planta − h/2), sem
   o braço rígido de até DFS + h/2; WELINGTON M 60 % → 21 % de erro médio, FERNANDO 91 % → 84 %, REGIANE 134 % → 22 %.
   Mais 2 testes; 54 arquivos de teste do pórtico, transferência, T.10h, PB.8b, Modelo VI e DFS passam.
-- Pendência: viga com DFS que não chega a pilar com topo na planta segue rebaixada; conferir com o Modelo VI (VI.2b).
+- Todas as vigas sem DFS no pórtico (o TQS) medido nas 7 obras: igual à regra da D-1521 (±2 pontos); fica a regra
+  só nas vigas que chegam ao pilar com topo na planta.
+- FERNANDO (D-1522, aberta): o resto do erro é do Modelo VI (P2xx sobre a L1, deriva 2× e giro do topo 40 % menor sob
+  as verticais, N do P12 5×); separado pelos deslocamentos das pontas × FOR0001.RSX. Fechar com o FERNANDO em Modelo IV
+  no TQS ou com o Estructo em VI (VI.2b/VI.3).

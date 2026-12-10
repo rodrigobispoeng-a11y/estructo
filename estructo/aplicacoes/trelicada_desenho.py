@@ -1060,7 +1060,25 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             for d in neg[1:]:
                 ao_lado(neg[0], d, escala)
             neg = neg[:1]
+    if abaixo is None:
+        neg = _negativa_ao_lado_da_fabricacao(montagem, fab, neg, escala)
     return pos, neg
+
+
+def _negativa_ao_lado_da_fabricacao(montagem, fab, neg: list, escala: int) -> list:
+    """D-1540 (10/12/2026, OBRA-2 × entrega 027): a fabricação que não cabe ao lado da planta (nem embaixo, quem chama
+    confere) sai numa folha própria; os quadros da negativa (aço das vigotas, blocos, tabela) vão ao lado dela, no
+    mesmo documento, se couberem na largura útil e na altura útil, como na 027 (fabricação e tabelas juntas): 3 folhas
+    em vez de 4. Devolve os quadros que ficam na negativa."""
+    if not neg or _largura_mm(montagem, escala) + ENTRE_PLANTA_E_QUADRO_MM + _largura_mm(fab, escala) \
+            <= LARGURA_UTIL_MM:
+        return neg
+    largura = _largura_mm(fab, escala) + sum(ENTRE_QUADROS_MM + _largura_mm(d, escala) for d in neg)
+    if largura > LARGURA_UTIL_MM or max(_altura_mm(d, escala) for d in neg) > ALTURA_MAXIMA_COLUNA_MM:
+        return neg
+    for d in neg:
+        ao_lado(fab, d, escala)
+    return []
 
 
 ALTURA_MAXIMA_COLUNA_MM = 540.0      # a altura útil da A1 (574 mm de moldura) menos os afastamentos

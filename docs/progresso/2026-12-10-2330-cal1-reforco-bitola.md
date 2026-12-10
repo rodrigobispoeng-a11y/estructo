@@ -10,3 +10,5 @@
 - Teste: `tests/test_reforco_bitola_d1730.py` (balanço de 1,5 m, MRd de 2 ø10 à mão = 31,0 ≥ 27 kN·m).
 - Pendências: ok visual; demais ajustes vão ao Eng. Rodrigo em cartão (porta-estribos na capacidade, mínima do
   desnível, espaçamento mínimo do estribo na torção, leitura do m_d do desnível em rampa na V128/V129 da OBRA-2).
+- (23h50 UTC) D-1731: espaçamento mínimo dos estribos (critério `vigas_estribo_s_minimo`, 7 cm; abaixo, sobe a
+  bitola). Teste `tests/test_estribo_s_minimo_d1731.py` (Vsd = 300 kN em 20/50: ø5 c/2,5 → ø8 c/7,5, à mão).

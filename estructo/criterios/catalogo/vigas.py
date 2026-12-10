@@ -241,6 +241,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "2h = a região da torção de compatibilidade de 17.5.1.2 da NBR 6118; tira o par de momentos das "
                       "vigotas desencontradas dos dois lados da viga (D-1282, hipótese)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
+    DefinicaoCriterio("vigas_estribo_s_minimo",
+                      "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",
+                      "Vigas: dimensionamento", 0.07, 0.0, 0.3, "comprimento",
+                      "NBR 6118 18.3.3.2 (passagem do vibrador); 7 cm é hipótese de exequibilidade da calibração "
+                      "(D-1731; o TQS detalhou até c/6 na OBRA-2)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
     # FR.6 (procedimento França 9452 sobre os dois banzos da V.6c4b, D-1067 e D-1241): regras do reforço de furos
     DefinicaoCriterio("vigas_furo_estribo_banzo_min",
                       "Vigas: furo: altura interna mínima do estribo do banzo (menor que isso, o banzo fica sem estribo "

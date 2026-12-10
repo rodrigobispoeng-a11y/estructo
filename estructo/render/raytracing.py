@@ -78,6 +78,10 @@ class Preset:
     contorno: float = 0.0                  # força do contorno das arestas, estilo esboço (0 = sem)
     extras: tuple = ()                     # luzes de área a mais, presas à câmera: (azimute relativo, elevação,
                                            # irradiância, cor, tamanho)
+    # preset «Armaduras» (10/12/2026): material único das barras e o concreto com textura também nas peças
+    # translúcidas (os Ferros em 3D mandam a cor de cada barra e o concreto translúcido com material próprio)
+    aco: Material | None = None
+    concreto_nas_pecas: bool = False
 
 
 LUZ_ENCOBERTO = (1.0, 1.0, 1.0)             # radiância do céu encoberto (o fundo estoura em branco na exposição fixa)
@@ -128,6 +132,22 @@ PRESETS = {
                              cor_sol=(1.0, 0.84, 0.66), tamanho_sol=0.10, contorno=0.5, halo=0.35),
     # externo de fundo preto (referência de maquete cinza): concreto cinza neutro, sol branco forte pela esquerda e
     # sombras azul-ardósia; sem chão
+    # armaduras (Eng. Rodrigo, 10/12/2026: «estilo de render específico para armaduras: textura de aço realista e
+    # concreto»): aço com carepa de laminação e manchas leves de oxidação (textura gerada por tools/gerar_textura_aco.py),
+    # concreto granular de fôrma, translúcido onde a vista o deixa translúcido; estúdio com luz de área macia pela
+    # esquerda, preenchimento frio e recorte por trás (o brilho do aço nas nervuras); fundo branco
+    "armaduras": Preset("Armaduras (aço e concreto realistas)", "estudio", "branco",
+                        Material(cor=(0.50, 0.50, 0.49), textura=_textura("concreto_granular"), contraste=0.8,
+                                 cor_propria=0.1, relevo=True, forca_relevo=1.0, repeticao=1.5, rugosidade=0.9,
+                                 especular=0.25, rugosidade_textura=False),
+                        exposicao=("fixa", -0.4), ceu=(0.36, 0.38, 0.42), sol=(-50.0, 45.0, 3.0),
+                        cor_sol=(1.0, 0.96, 0.90), tamanho_sol=0.12,
+                        extras=((120.0, 25.0, 1.2, (0.80, 0.88, 1.0), 0.5),
+                                (175.0, 50.0, 1.4, (1.0, 1.0, 1.0), 0.25)),
+                        aco=Material(cor=(0.22, 0.215, 0.21), textura=_textura("aco_laminado"), cor_propria=1.0,
+                                     relevo=True, forca_relevo=1.0, repeticao=0.15, rugosidade=0.5, metalico=0.75,
+                                     especular=0.5, rugosidade_textura=True),
+                        concreto_nas_pecas=True),
     "externo_preto": Preset("Externo, fundo preto", "sol_camera", "preto",
                             Material(cor=(0.52, 0.53, 0.50), rugosidade=0.6, especular=0.35),
                             exposicao=("fixa", -1.2), ceu=(0.24, 0.27, 0.34), sol=(-60.0, 50.0, 4.0)),
@@ -746,6 +766,22 @@ def media_em_blocos(img, largura: int) -> np.ndarray:
 ALTURA_OLHO = 1.6               # m: o chão do preset abaixo da câmera, quando ela está abaixo do modelo
 
 
+def material_da_malha(m: "MalhaRender", pr: Preset) -> Material:
+    """O material de uma malha no preset: o dela; sem ele, o do papel. No preset com `aco` (Armaduras), toda malha de
+    metal (aço das barras, colorido por bitola ou não) usa o aço do preset; com `concreto_nas_pecas`, o concreto
+    translúcido dos Ferros em 3D usa o concreto do preset com a opacidade da peça."""
+    import dataclasses
+    if m.material is None:
+        if m.papel == "aco":
+            return pr.aco or ACO
+        return pr.piso if m.papel == "piso" and pr.piso else pr.concreto
+    if pr.aco is not None and m.material.metalico > 0:
+        return dataclasses.replace(pr.aco, opacidade=m.material.opacidade)
+    if pr.concreto_nas_pecas and m.material.opacidade < 1.0 and not m.material.textura:
+        return dataclasses.replace(pr.concreto, opacidade=m.material.opacidade)
+    return m.material
+
+
 def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None) -> dict:
     """O dicionário de cena do Mitsuba (já com a variante escolhida), com a luz, os materiais e o chão do preset."""
     import mitsuba as mi
@@ -772,8 +808,7 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
         sensor["to_world"] = sensor["to_world"] @ mi.ScalarTransform4f().scale([s_, s_, 1.0])
     lo = hi = None
     for i, m in enumerate(malhas):
-        mat = m.material or (pr.piso if m.papel == "piso" and pr.piso else
-                             ACO if m.papel == "aco" else pr.concreto)
+        mat = material_da_malha(m, pr)
         v, t, uv, n = desdobrar(m.vertices, m.triangulos, mat.repeticao)
         if not len(t):
             continue

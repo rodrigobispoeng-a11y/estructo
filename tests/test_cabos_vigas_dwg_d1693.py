@@ -1,4 +1,4 @@
-"""D-1625 (OBRA-9 R02, 10/12/2026): sem o PRO####E/T.DXF exportado, os cabos das vigas protendidas vêm do DWG R10 do
+"""D-1693 (OBRA-9 R02, 10/12/2026): sem o PRO####E/T.DXF exportado, os cabos das vigas protendidas vêm do DWG R10 do
 TQS (`dwg_para_dxf`); os TRANSVERSAIS também são cabos de vigas; a altura também vale pela distância entre linhas
 longas do contorno; e um cabo igual a outro já usado («C6 A C7» na tabela) vai para a viga gêmea."""
 import struct

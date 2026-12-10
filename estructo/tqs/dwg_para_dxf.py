@@ -1,6 +1,6 @@
 """DWG R10 do TQS → DXF (só linhas, círculos, textos e polilinhas), para os leitores que esperam o DXF do TQS.
 
-OBRA-9 R02 (10/12/2026, D-1625): o TQS grava a elevação e a tabela dos cabos das vigas protendidas só em DWG
+OBRA-9 R02 (10/12/2026, D-1693): o TQS grava a elevação e a tabela dos cabos das vigas protendidas só em DWG
 (`PRO####E.DWG`, `PRO####T.DWG`) quando o DXF não foi exportado. O leitor do VigaCalc (`protensao_tqs`) lê DXF pelo
 ezdxf; este módulo escreve um DXF equivalente a partir do DWG (`dwg_r10`), com a camada = nível do TQS (o mesmo número
 que o TQS usa como camada no DXF que ele exporta). Entidades próprias do TQS e blocos (INSERT) ficam de fora.

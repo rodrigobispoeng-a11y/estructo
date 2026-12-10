@@ -31,7 +31,7 @@ def _comprimento_do_cabo(cabo) -> float:
 
 def _alturas_do_cabo(cabo) -> set[float]:
     """As alturas (cm) que a elevação do TQS mostra: a do leitor e a distância entre duas linhas horizontais longas
-    do contorno (D-1625: OBRA-9 R02, C1 com dente embaixo da ponta lido com h 125 para a VP201 19/85, linhas em
+    do contorno (D-1693: OBRA-9 R02, C1 com dente embaixo da ponta lido com h 125 para a VP201 19/85, linhas em
     10/40/125; C6 desenhado junto do C7, linhas em 20/40/80, para a V906 h 40)."""
     ys = sorted({round(a[1], 1) for anel in cabo.contorno for a, b in pairwise(anel)
                  if abs(a[1] - b[1]) < 0.01 and abs(a[0] - b[0]) >= 100.0})
@@ -83,7 +83,7 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
         elevacoes = sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DXF"))
         temp = None
         if not elevacoes:
-            # D-1625: sem o DXF exportado, o TQS só tem o DWG (OBRA-9 R02): converte para uma pasta temporária
+            # D-1693: sem o DXF exportado, o TQS só tem o DWG (OBRA-9 R02): converte para uma pasta temporária
             dwgs = sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DWG"))
             if not dwgs:
                 continue
@@ -101,7 +101,7 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
         e = elevacoes[0]
         t = e.with_name(e.stem[:-1] + "T.DXF")
         try:
-            # D-1625: os TRANSVERSAIS do TQS também são cabos de vigas (OBRA-9 R02: V904–V907); os LONGITUDINAIS têm a
+            # D-1693: os TRANSVERSAIS do TQS também são cabos de vigas (OBRA-9 R02: V904–V907); os LONGITUDINAIS têm a
             # preferência, como antes
             cabos = ptqs.ler_cabos(e)
             tabela = ptqs.ler_tabela(t) if t.exists() else None
@@ -126,7 +126,7 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
 
             cand = [c for c in livres if serve(c)]
             if not cand:
-                # D-1625: cabo igual (mesmo perfil) a um que serve e já foi usado: o TQS desenha os cabos iguais um a
+                # D-1693: cabo igual (mesmo perfil) a um que serve e já foi usado: o TQS desenha os cabos iguais um a
                 # um e junta na tabela («C6 A C7», OBRA-9 R02 V906 = V907), e o contorno do segundo pode vir errado
                 usados = [c for c in cabos if serve(c) and c not in livres]
                 cand = [c for c in livres if any(_mesmo_perfil(c, u) for u in usados)]

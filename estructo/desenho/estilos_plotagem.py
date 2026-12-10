@@ -41,7 +41,7 @@ PADROES: dict[str, dict[str, dict]] = {
         "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
         "Pilar.dimensao": {"visivel": False},
     },
-    # 10/12/2026 (Eng. Rodrigo, BOTANIQUE 002): a folha da planta de locação das estacas, como a entrega do escritório:
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002): a folha da planta de locação das estacas, como a entrega do escritório:
     # os pilares (seção, título e dimensão) e as estacas em linha cheia, sem os blocos, as vigas e os títulos das lajes
     # (`locacao_estacas`; o estilo «Locação de estacas» de 21/11/2026 continua como estava para a tela)
     "Locação das estacas na folha": {

@@ -1,4 +1,4 @@
-"""Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, BOTANIQUE 002/003): obra em blocos sobre estacas sai com
+"""Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, OBRA-7 002/003): obra em blocos sobre estacas sai com
 duas plantas de locação, a das estacas e a dos blocos e pilares.
 
 Caso à mão: Fundação na cota 0. Três blocos de duas estacas Ø 40 com θ = 0, contorno 1,70 × 0,70, estacas locais

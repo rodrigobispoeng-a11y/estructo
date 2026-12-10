@@ -49,7 +49,7 @@ def _primeira_linha(edificio, pavimento, locacao: str = "") -> str:
     if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO:
         return f"PLANTA DE FÔRMAS DO PAVIMENTO {nome_curto(pavimento)}"
     if locacao:
-        # 10/12/2026 (BOTANIQUE 002): a folha da locação das estacas
+        # 10/12/2026 (OBRA-7 002): a folha da locação das estacas
         return "PLANTA DE LOCAÇÃO DAS ESTACAS"
     # a planta da Fundação é a de locação (sequência das folhas, 07/12/2026); o que ela loca, pelo que tem
     if getattr(pavimento, "sapatas", None):

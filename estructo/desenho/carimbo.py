@@ -181,7 +181,7 @@ def partes_do_codigo(edificio, folha) -> tuple[str, str, str]:
         local = "LOC" if not folha.pavimento_id or fundacao_pav else local
     elif folha.conteudo in ("Locação",) or (folha.conteudo == "Formas" and fundacao_pav):
         planos, elemento, local = "PLA", "FOR", "LOC"
-        # 10/12/2026 (BOTANIQUE 002/003): com as duas plantas de locação, PLA-FOR-LOC-EST e PLA-FOR-LOC-PIL
+        # 10/12/2026 (OBRA-7 002/003): com as duas plantas de locação, PLA-FOR-LOC-EST e PLA-FOR-LOC-PIL
         if getattr(folha, "locacao", ""):
             local = "LOC-EST"
         elif fundacao_pav and any(getattr(f, "locacao", "") and f.pavimento_id == folha.pavimento_id

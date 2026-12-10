@@ -578,7 +578,7 @@ class ReferenciasExternasMixin:
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da
         emissão) e o N da escala 1:N. Sem `escala`, a da vista da planta; com ela, a planta é feita nessa escala
         (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50). `locacao` "estacas"
-        (10/12/2026, BOTANIQUE 002): a planta de locação das estacas (estilo próprio, número e cotas das estacas)."""
+        (10/12/2026, OBRA-7 002): a planta de locação das estacas (estilo próprio, número e cotas das estacas)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
         from estructo.desenho import locacao_estacas as le

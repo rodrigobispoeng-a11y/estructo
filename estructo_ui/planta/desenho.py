@@ -216,7 +216,7 @@ class DesenhoPlantaMixin:
         return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)
 
     def _figuras_das_outras_fundacoes(self) -> list:
-        """10/12/2026 (BOTANIQUE, D-1494): na folha de locação, os blocos, sapatas, vigas e os pilares que nascem nos
+        """10/12/2026 (OBRA-7, D-1494): na folha de locação, os blocos, sapatas, vigas e os pilares que nascem nos
         outros pavimentos de fundação (`locacao_estacas.outras_fundacoes`), como a entrega leva os dois níveis de topo
         de bloco numa planta só."""
         from estructo.desenho import locacao_estacas as le

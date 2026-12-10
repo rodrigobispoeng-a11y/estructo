@@ -200,7 +200,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         novas.append(folha)
                     p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
                     for d, erro in fora:
-                        # 07/12/2026 (emissão real, obra BOTANIQUE: «P404 N1: marca repetida no elemento» no
+                        # 07/12/2026 (emissão real, OBRA-7: «P404 N1: marca repetida no elemento» no
                         # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
                         r.nao_couberam.append(d.nome)
                         r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "
@@ -449,7 +449,7 @@ def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
 
 
 def _locacao_das_estacas(edificio, pavimento, planta, corte, criterios, r, escritorio, novas, trocadas) -> list:
-    """10/12/2026 (regra geral do Eng. Rodrigo, BOTANIQUE 002 e 003): a obra em blocos sobre estacas sai com duas plantas
+    """10/12/2026 (regra geral do Eng. Rodrigo, OBRA-7 002 e 003): a obra em blocos sobre estacas sai com duas plantas
     de locação, a das estacas (esta folha, `Folha.locacao` "estacas") e a dos blocos e pilares (a planta de fôrmas do
     pavimento Fundação), com o mesmo arranjo da entrega: corte esquemático, locação geral e detalhes típicos."""
     from estructo.desenho import locacao_estacas as le
@@ -475,7 +475,7 @@ def _locacao_das_estacas(edificio, pavimento, planta, corte, criterios, r, escri
     return _planta_e_corte(edificio, f, pavimento, planta_estacas, corte, criterios, r)
 
 
-# 10/12/2026 (BOTANIQUE, D-1493): a planta de fôrmas ou de locação que não cabe na escala da vista sobe de formato antes
+# 10/12/2026 (OBRA-7, D-1493): a planta de fôrmas ou de locação que não cabe na escala da vista sobe de formato antes
 # de cair de escala, até o A0 estendido do escritório (a entrega leva a locação em 1:50 no A0 de 1600 mm e as fôrmas no de
 # 1400 mm); só na folha ainda não emitida
 SEQUENCIA_FORMATOS_PLANTA = ("A4", "A3", "A2", "A1", "A0", "A0-EXT1", "A0-EXT2", "A0-EXT3")
@@ -504,8 +504,11 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         info = {"so_na_vista": i < len(formatos) - 1}     # nos formatos de passagem, sem refazer em outras escalas
         difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
         if i == len(formatos) - 1 or "vista" not in info or info["usada"] == info["vista"]:
-            if i:
+            if i and info.get("usada") == info.get("vista"):
                 r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
+            elif i:
+                r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato}, o maior; nem nele coube em "
+                                f"1:{info.get('vista')}")
             return difs
         for dif in reversed(difs):
             cm.reverter(edificio, dif)
@@ -796,7 +799,7 @@ def tipicos_do_pavimento(edificio, pavimento, criterios, biblioteca) -> list:
 
 
 def _estacas_na_folha(edificio, folha, pavimento, planta_doc, c, vista, r) -> None:
-    """10/12/2026 (Eng. Rodrigo, BOTANIQUE 002): o detalhe da armação das estacas (o do FundaCalc, D-254) vai na folha da
+    """10/12/2026 (Eng. Rodrigo, OBRA-7 002): o detalhe da armação das estacas (o do FundaCalc, D-254) vai na folha da
     locação das estacas, na escala do documento (1:25, `estacas_do_modelo.ESCALA`), no alto da faixa entre a planta e as
     notas, antes dos detalhes típicos; sai das folhas dos blocos (já tem vista, não fica livre)."""
     from estructo.desenho import folha as fl

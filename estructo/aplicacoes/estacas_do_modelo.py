@@ -11,7 +11,7 @@ from estructo.fundacoes.estacas import detalhe as de
 from estructo.desenho.montagem import chave_natural
 
 
-# 10/12/2026 (Eng. Rodrigo, BOTANIQUE): o detalhe das estacas dos blocos vai em 1:25 na folha da locação das estacas
+# 10/12/2026 (Eng. Rodrigo, OBRA-7): o detalhe das estacas dos blocos vai em 1:25 na folha da locação das estacas
 # (`desenho.locacao_estacas`); o FundaCalc sozinho segue no padrão dele (1:50)
 ESCALA = 25
 MARCA = "estacas_dos_blocos"        # `aplicacao["detalhe"]`: o detalhe das estacas dos blocos (vai à locação)

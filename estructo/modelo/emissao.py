@@ -111,7 +111,7 @@ class Folha:
     # EO.2 (07/12/2026, OBRA-3): a planta de fôrmas que só cabe na escala da vista usando o pé da folha ocupa a faixa
     # reservada aos detalhes típicos (como na entrega real: planta na altura toda, detalhes típicos ao lado dela)
     planta_no_pe: bool = False
-    # 10/12/2026 (Eng. Rodrigo, BOTANIQUE 002/003): obra em blocos sobre estacas sai com duas plantas de locação; a folha
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002/003): obra em blocos sobre estacas sai com duas plantas de locação; a folha
     # da planta de locação das estacas tem "estacas" (`desenho.locacao_estacas`); "" = a planta de fôrmas do pavimento
     locacao: str = ""
 
@@ -378,7 +378,7 @@ def chave_da_sequencia(folha: Folha, pavimentos) -> tuple:
     if folha.conteudo == "Formas" and pav is not None and getattr(pav, "tipo", "") == TIPO_FUNDACAO:
         grupo = GRUPOS_SEQUENCIA["Locação"]
         if getattr(folha, "locacao", ""):
-            # 10/12/2026 (BOTANIQUE 002 e 003): a locação das estacas antes da dos blocos e pilares
+            # 10/12/2026 (OBRA-7 002 e 003): a locação das estacas antes da dos blocos e pilares
             return (grupo, 0.0, -1)
     if grupo is not None:
         return (grupo, 0.0, 0)

@@ -1,7 +1,7 @@
-"""Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, obra BOTANIQUE). Sem Qt.
+"""Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, OBRA-7). Sem Qt.
 
 Regra geral do Eng. Rodrigo: obra em bloco sobre estacas sai com DUAS plantas de locação, como a entrega real do
-escritório (BOTANIQUE 002 e 003): uma das estacas (pilares e estacas numeradas, com as cotas de locação de cada estaca,
+escritório (OBRA-7 002 e 003): uma das estacas (pilares e estacas numeradas, com as cotas de locação de cada estaca,
 sem os blocos nem as vigas) e outra dos blocos e pilares (a planta de fôrmas do pavimento Fundação de sempre).
 
 Este módulo dá o que a planta das estacas tem além da planta de fôrmas no estilo `ESTILO_FOLHA`: o número de cada estaca
@@ -42,7 +42,7 @@ def tem_estacas(edificio) -> bool:
 
 
 def outras_fundacoes(edificio, pavimento) -> list:
-    """Os outros pavimentos com blocos ou sapatas que entram na planta de locação do pavimento Fundação (BOTANIQUE:
+    """Os outros pavimentos com blocos ou sapatas que entram na planta de locação do pavimento Fundação (OBRA-7:
     os blocos da torre no 03-TOPO-FUND2, topo −0,38, e os da periferia no 01-TOPO-FUND1, topo −3,82, na mesma locação
     da entrega, 002 e 003; hipótese D-1494). Outro pavimento que não é Fundação: nenhum."""
     from estructo.modelo.emissao import TIPO_FUNDACAO
@@ -55,7 +55,7 @@ def outras_fundacoes(edificio, pavimento) -> list:
 
 def so_na_locacao(edificio, pavimento) -> bool:
     """O pavimento só de fundações (blocos ou sapatas, sem lajes) que já sai inteiro na planta de locação: não tem
-    folha de fôrmas própria (a entrega do BOTANIQUE não tem folha do 03-TOPO-FUND2)."""
+    folha de fôrmas própria (a entrega do OBRA-7 não tem folha do 03-TOPO-FUND2)."""
     from estructo.modelo.emissao import TIPO_FUNDACAO
     if getattr(pavimento, "lajes", None):
         return False
@@ -169,7 +169,7 @@ def locacao_do_documento(edificio, documento_id: str) -> str:
 
 
 def so_o_da_locacao(tracos: list) -> list:
-    """10/12/2026 (BOTANIQUE 002, D-1495): a planta de locação das estacas da entrega leva só os eixos com as cadeias
+    """10/12/2026 (OBRA-7 002, D-1495): a planta de locação das estacas da entrega leva só os eixos com as cadeias
     de cota de fora do prédio, os pilares e as estacas; tira as vigas e lajes (de qualquer nível de fundação) e as
     cotas internas da planta de fôrmas (as que ficam dentro do retângulo dos pilares e blocos). As cotas de cada
     estaca (`tracos_das_estacas`) entram depois."""

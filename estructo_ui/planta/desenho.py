@@ -916,6 +916,11 @@ class DesenhoPlantaMixin:
             # aqui fica cinza sólido, como o pilar que morre (pedido de 11/11/2026 09h07), sem a hachura inclinada
             regiao = _aneis(f).subtracted(_aneis(pl.Figura(f.elemento_id, "Pilar", "", (f.contorno_abaixo,)))) \
                 if f.contorno_abaixo else _aneis(f)
+            if f.tipo == "Laje" and f.camada == "ativo":
+                # D-1620 (Eng. Rodrigo, 10/12/2026, fôrma da Cobertura da OBRA-2: «a hachura deve ir até a face e não
+                # até o eixo»): o contorno da laje vai aos eixos das vigas; a hachura do desnível para nas faces das
+                # vigas e dos pilares do pavimento
+                regiao = regiao.subtracted(self._faces_dos_apoios())
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
             hachura.setBrush(self.pincel_do_desnivel(f) if f.parte_do_desnivel else
@@ -1360,6 +1365,19 @@ class DesenhoPlantaMixin:
         """Campo do modelo que o grip do título grava: o da figura (21/11/2026 23h37, o do nascimento na fundação)."""
         f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
         return getattr(f, "campo_titulo", "deslocamento_titulo") if f is not None else "deslocamento_titulo"
+
+    def _faces_dos_apoios(self) -> QPainterPath:
+        """D-1620: as seções das vigas e dos pilares do pavimento ativo, juntas, para tirar da hachura das lajes.
+        Guardadas até o próximo redesenho (a lista de figuras é a mesma)."""
+        chave = id(self.figuras)
+        if getattr(self, "_faces_apoios", (None, None))[0] != chave:
+            caminho = QPainterPath()
+            caminho.setFillRule(Qt.FillRule.WindingFill)
+            for f in self.figuras:
+                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos:
+                    caminho.addPath(_aneis(f))
+            self._faces_apoios = (chave, caminho.simplified())
+        return self._faces_apoios[1]
 
     def arranjo_na_fundacao(self) -> dict[str, tuple[float, float]]:
         """Ctrl+P (pedidos de 21/11/2026 23h29 e 23h37): o título e a dimensão do pilar que nasce na sapata ou no bloco

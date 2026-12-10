@@ -822,7 +822,11 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cubeta")
             itens.append(linhas)
-        if f.tipo == "Bloco" and f.faces and self.modo_plotagem:
+        if (f.tipo == "Bloco" and f.faces and self.modo_plotagem
+                and self.parte("Bloco", "contorno").estilo_linha != "Tracejada"):
+            # D-1741 (Eng. Rodrigo, 10/12/2026 23h21 UTC): na planta de locação das estacas o bloco sai tracejado e
+            # SEM hachura: com o contorno do bloco tracejado no estilo (`locacao_estacas.ESTILO_FOLHA`), sem as faces
+            # cinza da D-1621 e sem o contorno cheio traçado por cima delas
             itens += self._faces_da_sapata(f, item)
         if f.tipo == "Bloco" and f.arestas:            # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
             caminho = QPainterPath()

@@ -54,6 +54,8 @@ class _Montagem:
         self.cortes: dict[str, list[tuple[float, str]]] = {}     # barra do pórtico → [(t, nó novo)]
         self.pedacos: dict[str, tuple[float, list[tuple[float, float, str]]]] = {}   # barra → (L, [(ta, tb, nova)])
         self.pedacos_laje: dict = {}    # VI.3b: barras de laje divididas na seção do pilar (mesmo formato)
+        self.ponta_face = 0.0           # VI.3c: comprimento da ponta plastificada na face do pilar (0 = sem)
+        self.divisor_face = 1.0
         self.novas: list[ct.BarraAnalitica] = []
         self._por_viga = None       # barras do pórtico por elemento (viga)
         self._grade = None          # nós do pórtico original por célula de TOL (busca dos coincidentes)
@@ -176,34 +178,64 @@ class _Montagem:
         lista.append((t, novo))
         return novo
 
-    # --- nós de laje na seção do pilar que nasce na laje (VI.3b, D-1412) -------------------------------------------
-    def dividir_lajes_na_secao(self, xb, r: float, chave, pilar_id: str) -> list[str]:
+    # --- nós de laje na seção do pilar que nasce na laje (VI.3b/VI.3c, D-1412) -------------------------------------
+    def dividir_lajes_na_secao(self, poli, z: float, chave, pilar_id: str) -> list[str]:
+        """As barras de laje da cota `z` que cruzam o contorno `poli` da seção ganham nó em cada cruzamento (como os
+        nós da laje nas faces do pilar no FOR0007M.GRE do TQS, ligados ao nó do pilar por barras RIGID). Devolve os
+        nós novos."""
         novos, saida = [], []
+        lados = list(zip(poli, poli[1:] + poli[:1]))
         for b in self.novas:
             if b.tipo != "grelha_laje":
                 saida.append(b)
                 continue
             pa, pb = self.xyz(b.no_i), self.xyz(b.no_j)
-            dx, dy = pb[0] - pa[0], pb[1] - pa[1]
-            l2 = dx * dx + dy * dy
-            t = ((xb[0] - pa[0]) * dx + (xb[1] - pa[1]) * dy) / l2 if l2 > 1e-12 else -1.0
-            if not (1e-6 < t < 1.0 - 1e-6) or abs(pa[2] - xb[2]) > TOL or abs(pb[2] - xb[2]) > TOL:
+            if abs(pa[2] - z) > TOL or abs(pb[2] - z) > TOL:
                 saida.append(b)
                 continue
-            px, py = pa[0] + t * dx, pa[1] + t * dy
-            if math.hypot(px - xb[0], py - xb[1]) > r:
+            ts = sorted({round(t, 9) for a, c in lados
+                         for t in [_cruzamento(pa, pb, a, c)] if t is not None and 1e-6 < t < 1.0 - 1e-6})
+            if not ts:
                 saida.append(b)
                 continue
-            ident = ct.id_curto("N", "vi", chave, b.id, "secao", pilar_id)
+            comp = math.dist(pa, pb)
             ref = self.nos[b.no_i]
-            self.nos[ident] = ct.NoAnalitico(ident, ct.arred(px), ct.arred(py), pa[2], TODOS, "1", ref.planta_id,
-                                             ref.ocorrencia, ref.origem)
-            comp = math.sqrt(l2 + (pb[2] - pa[2]) ** 2)
-            ids = (ct.id_curto("B", b.id, "secao", 0), ct.id_curto("B", b.id, "secao", 1))
-            saida.append(replace(b, id=ids[0], no_j=ident, liberacoes_j=(False,) * 6, mola_j=None))
-            saida.append(replace(b, id=ids[1], no_i=ident, liberacoes_i=(False,) * 6, mola_i=None))
-            self.pedacos_laje[b.id] = (comp, [(0.0, t, ids[0]), (t, 1.0, ids[1])])
-            novos.append(ident)
+            # ponta plastificada da laje na face do pilar, como o .GRE do TQS (barra de 1 cm com I/40 por fora da
+            # face, NERVURA.DAT): `grelha_comprimento_plastificado_trelicada` e `grelha_divisor_plastificacao`
+            pontas = []
+            if self.ponta_face > 0.0 and comp > 0.0:
+                dt = self.ponta_face / comp
+                for t in ts:
+                    meio = (pa[0] + (t + dt / 2) * (pb[0] - pa[0]), pa[1] + (t + dt / 2) * (pb[1] - pa[1]))
+                    fora = t + dt if not _dentro(poli, *meio) else t - dt
+                    if 1e-6 < fora < 1.0 - 1e-6 and all(abs(fora - u) > 1e-6 for u in ts):
+                        pontas.append((min(t, fora), max(t, fora)))
+            marcas = sorted({*ts, *(u for par in pontas for u in par)})
+            pontos = [(0.0, b.no_i)]
+            for t in marcas:
+                ident = ct.id_curto("N", "vi", chave, b.id, "secao", pilar_id, t)
+                self.nos[ident] = ct.NoAnalitico(ident, ct.arred(pa[0] + t * (pb[0] - pa[0])),
+                                                 ct.arred(pa[1] + t * (pb[1] - pa[1])), pa[2], TODOS, "1",
+                                                 ref.planta_id, ref.ocorrencia, ref.origem)
+                pontos.append((t, ident))
+                if t in ts:
+                    novos.append(ident)
+            pontos.append((1.0, b.no_j))
+            lista = []
+            for k in range(len(pontos) - 1):
+                (ta, na), (tb, nb) = pontos[k], pontos[k + 1]
+                ident = ct.id_curto("B", b.id, "secao", pilar_id, k)
+                primeiro, ultimo = k == 0, k == len(pontos) - 2
+                mods = b.modificadores
+                if any(abs(ta - a) <= 1e-9 and abs(tb - c) <= 1e-9 for a, c in pontas):
+                    mods = tuple((cj, (fa, fy / self.divisor_face, fz / self.divisor_face, fj))
+                                 for cj, (fa, fy, fz, fj) in mods)
+                saida.append(replace(b, id=ident, no_i=na, no_j=nb, modificadores=mods,
+                                     liberacoes_i=b.liberacoes_i if primeiro else (False,) * 6,
+                                     liberacoes_j=b.liberacoes_j if ultimo else (False,) * 6,
+                                     mola_i=b.mola_i if primeiro else None, mola_j=b.mola_j if ultimo else None))
+                lista.append((ta, tb, ident))
+            self.pedacos_laje[b.id] = (comp, lista)
         self.novas = saida
         return novos
 
@@ -284,6 +316,43 @@ def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
     return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes)}
 
 
+def _secao_do_pilar(pilar) -> list[tuple[float, float]]:
+    """Contorno da seção do primeiro lance (m, global), ou [] se o pilar não tem lance."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    lances = getattr(pilar, "lances", None) or []
+    if not lances:
+        return []
+    try:
+        return [(float(x), float(y)) for x, y in contorno_do_pilar(pilar, lances[0])]
+    except Exception:                                   # noqa: BLE001 (seção sem contorno: fica o raio)
+        return []
+
+
+def _dentro(poli, x: float, y: float) -> bool:
+    """Ponto dentro do polígono ou na borda (1 mm), pelo número de cruzamentos do raio horizontal."""
+    for (ax, ay), (bx, by) in zip(poli, poli[1:] + poli[:1]):
+        if _dist_segmento((x, y), (ax, ay), (bx, by)) <= TOL:
+            return True
+    dentro = False
+    for (ax, ay), (bx, by) in zip(poli, poli[1:] + poli[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            dentro = not dentro
+    return dentro
+
+
+def _cruzamento(pa, pb, a, c) -> float | None:
+    """t em [0, 1] ao longo de pa–pb (planta) onde ele cruza o lado a–c, ou None (paralelos ou fora)."""
+    rx, ry = pb[0] - pa[0], pb[1] - pa[1]
+    sx, sy = c[0] - a[0], c[1] - a[1]
+    den = rx * sy - ry * sx
+    if abs(den) <= 1e-12:
+        return None
+    qx, qy = a[0] - pa[0], a[1] - pa[1]
+    t = (qx * sy - qy * sx) / den
+    u = (qx * ry - qy * rx) / den
+    return t if (-1e-9 <= u <= 1.0 + 1e-9 and -1e-9 <= t <= 1.0 + 1e-9) else None
+
+
 def _celula(x, y, z) -> tuple[int, int, int]:
     return (math.floor(x / TOL), math.floor(y / TOL), math.floor(z / TOL))
 
@@ -321,6 +390,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     grelha que entrou."""
     f_laje = _criterio(projeto, edificio, "inercia_lajes")
     m = _Montagem(snap, f_laje)
+    m.ponta_face = _criterio(projeto, edificio, "grelha_comprimento_plastificado_trelicada")
+    m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
     nascem_laje = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Laje"}
     if grelhas is None:
@@ -397,12 +468,15 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if abs(xb[2] - z) > TOL:
                 continue
             r = _raio_do_pilar(pilar)
+            poli = _secao_do_pilar(pilar)
             dist = {k: math.hypot(m.nos[k].x - xb[0], m.nos[k].y - xb[1]) for k in laje_nos if k != base}
-            dentro = [k for k, d in dist.items() if d <= r]
-            if not dentro:
-                # VI.3b (D-1412): como o TQS, que tem nós da laje na seção do pilar (barras RIGID do .GRE), as barras de
-                # laje que passam pela seção ganham um nó no ponto mais perto do centro (dentro da seção)
-                dentro = m.dividir_lajes_na_secao(xb, r, chave, pilar.id)
+            if poli:
+                # VI.3c (D-1412): a seção do pilar, como o TQS (nós da laje nas faces, ligados por RIGID): nós de laje
+                # dentro do contorno e nós novos onde as barras de laje cruzam o contorno
+                dentro = [k for k in dist if _dentro(poli, m.nos[k].x, m.nos[k].y)]
+                dentro += m.dividir_lajes_na_secao(poli, xb[2], chave, pilar.id)
+            else:
+                dentro = [k for k, d in dist.items() if d <= r]
             if not dentro and dist:
                 # sem barra de laje pela seção: os nós no anel do mais próximo (hipótese, D-1411)
                 dmin = min(dist.values())

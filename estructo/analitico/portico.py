@@ -887,6 +887,11 @@ class _Gerador:
             ini, fim = sa, sb
             rk = self.viga_no_trecho(v, r, sa, sb)                    # D-411: a seção do trecho
             secao, zc, com_laje = self.secao_da_barra(pav, v, rk, eixo, sa, sb, fundidas, k)
+            # D-1560: no Modelo VI o eixo da viga fica no plano do piso, como no FOR0001.POR do TQS (OBRA-10: nenhuma
+            # das 329 barras com offset tem componente vertical); abaixo, no centroide, a laje ligada por offset rígido
+            # trava a torção da viga (girar a laje na borda obriga a viga a fletir de lado, Iz × P16)
+            if getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+                zc = 0.0
             z_barra = self._cota - (0.0 if sem_dfs else rk.dfs) - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)

@@ -88,17 +88,18 @@ def momento_de_tombamento(snap: ct.AnalysisSnapshot, caso: str, direcao: float, 
     trecho, concentrada no ponto, nodal no nó."""
     cx, cy = math.cos(math.radians(direcao)), math.sin(math.radians(direcao))
     barras = {b.id: b for b in snap.barras}
+    offs = {o.id: o.vetor for o in snap.offsets}          # PG.24: o mapa dos offsets uma vez, não a cada carga
     m = 0.0
     for x in snap.cargas:
         if x.caso == caso and x.barra_id in barras:
-            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id])
+            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id], offs)
             L = math.dist(pi, pj)
             a, b = x.trecho if x.trecho else (0.0, L)
             zc = pi[2] + (pj[2] - pi[2]) * (a + b) / 2.0 / L
             m += (x.q[0] * cx + x.q[1] * cy) * (b - a) * (zc - z0)
     for x in snap.cargas_concentradas:
         if x.caso == caso and x.barra_id in barras:
-            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id])
+            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id], offs)
             L = math.dist(pi, pj)
             m += (x.forca[0] * cx + x.forca[1] * cy) * (pi[2] + (pj[2] - pi[2]) * x.posicao / L - z0)
     for x in snap.cargas_nodais:
@@ -112,8 +113,11 @@ def com_desaprumo_pelo_vento(snap: ct.AnalysisSnapshot, theta: float, theta_sem_
     """O desaprumo de cada direção pela regra de 30 % (D-376): `momentos_vento` = {direção em graus: [M1 dos casos de
     vento da direção, kN·m]}; cada desaprumo é comparado com o vento do mesmo sentido (sem ele, o do mesmo eixo). O desaprumo é medido com
     θ1 sem o mínimo; «vento»: a direção fica sem desaprumo; «desaprumo»: θ com o mínimo (`theta`); «combinados»:
-    `theta_sem_minimo`. Devolve o snapshot e um aviso DESAPRUMO-30 por direção."""
-    medido, _ = com_desaprumo(snap, theta_sem_minimo, direcoes)
+    `theta_sem_minimo`. Devolve o snapshot e um aviso DESAPRUMO-30 por direção.
+    PG.24: o snapshot medido e os intermediários saem sem o hash (o texto canônico não o inclui); o hash é calculado
+    uma vez, no snapshot final, e só se alguma direção recebeu o desaprumo (o mesmo valor de antes)."""
+    medido, _ = com_desaprumo(snap, theta_sem_minimo, direcoes, _hash=False)
+    original = snap
     avisos = []
     for d in direcoes:
         mig = momento_de_tombamento(medido, nome_do_caso(d), d, z0)
@@ -127,8 +131,8 @@ def com_desaprumo_pelo_vento(snap: ct.AnalysisSnapshot, theta: float, theta_sem_
         avisos.append(f"DESAPRUMO-30: {d:g}°: vento M1 = {m1:.1f} kN·m, desaprumo M = {mig:.1f} kN·m "
                       f"(θ1 sem o mínimo): {texto} (11.3.3.4.1)")
         if reg != "vento":
-            snap, _ = com_desaprumo(snap, theta if reg == "desaprumo" else theta_sem_minimo, (d,))
-    return snap, avisos
+            snap, _ = com_desaprumo(snap, theta if reg == "desaprumo" else theta_sem_minimo, (d,), _hash=False)
+    return (snap if snap is original else ct.com_hash(snap)), avisos
 
 
 def theta_do_projeto(projeto, edificio, minimo: bool = True) -> tuple[float, str]:
@@ -168,8 +172,9 @@ def nome_do_caso(direcao: float) -> str:
 
 
 def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
-                  casos_verticais=CASOS_VERTICAIS) -> tuple[ct.AnalysisSnapshot, dict[str, float]]:
-    """O snapshot com um caso de desaprumo por direção (ver o cabeçalho) e {caso: direção em graus}."""
+                  casos_verticais=CASOS_VERTICAIS, _hash: bool = True) -> tuple[ct.AnalysisSnapshot, dict[str, float]]:
+    """O snapshot com um caso de desaprumo por direção (ver o cabeçalho) e {caso: direção em graus}. `_hash=False`
+    (PG.24, uso interno): sem recalcular o hash, para um snapshot intermediário."""
     verticais = [c for c in casos_verticais if any(k.id == c for k in snap.casos)]
     if not verticais:
         raise ValueError("snapshot sem casos verticais para o desaprumo")
@@ -216,8 +221,9 @@ def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
                 nodais.append(replace(x, id=f"{x.id}@{nome}", caso=nome, forca=(h * cx, h * cy, 0.0),
                                       momento=(0.0, 0.0, 0.0)))
         mapa[nome] = float(d)
-    return ct.com_hash(replace(snap, casos=tuple(casos), cargas=tuple(cargas), cargas_concentradas=tuple(conc),
-                               cargas_nodais=tuple(nodais))), mapa
+    novo = replace(snap, casos=tuple(casos), cargas=tuple(cargas), cargas_concentradas=tuple(conc),
+                   cargas_nodais=tuple(nodais))
+    return (ct.com_hash(novo) if _hash else novo), mapa
 
 
 @dataclass(frozen=True)

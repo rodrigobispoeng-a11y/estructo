@@ -59,7 +59,7 @@ def outras_fundacoes(edificio, pavimento) -> list:
 
 def so_na_locacao(edificio, pavimento) -> bool:
     """O pavimento só de fundações (blocos ou sapatas, sem lajes) que já sai inteiro na planta de locação: não tem
-    folha de fôrmas própria (a entrega do OBRA-7 não tem folha do 03-TOPO-FUND2). D-1623 (OBRA-9): o pavimento com
+    folha de fôrmas própria (a entrega do OBRA-7 não tem folha do 03-TOPO-FUND2). D-1691 (OBRA-9): o pavimento com
     vigas tem fôrmas (o Subsolo, sapatas e as vigas V1–V4, sai na entrega como «PLANTA DE FÔRMAS DO PAV. SUBSOLO»)."""
     from estructo.modelo.emissao import TIPO_FUNDACAO
     if getattr(pavimento, "lajes", None) or getattr(pavimento, "vigas", None):
@@ -69,7 +69,7 @@ def so_na_locacao(edificio, pavimento) -> bool:
 
 
 def figuras_da_forma(edificio, pavimento, figuras: list) -> list:
-    """D-1623 (OBRA-9, 010 da entrega «PLANTA DE FÔRMAS DO PAV. SUBSOLO»): a planta de fôrmas do pavimento que também
+    """D-1691 (OBRA-9, 010 da entrega «PLANTA DE FÔRMAS DO PAV. SUBSOLO»): a planta de fôrmas do pavimento que também
     entra na locação (sapatas ou blocos e vigas, `outras_fundacoes`) leva só as vigas e os pilares em que elas tocam;
     as sapatas, os blocos e os outros pilares ficam na locação. Outro pavimento: as figuras como estão."""
     if not getattr(pavimento, "vigas", None) or not any(

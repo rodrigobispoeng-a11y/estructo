@@ -271,8 +271,8 @@ def test_eixo_principal_com_o_estilo_tqs_0004():
     assert planta_dxf.PADRAO_EIXO_PRINCIPAL == pytest.approx(tuple(v * 10.16 for v in tqs))
 
 
-def test_pavimento_pequeno_mais_baixo_vai_na_folha_de_cima_d1623():
-    """D-1623 (OBRA-9, 010 da entrega): o Subsolo (vigas V1–V4, ~8 × 5 m, sobre as sapatas) não tem pavimento grande
+def test_pavimento_pequeno_mais_baixo_vai_na_folha_de_cima_d1691():
+    """D-1691 (OBRA-9, 010 da entrega): o Subsolo (vigas V1–V4, ~8 × 5 m, sobre as sapatas) não tem pavimento grande
     embaixo e sai encartado na folha de fôrmas do Térreo, o de cima."""
     from estructo.modelo.emissao import TIPO_FUNDACAO
     fund = _pav("FUND", TIPO_FUNDACAO, -1.55, id="f")

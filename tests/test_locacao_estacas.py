@@ -284,8 +284,8 @@ def test_planta_que_nao_cabe_nem_no_maior_fica_no_menor_formato_da_escala_reduzi
     assert gf.SEQUENCIA_FORMATOS_PLANTA.index(folha.formato) < gf.SEQUENCIA_FORMATOS_PLANTA.index("A0-EXT3")
 
 
-def test_pavimento_de_sapatas_com_vigas_tem_folha_de_formas_d1623():
-    """D-1623 (OBRA-9): o Subsolo tem sapatas e as vigas V1–V4, sem lajes; entra na locação, mas tem a sua planta de
+def test_pavimento_de_sapatas_com_vigas_tem_folha_de_formas_d1691():
+    """D-1691 (OBRA-9): o Subsolo tem sapatas e as vigas V1–V4, sem lajes; entra na locação, mas tem a sua planta de
     fôrmas, como na entrega («PLANTA DE FÔRMAS DO PAV. SUBSOLO»). Sem vigas, segue só na locação (D-1494)."""
     from estructo.modelo.elementos import Viga
     ed, fund = _edificio()
@@ -300,8 +300,8 @@ def test_pavimento_de_sapatas_com_vigas_tem_folha_de_formas_d1623():
     assert not le.so_na_locacao(ed, outro)
 
 
-def test_forma_do_pavimento_da_locacao_so_com_vigas_e_pilares_delas_d1623():
-    """D-1623 (OBRA-9): a fôrma do Subsolo (sapatas e vigas) leva as vigas e os pilares em que elas tocam; a sapata e o
+def test_forma_do_pavimento_da_locacao_so_com_vigas_e_pilares_delas_d1691():
+    """D-1691 (OBRA-9): a fôrma do Subsolo (sapatas e vigas) leva as vigas e os pilares em que elas tocam; a sapata e o
     pilar solto ficam só na locação. Pavimento sem fundações: as figuras como estão."""
     from estructo.modelo.elementos import Viga
     from estructo.planta import Figura

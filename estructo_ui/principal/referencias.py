@@ -586,7 +586,7 @@ class ReferenciasExternasMixin:
         vista.eixos_de_um_lado = True
         vista.locacao = locacao
         vista.locacao_conjunta = True       # D-1494: a planta de locação leva as outras fundações (só a da Fundação)
-        vista.forma_sem_locacao = not locacao   # D-1623: a fôrma do pavimento com sapatas e vigas leva só as vigas
+        vista.forma_sem_locacao = not locacao   # D-1691: a fôrma do pavimento com sapatas e vigas leva só as vigas
         if locacao == le.LOCACAO_ESTACAS:
             vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
         try:

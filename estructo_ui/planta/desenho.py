@@ -211,7 +211,7 @@ class DesenhoPlantaMixin:
         figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
         if getattr(self, "locacao_conjunta", False):
             figuras += self._figuras_das_outras_fundacoes()
-        if getattr(self, "forma_sem_locacao", False):      # D-1623: na folha de fôrmas, sem o que vai na locação
+        if getattr(self, "forma_sem_locacao", False):      # D-1691: na folha de fôrmas, sem o que vai na locação
             from estructo.desenho import locacao_estacas as le
             pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
             if pav is not None:

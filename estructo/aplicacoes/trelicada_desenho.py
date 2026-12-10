@@ -130,12 +130,54 @@ def _base_vigota(pavimento, lp) -> float:
 
 
 # --------------------------------------------------------------------------------------------- planta (015)
-def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, inicio: float | None = None) -> None:
+def _largura_sapata(edificio, pavimento) -> float:
+    """m, largura da sapata da vigota de fábrica (critério `lajes_trelicada_largura_vigota`, 13 cm; o desenho não
+    recebe o projeto, vale o padrão do catálogo)."""
+    from estructo import criterios as cr
+    try:
+        return float(cr.valor_efetivo("lajes_trelicada_largura_vigota", (), edificio.norma, edificio=edificio.id,
+                                      pavimento=pavimento.id).valor)
+    except Exception:          # noqa: BLE001 — edifício sem norma (testes de desenho): o padrão
+        return 0.13
+
+
+def _faixas_das_justapostas(coords, base: float, sapata: float, intereixo: float) -> dict:
+    """{coord arredondada: (centro desenhado, largura desenhada)} das vigotas justapostas (Eng. Rodrigo, 10/12/2026,
+    FERNANDO L202): no grupo de n lado a lado, as das pontas aparecem com a nervura (`base`, 9 cm) mais a aba da sapata
+    do lado livre (2 cm: (13 − 9)/2), as do meio com a sapata inteira (`sapata`, 13 cm), porque não há EPS em cima da
+    base delas; todas encostadas, o grupo centrado no intervalo entre os blocos. Vigota sozinha fica de fora."""
+    cs = sorted({round(c, 4) for c in coords})
+    grupos, atual = [], []
+    for c in cs:
+        if atual and c - atual[-1] < 0.5 * intereixo:
+            atual.append(c)
+        else:
+            if len(atual) > 1:
+                grupos.append(atual)
+            atual = [c]
+    if len(atual) > 1:
+        grupos.append(atual)
+    saida = {}
+    ponta = base + max(sapata - base, 0.0) / 2
+    for g in grupos:
+        n = len(g)
+        larguras = [ponta] + [sapata] * (n - 2) + [ponta]
+        inicio = (g[0] + g[-1]) / 2 - sum(larguras) / 2       # centrado no intervalo (os blocos encostam nos dois lados)
+        for c, w in zip(g, larguras):
+            saida[c] = (inicio + w / 2, w)
+            inicio += w
+    return saida
+
+
+def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, inicio: float | None = None,
+                      desenho: tuple | None = None) -> None:
     """Retângulo da base entre as faces das vigas, o apoio em 4 linhas dentro de cada viga e o tipo ao lado. A vigota
     cortada por shaft (S.5) vai de `inicio` ao fim do vão livre dela, com o apoio dentro da nervura transversal."""
     f0, f1 = tr.painel.faces(tr.direcao)
     if inicio is not None:
         f0, f1 = inicio, inicio + tipo.liv / 100.0
+    if desenho is not None:            # justaposta: centro e largura vistos em planta (`_faixas_das_justapostas`)
+        coord, base = desenho
     h = base / 2
 
     def pt(u, v):
@@ -373,10 +415,13 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             objetos.append(_poli(N_ENCHIMENTO, c.contorno, True))
         for nerv in getattr(lp, "nervuras_aberturas", ()):     # S.5: nervuras transversais dos shafts
             objetos.append(_poli(N_VIGOTA, nerv, True))
+        forma = _forma_da_laje(pavimento, lp)
+        juntas = _faixas_das_justapostas([c for t in tr.tipos for c in t.coords], base, _largura_sapata(edificio, pavimento),
+                                         forma.intereixo_x if forma is not None else 0.49) if not vig_tqs else {}
         for tipo in (() if vig_tqs else tr.tipos):
             inicios = tipo.inicios or [None] * len(tipo.coords)
             for coord, inicio in zip(tipo.coords, inicios):
-                _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio)
+                _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio, juntas.get(round(coord, 4)))
         if vig_tqs and lp.nome in do_tqs:   # o nome e o h= vêm da planta do TQS (`_vigotas_do_tqs`)
             continue
         # nome e espessura dentro do bloco do meio, entre as duas vigotas do meio

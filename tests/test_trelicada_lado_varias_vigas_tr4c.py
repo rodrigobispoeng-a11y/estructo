@@ -142,3 +142,21 @@ def test_caixa_do_texto_em_pe_do_tqs():
     w = largura_do_texto("L202", 3.2) * 0.05
     assert (x0, x1) == (pytest.approx(1.0 - 0.16), pytest.approx(1.0))
     assert (y0, y1) == (pytest.approx(1.0), pytest.approx(1.0 + w))
+
+
+def test_justapostas_em_planta_pontas_11_e_meio_13():
+    # Eng. Rodrigo (10/12/2026, FERNANDO L202): 3 justapostas no vão de 35 cm entre blocos; a do meio aparece com a
+    # sapata inteira (13 cm, sem EPS em cima) e as das pontas com a nervura de 9 cm + a aba de 2 cm do lado livre:
+    # 11 + 13 + 11 = 35, encostadas. Coordenadas do cálculo: 32,206 + (i + 0,5)·0,35/3
+    from estructo.aplicacoes import trelicada_desenho as td
+    b0 = 32.206
+    cs = [b0 + (i + 0.5) * 0.35 / 3 for i in range(3)] + [31.761, 33.001]       # + duas correntes
+    f = td._faixas_das_justapostas(cs, 0.09, 0.13, 0.49)
+    assert set(f) == {round(c, 4) for c in cs[:3]}                              # as correntes ficam de fora
+    desenhos = [f[round(c, 4)] for c in cs[:3]]
+    assert [round(w, 4) for _c, w in desenhos] == [0.11, 0.13, 0.11]
+    assert desenhos[0][0] - 0.055 == pytest.approx(b0) and desenhos[2][0] + 0.055 == pytest.approx(b0 + 0.35)
+    assert desenhos[1][0] == pytest.approx(b0 + 0.175)
+    # duas justapostas: 11 + 11
+    f2 = td._faixas_das_justapostas([1.0, 1.13], 0.09, 0.13, 0.49)
+    assert [round(w, 4) for _c, w in f2.values()] == [0.11, 0.11]

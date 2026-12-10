@@ -431,6 +431,11 @@ def test_modo_tensoes_da_elevacao(editor, qtbot):
     from estructo.lajes import detalhar_rpus as dt
     px = dt.forca_no_ponto(v.ev, dt.forcas_da_combinacao(v.ev, r, v.finalidade(), v.criterios), s[3])
     assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3], px))
+    pa = [v.ev.tensao_media(x, v.forca_no_ponto(x)) for x in s]          # painel: P(x)/S varia ao longo da RPU
+    from estructo_ui.janelas.elevacao_rpu import _fmt
+    assert min(pa) < max(pa)
+    assert f" Mínima = {_fmt(min(pa))} MPa" in v.linhas_do_painel()
+    assert f" Máxima = {_fmt(max(pa))} MPa" in v.linhas_do_painel()
     textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
     assert ("*** Aviso: limite(s) de tensões excedido(s) na combinação QP1." in textos) == v.excedidos()
     assert any(l.startswith("Tensões: (+) tração") for l in v.linhas_do_painel())

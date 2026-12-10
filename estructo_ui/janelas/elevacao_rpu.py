@@ -176,19 +176,23 @@ class VistaElevacaoRpu(QWidget):
     def tensoes(self) -> tuple[list[float], list[float]]:
         """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com a força do cabo no ponto
         (P∞(x), ou γp·P(t = 0)(x) no ato; D-1510) e o momento de projeto (modo Tensões)."""
-        from estructo.lajes import detalhar_rpus as dt
         sup, inf = [], []
-        forcas = None
-        if getattr(self, "rpu", None) is not None:              # força do cabo no ponto, como o TQS (D-1510)
-            forcas = self._memo(f"forcas:{self.combinacao}",
-                                lambda: dt.forcas_da_combinacao(self.ev, self.rpu, self.finalidade(), self.criterios))
-        pc = self.p_combinacao()
         for x, m in zip(self.env.s, self.momentos_de_projeto()):
-            px = dt.forca_no_ponto(self.ev, forcas, x)
-            a, b = self.ev.tensoes(x, m, pc if px is None else px)
+            a, b = self.ev.tensoes(x, m, self.forca_no_ponto(x))
             sup.append(a)
             inf.append(b)
         return sup, inf
+
+    def forca_no_ponto(self, x: float) -> float | None:
+        """Força do cabo por metro na abscissa x para as tensões da combinação escolhida: P∞(x), ou γp·P(t = 0)(x) no
+        ato, como o TQS (D-1510); sem RPU, a força única da combinação (None = a adotada)."""
+        from estructo.lajes import detalhar_rpus as dt
+        forcas = None
+        if getattr(self, "rpu", None) is not None:
+            forcas = self._memo(f"forcas:{self.combinacao}",
+                                lambda: dt.forcas_da_combinacao(self.ev, self.rpu, self.finalidade(), self.criterios))
+        px = dt.forca_no_ponto(self.ev, forcas, x)
+        return self.p_combinacao() if px is None else px
 
     def perdas(self) -> el.PerdasRpu:
         """Perdas ao longo da RPU com os critérios da Central (μ, k, acomodação e Ep), modo Perdas (LP.3b)."""
@@ -867,7 +871,7 @@ class VistaElevacaoRpu(QWidget):
         if self.modo == "tensoes":
             lc, lt = self.limites()
             pc = self.p_combinacao()
-            pa = [ev.tensao_media(x, pc) for x in self.env.s]
+            pa = [ev.tensao_media(x, self.forca_no_ponto(x)) for x in self.env.s]   # P(x)/S ao longo da RPU (D-1510)
             if pc is not None:                         # ato da protensão (LP.4b): fckj, γp·P0
                 c = self.criterios
                 fckj = float(c.get("fckj", 21.0))

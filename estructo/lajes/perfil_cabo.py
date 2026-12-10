@@ -30,6 +30,8 @@ from estructo.protensao import vpro
 APOIOS = ("Projeção dos pilares", "Pilares no eixo", "Diagrama de momentos")
 FOLGA_PONTA = 1.0          # m: pilar com o centro a menos disso de uma ponta da RPU é o apoio da ancoragem (D-1157)
 JUNTAR_PILARES = 0.5       # m: pilares lado a lado na largura da RPU (centros mais perto que isso) são um apoio só
+PENETRACAO_MINIMA = 0.02   # m: na «Projeção dos pilares», o apoio tem de ENTRAR na faixa ao menos isso; o que só encosta
+                           # na borda não conta (OBRA-4 × TQS, VI.10d5d, D-1516)
 ESPACAMENTO_PONTOS = 50.0  # cm, «Espaçamento máximo entre pontos» do EAGLPRO (valor padrão do prompt)
 
 
@@ -55,15 +57,19 @@ def _eixo(rpu):
     return pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0), (esq - dir_) / 2.0
 
 
-def pilares_na_rpu(edificio, pavimento, rpu, modo: str = APOIOS[0]) -> list[tuple[float, str]]:
+def pilares_na_rpu(edificio, pavimento, rpu, modo: str = APOIOS[0], tipo: str = "Pilar",
+                   extensao_max: float | None = None) -> list[tuple[float, str]]:
     """(s, nome) dos pilares que apoiam a RPU, com s = abscissa (m) do centro da projeção do pilar no eixo da faixa.
-    «Projeção dos pilares»: todo pilar cuja planta toca a faixa da RPU (largura inteira); «Pilares no eixo»: só os
-    que o eixo da faixa atravessa. Pilares lado a lado na largura (centros a menos de 0,5 m) viram um apoio só."""
+    «Projeção dos pilares»: todo pilar cuja planta entra na faixa da RPU (largura inteira) pelo menos
+    `PENETRACAO_MINIMA`; «Pilares no eixo»: só os
+    que o eixo da faixa atravessa. Pilares lado a lado na largura (centros a menos de 0,5 m) viram um apoio só.
+    `tipo` «Viga» faz o mesmo com as vigas (VI.10d5d, D-1516), só as que cruzam a faixa: extensão ao longo do eixo até
+    `extensao_max` (a viga que corre ao longo da faixa não é apoio)."""
     from estructo import planta
     eixo, meia = _eixo(rpu)
     if modo == APOIOS[1]:
         meia = 0.0
-    figs = [f for f in planta.figuras_da_planta(edificio, pavimento.id) if f.camada == "ativo" and f.tipo == "Pilar"]
+    figs = [f for f in planta.figuras_da_planta(edificio, pavimento.id) if f.camada == "ativo" and f.tipo == tipo]
     achados: list[tuple[float, str]] = []
     s0 = 0.0
     for a, b in zip(eixo, eixo[1:]):
@@ -80,6 +86,10 @@ def pilares_na_rpu(edificio, pavimento, rpu, modo: str = APOIOS[0]) -> list[tupl
             tt = [(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in pts]
             # caixa do pilar no sistema do trecho (pilares retangulares ou convexos: a caixa basta)
             if min(ss) > L or max(ss) < 0.0 or min(tt) > meia + 1e-9 or max(tt) < -meia - 1e-9:
+                continue
+            if meia > 0.0 and min(max(tt), meia) - max(min(tt), -meia) < PENETRACAO_MINIMA - 1e-9:
+                continue
+            if extensao_max is not None and min(max(ss), L) - max(min(ss), 0.0) > extensao_max:
                 continue
             sc = (max(min(ss), 0.0) + min(max(ss), L)) / 2.0
             achados.append((s0 + sc, f.titulo or f.nome))

@@ -209,7 +209,7 @@ def _aberta(s):
 
 
 def test_dois_cortadores_encostados_de_topo_nao_deixam_tampa_interna():
-    """05/12/2026 (E1 do Guilherme-Anna): duas vigas encostadas de topo (x 1–2 e 2–3) atravessam a escada. A face
+    """05/12/2026 (E1 da OBRA-5): duas vigas encostadas de topo (x 1–2 e 2–3) atravessam a escada. A face
     comum x = 2 fica dentro da união dos cortadores e não tem tampa; antes ficava a tampa de uma das vigas e a malha
     saía aberta (0,5 m² sem par). Oráculo à mão: caixa 4 × 1 × 1 = 4 m³ menos 2 × 1 × 0,5 = 1 m³ → 3 m³."""
     m = _caixa("e", 0, 0, 4, 1, 0, 1, tipo="Escada")

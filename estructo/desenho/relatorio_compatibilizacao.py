@@ -53,10 +53,6 @@ def resumo(edificio, disciplinas=None, incluir_internas: bool = False) -> tuple[
     return colunas, linhas, ["Total", *totais]
 
 
-def textos_marcados(anotacao) -> list[str]:
-    return [m.texto for m in anotacao.marcacoes if m.tipo == "Texto" and m.texto.strip()]
-
-
 def _imagem(caminho: str, largura_max: float, altura_max: float):
     from reportlab.lib.utils import ImageReader
     from reportlab.platypus import Image

@@ -178,7 +178,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_trelicada_largura_vigota",
                       "Lajes treliçadas: largura da base da vigota (conta as justapostas num vão entre blocos)",
                       "Lajes: detalhamento", 0.13, 0.05, 0.30, "comprimento",
-                      "TQS, PARFOR.DAT «Largura da vigota trelicada» 13 cm; .GRE da OBRA-3 e da LEILA (D-1395)",
+                      "TQS, PARFOR.DAT «Largura da vigota trelicada» 13 cm; .GRE da OBRA-3 e da OBRA-10 (D-1395)",
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
                                                   "detalhamento de armaduras")),
     DefinicaoCriterio("lajes_trelicada_apoio_vigota",

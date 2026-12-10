@@ -186,7 +186,7 @@ def test_vigas_em_cotas_diferentes_a_mais_alta_fica_inteira():
 
 
 def test_viga_no_no_do_meio_de_outra_nao_estica_alem_da_face():
-    """T.10 (Eng. Rodrigo, 05/12/2026, «o trecho excedente ocorre em diversas vigas», Ronaldo 01-TERREO V2 × V17): a
+    """T.10 (Eng. Rodrigo, 05/12/2026, «o trecho excedente ocorre em diversas vigas», OBRA-3 01-TERREO V2 × V17): a
     V17 do TQS tem dois trechos em linha reta, (0, 0)→(0, 3) e (0, 3)→(0, 6); a V2 sai do nó do meio, (0, 3)→(4, 3).
     É um T, não um L: a V2 não avança. Oráculo à mão: o sólido da V2 vai de x = 0 (eixo da V17) a x = 4, e o recorte
     tira a parte dentro da V17 (até a face x = 0,1); nenhum pedaço da V2 fica em x < 0,1."""

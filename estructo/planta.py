@@ -34,8 +34,8 @@ from estructo.geometria import snaps
 from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
 from estructo.modelo.elementos import excentricidade_do_trecho, viga_protendida
 from estructo.modelo.elementos import nome_exibido
-from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
-                                        retangulo_pilar)
+from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha,
+                                        eixo_no_centroide)
 
 Ponto = tuple[float, float]
 
@@ -85,7 +85,7 @@ class Figura:
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo;
     #                                                          escada (K.9b3): degraus e seta, além do contorno
-    # T.10f (Eng. Rodrigo 06/12/2026, Ronaldo V301): face da viga rente ao fundo da laje (viga invertida), tracejada
+    # T.10f (Eng. Rodrigo 06/12/2026, OBRA-3 V301): face da viga rente ao fundo da laje (viga invertida), tracejada
     # como no nível 201 da fôrma do TQS; fora de `arestas`
     arestas_ocultas: tuple[tuple[Ponto, Ponto], ...] = ()
     arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
@@ -371,7 +371,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
         dfs = _rebaixo_total(pavimento, v)              # K.9a: viga no nível auxiliar desce o desnível dele também
-        # T.10f (Yara 02-COBERTURA, V149 14/40 no trecho que chega à V119 14/45, 14/50 no resto): a faixa de altura de
+        # T.10f (OBRA-2 02-COBERTURA, V149 14/40 no trecho que chega à V119 14/45, 14/50 no resto): a faixa de altura de
         # cada trecho com a seção própria dele; o encontro compara os trechos que se tocam
         alt_trechos = []
         for i in validos:
@@ -497,7 +497,7 @@ def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
 
 
 def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01):
-    """T.10f (Ronaldo 03-COBERTURA, FOR0005: platibanda V301 10/75 com o topo 59 cm acima da planta e o fundo no da
+    """T.10f (OBRA-3 03-COBERTURA, FOR0005: platibanda V301 10/75 com o topo 59 cm acima da planta e o fundo no da
     laje): a face da viga encostada numa laje com o mesmo fundo não se vê por baixo (PLA-49 entre viga e laje); o TQS a
     desenha tracejada, no nível 201 (Eng. Rodrigo, 06/12/2026: «no TQS essas linhas saem pontilhadas (caso de vigas
     totalmente invertidas)»). A face é oculta quando os pontos a 1/4, 1/2 e 3/4 dela, 1 cm para fora da viga, caem numa
@@ -530,9 +530,9 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
                 rente = False
                 break
             fl, nervurada = laje[1], (len(laje) > 2 and bool(laje[2]))
-            # T.10f (Ronaldo 03-COBERTURA, VP201 invertida de fundo −0,16 ao lado da L309 de 20 cm, «NERV … ENCH» no
+            # T.10f (OBRA-3 03-COBERTURA, VP201 invertida de fundo −0,16 ao lado da L309 de 20 cm, «NERV … ENCH» no
             # LDF, treliçada no Estructo): a laje com nervuras que desce além do fundo da viga também esconde a face (o TQS a tracejou no nível 201). A maciça
-            # mais funda, não: o degrau entre o fundo dela e o da viga aparece (Yara 02-COBERTURA, V118 14/30 junto à
+            # mais funda, não: o degrau entre o fundo dela e o da viga aparece (OBRA-2 02-COBERTURA, V118 14/30 junto à
             # L107 rebaixada 25 cm, linha contínua no nível 101 do TQS)
             if abs(fl - f_viga(m)) > tol and not (nervurada and fl < f_viga(m)):
                 rente = False
@@ -555,7 +555,7 @@ def _distancia_ao_trecho(t, q: Ponto) -> float:
 
 
 def _fundo_no_ponto(alt, trechos):
-    """T.10f (Yara 02-COBERTURA, V109 14/30 no trecho que nasce na V149 14/50 e 14/50 no resto): o fundo da viga no
+    """T.10f (OBRA-2 02-COBERTURA, V109 14/30 no trecho que nasce na V149 14/50 e 14/50 no resto): o fundo da viga no
     ponto é o do trecho mais perto dele, não o menor da viga; a face da V149 que atravessa a V109 fica visível."""
     def fundo(q: Ponto) -> float:
         d = [_distancia_ao_trecho(t, q) for t in trechos]
@@ -567,7 +567,7 @@ def _fundo_no_ponto(alt, trechos):
 
 
 def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3) -> dict:
-    """T.10f (Yara 02-COBERTURA, FOR0004: V102 19/50 → 19/98, V126 14/51 → 14/45): onde o fundo muda entre dois
+    """T.10f (OBRA-2 02-COBERTURA, FOR0004: V102 19/50 → 19/98, V126 14/51 → 14/45): onde o fundo muda entre dois
     trechos da mesma viga, o TQS desenha a linha transversal do degrau na largura da viga. No nó; se outra viga
     atravessa o nó com o fundo do trecho mais fundo, a linha vai para a face dela do lado do trecho raso (a V102 tem o
     degrau na face da V137, x = 14,059; a V126 na face da V148, x = 35,724); com o fundo do raso, para a face do lado
@@ -580,7 +580,7 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
             f0, f1 = alt[k][0], alt[k + 1][0]
             if abs(f0 - f1) <= tol:
                 continue
-            a, no, b = trechos[k][0], trechos[k][1], trechos[k + 1][1]
+            a, no = trechos[k][0], trechos[k][1]
             u = _unitario(a, no)
             raso_antes = f0 > f1                            # o trecho k é o raso (fundo mais alto)
             fundo_raso, fundo_fundo = max(f0, f1), min(f0, f1)

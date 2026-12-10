@@ -116,11 +116,6 @@ def _botao(pai, chave: str, nome_icone: str, dica: str, menu: QMenu | None = Non
     return b
 
 
-def _em_construcao(b: QToolButton | QAction, item: str) -> None:
-    b.setEnabled(False)
-    b.setToolTip(f"{b.toolTip()} ({EM_CONSTRUCAO}: {item})")
-
-
 class _DaJanela:
     """Painel da janela 3D: guarda a janela por referência fraca (a janela guarda o painel)."""
 
@@ -360,21 +355,6 @@ class PainelCamadas(_DaJanela, QFrame):
             vista._avisar_mudancas()
         else:
             vista.selecionar(ids)
-
-
-class PainelEmConstrucao(QFrame):
-    def __init__(self, titulo: str, texto: str, pai=None) -> None:
-        super().__init__(pai)
-        col = QVBoxLayout(self)
-        col.setContentsMargins(12, 10, 6, 6)
-        t = QLabel(titulo)
-        t.setObjectName("tc_titulo_painel")
-        col.addWidget(t)
-        aviso = QLabel(texto)
-        aviso.setWordWrap(True)
-        aviso.setObjectName("tc_subtitulo_painel")
-        col.addWidget(aviso)
-        col.addStretch(1)
 
 
 class PainelPropriedades(_DaJanela, QFrame):

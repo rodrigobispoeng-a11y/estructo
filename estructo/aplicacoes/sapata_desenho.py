@@ -34,7 +34,6 @@ from estructo.aplicacoes import sapata as sp
 from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho.detalhes_tipicos import Primitiva
-from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FONTE_FERRO, Ferro
 from estructo.modelo.elementos import DesenhoPlanta
 

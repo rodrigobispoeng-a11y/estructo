@@ -94,7 +94,7 @@ class _DesenhoUmaEstaca(bd._Desenho):
         n0 = len(f.objetos)
         x0, y0, x1, y1 = bd._caixa_bloco(b)
         u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-        h, c, emb = b.altura, b.cobrimento, b.embutimento
+        h, emb = b.altura, b.embutimento
         e = b.estacas[0]
         v = e.y if eixo == "x" else e.x
         # forma, pilar e estaca como o BE25 (pilar sem linha no topo do bloco, cota do pilar, estaca 5 mm abaixo do

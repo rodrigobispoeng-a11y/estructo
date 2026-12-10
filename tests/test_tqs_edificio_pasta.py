@@ -341,7 +341,7 @@ def test_pasta_sem_plantas(tmp_path):
 
 
 def test_trelicada_do_tqs_com_os_blocos():
-    """T.1b (D-792): `TRELICADA '<catálogo>' '<bloco>'` depois do NERV (Guilherme-Anna: 'EPS Unidirecional'
+    """T.1b (D-792): `TRELICADA '<catálogo>' '<bloco>'` depois do NERV (OBRA-5: 'EPS Unidirecional'
     'H12/40/100') = laje treliçada; o bloco de 100 cm dá o comprimento da peça; VNERV com ESX 100 (o comprimento, ao
     longo da vigota: VNERV a 90°, como a fôrma) é peça inteira (medida 0) e com ESX 35,94, peça cortada (0,3594 m)."""
     ldf = LDF_TOPO.replace(

@@ -93,7 +93,7 @@ def test_importacao_grava_a_armacao_na_planta(tmp_path):
 
 
 def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
-    """T.10d (aceite do G11T: Rangel, Yara e Moacir e Ronaldo têm ``ARP0004.DWG`` e ``ARN0004.DWG``, sem H/V): o desenho
+    """T.10d (aceite do G11T: OBRA-1, OBRA-2 e OBRA-3 têm ``ARP0004.DWG`` e ``ARN0004.DWG``, sem H/V): o desenho
     traz as duas direções e fica com a numeração do TQS (N1 horizontal e N2 vertical, sem soma da D-526); ``ART…`` e
     ``ARP0004X`` não são desenhos de armação de lajes."""
     (tmp_path / "ARP0004.DWG").write_bytes(_dwg([
@@ -111,7 +111,7 @@ def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
 
 
 def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
-    """T.10 (Rangel, 02-SUPERIOR): ferro do TQS sem espaçamento gravado quebrava o detalhe da laje («espaçamento deve
+    """T.10 (OBRA-1, 02-SUPERIOR): ferro do TQS sem espaçamento gravado quebrava o detalhe da laje («espaçamento deve
     ser positivo»). Oráculo à mão: faixa de (−3718; −583) a (−3743,5; −583) = 25,5 cm com 2 ferros → c/ 25,5 cm;
     1 ferro só → sem faixa."""
     (tmp_path / "ARN0001H.DWG").write_bytes(_dwg([
@@ -125,7 +125,7 @@ def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
 
 
 def test_segunda_dobra_na_ponta_do_negativo():
-    """T.10f (Ronaldo, 02-SUPERIOR, ARN N3 ø8: reto 267,8, dobra no fim 12 e 2ª dobra 20 → C=300 na tabela do TQS):
+    """T.10f (OBRA-3, 02-SUPERIOR, ARN N3 ø8: reto 267,8, dobra no fim 12 e 2ª dobra 20 → C=300 na tabela do TQS):
     a 2ª dobra (D-1012) entra no C e no desenho, paralela ao reto, na ponta da dobra. Oráculo à mão: 267,8 + 12 + 20 =
     299,8 → 300; pontos (0; 0) → (2,678; 0) → (2,678; −0,12) → (2,878; −0,12)."""
     f = {"n": 3, "qtd": 1, "mult": 1, "phi": 8.0, "reto": 267.8, "dobra_ini": 0.0, "dobra_fim": 12.0,

@@ -128,7 +128,7 @@ def casos_de_grelha(dados: dict) -> dict[str, int]:
 
 
 EMPUXO = "EMPU"                  # TQSBuild.PREFIXOEMPU
-NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', Guilherme-Anna)
+NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', OBRA-5)
 
 
 def tem_empuxo(dados: dict) -> bool:
@@ -473,6 +473,44 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
     return [(x, y, r, a) for x, y, r, a in saida]
 
 
+# D-1522 (OBRA-9, 10/12/2026): o FXEXTME da V26 confere a espessura das lajes em balanço contra o critério do edifício
+# (PARFOR.DAT, «Espessura mínima de laje em balanço», 10 cm no modelo padrão, NBR 6118:2014 item 13.2.4.1) e, abaixo
+# dele, para com ERRO na lista de mensagens, que o gerenciador só mostra como «erro inesperado» (lido com depurador:
+# «A Laje L1 tem h=8 cm, que é menor que o mínimo normativo de 10 cm»). O TQS acha o balanço pela parte do contorno sem
+# apoio («% bordos livres p/considr laje em balanço», 30 % no padrão). A obra de origem tinha o critério em 8 cm.
+BALANCO_MIN_TQS_CM = 10.0
+BALANCO_FRACAO_LIVRE_TQS = 0.30
+PARFOR_BALANCO_MIN = "Espessura mínima de laje em balanço"
+
+
+def lajes_em_balanco_finas(lajes: list[dict], minimo: float = BALANCO_MIN_TQS_CM) -> list[tuple[str, float]]:
+    """Lajes maciças que o TQS toma por balanço (bordos livres ≥ 30 % do perímetro do contorno) com h < `minimo` cm."""
+    finas = []
+    for lj in lajes:
+        c = lj.get("contorno") or ()
+        if lj.get("nervura") or len(c) < 3 or not lj["espessura"] < minimo - 1e-9:
+            continue
+        perimetro = sum(math.dist(c[i], c[(i + 1) % len(c)]) for i in range(len(c)))
+        livre = sum(math.dist(a, b) for a, b in lj.get("bordos_livres", ()))
+        if perimetro > 0 and livre / perimetro >= BALANCO_FRACAO_LIVRE_TQS - 1e-9:
+            finas.append((lj["nome"], float(lj["espessura"])))
+    return finas
+
+
+def gravar_balanco_min(pasta_tqs, cm: float) -> bool:
+    """Grava no PARFOR.DAT do edifício montado a espessura mínima de laje em balanço (cm), na linha do rótulo; o
+    arquivo é do TQS em cp1252. Devolve False se a linha não existe."""
+    arq = Path(pasta_tqs) / "PARFOR.DAT"
+    linhas = arq.read_text(encoding="cp1252").splitlines()
+    for i, ln in enumerate(linhas):
+        if PARFOR_BALANCO_MIN in ln:
+            brancos, valor, rotulo = re.match(r"(\s*)(\S+)(.*)$", ln).groups()
+            linhas[i] = f"{cm:.3f}".rjust(len(brancos) + len(valor)) + rotulo     # mesma coluna do valor
+            arq.write_text("\n".join(linhas) + "\n", encoding="cp1252", newline="\r\n")
+            return True
+    return False
+
+
 def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     """Operações em ordem (tuplas com nome e parâmetros, nas unidades do Modelador) e avisos."""
     if dados.get("formato") != "estructo-ida-tqs":
@@ -634,6 +672,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             for cap in (nerv or {}).get("capiteis", ()):
                 ops.append(("capitel", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in cap),
                             nerv["capa"] + nerv["altura"]))
+        for lj, h in lajes_em_balanco_finas(p["lajes"]):
+            avisos.append(f"{p['nome']}, {lj}: laje em balanço com h = {h:g} cm, abaixo do mínimo de "
+                          f"{BALANCO_MIN_TQS_CM:g} cm do critério do TQS: o FXEXTME para com «erro inesperado» "
+                          "(D-1522); se o edifício de origem tinha o critério menor, monte com --balanco-min")
         # PB.5: abertura (shaft, furo em laje) como furo de laje do TQS (CreateSlabOpening, tipo 0 «Shaft», normal)
         for a in p.get("aberturas", ()):
             ops.append(("furo", p["nome"], f"{a['laje']} (abertura {a['nome']})",
@@ -1383,7 +1425,6 @@ class Montador:
         deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
         seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
         2ª rodada na V26, 29/11/2026) e a nova seção é copiada da anterior. Hipótese D-681 a confirmar no TQS."""
-        M = self.M
         col, fins = pilar
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")
@@ -1971,6 +2012,9 @@ def main(argv=None) -> int:
                     help="não minimizar as janelas do TQS (o padrão é segundo plano, sem roubar o foco)")
     ap.add_argument("--pax-na-api", action="store_true",
                     help="lançar os níveis auxiliares como PAX pela API (sondas; o FXEXTME para, D-1174)")
+    ap.add_argument("--balanco-min", type=float, metavar="CM",
+                    help="espessura mínima de laje em balanço no PARFOR.DAT do edifício montado (padrão do TQS: 10 cm); "
+                         "use o valor do edifício de origem quando ele tinha laje em balanço mais fina (D-1522)")
     args = ap.parse_args(argv)
     global SEGUNDO_PLANO
     SEGUNDO_PLANO = not args.primeiro_plano
@@ -1996,6 +2040,11 @@ def main(argv=None) -> int:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")
     pasta_tqs = str(m.raiz() / nome)
+    if args.balanco_min is not None:
+        if gravar_balanco_min(pasta_tqs, args.balanco_min):
+            print(f"PARFOR.DAT: {PARFOR_BALANCO_MIN} = {args.balanco_min:g} cm (--balanco-min)")
+        else:
+            print(f"AVISO: o PARFOR.DAT de {pasta_tqs} não tem a linha «{PARFOR_BALANCO_MIN}»; --balanco-min não valeu")
     erro = None
     if args.processar:
         print("processando no TQS (lote)...")

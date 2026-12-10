@@ -1,6 +1,6 @@
 ## 07/12/2026 — Emissão de obra real × emissão do Estructo (OBRA-3)
 
-- Pedido do Eng. Rodrigo (07/12, thread «Comparar a emissão da obra do Ronaldo»): importar uma obra do TQS, gerar todas
+- Pedido do Eng. Rodrigo (07/12, thread «Comparar a emissão da obra da OBRA-3»): importar uma obra do TQS, gerar todas
   as plantas, detalhamentos e perspectivas e comparar lado a lado com a emissão real, de forma automatizável.
 - `tools/emitir_obra.py`: importar do TQS → Processar com detalhamento → Gerar detalhamento (todas as categorias) →
   Emitir DXF+PDF, na janela principal fora da tela (janelas modais respondidas). OBRA-3: 36 folhas em ~15 min.

@@ -54,7 +54,6 @@ import numpy as np
 
 from estructo.fundacoes.cortinas.motor import detalhamento as DT
 from estructo.fundacoes.cortinas.motor import drenagem3d as D3
-from estructo.fundacoes.cortinas.motor import estacas as EST
 from estructo.fundacoes.cortinas.motor import geometria3d as G
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import detalhamento as CD

@@ -327,7 +327,6 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     from estructo.aplicacoes import pilar_detalhe as pdl
     from estructo.desenho.ferro_desenho import Ferro
     from estructo.protensao.vigacalc import protensao_3d as p3
-    from estructo.protensao.vigacalc import protensao_detalhe as pdv
     from estructo.protensao import fretagem as fr
     E, S = vd.E, int(escala)
     d = pdl._Det(E, S, pdl.ESTILOS[pdl.MODELO_LANCE])

@@ -49,26 +49,26 @@ _POS_COMPRIMENTO = 0x94
 _POS_DOBRA_INICIO = 0x9C
 _POS_DOBRA_FIM = 0xA4
 # 2ª dobra, paralela ao reto, na ponta da dobra do início e do fim (cm, com sinal ao longo de x). Hipótese D-1012
-# (T.5N2d): só a V202 N4 do Guilherme-Anna tem −15 em 0xB4 (U ø12,5 9 + 43 + 43, C=110 na tabela do TQS = 95 + 15)
+# (T.5N2d): só a V202 N4 da OBRA-5 tem −15 em 0xB4 (U ø12,5 9 + 43 + 43, C=110 na tabela do TQS = 95 + 15)
 _POS_PONTA_INICIO = 0xAC
 _POS_PONTA_FIM = 0xB4
 _POS_COBRIMENTO = 0x108  # 2,5 no Mod-Padrão: o estribo 14/35 sai 9 × 30 no desenho do TQS
 _POS_ESTRIBO_B = 0x120
 _POS_ESTRIBO_H = 0x128
 # estribo: 0 = 2 ramos, 1 = 4 ramos (dois estribos entrelaçados por posição). Hipótese D-1011 (T.5N2d): só a V212 do
-# Guilherme-Anna (45/30) tem 1, e a tabela de ferros do TQS dá 2 peças por posição (56 = 2 × 28) com C = 121, o C dos
+# OBRA-5 (45/30) tem 1, e a tabela de ferros do TQS dá 2 peças por posição (56 = 2 × 28) com C = 121, o C dos
 # estribos de 4 ramos do Estructo (D-406, largura 27 de 40); as 35 outras faixas de estribo de 2 ramos têm 0
 _POS_ESTRIBO_4_RAMOS = 0x11C
 # estribo: 1 = fechado com o lado de cima sobreposto (as duas pontas junto do canto de cima). Hipótese D-1018 (T.10e): nos
-# três edifícios do aceite só as 17 posições com 1 dão na tabela do TQS o C do estribo comum + a largura interna (Yara
-# V202 N8 ø8 19/30: 82 + 18 + 15 = 115; V123 N3 ø8 14/55: 112 + 18 + 10 = 150; Rangel V114 N5 ø5 14/40: 92 + 15 + 10 =
+# três edifícios do aceite só as 17 posições com 1 dão na tabela do TQS o C do estribo comum + a largura interna (OBRA-2
+# V202 N8 ø8 19/30: 82 + 18 + 15 = 115; V123 N3 ø8 14/55: 112 + 18 + 10 = 150; OBRA-1 V114 N5 ø5 14/40: 92 + 15 + 10 =
 # 117), com os desenhos do TQS mostrando as pontas em cima; as 352 com 0 dão o C do estribo comum
 _POS_ESTRIBO_FECHADO = 0x114
 _POS_NUM_VARIAVEIS = 0x1B8  # ferro de comprimento variável: quantidade de comprimentos (doubles) antes das faixas
 _POS_NUM_FAIXAS = 0x1BC     # sem comprimentos variáveis; com eles, 8 bytes adiante por comprimento
 _POS_ESPACAMENTO_FERRO = 0x68  # espaçamento do ferro distribuído (laje: N3 16 ø6,3 c/20 na ARP0003H do Mod-Padrão)
 # grampo: +1 com o grampo no começo da viga (vão à direita) e −1 no fim (vão à esquerda); 0 sem trecho reto. Conferido
-# nos 7 grampos do Guilherme-Anna (T.5N2d, 29/11/2026): C= do TQS = 2·⌈reto⌉ + dobra nos dois sinais (V202 N8 +1
+# nos 7 grampos da OBRA-5 (T.5N2d, 29/11/2026): C= do TQS = 2·⌈reto⌉ + dobra nos dois sinais (V202 N8 +1
 # 75/25 → 175; V202 N9 −1 37/26 → 100; V204 N9 −1 75,5/14 → 166; V216 N11 −1 60,5/14 → 136)
 _POS_GRAMPO_N = 0x178
 _POS_GRAMPO_RETO = 0x17C

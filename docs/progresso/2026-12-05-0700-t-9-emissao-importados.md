@@ -26,7 +26,7 @@ sem a marca com «só resumo»). Tudo corrigido: detalhe novo fica pendente, ref
 `manter_armadura_tqs`, macro de desfazer, D-1015 atualizada.
 
 **Testes:** `tests/test_tqs_emissao_t9.py` (24; 2ª rodada da revisão: grupo de iguais que se divide com parte pendente fica inteiro, marcado ⚠), oráculos à mão (1 mm marca, 0,01 mm e campos fora da fôrma não
-marcam; o desenho do detalhe marcado é o de antes). Conferência no Guilherme-Anna (backup da nuvem, só leitura): 47
+marcam; o desenho do detalhe marcado é o de antes). Conferência na OBRA-5 (backup da nuvem, só leitura): 47
 elementos importados com a fôrma gravada, 27 detalhes de fundação e pilares, nenhum marcado depois de detalhar, salvar
 e abrir.
 

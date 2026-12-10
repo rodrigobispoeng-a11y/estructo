@@ -64,6 +64,9 @@ class Secao:
     pavimento, negativa para baixo (topo da laje = −rebaixo). Pedido do Eng. Rodrigo (06/12/2026): a RPU pode
     englobar seções diferentes, e o CG varia ao longo dela."""
     retangulos: list[tuple[float, float, float]]
+    capas: tuple[int, ...] = ()
+    """Índices dos retângulos que são só a capa da nervurada sobre um vazio (fôrma). Não limitam o cabo: na RPU de
+    laje nervurada o TQS desce o cabo nas nervuras (OBRA-4, VI.10d5c, D-1514)."""
 
     @property
     def area(self) -> float:
@@ -88,14 +91,21 @@ class Secao:
     def fundo(self) -> float:
         return min(t - h for _b, t, h in self.retangulos)
 
+    def _onde_cabe(self) -> list[tuple[float, float, float]]:
+        """Retângulos onde os cabos passam: todos, menos a capa sobre os vazios da nervurada quando há nervura ou
+        região cheia no corte (D-1514)."""
+        cheios = [r for i, r in enumerate(self.retangulos) if i not in self.capas]
+        return cheios or self.retangulos
+
     @property
     def topo_cabo(self) -> float:
-        """Topo mais baixo no corte: todos os cabos da RPU têm o mesmo perfil e cabem na parte mais fina."""
-        return min(t for _b, t, _h in self.retangulos)
+        """Topo mais baixo no corte: todos os cabos da RPU têm o mesmo perfil e cabem na parte mais fina (lajes de
+        espessuras ou rebaixos diferentes; a capa da nervurada sobre os vazios não conta, D-1514)."""
+        return min(t for _b, t, _h in self._onde_cabe())
 
     @property
     def fundo_cabo(self) -> float:
-        return max(t - h for _b, t, h in self.retangulos)
+        return max(t - h for _b, t, h in self._onde_cabe())
 
     @property
     def k_inf(self) -> float:
@@ -624,6 +634,10 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
                        espacamento_min=espacamento_min)
 
 
+VAZIO_MINIMO = 0.01
+"""m: trecho do corte dentro de um vazio da nervurada abaixo disso é raspão no canto da fôrma e fica cheio (D-1513)."""
+
+
 def secao_no_corte(pavimento, origem, normal, regioes) -> Secao | None:
     """Seção no corte que passa por `origem` com a `normal` (unitária; a linha do corte é perpendicular a ela) dentro
     das regiões da RPU [(polígono, fração, ângulo)], como `lajes.esforcos_rpu.regioes_da_rpu`: cada laje atravessada
@@ -631,7 +645,7 @@ def secao_no_corte(pavimento, origem, normal, regioes) -> Secao | None:
     (−rebaixo). Furos das lajes não descontam (a conferir); vigas e capitéis no corte ficam para a LP.10."""
     from estructo.lajes import esforcos_rpu as er
     u = (-normal[1], normal[0])
-    ret = []
+    ret, capas = [], []
     for poligono, fracao, _ang in regioes:
         dentro = er._intervalos_no_poligono(origem, u, poligono)
         for la in getattr(pavimento, "lajes", []) or []:
@@ -646,13 +660,16 @@ def secao_no_corte(pavimento, origem, normal, regioes) -> Secao | None:
             # maciça e nervuras tem a seção somada das duas)
             vazios = _intersecao(na_laje, _uniao([iv for v in _vazios_da_laje(la, origem, u)
                                                   for iv in er._intervalos_no_poligono(origem, u, v)]))
-            n_vazio = sum(t1 - t0 for t0, t1 in vazios)
+            # VI.10d5c (D-1513): vazio que o corte só raspa (canto da cubeta, menos de 1 cm) não conta; senão a
+            # «parte mais fina» vira a capa e prende o cabo nela numa faixa maciça
+            n_vazio = sum(t1 - t0 for t0, t1 in vazios if t1 - t0 >= VAZIO_MINIMO)
             cheio = sum(t1 - t0 for t0, t1 in na_laje) - n_vazio
             if cheio > 1e-9:
                 ret.append((cheio * fracao, topo, h))
             if n_vazio > 1e-9:
+                capas.append(len(ret))
                 ret.append((n_vazio * fracao, topo, float(la.nervura.capa)))
-    return Secao(ret) if ret else None
+    return Secao(ret, tuple(capas)) if ret else None
 
 
 def _intersecao(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -697,14 +714,15 @@ def secoes_da_rpu(pavimento, rpu, env) -> list[Secao]:
     regioes = er.regioes_da_rpu(pavimento, rpu)
     saida: list[Secao | None] = []
     for p, t in zip(env.pontos, env.tangentes):
-        partes = []
+        partes, capas = [], []
         for reg in regioes:
             g = _m.radians(reg[2])
             normal = (t[0] * _m.cos(g) - t[1] * _m.sin(g), t[0] * _m.sin(g) + t[1] * _m.cos(g))
             sc = secao_no_corte(pavimento, p, normal, [reg])
             if sc is not None:
+                capas.extend(len(partes) + i for i in sc.capas)
                 partes.extend(sc.retangulos)
-        saida.append(Secao(partes) if partes else None)
+        saida.append(Secao(partes, tuple(capas)) if partes else None)
     ok = [sc for sc in saida if sc is not None]
     if not ok:
         h = max((float(la.espessura) for la in getattr(pavimento, "lajes", []) or []), default=0.20)

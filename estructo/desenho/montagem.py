@@ -45,7 +45,6 @@ def chave_natural(nome: str) -> list:
 
 
 def _tamanho(doc, escala: int) -> tuple[float, float]:
-    from estructo.desenho import documento as dd
     c = fl.caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
     return (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
 

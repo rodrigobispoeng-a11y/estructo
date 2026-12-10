@@ -1,6 +1,6 @@
 """Calibração dos eixos por trechos: linear em log10 entre linhas de grade consecutivas (exata em cada linha de grade),
 em vez de uma reta única. Os valores de cada linha vêm do ajuste global arredondado para o valor 'redondo' mais próximo."""
-import json, numpy as np
+import numpy as np
 REDONDOS=[0.2,0.25,0.3,0.35,0.4,0.5,0.6,0.7,0.8,0.9,1.0,1.5,2.0,2.5,3.0,3.5,4.0,5.0,6.0,7.0,8.0,9.0,10,15,20,25,30,35,40,50]
 def _eixo(pixels, c):
     pts=[]

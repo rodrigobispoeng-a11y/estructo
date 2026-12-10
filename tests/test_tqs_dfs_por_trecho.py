@@ -1,4 +1,4 @@
-"""T.4a (achado da comparação com a FOR0004.DXF do Guilherme-Anna): o «DFS d» depois da seção de cada trecho no
+"""T.4a (achado da comparação com a FOR0004.DXF da OBRA-5): o «DFS d» depois da seção de cada trecho no
 DIMENSOES do LDF («V201 S1 12.0/80.0 DFS -30.00 S2 12.0/80.0 DFS -30.00»), que a importação ignorava. A fôrma do TQS
 escreve «30» sob a seção da V201 (topo 30 cm acima da planta) e «-20» sob a da V210 (DFS 20, 20 cm abaixo): o sinal do
 DFS é o do `Viga.dfs` do Estructo (positivo para baixo), DFS em cm → m."""

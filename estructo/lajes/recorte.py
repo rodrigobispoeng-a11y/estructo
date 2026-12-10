@@ -1,13 +1,13 @@
 """Laje treliçada de contorno não retangular (TR.2, 08/12/2026, D-1392). Sem Qt; m na planta.
 
-Nas obras reais importadas do TQS, 17 treliçadas tinham degraus no contorno (0,5 a 1 m: LEILA L202, REGIANE L109,
-OBRA-3 L304/L309...) ou um lado levemente fora do esquadro (OBRA-3 L111 1,6 cm, REGIANE L115 2,2 cm), e o painel
-retangular as recusava. O TQS detalha todas: cada vigota tem o comprimento da laje na linha dela (LEILA, TREFER.LST:
+Nas obras reais importadas do TQS, 17 treliçadas tinham degraus no contorno (0,5 a 1 m: OBRA-10 L202, OBRA-12 L109,
+OBRA-3 L304/L309...) ou um lado levemente fora do esquadro (OBRA-3 L111 1,6 cm, OBRA-12 L115 2,2 cm), e o painel
+retangular as recusava. O TQS detalha todas: cada vigota tem o comprimento da laje na linha dela (OBRA-10, TREFER.LST:
 VT202 com 6 comprimentos) e o negativo fica sobre cada viga onde as vigotas apoiam.
 
 Como fica aqui (D-1392, hipótese):
 - o contorno é ortogonal depois de juntar as coordenadas a até `TOL_ORTO` (o lado fora do esquadro em até 3 cm vira o
-  alinhado pela média); o lado inclinado de verdade (chanfro, LEILA L101/L205/L305) vira degraus, um por vigota
+  alinhado pela média); o lado inclinado de verdade (chanfro, OBRA-10 L101/L205/L305) vira degraus, um por vigota
   (`escalonar`, TR.2b, D-1397);
 - a laje se divide em retângulos ao longo das vigotas (`retangulos`): em cada um a vigota vai de uma viga à outra;
   os dois lados onde ela apoia precisam de viga, os laterais podem ser borda;
@@ -81,7 +81,7 @@ def contorno_com_chanfros(contorno, tol: float = TOL_ORTO) -> tuple[list, list] 
 def escalonar(pts, direcao: str, coords) -> list | None:
     """TR.2b (D-1397): o contorno `pts` com cada lado inclinado trocado por degraus, um por vigota: a faixa de cada
     vigota (até o meio do intereixo com as vizinhas) vai até onde o eixo da viga inclinada corta a linha da vigota (o
-    TQS dá a cada vigota o comprimento do contorno na linha dela: LEILA L205, VT205B/C/D de 229/278/327 cm, 49 cm a
+    TQS dá a cada vigota o comprimento do contorno na linha dela: OBRA-10 L205, VT205B/C/D de 229/278/327 cm, 49 cm a
     mais por intereixo de 49 cm no chanfro de 45°). Faixa sem vigota fica com o meio do lado. None quando o contorno
     escalonado não fica ortogonal."""
     ku, kt = _eixos(direcao)
@@ -144,7 +144,7 @@ def _chanfro_do_segmento(a, b, chanfros, tol: float = TOL_VIGA):
 
 def chanfros_com_pilares(chanfros, pilares, tol: float = TOL_VIGA) -> list:
     """TR.2b (D-1397): [(A, B, pilar)] dos lados inclinados; `pilar` = (id, nome, polígono) quando o lado está dentro
-    da seção de um pilar (LEILA L101: o canto da laje cortado pelo P13, onde o TQS apoia a VT101A), senão None."""
+    da seção de um pilar (OBRA-10 L101: o canto da laje cortado pelo P13, onde o TQS apoia a VT101A), senão None."""
     saida = []
     for A, B in chanfros:
         dono = None
@@ -216,7 +216,7 @@ def viga_do_segmento(pavimento, a, b, tol: float = TOL_VIGA):
 def _apoio(pavimento, lado, a, b, cobrimento_viga, exige: bool, nome: str, chanfros=()) -> pn.Apoio:
     vs = vigas_do_segmento(pavimento, a, b)
     if vs and sum(c for c, _v in vs) >= math.dist(a, b) - 0.01:
-        # duas vigas em seguida no mesmo lado (LEILA L303: V315 b = 14 e V316 b = 19, eixos a 2,5 cm): a de nome é a
+        # duas vigas em seguida no mesmo lado (OBRA-10 L303: V315 b = 14 e V316 b = 19, eixos a 2,5 cm): a de nome é a
         # que mais cobre, a largura é a menor (o vão livre maior, D-1392)
         v = vs[0][1]
         b_min = min(float(w.b) for _c, w in vs)
@@ -318,7 +318,7 @@ def trechos_do_contorno(subs, direcao: str, coords, apoio: float = 0.0, intereix
             degrau = any(_chanfro_do_segmento(*_segmentos(p.x0, p.y0, p.x1, p.y1)[lado], chanfros)
                          for lado in (la, lb)) if chanfros else False
             ap = 0.0 if intereixo > 0 and t1 - t0 < intereixo - 1e-6 and not degrau else apoio
-            # TR.2b: no pilar (canto da laje dentro dele, LEILA L101 × P13) o apoio é só o fixo: VT101A 171 = 151 + 20
+            # TR.2b: no pilar (canto da laje dentro dele, OBRA-10 L101 × P13) o apoio é só o fixo: VT101A 171 = 151 + 20
             saida[round(c, 4)] = [(round(f0, 4), round(f1, 4),
                                    tl.apoio_na_viga(p.apoios[la].b, ap, p.apoios[la].viga_id not in em_pilar),
                                    tl.apoio_na_viga(p.apoios[lb].b, ap, p.apoios[lb].viga_id not in em_pilar))]
@@ -391,7 +391,7 @@ def segmentos_de_apoio(pavimento, laje, subs, direcao: str, cobrimento_viga, lam
 def segmentos_de_chanfro(pavimento, laje, subs, direcao: str, cobrimento_viga, lambda_lim: float,
                          lx: float, chanfros=()) -> list:
     """TR.2b (D-1397): [(painel do chanfro, lado, [painéis dos degraus])]: um negativo por lado inclinado, como o
-    TQS (LEILA 028: 11 N7 φ 6,3 c/15 ao longo da V210, um só). O painel do chanfro vai da linha média dos degraus (a
+    TQS (OBRA-10 028: 11 N7 φ 6,3 c/15 ao longo da V210, um só). O painel do chanfro vai da linha média dos degraus (a
     barra representativa no meio do chanfro) à ponta mais distante, na largura transversal dos degraus; o momento é o
     do degrau mais solicitado (`processamento`)."""
     la, lb = ("x0", "x1") if direcao == "x" else ("y0", "y1")

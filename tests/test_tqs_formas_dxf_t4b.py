@@ -2,7 +2,7 @@
 sapatas (SAPATAS e o título na camada «73»), eixos (EIXOS, TITEIXOS) e cotas (COTAS).
 
 Formato das camadas conferido em duas fôrmas reais do TQS V22 que não vão ao repositório: FOR0014 de uma obra do CalcPunc
-(lajes: «L1» e, 20,4 cm abaixo, «h=14») e FOR0002 do Guilherme-Anna (sapatas, eixos e as 39 cotas: linha de cota,
+(lajes: «L1» e, 20,4 cm abaixo, «h=14») e FOR0002 da OBRA-5 (sapatas, eixos e as 39 cotas: linha de cota,
 traços, o TEXT do valor com a rotação da medida e dois LINE de comprimento zero, os pontos medidos). As fôrmas dos
 testes são escritas à mão com esse formato.
 
@@ -12,10 +12,10 @@ Oráculos (cálculo à mão, em cm):
   Estructo»;
 - eixos A (y = 0) e B (y = 250) → cota 250 por fora da planta (x = −50); com os eixos do Estructo em 0 e 252 → «250 no
   TQS × 252,0»;
-- sapata S1 do Guilherme-Anna (DIMSAP.LST: base 100 × 105, colar 50 × 50 em volta do pilar ø40, folga 5): 4 arestas da
+- sapata S1 da OBRA-5 (DIMSAP.LST: base 100 × 105, colar 50 × 50 em volta do pilar ø40, folga 5): 4 arestas da
   base, 4 do colar e 4 quinas; a base 5 cm mais larga à direita tira 5 das 12 (a de baixo, a da direita, a de cima e as
   duas quinas da direita);
-- S7 do Guilherme-Anna: o LDF diz «PX» 12 para um pilar 19/30 e colar 29/40; a fôrma do TQS desenha o colar 29 × 40,
+- S7 da OBRA-5: o LDF diz «PX» 12 para um pilar 19/30 e colar 29/40; a fôrma do TQS desenha o colar 29 × 40,
   isto é, a folga é (29 − 19)/2 = (40 − 30)/2 = 5 cm, não (29 − 12)/2 = 8,5.
 """
 import ezdxf
@@ -374,7 +374,7 @@ def test_comando_conferir_a_forma(qtbot, tmp_path):
 
 # --- desnível da laje e escada de outra planta (T.4e) ------------------------------------------------------------------
 def test_desnivel_da_laje(tmp_path):
-    """Como a L214 do FOR0004 e a L402 do FOR0006 do Guilherme-Anna: «-17» abaixo do nome (aqui 1,07 m abaixo e 5 cm
+    """Como a L214 do FOR0004 e a L402 do FOR0006 da OBRA-5: «-17» abaixo do nome (aqui 1,07 m abaixo e 5 cm
     para o lado) é o desnível do topo; L1 sem rebaixo → difere; com `rebaixo` = 0,17 m (positivo para baixo), confere;
     rebaixada sem número na fôrma também sai."""
     _proj, ed, cob, laje = _caso(vigas=())
@@ -389,7 +389,7 @@ def test_desnivel_da_laje(tmp_path):
 
 
 def test_escada_de_outra_planta_nao_e_diferenca(tmp_path):
-    """A E1 do Térreo do Guilherme-Anna aparece também na fôrma do Subsolo: nome de escada do edifício não é laje
+    """A E1 do Térreo da OBRA-5 aparece também na fôrma do Subsolo: nome de escada do edifício não é laje
     faltando; um nome que não é laje nem escada continua diferença."""
     _proj, ed, cob, _laje = _caso(vigas=())
     ed.pavimentos[0].escadas.append(el.Escada("E1", pontos=[(0.0, 0.0), (1.0, 0.0)]))
@@ -402,7 +402,7 @@ def test_escada_de_outra_planta_nao_e_diferenca(tmp_path):
 
 
 def test_bloco_na_camada_sapatas_do_tqs(tmp_path):
-    """T.10f (Yara, 00-FUNDAÇÃO): o TQS desenha o bloco na camada SAPATAS. Bloco do Estructo de 1,00 × 0,60 centrado em
+    """T.10f (OBRA-2, 00-FUNDAÇÃO): o TQS desenha o bloco na camada SAPATAS. Bloco do Estructo de 1,00 × 0,60 centrado em
     (5,00; 0,00) e, na fôrma do TQS, só as 4 arestas dele: confere (antes, «4 linha(s) de sapata ... sem sapata do
     Estructo»)."""
     from estructo.modelo import elementos as el
@@ -426,7 +426,7 @@ def test_bloco_na_camada_sapatas_do_tqs(tmp_path):
 
 
 def test_bloco_fora_da_camada_sapatas_nao_se_confere(tmp_path):
-    """T.10f (Rangel, FOR0002): fôrma do TQS sem nenhuma linha na camada SAPATAS (blocos em outra camada): o bloco do
+    """T.10f (OBRA-1, FOR0002): fôrma do TQS sem nenhuma linha na camada SAPATAS (blocos em outra camada): o bloco do
     Estructo não sai como «4 de 4 arestas fora da fôrma do TQS»."""
     from estructo.fundacoes.blocos.contrato import Estaca
     from estructo.modelo import elementos as el
@@ -443,7 +443,7 @@ def test_bloco_fora_da_camada_sapatas_nao_se_confere(tmp_path):
 
 
 def test_ponto_de_cota_em_face_fora_de_esquadro():
-    """T.10f (Yara 02-COBERTURA, V147: face de (35,062; 6,062) a (35,059; 3,623), 3 mm em 2,44 m, igual no TQS): a cota
+    """T.10f (OBRA-2 02-COBERTURA, V147: face de (35,062; 6,062) a (35,059; 3,623), 3 mm em 2,44 m, igual no TQS): a cota
     horizontal que nasce no canto de baixo (35,06; 3,62) cai nessa face. Antes a face saía da conta (seno 0,0012 >
     0,001) e, com ela, a coordenada vinha da ponta de cima (35,062, 2 mm fora). Oráculo: a coordenada da face na
     altura do ponto, y = 3,623 → x = 35,059."""
@@ -457,7 +457,7 @@ def test_ponto_de_cota_em_face_fora_de_esquadro():
 
 
 def test_borda_livre_no_nivel_234(tmp_path):
-    """T.10f (Rangel 02-SUPERIOR, FOR0004.DWG): a borda livre da laje em balanço vem no nível 234 da fôrma do TQS (no
+    """T.10f (OBRA-1 02-SUPERIOR, FOR0004.DWG): a borda livre da laje em balanço vem no nível 234 da fôrma do TQS (no
     lugar do 237). O caso da cota acima com as bordas da L1 no 234: nenhuma diferença; sem elas, as bordas do Estructo
     ficam «só no Estructo»."""
     _proj, ed, cob, _laje = _caso(vigas=("V3", "V4"))

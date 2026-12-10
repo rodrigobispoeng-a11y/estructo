@@ -36,6 +36,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.casos_carga import nome_do_caso
+from estructo.modelo.ids import ordem_estavel
 
 CASOS = ("PP", "Permanente", "Variável")
 CASO_DA_NATUREZA = {"Permanente": "Permanente", "Variável": "Variável"}
@@ -131,7 +132,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
     entre_faces = area_entre_faces(projeto, edificio)
     from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
     elevadas = lajes_das_piscinas_elevadas(pav)           # D-834: chegam pelas reações da piscina (`_piscinas`)
-    for laje in sorted(pav.lajes, key=lambda x: x.id):
+    for laje in sorted(pav.lajes, key=ordem_estavel):
         if laje.id in elevadas:
             continue
         r = pt.ler(laje, pavimento_id, ocorrencia)
@@ -177,7 +178,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             s.parcelas.append(Parcela(_caso(edificio, c), laje.id, r.nome,
                                       f"carga linear: {descricao_da_carga(c)}", c.valor, comp, c.valor * comp,
                                       f"linear:{k}"))
-    for viga in sorted(pav.vigas, key=lambda x: x.id):
+    for viga in sorted(pav.vigas, key=ordem_estavel):
         r = pt.ler(viga, pavimento_id, ocorrencia)
         comp = comprimento_da_viga(r)
         v = volumes["Viga"].get(viga.id, 0.0)
@@ -203,7 +204,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
     _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio)
-    for c in sorted(getattr(pav, "cargas_pontuais", ()), key=lambda x: x.id):     # D-461/D-462: só o FZ pesa
+    for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
             v = c.parcela(natureza)
             if len(v) != len(el.COMPONENTES_PONTUAL) or not all(isinstance(x, (int, float)) and math.isfinite(x)
@@ -281,7 +282,7 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
 def _reservatorios(edificio, pav, s: Somatorio) -> None:
     """D-470: peso da água = γw × capacidade (NBR 6120:2019, tabela 1), uniforme na base circular."""
     import math as _m
-    for c in sorted(getattr(pav, "cargas_reservatorio", ()), key=lambda x: x.id):
+    for c in sorted(getattr(pav, "cargas_reservatorio", ()), key=ordem_estavel):
         w = c.peso
         if not (_m.isfinite(w) and w > 0.0 and _m.isfinite(c.diametro) and c.diametro > 0.0):
             raise ValueError(f"{c.nome}: reservatório inválido; corrija antes do somatório")
@@ -296,7 +297,7 @@ def _reservatorios(edificio, pav, s: Somatorio) -> None:
 def _coberturas(edificio, pav, s: Somatorio) -> None:
     """D-464: carga de cobertura = valor (kN/m², projeção horizontal, NBR 6120:2019 Tabela 6) × área do retângulo."""
     from estructo.modelo.casos_carga import _ParcelaPontual, caso_da_carga
-    for c in sorted(getattr(pav, "cargas_cobertura", ()), key=lambda x: x.id):
+    for c in sorted(getattr(pav, "cargas_cobertura", ()), key=ordem_estavel):
         area = c.area
         for natureza in el.NATUREZAS_CARGA:
             v = c.parcela(natureza)
@@ -317,7 +318,7 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
     (`modelo.escadas.volume`), e as cargas lançadas na área em projeção. Sem recorte dos encontros: a escada encosta nas
     vigas de apoio, não as atravessa."""
     from estructo.modelo import escadas as esc
-    for escada in sorted(getattr(pav, "escadas", ()), key=lambda x: x.id):
+    for escada in sorted(getattr(pav, "escadas", ()), key=ordem_estavel):
         r = pt.ler(escada, pavimento_id, ocorrencia)
         try:
             v, area = esc.volume(r), esc.area_projetada(r)

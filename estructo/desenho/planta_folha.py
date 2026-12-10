@@ -48,10 +48,6 @@ def e_corte(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_CORTE
 
 
-def e_notas(doc) -> bool:
-    return e_desenho_da_tela(doc) and doc.tipo in (TIPO_NOTAS, TIPO_SIMBOLOGIA)
-
-
 def e_tabela(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_TABELA
 

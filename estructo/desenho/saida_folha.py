@@ -1096,7 +1096,7 @@ CAMADAS_TABELA = ("NOTA-CAIXA", "NOTA-TEXTO")       # o «CONSUMO PREVISTO DE MA
 
 
 def tabela_embaixo(planta, escala: float) -> bool:
-    """T.10f (Yara, 02-COBERTURA: 1015 × 508 mm na 1:50, a A0 não comporta): a tabela de consumo, que a planta traz à
+    """T.10f (OBRA-2, 02-COBERTURA: 1015 × 508 mm na 1:50, a A0 não comporta): a tabela de consumo, que a planta traz à
     direita (`quantitativos_planta.tabela_ao_lado`), vai para baixo do desenho, alinhada pela direita e à mesma
     distância de papel (`AFASTAMENTO_MM`). Devolve se havia tabela para mover."""
     from ezdxf import bbox

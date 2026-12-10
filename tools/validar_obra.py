@@ -154,7 +154,9 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     if fck_p:
         edificio.fck_pilares = fck_p
     tempos["importar"] = time.perf_counter() - t
-    projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio])
+    # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE)
+    projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio],
+                      criterios=ep.criterios_do_tqs(lido, edificio))
 
     _log("processamento global")
     t = time.perf_counter()

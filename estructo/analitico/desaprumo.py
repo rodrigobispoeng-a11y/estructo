@@ -175,6 +175,16 @@ def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
         raise ValueError("snapshot sem casos verticais para o desaprumo")
     casos, cargas, conc, mapa = list(snap.casos), list(snap.cargas), list(snap.cargas_concentradas), {}
     nodais = list(snap.cargas_nodais)
+    # D-1423 (BOT.2, hipótese): a barra com as duas pontas no mesmo nó (a viga que fecha a abertura do pilar em U, ligada
+    # pelos offsets ao nó do pilar nas duas pontas) leva o desaprumo das cargas dela ao nó, sem o momento de torção da
+    # excentricidade. Com o J simbólico do pilar poligonal (D-180), esse torçor girava o pilar sem rigidez (sistema quase
+    # singular); o TQS aplica as forças horizontais nos nós (.POR do Botanique, casos de vento), e no edifício real a viga
+    # fecha a seção do núcleo no piso, que resiste a esse torçor.
+    lacos = {b.id: b for b in snap.barras if b.no_i == b.no_j}
+    comp = {}
+    for bid, b in lacos.items():
+        (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, b)
+        comp[bid] = math.dist(pi, pj)
     for d in direcoes:
         nome = nome_do_caso(d)
         if any(k.id == nome for k in snap.casos):
@@ -185,10 +195,19 @@ def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
         for x in snap.cargas:
             if x.caso in verticais and x.q[2] != 0.0:
                 h = -theta * x.q[2]
+                if x.barra_id in lacos:                                         # D-1423
+                    a, b = x.trecho if x.trecho else (0.0, comp[x.barra_id])
+                    nodais.append(ct.CargaNodal(f"{x.id}@{nome}", nome, lacos[x.barra_id].no_i,
+                                                (h * cx * (b - a), h * cy * (b - a), 0.0), (0.0, 0.0, 0.0), x.origem))
+                    continue
                 cargas.append(replace(x, id=f"{x.id}@{nome}", caso=nome, q=(h * cx, h * cy, 0.0)))
         for x in snap.cargas_concentradas:
             if x.caso in verticais and x.forca[2] != 0.0:
                 h = -theta * x.forca[2]
+                if x.barra_id in lacos:                                         # D-1423
+                    nodais.append(ct.CargaNodal(f"{x.id}@{nome}", nome, lacos[x.barra_id].no_i,
+                                                (h * cx, h * cy, 0.0), (0.0, 0.0, 0.0), x.origem))
+                    continue
                 conc.append(replace(x, id=f"{x.id}@{nome}", caso=nome, forca=(h * cx, h * cy, 0.0),
                                     momento=(0.0, 0.0, 0.0)))
         for x in snap.cargas_nodais:                # S.7d: cargas da grelha levadas ao topo do muro

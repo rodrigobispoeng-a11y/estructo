@@ -225,3 +225,23 @@ def test_vinculacao_are_ard_no_eixo_da_viga():
     v = ler_ldf(texto, FATOR).vigas[0]
     assert [(a.no, a.tipo, a.ref) for a in v.nos] == [(1, "P", "P1"), (2, "P", "P2"), (3, "P", "P3")]
     assert [a.vinculo for a in v.nos] == [("ARE", "ENG", 0.5), (), ("ARD", "ENG", 0.5)]
+
+
+def test_vinculacao_are_aze_varios_grupos_no_eixo_da_viga():
+    """TR.3 (D-1430; RAQUEL 02-SUPERIOR V901 e WELINGTON 02-SUPERIOR V102, texto inventado no mesmo formato): «AZE»/«AZD»
+    depois do «ARE»/«ARD» e os quatro grupos no mesmo nó. Antes o eixo era «ilegível», a V901 saía da importação e a
+    V904, que apoia nela, deixava a grelha do pavimento quase singular (mecanismo). Agora a viga é lida, o primeiro
+    grupo fica em `vinculo` (como no D-1264) e todos em `vinculos`, na ordem do LDF."""
+    texto = ("GEOMETRIA\n 4 0.0, 0.0\n 5 300.0, 0.0\n 6 600.0, 0.0\n 7 900.0, 0.0\n"
+             "  V901 EIXO 4AV112   ARE ENG 0.90 AZE ENG 0.90     5RV904             ARD ENG 0.50 AZD ENG 0.50     "
+             "6P5     ARE ENG 0.50 AZE ENG 0.50 ARD           ENG 0.50 AZD ENG 0.50     7P6\nFIM\n")
+    v = ler_ldf(texto, FATOR).vigas[0]
+    assert [(a.no, a.tipo, a.ref) for a in v.nos] == [(4, "AV", "V112"), (5, "RV", "V904"), (6, "P", "P5"),
+                                                      (7, "P", "P6")]
+    assert [a.vinculo for a in v.nos] == [("ARE", "ENG", 0.9), ("ARD", "ENG", 0.5), ("ARE", "ENG", 0.5), ()]
+    assert v.nos[2].vinculos == (("ARE", "ENG", 0.5), ("AZE", "ENG", 0.5), ("ARD", "ENG", 0.5), ("AZD", "ENG", 0.5))
+    assert v.nos[0].vinculos == (("ARE", "ENG", 0.9), ("AZE", "ENG", 0.9))
+    w = ler_ldf("GEOMETRIA\n 12 0.0, 0.0\n 13 500.0, 0.0\n  V102 EIXO 12P3     ARD ENG 0.85 AZD ENG 0.85    13AV111\n"
+                "FIM\n", FATOR).vigas[0]
+    assert [(a.tipo, a.ref, a.vinculos) for a in w.nos] == [("P", "P3", (("ARD", "ENG", 0.85), ("AZD", "ENG", 0.85))),
+                                                            ("AV", "V111", ())]

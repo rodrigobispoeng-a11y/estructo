@@ -101,7 +101,9 @@ def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float
 # VI.10b (D-1224, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
 # pilar, encontro) usa o nó dela. Malhas diferentes dos dois lados da viga (maciça × treliçada) caíram a 3 mm numa obra
 # real, acima da precisão de 2 mm (D-97), e a barra de 3 mm da viga deixou o sistema mal condicionado (resíduo alto).
-DISTANCIA_MINIMA_ESTACOES = 0.005
+# TR.3 (D-1434, hipótese): 1 cm. No Superior do FERNANDO a malha da laje chega à V252 a 6 mm do encontro com a V255 e a
+# 8–9 mm de outras estações da V255; com 5 mm a grelha ficava quase singular (resíduo alto); com 1 cm resolve.
+DISTANCIA_MINIMA_ESTACOES = 0.010
 
 
 # VI.10b (D-1222, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
@@ -731,7 +733,8 @@ class _Gerador:
                 for ja, (s, q, desenhada) in zip(dentro, ((0.0, eixo[0], r.pontos[0]), (total, eixo[-1], r.pontos[-1]))):
                     # ponta encostada na face; ou a linha desenhada chega ao pilar e a excentricidade tira o eixo dele
                     if not faixa and not ja and (_distancia_poligono(q, poli) <= r.b / 2 + 1e-3
-                                                 or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3):
+                                                 or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3) \
+                            and not self._eixo_fora_do_circulo(pilar, poli, eixo, s):
                         faixa += [s, s]
                 if not faixa:
                     continue
@@ -752,6 +755,20 @@ class _Gerador:
                 self.zonas[v.id].append((s0, s1, s, no))
                 self.zona_pilar[(v.id, pilar.id)] = (s0, s1)
                 self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
+
+    def _eixo_fora_do_circulo(self, pilar, poli, eixo, s) -> bool:
+        """TR.3 (D-1433, FERNANDO P26 Ø 40 no Subsolo, Térreo e Superior): a viga encostada no pilar circular com o eixo
+        passando fora do círculo não apoia nele. O TQS não dá apoio (GREFOR.LST: só «Viga 3 apoio pilar 26», que corta
+        o círculo; a V2, com a ponta no mesmo nó e o eixo a 2,2 cm do círculo, fica apoiada na V3; no Superior a V207
+        passa a 2,25 cm e o TQS avisa «apoio nulo»). Antes a viga ganhava um apoio G7 sem fórmula (a corda não existe)
+        e o solver bloqueava a grelha inteira (S2-MOLA-REGRA)."""
+        if getattr(self.leitura.get(pilar.id, pilar), "forma", "") != "Circular":
+            return False
+        t = _direcao_em(eixo, s) or (1.0, 0.0)
+        q = _ponto_em(eixo, s)
+        cx, cy = pg.centroide(poli)
+        raio = math.sqrt(pg.area(poli) / math.pi)        # o polígono tem a área do círculo (D-81, `circulo_pilar`)
+        return abs((q[0] - cx) * t[1] - (q[1] - cy) * t[0]) >= raio - pg.TOL
 
     def encontros(self) -> None:
         dados = {v.id: (v, r, eixo) for v, r, eixo in self.vigas}
@@ -800,11 +817,25 @@ class _Gerador:
             lance = p.lance(t.topo.pavimento_id)
             if lance is None:
                 continue
-            c = pg.centroide(list(contorno_do_pilar(p, lance)))
+            contorno = list(contorno_do_pilar(p, lance))
+            c = pg.centroide(contorno)
             for v, r, eixo in self.vigas:
                 s = _abscissa(eixo, c)
                 if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3:
-                    self.estacoes[v.id].append((s, "pilar_nascendo", False))
+                    self.estacoes[v.id].append((self._no_da_viga_no_pilar(v, eixo, s, contorno), "pilar_nascendo",
+                                                False))
+
+    def _no_da_viga_no_pilar(self, v, eixo, s, contorno) -> float:
+        """TR.3 (D-1431, RAQUEL 02-SUPERIOR, P105 sobre a V902): o TQS faz o pilar nascer num nó da viga («49RP105
+        49RV904» no LDF: o nó do cruzamento com a V904). O centroide do lance de cima pode cair a milímetros desse nó (a
+        5 mm no P105) e a estação nova virava uma barra de 5 mm entre duas de 0,6 m: contraste de rigidez de 10⁶ e a
+        grelha quase singular (o solver acusa mecanismo pelo resíduo). A estação que já existe na viga (encontro com
+        outra viga, ponta ou vértice) dentro do contorno do pilar é o nó do nascimento, a mais próxima do centroide."""
+        candidatas = [x for x, tipo, _rot in self.estacoes[v.id] if tipo in ("viga", "pilar")]
+        candidatas += list(_acumulados(eixo))
+        dentro = [x for x in candidatas if abs(x - s) > 1e-9
+                  and pg.ponto_no_poligono(_ponto_em(eixo, x), contorno) != pg.FORA]
+        return min(dentro, key=lambda x: (abs(x - s), x)) if dentro else s
 
     # --- lajes ------------------------------------------------------------------------------------------------------
     def lajes(self) -> None:
@@ -2300,7 +2331,14 @@ class _Gerador:
                 continue
             s_novo = s_no + (ext if s_out > s_no else -ext)
             origem = ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1, "trecho_rigido_viga")
-            novo = self.no(*_ponto_em(eixo, s_novo), ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"))
+            # TR.3 (D-1432, WELINGTON 04-ÁTICO, V308 e V309 sobrepostas no P202): no apoio independente (G7) cada viga
+            # tem o seu nó de apoio, e a ponta do trecho rígido é dela também. Duas vigas com a ponta do trecho rígido a
+            # menos da precisão (0,06 mm) fundiam os dois nós num só, preso por elo aos dois apoios: elo entre nós
+            # apoiados, que o solver recusa (S2-ELO-APOIO). O TQS dá um apoio a cada viga (GREFOR.LST: «Viga 308
+            # apoio pilar 202» e «Viga 309 apoio pilar 202»)
+            chave = self.nos[no]["apoio"] if self.nos[no]["apoio"].startswith(f"{v.id}|") else ""
+            novo = self.no(*_ponto_em(eixo, s_novo), ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"),
+                           apoio=chave and chave + "|rigido")
             self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no, novo), "elo_rigido", no, novo,
                                                  (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
                                                  None, None, None, None, (), "", (origem,)))

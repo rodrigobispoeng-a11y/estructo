@@ -43,6 +43,42 @@ from estructo_ui.planta.comum import (BRANCO_PILAR_NASCE, CHAVES_DO_ESQUEMA, CIN
     _simbolo_de_nivel, _triangulo_do_canto)
 
 
+def sem_os_trechos(caminho: QPainterPath, trechos, tol: float = 1e-4) -> QPainterPath:
+    """O contorno do caminho (polígonos fechados) sem as arestas que caem sobre algum dos segmentos (p, q) dados: a
+    ponta cortada da laje na seção rebatida fica aberta (10/12/2026)."""
+    def sobre(p, q, a, b) -> bool:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n = math.hypot(dx, dy)
+        if n <= tol:
+            return False
+        for r in (p, q):
+            if abs((r[0] - a[0]) * dy - (r[1] - a[1]) * dx) / n > tol:
+                return False
+            t = ((r[0] - a[0]) * dx + (r[1] - a[1]) * dy) / (n * n)
+            if t < -tol / n or t > 1 + tol / n:
+                return False
+        return True
+    saida = QPainterPath()
+    for poligono in caminho.toSubpathPolygons():
+        pts = [(poligono[i].x(), poligono[i].y()) for i in range(poligono.size())]
+        if len(pts) > 1 and math.dist(pts[0], pts[-1]) > tol:
+            pts.append(pts[0])
+        arestas = list(zip(pts, pts[1:]))
+        cortadas = [k for k, (p, q) in enumerate(arestas) if any(sobre(p, q, a, b) for a, b in trechos)]
+        if cortadas:                     # começa depois de uma aresta tirada: a borda aberta sai numa peça só
+            arestas = arestas[cortadas[0]:] + arestas[:cortadas[0]]
+        caneta = False
+        for p, q in arestas:
+            if any(sobre(p, q, a, b) for a, b in trechos):
+                caneta = False
+                continue
+            if not caneta:
+                saida.moveTo(*p)
+                caneta = True
+            saida.lineTo(*q)
+    return saida
+
+
 class DesenhoPlantaMixin:
     # --- carga e desenho -------------------------------------------------------------------------
     @property
@@ -234,6 +270,8 @@ class DesenhoPlantaMixin:
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
         if self.modo_plotagem:       # 09/12/2026 (OBRA-3 folha 012): títulos de pilares próximos afastados
             self.figuras = pl.afastar_titulos_de_pilares(self.figuras, self.escala_vista)
+            # 10/12/2026 (OBRA-3 folha 023): título de laje fora de cima dos pilares e dos títulos deles
+            self.figuras = pl.afastar_titulos_de_lajes(self.figuras, self.escala_vista)
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
@@ -359,22 +397,10 @@ class DesenhoPlantaMixin:
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(caneta), item.brush()))
 
-        def contorno_interrompido(x, e: float) -> list[tuple[float, float]]:
-            """Pedido de 23/11/2026 10h24: o contorno (u, z) da seção segue a linha de interrupção na ponta
-            interrompida, com os mesmos pontos do símbolo desenhado por cima (dentro da altura da seção)."""
-            m, h = (x.z0 + x.z1) / 2, x.z1 - x.z0
-
-            def zigue(u):                                # de baixo para cima
-                return [(u, m - h * 0.3), (u + e, m - h * 0.1), (u - e, m + h * 0.1), (u, m + h * 0.3)]
-            pontos = [(x.u0, x.z0), (x.u1, x.z0)]
-            pontos += zigue(x.u1) if x.interrompida_fim else []
-            pontos += [(x.u1, x.z1), (x.u0, x.z1)]
-            pontos += zigue(x.u0)[::-1] if x.interrompida_inicio else []
-            return pontos
-
-        def secao_rebatida(contornos, corte_id: str) -> None:
+        def secao_rebatida(contornos, corte_id: str, abertas=()) -> None:
             """Pedido de 23/11/2026 10h23: a seção rebatida é uma peça só. Cada parte (viga, laje) é preenchida sem
-            borda, e a borda é o contorno da união, em 1 px: some a linha no encontro da laje com a viga."""
+            borda, e a borda é o contorno da união, em 1 px: some a linha no encontro da laje com a viga. `abertas`:
+            os segmentos (p, q) das pontas cortadas da laje, que ficam sem a linha (10/12/2026)."""
             uniao = QPainterPath()
             for pontos in contornos:
                 poligono(pontos, sem_borda, True, "corte", corte_id, cinza_secao)
@@ -384,7 +410,10 @@ class DesenhoPlantaMixin:
                 uniao = uniao.united(parte)
             if uniao.isEmpty():
                 return
-            item = QGraphicsPathItem(uniao.simplified())
+            borda = uniao.simplified()
+            if abertas:
+                borda = sem_os_trechos(borda, abertas)
+            item = _ItemTraco(borda) if abertas else QGraphicsPathItem(borda)
             item.setPen(fina)
             item.setZValue(Z["Pilar"] + 0.21)
             item.setData(1, "borda_corte")
@@ -485,20 +514,16 @@ class DesenhoPlantaMixin:
                 self.caixa_cortes = ocupado if self.caixa_cortes is None else self.caixa_cortes.united(ocupado)
                 caixa = caixa.united(ocupado)                    # o próximo corte completo vai além deste
             else:
+                # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «elimine essa linha de fechamento dos cortes (lado de
+                # continuidade da laje)»): como a entrega, a ponta cortada da laje fica aberta, sem a linha e sem o
+                # símbolo de interrupção (substitui o contorno que seguia o símbolo, de 23/11/2026)
                 sinal_l = cr.sinal_de_leitura(a, b)
-                e_int = pl.altura_no_modelo(1.5, self.escala_vista)
-                secao_rebatida([[cr.rebater(a, b, u, z, cota, sinal_l) for u, z in
-                                 contorno_interrompido(x, e_int)] for x in secoes], corte.id)
-                for x in secoes:
-                    altura = x.z1 - x.z0
-                    # símbolo de interrupção: 1,5 mm no papel (segue a escala da vista, D-32)
-                    e, m = pl.altura_no_modelo(1.5, self.escala_vista), (x.z0 + x.z1) / 2
-                    for u, ligado in ((x.u0, x.interrompida_inicio), (x.u1, x.interrompida_fim)):
-                        if ligado:
-                            zz = ((u, x.z0 - e), (u, m - altura * 0.3), (u + e, m - altura * 0.1),
-                                  (u - e, m + altura * 0.1), (u, m + altura * 0.3), (u, x.z1 + e))
-                            poligono([cr.rebater(a, b, uu, z, cota, cr.sinal_de_leitura(a, b)) for uu, z in zz],
-                                     fina, False, "interrupcao", corte.id)
+                partes = [[cr.rebater(a, b, u, z, cota, sinal_l) for u, z in
+                           ((x.u0, x.z0), (x.u1, x.z0), (x.u1, x.z1), (x.u0, x.z1))] for x in secoes]
+                abertas = [(cr.rebater(a, b, u, x.z0, cota, sinal_l), cr.rebater(a, b, u, x.z1, cota, sinal_l))
+                           for x in secoes for u, ligado in ((x.u0, x.interrompida_inicio), (x.u1, x.interrompida_fim))
+                           if ligado]
+                secao_rebatida(partes, corte.id, abertas)
             if corte.tipo == "local":          # só a seção, sem linha nem título (Eng. Rodrigo, 09/11/2026)
                 continue
             comp = math.dist(a, b)

@@ -2819,6 +2819,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.10r8 IP.2k (fila, decisão do Eng. Rodrigo em 09/12/2026 de fechar a IP.2 sem ela): Leila P302–P307 com Md a
     0,76–0,93 do LISPIL do TQS; recalque da laje e diafragma rígido não explicam; resto na divisão dos giros base/topo
     (o TQS gira menos no topo; hipótese: a laje do ático dentro do pórtico, Modelo VI)
+    - [x] T.10r8a IP.2k1 (10/12) Recalque da laje carregada na base (D-1410, `portico_recalque_da_laje`): uz e N da base
+      iguais ao TQS (P302 −28 × −30 mm, 0,90 × 0,88 tf); momento quase igual. Resto diagnosticado: laje no pórtico do
+      Modelo VI (cobertura e ático); decisão do Eng. Rodrigo
   - [x] T.10r9 BOT.1 (D-1420, D-1421, 10/12/2026): pórtico do Botanique monta. Pilar «NAS AP<pilar>» do TQS nasce sobre
     o pilar (área comum na C-05, não só o centro) e a base liga ao nó do de baixo por trecho rígido, sem vínculo de
     fundação no meio do prédio (P702 sobre o P20, como a barra 12493 do .POR); viga que cruza as duas abas de um pilar

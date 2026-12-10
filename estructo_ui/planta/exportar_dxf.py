@@ -141,7 +141,9 @@ class _Leitor:
         from estructo_ui.planta import vista as vp
         tipo = raiz.data(2) if isinstance(raiz, vp._ItemFigura) else None
         if papel_raiz in PAPEIS_DE_CORTE or papel in PAPEIS_DE_CORTE:
-            return "Corte", "linha", "linha", "texto"
+            # OBRA-3 R02 folha 023 (10/12/2026): o preenchimento da seção rebatida na parte «secao» (cinza, como a
+            # entrega), não na da linha (saía preto no PDF)
+            return "Corte", "linha", "secao", "texto"
         if papel_raiz == "desenho":
             tipo_d = self.desenhos.get(raiz.data(4), "")
             if tipo_d.startswith("Cota"):

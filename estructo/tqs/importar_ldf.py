@@ -441,9 +441,9 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome} {v.nome}: desnível diferente nos nós do meio; ficam o do início e o do fim")
         if any(getattr(a, "vinculo", ()) for a in nos_v):
             avisos.append(f"{pt.nome} {v.nome}: vinculação do TQS nos nós "
-                          f"{[(a.no, ' '.join(str(x) for x in a.vinculo if x is not None)) for a in nos_v if a.vinculo]}"
+                          f"{[(a.no, ' '.join(str(x) for g in (a.vinculos or (a.vinculo,)) for x in g if x is not None)) for a in nos_v if a.vinculo]}"
                           " (engaste parcial à esquerda/direita do apoio) não modelada: a viga fica contínua no apoio "
-                          "(hipótese D-1264)")
+                          "(hipótese D-1264, D-1430)")
         if any(a.tipo == "PF" for a in nos_v):
             avisos.append(f"{pt.nome} {v.nome}: apoio em pilar fictício do TQS (PF) nos nós "
                           f"{[a.no for a in nos_v if a.tipo == 'PF']}; o Estructo não tem esse apoio e a viga fica "

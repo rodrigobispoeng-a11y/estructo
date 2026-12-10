@@ -509,18 +509,19 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
     pronta = None
     if planta is not None and plf.TIPO_PLANTA not in tem and not tem:
         # D-1477: o formato da folha nova sai do tamanho da planta antes de pôr o corte (a área reservada dele muda
-        # com o formato); o corte continua pedido primeiro, guardado para não ser refeito
+        # com o formato); o corte continua pedido primeiro, guardado para o primeiro uso
         if corte is not None:
             import functools
             feito, corte_original = {}, corte
 
             @functools.wraps(corte_original)          # a assinatura (com ou sem `escala`) continua a do original
-            def corte(*args):
-                if args not in feito:
-                    feito[args] = corte_original(*args)
-                return feito[args]
-            corte(*((pavimento.id, int(getattr(c, "escala_corte", 250))) if _corte_com_escala(corte_original)
-                    else (pavimento.id,)))
+            def corte(*args):           # o feito antes serve uma vez (o mesmo número de pedidos de antes)
+                if args in feito:
+                    return feito.pop(args)
+                return corte_original(*args)
+            primeiro = ((pavimento.id, int(getattr(c, "escala_corte", 250))) if _corte_com_escala(corte_original)
+                        else (pavimento.id,))
+            feito[primeiro] = corte_original(*primeiro)
         pronta = planta(pavimento.id)
         _formato_para_a_planta(edificio, folha, pavimento, pronta, c, r)
     # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra

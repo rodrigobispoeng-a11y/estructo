@@ -2075,6 +2075,68 @@ MARCA_NIVEL_ABAIXO_MM = 9.0
 # pedido de 11/11/2026 09h22: com desnível, a marca automática fica este tanto abaixo do círculo (cabe o texto do nível,
 # 2,5 mm, em cima do traço, com 1 mm de folga)
 MARCA_NIVEL_FOLGA_CIRCULO_MM = 6.0
+# mm de papel: o tanto que a seção de viga levada para o outro lado pode ficar fora da estrutura da planta
+MARGEM_SECAO_FORA_MM = 5.0
+# mm de papel: o círculo do desnível que não cabe no trecho da viga anda no máximo isto para fora dele
+ALCANCE_CIRCULO_FORA_MM = 20.0
+# mm de papel: e fica encostado na viga, a no máximo isto da caixa dela
+FOLGA_CIRCULO_FORA_MM = 3.0
+# o símbolo da marca de nível (círculo com cruz) desce este tanto de papel abaixo do traço
+ALTURA_SIMBOLO_NIVEL_MM = 3.5
+FOLGA_TITULO_PILAR_SECAO_CURTA_MM = 1.0   # seção de viga levada ao outro lado num vão curto (V404 do Ático)
+
+
+def rotulo_da_viga_cabe(viga: Figura, pilares: Sequence[Figura], inicio: float, comprimento: float,
+                        tol: float = 1e-3) -> tuple[bool, float]:
+    """O título inteiro da viga («V403 19/50 (−150)», `comprimento` m ao longo do texto, começando `inicio` m antes
+    ou depois do ponto do título) cabe no trecho livre dela? Pedido da fôrma do Ático da OBRA-3 R02 (10/12/2026): na
+    V403 de 1,23 m entre o P11 e o P12 o título passava por cima do pilar e do círculo da V408; o TQS (entrega 029)
+    põe a seção do outro lado da viga. Não cabe quando um pilar corta a faixa da viga no trecho do texto ou quando a
+    viga acaba antes do fim dele. Devolve (cabe, largura da viga na faixa do título, m)."""
+    if not viga.contornos:
+        return True, 0.0
+    ang = math.radians(viga.angulo_rotulo or 0.0)
+    u, n = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+    x0, y0 = viga.posicao_rotulo
+    t0, t1 = inicio, inicio + comprimento
+
+    def tn(p):
+        return (p[0] - x0) * u[0] + (p[1] - y0) * u[1], (p[0] - x0) * n[0] + (p[1] - y0) * n[1]
+
+    pts = [tn(p) for anel in viga.contornos for p in anel]
+    # a largura na faixa do título: a face de baixo é o primeiro cruzamento do contorno abaixo do ponto, na normal
+    # pelo meio do texto (os cantos da viga reta ficam nas pontas, longe do texto)
+    tm = (t0 + t1) / 2
+    cortes = []
+    for anel in viga.contornos:
+        q = [tn(p) for p in anel]
+        for (a1, b1), (a2, b2) in zip(q, q[1:] + q[:1]):
+            if (a1 - tm) * (a2 - tm) <= 0 and abs(a2 - a1) > 1e-12:
+                b = b1 + (b2 - b1) * (tm - a1) / (a2 - a1)
+                if b < -tol:
+                    cortes.append(b)
+    largura = -max(cortes) if cortes else 0.0
+    faixa = [(a, b) for a, b in pts if -largura - tol <= b <= tol]
+    if not faixa or max(a for a, _b in faixa) < t1 - tol or min(a for a, _b in faixa) > t0 + tol:
+        return False, largura                      # a viga acaba antes do fim do texto
+    for pil in pilares:
+        for anel in pil.contornos:
+            q = [tn(p) for p in anel]
+            amin, amax = min(a for a, _b in q), max(a for a, _b in q)
+            bmin, bmax = min(b for _a, b in q), max(b for _a, b in q)
+            if bmax < -largura + tol or bmin > -tol:
+                continue                           # fora da faixa da viga
+            if amax > t0 + 10 * tol and amin < t1 - 10 * tol:
+                return False, largura
+    return True, largura
+
+
+def cabe_abaixo_na_laje(contorno: Sequence[Ponto], ponto: Ponto, folga: float) -> bool:
+    """O traço da marca de nível no `ponto` (m) e o símbolo até `folga` (m) abaixo dele ficam dentro da laje (OBRA-3
+    R02, fôrma do Ático, 10/12/2026: na L401 pequena a marca caía sobre a viga de baixo)."""
+    return all(pg.ponto_no_poligono(q, contorno) == pg.DENTRO for q in (ponto, (ponto[0], ponto[1] - folga)))
+
+
 SUFIXO_DIMENSAO = "#dim"                    # grip da dimensão: "<id do elemento>#dim" (10/11/2026)
 # 04/12/2026 20h10 (Eng. Rodrigo: «ao aumentar a escala para 1:25, os textos ficam separados»): o deslocamento da
 # dimensão levada pelo grip acompanha o tamanho do texto. Fica gravado em m do modelo na escala de referência 1:50

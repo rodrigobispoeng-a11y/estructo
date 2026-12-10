@@ -2845,6 +2845,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10r11 D-1520 (10/12/2026, VI.5 FERNANDO): o topo do pilar no pórtico desce só pelo rebaixo próprio («DFT»);
     o desnível que só acompanha o DFS das vigas e a laje (T.10h) fica na planta, como o FOR0001.POR do TQS (P206 até
     7,30, não 8,00; P102 «DFT 25» até 3,83)
+  - [x] T.10r12 D-1521 (10/12/2026): a viga que chega ao pilar com topo na planta vai ao pórtico sem o DFS (nós no meio
+    da alma de uma viga da planta), sem o braço rígido longo (WELINGTON Ático DFS 150: 1,60 m)
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

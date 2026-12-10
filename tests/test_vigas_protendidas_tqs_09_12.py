@@ -190,7 +190,7 @@ def test_tab_das_notas_do_tqs_vira_espacos(tmp_path):
     assert [a.texto for a in det.anotacoes if a.tipo == "Texto"] == ["-  fck = 40 MPa"]
 
 
-def test_notas_e_pe_em_todas_as_folhas_das_protendidas_d1627(monkeypatch):
+def test_notas_e_pe_em_todas_as_folhas_das_protendidas_d1695(monkeypatch):
     # OBRA-9 R02: 4 folhas de protendidas na entrega (032–035), todas com as notas e o pé da folha
     from estructo.desenho import gerar_folhas as gf
     vistas = []

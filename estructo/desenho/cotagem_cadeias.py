@@ -329,9 +329,20 @@ def _corridas(uniao, interior, k: int, pos: float, lo: float, hi: float, m: floa
     cadeia)."""
     from shapely.geometry import Point
     trechos = _intervalos_solidos(uniao, k, pos, lo, hi)
+    # sólido inclinado (viga em diagonal): a face cortada anda com a linha e a medida até ela é um número qualquer
+    # («27,2 51,4» na viga inclinada do Fernando); a viga inclinada se cota pelas pontas, não pelo meio, então ele
+    # corta a cadeia como o sólido deitado ao longo da linha (D-1487)
+    perto = _intervalos_solidos(uniao, k, pos + PASSO_INCLINACAO, lo, hi)
+
+    def inclinado(a, b):
+        for x in (a, b):
+            viz = [c for t in perto for c in t if abs(c - x) <= 20 * PASSO_INCLINACAO]
+            if viz and min(abs(c - x) for c in viz) > INCLINACAO_MINIMA * PASSO_INCLINACAO:
+                return True
+        return False
     corridas, atual = [], []
     for i, (a, b) in enumerate(trechos):
-        deitado = b - a > SOLIDO_AO_LONGO_MM * m
+        deitado = b - a > SOLIDO_AO_LONGO_MM * m or inclinado(a, b)
         if deitado:
             if len(atual) >= 3:
                 corridas.append(atual)
@@ -495,6 +506,8 @@ def caixas_das_cotas(internas, k: int, m: float):
 
 # --- R8: todo pilar localizado nas duas direções -----------------------------------------------------------------------
 AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)   # mm de papel da face do pilar às posições testadas da linha
+PASSO_INCLINACAO = 0.005       # m: a linha ao lado para ver se a face cortada é inclinada (D-1487)
+INCLINACAO_MINIMA = 0.05       # 1:20; face mais inclinada que isso é de sólido em diagonal
 TRECHO_EIXO_MINIMO = 0.05    # m: eixo mais perto que isso da face do pilar excêntrico não entra na cadeia das faces
 TRECHO_MIUDO = 0.15          # m: trecho menor que isso aperta o texto; a cadeia do pilar evita
 VIZINHA_MINIMA = 0.03        # m: face vizinha mais perto que isso do pilar (viga desalinhada 1 cm) não prende a cadeia
@@ -593,11 +606,11 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
         else:
             c2 = sorted({*saida[junta][1][0], *cs})
             saida[junta] = (pos, [[c for i, c in enumerate(c2) if i == 0 or c - c2[i - 1] >= VIZINHA_MINIMA]])
-    saida += _fileiras(pilares, k, m, medidos)
+    saida += _fileiras(pilares, k, m, medidos, [(p2, c2[0], c2[-1]) for p2, (c2,) in saida])
     return saida
 
 
-def _fileiras(pilares, k: int, m: float, medidos):
+def _fileiras(pilares, k: int, m: float, medidos, linhas=()):
     """Os pilares que ainda ficaram sem cota (soltos, sem painel nem coordenada cotada perto, como no topo da
     fundação): uma cadeia pela fileira deles, ao lado, com as faces de todos os pilares alinhados (os que encostam na
     faixa do pilar) e presa à coordenada já cotada mais perto, como a locação dos pilares das entregas."""
@@ -617,6 +630,12 @@ def _fileiras(pilares, k: int, m: float, medidos):
         if len(cs) < 2:
             continue
         pos = max((b2[3] if k == 0 else b2[2]) for b2 in fila) + AFASTAMENTO_PILAR_MM[1] * m
+        # longe das linhas de cota de pilar que já correm ali (Botanique Telhado: duas linhas a 1 mm, números um
+        # sobre o outro)
+        linhas = list(linhas)
+        while any(abs(pos - p2) < SEPARACAO_MM * m and a2 < cs[-1] and cs[0] < b2 for p2, a2, b2 in linhas):
+            pos += SEPARACAO_MM * m
+        linhas.append((pos, cs[0], cs[-1]))
         medidos.update(cs)
         saida.append((pos, [cs]))
     return saida

@@ -301,10 +301,12 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                       for ab in getattr(pavimento, "aberturas", None) or ()]
             vazios += [(furo, f"{laje.id}|n{len(furo)}h{j}v{{}}") for laje in pavimento.lajes
                        for j, furo in enumerate(getattr(laje, "furos", None) or ())]
+            vz = []
             for contorno, molde in vazios:             # shafts, furos em laje e furos do contorno das lajes
                 if len(contorno) < 3:
                     continue
-                saida += _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm, titulos)
+                vz += _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm, titulos)
+            saida += _juntar_aberturas(vz, k)
 
     if CADEIAS_INTERNAS in especies:
         saida = _numeros_livres(saida, metros_por_mm, ocupadas)
@@ -323,7 +325,8 @@ def _numeros_livres(saida, metros_por_mm, ocupadas):
     from dataclasses import replace
     from shapely.geometry import LineString
     m = metros_por_mm
-    internas = [i for i, c in enumerate(saida) if c.cadeia.startswith(("auto|interna|", "auto|pilar|"))]
+    internas = [i for i, c in enumerate(saida) if c.cadeia.startswith(("auto|interna|", "auto|pilar|"))
+                or c.chave.startswith("abertura|")]
     linhas = {"horizontal": [], "vertical": []}
     for i in internas:
         c = saida[i]
@@ -350,6 +353,64 @@ def _numeros_livres(saida, metros_por_mm, ocupadas):
         ocupadas.append(obst[n])                       # a caixa escolhida
         if desl:
             saida[i] = replace(c, deslocamento=desl)
+    return saida
+
+
+def _juntar_aberturas(cotas, k: int) -> list[CotaAuto]:
+    """D-1487 (CA.1): vazios lado a lado na mesma linha de cota (shafts gêmeos, laje lisa sem viga entre eles) davam
+    cadeias sobrepostas, da mesma viga a cada vazio, com os números um sobre o outro (Botanique, Tipo: «1644,7» sobre
+    «1597,7»). Como nas entregas, vira uma cadeia só: face da viga → vazio 1 → vazio 2 → face da viga."""
+    grupos: list[list[CotaAuto]] = []
+    for c in cotas:
+        pos = c.pontos[2][1 - k]
+        a, b = sorted((c.pontos[0][k], c.pontos[1][k]))
+        g = next((g for g in grupos if abs(g[0].pontos[2][1 - k] - pos) <= TOL_COORDENADA
+                  and any(min(x.pontos[0][k], x.pontos[1][k]) < b - TOL_COORDENADA
+                          and a + TOL_COORDENADA < max(x.pontos[0][k], x.pontos[1][k]) for x in g)), None)
+        if g is None:
+            grupos.append([c])
+        else:
+            g.append(c)
+    # grupos que só se encostam depois de crescer
+    mudou = True
+    while mudou:
+        mudou = False
+        for i in range(len(grupos)):
+            for j in range(i + 1, len(grupos)):
+                gi, gj = grupos[i], grupos[j]
+                if abs(gi[0].pontos[2][1 - k] - gj[0].pontos[2][1 - k]) > TOL_COORDENADA:
+                    continue
+                ai = (min(min(x.pontos[0][k], x.pontos[1][k]) for x in gi), max(max(x.pontos[0][k], x.pontos[1][k]) for x in gi))
+                aj = (min(min(x.pontos[0][k], x.pontos[1][k]) for x in gj), max(max(x.pontos[0][k], x.pontos[1][k]) for x in gj))
+                if ai[0] < aj[1] - TOL_COORDENADA and aj[0] < ai[1] - TOL_COORDENADA:
+                    gi += gj
+                    del grupos[j]
+                    mudou = True
+                    break
+            if mudou:
+                break
+    saida = []
+    for g in grupos:
+        bases = {x.cadeia or x.chave for x in g}
+        if len(bases) < 2:
+            saida += g
+            continue
+        pontos: dict[float, tuple[str, Ponto]] = {}
+        for x in g:
+            for anc, q in zip(x.ancoras, x.pontos[:2]):
+                ch = round(q[k], 4)
+                if ch not in pontos or (anc and not pontos[ch][0]):     # o vértice do vazio manda sobre a viga
+                    pontos[ch] = (anc, tuple(q))
+        ordem = sorted(pontos)
+        ordem = [c for i, c in enumerate(ordem) if i == 0 or c - ordem[i - 1] >= cc.MEDIDA_MINIMA]
+        cadeia = "auto|abertura|" + min(bases).removeprefix("auto|abertura|") + "|junta"
+        pos = g[0].pontos[2][1 - k]
+        for c1, c2 in zip(ordem, ordem[1:]):
+            (b1, q1), (b2, q2) = pontos[c1], pontos[c2]
+            meio = (c1 + c2) / 2
+            linha = (meio, pos) if k == 0 else (pos, meio)
+            saida.append(CotaAuto(f"abertura|{g[0].orientacao}|{b1 or round(c1, 3)}|{b2 or round(c2, 3)}",
+                                  (q1, q2, linha), g[0].orientacao, (b1, b2), cadeia=cadeia))
     return saida
 
 

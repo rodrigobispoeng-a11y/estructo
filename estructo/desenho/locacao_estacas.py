@@ -263,9 +263,9 @@ def linhas_da_fundacao(edificio, pavimento, criterios=()) -> list[LinhaFundacao]
             por_l[chave] = por_l.get(chave, 0) + 1
         for (d, comp), n in por_l.items():
             grupos.setdefault((d, n, comp), []).append(b.nome)
-    linhas = [LinhaFundacao(tuple(nomes), d, n, comp) for (d, n, comp), nomes in grupos.items()]
-    ordem = {nome: i for i, nome in enumerate(n for ln in linhas for n in ln.blocos)}
-    return sorted(linhas, key=lambda ln: (-ln.diametro, ordem[ln.blocos[0]]))
+    linhas = [LinhaFundacao(tuple(sorted(nomes, key=_chave_natural)), d, n, comp)
+              for (d, n, comp), nomes in grupos.items()]
+    return sorted(linhas, key=lambda ln: (-ln.diametro, _chave_natural(ln.blocos[0])))
 
 
 def _numero(v: float, casas: int) -> str:
@@ -301,9 +301,10 @@ def dxf_da_tabela(edificio, pavimento, linhas: list[LinhaFundacao]):
     for c in COLUNAS_TABELA_MM:
         xs.append(xs[-1] + c * k)
 
-    def texto(s, x, y, centro=True):
+    def texto(s, x, y, centro=True, direita=False):
         t = msp.add_text(s, height=h, dxfattribs={"layer": "TEXTO"})
-        t.set_placement((x, y), align=TextEntityAlignment.MIDDLE_CENTER if centro else TextEntityAlignment.MIDDLE_LEFT)
+        t.set_placement((x, y), align=TextEntityAlignment.MIDDLE_RIGHT if direita else
+                        TextEntityAlignment.MIDDLE_CENTER if centro else TextEntityAlignment.MIDDLE_LEFT)
 
     def linha(a, b):
         msp.add_line(a, b, dxfattribs={"layer": "TABELA"})
@@ -339,8 +340,8 @@ def dxf_da_tabela(edificio, pavimento, linhas: list[LinhaFundacao]):
     for d in sorted({ln.diametro for ln in linhas}, reverse=True):
         n = sum(len(ln.blocos) * ln.estacas for ln in linhas if ln.diametro == d)
         total = sum(ln.total for ln in linhas if ln.diametro == d)
-        texto(f"TOTAL ESTACAS Ø{d * 100:g} = {n} ESTACAS", xs[3], y - lh / 2)
-        texto(f"TOTAL = {_numero(total, 2)} m", xs[4] + (xs[5] - xs[4]) / 2, y - lh / 2)
+        texto(f"TOTAL ESTACAS Ø{d * 100:g} = {n} ESTACAS", xs[3] + 6.0 * k, y - lh / 2, direita=True)
+        texto(f"TOTAL = {_numero(total, 2)} m", xs[4] - 6.0 * k, y - lh / 2, centro=False)
         y -= lh
     niveis = sorted({p.cota for p in [pavimento] + outras_fundacoes(edificio, pavimento)}, reverse=True)
     if niveis:

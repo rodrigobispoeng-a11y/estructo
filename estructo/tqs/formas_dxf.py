@@ -869,11 +869,32 @@ def _linhas_de_referencia(edificio, pav, figs) -> list[tuple[str, Segmento]]:
             linhas += [(rotulo, tuple(a)) for a in f.arestas]
         if f.tipo in ("Pilar", "Bloco") and f.eixo:
             linhas.append((f"centro do {rotulo}", (tuple(f.eixo[0]), tuple(f.eixo[0]))))
+        linhas += _tangentes(rotulo, f)
     linhas += _eixos_dos_blocos(pav)
     for x in getattr(edificio, "eixos", []) or []:
         if eixo_visivel(x, pav.id) and len(x.pontos) >= 2:
             linhas.append((f"eixo {x.nome}", (tuple(x.pontos[0]), tuple(x.pontos[-1]))))
     return linhas
+
+
+VERTICES_CIRCULO = 12      # contorno com mais vértices que isto é o de um círculo (pilar, estaca broca)
+
+
+def _tangentes(rotulo: str, f) -> list[tuple[str, Segmento]]:
+    """D-1541 (10/12/2026, OBRA-1, Térreo): a fôrma do TQS cota o pilar circular (estaca broca P901 Ø25) pela tangente,
+    a 12,5 cm do centro; o polígono do círculo no Estructo não tem a aresta reta ali e a cota ficava de fora. O
+    quadrado circunscrito do contorno circular entra como referência (as quatro tangentes nas direções x e y)."""
+    if f.tipo != "Pilar":
+        return []
+    saida = []
+    for c in f.contornos:
+        if len(c) <= VERTICES_CIRCULO:
+            continue
+        x0, x1 = min(q[0] for q in c), max(q[0] for q in c)
+        y0, y1 = min(q[1] for q in c), max(q[1] for q in c)
+        saida += [(f"tangente do {rotulo}", s) for s in (((x0, y0), (x0, y1)), ((x1, y0), (x1, y1)),
+                                                          ((x0, y0), (x1, y0)), ((x0, y1), (x1, y1)))]
+    return saida
 
 
 MARGEM_EIXO_BLOCO = 1.0   # m: D-1213 (hipótese) quanto o eixo do bloco passa do contorno

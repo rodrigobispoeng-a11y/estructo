@@ -240,7 +240,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None, degrau: float = D
         ponta = i in (0, len(ordem) - 1)
         if c not in de_pilar and not ponta and any(abs(c - d) < PERTO_DO_PILAR for d in pil):
             continue
-        # pontos a menos de 1 cm viram um; e degrau a menos de 5 cm de outro ponto que não é de pilar também (numa casa,
+        # pontos a menos de 1 cm viram um; e degrau a menos de 5 cm de outro ponto que não é de pilar também (OBRA-10
         # Superior: «11,4 4,7» entre dois degraus de viga), menos entre duas faces de pilar
         junto = MEDIDA_MINIMA if (c in de_pilar and saida and saida[-1][0] in de_pilar) else TRECHO_EIXO_MINIMO
         if saida and c - saida[-1][0] < junto:
@@ -330,7 +330,7 @@ def _corridas(uniao, interior, k: int, pos: float, lo: float, hi: float, m: floa
     from shapely.geometry import Point
     trechos = _intervalos_solidos(uniao, k, pos, lo, hi)
     # sólido inclinado (viga em diagonal): a face cortada anda com a linha e a medida até ela é um número qualquer
-    # («27,2 51,4» na viga inclinada de uma das casas); a viga inclinada se cota pelas pontas, não pelo meio, então ele
+    # («27,2 51,4» na viga inclinada da OBRA-9); a viga inclinada se cota pelas pontas, não pelo meio, então ele
     # corta a cadeia como o sólido deitado ao longo da linha (D-1487)
     perto = _intervalos_solidos(uniao, k, pos + PASSO_INCLINACAO, lo, hi)
 

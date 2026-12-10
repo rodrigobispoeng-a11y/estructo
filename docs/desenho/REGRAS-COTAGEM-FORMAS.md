@@ -39,13 +39,13 @@ estilo de fôrma de `desenho/estilos_cota.py`.
   o TQS esconde o P29).
 - Pilares sem localizar nas duas direções (R8): OBRA-1 Térreo 20 → 3, Superior 16 → 1, Cobertura 9 → 1; OBRA-3
   Térreo 10 → 2, Superior 16 → 4 (os que restam estão em cantos sem painel vizinho dos dois lados).
-- Varredura em mais 7 obras (OBRA-2, OBRA-7, um edifício de treliçadas e quatro casas; 54 plantas): nenhum erro,
-  0 a 2 pilares sem localizar por planta nas obras de casa; até 41 s na planta maior (1º Lazer do edifício de treliçadas).
+- Varredura em mais 7 obras (OBRA-2, OBRA-7 a OBRA-12; 54 plantas): nenhum erro,
+  0 a 2 pilares sem localizar por planta nas obras de casa; até 41 s na planta maior (OBRA-8 1º Lazer).
 - P6 e P13 da OBRA-1 cotados «25 39» e «30 20», como na entrega.
 - Números de cota interna sobre títulos ou sobre outros números (R10): OBRA-1 Térreo 0, Superior 1, Cobertura 1;
   OBRA-3 Térreo 0.
 - Varredura das 9 obras (66 plantas, após R11/R12): número sobre número 0 em todas; número sobre título até 2 nas
-  casas e até 4 no 1º Lazer do edifício de treliçadas; trechos abaixo de 5 cm só onde a geometria os tem (faces de pilares a 2 cm).
+  casas e até 4 no 1º Lazer da OBRA-8; trechos abaixo de 5 cm só onde a geometria os tem (faces de pilares a 2 cm).
 
 ## Pendências
 

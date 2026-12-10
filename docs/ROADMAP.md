@@ -2822,6 +2822,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       (`solver/superelemento.py`, `Problema.superelementos`); oráculos: balanço à mão e pórtico com laje maciça e
       nervurada igual ao modelo completo
     - [ ] VI.2 Montagem do pórtico em VI com a grelha reduzida de cada planta (nó mestre do pilar, diafragma)
+      - [x] VI.2a (10/12) `modelo_vi.incorporar_lajes`: barras de laje no pórtico, vigas divididas, base do pilar que
+        nasce em laje por elos (D-1411); Leila monta e resolve
+      - [ ] VI.2b Ligar ao processamento quando `modelo_estrutural = "VI"` (junto com a VI.3) e sem as aproximações IP.2
     - [ ] VI.3 Cargas das plantas direto no superelemento (sem ANA-02 em VI)
     - [ ] VI.4 Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV
     - [ ] VI.5 Comparação: Leila e edifício EST-… com laje maciça rodado no TQS em Modelo VI
@@ -2836,9 +2839,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     fundação no meio do prédio (P702 sobre o P20, como a barra 12493 do .POR); viga que cruza as duas abas de um pilar
     em U apoia em cada aba e segue contínua pela abertura (V1030 no P13, barras 13413/13414 do .POR). Pórtico resolve
     os casos verticais e o desaprumo em X
-  - [ ] T.10r10 BOT.2: desaprumo em Y do Botanique quase singular: grelha do 11-TELHADO não monta (L902 nervurada
-    «sem vazio inteiro»), então P913/P914/P922/P923 nascem na laje sem a rigidez dela (giros livres, D-1371); e torção do
-    núcleo P13 (J simbólico do poligonal, D-180) nos tipos
+  - [x] T.10r10 BOT.2 (D-1422, D-1423, 10/12/2026): desaprumo em Y do Botanique resolve. Nervurada sem vazio inteiro
+    alinha a malha pelo vazio corrente (L202, L801, L902: a grelha do TELHADO monta e P913/P914/P922/P923 ganham a mola
+    da laje); o desaprumo das cargas da viga que fecha o U do P13 (duas pontas no mesmo nó) vai ao nó, sem o torçor que
+    só o J simbólico (D-180) resistia. Os 7 casos do pórtico resolvem
+  - [ ] T.10r11 BOT.3: grelhas que ainda não montam no Botanique: 01-TOPO-FUND1 (K3-NO-SOLTO) e 06-LAZER (L413 sem
+    apoio); a lasca de 0,16 mm da 05-GARAGEM saiu na BOT.2
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
@@ -2957,6 +2963,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     nasce outro pilar vai sem número (com treliçadas, o número fixo parava o FXEXTME da OBRA-3); bloco importado fica no
     ângulo da busca (a planta do detalhe não gira) e vai ao TQS no ANG do original. Rodadas EST-PB8D2 (modelo, OBRA-1,
     OBRA-2) e EST-PB8D4-OBRA-3 CONFEREM, lote até o fim, fundações 0 diferenças no LDF (números iguais)
+  - [x] PB.8e Ângulo dos VNERV, anel com corte de fechadura e fck por planta (10/12/2026, D-1256, D-1257): o ângulo de
+    cada VNERV lido do TQS volta (`rotationAngle`; OBRA-2 com 283 a 270° como o original); laje com corte de fechadura
+    (L203 da OBRA-1) vai ao TQS com o corte num contorno auxiliar só; só o fck do edifício vai (fck por planta derrubava
+    o FXEXTME da OBRA-3 e o original não tem). Ficam no Estructo, medido: carga no ponto de pilar que nasce em viga (o
+    TQS não a liga ao pilar e a CON derrubou a OBRA-2) e a laje com lasca (L102). Rodadas EST-PB8E4 (modelo, OBRA-1,
+    OBRA-2, OBRA-3) CONFEREM, lote até o fim, fundações 0 diferenças no LDF
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
@@ -3156,6 +3168,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d7 Desempenho dos pilares-parede: a faixa da 15.9.3 que recusou um arranjo é testada antes das seções
       nos arranjos seguintes do lance (mesma armadura; motivo da faixa nos descartados, D-1267); teto de entradas da
       memória dividida das seções (~250 MB por processo).
+    - [x] VI.10d4 Perdas imediatas das RPUs × TQS conferidas à mão: o lado −1 da listagem é a ativa no FIM do perfil
+      (importação corrigida, D-1268); com o lado certo o motor bate com o TQS (mediana 0,7–1,8 %); motor sem mudança
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 
@@ -3416,4 +3430,4 @@ biblioteca do escritório.
   passo «Estacas broca» no processamento global e avisos BR-01 a BR-05 na Central (D-1404, D-1405). A armadura do
   detalhe fica a do FundaCalc para a Padm estrutural, que cobre toda carga aceita (Nk acima dela é erro BR-01).
 - [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
-  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.
+  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Conferida no TQS (EST-BR4-BROCA, 10/12).

@@ -639,6 +639,8 @@ class ProcessamentoMixin:
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
+        leitura_ifc.esquecer()
         from estructo import resultados_salvos as rs   # U.15p: as memórias do último processamento, ao lado do projeto
         self._resultados_salvos = rs.abrir(caminho) if caminho else {}
         self._resultados_pendentes = False

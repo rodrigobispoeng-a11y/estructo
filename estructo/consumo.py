@@ -13,6 +13,7 @@ do resumo estrutural do TQS (privado/REF-RESUMO), sem copiar o leiaute.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 from estructo.desenho import quantitativos_planta as qp
@@ -21,6 +22,12 @@ GRUPO_DO_DOCUMENTO = {"armadura_pilar": "Pilares", "armadura_viga": "Vigas", "ar
                       "armadura_escada": "Escadas", "armadura_fundacao": "Fundações", "armadura_muro": "Muros e cortinas",
                       "armadura_cortina": "Muros e cortinas"}
 PRUMADAS = "Pilares (prumadas)"
+
+_log = logging.getLogger(__name__)
+
+
+class ErroAcoDoDetalhe(ValueError):
+    """O resumo de aço de um detalhe não pôde ser montado (D1 da revisão de 10/12/2026: antes virava 0 kg calado)."""
 
 
 @dataclass
@@ -58,6 +65,9 @@ class Consumo:
     aco_por_grupo: dict = field(default_factory=dict)
     aco_por_bitola: dict = field(default_factory=dict)   # bitola em mm (texto, «6.3») → kg
     cordoalhas: list = field(default_factory=list)       # LinhaCordoalha, por tipo e diâmetro
+    # D1 (revisão de 10/12/2026): detalhes cujo aço não entrou na soma, «nome: motivo». O resumo de materiais mostra
+    # a lista: o total de aço é menor que o real enquanto ela não estiver vazia.
+    detalhes_fora: list = field(default_factory=list)
 
     @property
     def cordoalha(self) -> float:
@@ -103,29 +113,46 @@ class Consumo:
         return saida
 
 
-def _peso_do_documento(doc) -> float:
+def _resumo_do_documento(doc):
+    """(resumo de aço, multiplicador) do detalhe. Falha → `ErroAcoDoDetalhe` com o motivo; quem soma registra o
+    detalhe em `Consumo.detalhes_fora` em vez de contar 0 kg calado."""
     from estructo.desenho import relacao_ferros as rf
     from estructo.desenho.relacao_prancha import _multiplicador
     try:
-        r = rf.resumo(doc)
-    except Exception:                       # noqa: BLE001 (detalhe sem ferros válidos não entra)
-        return 0.0
-    return sum(r.total_por_aco.values()) * _multiplicador(doc)
+        return rf.resumo(doc), _multiplicador(doc)
+    except Exception as erro:               # noqa: BLE001 (qualquer defeito do detalhe vira aviso, nunca 0 kg calado)
+        raise ErroAcoDoDetalhe(f"{type(erro).__name__}: {erro}") from erro
+
+
+def _peso_do_documento(doc) -> float:
+    """kg do detalhe (com as perdas), vezes o multiplicador. Levanta `ErroAcoDoDetalhe`."""
+    r, m = _resumo_do_documento(doc)
+    return sum(r.total_por_aco.values()) * m
 
 
 def _bitolas_do_documento(doc) -> dict:
-    """kg por bitola do detalhe (linhas do resumo de aço, com as perdas), vezes o multiplicador."""
-    from estructo.desenho import relacao_ferros as rf
-    from estructo.desenho.relacao_prancha import _multiplicador
-    try:
-        r = rf.resumo(doc)
-        m = _multiplicador(doc)
-    except Exception:                       # noqa: BLE001
-        return {}
+    """kg por bitola do detalhe (linhas do resumo de aço, com as perdas), vezes o multiplicador. Levanta
+    `ErroAcoDoDetalhe`."""
+    r, m = _resumo_do_documento(doc)
     saida: dict = {}
     for ln in r.linhas:
         saida[ln.bitola] = saida.get(ln.bitola, 0.0) + ln.peso_kgf * m
     return saida
+
+
+def _nome_do_detalhe(doc) -> str:
+    from estructo.desenho.relacao_ferros import nome_do_elemento
+    try:
+        nome = nome_do_elemento(doc)
+    except Exception:                       # noqa: BLE001 (só o rótulo do aviso)
+        nome = ""
+    return nome or str(getattr(doc, "id", "") or "(sem nome)")
+
+
+def _detalhe_fora(fora: list, doc, erro: Exception) -> None:
+    texto = f"{_nome_do_detalhe(doc)}: {erro}"
+    _log.warning("aço do detalhe fora do consumo: %s", texto)
+    fora.append(texto)
 
 
 @dataclass
@@ -268,6 +295,7 @@ def consumo_do_edificio(edificio) -> Consumo:
     bitolas: dict = {}
     prumadas = 0.0
     cordoalhas: dict = {}
+    fora: list = []
     for doc in getattr(edificio, "documentos", ()):
         pav = por_id.get(getattr(doc, "pavimento_id", "") or "")
         for tipo, l, m in _cordoalhas_do_documento(doc):
@@ -282,9 +310,18 @@ def consumo_do_edificio(edificio) -> Consumo:
         g = GRUPO_DO_DOCUMENTO.get(getattr(doc, "tipo", ""))
         if g is None:
             continue
-        peso = _peso_do_documento(doc)
+        try:
+            peso = _peso_do_documento(doc)
+        except ErroAcoDoDetalhe as erro:
+            _detalhe_fora(fora, doc, erro)
+            continue
         if peso <= 0:
             continue
+        try:
+            por_bitola = _bitolas_do_documento(doc)
+        except ErroAcoDoDetalhe as erro:     # o peso entrou; só a divisão por bitola fica de fora (registrada)
+            _log.warning("bitolas do detalhe fora do consumo: %s: %s", _nome_do_detalhe(doc), erro)
+            por_bitola = {}
         pav = por_id.get(getattr(doc, "pavimento_id", "") or "")
         vezes = 1
         if pav is None and g == "Pilares":
@@ -294,14 +331,14 @@ def consumo_do_edificio(edificio) -> Consumo:
             peso *= vezes
             pav.aco[g] = pav.aco.get(g, 0.0) + peso
         aco_grupo[g] = aco_grupo.get(g, 0.0) + peso
-        for b, kg in _bitolas_do_documento(doc).items():
+        for b, kg in por_bitola.items():
             bitolas[b] = bitolas.get(b, 0.0) + kg * vezes
             if pav is not None:
                 pav.aco_por_bitola[b] = pav.aco_por_bitola.get(b, 0.0) + kg * vezes
                 gb = pav.aco_grupo_bitola.setdefault(g, {})
                 gb[b] = gb.get(b, 0.0) + kg * vezes
     return Consumo([por_id[p.id] for p in pavs], prumadas, aco_grupo, bitolas,
-                   [cordoalhas[k] for k in sorted(cordoalhas, key=lambda k: (k[0], k[1]))])
+                   [cordoalhas[k] for k in sorted(cordoalhas, key=lambda k: (k[0], k[1]))], fora)
 
 
 def _fck(edificio, pav, pilares: bool) -> float:
@@ -364,7 +401,11 @@ def consumo_por_elemento(edificio) -> list[ConsumoElemento]:
         g = GRUPO_DO_DOCUMENTO.get(getattr(doc, "tipo", ""))
         if g is None:
             continue
-        aco = _peso_do_documento(doc)
+        try:
+            aco = _peso_do_documento(doc)
+        except ErroAcoDoDetalhe as erro:      # o consumo do edifício (`detalhes_fora`) mostra o aviso
+            _log.warning("aço do detalhe fora do consumo por peça: %s: %s", _nome_do_detalhe(doc), erro)
+            aco = 0.0
         cord = sum(LinhaCordoalha(t, l.diametro, l.massa_linear, l.total * m).peso_acrescido
                    for t, l, m in _cordoalhas_do_documento(doc))
         if aco <= 0 and cord <= 0:

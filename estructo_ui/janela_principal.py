@@ -5312,153 +5312,33 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
-        r.definir_acao("janela.restaurar_layout", self.restaurar_layout_padrao)
-        r.definir_acao("projeto.novo", self.novo_projeto)
-        r.definir_acao("projeto.abrir", self.abrir_projeto)
-        r.definir_acao("projeto.salvar", self.salvar_projeto)
-        r.definir_acao("projeto.edificio", self.editar_edificio)
-        r.definir_acao("projeto.pavimentos", self.editar_edificio)
-        r.definir_acao("projeto.novo_edificio", self.novo_edificio)
-        r.definir_acao("projeto.unidades", self.editar_unidades)
-        r.definir_acao("modelagem.padrao_titulos", self.editar_padroes_titulo)
-        r.definir_acao("ver.tema", self.trocar_tema)                                   # D.2M
-        r.definir_acao("ver.lado_a_lado", self._mostrar_menu_arranjo)
-        r.definir_acao("ver.plotagem", self.alternar_plotagem)
-        r.definir_acao("ver.verificacao", self.alternar_verificacao)                # J.14b
-        r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
-        r.definir_acao("ver.estilos_plotagem", self.editar_estilos_plotagem)
-        r.definir_acao("modelo.parametros_visualizacao", lambda: self.editar_parametros_planta())
-        r.definir_acao("projeto.materiais", self.editar_materiais)
-        # projeto.secoes saiu (22/11/2026): a seção é do elemento; `editar_secoes` fica para o catálogo antigo
-        r.definir_acao("projeto.criterios", self.editar_criterios)
-        r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
-        r.definir_acao("fundacoes.calcular_sapata", self.calcular_sapata_selecionada)    # P.6i3d5b
-        r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
-        r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
-        r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
-        r.definir_acao("calculadora.muro", self.abrir_calculadora_muro)                  # P.12b3
-        r.definir_acao("calculadora.puncao", self.abrir_calculadora_puncao)              # P.12b4
-        r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
-        r.definir_acao("calculadora.laje", self.abrir_calculadora_laje)                  # P.12c-laje
-        r.definir_acao("calculadora.escada", self.abrir_calculadora_escada)              # P.12c-escada
-        r.definir_acao("calculadora.chumbamento", self.abrir_calculadora_chumbamento)    # FR.8
-        r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
-        r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
-        r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
-        r.definir_acao("fundacoes.viga_alavanca", self.lancar_viga_alavanca)            # P.6i2
-        r.definir_acao("fundacoes.sapata_corrida", self.lancar_sapata_corrida)          # sapatas especiais 27/11
-        r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
-        r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
-        r.definir_acao("calculadora.viga_protendida", lambda: self.abrir_calculadora_protendida("viga"))  # W.10
-        r.definir_acao("calculadora.laje_protendida", lambda: self.abrir_calculadora_protendida("laje"))  # W.10
-        r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e
-        r.definir_acao("calculadora.secao_obliqua", self.abrir_secao_obliqua)          # U.12f1
+        # I1 (revisão do código, 10/12/2026): as ações fixas de cada etapa ficam em `principal/acoes_etapas/`
+        from estructo_ui.principal import acoes_etapas
+        acoes_etapas.registrar(self, r)
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
-        r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
-        r.definir_acao("programa.sobre", self.abrir_sobre)
-        r.definir_acao("programa.licenca", self.abrir_licenca)               # G15.2 (D-920)
         r.bloqueadoPelaLicenca.connect(self.avisar_modo_leitura)
-        r.definir_acao("programa.ajuda", self.abrir_ajuda_comandos)          # D-640: F1
         self.barra_topo.versao.clicked.connect(self._clicar_versao)
-        r.definir_acao("programa.camadas", self.editar_camadas)
-        r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
-        r.definir_acao("lajes.carregamentos", self.editar_cargas_do_elemento)
-        r.definir_acao("modelagem.carga_distribuida", self.editar_cargas_do_elemento)
-        r.definir_acao("cargas.ler", self.mostrar_somatorio_cargas)
-        r.definir_acao("analise.modelo_analitico", self.abrir_modelo_analitico)
-        r.definir_acao("analise.visualizador_esforcos", self.abrir_visualizador_esforcos)     # TQS vs Estructo, 27/11
-        r.definir_acao("analise.estabilidade", self.abrir_estabilidade_global)                 # S.11c2
-        # fatia 1 (17/11/2026): visualizador de grelha do pavimento e dimensionamento das vigas pela grelha
-        r.definir_acao("analise.diagramas", lambda: self.abrir_visualizador_grelha("M"))
-        r.definir_acao("analise.deformada", lambda: self.abrir_visualizador_grelha("w"))
-        r.definir_acao("analise.reacoes", lambda: self.abrir_visualizador_grelha("R"))
-        r.definir_acao("dimensionamento.vigas.processar", self.dimensionar_vigas)
-        r.definir_acao("dimensionamento.vigas.resultados", self.mostrar_resultados_vigas)
-        r.definir_acao("dimensionamento.pilares.processar", self.dimensionar_pilares)      # fatia de pilares
-        r.definir_acao("dimensionamento.pilares.resultados", self.mostrar_resultados_pilares)
-        r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_fundacoes)   # sapatas e blocos
-        r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_fundacoes)
-        r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
-        r.definir_acao("protensao.lajes", self.abrir_lajes_protendidas)       # LP.1b (05/12/2026)
-        r.definir_acao("analise.relatorios", lambda: self.mostrar_relatorios())  # R.1 (28/11/2026)
-        r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
-        r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
-        # 22/11/2026 (Eng. Rodrigo): a durabilidade (CAA, controle, cobrimentos) é do edifício; o botão abre a aba
-        # Cobrimentos dos Dados do edifício de trabalho, sem repetir a tabela numa janela do projeto
-        r.definir_acao("projeto.durabilidade", lambda: self.editar_edificio(
-            getattr(self._edificio_de_trabalho(), "id", None), aba="Cobrimentos"))
-        r.definir_acao("projeto.incendio", self.editar_durabilidade)
-        r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
-        r.definir_acao("editar.desfazer", self.desfazer_modelo)
-        r.definir_acao("editar.refazer", self.refazer_modelo)
-        r.definir_acao("programa.pesquisar", self._focar_pesquisa)
         for id_comando in OPCOES_DO_COMANDO:
             r.definir_acao(id_comando, lambda i=id_comando: self.iniciar_comando(i))
-        r.definir_acao("edificio.editar", lambda: self._editar_edificio_selecionado("edificio"))
-        r.definir_acao("pavimento.editar", lambda: self._editar_edificio_selecionado("pavimento"))
-        r.definir_acao("pavimento.tornar_atual", self._tornar_pavimento_atual)
-        r.definir_acao("material.editar", self.editar_materiais)
-        r.definir_acao("secao.editar", self.editar_secoes)
-        r.definir_acao("projeto.funcionalidades", self.editar_funcionalidades)
-        # aba Modelo (D.2J)
-        r.definir_acao("modelo.pavimento_atual", self._escolher_pavimento_atual)
-        r.definir_acao("modelo.pavimento_acima", lambda: self.mudar_pavimento(-1))
-        r.definir_acao("modelo.pavimento_abaixo", lambda: self.mudar_pavimento(+1))
-        r.definir_acao("modelo.referencias_visiveis", self.alternar_referencias)
         self.referencias_visiveis = True
         if "modelo.referencias_visiveis" in self.ribbon.botoes:
             self.ribbon.botoes["modelo.referencias_visiveis"].setCheckable(True)
             self.ribbon.botoes["modelo.referencias_visiveis"].setChecked(True)
         # o 3D do modelador é o mesmo da aba Ver (G02): um comando só por trás dos dois botões
         r.definir_acao("modelo.visualizacao_3d", lambda: r.executar("ver.vista3d"))
-        r.definir_acao("editar.filtro", self._mostrar_filtro_selecao)
         for chave, tipo in FILTROS_RAPIDOS.items():           # pedido de 11/11/2026 19h49
             r.definir_acao(chave, lambda t=tipo: self.alternar_filtro_rapido(t))
         self._marcar_filtros_rapidos()
-        r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
-        r.definir_acao("modelo.transformacao_global", self.transformacao_global)   # J.19c
-        r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
-        r.definir_acao("modelagem.central", self.atualizar_central)          # P.13b
-        # J.6 (5.1, MOD-04): marcadores clicáveis das ocorrências da consistência, ligados por padrão
-        r.definir_acao("modelagem.marcadores", lambda: self.mostrar_marcadores(not self.marcadores_visiveis))
         self.marcadores_visiveis = True
         if "modelagem.marcadores" in self.ribbon.botoes:
             self.ribbon.botoes["modelagem.marcadores"].setCheckable(True)
             self.ribbon.botoes["modelagem.marcadores"].setChecked(True)
-        # J.1o (PLA-45): renumerar pelo CG
-        r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
-        r.definir_acao("vigas.apoios", self.iniciar_apoios)
-        r.definir_acao("editar.mover", self.mover_selecao)
-        r.definir_acao("ferramentas.medir", self.medir_distancia)
-        r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
-        r.definir_acao("lajes.bordo", self.iniciar_bordo)
-        r.definir_acao("lajes.escada", self.iniciar_escada)
-        r.definir_acao("pilares.inclinado", self.iniciar_pilar_inclinado)        # D-576
         from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))
         r.definir_acao("lajes.inserir_cubeta", lambda: ench.iniciar_cubeta(self))
         r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
-        r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
-        r.definir_acao("geotecnia.cortina_estacas", self.iniciar_cortina)   # P.6h1
-        r.definir_acao("piscinas.parede", self.iniciar_parede)              # PS.3b
-        r.definir_acao("piscinas.criar", self.criar_piscina)                # PS.3b
-        r.definir_acao("piscinas.corte", self.iniciar_corte_piscina)        # cortes em planta (28/11/2026 17h17)
-        r.definir_acao("piscinas.calcular", self.calcular_piscina)          # PS.4
-        r.definir_acao("geotecnia.sondagem", self.iniciar_sondagem)         # P.17f
-        r.definir_acao("geotecnia.perfil_solo", self.abrir_perfil_solo)     # P.17f
-        r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
-        r.definir_acao("modelagem.abertura", lambda: self.iniciar_abertura())
-        r.definir_acao("editar.copiar", self.copiar_selecao)
-        r.definir_acao("editar.espelhar", self.espelhar_selecao)
-        r.definir_acao("editar.rodar", self.rodar_selecao)                        # J.4
-        r.definir_acao("editar.escalar", self.escalar_selecao)                    # J.13
-        r.definir_acao("editar.semelhantes", self.selecionar_semelhantes)         # J.4
-        r.definir_acao("editar.estender", self.estender_selecao)
-        r.definir_acao("pilares.nascer_morrer", self.nascer_morrer)
-        r.definir_acao("editar.converter", self.converter_elementos)
-        r.definir_acao("desenho.linha", self.iniciar_linha)
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
@@ -5467,99 +5347,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
-        r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
-        r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
-        r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
-        r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
-        r.definir_acao("desenho.estilos_anotacao", self.editar_estilos_anotacao)
-        r.definir_acao("desenho.detalhes_tipicos", self.abrir_detalhes_tipicos)        # J.20
-        r.definir_acao("armaduras.muro", self.abrir_muro)                              # P.6c5a
-        r.definir_acao("armaduras.escada", self.abrir_escada)                          # P.6g3
-        r.definir_acao("armaduras.detalhar", self.detalhar_elementos)                  # P.15a
-        r.definir_acao("detalhamento.armaduras", self.abrir_armaduras_da_selecao)      # pedido de 23/11/2026
-        r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
-        r.definir_acao("armaduras.alavanca", self.abrir_alavanca)                      # P.6a4d2c
-        r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)
-        r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
-        r.definir_acao("projeto.config_dwg", self.editar_config_dwg)              # J.14d
-        r.definir_acao("documentacao.planta_dxf", self.exportar_planta_dxf)       # P.7l1
-        r.definir_acao("documentacao.exportar", lambda: self.emitir_folhas())    # P.7l (DOC-19)
-        r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
-        r.definir_acao("desenho.eixos_pilares", self.eixos_pelos_pilares)          # 21/11/2026
-        r.definir_acao("desenho.titulo_automatico", self.titulo_automatico)        # G.16 (05/12/2026)
-        r.definir_acao("desenho.cotar_automaticamente", self.cotar_automaticamente)   # G.17c (05/12/2026)
-        r.definir_acao("modelagem.eixos", self.malha_de_eixos)
-        r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
-        r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))
-        r.definir_acao("vigas.furos", lambda: self.iniciar_anotacao("furo_viga"))   # J.3b
-        r.definir_acao("modelagem.carga_pontual", lambda: self.iniciar_anotacao("carga_pontual"))   # D-461
-        r.definir_acao("cargas.plano_cobertura", lambda: self.iniciar_anotacao("cobertura"))       # D-464
-        r.definir_acao("cargas.impacto", lambda: self.iniciar_anotacao("impacto_pilar"))           # D-465
-        r.definir_acao("cargas.parede_laje", lambda: self.iniciar_anotacao("parede_laje"))         # D-467
-        r.definir_acao("cargas.linear_viga", lambda: self.iniciar_anotacao("carga_viga"))          # D-467
-        r.definir_acao("cargas.area_regiao", lambda: self.iniciar_anotacao("carga_regiao"))       # D-468
-        r.definir_acao("cargas.adicional_laje", lambda: self.iniciar_anotacao("adicional_laje"))   # D-468
-        r.definir_acao("cargas.reservatorio", lambda: self.iniciar_anotacao("reservatorio"))       # D-470
-        r.definir_acao("cargas.casos", self.editar_casos_carga)                    # D-460
-        r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
-        r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k
-        r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
         for anotacao, ident in vol_ui.COMANDOS.items():                                  # N.2: volumetria
             r.definir_acao(ident, lambda a=anotacao: self.iniciar_anotacao(a))
         for ident, acao in vol_ui.ACOES.items():                                         # N.4c3: grupo
             r.definir_acao(ident, lambda a=acao: a(self))
-        r.definir_acao("editar.colar", self.colar)
-        r.definir_acao("ver.vista3d_janela", self.abrir_vista3d_em_janela)            # pedido de 11/11/2026 18h37
-        r.definir_acao("modelagem.copiar_planta", self.copiar_planta)                  # pedido de 11/11/2026 19h14
-        r.definir_acao("pilares.dados", lambda: self.dados_do_lancamento("modelagem.pilar"))   # 18h44
-        r.definir_acao("vigas.dados", lambda: self.dados_do_lancamento("modelagem.viga"))
-        r.definir_acao("lajes.dados", lambda: self.dados_do_lancamento("modelagem.laje"))
-        r.definir_acao("colocar.viga.entre_pilares", self.iniciar_viga_entre_pilares)       # 18h38
-        # P.16a: os modos da aba «Colocar» e os comandos do modelador que já tinham o motor
-        r.definir_acao("colocar.pilar.ponto", lambda: self.iniciar_comando("modelagem.pilar"))
-        r.definir_acao("colocar.viga.linha", lambda: self.iniciar_comando("modelagem.viga"))
-        r.definir_acao("colocar.viga.cadeia", self.colocar_viga_em_cadeia)                  # P.16b
-        r.definir_acao("vigas.inserir_face_inferior", lambda: self.colocar_viga_alinhada("inferior"))
-        r.definir_acao("vigas.inserir_face_superior", lambda: self.colocar_viga_alinhada("superior"))
-        r.definir_acao("pilares.ponto_insercao", lambda: self.modificar_insercao_pilar("F2"))
-        r.definir_acao("pilares.rotacionar", lambda: self.modificar_insercao_pilar("F4"))
-        r.definir_acao("colocar.laje.contorno", lambda: self.colocar_laje("contorno"))
-        r.definir_acao("colocar.laje.ponto_interno", lambda: self.colocar_laje("ponto"))
-        r.definir_acao("colocar.laje.retangulo", lambda: self.colocar_laje("retangulo"))
-        r.definir_acao("pilares.editar", lambda: self.editar_selecionado(("Pilar",), "Editar pilar"))
-        r.definir_acao("vigas.editar", lambda: self.editar_selecionado(("Viga",), "Editar viga"))
-        r.definir_acao("lajes.editar", lambda: self.editar_selecionado(("Laje",), "Editar laje"))
         for ident, rotulo in (("fundacoes.dados", "Dados da fundação"), ("fundacoes.alterar", "Alterar fundação")):
             r.definir_acao(ident, lambda rotulo=rotulo: self.editar_selecionado(FUNDACOES_EDITAVEIS, rotulo))
-        r.definir_acao("lajes.aberturas", self.iniciar_abertura)
-        r.definir_acao("ver.distancia", self.medir_distancia)
-        r.definir_acao("ver.vista3d", self.mostrar_vista3d)
-        r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
-        r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
-        r.definir_acao("ver.area_maxima", self.area_maxima)
-        r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
-        r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
-        r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
-        r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
-        r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
-        r.definir_acao("bim.interferencias", lambda: self.verificar_interferencias())   # 28/11/2026
-        r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
-        r.definir_acao("documentacao.gerar_viewer", lambda: self.gerar_viewer())      # G14V.2
-        r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
-        r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
-        r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
-        r.definir_acao("documentacao.memorial", self.abrir_memorial)
-        r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
-        r.definir_acao("documentacao.nomenclatura_folhas", self.editar_nomenclatura_folhas)   # 25/11/2026
-        r.definir_acao("documentacao.estilo_perspectivas", self.editar_estilo_perspectivas)   # G.10
-        r.definir_acao("documentacao.gerar_detalhamento", self.gerar_detalhamento)            # 25/11/2026
-        r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
-        r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
-        r.definir_acao("ferramentas.versoes", lambda: self.abrir_versoes_anteriores())   # 28/11/2026
-        r.definir_acao("ferramentas.limpar_edificio", lambda: self.limpar_edificio())   # 22/11/2026, D-459
-        r.definir_acao("analise.processar", self.processar)
-        r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         # thread «Interface e funções» (15/11/2026): os comandos do modelador e das vistas que estavam em construção
         from estructo_ui.comandos_modelador import ComandosModelador
         self.comandos_modelador = ComandosModelador(self)

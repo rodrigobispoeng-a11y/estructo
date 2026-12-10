@@ -20,11 +20,14 @@ influência, Soriano, *Análise de Estruturas*, cap. 5: a matriz de flexibilidad
 """
 from __future__ import annotations
 
+import logging
 import math
 import threading
 from dataclasses import replace
 
 from estructo.analitico import contrato as ct
+
+_LOG = logging.getLogger(__name__)
 
 _ESTADO = threading.local()
 CASOS = (("IP2C-FZ", (0.0, 0.0, -1.0), (0.0, 0.0, 0.0)), ("IP2C-MX", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
@@ -168,7 +171,13 @@ def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, r
     s = ct.com_hash(replace(snap, casos=casos, cargas=(), cargas_concentradas=(), cargas_nodais=nodais))
     try:
         d = [ss.resolver_snapshot(s, c).deslocamentos[no] for c, _f, _m in CASOS]
-    except Exception:                                      # noqa: BLE001 (grelha sem apoio: sem mola)
+    except Exception as erro:                              # noqa: BLE001 (grelha sem apoio: sem mola)
+        # A3 (revisão de 10/12/2026): grelha sem apoio (mecanismo, bloqueio) é o esperado e o pórtico avisa
+        # «K2-MOLA-LAJE»; outro erro (de programação) vai também ao registro com o rastro
+        from estructo import falhas_esperadas as fe
+        from estructo.analitico.solver.nucleo import Mecanismo
+        fe.registrar(_LOG, f"mola da laje em {pavimento_id}/{ocorrencia}", erro,
+                     (Mecanismo, ss.Bloqueado, *fe.GEOMETRIA))
         return None
     dz, rx, ry = abs(float(d[0][2])), abs(float(d[1][3])), abs(float(d[2][4]))
     if min(dz, rx, ry) <= 0.0:

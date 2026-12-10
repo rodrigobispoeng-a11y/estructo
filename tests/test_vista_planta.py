@@ -588,11 +588,13 @@ def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
     tipo = _pav(ed, "Tipo")
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
     caixa = planta.caixa_do_desenho()
-    # local (padrão): sobre a planta, com o símbolo de interrupção na laje
+    # local (padrão): sobre a planta; 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «elimine essa linha de
+    # fechamento dos cortes (lado de continuidade da laje)»): a ponta cortada da laje fica aberta, sem o símbolo
     planta.botao_corte.setChecked(True)
     planta.ponto_escolhido((2.0, -1.0))
     planta.ponto_escolhido((2.0, 3.0))
-    assert [i for i in planta.cena.items() if i.data(1) == "interrupcao"]
+    assert [i for i in planta.cena.items() if i.data(1) == "borda_corte"]
+    assert not [i for i in planta.cena.items() if i.data(1) == "interrupcao"]
     # completo: escolher no menu liga o comando; a seção vai toda abaixo da planta
     planta.botao_corte.setChecked(False)
     planta.acoes_corte["completo"].trigger()

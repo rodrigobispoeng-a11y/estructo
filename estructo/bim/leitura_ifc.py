@@ -24,6 +24,8 @@ class MalhaIFC:
     vertices: np.ndarray              # (n, 3) m, coordenadas de mundo
     triangulos: np.ndarray            # (m, 3) índices
     cor: tuple[float, float, float] | None = None   # do estilo de superfície do IFC, se houver
+    tipo: str = ""                    # Name do tipo do elemento (IfcPipeSegmentType «Tubos…»), se houver
+    classe_tipo: str = ""             # classe do tipo (IfcPipeSegmentType); no IFC2x3 é ela que diz o que é um IfcFlowSegment
 
 
 class ErroLeituraIFC(Exception):
@@ -121,11 +123,22 @@ def _ler(caminho: str, chave=None) -> list[MalhaIFC]:
             v = np.asarray(g.verts, dtype=float).reshape(-1, 3)
             t = np.asarray(g.faces, dtype=np.int64).reshape(-1, 3)
             if len(v) and len(t):
+                tipo = _tipo(elemento)
                 malhas.append(MalhaIFC(elemento.is_a(), getattr(elemento, "Name", None) or "",
-                                       getattr(elemento, "GlobalId", "") or "", v, t, _cor(g)))
+                                       getattr(elemento, "GlobalId", "") or "", v, t, _cor(g),
+                                       (getattr(tipo, "Name", None) or "") if tipo else "", tipo.is_a() if tipo else ""))
         if not iterador.next():
             break
     return malhas
+
+
+def _tipo(elemento):
+    """O objeto de tipo do elemento (IsTypedBy no IFC4, IsDefinedBy › IfcRelDefinesByType no IFC2x3), ou None."""
+    try:
+        from ifcopenshell.util.element import get_type
+        return get_type(elemento)
+    except Exception:  # noqa: BLE001 (elemento sem tipo ou relação malformada: segue sem o tipo)
+        return None
 
 
 def _cor(geometria) -> tuple[float, float, float] | None:
@@ -190,3 +203,86 @@ def propriedades(caminho: str, malha: MalhaIFC) -> list[tuple[str, list[tuple[st
     geo = [("Dimensões (x × y × z)", " × ".join(_texto(float(d)) for d in dim) + " m"),
            ("Cota inferior", f"{_texto(float(mn[2]))} m"), ("Cota superior", f"{_texto(float(mx[2]))} m")]
     return [("Elemento", ident), ("Geometria", geo), *grupos_extra]
+
+
+# G14V.13c (10/12/2026): as medidas que o próprio IFC escreve nas propriedades do elemento e do tipo dele
+_MEDIDAS = {"IfcLengthMeasure": ("c", "LENGTHUNIT"), "IfcPositiveLengthMeasure": ("c", "LENGTHUNIT"),
+            "IfcNonNegativeLengthMeasure": ("c", "LENGTHUNIT"), "IfcAreaMeasure": ("a", "AREAUNIT"),
+            "IfcVolumeMeasure": ("v", "VOLUMEUNIT")}
+_QUANTIDADES = {"IfcQuantityLength": ("c", "LENGTHUNIT", "LengthValue"), "IfcQuantityArea": ("a", "AREAUNIT", "AreaValue"),
+                "IfcQuantityVolume": ("v", "VOLUMEUNIT", "VolumeValue")}
+_TEXTO_DE_MEDIDA = ("diâm", "diam", "bitola", "seção", "secao", "section", "dimens")
+
+
+def medidas_do_ifc(caminho: str, guids) -> dict[str, list[tuple[str, str, object]]]:
+    """{GlobalId: [(nome, tipo, valor)]} com as medidas das propriedades e quantidades do elemento e do tipo dele.
+    tipo: "c" comprimento em m, "a" área em m², "v" volume em m³ (pela unidade do arquivo: o AltoQi grava em cm), ou "t"
+    texto que nomeia uma medida («Diâmetro: ø1"»). Nome de mais de 40 letras (lista de materiais) fica fora. Sem
+    o arquivo aberto ou em IFC que não deixa ler, devolve vazio: as medidas são um extra."""
+    _ler_cache(caminho)
+    estado = os.stat(caminho)
+    arquivo = _arquivos.get((os.path.abspath(caminho), estado.st_mtime, estado.st_size))
+    saida: dict[str, list] = {}
+    if arquivo is None:
+        return saida
+    try:
+        import ifcopenshell.util.element as ue
+        import ifcopenshell.util.unit as uu
+        escala = {u: uu.calculate_unit_scale(arquivo, u) for u in ("LENGTHUNIT", "AREAUNIT", "VOLUMEUNIT")}
+        # área ou volume sem unidade declarada: vai pela do comprimento (cm² num arquivo em cm), e não por m²
+        declaradas = {getattr(u, "UnitType", "") for a in arquivo.by_type("IfcUnitAssignment") for u in a.Units}
+        for u, k in (("AREAUNIT", 2), ("VOLUMEUNIT", 3)):
+            if u not in declaradas:
+                escala[u] = escala["LENGTHUNIT"] ** k
+    except Exception:  # noqa: BLE001
+        return saida
+
+    def do_objeto(obj, lista, vistos):
+        for nome_ps, definicao in ue.get_psets(obj, psets_only=False, qtos_only=False, should_inherit=False).items():
+            padrao = nome_ps.startswith(("Pset_", "Qto_"))      # o conjunto padrão repete em inglês o que o programa já deu
+            ent = arquivo.by_id(definicao["id"]) if "id" in definicao else None
+            itens = list(getattr(ent, "HasProperties", None) or getattr(ent, "Quantities", None) or [])
+            for p in itens:
+                nome = getattr(p, "Name", "") or ""
+                if not nome or len(nome) > 40 or " - " in nome:       # « - »: item de lista de materiais
+                    continue
+                if p.is_a() in _QUANTIDADES:
+                    tipo, unidade, campo = _QUANTIDADES[p.is_a()]
+                    valor = getattr(p, campo, None)
+                    if valor is None:
+                        continue
+                    item = (nome, tipo, round(float(valor) * escala[unidade], 6))
+                elif p.is_a("IfcPropertySingleValue") and p.NominalValue is not None:
+                    v = p.NominalValue
+                    if v.is_a() in _MEDIDAS:
+                        tipo, unidade = _MEDIDAS[v.is_a()]
+                        item = (nome, tipo, round(float(v.wrappedValue) * escala[unidade], 6))
+                    elif isinstance(v.wrappedValue, str) and any(t in nome.lower() for t in _TEXTO_DE_MEDIDA):
+                        item = (nome, "t", v.wrappedValue)
+                    else:
+                        continue
+                else:
+                    continue
+                if item[1:] in vistos and padrao:
+                    continue
+                if item[1:] not in vistos or item not in lista:
+                    vistos.add(item[1:])
+                    if item not in lista:
+                        lista.append(item)
+
+    for guid in guids:
+        if not guid:
+            continue
+        try:
+            el = arquivo.by_guid(guid)
+            lista: list = []
+            vistos: set = set()
+            do_objeto(el, lista, vistos)
+            tipo = ue.get_type(el)
+            if tipo is not None:
+                do_objeto(tipo, lista, vistos)
+        except Exception:  # noqa: BLE001 (IFC de terceiros: falta de dado não derruba o viewer)
+            continue
+        if lista:
+            saida[guid] = lista
+    return saida

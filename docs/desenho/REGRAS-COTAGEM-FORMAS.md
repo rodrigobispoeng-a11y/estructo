@@ -29,7 +29,9 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 | R8 | Todo pilar localizado nas duas direções: se nenhuma cadeia passa pelas duas faces dele, uma cadeia curta ao lado do pilar, no painel vizinho, a 3–10 mm de papel: com uma face já cotada só a largura; sem nenhuma, até a primeira face já cotada de um dos lados (a mais curta), sem trecho menor que 15 cm e sem texto sobre título. | Entregas OBRA-1 («25 39», «35 14» ao lado de P6, P7, P13) | `cadeias_dos_pilares` (D-1485) |
 | R8b | Pilar solto que ainda ficou sem cota (sem painel nem coordenada cotada perto, como no topo da fundação): uma cadeia pela fileira dos pilares alinhados com ele, presa à coordenada já cotada mais perto. | Locação de pilares das entregas | `_fileiras` (D-1485) |
 | R10 | O número da cota interna anda ao longo da linha, dentro das chamadas, quando no meio ele cairia sobre um título, uma marca de nível, outro número ou a linha de uma cota interna da outra direção. | TQS (texto deslocado) | `deslocamento_livre`, `DesenhoPlanta.deslocamento_texto` (D-1486) |
-| R9 | Pontos a menos de 1 cm viram um só (o do pilar fica); face vizinha a menos de 3 cm do pilar não prende a cadeia. | TQS «distância mínima para cotagem» | `MEDIDA_MINIMA`, `VIZINHA_MINIMA` |
+| R9 | Na envoltória, pontos a menos de 5 cm viram um só (o do pilar fica), menos duas faces de pilar (1 cm); eixo de pilar excêntrico a menos de 5 cm da face sai; face vizinha a menos de 3 cm do pilar não prende a cadeia. | TQS «distância mínima para cotagem» | `MEDIDA_MINIMA`, `TRECHO_EIXO_MINIMO`, `VIZINHA_MINIMA` |
+| R11 | Sólido inclinado (viga em diagonal, mais que 1:20) corta a cadeia interna como o sólido deitado: a viga inclinada se cota pelas pontas, não pelo ponto em que a linha a corta. | Entregas (nenhuma cota até o meio de viga inclinada) | `_corridas` (D-1487) |
+| R12 | Vazios lado a lado na mesma linha de cota formam uma cadeia só (viga → vazio 1 → vazio 2 → viga); a fileira de pilares fica a 6 mm de papel das outras linhas de pilar; os números das cotas de vazio também andam (R10). | Entregas (shafts) | `_juntar_aberturas`, `_fileiras` (D-1487) |
 
 ## Resultado medido (10/12/2026)
 
@@ -42,10 +44,12 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 - P6 e P13 da OBRA-1 cotados «25 39» e «30 20», como na entrega.
 - Números de cota interna sobre títulos ou sobre outros números (R10): OBRA-1 Térreo 0, Superior 1, Cobertura 1;
   OBRA-3 Térreo 0.
+- Varredura das 9 obras (66 plantas, após R11/R12): número sobre número 0 em todas; número sobre título até 2 nas
+  casas e até 4 no ED-TREL 1º Lazer; trechos abaixo de 5 cm só onde a geometria os tem (faces de pilares a 2 cm).
 
 ## Pendências
 
-- Números curtos das cadeias dos pilares sem lugar para andar ainda podem tocar um título (OBRA-3 Superior: 3).
+- Poucos números ainda tocam um título onde não há lugar para andar (0 a 4 por planta).
 - Critérios (Formas): `formas_cotagem_degrau` (0,10 m), `formas_cotagem_profundidade` (5 m) e
   `formas_cotagem_profundidade_pontas` (8 m), lidos pelo «Cotar automaticamente». Os demais parâmetros de desenho
   (afastamentos em mm de papel, trecho miúdo) seguem como constantes do módulo.

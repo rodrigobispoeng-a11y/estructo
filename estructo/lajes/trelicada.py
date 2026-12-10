@@ -30,7 +30,9 @@ livre entre faces; tipos por laje com o mesmo comprimento e a mesma armação (V
 Negativos (D-448): nas vigas onde as vigotas se apoiam; Md por metro da grelha; seção resistente da nervura com a
 mesa tracionada, retângulo bw (largura de baixo) × h por vigota (17.2); As por metro = As da vigota / intereixo;
 mínima da Tabela 19.1 com Ac da seção T por metro (ρmín; 0,67·ρmín na borda sem continuidade); barras na capa pelo
-motor da maciça (φ ≤ h/8, s ≤ mín(2h; 20 cm)). As bordas paralelas às vigotas ficam sem negativo.
+motor da maciça (φ ≤ h/8, s ≤ mín(2h; 20 cm)). As bordas paralelas às vigotas ficam sem negativo. TR.4 (D-1435): a
+largura comprimida de cada linha é a de concreto embaixo da faixa dela (`largura_comprimida`): na faixa maciça junto da
+viga e nas justapostas, a faixa inteira.
 """
 from __future__ import annotations
 
@@ -334,14 +336,15 @@ def cortantes(proc, painel, direcao: str) -> dict:
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
                 bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
                 trechos: dict | None = None, negativos_de_borda: bool = True,
-                apoio: float = 0.0) -> DimensionamentoTrelicada:
+                apoio: float = 0.0, cubetas=None) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
     linha da grelha mais próxima, pelo agrupamento %M1/%M2 do TQS (as do pico com Mmáx, as demais com M̄). `trechos`
     (S.5, `trechos_das_vigotas`): coordenada → trechos da vigota cortada por abertura; cada trecho é uma vigota, com o
     esforço da mesma linha da grelha. `negativos_de_borda=False` (TR.2, D-1392): a treliçada recortada faz os negativos
-    por trecho de apoio (`lajes.recorte`)."""
+    por trecho de apoio (`lajes.recorte`). `cubetas` (TR.4, D-1435): os enchimentos da laje, para a largura de concreto
+    embaixo de cada linha no negativo (`largura_comprimida`); sem eles, a nervura em todas as linhas."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -391,7 +394,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         for lado in painel.lados_da_direcao(direcao):
             if painel.apoios[lado].vizinha_id:
                 continue
-            m_face, faixas_face = negativo_na_face(mom, lado)
+            m_face, faixas_face = negativo_na_face(mom, lado, cubetas, direcao)
             res.negativos.append(negativo(painel, lado, direcao, m_face, sec, par, borda=True, faixas=faixas_face))
     for c in res.negativos:
         res.avisos += [f"{c.papel} {c.lado}: {a}" for a in c.avisos]
@@ -411,13 +414,44 @@ def larguras_das_vigotas(coords, intereixo: float) -> dict:
     return saida
 
 
-def negativo_na_face(mom, lado: str) -> tuple[float, list]:
+def negativo_na_face(mom, lado: str, cubetas=None, direcao: str | None = None) -> tuple[float, list]:
     """D-1390: (m por metro na face do apoio do `lado`, [(m, b)] por linha da grelha) do negativo da treliçada; sem os
-    valores da face (momentos antigos), o pico da região do eixo, por metro, com o intereixo."""
+    valores da face (momentos antigos), o pico da região do eixo, por metro, com o intereixo. Com os enchimentos
+    (`cubetas`) e a `direcao` das vigotas (TR.4, D-1435): [(m, b, bw)], bw = largura de concreto embaixo da faixa da
+    linha (`largura_comprimida`)."""
     faixas = getattr(mom, "faixas_face", {}).get(lado)
     if faixas is None:
         return mom.negativo.get(lado, 0.0), None
-    return mom.negativo_face.get(lado, 0.0), [(f.m, f.largura) for f in faixas if f.m > 0]
+    if cubetas and direcao in ("x", "y"):
+        linhas = [(f.m, f.largura, largura_comprimida(cubetas, direcao, f.coord, f.largura)) for f in faixas if f.m > 0]
+    else:
+        linhas = [(f.m, f.largura) for f in faixas if f.m > 0]
+    return mom.negativo_face.get(lado, 0.0), linhas
+
+
+def largura_comprimida(cubetas, direcao: str, coord: float, largura: float) -> float:
+    """TR.4 (D-1435, 10/12/2026): largura de concreto embaixo da faixa da linha da grelha que corre na `direcao` das
+    vigotas, na coordenada transversal `coord`, com a `largura` tributária: a faixa [coord − b/2, coord + b/2] menos o
+    que os enchimentos ocupam dela na transversal (união das larguras dos blocos que a cortam, em qualquer ponto ao
+    longo da vigota: CONSERVADOR, o bloco mais perto da face governa). Na vigota corrente sobra a nervura
+    (intereixo − bloco = 9 cm); na faixa maciça junto da viga paralela às vigotas (da face à primeira fileira) e nas
+    justapostas sobra a faixa inteira, que é concreto maciço na altura toda. Antes toda linha conferia com a nervura de
+    9 cm e o pico de canto da faixa maciça recusava a laje (RAQUEL L111, FERNANDO L203)."""
+    k = 1 if direcao == "x" else 0                 # coordenada transversal das vigotas
+    a, b = coord - largura / 2, coord + largura / 2
+    trechos = []
+    for c in cubetas:
+        t = [q[k] for q in c.contorno]
+        t0, t1 = max(min(t), a), min(max(t), b)
+        if t1 > t0 + 1e-9:
+            trechos.append((t0, t1))
+    ocupado, fim = 0.0, a
+    for t0, t1 in sorted(trechos):                 # união dos intervalos (fileiras sobrepostas contam uma vez)
+        t0 = max(t0, fim)
+        if t1 > t0:
+            ocupado += t1 - t0
+            fim = t1
+    return max(largura - ocupado, 0.0)
 
 
 def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, largura: float | None = None) -> list:
@@ -589,19 +623,27 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)
     phi = min(par.bitolas)
-    linhas = [(float(mi), min(float(bi), sec.intereixo)) for mi, bi in faixas if bi > 0] if faixas else \
-        [(m, sec.intereixo)]
+    linhas = []
+    for linha in (faixas or [(m, sec.intereixo)]):
+        mi, bi = float(linha[0]), float(linha[1])
+        if bi <= 0:
+            continue
+        b_nerv = min(bi, sec.intereixo)
+        # TR.4 (D-1435): a largura comprimida embaixo é a de concreto da faixa da linha (maciça junto da viga e
+        # justapostas: a faixa inteira, até o intereixo); nunca menos que a nervura
+        bw = sec.bw_inferior if len(linha) < 3 else min(max(float(linha[2]), sec.bw_inferior), b_nerv)
+        linhas.append((mi, b_nerv, bw))
     for _ in range(2):
         d = h - c - phi / 2000
         as_calc = 0.0
-        for mi, bi in linhas:
+        for mi, bi, bw in linhas:
             md_v = mi * bi
             if md_v <= 1e-9:
                 continue
-            r = fx.dimensionar_md(sec.bw_inferior, h, h - d, par.fck, -md_v, par.fyk)
+            r = fx.dimensionar_md(bw, h, h - d, par.fck, -md_v, par.fyk)
             if r.armadura_dupla or not math.isfinite(r.as_calc):
                 raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
-                                    f"(compressão embaixo, bw = {sec.bw_inferior * 100:g} cm)")
+                                    f"(compressão embaixo, bw = {bw * 100:g} cm)")
             as_calc = max(as_calc, float(r.as_calc) / bi)
         cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
         cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)

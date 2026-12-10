@@ -668,7 +668,6 @@ class _Viga:
         isométrica como no exemplo do escritório (V218/V219, «1 N9 ø 6.3 C=100», 18/11/2026): a perna de perto embaixo,
         a largura a 45° saindo da curva (na ponta da viga) para trás, a perna de trás em cima; o valor da perna em cima,
         o da largura ao longo da linha a 45° e a chamada embaixo."""
-        d = self.d
         todos = getattr(self.arm, "grampos_ancoragem", [])
         gs = [g for g in todos if g.face != am.SUPERIOR]
         sup = [g for g in todos if g.face == am.SUPERIOR]
@@ -1323,7 +1322,6 @@ class _Viga:
         faixa», a quantidade de suspensão de cada lado, o símbolo do corte e a distância ao eixo do pilar. `x0` é a
         ponta esquerda do pedaço; devolve (x direita, y de baixo do pedaço)."""
         d, sec, c = self.d, self.sec, self.par.cobrimento * 100
-        f = next(x for x in self.ent.furos if x.nome == fa.nome)
         h = self.ent.secao(fa.s)[1] * 100
         inf, sup = fa.peca("inf", "barra"), fa.peca("sup", "barra")
         lmax = max((p.ancoragem for p in (inf, sup) if p is not None), default=0.0)

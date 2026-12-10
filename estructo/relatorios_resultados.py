@@ -1062,7 +1062,6 @@ def pagina_resumo(ctx: Contexto) -> str:
     corpo.append("<h2>Situação dos grupos</h2>")
     linhas = []
     for g in ctx.grupos:
-        c = g.contagem()
         linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(len(g.elementos)),
                        selo(g.situacao), _conferencia(ctx, g)])
     corpo.append(_tabela(["Grupo", "Elementos", "Pior situação", "Conferência"], linhas,

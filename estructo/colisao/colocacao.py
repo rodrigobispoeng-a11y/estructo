@@ -636,7 +636,6 @@ def _barras_maior(bloco, pecas, nova, grupos_id: dict, contatos: set) -> None:
     from estructo.aplicacoes.bloco_maior_desenho import GeometriaB10
     g = GeometriaB10(bloco, pecas)
     x0, y0, x1, y1 = g.caixa
-    h, c = bloco.altura, bloco.cobrimento
     cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
     for d in ("x", "y"):
         peca = g.gx if d == "x" else g.gy
@@ -2454,7 +2453,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     g = arm.geo
     c, b = float(arm.cobrimento), float(arm.largura)
     yv0, yv1 = g["faixa"]
-    bv, hv, u, tg = g["bv"], g["hv"], g["u"], g["tg"]
+    bv, hv = g["bv"], g["hv"]
     s_k, e, n, km = g["s_k"], g["e"], g["n"], g["km"]
     placa = float(arm.espessura)
     P = {p.familia: p for p in arm.pecas}
@@ -2543,7 +2542,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                 pernas_est.append((float(bv_.bitola) / 1000.0, q0[1], (q0[0], q0[2]), (q1[0], q1[2])))
     # degraus
     ng, ds = P.get("degrau negativa"), P.get("degrau distribuição")
-    q_d, k_dist = int(g["q_degrau"]), int(g["k_dist"])
+    q_d = int(g["q_degrau"])
     neg_por_degrau: dict = {}
     if ng is not None:
         fn = float(ng.bitola) / 1000.0
@@ -2756,7 +2755,6 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
         contatos |= cv
     for tir in d.get("tirantes") or ():
         al = math.radians(tir["alpha"])
-        u = (0.0, math.cos(al), -math.sin(al))
         lg = tir.get("longarina")
         na_viga = tir["z"] < hv - 1e-9 or not lg
         y_face = -b / 2.0 if na_viga else cd.face_interna_longarina(D / 2.0) - lg["b"]

@@ -135,7 +135,7 @@ class _Duas(bd._Desenho):
     def _marcas2(self, x0, y0, x1, y1) -> None:
         """A-A na linha das estacas (vista de baixo: olha para +y), B-B pelo eixo do pilar (vista da direita: olha para
         −x), com o símbolo de corte do BE25 (`_simbolo_corte`, pedido de 21/11/2026: «idêntico à referência»)."""
-        f, t = self.f, self.t
+        t = self.t
         yc, xc = self.b.estacas[0].y, self.b.pilares[0].x
         self.v_a, self.v_b = yc, xc
         for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
@@ -285,11 +285,10 @@ class _Duas(bd._Desenho):
     @bd._da_peca
     def croqui_u(self, peca: ar.Peca, para_cima: bool, faixa=None, arredondado: bool = False) -> list:
         """Dobra do U como o BE25: medida do reto em cima da linha, pernas ao lado, chamada numa linha embaixo."""
-        f, t = self.f, self.t
+        f = self.f
         n0 = len(f.objetos)
         perna, reto = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
         pts = bd._u(reto, perna, para_cima)
-        base = 0.0 if para_cima else -perna            # a linha mais baixa do croqui
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca, faixa=faixa,
             quantidade=1 if faixa else peca.quantidade, comprimento_cm=peca.comprimento_cm,

@@ -138,7 +138,6 @@ def _formas(instancias, tipos: dict[str, str]) -> list[str]:
     """Forma de cada ocorrência, de baixo para cima (pedido de 09/11/2026): a fundação é a base; o ático, o barrilete,
     a casa de máquinas e o reservatório ficam reduzidos ao vão central; os outros, na largura do tipo (27/11/2026). Pedido de 21/11/2026: a cobertura do topo deixou de ser só a laje final (o nome
     acima dela era hachurado quando a cobertura estava em edição); é um andar como os outros, com o seu pé-direito."""
-    n = len(instancias)
     formas = []
     for k, i in enumerate(instancias):
         t = tipos.get(i.pavimento_id, "Tipo")
@@ -251,7 +250,6 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     andares: list[Andar] = []
     vistos: set[str] = set()
     n = len(instancias)
-    cota_terreo = next((i.cota for i in instancias if tipos.get(i.pavimento_id) == "Térreo"), None)
     for k, inst in enumerate(instancias):
         planta = "" if inst.pavimento_id in vistos else nomes.get(inst.pavimento_id, inst.nome)
         if nome_automatico(nomes.get(inst.pavimento_id, "")) and tipos.get(inst.pavimento_id) in ("Tipo", "Outro"):
@@ -263,7 +261,6 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
             # a faixa é do pavimento de cima (o pé-direito dele, 26/11/2026 22h46): reduzida ao vão central na
             # cobertura, no barrilete, na casa de máquinas, no reservatório e no ático; nos outros, a largura do tipo
             # (27/11/2026 00h47: térreo, subsolos e sobressolo sem o avanço de antes)
-            cota_cima = cotas[k + 1]
             if formas[k] == "fundacao":
                 forma = "fundacao"
             elif de_cima in TIPOS_REDUZIDOS_CORTE or de_cima == "Cobertura":

@@ -323,7 +323,7 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
                      and min(q[1] for q in rr) < vy1 + perto and max(q[1] for q in rr) > vy0 - perto]
             pts = [q for f in junto for q in f.pontos] + [q for rr in nervs for q in rr] + list(v)
             bx0, bx1 = min(q[0] for q in pts), max(q[0] for q in pts)
-            by0, by1 = min(q[1] for q in pts), max(q[1] for q in pts)
+            by1 = max(q[1] for q in pts)
             folga = (alt * 2.0 + 2.0) * mm                    # espaço das chamadas em volta, mm de papel
             ox = x + folga - bx0 * amp                         # origem: canto de cima à esquerda do detalhe em (x, y)
             titulo_h = (TITULO_MM * 0.75 + 2.2 * ESCALA_MM) * mm
@@ -3421,7 +3421,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
         # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
-        larg, alto = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm, 2.6 * NOME_MM * mm
+        larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm
         pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
             [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
 

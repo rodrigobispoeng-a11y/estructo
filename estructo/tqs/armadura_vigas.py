@@ -100,7 +100,7 @@ def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
                         or (abs(l.x1 - l.x2) < 1e-6 and abs(abs(l.y2 - l.y1) - (y1 - y0)) < 0.2
                             and min(abs(l.x1 - x0), abs(l.x1 - x1)) < 0.2))
             circular = lados < 4
-            lx, ly = (x1 - x0) * math.sqrt(2), (y1 - y0) * math.sqrt(2)
+            lx = (x1 - x0) * math.sqrt(2)
             largura, altura = ((round(lx, 1), round(lx, 1)) if circular else (round(x1 - x0, 1), round(y1 - y0, 1)))
             topo = min((y for y in faixas if y >= cy + altura / 2 - 0.2), default=None)
             if topo is None:

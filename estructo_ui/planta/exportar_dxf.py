@@ -111,6 +111,11 @@ def _padrao(pincel) -> tuple[str, float] | None:
     return "SOLID", 0.0
 
 
+def _caixa(f):
+    pts = [p for anel in f.contornos for p in anel]
+    return (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+
+
 def _quase_branco(cor) -> bool:
     return min(cor.red(), cor.green(), cor.blue()) >= LIMIAR_BRANCO
 
@@ -119,6 +124,7 @@ class _Leitor:
     def __init__(self, vista) -> None:
         self.vista = vista
         self.figuras = {f.elemento_id: f for f in getattr(vista, "figuras", []) if f.camada == "ativo"}
+        self._sobre_cinza: dict[str, bool] = {}
         self.desenhos = {}
         self.cotas: dict[str, object] = {}                     # P.7l2: cotas lineares e alinhadas → DIMENSION
         try:
@@ -141,7 +147,9 @@ class _Leitor:
         from estructo_ui.planta import vista as vp
         tipo = raiz.data(2) if isinstance(raiz, vp._ItemFigura) else None
         if papel_raiz in PAPEIS_DE_CORTE or papel in PAPEIS_DE_CORTE:
-            return "Corte", "linha", "linha", "texto"
+            # OBRA-3 R02 folha 023 (10/12/2026): o preenchimento da seção rebatida na parte «secao» (cinza, como a
+            # entrega), não na da linha (saía preto no PDF)
+            return "Corte", "linha", "secao", "texto"
         if papel_raiz == "desenho":
             tipo_d = self.desenhos.get(raiz.data(4), "")
             if tipo_d.startswith("Cota"):
@@ -192,6 +200,26 @@ class _Leitor:
                 return tipo, contorno, contorno, "titulo"
             return tipo, contorno, preenchimento or contorno, "titulo"
         return "Desenho", papel or "linha", papel or "linha", "texto"
+
+    def _nasce_sobre_cinza(self, ident: str) -> bool:
+        """O pilar `ident` nasce sobre um pilar que morre ou sobre uma viga com desnível (o cinza da fôrma)?"""
+        if ident not in self._sobre_cinza:
+            f = self.figuras.get(ident)
+            sim = False
+            if f is not None and f.tipo == "Pilar" and f.situacao == "nasce" and f.contornos:
+                c = _caixa(f)
+                for g in self.figuras.values():
+                    if g is f or not g.contornos:
+                        continue
+                    cinza = (g.tipo == "Pilar" and g.situacao == "morre") or (
+                        g.tipo == "Viga" and g.desnivel is not None and abs(g.desnivel) > 1e-6)
+                    if cinza:
+                        o = _caixa(g)
+                        if o[0] < c[2] - 1e-6 and c[0] < o[2] - 1e-6 and o[1] < c[3] - 1e-6 and c[1] < o[3] - 1e-6:
+                            sim = True
+                            break
+            self._sobre_cinza[ident] = sim
+        return self._sobre_cinza[ident]
 
     def tracos_das_cotas(self, ids) -> list[pd.Traco]:
         """As cotas lineares e alinhadas desenhadas (visíveis) como DIMENSION: os pontos atuais (os amarrados vêm do
@@ -246,6 +274,13 @@ class _Leitor:
                 continue
             pincel = item.brush() if hasattr(item, "brush") else None
             padrao = _padrao(pincel) if pincel is not None else None
+            if padrao is not None and padrao[0] == "SOLID" and item is _raiz(item) and self._nasce_sobre_cinza(ident):
+                # Eng. Rodrigo, 10/12/2026 (OBRA-3 R02, P101 sobre a V101 com desnível na 014): o pilar que nasce
+                # sobre pilar que morre ou sobre viga com desnível leva hachura sólida branca, que tapa o cinza
+                regiao = [a for a in aneis if len(a) >= 3]
+                if regiao:
+                    saida.append(pd.Traco(objeto, pd.PARTE_FUNDO_NASCE, "hachura", tuple(regiao), padrao="SOLID",
+                                          elemento_id=ident))
             if padrao is not None and not (padrao[0] == "SOLID" and (
                     _quase_branco(pincel.color()) or (fundo is not None and pincel.color().rgb() == fundo.rgb()))):
                 regiao = [a for a in aneis if len(a) >= 3]

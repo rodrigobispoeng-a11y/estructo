@@ -726,6 +726,9 @@ class _FundoReportLab(BackendInterface):
         self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
         self.cor_enchimentos_planta = "#C0C0C0"
         self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
+        self.cor_pilar_morre_planta = "#727272"
+        self.cor_corte_rebatido_planta = "#CCCCCC"
+        self.espessura_corte_secao = 0.381
         self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
         self.transparencia_protendida_planta = 60
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
@@ -773,6 +776,20 @@ class _FundoReportLab(BackendInterface):
             # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
             # 012; Eng. Rodrigo, 09/12/2026)
             self._cor_propria = self.cor_enchimentos_planta
+        if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
+                and entity.dxf.get("solid_fill", 0):
+            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
+            self._cor_propria = self.cor_pilar_morre_planta
+        if entity.dxftype() == "HATCH" and entity.dxf.get("solid_fill", 0) and entity.dxf.hasattr("true_color") \
+                and properties.color[:7].upper() == "#FFFFFF":
+            # o pilar que nasce sobre pilar que morre ou viga com desnível: hachura sólida branca (Eng. Rodrigo,
+            # 10/12/2026, P101 da 014 da OBRA-3 R02); sem isto saía preta
+            self._cor_propria = "#FFFFFF"
+        if camada == "CORTE-NIVEL":
+            # os níveis do corte do edifício em vermelho, como a 031/032 da entrega (OBRA-3 R02, 10/12/2026)
+            self._cor_propria = COR_COTA_PLANTA_PDF
+        if self.cinzas and camada == "CORTE-SECAO" and entity.dxftype() == "HATCH":
+            self._cor_propria = self.cor_corte_rebatido_planta   # a seção rebatida cinza, como a entrega 021
         if self.cinzas and camada in ("VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"):
             # a viga protendida: fundo amarelo e listras laranja, clareados pela transparência (Eng. Rodrigo,
             # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
@@ -789,6 +806,10 @@ class _FundoReportLab(BackendInterface):
             # posição (07/12/2026 22h40 Cuiabá, Rodrigo: «linhas de eixos que ainda parecem estar em escalas diferentes»)
             self._cor_propria = COR_EIXO_PLANTA_PDF
             self._largura_propria = ESPESSURA_EIXO_PLANTA_PDF
+        if self.cinzas and camada == "DESENHO-BORDA_CORTE":
+            # o contorno do corte rebatido com a pena da seção dos cortes (SECVIGA da entrega, 0,381 mm), não a fina
+            # (OBRA-3 R02 folha 023, 10/12/2026, lado a lado com a entrega 021)
+            self._largura_propria = self.espessura_corte_secao
         if self.cinzas and "VIZINHO" in camada:
             # EO.3 (07/12/2026, D-1322): a arquitetura ao fundo (e o pavimento vizinho) em cinza, como a máscara de
             # arquitetura das folhas de fôrmas do escritório (nível 153 impresso em cinza)
@@ -992,6 +1013,9 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
     fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
+    fundo.cor_pilar_morre_planta = cr.cor_pilar_morre_planta_pdf
+    fundo.cor_corte_rebatido_planta = cr.cor_corte_rebatido_planta_pdf
+    fundo.espessura_corte_secao = cr.espessura_corte_secao
     fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
     fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
     fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf

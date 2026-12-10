@@ -226,6 +226,13 @@ class CriteriosPranchas:
     cor_protendida_planta_pdf: str = "#FFD400"
     cor_listras_protendida_planta_pdf: str = "#FF8000"
     transparencia_protendida_planta_pdf: int = 60       # %: 0 = cor cheia, 100 = some
+    # (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02: «os pilares que morrem devem receber uma hachura sólida cinza
+    # escura; no estructo está sólida completamente preto»): o preenchimento do pilar que morre na planta de fôrmas,
+    # medido na entrega 021 (#727272)
+    cor_pilar_morre_planta_pdf: str = "#727272"
+    # (Eng. Rodrigo, 10/12/2026, folha 023: «faltou os cortes rebatidos»): o preenchimento da seção rebatida na planta
+    # de fôrmas, medido na entrega 021 (#CCCCCC)
+    cor_corte_rebatido_planta_pdf: str = "#CCCCCC"
     # pedido do Eng. Rodrigo (25/11/2026, Documentação › Folhas › «Nomenclatura das folhas»): por conteúdo da folha
     # («Armação de vigas»...), o nome padrão das folhas novas (modelo com {planta}; vazio = o nome de sempre) e os
     # formatos em ordem de preferência («A1», ou «A0, A1»: o primeiro em que o desenho cabe; vazio = `formato`)
@@ -247,6 +254,12 @@ class CriteriosPranchas:
     espessura_corte_vista: float = 0.212  # mm impressos
     nomes_folhas: dict = field(default_factory=dict)
     formatos_folhas: dict = field(default_factory=dict)
+    # OBRA-3 R02 (10/12/2026): a folha nova de vigas cujos detalhes cabem num formato menor sai nele (entrega 030 e 019
+    # do Ático e do Hall em A2), até o mínimo; desligado, fica o primeiro dos formatos preferidos
+    menor_formato_vigas: bool = True
+    formato_minimo_vigas: str = "A2"
+    menor_formato_lajes: bool = True        # o mesmo nas folhas de lajes (032 do Ático, cartão de 10/12/2026)
+    formato_minimo_lajes: str = "A2"
     # G.10 (26/11/2026 23h22 Cuiabá): o estilo das perspectivas da folha «Perspectivas» (`estructo.perspectiva.
     # EstiloPerspectiva` em dicionário: Esquemático ou Realista, cores por grupo, sol, sombras, oclusão, textura,
     # resolução); vazio = o Esquemático da prancha 001 do escritório
@@ -298,7 +311,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
     for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf", "cor_enchimentos_pdf",
                   "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf", "cor_protendida_planta_pdf",
-                  "cor_listras_protendida_planta_pdf"):
+                  "cor_listras_protendida_planta_pdf", "cor_pilar_morre_planta_pdf",
+                  "cor_corte_rebatido_planta_pdf"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     t = c.transparencia_protendida_planta_pdf
@@ -373,4 +387,7 @@ def _erros_nomenclatura(c: CriteriosPranchas) -> list[tuple[str, str]]:
               or len(set(lista)) != len(lista)):
             erros.append(("formatos_folhas", f"{conteudo}: formatos de {', '.join(formatos_do_conteudo(conteudo))}, "
                                              "sem repetir."))
+    for campo, nome in (("formato_minimo_vigas", "vigas"), ("formato_minimo_lajes", "lajes")):
+        if getattr(c, campo) not in ("A1", "A2", "A3", "A4"):
+            erros.append((campo, f"formato mínimo das folhas de {nome}: A1, A2, A3 ou A4."))
     return erros

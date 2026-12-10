@@ -377,8 +377,11 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
     """IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela. Com a mola da laje (D-1372) a
     base é o equivalente de Thévenin da grelha no ponto: mola k em série com o giro θ0 da laje sem o pilar (a grelha da
     planta só com as cargas dela, antes da carga do pilar). No pórtico entra como momento nodal M = k·θ0 por caso, em
-    RX e RY (sem o nó do pilar a base giraria θ0; Soriano, *Análise de Estruturas*, cap. 5, superposição). Só os giros:
-    o recalque vertical da laje fica fora (hipótese D-1373). Critério `portico_giro_da_laje` (0 desliga)."""
+    RX e RY (sem o nó do pilar a base giraria θ0; Soriano, *Análise de Estruturas*, cap. 5, superposição). Critério
+    `portico_giro_da_laje` (0 desliga). IP.2k (D-1410): com `portico_recalque_da_laje` (padrão 1) entra também o
+    recalque uz0 da laje carregada no ponto (força kz·uz0, ou a linha de K·u0 com a mola acoplada), como a base do
+    pilar no Modelo VI do TQS, que desce com a laje (Leila P302: −29,6 mm no FOR0001.RSX); com 0, só os giros
+    (hipótese D-1373)."""
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import mola_laje as ml
     if float(_parametro(portico, "portico_giro_da_laje", 0.0) or 0.0) < 0.5:
@@ -386,6 +389,7 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
     pilares = {p.id: p for p in edificio.pilares if getattr(p, "nasce_em", "") == "Laje"}
     if not pilares:
         return []
+    recalque = float(_parametro(portico, "portico_recalque_da_laje", 0.0) or 0.0) >= 0.5      # IP.2k (D-1410)
     casos = {c.id for c in portico.casos}
     por_planta = {}
     for g in grelhas:
@@ -421,11 +425,13 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
             if caso not in casos or no_g not in r.deslocamentos:
                 continue
             d = r.deslocamentos[no_g]
+            uz0 = float(d[2]) if recalque else 0.0        # IP.2k (D-1410); sem o critério, recalque fora (D-1373)
             f = (0.0, 0.0, 0.0)
             if kmat is None:
                 m = (molas["RX"] * float(d[3]), molas["RY"] * float(d[4]), 0.0)
+                f = (0.0, 0.0, molas.get("UZ", 0.0) * uz0)
             else:                                          # IP.2i (D-1377): K·u0 com os termos cruzados
-                u0 = (0.0, float(d[3]), float(d[4]))      # recalque da laje fora (D-1373)
+                u0 = (uz0, float(d[3]), float(d[4]))
                 # a laje dentro do pórtico (TQS) tem K e u0 com o mesmo E: K·u0 é o da grelha (o fator do pórtico some)
                 ku = [sum(kmat[i][j] * u0[j] for j in range(3)) for i in range(3)]
                 f, m = (0.0, 0.0, ku[0]), (ku[1], ku[2], 0.0)

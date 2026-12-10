@@ -54,12 +54,15 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
            "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf",  # 09/12/2026 (OBRA-3 R02, folha 012)
            "cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf", "transparencia_protendida_planta_pdf",
+           "cor_pilar_morre_planta_pdf", "cor_corte_rebatido_planta_pdf",  # 10/12/2026 (OBRA-3 R02, folha 023)
            # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
            "tarja_nao_liberado", "camada_nao_liberado",
            # EO.3 (07/12/2026): planta de fôrmas no nível da entrega do escritório
            "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas"}
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
+# OBRA-3 R02 (10/12/2026): folha de vigas no menor formato que couber
+PEDIDOS |= {"menor_formato_vigas", "formato_minimo_vigas", "menor_formato_lajes", "formato_minimo_lajes"}
 # G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
 PERSPECTIVAS = {"estilo_perspectiva"}
 # 07/12/2026: agente e obra da nomenclatura do escritório no código da folha (grupo do carimbo)

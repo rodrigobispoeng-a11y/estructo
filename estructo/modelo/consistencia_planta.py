@@ -313,8 +313,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
     - Laje: o centro fica numa laje da planta (contorno fechado);
     - Pilar, sapata, bloco, tubulão ou cortina: o apoio é reconhecido sozinho (D-276): uma sapata ou um bloco da planta
-      que lista o pilar; outro pilar com seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce
-      sobre outro); ou o topo de um muro ou cortina da planta (entre as faces do fuste) contendo o centro. Sem nada
+      que lista o pilar; outro pilar com seção na planta logo abaixo contendo o centro ou com área em comum com a seção
+      (pilar que muda de seção ou nasce sobre outro, D-1420); ou o topo de um muro ou cortina da planta (entre as faces do fuste) contendo o centro. Sem nada
       disso, C-05, também na planta de fundação."""
     from estructo.modelo.elementos import APOIOS_PILAR
     if getattr(pilar, "apoio_na_planta", False):
@@ -344,8 +344,13 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     if pilar.nasce_em == apoio_abaixo:
         if _sobre_muro(pav, centro):
             return True
-        return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA         # os lances que chegam ao nível (D-590)
-                   for pid, s in _secoes_do_lance(edificio, pav).items() if pid != pilar.id)
+        abaixo = [list(s) for pid, s in _secoes_do_lance(edificio, pav).items() if pid != pilar.id]   # D-590
+        if any(pg.ponto_no_poligono(centro, s) != pg.FORA for s in abaixo):
+            return True
+        # D-1420 (Botanique, «P702 NAS AP20» no TQS): sobre outro pilar com excentricidade, os centros fora das seções
+        # e só parte da seção em comum (25 × 20 cm); área comum, não o simples toque na face (pilares justapostos)
+        propria = _secoes(edificio, pav).get(pilar.id)
+        return bool(propria) and any(pg.area_comum(list(propria), s) > pg.TOL ** 2 for s in abaixo)
     return True                           # apoio desconhecido: a validação do pilar acusa
 
 

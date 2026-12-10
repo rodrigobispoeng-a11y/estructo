@@ -43,6 +43,42 @@ from estructo_ui.planta.comum import (BRANCO_PILAR_NASCE, CHAVES_DO_ESQUEMA, CIN
     _simbolo_de_nivel, _triangulo_do_canto)
 
 
+def sem_os_trechos(caminho: QPainterPath, trechos, tol: float = 1e-4) -> QPainterPath:
+    """O contorno do caminho (polígonos fechados) sem as arestas que caem sobre algum dos segmentos (p, q) dados: a
+    ponta cortada da laje na seção rebatida fica aberta (10/12/2026)."""
+    def sobre(p, q, a, b) -> bool:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n = math.hypot(dx, dy)
+        if n <= tol:
+            return False
+        for r in (p, q):
+            if abs((r[0] - a[0]) * dy - (r[1] - a[1]) * dx) / n > tol:
+                return False
+            t = ((r[0] - a[0]) * dx + (r[1] - a[1]) * dy) / (n * n)
+            if t < -tol / n or t > 1 + tol / n:
+                return False
+        return True
+    saida = QPainterPath()
+    for poligono in caminho.toSubpathPolygons():
+        pts = [(poligono[i].x(), poligono[i].y()) for i in range(poligono.size())]
+        if len(pts) > 1 and math.dist(pts[0], pts[-1]) > tol:
+            pts.append(pts[0])
+        arestas = list(zip(pts, pts[1:]))
+        cortadas = [k for k, (p, q) in enumerate(arestas) if any(sobre(p, q, a, b) for a, b in trechos)]
+        if cortadas:                     # começa depois de uma aresta tirada: a borda aberta sai numa peça só
+            arestas = arestas[cortadas[0]:] + arestas[:cortadas[0]]
+        caneta = False
+        for p, q in arestas:
+            if any(sobre(p, q, a, b) for a, b in trechos):
+                caneta = False
+                continue
+            if not caneta:
+                saida.moveTo(*p)
+                caneta = True
+            saida.lineTo(*q)
+    return saida
+
+
 class DesenhoPlantaMixin:
     # --- carga e desenho -------------------------------------------------------------------------
     @property
@@ -234,7 +270,11 @@ class DesenhoPlantaMixin:
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
         if self.modo_plotagem:       # 09/12/2026 (OBRA-3 folha 012): títulos de pilares próximos afastados
             self.figuras = pl.afastar_titulos_de_pilares(self.figuras, self.escala_vista)
+            # 10/12/2026 (OBRA-3 folha 023): título de laje fora de cima dos pilares e dos títulos deles
+            self.figuras = pl.afastar_titulos_de_lajes(self.figuras, self.escala_vista)
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
+        self._secoes_postas = []        # seções de vigas levadas para o outro lado (`_secao_da_viga_do_outro_lado`)
+        self._lajes_circulo_ao_lado = set()     # lajes pequenas com o círculo do desnível ao lado do nome
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
@@ -359,22 +399,10 @@ class DesenhoPlantaMixin:
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(caneta), item.brush()))
 
-        def contorno_interrompido(x, e: float) -> list[tuple[float, float]]:
-            """Pedido de 23/11/2026 10h24: o contorno (u, z) da seção segue a linha de interrupção na ponta
-            interrompida, com os mesmos pontos do símbolo desenhado por cima (dentro da altura da seção)."""
-            m, h = (x.z0 + x.z1) / 2, x.z1 - x.z0
-
-            def zigue(u):                                # de baixo para cima
-                return [(u, m - h * 0.3), (u + e, m - h * 0.1), (u - e, m + h * 0.1), (u, m + h * 0.3)]
-            pontos = [(x.u0, x.z0), (x.u1, x.z0)]
-            pontos += zigue(x.u1) if x.interrompida_fim else []
-            pontos += [(x.u1, x.z1), (x.u0, x.z1)]
-            pontos += zigue(x.u0)[::-1] if x.interrompida_inicio else []
-            return pontos
-
-        def secao_rebatida(contornos, corte_id: str) -> None:
+        def secao_rebatida(contornos, corte_id: str, abertas=()) -> None:
             """Pedido de 23/11/2026 10h23: a seção rebatida é uma peça só. Cada parte (viga, laje) é preenchida sem
-            borda, e a borda é o contorno da união, em 1 px: some a linha no encontro da laje com a viga."""
+            borda, e a borda é o contorno da união, em 1 px: some a linha no encontro da laje com a viga. `abertas`:
+            os segmentos (p, q) das pontas cortadas da laje, que ficam sem a linha (10/12/2026)."""
             uniao = QPainterPath()
             for pontos in contornos:
                 poligono(pontos, sem_borda, True, "corte", corte_id, cinza_secao)
@@ -384,7 +412,10 @@ class DesenhoPlantaMixin:
                 uniao = uniao.united(parte)
             if uniao.isEmpty():
                 return
-            item = QGraphicsPathItem(uniao.simplified())
+            borda = uniao.simplified()
+            if abertas:
+                borda = sem_os_trechos(borda, abertas)
+            item = _ItemTraco(borda) if abertas else QGraphicsPathItem(borda)
             item.setPen(fina)
             item.setZValue(Z["Pilar"] + 0.21)
             item.setData(1, "borda_corte")
@@ -485,20 +516,16 @@ class DesenhoPlantaMixin:
                 self.caixa_cortes = ocupado if self.caixa_cortes is None else self.caixa_cortes.united(ocupado)
                 caixa = caixa.united(ocupado)                    # o próximo corte completo vai além deste
             else:
+                # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «elimine essa linha de fechamento dos cortes (lado de
+                # continuidade da laje)»): como a entrega, a ponta cortada da laje fica aberta, sem a linha e sem o
+                # símbolo de interrupção (substitui o contorno que seguia o símbolo, de 23/11/2026)
                 sinal_l = cr.sinal_de_leitura(a, b)
-                e_int = pl.altura_no_modelo(1.5, self.escala_vista)
-                secao_rebatida([[cr.rebater(a, b, u, z, cota, sinal_l) for u, z in
-                                 contorno_interrompido(x, e_int)] for x in secoes], corte.id)
-                for x in secoes:
-                    altura = x.z1 - x.z0
-                    # símbolo de interrupção: 1,5 mm no papel (segue a escala da vista, D-32)
-                    e, m = pl.altura_no_modelo(1.5, self.escala_vista), (x.z0 + x.z1) / 2
-                    for u, ligado in ((x.u0, x.interrompida_inicio), (x.u1, x.interrompida_fim)):
-                        if ligado:
-                            zz = ((u, x.z0 - e), (u, m - altura * 0.3), (u + e, m - altura * 0.1),
-                                  (u - e, m + altura * 0.1), (u, m + altura * 0.3), (u, x.z1 + e))
-                            poligono([cr.rebater(a, b, uu, z, cota, cr.sinal_de_leitura(a, b)) for uu, z in zz],
-                                     fina, False, "interrupcao", corte.id)
+                partes = [[cr.rebater(a, b, u, z, cota, sinal_l) for u, z in
+                           ((x.u0, x.z0), (x.u1, x.z0), (x.u1, x.z1), (x.u0, x.z1))] for x in secoes]
+                abertas = [(cr.rebater(a, b, u, x.z0, cota, sinal_l), cr.rebater(a, b, u, x.z1, cota, sinal_l))
+                           for x in secoes for u, ligado in ((x.u0, x.interrompida_inicio), (x.u1, x.interrompida_fim))
+                           if ligado]
+                secao_rebatida(partes, corte.id, abertas)
             if corte.tipo == "local":          # só a seção, sem linha nem título (Eng. Rodrigo, 09/11/2026)
                 continue
             comp = math.dist(a, b)
@@ -1011,6 +1038,12 @@ class DesenhoPlantaMixin:
             # desce para baixo dele (o texto do nível vai em cima do traço)
             embaixo = circulo.sceneBoundingRect().top()
             y = min(y, embaixo - pl.altura_no_modelo(pl.MARCA_NIVEL_FOLGA_CIRCULO_MM, self.escala_vista))
+        # 10/12/2026 (fôrma do Ático da OBRA-3 R02, L401 estreita): a marca que passaria da laje à direita fica
+        # centrada no ponto do título
+        largura = pl.altura_no_modelo(pl.LARGURA_NIVEL_LAJE_MM, self.escala_vista)
+        if f.elemento_id in getattr(self, "_lajes_circulo_ao_lado", ()) and \
+                pg_ponto_no_poligono((x + largura, y), f.contornos[0]) == pg_FORA:
+            x -= largura / 2
         return ((x, y),)
 
     def _marcas_nivel(self, f: pl.Figura, fonte: QFont) -> None:
@@ -1120,6 +1153,11 @@ class DesenhoPlantaMixin:
                 if filho is not None:
                     filho.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)
         titulo.setPos(*f.posicao_rotulo)
+        if f.tipo == "Laje" and f.desnivel is not None and f.nivel is not None and f.marcas_nivel is None:
+            self._circulo_da_laje_ao_lado(f, titulo, lt, at)
+        if f.tipo == "Viga" and dim is not None and self.modo_plotagem and f.deslocamento_dimensao is None \
+                and not f.titulo_movido:
+            self._secao_da_viga_do_outro_lado(f, titulo, dim, lt, largura, k)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
         if dim is not None and f.deslocamento_dimensao is not None:   # dimensão levada pelo grip dela (10/11/2026)
@@ -1159,6 +1197,164 @@ class DesenhoPlantaMixin:
                 self.rotulos_dim[f.elemento_id] = (dim, sup)
             self.partes_rotulo[f.elemento_id] = [(parte, parte.brush()) for parte in (titulo, *titulo.childItems())
                                                  if isinstance(parte, QGraphicsSimpleTextItem)]
+
+    def _secao_da_viga_do_outro_lado(self, f: pl.Figura, titulo, dim, lt: float, largura: float, k: float) -> None:
+        """Título de viga que não cabe no trecho livre (`pl.rotulo_da_viga_cabe`; OBRA-3 R02, fôrma do Ático,
+        10/12/2026: V403/V404 de 1,23 m entre pilares): o nome fica onde está e a seção, com o círculo do desnível
+        depois dela, vai para o outro lado da viga, começando sob o nome, como o TQS na entrega (029). Só na
+        plotagem; a dimensão levada pelo grip fica onde o engenheiro pôs."""
+        pilares = [x for x in self.figuras if x.tipo == "Pilar" and x.camada == "ativo" and x.contornos]
+        self._viga_da_secao = f.elemento_id
+        inicio = 0.0 if f.ancora_rotulo == "inicio" else -largura * k
+        cabe, larg_viga = pl.rotulo_da_viga_cabe(f, pilares, inicio, largura * k)
+        if cabe or larg_viga <= 0.0:
+            return
+        sobe = QFontMetricsF(titulo.font()).ascent() + FOLGA_TITULO_VIGA     # da face de cima até o topo do texto
+        y_face_baixo = sobe + larg_viga / k                                    # a outra face, no texto do título
+        x = 0.0                                          # sob o começo do nome (o texto começa em 0 nas duas âncoras)
+        circulo = [p for p in titulo.childItems() if p.data(1) in ("desnivel", "circulo_desnivel")]
+        todas = [dim] + circulo
+        originais = [QPointF(p.pos()) for p in todas]
+        pilares_ativos = pilares
+        ang = math.radians(f.angulo_rotulo or 0.0)
+        u = (math.cos(ang), math.sin(ang))
+        x0m, y0m = f.posicao_rotulo
+
+        def canto(partes) -> QPointF:                    # canto de cima à esquerda do grupo, no texto do título
+            r = partes[0].mapRectToParent(partes[0].boundingRect())
+            for parte in partes[1:]:
+                r = r.united(parte.mapRectToParent(parte.boundingRect()))
+            return r.topLeft()
+
+        def caixa(partes) -> tuple:
+            r = partes[0].sceneBoundingRect()
+            for parte in partes[1:]:
+                r = r.united(parte.sceneBoundingRect())
+            return (r.left(), r.top(), r.right(), r.bottom())
+
+        def no_trecho(c) -> bool:                       # o grupo inteiro dentro do trecho livre da viga
+            ts = [(px - x0m) * u[0] + (py - y0m) * u[1] for px in (c[0], c[2]) for py in (c[1], c[3])]
+            return pl.rotulo_da_viga_cabe(f, pilares_ativos, min(ts), max(ts) - min(ts))[0]
+
+        # a cada 1 mm de papel ao longo da viga: sem pilar, título de pilar ou de laje nem outra seção já posta
+        passo = pl.altura_no_modelo(1.0, self.escala_vista) / k
+        obstaculos = self._obstaculos_da_secao()
+
+        # a seção levada não aumenta a planta (o encarte do Hall na folha do Superior já tem o lugar dele): fica a
+        # até `pl.MARGEM_SECAO_FORA_MM` de papel da estrutura
+        m = pl.altura_no_modelo(pl.MARGEM_SECAO_FORA_MM, self.escala_vista)
+        estrutura = [pl._caixa_de(x.contornos) for x in self.figuras
+                     if x.camada == "ativo" and x.contornos and x.tipo in ("Viga", "Pilar", "Laje")]
+        limite = (min(c[0] for c in estrutura) - m, min(c[1] for c in estrutura) - m,
+                  max(c[2] for c in estrutura) + m, max(c[3] for c in estrutura) + m) if estrutura else None
+
+        cv, mv = pl._caixa_de(f.contornos), pl.altura_no_modelo(pl.FOLGA_CIRCULO_FORA_MM, self.escala_vista)
+        perto_da_viga = (cv[0] - mv, cv[1] - mv, cv[2] + mv, cv[3] + mv)
+
+        def dentro_da_planta(c) -> bool:
+            return limite is None or (c[0] >= limite[0] and c[1] >= limite[1] and c[2] <= limite[2]
+                                      and c[3] <= limite[3])
+
+        def tentar(partes, x_ini: float, y: float, preso: bool = True, sentido: float = 1.0) -> bool:
+            if not partes:
+                return True
+            # fora do trecho, o círculo fica perto da viga: até `pl.ALCANCE_CIRCULO_FORA_MM` (a V101 do Superior o
+            # levava para junto do P104)
+            for n in range(int(pl.ALCANCE_AFASTAR_LAJE_MM if preso else pl.ALCANCE_CIRCULO_FORA_MM)):
+                delta = QPointF(x_ini + sentido * n * passo, y) - canto(partes)
+                for parte in partes:
+                    parte.setPos(parte.pos() + delta)
+                c = caixa(partes)
+                if preso and not no_trecho(c):
+                    if n:
+                        return False
+                    continue
+                if not any(pl._tocam(c, o) for o in obstaculos) and dentro_da_planta(c) \
+                        and (preso or pl._tocam(c, perto_da_viga)):
+                    obstaculos.append(c)
+                    self.__dict__.setdefault("_secoes_postas", []).append(c)
+                    return True
+            return False
+
+        y_baixo = y_face_baixo + FOLGA_TITULO_VIGA
+        y_titulo = canto(circulo).y() if circulo else 0.0
+        if not tentar(todas, x, y_baixo):
+            # a seção e o círculo juntos não cabem (V403 entre os títulos do P11 e do P12): a seção embaixo e o círculo
+            # no primeiro lugar livre, embaixo depois dela ou em cima depois do nome, como a entrega
+            desceu = tentar([dim], x, y_baixo)
+            if not desceu:
+                # vão curto entre os títulos dos pilares (V404 do Ático, entre P14 e P15): a seção desce com só
+                # `pl.FOLGA_TITULO_PILAR_SECAO_CURTA_MM` de papel dos títulos dos pilares
+                obstaculos[:] = self._obstaculos_da_secao(pl.FOLGA_TITULO_PILAR_SECAO_CURTA_MM)
+                desceu = tentar([dim], x, y_baixo)
+            if not desceu:
+                for parte, pos in zip(todas, originais):
+                    parte.setPos(pos)
+            if circulo:
+                r = circulo[0].mapRectToParent(circulo[0].boundingRect())
+                fim_dim = canto([dim]).x() + dim.mapRectToParent(dim.boundingRect()).width() + 4
+                if desceu:
+                    posto = (tentar(circulo, x, y_baixo) or tentar(circulo, lt + 4, y_titulo)
+                             or tentar(circulo, fim_dim, y_baixo, preso=False)
+                             or tentar(circulo, lt + 4, y_titulo, preso=False))
+                else:
+                    posto = False
+                # sem lugar depois: o círculo, que passava do trecho, vai para antes do nome, do mesmo lado (V406)
+                if not posto:
+                    for parte, pos in zip(circulo, originais[1:]):
+                        parte.setPos(pos)
+                    if not tentar(circulo, -r.width() - 4, y_titulo, preso=False, sentido=-1.0):
+                        for parte, pos in zip(circulo, originais[1:]):
+                            parte.setPos(pos)
+            if not desceu:
+                return
+        dim.setData(6, QPointF(dim.pos()))
+
+    def _obstaculos_da_secao(self, folga_pilar_mm: float = 2.0) -> list:
+        """Caixas (m) que a seção levada para o outro lado da viga não pode tocar; os títulos dos pilares com
+        `folga_pilar_mm` de papel dos lados."""
+        k = pl.altura_no_modelo(1.0, self.escala_vista)
+        saida = list(getattr(self, "_secoes_postas", []))
+        for x in self.figuras:
+            if x.camada != "ativo" or not x.contornos:
+                continue
+            if x.tipo == "Pilar":
+                saida.append(pl._caixa_de(x.contornos))
+                if x.titulo:          # com 2 mm de papel dos lados: a seção não lê como a do pilar (023, V303/P102)
+                    c = pl._caixa_titulo_pilar(x, x.posicao_rotulo, k)
+                    saida.append((c[0] - folga_pilar_mm * k, c[1], c[2] + folga_pilar_mm * k, c[3]))
+            elif x.tipo == "Laje" and x.titulo and not x.sem_contorno:
+                saida.append(pl.caixa_titulo_laje(x, x.posicao_rotulo, k))
+            elif x.tipo == "Viga" and x.titulo and x.elemento_id != getattr(self, "_viga_da_secao", None):
+                saida.append(pl._caixa_titulo_viga(x, k))      # V308 × V319 da Cobertura (023)
+                rotulo = self.rotulos.get(x.elemento_id)
+                if rotulo is not None:        # seção e círculo já postos de outra viga (V408 × círculo da V404)
+                    for parte in rotulo.childItems():
+                        r = parte.sceneBoundingRect()
+                        saida.append((r.left(), r.top(), r.right(), r.bottom()))
+        return saida
+
+    def _circulo_da_laje_ao_lado(self, f: pl.Figura, titulo, lt: float, at: float) -> None:
+        """Laje pequena com desnível (OBRA-3 R02, fôrma do Ático, 10/12/2026: L401 de 1,64 m com −150): o círculo
+        embaixo do h e a marca de nível automática embaixo dele saíam da laje e caíam sobre a viga de baixo. Quando a
+        marca não cabe dentro da laje, o círculo vai à direita do nome, como na entrega do TQS, e a marca sobe para
+        logo abaixo do título (`posicoes_marcas_nivel`)."""
+        partes = [c for c in titulo.childItems() if c.data(1) in ("circulo_desnivel", "desnivel")]
+        circulo = next((c for c in partes if c.data(1) == "circulo_desnivel"), None)
+        if circulo is None or not f.contornos:
+            return
+        k = pl.altura_no_modelo(1.0, self.escala_vista)            # 1 mm de papel no modelo
+        x, _y = f.posicao_rotulo
+        marca = min(f.posicao_rotulo[1] - pl.MARCA_NIVEL_ABAIXO_MM * k,
+                    circulo.sceneBoundingRect().top() - pl.MARCA_NIVEL_FOLGA_CIRCULO_MM * k)
+        if pl.cabe_abaixo_na_laje(f.contornos[0], (x, marca), pl.ALTURA_SIMBOLO_NIVEL_MM * k):
+            return
+        self.__dict__.setdefault("_lajes_circulo_ao_lado", set()).add(f.elemento_id)
+        caixa = circulo.boundingRect()
+        alvo = QPointF(lt + 4 + caixa.width() / 2, at / 2)       # à direita do nome, na altura do meio dele
+        delta = alvo - caixa.center()
+        for parte in partes:
+            parte.setPos(parte.pos() + delta)
 
     def campo_do_titulo(self, ident: str) -> str:
         """Campo do modelo que o grip do título grava: o da figura (21/11/2026 23h37, o do nascimento na fundação)."""

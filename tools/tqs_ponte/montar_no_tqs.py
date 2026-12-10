@@ -1368,6 +1368,10 @@ class Montador:
             for v in n["vazios"]:
                 fm = f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
                 fm.averageSizeX, fm.averageSizeY = v["dx"], v["dy"]
+                if "ang" in v:
+                    # PB.8e (D-1256): `SlabMould.rotationAngle` (graus, BASME_FORNER_GEO_ANG_DEF no tqs-3.0.23); sem
+                    # ele a fôrma fica no ANG da laje (o VNERV a 270° do original voltava a 90°)
+                    fm.rotationAngle = v["ang"]
             return
         dl.slabMouldXSpace, dl.slabMouldYSpace = n["x"][0], n["y"][0]
         for v in n["vazios"]:

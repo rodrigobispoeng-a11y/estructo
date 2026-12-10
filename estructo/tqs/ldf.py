@@ -249,6 +249,12 @@ def valor_expressao(texto: str, tabela: dict[str, tuple[float, float]] | None = 
     return v
 
 
+def chave_vazio(centro) -> str:
+    """PB.8e (D-1256): chave do vazio (VNERV) pelo centro em m, em cm com 1 casa (o LDF grava 6 casas; as fôrmas ficam a
+    dezenas de cm umas das outras), para achar na ida o ângulo lido do TQS."""
+    return f"{float(centro[0]) / CM:.1f};{float(centro[1]) / CM:.1f}"
+
+
 @dataclass(frozen=True)
 class VazioNervura:
     centro: tuple[float, float]

@@ -1,6 +1,8 @@
 """J.1h: cortes da planta escolhidos pelo clique, na cor da seleção, apagados com Delete (Ctrl+Z desfaz)."""
 from __future__ import annotations
 
+import math
+
 import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor
@@ -338,9 +340,21 @@ def test_secao_rebatida_sem_linha_no_encontro_e_borda_de_1px(qtbot):
     from estructo.desenho.esquema_plotagem import cor_aci
     assert all(i.brush().color().name().upper() == cor_aci(252, planta.fundo_e_escuro()).upper() for i in partes)
     assert planta.esquema().propriedades("Corte", "secao", "formas").hachura_nivel == 254
-    # 10h24: na ponta interrompida da laje, o contorno segue a linha de interrupção (4 vértices a mais por ponta)
-    interrompidas = sum(x.interrompida_inicio + x.interrompida_fim for x in secoes)
+    # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «elimine essa linha de fechamento dos cortes (lado de
+    # continuidade da laje)»; substitui o contorno que seguia a interrupção, de 23/11 10h24): partes retangulares e a
+    # borda aberta na ponta cortada da laje (nenhum trecho da borda sobre a ponta)
+    interrompidas = [x for x in secoes if x.interrompida_inicio or x.interrompida_fim]
     assert interrompidas
-    assert sum(len(i.path().toSubpathPolygons()[0]) - 1 for i in partes) == 4 * len(secoes) + 4 * interrompidas
+    assert sum(len(i.path().toSubpathPolygons()[0]) - 1 for i in partes) == 4 * len(secoes)
+    sinal = cr.sinal_de_leitura(corte.a, corte.b)
+    cota = ed.instancias_de(tipo.id)[0].cota
+    for x in interrompidas:
+        u = x.u1 if x.interrompida_fim else x.u0
+        pts = [(q.x(), q.y()) for poli in borda.path().toSubpathPolygons() for q in poli]
+        ponta = (cr.rebater(corte.a, corte.b, u, x.z0, cota, sinal), cr.rebater(corte.a, corte.b, u, x.z1, cota, sinal))
+        # nenhum segmento da borda liga as duas quinas da ponta
+        assert not any(math.dist(p, ponta[0]) < 1e-6 and math.dist(q, ponta[1]) < 1e-6
+                       or math.dist(p, ponta[1]) < 1e-6 and math.dist(q, ponta[0]) < 1e-6
+                       for p, q in zip(pts, pts[1:]))
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

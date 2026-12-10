@@ -186,7 +186,7 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
                         ) -> list[SecaoRebatida]:
     """Seções rebatidas das vigas e lajes do pavimento (ocorrência 1), em torno de ab na cota do pavimento. Tipo
     "local": laje só junto das vigas; "completo": a seção inteira do pavimento (para pôr abaixo da planta)."""
-    from estructo.geometria.solidos import solidos_da_laje, solidos_da_viga
+    from estructo.geometria.solidos import solidos_da_laje_na_vista, solidos_da_viga
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None or math.dist(a, b) <= pg.TOL:
         return []
@@ -195,8 +195,11 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
         return []
     cota = instancias[0].cota
     prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
-    prismas += [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
-                if s.ocorrencia == 1]
+    # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «quando o corte passa pela capa de concreto, a espessura
+    # indicada é da capa; se cruza nervuras, deve mostrar as nervuras»): a laje com vazios (treliçada, nervurada) entra
+    # como a vista 3D a desenha, a capa e as nervuras; os vazios (EPS, cubeta) não são Laje e ficam fora da seção
+    prismas += [s for lj in pav.lajes for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
+                if s.ocorrencia == 1 and s.tipo == "Laje"]
     return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
                             sinal_de_leitura(a, b), girar=tipo != "local")
 

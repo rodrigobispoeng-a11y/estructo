@@ -474,7 +474,8 @@ def tipo_de_fundacao(edificio) -> str:
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_vigas import bitolas_fora_da_norma, criar_furos, ler_viga, mapa_de_vigas
+    from estructo.tqs.armadura_vigas import (bitolas_fora_da_norma, criar_furos, desenho_pelo_numero, ler_viga,
+                                             mapa_de_vigas)
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -485,6 +486,9 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
         if pav is None or not mapa:
             continue
+        for v in pav.vigas:                     # D-1692: a viga fora do NOMVIG.DAT pelo número do desenho
+            if v.nome not in mapa and (arq := desenho_pelo_numero(pasta, mapa, v.nome)) is not None:
+                mapa[v.nome] = arq
         lidas = 0
         for v in pav.vigas:
             arq = mapa.get(v.nome)

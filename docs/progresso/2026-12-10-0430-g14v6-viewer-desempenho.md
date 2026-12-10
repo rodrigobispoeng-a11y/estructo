@@ -28,3 +28,12 @@
   House); malha indexada nos IFC (só 23 % de vértices repetidos).
 - Pendente (muda o desenho, aguarda o ok do Rodrigo, PR próprio): descartar as faces de trás das peças fechadas
   (OBRA-4 169 → 118 ms; some o chuvisco das faces de trás que vazam nas lajes de longe).
+
+### G14V.6b (PR empilhado, aguarda o ok visual do Rodrigo)
+
+- Peça fechada (arestas soldadas, cada uma num sentido em cada face) e com volume positivo, longe o bastante para o
+  plano próximo não abri-la: a face de trás é descartada (CULL_FACE) quando não há corte. Teste com oráculo à mão
+  (cubo fechado, faces soltas, sem tampa, invertido).
+- OBRA-4: 169 → 112 ms por quadro (5,9 → 9,0 fps); Club House: 152 → 134 ms (7,5 fps).
+- Muda o desenho em 0,2 % dos pixels, só na borda de pilares e lajes onde a face de trás de uma peça empatava em
+  profundidade com outra peça. Capturas lado a lado e mapa das diferenças: G14V6-B-* na pasta viewer/g14v6 do projeto.

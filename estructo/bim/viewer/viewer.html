@@ -300,8 +300,21 @@ const pecas=D.pecas.map((p,k)=>{const v=p._v,ix=p._ix,n=ix.length,ar=p._a,nv=v.l
   for(let e=0;e<3;e++){LIN[o+e]=v[a*3+e];LIN[o+3+e]=v[b*3+e];}
   if(!ns||ns.length<2)continue;LN1.set(ns[0],o);LN1.set(ns[0],o+3);LN2.set(ns[1],o);LN2.set(ns[1],o+3);}
  oL+=ar.length;
- return Object.assign({},p,{g:p.e+"#"+(p.o||1),v,ix,lo,hi,c,t0,n,l0,nl:ar.length,k,sil,
+ return Object.assign({},p,{g:p.e+"#"+(p.o||1),v,ix,lo,hi,c,t0,n,l0,nl:ar.length,k,sil,fechada:fechada(v,ix),
   oculto:false,vidro:false,pintura:null,idc:[((k+1)&255)/255,(((k+1)>>8)&255)/255,(((k+1)>>16)&255)/255]});});
+// G14V.6b: peça fechada (cada aresta, pelos pontos soldados, numa face num sentido e noutra no sentido contrário) com
+// volume positivo (faces para fora): de fora dela, toda face de trás fica atrás de uma face da frente da própria peça,
+// e a face de trás pode ser descartada (CULL_FACE): corta pela metade o que o navegador pinta. Muda só a borda de
+// alguns pixels onde a face de trás de uma peça empatava com a de outra (0,2 % da tela na OBRA-4; ok do Rodrigo)
+// <fechada>
+function fechada(v,ix){const nv=v.length/3,u=new Uint32Array(v.buffer,v.byteOffset,v.length),id=new Map(),w=new Uint32Array(nv);
+ for(let i=0;i<nv;i++){const key=u[i*3]+","+u[i*3+1]+","+u[i*3+2];let j=id.get(key);if(j===undefined){j=id.size;id.set(key,j);}w[i]=j;}
+ const N=id.size,dir=new Map();let vol=0;
+ for(let t=0;t<ix.length;t+=3){const a=ix[t]*3,b=ix[t+1]*3,c=ix[t+2]*3;
+  vol+=v[a]*(v[b+1]*v[c+2]-v[b+2]*v[c+1])-v[a+1]*(v[b]*v[c+2]-v[b+2]*v[c])+v[a+2]*(v[b]*v[c+1]-v[b+1]*v[c]);
+  for(let j=0;j<3;j++){const x=w[ix[t+j]],y=w[ix[t+(j+1)%3]];if(x===y)return false;const key=x*N+y;if(dir.has(key))return false;dir.set(key,1);}}
+ if(!(vol>0))return false;for(const key of dir.keys()){const x=Math.floor(key/N),y=key-x*N;if(!dir.has(y*N+x))return false;}return true;}
+// </fechada>
 const bP=buf(POS),bN=buf(NOR),bL=buf(LIN),bL1=buf(LN1),bL2=buf(LN2);
 if(!pecas.length){min=[0,0,0];max=[1,1,1];}
 const centro=[0,1,2].map(e=>(min[e]+max[e])/2),diag=Math.max(1,Math.hypot(max[0]-min[0],max[1]-min[1],max[2]-min[2]));
@@ -452,7 +465,9 @@ function matriz(){const o=dirOlho(),E=posOlho(),f=o.map(x=>-x),up=Math.abs(cam.e
  const V=new Float32Array([s[0],u[0],-f[0],0,s[1],u[1],-f[1],0,s[2],u[2],-f[2],0,-(s[0]*E[0]+s[1]*E[1]+s[2]*E[2]),-(u[0]*E[0]+u[1]*E[1]+u[2]*E[2]),f[0]*E[0]+f[1]*E[1]+f[2]*E[2],1]);
  const asp=cv.width/cv.height,t=1/Math.tan(CAM.campo/2*rad),pe=Math.max(cam.dist*.02,cam.dist-diag*.6),lo=cam.dist+diag*.6;   // planos justos: sem a grade das nervuras vazando pela capa
  const P=new Float32Array([t/asp,0,0,0,0,t,0,0,0,0,(lo+pe)/(pe-lo),-1,0,0,2*lo*pe/(pe-lo),0]);
- const l=AP.luz,luz=[0,1,2].map(i=>l[0]*s[i]+l[1]*u[i]+l[2]*o[i]);return{M:mul(P,V),s,u,E,luz};}
+ const l=AP.luz,luz=[0,1,2].map(i=>l[0]*s[i]+l[1]*u[i]+l[2]*o[i]);
+ // perto: um ponto a menos de pe·perto do olho pode estar à frente do plano de recorte próximo (G14V.6b, podeDescartar)
+ const tg=Math.tan(CAM.campo/2*rad),perto=pe*Math.sqrt(1+tg*tg*(1+asp*asp))*1.01;return{M:mul(P,V),s,u,E,luz,perto};}
 // ---------------------------------------------------------------- desenho
 function visivel(p){return!p.oculto&&pavOn[p.pavimento]!==false&&tipoOn[p.tipo]!==false&&(isolado===null||isolado.has(p.g));}
 function corDe(p){if(p.pintura)return p.pintura;if(modoCor==="pav")return PALETA[pavsComPeca.indexOf(p.pavimento)%PALETA.length];if(modoCor==="unica")return[.78,.77,.74];return corTipo[p.tipo]||p.cor;}
@@ -468,6 +483,9 @@ function arestasDe(l0,nl,c,a){if(!nl)return;gl.uniform1f(L.modo,1);gl.uniform3fv
  gl.enableVertexAttribArray(L.c);gl.bindBuffer(gl.ARRAY_BUFFER,bL2);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);gl.uniform1f(L.linha,1);gl.uniform1f(L.puxa,3e-5);
  gl.drawArrays(gl.LINES,l0,nl);gl.uniform1f(L.puxa,0);gl.uniform1f(L.linha,0);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.modo,0);}
 function arestas(p,c,a){arestasDe(p.l0,p.nl,c,a);}
+// face de trás descartável: peça fechada e longe o bastante para o plano próximo não abrir nenhuma face da frente
+function podeDescartar(p){if(!p.fechada)return false;const E=MAT.E;let d2=0;
+ for(let e=0;e<3;e++){const x=E[e]<p.lo[e]?p.lo[e]-E[e]:(E[e]>p.hi[e]?E[e]-p.hi[e]:0);d2+=x*x;}return d2>MAT.perto*MAT.perto;}
 const mesma=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
 // G14V.6: sem corte (a caixa não toca o modelo) o teste da seção dá «não é seção» com qualquer caixa da peça (blo, bhi),
 // e peças seguidas da mesma cor vão numa chamada só
@@ -600,10 +618,12 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  // face de trás só vira seção onde o corte abriu a peça; no contorno (empate de profundidade) fica com a cor da peça
  gl.uniform1f(L.teste,1);
  const corF=p=>p.g===selE?SELF:corDe(p);
- if(semCorte()){ligarFaces();gl.uniform1f(L.alfa,1);let i=0;
-  while(i<opacos.length){const p=opacos[i],c=corF(p);let j=i+1,fim=p.t0+p.n;
-   while(j<opacos.length&&opacos[j].t0===fim&&mesma(corF(opacos[j]),c)){fim+=opacos[j].n;j++;}
-   gl.uniform3fv(L.cor,c);gl.drawArrays(gl.TRIANGLES,p.t0,fim-p.t0);i=j;}}
+ if(semCorte()){ligarFaces();gl.uniform1f(L.alfa,1);let i=0,cull=false;
+  while(i<opacos.length){const p=opacos[i],c=corF(p),cu=podeDescartar(p);let j=i+1,fim=p.t0+p.n;
+   while(j<opacos.length&&opacos[j].t0===fim&&podeDescartar(opacos[j])===cu&&mesma(corF(opacos[j]),c)){fim+=opacos[j].n;j++;}
+   if(cu!==cull){if(cu){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);cull=cu;}
+   gl.uniform3fv(L.cor,c);gl.drawArrays(gl.TRIANGLES,p.t0,fim-p.t0);i=j;}
+  gl.disable(gl.CULL_FACE);}
  else opacos.forEach(p=>faces(p,corF(p),1));
  gl.uniform1f(L.teste,0);
  // seção cortada cheia: as faces de trás das peças cortadas de novo, puxadas à frente e com LEQUAL, só onde o raio entra

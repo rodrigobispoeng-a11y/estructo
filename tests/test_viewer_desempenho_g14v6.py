@@ -57,3 +57,21 @@ def test_viewer_so_comeca_depois_da_geometria():
     # o script do viewer roda depois de abrirGeo (texto do #viewer-js), e sem a malha de cada peça em base64
     assert '<script type="text/plain" id="viewer-js">' in html and "abrirGeo(D).then(" in html
     assert "b64(p.v" not in html and "gl.drawArrays(gl.TRIANGLES,p.t0,fim-p.t0)" in html
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="sem Node para rodar o JS do viewer")
+def test_so_a_peca_fechada_e_para_fora_descarta_as_faces_de_tras():
+    """G14V.6b: oráculo à mão. Cubo de 8 vértices com as 12 faces para fora: fechado. O mesmo com cada face repetida em
+    vértices próprios (24, como sai do prisma): fechado pela solda. Sem a tampa: aberto. Faces para dentro: volume
+    negativo, não descarta."""
+    js = re.search(r"// <fechada>\n(.*?)// </fechada>", MODELO_HTML.read_text(encoding="utf-8"), re.S).group(1)
+    v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    t = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6),
+         (3, 0, 4), (3, 4, 7)]
+    solto_v = [v[i] for tri in t for i in tri]
+    solto_t = [(3 * k, 3 * k + 1, 3 * k + 2) for k in range(len(t))]
+    casos = [(v, t), (solto_v, solto_t), (v, t[2:]), (v, [(a, c, b) for a, b, c in t])]
+    prog = js + f"\nconst C={json.dumps(casos)};\nconsole.log(JSON.stringify(C.map(([v,t])=>" \
+        "fechada(new Float32Array(v.flat()),new Uint32Array(t.flat())))));"
+    saida = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+    assert saida == [True, True, False, False]

@@ -2957,6 +2957,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     nasce outro pilar vai sem número (com treliçadas, o número fixo parava o FXEXTME da OBRA-3); bloco importado fica no
     ângulo da busca (a planta do detalhe não gira) e vai ao TQS no ANG do original. Rodadas EST-PB8D2 (modelo, OBRA-1,
     OBRA-2) e EST-PB8D4-OBRA-3 CONFEREM, lote até o fim, fundações 0 diferenças no LDF (números iguais)
+  - [x] PB.8e Ângulo dos VNERV, anel com corte de fechadura e fck por planta (10/12/2026, D-1256, D-1257): o ângulo de
+    cada VNERV lido do TQS volta (`rotationAngle`; OBRA-2 com 283 a 270° como o original); laje com corte de fechadura
+    (L203 da OBRA-1) vai ao TQS com o corte num contorno auxiliar só; só o fck do edifício vai (fck por planta derrubava
+    o FXEXTME da OBRA-3 e o original não tem). Ficam no Estructo, medido: carga no ponto de pilar que nasce em viga (o
+    TQS não a liga ao pilar e a CON derrubou a OBRA-2) e a laje com lasca (L102). Rodadas EST-PB8E4 (modelo, OBRA-1,
+    OBRA-2, OBRA-3) CONFEREM, lote até o fim, fundações 0 diferenças no LDF
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

@@ -121,9 +121,49 @@ def ponto_interno(poligono) -> tuple[float, float]:
     raise ValueError("polígono sem interior")
 
 
+def _transicao_tqs(v, transicao: set[str]) -> int | None:
+    """D-1624: «Considerar como viga de transição» do TQS (`BeamBond.transferGirder`: 0 pela geometria, 1 sim, 2 não)
+    pela regra do Estructo (`pilares_nascendo.vigas_de_transicao`: a viga INTEIRA que recebe um pilar que nasce nela,
+    mais as «Sempre», menos as «Nunca»; `transicao` = ids). Medido na OBRA-9 (rodada D-1623): o TQS V26 «pela geometria»
+    só enrijece o vão em que o pilar nasce, e o V22 da obra de origem e o Estructo enrijecem a viga inteira; com o vão
+    só, a V221 ficava rígida e a V301 não, e o P206 perdia a tração (−132,8 → −8,4 kN). Sem pilar nascendo e sem marca:
+    None (pela geometria)."""
+    if getattr(v, "transicao", "") == "Nunca":
+        return 2
+    return 1 if v.id in transicao else None
+
+
+def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
+    """D-1624: ids das vigas da planta em que um pilar tirante morre («topo») ou nasce («base»), com o eixo a até meia
+    largura do centro dele. A do topo «recebe» o tirante no TQS («3RP201» na V301 da OBRA-9) e a obra de origem a
+    enrijecia inteira; a da base fica pendurada e não era enrijecida (rodada EST-OBRA9-R3F). Hipótese: o centro do
+    topo é o da base (tirante vertical)."""
+    from estructo.analitico.pilares_nascendo import _distancia_ao_eixo, centro_da_base
+    saida: set[str] = set()
+    for pilar in edificio.pilares:
+        if getattr(pilar, "trabalho", "") != "Só tração (tirante)":
+            continue
+        c = centro_da_base(edificio, pilar)
+        alvo = pilar.morre_pavimento_id if ponta == "topo" else pilar.nasce_pavimento_id
+        pav = next((p for p in edificio.pavimentos if p.id == alvo), None)
+        if c is None or pav is None:
+            continue
+        for v in pav.vigas:
+            pontos = [tuple(map(float, q)) for q in v.pontos]
+            if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(v.b) / 2 + 1e-3:
+                saida.add(v.id)
+    return saida
+
+
 def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+    from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
     nome_viga = {v.id: v.nome for v in pav.vigas}
+    # D-1624: as de transição do Estructo, sem a viga em que um tirante nasce (pendurada, não transição: a obra de
+    # origem não a enrijecia, rodada R3F) e com a viga que o segura em cima
+    sempre = {v.id for p in edificio.pavimentos for v in p.vigas if getattr(v, "transicao", "") == "Sempre"}
+    transicao = (({vid for vid, _k in vigas_de_transicao(edificio)} - (_vigas_dos_tirantes(edificio, "base") - sempre))
+                 | _vigas_dos_tirantes(edificio, "topo"))
     for v in pav.vigas:
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         # D-798 (T.4f2) e PB.5: seção e DFS de cada trecho vão na chave «trechos» (um por segmento do eixo, cm); a
@@ -136,7 +176,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             for i in range(max(len(v.pontos) - 1, 1)):
                 t = por.get(i, {})
                 trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
-                                "dfs": _cm(dfs_do_trecho(v, i))})
+                                "dfs": _cm(dfs_do_trecho(v, i)),
+                                # D-1622: inércia própria do trecho (BeamInertia do trecho no TQS), cm como no LDF
+                                **({"inercia": dict(t["inercia"])} if t.get("inercia") else {})})
         cargas = []
         for c in v.cargas:
             # D-1017: a carga por área da viga vai ao TQS como linear (valor × b), que é o que o LDF da viga aceita
@@ -152,6 +194,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       **({"divisor_torcao": v.divisor_torcao} if v.divisor_torcao else {}),
                       **({"divisor_flexao": v.divisor_flexao} if v.divisor_flexao else {}),
                       **({"compat": True} if v.detalhar == "Como viga de compatibilização" else {}),
+                      # D-1624: viga de transição (`BeamBond.transferGirder`), pela regra do Estructo
+                      **({"transicao": t} if (t := _transicao_tqs(v, transicao)) else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
                       **({"trechos": trechos} if trechos else {}),

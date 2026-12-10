@@ -286,7 +286,12 @@ def _tipicos_nas_folhas_das_protendidas(edificio, folhas, criterios, criados, r)
     """D-1627 (OBRA-9 R02, entrega 032–035): TODA folha das vigas protendidas tem a coluna de notas e o pé da folha
     (atenções, convenção dos cabos, notas de protensão, ancoragens), não só a última; a reserva deles já existe em
     todas (`folha.papel`)."""
+    from estructo.desenho import folha as fl
     for f in folhas:
+        # a folha que ficou sem detalhe (o detalhe não coube e foi para a seguinte) não é emitida: sem notas nem pé,
+        # para não virar uma folha só de notas (OBRA-9 R02: VPROT201 não cabe na A1 e vai para a A0)
+        if not fl.vistas_da_folha(edificio, f.id):
+            continue
         _tipicos_das_protendidas(edificio, f, criterios, criados, r)
 
 

@@ -194,7 +194,10 @@ def test_notas_e_pe_em_todas_as_folhas_das_protendidas_d1627(monkeypatch):
     # OBRA-9 R02: 4 folhas de protendidas na entrega (032–035), todas com as notas e o pé da folha
     from estructo.desenho import gerar_folhas as gf
     vistas = []
+    from estructo.desenho import folha as fl
     monkeypatch.setattr(gf, "_tipicos_das_protendidas", lambda e, f, c, cr, r: vistas.append(f))
-    folhas = [NS(id="a"), NS(id="b"), NS(id="c")]
+    # a folha "v" ficou vazia (o detalhe não coube nela): não recebe notas nem pé
+    monkeypatch.setattr(fl, "vistas_da_folha", lambda e, fid: [] if fid == "v" else [NS()])
+    folhas = [NS(id="v"), NS(id="a"), NS(id="b"), NS(id="c")]
     gf._tipicos_nas_folhas_das_protendidas(NS(), folhas, None, [], NS(resumo=[]))
-    assert vistas == folhas
+    assert vistas == folhas[1:]

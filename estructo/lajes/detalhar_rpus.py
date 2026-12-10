@@ -93,8 +93,13 @@ def apoios_do_perfil(edificio, pavimento, rpu, det: pc.CriteriosDetalhamento, s0
         return None
     L = pl.comprimento(rpu)
     pil = pc.pilares_na_rpu(edificio, pavimento, rpu, det.apoios)
-    vigas = [((a + b) / 2.0, nome) for a, b, nome, tipo in el.apoios_na_rpu(edificio, pavimento, rpu)
-             if tipo == "Viga" and b - a <= VIGA_ATRAVESSADA]          # viga paralela ao eixo não é apoio
+    if det.apoios == pc.APOIOS[0]:
+        # «Projeção dos pilares»: também as vigas que cruzam a FAIXA, mesmo sem atravessar o eixo (a viga que morre
+        # dentro da largura da RPU); medido pelas tensões QP da OBRA-4 (D-1518)
+        vigas = pc.pilares_na_rpu(edificio, pavimento, rpu, det.apoios, tipo="Viga", extensao_max=VIGA_ATRAVESSADA)
+    else:
+        vigas = [((a + b) / 2.0, nome) for a, b, nome, tipo in el.apoios_na_rpu(edificio, pavimento, rpu)
+                 if tipo == "Viga" and b - a <= VIGA_ATRAVESSADA]      # viga paralela ao eixo não é apoio
     juntos: list[float] = []
     for s, _n in sorted(pil + vigas):
         if juntos and s - juntos[-1] < pc.JUNTAR_PILARES:

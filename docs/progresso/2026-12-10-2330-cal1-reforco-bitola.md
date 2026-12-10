@@ -12,3 +12,6 @@
   desnível, espaçamento mínimo do estribo na torção, leitura do m_d do desnível em rampa na V128/V129 da OBRA-2).
 - (23h50 UTC) D-1731: espaçamento mínimo dos estribos (critério `vigas_estribo_s_minimo`, 7 cm; abaixo, sobe a
   bitola). Teste `tests/test_estribo_s_minimo_d1731.py` (Vsd = 300 kN em 20/50: ø5 c/2,5 → ø8 c/7,5, à mão).
+- (00h10 UTC) D-1732: porta-estribos ancorados entram no MRd da face (critério `vigas_porta_estribos_na_capacidade`),
+  pela fração ancorada a partir da ponta. OBRA-2: vigas 4 286 → 4 145 kg. Teste
+  `tests/test_porta_estribos_capacidade_d1732.py` (ℓb de ø10 em C25 à mão = 37,7 cm).

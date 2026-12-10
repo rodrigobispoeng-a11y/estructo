@@ -241,6 +241,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "2h = a região da torção de compatibilidade de 17.5.1.2 da NBR 6118; tira o par de momentos das "
                       "vigotas desencontradas dos dois lados da viga (D-1282, hipótese)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # CAL.1 (D-1732): porta-estribos ancorados contam no MRd da face (o reforço não repete as mesmas barras)
+    DefinicaoCriterio("vigas_porta_estribos_na_capacidade",
+                      "Vigas: os porta-estribos contam na capacidade da face onde estão ancorados (a ℓb das pontas)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "barras corridas ancoradas são armadura de tração (17.2.2, 9.4.2.4); calibração do detalhamento "
+                      "contra o TQS (D-1732, hipótese)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
     DefinicaoCriterio("vigas_estribo_s_minimo",
                       "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",

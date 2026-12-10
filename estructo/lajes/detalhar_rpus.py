@@ -57,7 +57,9 @@ def criterios_detalhamento(c: dict) -> pc.CriteriosDetalhamento:
         reto_passiva=float(c["reto_passiva"]) / 100.0, reto_vao=float(c["reto_vao"]),
         semi_extremo=float(c["semi_extremo"]), semi_apoio=float(c["inflexao"]),
         inflexao_momento_nulo=str(c["inflexao_momento_nulo"]) == "Sim",
-        curvatura_minima=float(c["curvatura_minima"]) / 100.0, m_positivo=float(c["m_positivo"]))
+        curvatura_minima=float(c["curvatura_minima"]) / 100.0, m_positivo=float(c["m_positivo"]),
+        baixo_no_pico=str(c.get("baixo_no_pico", "Sim")) == "Sim",
+        conferir_apoios=str(c.get("conferir_apoios", "Sim")) == "Sim")
 
 
 def criterios_da_rpu(rpu, central: dict) -> dict:

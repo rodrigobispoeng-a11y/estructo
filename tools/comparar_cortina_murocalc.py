@@ -15,7 +15,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RAIZ), sys.argv[1]]
 from murocalc import project as MP
 from murocalc.secao import trocar_tipologia
-from murocalc.cortina import armadura_auto as MAA, verificacao as MV, detalhamento as MD
+from murocalc.cortina import armadura_auto as MAA, verificacao as MV
 from estructo.fundacoes.cortinas import dimensionamento as dc
 from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import cortinas as ct

@@ -181,7 +181,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_trelicada_largura_vigota",
                       "Lajes treliçadas: largura da base da vigota (conta as justapostas num vão entre blocos)",
                       "Lajes: detalhamento", 0.13, 0.05, 0.30, "comprimento",
-                      "TQS, PARFOR.DAT «Largura da vigota trelicada» 13 cm; .GRE da OBRA-3 e da LEILA (D-1395)",
+                      "TQS, PARFOR.DAT «Largura da vigota trelicada» 13 cm; .GRE da OBRA-3 e da OBRA-10 (D-1395)",
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
                                                   "detalhamento de armaduras")),
     DefinicaoCriterio("lajes_trelicada_apoio_vigota",
@@ -263,6 +263,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: detalhamento", 0.50, 0.0, 2.00, "comprimento",
                       "critério do escritório (Eng. Rodrigo, 22/11/2026; D-447); vale o maior entre ele e ℓb",
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
+    # TR.5b (10/12/2026, D-1451): «Tolerância da LN» do TQS (Lajes > Treliçadas > Cisalhamento, LJT_PERCEMAXLNCIS):
+    # onde V > VRd1 com momento positivo, a treliça colabora no cortante se o banzo superior está acima da LN ou no
+    # máximo esta porcentagem da altura abaixo dela; no momento negativo, só com o banzo superior na face de cima
+    DefinicaoCriterio("lajes_trelicada_tolerancia_ln",
+                      "Lajes treliçadas: tolerância da LN para a treliça colaborar no cortante (% da altura)",
+                      "Lajes: dimensionamento", 10.0, 0.0, 50.0, "adimensional",
+                      "TQS, critério «Tolerância da LN» das treliçadas; 19.4.2 e 17.4.2.2 (D-1451, valor hipótese)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",)),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
     # L.7c4b (D-1141): faces do furo fora da dispensa da 13.2.5.2 como borda livre (U e 2 barras por face)
@@ -753,6 +761,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
+                               "lajes_trelicada_tolerancia_ln",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",

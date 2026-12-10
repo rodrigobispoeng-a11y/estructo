@@ -8,5 +8,5 @@
   uma vez por edifício e critérios (chave sem o id do `Criterio`) e é só lido. Teste
   `test_portico_das_mesas_uma_vez_no_global_mesma_grelha` (uma geração para duas grelhas, mesmo hash da grelha).
 
-Guilherme-Anna, nuvem: serial 518 → 513 s, 2 processos 293 → 290 s (o ganho do PG.7 é pequeno: o PG.1 já tirou o
+OBRA-5, nuvem: serial 518 → 513 s, 2 processos 293 → 290 s (o ganho do PG.7 é pequeno: o PG.1 já tirou o
 grosso do pórtico das mesas). Impressão digital igual à do PG.5 com 1 e com 2 processos.

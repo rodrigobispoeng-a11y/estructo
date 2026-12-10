@@ -64,7 +64,8 @@ class RegistroRPU:
     forca_total: float
     """Força de protensão total da RPU em tf (soma dos cabos; P∞ por cordoalha × cordoalhas × cabos)."""
     lado_ativo: int
-    """−1 ou +1: o mesmo campo que abre a listagem Perdas-<num>.LST (ponta ativa; hipótese do lado em D-1261)."""
+    """−1 ou +1: o mesmo campo que abre a listagem Perdas-<num>.LST: −1 = ativa no fim do perfil (x = L), +1 = no início
+    (D-1268, conferido na listagem e nas pranchas de cabos)."""
     vetores: tuple[tuple[float, ...], ...] = field(repr=False)
     """Os 43 vetores do perfil, cada um com um valor por ponto (vazio se o registro não tem perfil)."""
 

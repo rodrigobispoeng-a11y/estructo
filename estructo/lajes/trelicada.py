@@ -167,6 +167,54 @@ def vrd1(bw: float, d: float, as_cm2: float, fck: float) -> float:
     return trd * k * (1.2 + 40 * rho1) * bw * d
 
 
+# TR.5b (D-1451): geometria das sinusoides da treliça (NBR 14862): passo de 20 cm; base (distância entre os dois fios
+# do banzo inferior) de 8 cm, hipótese pelos catálogos (Belgo/Gerdau: 8 a 9 cm; a menor deixa a diagonal mais em pé)
+PASSO_SINUSOIDE = 0.20
+BASE_TRELICA = 0.08
+
+
+def fywd_laje(h: float) -> float:
+    """MPa, 19.4.2: tensão na armadura transversal da laje: 250 MPa até h = 15 cm, 435 MPa a partir de 35 cm,
+    interpolada entre os dois."""
+    return 250.0 + (435.0 - 250.0) * min(max((h - 0.15) / 0.20, 0.0), 1.0)
+
+
+def asw_trelica(tr: Trelica) -> tuple[float, float]:
+    """(Asw/s em m²/m, α em graus) das diagonais que trabalham num sentido do cortante: uma diagonal de cada uma das
+    duas sinusoides por passo. A diagonal vai de um nó do banzo superior (no meio da base) a um do inferior: meio passo
+    ao longo da vigota, meia base para o lado e a altura entre eixos dos banzos. A componente lateral não resiste ao
+    cortante: a área entra projetada no plano vertical da vigota (fator L_plano/L)."""
+    dx, dy = PASSO_SINUSOIDE / 2, BASE_TRELICA / 2
+    dz = tr.altura - (tr.phi_superior + tr.phi_inferior) / 2000.0
+    l_plano = math.hypot(dx, dz)
+    fator = l_plano / math.sqrt(dx * dx + dy * dy + dz * dz)
+    a = dm.area_barra(tr.phi_diagonal) * 1e-4
+    return 2 * a * fator / PASSO_SINUSOIDE, math.degrees(math.atan2(dz, dx))
+
+
+def trelica_colabora(sec, tr: Trelica, cobrimento: float, m_no_v: float, x_ln: float, tol_ln: float) -> bool:
+    """«Tolerância da LN» do TQS (LJT_PERCEMAXLNCIS): com momento positivo onde está o V, a treliça colabora se o eixo
+    do banzo superior está acima da LN (x, profundidade a partir do topo) ou no máximo tol_ln·h abaixo dela; com
+    momento negativo, só se o banzo superior está na face de cima (profundidade ≤ cobrimento + φ/2)."""
+    y_inf = cobrimento + tr.phi_inferior / 2000.0
+    prof_sup = sec.h - y_inf - (tr.altura - (tr.phi_superior + tr.phi_inferior) / 2000.0)
+    if m_no_v >= 0.0:
+        return prof_sup <= x_ln + tol_ln * sec.h + 1e-9
+    return prof_sup <= cobrimento + tr.phi_superior / 2000.0 + 1e-3
+
+
+def vrd_com_trelica(sec, tr: Trelica, d: float, fck: float) -> tuple[float, float]:
+    """(VRd3, VRd2) em kN da nervura com as diagonais da treliça como armadura transversal (19.4.2 → 17.4.2.2, modelo
+    I, flexão simples): Vc = Vc0 = 0,6·fctd·bw·d; Vsw = (Asw/s)·0,9·d·fywd·(sen α + cos α), fywd pela 19.4.2;
+    VRd2 = 0,27·αv2·fcd·bw·d, αv2 = 1 − fck/250."""
+    asw_s, alfa = asw_trelica(tr)
+    a = math.radians(alfa)
+    vc = 0.6 * fctd(min(fck, 60.0)) * 1000.0 * sec.bw * d
+    vsw = asw_s * 0.9 * d * fywd_laje(sec.h) * 1000.0 * (math.sin(a) + math.cos(a))
+    vrd2 = 0.27 * (1 - fck / 250.0) * fck / GAMA_C * 1000.0 * sec.bw * d
+    return vc + vsw, vrd2
+
+
 @dataclass(frozen=True)
 class SecaoVigota:
     bw: float              # m, alma (largura da nervura em cima)
@@ -191,6 +239,15 @@ class Vigota:
     adicional: tuple       # (n, φ mm) ou (0, 0)
     vrd1: float = 0.0
     avisos: list = field(default_factory=list)
+    # TR.5b (D-1451): V > VRd1 com a treliça colaborando (VRd3 = Vc + Vsw das diagonais, limitado a VRd2); 0 = não
+    vrd_trelica: float = 0.0
+    vrd3: float = 0.0       # TR.5c (D-1452): as duas parcelas do vrd_trelica, kN
+    vrd2: float = 0.0
+    # TR.5c (D-1452): o V na face do apoio (kN por vigota); `v` é o VSd a d da face, o da 19.4.1 (VRd1). Com a treliça
+    # colaborando, o V na face é o que se compara ao VRd3/VRd2, sem as reduções da 17.4.1.2.1 (conservador). None = v
+    v_face: float | None = None
+    # TR.5c (D-1452): o V a d/2 da face (17.4.1.2.1 a), o que se compara ao VRd3 da treliça; None = v_face
+    v_meio_d: float | None = None
     linha_grelha: float = 0.0   # m, a linha da grelha de onde veio o esforço
     # S.5 (22/11/2026): trecho da vigota cortada por abertura, (início, fim) do vão livre ao longo dela (m) e os apoios
     # (cm) de cada ponta; None = de face a face das vigas, apoios de b/2 nelas
@@ -217,7 +274,19 @@ class Vigota:
 
     @property
     def ok(self) -> bool:
-        return self.as_resistente >= self.as_necessaria - 1e-9 and self.v <= self.vrd1 + 1e-9
+        return self.as_resistente >= self.as_necessaria - 1e-9 and self.cortante_ok
+
+    @property
+    def cortante_ok(self) -> bool:
+        """19.4.1: VSd a d da face ≤ VRd1; senão, com a treliça colaborando (D-1451), V a d/2 ≤ VRd3 e V na face ≤
+        VRd2 (17.4.1.2.1)."""
+        if self.v <= self.vrd1 + 1e-9:
+            return True
+        if self.vrd_trelica <= 0.0:
+            return False
+        v_face = self.v if self.v_face is None else max(self.v_face, self.v)
+        v_meio = v_face if self.v_meio_d is None else max(self.v_meio_d, self.v)
+        return v_meio <= self.vrd3 + 1e-9 and v_face <= self.vrd2 + 1e-9
 
 
 @dataclass
@@ -299,7 +368,12 @@ def secao_da_vigota(nervura, painel, direcao: str, continuas: int) -> SecaoVigot
 
 
 def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: float, cobrimento: float,
-                       bitolas=ADICIONAIS_PADRAO, coord: float = 0.0, combinacao: str = "") -> Vigota:
+                       bitolas=ADICIONAIS_PADRAO, coord: float = 0.0, combinacao: str = "", m_no_v: float = 0.0,
+                       tolerancia_ln: float | None = None, v_face: float | None = None,
+                       v_meio_d: float | None = None) -> Vigota:
+    """`m_no_v` (kN·m por vigota, positivo = tração embaixo): o momento onde está o V; `tolerancia_ln` (fração de h,
+    None = a treliça não colabora): TR.5b, D-1451. `v` é o VSd a d da face do apoio (19.4.1) e `v_face` o V na face
+    (TR.5c, D-1452; None = o próprio `v`); `v_meio_d` o V a d/2 da face (17.4.1.2.1 a; None = `v_face`)."""
     d_linha = cobrimento + tr.phi_inferior / 2000.0
     d = sec.h - d_linha
     r = fx.dimensionar_md(sec.bw, sec.h, d_linha, fck, max(md, 0.0), 500.0, sec.bf, sec.hf)
@@ -307,9 +381,16 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
         raise ErroTrelicada(f"Md = {md:.2f} kN·m por vigota não cabe na seção T de h = {sec.h * 100:g} cm")
     as_calc = float(r.as_calc) if md > 1e-9 else 0.0
     vig = Vigota(coord, md, combinacao, abs(v), as_calc, float(r.as_min), tr.as_inferior, (0, 0.0))
+    vig.v_face = None if v_face is None else abs(v_face)
+    vig.v_meio_d = None if v_meio_d is None else abs(v_meio_d)
     vig.adicional = escolher_adicional(vig.as_necessaria - vig.as_trelica_ca50, bitolas)
     vig.vrd1 = vrd1(sec.bw, d, vig.as_trelica + vig.as_adicional, fck)
-    if vig.v > vig.vrd1 + 1e-9:
+    if vig.v > vig.vrd1 + 1e-9 and tolerancia_ln is not None:
+        x_ln = (float(r.x) / 100.0 if md > 1e-9 and math.isfinite(r.x) else 0.0)
+        if trelica_colabora(sec, tr, cobrimento, m_no_v, x_ln, tolerancia_ln):
+            vrd3, vrd2 = vrd_com_trelica(sec, tr, d, fck)
+            vig.vrd_trelica, vig.vrd3, vig.vrd2 = min(vrd3, vrd2), vrd3, vrd2
+    if not vig.cortante_ok:
         vig.avisos.append(f"cortante V = {vig.v:.2f} kN > VRd1 = {vig.vrd1:.2f} kN na nervura (19.4.1): aumente a "
                           "altura, a nervura ou use vigotas justapostas")
     return vig
@@ -318,6 +399,40 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
 def cortantes(proc, painel, direcao: str) -> dict:
     """Maior |V| por metro (kN/m) de ELU por alinhamento das barras da `direcao` da laje na grelha (V = −Vz,
     `vigas.leitura`), entre as faces das vigas de apoio (o trecho dentro da viga fica de fora: VSd na face)."""
+    return {t: max(a[0] for a in apoios) for t, apoios in cortantes_e_momentos(proc, painel, direcao).items()}
+
+
+def _faces_e_vigas_da_linha(snap, barras, k: int) -> tuple[list, list]:
+    """TR.5c (D-1452): as faces dos apoios ao longo de uma linha de laje da grelha (coordenada k) e os trechos dentro
+    das vigas. O trecho da face ao eixo da viga é a barra «malha_<dir>_plastificada» (D-377, `grelha`); a face é o nó
+    dela que a liga ao resto da linha. Vale também para a linha que apoia numa viga de recorte no meio da laje (OBRA-10
+    03-SUPERIOR L202: viga do dente em y = 28,77, longe da face geral do painel)."""
+    nos = {n.id: n for n in snap.nos}
+
+    def u(nid):
+        n = nos[nid]
+        return n.x if k == 0 else n.y
+
+    toco = [b for b in barras if b.origem and b.origem[0].motivo.endswith("_plastificada")]
+    resto = {n for b in barras if b not in toco for n in (b.no_i, b.no_j)}
+    faces = sorted({u(n) for b in toco for n in (b.no_i, b.no_j) if n in resto})
+    dentro = [tuple(sorted((u(b.no_i), u(b.no_j)))) for b in toco]
+    return faces, dentro
+
+
+def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
+    """TR.5b (D-1451): {alinhamento: [(|V| por metro na face, m por metro na mesma estação e combinação, |V| por metro a
+    `d` da face, |V| por metro a d/2 da face), …], um por apoio}; m = −My (positivo = tração embaixo, como em
+    `esforcos`). O sinal de m diz se a treliça pode colaborar no cortante ali.
+    TR.5c (D-1452): a verificação é de cada apoio (cada estação conta para a face mais próxima; as faces vêm de cada
+    linha, `_faces_e_vigas_da_linha`, e do painel):
+    - 19.4.1: o VSd do VRd1 é o da seção a d da face;
+    - com a treliça como armadura transversal (19.4.2 → 17.4.1.2.1 a), a força cortante da carga distribuída pode ser
+      tomada constante da face até d/2: o V a d/2. Se outra barra chega à linha entre a face e d/2 (carga concentrada
+      perto do apoio, como o travamento a 3 cm da face na OBRA-10 L202), fica o V na face, sem a redução a/(2d) da
+      17.4.1.2.1 b (conservador). O VRd2 continua com o V na face (as reduções não valem para a biela).
+    Apoio sem estação a d (ou d/2) da face (vão curto): o V na face (conservador)."""
+    from collections import defaultdict
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes import esforcos as es
@@ -326,20 +441,84 @@ def cortantes(proc, painel, direcao: str) -> dict:
               and es._direcao(b) == direcao and (b.largura_tributaria or 0) > 0]
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
-    res: dict = {}
     f0, f1 = painel.faces(direcao)
     k = 0 if direcao == "x" else 1
+    por_linha = defaultdict(list)
     for b in barras:
-        t = es._alinhamento(snap, b, direcao, painel)
-        larg = float(b.largura_tributaria)
-        for e in cm.estacoes(snap, b.id):
-            if not f0 - 1e-6 <= cm.ponto_da_estacao(snap, e)[k] <= f1 + 1e-6:     # VSd na face do apoio
-                continue
-            vz = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[2]) for caso in casos}
-            for c in elu:
-                v = abs(sum(f * vz[caso] for caso, f in c.parcelas)) / larg      # por metro
-                if v > res.get(t, 0.0):
-                    res[t] = v
+        por_linha[es._alinhamento(snap, b, direcao, painel)].append(b)
+    grau = defaultdict(int)
+    for b in snap.barras:
+        grau[b.no_i] += 1
+        grau[b.no_j] += 1
+    nos = {n.id: n for n in snap.nos}
+    res: dict = {}
+    for t, linha in por_linha.items():
+        faces, dentro = _faces_e_vigas_da_linha(snap, linha, k)
+        faces = sorted({*faces, f0, f1})    # as do painel também (linha que chega a pilar sem o toco plastificado)
+        faces = [x for i, x in enumerate(faces) if i == 0 or x - faces[i - 1] > 1e-3]    # a mesma face, uma vez
+        face = {f: (0.0, 0.0) for f in faces}
+        a_d = {f: 0.0 for f in faces}
+        a_d2 = {f: 0.0 for f in faces}
+        grau_linha = defaultdict(int)
+        for b in linha:
+            grau_linha[b.no_i] += 1
+            grau_linha[b.no_j] += 1
+        ligacoes = [n for n in grau_linha if grau[n] > grau_linha[n]]
+
+        def uu(n):
+            return nos[n].x if k == 0 else nos[n].y
+
+        perto = {f: [n for n in ligacoes if 1e-6 < abs(uu(n) - f) < d / 2
+                     and not any(a - 1e-6 <= uu(n) <= c + 1e-6 for a, c in dentro)] for f in faces}
+        ponta: dict = {}                    # (barra, nó) → |V| por metro (envoltória do ELU) na ponta
+        for b in linha:
+            larg = float(b.largura_tributaria)
+            for e in cm.estacoes(snap, b.id):
+                u = cm.ponto_da_estacao(snap, e)[k]
+                if not f0 - 1e-6 <= u <= f1 + 1e-6:     # VSd na face do apoio
+                    continue
+                if any(a + 1e-6 < u < c - 1e-6 for a, c in dentro):      # dentro da viga
+                    continue
+                f = min(faces, key=lambda x: abs(u - x))
+                longe = abs(u - f) >= d - 1e-6
+                meio = abs(u - f) >= d / 2 - 1e-6
+                ef = {caso: cm.esforcos_na_estacao(snap, proc.resultados[caso], e) for caso in casos}
+                no = next((n for n in (b.no_i, b.no_j) if abs(uu(n) - u) < 1e-6), None)
+                for c in elu:
+                    v = abs(sum(fa * float(ef[caso][2]) for caso, fa in c.parcelas)) / larg      # por metro
+                    if no is not None:
+                        ponta[(b.id, no)] = max(ponta.get((b.id, no), 0.0), v)
+                    if v > face[f][0]:
+                        face[f] = (v, -sum(fa * float(ef[caso][4]) for caso, fa in c.parcelas) / larg)
+                    if longe and v > a_d[f]:
+                        a_d[f] = v
+                    if meio and v > a_d2[f]:
+                        a_d2[f] = v
+
+        def v_meio_d(f) -> float:
+            """17.4.1.2.1: a) a cortante da carga distribuída, constante da face até d/2: o maior V a d/2 ou mais da face;
+            b) a carga concentrada entre a face e d/2 (outra barra que chega à linha e aumenta o V do lado do apoio)
+            soma o salto dela reduzido por a/(2d), a medido do eixo do apoio (sem o eixo: o salto inteiro). Salto que
+            diminui o V do lado do apoio (a barra alivia) não soma. Sem estação a d/2: o maior V do apoio."""
+            if a_d2[f] <= 0.0:
+                return face[f][0]
+            eixo = next((c if abs(a - f) < 1e-3 else a for a, c in dentro if min(abs(a - f), abs(c - f)) < 1e-3),
+                        None)
+            soma = 0.0
+            for n in perto[f]:
+                lado = sorted((b for b in linha if n in (b.no_i, b.no_j)),
+                              key=lambda b: abs(uu(b.no_j if b.no_i == n else b.no_i) - f))
+                if len(lado) != 2:
+                    return face[f][0]
+                salto = ponta.get((lado[0].id, n), 0.0) - ponta.get((lado[1].id, n), 0.0)
+                fator = 1.0 if eixo is None or d <= 0.0 else min(abs(uu(n) - eixo) / (2 * d), 1.0)
+                soma += max(salto, 0.0) * fator
+            return min(a_d2[f] + soma, face[f][0])
+
+        apoios = [(face[f][0], face[f][1], a_d[f] if a_d[f] > 0.0 else face[f][0], v_meio_d(f))
+                  for f in faces if face[f][0] > 0.0]
+        if apoios:
+            res[t] = apoios
     return res
 
 
@@ -361,7 +540,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     sec = secao_da_vigota(nervura, painel, direcao, continuas)
     tr = escolher_trelica(trelicas, nervura.forma.altura)
     res = DimensionamentoTrelicada(painel, direcao, sec, tr)
-    vs = cortantes(proc, painel, direcao) if proc is not None else {}
+    d_vigota = sec.h - (par.cobrimento + tr.phi_inferior / 2000.0)
+    vs = cortantes_e_momentos(proc, painel, direcao, d_vigota) if proc is not None else {}
     if proc is None:
         res.avisos.append("cortante das nervuras não verificado (sem a grelha)")
     faixas = sorted(mom.faixas.get(direcao, []), key=lambda f: f.coord)
@@ -387,12 +567,16 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         f = linha[c]
         # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas
         # (vizinhas mais perto que o intereixo, ≈ 9 cm). Com m·intereixo nas justapostas o esforço saía 5,6 vezes maior
-        # e dava V > VRd1 e negativo «não cabe na nervura» falsos (LEILA L203, OBRA-3 L101/L103/L110)
+        # e dava V > VRd1 e negativo «não cabe na nervura» falsos (OBRA-10 L203, OBRA-3 L101/L103/L110)
         w = larguras[c]
         md = m_da_faixa(f) * w
-        v = vs.get(round(f.coord, 4), 0.0) * w
+        # TR.5c (D-1452): cada apoio com o VSd a d da face (19.4.1) e o V na face; fica o apoio que governa
+        apoios = vs.get(round(f.coord, 4)) or [(0.0, 0.0, 0.0, 0.0)]
         for trecho in (trechos or {}).get(round(c, 4), [None]):
-            vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao)
+            vig = max((dimensionar_vigota(md, v_d * w, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c,
+                                          f.combinacao, m_v * w, getattr(par, "trelicada_tolerancia_ln", None),
+                                          v_m * w, v_d2 * w) for v_m, m_v, v_d, v_d2 in apoios),
+                      key=lambda x: (not x.cortante_ok, x.v / max(x.vrd1, 1e-9)))
             vig.linha_grelha = f.coord
             vig.trecho = trecho
             res.vigotas.append(vig)
@@ -446,7 +630,7 @@ def largura_comprimida(cubetas, direcao: str, coord: float, largura: float) -> f
     longo da vigota: CONSERVADOR, o bloco mais perto da face governa). Na vigota corrente sobra a nervura
     (intereixo − bloco = 9 cm); na faixa maciça junto da viga paralela às vigotas (da face à primeira fileira) e nas
     justapostas sobra a faixa inteira, que é concreto maciço na altura toda. Antes toda linha conferia com a nervura de
-    9 cm e o pico de canto da faixa maciça recusava a laje (RAQUEL L111, FERNANDO L203)."""
+    9 cm e o pico de canto da faixa maciça recusava a laje (OBRA-11 L111, OBRA-9 L203)."""
     k = 1 if direcao == "x" else 0                 # coordenada transversal das vigotas
     a, b = coord - largura / 2, coord + largura / 2
     trechos = []
@@ -470,7 +654,7 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
     faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m).
     `largura` (D-1395, critério `lajes_trelicada_largura_vigota`): a largura da base da vigota de fábrica que conta as
     justapostas, n = arredondado(vão / largura); o TQS conta com 13 cm (vão de 35 cm entre blocos → 3 justapostas a
-    11,67 cm, OBRA-3 e LEILA; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
+    11,67 cm, OBRA-3 e OBRA-10; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
     k = 1 if direcao == "x" else 0
     faixas = []
     for c in cubetas:
@@ -528,7 +712,7 @@ def apoio_na_viga(b: float, apoio: float = 0.0, pela_largura: bool = True) -> in
     entrega com LapE = LapD = 10 em vigas de 14 e de 19 cm, e TREFER.LST = vão livre + 20 em todas as lajes), nunca
     além da face de fora da viga. `apoio` = 0: metade da largura (a regra antiga, D-447 item 2).
     D-1398 (09/12/2026): viga mais larga que o dobro do apoio: metade da largura arredondada para cima de 5 em 5 cm
-    (LEILA, desenho 027 do TQS: 15 cm na V208 de 30 cm e na V212 de 19 cm a 45°, que a vigota cruza em 27 cm; 10 cm
+    (OBRA-10, desenho 027 do TQS: 15 cm na V208 de 30 cm e na V212 de 19 cm a 45°, que a vigota cruza em 27 cm; 10 cm
     nas de 14 e 19 cm retas). `pela_largura` = False (apoio em pilar, TR.2b): só o fixo."""
     if apoio <= 0:
         return int(round(b / 2 * 100))

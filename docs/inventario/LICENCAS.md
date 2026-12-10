@@ -35,6 +35,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
 | segno | 1.6.6 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (G.10b4, 28/11/2026) | QR code do modelo 3D na folha «Perspectivas da estrutura» |
 | zxing-cpp | 3.2.0.post1 | Apache-2.0 | Sim | `requirements-dev.txt` (só testes, G.10b4, 28/11/2026) | Oráculo: lê o QR code desenhado na folha |
+| ruff | 0.17.6 | MIT | Sim | `requirements-dev.txt` (só testes, revisão do código I4, 10/12/2026) | Verificador de importações sem uso (`tests/test_sem_importacoes_sobrando.py`) |
 | pyqtgraph | 0.13.7 | MIT (conferida no METADATA da wheel); depende só de numpy e do PySide6 já em uso | Sim | `requirements.txt` (U.12a, 12/11/2026; D-233) | Curvas 2D de interação do pilar (Mx-My e N-M) |
 | Pillow | 12.3.0 | MIT-CMU (HPND) | Sim | Só ferramenta `tools/splash/` (não vai no app) | Composição da arte da tela de carregamento |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |

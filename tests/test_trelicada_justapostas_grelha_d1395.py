@@ -1,7 +1,7 @@
 """D-1395 (08/12/2026, TR.6b): vigotas justapostas como o TQS.
 
 - contagem: o vão entre os blocos dividido pela largura da base da vigota de fábrica (13 cm, PARFOR.DAT do TQS
-  «Largura da vigota trelicada»), arredondado: 35 cm → 3 justapostas a 11,67 cm (.GRE da OBRA-3 e da LEILA). Com a base
+  «Largura da vigota trelicada»), arredondado: 35 cm → 3 justapostas a 11,67 cm (.GRE da OBRA-3 e da OBRA-10). Com a base
   de 9 cm (intereixo − bloco) saíam 4;
 - seção na grelha: T de alma 11,67 cm na altura toda e mesa de 25 cm com a capa de 4 cm (as mesmas medidas no .GRE do
   TQS V26 em todas as justapostas das obras reais), não a T da vigota corrente escalada pela largura tributária.

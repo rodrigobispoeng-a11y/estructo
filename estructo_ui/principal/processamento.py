@@ -8,7 +8,6 @@ from __future__ import annotations
 import copy
 import shiboken6
 import sqlite3
-from PySide6.QtWidgets import QDialog
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from estructo import versao as versao_programa
@@ -330,6 +329,16 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(r.blocos.blocos) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "brocas", None) is not None and r.brocas.brocas:
+            # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
+            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central)
+            vs = list(r.brocas.brocas.values())
+            n_ok = sum(1 for v in vs if v.atende)
+            mensagem = f"Estacas broca: {n_ok} de {len(vs)} verificada(s) pela reação (FundaCalc)"
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < len(vs) and estado == "ok":
+                estado = "aviso"
         if r.detalhes is not None:
             mensagem = self._aplicar_detalhes_do_global(e, r)
             if mensagem:
@@ -630,6 +639,8 @@ class ProcessamentoMixin:
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
+        leitura_ifc.esquecer()
         from estructo import resultados_salvos as rs   # U.15p: as memórias do último processamento, ao lado do projeto
         self._resultados_salvos = rs.abrir(caminho) if caminho else {}
         self._resultados_pendentes = False

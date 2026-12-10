@@ -282,3 +282,6 @@ def test_pavimento_pequeno_mais_baixo_vai_na_folha_de_cima_d1623():
     e = NS(pavimentos=[fund, sub, ter, cob], instancias_de=lambda _id: [])
     assert fe.destino_do_encarte(e, sub) is ter
     assert fe.destino_do_encarte(e, ter) is None
+    # título e assunto como a entrega: «PLANTA DE FÔRMAS DO PAV(IMENTO) SUBSOLO», «PAV. TÉRREO / PAV. SUBSOLO»
+    assert fe.linhas_do_titulo(e, sub, 50)[0][0] == "PLANTA DE FÔRMAS DO PAVIMENTO SUBSOLO"
+    assert fe.nome_do_encarte(sub, e) == "PAV. SUBSOLO"

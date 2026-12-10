@@ -191,7 +191,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         novas.append(folha)
                     p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
                     for d, erro in fora:
-                        # 07/12/2026 (emissão real, obra BOTANIQUE: «P404 N1: marca repetida no elemento» no
+                        # 07/12/2026 (emissão real, obra OBRA-7: «P404 N1: marca repetida no elemento» no
                         # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
                         r.nao_couberam.append(d.nome)
                         r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "

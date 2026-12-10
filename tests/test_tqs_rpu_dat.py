@@ -255,3 +255,38 @@ def test_lado_da_ponta_ativa(lado, ancoragem):
     indice = ler_rpp(_rpp([dict(direcao=1, eixo=[(0.0, 0.0), (100.0, 0.0)], largura=80.0, ponteiro=pos[0] - 4)]))
     (reg,) = rpus_vivas(dat, indice)
     assert rpu_do_tqs(indice.rpus[0], reg).ancoragem == ancoragem
+
+
+# --- VI.10d5c: seção T e Mcab gravados (D-1512) -------------------------------------------------------------------
+def _reg_com(vetores: dict[int, list[float]], npts: int):
+    """RegistroRPU com os vetores dados (os outros zerados)."""
+    from estructo.tqs.rpu_dat import RegistroRPU
+    vs = tuple(tuple(vetores.get(k, [0.0] * npts)) for k in range(NUM_VETORES))
+    return RegistroRPU(0, 1, 501, 1, ((0, 0),) * 4, 1000.0, 100.0, 20.0, 4, 1, 10.0, -1, vs)
+
+
+def test_secao_t_mesa_e_nervuras_a_mao():
+    """Mesa 175 × 12 cm no topo, nervuras somando 42 cm com 22 − 12 = 10 cm embaixo (cm):
+    A1 = 175·12 = 2100 (y = 10 + 6 = 16), A2 = 42·10 = 420 (y = 5) → A = 2520, yc = (2100·16 + 420·5)/2520 = 14,1667;
+    I = 175·12³/12 + 2100·(16 − 14,1667)² + 42·10³/12 + 420·(5 − 14,1667)²
+      = 25 200 + 7 058,3 + 3 500 + 35 291,7 = 71 050 cm⁴. Maciça (nervuras 0): 100 × 20 → A 2000, yc 10, I 66 666,7."""
+    from estructo.tqs.rpu_dat import secao_t
+    a, yc, i = secao_t(22.0, 175.0, 42.0, 12.0)
+    assert a == pytest.approx(2520.0) and yc == pytest.approx(14.16667, abs=1e-4) and i == pytest.approx(71050.0, abs=1)
+    assert secao_t(20.0, 100.0, 0.0, 0.0) == pytest.approx((2000.0, 10.0, 66666.667), abs=1e-3)
+
+
+def test_mcab_por_metro_pelo_nucleo_do_lado_oposto_ao_cabo():
+    """Mcab por metro como o EAGLPRO grava (sinal do TQS), à mão:
+    maciça 100 × 20: k = I/(A·10) = 3,333 cm. P = 10 tf, b = 1 m:
+      e = +5 cm → 10·(0,05 + 0,03333)/1 = +0,8333 tf·m/m; e = −5 → 10·(−0,05 − 0,03333) = −0,8333; e = 0 → −0,3333.
+    T do teste anterior (b = 1,75 m), P = 50 tf: k_inf = I/(A·(h − yc)) = 71 050/(2520·7,8333) = 3,5993 cm,
+      k_sup = I/(A·yc) = 71 050/(2520·14,1667) = 1,9902 cm;
+      e = +3 → 50·(0,03 + 0,035993)/1,75 = 1,8855; e = −4 → 50·(−0,04 − 0,019902)/1,75 = −1,7115."""
+    from estructo.tqs.rpu_dat import V_ALTURA, V_LARGURA, V_MESA, V_NERVURAS, mcab_por_metro
+    r = _reg_com({V_X: [0, 1, 2], V_EXCENTRICIDADE: [5.0, -5.0, 0.0], V_PINF: [10.0] * 3, V_ALTURA: [20.0] * 3,
+                  V_LARGURA: [100.0] * 3}, 3)
+    assert mcab_por_metro(r) == pytest.approx((0.83333, -0.83333, -0.33333), abs=1e-4)
+    t = _reg_com({V_X: [0, 1], V_EXCENTRICIDADE: [3.0, -4.0], V_P0: [50.0] * 2, V_ALTURA: [22.0] * 2,
+                  V_LARGURA: [175.0] * 2, V_NERVURAS: [42.0] * 2, V_MESA: [12.0] * 2}, 2)
+    assert mcab_por_metro(t, V_P0) == pytest.approx((1.8855, -1.7115), abs=2e-4)

@@ -20,7 +20,14 @@ import numpy as np
 from scipy.optimize import brentq
 
 from estructo.concreto.secao.geometria import SecaoConcreto
-from estructo.concreto.secao.integracao import PlanoDeformacao, memoria, resultantes, resultantes_varios
+from estructo.concreto.secao.integracao import (
+    PlanoDeformacao,
+    _geometria,
+    _resultantes_geo,
+    memoria,
+    resultantes,
+    resultantes_varios,
+)
 
 EPS_SU = 10e-3          # alongamento último convencional do aço (17.2.2, pivô A)
 
@@ -42,7 +49,10 @@ class _Faixa:
 
 def _faixa(secao: SecaoConcreto, theta: float) -> _Faixa:
     """Faixa da seção na direção θ, guardada na seção (`_ruina`): a mesma direção serve a todos os t e N."""
-    mem = memoria(secao)
+    return _faixa_em(memoria(secao), secao, theta)
+
+
+def _faixa_em(mem: dict, secao: SecaoConcreto, theta: float) -> _Faixa:
     chave = ("faixa", theta)
     f = mem.get(chave)
     if f is None:
@@ -72,9 +82,12 @@ def plano_de_ruina(secao: SecaoConcreto, theta: float, t: float) -> PlanoDeforma
     """Plano de ruína na direção θ (rad) com o parâmetro t ∈ [0, 3] (ver o cabeçalho do módulo)."""
     if not 0.0 <= t <= 3.0:
         raise ValueError("t fora de [0, 3]")
-    conc = secao.concreto
+    return _plano_na_faixa(secao.concreto, _faixa(secao, theta), theta, t)
+
+
+def _plano_na_faixa(conc, f: _Faixa, theta: float, t: float) -> PlanoDeformacao:
+    """`plano_de_ruina` com a faixa da direção já em mãos (M5b: mesma conta, sem buscar a faixa a cada plano)."""
     ecu, ec2 = conc.eps_cu, conc.eps_c2
-    f = _faixa(secao, theta)
     h = f.z_topo - f.z_base
     if t <= 1.0:                                           # pivô A
         e_topo = -EPS_SU + t * (ecu + EPS_SU)
@@ -141,6 +154,28 @@ def _ruina(secao: SecaoConcreto, theta: float, t: float) -> tuple[float, float, 
     return r
 
 
+def _ruina_na_direcao(secao: SecaoConcreto, theta: float):
+    """t ↦ `_ruina(secao, theta, t)` com a memória, a faixa e os dados da integração buscados uma vez só (M5b,
+    10/12/2026: a busca de t integra milhões de planos de uma mesma direção e cada `_ruina` refazia a chave da
+    `_geometria` duas vezes e buscava a faixa). Mesmas contas, mesma memória, mesmos valores bit a bit."""
+    geo = _geometria(secao)
+    mem = geo[3]
+    f = _faixa_em(mem, secao, theta)
+    conc = secao.concreto
+
+    def ruina(t: float) -> tuple[float, float, float]:
+        chave = ("ruina", theta, t)
+        r = mem.get(chave)
+        if r is None:
+            if not 0.0 <= t <= 3.0:
+                raise ValueError("t fora de [0, 3]")
+            if len(mem) > _MEMORIA_MAX:
+                mem.clear()
+            r = mem[chave] = _resultantes_geo(secao, _plano_na_faixa(conc, f, theta, t), geo)
+        return r
+    return ruina
+
+
 def _ruinas(secao: SecaoConcreto, theta: float, ts) -> None:
     """Põe na memória da seção as `resultantes` dos planos de ruína (θ, t) de todos os `ts` que faltam, numa conta só
     (`integracao.resultantes_varios`, mesmo valor de `_ruina`, bit a bit). ES.4 (28/11/2026): as amostras de t de uma
@@ -193,9 +228,11 @@ def _t_para_normal_calculado(secao: SecaoConcreto, theta: float, n_alvo: float, 
     ns = [None] * amostras                 # a busca vem de t = 3 até a primeira troca de sinal
     _ruinas(secao, theta, [float(t) for t in ts])      # ES.4: as amostras numa conta só (mesmos valores)
 
+    ruina = _ruina_na_direcao(secao, theta)
+
     def n_em(k):
         if ns[k] is None:
-            ns[k] = _ruina(secao, theta, float(ts[k]))[0] - n_alvo
+            ns[k] = ruina(float(ts[k]))[0] - n_alvo
         return ns[k]
 
     if abs(n_em(amostras - 1)) < 1e-9:
@@ -204,8 +241,7 @@ def _t_para_normal_calculado(secao: SecaoConcreto, theta: float, n_alvo: float, 
         if n_em(k - 1) * n_em(k) <= 0.0:
             if ns[k - 1] == 0.0:
                 return float(ts[k - 1])
-            return brentq(lambda t: _ruina(secao, theta, t)[0] - n_alvo,
-                          ts[k - 1], ts[k], xtol=1e-12)
+            return brentq(lambda t: ruina(t)[0] - n_alvo, ts[k - 1], ts[k], xtol=1e-12)
     return None
 
 
@@ -290,12 +326,14 @@ def _direcao_por_newton(secao: SecaoConcreto, n: float, beta: float, centro: tup
     th, t = a + frac * (b - a), t0 + frac * (t1 - t0)
     cmx, cmy = centro
     h = 1e-7
+    mem, conc = memoria(secao), secao.concreto
 
     def avaliar(th, t):
         """Resíduos (N − n, ângulo − β) em (θ, t) e a jacobiana por diferenças finitas, numa integração de 3 planos."""
         ht = h if t + h <= 3.0 else -h
-        rs = resultantes_varios(secao, [plano_de_ruina(secao, th, t), plano_de_ruina(secao, th + h, t),
-                                        plano_de_ruina(secao, th, t + ht)])
+        f0, f1 = _faixa_em(mem, secao, th), _faixa_em(mem, secao, th + h)       # M5b: a faixa sem a chave da seção
+        rs = resultantes_varios(secao, [_plano_na_faixa(conc, f0, th, t), _plano_na_faixa(conc, f1, th + h, t),
+                                        _plano_na_faixa(conc, f0, th, t + ht)])
         f = [(r[0] - n, math.remainder(_direcao(r[1] - cmx, r[2] - cmy) - beta, 2.0 * math.pi)) for r in rs]
         return f[0], ((f[1][0] - f[0][0]) / h, (f[2][0] - f[0][0]) / ht, (f[1][1] - f[0][1]) / h,
                       (f[2][1] - f[0][1]) / ht)

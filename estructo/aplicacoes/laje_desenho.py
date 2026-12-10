@@ -323,7 +323,7 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
                      and min(q[1] for q in rr) < vy1 + perto and max(q[1] for q in rr) > vy0 - perto]
             pts = [q for f in junto for q in f.pontos] + [q for rr in nervs for q in rr] + list(v)
             bx0, bx1 = min(q[0] for q in pts), max(q[0] for q in pts)
-            by0, by1 = min(q[1] for q in pts), max(q[1] for q in pts)
+            by1 = max(q[1] for q in pts)
             folga = (alt * 2.0 + 2.0) * mm                    # espaço das chamadas em volta, mm de papel
             ox = x + folga - bx0 * amp                         # origem: canto de cima à esquerda do detalhe em (x, y)
             titulo_h = (TITULO_MM * 0.75 + 2.2 * ESCALA_MM) * mm
@@ -2694,7 +2694,7 @@ FOLGA_CHAMADA_CRUZAMENTO_MM = 1.0   # papel livre entre a ponta da chamada e a l
 
 def _faixa_de_uma_barra_no_ponto(objetos) -> None:
     """Ferro de uma barra só com faixa de comprimento: a faixa vira o ponto da barra (`ds.Faixa` recusa comprimento
-    com 1 barra; 08/12/2026, BOTANIQUE 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
+    com 1 barra; 08/12/2026, OBRA-7 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
     obra inteira). Só na planta de lajes: no editor a faixa encurtada até 1 barra continua recusada."""
     for o in objetos:
         f = o.ferro
@@ -3420,7 +3420,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
         # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
-        larg, alto = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm, 2.6 * NOME_MM * mm
+        larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm
         pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
             [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
 
@@ -3628,9 +3628,29 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
     return docs, avisos
 
+def separar_positiva_e_negativa(docs: list) -> None:
+    """D-1548: marca para a folha positiva ou a negativa (`trelicada_desenho.marcar_folha`) os documentos de lajes
+    que ainda não têm folha: a planta da face inferior vai à positiva e o resto (planta negativa, tela da mesa) à
+    negativa, depois dos que já estão nela. Sem as duas faces, nada muda (uma folha só)."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    folha = {id(d): (d.aplicacao or {}).get(td.FOLHA_LAJES) or
+             (td.POSITIVA if (d.aplicacao or {}).get("face") == dm.INFERIOR else td.NEGATIVA) for d in docs}
+    if len(set(folha.values())) < 2:
+        return
+    for chave in (td.POSITIVA, td.NEGATIVA):
+        da_folha = [d for d in docs if folha[id(d)] == chave]
+        ja = [d for d in da_folha if (d.aplicacao or {}).get(td.FOLHA_LAJES)]
+        marcados = {id(d) for d in ja}
+        k = 1 + max(((d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 0) for d in ja), default=-1)
+        for d in da_folha:
+            if id(d) not in marcados:
+                td.marcar_folha(d, chave, k)
+                k += 1
+
+
 def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     """As plantas de lajes do `pav` processado (`res`), postas em `docs`, com os avisos em `avisos`. Separado de
-    `documentos` (08/12/2026, BOTANIQUE) para que o erro de um pavimento fique nele."""
+    `documentos` (08/12/2026, OBRA-7) para que o erro de um pavimento fique nele."""
     from estructo import criterios as cr
     from estructo.desenho.montagem import chave_natural
     boas, ruins = [], []
@@ -3649,8 +3669,9 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                                     pavimento=pav.id).valor)
     trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
     janela = janela_das_lajes(pav)
-    if janela is not None and max(janela[2] - janela[0], janela[3] - janela[1]) - 2 * MARGEM_RECORTE_LAJES \
-            <= LADO_AMPLIAR_LAJES:
+    pequena = janela is not None and max(janela[2] - janela[0], janela[3] - janela[1]) - 2 * MARGEM_RECORTE_LAJES \
+        <= LADO_AMPLIAR_LAJES
+    if pequena:
         escala = min(escala, ESCALA_AMPLIADA_LAJES)
     do_pav: list = []
     for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
@@ -3723,6 +3744,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                 ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in lajes_t) + ".")
             nome = "Armadura de mesa das lajes nervuradas" + (f" ({tela_n})" if len(por_tela) > 1 else "")
             do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
+    # D-1548 (Eng. Rodrigo, 10/12/2026 12h04 UTC): «Cada laje fica em uma folha separada. Uma para a positiva e outra
+    # para a negativa», «a não ser que a laje seja muito pequena» (a da planta ampliada a 1:25, que pode dividir a
+    # folha). Vale para todo pavimento, não só os de treliçadas (EO.4); a tela da mesa vai com a negativa, como a tela
+    # da treliçada. Pavimentos diferentes nunca se juntam (a folha é sempre do pavimento, em `gerar_folhas`)
+    if not pequena:
+        separar_positiva_e_negativa(do_pav)
     # 3D (P.4e3d2d): a tela da capa de cada laje (treliçada: a do critério; nervurada com armadura de mesa: a do
     # dimensionamento da mesa)
     telas = {lp.laje_id: tela for lp in trel} if trel else {}

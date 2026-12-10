@@ -8,7 +8,8 @@ venda futura.
 
 Leia sempre, antes de trabalhar:
 1. `docs/PLANEJAMENTO.md` — o objetivo, as decisões e os gates. É a fonte da verdade.
-2. `docs/ROADMAP.md` — a fila de trabalho; o primeiro item `[ ]` é o próximo.
+2. `docs/ROADMAP.md` — índice da fila de trabalho, um arquivo por frente em `docs/roadmap/` (desde 10/12/2026);
+   o primeiro item `[ ]` na ordem dos arquivos é o próximo (`python tools/roadmap.py --proximo`).
 3. `docs/progresso/` — diário das iterações, um arquivo por entrada (as últimas 5 por ordem de nome);
    `docs/PROGRESSO.md` é o histórico até 12/11/2026.
 4. `docs/duvidas/` (uma dúvida por arquivo, `D-<n>.md`), `docs/DUVIDAS.md` (dúvidas até 12/11/2026) e
@@ -88,7 +89,8 @@ editar** essas pastas. Não escolher a pasta pelo maior número de versão sem c
 3. Interface: rodar o app, capturar a tela em `docs/capturas/<item>.png`, comparar com
    `design/conceitos/` (Conceito A).
 4. Revisor independente (agente `revisor`). Reprovado: até 3 rodadas; depois registrar bloqueio.
-5. Marcar `[x]`, criar a entrada em `docs/progresso/AAAA-MM-DD-HHMM-<item>.md` (data, item, o que mudou,
+5. Marcar `[x]` no arquivo da frente em `docs/roadmap/` (nunca editar `docs/ROADMAP.md` à mão: é gerado por
+   `python tools/roadmap.py --gerar`), criar a entrada em `docs/progresso/AAAA-MM-DD-HHMM-<item>.md` (data, item, o que mudou,
    pendências; nunca escrever no topo de `PROGRESSO.md`), commit em português,
    uma mudança por commit. **Não fazer push** (o Eng. Rodrigo publica).
 

@@ -355,7 +355,7 @@ DEGRAU_MINIMO = 0.01            # m: degrau do topo a partir do qual a barra de 
 def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, fim: float, avisos: list,
                     comprimentos: list, ancoragens: list, as_calc=None) -> list[BarraViga]:
     """D-798 (fatia T.4f2): barra de cima que atravessa um degrau do topo (desnível por trecho) é interrompida nele,
-    como no TQS (V209 do Guilherme-Anna: o N1 do balanço rebaixado passa reto pelo P18 e o N2 do vão começa no degrau
+    como no TQS (V209 da OBRA-5: o N1 do balanço rebaixado passa reto pelo P18 e o N2 do vão começa no degrau
     com a perna para baixo). Medidas: s em m, pernas em cm.
 
     - As,calc/As,ef (9.4.2.5) da perna do lado alto: `as_calc(s)` dá a As exigida (cm²) na seção do apoio onde está
@@ -464,7 +464,7 @@ class BarraViga:
     s_acima: float = 0.0
     s_abaixo: float = 0.0
     # T.5N2d (29/11/2026): segunda dobra, paralela ao trecho reto, na ponta da perna (cm, com sinal: + para s
-    # crescente); só a barra importada do TQS (V202 N4 do Guilherme-Anna: 9 + 43 + 43 e −15 na ponta do fim, C=110)
+    # crescente); só a barra importada do TQS (V202 N4 da OBRA-5: 9 + 43 + 43 e −15 na ponta do fim, C=110)
     ponta_e: float = 0.0
     ponta_d: float = 0.0
 
@@ -781,7 +781,7 @@ class ArmacaoViga:
     # são os do TQS; o processamento não acrescenta peças (suspensão) nem renumera
     origem: str = ""
     # T.5N2d: aço de cada posição (N → «50A»/«60A») quando não é o da armação: a viga importada do TQS tem estribos de
-    # dois aços (Guilherme-Anna V204: N10 ø5 CA-60, N11 ø6,3 CA-50) e barras de CA-60 (V207 N2 ø5)
+    # dois aços (OBRA-5 V204: N10 ø5 CA-60, N11 ø6,3 CA-50) e barras de CA-60 (V207 N2 ø5)
     acos: dict[int, str] = field(default_factory=dict)
 
     def numerar(self) -> None:

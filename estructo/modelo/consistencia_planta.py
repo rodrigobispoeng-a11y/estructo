@@ -347,7 +347,7 @@ def apoio_do_pilar(edificio, pilar) -> bool:
         abaixo = [list(s) for pid, s in _secoes_do_lance(edificio, pav).items() if pid != pilar.id]   # D-590
         if any(pg.ponto_no_poligono(centro, s) != pg.FORA for s in abaixo):
             return True
-        # D-1420 (Botanique, «P702 NAS AP20» no TQS): sobre outro pilar com excentricidade, os centros fora das seções
+        # D-1420 (OBRA-7, «P702 NAS AP20» no TQS): sobre outro pilar com excentricidade, os centros fora das seções
         # e só parte da seção em comum (25 × 20 cm); área comum, não o simples toque na face (pilares justapostos)
         propria = _secoes(edificio, pav).get(pilar.id)
         return bool(propria) and any(pg.area_comum(list(propria), s) > pg.TOL ** 2 for s in abaixo)
@@ -573,15 +573,15 @@ def _ocorrencias(edificio) -> list[Marcador]:
             m(codigo, ERRO_C, f"{texto} na planta {pav.nome} (erro grave: a escada fica lançada, mas o processamento "
               "não roda).", _meio_da_escada(esc), ide)
         if getattr(edificio, "modelo_estrutural", "IV") != "VI":
-            # VI.4 (ADR-0016): o TQS não aceita pilar nascendo em laje no modelo IV (exige o VI, lajes no pórtico); o
-            # Estructo processa com a aproximação da IP.2 (base na rigidez acoplada da laje, D-1377) e avisa
+            # VI.4 (ADR-0016): o TQS não aceita pilar nascendo em laje no modelo IV (exige o VI, lajes no pórtico); VI.4b
+            # (Eng. Rodrigo, 10/12/2026): erro grave, bloqueia o processamento, como o TQS
             for pilar in edificio.pilares:
                 if pilar.nasce_pavimento_id == pav.id and pilar.nasce_em == "Laje":
                     centro = pg.centroide(list(secoes[pilar.id])) if pilar.id in secoes else (pilar.x, pilar.y)
-                    m("C-12", AVISO_C, f"C-12: {pilar.nome} nasce em laje na planta {pav.nome} com o edifício no modelo "
-                      f"{edificio.modelo_estrutural}: o TQS exige o modelo VI (lajes no pórtico) nesse caso; no modelo "
-                      "IV a base fica na rigidez da laje (aproximação). Troque o modelo estrutural para VI.",
-                      centro, pilar.id)
+                    m("C-12", ERRO_C, f"C-12: {pilar.nome} nasce em laje na planta {pav.nome} com o edifício no modelo "
+                      f"{edificio.modelo_estrutural}: pilar nascendo em laje só no modelo VI (lajes no pórtico), como o "
+                      "TQS. Troque o modelo estrutural para VI (erro grave: o pilar fica lançado, mas o processamento "
+                      "não roda).", centro, pilar.id)
         for lj in pav.lajes:
             if lj.sem_contorno:
                 m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",

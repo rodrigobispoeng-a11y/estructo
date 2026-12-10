@@ -67,6 +67,11 @@ class ErroTrelicada(ValueError):
 MASSA_TRELICA = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646": 1.016, "TR16745": 1.032,
                  "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
                  "TR30856": 1.823, "TR30858": 2.168}
+# D-1441 (10/12/2026): o catálogo de treliças do escritório no TQS (ARMTRE.DAT «Armações Treliçadas Puma», o mesmo nas
+# 8 obras reais) tem treliças que o Belgo não tem; a OBRA-1 e a OBRA-11 usam a TR16645 nas lajes de 16 cm, que o
+# Estructo trocava pela TR16745. kg/m da coluna 7 do ARMTRE.DAT; nos nomes que os dois catálogos têm, vale o Belgo (D-449).
+MASSA_TRELICA_TQS = {"TR08634": 0.627, "TR08635": 0.722, "TR16645": 0.954, "TR16646": 1.100, "TR25756": 1.602}
+CATALOGO_ESCRITORIO = CATALOGO_PADRAO + tuple(MASSA_TRELICA_TQS)
 PASSO_DIAGONAL = 0.20
 LARGURA_BANZOS = 0.08
 
@@ -75,7 +80,9 @@ def massa_trelica(nome: str) -> float:
     """kg/m da treliça `nome` (catálogo; fora dele, pelos fios: ρ·π·φ²/4 de cada fio, diagonal com o comprimento real
     no passo de 20 cm e banzos inferiores a 8 cm)."""
     t = trelica_do_nome(nome)
-    return MASSA_TRELICA[t.nome] if t.nome in MASSA_TRELICA else massa_pelos_fios(t)
+    if t.nome in MASSA_TRELICA:
+        return MASSA_TRELICA[t.nome]
+    return MASSA_TRELICA_TQS[t.nome] if t.nome in MASSA_TRELICA_TQS else massa_pelos_fios(t)
 
 
 def massa_pelos_fios(t: Trelica) -> float:
@@ -126,7 +133,10 @@ def escolher_trelica(nomes, altura_enchimento: float) -> Trelica:
     if not cabem:
         raise ErroTrelicada(f"nenhuma treliça do catálogo cabe no enchimento de {altura_enchimento * 100:g} cm")
     h = max(t.altura for t in cabem)
-    return min((t for t in cabem if abs(t.altura - h) < 1e-9), key=lambda t: (t.phi_inferior, t.phi_superior))
+    # a mais alta que cabe, com o menor banzo inferior (a adicional completa a área) e, entre essas, a mais leve, como o
+    # TQS (D-1441: TR16645 0,954 kg/m e não TR16745 1,028 nas lajes de 16 cm da OBRA-1 e da OBRA-11)
+    return min((t for t in cabem if abs(t.altura - h) < 1e-9),
+               key=lambda t: (t.phi_inferior, massa_trelica(t.nome), t.phi_superior))
 
 
 def largura_colaborante(bw: float, intereixo: float, a: float) -> float:
@@ -395,7 +405,7 @@ def cortantes(proc, painel, direcao: str) -> dict:
 def _faces_e_vigas_da_linha(snap, barras, k: int) -> tuple[list, list]:
     """TR.5c (D-1452): as faces dos apoios ao longo de uma linha de laje da grelha (coordenada k) e os trechos dentro
     das vigas. O trecho da face ao eixo da viga é a barra «malha_<dir>_plastificada» (D-377, `grelha`); a face é o nó
-    dela que a liga ao resto da linha. Vale também para a linha que apoia numa viga de recorte no meio da laje (LEILA
+    dela que a liga ao resto da linha. Vale também para a linha que apoia numa viga de recorte no meio da laje (OBRA-10
     03-SUPERIOR L202: viga do dente em y = 28,77, longe da face geral do painel)."""
     nos = {n.id: n for n in snap.nos}
 
@@ -419,7 +429,7 @@ def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
     - 19.4.1: o VSd do VRd1 é o da seção a d da face;
     - com a treliça como armadura transversal (19.4.2 → 17.4.1.2.1 a), a força cortante da carga distribuída pode ser
       tomada constante da face até d/2: o V a d/2. Se outra barra chega à linha entre a face e d/2 (carga concentrada
-      perto do apoio, como o travamento a 3 cm da face na LEILA L202), fica o V na face, sem a redução a/(2d) da
+      perto do apoio, como o travamento a 3 cm da face na OBRA-10 L202), fica o V na face, sem a redução a/(2d) da
       17.4.1.2.1 b (conservador). O VRd2 continua com o V na face (as reduções não valem para a biela).
     Apoio sem estação a d (ou d/2) da face (vão curto): o V na face (conservador)."""
     from collections import defaultdict
@@ -557,7 +567,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         f = linha[c]
         # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas
         # (vizinhas mais perto que o intereixo, ≈ 9 cm). Com m·intereixo nas justapostas o esforço saía 5,6 vezes maior
-        # e dava V > VRd1 e negativo «não cabe na nervura» falsos (LEILA L203, OBRA-3 L101/L103/L110)
+        # e dava V > VRd1 e negativo «não cabe na nervura» falsos (OBRA-10 L203, OBRA-3 L101/L103/L110)
         w = larguras[c]
         md = m_da_faixa(f) * w
         # TR.5c (D-1452): cada apoio com o VSd a d da face (19.4.1) e o V na face; fica o apoio que governa
@@ -620,7 +630,7 @@ def largura_comprimida(cubetas, direcao: str, coord: float, largura: float) -> f
     longo da vigota: CONSERVADOR, o bloco mais perto da face governa). Na vigota corrente sobra a nervura
     (intereixo − bloco = 9 cm); na faixa maciça junto da viga paralela às vigotas (da face à primeira fileira) e nas
     justapostas sobra a faixa inteira, que é concreto maciço na altura toda. Antes toda linha conferia com a nervura de
-    9 cm e o pico de canto da faixa maciça recusava a laje (RAQUEL L111, FERNANDO L203)."""
+    9 cm e o pico de canto da faixa maciça recusava a laje (OBRA-11 L111, OBRA-9 L203)."""
     k = 1 if direcao == "x" else 0                 # coordenada transversal das vigotas
     a, b = coord - largura / 2, coord + largura / 2
     trechos = []
@@ -644,7 +654,7 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
     faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m).
     `largura` (D-1395, critério `lajes_trelicada_largura_vigota`): a largura da base da vigota de fábrica que conta as
     justapostas, n = arredondado(vão / largura); o TQS conta com 13 cm (vão de 35 cm entre blocos → 3 justapostas a
-    11,67 cm, OBRA-3 e LEILA; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
+    11,67 cm, OBRA-3 e OBRA-10; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
     k = 1 if direcao == "x" else 0
     faixas = []
     for c in cubetas:
@@ -702,7 +712,7 @@ def apoio_na_viga(b: float, apoio: float = 0.0, pela_largura: bool = True) -> in
     entrega com LapE = LapD = 10 em vigas de 14 e de 19 cm, e TREFER.LST = vão livre + 20 em todas as lajes), nunca
     além da face de fora da viga. `apoio` = 0: metade da largura (a regra antiga, D-447 item 2).
     D-1398 (09/12/2026): viga mais larga que o dobro do apoio: metade da largura arredondada para cima de 5 em 5 cm
-    (LEILA, desenho 027 do TQS: 15 cm na V208 de 30 cm e na V212 de 19 cm a 45°, que a vigota cruza em 27 cm; 10 cm
+    (OBRA-10, desenho 027 do TQS: 15 cm na V208 de 30 cm e na V212 de 19 cm a 45°, que a vigota cruza em 27 cm; 10 cm
     nas de 14 e 19 cm retas). `pela_largura` = False (apoio em pilar, TR.2b): só o fixo."""
     if apoio <= 0:
         return int(round(b / 2 * 100))

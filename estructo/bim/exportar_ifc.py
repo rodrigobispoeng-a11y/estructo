@@ -29,6 +29,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
+from estructo.modelo.ids import ordem_estavel
+
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
     "Pilar": ("IfcColumn", "COLUMN", "Pset_ColumnCommon"),
@@ -44,6 +46,12 @@ CLASSES = {
 }
 PROXY = ("IfcBuildingElementProxy", "NOTDEFINED", None)
 _B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
+
+
+def _ordem_prisma(p) -> tuple:
+    """A2/V5 (revisão do código, 10/12/2026): os sólidos na ordem do tipo, da cota e da geometria, não do id (UUID do
+    elemento, muda a cada importação); muda só a ordem no arquivo exportado."""
+    return (p.tipo, round(float(p.z0), 6), round(float(p.z1), 6), ordem_estavel(p))
 
 
 def classe_ifc(tipo: str) -> tuple[str, str, str | None]:
@@ -198,7 +206,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         return materiais[valor]
 
     sem_andar, elementos = [], []
-    for p in sorted(prismas, key=lambda q: q.id):
+    for p in sorted(prismas, key=_ordem_prisma):
         contorno = _anel(p.contorno)
         altura = float(p.z1) - float(p.z0)
         if len(contorno) < 3 or altura <= 0:
@@ -822,7 +830,7 @@ def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:
     diametro = float((a.max(axis=0) - a.min(axis=0)).max())
     cx_l, cy_l = (a.max(axis=0) + a.min(axis=0)) / 2
     saida = []
-    for p in sorted((q for q in prismas if q.tipo == "Estaca"), key=lambda q: q.id):
+    for p in sorted((q for q in prismas if q.tipo == "Estaca"), key=_ordem_prisma):
         b = np.asarray(p.contorno, float)
         if abs(float((b.max(axis=0) - b.min(axis=0)).max()) - diametro) > 0.01:
             continue

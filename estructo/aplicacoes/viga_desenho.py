@@ -209,7 +209,7 @@ class _Viga:
         # as extremidades da viga: a face de fora do pilar extremo (o vão é livre, de face a face) ou a ponta do balanço
         ini = self.X(min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios]))
         fim = self.X(max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]))
-        # a ponta além do eixo até a face de fora da viga da ponta (`VigaEntrada.pontas`; V207 do Guilherme-Anna, Eng.
+        # a ponta além do eixo até a face de fora da viga da ponta (`VigaEntrada.pontas`; V207 da OBRA-5, Eng.
         # Rodrigo, 29/11/2026: o contorno parava no fim do eixo e as barras passavam dele)
         for s_a, s_b in ((ent.s_inicio, min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios])),
                          (max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]), ent.s_fim)):
@@ -489,7 +489,7 @@ class _Viga:
     @property
     def y_inf(self) -> float:
         """Linha dos positivos mais perto da viga: Y_INF, ou mais abaixo quando os grampos de ancoragem dos positivos e
-        as chamadas deles não cabem entre a elevação e ela (V204 do Guilherme-Anna: o grampo N9 e a chamada dele
+        as chamadas deles não cabem entre a elevação e ela (V204 da OBRA-5: o grampo N9 e a chamada dele
         cobriam o U de suspensão N6 de pernas de 43; pedido do Eng. Rodrigo, 29/11/2026)."""
         gs = [g for g in getattr(self.arm, "grampos_ancoragem", []) if g.face != am.SUPERIOR]
         if not gs:
@@ -659,7 +659,6 @@ class _Viga:
         isométrica como no exemplo do escritório (V218/V219, «1 N9 ø 6.3 C=100», 18/11/2026): a perna de perto embaixo,
         a largura a 45° saindo da curva (na ponta da viga) para trás, a perna de trás em cima; o valor da perna em cima,
         o da largura ao longo da linha a 45° e a chamada embaixo."""
-        d = self.d
         todos = getattr(self.arm, "grampos_ancoragem", [])
         gs = [g for g in todos if g.face != am.SUPERIOR]
         sup = [g for g in todos if g.face == am.SUPERIOR]
@@ -1284,7 +1283,7 @@ class _Viga:
             yi, ys = y0 - 2.5 / E, y1 + 2.5 / E                 # barras a 2,5 cm do furo (V5: 50,53 e 50,93)
             for papel, y in (("inf", yi), ("sup", ys)):
                 p = fa.peca(papel, "barra")
-                if p is not None:                                # o furo do TQS sem barras (T.10e2: Rangel F3)
+                if p is not None:                                # o furo do TQS sem barras (T.10e2: OBRA-1 F3)
                     d.linha(N_ELEVACAO, (xc - p.reto / 2 / E, y), (xc + p.reto / 2 / E, y))
                 e = fa.peca(papel, "estribo")
                 if e is not None:                                # estribos dos banzos: a/n, o 1º a meio passo
@@ -1314,7 +1313,6 @@ class _Viga:
         faixa», a quantidade de suspensão de cada lado, o símbolo do corte e a distância ao eixo do pilar. `x0` é a
         ponta esquerda do pedaço; devolve (x direita, y de baixo do pedaço)."""
         d, sec, c = self.d, self.sec, self.par.cobrimento * 100
-        f = next(x for x in self.ent.furos if x.nome == fa.nome)
         h = self.ent.secao(fa.s)[1] * 100
         inf, sup = fa.peca("inf", "barra"), fa.peca("sup", "barra")
         lmax = max((p.ancoragem for p in (inf, sup) if p is not None), default=0.0)

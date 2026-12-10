@@ -194,7 +194,7 @@ class _Desenho:
     def _forma_e_pilar(self, eixo: str, v: float, u0: float, u1: float) -> tuple:
         """Forma do bloco no corte pelo plano v e o pilar (cortado em toco, ou em vista além do plano); devolve
         (trechos do pilar cortado, cota do topo do toco)."""
-        f, t, b = self.f, self.t, self.b
+        f, b = self.f, self.b
         h = b.altura
         # pilar: toco com a linha de interrupção
         pil = b.pilares[0].contorno()

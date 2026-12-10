@@ -1,13 +1,13 @@
 """Edifícios de teste dos encontros de vigas (pedido do Eng. Rodrigo, 29/11/2026 21h43 UTC: «talvez eu tenha ajustado;
 crie edifícios testes com essas situações para melhor validação»).
 
-Na FOR0004 do Guilherme-Anna sobram diferenças de fôrma entre o Estructo e o TQS que podem ser edição manual do desenho.
+Na FOR0004 da OBRA-5 sobram diferenças de fôrma entre o Estructo e o TQS que podem ser edição manual do desenho.
 Estes edifícios reproduzem cada situação num modelo pequeno, montado e processado no TQS SEM edição à mão (frente Ponte
 TQS × Estructo), para servir de referência limpa: o Estructo importa a pasta do TQS (LDF) e confere a planta contra o
 `FOR<nnnn>.DXF` (`estructo.tqs.formas_dxf.conferir_edificio`).
 
 Cinco edifícios, uma planta «Térreo» cada (cota 3,20 m sobre a Fundação), células isoladas a cada 12 m em x. As
-geometrias copiam as do 02-TERREO do Guilherme-Anna (larguras, alturas, balanços e o fora de esquadro de 1 a 3 cm),
+geometrias copiam as do 02-TERREO da OBRA-5 (larguras, alturas, balanços e o fora de esquadro de 1 a 3 cm),
 com coordenadas redondas:
 
 - EST-ENC-CANTOS: cantos em L. A = V203/V213 (balanço 19/80 recebendo na ponta a 12/80 fora de esquadro 2,7 cm em
@@ -231,7 +231,7 @@ EDIFICIOS = {"EST-ENC-CANTOS": cantos, "EST-ENC-CIRCULAR": circular, "EST-ENC-T"
 EXTRAS_API = {
     "EST-ENC-FICTICIA": [
         "V7 (célula A): viga FICTÍCIA (FIC), nós de ponta como apoio fictício PF 19×19 com DFS 340 (como a V904 do "
-        "Guilherme-Anna: 'EIXO FIC 2 7  PF 0 0 19.00 19.00 0 DFS 340.00 ... N ... PF ...'), sem pilar.",
+        "OBRA-5: 'EIXO FIC 2 7  PF 0 0 19.00 19.00 0 DFS 340.00 ... N ... PF ...'), sem pilar.",
         "V9 (célula C): viga FICTÍCIA (FIC) sem DFS, pontas em PF 19×19, sem pilar.",
     ],
     "EST-ENC-DEGRAU": [

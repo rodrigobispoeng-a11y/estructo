@@ -1,5 +1,5 @@
 """D-798, fatia T.4f2 (29/11/2026): o degrau do topo (desnível por trecho) no detalhe e na armação da viga, como o TQS
-desenha a V209 do Guilherme-Anna (00040209.DWG, fora do repositório): o N1 2 ø10 do balanço rebaixado (19/30, DFS 20)
+desenha a V209 da OBRA-5 (00040209.DWG, fora do repositório): o N1 2 ø10 do balanço rebaixado (19/30, DFS 20)
 passa reto pelo P18 para dentro do trecho alto; o N2 2 ø10 do vão começa no degrau, 2 cm dentro da face esquerda do
 P18, com a perna de 39 cm para baixo; o degrau fica na face do pilar do lado do balanço; não há linha entre o balanço e
 o pilar dentro da altura do balanço (peça monolítica).

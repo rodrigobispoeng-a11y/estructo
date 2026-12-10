@@ -96,7 +96,7 @@ def _lance_do_tqs(y: float, niveis: list) -> int | None:
 
 def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=()) -> dict[int, int]:
     """T.10c: {índice do ferro: lance do TQS} dos estribos e grampos (código 4) desenhados logo acima do nível de baixo.
-    O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, Rangel P1: N3 7 ø6,3
+    O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, OBRA-1 P1: N3 7 ø6,3
     em y = 43 com o piso 1 em 35,7 e o N3 24 ø6,3 do lance 2 em y = 149): duas representações da mesma posição no
     mesmo lance, com o lance de baixo sem nenhuma, são a do lance de baixo (a mais baixa) e a do lance (a outra). Só
     quando a mais baixa fica no quarto de baixo do lance; senão fica o lance pelo y."""
@@ -108,7 +108,7 @@ def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=())
         if j is not None:
             por_lance.setdefault((int(f["n"]), j), []).append((f["y"], k))
     saida: dict[int, int] = {}
-    # a seção desenhada abaixo do piso 0, dentro da faixa de estribos que sobe até o lance 1 (Rangel P19: N3 9 ø5 em
+    # a seção desenhada abaixo do piso 0, dentro da faixa de estribos que sobe até o lance 1 (OBRA-1 P19: N3 9 ø5 em
     # y = −11,1 com a faixa c/12 de −34,3 a 35,7), com o lance 1 sem nenhuma: é a do lance 1
     y_1 = y_do_piso.get(0, 0.0)
     for (n, j), reps in por_lance.items():
@@ -131,7 +131,7 @@ def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=())
 
 
 def _base_do_lance(y_do_piso: dict, j: int) -> float:
-    """y de baixo do lance j do TQS; o primeiro desce abaixo do piso 0 (a faixa do P1 do Rangel começa em −32 com o piso 0
+    """y de baixo do lance j do TQS; o primeiro desce abaixo do piso 0 (a faixa do P1 da OBRA-1 começa em −32 com o piso 0
     em 0: o pilar nasce no fundo do bloco), então fica aberto embaixo."""
     return -1e9 if j <= 1 else y_do_piso.get(j - 1, -1e9)
 
@@ -161,7 +161,7 @@ def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
     return (comprida, curta) if la.b >= la.h else (curta, comprida)
 
 
-# EO.5 (07/12/2026, OBRA-3 do Ronaldo): o desenho do TQS numera só os pisos em que o pilar tem lance; o pavimento que
+# EO.5 (07/12/2026, OBRA-3): o desenho do TQS numera só os pisos em que o pilar tem lance; o pavimento que
 # ele atravessa sem se ligar (o 03-HALL entre o 02-SUPERIOR e a 03-COBERTURA) não tem marca, e o lance do TQS vai do
 # 02-SUPERIOR à 03-COBERTURA de uma vez. O Estructo corta o pilar em toda ocorrência, então um lance do TQS pode cobrir
 # dois do Estructo. O piso j do desenho vai para o lance do Estructo pela ALTURA: a escala vertical do desenho (cm do
@@ -378,7 +378,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             continue
         g["lances"].append(la.nivel)
         g["qtds"].append(qtd)
-    # T.10c2 (aceite do G11T, Ronaldo P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
+    # T.10c2 (aceite do G11T, OBRA-3 P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
     # nenhuma desenhada nele): o TQS desenha a barra no lance em que ela nasce; o lance de cima sem longitudinal fica
     # com a barra que vem de baixo, quando ela cobre mais da metade dele (do pé do lance em que nasce, pelas cotas do
     # Estructo)

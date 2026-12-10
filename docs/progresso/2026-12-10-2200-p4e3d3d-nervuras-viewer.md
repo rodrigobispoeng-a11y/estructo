@@ -14,4 +14,4 @@
   alcance à mão 8,45 px a 1 m e 2,82 px a 3 m).
 - Capturas: `docs/capturas/P.4e3d3d-viewer-{longe,medio,perto,perto-detalhe}.png` (edifício-exemplo, Chromium com
   SwiftShader).
-- Pendente: ok visual do Eng. Rodrigo.
+- Aprovado pelo Eng. Rodrigo em 10/12/2026 («aprovado»).

@@ -1549,40 +1549,51 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     cap_fn = capacidade(res, par)
     impostas = {**automaticas, **dict(par.bitolas_impostas)}       # D-1030: o reforço segue a φ escolhida da seção
 
-    def phi_do_reforco(face: str, x: float) -> float:
+    def phi_do_reforco(face: str, x: float) -> float | None:
         """D-726 (decisão do Eng. Rodrigo, 28/11/2026: seguir a bitola imposta): o reforço usa a φ imposta da seção do
         trecho; embaixo, a do vão que contém x; em cima, a do negativo do vão ou, sem ela, a do apoio mais perto.
-        Sem imposição, a φ do cálculo."""
+        Sem imposição, None (D-1730: a bitola de menor área entre as `bitolas_flexao`, como a seção)."""
         if not impostas:
-            return phi
+            return None
         v = next((v for v in vaos if v.s0 - 1e-6 <= x <= v.s1 + 1e-6), None)
         if face == INFERIOR:
             if v is None:                             # sobre o apoio: o vão mais perto (D-1030)
                 v = min(vaos, key=lambda w: min(abs(x - w.s0), abs(x - w.s1)), default=None)
-            return impostas.get(f"Vão {v.indice}", phi) if v is not None else phi
+            return impostas.get(f"Vão {v.indice}") if v is not None else None
         if v is not None and f"Vão {v.indice} (negativo)" in impostas:
             return impostas[f"Vão {v.indice} (negativo)"]
         ap = min(apoios, key=lambda a: 0.0 if a.s0 <= x <= a.s1 else min(abs(x - a.s0), abs(x - a.s1)), default=None)
-        return impostas.get(f"Apoio {ap.nome}", phi) if ap is not None else phi
+        return impostas.get(f"Apoio {ap.nome}") if ap is not None else None
 
     for _ in range(12):                               # no máximo 12 grupos de reforço
         novas = False
         for face, a, b, xp, mp, _ in descobertos(barras, res, par):
             topo = face == SUPERIOR
             n_ex = _n_equivalente(barras, face, xp, phi)
-            phi_r = phi_do_reforco(face, xp)
-            por_barra = pm.area_barra(phi_r) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
+            phi_fixa = phi_do_reforco(face, xp)
+            # D-1730 (calibração do detalhamento, 10/12/2026): sem φ imposta ou escolhida na seção, o reforço escolhe
+            # entre as `bitolas_flexao` a de menor área que cobre o momento (a regra da D-1030 para as seções); antes
+            # ficava a `phi_long` (16 mm), que punha 2 ø16 onde 2 ø10 bastavam (positivo de balanço, OBRA-2)
+            if phi_fixa is not None:
+                cands = [phi_fixa]
+            else:
+                cands = [x for x in sorted(par.bitolas_flexao) if any(abs(x - y) < 1e-9 for y in par.bitolas)] or [phi]
             outros = outros_na_face(barras, face, xp)
-            k = mr = None
-            for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
-                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_barra, outros, xp)
-                if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
-                    break
-                if mr_kk >= mp * (1 + 1e-9):
-                    k, mr = kk, mr_kk
-                    break
-            if k is None:
+            opcoes = []
+            for phi_c in cands:
+                por_c = pm.area_barra(phi_c) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
+                for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
+                    mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_c, outros, xp)
+                    if mr_kk is None:                 # não cabem mais barras: fica o aviso de cobertura
+                        break
+                    if mr_kk >= mp * (1 + 1e-9):
+                        opcoes.append((round(kk * pm.area_barra(phi_c), 6), -phi_c, kk, mr_kk, phi_c, por_c))
+                        break
+            if not opcoes:
                 continue
+            menor = min(opcoes)[0]
+            perto = [o for o in opcoes if o[0] <= menor * (1.0 + par.folga_bitola_flexao) + 1e-9]
+            _a, _p, k, mr, phi_r, por_barra = min(perto, key=lambda o: (o[2], o[0]))   # menos barras na folga (D-1030)
             l_b = lb(phi_r, topo)
             pa, pb = a - l_b, b + l_b
             ganchos = [0.0, 0.0]

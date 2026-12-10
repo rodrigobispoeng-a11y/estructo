@@ -236,6 +236,23 @@ def mapa_de_vigas(pasta_vigas: str | Path) -> dict[str, Path]:
     return saida
 
 
+def desenho_pelo_numero(pasta_vigas: str | Path, mapa: dict[str, Path], nome: str) -> Path | None:
+    """D-1624 (OBRA-9 R02, Superior): a viga «V<número>» fora do NOMVIG.DAT com o desenho ``<projeto><número>.DWG``
+    que nenhuma outra tomou. As protendidas V901–V907 (VP201… no LDF) têm 00040901.DWG… na pasta VIGAS, sem nome no
+    NOMVIG.DAT, e saíam «sem desenho» (D-1547 as tirava das folhas)."""
+    m = re.fullmatch(r"V(\d{1,4})", nome.upper())
+    pasta = Path(pasta_vigas)
+    if m is None or not pasta.is_dir():
+        return None
+    desenhos = [p for p in pasta.iterdir() if p.suffix.upper() == ".DWG" and len(p.stem) == 8]
+    projetos = {p.stem[:4] for p in desenhos}
+    if len(projetos) != 1:
+        return None
+    alvo = f"{projetos.pop()}{int(m.group(1)):04d}".upper()
+    usados = set(mapa.values())
+    return next((p for p in desenhos if p.stem.upper() == alvo and p not in usados), None)
+
+
 def _vao_em(entrada, s: float) -> int:
     for v in entrada.vaos:
         if v.s0 - 1e-6 <= s <= v.s1 + 1e-6:

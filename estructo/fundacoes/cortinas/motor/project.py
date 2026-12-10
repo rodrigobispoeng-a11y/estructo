@@ -67,9 +67,14 @@ import unicodedata
 
 from estructo.fundacoes.cortinas.motor.referencia_planta import validar as validar_referencia
 from estructo.fundacoes.cortinas.motor.validacao_planta import validar_cruzamentos
-
-SCHEMA_VERSION = 1
-FORMAT = 'MuroCalc'
+# Revisão M1 (10/12/2026): o que é igual ao trecho do muro vem dele (uma cópia só); aqui fica só o que é da cortina, da
+# planta e da validação do projeto inteiro. `new_criteria` e `new_segment` continuam aqui porque acrescentam o bloco da
+# cortina e leem os nomes deste módulo (os testes trocam `new_materials` e `H_FRONT_PADRAO` por este caminho).
+from estructo.fundacoes.muros.motor.trecho import (  # noqa: F401  (nomes públicos do modelo do MuroCalc)
+    ACUTE_ANGLE_MIN, BITOLAS, COVER_MIN_FREE, COVER_MIN_SOIL, FCK_MIN, FORMAT, FOUNDATION_SOIL_MODES, FYK_VALUES,
+    GAMMA_SOLO_PADRAO, H_FRONT_PADRAO, PILE_DIAMETER_DEFAULT, PILE_LENGTH_DEFAULT, REINFORCEMENT_POSITIONS,
+    SCHEMA_VERSION, SITUACOES_DRENAGEM, TOL, exigir_muro, new_drainage, new_foundation, new_foundation_soil, new_key,
+    new_materials, new_piles, new_reinforcement, new_travamento)
 
 TYPOLOGIES = ('L-INT', 'L-EXT', 'CORTINA')
 # tipologias do muro em L: as da página Muro (o cálculo do muro recusa o trecho CORTINA —
@@ -79,32 +84,16 @@ TYPOLOGIES_MURO = ('L-INT', 'L-EXT')
 FILL_SIDES = ('left', 'right')
 METHODS = ('Rankine', 'Coulomb')
 FOUNDATION_TYPES = ('direct', 'piles')
-PILE_LENGTH_DEFAULT = 4.0      # m, valor inicial do comprimento da estaca (hipótese; D-56)
-# item 8.34a (decisão do engenheiro de 2026-10-28, D-148): Ø padrão das estacas do binário e altura
-# inicial do bloco (base) ao trocar a fundação para estacas
-PILE_DIAMETER_DEFAULT = 0.30   # m
+# item 8.34a (decisão do engenheiro de 2026-10-28, D-148): altura inicial do bloco (base) ao trocar a fundação para
+# estacas (o Ø padrão, PILE_DIAMETER_DEFAULT, vem do trecho do muro)
 PILE_CAP_HEIGHT_DEFAULT = 0.40  # m (base_height com fundação em estacas)
 PILE_INFORMAR = ('B', 'e')     # medida informada na tela Fundação: largura da base B ou distância e
 # campos opcionais do bloco piles (item 6.3a): ausentes em arquivos antigos = None
 PILE_OPTIONAL = ('spacing_front', 'spacing_back', 'compression', 'tension', 'horizontal')
 EXPOSURE_CLASSES = ('I', 'II', 'III', 'IV')
-# NBR 7480: diâmetros nominais comerciais de barras e fios (mm)
-BITOLAS = (5., 6.3, 8., 10., 12.5, 16., 20., 25., 32., 40.)
-# NBR 7480: categorias CA-25, CA-50, CA-60 (fyk em MPa)
-FYK_VALUES = (250., 500., 600.)
-# NBR 6118:2026, Tabela 7.1: classe mínima de concreto armado por classe de agressividade (MPa)
-FCK_MIN = {'I': 20., 'II': 25., 'III': 30., 'IV': 40.}
-# NBR 6118:2026, Tabela 7.2 (Δc = 10 mm): cobrimento nominal mínimo (m)
-#   viga/pilar (face livre do fuste):             I 25, II 30, III 40, IV 50 mm
-#   elementos estruturais em contato com o solo:  I 30, II 30, III 40, IV 50 mm
-COVER_MIN_FREE = {'I': .025, 'II': .030, 'III': .040, 'IV': .050}
-COVER_MIN_SOIL = {'I': .030, 'II': .030, 'III': .040, 'IV': .050}
-REINFORCEMENT_POSITIONS = ('stem_soil', 'stem_free', 'base_top', 'base_bottom', 'distribution')
-TOL = 1e-9
 MIN_SEGMENT_LENGTH = 1e-6   # m; abaixo disso o segmento é considerado nulo
-# limite padrão do aviso de canto agudo na planta (graus; D-21, editável em Critérios) e a
-# faixa aceita: 0 desliga o aviso, 90° avisa todo canto agudo (acima de 90° o canto é obtuso)
-ACUTE_ANGLE_MIN = 30.
+# faixa aceita do aviso de canto agudo na planta (graus; D-21; o padrão ACUTE_ANGLE_MIN vem do trecho do muro):
+# 0 desliga o aviso, 90° avisa todo canto agudo (acima de 90° o canto é obtuso)
 ACUTE_ANGLE_RANGE = (0., 90.)
 
 
@@ -492,11 +481,6 @@ def new_criteria_cortina():
                 deslocamento_metodo='viga_molas', molas_apoios='patamar', molas_contido='repouso', alivio_escavado=False, tirantes=new_criteria_tirantes(), talude=new_criteria_talude())
 
 
-def new_travamento():
-    """Topo da haste travado no muro em L (item 8.50, D-174): `y` None = o topo; `empuxo` 'repouso' (K0, padrão) ou 'ativo'; `sequencia` 'reaterro_apos' (padrão) ou 'reaterro_antes'."""
-    return dict(enabled=False, y=None, empuxo='repouso', sequencia='reaterro_apos')
-
-
 def new_criteria_tirantes():
     """Padrões das linhas de tirantes (item 8.47), editáveis: NBR 5629:2018, 4.5.2.1 (aço), B.2.4.1 (bulbo), B.2.7 (trecho livre), 5.5.1 a) (início do bulbo), 4.5.3.3 (recobrimento).
     `f_L_b`: fração do bulbo no comprimento efetivo; `espaco_bulbos_aviso` e `folga_fase`: não normativos."""
@@ -682,67 +666,6 @@ def cota_arrasamento(segment):
     return cota_topo_cortina(segment) - c['viga']['h']
 
 
-def exigir_muro(segment):
-    """Recusa (ValueError) um trecho que não é muro em L nas funções de cálculo do muro."""
-    if segment.get('typology') == 'CORTINA':
-        raise ValueError(f'Trecho {segment.get("name", "")}: tipologia CORTINA (cortina de estacas) — '
-                         'as verificações do muro em L não se aplicam; a cortina é verificada por '
-                         'murocalc.cortina.verificacao (item 8.19); a memória da cortina entra no item '
-                         '8.23 (Fase 8).')
-
-
-def new_key():
-    """Dente de deslizamento (opcional, padrão desligado = L normal). `position` = x da face do
-    dente mais próxima da origem; `width` na direção x; `height` abaixo da face inferior da base."""
-    return dict(enabled=False, width=0.30, height=0.30, position=0.0)
-
-
-SITUACOES_DRENAGEM = ('aterro', 'corte')
-
-
-def new_drainage():
-    """Drenagem (imagem 03). Valores usuais de projeto, não normativos (editáveis): barbacã Ø 75 mm
-    a cada 1,5 m; dreno de brita de 30 cm no tardoz, 30 cm abaixo do topo, com filtro de areia de
-    10 cm (`sand_thickness`, valor inicial da imagem 03, editável, não normativo — DUVIDAS D-14);
-    dreno de fundo com tubo perfurado Ø 100 mm envolto em 30 cm de brita; impermeabilização da
-    face em contato com o solo.
-    Manta geocomposta (`geotextile`, decisão do engenheiro em 2026-10-22 — D-14/D-25): envolve a
-    brita do lado do solo/areia; padrão DESLIGADA e SEM gramatura (`weight_gm2` = None, g/m²: dado
-    do projeto/fornecedor, nada inventado). Ligada exige gramatura > 0.
-    Transpasse (decisão do engenheiro em 2026-10-22, D-25): `overlap` = largura do transpasse
-    entre panos (m) e `roll_width` = largura do rolo (m), ambos SEM valor inicial (None = não
-    informado: o transpasse não é quantificado e o 3D avisa); overlap >= 0 (0 = sem transpasse);
-    com overlap > 0 a largura do rolo é obrigatória e > overlap (regra em
-    murocalc/drenagem3d.area_transpasse).
-    `situacao` ('aterro' | 'corte', padrão 'aterro'; decisão do engenheiro em 2026-10-22, D-14):
-    escolhe a variante do DETALHE TÍPICO de drenagem das folhas DXF (06 = aterro, 07 = corte, com
-    as estacas da fundação). Não entra no cálculo nem no quantitativo. A manta é o GEOCOMPOSTO
-    drenante (MacDrain 2L do detalhe típico) e envolve a brita E o tubo (sem luva separada)."""
-    return dict(situacao=SITUACOES_DRENAGEM[0], weep_holes=dict(enabled=True, diameter=0.075, spacing=1.5),
-                back_drain=dict(enabled=True, thickness=0.30, top_gap=0.30, sand_filter=True,
-                                sand_thickness=0.10),
-                bottom_drain=dict(enabled=True, pipe_diameter=0.10, gravel=0.30),
-                waterproofing=True,
-                geotextile=dict(enabled=False, weight_gm2=None, overlap=None, roll_width=None))
-
-
-def new_reinforcement():
-    """Armadura adotada por posição: Ø (mm, NBR 7480) e espaçamento (m). Ponto de partida para o
-    dimensionamento; os valores calculados virão do módulo estrutural.
-    `key` (opcional, item 5.1, D-41): armadura do dente de deslizamento {diameter, spacing}; AUSENTE
-    (ou null no arquivo, descartado na normalização) = não informada: o dente ligado fica sem
-    posição de armadura e com pendência. Não faz parte de REINFORCEMENT_POSITIONS (as telas de
-    armadura e o pré-dimensionamento tratam só as cinco); use `reinforcement.get('key')`."""
-    return dict(stem_soil=dict(diameter=10., spacing=0.15),
-                stem_free=dict(diameter=8., spacing=0.20),
-                base_top=dict(diameter=10., spacing=0.15),
-                base_bottom=dict(diameter=10., spacing=0.15),
-                distribution=dict(diameter=6.3, spacing=0.20))
-
-
-FOUNDATION_SOIL_MODES = ('sigma_adm', 'parameters')
-
-
 def new_estabilidade():
     """Estabilidade do talude do trecho (item 8.48; bloco opcional). `origem` 'trecho' gera a seção do trecho; 'livre' usa terreno, camadas e NA daqui. Polilinhas [[x, z], ...]; `camadas` de cima para baixo, com `base` polilinha, None na última. `fenda` profundidade (m) ou None. `q`, `q_x1`, `q_x2`: sobrecarga do talude livre. `grade`: limites da busca, None = automática (x0, x1, z0, z1, zt1)."""
     return dict(origem='trecho', terreno=[[-30., 0.], [0., 0.], [10., 6.], [40., 6.]], camadas=[dict(base=None, gamma=18., gamma_sat=None, phi=28., c=5.)],
@@ -835,56 +758,6 @@ def _validar_contrafortes(s, sec, w):
             raise ValueError(f"{w}a largura na base precisa alcançar a linha do tardoz, em x = {pl['x_back']:.2f} m.")
         if c['t'] >= c['espacamento']:
             raise ValueError(f'{w}a espessura precisa ser menor que o espaçamento das estacas.')
-
-
-def new_foundation_soil():
-    """Solo de fundação (item 4.4c, D-33): modo 'sigma_adm' (padrão; usa soil.sigma_adm) ou
-    'parameters' (c', φ', γ; capacidade de carga com FS). Parâmetros sem padrão (None = não
-    informado): nada é inventado."""
-    return dict(mode='sigma_adm', gamma=None, gamma_sat=None, phi=None, c=None,
-                gamma_front=None, phi_front=None)
-
-
-def new_foundation():
-    return dict(type='direct', piles=None)
-
-
-def new_piles():
-    """Estacas em binário (dados de projeto). x_front e x_back = posição das duas linhas de
-    estacas na seção (eixo x da convenção), DERIVADAS de Ø e B pela folga de 0,10 m (item 8.34a,
-    D-148; `validate` as reescreve — os valores abaixo são os de B = 2,0 m); `informar` = medida
-    que o usuário informa na tela ('B' largura da base | 'e' distância entre eixos). Ø 0,30 m
-    (padrão da D-148). `spacing` = espaçamento longitudinal comum;
-    `spacing_front`/`spacing_back` = espaçamento próprio de cada linha (None = `spacing`, item
-    6.3a). `length` = comprimento da estaca (m; valor inicial 4,0 m — hipótese de valor usual,
-    editável, D-56; não entra no cálculo do binário).
-    As capacidades ADMISSÍVEIS por estaca (kN, com o FS; D-54) — compressão, tração e horizontal —
-    vêm do projeto geotécnico e NÃO têm padrão: None = não informada (verificação das estacas
-    "Não verificado"; docs/DUVIDAS.md D-12). Geometria inicial editável, não normativa."""
-    return dict(kind='Hélice contínua', diameter=PILE_DIAMETER_DEFAULT, spacing=2.0, spacing_front=None,
-                spacing_back=None, x_front=0.25, x_back=1.75, informar='B', length=PILE_LENGTH_DEFAULT,
-                compression=None, tension=None, horizontal=None)
-
-
-def new_materials():
-    """CAA II (urbana) com C30 e CA-50; γc = 1,4 e γs = 1,15 (NBR 6118:2026, Tab. 12.1, combinações
-    normais); concreto armado 25 kN/m³ (NBR 6118:2026, 8.2.2).
-    Cobrimento de 45 mm nas faces em contato com o solo (nota da Tab. 7.2 da NBR 6118:2026: c_nom >= 45 mm
-    nas peças em contato com o solo junto aos elementos de fundação) e 30 mm na face livre (Tab. 7.2, CAA II):
-    padrão decidido pelo engenheiro em 2026-11-03 (item 8.61; antes 50 mm, D-03), editável na tela.
-    CA-50, γc, γs e o peso específico ficam fixos na tela (item 8.61): são os da norma e não se editam."""
-    return dict(fck=30., fyk=500., exposure_class='II', cover_soil=0.045, cover_free=0.03,
-                gamma_c=1.4, gamma_s=1.15, concrete_weight=25.)
-
-
-# item 8.61 (decisão do engenheiro em 2026-11-03): solo à frente de 40 cm como padrão de trecho novo
-H_FRONT_PADRAO = 0.40
-
-
-# pedido do Eng. Rodrigo (05/11/2026): peso específico padrão do solo = 1,90 tf/m³ no projeto com que o app abre e no "Projeto
-# novo" (`projeto_inicial`; o trecho novo da planta copia o último), em kN/m³ pela conversão do item 8.78 (1 tf = 9,80665 kN,
-# ISO 80000-4). `new_segment` e o `example()` guardam 18 kN/m³: são a base dos oráculos à mão dos testes.
-GAMMA_SOLO_PADRAO = 1.90 * 9.80665
 
 
 def new_segment(name='T1', wall_height=3.0, base_level=0.0):

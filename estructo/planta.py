@@ -1703,7 +1703,11 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
                             titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
                             dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            # D-1621 (Eng. Rodrigo, 10/12/2026: «adicione hachura na planta como blocos de fundação,
+                            # igual a hachura de sapata»): na plotagem, o topo do bloco cinza claro com a hachura de
+                            # concreto, como a plataforma da sapata
+                            faces=((contorno, "clara"),)))
     return saida
 
 

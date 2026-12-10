@@ -59,3 +59,12 @@ def test_dxf_tem_o_texto_e_as_linhas_da_interrupcao():
     # a medida de piso a piso não atravessa o vão: 3,00 (0 → 3) e 3,00 (18 → 21), nada de 15,00
     medidas = [t.dxf.text for t in msp.query('TEXT[layer=="CORTE-NIVEL"]') if t.dxf.rotation == 90.0]
     assert "15,00" not in medidas and medidas.count("3,00") == 2
+
+
+def test_escala_do_corte_no_maximo_1_75():
+    """Eng. Rodrigo (10/12/2026): cortes em 1:50 ou 1:75 no máximo. Um pilar de 50 m não cabe em 260 mm em 1:75
+    (50 000 / 75 = 667 mm): fica 1:75 (a folha cresce), não 1:200."""
+    g = ce.GeometriaCorte(10.0)
+    g.vistos = [ce.Retangulo("p1", "Pilar", 0.0, 0.3, 0.0, 50.0)]
+    assert ce.escala_que_cabe(g, 600.0, 260.0) == 200
+    assert ce.escala_que_cabe(g, 600.0, 260.0, ce.ESCALAS_CORTE) == 75

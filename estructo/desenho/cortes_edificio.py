@@ -556,17 +556,21 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     return dxf
 
 
-def escala_que_cabe(g: GeometriaCorte, largura_mm: float, altura_mm: float) -> int:
-    """A primeira de `ESCALAS` em que o corte (com os níveis e o título) cabe em largura × altura de papel."""
+ESCALAS_CORTE = (50, 75)           # Eng. Rodrigo (10/12/2026): cortes em 1:50 ou 1:75, no máximo
+
+
+def escala_que_cabe(g: GeometriaCorte, largura_mm: float, altura_mm: float, escalas=ESCALAS) -> int:
+    """A primeira de `escalas` em que o corte (com os níveis e o título) cabe em largura × altura de papel; nenhuma,
+    a última."""
     todos = g.cortados + g.vistos
     if not todos:
-        return ESCALAS[0]
+        return escalas[0]
     w = (max(r.u1 for r in todos) - min(r.u0 for r in todos) + NIVEL_AFASTAMENTO + NIVEL_COMPRIMENTO) * 1000.0
     h = (max(r.z1 for r in todos) - min(r.z0 for r in todos)) * 1000.0
-    for e in ESCALAS:
+    for e in escalas:
         if w / e <= largura_mm and h / e + 16.0 <= altura_mm:
             return e
-    return ESCALAS[-1]
+    return escalas[-1]
 
 
 def documento(edificio, corte, escala: int | None = None, criterios=None):
@@ -575,7 +579,9 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
     from estructo.desenho import planta_folha as plf
     g = geometria(edificio, corte)
     if escala is None:
-        escala = escala_que_cabe(g, 600.0, 260.0)
+        # Eng. Rodrigo (10/12/2026, OBRA-7): o corte no máximo em 1:75, o edifício inteiro numa folha só (a folha
+        # cresce; D-1600)
+        escala = escala_que_cabe(g, 600.0, 260.0, ESCALAS_CORTE)
     dxf = dxf_do_corte(edificio, corte, escala, g, criterios)
     doc = plf.documento(TIPO, f"Corte {corte.titulo}-{corte.titulo}", dxf, escala)
     doc.aplicacao["corte_id"] = corte.id

@@ -559,7 +559,7 @@ class _Plano:
                 aplicar(self._depois(a["id"]), bool(t.get(campo)))
                 self._muda(a["nome"], rotulo, antes, depois)
         # PB.8b (D-1252): pilar de compatibilização («COMPAT») e rebaixo do topo («DFT», cm)
-        # D-1620: o modo de trabalho inteiro (tirante, escora, tração e compressão), não só a compatibilização
+        # D-1625: o modo de trabalho inteiro (tirante, escora, tração e compressão), não só a compatibilização
         self._campos(a["nome"], a["id"], {**b, "trabalho": b.get("trabalho") or "Compressão"},
                      {**t, "trabalho": t.get("trabalho") or "Compressão"},
                      {**a, "trabalho": a.get("trabalho") or "Compressão"}, (

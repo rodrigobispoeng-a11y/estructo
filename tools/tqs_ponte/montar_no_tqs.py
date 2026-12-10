@@ -325,7 +325,7 @@ def fundacao(planta: str, fu: dict) -> tuple:
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
 # fundação, 3 laje)
 NASCE_EM_FUNDACAO = "Pilar, sapata, bloco, tubulão ou cortina"
-# D-1620: `Pilar.trabalho` (TRABALHO_PILAR) → constante ColumnData.columnModel do TQSModel (tqs-3.0.23: COMPRESSAO 0,
+# D-1625: `Pilar.trabalho` (TRABALHO_PILAR) → constante ColumnData.columnModel do TQSModel (tqs-3.0.23: COMPRESSAO 0,
 # TRACAO 1 «principalmente tração, pode compressão», COMPAT 2, ESCORA 3 «só compressão», TIRANTE 4 «só tração»). Antes
 # só «Tirante» (o rótulo da viga, que o pilar nunca tem) e «Compatibilização» eram mapeados: o tirante da OBRA-9 ia
 # como pilar comprimido
@@ -507,7 +507,7 @@ def lajes_em_balanco_finas(lajes: list[dict], minimo: float = BALANCO_MIN_TQS_CM
 
 
 def analise_do_pacote(dados: dict) -> dict | None:
-    """Os tipos de análise do pacote, com o P-Δ obrigatório quando há pilar tirante ou escora (D-1621, rodada
+    """Os tipos de análise do pacote, com o P-Δ obrigatório quando há pilar tirante ou escora (D-1626, rodada
     EST-OBRA9-R3 de 10/12/2026: o FXEXTME para com «Elementos com escoras ou tirantes somente podem ser lançados em
     edifícios calculados com P-Delta»; a obra de origem tinha o P-Δ ligado)."""
     analise = dados.get("analise")
@@ -1018,8 +1018,8 @@ class Montador:
             ed.model.structuralModel = B.PORTICO_HORVER
             self._analise(ed, analise or {})
         elif (analise or {}).get("tirante_ou_escora"):
-            ed.model.secondOrderEfect = 1               # D-1621: sem P-Δ o FXEXTME recusa tirante e escora
-            self.log("2ª ordem global no TQS: P-Δ (obrigatório com tirante ou escora, D-1621)")
+            ed.model.secondOrderEfect = 1               # D-1626: sem P-Δ o FXEXTME recusa tirante e escora
+            self.log("2ª ordem global no TQS: P-Δ (obrigatório com tirante ou escora, D-1626)")
         for op in criterios:                       # PB.1: valem sempre, não só no edifício de comparação
             if op[0] == "materiais":
                 self._materiais(ed, op)
@@ -1219,7 +1219,7 @@ class Montador:
         ed.model.secondOrderEfect = 1 if p_delta else 0
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
                  f"{analise.get('p_delta', '—')}"
-                 f"{'; P-Δ obrigatório com tirante ou escora, D-1621' if analise.get('tirante_ou_escora') else ''})")
+                 f"{'; P-Δ obrigatório com tirante ou escora, D-1626' if analise.get('tirante_ou_escora') else ''})")
 
     def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=(),
                      refazer: bool = True) -> None:
@@ -1747,7 +1747,7 @@ class Montador:
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
                 dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
-                # PB.8b (D-1252) e D-1620: `Pilar.trabalho` → ColumnData.columnModel (COLUMNUSE_xxx do tqs-3.0.23)
+                # PB.8b (D-1252) e D-1625: `Pilar.trabalho` → ColumnData.columnModel (COLUMNUSE_xxx do tqs-3.0.23)
                 dados.columnModel = getattr(M, COLUMNUSE_TQS.get(trabalho, "COLUMNUSE_COMPRESSAO"),
                                             COLUMNUSE_NUMERO[COLUMNUSE_TQS.get(trabalho, "COLUMNUSE_COMPRESSAO")])
                 self._ident(dados.columnIdent, num, tit)

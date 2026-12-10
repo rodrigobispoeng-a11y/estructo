@@ -1,4 +1,4 @@
-"""D-1620: pilar tirante do TQS na importação, na ida e na volta da ponte.
+"""D-1625: pilar tirante do TQS na importação, na ida e na volta da ponte.
 
 Achado da OBRA-9 (reconstrução pela ponte EST-OBRA9-R2 × original, 10/12/2026): o LDF da original tem, na planta em que
 o pilar nasce e na de cima, «P201 4 NAS TIRANTE NDETALHAR» e «P201 3 MOR TIRANTE NDETALHAR», com a V201 apoiada no
@@ -109,7 +109,7 @@ def test_volta_traz_o_tirante_marcado_no_tqs():
 
 
 def test_tirante_ou_escora_liga_o_p_delta_na_montagem():
-    """D-1621 (rodada EST-OBRA9-R3): o FXEXTME recusa tirante e escora sem P-Δ; com um deles a análise vai com P-Δ,
+    """D-1626 (rodada EST-OBRA9-R3): o FXEXTME recusa tirante e escora sem P-Δ; com um deles a análise vai com P-Δ,
     mesmo com o critério do Estructo em γz. Sem tirante nem escora, a análise do pacote passa intacta."""
     pac = ida.pacote(_edificio())
     pac["analise"] = {"p_delta": "nunca"}

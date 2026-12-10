@@ -1,0 +1,112 @@
+"""Dicas dos botões: Modelo › Modelo, Modelo › Pilares, Modelo › Vigas, Modelo › Lajes, Modelo › Fundações, Modelo › Desenho (I2 da revisão do código, 10/12/2026: um arquivo por
+etapa; `dicas_botoes.DICAS_BOTOES` junta todos)."""
+from __future__ import annotations
+
+from estructo_ui.dicas_etapas.comum import CTRL_Z
+
+DICAS = {
+    # --- Modelo › Modelo ------------------------------------------------------------------------------------------
+    "modelo.pavimento_atual": "Abre a lista de pavimentos para escolher em qual planta trabalhar.",
+    "modelo.pavimento_acima": "Passa a planta de trabalho para o pavimento de cima.",
+    "modelo.pavimento_abaixo": "Passa a planta de trabalho para o pavimento de baixo.",
+    "modelo.regerar": "Redesenha todas as plantas abertas e remonta as vistas 3D a partir do modelo.",
+    "modelagem.referencia": "Coloca um DXF (arquitetura) como fundo da planta atual, na origem do modelo. Fica "
+                            "ligado ao arquivo.",
+    "modelo.referencias_visiveis": "Liga ou desliga as referências externas em todas as plantas abertas.",
+    "modelagem.copiar_planta": "Copia elementos da planta atual para outra planta (padrão: a de cima), nas mesmas "
+                               "coordenadas, escolhendo o que copiar. " + CTRL_Z,
+    "modelo.transformacao_global": "Origem compartilhada do projeto, para o IFC e o DXF caírem na origem da "
+                                   "arquitetura. «Ponto conhecido…» pede um clique na planta e as coordenadas dele.",
+    "modelagem.numeracao": "Renumera os elementos da planta (pilares, vigas, lajes) pelo critério escolhido no "
+                           "menu.",
+    "modelagem.padrao_titulos": "Padrão dos títulos dos elementos na planta (texto, tamanho, posição) por tipo de "
+                                "elemento.",
+    "modelo.capturas": "Liga e desliga os modos de captura (extremidade, meio, interseção, perpendicular...) usados "
+                       "nos cliques da planta.",
+    "modelo.parametros_visualizacao": "O que a planta mostra e como: títulos, dimensões, hachuras, cargas, cores.",
+    "modelagem.consistencia": "Refaz a lista de ocorrências da planta: erros que impedem o processamento e "
+                              "observações para conferir.",
+    "modelo.processar_pavimento": "Processa só o pavimento atual (grelha). Só roda sem erros de consistência.",
+    "modelagem.verificar": "Conferência rápida da planta atual numa janela só: consistência, interferências e "
+                           "conectividade.",
+    "modelagem.marcadores": "Mostra ou esconde, na planta e no 3D, os marcadores das ocorrências da Central de "
+                            "avisos.",
+    "modelagem.central": "Refaz e mostra a Central de avisos do edifício: consistência, escadas, enchimentos e os "
+                         "avisos do último dimensionamento.",
+    "modelagem.conectividade": 'Lista os elementos da planta atual com problema de ligação (soltos ou sem apoio); eles ficam selecionados.',
+    "modelo.visualizacao_3d": "Abre a vista 3D do modelo.",
+    "modelagem.eixos": "Cria eixos de locação em malha, pelos espaçamentos em X e Y. Um Ctrl+Z desfaz a malha toda.",
+    "modelagem.editar_eixos": "Nome e pontas de todos os eixos numa tabela. Um Ctrl+Z desfaz tudo.",
+    # --- Modelo › Pilares -----------------------------------------------------------------------------------------
+    "pilares.inclinado": "A janela pede os pavimentos inicial e final e a seção; Aplicar segue para os cliques do "
+                         "pé e do topo na planta.",
+    "pilares.inserir_em_eixos": "Lança um pilar em cada cruzamento de eixos escolhido, com a seção e o ponto de "
+                                "inserção atuais.",
+    "pilares.dados": "Dados de partida dos próximos pilares lançados: seção, ponto de inserção, ângulo, nasce e "
+                     "morre.",
+    "pilares.secoes_por_planta": "Seção do pilar escolhido em cada pavimento, numa tabela, para variar a seção ao "
+                                 "longo da prumada.",
+    "pilares.vinculos": "Vínculos e molas dos pilares escolhidos no pórtico e na grelha (engaste, articulação, "
+                        "rigidez de mola).",
+    "pilares.rotacionar": "Gira os pilares escolhidos em 90° em torno do ponto de inserção (como o F4 no "
+                          "lançamento).",
+    "pilares.ponto_insercao": "Troca o ponto de inserção dos pilares escolhidos (centro, cantos, meio das faces), "
+                              "como o F2 no lançamento.",
+    "pilares.renumerar": "Renumera os pilares do edifício pelo critério de numeração.",
+    "pilares.interferencias": 'Lista pilar sobre pilar e pilar dentro de abertura, por planta; os envolvidos ficam selecionados.',
+    # --- Modelo › Vigas -------------------------------------------------------------------------------------------
+    "vigas.inserir_face_inferior": "Lança a viga com a linha de clique na face de baixo da seção (na planta).",
+    "vigas.inserir_face_superior": "Lança a viga com a linha de clique na face de cima da seção (na planta).",
+    "vigas.dados": "Dados de partida das próximas vigas lançadas: seção, alinhamento, desnível e material.",
+    "vigas.unir": "Une duas vigas que se encontram pela ponta numa só; a de maior número sai. Ctrl+Z separa de "
+                  "novo.",
+    "vigas.retificar": "Alinha as vigas escolhidas com os eixos mais próximos, dentro da tolerância dos critérios.",
+    "vigas.inverter": "Inverte o sentido das vigas escolhidas: título e dimensão giram 180°. " + CTRL_Z,
+    "vigas.mover_face": 'Clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a outra face fica.',
+    "vigas.articular": 'Clique perto da ponta da viga: ela alterna entre articulada e engastada na viga de apoio.',
+    "vigas.ligacao_pilar": 'Clique perto da ponta da viga e depois no pilar: a ponta vai até o pilar na direção do trecho.',
+    "vigas.cruzamentos": "Em cada encontro de vigas sem pilar, diga qual viga apoia em qual.",
+    # --- Modelo › Lajes -------------------------------------------------------------------------------------------
+    "lajes.furo_capa": "Desenha um furo só na capa da laje (nervurada ou treliçada), sem cortar as nervuras.",
+    "lajes.bordo": "Fecha o contorno da laje onde não há viga, por cliques como a viga. Enter conclui, U desfaz o "
+                   "vértice, Esc sai.",
+    "lajes.escada": "A janela pede o tipo e os níveis onde a escada nasce e morre; Aplicar segue para os cliques "
+                    "na planta.",
+    "lajes.dados": "Dados de partida das próximas lajes lançadas: tipo, espessura, desnível e cargas.",
+    "lajes.carregamentos": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
+    "lajes.vinculacoes": "Mostra e troca a vinculação das bordas das lajes (apoiada, engastada, livre).",
+    "lajes.enchimentos": "Catálogo de enchimentos (EPS, cubetas, blocos) para as lajes nervuradas e treliçadas.",
+    "lajes.distribuir_nervuras": "Clique a laje: os enchimentos são distribuídos pela direção e pelo catálogo "
+                                 "escolhidos.",
+    "lajes.inserir_cubeta": "Clique o ponto: insere uma cubeta do catálogo na laje nervurada.",
+    "lajes.vigotas_justapostas": "Clique a faixa da laje treliçada onde as vigotas ficam encostadas (sob "
+                                 "alvenaria).",
+    "lajes.apagar_enchimentos": "Apaga todos os enchimentos da laje escolhida. " + CTRL_Z,
+    "lajes.capiteis": 'Clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo dele saem.',
+    "lajes.capitel_poligonal": 'Clique os vértices do capitel em L, T, U ou cruz (lados paralelos às nervuras) e '
+                               'Enter; os enchimentos debaixo dele saem.',
+    "lajes.nervuras": 'Clique o início e o fim da nervura dentro da laje nervurada; os enchimentos que a linha atravessa saem.',
+    "lajes.copiar_nervuras": 'Clique a laje de origem e depois a de destino: o destino fica com a fôrma, a capa e o ângulo da origem.',
+    "lajes.radier": 'Clique dois cantos opostos do radier na planta de fundação; a espessura vem dos critérios de modelagem.',
+    # --- Modelo › Fundações ---------------------------------------------------------------------------------------
+    "fundacoes.estacas": 'Clique dentro do bloco onde vai a estaca; o diâmetro é o das estacas dele.',
+    "fundacoes.estaca_broca": "Clique sobre a viga baldrame onde vai a broca; o diâmetro e a profundidade (do fundo da "
+                              "viga à ponta) vêm da janela. A broca nasce na planta de baixo e é detalhada como estaca "
+                              "na prancha de fundações.",
+    "fundacoes.dados": 'Abre a janela do lançamento da fundação escolhida (bloco, sapata ou viga alavanca), preenchida, para editar.',
+    "fundacoes.cota": "Fixa a cota de topo ou de base das fundações escolhidas; as demais medidas se ajustam.",
+    "fundacoes.alterar": 'Abre a janela do lançamento da fundação escolhida (bloco, sapata ou viga alavanca), preenchida, para alterar.',
+    "fundacoes.importar": "Traz fundações de outros programas (por ora o SapataCalc). A sapata vai para a planta "
+                          "onde nascem os pilares de mesmo nome.",
+    "modelagem.interferencias": "Lista as interferências das instalações (furos, shafts, tubulações) com vigas, "
+                                "pilares e lajes.",
+    # --- Modelo › Desenho -----------------------------------------------------------------------------------------
+    "desenho.malha_eixos": "Cria eixos de locação em malha, pelos espaçamentos em X e Y. Um Ctrl+Z desfaz a malha "
+                           "toda.",
+    "desenho.eixos_pilares": "Cria a malha de eixos sobre os pilares existentes, com a cotagem entre eixos e "
+                             "acumulada. Um Ctrl+Z desfaz tudo.",
+    "desenho.titulo_automatico": "Põe o título de fôrma no canto superior esquerdo de todas as plantas, na mesma "
+                                 "posição, com o nome de cada pavimento. Apagar numa planta não mexe nas outras.",
+    "desenho.cotar_automaticamente": "Cota a planta de fôrmas: faces dos pilares, eixos, acumulada, total e "
+                                     "aberturas. Repetir atualiza sem desfazer o que você editou ou apagou. " + CTRL_Z,
+}

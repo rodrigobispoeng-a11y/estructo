@@ -11,3 +11,6 @@
   não da vigota; a diferença está nas cargas dos pilares que nascem na L1 e na rigidez dela). Próxima fatia TR.4c.
 - Testes: `tests/test_pontual_pilar_sem_barra_tr4b.py` (3; falham sem a correção); cargas pontuais, IP.2, TR.3/TR.4 e
   transferência passam.
+- Revisor: aprovado. Lista (não bloqueia): regiões D-468 não têm par no pórtico (célula sobre pilar sem barra sumiria;
+  na prática a laje põe nós na face do pilar); pilar que nasce na própria planta sem barra perde a carga nos dois
+  modelos (modelo degenerado).

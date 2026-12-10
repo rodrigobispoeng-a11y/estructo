@@ -606,7 +606,8 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]
             else:
-                # TR.4b (D-1437): pilar sem barra nesta planta (nenhuma viga nem laje chega a ele): a carga vai direto
+                # TR.4b (D-1437): nenhuma ponta de barra da grelha dentro da seção do pilar (nenhuma viga nem laje chega
+                # a ele nesta planta; é o K3-PILAR-SEM-BARRA quando o pilar também não tem vínculo): a carga vai direto
                 # ao pilar, sem passar pela grelha. O .GRE do TQS (OBRA-2, Cobertura) põe nó isolado com o apoio do
                 # pilar (P20, P21, P43, P44): a reação é a própria carga e nada mais da grelha se mexe. Levá-la à
                 # ponta de barra mais próxima com o transporte r × F punha 85 kN·m na ponta do beiral (P20, 2,9 m)

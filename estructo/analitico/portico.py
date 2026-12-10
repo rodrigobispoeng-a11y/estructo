@@ -55,6 +55,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
+                  "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -92,6 +93,7 @@ class _Gerador:
         self.barras: list[ct.BarraAnalitica] = []
         self.offsets: dict[str, ct.Offset] = {}
         self.secoes: dict[str, ct.SecaoAnalitica] = {}
+        self.j_laminar_por_lance: dict[tuple, str] = {}          # D-1553: (seção, L, divisor, faixas) → seção laminar
         self.materiais: dict[str, ct.MaterialAnalitico] = {}
         self.vinculos: list[ct.Vinculo] = []
         self.cascas: list[ct.CascaAnalitica] = []          # S.7b3: muros integrados
@@ -332,6 +334,12 @@ class _Gerador:
                 mods_barra = tuple((c, (fa, fy, fz, fj_pilar)) for c, (fa, fy, fz, _fj) in mods)
                 comprimento = z1 - (z0 - ajuste_base)
                 laminas = self.laminas(pilar, p, lance)
+                # D-1553: com «Inércia à torção aproximada», o J do lance é o do modelo isolado de faixas do TQS
+                # (`torcao_laminar`), já dividido pelo L106; o divisor dos pilares de barra única não se aplica
+                laminar = self.secao_torcao_laminar(pilar, p, lance, secao, comprimento)
+                if laminar is not None:
+                    secao = laminar
+                    mods_barra = tuple((c, (fa_, fy, fz, 1.0)) for c, (fa_, fy, fz, _fj) in mods)
 
                 def barra_pilar(ni, nj, s0, s1):
                     o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
@@ -546,6 +554,44 @@ class _Gerador:
                    f"giros {k[1][1]:.0f} e {k[2][2]:.0f} kN·m/rad e os termos cruzados, da grelha da planta) e presa no "
                    "plano por faixas da laje (hipóteses D-1371, D-1372 e D-1377)", pilar.id)
         return True
+
+    def secao_torcao_laminar(self, pilar, p, lance, secao, comprimento) -> str | None:
+        """D-1553: seção do lance com o J da torção laminar do TQS (modelo isolado de faixas do lance, rodadas
+        EST-NUCLEO-1/2/3, `pilares.torcao_laminar`) quando `pilar_parede = "Inércia à torção aproximada"`; None nos
+        outros casos. As faixas saem das lâminas do Estructo (`pilares.laminas`, as mesmas do «LAMINAS» do LDF) divididas
+        pelos critérios L103/L117. Uma faixa só: o TQS fica com o J da seção (None)."""
+        if getattr(pilar, "pilar_parede", "Não") != "Inércia à torção aproximada":
+            return None
+        from estructo.pilares.laminas import laminas_do_pilar
+        from estructo.pilares.torcao_laminar import faixa_do_retangulo, faixas_das_laminas, j_laminar
+        if lance.faixas_torcao:              # as do TQS («LAMINAS» do LDF, importação): já divididas pelo L103/L117
+            faixas = [faixa_do_retangulo(r) for r in lance.faixas_torcao]
+        elif lance.poligono or p.forma not in ("Retangular", "Em L", "Em U", "Em T"):
+            self.aviso("D1553-SEM-FAIXAS", f"{pilar.nome}: pilar {p.forma} sem lâminas; torção aproximada fica com o "
+                       "J da seção", pilar.id)
+            return None
+        else:
+            try:
+                faixas = faixas_das_laminas(laminas_do_pilar(p, lance), self.p("portico_faixa_comprimento_max"),
+                                            self.p("portico_faixa_larguras_max"))
+            except ValueError as exc:
+                self.aviso("D1553-SEM-FAIXAS", f"{pilar.nome}: {exc}; torção aproximada fica com o J da seção",
+                           pilar.id)
+                return None
+        if len(faixas) < 2 or comprimento <= pg.TOL:
+            return None
+        divisor = self.p("portico_torcao_laminar_divisor")
+        chave = (secao, ct.arred(comprimento), ct.arred(divisor),
+                 tuple((ct.arred(f.x), ct.arred(f.y), ct.arred(f.w), ct.arred(f.t)) for f in faixas))
+        cache = self.j_laminar_por_lance
+        if chave not in cache:
+            base = self.secoes[secao]
+            j = float(j_laminar(faixas, comprimento, divisor))
+            ident = ct.id_curto("S", "laminar", base.dimensoes, ct.arred(comprimento), divisor, chave[3])
+            self.secoes.setdefault(ident, replace(base, id=ident, j=j, j_aproximado=True,
+                                                              fonte="tqs_torcao_laminar"))
+            cache[chave] = ident
+        return cache[chave]
 
     def laminas(self, pilar, p, lance) -> list:
         """U.11d: lâminas do lance (`pilares.laminas`) com `pilar_parede = "Discretizado"`; [] nos outros casos. Pilar

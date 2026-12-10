@@ -20,7 +20,7 @@ Casos à mão (vigotas em x, linhas de travamento em y; blocos de 0,40 de largur
      atravessa todas as colunas: c = 2,05, b = 0,10, de viga a viga (None);
    - com o contorno: o lado x = 1,0 passa por dentro de 0,97–1,07 (0,975 < 1,0 < 1,065) de y = 0 a 1,0; sobra o trecho
      1,0–1,20, que só toca a vigota de 1,20 (uma ponta): sai. Fica só c = 2,05.
-2. Lado do contorno ao longo de parte da nervura (FERNANDO Superior L206 no TQS: a linha do travamento vai só até onde
+2. Lado do contorno ao longo de parte da nervura (OBRA-9 Superior L206 no TQS: a linha do travamento vai só até onde
    começa o lado): contorno (0; 0) (4; 0) (4; 2) (2,05; 2) (2,05; 1,5) (0; 1,5); colunas y 0,05–0,45, 0,55–0,95,
    1,05–1,45 com blocos x 0,07–2,00 e 2,10–3,93 e a coluna y 1,55–1,95 só com 2,10–3,93; vigotas em 0,50, 1,00 e 1,50.
    - sem o contorno: a coluna de cima deixa 0,07–2,10 livre; junta-se à nervura 2,00–2,10 das outras: c = 2,05,

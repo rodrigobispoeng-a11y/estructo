@@ -5,7 +5,7 @@ DXF é a **reserva**: a armadura importada vem do DWG nativo com o Ferro Intelig
 DXF só é lido para o elemento que ficou sem DWG (projeto recebido só em DXF, prancha exportada).
 
 Formato estudado em 05/12/2026 em arquivos que não vão ao repositório (privado/): a prancha 003 de fundações do
-edifício de conferência (Guilherme-Anna, V22), as pranchas de armação do escritório (004 a 008 de fundações, 011 de
+edifício de conferência (OBRA-5, V22), as pranchas de armação do escritório (004 a 008 de fundações, 011 de
 pilares, 028 de vigas) e os DXFs de exemplo dos manuais do TQS (Fun_4_4). Os testes usam DXFs montados no próprio
 teste (`tests/test_tqs_dxf_ferros_t5.py`).
 
@@ -47,7 +47,7 @@ Cada posição é conferida com a linha da tabela do mesmo elemento (quantidade 
 e não é a soma das medidas); **baixa**: alguma pendência. O elemento está **conferido** quando há tabela, nenhuma
 pendência e nenhuma posição baixa; **barras ligadas** quando, além disso, toda posição é alta.
 
-Resultados (05/12/2026): Guilherme-Anna prancha 003, 20/20 posições das 10 sapatas iguais às do DWG nativo e da
+Resultados (05/12/2026): OBRA-5 prancha 003, 20/20 posições das 10 sapatas iguais às do DWG nativo e da
 `_TB.LST`; escritório, sapatas 14/14 conferidas, blocos de 23 a 37 por prancha conferidos, vigas 13/15; pilares não
 conferem (estribos chamados por lance, a ler numa fatia própria); lajes fora desta fatia.
 

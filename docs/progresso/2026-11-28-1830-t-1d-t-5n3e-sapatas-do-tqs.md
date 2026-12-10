@@ -8,7 +8,7 @@
   `dwg_ferros`, malhas de baixo, camada de baixo e cobrimento do desenho; `aplicar` põe no detalhe os números, retas e
   pernas do TQS. `Sapata.armadura_tqs` e `SapataDados.tqs` (gravados no projeto e nos dados do detalhe). Trava
   «importado do TQS» no editor da sapata (`tqs/trava.py`) e «Liberar armadura do TQS» pelo caminho comum.
-- Conferência no edifício real Guilherme-Anna (fora do repositório): 27/27 sapatas com as dimensões e as armaduras
+- Conferência no edifício real OBRA-5 (fora do repositório): 27/27 sapatas com as dimensões e as armaduras
   detalhadas da DIMSAP.LST; S1 lado a lado com a prancha 003 do TQS (9 N1 ø10 c/11 C=138; 9 N2 ø10 c/11 C=147).
 - Dúvida D-790 (faixa da frente D-790..799).
 - Testes: `tests/test_tqs_sapatas.py` (6), mais os de TQS, sapatas e importação (894 passaram).

@@ -115,12 +115,12 @@ class VigaEntrada:
     # dos cortes pedidos além dos automáticos
     cortes_extras: tuple = ()
     # (m, ≥ 0) quanto a viga passa das pontas do eixo até a face de fora de outra viga que está na ponta sem ser apoio
-    # (canto em L, viga que nasce na ponta do balanço): o TQS desenha a viga até essa face (Guilherme-Anna: V201 até a
+    # (canto em L, viga que nasce na ponta do balanço): o TQS desenha a viga até essa face (OBRA-5: V201 até a
     # face de fora da V213, V204 até a da V220; o Estructo parava no eixo, 6 cm antes, e as barras do TQS passavam da
     # viga, Eng. Rodrigo, 29/11/2026)
     pontas: tuple = (0.0, 0.0)
     # D-798 (fatia T.4f2, 29/11/2026): ((s de início, dfs em m, positivo para baixo), ...) ao longo do eixo quando o
-    # desnível do topo muda por trecho (V209 do Guilherme-Anna: S1 19/30 com DFS 20 no balanço); vazio = topo alinhado.
+    # desnível do topo muda por trecho (V209 da OBRA-5: S1 19/30 com DFS 20 no balanço); vazio = topo alinhado.
     # A mudança fica na face do pilar do lado do trecho alterado, como a da seção (D-411)
     desniveis: tuple = ()
     # FR.3a (procedimento França 9074, D-1163): (tipo, inversão em m) da ação local na borda (balancim, gancho de
@@ -446,19 +446,27 @@ def _apoios_na_planta(edificio, pavimento_id: str) -> list[tuple[str, list[Ponto
     return saida
 
 
-def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
+def figuras_ativas(edificio, pavimento_id: str) -> list:
+    """As figuras do pavimento ativo da planta (`planta.figuras_da_planta` sem os vizinhos, que a entrada não usa: as
+    do ativo não dependem deles). PG.23 (10/12/2026): quem processa as vigas de uma planta calcula uma vez e passa a
+    `entrada_da_viga`; antes, refeitas a cada viga (OBRA-4: ~270 s de processador no global)."""
+    from estructo import planta as pl
+    return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
+
+
+def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
-    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30)."""
-    from estructo import planta as pl
-
+    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30). `figuras`: as de `figuras_ativas` do
+    mesmo pavimento, já calculadas (PG.23); sem elas, calculadas aqui."""
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pavimento is None:
         raise ErroEntradaViga("Pavimento não encontrado.")
     viga = next((v for v in pavimento.vigas if v.id == viga_id), None)
     if viga is None:
         raise ErroEntradaViga("Viga não encontrada no pavimento.")
-    figuras = [f for f in pl.figuras_da_planta(edificio, pavimento_id) if f.camada == "ativo"]
+    if figuras is None:
+        figuras = figuras_ativas(edificio, pavimento_id)
     pilares = [(f.nome, f.contornos[0]) for f in figuras
                if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")]
     pilares += _apoios_na_planta(edificio, pavimento_id)

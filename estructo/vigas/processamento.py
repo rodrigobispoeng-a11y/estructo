@@ -286,12 +286,13 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     avisar("resolvendo a grelha")
     proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia, portico=portico)
     feitos += 1
+    figuras = en.figuras_ativas(edificio, pavimento_id) if escolhidas else None      # PG.23: uma vez por planta
     for v in escolhidas:
         avisar(f"{v.nome}: esforços e dimensionamento")
         feitos += 1
         vp = VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
-        _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico)
+        _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico, figuras)
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
     if servico and not flechas_ligadas(projeto, edificio):
@@ -313,12 +314,15 @@ def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, o
     if portico is None or not esforcos_do_portico(projeto, edificio):
         return
     pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
+    figuras = None
     for v in pav.vigas:
         vp = proc.vigas.get(v.id)
         if vp is None or el.viga_protendida(v):
             continue
+        if figuras is None:
+            figuras = en.figuras_ativas(edificio, pav.id)                          # PG.23: uma vez por planta
         novo = VigaProcessada(v.id, v.nome, protensao=vp.protensao)
-        _dimensionar(proc, projeto, edificio, pav, v, novo, ocorrencia, portico)
+        _dimensionar(proc, projeto, edificio, pav, v, novo, ocorrencia, portico, figuras)
         proc.vigas[v.id] = novo
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, proc.pavimento_id)
@@ -342,11 +346,13 @@ def _flechas_da_planta(proc, projeto, edificio, ocorrencia, avisar=lambda texto,
                 vp.avisos.append(f"flecha não calculada ({erro})")
 
 
-def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico) -> None:
-    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação."""
+def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico,
+                 figuras: list | None = None) -> None:
+    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação. `figuras`: as
+    do pavimento (`entrada.figuras_ativas`), calculadas uma vez para a planta (PG.23)."""
     pavimento_id = pav.id
     try:
-        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
+        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
@@ -370,7 +376,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
             if not getattr(v, "armadura_tqs", None) or not _tem_torcao(vp.esforco):
                 raise
             # D-1013 (T.5N2d): a viga com a armadura do TQS sai com o detalhe dele mesmo quando o Estructo não a
-            # dimensiona por causa da torção (Guilherme-Anna: vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O erro
+            # dimensiona por causa da torção (OBRA-5: vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O erro
             # continua no resultado da viga (Central, `erro_calculo`); o dimensionamento sem a torção serve só para
             # montar o desenho (cortes), que sai sem as exigências do cálculo (`viga_desenho.documento(sem_calculo=)`),
             # que seriam contra a segurança
@@ -512,7 +518,7 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
 def _suspensoes(proc: ProcessamentoGrelha) -> None:
     """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra. A viga com a armadura importada
     do TQS fica com a do desenho dele (a suspensão já está nas posições do TQS): `suspender` acrescentaria estribos e
-    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 do Guilherme-Anna)."""
+    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 da OBRA-5)."""
     for vid, cargas_ in cargas_indiretas(proc).items():
         vp = proc.vigas[vid]
         if getattr(vp.armacao, "origem", "") == "TQS":

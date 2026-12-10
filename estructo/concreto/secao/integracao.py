@@ -310,7 +310,12 @@ def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, fl
     Com aços diferentes a ordem das somas muda e os valores podem diferir de `esforcos` no arredondamento (~1e-16 relativo).
     ES.4 (28/11/2026): o plano inclinado vai por `_resultantes_inclinado`, a mesma conta do `_integrais_concreto` com
     grau 1 sem a sobrecarga (mesmo valor, bit a bit; `tests/test_integracao_rapida.py`)."""
-    geo = _geometria(secao)
+    return _resultantes_geo(secao, plano, _geometria(secao))
+
+
+def _resultantes_geo(secao: SecaoConcreto, plano: PlanoDeformacao, geo) -> tuple[float, float, float]:
+    """`resultantes` com os dados da `_geometria` já em mãos (M5b, 10/12/2026: o ELU chama esta conta milhões de vezes
+    e a chave da `_geometria` custava tanto quanto a busca). Mesma conta, bit a bit."""
     if float(np.hypot(plano.phi_y, plano.phi_x)) * geo[0] >= 1e-13:
         return _resultantes_inclinado(secao, plano, geo)
     conc = secao.concreto

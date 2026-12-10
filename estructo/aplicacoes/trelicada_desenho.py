@@ -239,7 +239,7 @@ def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys
             continue
         prox = nomes[i + 1] if i + 1 < len(nomes) else None
         h_txt = prox if prox is not None and prox["texto"].startswith("h=") else None
-        # Rodrigo 10/12/2026: título e dimensão SEMPRE na horizontal; o TQS deixa em pé na laje de vigotas em y (FERNANDO
+        # Rodrigo 10/12/2026: título e dimensão SEMPRE na horizontal; o TQS deixa em pé na laje de vigotas em y (OBRA-9
         # L202): o par fica no centro do que o TQS escreveu, deitado
         caixas = [_caixa_texto_girado(m((n["x"], n["y"])), laje, NOME_LAJE_MM, mm, n["angulo"])]
         if h_txt is not None:
@@ -434,7 +434,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         # Rodrigo 10/12/2026: título e dimensão da laje SEMPRE na horizontal (pode ficar sobre as vigotas)
         cx, cy = (meio_u, meio_t) if tr.direcao == "x" else (meio_t, meio_u)
         _nome_horizontal(objetos, lp.nome, texto, (cx, cy), mm)
-    # T.10f (Ronaldo, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
+    # T.10f (OBRA-3, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
     # montagem no lugar das barras das nervuras do Estructo, como na `laje_desenho.documento`. Com a positiva das
     # maciças em outra planta («… das lajes treliçadas»), os ferros do TQS ficam nela (não se contam duas vezes)
     tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(ld.dm.INFERIOR)

@@ -1,4 +1,4 @@
-"""D-1420: pilar que nasce sobre outro pilar com excentricidade (Botanique, «P702 26 NAS AP20» na 09-PENTHOUSE_01).
+"""D-1420: pilar que nasce sobre outro pilar com excentricidade (OBRA-7, «P702 26 NAS AP20» na 09-PENTHOUSE_01).
 
 No TQS (ESPACIAL/FOR0001.POR da obra), a barra do 1º lance do P702 vai do topo dele (nó 11934) ao topo do P20 (nó 11571)
 com offset rígido de (0,275; −0,500) m na base, e a V712 apoia só no P20; o P929, que nasce sobre o P702, igual. No

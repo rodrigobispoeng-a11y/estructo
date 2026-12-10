@@ -1402,7 +1402,7 @@ def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> Non
     h = d.estilo.pe_direito
     w = largura(txt, h)
     # o valor acima do nome do nível de baixo, com 1 mm livre, quando cabe abaixo do nível de cima (lance curto, P1 do
-    # Ronaldo: «100» sobre «TOPO-FUND»; Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»)
+    # OBRA-3: «100» sobre «TOPO-FUND»; Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»)
     y_txt = max(meio - w / 2, limites[-1.0])
     if y_txt + w > y1 - 0.1:
         y_txt = meio - w / 2
@@ -1570,7 +1570,7 @@ def _texto_faixa(d: _Det, x_f: float, y0: float, y1: float, q: int, marca: int, 
         centro = min(max(centro, y0 + FOLGA_FAIXA_NIVEL + L / 2), y1 - FOLGA_FAIXA_NIVEL - L / 2)
     d.palavras(N_TEXTOS, a, (x_f + FAIXA_A, centro - comprimento_linha(a) / 2), T, 90.0)
     if y1 > y0 and comprimento_linha(b) > livre and len(b) == 3:
-        # lance curto (térreo de 1,00 m do Ronaldo, P1: «9 ø 5 C/12» com 2,0 no lance de 2,0 encostava nos dois níveis;
+        # lance curto (térreo de 1,00 m da OBRA-3, P1: «9 ø 5 C/12» com 2,0 no lance de 2,0 encostava nos dois níveis;
         # Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»): «C/s» numa segunda linha à direita
         b1, b2 = b[:2], b[2:]
         d.palavras(N_TEXTOS, b1, (x_f + FAIXA_B, centro - comprimento_linha(b1) / 2), T, 90.0)

@@ -3159,6 +3159,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d7 Desempenho dos pilares-parede: a faixa da 15.9.3 que recusou um arranjo é testada antes das seções
       nos arranjos seguintes do lance (mesma armadura; motivo da faixa nos descartados, D-1267); teto de entradas da
       memória dividida das seções (~250 MB por processo).
+    - [x] VI.10d4 Perdas imediatas das RPUs × TQS conferidas à mão: o lado −1 da listagem é a ativa no FIM do perfil
+      (importação corrigida, D-1268); com o lado certo o motor bate com o TQS (mediana 0,7–1,8 %); motor sem mudança
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

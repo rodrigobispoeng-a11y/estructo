@@ -641,3 +641,22 @@ def test_viga_protendida_do_tqs_marcada():
     e, _avisos = edificio_de_ldf("Teste", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
                                            PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))], 25.0)
     assert {v.nome: v.protensao for p in e.pavimentos for v in p.vigas}["VD1"] == "Viga protendida"
+
+
+def test_dsc_1_vira_inercia_a_torcao_aproximada_d1553():
+    """D-1553: «DSC 1» (inércia à torção laminar do TQS, com as faixas em «LAMINAS») → «Inércia à torção aproximada»;
+    sem a palavra, o pilar fica «Não»."""
+    lam = ("     LAMINAS 1 2\n          0.0,0.0; 19.0,0.0; 19.0,60.0; 0.0,60.0; 0.0,0.0;\n"
+           "          0.0,60.0; 19.0,60.0; 19.0,120.0; 0.0,120.0; 0.0,60.0;\n")
+    n0 = _ldf("  PG 3 NAS\n  PH 1 NAS\n", "  PG R 19.0/120.0 BASE 9.5,60.0 DSC 1\n" + lam
+              + "  PH R 19.0/120.0 BASE 9.5,60.0\n")
+    n1 = _ldf("  PG 3 MOR\n  PH 1 MOR\n", "  PG R 19.0/120.0 BASE 9.5,60.0 DSC 1\n" + lam
+              + "  PH R 19.0/120.0 BASE 9.5,60.0\n")
+    e, _avisos = edificio_de_ldf("T", _plantas(n0, n1), 25.0)
+    por_nome = {p.nome: p for p in e.pilares}
+    assert por_nome["PG"].pilar_parede == "Inércia à torção aproximada"
+    assert por_nome["PH"].pilar_parede == "Não"
+    (lc,) = por_nome["PG"].lances
+    assert [len(r) for r in lc.faixas_torcao] == [4, 4]            # fechamento repetido fora
+    assert lc.faixas_torcao[1][2] == pytest.approx((0.19, 1.20))     # relativas ao 1.º vértice
+    assert por_nome["PH"].lances[0].faixas_torcao is None

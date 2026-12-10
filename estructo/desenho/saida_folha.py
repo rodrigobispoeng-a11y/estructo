@@ -785,6 +785,9 @@ class _FundoReportLab(BackendInterface):
             # o pilar que nasce sobre pilar que morre ou viga com desnível: hachura sólida branca (Eng. Rodrigo,
             # 10/12/2026, P101 da 014 da OBRA-3 R02); sem isto saía preta
             self._cor_propria = "#FFFFFF"
+        if camada == "CORTE-NIVEL":
+            # os níveis do corte do edifício em vermelho, como a 031/032 da entrega (OBRA-3 R02, 10/12/2026)
+            self._cor_propria = COR_COTA_PLANTA_PDF
         if self.cinzas and camada == "CORTE-SECAO" and entity.dxftype() == "HATCH":
             self._cor_propria = self.cor_corte_rebatido_planta   # a seção rebatida cinza, como a entrega 021
         if self.cinzas and camada in ("VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"):

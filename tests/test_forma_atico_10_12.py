@@ -75,3 +75,12 @@ def test_folha_de_vigas_no_menor_formato_que_couber(monkeypatch):
     folha.formato = "A1"
     c.menor_formato_vigas = False
     assert gf._no_menor_formato(None, folha, [], puxar(None, "f", [], c), "Armação de vigas", c).formato == "A1"
+
+
+def test_niveis_do_corte_vermelhos_com_tracejado_e_triangulo_cheio():
+    """Cortes 033/034 × entrega 031/032 (10/12/2026): linha do nível vermelha até a vertical, tracejado preto até a
+    marca, triângulo vermelho cheio; vertical vermelha com o traço a 45° em cada nível."""
+    from estructo.desenho import cortes_edificio as ce
+    assert ce.CAMADAS["CORTE-NIVEL"][0] == 1 and ce.CAMADAS["CORTE-NIVEL-TRACO"][0] == 7
+    from estructo.desenho import saida_folha as sf
+    assert sf.COR_COTA_PLANTA_PDF == "#A50000"

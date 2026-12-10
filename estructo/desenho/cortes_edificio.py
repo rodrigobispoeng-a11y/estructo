@@ -37,7 +37,11 @@ NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do 
 NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
 # camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
 # cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
-CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-NIVEL-TRACO": (7, 18),
+           "CORTE-TITULO": (3, 35)}
+NIVEL_INICIO_MM = 1.0              # mm de papel entre o desenho e o começo da linha vermelha do nível
+NIVEL_TRIANGULO_MM = 1.8          # mm de papel: altura do triângulo vermelho da marca de nível (entrega 031)
+NIVEL_TRACO_MM = 1.5               # mm de papel de cada traço (e de cada vão) do tracejado do nível
 
 
 def lineweight_dxf(espessura_mm: float) -> int:
@@ -424,19 +428,36 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # níveis à direita: linha e cota de cada piso (como os níveis vermelhos da folha 031 da entrega real)
     xa = u_max + NIVEL_AFASTAMENTO * k
     xb = xa + NIVEL_COMPRIMENTO * k
+    # OBRA-3 R02 (10/12/2026, lado a lado com a 031/032 da entrega): a linha vermelha do nível sai de junto do desenho
+    # até a linha vertical, segue tracejada em preto até a marca, a marca é um triângulo vermelho cheio e a cota fica
+    # sublinhada em cima dele
+    xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
     for cota, _nome in g.niveis:
         y = cota * k
-        msp.add_line((xa, y), (xb, y), dxfattribs={"layer": "CORTE-NIVEL"})
-        tri = 1.2 * mm
-        msp.add_lwpolyline([(xb - 2 * tri, y), (xb - 2.5 * tri, y + tri), (xb - 1.5 * tri, y + tri)], close=True,
-                           dxfattribs={"layer": "CORTE-NIVEL"})
-        texto(_cota(cota), xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
+        msp.add_line((u_max + NIVEL_INICIO_MM * mm, y), (xv, y), dxfattribs={"layer": "CORTE-NIVEL"})
+        x = xv
+        while x < xb - 1e-6:                     # tracejado em segmentos (o mesmo no CAD e no PDF)
+            msp.add_line((x + NIVEL_TRACO_MM * mm / 2, y), (min(x + 1.5 * NIVEL_TRACO_MM * mm, xb), y),
+                         dxfattribs={"layer": "CORTE-NIVEL-TRACO"})
+            x += 2 * NIVEL_TRACO_MM * mm
+        tri = NIVEL_TRIANGULO_MM * mm
+        marca = [(xb - 2 * tri, y), (xb - 2.5 * tri, y + tri), (xb - 1.5 * tri, y + tri)]
+        msp.add_lwpolyline(marca, close=True, dxfattribs={"layer": "CORTE-NIVEL"})
+        h = msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-NIVEL"})
+        h.paths.add_polyline_path(marca, is_closed=True)
+        rotulo = _cota(cota)
+        texto(rotulo, xb - 2 * tri, y + tri + 0.8 * mm, ALTURA_NIVEL_MM, "CORTE-NIVEL",
               TextEntityAlignment.BOTTOM_CENTER)
+        meia = 0.5 * len(rotulo) * 0.75 * ALTURA_NIVEL_MM * mm + 0.5 * mm
+        msp.add_line((xb - 2 * tri - meia, y + tri + 0.4 * mm), (xb - 2 * tri + meia, y + tri + 0.4 * mm),
+                     dxfattribs={"layer": "CORTE-NIVEL"})
     # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
     cotas = sorted({round(c, 3) for c, _n in g.niveis})
     if len(cotas) > 1:
-        xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
         msp.add_line((xv, cotas[0] * k), (xv, cotas[-1] * k), dxfattribs={"layer": "CORTE-NIVEL"})
+        t = 0.6 * mm                              # o traço a 45° em cada nível, como a cota da entrega
+        for z in cotas:
+            msp.add_line((xv - t, z * k - t), (xv + t, z * k + t), dxfattribs={"layer": "CORTE-NIVEL"})
         for z0, z1 in zip(cotas, cotas[1:]):
             texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
                   TextEntityAlignment.BOTTOM_CENTER, 90.0)

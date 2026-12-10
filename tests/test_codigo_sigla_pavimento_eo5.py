@@ -49,7 +49,7 @@ def test_codigo_sem_sigla_de_obra_e_com_a_sigla_do_nome():
     ed.folhas += [em.Folha("Perspectivas", "Perspectivas", "A1", ""), em.Folha("Vigas", "Armação de vigas", "A1", sup.id)]
     c = CriteriosPranchas()
     assert cb.codigo_da_folha(ed, ed.folhas[1], c, projeto=projeto) == "002-SCO-PE-ARM-VIG-SUP-R00"
-    assert cb.codigo_da_folha(ed, ed.folhas[0], c, projeto=projeto) == "001-SCO-PE-PER-GER-GER-R00"
+    assert cb.codigo_da_folha(ed, ed.folhas[0], c, projeto=projeto) == "001-SCO-PE-DET-PER-GER-R00"
     c.obra_codigo = "RON"
     assert cb.codigo_da_folha(ed, ed.folhas[1], c, projeto=projeto) == "002-SCO-PE-RON-ARM-VIG-SUP-R00"
 

@@ -167,19 +167,22 @@ def test_fora_do_calculo(modelo):
 
 
 def test_motor_que_recusa_fica_na_partida_com_aviso(modelo):
-    """Revisão: h = 8 cm e q = 15 kN/m² não cabem com armadura simples; o detalhe volta ao ø8 C/15 e a Central diz
-    que ficou SEM verificação (antes o recuo era silencioso)."""
+    """Revisão: h = 8 cm e q = 15 kN/m² não cabem com armadura simples. ID.2 (D-1291): o motor levanta `NaoCabe` e a
+    escada é impossível de dimensionar (`recusa`; o «Detalhar elementos» põe o detalhe com a tarja, sem a partida ø8
+    C/15); os dados do editor seguem com a partida e a Central diz o motivo."""
     e, pav, esc = modelo
     ruim = copy.deepcopy(esc)
     ruim.espessura = 0.08
     ruim.cargas = [CargaAplicada("Variável", 15.0)]
     dim = edim.dimensionar(ruim, ea.dados_da_escada(e, pav, esc, el.ParametrosEscada()).apoios, 0.025, 30.0)
     assert dim.resultado is None and dim.parametros is None
-    assert any("SEM verificação" in a and "não cabe" in a for a in dim.avisos)
+    assert dim.recusa and "não cabe" in dim.recusa and any("não cabe" in a for a in dim.avisos)
     pav.escadas[0] = ruim
     try:
         assert ea.dados_da_escada(e, pav, ruim).parametros == el.ParametrosEscada()
-        assert any("SEM verificação" in a for a in ea.avisos_do_calculo(e, pav, ruim))
+        assert any("não cabe" in a for a in ea.avisos_do_calculo(e, pav, ruim))
+        docs, _av = el.documentos(e, pav)
+        assert [d.aplicacao["tipo"] for d in docs] == ["impossivel_dimensionar"]
     finally:
         pav.escadas[0] = esc
 

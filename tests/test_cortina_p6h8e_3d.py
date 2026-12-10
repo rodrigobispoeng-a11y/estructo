@@ -35,8 +35,13 @@ def docs():
     from estructo.aplicacoes import detalhar as dtl
     from estructo.modelo import comandos as cm
     from tests.test_cortina_p6h8 import _caso_com_lajes
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     proj, ed, _c = _caso_com_lajes()
-    cm.aplicar(ed, dtl.detalhar(proj, ed, ("cortinas",)).diferenca)
+    # o caso não atende no ELU (arrancamento do tirante da linha 2): o detalhe armado sai só sem o crivo da ID.2
+    # (D-1291), que aqui não está em teste
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(imp, "recusa_cortina", lambda res: None)
+        cm.aplicar(ed, dtl.detalhar(proj, ed, ("cortinas",)).diferenca)
     return [d for d in ed.documentos if (d.aplicacao or {}).get("tipo") == "cortina"]
 
 

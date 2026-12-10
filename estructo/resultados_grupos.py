@@ -189,6 +189,8 @@ def _sapatas(edificio, r, nomes) -> list:
         a = _Acumulador(SAPATAS, getattr(va, "alavanca_id", va.nome), va.nome, "")
         if not va.ok:
             a.piorar(SEM_DIMENSIONAMENTO, f"viga alavanca sem dimensionamento ({va.erro})")
+        elif getattr(va, "avisos", None):                         # ID.2: serviço (recalque, distorção, D-1290)
+            a.piorar(NAO_ATENDE, "não atende em serviço: " + "; ".join(va.avisos))
         saida.append(a)
     return saida
 

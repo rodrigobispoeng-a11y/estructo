@@ -140,9 +140,11 @@ def test_p13_do_grefor_refeito_em_geometria_sintetica():
     assert k_n == pytest.approx(0.27867e3, rel=2e-3)          # KRY (flexão)
 
 
-def test_pilar_circular_com_o_eixo_fora_do_circulo_bloqueia():
-    """Revisão do T.1b2: Ø 0,40 e o eixo da V1 em y = 0,21 (fora do círculo; o apoio vem da largura da viga, 0,20/2 =
-    0,10, que encosta no pilar na ponta da viga): sem corda medida a mola fica sem fórmula, com aviso, e não com o diâmetro inteiro."""
+def test_pilar_circular_com_o_eixo_fora_do_circulo_nao_apoia():
+    """Revisão do T.1b2, trocada pela TR.3 (D-1433): Ø 0,40 e o eixo da V1 em y = 0,21 (fora do círculo; só a largura
+    da viga, 0,20/2 = 0,10, encosta no pilar na ponta). Antes: apoio G7 sem fórmula, e o solver bloqueava a grelha. O
+    TQS não dá apoio a essa viga (GREFOR.LST do FERNANDO: só a viga que corta o círculo do P26 aparece; a do eixo 2,2 cm
+    fora, não; no Superior, «apoio nulo»). Agora o pilar circular não apoia a viga, sem aviso de mola sem fórmula."""
     proj, ed, cob = _sem_laje()
     p1 = ed.pilares[0]
     p1.forma = "Circular"
@@ -150,6 +152,5 @@ def test_pilar_circular_com_o_eixo_fora_do_circulo_bloqueia():
         lc.b = lc.h = 0.40
     cob.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.21), (4.0, 0.21)]))
     s = _gerar(proj, ed, cob)
-    assert any(d.codigo == "K3-G7-CIRCULAR-FORA" for d in s.diagnosticos)
-    assert all(not v.mola_regra.coeficientes for v in s.vinculos
-               if v.mola_regra and v.origem[0].elemento_id == p1.id)
+    assert not any(d.codigo == "K3-G7-CIRCULAR-FORA" for d in s.diagnosticos)
+    assert not any(v.origem[0].elemento_id == p1.id for v in s.vinculos)

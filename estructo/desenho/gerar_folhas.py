@@ -493,12 +493,12 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         # a mesma planta em cada formato tentado (as cotas automáticas entram e saem iguais): feita uma vez só
         chave = (pav, escala, len(pavimento.desenhos))
         if chave not in feitas:
-            feitas[chave] = planta(pav, escala)
+            feitas[chave] = planta(pav) if escala is None else planta(pav, escala)
         return feitas[chave]
     for i, formato in enumerate(formatos):
         antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
         folha.formato = formato
-        info = {}
+        info = {"so_na_vista": i < len(formatos) - 1}     # nos formatos de passagem, sem refazer em outras escalas
         difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
         if i == len(formatos) - 1 or "vista" not in info or info["usada"] == info["vista"]:
             if i:
@@ -614,6 +614,8 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         # na escala da vista; não cabendo, nas seguintes, a planta refeita em cada uma (os textos mantêm a altura
         # impressa, pedido de 27/11/2026 12h50)
         for e in [n] + [x for x in plf.ESCALAS_PLANTA if x > n]:
+            if e != n and info is not None and info.get("so_na_vista"):
+                break
             if e != n:
                 dxf = planta(pavimento.id, e)[0]
             # 07/12/2026: a tabela de consumo sai da planta e vai sobre o carimbo, alinhada pela direita dele

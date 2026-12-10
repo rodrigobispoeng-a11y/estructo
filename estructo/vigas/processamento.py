@@ -782,15 +782,13 @@ def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas,
 # grelhas (cada viga refaz a grelha inteira várias vezes). Com um `ProcessPoolExecutor`, cada viga roda num processo,
 # com a mesma chamada do serial (resultado igual). O projeto vai uma vez a cada processo (`iniciar_processo`).
 _PROJETO_DO_PROCESSO = None
-_GUARDADOS_DO_PROCESSO: dict = {}      # PG.23: o pórtico das mesas e as molas das lajes, entre as tarefas do processo
 
 
 def iniciar_processo(projeto) -> None:
-    global _PROJETO_DO_PROCESSO, _GUARDADOS_DO_PROCESSO
+    global _PROJETO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _PROJETO_DO_PROCESSO = projeto
-    _GUARDADOS_DO_PROCESSO = {}
 
 
 def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, dimensionamento, entrada, ocorrencia):

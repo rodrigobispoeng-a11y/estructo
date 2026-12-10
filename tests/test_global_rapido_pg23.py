@@ -4,8 +4,6 @@ cada uma: a conta direta de antes, escrita no próprio teste.
 - `poligonos.ponto_no_poligono` sai FORA pela caixa do polígono e `distancia_ponto_segmento` usa variáveis locais: as
   mesmas respostas da conta de antes, em pontos aleatórios, de borda e de vértice;
 - `vigas.entrada.figuras_ativas`: as figuras do ativo sem os vizinhos são as mesmas de antes (com os vizinhos e o filtro);
-- `grelha.mesas_guardadas(persistentes)`: o pórtico das mesas passa de uma tarefa à seguinte do processo de trabalho; as
-  grelhas e os casos resolvidos não;
 - `pilares_do_modelo.segunda_ordem_do_projeto`: pilares, sapatas e blocos do mesmo global usam a mesma conta;
 - processamento global com 3 processos: as vigas são as mesmas com a grelha da transferência entregue às plantas.
 """
@@ -84,29 +82,6 @@ def test_figuras_ativas_iguais_as_de_antes():
         for v in pav.vigas:
             assert en.entrada_da_viga(ed, pav.id, v.id, en.figuras_ativas(ed, pav.id)) == \
                 en.entrada_da_viga(ed, pav.id, v.id)
-
-
-def test_mesas_persistem_entre_tarefas_do_processo(monkeypatch):
-    from estructo.analitico import grelha
-    from estructo.analitico import portico
-    proj, ed = _caso()
-    pav = next(p for p in ed.pavimentos if p.lajes)
-    gerados = []
-    gerar = portico.gerar
-    monkeypatch.setattr(portico, "gerar", lambda *a, **k: gerados.append(1) or gerar(*a, **k))
-    guardados: dict = {}
-    with grelha.mesas_guardadas(guardados):
-        primeira = grelha.carregada(proj, ed, pav.id)
-    n = len(gerados)
-    assert n >= 1
-    assert not any(isinstance(k, tuple) and k and k[0] in ("grelha", "resolvido") for k in guardados)
-    with grelha.mesas_guardadas(guardados):
-        segunda = grelha.carregada(proj, ed, pav.id)      # gera a grelha de novo, mas não o pórtico das mesas
-    assert len(gerados) == n
-    assert segunda is not primeira and segunda.hash == primeira.hash
-    with grelha.mesas_guardadas():                        # sem o dicionário do processo: como antes
-        grelha.carregada(proj, ed, pav.id)
-    assert len(gerados) == 2 * n
 
 
 def test_segunda_ordem_uma_vez_por_portico(monkeypatch):

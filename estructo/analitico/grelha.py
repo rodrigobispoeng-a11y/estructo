@@ -2843,21 +2843,15 @@ _MESAS = _threading.local()
 
 
 @_contextmanager
-def mesas_guardadas(persistentes: dict | None = None):
-    """Guarda o pórtico das mesas durante o bloco (aninhável; vale só na linha que abriu o bloco). `persistentes`
-    (PG.23, 10/12/2026): o dicionário de um processo de trabalho do global, que dura as tarefas todas dele; o pórtico
-    das mesas e as molas das lajes entram dele e voltam para ele no fim do bloco (as grelhas e os casos resolvidos não,
-    pela memória). Antes, cada tarefa regerava o pórtico das mesas (OBRA-4: ~145 s de processador por global)."""
+def mesas_guardadas():
+    """Guarda o pórtico das mesas durante o bloco (aninhável; vale só na linha que abriu o bloco)."""
     anterior = getattr(_MESAS, "guardados", None)
     if anterior is None:
-        _MESAS.guardados = dict(persistentes) if persistentes else {}
+        _MESAS.guardados = {}
     try:
         yield
     finally:
         if anterior is None:
-            if persistentes is not None:
-                persistentes.update((k, v) for k, v in _MESAS.guardados.items()
-                                    if not (isinstance(k, tuple) and k and k[0] in ("grelha", "resolvido")))
             _MESAS.guardados = None
 
 

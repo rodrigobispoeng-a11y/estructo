@@ -526,7 +526,7 @@ def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None):
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    with grelha.mesas_guardadas(pv._GUARDADOS_DO_PROCESSO):
+    with grelha.mesas_guardadas():
         if pronta is not None:
             grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
@@ -540,8 +540,7 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True):
     from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas (PG.23: guardado entre as tarefas do processo)
-    with grelha.mesas_guardadas(pv._GUARDADOS_DO_PROCESSO):
+    with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
         for (pav_id, k, nivel), (snap, res) in prontas:
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         return pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras)
@@ -553,7 +552,7 @@ def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    with grelha.mesas_guardadas(pv._GUARDADOS_DO_PROCESSO):
+    with grelha.mesas_guardadas():
         return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
 
 

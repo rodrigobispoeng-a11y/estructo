@@ -329,8 +329,8 @@ def test_corte_nome_so_do_pilar_da_frente():
 
 
 def test_corte_nome_do_pilar_em_cada_lance():
-    """Folha 031: «P6» em cada lance, abaixo da laje de cima. Pilar de 0 a 6 m com níveis 0, 3 e 6: dois nomes, em
-    3 − 0,65 e 6 − 0,65 m (os lances juntados guardam o topo de cada um; o nível 4,5 de outro pavimento não conta)."""
+    """Pedido do Eng. Rodrigo (10/12/2026, substitui «P6» em cada lance da folha 031): o pilar visto leva o título uma
+    vez só, abaixo da laje de cima do primeiro lance. Pilar de 0 a 6 m com níveis 0, 3 e 6: um nome em 3 − 0,65 m."""
     from types import SimpleNamespace
     from estructo.desenho import cortes_edificio as ce
     lances = ce._juntar_lances([ce.Retangulo("p6", "Pilar", 0, 0.3, 0, 3, 1.0),
@@ -339,7 +339,7 @@ def test_corte_nome_do_pilar_em_cada_lance():
     ed = SimpleNamespace(pilares=[SimpleNamespace(id="p6", nome="P6")], pavimentos=[])
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
     ys = sorted(round(t.dxf.align_point[1]) for t in dxf.modelspace().query("TEXT") if t.dxf.text == "P6")
-    assert ys == [2350, 5350]
+    assert ys == [2350]
 
 
 def test_laje_cortada_para_na_face_da_viga():

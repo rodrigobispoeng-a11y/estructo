@@ -287,6 +287,12 @@ def linhas_visiveis(g: GeometriaCorte) -> list[tuple[float, float, float, float]
     return list(dict.fromkeys(tuple(round(v, 4) for v in s) for s in saida))
 
 
+def _tapa_cortado(g: GeometriaCorte, r, caixa) -> bool:
+    """O texto na `caixa` (m) cai sobre outra seção cortada (o nome da viga fora dela não pisa em pilar ou laje)?"""
+    u0, z0, u1, z1 = caixa
+    return any(x is not r and x.u0 < u1 and u0 < x.u1 and x.z0 < z1 and z0 < x.z1 for x in g.cortados)
+
+
 def _tapado(g: GeometriaCorte, r, u: float, z: float) -> bool:
     """O ponto (u, z) do visto `r` fica dentro de um cortado ou de um visto mais perto do plano."""
     return any(t.u0 < u < t.u1 and t.z0 < z < t.z1 for t in g.cortados) or any(
@@ -395,7 +401,8 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
         nome = nomes.get(r.elemento_id, "")
         if not nome:
             continue
-        chave = (nome, topo) if pilar else (nome, round(r.z1, 1))
+        # Eng. Rodrigo (10/12/2026, cortes 033/034): o pilar visto leva o título uma vez só, no primeiro lance livre
+        chave = ("pilar", nome) if pilar else (nome, round(r.z1, 1))
         if chave in feitos:
             continue
         w = len(nome) * 0.8 * h_nome
@@ -408,8 +415,17 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
             cx, cy = (r.u0 + r.u1) / 2 * k, (r.z0 + r.z1) / 2 * k
             if (r.z1 - r.z0) * k < 1.4 * h_nome:         # laje fina: o nome logo acima
                 cy = r.z1 * k + 0.9 * h_nome
-        x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
-        if not livre(x0, y0, x1, y1):
+        lugares = [(cx, cy)]
+        if r.tipo == "Viga":
+            # Eng. Rodrigo (10/12/2026, cortes 033/034): o nome da viga de preferência no canto inferior direito da
+            # seção cortada, logo à direita da face e junto do fundo, como a 031 da entrega; senão o lugar de antes
+            lugares.insert(0, (r.u1 * k + 0.3 * h_nome + w / 2, r.z0 * k + 0.8 * h_nome))
+        for cx, cy in lugares:
+            x0, y0, x1, y1 = cx - w / 2, cy - h_nome / 2, cx + w / 2, cy + h_nome / 2
+            if livre(x0, y0, x1, y1) and (pilar or r.tipo != "Viga" or (cx, cy) == lugares[-1]
+                                          or not _tapa_cortado(g, r, (x0 / k, y0 / k, x1 / k, y1 / k))):
+                break
+        else:
             continue
         ocupados.append((x0 - 0.3 * h_nome, y0 - 0.3 * h_nome, x1 + 0.3 * h_nome, y1 + 0.3 * h_nome))
         feitos.add(chave)

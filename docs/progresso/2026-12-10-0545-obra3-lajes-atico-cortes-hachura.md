@@ -7,3 +7,6 @@
 - Cortes do edifício (pedido de 10/12/2026): todo concreto cortado é cinza, capa e laje maciça também; só o EPS fica
   branco (`cortes_edificio.com_hachura`; o oráculo de 07/12 em test_eo2 mudou por decisão do Eng. Rodrigo). A cota e
   o sublinhado do nível alinhados à direita, na ponta do triângulo.
+- Pedidos de 10/12/2026 23h53–23h54 Cuiabá: nome da viga cortada de preferência no canto inferior direito da seção
+  (à direita da face, junto do fundo; sem cair sobre outra seção, senão o lugar antigo); pilar visto com o título uma
+  vez só (oráculo de «P6 em cada lance» trocado por decisão dele).

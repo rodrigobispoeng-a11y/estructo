@@ -27,6 +27,7 @@ ASSINATURA_R10 = b"AC1006"
 
 # Tipos de entidade do DWG R10 usados aqui (numeração do formato anterior ao R13).
 _LINHA, _TEXTO, _INSERCAO, _FIM_SEQ, _POLILINHA, _VERTICE, _PROPRIA = 1, 7, 14, 17, 19, 20, 22
+_CIRCULO = 3  # R10: x, y, raio (letras dos blocos de enchimento nas plantas ARP; OBRA-3 R02)
 _TAM_CABECALHO_PROPRIO = 264
 
 # Campos do cabeçalho do Ferro Inteligente (deslocamentos dentro do bloco de dados).
@@ -198,6 +199,7 @@ class DesenhoTQS:
     textos: list[TextoDWG] = field(default_factory=list)
     linhas: list[LinhaDWG] = field(default_factory=list)
     polilinhas: list[tuple[tuple[float, float], ...]] = field(default_factory=list)
+    circulos: list[tuple[float, float, float]] = field(default_factory=list)   # (x, y, raio)
     cotagens: int = 0
     avisos: list[str] = field(default_factory=list)
 
@@ -365,6 +367,8 @@ def ler_dwg_tqs(origem: str | Path | bytes) -> DesenhoTQS:
         r = d[p:p + tam]
         if tipo == _LINHA and tam >= 40:
             des.linhas.append(LinhaDWG(*struct.unpack_from("<4d", r, 8)))
+        elif tipo == _CIRCULO and tam >= 32:
+            des.circulos.append(struct.unpack_from("<3d", r, 8))
         elif tipo == _TEXTO and tam >= 34:
             x, y, h = struct.unpack_from("<3d", r, 8)
             n = struct.unpack_from("<H", r, 32)[0]

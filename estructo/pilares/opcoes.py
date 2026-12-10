@@ -29,6 +29,7 @@ class OpcoesPilar:
     altera_mb_tqs: bool = False
     m1d_min_coef: tuple[float, float] = M1D_MIN_COEF
     gama_f_max_m0: float = 1.5
+    dispensa_pela_cortante: bool = True      # IP.2f (D-1374): como o TQS
     emenda_traspasse: bool = True
     fator_vertice: float = 1.25
     bitolas: tuple[float, ...] = BITOLAS_PADRAO
@@ -67,7 +68,7 @@ class OpcoesPilar:
 
     def kw_cortante(self) -> dict:
         """Argumentos de `transversal.cortante_modelo_i`."""
-        return {"gama_f_max": self.gama_f_max_m0}
+        return {"gama_f_max": self.gama_f_max_m0, "dispensa_pela_cortante": self.dispensa_pela_cortante}
 
     def kw_estribo(self) -> dict:
         """Argumentos de `transversal.estribo_do_lance` (U.10c2)."""
@@ -101,6 +102,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         altera_mb_tqs=v("pilares_m1d_min_altera_mb"),
         m1d_min_coef=(v("pilares_m1d_min_parcela_fixa"), v("pilares_m1d_min_parcela_h")),
         gama_f_max_m0=v("pilares_gama_f_max_m0"),
+        dispensa_pela_cortante=bool(v("pilares_dispensa_minimo_cortante_tqs")),
         emenda_traspasse=v("pilares_emenda_traspasse"),
         fator_vertice=v("pilares_tolerancia_vertice"),
         bitolas=bitolas,

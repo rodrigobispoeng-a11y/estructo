@@ -314,6 +314,132 @@ def _carregar(projeto, edificio, pav_id, k, nivel, isolar):
         return (pav_id, k, nivel, erro)
 
 
+def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list:
+    """IP.2 (D-1371): a grelha da planta em que um pilar nasce em laje leva a carga dele (a descida das grelhas de cima
+    mais o peso dos lances, `pilares_nascendo.carga_de_cima`, D-995) e a transfere ao pórtico pelas vigas que apoiam a
+    laje. No pórtico a base desse pilar tem só o apoio vertical da laje (`portico.vinculo_da_base`), que não leva a carga
+    adiante: sem isto as fundações perderiam a carga dos pisos de cima dele. O pilar que nasce em viga não entra aqui: a
+    carga dele chega à viga de transição do pórtico pelo nó comum (D-20)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import pilares_nascendo as pn
+    if not any(getattr(p, "nasce_em", "") == "Laje" for p in edificio.pilares):
+        return grelhas
+    cache: dict = {}
+
+    def com_carga(snap, pav_id, k):
+        return pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
+
+    def resolver(pav_id, k):
+        if (pav_id, k) not in cache:
+            s = com_carga(grelha.carregada(projeto, edificio, pav_id, k, 0), pav_id, k)
+            if s.erros:
+                raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
+            cache[(pav_id, k)] = (s, cm.resolver_casos(s))
+        return cache[(pav_id, k)]
+    saida = []
+    for g in grelhas:
+        if isinstance(g, tuple) or _parametro(g, "nivel_auxiliar", 0):
+            saida.append(g)
+            continue
+        pav, k = _parametro(g, "planta")
+        if not pn.nascendo_na_planta(edificio, pav, k, ("Laje",)):
+            saida.append(g)
+            continue
+        try:
+            saida.append(com_carga(g, pav, k))
+        except Exception as erro:                          # noqa: BLE001 (grelha de cima que não resolve)
+            if not isolar:
+                raise
+            saida.append((pav, k, 0, erro))
+    return saida
+
+
+def _rigidez_acoplada(portico: ct.AnalysisSnapshot, v) -> list | None:
+    """IP.2i (D-1377): a rigidez 3 × 3 (UZ, RX, RY) da mola acoplada da laje no vínculo (k = E × coef, D-183, com o
+    fator de módulo do material, D-261), ou None se o vínculo não a tem."""
+    from estructo.analitico.solver.snapshot import modulos
+    regra = v.mola_regra
+    if regra is None or regra.regra != "laje_IP2i" or not regra.coeficientes:
+        return None
+    mat = next((m for m in portico.materiais if m.id == regra.material_id), None)
+    if mat is None:
+        return None
+    e = modulos(mat.fck)[0]                        # sem o fator do pórtico: a rigidez da grelha (o chamador multiplica)
+    gls = ("UZ", "RX", "RY")
+    k = [[0.0] * 3 for _ in range(3)]
+    for a, b, c in regra.coeficientes:
+        i, j = gls.index(a), gls.index(b)
+        k[i][j] = k[j][i] = e * c
+    return k
+
+
+def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
+    """IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela. Com a mola da laje (D-1372) a
+    base é o equivalente de Thévenin da grelha no ponto: mola k em série com o giro θ0 da laje sem o pilar (a grelha da
+    planta só com as cargas dela, antes da carga do pilar). No pórtico entra como momento nodal M = k·θ0 por caso, em
+    RX e RY (sem o nó do pilar a base giraria θ0; Soriano, *Análise de Estruturas*, cap. 5, superposição). Critério
+    `portico_giro_da_laje` (0 desliga). IP.2k (D-1410): com `portico_recalque_da_laje` (padrão 1) entra também o
+    recalque uz0 da laje carregada no ponto (força kz·uz0, ou a linha de K·u0 com a mola acoplada), como a base do
+    pilar no Modelo VI do TQS, que desce com a laje (Leila P302: −29,6 mm no FOR0001.RSX); com 0, só os giros
+    (hipótese D-1373)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import mola_laje as ml
+    if float(_parametro(portico, "portico_giro_da_laje", 0.0) or 0.0) < 0.5:
+        return []
+    pilares = {p.id: p for p in edificio.pilares if getattr(p, "nasce_em", "") == "Laje"}
+    if not pilares:
+        return []
+    recalque = float(_parametro(portico, "portico_recalque_da_laje", 0.0) or 0.0) >= 0.5      # IP.2k (D-1410)
+    casos = {c.id for c in portico.casos}
+    por_planta = {}
+    for g in grelhas:
+        if isinstance(g, tuple) or _parametro(g, "nivel_auxiliar", 0):
+            continue
+        por_planta[tuple(_parametro(g, "planta"))] = g
+    resolvidas: dict = {}
+    saida = []
+    for v in portico.vinculos:
+        o = next((o for o in v.origem if o.motivo == "base_pilar" and o.elemento_id in pilares), None)
+        molas = dict(v.molas)
+        kmat = _rigidez_acoplada(portico, v)               # IP.2i (D-1377), K da grelha (sem o fator do pórtico)
+        if o is None or (kmat is None and ("RX" not in molas or "RY" not in molas)):
+            continue
+        pilar = pilares[o.elemento_id]
+        chave = (pilar.nasce_pavimento_id, o.ocorrencia)
+        g = por_planta.get(chave)
+        if g is None or g.erros:
+            continue
+        no_pt = portico.no(v.no)
+        # IP.2h (D-1376): o mesmo nó mestre da mola, com a mesa rígida na seção do pilar
+        gm, no_g = ml.com_mestre(g, (no_pt.x, no_pt.y), ml.raio_do_pilar(pilar))
+        if no_g is None:
+            continue
+        chave_r = (chave, no_g)
+        if chave_r not in resolvidas:
+            try:                                           # IP.2g (D-1375): a rigidez da mola (15.7.3)
+                resolvidas[chave_r] = cm.resolver_casos(ml.reduzida(gm, *ml.reducoes(projeto, edificio)))
+            except Exception:                              # noqa: BLE001 (grelha que não resolve: sem giro)
+                resolvidas[chave_r] = {}
+        origem = (ct.OrigemAnalitica(pilar.id, 0, "carga", None, o.ocorrencia, 1, "giro_da_laje"),)
+        for caso, r in resolvidas[chave_r].items():
+            if caso not in casos or no_g not in r.deslocamentos:
+                continue
+            d = r.deslocamentos[no_g]
+            uz0 = float(d[2]) if recalque else 0.0        # IP.2k (D-1410); sem o critério, recalque fora (D-1373)
+            f = (0.0, 0.0, 0.0)
+            if kmat is None:
+                m = (molas["RX"] * float(d[3]), molas["RY"] * float(d[4]), 0.0)
+                f = (0.0, 0.0, molas.get("UZ", 0.0) * uz0)
+            else:                                          # IP.2i (D-1377): K·u0 com os termos cruzados
+                u0 = (uz0, float(d[3]), float(d[4]))
+                # a laje dentro do pórtico (TQS) tem K e u0 com o mesmo E: K·u0 é o da grelha (o fator do pórtico some)
+                ku = [sum(kmat[i][j] * u0[j] for j in range(3)) for i in range(3)]
+                f, m = (0.0, 0.0, ku[0]), (ku[1], ku[2], 0.0)
+            if abs(m[0]) + abs(m[1]) + abs(f[2]) > 1e-9:
+                saida.append(ct.CargaNodal(ct.id_curto("GL", caso, v.no), caso, v.no, f, m, origem))
+    return saida
+
+
 def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
                         agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto",
                         isolar: bool = True) -> Transferencia:
@@ -325,7 +451,12 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
+    giros = _giros_da_laje(projeto, edificio, portico, grelhas)
+    grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
+    if giros:
+        nodais = tuple(sorted((*t.portico.cargas_nodais, *giros), key=lambda c: c.id))
+        t = replace(t, portico=ct.com_hash(replace(t.portico, cargas_nodais=nodais)))
     aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
                            "(ANA-02, S.3b); parede ou escada sobre a viga chega à viga do pórtico como carga "
                            "distribuída no trecho exato (D-184, S.3e)")

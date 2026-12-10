@@ -244,6 +244,31 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1050, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
+    # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
+    DefinicaoCriterio("portico_mola_da_laje",
+                      "Pórtico: base do pilar que nasce em laje e apoio na planta com a rigidez da laje (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1372, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela (equivalente de Thévenin)
+    DefinicaoCriterio("portico_giro_da_laje",
+                      "Pórtico: base do pilar que nasce em laje recebe o giro da laje carregada (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1373, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # IP.2i (D-1377): a rigidez da laje na base com os termos cruzados entre Z e os giros (matriz 3 × 3)
+    DefinicaoCriterio("portico_mola_da_laje_acoplada",
+                      "Pórtico: rigidez da laje na base do pilar que nasce em laje com os termos cruzados (1 sim, 0 só "
+                      "a diagonal)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1377, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # IP.2k (D-1410): o recalque da laje carregada na base do pilar que nasce nela (a base desce com a laje)
+    DefinicaoCriterio("portico_recalque_da_laje",
+                      "Pórtico: base do pilar que nasce em laje recebe o recalque da laje carregada (1 sim, 0 só os "
+                      "giros)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1410, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
     # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
     DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
@@ -577,6 +602,10 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
+    "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
+    "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
+    "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
+    "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),

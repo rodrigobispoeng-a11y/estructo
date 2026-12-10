@@ -105,7 +105,8 @@ class Cortante:
 
 def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: float, d: float, fck: float,
                       gama_c: float = 1.4, fywk: float = 500.0, gama_s: float = 1.15, gama_f_max: float = 1.5,
-                      n_gama_1: float | None = None, w_ac: float | None = None) -> Cortante:
+                      n_gama_1: float | None = None, w_ac: float | None = None,
+                      dispensa_pela_cortante: bool = False) -> Cortante:
     """Cortante numa direção do pilar (modelo I, estribos a 90°). `n_sd` > 0 compressão, `m_sd` o momento de cálculo
     no plano da cortante (o MSd,máx da seção), `h` a altura da seção nesse plano, `d` a altura útil. `n_gama_1`: o N
     concomitante com γf = 1,0 para o M0 (sem ele, Nd/`gama_f_max`, D-238). `w_ac`: W/Ac da seção real na borda
@@ -135,6 +136,8 @@ def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: flo
     calc = max(0.0, (abs(vsd) - vc) / (0.9 * d * fywd))
     minimo = 0.2 * f_ctm / (fywk * 1000.0) * bw
     dispensa = n_sd > 0.0 and s_menor >= -0.7 * f_ctm and abs(vsd) <= vc
+    if dispensa_pela_cortante:      # IP.2f (D-1374): como o TQS, só N de compressão e VSd ≤ Vc (17.4.1.1.2 c)
+        dispensa = n_sd > 0.0 and abs(vsd) <= vc
     if abs(vsd) <= 0.67 * vrd2:
         s_max = min(0.6 * d * 1000.0, 300.0)
     else:
@@ -314,10 +317,15 @@ class EstriboLance:
         return f"φ{self.phi_t:g} c/{self.s / 10:g}".replace(".", ",")
 
 
+# IP.2f (D-1374): com a dispensa como o TQS, TSd abaixo desta fração de TRd2 não entra (resíduo da torção de
+# compatibilidade com a rigidez à torção dos pilares dividida, 14.6.6.2 e 17.5.1.2; mesmo limite das vigas, D-1229)
+TORCAO_RESIDUAL_TRD2 = 0.05
+
+
 def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento, fck, gama_c, fywk, gama_s,
-                 gama_f_max, ramos) -> TransversalCombinacao:
+                 gama_f_max, ramos, dispensa_pela_cortante=False) -> TransversalCombinacao:
     kw = {"fck": fck, "gama_c": gama_c, "fywk": fywk, "gama_s": gama_s, "gama_f_max": gama_f_max,
-          "n_gama_1": sol.n_gama_1}
+          "n_gama_1": sol.n_gama_1, "dispensa_pela_cortante": dispensa_pela_cortante}
     dx, dy = altura_util(b, cobrimento, phi_t, phi_l), altura_util(h, cobrimento, phi_t, phi_l)
     cx = cortante_modelo_i(vsd=sol.vx, n_sd=sol.n, m_sd=sol.my_max, bw=h, h=b, d=dx, **kw)
     cy = cortante_modelo_i(vsd=sol.vy, n_sd=sol.n, m_sd=sol.mx_max, bw=b, h=h, d=dy, **kw)
@@ -325,6 +333,8 @@ def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento,
     if sol.t > 0.0:
         c1 = cobrimento + (phi_t + phi_l / 2.0) / 1000.0
         tor = torcao_modelo_i(tsd=sol.t, b=b, h=h, c1=c1, fck=fck, gama_c=gama_c, fywk=fywk, gama_s=gama_s)
+        if dispensa_pela_cortante and tor.tsd < TORCAO_RESIDUAL_TRD2 * tor.trd2:
+            tor = None              # IP.2f (D-1374): resíduo de torção desprezado, como nas vigas (D-1229) e no TQS
     t_rel = tor.tsd / tor.trd2 if tor else 0.0
 
     def por_ramo(c: Cortante) -> float:
@@ -347,7 +357,7 @@ def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimen
                      bitolas_t=(5.0, 6.3, 8.0, 10.0), passo: float = 10.0, gama_c: float = 1.4, fywk: float = 500.0,
                      gama_s: float = 1.15, gama_f_max: float = 1.5, ramos: int = 2, aco: str = "CA-50",
                      phi_l_min: float | None = None, menor_dimensao: float | None = None,
-                     transversal=None) -> EstriboLance:
+                     transversal=None, dispensa_pela_cortante: bool = False) -> EstriboLance:
     """Estribo único do lance (U.10c2) para as cortantes e torções de todas as combinações: para cada φt das
     `bitolas_t`, s = o menor entre o exigido pela área (cortante + torção, 17.7.2.3), o da 18.4.3 e o da 18.3.3.2 de
     cada combinação, arredondado para baixo em múltiplos de `passo` (mm). Fica a bitola de menor consumo (área de um
@@ -362,7 +372,7 @@ def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimen
     from estructo.vigas.flexao import ErroEntrada
 
     kw = {"b": b, "h": h, "phi_l": phi_l, "cobrimento": cobrimento, "fck": fck, "gama_c": gama_c, "fywk": fywk,
-          "gama_s": gama_s, "gama_f_max": gama_f_max, "ramos": ramos}
+          "gama_s": gama_s, "gama_f_max": gama_f_max, "ramos": ramos, "dispensa_pela_cortante": dispensa_pela_cortante}
     menor = min(b, h) if menor_dimensao is None else menor_dimensao
     fazer = transversal or (lambda s, phi_t: _transversal(s, phi_t=phi_t, **kw))
     melhor, recusadas = None, []

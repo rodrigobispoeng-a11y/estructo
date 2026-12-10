@@ -53,7 +53,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
+                  "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_vtn", "portico_transicao_multiplicador"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -76,6 +76,11 @@ class _Estacao:
     apoio_viga: bool = False        # a viga desta estação se apoia na outra aqui (ponto de apoio do vão, P11)
     muro_nos: list = field(default_factory=list)     # S.7d: (nó do topo do muro, muro, ocorrência) sob a viga aqui
     muro_apoio: list = field(default_factory=list)   # S.7e2: (muro não integrado, ocorrência) sob a viga aqui
+
+
+def ml_raio(pilar) -> float:
+    from estructo.analitico import mola_laje as ml
+    return ml.raio_do_pilar(pilar)
 
 
 class _Gerador:
@@ -414,10 +419,74 @@ class _Gerador:
             origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "apoio_na_planta")
             no = self.no(cx, cy, inst.cota, inst.pavimento_id, inst.indice, origem_no)
             self.vinculo_da_base(p, no, inst.indice)
+            # IP.2c (D-1372): no Modelo VI do TQS a laje segura o apoio (mola de 0,01 tf/m); no Modelo IV, sem a laje no
+            # pórtico, ele descia centenas de metros. UZ, RX e RY passam à rigidez da grelha no nó do apoio (com a mola
+            # do CML junto); UX, UY e RZ ficam os do ELA
+            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id)
+            if molas is not None and self.vinculos and self.vinculos[-1].no == no:
+                v = self.vinculos[-1]
+                novas = dict(v.molas)
+                novas.update({"UZ": molas[0], "RX": molas[1], "RY": molas[2]})
+                rest = tuple(False if i in (2, 3, 4) else r for i, r in enumerate(v.restricoes))
+                self.vinculos[-1] = replace(v, restricoes=rest, molas=tuple(sorted(novas.items())))
+                self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio na planta com a rigidez da laje (Z {molas[0]:.0f} kN/m, "
+                           f"giros {molas[1]:.0f} e {molas[2]:.0f} kN·m/rad, da grelha da planta; hipótese D-1372)",
+                           pilar.id)
             self.base_pilar[pilar.id] = no
             self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, no, poligono))
         self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
                    "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
+
+    def molas_da_laje(self, pavimento_id: str, ocorrencia: int, ponto, apoio: str | None = None, raio: float = 0.0):
+        """IP.2c (D-1372): (kz, krx, kry) que a laje da planta dá ao ponto (`mola_laje`), ou None com o critério
+        `portico_mola_da_laje` em 0, dentro do próprio cálculo das molas (o pórtico das mesas da grelha) ou sem grelha
+        que resolva (aviso)."""
+        from estructo.analitico import mola_laje as ml
+        if self.p("portico_mola_da_laje") < 0.5 or ml.calculando():
+            return None
+        if not hasattr(self, "_cache_molas"):
+            self._cache_molas = {}
+        r = ml.molas_no_ponto(self.projeto, self.ed, pavimento_id, ocorrencia, ponto, no_do_apoio=apoio,
+                              cache=self._cache_molas, raio=raio)
+        if r is None:
+            self.aviso("K2-MOLA-LAJE", f"sem a rigidez da laje em ({ponto[0]:.2f}; {ponto[1]:.2f}) m: a grelha da planta "
+                       "não resolve ou não tem nó de laje perto; fica o apoio sem ela (D-1372)", apoio or pavimento_id)
+            return None
+        return r[:3]
+
+    def rigidez_da_laje(self, pilar, no, ocorrencia, origem) -> bool:
+        """IP.2i (D-1377): base do pilar que nasce em laje na rigidez 3 × 3 (UZ, RX, RY) que a laje dá ao ponto, com os
+        termos acoplados (`mola_laje.rigidez_no_ponto`), como a laje do Modelo VI do TQS, que está no pórtico inteira e
+        não só pela diagonal. A rigidez vai como mola de coeficientes (k = E × coef, D-183) com o material do pilar no
+        pórtico: coef = K / Ecs, e o pórtico multiplica pelo seu fator de módulo (D-261), como a laje dentro do pórtico
+        do TQS. False com o critério `portico_mola_da_laje_acoplada` em 0 ou sem a matriz (fica a diagonal, D-1372)."""
+        from estructo.analitico import mola_laje as ml
+        from estructo.analitico.solver.snapshot import modulos
+        if (self.p("portico_mola_da_laje") < 0.5 or self.p("portico_mola_da_laje_acoplada") < 0.5
+                or ml.calculando()):
+            return False
+        if not hasattr(self, "_cache_molas"):
+            self._cache_molas = {}
+        r = ml.rigidez_no_ponto(self.projeto, self.ed, pilar.nasce_pavimento_id, ocorrencia, self.xyz(no)[:2],
+                                cache=self._cache_molas, raio=ml_raio(pilar))
+        if r is None:
+            return False
+        k, _no_g = r
+        pav = next((pv for pv in self.ed.pavimentos if pv.id == pilar.nasce_pavimento_id), None)
+        fck = getattr(pilar, "fck", None) or (self.ed.fck_do_pavimento(pav, pilares=True) if pav is not None else None)
+        if not fck:
+            return False
+        mat = self.material(fck)
+        e = modulos(float(fck))[0]
+        gls = ("UZ", "RX", "RY")
+        coef = tuple((gls[i], gls[j], k[i][j] / e) for i in range(3) for j in range(i, 3))
+        regra = ct.MolaLigacao("laje_IP2i", 0.0, 1.0, False, coeficientes=coef, material_id=mat)
+        self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (False,) * 6, (), "kN/m e kN·m/rad", False, origem,
+                                        mola_regra=regra))
+        self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base na rigidez acoplada da laje (Z {k[0][0]:.0f} kN/m, "
+                   f"giros {k[1][1]:.0f} e {k[2][2]:.0f} kN·m/rad e os termos cruzados, da grelha da planta) e presa no "
+                   "plano por faixas da laje (hipóteses D-1371, D-1372 e D-1377)", pilar.id)
+        return True
 
     def laminas(self, pilar, p, lance) -> list:
         """U.11d: lâminas do lance (`pilares.laminas`) com `pilar_parede = "Discretizado"`; [] nos outros casos. Pilar
@@ -440,8 +509,32 @@ class _Gerador:
         if pilar.nasce_em == "Viga":
             return                        # o nó da base é da viga de transição (D-20); conferido depois das vigas
         if pilar.nasce_em == "Laje":
-            self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; no Modelo IV descarrega na grelha (K.3, Q5), "
-                       "sem apoio no pórtico", pilar.id)
+            # IP.2 (D-1371, hipótese): no TQS o pórtico avisa «Pilar nasce no piso N mas não aparece apoiando em viga
+            # ==>> criada restrição de apoio» (PORFOR.LST da obra Leila, V22). No Modelo IV do Estructo a laje não está no
+            # pórtico: a base fica apoiada na vertical (a laje recebe a normal na grelha, `pilares_nascendo`), presa no
+            # plano do piso por faixas da laje (`faixas_de_laje`, D-1050) e com os giros livres (a laje não engasta o
+            # pilar no Modelo IV; a favor da segurança no topo do lance e nas vigas de cima). Sem o apoio, o piso que só
+            # se apoia nesses pilares fica solto (Leila: ático com 82 m no PP e γz 4,3).
+            # IP.2c (D-1372): com o critério `portico_mola_da_laje`, a base fica nas molas que a laje dá ao ponto (UZ, RX
+            # e RY tirados da grelha da planta, `mola_laje`), como a laje do Modelo VI do TQS; sem elas, o apoio vertical
+            acoplada = self.rigidez_da_laje(pilar, no, ocorrencia, origem)
+            if acoplada:
+                return
+            molas = self.molas_da_laje(pilar.nasce_pavimento_id, ocorrencia, self.xyz(no)[:2],
+                                       raio=ml_raio(pilar))       # IP.2h (D-1376): mesa rígida na seção
+            if molas is not None:
+                kz, krx, kry = molas
+                self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, (False,) * 6,
+                                                (("RX", krx), ("RY", kry), ("UZ", kz)), "kN/m e kN·m/rad", False,
+                                                origem))
+                self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base nas molas da laje (Z {kz:.0f} kN/m, giros "
+                           f"{krx:.0f} e {kry:.0f} kN·m/rad, da grelha da planta) e presa no plano por faixas da laje "
+                           "(hipóteses D-1371 e D-1372)", pilar.id)
+                return
+            restricoes = (False, False, True, False, False, False)
+            self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, restricoes, (), "kN/m", False, origem))
+            self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; base apoiada na vertical (a laje recebe a normal "
+                       "na grelha), presa no plano por faixas da laje e com os giros livres (hipótese D-1371)", pilar.id)
             return
         # D-185 (CT-D1, rodada D1-2): o vínculo da aba Grelha/Pavimento (`Pilar.vinculo`) não chega ao pórtico do TQS
         # (V26, CT-D1); a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, o resto preso, 0 = preso)
@@ -997,7 +1090,9 @@ class _Gerador:
         if self.p("portico_faixa_laje_pilar_solto") < 0.5 or self.p("portico_diafragma_mestre_escravo") >= 0.5:
             return
         pavs = {p.id: p for p in self.ed.pavimentos}
-        apoiados = {v.no for v in self.vinculos}
+        # IP.2 (D-1371): o apoio só vertical da base do pilar que nasce em laje não prende o plano
+        apoiados = {v.no for v in self.vinculos if any(v.restricoes[:2]) or any(g in ("UX", "UY") for g, _k in v.molas)
+                    or (v.mola_regra is not None and v.mola_regra.regra != "laje_IP2i")}   # IP.2i: só Z e giros
         por_no: dict[str, set[str]] = defaultdict(set)
         for b in self.barras:                             # todas as origens: o elo guarda as dos dois elementos
             for n in (b.no_i, b.no_j):
@@ -1034,14 +1129,16 @@ class _Gerador:
             for pilar, no, poligono in nivel:
                 if no in apoiados or no not in self.nos:
                     continue
-                if getattr(pilar, "nasce_em", "") == "Laje" and getattr(pilar, "nasce_pavimento_id", "") == pav.id:
-                    continue                              # Q5: nascer na laje fica com o aviso/erro de antes, sem faixa
-                if por_no[no] - {pilar.id}:
+                nasce_aqui = (getattr(pilar, "nasce_em", "") == "Laje" and self.base_pilar.get(pilar.id) == no)
+                if por_no[no] - {pilar.id} and not nasce_aqui:
                     presos.append(no)
                     continue
                 pontos = [self.xyz(no)[:2]] + [tuple(map(float, q)) for q in (poligono or ())]
                 if any(na_laje(q) for q in pontos):
                     soltos.append((pilar, no))
+                elif nasce_aqui:                          # IP.2: a base tem de estar na laje
+                    self.aviso("K2-NASCE-LAJE", f"{pav.nome}: {pilar.nome} nasce em laje, mas a base não cai em "
+                               "nenhuma laje da planta; fica solta no plano do piso", pilar.id)
             if not soltos:
                 continue
             soltos.sort(key=lambda t: (self.xyz(t[1])[0], self.xyz(t[1])[1]))

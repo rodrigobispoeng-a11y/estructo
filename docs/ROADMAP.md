@@ -2840,9 +2840,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     alinha a malha pelo vazio corrente (L202, L801, L902: a grelha do TELHADO monta e P913/P914/P922/P923 ganham a mola
     da laje); o desaprumo das cargas da viga que fecha o U do P13 (duas pontas no mesmo nó) vai ao nó, sem o torçor que
     só o J simbólico (D-180) resistia. Os 7 casos do pórtico resolvem
-  - [x] T.10r11 BOT.3 (D-1424, D-1425, 10/12/2026): as grelhas que faltavam no Botanique montam. Viga larga com o eixo
+  - [x] T.10r11 BOT.3 (D-1424, D-1425, D-1426, 10/12/2026): as grelhas que faltavam no Botanique montam. Viga larga com o eixo
     na fresta entre dois pilares apoia em cada um num vértice próprio do eixo (V12 entre P505 e P506, nós 9 e 10 do LDF);
-    lasca de laje solta com menos de 5 cm (cunhas da viga curva V802 na L413) sai com aviso
+    lasca de laje solta com menos de 5 cm (cunhas da viga curva V802 na L413) sai com aviso; «NAS LAJE» na planta mais
+    baixa do pilar nasce na laje (P507/P508/P510, como os nós livres do TQS)
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

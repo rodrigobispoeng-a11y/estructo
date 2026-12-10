@@ -130,8 +130,9 @@ def tracos_das_estacas(edificio, pavimento, escala: float) -> list:
                                   elemento_id=b.id))
         pontos = [c for _e, c in centros] + _centros_dos_pilares(edificio, pav_b, b)
         raio = max(float(e.diametro) / 2 for e in b.estacas)
-        xs = _cadeia([p[0] for p in pontos])
-        ys = _cadeia([p[1] for p in pontos])
+        ex, ey = _eixos_perto(edificio, pavimento, [c for _e, c in centros])
+        xs = _cadeia([p[0] for p in pontos] + ex)
+        ys = _cadeia([p[1] for p in pontos] + ey)
         if len(xs) >= 2:
             linha = min(c[1] for _e, c in centros) - raio - (AFASTAMENTO_COTA_MM + TEXTO_NUMERO_MM) * k
             saida += _cotas(pd, xs, linha, "horizontal", k)
@@ -139,6 +140,36 @@ def tracos_das_estacas(edificio, pavimento, escala: float) -> list:
             linha = min(c[0] for _e, c in centros) - raio - AFASTAMENTO_COTA_MM * k
             saida += _cotas(pd, ys, linha, "vertical", k)
     return saida
+
+
+EIXO_PERTO_M = 1.5        # o eixo a até 1,5 m das estacas do bloco entra na cadeia (a entrega cota a estaca ao eixo)
+
+
+def _eixos_perto(edificio, pavimento, centros: list) -> tuple[list[float], list[float]]:
+    """D-1492 (2ª comparação com a OBRA-7 002): o x do eixo vertical e o y do eixo horizontal mais próximos das
+    estacas do bloco, a até `EIXO_PERTO_M` delas, para a cadeia partir do eixo («65», «106,1» da entrega)."""
+    if not centros:
+        return [], []
+    x0, x1 = min(c[0] for c in centros), max(c[0] for c in centros)
+    y0, y1 = min(c[1] for c in centros), max(c[1] for c in centros)
+    verticais, horizontais = [], []
+    for e in getattr(edificio, "eixos", []) or []:
+        if pavimento is not None and pavimento.id in (getattr(e, "ocultos", None) or []):
+            continue
+        pts = list(getattr(e, "pontos", []) or [])
+        if len(pts) < 2:
+            continue
+        (a, b), (c, d) = pts[0], pts[-1]
+        if abs(a - c) < 1e-6:
+            verticais.append(a)
+        elif abs(b - d) < 1e-6:
+            horizontais.append(b)
+
+    def mais_perto(valores, v0, v1):
+        dist = [(max(v0 - v, v - v1, 0.0), v) for v in valores]
+        dist = [dv for dv in dist if dv[0] <= EIXO_PERTO_M]
+        return [min(dist)[1]] if dist else []
+    return mais_perto(verticais, x0, x1), mais_perto(horizontais, y0, y1)
 
 
 def _cotas(pd, valores: list[float], linha: float, orientacao: str, k: float) -> list:

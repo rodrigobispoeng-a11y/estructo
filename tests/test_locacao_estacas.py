@@ -194,3 +194,14 @@ def test_numeracao_pelo_pavimento_de_baixo_primeiro():
                                         estacas=[ct.Estaca("E1", 0.0, 0.0, 0.40)], pilares=[]))
     numeros = le.numeros_das_estacas(ed)
     assert numeros[("BE1", 0)] == 1 and numeros[("BE10", 1)] == 6 and numeros[("B1", 0)] == 7
+
+
+def test_cota_da_fila_de_estacas_ao_eixo():
+    """D-1492 (OBRA-7 002, «65» da entrega): a fila de estacas a 0,65 m do eixo horizontal ganha a cota até ele; o
+    eixo a mais de 1,5 m não entra. Oráculo à mão: estacas do BE1 em y = 0, eixo A em y = 0,65 → cota (0 → 0,65)."""
+    ed, fund = _edificio()
+    ed.eixos = [el.Eixo("A", pontos=[(-2.0, 0.65), (25.0, 0.65)]), el.Eixo("B", pontos=[(-2.0, 5.0), (25.0, 5.0)])]
+    tracos = le.tracos_das_estacas(ed, fund, 50)
+    verticais = sorted((round(t.pontos[0][0][1], 3), round(t.pontos[0][1][1], 3)) for t in tracos
+                       if t.tipo == "cota" and t.orientacao == "vertical")
+    assert verticais == [(0.0, 0.65)] * 3

@@ -73,7 +73,7 @@ def test_acha_nome_e_codigo_de_pasta():
     try:
         assert len(list(_achados("x.md", "conferido no Zebrafoca, V201"))) == 1
         assert len(list(_achados("x.md", "a obra Lobo Azul"))) == 1
-        assert len(list(_achados("x.md", "pasta E26999-RES-X_0"))) == 1
+        assert len(list(_achados("x.md", "pasta E2" + "6999-RES-X_0"))) == 1
         assert not list(_achados("x.md", "conferido na OBRA-3 e na OBRA-5"))
     finally:
         _PROIBIDOS.discard(_resumo("zebrafoca"))

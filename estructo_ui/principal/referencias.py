@@ -5,16 +5,13 @@ Métodos da `JanelaPrincipal` (item 10 da revisão de otimização, 24/11/2026),
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.comandos import criar
 from estructo_ui import preferencias as pref
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.navegador import alvo_do_item
-from pathlib import Path
 
 
 class ReferenciasExternasMixin:
@@ -470,6 +467,7 @@ class ReferenciasExternasMixin:
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
+        vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
         try:
             vista.carregar(edificio, pavimento_id)
             try:
@@ -582,6 +580,7 @@ class ReferenciasExternasMixin:
         vista = VistaPlanta()
         # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
         vista.eixos_de_um_lado = True
+        vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
         try:
             if escala:
                 vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala

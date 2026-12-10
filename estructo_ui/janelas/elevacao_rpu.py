@@ -174,15 +174,25 @@ class VistaElevacaoRpu(QWidget):
         return el.momentos_de_projeto(self.momentos(), mx, mn, *el.criterios_de_momento(self.finalidade(), c))
 
     def tensoes(self) -> tuple[list[float], list[float]]:
-        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf e o momento de
-        projeto (modo Tensões)."""
+        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com a força do cabo no ponto
+        (P∞(x), ou γp·P(t = 0)(x) no ato; D-1510) e o momento de projeto (modo Tensões)."""
         sup, inf = [], []
-        pc = self.p_combinacao()
         for x, m in zip(self.env.s, self.momentos_de_projeto()):
-            a, b = self.ev.tensoes(x, m, pc)
+            a, b = self.ev.tensoes(x, m, self.forca_no_ponto(x))
             sup.append(a)
             inf.append(b)
         return sup, inf
+
+    def forca_no_ponto(self, x: float) -> float | None:
+        """Força do cabo por metro na abscissa x para as tensões da combinação escolhida: P∞(x), ou γp·P(t = 0)(x) no
+        ato, como o TQS (D-1510); sem RPU, a força única da combinação (None = a adotada)."""
+        from estructo.lajes import detalhar_rpus as dt
+        forcas = None
+        if getattr(self, "rpu", None) is not None:
+            forcas = self._memo(f"forcas:{self.combinacao}",
+                                lambda: dt.forcas_da_combinacao(self.ev, self.rpu, self.finalidade(), self.criterios))
+        px = dt.forca_no_ponto(self.ev, forcas, x)
+        return self.p_combinacao() if px is None else px
 
     def perdas(self) -> el.PerdasRpu:
         """Perdas ao longo da RPU com os critérios da Central (μ, k, acomodação e Ep), modo Perdas (LP.3b)."""
@@ -351,7 +361,7 @@ class VistaElevacaoRpu(QWidget):
         """Como o quadro do TQS: Mcab (verde), médio (vermelho), máximo (magenta) e mínimo (ciano) da combinação,
         positivo para baixo, com a legenda no canto."""
         self._titulo(p, q, f"Momentos fletores ({self._um()}/m)")
-        ev, s, m = self.ev, self.env.s, self.momentos()
+        s, m = self.env.s, self.momentos()
         mx, mn = self.picos()
         mc = self.curva_do_cabo()
         curvas = ((mx, COR_MAXIMO, 1.4), (mn, COR_MINIMO, 1.4), (m, COR_MEDIO, 2.0), (mc, COR_MCAB, 2.0))
@@ -743,7 +753,7 @@ class VistaElevacaoRpu(QWidget):
         """Linhas de valores como o pé da elevação do TQS: s (m), Mcab,inf e M da combinação, em colunas."""
         p.setPen(QPen(CINZA, 1))
         p.drawRect(q)
-        ev, s, m = self.ev, self.env.s, self.momentos()
+        s = self.env.s
         qm = self.quadros()["perfil"]              # colunas alinhadas com as abscissas dos diagramas
         mx, mn = self.picos()
         colunas = max(4, min(len(s), int(q.width() // 58)))
@@ -861,7 +871,7 @@ class VistaElevacaoRpu(QWidget):
         if self.modo == "tensoes":
             lc, lt = self.limites()
             pc = self.p_combinacao()
-            pa = [ev.tensao_media(x, pc) for x in self.env.s]
+            pa = [ev.tensao_media(x, self.forca_no_ponto(x)) for x in self.env.s]   # P(x)/S ao longo da RPU (D-1510)
             if pc is not None:                         # ato da protensão (LP.4b): fckj, γp·P0
                 c = self.criterios
                 fckj = float(c.get("fckj", 21.0))

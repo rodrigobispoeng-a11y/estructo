@@ -330,8 +330,8 @@ function eixoReal(c,fecha,r,passo){const m=c.length,nl=fecha?m:m-1,sub=(a,b)=>[a
 function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=B.lados||8,fechadas=new Set(B.f||[]),saida=[];let o=0;const por={};
  B.n.forEach((n,i)=>{(por[B.k[i]]=por[B.k[i]]||[]).push([o,n,i]);o+=n*3;});
  const nrm=v=>{const l=Math.hypot(...v);return l>1e-12?v.map(x=>x/l):null;},cruz=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
-  esc=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],pt=(e,q)=>[P[e+q*3],P[e+q*3+1],P[e+q*3+2]],
-  levar=(v,t0,t1)=>{const e=cruz(t0,t1),s=Math.hypot(...e),c=esc(t0,t1);if(s<1e-12)return v;const k=e.map(x=>x/s),kv=cruz(k,v),d=esc(k,v);
+  prodEscalar=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],pt=(e,q)=>[P[e+q*3],P[e+q*3+1],P[e+q*3+2]],
+  levar=(v,t0,t1)=>{const e=cruz(t0,t1),s=Math.hypot(...e),c=prodEscalar(t0,t1);if(s<1e-12)return v;const k=e.map(x=>x/s),kv=cruz(k,v),d=prodEscalar(k,v);
    return[0,1,2].map(j=>v[j]*c+kv[j]*s+k[j]*d*(1-c));};
  Object.entries(por).forEach(([k,lista])=>{const pos=[],nor=[],cor=[],idc=[],ind=[];
   lista.forEach(([o,n,i])=>{const r=raioDe(i),cc=corDe(i),id=idBase+i,ic=[(id&255)/255,((id>>8)&255)/255,((id>>16)&255)/255];
@@ -343,7 +343,7 @@ function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=B.lados||8
    const tg=[];for(let q=0;q<m;q++){const a=fecha?dirs[(q-1+m)%m]:dirs[Math.max(q-1,0)],z=fecha?dirs[q]:dirs[Math.min(q,m-2)];tg.push(nrm([a[0]+z[0],a[1]+z[1],a[2]+z[2]])||z);}
    const v=(p,nx)=>{pos.push(...p);nor.push(...nx);cor.push(...cc);idc.push(...ic);};
    let n1=nrm(cruz(Math.abs(tg[0][2])<.9?[0,0,1]:[1,0,0],tg[0]));const base=pos.length/3;
-   for(let q=0;q<m;q++){if(q){n1=levar(n1,tg[q-1],tg[q]);const d=esc(n1,tg[q]);n1=nrm([0,1,2].map(j=>n1[j]-tg[q][j]*d));}
+   for(let q=0;q<m;q++){if(q){n1=levar(n1,tg[q-1],tg[q]);const d=prodEscalar(n1,tg[q]);n1=nrm([0,1,2].map(j=>n1[j]-tg[q][j]*d));}
     const n2=cruz(tg[q],n1);
     for(let s=0;s<L;s++){const g=s/L*2*Math.PI,nx=[0,1,2].map(j=>Math.cos(g)*n1[j]+Math.sin(g)*n2[j]);v([0,1,2].map(j=>ps[q][j]+nx[j]*r),nx);}}
    for(let q=0;q<(fecha?m:m-1);q++){const a0=base+q*L,b0=base+((q+1)%m)*L;for(let s=0;s<L;s++){const t=(s+1)%L;ind.push(a0+s,a0+t,b0+t,a0+s,b0+t,b0+s);}}

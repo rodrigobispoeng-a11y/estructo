@@ -23,12 +23,19 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ASSINATURA_R10 = b"AC1006"
+from estructo.tqs.dwg_r10 import (
+    ASSINATURA_R10,
+    ErroDWGTQS,
+    conteudo,
+    entidades_r10,
+    texto_r10,
+)
+
+__all__ = ["ASSINATURA_R10", "ErroDWGTQS", "ler_dwg_tqs"]
 
 # Tipos de entidade do DWG R10 usados aqui (numeração do formato anterior ao R13).
-_LINHA, _TEXTO, _INSERCAO, _FIM_SEQ, _POLILINHA, _VERTICE, _PROPRIA = 1, 7, 14, 17, 19, 20, 22
+_LINHA, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE = 1, 7, 17, 19, 20
 _CIRCULO = 3  # R10: x, y, raio (letras dos blocos de enchimento nas plantas ARP; OBRA-3 R02)
-_TAM_CABECALHO_PROPRIO = 264
 
 # Campos do cabeçalho do Ferro Inteligente (deslocamentos dentro do bloco de dados).
 _POS_POSICAO = 0x54  # conferido na V1/V8 do Mod-Padrão contra o desenho do TQS
@@ -42,26 +49,26 @@ _POS_COMPRIMENTO = 0x94
 _POS_DOBRA_INICIO = 0x9C
 _POS_DOBRA_FIM = 0xA4
 # 2ª dobra, paralela ao reto, na ponta da dobra do início e do fim (cm, com sinal ao longo de x). Hipótese D-1012
-# (T.5N2d): só a V202 N4 do Guilherme-Anna tem −15 em 0xB4 (U ø12,5 9 + 43 + 43, C=110 na tabela do TQS = 95 + 15)
+# (T.5N2d): só a V202 N4 da OBRA-5 tem −15 em 0xB4 (U ø12,5 9 + 43 + 43, C=110 na tabela do TQS = 95 + 15)
 _POS_PONTA_INICIO = 0xAC
 _POS_PONTA_FIM = 0xB4
 _POS_COBRIMENTO = 0x108  # 2,5 no Mod-Padrão: o estribo 14/35 sai 9 × 30 no desenho do TQS
 _POS_ESTRIBO_B = 0x120
 _POS_ESTRIBO_H = 0x128
 # estribo: 0 = 2 ramos, 1 = 4 ramos (dois estribos entrelaçados por posição). Hipótese D-1011 (T.5N2d): só a V212 do
-# Guilherme-Anna (45/30) tem 1, e a tabela de ferros do TQS dá 2 peças por posição (56 = 2 × 28) com C = 121, o C dos
+# OBRA-5 (45/30) tem 1, e a tabela de ferros do TQS dá 2 peças por posição (56 = 2 × 28) com C = 121, o C dos
 # estribos de 4 ramos do Estructo (D-406, largura 27 de 40); as 35 outras faixas de estribo de 2 ramos têm 0
 _POS_ESTRIBO_4_RAMOS = 0x11C
 # estribo: 1 = fechado com o lado de cima sobreposto (as duas pontas junto do canto de cima). Hipótese D-1018 (T.10e): nos
-# três edifícios do aceite só as 17 posições com 1 dão na tabela do TQS o C do estribo comum + a largura interna (Yara
-# V202 N8 ø8 19/30: 82 + 18 + 15 = 115; V123 N3 ø8 14/55: 112 + 18 + 10 = 150; Rangel V114 N5 ø5 14/40: 92 + 15 + 10 =
+# três edifícios do aceite só as 17 posições com 1 dão na tabela do TQS o C do estribo comum + a largura interna (OBRA-2
+# V202 N8 ø8 19/30: 82 + 18 + 15 = 115; V123 N3 ø8 14/55: 112 + 18 + 10 = 150; OBRA-1 V114 N5 ø5 14/40: 92 + 15 + 10 =
 # 117), com os desenhos do TQS mostrando as pontas em cima; as 352 com 0 dão o C do estribo comum
 _POS_ESTRIBO_FECHADO = 0x114
 _POS_NUM_VARIAVEIS = 0x1B8  # ferro de comprimento variável: quantidade de comprimentos (doubles) antes das faixas
 _POS_NUM_FAIXAS = 0x1BC     # sem comprimentos variáveis; com eles, 8 bytes adiante por comprimento
 _POS_ESPACAMENTO_FERRO = 0x68  # espaçamento do ferro distribuído (laje: N3 16 ø6,3 c/20 na ARP0003H do Mod-Padrão)
 # grampo: +1 com o grampo no começo da viga (vão à direita) e −1 no fim (vão à esquerda); 0 sem trecho reto. Conferido
-# nos 7 grampos do Guilherme-Anna (T.5N2d, 29/11/2026): C= do TQS = 2·⌈reto⌉ + dobra nos dois sinais (V202 N8 +1
+# nos 7 grampos da OBRA-5 (T.5N2d, 29/11/2026): C= do TQS = 2·⌈reto⌉ + dobra nos dois sinais (V202 N8 +1
 # 75/25 → 175; V202 N9 −1 37/26 → 100; V204 N9 −1 75,5/14 → 166; V216 N11 −1 60,5/14 → 136)
 _POS_GRAMPO_N = 0x178
 _POS_GRAMPO_RETO = 0x17C
@@ -84,10 +91,6 @@ _TAM_TEXTO = 36
 
 # Códigos de tipo vistos no Mod-Padrão; os demais ficam como «outro» com o código (D-524).
 TIPOS_FERRO = {0: "reto", 2: "estribo", 3: "grampo", 4: "poligonal", 5: "distribuicao"}
-
-
-class ErroDWGTQS(ValueError):
-    """Arquivo que não é um DWG do TQS legível por este leitor."""
 
 
 @dataclass(frozen=True)
@@ -329,60 +332,34 @@ def _ferro(b: bytes) -> FerroTQS:
 
 
 def ler_dwg_tqs(origem: str | Path | bytes) -> DesenhoTQS:
-    """Lê um DWG do TQS (só leitura). Aceita o caminho ou o conteúdo em bytes."""
-    d = origem if isinstance(origem, bytes) else Path(origem).read_bytes()
-    if d[:6] != ASSINATURA_R10:
-        raise ErroDWGTQS(f"não é um DWG R10 do TQS (assinatura {d[:6]!r})")
-    inicio, fim = struct.unpack_from("<ii", d, 0x14)
-    if not (0 < inicio <= fim <= len(d)):
-        raise ErroDWGTQS("seção de entidades fora do arquivo")
+    """Lê um DWG do TQS (só leitura). Aceita o caminho ou o conteúdo em bytes. Arquivo cortado ou fora do formato:
+    `ErroDWGTQS` (T1, revisão de 10/12/2026); um ferro ilegível vira aviso e o resto do desenho é lido."""
     des = DesenhoTQS()
-    p, poli = inicio, None
-    while p < fim:
-        if p + 8 > fim:
-            raise ErroDWGTQS(f"entidade incompleta em {p}")
-        tipo, tam = d[p], struct.unpack_from("<H", d, p + 2)[0]
-        if tam < 8 or p + tam > len(d):
-            raise ErroDWGTQS(f"entidade de tamanho inválido em {p}")
-        if tipo == _PROPRIA and tam == _TAM_CABECALHO_PROPRIO:
-            nome = d[p + 8:p + 14]
-            # T.10f (Rangel V108, FOR0003/0006/0007 do Ronaldo): com o bit 0x80 no 8º byte do cabeçalho, um prefixo de
-            # u16 bytes (16 nos desenhos lidos: «02 00 10 00 dc 00 00 00 ...») antes do tamanho do bloco; sem pular
-            # esse prefixo o tamanho lido (1 048 578) passava do fim e o desenho inteiro não era lido
-            extra = struct.unpack_from("<H", d, p + tam + 2)[0] if d[p + 7] & 0x80 else 0
-            tam += extra
-            n = struct.unpack_from("<i", d, p + tam)[0]
-            bloco = d[p + tam + 4:p + tam + 4 + n]
-            if len(bloco) != n:
-                raise ErroDWGTQS(f"bloco do {nome!r} incompleto em {p}")
-            if nome == b"IPOFER":
+    poli = None
+    for e in entidades_r10(conteudo(origem)):
+        if e.propria:
+            if e.nome == b"IPOFER":
                 try:
-                    des.ferros.append(_ferro(bloco))
-                except ErroDWGTQS as e:
-                    des.avisos.append(f"ferro inteligente em {p} não lido: {e}")
-            elif nome == b"IPOCOT":
+                    des.ferros.append(_ferro(e.bloco))
+                except (ErroDWGTQS, struct.error, IndexError) as erro:
+                    des.avisos.append(f"ferro inteligente em {e.posicao} não lido: {erro}")
+            elif e.nome == b"IPOCOT":
                 des.cotagens += 1
-            p += tam + 4 + n
             continue
-        r = d[p:p + tam]
-        if tipo == _LINHA and tam >= 40:
+        r, tipo = e.registro, e.tipo
+        if tipo == _LINHA and len(r) >= 40:
             des.linhas.append(LinhaDWG(*struct.unpack_from("<4d", r, 8)))
-        elif tipo == _CIRCULO and tam >= 32:
+        elif tipo == _CIRCULO and len(r) >= 32:
             des.circulos.append(struct.unpack_from("<3d", r, 8))
-        elif tipo == _TEXTO and tam >= 34:
-            x, y, h = struct.unpack_from("<3d", r, 8)
-            n = struct.unpack_from("<H", r, 32)[0]
-            s = r[34:34 + n].split(b"\0")[0].decode("cp1252", "replace").replace("{", "ø")
-            opcoes = struct.unpack_from("<H", r, 6)[0]
-            ang = struct.unpack_from("<d", r, 34 + n)[0] if opcoes & 1 and tam >= 42 + n else 0.0
-            des.textos.append(TextoDWG(x, y, h, s, ang))
+        elif tipo == _TEXTO and (t := texto_r10(e)) is not None:
+            x, y, h, s, ang = t
+            des.textos.append(TextoDWG(x, y, h, s.replace("{", "ø"), ang))
         elif tipo == _POLILINHA:
             poli = []
-        elif tipo == _VERTICE and poli is not None and tam >= 24:
+        elif tipo == _VERTICE and poli is not None and len(r) >= 24:
             poli.append(struct.unpack_from("<2d", r, 8))
         elif tipo == _FIM_SEQ and poli is not None:
             des.polilinhas.append(tuple(poli))
             poli = None
-        p += tam
     des.ferros.sort(key=lambda f: f.posicao)
     return des

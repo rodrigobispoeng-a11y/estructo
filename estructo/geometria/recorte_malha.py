@@ -303,7 +303,7 @@ def _triangular_pedaco(contorno, furos, brutos=None) -> list[tuple[list, list]]:
 
     05/12/2026 (recorte 3D das escadas): o `CleanPolygon` de `_limpo` tira vértices a menos de 2 µm da reta dos
     vizinhos; num pedaço com arestas a menos de 1 µm uma da outra (ponta de um corte quase rasante: tampa da escada na
-    viga de apoio, lance de 17 cm da P.12c-escada5, E1 do Guilherme-Anna) isso cruza duas arestas e o corte de orelhas
+    viga de apoio, lance de 17 cm da P.12c-escada5, E1 da OBRA-5) isso cruza duas arestas e o corte de orelhas
     devolvia, sem erro, triângulos sobrepostos (área a mais: o lance do Tipo do edifício-modelo saía com 1,43107 m³
     contra 1,43512 m³ à mão) ou recusava o pedaço. Nesses casos o pedaço sai pela decomposição em trapézios dos
     anéis `brutos` do Clipper (sem limpar, nunca cruzados), que é exata; o pedaço que já triangulava certo fica bit
@@ -335,7 +335,7 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
     Faces coincidentes (a tampa fica a TOL = 1 µm para fora da face do seu cortador j): contra um cortador i de índice
     menor o teste é com folga de 2 µm (a tampa no mesmo plano e do mesmo lado de uma face de i some: fica a de i);
     contra um de índice maior, sem folga (05/12/2026). Assim duas faces do mesmo lado deixam uma tampa só, e duas
-    faces opostas de cortadores encostados de topo (vigas em sequência que a escada atravessa, E1 do Guilherme-Anna)
+    faces opostas de cortadores encostados de topo (vigas em sequência que a escada atravessa, E1 da OBRA-5)
     não deixam nenhuma: a face comum fica dentro da união. Antes a folga de −2 µm deixava a tampa do menor índice ali
     e a malha saía aberta."""
     pontos = np.asarray(pontos, dtype=np.float64)

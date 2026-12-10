@@ -78,6 +78,15 @@ def texto_bitola(bitola_mm: float) -> str:
     return f"{bitola_mm:.1f}".rstrip("0").rstrip(".")
 
 
+class ErroPosicao(ValueError):
+    """Posição inválida, com o elemento a que pertence (D5 da revisão de 10/12/2026): quem monta as folhas tira o
+    detalhe pelo `elemento` e não pelo começo da mensagem. A mensagem continua «V1 N3: ...»."""
+
+    def __init__(self, elemento: str, mensagem: str):
+        super().__init__(mensagem)
+        self.elemento = elemento
+
+
 @dataclass(frozen=True)
 class Posicao:
     elemento: str                 # "V1", "P5", "L3"
@@ -92,21 +101,22 @@ class Posicao:
 
     def __post_init__(self) -> None:
         if self.aco not in ACOS:
-            raise ValueError(f"{self.elemento} N{self.marca}: aço deve ser 50A ou 60A")
+            raise ErroPosicao(self.elemento, f"{self.elemento} N{self.marca}: aço deve ser 50A ou 60A")
         if self.face not in FACES:
-            raise ValueError(f"{self.elemento} N{self.marca}: face deve ser inf, sup ou vazia")
+            raise ErroPosicao(self.elemento, f"{self.elemento} N{self.marca}: face deve ser inf, sup ou vazia")
         for nome in ("marca", "quantidade", "comprimento_cm", "grupos"):
             v = getattr(self, nome)
             if not isinstance(v, int) or isinstance(v, bool) or v < 1:
-                raise ValueError(f"{self.elemento} N{self.marca}: {nome} deve ser inteiro positivo")
+                raise ErroPosicao(self.elemento, f"{self.elemento} N{self.marca}: {nome} deve ser inteiro positivo")
         if self.espacamento_cm is not None and (not isinstance(self.espacamento_cm, int)
                                                 or isinstance(self.espacamento_cm, bool) or self.espacamento_cm < 1):
-            raise ValueError(f"{self.elemento} N{self.marca}: espaçamento deve ser inteiro positivo em cm")
+            raise ErroPosicao(self.elemento,
+                              f"{self.elemento} N{self.marca}: espaçamento deve ser inteiro positivo em cm")
         massa_linear(self.bitola_mm)
         nominal = next((b for b in BITOLAS[self.aco] if abs(b - self.bitola_mm) < 1e-6), None)
         if nominal is None:
-            raise ValueError(f"{self.elemento} N{self.marca}: ø {self.bitola_mm} não é bitola nominal do {self.aco} "
-                             "(NBR 7480)")
+            raise ErroPosicao(self.elemento, f"{self.elemento} N{self.marca}: ø {self.bitola_mm} não é bitola nominal "
+                                             f"do {self.aco} (NBR 7480)")
         object.__setattr__(self, "bitola_mm", nominal)   # 6.30000001 vira 6.3: uma linha só no resumo
 
     @property
@@ -150,7 +160,7 @@ def _sem_marca_repetida(posicoes: list[Posicao]) -> None:
     vistas = set()
     for p in posicoes:
         if (p.elemento, p.marca) in vistas:
-            raise ValueError(f"{p.elemento} N{p.marca}: marca repetida no elemento")
+            raise ErroPosicao(p.elemento, f"{p.elemento} N{p.marca}: marca repetida no elemento")
         vistas.add((p.elemento, p.marca))
 
 

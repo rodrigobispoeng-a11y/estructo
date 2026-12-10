@@ -57,7 +57,7 @@ def rodar(saida: str) -> dict:
         def javaScriptConsoleMessage(self, nivel, msg, linha, origem):
             print(f"[js] {msg} ({linha})", file=sys.stderr)
 
-    app = QApplication.instance() or QApplication(sys.argv)
+    _app = QApplication.instance() or QApplication(sys.argv)  # a referência mantém o app vivo
     destino = Path(saida)
     destino.mkdir(parents=True, exist_ok=True)
     pasta = Path(tempfile.mkdtemp(prefix="capturas-three-"))

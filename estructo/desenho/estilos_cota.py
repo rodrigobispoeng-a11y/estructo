@@ -154,7 +154,6 @@ def em_tracos(a: Ponto, b: Ponto, lado: Ponto, texto: str, unidade_mm: float, *,
     estilo). `origem`: folga da chamada ao ponto (padrão: a do estilo; 0 = sem chamada, a cota sobre a própria linha,
     como a cadeia do furo da viga). Texto no meio, do lado de fora; cota curta: o texto depois da ponta `fora` ("a" ou
     "b"). `largura(texto, altura)`: a do desenhador (padrão: a Romans real)."""
-    from estructo.desenho import cotas as ct
     u = unidade_mm
     e = estilo
     afast = e.afastamento_linha_mm * u if afastamento is None else afastamento

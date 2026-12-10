@@ -41,6 +41,7 @@ from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import trechos_do_pilar
+from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "pilar_nascendo"
 # IP.2 (D-1371): o pilar que nasce em laje também leva a carga dele à grelha da planta, na barra de laje mais perto
@@ -52,7 +53,7 @@ def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1, tipos=N
     """Pilares que nascem em viga ou, IP.2 (D-1371), em laje nesta ocorrência da planta (a base do primeiro lance é
     ela, D-590)."""
     saida = []
-    for pilar in sorted(edificio.pilares, key=lambda x: x.id):
+    for pilar in sorted(edificio.pilares, key=ordem_estavel):
         if getattr(pilar, "nasce_em", "") not in tipos:
             continue
         trechos = trechos_do_pilar(edificio, pilar)
@@ -210,8 +211,9 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
         return snap
     diagnosticos = tuple(sorted(set(snap.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
-    return ct.com_hash(replace(snap, cargas_concentradas=tuple(snap.cargas_concentradas)
-                               + tuple(sorted(novas, key=lambda x: x.id)), diagnosticos=diagnosticos))
+    return ct.com_hash(replace(snap, cargas_concentradas=tuple(sorted((*snap.cargas_concentradas, *novas),
+                                                                      key=ct.ordem_de_cargas(snap))),
+                               diagnosticos=diagnosticos))
 
 
 def com_pilares_nascendo(projeto, edificio, snap, pavimento_id: str, ocorrencia: int, carregar_e_resolver,
@@ -253,7 +255,7 @@ def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
                 saida.add((v.id, None))
             elif getattr(v, "transicao", "") == "Nunca":
                 nunca.add(v.id)
-    for pilar in sorted(edificio.pilares, key=lambda x: x.id):
+    for pilar in sorted(edificio.pilares, key=ordem_estavel):
         if getattr(pilar, "nasce_em", "") != "Viga":
             continue
         trechos = trechos_do_pilar(edificio, pilar)

@@ -465,7 +465,6 @@ class VistaDocumento(VistaDesenho2D):
     def _textos_centrados(self, textos, pai, cor: QColor) -> None:
         """Textos em Romans com a âncora centro-baixo (ferro, tabela), filhos do traço: a seleção pega o conjunto."""
         from PySide6.QtGui import QFont, QTransform
-        from PySide6.QtWidgets import QGraphicsSimpleTextItem
         from estructo.modelo.elementos import fonte_na_tela
         for t in textos:
             familia, negrito = fonte_na_tela(t.fonte)

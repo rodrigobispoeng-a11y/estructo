@@ -159,7 +159,7 @@ def test_divisa_entre_lajes_sem_viga_nao_conta():
 
 
 def test_viga_desenhada_em_dois_contornos_esconde_a_borda_inteira():
-    # Guilherme-Anna (FOR0004): a planta parte a viga nos encontros (um contorno por pedaço). A borda de cima da L1
+    # OBRA-5 (FOR0004): a planta parte a viga nos encontros (um contorno por pedaço). A borda de cima da L1
     # (y = 0, de 0,10 a 3,90) fica sob os dois pedaços da V1 (0,10 a 1,50 e 1,50 a 3,90): nada a conferir ali. Só com o
     # primeiro contorno, sobrariam 240 cm «só no Estructo».
     meia_a = ((0.1, -0.1), (1.5, -0.1), (1.5, 0.1), (0.1, 0.1))
@@ -173,7 +173,7 @@ def test_viga_desenhada_em_dois_contornos_esconde_a_borda_inteira():
 
 
 def test_face_tracejada_da_viga_invertida_contra_o_nivel_201(tmp_path):
-    # T.10f (Ronaldo 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face de dentro da platibanda rente ao
+    # T.10f (OBRA-3 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face de dentro da platibanda rente ao
     # fundo da laje sai tracejada no nível 201 do TQS. Caso à mão: viga de y = 0 a 10 cm em x 0–400 cm; face de fora
     # (y = 0) na VIGAS, a de dentro (y = 10) no 201. Estructo com a de dentro em `arestas_ocultas`: nada a apontar. Sem
     # ela no Estructo: 400,0 cm de face tracejada só no TQS. Com o 201 do TQS só até x = 300: 100,0 cm só no Estructo.
@@ -205,7 +205,7 @@ def test_face_tracejada_da_viga_invertida_contra_o_nivel_201(tmp_path):
 
 
 def test_face_junto_a_laje_rebaixada_no_nivel_101(tmp_path):
-    # T.10f (Yara 02-COBERTURA): a face da V118 junto à L107 rebaixada vem no nível 101 do TQS. Caso à mão: viga de
+    # T.10f (OBRA-2 02-COBERTURA): a face da V118 junto à L107 rebaixada vem no nível 101 do TQS. Caso à mão: viga de
     # y = 0 a 14 cm em x 0–400 cm, face de baixo na VIGAS, a de cima (y = 14) no 101: nada a apontar. Sem o 101: 400,0 cm
     # só no Estructo. Um 101 do TQS sem face no Estructo não vira diferença (o 101 é só referência).
     from types import SimpleNamespace

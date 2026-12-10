@@ -296,23 +296,24 @@ def test_corte_junta_os_lances_do_pilar():
 
 
 def test_corte_cinza_so_em_nervura_viga_e_pilar():
-    """Folha 031 do TQS: capa e laje maciça brancas, enchimento branco, nervura e viga cinza. Oráculo: L1 com capa
-    17,16–17,20 e nervura 17,00–17,16; L2 maciça 3,00–3,10; V1 viga."""
+    """Pedido do Eng. Rodrigo (10/12/2026, substitui a leitura de 07/12 da folha 031): todo concreto cortado é cinza
+    (capa, laje maciça, nervura, viga); só o enchimento fica branco. L1 com capa 17,16–17,20 e nervura 17,00–17,16;
+    L2 maciça 3,00–3,10; V1 viga."""
     from estructo.desenho import cortes_edificio as ce
     capa = ce.Retangulo("l1", "Laje", 0, 4, 17.16, 17.20)
     nerv = ce.Retangulo("l1", "Laje", 1, 1.1, 17.0, 17.16)
     eps = ce.Retangulo("l1", "Enchimento", 1.1, 1.6, 17.0, 17.16)
     mac = ce.Retangulo("l2", "Laje", 0, 4, 3.0, 3.1)
     vig = ce.Retangulo("v1", "Viga", 4, 4.2, 2.6, 3.1)
-    macico = ce.Retangulo("l1", "Laje", 2, 3, 17.0, 17.16)        # região maciça sob a capa, 1 m: branca
+    macico = ce.Retangulo("l1", "Laje", 2, 3, 17.0, 17.16)        # região maciça sob a capa, 1 m
     todos = [capa, nerv, eps, mac, vig, macico]
-    assert [ce.com_hachura(r, todos) for r in todos] == [False, True, False, False, True, False]
+    assert [ce.com_hachura(r, todos) for r in todos] == [True, True, False, True, True, True]
     g = ce.GeometriaCorte(5.0, cortados=todos)
     from types import SimpleNamespace
     ed = SimpleNamespace(pilares=[], pavimentos=[])
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
     ordem = [e.dxftype() for e in dxf.modelspace() if e.dxf.layer in ("CORTE-HACHURA", "SECVIGA")]
-    assert ordem.count("HATCH") == 2 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
+    assert ordem.count("HATCH") == 5 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
 
 
 def test_corte_nome_so_do_pilar_da_frente():
@@ -328,8 +329,8 @@ def test_corte_nome_so_do_pilar_da_frente():
 
 
 def test_corte_nome_do_pilar_em_cada_lance():
-    """Folha 031: «P6» em cada lance, abaixo da laje de cima. Pilar de 0 a 6 m com níveis 0, 3 e 6: dois nomes, em
-    3 − 0,65 e 6 − 0,65 m (os lances juntados guardam o topo de cada um; o nível 4,5 de outro pavimento não conta)."""
+    """Pedido do Eng. Rodrigo (10/12/2026, substitui «P6» em cada lance da folha 031): o pilar visto leva o título uma
+    vez só, abaixo da laje de cima do primeiro lance. Pilar de 0 a 6 m com níveis 0, 3 e 6: um nome em 3 − 0,65 m."""
     from types import SimpleNamespace
     from estructo.desenho import cortes_edificio as ce
     lances = ce._juntar_lances([ce.Retangulo("p6", "Pilar", 0, 0.3, 0, 3, 1.0),
@@ -338,7 +339,7 @@ def test_corte_nome_do_pilar_em_cada_lance():
     ed = SimpleNamespace(pilares=[SimpleNamespace(id="p6", nome="P6")], pavimentos=[])
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
     ys = sorted(round(t.dxf.align_point[1]) for t in dxf.modelspace().query("TEXT") if t.dxf.text == "P6")
-    assert ys == [2350, 5350]
+    assert ys == [2350]
 
 
 def test_laje_cortada_para_na_face_da_viga():

@@ -32,7 +32,6 @@ from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.lajes import cotas_cabos as cc
 from estructo.lajes import elevacao_cabos as el
-from estructo.modelo.elementos import DesenhoPlanta
 
 TIPO = "elevacao_cabos_laje"
 TIPO_DOCUMENTO = "armadura_laje"

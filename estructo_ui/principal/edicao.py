@@ -6,14 +6,9 @@ Métodos da `JanelaPrincipal` (item 10 da revisão de otimização, 24/11/2026),
 from __future__ import annotations
 
 import math
-from PySide6.QtWidgets import QComboBox
-from PySide6.QtWidgets import QDialog
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QLineEdit
-from PySide6.QtWidgets import QMessageBox
-from estructo.modelo import elementos as el
 from estructo.modelo.comandos import ComandoRecusado
-from estructo_ui import preferencias as pref
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.principal.comum import ANOTACOES_DESENHO, AVISO_LAJE_PRESA, ALTURA_REVISAO_MM, PREFIXO_DESENHO
 

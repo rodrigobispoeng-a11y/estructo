@@ -503,7 +503,7 @@ class Viga:
     # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
     # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga), salvo a
     # chave opcional "dfs" (m, positivo para baixo, como `dfs`): o desnível do topo só nesse trecho (D-798, «DFS» por
-    # trecho do LDF do TQS, V209 do Guilherme-Anna); sem ela, o `dfs` da viga
+    # trecho do LDF do TQS, V209 da OBRA-5); sem ela, o `dfs` da viga
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
     # FR.3a (procedimento França 9074, D-1163): balancim, gancho de fachada ou impacto de veículo na borda; a armadura
@@ -2182,7 +2182,7 @@ def _dfs_dos_trechos(viga) -> dict[int, float]:
 
 def excentricidade_do_trecho(viga, i: int) -> float:
     """T.10f: deslocamento lateral (m, positivo à esquerda do sentido, como `Viga.excentricidade`) do trecho i: o da
-    viga mais o "exc" da entrada do trecho em `secoes_trecho` (o «EXC» do trecho no TQS, V36 da Yara)."""
+    viga mais o "exc" da entrada do trecho em `secoes_trecho` (o «EXC» do trecho no TQS, V36 da OBRA-2)."""
     extra = 0.0
     for t in getattr(viga, "secoes_trecho", None) or []:
         if isinstance(t, dict) and t.get("trecho") == i and _finito(t.get("exc", 0.0)):
@@ -2706,7 +2706,8 @@ def _consistencia_geometrica(edificio, base: str) -> list:
     from estructo.modelo import consistencia_planta as cp
     indices = {pav.id: k for k, pav in enumerate(edificio.pavimentos)}
     grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas", "C-08": "lajes",
-             "C-09": "escadas", "C-10": "escadas", "C-11": "escadas"}   # K.10f: apoios da escada por tipo
+             "C-09": "escadas", "C-10": "escadas", "C-11": "escadas",   # K.10f: apoios da escada por tipo
+             "C-12": "pilares"}   # VI.4: pilar nascendo em laje fora do modelo VI
     p: list = []
     for m in cp.ocorrencias(edificio):
         if m.codigo not in grupo:

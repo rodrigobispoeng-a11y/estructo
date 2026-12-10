@@ -187,7 +187,7 @@ def test_importar_rpus_no_pavimento(tmp_path):
     r = pav.rpus[0]
     assert r.nome == "RPU 1" and r.direcao == "Secundária" and r.alinhamento == "Central"
     assert r.pontos == [(1.0, 2.0), (1.0, 5.0)] and r.largura == pytest.approx(1.5)
-    assert (r.numero_cabos, r.cordoalhas_por_cabo, r.ancoragem) == (2, 4, "Ativa à direita")
+    assert (r.numero_cabos, r.cordoalhas_por_cabo, r.ancoragem) == (2, 4, "Ativa à esquerda")
     # z = CG (vetor 40 do sintético: 40000 + j) + excentricidade (1 − 1,5 j); θ pela diferença central
     assert V_YCG == 40
     assert [p[:2] for p in r.perfil] == [(0.0, 40001.0), (50.0, 40000.5), (100.0, 40000.0)]
@@ -236,3 +236,22 @@ def test_importar_rtes_com_a_divisao_de_esforcos(tmp_path):
     assert any("RTE 3 do TQS sem RPU viva" in a for a in avisos)
     assert "2 RPU(s) e 1 RTE(s)" in avisos[-1]
     assert not [p for p in consistencia(pav) if p[0] == "erro" and "RTE" in p[2]]
+
+
+# --- VI.10d4: lado da ponta ativa (D-1268, substitui a hipótese da D-1261) ---------------------------------------------
+
+@pytest.mark.parametrize("lado, ancoragem", [(-1, "Ativa à direita"), (1, "Ativa à esquerda")])
+def test_lado_da_ponta_ativa(lado, ancoragem):
+    """Oráculo (D-1268, conferido à mão na listagem de perdas do TQS, 32 RPUs de uma planta da OBRA-4): com −1 no
+    cabeçalho, a acomodação começa no ÚLTIMO ponto do perfil (linha «b) n 50,000 0,210»: 50 cm de reto com perda
+    k·Pi = 0,0035 × 60 = 0,210 tf/m), os ângulos «PTO1» crescem do penúltimo ponto para o primeiro e o atrito
+    Pi·e^−(μΣα + k·(L − x)) reproduz o P0 da listagem a 0,01 tf fora do alcance da acomodação; nas pranchas de cabos,
+    8 de 8 RPUs com as duas ancoragens reconhecíveis têm a passiva no início do eixo e a ativa no fim. O P0 maior em
+    x = 0 (que levou à hipótese antiga) é o cabo curto, em que a acomodação passa do comprimento e espelha o atrito."""
+    from estructo.tqs.importar_rpus import rpu_do_tqs
+    from estructo.tqs.rpu_dat import ler_rpp, rpus_vivas
+
+    dat, pos = _dat([(1, dict(npts=3, lado=lado))])
+    indice = ler_rpp(_rpp([dict(direcao=1, eixo=[(0.0, 0.0), (100.0, 0.0)], largura=80.0, ponteiro=pos[0] - 4)]))
+    (reg,) = rpus_vivas(dat, indice)
+    assert rpu_do_tqs(indice.rpus[0], reg).ancoragem == ancoragem

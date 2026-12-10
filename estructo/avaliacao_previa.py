@@ -272,6 +272,7 @@ def pagina_avaliacao(ctx) -> str:
         corpo.append(f"<p style='color:{rr.COR['aviso']}'>Consumo indisponível: {escape(str(erro))}</p>")
         c = None
     if c is not None:
+        corpo.append(rr.aviso_detalhes_fora(c))
         linhas_t, total = taxas(c, par)
         unidade = "kg/m³" if par.base == BASES[0] else "kg/m²"
         cor = {ATENDE: rr.COR["ok"], AVISO: rr.COR["aviso"], SEM_PRELIMINAR: rr.COR["secundario"],

@@ -215,6 +215,14 @@ def _sapatas(projeto, edificio, proc=None):
                 # Q.9g4b: com o processamento, o arranjo da viga, da sapata de divisa e da sapata do equilíbrio pelo
                 # motor do SapataCalc; sem ele (ou com falha), a armação de partida, avisada
                 calc = (proc.alavancas.get(va.id) if proc is not None else None)
+                motivo = imp.recusa_alavanca(calc)
+                if motivo is not None:      # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta de forma com a tarja
+                    avisos.append(f"{va.nome}: impossível dimensionar ({motivo})")
+                    doc = imp.de_alavanca(edificio, pav, va, motivo)
+                    docs.append(doc)
+                    continue
+                avisos += [f"{va.nome}: não atende em serviço ({a}); detalhe armado (D-1290)"
+                           for a in (getattr(calc, "avisos", None) or ())]
                 if calc is not None and calc.ok:
                     doc = avd.novo(calc.dados, calc.dados_s2)
                 else:
@@ -434,6 +442,7 @@ def _piscinas(projeto, edificio):
     """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central;
     PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje; PS.5i: a planta de fôrmas cotada, com níveis;
     tudo em 1:25 (28/11/2026 17h11)."""
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import piscina_desenho as pd
     from estructo.aplicacoes import piscina_fundo_desenho as pf
     from estructo.aplicacoes import piscina_forma_desenho as pfo
@@ -444,6 +453,18 @@ def _piscinas(projeto, edificio):
         for pis in getattr(pav, "piscinas", None) or []:
             try:
                 calc = pp.calcular(projeto, edificio, pav, pis)
+                motivo = imp.recusa_piscina(calc)
+                if motivo is not None:
+                    # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta de fôrmas (só geometria) e os cortes com a
+                    # tarja no lugar do detalhe armado; sem as plantas de armação do fundo
+                    forma = pfo.documento(calc)
+                    doc = imp.de_piscina(calc, motivo, pav.id, pis.id)
+                    for d in (forma, doc):
+                        d.pavimento_id = pav.id
+                        docs.append(d)
+                    avisos.append(f"{pis.nome}: impossível dimensionar ({motivo})")
+                    avisos += [f"{pis.nome}: {a}" for a in calc.avisos]
+                    continue
                 doc = pd.documento(calc)
                 # todo o detalhamento da piscina em 1:25 (pedido do Eng. Rodrigo, 28/11/2026 17h11 Cuiabá), também as
                 # plantas do fundo (antes na escala das plantas de lajes)
@@ -541,6 +562,7 @@ def _cortinas(projeto, edificio, calculados=None):
     P.6h3b), um por cortina, quando o modelo está na biblioteca de detalhes típicos. A cortina que o motor não resolve (dado inválido) não tem detalhe e vira aviso; a secante detalha desde o P.6h5."""
     from estructo.aplicacoes import cortina_desenho as cd
     from estructo.aplicacoes import cortina_tipicos as ct
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.fundacoes.cortinas import dimensionamento as dc
     docs, avisos = [], []
     calculados = {} if calculados is None else calculados
@@ -551,6 +573,17 @@ def _cortinas(projeto, edificio, calculados=None):
                 res = calculados[c.id] = dc.dimensionar_cortina(edificio, c, projeto)
             if res.erro:
                 avisos.append(f"{c.nome}: não detalhada ({res.erro})")
+                continue
+            motivo = imp.recusa_cortina(res)
+            if motivo is not None:
+                # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): o corte típico e a viga de coroamento de cada trecho, só
+                # concreto, com a tarja; sem as estacas armadas, a armação da viga, as longarinas e os típicos
+                avisos.append(f"{c.nome}: impossível dimensionar ({motivo})")
+                try:
+                    docs += imp.de_cortina(c, res, pav.cota, motivo, pav.id)
+                except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+                    avisos.append(f"{c.nome}: {erro}")
+                avisos += [f"{c.nome}: {a}" for a in res.avisos]
                 continue
             try:
                 feitos = cd.documentos_da_cortina(c, res, pav.cota)
@@ -864,6 +897,11 @@ def _trocado_com_impossivel(k, doc, docs) -> bool:
     for d in docs:
         kd = chave(d)
         if (kd[0], kd[2]) == (k[0], k[2]) and kd[3].split(" ")[0] == base and (eh_impossivel(d) or eh_impossivel(doc)):
+            return True
+        # ID.2: as peças do detalhe armado de outro tipo de documento (as plantas do fundo da piscina, as longarinas e
+        # os típicos da cortina) saem quando o elemento (mesmo nome, mesma aplicação, mesmo lugar) fica impossível
+        if eh_impossivel(d) and kd[2] == k[2] and kd[1] == k[1] in ("piscina", "cortina") and \
+                kd[3].split(" ")[0].split("-T")[0] == base.split("-T")[0]:
             return True
     return False
 

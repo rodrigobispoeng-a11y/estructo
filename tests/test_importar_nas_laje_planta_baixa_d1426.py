@@ -1,6 +1,6 @@
-"""BOT.3 (D-1426, Botanique 01-TOPO-FUND1): pilar «NAS LAJE» na planta mais baixa do edifício.
+"""BOT.3 (D-1426, OBRA-7 01-TOPO-FUND1): pilar «NAS LAJE» na planta mais baixa do edifício.
 
-No LDF do Botanique, P507, P508 e P510 nascem na laje L2 da 01-TOPO-FUND1 («P510 'PE10' 79 NAS LAJE»); no .GRE do TQS
+No LDF da OBRA-7, P507, P508 e P510 nascem na laje L2 da 01-TOPO-FUND1 («P510 'PE10' 79 NAS LAJE»); no .GRE do TQS
 o nó deles é solto (RESTRICOES EEEEEE com as 6 molas de 0,01), a laje não apoia neles. A importação pulava a planta mais
 baixa e os deixava «Vinculado no solo»: a grelha os tomava como apoio da laje (G11) sem fórmula de mola (sem lance
 abaixo) e o solver recusava a planta.

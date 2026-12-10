@@ -528,7 +528,7 @@ class _Gerador:
             if pilar.nasce_em != APOIOS_PILAR[3]:
                 continue                     # vinculado no solo: apoio próprio, mesmo junto de outro pilar
             # sobreposto de fato (o centroide de um dentro do outro ou, D-1420, área em comum: P702 sobre o P20 do
-            # Botanique com os centros fora), não só encostado (pilares justapostos)
+            # OBRA-7 com os centros fora), não só encostado (pilares justapostos)
             baixo = next((p for p, pb in chegam if pg.ponto_no_poligono(pg.centroide(poli), pb) == pg.DENTRO
                           or pg.ponto_no_poligono(pg.centroide(pb), poli) == pg.DENTRO
                           or pg.area_comum(poli, pb) > pg.TOL ** 2), None)
@@ -772,7 +772,7 @@ class _Gerador:
     @staticmethod
     def _estacoes_pela_face(eixo, r, pela_face) -> dict:
         """{pilar: abscissa do apoio} dos pilares que apoiam a ponta da viga pela face. Um pilar só: a ponta. BOT.3
-        (D-1424, Botanique V12 de 125 cm na fresta de 3 cm entre o P505 e o P506): dois ou mais na mesma ponta caíam no
+        (D-1424, OBRA-7 V12 de 125 cm na fresta de 3 cm entre o P505 e o P506): dois ou mais na mesma ponta caíam no
         mesmo ponto, e o segundo apoio ficava sem barra (K3-NO-SOLTO); o TQS apoia a V12 em cada pilar num nó próprio do
         eixo (nós 9 e 10 do LDF). Então cada pilar, na ordem dos nomes, fica no vértice do eixo ainda livre mais perto
         da projeção do centro dele, entre os vértices a até b/2 do pilar (sem vértice livre, a ponta)."""
@@ -1457,7 +1457,7 @@ class _Gerador:
         cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
         medidos = [v for v in n.vazios if v.medida_x and v.medida_y]
         if cheio is None and medidos:
-            # D-1422 (hipótese, Botanique L202/L801/L902): a nervurada importada do LDF traz todos os vazios com as duas
+            # D-1422 (hipótese, OBRA-7 L202/L801/L902): a nervurada importada do LDF traz todos os vazios com as duas
             # medidas (47 × 47 cm na fôrma de 61), nenhum «inteiro»; o vazio mais comum com as duas medidas (o corrente)
             # alinha a malha. Vazio cortado numa direção só (uma medida) não alinha: segue o erro
             medidas = Counter((round(float(v.medida_x), 4), round(float(v.medida_y), 4)) for v in medidos)
@@ -2492,7 +2492,7 @@ class _Gerador:
                            f"{novas} barra(s) ao longo do contorno (como as barras de contorno do TQS)", laje.id)
 
     def tirar_lascas_soltas(self) -> None:
-        """BOT.3 (D-1425, Botanique L413 no 06-LAZER): a viga poligonal curva (V802) deixa, entre os retângulos dos
+        """BOT.3 (D-1425, OBRA-7 L413 no 06-LAZER): a viga poligonal curva (V802) deixa, entre os retângulos dos
         trechos, cunhas de laje de 1 cm por onde a reta da malha passa; a barra dessa cunha não toca em nada (nem viga
         nem o resto da laje) e a grelha parava em K3-SEM-APOIO. Grupo só de barras de laje, sem caminho até um apoio e
         com menos de `LASCA_SOLTA` de comprimento somado, sai com aviso: a carga de uma cunha de 1 cm é desprezível."""
@@ -2819,7 +2819,7 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
                 if c1 < t1 - pg.TOL:
                     novos.append((c1, t1))
             trechos = novos
-    # BOT.2 (Botanique L303/L407): lasca de laje de menos de 1 mm entre a face de um pilar e o bordo (contorno e pilar
+    # BOT.2 (OBRA-7 L303/L407): lasca de laje de menos de 1 mm entre a face de um pilar e o bordo (contorno e pilar
     # importados com 0,16 mm de diferença) não é trecho de linha: virava barra de 0,16 mm até o apoio, que a união com
     # o apoio G11 deixava com comprimento zero (K6-BARRA-CURTA e divisão por zero na carga da laje)
     trechos = [(t0, t1) for t0, t1 in trechos if t1 - t0 > TRECHO_MINIMO]

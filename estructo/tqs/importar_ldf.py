@@ -1106,7 +1106,7 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
     for pil in e.pilares:
         i0, pt0, p0 = next((i, pt, p) for i, pt in enumerate(plantas) for p in pt.planta.pilares if p.nome == pil.nome)
         if i0 == 0:
-            # BOT.3 (D-1426, Botanique 01-TOPO-FUND1: P507, P508 e P510 «NAS LAJE» na planta mais baixa): no TQS o pilar
+            # BOT.3 (D-1426, OBRA-7 01-TOPO-FUND1: P507, P508 e P510 «NAS LAJE» na planta mais baixa): no TQS o pilar
             # nasce na laje da própria planta (no .GRE, nó com as 6 molas de 0,01, sem apoio); antes ficava «Vinculado no
             # solo» e virava apoio da laje na grelha, sem fórmula de mola (G11 sem lance abaixo)
             if "LAJE" in p0.extras.split():
@@ -1125,7 +1125,7 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                               "preencha a altura da fundação")
             continue
         if ref is not None:
-            # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (Botanique,
+            # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (OBRA-7,
             # P702 sobre o P20); antes caía na viga que passa ali e o pórtico ficava sem caminho até o apoio
             pil.nasce_em = abaixo
             if apoio_do_pilar(e, pil):

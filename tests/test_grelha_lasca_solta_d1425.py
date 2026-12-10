@@ -1,4 +1,4 @@
-"""BOT.3 (D-1425, Botanique L413 no 06-LAZER): grupo só de barras de laje, sem caminho até um apoio e com menos de 5 cm
+"""BOT.3 (D-1425, OBRA-7 L413 no 06-LAZER): grupo só de barras de laje, sem caminho até um apoio e com menos de 5 cm
 de comprimento somado (cunha de laje de 1 cm entre os trechos da viga curva V802), sai da grelha com aviso
 K3-LASCA-SOLTA; antes, a grelha inteira era recusada (K3-SEM-APOIO).
 

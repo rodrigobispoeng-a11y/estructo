@@ -1,4 +1,4 @@
-"""BOT.3 (D-1424, Botanique 01-TOPO-FUND1): viga larga cujo eixo passa na fresta entre dois pilares e termina além deles.
+"""BOT.3 (D-1424, OBRA-7 01-TOPO-FUND1): viga larga cujo eixo passa na fresta entre dois pilares e termina além deles.
 
 Na obra, a V12 de 125 cm corre na fresta de 3 cm entre o P505 e o P506 e termina 5 cm adiante. A regra da «ponta
 encostada na face» (distância até b/2) dava aos dois pilares o apoio no mesmo ponto, a ponta; o segundo nó ficava sem

@@ -409,7 +409,7 @@ class _Gerador:
                            "linear (não linearidade no G09)", pilar.id)
 
     def pilares_sobre_pilares(self) -> None:
-        """D-1420 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR: a barra do 1º lance do P702, «NAS AP20»,
+        """D-1420 (hipótese conferida no pórtico do TQS, OBRA-7 FOR0001.POR: a barra do 1º lance do P702, «NAS AP20»,
         vai do topo dele ao nó do topo do P20 com offset rígido de (0,275; −0,500) m na base, e o P929 sobre o P702 da
         mesma forma): o pilar que nasce em «Pilar, sapata, …» com a seção sobre a de um pilar com nó no nível (área
         comum, não só o centro dentro: P702 e P20 se sobrepõem 25 × 20 cm com os centros fora) não tem vínculo próprio:
@@ -1681,7 +1681,7 @@ def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
 
 
 def _trechos_dentro(eixo, dentro, poli) -> list[tuple[float, float]]:
-    """D-1421 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR, V1030 sobre as abas do P13 em U): a viga que
+    """D-1421 (hipótese conferida no pórtico do TQS, OBRA-7 FOR0001.POR, V1030 sobre as abas do P13 em U): a viga que
     cruza um pilar não convexo duas vezes (uma aba, a abertura, a outra aba) apoia em cada travessia, cada uma com o seu
     trecho rígido até o nó do pilar, e segue contínua entre elas (com os nós dos encontros no meio, a V1010); antes o
     trecho rígido ia da primeira à última travessia e a viga que chega no meio ficava solta (mecanismo). Abscissas

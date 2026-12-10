@@ -2834,16 +2834,16 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     - [x] T.10r8a IP.2k1 (10/12) Recalque da laje carregada na base (D-1410, `portico_recalque_da_laje`): uz e N da base
       iguais ao TQS (P302 −28 × −30 mm, 0,90 × 0,88 tf); momento quase igual. Resto diagnosticado: laje no pórtico do
       Modelo VI (cobertura e ático); decisão do Eng. Rodrigo
-  - [x] T.10r9 BOT.1 (D-1420, D-1421, 10/12/2026): pórtico do Botanique monta. Pilar «NAS AP<pilar>» do TQS nasce sobre
+  - [x] T.10r9 BOT.1 (D-1420, D-1421, 10/12/2026): pórtico da OBRA-7 monta. Pilar «NAS AP<pilar>» do TQS nasce sobre
     o pilar (área comum na C-05, não só o centro) e a base liga ao nó do de baixo por trecho rígido, sem vínculo de
     fundação no meio do prédio (P702 sobre o P20, como a barra 12493 do .POR); viga que cruza as duas abas de um pilar
     em U apoia em cada aba e segue contínua pela abertura (V1030 no P13, barras 13413/13414 do .POR). Pórtico resolve
     os casos verticais e o desaprumo em X
-  - [x] T.10r10 BOT.2 (D-1422, D-1423, 10/12/2026): desaprumo em Y do Botanique resolve. Nervurada sem vazio inteiro
+  - [x] T.10r10 BOT.2 (D-1422, D-1423, 10/12/2026): desaprumo em Y da OBRA-7 resolve. Nervurada sem vazio inteiro
     alinha a malha pelo vazio corrente (L202, L801, L902: a grelha do TELHADO monta e P913/P914/P922/P923 ganham a mola
     da laje); o desaprumo das cargas da viga que fecha o U do P13 (duas pontas no mesmo nó) vai ao nó, sem o torçor que
     só o J simbólico (D-180) resistia. Os 7 casos do pórtico resolvem
-  - [x] T.10r11 BOT.3 (D-1424, D-1425, D-1426, 10/12/2026): as grelhas que faltavam no Botanique montam. Viga larga com o eixo
+  - [x] T.10r11 BOT.3 (D-1424, D-1425, D-1426, 10/12/2026): as grelhas que faltavam na OBRA-7 montam. Viga larga com o eixo
     na fresta entre dois pilares apoia em cada um num vértice próprio do eixo (V12 entre P505 e P506, nós 9 e 10 do LDF);
     lasca de laje solta com menos de 5 cm (cunhas da viga curva V802 na L413) sai com aviso; «NAS LAJE» na planta mais
     baixa do pilar nasce na laje (P507/P508/P510, como os nós livres do TQS)

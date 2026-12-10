@@ -611,7 +611,40 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     return cam
 
 
-def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), folga_min: float = 0.05) -> list:
+def _fora_da_borda(contorno, k: int, s0: float, s1: float, lim, vigotas, tol: float = 0.005) -> list:
+    """TR.5 (D-1450): os limites (na transversal) da faixa sem bloco s0–s1 depois de tirar os trechos em que um lado do
+    `contorno` da laje paralelo a ela passa por dentro dela (ali a faixa é a sobra até a viga desse lado, não nervura de
+    travamento). `lim` None = de viga a viga. Fica só o trecho que liga duas vigotas, ou uma vigota e a viga da ponta
+    da faixa inteira: o toco que sobra entre a viga do degrau e a primeira vigota não trava nada. Sem lado por dentro,
+    [lim] como veio."""
+    pts = [tuple(map(float, q)) for q in contorno]
+    lo0, hi0 = lim if lim is not None else (-math.inf, math.inf)
+    cortes = sorted((min(a[1 - k], b[1 - k]), max(a[1 - k], b[1 - k])) for a, b in zip(pts, pts[1:] + pts[:1])
+                    if abs(a[k] - b[k]) <= 1e-3 and s0 + tol < a[k] < s1 - tol)
+    cortes = [(a, z) for a, z in cortes if min(z, hi0) - max(a, lo0) > tol]
+    if not cortes:
+        return [lim]
+    pedacos, ini = [], lo0
+    for a, z in cortes:
+        if a > ini:
+            pedacos.append((ini, a))
+        ini = max(ini, z)
+    if hi0 > ini:
+        pedacos.append((ini, hi0))
+    from shapely.geometry import Polygon, box
+    laje = Polygon(pts)
+    saida = []
+    for a, z in pedacos:
+        pontas = sum(1 for v in vigotas if a - 1e-6 <= v <= z + 1e-6) + (a == -math.inf) + (z == math.inf)
+        fa, fz = max(a, -1e6), min(z, 1e6)
+        faixa = box(s0, fa, s1, fz) if k == 0 else box(fa, s0, fz, s1)
+        if pontas >= 2 and z - a > tol and laje.intersection(faixa).area > tol * (s1 - s0):   # e dentro da laje
+            saida.append((a, z))
+    return saida
+
+
+def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), folga_min: float = 0.05,
+                                contorno=None) -> list:
     """VI.10b9 (achado C12, D-1280): nervuras de travamento da treliçada pelo desenho dos blocos, como o .GRE do TQS
     (as 53 treliçadas das três obras reais, V22): cada faixa sem bloco ao longo da vigota vira uma barra transversal na
     linha do meio dela, com a largura da faixa. `direcao`: a das vigotas («x» ou «y»). Por coluna de blocos (fileira
@@ -620,7 +653,14 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
 
     Devolve [(c, b, limite)]: c = coordenada da linha ao longo da vigota (meio da faixa), b = largura, limite = None
     quando a faixa atravessa todas as colunas (linha de viga a viga) ou (t0, t1) na transversal, de vigota a vigota
-    (as `vigotas` vizinhas das colunas da ponta; sem vigota, a face do bloco)."""
+    (as `vigotas` vizinhas das colunas da ponta; sem vigota, a face do bloco).
+
+    TR.5 (D-1450): com o `contorno` da laje, onde um lado do contorno paralelo à faixa passa por dentro dela a faixa não
+    é nervura de travamento, é a sobra até a viga desse lado (`_fora_da_borda`): na treliçada recortada (degrau do
+    contorno), o bloco de canto da fileira do degrau, juntado à coluna do retângulo vizinho, deixava uma «faixa» sobre
+    a viga do canto reentrante. Na OBRA-3 L309 essa barra (x = 2,075, de y = −2,524 a −2,36) apoiava a vigota de
+    y = −2,36 no nó do canto das vigas e dava V = 18,8 kN na ponta dela (ELU), contra 8 kN das vizinhas; o .GRE do TQS
+    da R02 não tem barra ali e a vigota tem 0,574 tf característico (CTNM), como as vizinhas."""
     k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
     kt = 1 - k
     colunas: list = []                             # [(t0, t1, [(s0, s1), ...])]
@@ -671,10 +711,12 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
                 continue
             c, b = round((s0 + s1) / 2, 9), s1 - s0
             if grupo[0] == 0 and grupo[-1] == len(colunas) - 1:
-                saida.append((c, b, None))
-                continue
-            lo, hi = colunas[grupo[0]][0], colunas[grupo[-1]][1]
-            antes = [v for v in vigotas if v <= lo + 1e-6]
-            depois = [v for v in vigotas if v >= hi - 1e-6]
-            saida.append((c, b, (max(antes) if antes else lo, min(depois) if depois else hi)))
+                lim = None
+            else:
+                lo, hi = colunas[grupo[0]][0], colunas[grupo[-1]][1]
+                antes = [v for v in vigotas if v <= lo + 1e-6]
+                depois = [v for v in vigotas if v >= hi - 1e-6]
+                lim = (max(antes) if antes else lo, min(depois) if depois else hi)
+            for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
+                saida.append((c, b, lm))
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))

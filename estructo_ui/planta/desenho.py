@@ -625,7 +625,7 @@ class DesenhoPlantaMixin:
 
     def _desenhar_vazios(self) -> None:
         """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
-        self.vazios = pl.vazios(self.figuras)
+        self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
         caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
         caneta.setCosmetic(True)
         for contorno in self.vazios:

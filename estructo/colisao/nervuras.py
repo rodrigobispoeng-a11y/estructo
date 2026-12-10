@@ -22,7 +22,7 @@ reproduzir a geometria de nenhum fabricante).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -43,6 +43,9 @@ LADOS_NERVURA = 40             # lados da seção da malha nervurada
 ANEIS_POR_PASSO = 14           # anéis por passo das nervuras
 COMPRIMENTO_TRECHO = 0.25      # m: trecho do eixo que liga e desliga junto
 LIMITE_PX = 3.0                # passo das nervuras na tela a partir do qual elas aparecem
+# anéis por passo pelo tamanho na tela (Eng. Rodrigo, 10/12/2026: «algumas barras ainda ficam lisas mesmo com a vista
+# próxima»): com 14 anéis sempre, o orçamento acabava em poucas dezenas de trechos; de longe o relevo cabe em 5
+NIVEIS_ANEIS = ((24.0, ANEIS_POR_PASSO), (10.0, 8), (0.0, 5))   # (passo na tela a partir de, anéis por passo)
 ORCAMENTO_TRIANGULOS = 1_500_000
 
 
@@ -140,10 +143,15 @@ def raio_nervurado(phi_mm: float, s: np.ndarray, ang: np.ndarray) -> np.ndarray:
     return r * FOLGA_NUCLEO + h
 
 
-def abscissas(eixo: EixoNervurado, s0: float, s1: float) -> np.ndarray:
+def aneis_por_passo(px: float) -> int:
+    """Anéis por passo para um passo de `px` pixels na tela (NIVEIS_ANEIS)."""
+    return next(n for limite, n in NIVEIS_ANEIS if px >= limite)
+
+
+def abscissas(eixo: EixoNervurado, s0: float, s1: float, aneis: int = ANEIS_POR_PASSO) -> np.ndarray:
     """Anéis do trecho [s0, s1]: grade uniforme da barra inteira (ANEIS_POR_PASSO por passo, a mesma em todos os
     trechos) mais as pontas do trecho e os vértices do eixo dentro dele."""
-    ds = passo_m(eixo.phi) / ANEIS_POR_PASSO
+    ds = passo_m(eixo.phi) / aneis
     k0, k1 = math.ceil(s0 / ds - 1e-9), math.floor(s1 / ds + 1e-9)
     grade = np.arange(k0, k1 + 1) * ds
     vert = eixo.acum[(eixo.acum > s0) & (eixo.acum < s1)]
@@ -155,10 +163,11 @@ def abscissas(eixo: EixoNervurado, s0: float, s1: float) -> np.ndarray:
     return s
 
 
-def malha_trecho(eixo: EixoNervurado, s0: float, s1: float, lados: int = LADOS_NERVURA):
+def malha_trecho(eixo: EixoNervurado, s0: float, s1: float, lados: int = LADOS_NERVURA,
+                 aneis: int = ANEIS_POR_PASSO):
     """Vértices (V, 3) e triângulos (T, 3) da casca nervurada do trecho [s0, s1]: aberta entre trechos (o tubo liso
     fica por dentro) e fechada por uma tampa na ponta da barra."""
-    s = abscissas(eixo, s0, s1)
+    s = abscissas(eixo, s0, s1, aneis)
     p, t, n1 = eixo.amostrar(s)
     n2 = np.cross(t, n1)
     ang = np.arange(lados) * (2.0 * math.pi / lados)
@@ -189,10 +198,11 @@ def malha_trecho(eixo: EixoNervurado, s0: float, s1: float, lados: int = LADOS_N
     return v, tri.astype(np.int64)
 
 
-def triangulos_do_trecho(phi_mm: float, comprimento: float, lados: int = LADOS_NERVURA) -> int:
+def triangulos_do_trecho(phi_mm: float, comprimento: float, lados: int = LADOS_NERVURA,
+                         aneis: int = ANEIS_POR_PASSO) -> int:
     """Estimativa (para o orçamento) dos triângulos de um trecho reto."""
-    aneis = comprimento / (passo_m(phi_mm) / ANEIS_POR_PASSO) + 1
-    return int(2 * lados * aneis)
+    n = comprimento / (passo_m(phi_mm) / aneis) + 1
+    return int(2 * lados * n)
 
 
 @dataclass(frozen=True)
@@ -204,6 +214,7 @@ class Trecho:
     centro: tuple
     raio: float              # raio da esfera que envolve o trecho (m)
     phi: float               # mm
+    aneis: int = ANEIS_POR_PASSO   # anéis por passo da malha (o `escolher` põe pelo tamanho na tela)
 
 
 def trechos(eixo: EixoNervurado, comprimento: float = COMPRIMENTO_TRECHO) -> list[Trecho]:
@@ -291,11 +302,12 @@ def escolher(lista, visada: Visada, limite_px: float = LIMITE_PX, orcamento: int
         if not ok[i]:
             break
         t = lista[i]
-        custo = triangulos_do_trecho(t.phi, t.s1 - t.s0)
+        n = aneis_por_passo(passo_na_tela(t.phi, float(z[i]) - t.raio, visada))
+        custo = triangulos_do_trecho(t.phi, t.s1 - t.s0, aneis=n)
         if custo > orcamento:
             break
         orcamento -= custo
-        escolhidos.append(t)
+        escolhidos.append(t if n == t.aneis else replace(t, aneis=n))
     return escolhidos
 
 
@@ -366,14 +378,14 @@ class Nervuras:
         return [t for i in ids for t in self.trechos_da_barra(i)]
 
     def malha(self, t: Trecho):
-        chave = (t.ident, t.k)
+        chave = (t.ident, t.k, t.aneis)
         m = self._malhas.get(chave)
         if m is None:
-            m = self._malhas[chave] = malha_trecho(self.eixo(t.ident), t.s0, t.s1)
+            m = self._malhas[chave] = malha_trecho(self.eixo(t.ident), t.s0, t.s1, aneis=t.aneis)
         return m
 
     def feita(self, t: Trecho) -> bool:
-        return (t.ident, t.k) in self._malhas
+        return (t.ident, t.k, t.aneis) in self._malhas
 
     def esquecer_longe(self, manter: set) -> None:
         """Libera as malhas que não estão em uso quando o guardado passa de 4× o orçamento."""

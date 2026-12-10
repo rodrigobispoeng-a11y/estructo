@@ -1,4 +1,4 @@
-"""D-1626 (OBRA-9 R02, 10/12/2026): apoios das vigas protendidas que o TQS reconhece e a entrada não via (folhas
+"""D-1694 (OBRA-9 R02, 10/12/2026): apoios das vigas protendidas que o TQS reconhece e a entrada não via (folhas
 032–035 da entrega): viga escolhida como apoio com pilar que nasce no encontro (VPROT206/207), pilar que entra no
 corpo da viga sem tocar o eixo (VPROT204: P9, P23) e viga apoiada nela junto de um pilar (VPROT203: V216/P14)."""
 from types import SimpleNamespace as NS

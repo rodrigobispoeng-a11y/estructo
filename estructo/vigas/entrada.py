@@ -509,11 +509,11 @@ def figuras_ativas(edificio, pavimento_id: str) -> list:
     return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
 
 
-SOBREPOSICAO_MINIMA_PILAR = 0.01   # m, D-1626 = D-1525 da grelha: a largura da viga cobre o pilar ao menos isto
+SOBREPOSICAO_MINIMA_PILAR = 0.01   # m, D-1694 = D-1525 da grelha: a largura da viga cobre o pilar ao menos isto
 
 
 def _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, ja: set[str]) -> list:
-    """D-1626 (OBRA-9 R02, VPROT206/207 do TQS apoiadas na VPROT203 e na VPROT201): a viga escolhida como apoio
+    """D-1694 (OBRA-9 R02, VPROT206/207 do TQS apoiadas na VPROT203 e na VPROT201): a viga escolhida como apoio
     (`Viga.apoios`, do LDF) cujo encontro cai num pilar que só NASCE ali (P204) ficava fora: a planta não põe apoio
     de viga dentro de pilar. Sem pilar que passa ou morre no ponto, o apoio na viga escolhida vale."""
     from estructo import planta as pl
@@ -531,11 +531,11 @@ def _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, ja: set[str]
     return saida
 
 
-DIST_PILAR_DA_VIGA_APOIADA = 1.0   # m, D-1626: pilar da viga apoiada perto do encontro (hipótese)
+DIST_PILAR_DA_VIGA_APOIADA = 1.0   # m, D-1694: pilar da viga apoiada perto do encontro (hipótese)
 
 
 def _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, ja: set[str]) -> list:
-    """D-1626 (OBRA-9 R02, VPROT203 do TQS entre a V216 e o P15): a protendida com um apoio só, cruzada por uma viga
+    """D-1694 (OBRA-9 R02, VPROT203 do TQS entre a V216 e o P15): a protendida com um apoio só, cruzada por uma viga
     que se apoia nela (escolha do LDF) e que tem um pilar a até `DIST_PILAR_DA_VIGA_APOIADA` do encontro (V216 no P14,
     a 0,27 m): o nó do cruzamento é praticamente fixo e o TQS desenha a outra viga como apoio na elevação dos cabos.
     O encontro vira apoio em viga (hipótese; a grelha do pavimento não muda)."""
@@ -562,7 +562,7 @@ def _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, ja: set[str]) -> li
 
 
 def _pilares_no_corpo(viga, pilares) -> list:
-    """D-1626 (OBRA-9 R02, VPROT204 do TQS em P23, P9 e P6): pilar que não toca o eixo da viga protendida mas que a
+    """D-1694 (OBRA-9 R02, VPROT204 do TQS em P23, P9 e P6): pilar que não toca o eixo da viga protendida mas que a
     largura dela cobre pelo menos `SOBREPOSICAO_MINIMA_PILAR` (P9 com a face 1 cm fora do eixo) é apoio, com a mesma
     regra da grelha (D-1525: o pórtico liga a viga ao pilar por trecho rígido na projeção do centro). O apoio vai de
     uma ponta à outra da projeção do pilar no eixo, que contém a estação da grelha (o salto do cortante é a reação).

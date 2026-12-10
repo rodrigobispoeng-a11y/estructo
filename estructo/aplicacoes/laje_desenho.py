@@ -51,6 +51,22 @@ AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
 ESPACO_TITULO_MM = 6.0           # livre entre o topo do desenho e a base da escala do título (22/11/2026)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
+
+
+def titulo_da_planta(pavimento, nome: str) -> str:
+    """O título escrito na planta de lajes: «PAV. SUPERIOR - Armadura Positiva» para o documento «02-SUPERIOR -
+    Armadura positiva» (pedido do Rodrigo, 09/12/2026, folha 019 da OBRA-3 R02: o «02-» é só a ordem das pastas no
+    TQS), com «PAV.» em todos os pavimentos (cobertura e ático também). O nome do
+    documento não muda (as folhas e a lista o usam)."""
+    from estructo.desenho.formas_entrega import nome_curto
+    if getattr(pavimento, "titulo_planta_livre", False):       # a calculadora de lajes: «L1 - Armadura positiva»
+        return nome
+    curto = nome_curto(pavimento)
+    pav = f"PAV. {curto}"                  # «PAV.» em todos, cobertura e ático também (Rodrigo, 09/12/2026)
+    resto = nome[len(pavimento.nome):] if nome.startswith(pavimento.nome) else f" - {nome}"
+    for r in ROTULOS.values():
+        resto = resto.replace(r, r.title())
+    return f"{pav}{resto}"
 TIPO = "laje"
 BITOLA_COM_ARCO = 12.5           # mm: abaixo dela os cantos das dobras ficam vivos na planta (Eng. Rodrigo, 21/11/2026)
 
@@ -126,6 +142,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                 if abs(a[1] - yy) <= 0.12 and min(a[0], b[0]) <= x1_ and max(a[0], b[0]) >= x0_:
                     return True
         return False
+    rot_pilares: list = []                      # caixas dos títulos de pilares já postos
     for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):
@@ -135,11 +152,20 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
             for c in fig.contornos:
                 objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=_de_viga_ou_pilar(Primitiva(
                     "Polilinha", [tuple(p) for p in c], fechada=True))))
+                if getattr(fig, "tracos_nos_cantos", False):
+                    # pilar que nasce: o traço em cada canto, como na planta de fôrmas (`planta.tracos_dos_cantos`;
+                    # pedido do Rodrigo, 09/12/2026, P104 e P105 da 019 da OBRA-3 R02)
+                    for a, b in pl.tracos_dos_cantos(list(c)):
+                        objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=_de_viga_ou_pilar(Primitiva(
+                            "Linha", [tuple(a), tuple(b)]))))
         else:
             continue
-        rotulo = fig.rotulo
+        rotulo = fig.titulo
         if not titulos or not rotulo:
             continue
+        # só o título de vigas e pilares nas plantas de lajes, sem a dimensão (pedido do Rodrigo, 09/12/2026, folha 019
+        # da OBRA-3 R02; antes «V1 20/60» e «P1» com «20/20» abaixo, de 22/11/2026)
+        dimensao = None
         if fig.tipo == "Pilar" and fig.contornos:
             # pilar: o nome e, em linha própria logo abaixo, a dimensão (22/11/2026), a partir do vértice inferior
             # direito do contorno, para fora do pilar (texto começando à direita do vértice, descendo)
@@ -152,7 +178,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
             # fora da laje, onde não há ferro (o título caía sobre as chamadas dos negativos da faixa maciça)
             desce = 0.6 * ROTULO_MM + DIMENSAO_MM
             if livres and not na_borda_livre(pts, "base"):
-                larg = max(largura_do_texto(fig.titulo or "", ROTULO_MM), largura_do_texto(fig.dimensao or "", DIMENSAO_MM))
+                larg = max(largura_do_texto(fig.titulo or "", ROTULO_MM), largura_do_texto(dimensao or "", DIMENSAO_MM))
                 esq, dir_ = na_borda_livre(pts, "esq"), na_borda_livre(pts, "dir")
                 if na_borda_livre(pts, "topo") and not dir_:
                     base = max(p[1] for p in pts) + (0.5 + desce) * mm
@@ -166,9 +192,26 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                     if esq:
                         x_txt = min(p[0] for p in pts) - (0.5 + larg) * mm
             if fig.titulo:
+                # OBRA-3 R02, folha 019 (P104 sobre o P2, 09/12/2026): o título que cairia sobre o de outro pilar vai
+                # para o outro canto do pilar (embaixo à esquerda, em cima à direita, em cima à esquerda)
+                larg = largura_do_texto(fig.titulo, ROTULO_MM) * mm
+                x0p, x1p = min(p[0] for p in pts), max(p[0] for p in pts)
+                y1p = max(p[1] for p in pts)
+                opcoes = [(x_txt, base), (x0p - 0.5 * mm - larg, base), (x1p + 0.5 * mm, y1p + 0.5 * mm),
+                          (x0p - 0.5 * mm - larg, y1p + 0.5 * mm)]
+
+                def _caixa_rot(q):
+                    return (q[0], q[1], q[0] + larg, q[1] + ROTULO_MM * mm)
+
+                def _livre(q, f=1.0 * mm):            # 1 mm de folga: a fonte da plotagem é mais larga que a Romans
+                    c = _caixa_rot(q)
+                    return not any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3]
+                                   for r in rot_pilares)
+                x_txt, base = next((q for q in opcoes if _livre(q)), opcoes[0])
+                rot_pilares.append(_caixa_rot((x_txt, base)))
                 objetos.append(_texto(N_ROTULO, fig.titulo, (x_txt, base), ROTULO_MM))
-            if fig.dimensao:                         # dimensão menor que o nome (22/11/2026)
-                objetos.append(_texto(N_ROTULO, fig.dimensao, (x_txt, base - desce * mm), DIMENSAO_MM))
+            if dimensao:                             # dimensão menor que o nome (22/11/2026)
+                objetos.append(_texto(N_ROTULO, dimensao, (x_txt, base - desce * mm), DIMENSAO_MM))
             continue
         ang = math.radians(fig.angulo_rotulo)
         x, y = fig.posicao_rotulo
@@ -179,7 +222,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
         x, y = x + lado * nrm[0] * AFASTA_TITULO_VIGA_MM * mm, y + lado * nrm[1] * AFASTA_TITULO_VIGA_MM * mm
         # a anotação «Texto» guarda a inserção à esquerda: centro e fim recuam a largura real da Romans
         # o nome com ROTULO_MM e a dimensão menor (DIMENSAO_MM) na mesma linha, depois de um espaço (22/11/2026)
-        partes = [(fig.titulo or rotulo, ROTULO_MM)] + ([(fig.dimensao, DIMENSAO_MM)] if fig.titulo and fig.dimensao
+        partes = [(fig.titulo or rotulo, ROTULO_MM)] + ([(dimensao, DIMENSAO_MM)] if fig.titulo and dimensao
                                                          else [])
         esp = largura_do_texto(" ", ROTULO_MM)
         total = sum(largura_do_texto(t, h) for t, h in partes) + esp * (len(partes) - 1)
@@ -3260,11 +3303,14 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             elif o.ferro is not None:
                 from estructo.desenho import ferro_desenho as fd
                 r = fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE)
+                # a caixa inteira do texto (girado ou com descendente), não só a linha de base + altura: sem os
+                # títulos «20/20» dos pilares (09/12/2026) a chamada do ferro chega a ser o mais alto da planta
                 y1 = max([y1] + [p[1] for pr in list(r.eixo) + list(r.faixa) for p in pr.pontos]
-                         + [t.pontos[0][1] + t.altura_texto * mm for t in r.textos])
+                         + [max(q[1] for q in _caixa_texto(t, mm, True)) for t in r.textos])
         base_escala = y1 + ESPACO_TITULO_MM * mm
         objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, base_escala), ESCALA_MM))
-        objetos.append(_texto(N_TITULO, nome, (x0, base_escala + 2.2 * ESCALA_MM * mm), TITULO_MM))
+        objetos.append(_texto(N_TITULO, titulo_da_planta(pavimento, nome), (x0, base_escala + 2.2 * ESCALA_MM * mm),
+                              TITULO_MM))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS] +
                               ([dd.NivelDesenho(N_ENCHIMENTO, "Enchimentos")]
@@ -3363,7 +3409,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
             do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
     if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
         do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
-    _tarjar_recusadas(do_pav, pav, ruins)
+    # OBRA-3 R02 (019/020, cartão de 09/12/2026): a laje que o TQS detalhou (vigotas importadas) não leva a tarja: a
+    # folha sai com o detalhamento dele
+    from estructo.tqs.vigotas_tqs import CHAVE as _VT
+    _tqs_inf = ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR) or {}).get(_VT) or {}
+    _do_tqs = {t["laje"] for t in _tqs_inf.get("tipos", ())} if _tqs_inf.get("vigotas") else set()
+    _tarjar_recusadas(do_pav, pav, [lp for lp in ruins if lp.nome not in _do_tqs])
     # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
     # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
     # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela
@@ -3383,10 +3434,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         if tipicos:
             tipicos = [d if quer else None for d, quer in
                        zip(tipicos, (parede != "Só na negativa", parede != "Só na positiva"))]
+        tqs_pos = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR)
+        from estructo.tqs.vigotas_tqs import CHAVE as VIGOTAS_TQS
         pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
                                                 tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
-                                                tipicos=tipicos)
-        tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
+                                                tipicos=tipicos, tqs=(tqs_pos or {}).get(VIGOTAS_TQS))
+        tqs_pos = bool(tqs_pos)
         for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
             td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
         do_pav = pos_t + negativas + neg_t

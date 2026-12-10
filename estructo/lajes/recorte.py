@@ -27,6 +27,7 @@ from estructo.lajes import trelicada as tl
 
 TOL_ORTO = 0.03          # m: desvio que ainda conta como lado alinhado aos eixos (D-1392)
 TOL_VIGA = 0.03          # m: distância do eixo da viga ao lado da laje que ainda conta como apoio
+POSICAO_BARRA_CHANFRO = 0.75   # fração do lado inclinado onde fica a barra representativa do negativo (TR.2b)
 LARGURA_MIN = 0.02       # m: retângulo mais estreito que isso é ruído do contorno e sai
 
 
@@ -412,5 +413,38 @@ def segmentos_de_chanfro(pavimento, laje, subs, direcao: str, cobrimento_viga, l
         r = (u, ponta, t0, t1) if lado == la else (ponta, u, t0, t1)
         g = painel_do_retangulo(pavimento, laje, r, direcao, cobrimento_viga, lambda_lim, lx, exige=(lado,),
                                 chanfros=chanfros)
-        saida.append((g, lado, ps))
+        saida.append((g, lado, ps, (_A, _B)))
     return saida
+
+
+def girar_para_o_chanfro(faixa, A, B, lado: str, direcao: str, u_apoio: float, s: float) -> None:
+    """TR.2b (D-1397, pedido do Eng. Rodrigo em 09/12/2026): a barra do negativo do chanfro perpendicular à viga
+    inclinada. A barra (ao longo das vigotas, cruzando a linha de apoio `u_apoio`) gira em torno do ponto onde o eixo
+    da viga inclinada corta a linha dela, mantendo as distâncias de cada ponto à viga; a distribuição corre ao longo
+    do chanfro (de A a B, a primeira e a última barra a s/2 das pontas), com n = teto((L − s)/s) + 1 (D-141)."""
+    from estructo.desenho import distribuicao as ds
+    ku, kt = _eixos(direcao)
+    para_dentro = 1.0 if lado in ("x0", "y0") else -1.0          # da viga para dentro da laje, ao longo das vigotas
+    L = math.dist(A, B)
+    tx, ty = (B[0] - A[0]) / L, (B[1] - A[1]) / L
+    n = (-ty, tx)
+    e = [0.0, 0.0]
+    e[ku] = para_dentro
+    if n[0] * e[0] + n[1] * e[1] < 0:
+        n = (ty, -tx)
+    # a barra representativa a 3/4 do chanfro (longe do meio, onde fica o título da viga inclinada)
+    r = POSICAO_BARRA_CHANFRO
+    P0 = (A[0] + r * (B[0] - A[0]), A[1] + r * (B[1] - A[1]))
+
+    def girar(p):
+        d = (p[ku] - u_apoio) * para_dentro
+        return (P0[0] + n[0] * d, P0[1] + n[1] * d)
+
+    faixa.eixo = [girar(p) for p in faixa.eixo]
+    d = (faixa.inicio[ku] - u_apoio) * para_dentro
+    a0 = (A[0] + n[0] * d, A[1] + n[1] * d)
+    faixa.inicio = (a0[0] + tx * s / 2, a0[1] + ty * s / 2)
+    faixa.fim = (a0[0] + tx * (L - s / 2), a0[1] + ty * (L - s / 2))
+    faixa.quantidade = ds.quantidade(max(L - s, 0.0), s)
+    faixa.obliqua = True
+    faixa.parcial = True

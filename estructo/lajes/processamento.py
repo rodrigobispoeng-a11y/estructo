@@ -441,8 +441,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                 _so_no_trecho(parte.posicoes)
                 _juntar_posicoes(lp.armacao, parte.posicoes)
             # TR.2b (D-1397): um negativo de borda por chanfro, com o momento na face do degrau mais solicitado
-            for sg, lado, degraus in rc.segmentos_de_chanfro(pav, lida, subs, dv, cob_viga, lam, lp.painel.lx,
-                                                             chanfros):
+            for sg, lado, degraus, (ca, cb) in rc.segmentos_de_chanfro(pav, lida, subs, dv, cob_viga, lam,
+                                                                       lp.painel.lx, chanfros):
                 pior = None
                 for sp in degraus:
                     m_face, faixas_face = tl.negativo_na_face(es.momentos(proc, sp, malha, *agrupamento), lado)
@@ -456,6 +456,11 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                                  negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo,
                                  negativo_dobra_viga_cm=dobra_viga, negativo_dobra_no_vao=False)
                 _so_no_trecho(parte.posicoes)
+                # pedido do Eng. Rodrigo (09/12/2026): a barra perpendicular ao chanfro
+                u_ap = (sg.x0 if lado == "x0" else sg.x1) if dv == "x" else (sg.y0 if lado == "y0" else sg.y1)
+                for pos in parte.posicoes:
+                    for f in pos.faixas:
+                        rc.girar_para_o_chanfro(f, ca, cb, lado, dv, u_ap, pos.espacamento)
                 _juntar_posicoes(lp.armacao, parte.posicoes)
         if posicoes:
             # S.5 (pedido de 22/11/2026): armadura das nervuras transversais e reforço das aberturas na capa (D-447)

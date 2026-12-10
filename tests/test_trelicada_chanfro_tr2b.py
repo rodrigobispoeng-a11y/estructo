@@ -156,3 +156,27 @@ def test_trelicada_com_chanfro_dimensionada():
     assert max(v.md for v in chanfro) < meio.md
     # o contorno escalonado fica guardado para o desenho
     assert lp.contorno_recortado
+
+
+def test_negativo_do_chanfro_perpendicular_a_viga_inclinada():
+    # pedido do Eng. Rodrigo (09/12/2026): a barra do negativo do chanfro perpendicular a ele. Chanfro de (5; 0) a
+    # (6; 1) (45°), vigotas em x, apoio no lado x1 (a laje fica do lado de x menor): a barra de x 5,4 a 6,4 na linha
+    # y = 0,5 (cruzando a linha de apoio x = 5,5) gira em torno do ponto do chanfro a 3/4 dele, (5,75; 0,75), e cada
+    # ponto mantém a distância à linha de apoio, agora ao longo da normal do chanfro: x 5,4 fica 0,1 para dentro da
+    # laje e x 6,4 fica 0,9 para fora
+    from estructo.lajes import armacao as am
+    fx = am.Faixa([(5.4, 0.5), (6.4, 0.5)], (5.9, 0.1), (5.9, 0.9), 5, "x1", "x")
+    rc.girar_para_o_chanfro(fx, (5.0, 0.0), (6.0, 1.0), "x1", "x", 5.5, 0.15)
+    (a, b) = fx.eixo
+    s2 = math.sqrt(2) / 2
+    # normal para dentro da laje (x menor): (−s2; +s2); P0 = (5,75; 0,75)
+    assert a == pytest.approx((5.75 - s2 * 0.1, 0.75 + s2 * 0.1))
+    assert b == pytest.approx((5.75 + s2 * 0.9, 0.75 - s2 * 0.9))
+    # barra perpendicular ao chanfro
+    assert (b[0] - a[0]) * 1 + (b[1] - a[1]) * 1 == pytest.approx(0.0, abs=1e-12)
+    # distribuição ao longo do chanfro, a s/2 das pontas, n = teto((L − s)/s) + 1 (D-141) com L = √2
+    L = math.sqrt(2)
+    assert math.dist(fx.inicio, fx.fim) == pytest.approx(L - 0.15)
+    assert (fx.fim[0] - fx.inicio[0]) == pytest.approx(fx.fim[1] - fx.inicio[1])
+    assert fx.quantidade == math.ceil((L - 0.15) / 0.15) + 1          # = 10
+    assert fx.obliqua and fx.parcial

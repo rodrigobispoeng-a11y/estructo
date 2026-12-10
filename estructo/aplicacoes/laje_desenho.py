@@ -525,6 +525,7 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     mm = escala / 1000.0
     regioes = [o.ferro for o in objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0
                and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)
+               and not getattr(o.ferro, "faixa_obliqua", False)
                and not o.ferro.sem_espacamento]           # L.7c3: a chamada das barras contra colapso tem lugar fixo
     def caixa(q):
         return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
@@ -1309,6 +1310,16 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
     else:
         sg = -1.0 if positiva else 1.0
         perna = [(sg * h_dobra[0], 0.0), (sg * h_dobra[1], 0.0)]
+    if getattr(faixa, "obliqua", False):
+        # TR.2b (09/12/2026): barra perpendicular ao chanfro: as dobras perpendiculares à barra, do mesmo lado que
+        # teriam na barra alinhada aos eixos
+        L_ = math.dist((xa, ya), (xb, yb)) or 1.0
+        wx, wy = (xb - xa) / L_, (yb - ya) / L_
+        q = (-wy, wx)
+        ref = perna[0] if any(perna[0]) else perna[1]
+        if q[0] * ref[0] + q[1] * ref[1] < 0:
+            q = (wy, -wx)
+        perna = [(q[0] * h_dobra[0], q[1] * h_dobra[0]), (q[0] * h_dobra[1], q[1] * h_dobra[1])]
     pts = [(xa, ya), (xb, yb)]
     if h_dobra[0] > 0:
         pts.insert(0, (xa + perna[0][0], ya + perna[0][1]))
@@ -1359,6 +1370,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         ini, fim = (u[0], f0), (u[0], f1)
     else:
         ini, fim = (f0, u[1]), (f1, u[1])
+    if getattr(faixa, "obliqua", False):
+        ini, fim = tuple(faixa.inicio), tuple(faixa.fim)      # TR.2b: ao longo do chanfro
     if faixa.quantidade == 1:          # uma barra só: a faixa é um ponto (ds.Faixa recusa comprimento com 1 barra)
         fim = ini
     # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
@@ -1367,6 +1380,40 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
+    if getattr(faixa, "obliqua", False):
+        f.faixa_obliqua = True        # TR.2b: os ajustes finais movem a faixa ao longo da barra (`_faixa_cruzando_em`)
+        f.faixa_inclinada = True      # o grip da faixa segue a direção dela (ao longo do chanfro)
+        # a linha da faixa a 0,8 do trecho reto (dentro da laje, longe da viga; a ponta da viga é a da dobra)
+        (va, vb) = ((xa, ya), (xb, yb)) if h_dobra[0] > 0 or h_dobra[1] <= 0 else ((xb, yb), (xa, ya))
+        L_ = math.dist(va, vb) or 1.0
+        w = ((vb[0] - va[0]) / L_, (vb[1] - va[1]) / L_)
+        p3 = (va[0] + 0.8 * (vb[0] - va[0]), va[1] + 0.8 * (vb[1] - va[1]))
+        dd = (p3[0] - ini[0]) * w[0] + (p3[1] - ini[1]) * w[1]
+        f.faixa[0] = (ini[0] + dd * w[0], ini[1] + dd * w[1])
+        f.faixa[1] = (fim[0] + dd * w[0], fim[1] + dd * w[1])
+        # a chamada numa linha, horizontal, além da ponta de dentro da barra, com linha de chamada até ela (como nos
+        # cantos da laje lisa, L.10n5): ao longo da barra a 45° ela não cabe e cruzaria a viga inclinada e o título dela
+        fora = (vb[0] + w[0] * CHAMADA_CHANFRO_M, vb[1] + w[1] * CHAMADA_CHANFRO_M)
+        f.chamada_externa = [fora[0], fora[1]]
+        f.alinhamento_chamada_externa = 0.0 if w[0] >= 0 else 1.0
+        f.angulo_chamada_externa = 0.0
+        # a largura «(L)» da faixa vai para o meio do pedaço da faixa sem a barra (a barra fica a 3/4 do chanfro e o
+        # texto, junto da ponta direita, cairia sobre ela)
+        from estructo.desenho import ferro_desenho as fd_
+        from estructo.desenho.fonte_romans import largura_do_texto
+        mm_ = escala / 1000.0
+        q0, q1 = f.faixa[0], f.faixa[1]
+        Lf = math.dist(q0, q1)
+        if Lf > 1e-9:
+            ux_, uy_ = (q1[0] - q0[0]) / Lf, (q1[1] - q0[1]) / Lf
+            ang_ = fd_._angulo_legivel((ux_, uy_))
+            lx_ = (math.cos(ang_), math.sin(ang_))
+            ponta = max((q0, q1), key=lambda q: q[0] * lx_[0] + q[1] * lx_[1])
+            d_b = math.dist(ponta, p3)
+            if d_b < Lf / 2:
+                alvo = (d_b + Lf) / 2 / mm_
+                txt_w = largura_do_texto(f"({round(Lf * 100):d})", fd_._altura("texto.faixa"))
+                f.recuo_texto_faixa_mm = max(0.0, alvo - fd_.recuo_texto_faixa_laje_mm(f) - txt_w / 2)
     if pos.papel == am.PAPEL_U_BORDA_LIVRE:
         # L.10n7b (D-507): o U curto da borda livre da maciça: a chamada numa linha fora da laje, além da borda, com
         # linha de chamada até a ponta do U; os comprimentos (perna e abas de poucos cm, que se sobrepunham) só no
@@ -1641,6 +1688,27 @@ AFASTA_CHAMADA_FORA = 1.20                            # m, até onde ela se afas
 TENTATIVAS_EMPURRAR = 12                              # opções do ferro sem lugar testadas empurrando os vizinhos
 
 
+CHAMADA_CHANFRO_M = 0.25      # TR.2b: a chamada do negativo do chanfro além da ponta de dentro da barra (m)
+
+
+def _faixa_cruzando_em(f, k: int, u: float) -> tuple[list, list]:
+    """As pontas da linha da faixa de `f` levada a cruzar a barra na coordenada `u` (índice `k`, ao longo dela). Na
+    faixa oblíqua (TR.2b, barra perpendicular ao chanfro) a linha anda ao longo da barra, paralela a si mesma."""
+    q0, q1 = list(f.faixa[0]), list(f.faixa[1])
+    if not getattr(f, "faixa_obliqua", False):
+        q0[k] = q1[k] = u
+        return q0, q1
+    a, b = _reta(f)
+    L = math.dist(a, b)
+    if L < 1e-12 or abs(b[k] - a[k]) < 1e-12:
+        return q0, q1
+    fr = (u - a[k]) / (b[k] - a[k])
+    p = (a[0] + fr * (b[0] - a[0]), a[1] + fr * (b[1] - a[1]))
+    w = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    d = (p[0] - q0[0]) * w[0] + (p[1] - q0[1]) * w[1]
+    return [q0[0] + d * w[0], q0[1] + d * w[1]], [q1[0] + d * w[0], q1[1] + d * w[1]]
+
+
 def _resolver_choques_finais(objetos, mm) -> None:
     """L.7c6: cada ferro da planta com um texto ENCOSTADO em outro (chamada, largura «(L)», comprimento, títulos da
     fôrma) procura o ponto da chamada ao longo do trecho reto, o lado dela, onde a linha da faixa
@@ -1654,8 +1722,9 @@ def _resolver_choques_finais(objetos, mm) -> None:
     folga = FOLGA_CHOQUE_FINAL_MM * mm
     ferros = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao
               and getattr(o.ferro, "chamada_externa", None) is None and not fd.e_estribo(o.ferro)
-              # as faixas estreitas da laje lisa já têm o arranjo delas (L.7c1): ficam fixas
-              and not getattr(o.ferro, "faixa_estreita", False)]
+              # as faixas estreitas da laje lisa já têm o arranjo delas (L.7c1): ficam fixas; a barra perpendicular
+              # ao chanfro também (TR.2b: as opções daqui andam só nos eixos)
+              and not getattr(o.ferro, "faixa_estreita", False) and not getattr(o.ferro, "faixa_obliqua", False)]
     if not ferros:
         return
     fixos_segs, fixos_caixas = [], []
@@ -1794,7 +1863,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
             t0, t1 = sorted((i0[1 - k], i1[1 - k]))
             esp = f.faixa[2] if len(f.faixa) >= 3 else None
             n = int(esp[1]) if isinstance(esp, (list, tuple)) and len(esp) > 1 else 0
-            if barras_tambem and n >= 5:
+            if barras_tambem and n >= 5 and not getattr(f, "faixa_obliqua", False):
                 # as barras de dentro da faixa (a primeira e a última, junto da viga ou do furo, ficam de fora)
                 js = sorted({round(1 + j * (n - 3) / (BARRAS_FINAL - 1)) for j in range(BARRAS_FINAL)})
 
@@ -1811,8 +1880,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
                 def aplicar(f):
                     a_, b_ = _reta(f)
                     u = a_[k] + fr * (b_[k] - a_[k])
-                    q0, q1 = list(f.faixa[0]), list(f.faixa[1])
-                    q0[k] = q1[k] = u
+                    q0, q1 = _faixa_cruzando_em(f, k, u)
                     f.faixa = [q0, q1] + list(f.faixa[2:])
                 return aplicar
             faixas = [faixa_em(fr) for fr in FRACOES_FAIXA_FINAL]
@@ -2019,7 +2087,8 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
     folga = FOLGA_TEXTO_LINHA_MM * mm
     fundo = (N_ENCHIMENTO, N_TARJA_IMPOSSIVEL)
     moveis = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao and o.nivel not in fundo
-              and not fd.e_estribo(o.ferro) and not getattr(o.ferro, "faixa_estreita", False)]
+              and not fd.e_estribo(o.ferro) and not getattr(o.ferro, "faixa_estreita", False)
+              and not getattr(o.ferro, "faixa_obliqua", False)]
     if not moveis:
         return
 
@@ -2166,8 +2235,7 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                     f.chamada_fracao, f.chamada_abaixo_mm = fr, d_
                     if longe:                 # a linha da faixa do feixe vai para a outra ponta, longe da chamada
                         u = a[k] + (0.15 if fr > 0.5 else 0.85) * (b[k] - a[k])
-                        q0, q1 = list(f.faixa[0]), list(f.faixa[1])
-                        q0[k] = q1[k] = u
+                        q0, q1 = _faixa_cruzando_em(f, k, u)
                         f.faixa = [q0, q1] + list(f.faixa[2:])
                 return aplicar
             grupos.append([ao_lado(fr, d_, longe) for fr in FRACOES_CHAMADA_REFORCO for d_ in lados
@@ -2190,8 +2258,7 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
             def faixa(fr, lado, r):
                 def aplicar(f):
                     u = a[k] + fr * (b[k] - a[k])
-                    q0, q1 = list(f.faixa[0]), list(f.faixa[1])
-                    q0[k] = q1[k] = u
+                    q0, q1 = _faixa_cruzando_em(f, k, u)
                     f.faixa = [q0, q1] + list(f.faixa[2:])
                     f.lado_texto_faixa, f.recuo_texto_faixa_mm = lado, base_recuo + r
                 return aplicar
@@ -3230,12 +3297,14 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                       for p_ in lp.armacao.posicoes for fx in p_.faixas)
         detalhes_da_borda_livre(objetos, croquis_borda, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs),
                                 TITULO_BORDA_LIVRE_FURO if do_furo else TITULO_BORDA_LIVRE)
-    _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None], mm)
-    _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
-    _afastar_textos_das_faixas_dos_titulos([o.ferro for o in objetos if o.ferro is not None],
+    _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None
+                              and not getattr(o.ferro, "faixa_obliqua", False)], mm)
+    retos = [o.ferro for o in objetos if o.ferro is not None and not getattr(o.ferro, "faixa_obliqua", False)]
+    _afastar_textos_das_faixas(retos, mm)
+    _afastar_textos_das_faixas_dos_titulos(retos,
                                            [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao], mm)
     _faixa_de_uma_barra_no_ponto(objetos)
-    _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
+    _afastar_chamadas_das_barras(retos, mm)
     _posicionar_chamadas_das_faixas_estreitas(objetos, mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)

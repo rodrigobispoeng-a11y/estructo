@@ -430,8 +430,8 @@ def test_fase_no_codigo_da_folha():
         folha.fase = fase
         siglas.append(cb.dados_do_carimbo(projeto, ed, folha)["codigo"])
     # sem sigla de obra nos critérios, o campo sai do código (EO.5, D-1350)
-    assert siglas == ["001-SCO-EP-ARM-FUN-GER-R00", "001-SCO-PB-ARM-FUN-GER-R00", "001-SCO-PE-ARM-FUN-GER-R00",
-                      "001-SCO-LO-ARM-FUN-GER-R00"]
+    assert siglas == ["001-SCO-EP-ARM-FUN-LOC-R00", "001-SCO-PB-ARM-FUN-LOC-R00", "001-SCO-PE-ARM-FUN-LOC-R00",
+                      "001-SCO-LO-ARM-FUN-LOC-R00"]
     projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{disciplina}-{pavimento}-{numero:02d}")
     dados = para_dicionario(projeto)
     # 07/12/2026: os padrões antigos passam à nomenclatura do escritório, com o número no início

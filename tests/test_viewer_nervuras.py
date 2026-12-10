@@ -89,3 +89,12 @@ def test_so_de_perto():
                   "noAlcance(V,[-1,0,0],0,10),noAlcance(V,[1,2,0],0,10)]));")
     # 8,45 px a 1 m (entra, profundidade 1); 2,82 px a 3 m (sai); atrás do olho e fora do campo, nunca
     assert z == [1, None, None, None]
+
+
+def test_aneis_pelo_tamanho_na_tela():
+    """Rodrigo (10/12): barras perto ficavam lisas porque o orçamento acabava em ~25 trechos (ø12,5 a 10 anéis por
+    passo: 0,25 / (8,75 mm / 10) = 286 anéis × 80 = 22,9 mil triângulos). Com 4 anéis por passo até 10 px na tela, o
+    trecho custa 2·40·(0,25/(8,75/4 mm) + 1) = 9 223 triângulos: o mesmo orçamento cobre ~2,5× mais trechos."""
+    r = _node("console.log(JSON.stringify([aneisNerv(5),aneisNerv(15),aneisNerv(30),custoNerv(12.5,.25,4)]));")
+    assert r[:3] == [4, 6, 10]
+    assert r[3] == pytest.approx(2 * 40 * (0.25 / (0.00875 / 4) + 1))

@@ -4,7 +4,7 @@
 // perto ao mais longe até o orçamento de triângulos; de longe nada muda. Feitas em fatias de ~40 ms, nunca no arrasto.
 // <nervuras>
 const NERV={passo:.70,altT:.075,altL:.050,topo:.08,flanco:.09,incl:65,meiaL:.18,entalhe:.035,phiEnt:6.3,folga:1.004,
- lados:40,aneis:10,trecho:.25,px:3,orc:1000000,espera:120,fatia:40};
+ lados:40,aneis:10,trecho:.25,px:3,orc:1500000,espera:120,fatia:40};
 // raio da superfície (m) na abscissa s (m) e no ângulo a da seção (rad): o `colisao.nervuras.raio_nervurado`
 function raioNervurado(phi,s,a){const r=phi/2000,p=NERV.passo*phi/1000,cl=x=>Math.min(1,Math.max(0,x));
  let d0=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)));d0=Math.min(d0,Math.PI-d0);
@@ -31,12 +31,12 @@ function amostrar(e,s){const A=e.acum,nd=e.dirs.length;let lo=0,hi=A.length;whil
   n1=vun([nm[0]-t[0]*d,nm[1]-t[1]*d,nm[2]-t[2]*d]);}
  return[p,t,n1];}
 // anéis do trecho [s0, s1]: grade uniforme da barra inteira mais as pontas e os vértices do eixo (como `abscissas`)
-function abscissasNerv(e,s0,s1){const ds=NERV.passo*e.phi/1000/NERV.aneis,vert=e.acum.filter(a=>a>s0&&a<s1),s=[s0,s1].concat(vert);
+function abscissasNerv(e,s0,s1,aneis=NERV.aneis){const ds=NERV.passo*e.phi/1000/aneis,vert=e.acum.filter(a=>a>s0&&a<s1),s=[s0,s1].concat(vert);
  for(let k=Math.ceil(s0/ds-1e-9);k<=Math.floor(s1/ds+1e-9);k++){const x=k*ds;if(x>s0&&x<s1)s.push(x);}
  s.sort((a,b)=>a-b);const u=s.filter((x,i)=>!i||x!==s[i-1]);
  return vert.length?u.filter(x=>vert.includes(x)||x===s0||x===s1||Math.min(...vert.map(v=>Math.abs(x-v)))>ds*.25):u;}
 // casca nervurada do trecho: posições, normais (diferenças na grade) e triângulos; tampa só na ponta da barra
-function malhaNerv(e,s0,s1){const L=NERV.lados,s=abscissasNerv(e,s0,s1),m=s.length,G=new Float64Array(m*L*3),am=[];
+function malhaNerv(e,s0,s1,aneis=NERV.aneis){const L=NERV.lados,s=abscissasNerv(e,s0,s1,aneis),m=s.length,G=new Float64Array(m*L*3),am=[];
  for(let i=0;i<m;i++){const[p,t,n1]=amostrar(e,s[i]),n2=vcruz(t,n1);am.push([p,t]);
   for(let j=0;j<L;j++){const a=j*2*Math.PI/L,r=raioNervurado(e.phi,s[i],a),c=Math.cos(a),sn=Math.sin(a),o=(i*L+j)*3;
    for(let q=0;q<3;q++)G[o+q]=p[q]+r*(c*n1[q]+sn*n2[q]);}}
@@ -50,7 +50,9 @@ function malhaNerv(e,s0,s1){const L=NERV.lados,s=abscissasNerv(e,s0,s1),m=s.leng
   for(let j=0;j<L;j++){pos.set(G.subarray((i*L+j)*3,(i*L+j)*3+3),o*3);nor.set(nx,o*3);o++;}
   for(let j=0;j<L;j++){const k=(j+1)%L;if(sinal<0)ind.push(c0,c0+1+k,c0+1+j);else ind.push(c0,c0+1+j,c0+1+k);}});
  return{pos,nor,ind:new Uint32Array(ind)};}
-function custoNerv(phi,comp){return 2*NERV.lados*(comp/(NERV.passo*phi/1000/NERV.aneis)+1);}
+function custoNerv(phi,comp,aneis=NERV.aneis){return 2*NERV.lados*(comp/(NERV.passo*phi/1000/aneis)+1);}
+// anéis por passo pelo tamanho na tela: de longe o relevo cabe em 4 anéis; de perto, 10 (o mesmo orçamento cobre ~3× mais trechos)
+function aneisNerv(px){return px>=24?NERV.aneis:px>=10?6:4;}
 // trechos da barra (25 cm) com a esfera que envolve cada um
 function trechosNerv(e){const n=Math.max(1,Math.ceil(e.comp/NERV.trecho-1e-9)),out=[];
  for(let k=0;k<n;k++){const s0=e.comp*k/n,s1=e.comp*(k+1)/n,pts=[s0,s1].concat(e.acum.filter(a=>a>s0&&a<s1)).map(x=>amostrar(e,x)[0]),
@@ -69,9 +71,9 @@ function escolherNerv(V,vis){const lista=[];
    b.esf=[[0,1,2].map(j=>(lo[j]+hi[j])/2),Math.hypot(...vsub(hi,lo))/2+b.phi/1000];}
   if(noAlcance(V,b.esf[0],b.esf[1],b.phi)===null)return;
   if(!b.eixo){b.eixo=eixoNervurado(b.ps,b.fecha,b.phi);b.trechos=b.eixo.dirs.length?trechosNerv(b.eixo):[];}
-  b.trechos.forEach(t=>{const z=noAlcance(V,t.c,t.r,b.phi);if(z!==null)lista.push([z,b,t]);});});
+  b.trechos.forEach(t=>{const z=noAlcance(V,t.c,t.r,b.phi);if(z!==null)lista.push([z,b,t,aneisNerv(NERV.passo*b.phi/1000*V.h/(2*Math.max(z-t.r,1e-6)*V.tg))]);});});
  lista.sort((a,b)=>a[0]-b[0]);let orc=NERV.orc;const out=[];
- for(const[,b,t]of lista){const c=custoNerv(b.phi,t.s1-t.s0);if(c>orc)break;orc-=c;out.push([b,t]);}
+ for(const[,b,t,n]of lista){const c=custoNerv(b.phi,t.s1-t.s0,n);if(c>orc)break;orc-=c;out.push([b,t,n]);}
  return out;}
 // </nervuras>
 const malhasNerv=new Map();let nervKey="",nervTimer=0,loteNerv=null;
@@ -80,14 +82,14 @@ function visadaNerv(){const o=dirOlho(),{s,u,E}=matriz();return{E,f:o.map(x=>-x)
 function pedirNervuras(vis,sig){if(!barrasNerv.length)return;
  const key=[cam.az,cam.el,cam.dist,cam.alvo.join(),cv.width,cv.height,sig].join("|");if(key===nervKey)return;
  nervKey=key;clearTimeout(nervTimer);nervTimer=setTimeout(()=>construirNervuras(key,vis,sig),NERV.espera);}
-function construirNervuras(key,vis,sig){const escolha=escolherNerv(visadaNerv(),vis),em=new Set(escolha.map(([b,t])=>b.i+"|"+t.k));
+function construirNervuras(key,vis,sig){const escolha=escolherNerv(visadaNerv(),vis),em=new Set(escolha.map(([b,t,n])=>b.i+"|"+t.k+"|"+n));
  let feitos=0;for(const k of malhasNerv.keys())if(!em.has(k))feitos+=malhasNerv.get(k).ind.length/3;
  if(feitos>4*NERV.orc)for(const k of[...malhasNerv.keys()])if(!em.has(k))malhasNerv.delete(k);
  let i=0;const passo=()=>{if(key!==nervKey)return;const t0=performance.now();
-  for(;i<escolha.length&&performance.now()-t0<NERV.fatia;i++){const[b,t]=escolha[i],k=b.i+"|"+t.k;if(!malhasNerv.has(k))malhasNerv.set(k,malhaNerv(b.eixo,t.s0,t.s1));}
+  for(;i<escolha.length&&performance.now()-t0<NERV.fatia;i++){const[b,t,n]=escolha[i],k=b.i+"|"+t.k+"|"+n;if(!malhasNerv.has(k))malhasNerv.set(k,malhaNerv(b.eixo,t.s0,t.s1,n));}
   enviarNervuras(escolha.slice(0,i),sig);desenhar();if(i<escolha.length)setTimeout(passo,0);};
  passo();}
-function enviarNervuras(escolha,sig){let nv=0,ni=0;const ms=escolha.map(([b,t])=>{const m=malhasNerv.get(b.i+"|"+t.k);nv+=m.pos.length/3;ni+=m.ind.length;return[b,m];});
+function enviarNervuras(escolha,sig){let nv=0,ni=0;const ms=escolha.map(([b,t,n])=>{const m=malhasNerv.get(b.i+"|"+t.k+"|"+n);nv+=m.pos.length/3;ni+=m.ind.length;return[b,m];});
  const pos=new Float32Array(nv*3),nor=new Float32Array(nv*3),cor=new Float32Array(nv*3),idc=new Float32Array(nv*3),ind=new Uint32Array(ni);let ov=0,oi=0;
  ms.forEach(([b,m])=>{const n=m.pos.length/3;pos.set(m.pos,ov*3);nor.set(m.nor,ov*3);for(let q=0;q<n;q++){cor.set(b.cor,(ov+q)*3);idc.set(b.idc,(ov+q)*3);}
   for(let q=0;q<m.ind.length;q++)ind[oi+q]=m.ind[q]+ov;ov+=n;oi+=m.ind.length;});

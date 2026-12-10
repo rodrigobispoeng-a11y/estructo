@@ -15,3 +15,7 @@
 - Capturas: `docs/capturas/P.4e3d3d-viewer-{longe,medio,perto,perto-detalhe}.png` (edifício-exemplo, Chromium com
   SwiftShader).
 - Aprovado pelo Eng. Rodrigo em 10/12/2026 («aprovado»).
+- Ajuste (Eng. Rodrigo, 10/12 22h10 UTC: «algumas barras ainda ficam lisas mesmo com a vista próxima»): o orçamento
+  acabava em ~25 trechos (cada trecho de ø12,5 com 10 anéis por passo custa ~23 mil triângulos). Agora os anéis por
+  passo seguem o tamanho na tela (4 até 10 px, 6 até 24 px, 10 acima, `aneisNerv`) e o orçamento é 1,5 milhão: na
+  vista do pilar do exemplo, 73 de 73 trechos ao alcance ganham nervuras (antes 25).

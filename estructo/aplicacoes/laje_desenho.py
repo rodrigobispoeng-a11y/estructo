@@ -120,7 +120,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
         figs = pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum")
         cheios = unary_union([Polygon(c).buffer(0) for f in figs if f.tipo in ("Viga", "Pilar", "Bordo")
                               for c in f.contornos if len(c) >= 3])
-        for contorno in pl.vazios(figs):
+        for contorno in pl.vazios_com_x(figs, pav.pisos_sobre_solo):
             livre = Polygon(contorno).buffer(0).difference(cheios)
             partes = [g for g in getattr(livre, "geoms", [livre]) if g.geom_type == "Polygon" and g.area > 0]
             if not partes:

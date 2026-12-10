@@ -411,6 +411,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # D-1499 (10/12/2026): painel sem laje sem X na fôrma editada do escritório = piso sobre o solo (sem X)
+    from estructo.tqs.pisos_solo import importar_pisos_sobre_solo
+    avisos += importar_pisos_sobre_solo(edificio, pastas)
     # EO.2 (07/12/2026): os cortes do edifício marcados nas pranchas de fôrmas do TQS (posições da entrega)
     from estructo.tqs.cortes_dxf import importar_cortes
     avisos += importar_cortes(edificio, pastas)

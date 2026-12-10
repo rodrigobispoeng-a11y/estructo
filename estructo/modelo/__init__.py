@@ -185,6 +185,9 @@ class Pavimento:
     vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
     lajes: list[Laje] = field(default_factory=list)   # lajes desta planta (H.1)
     aberturas: list[Abertura] = field(default_factory=list)   # aberturas nas lajes desta planta (H.1)
+    # D-1499 (10/12/2026, OBRA-7 Térreo): pontos dos painéis fechados por vigas e sem laje que são PISO SOBRE O SOLO;
+    # o painel que contém um deles não leva o X de vazio na planta de fôrmas (o TQS desenha, o escritório apaga à mão)
+    pisos_sobre_solo: list[tuple[float, float]] = field(default_factory=list)   # m
     bordos: list[FechamentoBordo] = field(default_factory=list)   # fechamentos de bordo desta planta (J.2f)
     cortes: list[CortePlanta] = field(default_factory=list)   # cortes rebatidos desenhados nesta planta (J.1c)
     desenhos: list[DesenhoPlanta] = field(default_factory=list)   # textos, níveis, inclinações e notas (J.3h)

@@ -630,7 +630,9 @@ class DesenhoPlantaMixin:
         self.vazios = pl.vazios(self.figuras)
         caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
         caneta.setCosmetic(True)
-        for contorno in self.vazios:
+        pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
+        com_x = pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ()))
+        for contorno in com_x:
             caminho = QPainterPath()
             for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras)):
                 caminho.moveTo(*a)

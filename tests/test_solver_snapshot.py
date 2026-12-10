@@ -170,8 +170,10 @@ def test_grelha_com_laje_equilibrio():
 
 
 def test_capacidades_bloqueiam_molas_g7():
-    """Mola sem fórmula (eixo da viga fora do pilar circular no G7, D-794; a L e a viga inclinada têm fórmula desde a
-    D-375, o G7 e o G11 retos desde o S.2b2b-4 e o S.3c-1): sem resultado."""
+    """Mola sem fórmula: sem resultado. O caso real que restava (eixo da viga fora do pilar circular no G7, D-794) deixou
+    de gerar mola com a TR.3 (D-1433, como o TQS: a viga com o eixo fora do círculo não apoia nele; aqui, sem outro
+    apoio, o gerador bloqueia com K3-SEM-APOIO); a capacidade do solver continua conferida com a regra sem coeficientes
+    num vínculo do snapshot."""
     proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
     cob.lajes.clear()
     # D-375: a L com viga inclinada ganhou a regra das cordas; sem fórmula continua o eixo da viga fora do pilar
@@ -183,6 +185,21 @@ def test_capacidades_bloqueiam_molas_g7():
         lc.b = lc.h = 0.40
     s = _gerar(proj, ed, cob)
     s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),))
+    with pytest.raises(ss.Bloqueado) as erro:
+        ss.resolver_snapshot(s, "PP")
+    assert {d.codigo for d in erro.value.diagnosticos} == {"S2-SNAPSHOT"}
+    assert any("K3-SEM-APOIO" in d.mensagem for d in erro.value.diagnosticos)
+    # a capacidade: uma mola G7 sem fórmula (coeficientes vazios) bloqueia o snapshot
+    proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
+    cob.lajes.clear()
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    s = _gerar(proj, ed, cob)
+    molas = [v for v in s.vinculos if v.mola_regra is not None and v.mola_regra.coeficientes]
+    assert molas
+    v0 = molas[0]
+    s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),),
+                vinculos=tuple(replace(v, mola_regra=replace(v.mola_regra, coeficientes=())) if v is v0 else v
+                               for v in s.vinculos))
     with pytest.raises(ss.Bloqueado) as erro:
         ss.resolver_snapshot(s, "PP")
     assert {d.codigo for d in erro.value.diagnosticos} == {"S2-MOLA-REGRA"}

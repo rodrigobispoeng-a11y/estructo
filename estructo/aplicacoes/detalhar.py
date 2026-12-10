@@ -756,6 +756,26 @@ def assinatura_documento(doc, nome: str = "", outros_nomes=()) -> str:
     return conteudo
 
 
+def ids_unicos(doc) -> int:
+    """10/12/2026 (OBRA-7, 03-TOPO-FUND2 «Armadura positiva»): um objeto repetido no documento (a mesma peça posta duas
+    vezes, com o mesmo id) faz a validação recusar o comando INTEIRO do detalhamento, e nenhum detalhe do edifício
+    entrava no projeto (vigas, lajes e pilares sem folha). A segunda ocorrência ganha uma cópia com id novo (o desenho
+    não muda; os papéis da aplicação continuam no primeiro). Devolve quantos ids foram trocados."""
+    vistos, trocados = set(), 0
+    for k, o in enumerate(doc.objetos):
+        if o.id in vistos:
+            novo = copy.copy(o)
+            novo.id = dd._novo_id()
+            doc.objetos[k] = novo
+            trocados += 1
+            o = novo
+        vistos.add(o.id)
+    if trocados and isinstance(doc.aplicacao, dict) and isinstance(doc.aplicacao.get("objetos"), list):
+        doc.aplicacao = {**doc.aplicacao, "objetos": [o.id for o in doc.objetos]
+                         if len(doc.aplicacao["objetos"]) == len(doc.objetos) else doc.aplicacao["objetos"]}
+    return trocados
+
+
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
              blocos=None, grelhas=None, muros=None, cortinas=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
@@ -765,6 +785,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     if docs is None:
         docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos, grelhas, muros, cortinas=cortinas)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
+    for novo in docs:
+        if ids_unicos(novo):
+            res.avisos.append(f"{novo.nome}: objeto repetido no desenho; a cópia ganhou outro identificador")
     existentes = {}
     for d in edificio.documentos:
         if _da_aplicacao(d):

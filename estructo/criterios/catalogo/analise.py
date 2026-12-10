@@ -461,6 +461,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "bloco ao longo da vigota (1 = sim, como o TQS; 0 = só as vigotas)", "Modelo de grelha", 1.0, 0.0,
                       1.0, "adimensional", "critério de modelo (VI.10b9, D-1280: .GRE do TQS V22 das obras reais)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça discretizada como o .GRE do TQS
+    DefinicaoCriterio("grelha_trelicada_macico_do_buraco", "Grelha: bloco que falta no meio da treliçada vira região "
+                      "maciça com barras longitudinais e transversais (1 = sim, como o TQS; 0 = só o travamento)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
                       "critério de modelo (VI.10b9, D-1280: as faixas do TQS têm 10 cm ou mais; blocos encostados, 0)",
@@ -657,6 +663,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
+    "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

@@ -79,7 +79,11 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) for v in pav.vigas}
     vigas_da_grelha = {b.id: largura.get(b.origem[0].elemento_id, 0.0) / 2 for b in snap.barras
                        if b.tipo == "grelha_viga"}
-    for laje in sorted((x for x in pav.lajes if do_nivel(x)), key=ordem_estavel):
+    soltos = {}
+    if nivel:                         # BOT.4 (D-1428): o patamar solto vai com os lances (`_cargas_das_escadas`)
+        from estructo.analitico import escadas as ae
+        soltos = ae.patamares_soltos(edificio, pavimento_id, ocorrencia)
+    for laje in sorted((x for x in pav.lajes if do_nivel(x) and x.id not in soltos), key=ordem_estavel):
         r = pt.ler(laje, pavimento_id, ocorrencia)
         if not any(e == laje.id for e, _c in totais) and not getattr(r, "cargas_lineares", None):
             continue
@@ -339,11 +343,17 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                                            f"auxiliar na cota {p.z:.3f} m do {p.ponta}; a metade do lance que iria a "
                                            "ele fica fora do modelo", p.escada_id))
             continue
-        if p.grelha != grelha:
-            continue
+        if p.grelha != grelha or (p.fator == 0.0 and not p.patamares):
+            continue                   # BOT.4 (D-1428): a ponta sobre o patamar solto não leva nada
         chave = (p.pavimento_id, p.ocorrencia)
         if chave not in somas:
             somas[chave] = _totais(som.somar(projeto, edificio, *chave))
+        if p.patamares or p.fator != 0.5:
+            nomes = {x.id: x.nome for x in next(v for v in edificio.pavimentos if v.id == p.pavimento_id).lajes}
+            diag.append(ct.Diagnostico("aviso", "K9-ESCADA-PATAMAR", f"{p.nome}: o lance chega num patamar sem apoio "
+                                       f"({', '.join(nomes.get(l, l) for l, _f in p.patamares)}); o lance inteiro e "
+                                       f"{' e '.join(f'{f:.0%}' for _l, f in p.patamares)} do patamar no {p.ponta} "
+                                       "(viga quebrada, hipótese D-1428)", p.escada_id))
         if not barras and not vigas:
             diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{p.nome}: sem barra no modelo no {p.ponta}; a metade "
                                        "do lance fica fora do balanço", p.escada_id))
@@ -370,8 +380,8 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             dx, dy = c[0] - a[0], c[1] - a[1]
             posicao = min(max(((meio[0] - a[0]) * dx + (meio[1] - a[1]) * dy) / comp, 0.0), comp) if comp else 0.0
             textos = []
-            for caso in _casos_com_total(somas[chave], p.escada_id):
-                metade = somas[chave].get((p.escada_id, caso), 0.0) / 2
+            for caso in _casos_da_ponta(somas[chave], p):
+                metade = _total_da_ponta(somas[chave], p, caso)
                 if metade == 0.0:
                     continue
                 m = metade * t
@@ -383,8 +393,8 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             diag.append(ct.Diagnostico("aviso", "K9-ESCADA-TORCAO", f"{p.nome}: viga do balanço com torção; momento "
                                        f"no {p.ponta} (metade da carga × braço de {abs(t):.3f} m): "
                                        f"{'; '.join(textos)}, aplicado na barra mais carregada", p.escada_id))
-        for caso in _casos_com_total(somas[chave], p.escada_id):
-            total = somas[chave].get((p.escada_id, caso), 0.0) / 2
+        for caso in _casos_da_ponta(somas[chave], p):
+            total = _total_da_ponta(somas[chave], p, caso)
             if total == 0.0:
                 continue
             origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
@@ -395,6 +405,21 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                                                        *_sufixo(trecho)), caso, barra_id,
                                            (0.0, 0.0, -total * fracao / largura), origem, trecho))
     return saida
+
+
+def _casos_da_ponta(totais, p) -> list[str]:
+    """Os casos do lance e, BOT.4 (D-1428), os dos patamares soltos que vão com ele a esta ponta."""
+    casos = _casos_com_total(totais, p.escada_id)
+    for laje_id, _f in p.patamares:
+        casos += [c for c in _casos_com_total(totais, laje_id) if c not in casos]
+    return casos
+
+
+def _total_da_ponta(totais, p, caso) -> float:
+    """kN do caso nesta ponta: a fração do lance (metade; BOT.4, D-1428: 1 na ponta de fora do lance que chega num
+    patamar solto) e a parte de cada patamar solto que vai com ele."""
+    return p.fator * totais.get((p.escada_id, caso), 0.0) + sum(f * totais.get((laje_id, caso), 0.0)
+                                                                 for laje_id, f in p.patamares)
 
 
 def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot:

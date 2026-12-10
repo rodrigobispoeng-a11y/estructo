@@ -1082,6 +1082,9 @@ class DesenhoPlanta:
     tamanho_seta: float = 0.0    # mm de papel, Chamada: comprimento da seta (0 = o padrão, 2,5 mm); DT.2c típicos 1,5
     cota_auto: str = ""
     cota_travada: bool = False
+    # CA.1 (10/12/2026): o texto da cota linear deslocado ao longo da linha, em m do modelo a partir do meio (a cotagem
+    # automática tira o número de cima do título da laje ou de outro número, como o TQS)
+    deslocamento_texto: float = 0.0
     revisao: int = 0
 
 

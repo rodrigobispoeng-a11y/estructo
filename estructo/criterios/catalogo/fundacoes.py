@@ -98,8 +98,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # vai até este comprimento a partir do topo (NBR 6122:2022, tabela 4: 4,0 m na hélice e escavada com fluido; as
     # entregas do escritório usam 6,0 m); o maior entre este e o da tabela 4
     DefinicaoCriterio("estacas_armadura_comprimento_min", "Estacas: comprimento mínimo da armadura (gaiola)",
-                      "Blocos sobre estacas", 4.0, 2.0, 30.0, "comprimento",
-                      "NBR 6122:2022, tabela 4; D-1498 (entregas do escritório com 6,0 m)", _B_ESC, _BLOCOS),
+                      "Blocos sobre estacas", 6.0, 2.0, 30.0, "comprimento",
+                      "NBR 6122:2022, tabela 4 (mínimo 4,0 m); D-1498 (6,0 m das entregas do escritório, recomendação)", _B_ESC, _BLOCOS),
     # BR.1 (D-1400, D-1402): estaca broca (escavada à mão, pequeno diâmetro, só sob viga baldrame), detalhe do FundaCalc
     DefinicaoCriterio("brocas_tipo", "Estacas broca: tipo da estaca no detalhe do FundaCalc",
                       "Blocos sobre estacas",

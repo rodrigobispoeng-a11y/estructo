@@ -244,12 +244,12 @@ def test_tabela_fundacao_por_diametro_numero_e_comprimento():
 
 
 def test_comprimento_minimo_da_gaiola_pelo_criterio():
-    """D-1498: com o critério em 6,0 m (o das entregas), a gaiola da estaca comprimida vai a 6,0 m do topo (C da N2 =
-    600 + arranque); no padrão, 4,0 m da NBR 6122, tabela 4 (C = 400 + arranque)."""
+    """D-1498: no padrão (6,0 m, o das entregas) a gaiola da estaca comprimida vai a 6,0 m do topo; com o critério em
+    3,0 m vale o mínimo da NBR 6122, tabela 4 (4,0 m na hélice)."""
     from estructo.aplicacoes import estacas_do_modelo as em
     from estructo.modelo import Criterio
     ed, fund = _edificio()
     padrao = em.parametros(ed)
-    assert padrao.tipos["helice"]["comp_arm_min"] == pytest.approx(4.0)
-    seis = em.parametros(ed, (Criterio("estacas_armadura_comprimento_min", 6.0, "edifício", ed.id),))
-    assert seis.tipos["helice"]["comp_arm_min"] == pytest.approx(6.0)
+    assert padrao.tipos["helice"]["comp_arm_min"] == pytest.approx(6.0)
+    tres = em.parametros(ed, (Criterio("estacas_armadura_comprimento_min", 3.0, "edifício", ed.id),))
+    assert tres.tipos["helice"]["comp_arm_min"] == pytest.approx(4.0)

@@ -450,8 +450,14 @@ def caixas_das_cotas(internas, k: int, m: float):
 
 # --- R8: todo pilar localizado nas duas direções -----------------------------------------------------------------------
 AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)   # mm de papel da face do pilar às posições testadas da linha
+TRECHO_MIUDO = 0.15          # m: trecho menor que isso aperta o texto; a cadeia do pilar evita
 VIZINHA_MINIMA = 0.03        # m: face vizinha mais perto que isso do pilar (viga desalinhada 1 cm) não prende a cadeia
 ALCANCE_FORA = 3.0            # m: linha por fora da planta prende-se a uma coordenada cotada até esta distância do pilar
+
+
+def _miudas(cs):
+    """Quantos trechos da cadeia são miúdos (menos de TRECHO_MIUDO): texto apertado junto ao pilar."""
+    return sum(1 for a, b in zip(cs, cs[1:]) if b - a < TRECHO_MIUDO)
 
 
 def _medido(c, medidos):
@@ -497,18 +503,27 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
                     d += 100                    # só se não há painel vizinho
                 # com uma face já cotada, basta a largura do pilar (TQS: «14», «30»); sem nenhuma, a face vizinha
                 # mais perto (a do sólido cortado, ou o ponto já cotado) prende o pilar: «25 39», «35 14»
-                antes = [c for c in faces if c < f1 - VIZINHA_MINIMA]
-                depois = [c for c in faces if c > f2 + VIZINHA_MINIMA]
+                # face a menos de TRECHO_MIUDO do pilar (viga ou degrau quase alinhado) não prende: o texto apertaria
+                antes = [c for c in faces if c < f1 - TRECHO_MIUDO]
+                depois = [c for c in faces if c > f2 + TRECHO_MIUDO]
                 if _medido(f1, medidos) or _medido(f2, medidos):
-                    cs = [f1, f2]
-                elif antes or depois:
-                    opcoes = ([[max(antes), f1, f2]] if antes else []) + ([[f1, f2, min(depois)]] if depois else [])
-                    cs = min(opcoes, key=lambda o: o[-1] - o[0])
+                    cs, presa = [f1, f2], True
                 else:
-                    continue                    # nada a que prender a cadeia
+                    # de cada lado, até a primeira face já cotada (a cadeia fica presa ao resto); sem nenhuma, só a
+                    # vizinha mais perto
+                    opcoes = []
+                    for lado in (antes[::-1], depois):
+                        ate = next((i for i, c in enumerate(lado) if _medido(c, medidos)), None)
+                        pedaco = lado[:ate + 1] if ate is not None else lado[:1]
+                        if pedaco:
+                            opcoes.append((ate is not None, sorted({*pedaco, f1, f2})))
+                    if not opcoes:
+                        continue                    # nada a que prender a cadeia
+                    presa, cs = min(opcoes, key=lambda o: (not o[0], _miudas(o[1]), o[1][-1] - o[1][0]))
                 linha = LineString([(cs[0], pos), (cs[-1], pos)] if k == 0 else [(pos, cs[0]), (pos, cs[-1])])
                 textos = sum(1 for r in caixas if r.intersects(linha))
-                nota = (textos, round(cs[-1] - cs[0]), d)    # sem texto atravessado, a mais curta, a mais perto
+                # presa ao resto, sem texto atravessado, sem trecho miúdo, a mais curta, a mais perto
+                nota = (not presa, textos, _miudas(cs), round(cs[-1] - cs[0]), d)
                 if melhor is None or nota < melhor[0]:
                     melhor = (nota, pos, cs)
         if melhor is None:

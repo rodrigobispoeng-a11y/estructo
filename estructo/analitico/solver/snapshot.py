@@ -562,7 +562,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     # resultado de uma rodada para outra
     barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
-    ligacoes_p1: dict = {}                             # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo)
+    ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
@@ -614,16 +614,23 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
             if chave not in ligacoes_p1:
                 # do nó do pilar para dentro da barra que cria a ligação (a outra barra da mesma viga, do outro lado do
                 # apoio, liga no mesmo nó da viga pelo offset recontado)
+                # D-1550 (VI.10d8, .POR da OBRA-4): no TQS o trecho rígido fica do lado do PILAR (centro do pilar →
+                # ponto da ligação → 0,10 m flexível → nó da viga). O braço rígido é o offset da ponta da barra que
+                # cria a ligação e entra como offset da própria ligação; assim o giro de um pilar largo (núcleo,
+                # pilar-parede) vira deslocamento vertical da ponta da viga, como no TQS. Antes o braço ficava do
+                # lado da viga, depois da ligação, e o acoplamento pelo giro se perdia (pórtico mais flexível)
                 t = tuple(sentido * x for x in tx)
                 p = pontos[indice[no]]
+                braco = tuple(o)
                 k_viga = len(pontos)
-                pontos.append(tuple(p[k] + lm * t[k] for k in range(3)))
-                ligacoes_p1[chave] = (k_viga, lm, t)
+                pontos.append(tuple(p[k] + braco[k] + lm * t[k] for k in range(3)))
+                ligacoes_p1[chave] = (k_viga, lm, t, braco)
                 # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e torção
                 # da ligação são as da viga (×10 nelas mudou o N do P7 da FRONTEIRA em menos de 0,1 tf)
-                elementos.append(nu.Elemento(indice[no], k_viga, **_propriedades_ligacao_p1(mola, base)))
-            k_viga, lm0, t = ligacoes_p1[chave]
-            pontas.append((k_viga, tuple(o[k] - lm0 * t[k] for k in range(3))))
+                elementos.append(nu.Elemento(indice[no], k_viga, offset_i=braco,
+                                             **_propriedades_ligacao_p1(mola, base)))
+            k_viga, lm0, t, braco = ligacoes_p1[chave]
+            pontas.append((k_viga, tuple(o[k] - braco[k] - lm0 * t[k] for k in range(3))))
         partes[b.id] = (len(elementos), len(elementos))
         elementos.append(nu.Elemento(pontas[0][0], pontas[1][0], iy=iy, lib_i=tuple(b.liberacoes_i),
                                      lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],

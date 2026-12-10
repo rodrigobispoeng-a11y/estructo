@@ -76,6 +76,7 @@ class Dimensionamento:
     resultado: ec.ResultadoEscadaLisa | None       # None: o motor recusou os dados (fica a partida, avisada)
     parametros: el.ParametrosEscada | None
     avisos: list = field(default_factory=list)
+    recusa: str | None = None                      # ID.2: o Md que não cabe no lance (ELU, D-1291)
 
 
 def _eixo(apoios, extremo: str) -> float | None:
@@ -187,6 +188,8 @@ def dimensionar(escada, apoios, cobrimento: float, fck: float | None,
     d = dados_de_calculo(escada, tuple(apoios), cobrimento, fck)
     try:
         r = ec.calcular(d)
+    except ec.NaoCabe as erro:                     # ID.2: impossível dimensionar (sem a partida, D-1291)
+        return Dimensionamento(d, None, None, [f"{escada.nome} (cálculo da escada): {erro}"], recusa=str(erro))
     except (ValueError, ZeroDivisionError) as erro:
         return Dimensionamento(d, None, None, [
             f"{escada.nome} (cálculo da escada): {erro}; o detalhe ficou com a armação de partida, SEM verificação"])

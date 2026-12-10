@@ -293,13 +293,22 @@ def _origem_pelas_faces(entrada, faces) -> float | None:
     do Guilherme-Anna é a face de fora do P14 (P14 de 0 a 30), e as barras saíam 19 cm além da ponta (Eng. Rodrigo,
     29/11/2026: «os ferros da armadura longitudinal estão ultrapassando o gabarito da viga»)."""
     lados = [s * am.CM for a in entrada.apoios for s in (a.s0, a.s1)]
-    melhor, votos = None, 1
+    ini = getattr(entrada, "s_inicio", -math.inf) * am.CM - TOL_ALINHAR_CM
+    fim = getattr(entrada, "s_fim", math.inf) * am.CM + TOL_ALINHAR_CM
+    # OBRA-3 R02, V315 da Cobertura (10/12/2026): com um apoio só no Estructo (P908 no fim), as duas faces do P907 do
+    # TQS (x = ±2,5) também casavam com as duas do P908, e as barras saíam além da ponta da viga, depois do concreto.
+    # No empate de votos, fica o deslocamento que põe mais linhas verticais do TQS dentro da viga, e então o menor
+    melhor, chave = None, (1, 0, 0.0)
     for x in faces:
         for s in lados:
             d = x - s
             n = sum(1 for s2 in lados if any(abs(x2 - s2 - d) <= TOL_ALINHAR_CM for x2 in faces))
-            if n > votos:
-                melhor, votos = d, n
+            if n <= 1:
+                continue
+            dentro = sum(1 for x2 in faces if ini <= x2 - d <= fim)
+            k = (n, dentro, -abs(d))
+            if k > chave:
+                melhor, chave = d, k
     return None if melhor is None else -melhor / am.CM
 
 

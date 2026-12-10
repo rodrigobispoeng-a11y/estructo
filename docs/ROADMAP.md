@@ -2816,6 +2816,15 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     laje, como as barras RIGID do TQS; Leila P303 4,9 → 11,0 cm²
   - [x] T.10r7 IP.2i (D-1377, 09/12/2026): rigidez 3 × 3 da laje com os termos cruzados na base do pilar que nasce em
     laje, critério `portico_mola_da_laje_acoplada`; Leila P302 base 1,00 → 1,33 tf·m (TQS 1,33)
+  - [ ] T.10r9 Modelo VI (ADR-0016, aprovado em 10/12/2026): TODAS as lajes de TODAS as plantas dentro do pórtico,
+    como o TQS, quando o edifício estiver em `modelo_estrutural = "VI"`
+    - [x] VI.1 (10/12) Superelemento por condensação estática (Guyan) no solver, com recuperação dos nós internos
+      (`solver/superelemento.py`, `Problema.superelementos`); oráculos: balanço à mão e pórtico com laje maciça e
+      nervurada igual ao modelo completo
+    - [ ] VI.2 Montagem do pórtico em VI com a grelha reduzida de cada planta (nó mestre do pilar, diafragma)
+    - [ ] VI.3 Cargas das plantas direto no superelemento (sem ANA-02 em VI)
+    - [ ] VI.4 Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV
+    - [ ] VI.5 Comparação: Leila e edifício EST-… com laje maciça rodado no TQS em Modelo VI
   - [ ] T.10r8 IP.2k (fila, decisão do Eng. Rodrigo em 09/12/2026 de fechar a IP.2 sem ela): Leila P302–P307 com Md a
     0,76–0,93 do LISPIL do TQS; recalque da laje e diafragma rígido não explicam; resto na divisão dos giros base/topo
     (o TQS gira menos no topo; hipótese: a laje do ático dentro do pórtico, Modelo VI)
@@ -2831,8 +2840,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     alinha a malha pelo vazio corrente (L202, L801, L902: a grelha do TELHADO monta e P913/P914/P922/P923 ganham a mola
     da laje); o desaprumo das cargas da viga que fecha o U do P13 (duas pontas no mesmo nó) vai ao nó, sem o torçor que
     só o J simbólico (D-180) resistia. Os 7 casos do pórtico resolvem
-  - [ ] T.10r11 BOT.3: grelhas que ainda não montam no Botanique: 01-TOPO-FUND1 (K3-NO-SOLTO), 05-GARAGEM (K6-BARRA-CURTA
-    de 0 m) e 06-LAZER (L413 sem apoio, K6-BARRA-CURTA de 0 m)
+  - [ ] T.10r11 BOT.3: grelhas que ainda não montam no Botanique: 01-TOPO-FUND1 (K3-NO-SOLTO) e 06-LAZER (L413 sem
+    apoio); a lasca de 0,16 mm da 05-GARAGEM saiu na BOT.2
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
@@ -3391,7 +3400,8 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [x] ID.1 Tarja «IMPOSSÍVEL DIMENSIONAR» a 45° (estilo da «IGUALADO») no detalhe só com a geometria dos elementos
   recusados: vigas, pilares, sapatas, blocos, muros e lajes (na planta); crivo da recusa na D-1290 (07/12/2026)
 - [x] ID.1b selecionar e apagar a tarja (IGUALADO e IMPOSSÍVEL DIMENSIONAR) no editor de armaduras (07/12/2026).
-- [ ] ID.2 Viga alavanca, escadas, piscinas e cortinas recusadas com a mesma tarja; nome da laje recusada na planta
+- [x] ID.2 Viga alavanca, escadas, piscinas e cortinas recusadas com a mesma tarja; nome da laje recusada na planta
+  (10/12/2026, D-1291)
 
 ## Fase BR — Estaca broca (pedido do Eng. Rodrigo, 09/12/2026; D-1400..D-1409)
 
@@ -3404,6 +3414,9 @@ biblioteca do escritório.
   lê o «DFS» da base; critérios `brocas_tipo` e `brocas_diametro_maximo`.
 - [x] BR.2 Ferramenta «Estaca broca» na aba Fundações do modelador (clique sobre a viga baldrame; diâmetro e
   profundidade na janela; comando de domínio `inserir_broca`, D-1403) e marca «Estaca broca» nas propriedades do pilar.
-- [ ] BR.3 Carga da broca pela reação do pórtico/grelha (verificação estrutural e geotécnica pelo FundaCalc com a
-  sondagem, quando houver) e a armadura acima da mínima quando a carga pedir.
-- [ ] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce.
+- [x] BR.3 Carga da broca pela reação do pórtico (maior compressão característica na base) contra a admissível do
+  FundaCalc: estrutural (NBR 6122:2022, tabela 4) e geotécnica pela sondagem mais próxima (escavada sem fluido);
+  passo «Estacas broca» no processamento global e avisos BR-01 a BR-05 na Central (D-1404, D-1405). A armadura do
+  detalhe fica a do FundaCalc para a Padm estrutural, que cobre toda carga aceita (Nk acima dela é erro BR-01).
+- [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
+  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.

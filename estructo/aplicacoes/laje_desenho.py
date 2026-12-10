@@ -3199,6 +3199,82 @@ def fora_do_escopo(erro: str | None) -> bool:
     return bool(_FORA_DO_ESCOPO.search(str(erro or "")))
 
 
+def _caixa_da_tarja(pts) -> tuple:
+    """A caixa sobre a qual vai a tarja da laje recusada: a do contorno; na laje em «L» ou «U» (área bem menor que a
+    da caixa), o quadrado do círculo inscrito em volta do polo de inacessibilidade (`planta.ponto_do_titulo_da_laje`).
+    OBRA-3 R02, Cobertura (10/12/2026): a faixa da L314 (em «U») ia pela caixa inteira, passava pelas lajes vizinhas e
+    saía da planta, que ficava larga demais para o projeto de fabricação das vigotas caber ao lado dela."""
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    x0, y0 = min(p[0] for p in pts), min(p[1] for p in pts)
+    x1, y1 = max(p[0] for p in pts), max(p[1] for p in pts)
+    area_caixa = (x1 - x0) * (y1 - y0)
+    if area_caixa <= 0 or abs(pg.area(pts)) >= 0.9 * area_caixa:
+        return x0, y0, x1, y1
+    c = pl.ponto_do_titulo_da_laje(pts)
+    q = [tuple(map(float, v)) for v in pts]
+    r = min(pg.distancia_ponto_segmento(c, a, b) for a, b in zip(q, q[1:] + q[:1]))
+    return c[0] - r, c[1] - r, c[0] + r, c[1] + r
+
+
+def _nomear_recusadas(docs, pavimento, ruins) -> None:
+    """Nome e «h=» da laje recusada cuja armação vem do desenho do TQS, em cada planta do pavimento: no ponto dentro
+    da laje (texto inteiro dentro do contorno) com menos barras e chamadas por perto (`FAIXA_TITULO_LAJE_MM`), e o mais
+    perto do ponto do título da fôrma (`planta.ponto_do_titulo_da_laje`). L301 da OBRA-3: faixa de 97 cm ao longo da
+    V301, com as chamadas das N1/N2 do TQS no meio dela."""
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.modelo import pavimento_tipo as pt
+    lajes = {laje.id: laje for laje in pavimento.lajes}
+    for doc in docs:
+        mm = doc.escala / 1000.0
+        segs, caixas = [], []
+        for o in doc.objetos:              # como em `_deslocar_titulos_das_vigas`: linhas, faixas e textos dos ferros
+            f = getattr(o, "ferro", None)
+            a = getattr(o, "anotacao", None)
+            if f is not None:
+                r = fd.representacao(f, doc.escala, formato=fd.FORMATO_LAJE)
+                for pr in list(r.eixo) + list(r.faixa):
+                    if pr.tipo in ("Linha", "Polilinha"):
+                        q = [tuple(v) for v in pr.pontos]
+                        segs += list(zip(q, q[1:]))
+                caixas += [_caixa_texto(t, mm, True) for t in r.textos]
+            elif a is not None and a.tipo == "Texto":
+                caixas.append(_caixa_texto(a, mm, False))
+        for cx in caixas:
+            segs += list(zip(cx, cx[1:] + cx[:1])) + [(cx[0], cx[2]), (cx[1], cx[3])]
+        for lp in ruins:
+            laje = lajes.get(getattr(lp, "laje_id", None))
+            pts = [tuple(map(float, q)) for q in (getattr(laje, "contorno", None) or ())]
+            if len(pts) < 3:
+                continue
+            h = f"h={round(pt.ler(laje, pavimento.id, 1).espessura * 100):d}"
+            larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * len(h)) * mm
+            c = pl.ponto_do_titulo_da_laje(pts)
+            x0, y0 = min(q[0] for q in pts), min(q[1] for q in pts)
+            x1, y1 = max(q[0] for q in pts), max(q[1] for q in pts)
+            melhor = None
+            n = 40
+            folga = fd.AFASTAMENTO_TEXTO_LAJE_MM * mm
+            for a in range(n + 1):
+                for b in range(n + 1):
+                    base = (x0 + (x1 - x0) * a / n, y0 + (y1 - y0) * b / n)
+                    caixa = (base[0], base[1] - 1.6 * NOME_MM * mm - DIM_MM * mm, base[0] + larg,
+                             base[1] + NOME_MM * mm)
+                    cantos = [(caixa[0], caixa[1]), (caixa[2], caixa[1]), (caixa[2], caixa[3]), (caixa[0], caixa[3])]
+                    if any(pg.ponto_no_poligono(q, pts) != pg.DENTRO for q in cantos):
+                        continue
+                    conflitos = sum(_caixa_cruza_segmento(caixa, sa, sb, folga) for sa, sb in segs)
+                    meio = ((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
+                    chave = (conflitos, math.dist(meio, c))
+                    if melhor is None or chave < melhor[0]:
+                        melhor = (chave, base)
+            base = melhor[1] if melhor else (c[0] - larg / 2, c[1])
+            doc.objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
+            doc.objetos.append(_texto(N_NOME, h, (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
+
+
 def _tarjar_recusadas(docs, pavimento, ruins) -> None:
     """«IMPOSSÍVEL DIMENSIONAR» (Eng. Rodrigo, 07/12/2026): a laje que o processamento recusou fica na planta sem
     ferro, com a faixa vermelha a 45° sobre a caixa do contorno dela, em cada planta (positiva e negativa) do
@@ -3211,23 +3287,106 @@ def _tarjar_recusadas(docs, pavimento, ruins) -> None:
         pts = list(getattr(laje, "contorno", None) or ())
         if len(pts) < 3:
             continue
-        caixa = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+        caixa = _caixa_da_tarja(pts)
         escopo = fora_do_escopo(getattr(lp, "erro", None))
         tarjar, chave = (tarjar_nao_detalhada, "nao_detalhadas") if escopo else (tarjar_impossivel, "impossiveis")
         for doc in docs:
             if tarjar(doc, caixa):
                 doc.aplicacao = dict(doc.aplicacao or {})
                 doc.aplicacao[chave] = [*doc.aplicacao.get(chave, []), lp.nome]
+                _nome_da_recusada(doc, laje, lp.nome, caixa)
+
+
+def _nome_da_recusada(doc, laje, nome: str, caixa) -> None:
+    """ID.2 (D-1291): o nome e a espessura da laje recusada, que saíam das barras dela (D-960) e sumiam, no quarto de
+    cima à esquerda da caixa, longe da faixa a 45° (que vai do canto de baixo à esquerda ao de cima à direita)."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    if any(o.nivel == N_NOME and o.anotacao is not None and o.anotacao.texto == nome for o in doc.objetos):
+        return
+    if doc.nivel(N_NOME) is None:
+        doc.niveis.append(dd.NivelDesenho(N_NOME, dict(NIVEIS)[N_NOME]))
+    mm = doc.escala / 1000.0
+    x0, y0, x1, y1 = caixa
+    larg = largura_do_texto(nome, NOME_MM * mm)
+    base = (x0 + 0.25 * (x1 - x0) - larg / 2, y0 + 0.75 * (y1 - y0))
+    doc.objetos.append(_texto(N_NOME, nome, base, NOME_MM))
+    h = getattr(laje, "espessura", None)
+    if h:
+        doc.objetos.append(_texto(N_NOME, f"h={round(float(h) * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
+                                  DIM_MM))
+
+
+# OBRA-3 R02 (Eng. Rodrigo, cartão de 10/12/2026, folha 032 do Ático): a planta de lajes de um pavimento em que as
+# lajes ocupam pouco da fôrma (a L401 de 1,6 m junto da caixa d'água) mostra só a região delas, em escala maior
+FRACAO_RECORTE_LAJES = 0.25        # área da caixa das lajes / área da caixa da estrutura abaixo da qual recorta
+MARGEM_RECORTE_LAJES = 0.6         # m em volta da caixa das lajes (vigas, pilares e os títulos deles)
+LADO_AMPLIAR_LAJES = 4.0           # m: recortada com a caixa das lajes até este lado, a planta vai a 1:25
+ESCALA_AMPLIADA_LAJES = 25
+
+
+def janela_das_lajes(pavimento):
+    """(x0, y0, x1, y1) da região das lajes quando ela é pequena diante da estrutura do pavimento; senão None."""
+    def caixa(pontos):
+        pontos = [tuple(p) for p in pontos]
+        if not pontos:
+            return None
+        return (min(p[0] for p in pontos), min(p[1] for p in pontos), max(p[0] for p in pontos),
+                max(p[1] for p in pontos))
+    lajes = caixa([p for laje in pavimento.lajes for p in laje.contorno])
+    tudo = caixa([p for laje in pavimento.lajes for p in laje.contorno]
+                 + [p for v in pavimento.vigas for p in v.pontos]
+                 + [p for a in getattr(pavimento, "aberturas", ()) for p in a.contorno])
+    if lajes is None or tudo is None:
+        return None
+    area = (lajes[2] - lajes[0]) * (lajes[3] - lajes[1])
+    total = (tudo[2] - tudo[0]) * (tudo[3] - tudo[1])
+    if total <= 0 or area / total >= FRACAO_RECORTE_LAJES:
+        return None
+    m = MARGEM_RECORTE_LAJES
+    return (lajes[0] - m, lajes[1] - m, lajes[2] + m, lajes[3] + m)
+
+
+def _recortar(objetos, rotulos_viga, janela) -> None:
+    """Só o que está na `janela`: linhas e polilinhas da fôrma cortadas nela, títulos fora dela tirados."""
+    from shapely.geometry import LineString, box
+    caixa = box(*janela)
+    dentro = (lambda p: janela[0] <= p[0] <= janela[2] and janela[1] <= p[1] <= janela[3])
+    saida = []
+    for o in objetos:
+        pr = o.primitiva
+        if pr is not None and pr.tipo in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            if all(dentro(p) for p in pr.pontos):
+                saida.append(o)
+                continue
+            pts = [tuple(p) for p in pr.pontos] + ([tuple(pr.pontos[0])] if pr.fechada else [])
+            corte = LineString(pts).intersection(caixa)
+            for g in getattr(corte, "geoms", [corte]):
+                if g.geom_type == "LineString" and g.length > 1e-6:
+                    q = copy.copy(o)
+                    q.primitiva = Primitiva("Polilinha" if len(g.coords) > 2 else "Linha",
+                                            [tuple(map(float, c)) for c in g.coords])
+                    saida.append(q)
+            continue
+        if pr is not None and pr.pontos and not dentro(pr.pontos[0]):
+            continue
+        if o.anotacao is not None and o.anotacao.pontos and not dentro(o.anotacao.pontos[0]):
+            continue
+        saida.append(o)
+    objetos[:] = saida
+    rotulos_viga[:] = [g for g in rotulos_viga if dentro(g["origem"])]
 
 
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
-              titulos_forma: bool = True) -> dd.DocumentoDesenho:
+              titulos_forma: bool = True, janela=None) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
-    lajes processadas (`lajes.processamento.LajeProcessada` com armação)."""
+    lajes processadas (`lajes.processamento.LajeProcessada` com armação). `janela`: só essa região da fôrma
+    (`janela_das_lajes`)."""
     mm = escala / 1000.0
     objetos: list = []
     rotulos_viga: list = []
     _forma(objetos, edificio, pavimento.id, mm, titulos_forma, rotulos_viga)
+    if janela is not None:
+        _recortar(objetos, rotulos_viga, janela)
     xs, ys = [], []
     proxima = 0
     marcas: dict = {}
@@ -3472,17 +3631,28 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
                                     pavimento=pav.id).valor)
     trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
+    janela = janela_das_lajes(pav)
+    if janela is not None and max(janela[2] - janela[0], janela[3] - janela[1]) - 2 * MARGEM_RECORTE_LAJES \
+            <= LADO_AMPLIAR_LAJES:
+        escala = min(escala, ESCALA_AMPLIADA_LAJES)
     do_pav: list = []
     for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
         if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
-            do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
+            do_pav.append(documento(edificio, pav, boas, face, escala, titulos, janela))
     if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
-        do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
+        do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos, janela))
     # OBRA-3 R02 (019/020, cartão de 09/12/2026): a laje que o TQS detalhou (vigotas importadas) não leva a tarja: a
     # folha sai com o detalhamento dele
     from estructo.tqs.vigotas_tqs import CHAVE as _VT
     _tqs_inf = ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR) or {}).get(_VT) or {}
     _do_tqs = {t["laje"] for t in _tqs_inf.get("tipos", ())} if _tqs_inf.get("vigotas") else set()
+    # OBRA-3 R02, Cobertura (10/12/2026): com a armação das duas faces importada do TQS (ARP/ARN), as barras da laje
+    # que o Estructo não detalha (L301, L314: contorno não retangular) já saem na planta, do desenho do TQS: ela leva o
+    # nome e a espessura, como as outras, e não a tarja
+    _faces_tqs = getattr(pav, "armadura_lajes_tqs", None) or {}
+    if all((_faces_tqs.get(f) or {}).get("ferros") for f in (dm.INFERIOR, dm.SUPERIOR)):
+        _nomear_recusadas(do_pav, pav, ruins)
+        ruins = []
     _tarjar_recusadas(do_pav, pav, [lp for lp in ruins if lp.nome not in _do_tqs])
     # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
     # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na

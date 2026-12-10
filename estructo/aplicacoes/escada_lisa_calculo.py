@@ -222,6 +222,11 @@ class NegativoPonta:
     regra_extensao: str = ""
 
 
+class NaoCabe(ValueError):
+    """O Md (do vão ou de um negativo) não cabe no lance com armadura simples: a escada é impossível de dimensionar
+    como está (ID.2, D-1291), não um dado inválido."""
+
+
 @dataclass
 class ResultadoEscadaLisa:
     dados: DadosEscadaLisa
@@ -294,7 +299,7 @@ def _negativos(d: DadosEscadaLisa, tr, L: float, xa: float, xb: float, par, rho:
                 cam = dm._camada(papel, "longitudinal", dm.SUPERIOR, GAMA_F * x, d.h, dd, as_min, regra, s_max,
                                  phi_max, par, lado=ponta)
             except ValueError as erro:
-                raise ValueError(f"negativo do {ponta}: Md = {_br(GAMA_F * x)} kN·m/m não cabe no lance de "
+                raise NaoCabe(f"negativo do {ponta}: Md = {_br(GAMA_F * x)} kN·m/m não cabe no lance de "
                                  f"h = {d.h * 100:g} cm com armadura simples ({erro}); aumentar h") from erro
             if cam.bitola == phi:
                 break
@@ -349,7 +354,7 @@ def calcular(d: DadosEscadaLisa) -> ResultadoEscadaLisa:
             pr = dm._camada(dm.PRINCIPAL, "longitudinal", dm.INFERIOR, md, d.h, dd, rho * ac,
                             "Tabela 19.1: ρs ≥ ρmín", min(2 * d.h, 0.20), phi_max, par)
         except ValueError as erro:          # o motor de flexão recusa a seção (armadura dupla, x/d além do limite)
-            raise ValueError(f"Md = {_br(md)} kN·m/m não cabe no lance de h = {d.h * 100:g} cm com armadura simples "
+            raise NaoCabe(f"Md = {_br(md)} kN·m/m não cabe no lance de h = {d.h * 100:g} cm com armadura simples "
                              f"({erro}); aumentar h") from erro
         if pr.bitola == phi:
             break

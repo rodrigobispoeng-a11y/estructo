@@ -1507,7 +1507,7 @@ class _Gerador:
             if self.p("grelha_trelicada_travamentos") >= 0.5:
                 # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
                 dados["travamentos"] = tl.travamentos_dos_enchimentos(
-                    cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"))
+                    cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno)
             if borda and cubetas:
                 dados["base"] = en.base_da_vigota(n.forma)
                 k = 1 if dv == "x" else 0

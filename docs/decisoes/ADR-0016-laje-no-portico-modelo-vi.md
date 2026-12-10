@@ -1,4 +1,4 @@
-# ADR-0016 — Laje dentro do pórtico (Modelo VI) nas plantas com pilar que nasce em laje (IP.2k)
+# ADR-0016 — Lajes dentro do pórtico (Modelo VI), em todas as plantas do edifício (IP.2k)
 
 Estado: Aprovado pelo Eng. Rodrigo em 10/12/2026 21h59 Cuiabá («vamos seguir da mesma forma que o TQS trabalha; precisamos fazer testes também em lajes maciças») | Data: 10/12/2026 | Revisa o ADR-0009 (solver) no ponto
 «Modelo IV: lajes só nas grelhas dos pavimentos».
@@ -45,8 +45,10 @@ C. **Ficar no Modelo IV com aproximações.** Acrescentar ao topo dos pilares do
 ## Decisão (10/12/2026)
 
 Como o TQS: o Modelo VI é uma escolha do edifício (`modelo_estrutural = "VI"`, já nos dados do edifício e lido do TQS na
-importação). Com o VI, a grelha reduzida (15.7.3) de cada planta entra no pórtico como superelemento condensado nos nós
-de ligação (opção B, com o mecanismo descrito na opção A). Pilar nascendo em laje num edifício em Modelo IV gera aviso
+importação). Com o VI, a grelha reduzida (15.7.3) de TODAS as lajes de TODAS as plantas entra no pórtico como
+superelemento condensado nos nós de ligação (opção B, com o mecanismo descrito na opção A), e não só a planta com pilar
+nascendo em laje (Eng. Rodrigo, 10/12/2026 22h00 Cuiabá: «no modelo VI todas as lajes de todos os pavimentos são
+integrados ao pórtico»). A opção A fica descartada. Pilar nascendo em laje num edifício em Modelo IV gera aviso
 pedindo o VI (o TQS não aceita); enquanto o usuário não troca, fica a aproximação da IP.2 (D-1371 a D-1410), marcada como
 tal na memória de cálculo.
 

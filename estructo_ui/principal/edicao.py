@@ -487,7 +487,10 @@ class EdicaoPlantaMixin:
             return cr.valor_efetivo(chave, self.projeto.criterios, e.norma, edificio=e.id).valor
         try:
             dif = ca.cotar(e, ids, planta.denominador() / 1000.0, tuple(valor("formas_cotagem_cotar")),
-                           float(valor("formas_cotagem_afastamento")), float(valor("formas_cotagem_passo")))
+                           float(valor("formas_cotagem_afastamento")), float(valor("formas_cotagem_passo")),
+                           {"degrau": valor("formas_cotagem_degrau"),
+                            "profundidade": valor("formas_cotagem_profundidade"),
+                            "profundidade_pontas": valor("formas_cotagem_profundidade_pontas")})
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Cotar automaticamente: {recusa}", 6000)
             return False

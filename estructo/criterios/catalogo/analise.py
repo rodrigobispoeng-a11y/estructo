@@ -117,6 +117,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_flexibilizar_ligacoes", "Pórtico: flexibilizar as ligações viga–pilar (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P1)", ("escritório", "edifício"), _GLOBAL),
+    # D-1552 (10/12/2026): no .POR do TQS V26 o pilar que nasce na fundação tem o apoio na cota do nascimento, sem descer
+    # a altura da fundação (HFUN): OBRA-4 no topo do bloco; OBRA-9 P12 «NAS AP8012», HFUN 40, base engastada em −1,05.
+    # 0 = como o TQS; 1 = a base desce a altura da fundação (regra antiga da D-51)
+    DefinicaoCriterio("portico_base_na_altura_fundacao", "Pórtico: base do pilar desce a altura da fundação (1 sim, 0 não)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1552, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -447,6 +453,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "bloco ao longo da vigota (1 = sim, como o TQS; 0 = só as vigotas)", "Modelo de grelha", 1.0, 0.0,
                       1.0, "adimensional", "critério de modelo (VI.10b9, D-1280: .GRE do TQS V22 das obras reais)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça discretizada como o .GRE do TQS
+    DefinicaoCriterio("grelha_trelicada_macico_do_buraco", "Grelha: bloco que falta no meio da treliçada vira região "
+                      "maciça com barras longitudinais e transversais (1 = sim, como o TQS; 0 = só o travamento)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
                       "critério de modelo (VI.10b9, D-1280: as faixas do TQS têm 10 cm ou mais; blocos encostados, 0)",
@@ -575,6 +587,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "p_delta_matriz_consistente": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
+    "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
@@ -640,6 +653,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
+    "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

@@ -117,7 +117,8 @@ ESTILOS = ("Trimble", "Esquemático", "Realista", "Ray tracing")
 # «Ray tracing» (08/12/2026 15h19 Cuiabá, o Eng. Rodrigo escolheu o 4º dos presets mostrados na folha 001: «Externo,
 # fundo branco», com contorno das arestas): o render físico do Mitsuba (estructo.render.raytracing), em projeção
 # paralela na caixa da figura, como as outras; os nomes são as chaves de raytracing.PRESETS
-PRESETS_RAYTRACING = ("externo_sol", "interno_branco", "externo_escuro", "externo_branco", "externo_preto")
+PRESETS_RAYTRACING = ("externo_sol", "interno_branco", "externo_escuro", "externo_branco", "externo_preto",
+                      "armaduras")
 PRESET_RAYTRACING_PADRAO = "externo_branco"
 TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular", "Concreto desgastado", "Reboco")
 # as três últimas são fotos PBR (Poly Haven, CC0) enviadas pelo Eng. Rodrigo em 27/11/2026; as outras, procedurais

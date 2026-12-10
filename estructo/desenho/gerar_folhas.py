@@ -1006,9 +1006,16 @@ def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
     for f in p.novas:
         edificio.folhas.append(f)
         novas.append(f)
+    usadas = {v.folha_id for v in edificio.vistas_folha}
+    if folha in novas and folha.id not in usadas:
+        # OBRA-7 (10/12/2026): o corte maior que a folha nova foi todo para a continuação (que cresce até caber); a
+        # folha nova vazia sai
+        edificio.folhas.remove(folha)
+        novas.remove(folha)
     faltam = set(p.nao_couberam)
     r.nao_couberam += [d.nome for d in docs if d.id in faltam]
-    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {1 + len(p.novas)} folha(s)")
+    n_folhas = len({v.folha_id for v in edificio.vistas_folha if v.documento_id in {d.id for d in docs}})
+    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {n_folhas} folha(s)")
     return difs
 
 

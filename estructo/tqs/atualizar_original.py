@@ -526,7 +526,7 @@ class _Plano:
             return (x or None) == (y or None)
 
         def txt(v):
-            return "sim" if v is True else "não" if v in (None, False) else _n(v)
+            return "sim" if v is True else "não" if v in (None, False) else v if isinstance(v, str) else _n(v)
         for campo, rotulo, aplicar in campos:
             acao = _decide(b.get(campo), t.get(campo), a.get(campo), igual)
             if acao == "conflito":
@@ -559,11 +559,12 @@ class _Plano:
                 aplicar(self._depois(a["id"]), bool(t.get(campo)))
                 self._muda(a["nome"], rotulo, antes, depois)
         # PB.8b (D-1252): pilar de compatibilização («COMPAT») e rebaixo do topo («DFT», cm)
-        self._campos(a["nome"], a["id"], {**b, "compat": b.get("trabalho") == "Compatibilização"},
-                     {**t, "compat": t.get("trabalho") == "Compatibilização"},
-                     {**a, "compat": a.get("trabalho") == "Compatibilização"}, (
-                         ("compat", "pilar de compatibilização",
-                          lambda o, v: setattr(o, "trabalho", "Compatibilização" if v else "Compressão")),
+        # D-1625: o modo de trabalho inteiro (tirante, escora, tração e compressão), não só a compatibilização
+        self._campos(a["nome"], a["id"], {**b, "trabalho": b.get("trabalho") or "Compressão"},
+                     {**t, "trabalho": t.get("trabalho") or "Compressão"},
+                     {**a, "trabalho": a.get("trabalho") or "Compressão"}, (
+                         ("trabalho", "trabalho do pilar",
+                          lambda o, v: setattr(o, "trabalho", v or "Compressão")),
                          ("dft", "rebaixo do topo (cm)", lambda o, v: setattr(o, "desnivel_topo", (v or 0.0) / CM)),
                          # BR.4 (D-1406): DFS da base da estaca broca
                          ("dfs", "rebaixo da base (cm)", lambda o, v: setattr(o, "rebaixo_base", (v or 0.0) / CM))))

@@ -206,6 +206,20 @@ def locacao_do_documento(edificio, documento_id: str) -> str:
     return ""
 
 
+def config_da_locacao(cfg):
+    """D-1603 (Eng. Rodrigo, 10/12/2026 17h22 UTC: «mantenha o contorno do bloco em linha tracejada»): a configuração
+    do DXF da planta das estacas com o contorno do bloco numa layer própria («<layer>-TRACEJADO») de linha tracejada
+    (o tracejado da face oculta, `planta_dxf.LINHA_VIGA_OCULTA`). O estilo de plotagem só muda a tela; no arquivo, o
+    tipo de linha vem da layer. A configuração recebida não muda."""
+    from estructo.desenho import config_dwg as cd
+    saida = cd.ConfigDwg({o: {p: cd.LayerDwg(c.layer, c.cor, c.tipo_linha, c.espessura_mm, c.nivel_tqs)
+                              for p, c in partes.items()} for o, partes in cfg.partes.items()})
+    atual = saida.partes.setdefault("Bloco", {}).get("contorno") or cd.LayerDwg(cd.nome_padrao("Bloco", "contorno"))
+    saida.partes["Bloco"]["contorno"] = cd.LayerDwg(f"{atual.layer}-TRACEJADO", atual.cor, "DASHED",
+                                                     atual.espessura_mm, 0)
+    return saida
+
+
 def so_o_da_locacao(tracos: list) -> list:
     """10/12/2026 (OBRA-7 002, D-1495): a planta de locação das estacas leva só os eixos com as cadeias de cota de
     fora do prédio e as estacas (os pilares saem desde as 17h21 UTC, D-1603); tira as vigas, lajes e pilares (de

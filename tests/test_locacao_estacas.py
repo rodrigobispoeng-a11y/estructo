@@ -317,3 +317,19 @@ def test_cota_de_arrasamento_do_bloco_d1603():
     assert figura.dimensao_superior.splitlines()[-1] == "CA=-4.32m/-24.32m"
     b.estacas = [b.estacas[0], ct.Estaca("E2", 0.5, 0.0, 0.40, comprimento=25.0)]
     assert pl.cota_de_arrasamento(b, fund) == "CA=-4.32m"
+
+
+def test_contorno_do_bloco_tracejado_no_dxf_d1603():
+    """D-1603: no arquivo, o contorno do bloco da planta das estacas vai numa layer própria com o traço da face oculta
+    (ESTILO_TQS_0001); a configuração do edifício não muda."""
+    from estructo.desenho import config_dwg as cd
+    from estructo.desenho import planta_dxf as pd
+    cfg = cd.padrao()
+    loc = le.config_da_locacao(cfg)
+    assert cfg.partes["Bloco"]["contorno"].tipo_linha != "DASHED"
+    assert loc.partes["Bloco"]["contorno"].tipo_linha == "DASHED"
+    bloco = pd.Traco("Bloco", "contorno", "linha", (((0, 0), (1.7, 0), (1.7, 0.7), (0, 0.7)),), fechada=True)
+    dxf, _rel = pd.gravar([bloco], loc)
+    camada = loc.partes["Bloco"]["contorno"].layer
+    assert camada.endswith("-TRACEJADO")
+    assert dxf.layers.get(camada).dxf.linetype == pd.LINHA_VIGA_OCULTA

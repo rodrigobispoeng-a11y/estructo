@@ -61,8 +61,9 @@ def test_viga_cuja_largura_cobre_o_centro_liga_o_pilar_por_trecho_rigido():
 
 
 def test_centro_fora_da_largura_nao_liga():
-    """Contraprova: com o centro a 0,20 do eixo (fora da meia largura 0,15) a VA não passa pelo P3."""
-    snap, p3, _va = _gerar(0.20)
+    """Contraprova: com o centro a 0,26 do eixo a face fica a 0,16, fora da meia largura 0,15 (D-1525: com 0,20 a largura
+    já entraria 5 cm na seção e a VA se apoiaria no P3), e a VA não passa pelo P3."""
+    snap, p3, _va = _gerar(0.26)
     base = _base_do_pilar(snap, p3)
     assert not [o for o in snap.offsets if o.no_analitico == base.id and o.motivo == "ligacao_viga_pilar"]
     assert not any(d.codigo == "K2-PILAR-NA-LARGURA" for d in snap.diagnosticos)

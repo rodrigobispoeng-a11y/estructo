@@ -692,6 +692,29 @@ class _Gerador:
                     self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o eixo passa a {perto[0] * 100:.0f} cm do centro do "
                                f"{pilar.nome}, fora da seção mas dentro da largura da viga; ligados por trecho rígido "
                                "(como o TQS, D-1523)", pilar.id)
+                else:
+                    # D-1525 (VI.5, OBRA-9, FOR0001.POR do TQS V26 em Modelo IV): a V207 (19/50) passa com o eixo a 2 cm
+                    # da seção circular do P26 (Ø 40, centro a 22 cm do eixo) e a largura dela cobre 7 cm do pilar; o
+                    # TQS apoia a viga no pilar (nó 216 do P26 é nó da V207, EIXO «23P26» no LDF). Aqui ela passava
+                    # solta e o canto com a V209 descia 76 a 80 mm. A viga cuja largura entra pelo menos
+                    # `_SOBREPOSICAO_MINIMA` na seção do pilar ganha a estação na projeção do centro, ligada pelo
+                    # mesmo trecho rígido da D-1523
+                    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                        if math.dist(a, b) <= pg.TOL:
+                            continue
+                        dx, dy = b[0] - a[0], b[1] - a[1]
+                        t = ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (dx * dx + dy * dy)
+                        if not -1e-9 <= t <= 1.0 + 1e-9:     # projeção do centro fora do trecho: é a ponta encostada
+                            continue
+                        t = min(max(t, 0.0), 1.0)
+                        d = min(pg.distancia_ponto_segmento(q, a, b) for q in poli)
+                        if d <= viga.b / 2 - _SOBREPOSICAO_MINIMA and (perto is None or d < perto[0]):
+                            perto = (d, acum[i] + t * math.dist(a, b))
+                    if perto is not None:
+                        dentro.append(perto[1])
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
+                                   f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
+                                   "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli))
@@ -1859,6 +1882,11 @@ def _ponto_em(eixo, s) -> tuple[float, float]:
             t = 0.0 if L <= 0 else (s - acum[i]) / L
             return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
     return eixo[-1]
+
+
+# D-1525: quanto a largura da viga tem de entrar na seção do pilar para a viga se apoiar nele (hipótese: 1 cm, para não
+# ligar a viga que só encosta na face)
+_SOBREPOSICAO_MINIMA = 0.01
 
 
 def _distancia_poligono(p, poli) -> float:

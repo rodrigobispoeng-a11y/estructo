@@ -133,6 +133,47 @@ class VigaEntrada:
     # OBRA-3 R02 (cartão do Eng. Rodrigo, 09/12/2026): ((nome, título do TQS), ...) dos apoios, das vigas apoiadas e
     # dos pilares que nascem com título próprio no TQS ('PB4' do P904): o detalhe mostra o título (`rotulo`)
     rotulos: tuple = ()
+    # VT.1 (D-1630, 10/12/2026): mesa colaborante das lajes (NBR 6118:2023, 14.6.2.2) ao longo do eixo, a mesma da
+    # grelha do pavimento (a T das barras de viga, que o pórtico calcula, K.3d7a): ((s0, s1, b_esq, hf_esq, b_dir,
+    # hf_dir), ...) em m; vazio = seção retangular (critério `vigas_secao_t` desligado ou viga sem laje ao lado)
+    mesas: tuple = ()
+
+    def mesa_em(self, s: float) -> tuple[float, float, float] | None:
+        """(abas, hf, maior aba) em m da mesa no trecho que contém s (o mais perto, se s cai fora de todos): abas = soma das duas
+        abas; hf = a menor espessura das abas que existem (HIPÓTESE CONSERVADORA da D-1630: a seção do motor tem uma
+        só hf). None sem mesa."""
+        if not self.mesas:
+            return None
+        t = min(self.mesas, key=lambda m: 0.0 if m[0] - 1e-9 <= s <= m[1] + 1e-9 else min(abs(s - m[0]), abs(s - m[1])))
+        _s0, _s1, be, he, bd, hd = t
+        abas = [(b, hf) for b, hf in ((be, he), (bd, hd)) if b > 1e-9 and hf > 1e-9]
+        if not abas:
+            return None
+        return sum(b for b, _hf in abas), min(hf for _b, hf in abas), max(b for b, _hf in abas)
+
+    def mesa_vao(self, v) -> tuple[float, float, float] | None:
+        """(abas, hf, maior aba) do vão `v`: a menor soma das abas e a menor hf dos trechos do vão livre (a favor da segurança;
+        14.6.2.2: a largura do trecho de positivos onde ela é mínima). Um trecho sem mesa no vão: None (retangular)."""
+        if not self.mesas:
+            return None
+        dentro = [m for m in self.mesas if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6]
+        if not dentro:
+            return self.mesa_em(0.5 * (v.s0 + v.s1))
+        lidas = [self.mesa_em(0.5 * (max(m[0], v.s0) + min(m[1], v.s1))) for m in dentro]
+        if any(x is None for x in lidas):
+            return None
+        abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
+        return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
+
+    def mesa_apoio(self, ap) -> tuple[float, float, float] | None:
+        """(abas, hf, maior aba) sobre o apoio: a menor dos vãos vizinhos (14.6.2.2: nos apoios, a largura do trecho de
+        positivos onde ela resulta mínima); um vizinho sem mesa: None."""
+        vizinhos = [v for v in self.vaos if v.apoio_esq is ap or v.apoio_dir is ap]
+        lidas = [self.mesa_vao(v) for v in vizinhos]
+        if not lidas or any(x is None for x in lidas):
+            return None
+        abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
+        return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
 
     def rotulo(self, nome: str) -> str:
         """O nome que o detalhe mostra para o apoio/viga/pilar `nome` (o título do TQS, se houver)."""
@@ -570,6 +611,7 @@ def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
         furos=tuple(dataclasses.replace(f, s=f.s * k) for f in ent.furos),
         secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes),
         desniveis=tuple((s0 * k, d) for s0, d in ent.desniveis), inclinacao=alfa, avisos=ent.avisos + (aviso,),
+        mesas=tuple((m[0] * k, m[1] * k, *m[2:]) for m in ent.mesas),
         pontas=tuple(p * k for p in ent.pontas))
 
 

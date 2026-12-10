@@ -354,6 +354,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     try:
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
+        _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
@@ -401,6 +402,48 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
         _fissuracao(projeto, edificio, v, vp)
+
+
+def secao_t_ligada(projeto, edificio, viga) -> bool:
+    """VT.1 (D-1630): critério `vigas_secao_t` (padrão 1, como o TQS)."""
+    from estructo import criterios as cr
+    return float(cr.valor_efetivo("vigas_secao_t", getattr(projeto, "criterios", ()) or (), edificio.norma,
+                                  edificio=edificio.id, elemento=viga.id).valor) >= 0.5
+
+
+def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0) -> tuple:
+    """VT.1 (D-1630): ((s0, s1, b_esq, hf_esq, b_dir, hf_dir), ...) em m das barras de viga da grelha com seção T
+    (`grelha_secao_t`: a mesa do pórtico pela 14.6.2.2, K.3d7a), pelo trecho do eixo de cada barra (`OrigemAnalitica.
+    intervalo`); barra retangular entra com abas nulas. Na rampa, as abscissas em verdadeira grandeza (D-417)."""
+    if snapshot is None:
+        return ()
+    secoes = {s.id: s for s in snapshot.secoes}
+    k = 1.0 / math.cos(inclinacao) if inclinacao else 1.0
+    saida = []
+    for b in snapshot.barras:
+        if b.tipo != "grelha_viga":
+            continue
+        o = next((o for o in b.origem if o.elemento_id == viga_id and o.motivo == "trecho_viga"
+                  and o.intervalo is not None), None)
+        if o is None:
+            continue
+        sec = secoes.get(b.secao_id)
+        dims = dict(sec.dimensoes) if sec is not None and sec.forma == "T" else {}
+        saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq", 0.0)),
+                      float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir", 0.0)), float(dims.get("hf_dir", 0.0))))
+    saida.sort()
+    if not any(m[2] > 0 or m[4] > 0 for m in saida):
+        return ()
+    return tuple(saida)
+
+
+def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
+    """VT.1 (D-1630): a mesa colaborante da grelha vai na entrada da viga (`VigaEntrada.mesas`) para a flexão em T."""
+    if not secao_t_ligada(projeto, edificio, v):
+        return
+    mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
+    if mesas:
+        vp.entrada = replace(vp.entrada, mesas=mesas)
 
 
 def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:

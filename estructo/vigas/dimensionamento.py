@@ -14,7 +14,11 @@ Etapas (NBR 6118:2023 com a Emenda 1 de 2026):
    barras no V.6.
 
 Unidades na borda (ADR-0001): m, kN, kN·m. Os motores do app trabalham em cm e kN·cm; a conversão fica aqui.
-Mesa colaborante (seção T) entra quando a espessura da laje da mesa vier do modelo (pendência do V.5).
+Mesa colaborante (VT.1, D-1630/D-1631): com `VigaEntrada.mesas` (a mesa das lajes da grelha, 14.6.2.2), a flexão de
+cada vão usa a seção T com a menor mesa do vão e a de cada apoio, a menor dos vãos vizinhos (14.6.2.2: largura única
+pelo trecho de positivos onde ela é mínima). No positivo a mesa comprime (17.2.2); no negativo ela só entra no W0 e na
+área da armadura mínima (17.3.5.2.1), como o TQS-Vigas (docs.tqs.com.br id 3586: a seção T vale no dimensionamento e
+nas armaduras mínimas). No positivo com mesa, a ligação mesa-alma (18.3.7, D-1530) com a maior cortante do vão.
 """
 from __future__ import annotations
 
@@ -443,6 +447,8 @@ class SecaoFlexao:
     md: float                         # kN·m, com sinal (negativo traciona em cima)
     xd_lim: float | None              # limite de x/d da seção redistribuída (14.6.4.3)
     resultado: fx.ResultadoFlexao
+    # VT.1 (D-1530/D-1632): ligação mesa-alma do positivo com mesa (18.3.7); None na seção retangular e no negativo
+    ligacao: ct.LigacaoMesaAlma | None = None
 
 
 @dataclass(frozen=True)
@@ -497,7 +503,7 @@ class ResultadoViga:
 
     @property
     def ok(self) -> bool:
-        return all(s.resultado.ok for s in self.flexao) and all(
+        return all(s.resultado.ok and (s.ligacao is None or s.ligacao.ok) for s in self.flexao) and all(
             t.cortante.ok and (t.torcao is None or t.torcao.ok) for t in self.cortante) and all(
             f.ok_borda and (f.armadura is None or f.armadura.ok) for f in self.furos)
 
@@ -642,6 +648,36 @@ def secao_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float]:
     return entrada.secao(s)
 
 
+def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, float] | None:
+    """(abas, hf, maior aba) em m da mesa da seção de flexão em s (VT.1, D-1631): sobre o apoio, a menor dos vãos
+    vizinhos; no vão, a menor do vão que contém s (o mais perto, se s cai num apoio). None: retangular."""
+    if not entrada.mesas:
+        return None
+    if apoio is not None:
+        return entrada.mesa_apoio(apoio)
+    v = next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None)
+    if v is None:
+        v = min(entrada.vaos, key=lambda w: min(abs(s - w.s0), abs(s - w.s1)))
+    return entrada.mesa_vao(v)
+
+
+AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
+
+
+def ligacao_mesa_alma(r: fx.ResultadoFlexao, aba: float, vsd: float, fywk: float,
+                      crit) -> ct.LigacaoMesaAlma | None:
+    """18.3.7 (D-1530, VT.1): o plano aba-alma da maior aba (`aba`, cm) da seção T comprimida em cima, com a
+    resultante de compressão do ELU do dimensionamento: Fc = Rc + As′·σs′ e z = Md/Fc (Md = Fc·z no equilíbrio).
+    A parcela da aba é a do concreto nela: com o bloco na mesa, Rc·b_aba/bf; com o bloco na alma, Rc,abas·b_aba/(bf −
+    bw). Mesma conta da calculadora de viga (`calculadora._ligacao`), sem a hipótese das abas iguais."""
+    sec, blk = r.sec, r.bloco
+    if not r.positivo or sec.tipo != pm.SECAO_T or r.md <= 0 or blk.rc <= 0 or aba <= 0 or vsd <= 0:
+        return None
+    fc = blk.rc + r.as_comp * r.sigma_s_comp
+    fc_aba = blk.r_abas * aba / (sec.bf - sec.bw) if blk.na_alma else blk.rc * aba / sec.bf
+    return ct.ligacao_mesa_alma(vsd, r.md, fc, fc_aba, aba, sec.bf, sec.hf, not blk.na_alma, r.conc, fywk, crit)
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
@@ -660,9 +696,28 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     for rotulo, s, md, apoio in secoes_flexao(entrada, env):
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
-        r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, crit=crit, xd_lim=lim)
-        flexao.append(SecaoFlexao(rotulo, s, md, lim, r))
-        avisos += [f"{rotulo}: {a}" for a in r.avisos]
+        mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
+        if mesa is not None and not 0.0 < mesa[1] < h:
+            mesa = None
+        bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
+        r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+        lig = None
+        if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão
+            v = next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None) or min(
+                entrada.vaos, key=lambda w: min(abs(s - w.s0), abs(s - w.s1)))
+            vsd = max(abs(extremo(env.x, env.v_max, v.s0, v.s1, maior=True)[1]),
+                      abs(extremo(env.x, env.v_min, v.s0, v.s1, maior=False)[1]))
+            lig = ligacao_mesa_alma(r, mesa[2] * CM, vsd, par.fywk, crit)
+            if lig is not None and not lig.ok:
+                avisos.append(f"{rotulo}: ligação mesa-alma com τsd = {_virg(lig.tau_sd * 10)} MPa maior que τRd2 = "
+                              f"{_virg(lig.tau_rd2 * 10)} MPa no plano aba-alma (18.3.7): aumente a espessura da laje "
+                              "ou a seção.")
+            elif lig is not None and not lig.usa_minima:
+                avisos.append(f"{rotulo}: ligação mesa-alma pede {_virg(lig.asf * CM)} cm²/m de armadura "
+                              f"transversal na mesa, acima da mínima de {_virg(lig.asf_min * CM)} cm²/m (18.3.7); a "
+                              "armadura da laje no plano de ligação conta, se ancorada.")
+        flexao.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
+        avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
 
     cortes, a_l = [], {}
     for v in _vaos(entrada):

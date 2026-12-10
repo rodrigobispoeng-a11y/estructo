@@ -38,7 +38,7 @@ NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do níve
 # camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
 # cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
 CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-NIVEL-TRACO": (7, 18),
-           "CORTE-TITULO": (3, 35)}
+           "CORTE-TITULO": (3, 35), "CORTE-INTERRUPCAO": (7, 18)}
 NIVEL_INICIO_MM = 1.0              # mm de papel entre o desenho e o começo da linha vermelha do nível
 NIVEL_TRIANGULO_MM = 1.8          # mm de papel: altura do triângulo vermelho da marca de nível (entrega 031)
 NIVEL_TRACO_MM = 1.5               # mm de papel de cada traço (e de cada vão) do tracejado do nível
@@ -85,6 +85,16 @@ class GeometriaCorte:
     cortados: list = field(default_factory=list)       # Retangulo: o que o plano corta
     vistos: list = field(default_factory=list)         # Retangulo: o que se vê além do plano
     niveis: list = field(default_factory=list)         # (cota, nome) das ocorrências dos pavimentos
+    # D-1600: o trecho [za, zb] de cotas tirado do desenho (as repetições do meio do pavimento tipo), o vão que fica
+    # no lugar dele e o texto da interrupção; None = o corte inteiro. As caixas já vêm na cota do desenho (`y`)
+    interrupcao: tuple | None = None
+
+    def y(self, cota: float) -> float:
+        """A cota real → a altura no desenho (m): acima da interrupção desce o trecho tirado e sobe o vão."""
+        if self.interrupcao is None or cota <= self.interrupcao[0]:
+            return cota
+        za, zb, vao, _t = self.interrupcao
+        return cota - (zb - za) + vao if cota >= zb else za + vao * (cota - za) / (zb - za)
 
 
 # --- cortes automáticos ------------------------------------------------------------------------------------------------
@@ -140,7 +150,7 @@ def _meio_livre(edificio, valor: float, eixo: str) -> float:
 
 
 # --- geometria ---------------------------------------------------------------------------------------------------------
-def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
+def geometria(edificio, corte, solidos=None, interromper: bool = True) -> GeometriaCorte:
     """O que o corte corta e o que ele vê (m: u ao longo de a → b, z cota absoluta). Profundidade 0 = até a borda do
     edifício."""
     from estructo.geometria.solidos import solidos_do_edificio
@@ -184,7 +194,62 @@ def geometria(edificio, corte, solidos=None) -> GeometriaCorte:
         if k not in vistos_niveis:
             vistos_niveis.add(k)
             g.niveis.append((inst.cota, inst.nome))
+    if interromper:
+        interromper_repeticoes(g, edificio)
     return g
+
+
+# D-1600 (10/12/2026, OBRA-7 × entrega 801–803): o pavimento tipo que se repete muitas vezes sai interrompido no corte,
+# «INTERRUPÇÃO PAV. TIPO 04 AO PAV. TIPO 13»: a primeira e a última ocorrência ficam, as do meio saem e no lugar delas
+# fica um vão com o texto
+REPETICOES_PARA_INTERROMPER = 4    # repetições do mesmo pavimento a partir das quais o corte se interrompe (hipótese)
+FOLGA_INTERRUPCAO = 0.5            # m acima da laje da 1ª ocorrência (e da penúltima) onde o desenho é cortado
+VAO_INTERRUPCAO_PES = 3.0          # o vão da interrupção, em pés-direitos do pavimento
+
+
+def trecho_interrompido(edificio) -> tuple[float, float, float, str] | None:
+    """(za, zb, vão, texto) do pavimento com mais repetições (pelo menos `REPETICOES_PARA_INTERROMPER`): tira de
+    logo acima da 1ª ocorrência até logo acima da penúltima. None sem repetição bastante."""
+    insts = sorted(edificio.instancias(), key=lambda i: i.cota)
+    por_pav: dict = {}
+    for i in insts:
+        por_pav.setdefault(i.pavimento_id, []).append(i)
+    ocorr = max(por_pav.values(), key=len, default=[])
+    if len(ocorr) < REPETICOES_PARA_INTERROMPER:
+        return None
+    pe = ocorr[1].cota - ocorr[0].cota
+    za, zb = ocorr[0].cota + FOLGA_INTERRUPCAO, ocorr[-2].cota + FOLGA_INTERRUPCAO
+    texto = f"INTERRUPÇÃO PAV. {ocorr[1].nome} AO PAV. {ocorr[-2].nome}"
+    return za, zb, VAO_INTERRUPCAO_PES * pe, texto
+
+
+def interromper_repeticoes(g: GeometriaCorte, edificio) -> None:
+    """Tira de `g` o trecho de `trecho_interrompido`: as caixas que o cruzam ficam em dois pedaços, as de dentro
+    saem, as de cima descem; os níveis de dentro saem (os outros guardam a cota real, o desenho usa `g.y`)."""
+    from dataclasses import replace
+    t = trecho_interrompido(edificio)
+    if t is None:
+        return
+    za, zb, vao, _texto = t
+    desce = (zb - za) - vao
+
+    def cortar(rets):
+        saida = []
+        for r in rets:
+            if r.z1 <= za + 1e-9:
+                saida.append(r)
+                continue
+            if r.z0 < za:
+                saida.append(replace(r, z1=za, topos=tuple(x for x in r.topos if x <= za)))
+            if r.z1 > zb:
+                z0 = max(r.z0, zb)
+                saida.append(replace(r, z0=z0 - desce, z1=r.z1 - desce,
+                                     topos=tuple(x - desce for x in r.topos if x >= zb)))
+        return saida
+    g.cortados = cortar(g.cortados)
+    g.vistos = cortar(g.vistos)
+    g.niveis = [(c, n) for c, n in g.niveis if c <= za or c >= zb]
+    g.interrupcao = t
 
 
 def _juntar_lances(rets: list) -> list:
@@ -444,7 +509,7 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # sublinhada em cima dele
     xv = xa + 0.25 * NIVEL_COMPRIMENTO * k
     for cota, _nome in g.niveis:
-        y = cota * k
+        y = g.y(cota) * k
         msp.add_line((u_max + NIVEL_INICIO_MM * mm, y), (xv, y), dxfattribs={"layer": "CORTE-NIVEL"})
         x = xv
         while x < xb - 1e-6:                     # tracejado em segmentos (o mesmo no CAD e no PDF)
@@ -465,13 +530,25 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # a altura de piso a piso numa linha vertical junto dos níveis, com o valor girado (como na folha 031 real)
     cotas = sorted({round(c, 3) for c, _n in g.niveis})
     if len(cotas) > 1:
-        msp.add_line((xv, cotas[0] * k), (xv, cotas[-1] * k), dxfattribs={"layer": "CORTE-NIVEL"})
         t = 0.6 * mm                              # o traço a 45° em cada nível, como a cota da entrega
         for z in cotas:
-            msp.add_line((xv - t, z * k - t), (xv + t, z * k + t), dxfattribs={"layer": "CORTE-NIVEL"})
+            msp.add_line((xv - t, g.y(z) * k - t), (xv + t, g.y(z) * k + t), dxfattribs={"layer": "CORTE-NIVEL"})
         for z0, z1 in zip(cotas, cotas[1:]):
-            texto(_cota(z1 - z0), xv - 0.8 * mm, (z0 + z1) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
+            if g.interrupcao is not None and z0 <= g.interrupcao[0] and z1 >= g.interrupcao[1]:
+                continue                          # D-1600: a linha e a medida não atravessam a interrupção
+            msp.add_line((xv, g.y(z0) * k), (xv, g.y(z1) * k), dxfattribs={"layer": "CORTE-NIVEL"})
+            texto(_cota(z1 - z0), xv - 0.8 * mm, (g.y(z0) + g.y(z1)) / 2 * k, ALTURA_NIVEL_MM, "CORTE-NIVEL",
                   TextEntityAlignment.BOTTOM_CENTER, 90.0)
+    if g.interrupcao is not None:
+        # D-1600: as duas linhas tracejadas da interrupção de ponta a ponta do desenho e o texto no meio do vão
+        za, _zb, vao, rotulo = g.interrupcao
+        for y in (za * k, (za + vao) * k):
+            x = u_min
+            while x < u_max - 1e-6:
+                msp.add_line((x, y), (min(x + 2 * NIVEL_TRACO_MM * mm, u_max), y),
+                             dxfattribs={"layer": "CORTE-INTERRUPCAO"})
+                x += 3 * NIVEL_TRACO_MM * mm
+        texto(rotulo, (u_min + u_max) / 2, (za + vao / 2) * k, ALTURA_NIVEL_MM, "CORTE-INTERRUPCAO")
     titulo = f"CORTE {corte.titulo}-{corte.titulo}"
     yt = z_min - 8.0 * mm
     texto(titulo, u_min, yt, ALTURA_TITULO_MM, "CORTE-TITULO", TextEntityAlignment.BOTTOM_LEFT)

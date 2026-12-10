@@ -441,18 +441,23 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         exc_por_secao = list(getattr(v, "exc_secoes", []) or [])
         exc_trechos = [round(-(exc_por_secao[indice_do[k]] if indice_do.get(k, len(exc_por_secao)) < len(exc_por_secao)
                                else 0.0), 6) for k in uteis]
-        for t, ((sb, sh), d, e) in enumerate(zip(secoes, dfs_trechos, exc_trechos)):
-            if (sb, sh) != (b, h) or abs(d - dfs_viga) > TOL or abs(e) > TOL:
+        # D-1622: inércia própria do trecho («INE …», `Beam.GetSegmentBeamInertia`) → "inercia" do trecho, como no TQS
+        ine_por_secao = list(getattr(v, "inercia_secoes", []) or [])
+        ine_trechos = [ine_por_secao[indice_do[k]] if indice_do.get(k, len(ine_por_secao)) < len(ine_por_secao)
+                       else None for k in uteis]
+        for t, ((sb, sh), d, e, ine) in enumerate(zip(secoes, dfs_trechos, exc_trechos, ine_trechos)):
+            if (sb, sh) != (b, h) or abs(d - dfs_viga) > TOL or abs(e) > TOL or ine:
                 nova.secoes_trecho.append({"trecho": t, "b": sb, "h": sh} | ({"dfs": d} if abs(d - dfs_viga) > TOL
                                                                              else {}) | ({"exc": e} if abs(e) > TOL
-                                                                                         else {}))
+                                                                                         else {})
+                                          | ({"inercia": dict(ine)} if ine else {}))
         # T.1b: «DFS x» por nó (viga do patamar, V904): desnível do topo; pontas diferentes viram rampa (dfs_fim)
         dfs_nos = [a.dfs for a in nos_v if a.dfs is not None]
         if dfs_nos:
             if any("dfs" in t for t in nova.secoes_trecho):       # D-798: o desnível do nó vale sobre o do trecho
                 avisos.append(f"{pt.nome} {v.nome}: desnível nos nós e por trecho; ficam os dos nós")
                 nova.secoes_trecho = [{c: x for c, x in t.items() if c != "dfs"} for t in nova.secoes_trecho
-                                      if (t["b"], t["h"]) != (b, h) or "exc" in t]
+                                      if (t["b"], t["h"]) != (b, h) or "exc" in t or "inercia" in t]
             nova.dfs = nos_v[0].dfs if nos_v[0].dfs is not None else dfs_nos[0]
             fim = nos_v[-1].dfs if nos_v[-1].dfs is not None else dfs_nos[-1]
             if abs(fim - nova.dfs) > TOL:

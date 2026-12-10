@@ -780,6 +780,11 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
                if (t["b"], t["h"], t["dfs"]) != geral]
     if trechos:
         ops.append(("viga_trechos", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), tuple(trechos)))
+    # D-1622: inércia própria do trecho («INE» do LDF), depois dos trechos de seção (mesma passada de interseções)
+    inercias = tuple((t["trecho"], tuple(sorted(t["inercia"].items()))) for t in v.get("trechos", ())
+                     if t.get("inercia"))
+    if inercias:
+        ops.append(("viga_inercia_trechos", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), inercias))
     if v.get("dfs_fim") is not None and abs(v["dfs_fim"] - v.get("dfs", 0.0)) > 1e-6:
         ops.append(("viga_rampa", planta, v["nome"], v["b"], v["h"], v.get("dfs", 0.0), v["dfs_fim"]))
         avisos.append(f"{planta}, {v['nome']}: viga inclinada (DFS {v.get('dfs', 0.0):g} → {v['dfs_fim']:g} cm) vai "
@@ -813,6 +818,23 @@ def geometria_por_no(pontos, trechos, nos) -> list[tuple[int, float, float, floa
         if i in por:
             saida.append((k, *por[i]))
     return saida
+
+
+def inercia_por_no(pontos, por_trecho, nos) -> list[tuple[int, dict]]:
+    """D-1622: os trechos do TQS (nó k → k+1) que recebem a inércia própria de um trecho do Estructo, casados pelo meio
+    do trecho como na `geometria_por_no`; `por_trecho` = [(i, ((campo, valor), ...))]."""
+    ines = {i: dict(campos) for i, campos in por_trecho}
+    return [(k, ines[i]) for k, i, *_ in geometria_por_no(pontos, [(i, i, 0.0, 0.0) for i in ines], nos)]
+
+
+def gravar_inercia(ine, dados: dict) -> None:
+    """D-1622: os campos do «INE» do trecho na `BeamInertia` do TQS (formato medido na rodada EST-D1621-INE)."""
+    ine.effectiveFlange = 1 if dados.get("mesa", True) else 0
+    ine.maxEffectiveFlange = float(dados.get("mesa_max", 0.0))
+    ine.fixedEffectiveFlange = float(dados.get("mesa_fixa", 0.0))
+    ine.torsionalMomentMode = 1 if dados.get("torcao_propria") else 0
+    ine.torsionalMomentDivider = float(dados.get("divisor_torcao", 0.0))
+    ine.inertiaMomentDivider = float(dados.get("divisor_flexao", 0.0))
 
 
 def _dist_segmento(p, a, b) -> float:
@@ -891,6 +913,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "viga_trechos":
             linhas.append(f"  {op[1]}: viga {op[2]}, " + "; ".join(
                 f"trecho {i + 1} {b:g}/{h:g} DFS {d:g}" for i, b, h, d in op[4]))
+        elif tipo == "viga_inercia_trechos":
+            linhas.append(f"  {op[1]}: viga {op[2]}, inércia própria nos trechos "
+                          + ", ".join(str(i + 1) for i, _ in op[4]))
         elif tipo == "viga_rampa":
             linhas.append(f"  {op[1]}: viga {op[2]} inclinada, DFS {op[5]:g} → {op[6]:g} cm (seção variável)")
         elif tipo == "pisos_auxiliares":
@@ -1503,15 +1528,37 @@ class Montador:
         parava. Hipótese da PB.8b (D-1250), a conferir na rodada: os trechos e os tipos dos nós sobrevivem um ao outro
         nesta ordem, com uma só passada de interseções por planta."""
         trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
-        com_trechos = {*trechos, *rampas}
+        inercias = _por_planta(ops, "viga_inercia_trechos")
+        com_trechos = {*trechos, *rampas, *inercias}
         for pl in com_trechos:
             self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))
+            self._inercia_trechos(piso(pl), pl, inercias.get(pl, ()))
         cantos = _por_planta(ops, "canto")
         encontros_pl = _por_planta(ops, "cruzamento")
         morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
         for pl in {*encontros_pl, *cantos, *morrem}:
             self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()),
                               refazer=pl not in com_trechos)
+
+    def _inercia_trechos(self, f, pl: str, vigas) -> None:
+        """D-1622: inércia própria dos trechos (`SetSegmentBeamInertiaDefined(ino, 1)` e `GetSegmentBeamInertia(ino)` do
+        tqs-3.0.23; rodada EST-OBRA9-R3B: as 16 linhas «INE» da Cobertura saíram iguais às da original). Os nós já
+        foram contados pelo `_trechos` (DoIntersections) na mesma planta."""
+        if not vigas:
+            return
+        for titulo, pontos, por_trecho in vigas:
+            viga = self._viga(f, titulo)
+            if viga is None:
+                self.log(f"{pl}: viga {titulo} não achada para a inércia dos trechos; ajuste à mão")
+                continue
+            nos = [(viga.GetBeamNode(k).nodeX, viga.GetBeamNode(k).nodeY) for k in range(viga.NumNodes())]
+            for k, ine in inercia_por_no(pontos, por_trecho, nos):
+                try:
+                    viga.SetSegmentBeamInertiaDefined(k, 1)
+                    gravar_inercia(viga.GetSegmentBeamInertia(k), ine)
+                    self.log(f"{pl}: viga {titulo}, trecho {k + 1} do TQS com inércia própria {ine}")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"{pl}: AVISO viga {titulo}, trecho {k + 1} sem a inércia própria ({erro}); ajuste à mão")
 
     def _trechos(self, f, pl: str, trechos, rampas) -> None:
         """PB.5: seção e DFS por trecho (`SetSegmentBeamGeometryDefined(ino, 1)` e `GetSegmentBeamGeometry(ino)`, exemplo

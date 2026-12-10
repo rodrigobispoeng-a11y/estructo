@@ -136,7 +136,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             for i in range(max(len(v.pontos) - 1, 1)):
                 t = por.get(i, {})
                 trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
-                                "dfs": _cm(dfs_do_trecho(v, i))})
+                                "dfs": _cm(dfs_do_trecho(v, i)),
+                                # D-1622: inércia própria do trecho (BeamInertia do trecho no TQS), cm como no LDF
+                                **({"inercia": dict(t["inercia"])} if t.get("inercia") else {})})
         cargas = []
         for c in v.cargas:
             # D-1017: a carga por área da viga vai ao TQS como linear (valor × b), que é o que o LDF da viga aceita

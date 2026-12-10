@@ -252,3 +252,16 @@ def test_pele_do_tqs_pela_posicao_na_altura_e_origem_pelas_faces():
     ent = NS(apoios=[NS(s0=-0.204, s1=0.096, centro=-0.054)], s_inicio=-0.204)
     assert abs(av.origem_do_desenho(ent, [0.0, 30.0, 129.9, 249.9, 273.9]) + 0.204) < 1e-9
     assert abs(av.origem_do_desenho(ent) + 0.054) < 1e-9           # sem as faces (importação antiga): o eixo
+
+
+def test_origem_pelas_faces_com_um_apoio_so_no_fim():
+    """OBRA-3 R02, V315 da Cobertura (10/12/2026): no Estructo a viga vai de −0,05 a 20,758 m com um apoio só (P908, de
+    20,708 a 20,758); no desenho do TQS as linhas verticais são o P907 (−2,5 e 2,5), o P908 (2070,5 e 2075,5) e o
+    corte A (2195,5 e 2215,5). As faces do P907 também casam com as do P908 (2 votos, deslocamento de 2073,3 cm): o
+    x = 0 ficava no fim da viga e as barras saíam além da ponta. Com as faces do P908 (2 votos também) quatro linhas
+    ficam dentro da viga: x = 0 a 0,3 cm do começo, s = 0,003 + x/100."""
+    from types import SimpleNamespace as NS
+    from estructo.tqs import armadura_vigas as av
+    ent = NS(apoios=[NS(s0=20.70814812, s1=20.75814812, centro=20.73314812)], s_inicio=-0.05, s_fim=20.75814812)
+    faces = [-2.5, 2.5, 2070.5, 2075.5, 2195.5, 2215.5]
+    assert av.origem_do_desenho(ent, faces) == pytest.approx(0.0031481, abs=1e-6)

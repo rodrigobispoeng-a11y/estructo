@@ -325,6 +325,15 @@ def fundacao(planta: str, fu: dict) -> tuple:
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
 # fundação, 3 laje)
 NASCE_EM_FUNDACAO = "Pilar, sapata, bloco, tubulão ou cortina"
+# D-1620: `Pilar.trabalho` (TRABALHO_PILAR) → constante ColumnData.columnModel do TQSModel (tqs-3.0.23: COMPRESSAO 0,
+# TRACAO 1 «principalmente tração, pode compressão», COMPAT 2, ESCORA 3 «só compressão», TIRANTE 4 «só tração»). Antes
+# só «Tirante» (o rótulo da viga, que o pilar nunca tem) e «Compatibilização» eram mapeados: o tirante da OBRA-9 ia
+# como pilar comprimido
+COLUMNUSE_TQS = {"Compressão": "COLUMNUSE_COMPRESSAO", "Tração e compressão": "COLUMNUSE_TRACAO",
+                 "Compatibilização": "COLUMNUSE_COMPAT", "Só compressão (escora)": "COLUMNUSE_ESCORA",
+                 "Só tração (tirante)": "COLUMNUSE_TIRANTE"}
+COLUMNUSE_NUMERO = {"COLUMNUSE_COMPRESSAO": 0, "COLUMNUSE_TRACAO": 1, "COLUMNUSE_COMPAT": 2, "COLUMNUSE_ESCORA": 3,
+                    "COLUMNUSE_TIRANTE": 4}
 NASCE_TQS = {"Vinculado no solo": "COLUMNSTART_NASCEDIRT", "Viga": "COLUMNSTART_NASCEVIGA",
              "Laje": "COLUMNSTART_NASCELAJE", "Pilar, sapata, bloco, tubulão ou cortina": "COLUMNSTART_NASCEPIFU"}
 
@@ -1659,10 +1668,9 @@ class Montador:
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
                 dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
-                # PB.8b (D-1252): «Compatibilização» = COLUMNUSE_COMPAT (2), «COMPAT» no LDF
-                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE,
-                                     "Compatibilização": getattr(M, "COLUMNUSE_COMPAT", 2)}.get(
-                    trabalho, M.COLUMNUSE_COMPRESSAO)
+                # PB.8b (D-1252) e D-1620: `Pilar.trabalho` → ColumnData.columnModel (COLUMNUSE_xxx do tqs-3.0.23)
+                dados.columnModel = getattr(M, COLUMNUSE_TQS.get(trabalho, "COLUMNUSE_COMPRESSAO"),
+                                            COLUMNUSE_NUMERO[COLUMNUSE_TQS.get(trabalho, "COLUMNUSE_COMPRESSAO")])
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)
                 lista = f.current.floorColumnData.columnFloorNames

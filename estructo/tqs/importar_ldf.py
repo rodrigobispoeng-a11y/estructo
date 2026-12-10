@@ -40,6 +40,12 @@ TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no 
 # BR.1 (D-1402): maior diâmetro de pilar circular reconhecido como estaca broca (critério `brocas_diametro_maximo`)
 _DIAMETRO_BROCA = 0.30
 
+# D-1620: palavra do LDF depois da situação do pilar → `Pilar.trabalho` (ColumnData.columnModel do TQS: 1 tração e
+# compressão, 2 compatibilização, 3 escora, 4 tirante; «COMPAT» é o 2, D-1252). «TIRANTE» medida na OBRA-9; «TRACAO» e
+# «ESCORA» são hipótese conferida pela rodada EST-D1620 (ver docs/duvidas/D-1620.md)
+TRABALHO_PILAR_LDF = {"COMPAT": TRABALHO_PILAR[2], "TIRANTE": TRABALHO_PILAR[3], "TRACAO": TRABALHO_PILAR[1],
+                      "ESCORA": TRABALHO_PILAR[4]}
+
 
 def _pax(extras: str) -> int:
     """PAX n: elemento num nível auxiliar da planta (patamar de escada, D-98); 0 = no nível da planta."""
@@ -184,6 +190,17 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # `Pilar.desnivel_topo` (positivo para baixo) e vale sobre o topo pelas vigas e lajes (T.10h)
         if "COMPAT" in extras:
             pil.trabalho = TRABALHO_PILAR[2]
+        # D-1620 (OBRA-9, «P201 4 NAS TIRANTE NDETALHAR» / «P201 3 MOR TIRANTE NDETALHAR»): o pilar que trabalha só à
+        # tração (`columnModel` COLUMNUSE_TIRANTE 4) pendura a viga em que nasce na viga em que morre. Lido como
+        # compressão, a ponte o mandava de volta ao TQS como pilar que nasce na viga, e a carga da V201 subia ao
+        # contrário: o P206 perdia a tração (−132,8 → −5,8 kN) e o P208, o P12 e o P4 parte da normal. As palavras dos
+        # modos 1 e 3 (tração e compressão, escora) são hipótese até a rodada que as grava (D-1620)
+        for palavra, trabalho in TRABALHO_PILAR_LDF.items():
+            if palavra in extras:
+                pil.trabalho = trabalho
+        # «NDETALHAR» (`ColumnDetailing.isDetailable` 0) vem no LDF (OBRA-9, D-1620): o pilar não se detalha
+        if "NDETALHAR" in extras:
+            pil.detalhar = False
         dft = _palavra(0, pu.extras or "", "DFT")
         if dft:
             pil.desnivel_topo = dft * CM

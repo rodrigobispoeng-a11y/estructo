@@ -1,0 +1,104 @@
+"""D-1620: pilar tirante do TQS na importação, na ida e na volta da ponte.
+
+Achado da OBRA-9 (reconstrução pela ponte EST-OBRA9-R2 × original, 10/12/2026): o LDF da original tem, na planta em que
+o pilar nasce e na de cima, «P201 4 NAS TIRANTE NDETALHAR» e «P201 3 MOR TIRANTE NDETALHAR», com a V201 apoiada no
+P201 («4P201», sem o R de «recebe») e a V301 recebendo o P201 («3RP201»). A importação não lia o «TIRANTE»: o P201 virava
+pilar comprimido, a ida o mandava ao TQS com `columnModel` 0, a V201 passava a receber o P201 («4RP201») e a V301 a se
+apoiar nele («3P201»); a carga da V201 descia em vez de subir e o P206 perdia a tração (−132,8 → −5,8 kN).
+
+Oráculos à mão:
+- as palavras do LDF depois da situação → `Pilar.trabalho` (TIRANTE medido na OBRA-9; COMPAT da PB.8b, D-1252);
+- «NDETALHAR» → `Pilar.detalhar` falso;
+- a constante do TQSModel (tqs-3.0.23, lida no pacote em 10/12/2026): COMPRESSAO 0, TRACAO 1, COMPAT 2, ESCORA 3,
+  TIRANTE 4; cada um dos 5 modos do Estructo vai para o seu número."""
+import copy
+import sys
+from pathlib import Path
+
+import pytest
+
+from estructo.modelo.elementos import TRABALHO_PILAR
+from estructo.tqs import atualizar_original as ao
+from estructo.tqs import ida
+from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+from estructo.tqs.ldf import ler_ldf
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte"))
+import montar_no_tqs as mt  # noqa: E402
+
+TF = 9.80665
+# formato da OBRA-9 (sem nomes): o P201 nasce na V201 da planta de baixo e morre na V301 da de cima
+BAIXO = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 400.0, 0.0
+ 3 800.0, 0.0
+  V201 EIXO 1P1 2P201 3P3
+  P1 1 NAS
+  P3 3 NAS
+  P201 2 NAS TIRANTE NDETALHAR
+FIM
+DIMENSOES
+  V201 S1 14.0/40.0
+  P1 R 20.000/20.000 BASE 10.000000,10.000000
+  P3 R 20.000/20.000 BASE 10.000000,10.000000
+  P201 R 14.000/30.000 ANG 90.000 BASE 7.000000,15.000000
+FIM
+"""
+CIMA = (BAIXO.replace("V201 EIXO 1P1 2P201 3P3", "V301 EIXO 1P1 2RP201 3P3").replace("V201 S1", "V301 S1")
+        .replace("P1 1 NAS", "P1 1 MOR").replace("P3 3 NAS", "P3 3 MOR")
+        .replace("P201 2 NAS TIRANTE NDETALHAR", "P201 2 MOR TIRANTE NDETALHAR"))
+
+
+def _edificio(baixo=BAIXO, cima=CIMA):
+    e, _ = edificio_de_ldf("T", [PlantaTQS("Baixo", "Outro", 0.0, 3.0, ler_ldf(baixo, TF)),
+                                 PlantaTQS("Cima", "Outro", 3.0, 3.0, ler_ldf(cima, TF))], 30.0)
+    return e
+
+
+def _pilar(e, nome):
+    return next(p for p in e.pilares if p.nome == nome)
+
+
+def test_importacao_le_tirante_e_nao_detalhar():
+    e = _edificio()
+    p201 = _pilar(e, "P201")
+    assert p201.trabalho == "Só tração (tirante)"
+    assert p201.detalhar is False
+    p1 = _pilar(e, "P1")
+    assert p1.trabalho == "Compressão" and p1.detalhar is True
+
+
+@pytest.mark.parametrize("palavra, trabalho", [("TIRANTE", "Só tração (tirante)"), ("COMPAT", "Compatibilização"),
+                                               ("TRACAO", "Tração e compressão"), ("ESCORA", "Só compressão (escora)")])
+def test_cada_palavra_do_ldf_vira_o_seu_trabalho(palavra, trabalho):
+    e = _edificio(BAIXO.replace("TIRANTE NDETALHAR", palavra), CIMA.replace("TIRANTE NDETALHAR", palavra))
+    assert _pilar(e, "P201").trabalho == trabalho
+    assert _pilar(e, "P201").detalhar is True
+
+
+def test_ida_e_plano_gravam_columnmodel_4():
+    pac = ida.pacote(_edificio())
+    p = next(p for p in pac["pilares"] if p["nome"] == "P201")
+    assert p["trabalho"] == "Só tração (tirante)" and p["detalhar"] is False
+    ops, _ = mt.plano(pac)
+    op = next(o for o in ops if o[0] == "pilar" and o[2] == "P201")
+    assert op[12] == "Só tração (tirante)"
+    assert ("pilar_detalhe", "P201", False, False) in ops
+
+
+@pytest.mark.parametrize("trabalho, numero", [("Compressão", 0), ("Tração e compressão", 1), ("Compatibilização", 2),
+                                              ("Só compressão (escora)", 3), ("Só tração (tirante)", 4)])
+def test_cada_trabalho_vai_ao_numero_do_tqs(trabalho, numero):
+    assert set(mt.COLUMNUSE_TQS) == set(TRABALHO_PILAR)
+    assert mt.COLUMNUSE_NUMERO[mt.COLUMNUSE_TQS[trabalho]] == numero
+
+
+def test_volta_traz_o_tirante_marcado_no_tqs():
+    e = _edificio(BAIXO.replace(" TIRANTE", ""), CIMA.replace(" TIRANTE", ""))
+    base = ida.pacote(e)
+    assert ao.planejar(e, base, copy.deepcopy(base), e).vazia
+    tqs = copy.deepcopy(base)
+    next(p for p in tqs["pilares"] if p["nome"] == "P201")["trabalho"] = "Só tração (tirante)"
+    at = ao.planejar(e, base, tqs, e)
+    depois = {getattr(x.depois, "nome", ""): x.depois for x in at.diferenca.alterados}
+    assert depois["P201"].trabalho == "Só tração (tirante)"

@@ -972,7 +972,10 @@ class _Gerador:
         lado (P11). Devolve (id da seção, profundidade do centroide abaixo do topo, há laje ao lado)."""
         abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
-        if self.p("portico_secao_t") < 0.5 or not any(b > 0 for b, _hf in abas):
+        # D-1414: no Modelo VI a laje já está no pórtico (barras de laje, ADR-0016); a viga entra RETANGULAR, como o
+        # TQS (FOR0001.POR da OBRA-10: viga 19 × 60 com I = 0,40 × 0,19 × 0,60³/12), sem contar a mesa duas vezes
+        if (self.p("portico_secao_t") < 0.5 or getattr(self.ed, "modelo_estrutural", "IV") == "VI"
+                or not any(b > 0 for b, _hf in abas)):
             return self.secao_retangular(r.b, r.h), r.h / 2, com_laje
         (be, he), (bd, hd) = abas
         pr = sec.viga_com_mesas(r.b, r.h, be, he, bd, hd)

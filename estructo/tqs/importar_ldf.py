@@ -95,14 +95,22 @@ def _mesmo_contorno(a, b) -> bool:
     return len(a) == len(b) and all(min(math.dist(p, q) for q in b) <= TOL for p in a)
 
 
+def _faixas(p: PilarLDF):
+    """D-1553: as faixas da torção laminar do TQS («LAMINAS»), relativas ao primeiro vértice (só a forma entra no J)."""
+    if not p.laminas:
+        return None
+    x0, y0 = p.laminas[0][0]
+    return [[(x - x0, y - y0) for x, y in r] for r in p.laminas]
+
+
 def _secao(p: PilarLDF, ponto) -> LancePilar:
     """Seção do lance; no poligonal, os vértices relativos ao ponto de inserção do pilar (posição exata)."""
     if p.forma in ("R", "C"):
-        return LancePilar("", p.b, p.h)
+        return LancePilar("", p.b, p.h, faixas_torcao=_faixas(p))
     xs = [x for x, _ in p.poligono]
     ys = [y for _, y in p.poligono]
     return LancePilar("", max(xs) - min(xs), max(ys) - min(ys),
-                      poligono=[(x - ponto[0], y - ponto[1]) for x, y in p.poligono])
+                      poligono=[(x - ponto[0], y - ponto[1]) for x, y in p.poligono], faixas_torcao=_faixas(p))
 
 
 def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
@@ -110,7 +118,8 @@ def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
     inserção: para o pilar com formas diferentes entre os lances (T.10, OBRA-1 P18: L embaixo, 14 × 30 na cobertura)."""
     pts = [tuple(map(float, q)) for q in planta.contorno_pilar(p)]
     xs, ys = [x for x, _ in pts], [y for _, y in pts]
-    return LancePilar("", max(xs) - min(xs), max(ys) - min(ys), poligono=[(x - ponto[0], y - ponto[1]) for x, y in pts])
+    return LancePilar("", max(xs) - min(xs), max(ys) - min(ys), poligono=[(x - ponto[0], y - ponto[1]) for x, y in pts],
+                      faixas_torcao=_faixas(p))
 
 
 def _diferem(a: LancePilar, b: LancePilar) -> bool:
@@ -181,6 +190,11 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if any("FICTICIO" in p.extras.split() for _, _, p in ocorr):
             pil.ficticio, pil.detalhar = True, False
             avisos.append(f"{nome}: pilar fictício do TQS; importado com «Detalhar» desligado (D-1174)")
+        # D-1553 (rodadas EST-NUCLEO-1/2/3, 10/12/2026): «DSC 1» nas dimensões é a «inércia à torção laminar» do TQS
+        # (`shearWallDiscretization`, com as faixas em «LAMINAS»); no Estructo, «Inércia à torção aproximada», que dá ao
+        # pórtico o J do modelo isolado de faixas (`pilares.torcao_laminar`)
+        if any(re.search(r"(?<!\S)DSC\s+1(?!\S)", p.extras) for _, _, p in ocorr):
+            pil.pilar_parede = "Inércia à torção aproximada"
         # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): o pilar «Simula cortina» (`ColumnDetailing.isCurtain`)
         # e em contato com o solo, com as mesmas palavras da viga («CORTINA», «EMCONTSOL», rodada EST-PB7)
         extras = {t for _, _, p in ocorr for t in p.extras.split()}

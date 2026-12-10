@@ -1,4 +1,4 @@
-# 10/12/2026 — VI.1 superelemento da laje (ADR-0016)
+## 10/12/2026 — VI.1 superelemento da laje (ADR-0016)
 
 - `estructo/analitico/solver/superelemento.py`: `condensar(sub, ligacao)` faz a condensação estática (Guyan) do
   sub-problema nos nós de ligação (K_c, F_c em 6 GL por nó; GL inativo com linha nula) e `recuperar` devolve os

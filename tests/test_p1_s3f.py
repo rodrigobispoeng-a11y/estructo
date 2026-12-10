@@ -204,3 +204,32 @@ def test_braco_rigido_do_lado_do_pilar():
     esperado = Q * ld ** 4 / (8 * E_POR * I_FORTE) + Q * ld / (E_POR * i_f) * integral
     assert r.deslocamentos[topo][1] == pytest.approx(esperado, rel=1e-9)
     assert sum(v[1] for v in r.reacoes.values()) == pytest.approx(-Q * ld, rel=1e-9)
+
+
+def test_viga_nas_duas_abas_do_u_tem_um_no_por_lado():
+    """D-1550 (OBRA-7, 10/12/2026): trecho de viga com as duas pontas no mesmo pilar em U (atravessa as duas abas sem nó
+    no meio). Com o nó único da ligação por (pilar, viga, ocorrência), as duas pontas do trecho caíam no mesmo nó: o
+    trecho não tinha rigidez e o pórtico ia a mecanismo com o braço rígido do lado do pilar. Cada lado ganha o seu nó
+    da viga (as duas ligações do TQS, D-1421), e o trecho liga dois nós diferentes."""
+    from estructo.modelo import Pavimento
+    from estructo.normas import materiais_6118 as m6118
+    from estructo.modelo import elementos as el
+    from tests.test_portico_espacial import _pilar, _pilar_poligonal, _projeto
+    from tests.test_portico_pilar_u_duas_abas_d1421 import U
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    p1 = _pilar_poligonal(ed, "P1", 0.0, 0.0, U, fund, fund)
+    _pilar(ed, "P2", 0.075, -2.0, 0.20, 0.20, fund, fund)
+    _pilar(ed, "P3", 0.075, 6.36, 0.20, 0.20, fund, fund)
+    cob.vigas.append(el.Viga("VA", b=0.15, h=0.60, pontos=[(0.075, -2.0), (0.075, 0.125), (0.075, 4.235),
+                                                            (0.075, 6.36)]))
+    proj.criterios.append(Criterio("portico_flexibilizar_ligacoes", 1.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    no_p1 = {n for b in s.barras if any(o.elemento_id == p1.id for o in b.origem) for n in (b.no_i, b.no_j)}
+    meio = [b for b in s.barras if b.no_i == b.no_j and b.no_i in no_p1]
+    assert len(meio) == 1 and meio[0].mola_i is not None and meio[0].mola_j is not None
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("T", "ELS"),)))
+    m = ss._montar(s, "T", m6118.AGREGADO_PADRAO)
+    i0, i1 = m.partes[meio[0].id]
+    (el_meio,) = m.problema.elementos[i0:i1 + 1]
+    assert el_meio.i != el_meio.j

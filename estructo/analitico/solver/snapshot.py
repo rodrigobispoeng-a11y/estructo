@@ -517,6 +517,29 @@ def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     return (tuple(sorted((a, c))), b.id)
 
 
+def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
+    """D-1550: (nó do pilar, viga, ocorrência) → pontos físicos dos lados, quando um trecho da viga tem as duas pontas
+    ligadas ao mesmo pilar (viga que atravessa as duas abas de um U ou núcleo, sem nó no meio). Com o braço rígido do
+    lado do pilar, o nó único da ligação deixava esse trecho com as duas pontas no mesmo nó (sem rigidez) e o pórtico em
+    mecanismo (OBRA-7, 10/12/2026); cada lado ganha o seu nó, como as duas ligações do TQS (D-1421)."""
+    lados: dict = {}
+    for b in barras:
+        if b.mola_i is None or b.mola_j is None or not b.mola_i.comprimento or not b.mola_j.comprimento:
+            continue
+        if b.no_i != b.no_j:
+            continue
+        org = b.origem[0] if b.origem else None
+        chave = (b.no_i, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+        for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
+            o = offsets[off] if off else (0.0, 0.0, 0.0)
+            p = pontos[indice[no]]
+            fisico = tuple(p[k] + o[k] for k in range(3))
+            pts = lados.setdefault(chave, [])
+            if all(math.dist(fisico, q) > 1e-6 for q in pts):
+                pts.append(fisico)
+    return lados
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -563,6 +586,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
     ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
+    lados_p1 = _lados_das_ligacoes(barras, pontos, indice, offsets)
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
@@ -611,6 +635,10 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 continue
             org = b.origem[0] if b.origem else None
             chave = (no, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+            if chave in lados_p1:            # D-1550: viga que entra duas vezes no mesmo pilar (abas do U): um nó por lado
+                fisico = a if sentido > 0 else c
+                chave = chave + (min(range(len(lados_p1[chave])),
+                                     key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
             if chave not in ligacoes_p1:
                 # do nó do pilar para dentro da barra que cria a ligação (a outra barra da mesma viga, do outro lado do
                 # apoio, liga no mesmo nó da viga pelo offset recontado)

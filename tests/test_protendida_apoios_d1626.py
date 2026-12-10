@@ -15,10 +15,11 @@ def _viga(i, nome, pontos, b=0.3, apoios=()):
 
 
 def test_pilar_no_corpo_da_viga_vira_apoio():
-    # V904: eixo em x = -3,79, b = 0,30; P9 de -3,94 a -3,80 (face 1 cm fora do eixo) entra 14 de 15 cm de meia viga
+    # V904: eixo em x = -3,79, b = 0,30; P9 de -3,94 a -3,80 (face 1 cm fora do eixo): a largura cobre 14 cm dele
     v = _viga("a", "V904", [(-3.79, -13.34), (-3.79, -4.27)])
     p9 = ("P9", _ret(-3.94, -3.80, -6.44, -6.04))
-    longe = ("P99", _ret(-3.70, -3.40, -9.0, -8.6))       # do outro lado, entra só 4 cm (< b/4 = 7,5 cm)
+    # do outro lado, a largura cobre só 0,5 cm (< 1 cm, a sobreposição mínima da grelha, D-1525)
+    longe = ("P99", _ret(-3.645, -3.40, -9.0, -8.6))
     extra = en._pilares_no_corpo(v, [p9, longe])
     assert [n for n, _c in extra] == ["P9"]
     apoios = en.apoios_no_eixo(v.pontos, extra)

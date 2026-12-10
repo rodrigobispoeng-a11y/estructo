@@ -509,7 +509,7 @@ def figuras_ativas(edificio, pavimento_id: str) -> list:
     return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
 
 
-FRACAO_CORPO_PILAR = 0.25     # D-1626: o pilar entra pelo menos 1/4 da largura da viga protendida (hipótese)
+SOBREPOSICAO_MINIMA_PILAR = 0.01   # m, D-1626 = D-1525 da grelha: a largura da viga cobre o pilar ao menos isto
 
 
 def _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, ja: set[str]) -> list:
@@ -562,10 +562,12 @@ def _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, ja: set[str]) -> li
 
 
 def _pilares_no_corpo(viga, pilares) -> list:
-    """D-1626 (OBRA-9 R02, VPROT204 do TQS em P23, P9 e P6): pilar que não toca o eixo da viga protendida mas entra no
-    corpo dela pelo menos `FRACAO_CORPO_PILAR` da largura (P9 com a face 1 cm fora do eixo, P23 com a face no eixo):
-    o TQS o trata como apoio. Vai como apoio pelo eixo deslocado de ±b/4 que o atravessa (hipótese; a D-286 continua
-    para as vigas de concreto armado)."""
+    """D-1626 (OBRA-9 R02, VPROT204 do TQS em P23, P9 e P6): pilar que não toca o eixo da viga protendida mas que a
+    largura dela cobre pelo menos `SOBREPOSICAO_MINIMA_PILAR` (P9 com a face 1 cm fora do eixo) é apoio, com a mesma
+    regra da grelha (D-1525: o pórtico liga a viga ao pilar por trecho rígido na projeção do centro). O apoio vai de
+    uma ponta à outra da projeção do pilar no eixo, que contém a estação da grelha (o salto do cortante é a reação).
+    Só nas protendidas; a D-286 continua para as vigas de concreto armado."""
+    from estructo.geometria import poligonos as pg
     eixo = [tuple(p) for p in viga.pontos]
     if len(eixo) < 2:
         return []
@@ -576,29 +578,19 @@ def _pilares_no_corpo(viga, pilares) -> list:
         if any(s1 - EXTENSAO >= -TOL_FACE and s0 - EXTENSAO <= comprimento + TOL_FACE
                for s0, s1 in trechos_dentro(longo, contorno)):
             continue                                       # já é apoio pelo eixo
-        for lado in (-1.0, 1.0):
-            desl = _deslocado(longo, lado * FRACAO_CORPO_PILAR * float(viga.b))
-            trechos = [(s0 - EXTENSAO, s1 - EXTENSAO) for s0, s1 in trechos_dentro(desl, contorno)]
-            trechos = [(s0, s1) for s0, s1 in trechos if s1 >= -TOL_FACE and s0 <= comprimento + TOL_FACE]
-            if trechos:
-                # o contorno do pilar visto pelo eixo: o retângulo do trecho atravessado, centrado no eixo da viga
-                saida.append((nome, _faixa_no_eixo(longo, trechos[0][0] + EXTENSAO, trechos[-1][1] + EXTENSAO)))
-                break
-    return saida
-
-
-def _deslocado(eixo: Sequence[Ponto], d: float) -> list[Ponto]:
-    """O eixo deslocado de d (m) para a esquerda do sentido (trechos retos; vértice pela média das normais)."""
-    pts = [tuple(p) for p in eixo]
-    normais = []
-    for a, b in zip(pts, pts[1:]):
-        c = math.dist(a, b) or 1.0
-        normais.append((-(b[1] - a[1]) / c, (b[0] - a[0]) / c))
-    saida = []
-    for i, p in enumerate(pts):
-        ns = [normais[j] for j in (i - 1, i) if 0 <= j < len(normais)]
-        nx, ny = sum(n[0] for n in ns) / len(ns), sum(n[1] for n in ns) / len(ns)
-        saida.append((p[0] + nx * d, p[1] + ny * d))
+        poli = [tuple(q) for q in contorno]
+        d = min(pg.distancia_ponto_segmento(q, a, b) for q in poli for a, b in zip(eixo, eixo[1:]))
+        if d > float(viga.b) / 2 - SOBREPOSICAO_MINIMA_PILAR:
+            continue
+        cx, cy = sum(q[0] for q in poli) / len(poli), sum(q[1] for q in poli) / len(poli)
+        sc, _ = posicao_no_eixo(eixo, (cx, cy))
+        if sc <= TOL_FACE and math.dist((cx, cy), eixo[0]) > float(viga.b) or (
+                sc >= comprimento - TOL_FACE and math.dist((cx, cy), eixo[-1]) > float(viga.b)):
+            continue                                       # centro além da ponta: pilar só encostado na ponta
+        ss = [posicao_no_eixo(longo, q)[0] - EXTENSAO for q in poli]
+        s0, s1 = max(min(ss), -EXTENSAO), min(max(ss), comprimento + EXTENSAO)
+        if s1 - s0 > TOL:
+            saida.append((nome, _faixa_no_eixo(longo, s0 + EXTENSAO, s1 + EXTENSAO)))
     return saida
 
 

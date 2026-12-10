@@ -678,6 +678,26 @@ class _Gerador:
                 for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
                         dentro.append(s)
+            if not dentro:
+                # D-1523 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o P205 nasce na V211 (30/40) com o centro 8 cm fora do
+                # eixo dela; o eixo passa 1 cm fora da seção 14/30 e o pilar ficava solto, preso só por faixas da laje
+                # (D-1050). No TQS o nó do pilar (443) liga ao nó do eixo da viga (444) pela barra rígida 483. Aqui: a
+                # viga cuja largura cobre o centro da seção do pilar ganha a estação dele na projeção do centro, ligada
+                # ao nó do pilar pelo offset rígido da ligação (o mesmo do pilar excêntrico à viga; elo rígido como em
+                # McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4)
+                c = pg.centroide(poli)
+                perto = None
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    if math.dist(a, b) <= pg.TOL:
+                        continue
+                    d = pg.distancia_ponto_segmento(c, a, b)
+                    if d <= viga.b / 2 + 1e-3 and (perto is None or d < perto[0]):
+                        perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                if perto is not None:
+                    dentro.append(perto[1])
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o eixo passa a {perto[0] * 100:.0f} cm do centro do "
+                               f"{pilar.nome}, fora da seção mas dentro da largura da viga; ligados por trecho rígido "
+                               "(como o TQS, D-1523)", pilar.id)
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli))

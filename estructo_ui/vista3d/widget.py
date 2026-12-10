@@ -885,6 +885,19 @@ class Vista3D(QWidget):
             self.confirmar_texto_marcacao()
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
+        if getattr(self.renderer, "nervuras", None) is not None:
+            self._pedir_nervuras()
+
+    # nervuras realistas das barras (10/12/2026): refeitas quando a câmera para, nunca durante o arrasto
+    ESPERA_NERVURAS_MS = 120
+    _relogio_nervuras = None
+
+    def _pedir_nervuras(self, espera: int | None = None) -> None:
+        if self._relogio_nervuras is None:
+            self._relogio_nervuras = QTimer(self)
+            self._relogio_nervuras.setSingleShot(True)
+            self._relogio_nervuras.timeout.connect(self.desenhar)
+        self._relogio_nervuras.start(self.ESPERA_NERVURAS_MS if espera is None else espera)
 
     # --- modos de câmera e giro contínuo (28/11/2026) ---------------------------------------------------------------
     _nav_inicio = None
@@ -2509,6 +2522,8 @@ class Vista3D(QWidget):
         self._rotular_corte()
         if not self.fechada:
             self.renderer.desenhar()
+            if getattr(self.renderer, "nervuras_pendentes", False):
+                self._pedir_nervuras(15)         # malhas que não couberam no prazo do quadro saem no próximo
 
     def _rotular_corte(self) -> None:
         """PLA-40: o grupo Corte mostra qual corte está ligado (afundado e com o nome)."""

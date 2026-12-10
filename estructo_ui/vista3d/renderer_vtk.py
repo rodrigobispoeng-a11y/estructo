@@ -262,6 +262,13 @@ class RendererVTK:
         self.detalhe_bim = False                 # estilo «Detalhe BIM» (30/11/2026): cores vivas e sombra no chão
         self.fundo_bim = ((1.0, 1.0, 1.0), None)  # 01/12/2026: branco liso por padrão; o painel Detalhe BIM troca
         self._atores_sombra: list = []
+        # nervuras realistas das barras (thread «ARMADURA REALISTA NO 3D», 10/12/2026): camada só de exibição, só nos
+        # trechos perto da câmera (estructo.colisao.nervuras); None = vista sem barras
+        self.nervuras = None
+        self.lote_nervuras = Lote(("nervuras", "Ferro"))
+        self._nervuras_mostradas: tuple = ()
+        self._nervuras_sujas = False
+        self.nervuras_pendentes = False          # faltou fazer malha no prazo: a vista pede outro quadro
         self.definir_aparencia_trimble(True)
 
     # --- aparência do Trimble Connect (thread «Visualizador 3D», 27/11/2026) ---------------------------------------
@@ -791,6 +798,10 @@ class RendererVTK:
         if self._corte_sujo:
             self._montar_corte()
             self._corte_sujo = False
+        if refeitos or refez_selecao:
+            self._nervuras_sujas = True
+            if refeitos and self.nervuras is not None:
+                self.nervuras.esquecer_caixas()      # sólidos refeitos: as caixas das barras saem deles de novo
         return refeitos
 
     antes_de_escolher = None          # J.7: quem adia o Render (Vista3D) desenha o quadro pendente antes da escolha
@@ -798,10 +809,141 @@ class RendererVTK:
 
     def desenhar(self) -> None:
         self.atualizar()
+        self.atualizar_nervuras()
         if self.janela is not None:
             self.ren.ResetCameraClippingRange()
             self.janela.Render()
             self._desenhou = True
+
+    # --- nervuras realistas das barras (10/12/2026) -------------------------------------------------------------------
+    PRAZO_NERVURAS = 0.06       # s de malha nova por quadro; o resto sai nos quadros seguintes (nervuras_pendentes)
+
+    def definir_nervuras(self, barras) -> None:
+        """Barras (`Barra3D`, id = elemento_id do sólido) que podem mostrar nervuras quando a câmera chega perto."""
+        from estructo.colisao import nervuras as nv
+        if self.nervuras is None:
+            self.nervuras = nv.Nervuras()
+        self.nervuras.definir(barras)
+        self._nervuras_sujas = True
+
+    def visada(self):
+        from estructo.colisao.nervuras import Visada
+        cam = self.ren.GetActiveCamera()
+        largura, altura = self.ren.GetSize() if self.janela is not None else (1, 1)
+        return Visada(cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle(),
+                      bool(cam.GetParallelProjection()), cam.GetParallelScale(), max(int(largura), 1),
+                      max(int(altura), 1))
+
+    def _prisma_da_barra(self, ident: str):
+        chave = self.local.get(ident)
+        lote = self.lotes.get(chave) if chave is not None else None
+        return lote.prismas.get(ident) if lote is not None else None
+
+    def _sem_nervura(self, p) -> bool:
+        """Barra que fica lisa: sem sólido na cena, escondida, translúcida, selecionada ou pré-selecionada (o destaque
+        é o do tubo liso), ou de pavimento fora do estado normal."""
+        return (p is None or na_chave(p, self.escondidos) or self._transparente(p) or na_chave(p, self.selecao)
+                or p.elemento_id == self.preselecao or self.estados.get(p.pavimento_id, NORMAL) != NORMAL)
+
+    def atualizar_nervuras(self) -> bool:
+        """Escolhe os trechos com nervura para a câmera atual, faz as malhas que faltam (até o prazo) e remonta a
+        camada quando o conjunto muda. Devolve se a camada mudou."""
+        import time
+        nv = self.nervuras
+        if nv is None or not nv.barras or self.janela is None:
+            if self.lote_nervuras.solido is not None:
+                self._tirar(self.lote_nervuras)
+                self._nervuras_mostradas = ()
+                return True
+            return False
+        from estructo.colisao import nervuras as mod
+        if not nv.com_caixas:
+            caixas = {}
+            for i in nv.barras:
+                p = self._prisma_da_barra(i)
+                if p is not None:
+                    caixas[i] = p.caixa
+            nv.definir_caixas(caixas)
+        visada = self.visada()
+        candidatos = nv.trechos(visada)
+        prismas = {i: self._prisma_da_barra(i) for i in {t.ident for t in candidatos}}
+        fora = frozenset(i for i, p in prismas.items() if self._sem_nervura(p))
+        escolhidos = mod.escolher(candidatos, visada, fora=fora)
+        limite = time.perf_counter() + self.PRAZO_NERVURAS
+        prontos, self.nervuras_pendentes = [], False
+        for t in escolhidos:
+            if not nv.feita(t) and time.perf_counter() > limite:
+                self.nervuras_pendentes = True
+                continue
+            nv.malha(t)
+            prontos.append(t)
+        chave = tuple((t.ident, t.k) for t in prontos)
+        if chave == self._nervuras_mostradas and not self._nervuras_sujas:
+            return False
+        self._nervuras_sujas = False
+        self._nervuras_mostradas = chave
+        nv.esquecer_longe(set(chave))
+        self._montar_nervuras([(t, prismas[t.ident]) for t in prontos])
+        return True
+
+    def _montar_nervuras(self, pares) -> None:
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        lote = self.lote_nervuras
+        self._tirar(lote)
+        lote.elementos, lote.pecas, lote.celulas = [], [], None
+        if not pares:
+            return
+        malhas = [self.nervuras.malha(t) for t, _p in pares]
+        nv_ = np.array([len(v) for v, _f in malhas])
+        nt = np.array([len(f) for _v, f in malhas])
+        base = np.concatenate(([0], np.cumsum(nv_)[:-1]))
+        pontos = np.concatenate([v for v, _f in malhas])
+        tri = np.concatenate([f for _v, f in malhas]) + np.repeat(base, nt)[:, None]
+        celulas = np.repeat(np.arange(len(pares)), nt)
+        lote.elementos = [p.elemento_id for _t, p in pares]
+        lote.pecas = [peca_de(p) for _t, p in pares]
+        lote.celulas = celulas
+        poly = _poly(pontos, tri, "polys")
+        cor_lote = self._cor_do_tipo("Ferro")
+        tabela = np.array([valor_da_chave(p, self.cores, getattr(p, "cor", None) or cor_lote) for _t, p in pares],
+                          dtype=np.float64)
+        rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[celulas] * 255).astype(np.uint8)), deep=True)
+        rgb.SetName("cor")
+        poly.GetCellData().SetScalars(rgb)
+        ms = vtkPolyDataMapper()
+        ms.SetInputData(poly)
+        ms.ScalarVisibilityOn()
+        ms.SetScalarModeToUseCellData()
+        ms.SetColorModeToDirectScalars()
+        solido = vtkActor()
+        solido.SetMapper(ms)
+        pr = solido.GetProperty()
+        pr.SetColor(*cor_lote)
+        pr.SetAmbientColor(*cor_lote)
+        pr.SetAmbient(0.35)
+        pr.SetDiffuse(0.75)
+        pr.SetSpecular(0.0)
+        if self.aparencia_trimble:
+            self._material_trimble(pr)
+            self._brilho_rasante(solido)
+        if self.realista:
+            self._acabamento(lote, solido, poly, ms)       # o mesmo aço do tubo liso, com normais por vértice
+        else:
+            # fora do realista o material é o do tubo liso, mas as nervuras pedem normais por vértice (com faces
+            # planas o relevo vira serrilhado)
+            from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
+            nrm = vtkPolyDataNormals()
+            nrm.SetInputData(poly)
+            nrm.SetFeatureAngle(60.0)
+            nrm.ConsistencyOff()
+            nrm.AutoOrientNormalsOff()
+            nrm.Update()
+            ms.SetInputConnection(nrm.GetOutputPort())
+            pr.SetInterpolationToPhong()
+        self.ren.AddActor(solido)
+        lote.solido, lote.linhas, lote.sujo = solido, None, False
+        self._aplicar_corte(lote)
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
         self.escuro = escuro
@@ -834,7 +976,7 @@ class RendererVTK:
     def _todos_os_lotes(self):
         # a prévia (J.2g) entra para receber o corte e sair do desenho da escolha pelo clique (não é escolhível)
         return (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
-                self.lote_previa, self.lote_preselecao)
+                self.lote_previa, self.lote_preselecao, self.lote_nervuras)
 
     def _desenhados(self, lote: Lote) -> list:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""

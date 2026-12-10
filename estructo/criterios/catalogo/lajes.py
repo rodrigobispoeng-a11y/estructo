@@ -719,8 +719,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_prot_conferir_apoios",
                       "Lajes protendidas: apoios do perfil conferidos pelo momento negativo do diagrama",
                       "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
-                      "D-1610 (OBRA-4, tensões QP): sai o pilar/viga sem momento negativo, entra o negativo forte "
-                      "sem pilar/viga; Não = só a projeção", _TODOS, ("dimensionamento de lajes",), tipo="escolha",
+                      "D-1610/D-1611 (OBRA-4, tensões QP): sai o pilar/viga sem momento negativo que vença o "
+                      "positivo, entra o negativo forte sem pilar/viga; vão sem M+ fica no alto; alto pela laje mais "
+                      "fina; ponta contínua ancora acima do CG; Não = só a projeção", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Sim", "Não")),
 )
 

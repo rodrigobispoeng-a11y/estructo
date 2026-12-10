@@ -612,9 +612,16 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 # ao pilar, sem passar pela grelha. O .GRE do TQS (OBRA-2, Cobertura) põe nó isolado com o apoio do
                 # pilar (P20, P21, P43, P44): a reação é a própria carga e nada mais da grelha se mexe. Levá-la à
                 # ponta de barra mais próxima com o transporte r × F punha 85 kN·m na ponta do beiral (P20, 2,9 m)
+                # D-1454 (lista do revisor da TR.4b): o pórtico põe a carga no lance que CHEGA à planta (D-461); o
+                # pilar que nasce nela não tem esse lance e a carga não entra em modelo nenhum: o aviso diz isso
+                from estructo.modelo.elementos import lances_no_nivel
+                pilar = next((p for p in edificio.pilares if p.id == dono), None)
+                chega = pilar is not None and lances_no_nivel(edificio, pilar, pav.id, ocorrencia)[0] is not None
+                destino = ("vai direto ao pilar (pórtico), fora da grelha (D-1437)" if chega else
+                           "o pilar nasce nesta planta (nenhum lance chega de baixo): a carga fica fora da grelha e "
+                           "do pórtico (D-1454)")
                 diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-PILAR-SEM-BARRA", f"{c.nome}: cai no pilar, que não "
-                                           "tem viga nem laje nesta planta; vai direto ao pilar (pórtico), fora da "
-                                           "grelha (D-1437)", c.id))
+                                           f"tem viga nem laje nesta planta; {destino}", c.id))
                 continue
         elif tipo == "Viga":
             perto = [(d, bid, t, p3) for bid in vigas_da_grelha

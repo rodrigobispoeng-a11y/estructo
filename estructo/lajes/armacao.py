@@ -40,6 +40,7 @@ class Faixa:
     direcao: str = ""          # das barras (posições iguais em direções diferentes dividem a marca)
     chave: str = ""            # a faixa de esforços de origem: "x"/"y" (positivos) ou o lado (negativos; fatia 4)
     parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
+    obliqua: bool = False      # TR.2b (D-1397): barra perpendicular a um lado inclinado (eixo e distribuição girados)
 
 
 @dataclass

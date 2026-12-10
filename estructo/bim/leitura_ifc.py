@@ -34,6 +34,16 @@ class ErroLeituraIFC(Exception):
 
 _cache: dict[tuple[str, float, int], list[MalhaIFC]] = {}
 _arquivos: dict[tuple[str, float, int], object] = {}       # arquivo IFC aberto (para as propriedades)
+# Revisão do código, V3 (10/12/2026): o cache crescia sem limite (cada versão salva de cada IFC de coordenação
+# ficava na memória, com o arquivo do IfcOpenShell aberto). Agora guarda só a versão atual de cada arquivo, os
+# MAX_ARQUIVOS usados por último, e `esquecer()` solta tudo ao trocar de projeto.
+MAX_ARQUIVOS = 8
+
+
+def esquecer() -> None:
+    """Solta as malhas e os arquivos IFC guardados (projeto fechado ou trocado)."""
+    _cache.clear()
+    _arquivos.clear()
 
 
 def ler_ifc(caminho: str, destino=None) -> list[MalhaIFC]:
@@ -92,8 +102,17 @@ def _ler_cache(caminho: str) -> list[MalhaIFC]:
     except OSError as erro:
         raise ErroLeituraIFC(f"IFC não encontrado: {caminho}") from erro
     chave = (os.path.abspath(caminho), estado.st_mtime, estado.st_size)
-    if chave not in _cache:
-        _cache[chave] = _ler(caminho, chave)
+    if chave in _cache:
+        _cache[chave] = _cache.pop(chave)          # usado agora: vai para o fim (o mais recente)
+        return _cache[chave]
+    for velha in [k for k in _cache if k[0] == chave[0]]:   # versão anterior do mesmo arquivo
+        _cache.pop(velha, None)
+        _arquivos.pop(velha, None)
+    _cache[chave] = _ler(caminho, chave)
+    while len(_cache) > MAX_ARQUIVOS:              # o usado há mais tempo sai
+        velha = next(iter(_cache))
+        _cache.pop(velha)
+        _arquivos.pop(velha, None)
     return _cache[chave]
 
 

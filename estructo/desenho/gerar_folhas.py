@@ -544,6 +544,16 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         cm.reverter(edificio, difs.pop())          # não entrou na folha: o documento não fica solto no projeto
         return None
 
+    def so_a_vista(doc, escala, pos):
+        """A vista de um documento que já está no projeto (o detalhe das estacas)."""
+        try:
+            dif = fl.inserir_vista(edificio, folha.id, doc.id, escala=escala, posicao=pos, criterios=c)
+        except cm.ComandoRecusado:
+            return None
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+        return escala
+
     # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra
     area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
     if corte is not None and plf.TIPO_CORTE not in tem and area is not None and _corte_com_escala(corte):
@@ -653,6 +663,8 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             # OBRA-3 R02 (folha 012 da entrega): o pavimento encartado (a Cob. Hall) vai no alto, logo ao lado da
             # planta, antes dos detalhes típicos, que ocupam o que sobra junto das notas
             _encartes_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
+        if usada is not None and getattr(folha, "locacao", ""):
+            _estacas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r)
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
     return difs
@@ -781,6 +793,31 @@ def tipicos_do_pavimento(edificio, pavimento, criterios, biblioteca) -> list:
     for d in biblioteca.detalhes:
         por_nome.setdefault(d.nome, d)
     return [por_nome[n] for n in nomes if n in por_nome]
+
+
+def _estacas_na_folha(edificio, folha, pavimento, planta_doc, c, vista, r) -> None:
+    """10/12/2026 (Eng. Rodrigo, BOTANIQUE 002): o detalhe da armação das estacas (o do FundaCalc, D-254) vai na folha da
+    locação das estacas, na escala do documento (1:25, `estacas_do_modelo.ESCALA`), no alto da faixa entre a planta e as
+    notas, antes dos detalhes típicos; sai das folhas dos blocos (já tem vista, não fica livre)."""
+    from estructo.desenho import folha as fl
+    from estructo.desenho import locacao_estacas as le
+    pavs = {pavimento.id} | {p.id for p in le.outras_fundacoes(edificio, pavimento)}
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    docs = sorted((d for d in edificio.documentos if le.e_detalhe_de_estaca(d) and d.pavimento_id in pavs
+                   and d.id not in com_vista), key=lambda d: d.nome)
+    zona = _zona_ao_lado(edificio, folha, planta_doc, c)
+    postos = []
+    for doc in docs:
+        cx = fl.caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+        larg, alt = (cx[2] - cx[0]) * 1000.0 / doc.escala, (cx[3] - cx[1]) * 1000.0 / doc.escala
+        pos = _lugar_na_zona(edificio, folha, larg, alt, zona, c) or fl.lugar_livre(edificio, folha, larg, alt, c)
+        if pos is None:
+            r.nao_couberam.append(doc.nome)
+            continue
+        if vista(doc, doc.escala, pos) is not None:
+            postos.append(doc.nome)
+    if postos:
+        r.resumo.append(f"Locação das estacas — {pavimento.nome}: " + ", ".join(postos))
 
 
 def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None:

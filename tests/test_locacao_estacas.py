@@ -136,3 +136,35 @@ def test_blocos_de_outro_nivel_entram_na_locacao():
     textos = {t.texto for t in le.tracos_das_estacas(ed, fund, 50) if t.tipo == "texto"}
     assert {"E7", "E8"} <= textos
     assert le.outras_fundacoes(ed, outro) == []
+
+
+def test_detalhe_das_estacas_em_1_25_na_folha_das_estacas():
+    """Decisão do Eng. Rodrigo (10/12/2026): o detalhe da estaca vai em 1:25 na folha da locação das estacas, fora das
+    folhas dos blocos."""
+    import ezdxf
+
+    from estructo.aplicacoes import estacas_do_modelo as edm
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo import comandos as cm
+    ed, fund = _edificio()
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, ed)
+    fund = next(p for p in ed.pavimentos if p.tipo == "Fundação")
+    docs, avisos = edm.documentos(ed, fund)
+    assert docs and not avisos
+    assert all(d.escala == 25 and le.e_detalhe_de_estaca(d) for d in docs)
+    ed.documentos += docs
+
+    def retangulo(*_a, **_k):
+        dxf = ezdxf.new("R2018")
+        dxf.modelspace().add_lwpolyline([(0, 0), (22000, 0), (22000, 2000), (0, 2000)], close=True)
+        return dxf, 50
+    c = CriteriosPranchas(cotas_internas_formas=False, tipicos_formas=False)
+    r = gf.gerar(ed, {"formas"}, [fund.id], c, planta=retangulo)
+    ed.folhas.extend(r.novas)
+    cm.Historico(projeto).executar(r.diferenca)
+    folha = next(f for f in ed.folhas if f.locacao == le.LOCACAO_ESTACAS)
+    nas_estacas = {v.documento_id for v in ed.vistas_folha if v.folha_id == folha.id}
+    assert {d.id for d in docs} <= nas_estacas
+    assert all(v.escala == 25 for v in ed.vistas_folha if v.documento_id in {d.id for d in docs})

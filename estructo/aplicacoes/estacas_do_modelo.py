@@ -11,6 +11,12 @@ from estructo.fundacoes.estacas import detalhe as de
 from estructo.desenho.montagem import chave_natural
 
 
+# 10/12/2026 (Eng. Rodrigo, BOTANIQUE): o detalhe das estacas dos blocos vai em 1:25 na folha da locação das estacas
+# (`desenho.locacao_estacas`); o FundaCalc sozinho segue no padrão dele (1:50)
+ESCALA = 25
+MARCA = "estacas_dos_blocos"        # `aplicacao["detalhe"]`: o detalhe das estacas dos blocos (vai à locação)
+
+
 def _valor(chave: str, criterios, edificio, elemento: str | None = None):
     from estructo import criterios as cr
     return cr.valor_efetivo(chave, criterios or (), getattr(edificio, "norma", "NBR 6118:2023"),
@@ -43,10 +49,11 @@ def documentos(edificio, pavimento, criterios=()) -> tuple[list, list[str]]:
         if diametros.count(round(est.diametro, 4)) > 1:
             nome += f" L={est.comprimento:g} m"
         try:
-            doc, _res, _ra = de.documento(est, len(nomes), nome, disponiveis=disponiveis)
+            doc, _res, _ra = de.documento(est, len(nomes), nome, escala=ESCALA, disponiveis=disponiveis)
         except (ValueError, KeyError, ZeroDivisionError) as erro:
             avisos.append(f"{nome}: {erro}")
             continue
         doc.pavimento_id = pavimento.id
+        doc.aplicacao["detalhe"] = MARCA
         docs.append(doc)
     return docs, avisos

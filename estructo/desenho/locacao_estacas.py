@@ -152,6 +152,13 @@ def _cotas(pd, valores: list[float], linha: float, orientacao: str, k: float) ->
     return saida
 
 
+def e_detalhe_de_estaca(doc) -> bool:
+    """O detalhe da armação das estacas dos blocos (`aplicacoes.estacas_do_modelo`, «Estacas Ø40…»)."""
+    from estructo.aplicacoes import estacas_do_modelo as em
+    ap = getattr(doc, "aplicacao", None)
+    return isinstance(ap, dict) and ap.get("detalhe") == em.MARCA
+
+
 def locacao_do_documento(edificio, documento_id: str) -> str:
     """A `Folha.locacao` da folha onde está a vista do documento (a planta), "" se nenhuma."""
     folhas = {f.id: f for f in edificio.folhas}

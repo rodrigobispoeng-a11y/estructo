@@ -1,6 +1,6 @@
 """EO.5b (07/12/2026, D-1353): o pilar que entra pela reserva do DXF do TQS (T.5/T.8) não leva o nome antigo do nível.
 
-Caso real (OBRA-3 do Ronaldo, material privado): o DXF R00 da prancha de pilares escreve na camada INDICACAO
+Caso real (OBRA-3, material privado): o DXF R00 da prancha de pilares escreve na camada INDICACAO
 «TOPO_FUN», « 1o Andar», «Cobertura» (o título que os pavimentos tinham quando o TQS-Pilar rodou); a entrega R01 e o
 detalhe nativo do Estructo escrevem «SUPERIOR», «COBERTURA». Aqui o mesmo arranjo montado à mão (sem dado da obra):
 

@@ -79,11 +79,6 @@ def problemas(p: Predefinida) -> list[str]:
     return erros
 
 
-def da_hachura(nome: str, desenho) -> Predefinida:
-    """A predefinida com a aparência de uma hachura desenhada."""
-    return Predefinida(nome.strip(), **{c: getattr(desenho, c, getattr(Predefinida, c)) for c in CAMPOS})
-
-
 def aplicar(desenho, p: Predefinida) -> None:
     """Copia a aparência da predefinida para a hachura (os vértices ficam)."""
     for c in CAMPOS:

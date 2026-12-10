@@ -233,7 +233,6 @@ def do_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
 
 def caixa_no_papel(vista: VistaFolha, doc) -> Retangulo | None:
     """O retângulo (mm) que a vista ocupa: o recorte, ou a caixa do documento, levado ao papel."""
-    from estructo.desenho import documento as dd
     r = tuple(vista.recorte) if vista.recorte else caixa_ocupada(doc)
     if r is None:
         return None
@@ -433,7 +432,6 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
     escala = int(escala or doc.escala)
     origem = _referencia(doc)
     if posicao is None:
-        from estructo.desenho import documento as dd
         c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
         largura, altura = (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
         posicao = lugar_livre(edificio, folha, largura, altura, criterios)
@@ -541,7 +539,6 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
     (`emissao.formatos_preferidos`; nenhum cabe → o primeiro, e a inserção recusa). Pavimento: o do desenho (vazio
     nas pastas do edifício). Não muda o edifício: a tela põe a folha e depois a vista."""
     from estructo.desenho import arvore_detalhes as ad
-    from estructo.desenho import documento as dd
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)

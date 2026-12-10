@@ -22,7 +22,9 @@ import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-CANDIDATOS = {"VTK": "tools.ensaio_renderer.ensaio_vtk", "three.js": "tools.ensaio_renderer.ensaio_three"}
+# Revisão do código, I5 (10/12/2026): o ensaio do VTK saiu (o ADR-0005 escolheu o three.js, e o script tinha um nome
+# indefinido na seleção); o resultado medido continua em docs/hardware/ensaio-renderer.md.
+CANDIDATOS = {"three.js": "tools.ensaio_renderer.ensaio_three"}
 CONJUNTOS = ("1k", "10k", "100k", "edificio")
 METAS = {  # PLANEJAMENTO 1.2 e 14.4 (provisórias)
     "quadro_10k_ms": 1000 / 60,

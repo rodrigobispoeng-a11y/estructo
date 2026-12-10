@@ -5,16 +5,13 @@ Métodos da `JanelaPrincipal` (item 10 da revisão de otimização, 24/11/2026),
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.comandos import criar
 from estructo_ui import preferencias as pref
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.navegador import alvo_do_item
-from pathlib import Path
 
 
 class ReferenciasExternasMixin:

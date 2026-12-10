@@ -1,4 +1,4 @@
-"""T.10f (Rangel, FUNDAC): nomes e grupos dos blocos do TQS na importação. Nada do TQS no repositório: pasta e DWG
+"""T.10f (OBRA-1, FUNDAC): nomes e grupos dos blocos do TQS na importação. Nada do TQS no repositório: pasta e DWG
 sintéticos com o formato lido nos arquivos reais.
 
 - O LDF da fôrma traz a fundação «P8020» com o título «0003»; o NOMBLOF.DAT dá o número 20 ao bloco

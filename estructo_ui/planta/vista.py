@@ -22,35 +22,23 @@ de seleção.
 """
 from __future__ import annotations
 
-import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QCursor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QPainterPath, QPen
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
+                               QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
-from estructo_ui.desenho2d import captura as cap
 from estructo_ui.desenho2d.anotacoes import (CHAMADA_MM, ESTILOS_HACHURA, FOLGA_NOTA_MM, NUVEM_MM,  # noqa: F401
                                              PADROES_BORDA, SETA_INCLINACAO_MM, SIMBOLO_NIVEL_MM,
                                              SIMBOLO_NIVEL_PLANTA_MM, TEXTO_NOTA, TITULO_PLANTA_MM, caminho_da_cota)
-from estructo_ui.desenho2d import grips as gr
 from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
-from estructo import unidades as un
-from estructo.geometria import formas as fm
 from estructo.geometria import snaps as sn
-from estructo.geometria.poligonos import DENTRO as pg_DENTRO, FORA as pg_FORA, centroide as pg_centroide
-from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
-from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
-from estructo.modelo.elementos import DESENHOS_COM_GRIP
-from estructo.modelo.elementos import FONTE_PADRAO
-from estructo_ui.desenho2d.texto_romans import TextoCad
-from estructo.geometria.coordenadas import Referencial
-from estructo_ui.tema import CORES, TIPOGRAFIA
+from estructo_ui.tema import CORES
 
-from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR, COMANDOS_PONTO_MODELADOR  # noqa: E402
 
 from estructo_ui.planta.comum import (  # noqa: F401  (reexportados: testes e outras telas importam daqui)
     COMANDOS_DESENHO, COMANDOS_QUE_CONCLUEM, COMANDOS_ANOTACAO, COMANDOS_VOLUMETRIA, COMANDOS_COTA, COMANDOS_COM_PARTE,

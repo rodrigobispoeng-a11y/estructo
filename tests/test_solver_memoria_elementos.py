@@ -69,3 +69,59 @@ def test_memoria_tem_limite(monkeypatch):
     nu.resolver(_viga(n=6))
     assert len(nu._MEMORIA_ELEMENTOS) <= 4
     assert math.isfinite(nu.resolver(_viga(n=6)).deslocamentos[3][2])
+
+
+# --- A1 (revisão do código, 10/12/2026): rigidez e fatoração reaproveitadas entre casos de carga ----------------------
+def _limpar():
+    for m in (nu._MEMORIA_ELEMENTOS, nu._MEMORIA_RIGIDEZ, nu._MEMORIA_GEOMETRIA, nu._MEMORIA_FATORES):
+        m.clear()
+
+
+def _viga_pontual(P=-20.0, L=6.0, n=6):
+    """A mesma viga de `_viga`, sem a carga distribuída e com P no nó do meio (outro caso, mesma rigidez)."""
+    p = _viga(q=0.0, L=L, n=n)
+    p.cargas[n // 2] = (0.0, 0.0, P, 0.0, 0.0, 0.0)
+    return p
+
+
+def test_casos_da_mesma_rigidez_reaproveitam_rigidez_e_fatoracao():
+    _limpar()
+    frio_q = nu.resolver(_viga())
+    _limpar()
+    frio_p = nu.resolver(_viga_pontual())
+    _limpar()
+    nu.resolver(_viga())
+    assert len(nu._MEMORIA_FATORES) == 1
+    rigidez = dict(nu._MEMORIA_RIGIDEZ)
+    quente_p = nu.resolver(_viga_pontual())
+    assert len(nu._MEMORIA_FATORES) == 1                 # o 2º caso usou a fatoração do 1º
+    assert nu._MEMORIA_RIGIDEZ == rigidez                # e as matrizes dos elementos do 1º
+    assert _igual(quente_p, frio_p)                      # bit a bit igual ao resolvido do zero
+    assert _igual(nu.resolver(_viga()), frio_q)
+
+
+def test_casos_pela_fatoracao_guardada_dao_as_flechas_de_livro():
+    """Biapoiada (Timoshenko & Gere, Mecânica dos Sólidos, vol. 1, tabela de flechas): 5qL⁴/(384EI) com a carga
+    uniforme e PL³/(48EI) com a concentrada no meio, o 2º caso resolvido com a fatoração do 1º."""
+    _limpar()
+    L, q, P, iy = 6.0, -10.0, -20.0, 1.0e-3
+    wq = nu.resolver(_viga(q=q, L=L)).deslocamentos[3][2]
+    wp = nu.resolver(_viga_pontual(P=P, L=L)).deslocamentos[3][2]
+    assert wq == pytest.approx(5 * q * L ** 4 / (384 * E * iy), rel=1e-9)
+    assert wp == pytest.approx(P * L ** 3 / (48 * E * iy), rel=1e-9)
+
+
+def test_rigidez_diferente_nao_usa_a_fatoracao_guardada():
+    _limpar()
+    nu.resolver(_viga())
+    r = nu.resolver(_viga(iy=2.0e-3))
+    assert len(nu._MEMORIA_FATORES) == 2
+    _limpar()
+    assert _igual(r, nu.resolver(_viga(iy=2.0e-3)))
+
+
+def test_memoria_de_fatores_tem_limite():
+    _limpar()
+    for k in range(nu.MEMORIA_FATORES_MAX + 3):
+        nu.resolver(_viga(iy=1.0e-3 * (1 + k)))
+    assert len(nu._MEMORIA_FATORES) == nu.MEMORIA_FATORES_MAX

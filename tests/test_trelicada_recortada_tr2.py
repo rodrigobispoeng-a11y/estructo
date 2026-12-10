@@ -1,5 +1,5 @@
-"""TR.2 (08/12/2026, D-1392): treliçada de contorno não retangular (degraus), como as das obras reais (LEILA L202,
-REGIANE L109, OBRA-3 L304/L309). O TQS detalha cada vigota com o comprimento da laje na linha dela.
+"""TR.2 (08/12/2026, D-1392): treliçada de contorno não retangular (degraus), como as das obras reais (OBRA-10 L202,
+OBRA-12 L109, OBRA-3 L304/L309). O TQS detalha cada vigota com o comprimento da laje na linha dela.
 
 Oráculos à mão no próprio teste: a decomposição do contorno em retângulos ao longo das vigotas, o vão livre de face a
 face e, na grelha com vigas rígidas, a vigota como viga biapoiada (M = q·i·l²/8, como em
@@ -25,7 +25,7 @@ def test_contorno_fora_do_esquadro_em_centimetros_vira_ortogonal():
 
 
 def test_chanfro_continua_inclinado():
-    # LEILA L205: chanfro de 1,45 m a 45°: não vira ortogonal (TR.2b: vira degraus por vigota, `recorte.escalonar`)
+    # OBRA-10 L205: chanfro de 1,45 m a 45°: não vira ortogonal (TR.2b: vira degraus por vigota, `recorte.escalonar`)
     pts = [(15.2274, 22.0743), (18.0793, 22.0743), (19.5343, 20.6193), (36.8367, 20.6193), (37.9662, 21.7478),
            (37.9662, 23.9593), (15.2274, 23.9593)]
     assert rc.contorno_ortogonal(pts) is None

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout
                                QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSlider, QVBoxLayout,
                                QWidget)
 
-from estructo.cena3d import CaixaCorte, PlanoCorte
+from estructo.cena3d import PlanoCorte
 
 from estructo.colisao import cena as cn
 from estructo.colisao import ocorrencias as oc

@@ -41,7 +41,6 @@ def corte(d, arm) -> None:
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
-    P = {p.marca: p for p in arm.pecas}
     por_fam = lambda fam: [p for p in arm.pecas if p.familia == fam]
     dd_ = g["dd"]
     f.prim(ed.N_FORMA, "Polilinha", [tuple(q) for q in g["conc"]], fechada=True)
@@ -178,11 +177,6 @@ def _reta_fora(d, p, pts, base_rot, base_comp) -> None:
         tipo="reto", comprimento_cm=p.comprimento_cm, espacamento_chamada=p.espacamento or None,
         chamada=[base_rot[0], base_rot[1] + ed.TEXTO_MM * f.mm], chamada_uma_linha=True)))
     _texto(d, ed.N_COTA, str(p.comprimento_cm), base_comp)
-
-
-def _ceil_cm(v_m: float) -> int:
-    from estructo.aplicacoes import escada_lisa as el
-    return el._ceil_rotina(v_m * 100.0 - 0.05)
 
 
 def documento(d, escada, arm, escala) -> dd.DocumentoDesenho:

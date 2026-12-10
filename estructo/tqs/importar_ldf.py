@@ -27,10 +27,11 @@ from dataclasses import dataclass, field, replace
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, CargaAplicada, CargaLinearLaje,
+                                       CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
-from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra
+from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra, chave_vazio
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
 CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
@@ -100,7 +101,7 @@ def _secao(p: PilarLDF, ponto) -> LancePilar:
 
 def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
     """Seção do lance como polígono (contorno da planta, com o ângulo e o centro do próprio lance), relativa ao ponto de
-    inserção: para o pilar com formas diferentes entre os lances (T.10, Rangel P18: L embaixo, 14 × 30 na cobertura)."""
+    inserção: para o pilar com formas diferentes entre os lances (T.10, OBRA-1 P18: L embaixo, 14 × 30 na cobertura)."""
     pts = [tuple(map(float, q)) for q in planta.contorno_pilar(p)]
     xs, ys = [x for x, _ in pts], [y for _, y in pts]
     return LancePilar("", max(xs) - min(xs), max(ys) - min(ys), poligono=[(x - ponto[0], y - ponto[1]) for x, y in pts])
@@ -142,7 +143,7 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         cx, cy = _centro(pt1.planta.contorno_pilar(p1))
         retangular = p1.forma == "R"
         forma = {"R": "Retangular", "C": "Circular"}.get(p1.forma, "Poligonal")
-        # T.10 (Rangel P18, achado da VI.10): forma diferente entre os lances → pilar poligonal, todos os lances em
+        # T.10 (OBRA-1 P18, achado da VI.10): forma diferente entre os lances → pilar poligonal, todos os lances em
         # polígono (cada um com o seu contorno da planta); antes o lance retangular saía sem polígono (K2-SECAO)
         formas = {fonte(i)[1].forma for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1)}
         misto = len(formas) > 1
@@ -338,7 +339,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if v.ficticia:
             # PB.6 (D-1174; docs.tqs.com.br id 3800, «Modelo Estrutural - Escadas e Inclinados»): a viga fictícia
             # («FIC») e os pilares fictícios dos nós («PF») são GERADOS pelo TQS quando um lance de escada ou laje
-            # inclinada apoia numa viga do pavimento de baixo (V904 do Guilherme-Anna, a 3,40 m abaixo do Térreo). Não
+            # inclinada apoia numa viga do pavimento de baixo (V904 da OBRA-5, a 3,40 m abaixo do Térreo). Não
             # são elementos do projeto: a viga não entra; o apoio da escada vai à viga real (`_apoios_das_escadas`)
             pt.ficticias.append((v.nome, [planta.nos[a.no] for a in v.nos],
                                  max((a.dfs or 0.0) for a in v.nos)))
@@ -379,7 +380,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         for k, sec in zip(uteis, secoes):
             por_secao[sec] = por_secao.get(sec, 0.0) + comps[k]
         b, h = max(por_secao, key=lambda sec: (por_secao[sec], -secoes.index(sec)))
-        # T.4a e D-798: «DFS d» por trecho no DIMENSOES (achado na FOR0004.DXF do Guilherme-Anna). Igual em todos os
+        # T.4a e D-798: «DFS d» por trecho no DIMENSOES (achado na FOR0004.DXF da OBRA-5). Igual em todos os
         # trechos vale para a viga; diferente (V209: DFS 20 só no S1), o do maior comprimento somado (empate: o primeiro)
         # é o da viga e os outros ficam no "dfs" do trecho em `secoes_trecho`, a viga continua uma só, como no TQS
         # (recomendação da D-798). O «DFS» do nó, abaixo, vale sobre o do trecho
@@ -400,7 +401,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova.simula_cortina = "CORTINA" in (v.extras or "").split()
         if "EMCONTSOL" in (v.extras or "").split():     # «Em contato com o solo» (exposure 1), rodada EST-PB7
             nova.ambiente = "Solo"
-        # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 do Ronaldo)
+        # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 da OBRA-3)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
         # OBRA-3 R02 (09/12/2026): «PROTENDIDA» no fim do DIMENSOES (V901 'VP101' «… VOL … PROTENDIDA») é a viga
         # protendida do TQS (a entrega a detalha na folha «VIGAS PROTENDIDAS», com os cabos); com «FAI», a faixa
@@ -598,7 +599,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
         if any(getattr(v, "engaste", False) for v in laje.vertices):
-            # T.10f (Yara, 03-ÁTICO): a borda engastada imposta no TQS («ENG» no vértice) não tem campo na laje do
+            # T.10f (OBRA-2, 03-ÁTICO): a borda engastada imposta no TQS («ENG» no vértice) não tem campo na laje do
             # Estructo; a laje entra e a continuidade fica a da grelha do pavimento
             avisos.append(f"{pt.nome} {laje.nome}: borda engastada do TQS (ENG) não importada; a continuidade é a da "
                           "grelha do Estructo")
@@ -654,7 +655,7 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
         elif n.trelicada is not None:
             angulo += 90.0
         # T.1b (D-792): na treliçada do TQS o contrário: as medidas X do NERV são o vão entre vigotas que correm em x
-        # da laje (Guilherme-Anna: o VNERV com ESY = DNX = 40 empilhado a cada 49 cm na direção y da laje; as contagens
+        # da laje (OBRA-5: o VNERV com ESY = DNX = 40 empilhado a cada 49 cm na direção y da laje; as contagens
         # de vigotas da TREFER.LST conferem)
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "unidirecional", n.altura, *medidas["y"], 0.0, 0.0, 0.0)
         if n.trelicada is not None:
@@ -677,7 +678,7 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
         mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
         if forma.tipo == "unidirecional" and forma.comprimento > 0:
             # T.1b (D-792): treliçada: o bloco inteiro (ESX = comprimento, ESY = vão entre vigotas) ou cortado em
-            # qualquer das duas medidas (Guilherme-Anna: 56 × 40, 100 × 12,9 junto da borda)
+            # qualquer das duas medidas (OBRA-5: 56 × 40, 100 × 12,9 junto da borda)
             mx = 0.0 if abs(dx - forma.comprimento) <= 1e-3 else dx
             my = 0.0 if abs(dy - forma.vazio_inferior_x) <= 1e-3 else dy
         elif forma.tipo == "unidirecional":
@@ -692,6 +693,13 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
             capiteis.append(pts)
     dados = {} if n.trelicada is None else {"trelicada": list(n.trelicada),
                                             "numeros": list(getattr(n, "trelicada_numeros", ()) or ())}
+    # PB.8e (D-1256): o ângulo de cada VNERV é dado da fôrma, não sai do ANG da laje (OBRA-2: 283 fôrmas a 270° em
+    # lajes de ANG 90; OBRA-1 e OBRA-3 a 90° nas de ANG 90). Guarda os que diferem do ANG da laje, para a ida
+    ang_laje = float(laje.angulo) % 360.0
+    diferentes = {chave_vazio(v.centro): round(float(v.angulo) % 360.0, 6) for _, v in proprios
+                  if abs((float(v.angulo) - ang_laje + 180.0) % 360.0 - 180.0) > 1e-2}
+    if n.trelicada is not None and diferentes:
+        dados["ang_vazios"] = diferentes
     return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios, capiteis, dados_tqs=dados)
 
 
@@ -699,7 +707,7 @@ ORIGEM_FAIXA = "faixa_da_laje"        # D-1017: chave da origem da carga da laje
 
 
 def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
-    """T.10f (Yara 02-COBERTURA, FOR0004: furo de 40 × 40 com o X na camada BURACO e as cotas dele): o «BURACO» do LDF
+    """T.10f (OBRA-2 02-COBERTURA, FOR0004: furo de 40 × 40 com o X na camada BURACO e as cotas dele): o «BURACO» do LDF
     vira abertura «Furo em laje» na laje que contém o centro dele (o LDF fecha o polígono repetindo o 1º ponto). Fora
     de laje: aviso. O tipo «Furo em laje» não mexe na distribuição das nervuras (o TQS não traz o tipo)."""
     from estructo.modelo.elementos import Abertura
@@ -724,7 +732,7 @@ def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> 
     """T.10k (D-1017, escolha do Eng. Rodrigo em 05/12/2026: «Aplicar, com aviso»): a viga faixa («FAI») recebe por área
     as cargas adicionais (ADI, a laje inteira) das lajes vizinhas, meia largura de cada lado: carga por área de valor/2
     sobre b (= valor × b/2). O TQS não as põe (o AREA da laje é o de entre as faces e a grelha só leva à faixa o peso
-    próprio e as paredes; FOR0004M.GRE do Ronaldo). A laje de cada lado se acha pelo ponto a b/4 do eixo, no meio de
+    próprio e as paredes; FOR0004M.GRE da OBRA-3). A laje de cada lado se acha pelo ponto a b/4 do eixo, no meio de
     cada trecho (o contorno da laje do TQS vai até o eixo da faixa). Com o critério «Contorno da laje (eixos das vigas)»
     a laje já carrega essa área e o somatório deixa estas de fora (`origem["faixa_da_laje"]`)."""
     for v in pav.vigas:
@@ -870,7 +878,7 @@ def _empuxos(e, plantas, avisos: list[str]) -> None:
 # (80,72 com 90 enviados) e guarda o espaçamento enviado no SY (no Mod-Padrão, B4 de formato 1 com SY 0, no SX).
 _F_ALTURA, _F_N, _F_FORMA, _F_D, _F_EMB, _F_SX, _F_SY, _F_DISF, _F_COMP, _F_ANG = 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
 TOL_DISF = 0.01       # m: as estacas do formato 1 «fecham» com a DisF do LDF (PB.8b)
-# T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício Guilherme-Anna: tipo, ?, Xpil,
+# T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício OBRA-5: tipo, ?, Xpil,
 # Ypil, em contato com o solo, Xsap, Ysap, colar em x e em y (pilar + 2·colar), ExcX, ExcY, altura, H0x, H0y, ângulo,
 # área de fôrmas, volume
 _F_TIPO_SAPATA = 0
@@ -1019,8 +1027,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
 
 def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
     """T.1d: as sapatas do TQS (elementos `FUNDACAO` do LDF com o 1º número 0) viram `Sapata` da planta. Sistema local
-    da sapata = o do colar no LDF (o ângulo do elemento; Xsap ao longo do x local, conferido na FOR0002.DXF do
-    Guilherme-Anna: S12, 120 × 170 a 270°, desenhada com 170 em x e 120 em y na planta); origem no centro do colar
+    da sapata = o do colar no LDF (o ângulo do elemento; Xsap ao longo do x local, conferido na FOR0002.DXF da OBRA-5: S12, 120 × 170 a 270°, desenhada com 170 em x e 120 em y na planta); origem no centro do colar
     menos a excentricidade (ExcX, ExcY) no sistema local: a do pilar em relação à sapata (D-790, T.10j). Altura = a do TQS; altura na borda = a menor
     de H0x e H0y (D-790); folga da plataforma = a largura do colar; DFS = desnível do topo. Isolada com um pilar,
     associada com mais."""
@@ -1047,7 +1054,7 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             a = math.radians(p.angulo)
             c, s = math.cos(a), math.sin(a)
             ex, ey = nums[_S_EX] * CM_LDF, nums[_S_EY] * CM_LDF
-            # T.10j (aceite do G11T, Ronaldo S17 e S26, a 180° com ExcX 33 e a sapata do lado +x global do colar na
+            # T.10j (aceite do G11T, OBRA-3 S17 e S26, a 180° com ExcX 33 e a sapata do lado +x global do colar na
             # FOR0002): a excentricidade do TQS é a do pilar (colar) em relação ao centro da sapata, no sistema local;
             # o centro da sapata fica no colar menos ela (D-790, sinal conferido)
             if ex or ey:
@@ -1055,7 +1062,7 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                               "(pilar em relação ao centro da sapata, no sistema local, D-790)")
             folga = max(0.0, (nums[_S_CX] - nums[_S_PX]) / 2 * CM_LDF) if nums[_S_PX] > 0 else 0.05
             # T.4b (29/11/2026): a fôrma do TQS desenha o colar (o contorno do elemento FUNDACAO) como topo da sapata;
-            # o «PX» do LDF pode ser de uma seção antiga do pilar (S7 do Guilherme-Anna: PX 12, pilar 19/30, colar
+            # o «PX» do LDF pode ser de uma seção antiga do pilar (S7 da OBRA-5: PX 12, pilar 19/30, colar
             # 29/40 → topo 36/47 no Estructo). A folga sai então da seção real dos pilares dentro do colar
             nascem = [q for q in pt.planta.pilares if q.apoio == p.nome]
             folga_real = _folga_do_colar(cont, [pt.planta.contorno_pilar(q) for q in nascem], a)
@@ -1106,6 +1113,15 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
     for pil in e.pilares:
         i0, pt0, p0 = next((i, pt, p) for i, pt in enumerate(plantas) for p in pt.planta.pilares if p.nome == pil.nome)
         if i0 == 0:
+            # BOT.3 (D-1426, OBRA-7 01-TOPO-FUND1: P507, P508 e P510 «NAS LAJE» na planta mais baixa): no TQS o pilar
+            # nasce na laje da própria planta (no .GRE, nó com as 6 molas de 0,01, sem apoio); antes ficava «Vinculado no
+            # solo» e virava apoio da laje na grelha, sem fórmula de mola (G11 sem lance abaixo)
+            if "LAJE" in p0.extras.split():
+                pil.nasce_em = laje
+                if not apoio_do_pilar(e, pil):
+                    pil.nasce_em = solo
+                    avisos.append(f"{pil.nome}: «NAS LAJE» em {pt0.nome} sem laje embaixo; importado como vinculado no "
+                                  "solo")
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:
@@ -1116,7 +1132,7 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                               "preencha a altura da fundação")
             continue
         if ref is not None:
-            # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (Botanique,
+            # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (OBRA-7,
             # P702 sobre o P20); antes caía na viga que passa ali e o pórtico ficava sem caminho até o apoio
             pil.nasce_em = abaixo
             if apoio_do_pilar(e, pil):
@@ -1254,7 +1270,7 @@ def topo_pelas_vigas_e_lajes(e: Edificio, p) -> float | None:
 
 
 def _topo_dos_pilares(e: Edificio, avisos: list[str]) -> None:
-    """T.10h (Eng. Rodrigo, 05/12/2026, Ronaldo: «o topo dos pilares deve acompanhar os desníveis positivos e negativos
+    """T.10h (Eng. Rodrigo, 05/12/2026, OBRA-3: «o topo dos pilares deve acompanhar os desníveis positivos e negativos
     de vigas e lajes»): o pilar que morre numa planta termina no topo mais alto das vigas que chegam nele e da laje que
     o cobre, com o nível auxiliar, o DFS da viga e o rebaixo da laje (`Pilar.desnivel_topo`, positivo para baixo). Sem
     viga nem laje no topo, fica no nível da planta."""

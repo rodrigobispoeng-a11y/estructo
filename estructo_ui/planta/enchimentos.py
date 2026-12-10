@@ -18,7 +18,6 @@ from estructo.geometria import formas as fm
 from estructo.geometria.poligonos import DENTRO as pg_DENTRO
 from estructo.geometria.poligonos import FORA as pg_FORA
 from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
-from estructo.geometria.solidos import contorno_do_pilar
 from estructo.geometria.solidos import retangulo_pilar
 from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR
 from estructo_ui.tema import CORES

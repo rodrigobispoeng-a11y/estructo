@@ -169,23 +169,37 @@ def test_vi3b_pilar_entre_as_linhas_da_laje_ganha_nos_na_secao():
     assert z6 == pytest.approx(z0 + 25.0 * 0.12 * 5.8 ** 2, rel=1e-6)
 
 
-def test_vi_viga_retangular_no_portico_sem_mesa_d1414():
-    """D-1414: no Modelo VI a laje já está no pórtico, então a viga entra retangular (sem a mesa colaborante da P11),
-    como o TQS. Oráculo (geometria da seção): I = b·h³/12 da própria viga; no IV a mesma viga ganha a seção T."""
+def test_vi_viga_com_mesa_so_da_macica_d1415():
+    """D-1415 (substitui a hipótese da D-1414): no Modelo VI a viga ao lado de laje MACIÇA fica em T como no IV (o TQS
+    V26 põe bf no superelemento e no .POR do EST-VI5-MACICA-V); ao lado de treliçada fica retangular (OBRA-10 e OBRA-9:
+    vigas ao lado de treliçada sem bf). Oráculo: com a maciça, as mesmas seções do IV; com a treliçada,
+    I = b·h³/12 da própria viga."""
     from estructo.analitico import cargas
-    proj, ed, piso, cob, p3 = _caso()
-    ids = {v.id: v for v in piso.vigas}
-    tipos = {}
-    for modelo in ("IV", "VI"):
-        ed.modelo_estrutural = modelo
+    from estructo.modelo import elementos as el
+    from estructo.modelo.elementos import FormaNervura
+
+    def secoes_das_vigas(ed, proj, piso):
+        ids = {v.id: v for v in piso.vigas}
         s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
         secoes = {x.id: x for x in s.secoes}
         barras = [b for b in s.barras if b.tipo == "portico" and b.origem[0].elemento_id in ids]
-        tipos[modelo] = {secoes[b.secao_id].forma for b in barras}
-        if modelo == "VI":
-            for b in barras:
-                v = ids[b.origem[0].elemento_id]
-                assert secoes[b.secao_id].iy == pytest.approx(v.b * v.h ** 3 / 12, rel=1e-9) or \
-                    secoes[b.secao_id].iz == pytest.approx(v.b * v.h ** 3 / 12, rel=1e-9)
-    assert "T" in tipos["IV"]
-    assert tipos["VI"] == {"Retangular"}
+        return [(ids[b.origem[0].elemento_id], secoes[b.secao_id]) for b in barras]
+
+    proj, ed, piso, cob, p3 = _caso()
+    por_modelo = {}
+    for modelo in ("IV", "VI"):
+        ed.modelo_estrutural = modelo
+        por_modelo[modelo] = sorted((x.forma, round(x.iy, 12), round(x.iz, 12)) for _v, x in
+                                    secoes_das_vigas(ed, proj, piso))
+    assert any(f == "T" for f, *_ in por_modelo["IV"])
+    assert por_modelo["VI"] == por_modelo["IV"]
+
+    forma = FormaNervura("TR12", "Teste", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+    for laje in piso.lajes:
+        laje.tipo, laje.espessura = "Treliçada", 0.16
+        laje.nervura = el.NervuraLaje(forma, 0.04, 0.0, 0.0)
+    ed.modelo_estrutural = "VI"
+    for v, x in secoes_das_vigas(ed, proj, piso):
+        assert x.forma == "Retangular"
+        assert x.iy == pytest.approx(v.b * v.h ** 3 / 12, rel=1e-9) or x.iz == pytest.approx(v.b * v.h ** 3 / 12,
+                                                                                               rel=1e-9)

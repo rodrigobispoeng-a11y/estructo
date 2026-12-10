@@ -667,7 +667,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             # planta, antes dos detalhes típicos, que ocupam o que sobra junto das notas
             _encartes_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
         if usada is not None and getattr(folha, "locacao", ""):
-            _estacas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r)
+            _estacas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r, por)
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
     return difs
@@ -798,7 +798,7 @@ def tipicos_do_pavimento(edificio, pavimento, criterios, biblioteca) -> list:
     return [por_nome[n] for n in nomes if n in por_nome]
 
 
-def _estacas_na_folha(edificio, folha, pavimento, planta_doc, c, vista, r) -> None:
+def _estacas_na_folha(edificio, folha, pavimento, planta_doc, c, vista, r, por=None) -> None:
     """10/12/2026 (Eng. Rodrigo, OBRA-7 002): o detalhe da armação das estacas (o do FundaCalc, D-254) vai na folha da
     locação das estacas, na escala do documento (1:25, `estacas_do_modelo.ESCALA`), no alto da faixa entre a planta e as
     notas, antes dos detalhes típicos; sai das folhas dos blocos (já tem vista, não fica livre)."""
@@ -819,6 +819,25 @@ def _estacas_na_folha(edificio, folha, pavimento, planta_doc, c, vista, r) -> No
             continue
         if vista(doc, doc.escala, pos) is not None:
             postos.append(doc.nome)
+    docs_proj = {d.id: d for d in edificio.documentos}
+    ja_tem = any((getattr(docs_proj.get(v.documento_id), "aplicacao", None) or {}).get("estacas")
+                 for v in fl.vistas_da_folha(edificio, folha.id))
+    if por is not None and not ja_tem:
+        # D-1497 (OBRA-7 002): a tabela «FUNDAÇÃO» (blocos, diâmetro, número e comprimento das estacas) logo depois
+        from estructo.desenho import documento as dd
+        from estructo.desenho import planta_folha as plf
+        dxf = le.dxf_da_tabela(edificio, pavimento, le.linhas_da_fundacao(edificio, pavimento))
+        if dxf is not None:
+            tab = plf.documento(plf.TIPO_TABELA, f"Fundação — {pavimento.nome}", dxf, le.ESCALA_TABELA, pavimento.id)
+            tab.aplicacao["estacas"] = True
+            cx = dd.caixa(tab)
+            larg, alt = ((cx[2] - cx[0]) * 1000.0 / le.ESCALA_TABELA, (cx[3] - cx[1]) * 1000.0 / le.ESCALA_TABELA)
+            pos = _lugar_na_zona(edificio, folha, larg, alt, zona, c) or fl.lugar_livre(edificio, folha, larg, alt, c)
+            if pos is None:
+                r.nao_couberam.append(tab.nome)
+            else:
+                por(tab, [(le.ESCALA_TABELA, pos)])
+                postos.append("tabela Fundação")
     if postos:
         r.resumo.append(f"Locação das estacas — {pavimento.nome}: " + ", ".join(postos))
 

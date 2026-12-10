@@ -16,6 +16,7 @@ numa linha só, à esquerda (com a total quando a cadeia tem mais de um trecho).
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 LOCACAO_ESTACAS = "estacas"            # Folha.locacao: a planta de locação das estacas
 ESTILO_FOLHA = "Locação das estacas na folha"   # estilo de plotagem da planta dessa folha (`estilos_plotagem`)
@@ -224,3 +225,125 @@ def so_o_da_locacao(tracos: list) -> list:
             t.orientacao != "vertical" and abs(p2[0] - p1[0]) >= abs(p2[1] - p1[1]))
         return not (y0 <= linha[1] <= y1) if horizontal else not (x0 <= linha[0] <= x1)
     return [t for t in tracos if t.objeto not in ("Viga", "Laje") and not (t.tipo == "cota" and not de_fora(t))]
+
+
+# ---------------------------------------------------------------- tabela «FUNDAÇÃO» (OBRA-7 002, D-1497)
+ESCALA_TABELA = 50                      # o desenho da tabela (mm do modelo = mm de papel × 50, como as notas)
+TEXTO_TABELA_MM = 2.0
+LINHA_TABELA_MM = 4.5                   # altura de cada linha de texto da tabela
+COLUNAS_TABELA_MM = (80.0, 26.0, 24.0, 30.0, 30.0)
+CABECALHO_TABELA = ("PILAR", "DIÂMETRO", "NÚMERO DE\nESTACAS", "COMPRIMENTO\nUNITÁRIO (m)", "COMPRIMENTO\nTOTAL (m)")
+LETRAS_POR_LINHA = 44                   # nomes dos blocos quebrados na largura da 1ª coluna
+
+
+@dataclass(frozen=True)
+class LinhaFundacao:
+    blocos: tuple[str, ...]
+    diametro: float                     # m
+    estacas: int                        # por bloco
+    comprimento: float                  # m, de cada estaca
+
+    @property
+    def total(self) -> float:
+        return len(self.blocos) * self.estacas * self.comprimento
+
+
+def linhas_da_fundacao(edificio, pavimento, criterios=()) -> list[LinhaFundacao]:
+    """As linhas da tabela «FUNDAÇÃO» da entrega (OBRA-7 002): os blocos do `pavimento` e dos outros níveis de fundação
+    juntos por diâmetro, número de estacas e comprimento; o diâmetro maior primeiro e, nele, pelo primeiro bloco."""
+    from estructo.aplicacoes import estacas_do_modelo as em
+    grupos: dict[tuple, list[str]] = {}
+    for pav_b, b in [(p, b) for p in [pavimento] + outras_fundacoes(edificio, pavimento)
+                     for b in sorted(getattr(p, "blocos", []) or [], key=lambda b: _chave_natural(b.nome))
+                     if b.estacas]:
+        padrao = float(em._valor("estacas_comprimento", criterios, edificio, b.id))
+        por_l: dict[tuple, int] = {}
+        for e in b.estacas:
+            chave = (round(float(e.diametro), 4), round(float(e.comprimento or padrao), 3))
+            por_l[chave] = por_l.get(chave, 0) + 1
+        for (d, comp), n in por_l.items():
+            grupos.setdefault((d, n, comp), []).append(b.nome)
+    linhas = [LinhaFundacao(tuple(nomes), d, n, comp) for (d, n, comp), nomes in grupos.items()]
+    ordem = {nome: i for i, nome in enumerate(n for ln in linhas for n in ln.blocos)}
+    return sorted(linhas, key=lambda ln: (-ln.diametro, ordem[ln.blocos[0]]))
+
+
+def _numero(v: float, casas: int) -> str:
+    """«4.115,00»: milhar com ponto e decimal com vírgula, como a entrega."""
+    return f"{v:,.{casas}f}".replace(",", "#").replace(".", ",").replace("#", ".")
+
+
+def _quebrar(nomes: tuple[str, ...]) -> list[str]:
+    linhas, atual = [], ""
+    for i, n in enumerate(nomes):
+        pedaco = n + ("," if i < len(nomes) - 1 else "")
+        if atual and len(atual) + 1 + len(pedaco) > LETRAS_POR_LINHA:
+            linhas.append(atual)
+            atual = pedaco
+        else:
+            atual = f"{atual} {pedaco}".strip()
+    return linhas + ([atual] if atual else [])
+
+
+def dxf_da_tabela(edificio, pavimento, linhas: list[LinhaFundacao]):
+    """O desenho (ezdxf, mm do modelo em 1:`ESCALA_TABELA`) da tabela «FUNDAÇÃO», com os totais por diâmetro e a nota
+    dos níveis de topo dos blocos. None sem linhas."""
+    import ezdxf
+    from ezdxf.enums import TextEntityAlignment
+    if not linhas:
+        return None
+    k = float(ESCALA_TABELA)
+    h, lh = TEXTO_TABELA_MM * k, LINHA_TABELA_MM * k
+    doc = ezdxf.new("R2018")
+    msp = doc.modelspace()
+    largura = sum(COLUNAS_TABELA_MM) * k
+    xs = [0.0]
+    for c in COLUNAS_TABELA_MM:
+        xs.append(xs[-1] + c * k)
+
+    def texto(s, x, y, centro=True):
+        t = msp.add_text(s, height=h, dxfattribs={"layer": "TEXTO"})
+        t.set_placement((x, y), align=TextEntityAlignment.MIDDLE_CENTER if centro else TextEntityAlignment.MIDDLE_LEFT)
+
+    def linha(a, b):
+        msp.add_line(a, b, dxfattribs={"layer": "TABELA"})
+    y = 0.0
+    titulo = "FUNDAÇÃO"
+    texto(titulo, 0.0, y + lh / 2, centro=False)
+    linha((0.0, y + 0.1 * lh), (len(titulo) * 0.95 * h, y + 0.1 * lh))
+    y -= 0.6 * lh
+    topo = y
+    cab = 2 * lh
+    for i, s in enumerate(CABECALHO_TABELA):
+        partes = s.split("\n")
+        for j, p in enumerate(partes):
+            texto(p, (xs[i] + xs[i + 1]) / 2, y - cab / 2 + (len(partes) / 2 - j - 0.5) * lh * 0.8)
+    y -= cab
+    linha((0.0, y), (largura, y))
+    for ln in linhas:
+        nomes = _quebrar(ln.blocos)
+        alt = lh * len(nomes)
+        meio = y - alt / 2
+        for j, s in enumerate(nomes):
+            texto(s, xs[0] + 1.5 * k, y - lh * (j + 0.5), centro=False)
+        valores = (f"{ln.diametro * 1000:g} mm", f"{ln.estacas:02d}", _numero(ln.comprimento, 1), _numero(ln.total, 1))
+        for i, s in enumerate(valores, start=1):
+            texto(s, (xs[i] + xs[i + 1]) / 2, meio)
+        y -= alt
+        linha((0.0, y), (largura, y))
+    for x in xs:
+        linha((x, topo), (x, y))
+    linha((0.0, topo), (largura, topo))
+    y -= 1.0 * lh
+    linha((0.0, y + 0.5 * lh), (largura, y + 0.5 * lh))
+    for d in sorted({ln.diametro for ln in linhas}, reverse=True):
+        n = sum(len(ln.blocos) * ln.estacas for ln in linhas if ln.diametro == d)
+        total = sum(ln.total for ln in linhas if ln.diametro == d)
+        texto(f"TOTAL ESTACAS Ø{d * 100:g} = {n} ESTACAS", xs[3], y - lh / 2)
+        texto(f"TOTAL = {_numero(total, 2)} m", xs[4] + (xs[5] - xs[4]) / 2, y - lh / 2)
+        y -= lh
+    niveis = sorted({p.cota for p in [pavimento] + outras_fundacoes(edificio, pavimento)}, reverse=True)
+    if niveis:
+        texto("(*) CONSIDERANDO O TOPO DOS BLOCOS NO NÍVEL " +
+              " e ".join(f"{v:+.2f}".replace(".", ",") + "m" for v in niveis) + ".", 0.0, y - lh / 2, centro=False)
+    return doc

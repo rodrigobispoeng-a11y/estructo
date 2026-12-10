@@ -223,3 +223,21 @@ def test_detalhe_das_estacas_por_armacao_com_ponta_variavel():
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and hasattr(o.anotacao, "texto")]
     assert em.PONTA_VARIAVEL in textos
     assert any("x6" == t.strip() for t in textos)
+
+
+def test_tabela_fundacao_por_diametro_numero_e_comprimento():
+    """D-1497 (OBRA-7 002, tabela «FUNDAÇÃO»): blocos juntos por diâmetro, número de estacas e comprimento; totais por
+    diâmetro. Oráculo à mão: BE1 com 2 × 15 m e BE2, BE10 com 2 × 20 m, Ø40 → linhas (BE1; 2; 15; 30,0) e
+    (BE2, BE10; 2; 20; 80,0); total Ø40 = 6 estacas e 110,00 m."""
+    import dataclasses
+    ed, fund = _edificio()
+    for b in fund.blocos:
+        b.estacas = [dataclasses.replace(e, comprimento=15.0 if b.nome == "BE1" else 20.0) for e in b.estacas]
+    linhas = le.linhas_da_fundacao(ed, fund)
+    assert [(ln.blocos, ln.estacas, ln.comprimento, ln.total) for ln in linhas] == [
+        (("BE1",), 2, 15.0, 30.0), (("BE2", "BE10"), 2, 20.0, 80.0)]
+    dxf = le.dxf_da_tabela(ed, fund, linhas)
+    textos = [t.dxf.text for t in dxf.modelspace().query("TEXT")]
+    assert "BE2, BE10" in textos and "80,0" in textos and "400 mm" in textos
+    assert "TOTAL ESTACAS Ø40 = 6 ESTACAS" in textos and "TOTAL = 110,00 m" in textos
+    assert le.dxf_da_tabela(ed, fund, []) is None

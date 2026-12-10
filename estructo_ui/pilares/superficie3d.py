@@ -133,7 +133,7 @@ class Vista3DInteracao(Vista3DBloco):
         from vtkmodules.vtkCommonCore import vtkPoints, vtkUnsignedCharArray
         from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
         from vtkmodules.vtkFiltersCore import vtkPolyDataNormals, vtkTubeFilter
-        from vtkmodules.vtkFiltersSources import vtkArrowSource, vtkLineSource, vtkSphereSource
+        from vtkmodules.vtkFiltersSources import vtkArrowSource, vtkSphereSource
         from vtkmodules.vtkCommonTransforms import vtkTransform
         from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
         from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper

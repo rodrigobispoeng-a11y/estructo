@@ -379,7 +379,6 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
     última marca e {número: (estribo, descrição)}."""
     from estructo.desenho import ferro_desenho as fd
-    from estructo.desenho.fonte_romans import largura_do_texto
     from estructo.lajes import nervurada as nvm
 
     def nv_desloc(nd, d):

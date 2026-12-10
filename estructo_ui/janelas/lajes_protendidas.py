@@ -21,8 +21,8 @@ from PySide6.QtCore import QPointF, QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
-    QGridLayout, QMenu, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+    QLineEdit, QListWidget, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
+    QMenu, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import COR_FAIXA_EDITADA as AZUL  # o azul da faixa editada (padrão das lajes)

@@ -40,7 +40,7 @@ As = T/fyd (22.3.3).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.linalg import null_space

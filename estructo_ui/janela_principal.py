@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import copy
 import math
-import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -23,9 +22,9 @@ from PySide6.QtGui import (
     QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack,
 )
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
-    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QDialog, QFileDialog, QMessageBox, QStackedWidget,
-    QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
+    QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
+    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QDialog, QFileDialog, QMessageBox, QTabBar, QTabWidget,
+    QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import shiboken6
@@ -2284,7 +2283,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _marcas_da_laje(self, planta, laje) -> list:
         """Marcas de nível gravadas da laje (deslocamentos do centroide, m); a automática vira gravada aqui."""
-        from estructo import planta as pl
         from estructo.geometria import poligonos as pg
         if laje.marcas_nivel is not None:
             return [tuple(m) for m in laje.marcas_nivel]
@@ -2328,7 +2326,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def adicionar_marca_nivel(self, planta, ponto) -> bool:
         """Comando Nível da laje: a marca vai para o ponto clicado, na laje que o contém (10/11/2026)."""
-        from estructo import planta as pl
         from estructo.geometria import poligonos as pg
         from estructo.modelo import comandos as cm
         pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None)

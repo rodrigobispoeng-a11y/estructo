@@ -297,7 +297,6 @@ class _Desenho:
             if r["temPS"]:
                 self._pontos_dist([(xs, ne - a), (Xe, ne - a)], dist.espacamento, raio, off, -1)
         # faixa da distribuição no lance
-        from estructo.desenho.ferro_desenho import seta_aberta
         baixo = (math.sin(al), -math.cos(al))
         k1 = (xi, ti - h)
         k2 = (xs, ne - h) if r["temPS"] else (Xe, Xe * math.tan(al) - h * arm.um_sobre_cos)

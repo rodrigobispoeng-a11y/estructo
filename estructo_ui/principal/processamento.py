@@ -8,7 +8,6 @@ from __future__ import annotations
 import copy
 import shiboken6
 import sqlite3
-from PySide6.QtWidgets import QDialog
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from estructo import versao as versao_programa

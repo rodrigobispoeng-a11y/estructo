@@ -130,12 +130,38 @@ def _base_vigota(pavimento, lp) -> float:
 
 
 # --------------------------------------------------------------------------------------------- planta (015)
-def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, inicio: float | None = None) -> None:
+def _faixas_das_justapostas(coords, intereixo: float) -> dict:
+    """{coord arredondada: (centro desenhado, largura desenhada)} das vigotas justapostas: encostadas, cada uma com o
+    passo do grupo (vão entre os blocos / n), como a planta positiva do TQS (OBRA-2 025, VT105B e VT116E: 3 × 11,7 cm
+    no vão de 35 cm; escolha do Eng. Rodrigo no cartão de 10/12/2026). Vigota sozinha fica de fora."""
+    cs = sorted({round(c, 4) for c in coords})
+    grupos, atual = [], []
+    for c in cs:
+        if atual and c - atual[-1] < 0.5 * intereixo:
+            atual.append(c)
+        else:
+            if len(atual) > 1:
+                grupos.append(atual)
+            atual = [c]
+    if len(atual) > 1:
+        grupos.append(atual)
+    saida = {}
+    for g in grupos:
+        passo = (g[-1] - g[0]) / (len(g) - 1)
+        for c in g:
+            saida[c] = (c, passo)
+    return saida
+
+
+def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, inicio: float | None = None,
+                      desenho: tuple | None = None) -> None:
     """Retângulo da base entre as faces das vigas, o apoio em 4 linhas dentro de cada viga e o tipo ao lado. A vigota
     cortada por shaft (S.5) vai de `inicio` ao fim do vão livre dela, com o apoio dentro da nervura transversal."""
     f0, f1 = tr.painel.faces(tr.direcao)
     if inicio is not None:
         f0, f1 = inicio, inicio + tipo.liv / 100.0
+    if desenho is not None:            # justaposta: centro e largura vistos em planta (`_faixas_das_justapostas`)
+        coord, base = desenho
     h = base / 2
 
     def pt(u, v):
@@ -166,6 +192,26 @@ def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, i
         objetos.append(ld._texto(N_TIPO_VIGOTA, tipo.nome, (x, u), TIPO_VIGOTA_MM, math.pi / 2))
 
 
+def _nome_horizontal(objetos, nome: str, h_texto: str | None, centro, mm: float) -> None:
+    """Nome da laje com o «h=» embaixo, na horizontal, a caixa do par centrada em `centro` (m)."""
+    w = max(largura_do_texto(nome, NOME_LAJE_MM),
+            largura_do_texto(h_texto, H_LAJE_MM) if h_texto else 0.0) * mm
+    alto = ((ENTRE_NOME_H_MM if h_texto else 0.0) + NOME_LAJE_MM) * mm
+    x0, y_h = centro[0] - w / 2, centro[1] - alto / 2
+    objetos.append(ld._texto(ld.N_NOME, nome, (x0, y_h + (ENTRE_NOME_H_MM * mm if h_texto else 0.0)), NOME_LAJE_MM))
+    if h_texto:
+        objetos.append(ld._texto(ld.N_NOME, h_texto, (x0, y_h), H_LAJE_MM))
+
+
+def _caixa_texto_girado(p, texto: str, tam_mm: float, mm: float, angulo: float) -> tuple:
+    """(x0, y0, x1, y1), m, do texto de `tam_mm` (papel) inserido em `p` (canto de baixo à esquerda), girado de `angulo`
+    rad; `mm` = m do modelo por mm de papel."""
+    w, altura = largura_do_texto(texto, tam_mm) * mm, tam_mm * mm
+    c, s = math.cos(angulo), math.sin(angulo)
+    cantos = [(p[0] + u * c - v * s, p[1] + u * s + v * c) for u, v in ((0, 0), (w, 0), (0, altura), (w, altura))]
+    return (min(q[0] for q in cantos), min(q[1] for q in cantos), max(q[0] for q in cantos), max(q[1] for q in cantos))
+
+
 def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys: list) -> list:
     """As vigotas e os tipos da planta positiva do TQS (`tqs.vigotas_tqs`, cm da planta → m), e
     o nome e a espessura de toda laje que o TQS detalhou, na posição e no ângulo da planta dele (entrega 017: L101 e L103
@@ -191,10 +237,18 @@ def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys
         laje = n["texto"] if n["texto"].startswith("L") else None
         if laje is None or laje not in do_tqs:
             continue
-        grupo = [ld._texto(ld.N_NOME, laje, m((n["x"], n["y"])), NOME_LAJE_MM, n["angulo"])]
         prox = nomes[i + 1] if i + 1 < len(nomes) else None
-        if prox is not None and prox["texto"].startswith("h="):
-            grupo.append(ld._texto(ld.N_NOME, prox["texto"], m((prox["x"], prox["y"])), H_LAJE_MM, prox["angulo"]))
+        h_txt = prox if prox is not None and prox["texto"].startswith("h=") else None
+        # Rodrigo 10/12/2026: título e dimensão SEMPRE na horizontal; o TQS deixa em pé na laje de vigotas em y (FERNANDO
+        # L202): o par fica no centro do que o TQS escreveu, deitado
+        caixas = [_caixa_texto_girado(m((n["x"], n["y"])), laje, NOME_LAJE_MM, mm, n["angulo"])]
+        if h_txt is not None:
+            caixas.append(_caixa_texto_girado(m((h_txt["x"], h_txt["y"])), h_txt["texto"], H_LAJE_MM, mm,
+                                              h_txt["angulo"]))
+        cx = (min(c[0] for c in caixas) + max(c[2] for c in caixas)) / 2
+        cy = (min(c[1] for c in caixas) + max(c[3] for c in caixas)) / 2
+        grupo: list = []
+        _nome_horizontal(grupo, laje, h_txt["texto"] if h_txt is not None else None, (cx, cy), mm)
         objetos += grupo
         grupos.append(grupo)
     return grupos
@@ -251,9 +305,11 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
                 rot.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
                             max(q[1] for q in pts)))
     f = folga_mm * mm
+    tipos: list = []        # os tipos já postos: só não podem SOBREPOR (encostar pode, como a planta do TQS)
 
     def cruza(c):
-        return any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3] for r in rot)
+        return any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3] for r in rot) or \
+            any(c[0] < r[2] - 1e-9 and r[0] < c[2] - 1e-9 and c[1] < r[3] - 1e-9 and r[1] < c[3] - 1e-9 for r in tipos)
     for o in objetos:
         a = o.anotacao
         if o.nivel != N_TIPO_VIGOTA or a is None:
@@ -267,7 +323,7 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             if cruza(_caixa(a, mm)):
                 a.pontos = [(x, y)]
             else:
-                rot.append(_caixa(a, mm))
+                tipos.append(_caixa(a, mm))
                 continue
         for _ in range(60):
             if not cruza(_caixa(a, mm)):
@@ -275,8 +331,10 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             x, y = (x, y + passo_mm * mm) if vertical else (x + passo_mm * mm, y)
             a.pontos = [(x, y)]
         # OBRA-3 R02, 019 (09/12/2026): vigotas coladas (VT103A/VT103B/VT103A a 6 cm) tinham os tipos uns sobre os
-        # outros; o tipo já posto passa a contar para os seguintes, que andam ao longo da vigota
-        rot.append(_caixa(a, mm))
+        # outros; o tipo já posto passa a contar para os seguintes, que andam ao longo da vigota. Eng. Rodrigo
+        # (10/12/2026): o texto fica sobre a própria vigota, como no TQS (VT105B ×3 da OBRA-2 lado a lado): entre tipos
+        # só a sobreposição conta, sem a folga de 1 mm
+        tipos.append(_caixa(a, mm))
 
 
 def _caixa_do_texto(o, mm) -> list:
@@ -299,14 +357,6 @@ def _caixa_no_vazio(direcao, u, t, w, alto, vazio, folga=0.05) -> bool:
     vx = [q[0] for q in vazio]
     vy = [q[1] for q in vazio]
     return x0 < max(vx) + folga and x1 > min(vx) - folga and y0 < max(vy) + folga and y1 > min(vy) - folga
-
-
-def _meio_do_bloco(tr, cubetas, fracao: float) -> float:
-    f0, f1 = tr.painel.faces(tr.direcao)
-    alvo = f0 + (f1 - f0) * fracao
-    k = 0 if tr.direcao == "x" else 1
-    meios = [(min(q[k] for q in c.contorno) + max(q[k] for q in c.contorno)) / 2 for c in cubetas]
-    return min(meios, key=lambda u: abs(u - alvo)) if meios else alvo
 
 
 def nome_positiva(pavimento, docs_existentes=()) -> str:
@@ -345,10 +395,13 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             objetos.append(_poli(N_ENCHIMENTO, c.contorno, True))
         for nerv in getattr(lp, "nervuras_aberturas", ()):     # S.5: nervuras transversais dos shafts
             objetos.append(_poli(N_VIGOTA, nerv, True))
+        forma = _forma_da_laje(pavimento, lp)
+        juntas = _faixas_das_justapostas([c for t in tr.tipos for c in t.coords],
+                                         forma.intereixo_x if forma is not None else 0.49) if not vig_tqs else {}
         for tipo in (() if vig_tqs else tr.tipos):
             inicios = tipo.inicios or [None] * len(tipo.coords)
             for coord, inicio in zip(tipo.coords, inicios):
-                _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio)
+                _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio, juntas.get(round(coord, 4)))
         if vig_tqs and lp.nome in do_tqs:   # o nome e o h= vêm da planta do TQS (`_vigotas_do_tqs`)
             continue
         # nome e espessura dentro do bloco do meio, entre as duas vigotas do meio
@@ -372,19 +425,15 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         candidatos.sort(key=lambda tu: (abs(tu[1] - (f0 + f1) / 2) > 0.6, abs(tu[0] - t_meio)))
 
         def livre(t, u):
-            return not any(_caixa_no_vazio(tr.direcao, u, t, w, alto, v, folga)
+            # o texto é horizontal nas duas direções: com vigotas em y a caixa é w em x (t) e alto em y (u)
+            cw, ca = (w, alto) if tr.direcao == "x" else (alto, w)
+            return not any(_caixa_no_vazio(tr.direcao, u, t, cw, ca, v, folga)
                            for v, folga in [*((v, 0.05) for v in (*vazios, *getattr(lp, "nervuras_aberturas", ()))),
                                             *((v, 0.0) for v in tipos_txt)])
         meio_t, meio_u = next(((t, u) for t, u in candidatos if livre(t, u)), candidatos[0])
-        if tr.direcao == "x":
-            x0, y_h = meio_u - w / 2, meio_t - alto / 2
-            objetos.append(ld._texto(ld.N_NOME, lp.nome, (x0, y_h + ENTRE_NOME_H_MM * mm), NOME_LAJE_MM))
-            objetos.append(ld._texto(ld.N_NOME, texto, (x0, y_h), H_LAJE_MM))
-        else:
-            y0, x_h = meio_u - w / 2, meio_t + alto / 2
-            objetos.append(ld._texto(ld.N_NOME, lp.nome, (x_h - ENTRE_NOME_H_MM * mm, y0), NOME_LAJE_MM,
-                                     math.pi / 2))
-            objetos.append(ld._texto(ld.N_NOME, texto, (x_h, y0), H_LAJE_MM, math.pi / 2))
+        # Rodrigo 10/12/2026: título e dimensão da laje SEMPRE na horizontal (pode ficar sobre as vigotas)
+        cx, cy = (meio_u, meio_t) if tr.direcao == "x" else (meio_t, meio_u)
+        _nome_horizontal(objetos, lp.nome, texto, (cx, cy), mm)
     # T.10f (Ronaldo, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
     # montagem no lugar das barras das nervuras do Estructo, como na `laje_desenho.documento`. Com a positiva das
     # maciças em outra planta («… das lajes treliçadas»), os ferros do TQS ficam nela (não se contam duas vezes)
@@ -751,19 +800,6 @@ def _de_tabela(o, d, mm) -> None:
     for t in d.textos:
         x, y = t.pontos[0]
         _txt(o, N_TABELA_TEXTO, t.texto, x, y, t.altura_texto, "c", mm=mm)
-
-
-def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016). Desde a EO.4 a
-    emissão usa as duas separadas (`documento_tabela_vigotas`, `documento_aco_vigotas`); esta fica para o editor."""
-    from estructo.desenho import tabela_aco as ta
-    mm = escala / 1000.0
-    o: list = []
-    _tabela_vigotas(o, processadas, mm)
-    blocos, resumo = tabela_aco_vigotas(processadas)
-    x = (sum(w for _t, _u, w in COLUNAS_VIGOTAS) + 15.0) * mm
-    _de_tabela(o, ta.desenho(blocos, resumo, (x, 0.0), escala), mm)
-    return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
 
 
 def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:

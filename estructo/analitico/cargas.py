@@ -430,6 +430,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag,
                                     som.area_entre_faces(projeto, edificio))                     # D-467
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
+    momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
     momentos += impactos
@@ -606,6 +607,23 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
             if dentro:
                 b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]
+            else:
+                # TR.4b (D-1437): nenhuma ponta de barra da grelha dentro da seção do pilar (nenhuma viga nem laje chega
+                # a ele nesta planta; é o K3-PILAR-SEM-BARRA quando o pilar também não tem vínculo): a carga vai direto
+                # ao pilar, sem passar pela grelha. O .GRE do TQS (OBRA-2, Cobertura) põe nó isolado com o apoio do
+                # pilar (P20, P21, P43, P44): a reação é a própria carga e nada mais da grelha se mexe. Levá-la à
+                # ponta de barra mais próxima com o transporte r × F punha 85 kN·m na ponta do beiral (P20, 2,9 m)
+                # D-1454 (lista do revisor da TR.4b): o pórtico põe a carga no lance que CHEGA à planta (D-461); o
+                # pilar que nasce nela não tem esse lance e a carga não entra em modelo nenhum: o aviso diz isso
+                from estructo.modelo.elementos import lances_no_nivel
+                pilar = next((p for p in edificio.pilares if p.id == dono), None)
+                chega = pilar is not None and lances_no_nivel(edificio, pilar, pav.id, ocorrencia)[0] is not None
+                destino = ("vai direto ao pilar (pórtico), fora da grelha (D-1437)" if chega else
+                           "o pilar nasce nesta planta (nenhum lance chega de baixo): a carga fica fora da grelha e "
+                           "do pórtico (D-1454)")
+                diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-PILAR-SEM-BARRA", f"{c.nome}: cai no pilar, que não "
+                                           f"tem viga nem laje nesta planta; {destino}", c.id))
+                continue
         elif tipo == "Viga":
             perto = [(d, bid, t, p3) for bid in vigas_da_grelha
                      for t, p3, d in (_projecao(geo, bid, q),) if d <= vigas_da_grelha[bid] + pg.TOL]
@@ -648,7 +666,6 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
     do ponto ao eixo); as cinco componentes. A que cai em laje chega pela transferência da grelha (só a vertical)."""
     from estructo.modelo.elementos import NATUREZAS_CARGA
     saida = []
-    z = {n.id: n.z for n in snap.nos}
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
         lista = getattr(pav, "cargas_pontuais", ()) if lista_de is None else lista_de(pav, inst.indice)
@@ -965,6 +982,16 @@ def _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, di
     cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
     diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
     return _juntar_cobertura(cargas, "carga_regiao", "CR")
+
+
+def _regioes_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    """D-1453 (lista do revisor da TR.4b): no pórtico, as partes da região que caem em viga ou pilar, como a cobertura
+    e o reservatório (D-461); as da laje chegam pela transferência da grelha. Sem isto a parte sobre a viga (região que
+    encosta no contorno da laje, no eixo da viga) e a sobre pilar sem barra (D-1437) não chegavam ao pórtico."""
+    avisos: list = []
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
+                                  lambda pav, k: _parcelas_das_regioes(pav, k))
+    return _juntar_cobertura(cargas, "carga_regiao", "CR") if cargas else []
 
 
 # --- reservatório circular (D-470) ------------------------------------------------------------------------------------

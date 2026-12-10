@@ -32,7 +32,6 @@ from dataclasses import asdict
 from estructo.aplicacoes import bloco_desenho as bd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro, seta_aberta
-from estructo.desenho.ferros import texto_bitola
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 from estructo.modelo.elementos import DesenhoPlanta
@@ -135,7 +134,7 @@ class _Duas(bd._Desenho):
     def _marcas2(self, x0, y0, x1, y1) -> None:
         """A-A na linha das estacas (vista de baixo: olha para +y), B-B pelo eixo do pilar (vista da direita: olha para
         −x), com o símbolo de corte do BE25 (`_simbolo_corte`, pedido de 21/11/2026: «idêntico à referência»)."""
-        f, t = self.f, self.t
+        t = self.t
         yc, xc = self.b.estacas[0].y, self.b.pilares[0].x
         self.v_a, self.v_b = yc, xc
         for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
@@ -252,44 +251,15 @@ class _Duas(bd._Desenho):
                                      centro[1] + r * math.sin(math.radians(a))) for a in range(0, 360, 45)],
             padrao_hachura="Sólida")))
 
-    def _chamadas_secao(self, pontos: dict, x_face: float) -> None:
-        """Chamadas como no corte de vigas (viga_desenho.corte): «4 ø 16» à direita da seção, base 0,9 mm abaixo do
-        centro da barra, linha tracejada (ESTILO_TQS_0002, INDICACAO) do centro da barra da direita até 0,9 mm antes do
-        texto; a pele «5x2 ø 6.3» com as linhas das barras da face direita convergindo num ponto antes do texto."""
-        f = self.f
-        mm = f.mm
-        xr = x_face + ROT_DX_MM * mm
-
-        def texto(palavras: list, base: float) -> None:
-            x = xr                                 # uma palavra por TEXT, como no corte de vigas
-            for w in palavras:
-                f.objetos.append(dd.ObjetoDesenho(nivel=N_TEXTOS_ARMACAO, anotacao=DesenhoPlanta(
-                    tipo="Texto", pontos=[(x, base)], texto=w, altura_texto=T_ROT_MM, angulo=0.0, fonte="Romans")))
-                x += T_ROT_MM * mm * (len(w) + 1)
-        dir_ = sorted((p for p in pontos["pele"] if p[0] > self.cy), key=lambda p: p[1])
-        if dir_:
-            f.conjunto = f"N{self.pele.marca}"
-            ym = (dir_[0][1] + dir_[-1][1]) / 2.0
-            for u, z in dir_:
-                f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - 1.1 * mm, ym)])
-            texto([f"{len(dir_)}x2", f"ø {texto_bitola(self.pele.bitola)}"], ym - ROT_BASE_MM * mm)
-        for chave, peca in (("tirante", self.tir), ("superior", self.sup)):
-            if pontos[chave]:
-                f.conjunto = f"N{peca.marca}"
-                u, z = max(pontos[chave])
-                f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - ROT_BASE_MM * mm, z)])
-                texto([str(len(pontos[chave])), f"ø {texto_bitola(peca.bitola)}"], z - ROT_BASE_MM * mm)
-        f.conjunto = ""
 
     # ------------------------------------------------------------------ croquis
     @bd._da_peca
     def croqui_u(self, peca: ar.Peca, para_cima: bool, faixa=None, arredondado: bool = False) -> list:
         """Dobra do U como o BE25: medida do reto em cima da linha, pernas ao lado, chamada numa linha embaixo."""
-        f, t = self.f, self.t
+        f = self.f
         n0 = len(f.objetos)
         perna, reto = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
         pts = bd._u(reto, perna, para_cima)
-        base = 0.0 if para_cima else -perna            # a linha mais baixa do croqui
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca, faixa=faixa,
             quantidade=1 if faixa else peca.quantidade, comprimento_cm=peca.comprimento_cm,

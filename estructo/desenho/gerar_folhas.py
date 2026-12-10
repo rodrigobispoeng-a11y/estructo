@@ -168,8 +168,13 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
                 # DT.5c (cartão do Eng. Rodrigo de 08/12/2026): os típicos de furo preenchidos vão para a área de
                 # detalhes típicos da folha, depois dos detalhes das vigas
-                tipicos = [d for d in docs_pav if getattr(d, "tipo", "") == "detalhe_tipico"]
-                docs_pav = [d for d in docs_pav if getattr(d, "tipo", "") != "detalhe_tipico"]
+                # OBRA-3 R02 (09/12/2026): o detalhe de parede sobre laje que não coube embaixo da fabricação vai ao pé
+                # da folha como os típicos (`aplicacao["no_pe_da_folha"]`, 017 da entrega)
+                def _ao_pe(d):
+                    return (getattr(d, "tipo", "") == "detalhe_tipico"
+                            or bool(isinstance(d.aplicacao, dict) and d.aplicacao.get("no_pe_da_folha")))
+                tipicos = [d for d in docs_pav if _ao_pe(d)]
+                docs_pav = [d for d in docs_pav if not _ao_pe(d)]
                 usadas = []
                 for sufixo, docs in _grupos_de_folha(docs_pav) if docs_pav else ():
                     folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo

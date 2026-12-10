@@ -217,6 +217,22 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118:2023 14.6.6.2 e 17.5.1.2 (torção de compatibilidade); 5 % = «limite mínimo de momento "
                       "de torção» do CAD/Vigas do TQS (VC8_LIMDMT), D-1229", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.10b9b (D-1281): leitura do TSd do vão como o CAD/Vigas do TQS
+    DefinicaoCriterio("vigas_torcao_pontos_leitura",
+                      "Vigas: torção: pontos por vão, entre as faces dos apoios, em que se lê o maior TSd (0 usa o pico "
+                      "em todos os pontos do diagrama)",
+                      "Vigas: dimensionamento", 13, 0, 50, "adimensional",
+                      "13 pontos por vão, sem média = leitura do CAD/Vigas do TQS (decisão do Eng. Rodrigo 09/12/2026, "
+                      "D-1281)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.10b9c (D-1282): média de |T| numa faixa de n·h antes da leitura do TSd
+    DefinicaoCriterio("vigas_torcao_faixa_media",
+                      "Vigas: torção: faixa, em múltiplos da altura h, em que |T| é tomado pela média antes da leitura do "
+                      "TSd (0 lê o diagrama direto)",
+                      "Vigas: dimensionamento", 2.0, 0.0, 10.0, "adimensional",
+                      "2h = a região da torção de compatibilidade de 17.5.1.2 da NBR 6118; tira o par de momentos das "
+                      "vigotas desencontradas dos dois lados da viga (D-1282, hipótese)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
     # FR.6 (procedimento França 9452 sobre os dois banzos da V.6c4b, D-1067 e D-1241): regras do reforço de furos
     DefinicaoCriterio("vigas_furo_estribo_banzo_min",
                       "Vigas: furo: altura interna mínima do estribo do banzo (menor que isso, o banzo fica sem estribo "

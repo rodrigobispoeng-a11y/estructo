@@ -361,10 +361,17 @@ def _ifc_embutido(edificio, projeto, armaduras: bool, barras=None) -> dict:
 
 def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "", obra: str = "",
                    estilo: EstiloVisualizacao | None = None, projeto=None, armaduras: bool = False,
-                   ifc: bool = False, avisos: list | None = None, pranchas_no_site: bool = False) -> str:
+                   ifc: bool = False, avisos: list | None = None, pranchas_no_site: bool = False,
+                   coordenacao: Sequence[str] = (), pasta_projeto: str = "") -> str:
     """`pranchas_no_site` (G14V.12, 08/12/2026): as folhas não vão dentro do arquivo; a aba «Pranchas» as pede ao
-    site, depois do login (o 3D continua aberto a quem tem o link)."""
+    site, depois do login (o 3D continua aberto a quem tem o link). `coordenacao` (G14V.13, 09/12/2026): ids dos IFC
+    federados no edifício que vão junto, cada um como camada que o usuário liga, desliga, pinta e deixa transparente;
+    `pasta_projeto` resolve os caminhos relativos dos IFC, como na vista 3D."""
     dados = dados_do_modelo(edificio, estilo, projeto, armaduras, avisos)
+    from estructo.bim.exportar_ifc import Georreferencia
+    from estructo.bim.viewer.coordenacao import camadas
+    dados["coordenacao"] = camadas(edificio, coordenacao, pasta_projeto, Georreferencia.do_projeto(projeto),
+                                   avisos) if coordenacao else []
     dados["titulo"] = titulo or dados["edificio"]
     dados["obra"] = obra
     if pranchas_no_site:
@@ -387,12 +394,12 @@ def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "",
 def exportar_viewer(edificio, destino: str | Path, pranchas: Iterable[Prancha] = (), titulo: str = "",
                     obra: str = "", estilo: EstiloVisualizacao | None = None, projeto=None,
                     armaduras: bool = False, ifc: bool = False, avisos: list | None = None,
-                    pranchas_no_site: bool = False) -> Path:
+                    pranchas_no_site: bool = False, coordenacao: Sequence[str] = (), pasta_projeto: str = "") -> Path:
     """Grava o viewer. `projeto`: estilo 3D, dados da obra e o IFC; `armaduras`: barras dos detalhes gerados no 3D
     (e no IFC embutido); `ifc`: o IFC4 compactado dentro do arquivo, para baixar."""
     destino = Path(destino)
     destino.write_text(html_do_viewer(edificio, pranchas, titulo, obra, estilo, projeto, armaduras, ifc, avisos,
-                                      pranchas_no_site), encoding="utf-8")
+                                      pranchas_no_site, coordenacao, pasta_projeto), encoding="utf-8")
     return destino
 
 

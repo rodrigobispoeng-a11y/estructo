@@ -1467,36 +1467,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return caminho
 
     def pedir_opcoes_viewer(self) -> dict | None:
-        """Opções do viewer (pedido do Eng. Rodrigo, 04/12/2026): armaduras e IFC embutido; None = cancelou (os
-        testes trocam por uma função)."""
-        from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
-        caixa = QDialog(self)
-        caixa.setWindowTitle("Gerar viewer para cliente e obra")
-        col = QVBoxLayout(caixa)
-        col.addWidget(QLabel("O viewer abre em qualquer navegador, sem instalar nada. Incluir também:"))
-        armaduras = QCheckBox("Armaduras dos detalhes gerados e cabos das lajes protendidas (arquivo maior e geração mais lenta)")
-        ifc = QCheckBox("Modelo IFC embutido, com o botão «Baixar IFC»")
-        armaduras.setChecked(True)
-        ifc.setChecked(True)
-        col.addWidget(armaduras)
-        col.addWidget(ifc)
-        # G14V.12 (08/12/2026, senha por obra, decisão do Eng. Rodrigo): as pranchas no site só com a senha da obra;
-        # o 3D continua aberto pelo QR
+        """Opções do viewer (pedido do Eng. Rodrigo, 04/12/2026): armaduras e IFC embutido; G14V.12 senha das pranchas;
+        G14V.13 (09/12/2026) os IFC da coordenação escolhidos numa lista. None = cancelou (os testes trocam por uma
+        função)."""
+        import os
+
         from estructo.bim.viewer import publicar as pub
-        senha = QCheckBox("Pranchas só com a senha da obra (o 3D continua aberto pelo QR)")
-        senha.setObjectName("senhaPranchasViewer")
-        senha.setToolTip("O Estructo gera a senha e a mantém nas próximas publicações; o site guarda só o hash.")
-        senha.setEnabled(pub.configurado())
-        senha.setChecked(pub.configurado())
-        col.addWidget(senha)
-        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        botoes.accepted.connect(caixa.accept)
-        botoes.rejected.connect(caixa.reject)
-        col.addWidget(botoes)
+        from estructo.bim.viewer.coordenacao import ifcs_do_edificio
+        from estructo_ui.janelas.opcoes_viewer import DialogoOpcoesViewer
+        edificio = getattr(self, "_edificio_do_viewer", None)
+        pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else ""
+        ifcs = ifcs_do_edificio(edificio, pasta) if edificio is not None else []
+        visiveis = {m.id for m in getattr(edificio, "modelos_ifc", []) or [] if m.visivel}
+        caixa = DialogoOpcoesViewer(ifcs, pub.configurado(), visiveis, self)
         if not caixa.exec():
             return None
-        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked(),
-                "logins": [pub.LOGIN_OBRA] if senha.isChecked() else []}
+        return caixa.opcoes()
 
     def gerar_viewer(self, edificio=None, caminho: str | None = None):
         """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
@@ -1514,9 +1500,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             caminho = self.pedir_arquivo_viewer(str(base / f"{edificio.nome}-viewer.html"))
             if not caminho:
                 return None
+        self._edificio_do_viewer = edificio          # G14V.13: a lista dos IFC da coordenação do diálogo
         opcoes = self.pedir_opcoes_viewer()
         if opcoes is None:
             return None
+        import os
+        opcoes.setdefault("pasta_projeto", os.path.dirname(self.caminho_projeto) if self.caminho_projeto else "")
         # 04/12/2026: o estilo 3D e os dados da obra vêm do projeto; armaduras e IFC pelas opções
         from estructo.bim.viewer import publicar as pub
         logins = list(opcoes.pop("logins", None) or [])
@@ -1526,9 +1515,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pranchas = pranchas_da_pasta(Path(caminho).parent)
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
         from estructo_ui.janelas import em_segundo_plano
+        avisos: list = []
+        exportar_viewer = partial(exportar_viewer, avisos=avisos)
         em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),   # 04/12/2026
-                                  "Montando o viewer (3D e folhas)…", self, "Gerar viewer")
-        self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
+                                  "Montando o viewer (3D, disciplinas e folhas)…" if opcoes.get("coordenacao")
+                                  else "Montando o viewer (3D e folhas)…", self, "Gerar viewer")
+        from estructo.bim.viewer.coordenacao import tamanho_mb
+        n_ifc = len(opcoes.get("coordenacao") or ())
+        extra = f", {n_ifc} IFC da coordenação" if n_ifc else ""
+        falta = f" ({'; '.join(a for a in avisos if a.startswith('IFC'))})" if any(a.startswith("IFC") for a in avisos) else ""
+        self.statusBar().showMessage(f"Viewer com o 3D{extra} e {len(pranchas)} folha(s), "
+                                     f"{tamanho_mb(Path(caminho).stat().st_size)}: {caminho}{falta}", 8000)
         from estructo.desenho import perspectivas_folha as pf
         antes = self._qr_das_folhas(edificio)
         url = self.publicar_viewer(caminho)

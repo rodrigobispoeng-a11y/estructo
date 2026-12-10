@@ -116,16 +116,38 @@ def test_dfs_da_fundacao_vai_no_baserecess_do_bloco_e_dos_pilares():
     assert dfs == [("fundacao_dfs", "Fundação", "S1", 10.0, ("P1",))]
 
 
-def test_lasca_sem_cruzamento_deixa_a_laje_no_estructo():
-    """Rodada 10 (L102): o 2º lado volta 311 cm com 21 cm de altura; ângulo à mão atan(21/311) = 3,86° < 5°."""
+def test_lasca_sem_cruzamento_vai_ao_tqs_como_esta():
+    """PB.8e (D-1256, L102): o 2º lado volta 311 cm com 21 cm de altura (atan(21/311) = 3,86°) sem cruzar nada; é o
+    contorno do próprio TQS e vai como está, com os dois lados livres."""
     p = _planta([[0, 0], [346, 0], [35, 21], [28, 28], [0, 900]])
     ida._bordos_livres([p], [], avisos := [])
-    assert p["lajes"] == []
-    assert "lasca de 3.9° no vértice (346; 0)" in avisos[0]
+    assert [lj["nome"] for lj in p["lajes"]] == ["L1"] and not avisos
+    assert [[0, 0], [346, 0]] not in p["lajes"][0]["bordos_livres"]          # sobre a V1
+    assert [[346, 0], [35, 21]] in p["lajes"][0]["bordos_livres"]
 
 
-def test_angulo_de_90_nao_e_lasca():
-    assert ida._lasca([(0, 0), (400, 0), (400, 300), (0, 300)]) == []
+def test_anel_com_corte_de_fechadura_vai_com_o_corte_uma_vez():
+    """PB.8e (D-1256, L203): anel 0..1000 × 0..800 em volta do furo 200..800 × 200..600, gravado como um polígono só;
+    o corte vai de (0; 0) a (200; 200) e volta passando pelo nó (100; 100). Sem vigas por perto (a V1/V2 do teste
+    ficam fora do anel): todos os lados são livres; o corte sai uma vez só, inteiro."""
+    anel = [[0, 0], [200, 200], [200, 600], [800, 600], [800, 200], [200, 200], [100, 100], [0, 0],
+            [0, 800], [1000, 800], [1000, 0]]
+    anel = [[x + 2000, y + 2000] for x, y in anel]
+    assert ida._fechadura(anel)
+    p = _planta(anel)
+    ida._bordos_livres([p], [], avisos := [])
+    assert not avisos and [lj["nome"] for lj in p["lajes"]] == ["L1"]
+    livres = p["lajes"][0]["bordos_livres"]
+    corte = [lado for lado in livres if {tuple(lado[0]), tuple(lado[1])} <= {(2000, 2000), (2100, 2100), (2200, 2200)}]
+    assert corte == [[[2000, 2000], [2200, 2200]]]
+    assert len(livres) == 4 + 4 + 1                                           # borda de fora, de dentro e o corte
+
+
+def test_vertice_repetido_sem_corte_continua_no_estructo():
+    p = _planta([[0, 0], [400, 0], [400, 300], [0, 0], [0, 300]])
+    assert not ida._fechadura(p["lajes"][0]["contorno"])
+    ida._bordos_livres([p], [], avisos := [])
+    assert p["lajes"] == [] and "vértice repetido" in avisos[0]
 
 
 def test_canto_de_vigas_iguais_fora_de_pilar_vai_ligado_como_cruzamento():

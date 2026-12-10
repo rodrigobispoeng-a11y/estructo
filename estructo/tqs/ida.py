@@ -48,6 +48,7 @@ from estructo.modelo.casos_carga import caso_da_carga, padrao
 from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, TRABALHO_VIGA, carga_linear_da_viga,
                                          tem_desnivel_por_trecho)
 from estructo.unidades import KN_POR_TF
+from estructo.tqs.ldf import chave_vazio
 
 FORMATO = "estructo-ida-tqs"
 VERSAO = 1
@@ -186,13 +187,11 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
                       **({"nervura": nervura} if nervura is not None else {})})
-    nascem = _pilares_que_nascem_em_viga(edificio, pav)
+    # PB.8e (D-1256): a carga no ponto de um pilar que nasce em viga vai como as outras. Nos originais (levantamento de
+    # 10/12/2026) o TQS a guarda na planta em que o pilar nasce: no pilar «NAS COMPAT» como carga do pilar, no pilar
+    # «NAS» como CON da viga de apoio a 0–3 cm do nó. A parada da rodada EST-PB8-O6 (D-1178) foi com o pilar sem a
+    # «Compatibilização», que só vai desde a PB.8b (D-1252).
     for c in pav.cargas_pontuais:
-        sobre = next((n for n, pol in nascem if pg.ponto_no_poligono(tuple(c.ponto), pol) != pg.FORA), None)
-        if sobre is not None:
-            avisos.append(f"{pav.nome}, carga {c.nome}: no pilar {sobre}, que nasce em viga nesta planta; o TQS a "
-                          "pendura no nó da viga e o FXEXTME para (rodada EST-PB8-O6): fica no Estructo (D-1178)")
-            continue
         for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
             if not any(abs(x) > 0 for x in valores):
                 continue
@@ -1009,8 +1008,13 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         # (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
         comp_f = _cm(f.comprimento) if f.comprimento > 0 else comp_cm
         larg_f = _cm((f.vazio_inferior_x + f.vazio_superior_x) / 2)
+        angulos = lido.get("ang_vazios") or {}
         base["vazios"] = [{"centro": _xy(v.centro), "dx": round(_cm(v.medida_x) if v.medida_x else comp_f, 4),
-                           "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4)} for v in n.vazios]
+                           "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4),
+                           # PB.8e (D-1256): o ângulo do VNERV lido do TQS que não é o da laje (OBRA-2: 270° na laje
+                           # de ANG 90); sem ele o TQS grava a fôrma no ANG da laje (90°)
+                           **({"ang": float(angulos[chave_vazio(v.centro)])}
+                              if chave_vazio(v.centro) in angulos else {})} for v in n.vazios]
         return base
     if not retangulo:
         return None
@@ -1172,15 +1176,6 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
         else:
             ficam.append(v)
     nervura["vazios"] = ficam
-
-
-def _pilares_que_nascem_em_viga(edificio, pav) -> list[tuple[str, list]]:
-    """(nome, contorno da seção, m) dos pilares que nascem em viga na planta (o 1º lance, que chega à de cima)."""
-    saida = []
-    for p in edificio.pilares:
-        if p.nasce_pavimento_id == pav.id and p.nasce_em == "Viga" and p.lances:
-            saida.append((p.nome, list(solidos.contorno_do_pilar(p, p.lances[0]))))
-    return saida
 
 
 def _retangulo(contorno, tol: float = 1e-4):
@@ -1461,10 +1456,16 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
         ficam = []
         for lj in p["lajes"]:
             c = [tuple(q) for q in lj["contorno"]]
-            erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c]) or _lasca(c)
+            erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c])
+            if erro == ["vértice repetido"] and _fechadura(c):
+                # PB.8e (D-1256): L203 da OBRA-1, anel em balanço gravado pelo TQS como um polígono só, com o «corte de
+                # fechadura» (a diagonal percorrida na ida e na volta): o corte vai como um contorno auxiliar só
+                erro = []
+            # PB.8e (D-1256): a lasca da L102 (3,9°) é o contorno do próprio TQS e não cruza nada: vai como está (a
+            # rodada 10 da PB.8, que a deixou no Estructo, foi antes das correções de nó e fundação das PB.8b–8d)
             if erro:
-                # rodada 9 (L102 da OBRA-1): contorno com uma lasca que volta e cruza o fecho do chanfro do P24; o
-                # contorno auxiliar dele derruba o FXEXTME e o TQS não fecha a laje como no Estructo
+                # rodada 9 (L102 da OBRA-1): contorno que volta e cruza outro lado (polígono não simples); o contorno
+                # auxiliar dele derruba o FXEXTME e o TQS não fecha a laje como no Estructo
                 avisos.append(f"{p['nome']}, {lj['nome']}: contorno da laje não é simples ({erro[0]}); a laje fica no "
                               "Estructo, com os furos e as cargas da planta dentro dela; corrija o contorno e reenvie "
                               "(D-1178)")
@@ -1479,6 +1480,7 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
                 if any(all(_no_pilar(q, s) for q in (a, b)) or _dist_borda(m, s) <= TOL_BORDO for s in secoes):
                     continue
                 livres.append([list(a), list(b)])
+            livres = _sem_sobrepostos(livres)
             if livres:
                 lj["bordos_livres"] = livres
         if ficam:
@@ -1488,24 +1490,44 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
             p["cargas"] = [k for k in p.get("cargas", ()) if not any(_carga_dentro(k, c) for c in ficam)]
 
 
-ANGULO_LASCA = 5.0       # graus: abaixo disso o vértice é uma lasca (pico quase degenerado)
+def _no_segmento(q, a, b, tol: float = 0.5) -> bool:          # cm
+    return _dist_ponto_segmento(q, a, b) <= tol
 
 
-def _lasca(contorno) -> list[str]:
-    """Rodada 10 (L102 da OBRA-1): o lado que volta 311 cm quase sobre o anterior (3,9°, 21 cm de altura) não cruza
-    nada nem repete vértice, mas o contorno auxiliar dele derruba o FXEXTME. Vértice com ângulo abaixo de ANGULO_LASCA
-    entre os dois lados = lasca."""
-    n = len(contorno)
-    for i in range(n):
-        a, b, c = contorno[i - 1], contorno[i], contorno[(i + 1) % n]
-        u, v = (a[0] - b[0], a[1] - b[1]), (c[0] - b[0], c[1] - b[1])
-        lu, lv = math.hypot(*u), math.hypot(*v)
-        if lu < 1e-9 or lv < 1e-9:
-            continue
-        cos = max(-1.0, min(1.0, (u[0] * v[0] + u[1] * v[1]) / (lu * lv)))
-        if math.degrees(math.acos(cos)) < ANGULO_LASCA:
-            return [f"lasca de {math.degrees(math.acos(cos)):.1f}° no vértice ({b[0]:g}; {b[1]:g})"]
-    return []
+def _sem_sobrepostos(livres: list) -> list:
+    """PB.8e (D-1256): tira o bordo livre que fica inteiro sobre outro da mesma laje (o corte da fechadura da L203 volta
+    pelo mesmo caminho, partido num nó do meio): um contorno auxiliar por trecho de reta."""
+    saida = []
+    for i, (a, b) in enumerate(livres):
+        coberto = any(j != i and _no_segmento(a, *outro) and _no_segmento(b, *outro)
+                      and not (j > i and all(_no_segmento(x, a, b) for x in outro))
+                      for j, outro in enumerate(livres))
+        if not coberto:
+            saida.append([a, b])
+    return saida
+
+
+def _fechadura(contorno) -> bool:
+    """PB.8e (D-1256): contorno com «corte de fechadura»: os vértices repetidos ficam todos sobre um par de lados
+    colineares percorridos em sentidos opostos (a diagonal que liga a borda de fora à de dentro do anel)."""
+    c = [tuple(map(float, q)) for q in contorno]
+    n = len(c)
+    lados = [(c[i], c[(i + 1) % n]) for i in range(n)]
+    cortes = []
+    for i, (a, b) in enumerate(lados):
+        for j, (p, q) in enumerate(lados):
+            # lados vizinhos que voltam um sobre o outro são um espinho, não um corte
+            if j <= i + 1 or (i == 0 and j == n - 1) or math.dist(a, b) < 1e-6 or math.dist(p, q) < 1e-6:
+                continue
+            u, v = (b[0] - a[0], b[1] - a[1]), (q[0] - p[0], q[1] - p[1])
+            paralelos = abs(u[0] * v[1] - u[1] * v[0]) <= 1e-3 * math.hypot(*u) * math.hypot(*v)
+            opostos = u[0] * v[0] + u[1] * v[1] < 0
+            if paralelos and opostos and (_no_segmento(p, a, b) or _no_segmento(a, p, q)):
+                cortes += [(a, b), (p, q)]
+    if not cortes:
+        return False
+    repetidos = {q for k, q in enumerate(c) if any(math.dist(q, r) <= 1e-3 for r in c[k + 1:])}
+    return all(any(_no_segmento(q, a, b) for a, b in cortes) for q in repetidos) and abs(pg.area(c)) > 0
 
 
 def _carga_dentro(carga: dict, contorno) -> bool:

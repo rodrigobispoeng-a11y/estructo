@@ -723,10 +723,11 @@ def test_secao_poligonal_zera_o_angulo_herdado():
     assert g.sectionType == 9 and g.sectionAngle == 0.0 and pol.pts[0] == (1.0, 1.0)
 
 
-def test_carga_no_pilar_que_nasce_em_viga_fica_no_estructo():
-    """PB.8 (rodada EST-PB8-O6): carga concentrada no ponto de um pilar que nasce em viga na planta; o TQS a pendura
-    no nó da viga («CON» na viga) e o FXEXTME para. Oráculo: PN 20 × 20 nasce em viga no Piso em (2; 0); a carga em
-    (2; 0) fica fora com aviso; a de (1; 0), fora da seção (x de 1,9 a 2,1), vai."""
+def test_carga_no_pilar_que_nasce_em_viga_vai_ao_tqs():
+    """PB.8e (D-1256; antes PB.8, rodada EST-PB8-O6, ficava no Estructo): nos originais o TQS guarda a carga no ponto do
+    pilar que nasce em viga na planta em que ele nasce (no pilar «NAS COMPAT», como carga do pilar; no «NAS», como CON
+    da viga). Oráculo: PN 20 × 20 nasce em viga no Piso em (2; 0); as cargas em (2; 0) e (1; 0) vão as duas, com
+    FZ = 1 kN / 9,80665 = 0,101972 tf, sem aviso."""
     from estructo.modelo import Edificio, Pavimento
     from estructo.modelo.elementos import CargaPontual, Pilar, Viga, sincronizar_lances
     from estructo.tqs import ida
@@ -743,5 +744,7 @@ def test_carga_no_pilar_que_nasce_em_viga_fica_no_estructo():
                              CargaPontual("C2", pontos=[(1.0, 0.0)], permanente=[0.0, 0.0, 1.0, 0.0, 0.0])]
     pac = ida.pacote(e)
     cargas = next(pl for pl in pac["plantas"] if pl["nome"] == "Piso")["cargas"]
-    assert [c["nome"] for c in cargas] == ["C2"]
-    assert any("carga C1: no pilar PN, que nasce em viga" in a for a in pac["avisos"])
+    assert [c["nome"] for c in cargas] == ["C1", "C2"]
+    assert [c["ponto"] for c in cargas] == [[200.0, 0.0], [100.0, 0.0]]
+    assert all(c["fz"] == pytest.approx(0.101972) for c in cargas)
+    assert not any("nasce em viga" in a for a in pac["avisos"])

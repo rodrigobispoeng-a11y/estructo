@@ -457,16 +457,6 @@ def solidos_da_laje(edificio, laje, pavimento_id: str, aberturas: Sequence = ())
     return saida
 
 
-def _faixa_no_degrau(contorno, t0: float, t1: float, largura: float):
-    """Retângulo do degrau (pé−n, topo−n, topo+n, pé+n, do `escadas.degraus`) restrito à faixa transversal [t0, t1] (m,
-    medidos à esquerda da linha de subida, de −largura/2 a +largura/2; fora dela também vale, para a viga do balanço)."""
-    a0, b0, b1, a1 = contorno                      # a: começo do degrau; b: fim; 0: lado direito (−n); 1: esquerdo (+n)
-    def ponto(p, q, t):
-        f = (t + largura / 2) / largura
-        return (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
-    return [ponto(a0, a1, t0), ponto(b0, b1, t0), ponto(b0, b1, t1), ponto(a0, a1, t1)]
-
-
 def _faixa_longitudinal(contorno, f0: float, f1: float):
     """Parte do degrau entre as frações f0 e f1 do piso (0 no começo, 1 no fim), na largura toda."""
     a0, b0, b1, a1 = contorno
@@ -551,7 +541,7 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
             # K.9b4: os degraus de concreto ficam deslocados das camadas (c_pé − c_d)
             pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
             e, h = float(r.espelho), float(r.espessura)
-            tipo, largura = esc.tipo(r), float(r.largura)
+            tipo = esc.tipo(r)
             faixa = esc.faixa_da_viga(r)
             placa = esc.espessura_do_degrau(r)                                       # K.10g: com ou sem espelho
             pisos = esc.pisos(r)                                                     # K.10l: com o de ajuste
@@ -658,39 +648,6 @@ def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
             continue
         saida.append(Prisma(f"{va.id}:{pavimento_id}:{inst.indice}", va.id, "VigaAlavanca", pavimento_id,
                             inst.indice, contorno, (), topo - float(r.h), topo))
-    return saida
-
-
-COMPRIMENTO_ESTACA_VISTA = 1.0     # m: estaca sem comprimento informado aparece com este toco, só na vista
-
-
-def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
-    """Q.2b: o bloco (prisma do contorno, do topo na cota da planta − desnível até o fundo, altura h) e as estacas
-    verticais (cilindro de mesma área, D-81, da cabeça no fundo + embutimento para baixo, pelo comprimento ou por um
-    toco de 1 m só para a vista). Estaca inclinada ainda não é desenhada (prisma reto só vertical)."""
-    from estructo.modelo import blocos as bl
-    from estructo.modelo import pavimento_tipo as pt
-    saida: list[Prisma] = []
-    for inst in _instancias(edificio, pavimento_id):
-        r = pt.ler(bloco, pavimento_id, inst.indice)
-        try:
-            topo = bl.cota_do_topo(r, inst.cota)
-            fundo = topo - float(r.altura)
-            contorno = _anti_horario(bl.contorno_na_planta(r))
-        except (TypeError, ValueError, ZeroDivisionError, IndexError):
-            continue
-        base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
-        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
-        for estaca, (x, y) in bl.estacas_na_planta(r):
-            try:
-                if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
-                    continue
-                cabeca = fundo + float(r.embutimento)
-                comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
-            except (TypeError, ValueError):
-                continue
-            saida.append(Prisma(f"{base}:{estaca.id}", bloco.id, "Estaca", pavimento_id, inst.indice,
-                                circulo_pilar(x, y, float(estaca.diametro)), (), cabeca - comp, cabeca))
     return saida
 
 

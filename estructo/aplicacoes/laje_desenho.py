@@ -24,6 +24,7 @@ import re
 
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
+import logging
 import math
 from dataclasses import replace
 
@@ -37,6 +38,16 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
 from estructo.lajes.colapso import PAPEL as PAPEL_COLAPSO
 from estructo.modelo.elementos import DesenhoPlanta
+
+_LOG = logging.getLogger(__name__)
+
+
+def _recusada(onde: str, erro: BaseException) -> None:
+    """D2 (revisão de 10/12/2026): a opção que o desenho não aceita continua pulada; o erro de geometria fica em DEBUG e
+    qualquer outro (provável erro de programação) vai ao registro com o rastro (`falhas_esperadas`)."""
+    from estructo import falhas_esperadas as fe
+    fe.registrar(_LOG, f"textos da laje: {onde}", erro)
+
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
 N_NUMERO = 225                        # hexágono com o número do desenho dos estribos, preto (pedido de 28/11/2026)
@@ -312,7 +323,7 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
                      and min(q[1] for q in rr) < vy1 + perto and max(q[1] for q in rr) > vy0 - perto]
             pts = [q for f in junto for q in f.pontos] + [q for rr in nervs for q in rr] + list(v)
             bx0, bx1 = min(q[0] for q in pts), max(q[0] for q in pts)
-            by0, by1 = min(q[1] for q in pts), max(q[1] for q in pts)
+            by1 = max(q[1] for q in pts)
             folga = (alt * 2.0 + 2.0) * mm                    # espaço das chamadas em volta, mm de papel
             ox = x + folga - bx0 * amp                         # origem: canto de cima à esquerda do detalhe em (x, y)
             titulo_h = (TITULO_MM * 0.75 + 2.2 * ESCALA_MM) * mm
@@ -379,7 +390,6 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
     última marca e {número: (estribo, descrição)}."""
     from estructo.desenho import ferro_desenho as fd
-    from estructo.desenho.fonte_romans import largura_do_texto
     from estructo.lajes import nervurada as nvm
 
     def nv_desloc(nd, d):
@@ -1785,7 +1795,8 @@ def _resolver_choques_finais(objetos, mm) -> None:
             continue
         try:
             sg, cg = _geometria_desenhada(fd.representacao(g, escala, fd.FORMATO_LAJE), mm)
-        except Exception:                 # noqa: BLE001 — ferro de outro formato
+        except Exception as erro:                 # noqa: BLE001 — ferro de outro formato
+            _recusada("ferros fixos da laje", erro)
             continue
         fixos_segs += sg
         fixos_caixas += cg
@@ -1963,7 +1974,8 @@ def _resolver_choques_finais(objetos, mm) -> None:
                     try:
                         aplicar(f)
                         t_, c = custo(f)
-                    except Exception:     # noqa: BLE001 — opção que o desenho não aceita
+                    except Exception as erro:     # noqa: BLE001 — opção que o desenho não aceita
+                        _recusada("opção de texto (choques)", erro)
                         continue
                     # não encosta em quem ainda não encostava (a troca de um choque por outro não vale)
                     if c < melhor[0] and t_ <= tt0 and parceiros(f) <= com_quem:
@@ -2002,7 +2014,8 @@ def _resolver_choques_finais(objetos, mm) -> None:
                     aplicar(f)
                     gf = geometria(f)
                     caixas = gf[1]
-                except Exception:         # noqa: BLE001
+                except Exception as erro:         # noqa: BLE001
+                    _recusada("opção de texto (vizinhos)", erro)
                     continue
                 fixo = custo(f, gf)[0] - sum(
                     1 for g in ferros if g is not f for c in caixas for o in geo[id(g)][1] if _caixas_se_tocam(c, o))
@@ -2059,7 +2072,8 @@ def _resolver_choques_finais(objetos, mm) -> None:
                 try:
                     gf = geometria(f)
                     t_, c = custo(f, gf)
-                except Exception:         # noqa: BLE001
+                except Exception as erro:         # noqa: BLE001
+                    _recusada("linha de chamada", erro)
                     continue
                 if t_:
                     continue
@@ -2172,7 +2186,8 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
         if g is not None and g not in moveis and not g.so_relacao:
             try:
                 sg, cg, eg = geometria(g)
-            except Exception:             # noqa: BLE001 — ferro de outro formato
+            except Exception as erro:             # noqa: BLE001 — ferro de outro formato
+                _recusada("ferros fixos (afastar textos)", erro)
                 continue
             fixos_segs += sg.tolist()
             fixos_caixas += cg.tolist()
@@ -2361,7 +2376,8 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                 try:
                     aplicar(f)
                     gf = geometria(f)
-                except Exception:         # noqa: BLE001 — opção que o desenho não aceita
+                except Exception as erro:         # noqa: BLE001 — opção que o desenho não aceita
+                    _recusada("opção de texto (custo total)", erro)
                     continue
                 c = total(gf)
                 if c < melhor[0]:
@@ -2387,7 +2403,8 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                 try:
                     aplicar(f)
                     saida.append((guardar(f), geometria(f)))
-                except Exception:         # noqa: BLE001 — opção que o desenho não aceita
+                except Exception as erro:         # noqa: BLE001 — opção que o desenho não aceita
+                    _recusada("opções de texto", erro)
                     continue
         repor(f, base)
         return saida
@@ -3403,7 +3420,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
         # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
-        larg, alto = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm, 2.6 * NOME_MM * mm
+        larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm
         pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
             [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
 

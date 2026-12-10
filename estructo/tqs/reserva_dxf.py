@@ -24,10 +24,13 @@ casa com nenhum elemento do modelo fica de fora, com aviso.
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from pathlib import Path
 
 from estructo.tqs import dxf_ferros as df
+
+_LOG = logging.getLogger(__name__)
 
 ORIGEM = "TQS"
 APLICACAO = "reserva_tqs"            # o tipo da aplicação do documento de reserva (fica fora do cálculo), com o tipo do
@@ -131,11 +134,15 @@ def _nome_do_nivel(n: int) -> str:
     return NOMES_DOS_NIVEIS.get(n, f"Nível {n}")
 
 
-def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: df.DesenhoDXF, tipo_doc: str):
+def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: df.DesenhoDXF, tipo_doc: str,
+                         descartadas: list | None = None):
     """O desenho do elemento no DXF como documento do Estructo (`DocumentoDesenho`): as entidades da região do
     elemento, em metros do objeto (escala do desenho lida das barras ligadas; sem barra ligada, a «(ESCALA 1:N)» do
     título), com o canto de baixo à esquerda na origem, cada camada no nível do Estructo (`dxf_ferros.NIVEL_DA_CAMADA`;
-    a camada das barras ligadas vai à de barra rebatida, 220). Sem a tabela da prancha e sem moldura."""
+    a camada das barras ligadas vai à de barra rebatida, 220). Sem a tabela da prancha e sem moldura.
+
+    D6 (revisão de 10/12/2026): a entidade que o ezdxf não copia ou não transforma fica de fora como antes, mas entra em
+    `descartadas` («LINE: motivo»), que `reserva` leva às pendências do elemento."""
     from ezdxf.math import Matrix44
 
     from estructo.desenho import documento as dd
@@ -165,7 +172,10 @@ def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: d
         try:
             c = e.copy()
             c.transform(Matrix44.chain(Matrix44.translate(-x0, -y0, 0.0), Matrix44.scale(s, s, s)))
-        except Exception:
+        except Exception as erro:                       # noqa: BLE001 (entidade que o ezdxf não copia: conta e segue)
+            if descartadas is not None:
+                descartadas.append(f"{e.dxftype()}: {type(erro).__name__}")
+            _LOG.debug("reserva %s: %s não lida", lei.nome, e.dxftype(), exc_info=True)
             continue
         grupos.setdefault(_nivel(str(e.dxf.get("layer", "0")), lei.camadas_barras), []).append(c)
     objetos, niveis = [], []
@@ -243,16 +253,30 @@ def _maior_que(e, largura: float, altura: float) -> bool:
         return False
 
 
+def pendencia_descartadas(descartadas: list[str]) -> str:
+    """D6: «3 entidades do desenho do TQS não foram lidas (2 HATCH, 1 MTEXT)»."""
+    from collections import Counter
+    tipos = Counter(d.split(":", 1)[0] for d in descartadas)
+    n = len(descartadas)
+    lista = ", ".join(f"{q} {t}" for t, q in sorted(tipos.items()))
+    return (f"{n} entidade{'s' if n > 1 else ''} do desenho do TQS não {'foram lidas' if n > 1 else 'foi lida'} "
+            f"({lista}): o detalhe importado pode estar sem elas")
+
+
 def reserva(tipo: str, lei: df.LeituraElemento, reg, des, caminho: Path) -> dict:
     """O `desenho_tqs` do elemento: a origem, as posições lidas com a confiança, a tabela de ferros desenhada, as
     pendências e o documento do desenho (forma serializável de `DocumentoDesenho`)."""
     from estructo.desenho import documento as dd
-    doc = documento_da_reserva(lei, reg, des, TIPOS[tipo][0]) if reg is not None else None
+    descartadas: list[str] = []
+    doc = documento_da_reserva(lei, reg, des, TIPOS[tipo][0], descartadas) if reg is not None else None
+    pendencias = list(lei.pendencias)
+    if descartadas:
+        pendencias.append(pendencia_descartadas(descartadas))
     return {"origem": ORIGEM, "leitor": "dxf", "arquivo": f"{caminho.name} ({lei.titulo})", "caminho": str(caminho),
             "titulo": lei.titulo, "conferido": lei.conferido, "iguais": lei.iguais,
             "posicoes": [p.para_dict() for p in lei.posicoes],
             "tabela": [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in (lei.tabela or [])],
-            "pendencias": list(lei.pendencias), "escala": lei.escala_desenho,
+            "pendencias": pendencias, "escala": lei.escala_desenho,
             "documento": dd.para_dict(doc) if doc is not None else None}
 
 

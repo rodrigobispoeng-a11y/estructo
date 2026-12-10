@@ -32,7 +32,7 @@ from functools import wraps
 from estructo.aplicacoes import muro as am
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import (N_BARRA, N_BARRA_CORTE, N_COTA, N_FERRO, N_FORMA, N_NOTAS, N_SECAO,
-                                                N_TABELA, N_TITULO, TEXTO_MM, TITULO_MM, VAO, quebrar)
+                                                N_TABELA, N_TITULO, TEXTO_MM, VAO, quebrar)
 from estructo.desenho import documento as dd
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import relacao_ferros as rf
@@ -416,7 +416,7 @@ def _hachura_aterro(f: sd._Folha, d: am.MuroDados) -> None:
     """Hachura de solo (EARTH a 45°, «Solo») no aterro (pedidos de 16/11/2026): uma faixa em C de largura `w` junto à
     face do aterro do fuste, sob a linha do aterro e sobre o talão, aberta para o lado do aterro; cinza médio no DXF
     (`COR_SOLO`), cinza claro no PDF (`saida_folha.COR_SOLO_PDF`)."""
-    m, t = d.muro, f.t
+    m = d.muro
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
                                               m.espessura_topo))
     if m.tipologia == "L-EXT":
@@ -491,7 +491,7 @@ def _faixa_corrida_(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: li
     n_total = len(pts)
     xs, ys = [q[0] for q in pts], [q[1] for q in pts]
     m = d.muro
-    B, a, tb = float(m.largura_base), float(m.ponta), float(m.espessura_base)
+    a, tb = float(m.ponta), float(m.espessura_base)
     vertical = (max(ys) - min(ys)) >= (max(xs) - min(xs))
     if p.papel == "dist_dente" and m.dente and len(pts) > 1:
         _chamada_viga(f, d, pts, p)

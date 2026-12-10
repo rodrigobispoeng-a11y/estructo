@@ -361,7 +361,7 @@ class VistaElevacaoRpu(QWidget):
         """Como o quadro do TQS: Mcab (verde), médio (vermelho), máximo (magenta) e mínimo (ciano) da combinação,
         positivo para baixo, com a legenda no canto."""
         self._titulo(p, q, f"Momentos fletores ({self._um()}/m)")
-        ev, s, m = self.ev, self.env.s, self.momentos()
+        s, m = self.env.s, self.momentos()
         mx, mn = self.picos()
         mc = self.curva_do_cabo()
         curvas = ((mx, COR_MAXIMO, 1.4), (mn, COR_MINIMO, 1.4), (m, COR_MEDIO, 2.0), (mc, COR_MCAB, 2.0))
@@ -753,7 +753,7 @@ class VistaElevacaoRpu(QWidget):
         """Linhas de valores como o pé da elevação do TQS: s (m), Mcab,inf e M da combinação, em colunas."""
         p.setPen(QPen(CINZA, 1))
         p.drawRect(q)
-        ev, s, m = self.ev, self.env.s, self.momentos()
+        s = self.env.s
         qm = self.quadros()["perfil"]              # colunas alinhadas com as abscissas dos diagramas
         mx, mn = self.picos()
         colunas = max(4, min(len(s), int(q.width() // 58)))

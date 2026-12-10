@@ -46,7 +46,7 @@ Registro (cabeçalho de 724 bytes a partir do mágico, posição `p`):
 | 180 | int | cordoalhas por cabo |
 | 188 | int | número de cabos |
 | 236 | int | 12345 (sentinela) |
-| 240 | int | −1 / +1: o mesmo campo que abre a listagem de perdas (ponta ativa) |
+| 240 | int | −1 / +1: o mesmo campo que abre a listagem de perdas (ponta ativa: −1 no fim do perfil, x = L; +1 no início; D-1268) |
 
 Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois todas as excentricidades…), passo npts.
 

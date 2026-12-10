@@ -53,10 +53,6 @@ def sem_codigos(texto: str) -> str:
     return novo.strip() if texto == texto.strip() else novo
 
 
-def lista_sem_codigos(textos) -> list[str]:
-    return [sem_codigos(t) for t in textos]
-
-
 def rotulo_na_unidade(rotulo: str, grandeza: str | None) -> str:
     """AB.5 (06/12/2026): o rótulo do catálogo cita a unidade interna («em kN/m», «kN·m/rad»), mas o campo mostra a de
     apresentação (tf/m, tf·m): troca a unidade interna pela da tela, inclusive como prefixo («kN·m/rad» → «tf·m/rad»)."""

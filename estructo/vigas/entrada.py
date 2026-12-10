@@ -446,19 +446,27 @@ def _apoios_na_planta(edificio, pavimento_id: str) -> list[tuple[str, list[Ponto
     return saida
 
 
-def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
+def figuras_ativas(edificio, pavimento_id: str) -> list:
+    """As figuras do pavimento ativo da planta (`planta.figuras_da_planta` sem os vizinhos, que a entrada não usa: as
+    do ativo não dependem deles). PG.23 (10/12/2026): quem processa as vigas de uma planta calcula uma vez e passa a
+    `entrada_da_viga`; antes, refeitas a cada viga (OBRA-4: ~270 s de processador no global)."""
+    from estructo import planta as pl
+    return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
+
+
+def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
-    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30)."""
-    from estructo import planta as pl
-
+    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30). `figuras`: as de `figuras_ativas` do
+    mesmo pavimento, já calculadas (PG.23); sem elas, calculadas aqui."""
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pavimento is None:
         raise ErroEntradaViga("Pavimento não encontrado.")
     viga = next((v for v in pavimento.vigas if v.id == viga_id), None)
     if viga is None:
         raise ErroEntradaViga("Viga não encontrada no pavimento.")
-    figuras = [f for f in pl.figuras_da_planta(edificio, pavimento_id) if f.camada == "ativo"]
+    if figuras is None:
+        figuras = figuras_ativas(edificio, pavimento_id)
     pilares = [(f.nome, f.contornos[0]) for f in figuras
                if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")]
     pilares += _apoios_na_planta(edificio, pavimento_id)

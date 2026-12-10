@@ -273,7 +273,7 @@ def bitola_do_arranque(pilares, ids) -> float | None:
         lances = [la for la in (pp.lances if pp is not None else []) if la.resultado is not None]
         if not lances:
             return None
-        # o lance recusado guarda a exceção no resultado (DimensaoInsuficiente, obra WELINGTON da emissão real,
+        # o lance recusado guarda a exceção no resultado (DimensaoInsuficiente, obra OBRA-13 da emissão real,
         # 07/12/2026: a falta da `escolha` parava as sapatas da obra inteira): sem armadura, NÃO VERIFICADO
         escolha = getattr(min(lances, key=lambda la: la.cota_base).resultado, "escolha", None)
         if escolha is None:

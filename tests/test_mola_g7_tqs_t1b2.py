@@ -1,5 +1,5 @@
 """T.1b2 (D-794): molas G7 como o TQS V22 as lista no GREFOR.LST (Leqv, Lapo, Capo, KRX, KRY por apoio) de um edifício
-real (Guilherme-Anna, números na pasta privada; 31 de 45 apoios do térreo já batiam a 2 %). Os outros 14 seguem três
+real (OBRA-5, números na pasta privada; 31 de 45 apoios do térreo já batiam a 2 %). Os outros 14 seguem três
 regras, todas conferidas apoio a apoio com a listagem:
 1. viga inclinada em pilar retangular: Capo e Lapo são as cordas do pilar pelo centroide, na direção da viga e na
    perpendicular, também quando a reta sai por lados vizinhos (P13 19 × 30, viga a 33,44°: Capo 0,228 = 0,19/cos φ,
@@ -143,7 +143,7 @@ def test_p13_do_grefor_refeito_em_geometria_sintetica():
 def test_pilar_circular_com_o_eixo_fora_do_circulo_nao_apoia():
     """Revisão do T.1b2, trocada pela TR.3 (D-1433): Ø 0,40 e o eixo da V1 em y = 0,21 (fora do círculo; só a largura
     da viga, 0,20/2 = 0,10, encosta no pilar na ponta). Antes: apoio G7 sem fórmula, e o solver bloqueava a grelha. O
-    TQS não dá apoio a essa viga (GREFOR.LST do FERNANDO: só a viga que corta o círculo do P26 aparece; a do eixo 2,2 cm
+    TQS não dá apoio a essa viga (GREFOR.LST da OBRA-9: só a viga que corta o círculo do P26 aparece; a do eixo 2,2 cm
     fora, não; no Superior, «apoio nulo»). Agora o pilar circular não apoia a viga, sem aviso de mola sem fórmula."""
     proj, ed, cob = _sem_laje()
     p1 = ed.pilares[0]

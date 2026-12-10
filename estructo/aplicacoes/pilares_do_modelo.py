@@ -894,7 +894,7 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         return so_do_detalhe is None or so_do_detalhe == nome or so_do_detalhe.startswith(nome + " ")
 
     def detalhar_ou_avisar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
-        # T.10 (05/12/2026, aceite no Guilherme-Anna): um pilar que não se desenha (ex.: armadura do TQS sem estribo num
+        # T.10 (05/12/2026, aceite na OBRA-5): um pilar que não se desenha (ex.: armadura do TQS sem estribo num
         # lance) vira aviso com o nome dele; antes derrubava o Detalhar do edifício inteiro
         try:
             return detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm)

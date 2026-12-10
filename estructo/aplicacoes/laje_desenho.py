@@ -2694,7 +2694,7 @@ FOLGA_CHAMADA_CRUZAMENTO_MM = 1.0   # papel livre entre a ponta da chamada e a l
 
 def _faixa_de_uma_barra_no_ponto(objetos) -> None:
     """Ferro de uma barra só com faixa de comprimento: a faixa vira o ponto da barra (`ds.Faixa` recusa comprimento
-    com 1 barra; 08/12/2026, BOTANIQUE 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
+    com 1 barra; 08/12/2026, OBRA-7 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
     obra inteira). Só na planta de lajes: no editor a faixa encurtada até 1 barra continua recusada."""
     for o in objetos:
         f = o.ferro
@@ -3630,7 +3630,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
 
 def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     """As plantas de lajes do `pav` processado (`res`), postas em `docs`, com os avisos em `avisos`. Separado de
-    `documentos` (08/12/2026, BOTANIQUE) para que o erro de um pavimento fique nele."""
+    `documentos` (08/12/2026, OBRA-7) para que o erro de um pavimento fique nele."""
     from estructo import criterios as cr
     from estructo.desenho.montagem import chave_natural
     boas, ruins = [], []

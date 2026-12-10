@@ -2324,6 +2324,11 @@ class _Gerador:
                 pontos.append([s_no, no, rot])
             pontos.sort(key=lambda t: t[0])
             fj = 1.0 / (r.divisor_torcao or fj_padrao)
+            # TR.5c (D-1452): o divisor da inércia à flexão da viga («FLE f» do TQS, `Viga.divisor_flexao`) vale também
+            # na grelha, como no pórtico (D-1252). O .GRE do TQS (RAQUEL 02-SUPERIOR, FOR0004M) grava as vigas
+            # protendidas com «FLE 0.01» com I = 100·b·h³/12 (V904 60/35: 0,2144 m⁴) e a V120 «FLE 0.20» com 5·b·h³/12;
+            # sem isso a V904 cedia 2,1 mm na quina (TQS 0,17 mm) e a V106 se pendurava na vigota da borda da L111
+            fi = 1.0 / r.divisor_flexao if getattr(r, "divisor_flexao", None) else 1.0
             for (sa, na, ra), (sb, nb, rb) in zip(pontos, pontos[1:]):
                 if na == nb or sb - sa <= pg.TOL:
                     continue
@@ -2345,7 +2350,7 @@ class _Gerador:
                                [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(s0), ct.arred(s1)), self.k, 1,
                                                    "trecho_viga")], fj,
                                lib_i=ROTULA_Y if ra and i == 0 else LIVRE,
-                               lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE)
+                               lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE, fi=fi)
 
     def trechos_rigidos_da_viga(self, v, r, eixo, sa, na, sb, nb):
         """K.3d5k (D-1078): trecho da viga dentro do pilar rígido do nó do apoio até a face menos 0,3·h (NBR 6118,

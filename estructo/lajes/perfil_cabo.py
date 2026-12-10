@@ -48,6 +48,8 @@ class CriteriosDetalhamento:
     inflexao_momento_nulo: bool = True  # pontos de inflexão onde o momento se anula
     curvatura_minima: float = 2.00      # distância mínima para curvatura do cabo
     m_positivo: float = 0.15            # % do maior |M| abaixo do qual o momento positivo do vão não conta
+    baixo_no_pico: bool = False         # ponto baixo do vão no pico do M+ da envoltória (VI.10d5h, D-1610)
+    conferir_apoios: bool = False       # apoios da planta conferidos pelo momento negativo do diagrama (D-1610)
 
 
 # --- apoios -----------------------------------------------------------------------------------------
@@ -145,6 +147,37 @@ def _momento_nulo(s: list[float], m: list[float], apoio: float, alvo: float) -> 
     return None
 
 
+def _pico_positivo(s: list[float], m: list[float], a: float, b: float) -> float | None:
+    """Abscissa do maior momento positivo da envoltória no vão [a, b] (o meio do patamar, se o máximo se repete);
+    None se o vão não tem M > 0."""
+    vals = [(x, v) for x, v in zip(s, m) if a - 1e-9 <= x <= b + 1e-9]
+    if not vals:
+        return None
+    vmax = max(v for _x, v in vals)
+    if vmax <= 0.0:
+        return None
+    xs = [x for x, v in vals if v >= vmax - 1e-9 * max(1.0, abs(vmax))]
+    return (xs[0] + xs[-1]) / 2.0
+
+
+def _baixo_no_pico(pico: float, a: float, b: float, ponta_a: bool, ponta_b: bool, reto_ini: float, reto_fim: float,
+                   c: CriteriosDetalhamento) -> tuple[float, float]:
+    """(xl, xr) do fundo do vão com o ponto baixo no pico do M+ (VI.10d5h, D-1610): onde o momento externo é maior
+    a excentricidade também é, e o Mcab = P·(k − e) cobre o diagrama com menos força (Lin & Burns, 1981, cap. 10,
+    «load balancing»: o cabo segue a forma do diagrama; Aalami, 2014, cap. 4: o baixo do vão extremo fica perto de
+    0,4 L da ponta, onde está o pico do M+). Trecho reto %A centrado no pico. Limites: o trecho curvo de cada lado
+    tem pelo menos a distância mínima para curvatura (limitada a 1/4 do vão), mais o reto da ancoragem na ponta."""
+    L = b - a
+    curva = min(c.curvatura_minima, L / 4.0)
+    lo = a + (min(reto_ini, L / 4.0) if ponta_a else 0.0) + curva
+    hi = b - (min(reto_fim, L / 4.0) if ponta_b else 0.0) - curva
+    meia = c.reto_vao * L / 2.0
+    if lo > hi:
+        return (a + b) / 2.0 - meia, (a + b) / 2.0 + meia
+    x = min(max(pico, lo), hi)
+    return max(x - meia, lo), min(x + meia, hi)
+
+
 def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max,
                      criterios: CriteriosDetalhamento | None = None, ancoragem: str = "Ativa à esquerda",
                      s: list[float] | None = None, m: list[float] | None = None, baixos: list[float] | None = None,
@@ -208,6 +241,10 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
         else:
             xl, xr = meio - c.reto_vao * L / 2, meio + c.reto_vao * L / 2
         positivo = com_positivo(a, b)
+        if c.baixo_no_pico and baixos is None and positivo and m and s:
+            pico = _pico_positivo(s, m, a, b)
+            if pico is not None:
+                xl, xr = _baixo_no_pico(pico, a, b, ponta_a, ponta_b, reto_ini, reto_fim, c)
         if not positivo:                                      # sem M(+) relevante: o cabo não desce
             if ponta_a and not ponta_b:
                 xl = xr = b

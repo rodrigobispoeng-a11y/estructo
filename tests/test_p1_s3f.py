@@ -175,3 +175,61 @@ def test_fator_de_torcao_pelo_criterio_e_fora_do_hash_quando_zero():
                                      for b in snap.barras))
     assert '"fator_torcao"' not in ct.texto_canonico(sem)
     assert '"fator_torcao"' in ct.texto_canonico(snap)
+
+
+def test_braco_rigido_do_lado_do_pilar():
+    """D-1550 (VI.10d8, .POR da OBRA-4 lido): no TQS a ligação de 0,10 m começa no fim do trecho rígido que sai do centro
+    do pilar; o braço rígido fica do lado do pilar, antes da ligação. Balanço de 3,00 m engastado no nó, com offset
+    rígido e = 0,50 na base (o trecho deformável começa em z = e, Ld = 2,50) e a ligação P1 na base, q em Y no trecho
+    deformável. Oráculo (trabalhos virtuais, Timoshenko & Gere, *Mecânica dos Sólidos*): a ligação fica entre z = e e
+    z = e + a; nela M(s) = q·Ld·(e + Ld/2 − s) e m(s) = H − s, então
+    δ = q·Ld⁴/(8·E·I) + q·Ld/(E·I_f)·∫ₑ^(e+a) (e + Ld/2 − s)(H − s) ds. Com o braço do lado da viga (antes), a
+    integral ia de 0 a a e o balanço saía 62 % mais flexível."""
+    e, h = 0.5, L
+    ld = h - e
+    s = _pilar_isolado()
+    no_base = next(n for n in s.nos if abs(n.z) < 1e-9)
+    off = ct.Offset("OFF-T", no_base.id, (0.0, 0.0, e), "eixo_pilar", (0.0, 0.0, e), "teste")
+    s = ct.com_hash(replace(s, offsets=tuple(s.offsets) + (off,), barras=(replace(s.barras[0], offset_i="OFF-T"),)))
+    i_f = I_FORTE / 50
+    s = _com_carga_lateral(_com_p1(s, "i", i_f), (0.0, Q, 0.0))
+    r = ss.resolver_snapshot(s, "Lateral")
+    topo = next(n.id for n in s.nos if abs(n.z - h) < 1e-9)
+    c = e + ld / 2
+
+    def primitiva(x):          # ∫ (c − x)(h − x) dx = c·h·x − (c + h)·x²/2 + x³/3
+        return c * h * x - (c + h) * x ** 2 / 2 + x ** 3 / 3
+
+    integral = primitiva(e + A_P1) - primitiva(e)
+    esperado = Q * ld ** 4 / (8 * E_POR * I_FORTE) + Q * ld / (E_POR * i_f) * integral
+    assert r.deslocamentos[topo][1] == pytest.approx(esperado, rel=1e-9)
+    assert sum(v[1] for v in r.reacoes.values()) == pytest.approx(-Q * ld, rel=1e-9)
+
+
+def test_viga_nas_duas_abas_do_u_tem_um_no_por_lado():
+    """D-1550 (OBRA-7, 10/12/2026): trecho de viga com as duas pontas no mesmo pilar em U (atravessa as duas abas sem nó
+    no meio). Com o nó único da ligação por (pilar, viga, ocorrência), as duas pontas do trecho caíam no mesmo nó: o
+    trecho não tinha rigidez e o pórtico ia a mecanismo com o braço rígido do lado do pilar. Cada lado ganha o seu nó
+    da viga (as duas ligações do TQS, D-1421), e o trecho liga dois nós diferentes."""
+    from estructo.modelo import Pavimento
+    from estructo.normas import materiais_6118 as m6118
+    from estructo.modelo import elementos as el
+    from tests.test_portico_espacial import _pilar, _pilar_poligonal, _projeto
+    from tests.test_portico_pilar_u_duas_abas_d1421 import U
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    p1 = _pilar_poligonal(ed, "P1", 0.0, 0.0, U, fund, fund)
+    _pilar(ed, "P2", 0.075, -2.0, 0.20, 0.20, fund, fund)
+    _pilar(ed, "P3", 0.075, 6.36, 0.20, 0.20, fund, fund)
+    cob.vigas.append(el.Viga("VA", b=0.15, h=0.60, pontos=[(0.075, -2.0), (0.075, 0.125), (0.075, 4.235),
+                                                            (0.075, 6.36)]))
+    proj.criterios.append(Criterio("portico_flexibilizar_ligacoes", 1.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    no_p1 = {n for b in s.barras if any(o.elemento_id == p1.id for o in b.origem) for n in (b.no_i, b.no_j)}
+    meio = [b for b in s.barras if b.no_i == b.no_j and b.no_i in no_p1]
+    assert len(meio) == 1 and meio[0].mola_i is not None and meio[0].mola_j is not None
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("T", "ELS"),)))
+    m = ss._montar(s, "T", m6118.AGREGADO_PADRAO)
+    i0, i1 = m.partes[meio[0].id]
+    (el_meio,) = m.problema.elementos[i0:i1 + 1]
+    assert el_meio.i != el_meio.j

@@ -1,7 +1,7 @@
 """VI.2b (ADR-0016): o modelo estrutural (IV/VI) lido da listagem do pórtico do TQS (ESPACIAL/PORFOR.LST).
 
 Texto sintético no formato da listagem (latin-1, bloco «Modelo das lajes» seguido do sublinhado e da descrição), como na
-Leila (TQS V22): «Modelo com vigas, pilares e lajes discretizados» = Modelo VI.
+OBRA-10 (TQS V22): «Modelo com vigas, pilares e lajes discretizados» = Modelo VI.
 """
 from estructo.tqs.edificio_pasta import ler_modelo_porfor
 

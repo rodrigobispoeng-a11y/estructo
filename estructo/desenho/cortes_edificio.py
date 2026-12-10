@@ -509,25 +509,27 @@ def escala_que_cabe(g: GeometriaCorte, largura_mm: float, altura_mm: float, esca
 # D-1601 (Eng. Rodrigo, 10/12/2026 12h10 UTC, cortes da OBRA-7: «Divida cortes grandes em mais folhas. Deixe os cortes
 # com escala 1:50 ou 1:75 no máximo»): o corte que não cabe em 1:75 vai em partes de altura, cada uma numa folha
 ESCALAS_CORTE = (50, 75)
-ALTURA_PARTE_MM = 500.0            # mm de papel de cada parte (a altura útil de uma folha A1, com o título)
+ALTURA_PARTE_MM = 540.0            # mm de papel de cada parte (a altura útil de uma folha A1, com o título)
 FOLGA_PARTE = 0.5                  # m acima da laje onde o desenho é cortado entre duas partes
 
 
 def partes_do_corte(g: GeometriaCorte, escala: int, altura_mm: float = ALTURA_PARTE_MM) -> list[tuple[float, float]]:
-    """As faixas de cota [za, zb] (m) das partes, de baixo para cima: cada uma com até `altura_mm` de papel na
-    `escala`, cortadas `FOLGA_PARTE` acima do nível mais alto que cabe (o desenho não corta uma laje); uma só quando
-    o corte inteiro cabe."""
+    """As faixas de cota [za, zb] (m) das partes, de baixo para cima: o menor número de partes com até `altura_mm` de
+    papel na `escala`, de alturas parecidas, cada divisão `FOLGA_PARTE` acima do nível mais perto da divisão em partes
+    iguais (o desenho não corta uma laje); uma só quando o corte inteiro cabe."""
     todos = g.cortados + g.vistos
     if not todos:
         return []
     z0, z1 = min(r.z0 for r in todos), max(r.z1 for r in todos)
     altura = (altura_mm - 16.0) * escala / 1000.0           # m que cabem numa parte (16 mm do título)
     niveis = sorted({round(c, 3) for c, _n in g.niveis})
+    n = max(1, math.ceil((z1 - z0) / altura - 1e-9))
     faixas, a = [], z0
-    while z1 - a > altura + 1e-6:
-        limite = a + altura
-        cortes = [c + FOLGA_PARTE for c in niveis if a + 0.25 * altura < c + FOLGA_PARTE <= limite]
-        b = max(cortes) if cortes else limite
+    for k in range(1, n):
+        # as partes iguais (z1 − z0) / n, cada corte no nível + folga mais perto da divisão, sem passar do que cabe
+        alvo, limite = z0 + k * (z1 - z0) / n, a + altura
+        cortes = [c + FOLGA_PARTE for c in niveis if a < c + FOLGA_PARTE <= limite and z1 - (c + FOLGA_PARTE) <= (n - k) * altura]
+        b = min(cortes, key=lambda z: abs(z - alvo)) if cortes else min(alvo, limite)
         faixas.append((a, b))
         a = b
     faixas.append((a, z1))

@@ -8,17 +8,25 @@ import math
 TOL = 1e-9
 SCHEMA_VERSION = 1                 # `project.SCHEMA_VERSION` do MuroCalc (o projeto mínimo do pré-dimensionamento)
 FORMAT = 'MuroCalc'
-FYK_VALUES = (250., 500., 600.)    # `project.FYK_VALUES` (CA-25, CA-50, CA-60)
-FCK_MIN = {'I': 20., 'II': 25., 'III': 30., 'IV': 40.}          # NBR 6118, tabela 7.1 (`project.FCK_MIN`)
-COVER_MIN_FREE = {'I': .025, 'II': .030, 'III': .040, 'IV': .050}   # NBR 6118, tabela 7.2 (`project.COVER_MIN_FREE`)
-COVER_MIN_SOIL = {'I': .030, 'II': .030, 'III': .040, 'IV': .050}   # idem, em contato com o solo
-BITOLAS = (5., 6.3, 8., 10., 12.5, 16., 20., 25., 32., 40.)   # Ø comerciais em mm (NBR 7480), `project.BITOLAS`
+FYK_VALUES = (250., 500., 600.)    # NBR 7480: categorias CA-25, CA-50, CA-60 (fyk em MPa)
+FCK_MIN = {'I': 20., 'II': 25., 'III': 30., 'IV': 40.}   # NBR 6118:2026, Tab. 7.1: classe mínima (MPa) por CAA
+# NBR 6118:2026, Tabela 7.2 (Δc = 10 mm): cobrimento nominal mínimo (m)
+#   viga/pilar (face livre do fuste):             I 25, II 30, III 40, IV 50 mm
+#   elementos estruturais em contato com o solo:  I 30, II 30, III 40, IV 50 mm
+COVER_MIN_FREE = {'I': .025, 'II': .030, 'III': .040, 'IV': .050}
+COVER_MIN_SOIL = {'I': .030, 'II': .030, 'III': .040, 'IV': .050}
+BITOLAS = (5., 6.3, 8., 10., 12.5, 16., 20., 25., 32., 40.)   # NBR 7480: Ø nominais comerciais (mm)
 SITUACOES_DRENAGEM = ('aterro', 'corte')
 REINFORCEMENT_POSITIONS = ('stem_soil', 'stem_free', 'base_top', 'base_bottom', 'distribution')
+# limite padrão do aviso de canto agudo na planta (graus; D-21, editável em Critérios)
 ACUTE_ANGLE_MIN = 30.
-PILE_LENGTH_DEFAULT = 4.0
-PILE_DIAMETER_DEFAULT = 0.30
+PILE_LENGTH_DEFAULT = 4.0          # m, valor inicial do comprimento da estaca (hipótese; D-56)
+PILE_DIAMETER_DEFAULT = 0.30       # m, Ø padrão das estacas do binário (item 8.34a, D-148)
+# item 8.61 (decisão do engenheiro em 2026-11-03): solo à frente de 40 cm como padrão de trecho novo
 H_FRONT_PADRAO = 0.40
+# pedido do Eng. Rodrigo (05/11/2026): peso específico padrão do solo = 1,90 tf/m³ no projeto com que o app abre e no
+# "Projeto novo" (`projeto_inicial`), em kN/m³ (1 tf = 9,80665 kN, ISO 80000-4). `new_segment` e o `example()` guardam
+# 18 kN/m³: são a base dos oráculos à mão dos testes.
 GAMMA_SOLO_PADRAO = 1.90 * 9.80665
 FOUNDATION_SOIL_MODES = ('sigma_adm', 'parameters')
 

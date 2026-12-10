@@ -169,3 +169,25 @@ def test_janela_do_esquema_edita_o_padrao_da_hachura(qtbot):
     j.tabela_partes.cellWidget(i, 8).setCurrentText("Cruzada")
     assert j.sobreposicao() == {"partes": {"Laje": {"desnivel_negativo": {"modelador": {"hachura_padrao": "Cruzada"}}}}}
     assert not j.tabela_partes.cellWidget(j.linha_da_parte("Laje", "titulo"), 8).isEnabled()
+
+
+def test_hachura_de_desnivel_da_laje_para_nas_faces_das_vigas(qtbot):
+    """D-1620 (Eng. Rodrigo, 10/12/2026, fôrma da Cobertura da OBRA-2: «a hachura deve ir até a face e não até o
+    eixo»): o contorno da laje vai aos eixos das vigas, mas a hachura do desnível não entra nas vigas nem nos pilares."""
+    from tests.test_vista_planta import _pav, edificio_exemplo
+    from estructo_ui.planta.comum import _aneis
+    from estructo_ui.planta.vista import VistaPlanta
+    v = VistaPlanta()
+    qtbot.addWidget(v)
+    ed = edificio_exemplo()
+    v.carregar(ed, _pav(ed, "Tipo").id)
+    sacada = next(f for f in v.figuras if f.tipo == "Laje" and f.camada == "ativo" and f.desnivel is not None)
+    h = next(c for c in v.itens[sacada.elemento_id][0].childItems() if c.data(1) == "hachura_clara")
+    apoios = [f for f in v.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos]
+    vizinhos = [f for f in apoios if _aneis(f).intersects(_aneis(sacada))]
+    assert vizinhos                                   # a laje do exemplo chega ao eixo de alguma viga
+    caminho = h.path()
+    for f in vizinhos:
+        comum = caminho.intersected(_aneis(f)).boundingRect()
+        assert comum.width() * comum.height() < 1e-6
+    assert caminho.boundingRect().width() > 0         # e a hachura continua lá

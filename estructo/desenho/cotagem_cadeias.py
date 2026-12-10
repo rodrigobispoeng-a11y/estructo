@@ -140,7 +140,9 @@ def _ancora_no(mapa, ponto, ident=None, tol=1e-3):
     return min(achadas)[1] if achadas else ""
 
 
-def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedido]:
+def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None, degrau: float = DEGRAU_MINIMO,
+               profundidade: float = PROFUNDIDADE_MAXIMA,
+               profundidade_pontas: float = PROFUNDIDADE_PONTAS) -> list[PontoMedido]:
     """Os pontos da cadeia externa vista do lado `sinal` (−1: de baixo/da esquerda; +1: de cima/da direita) na
     direção `outro`, medindo em `k`. Ordenados por k."""
     from shapely.geometry import box
@@ -177,7 +179,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedi
     cheias = [i for i, f in enumerate(faixas) if f[2] is not None]
     pontas = {cheias[0], cheias[-1]}
     faixas = [(a, b, e, j) if e is not None and abs(e - mais_fora) <= (
-        PROFUNDIDADE_PONTAS if i in pontas else PROFUNDIDADE_MAXIMA) else (a, b, None, None)
+        profundidade_pontas if i in pontas else profundidade) else (a, b, None, None)
         for i, (a, b, e, j) in enumerate(faixas)]
     pontos: dict[float, PontoMedido] = {}
     de_pilar: set[float] = set()
@@ -199,7 +201,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedi
         # visto onde nenhum outro sólido passa à frente da face mais de fora dele (pilar redondo dentro da viga se
         # vê inteiro, embora a curva fique atrás da face da viga nas bordas)
         visto = sum(b - a for (a, b, e, _j), todos in zip(faixas, extremos)
-                    if e is not None and a >= lo - TOL and b <= hi + TOL and abs(ext_p - mais_fora) <= PROFUNDIDADE_MAXIMA
+                    if e is not None and a >= lo - TOL and b <= hi + TOL and abs(ext_p - mais_fora) <= profundidade
                     and not any(jj != j and sol[jj][0] != "Laje" and sinal * (x - ext_p) > TOL_FACE for x, jj in todos))
         if visto >= FRACAO_VISTA * (hi - lo):
             for c in (lo, hi):
@@ -216,7 +218,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedi
         por(b, e, sol[j][1])
     anterior = None
     for a, b, e, j in faixas:
-        if e is not None and anterior is not None and anterior[2] is not None and abs(e - anterior[2]) > DEGRAU_MINIMO:
+        if e is not None and anterior is not None and anterior[2] is not None and abs(e - anterior[2]) > degrau:
             # o ponto fica no sólido mais de fora dos dois
             if sinal * (e - anterior[2]) > 0:
                 por(a, e, sol[j][1])
@@ -241,7 +243,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedi
     # até o topo do P4, sem os 3 cm da V2)
     for i, j in ((0, 1), (-1, -2)):
         if len(saida) > 2 and saida[i][0] not in de_pilar and saida[j][0] in de_pilar \
-                and abs(saida[i][0] - saida[j][0]) < DEGRAU_MINIMO:
+                and abs(saida[i][0] - saida[j][0]) < degrau:
             saida.pop(i)
     return [p for _c, p in saida]
 

@@ -151,13 +151,15 @@ def _alinhamentos(itens):
 
 
 def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES, afastamento_mm: float = 12.0,
-                    passo_mm: float = 7.0, figuras=None) -> list[CotaAuto]:
+                    passo_mm: float = 7.0, figuras=None, parametros=None) -> list[CotaAuto]:
     """As cotas automáticas da planta, na escala 1:N (`metros_por_mm` = N/1000)."""
     from estructo.modelo.elementos import eixo_visivel, orientacao_do_eixo
     if figuras is None:
         from estructo.planta import figuras_da_planta
         figuras = figuras_da_planta(edificio, pavimento.id)
     mapa = ct.mapa_de_ancoras(edificio, pavimento, figuras)
+    # D-1484: degrau mínimo e profundidades da envoltória (critérios formas_cotagem_degrau/profundidade*)
+    par = {k: float(v) for k, v in (parametros or {}).items() if k in ("degrau", "profundidade", "profundidade_pontas")}
     caixa = _caixa(figuras)
     if caixa is None:
         return []
@@ -197,7 +199,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             # R2 (CA.1, D-1480): os pilares vistos da linha de cota, com as vigas e muros tapando o que está atrás
             # delas, e os degraus do contorno; no pilar fora do eixo de locação, o eixo também (a cota da face ao
             # eixo, que loca o pilar excêntrico, D-1123)
-            faces = [(p.c, 0, p.ancora, p.ponto) for p in cc.envoltoria(envolt, k, outro, -1, mapa)]
+            faces = [(p.c, 0, p.ancora, p.ponto) for p in cc.envoltoria(envolt, k, outro, -1, mapa, **par)]
             for ident, anel in pilares:
                 n = len(anel)
                 centro = mapa.get(f"{ident}|n{n}c")
@@ -223,7 +225,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
         if "Total" in especies:
             # R4 (CA.1, D-1484): de ponta a ponta da cadeia externa do lado (o que se vê dele, até a profundidade
             # máxima), como o TQS (OBRA-1 010: 809 à esquerda, 1199 à direita, não a altura toda da planta)
-            pts = cc.envoltoria(envolt, k, outro, -1, mapa)
+            pts = cc.envoltoria(envolt, k, outro, -1, mapa, **par)
             if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
                 linhas.append(("total", [(pts[0].ancora, pts[0].ponto, pts[-1].ancora, pts[-1].ponto)], False))
 
@@ -248,10 +250,10 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                 topo = cc.extremo_dos_titulos(caixas, +1, outro, topo)
             opostas = []
             if "Faces dos pilares" in especies and pilares:
-                pts = cc.envoltoria(envolt, k, outro, +1, mapa)
+                pts = cc.envoltoria(envolt, k, outro, +1, mapa, **par)
                 opostas.append(("faces_oposto", _cadeia([(p.c, p.ancora, p.ponto) for p in pts])))
             if "Total" in especies:
-                pts = cc.envoltoria(envolt, k, outro, +1, mapa)
+                pts = cc.envoltoria(envolt, k, outro, +1, mapa, **par)
                 if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
                     opostas.append(("total_oposto", [(pts[0].ancora, pts[0].ponto, pts[-1].ancora, pts[-1].ponto)]))
             nivel = 0
@@ -508,7 +510,7 @@ def registro_da_planta(edificio, pavimento_id: str):
 
 
 def cotar(edificio, pavimento_ids, metros_por_mm: float, especies=ESPECIES, afastamento_mm: float = 12.0,
-          passo_mm: float = 7.0):
+          passo_mm: float = 7.0, parametros=None):
     """«cotar_automaticamente»: (re)faz as cotas automáticas das plantas. Mantém as travadas, não devolve as apagadas,
     tira as que o modelo não tem mais; as que mudaram de lugar saem e entram de novo (a chave é a mesma). Um Ctrl+Z
     desfaz o comando inteiro."""
@@ -527,7 +529,7 @@ def cotar(edificio, pavimento_ids, metros_por_mm: float, especies=ESPECIES, afas
         lembradas = set(reg.apagadas)
         existentes = {d.cota_auto: d for d in pav.desenhos if d.cota_auto}
         desejadas = {c.chave: c for c in cotas_da_planta(edificio, pav, metros_por_mm, especies, afastamento_mm,
-                                                         passo_mm)}
+                                                         passo_mm, parametros=parametros)}
         sair = []
         for chave, d in existentes.items():
             if d.cota_travada:

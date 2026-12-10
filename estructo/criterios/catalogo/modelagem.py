@@ -65,6 +65,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("formas_cotagem_passo", "Cotagem automática: entre as linhas de cota, em mm de papel", "Formas",
                       7.0, 3.0, 30.0, "adimensional", "critério de desenho de fôrmas (hipótese D-1123)",
                       ("escritório", "edifício"), ()),
+    # CA.1 (10/12/2026): envoltória das cadeias externas, medida nas fôrmas do TQS da OBRA-1 (hipótese D-1484)
+    DefinicaoCriterio("formas_cotagem_degrau", "Cotagem automática: degrau do contorno que entra na cadeia externa",
+                      "Formas", 0.10, 0.0, 1.0, "comprimento", "critério de desenho de fôrmas (hipótese D-1484)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("formas_cotagem_profundidade",
+                      "Cotagem automática: profundidade máxima do elemento cotado de fora", "Formas", 5.0, 0.5, 50.0,
+                      "comprimento", "critério de desenho de fôrmas (hipótese D-1484)", ("escritório", "edifício"),
+                      ()),
+    DefinicaoCriterio("formas_cotagem_profundidade_pontas",
+                      "Cotagem automática: profundidade máxima nas pontas da cadeia externa", "Formas", 8.0, 0.5,
+                      50.0, "comprimento", "critério de desenho de fôrmas (hipótese D-1484)",
+                      ("escritório", "edifício"), ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -73,6 +85,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "formas_cotagem_cotar": ("Formas",),                        # G.17
     "formas_cotagem_afastamento": ("Formas",),
     "formas_cotagem_passo": ("Formas",),
+    "formas_cotagem_degrau": ("Formas",),                       # CA.1
+    "formas_cotagem_profundidade": ("Formas",),
+    "formas_cotagem_profundidade_pontas": ("Formas",),
     "modelagem_retificar_tolerancia": ("Modelagem", "Vigas"),
     "modelagem_radier_espessura": ("Modelagem", "Lajes"),
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),

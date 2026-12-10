@@ -83,3 +83,22 @@ def test_pilar_ja_cotado_nao_ganha_cadeia(figuras):
     sol = cc.solidos(figuras)
     medidos = {0.0, 0.4, 5.6, 6.0, 3.0, 3.4}
     assert cc.cadeias_dos_pilares(sol, figuras, 1, 0, M, medidos) == []
+
+
+def test_criterios_da_envoltoria_com_os_valores_medidos_no_tqs():
+    from estructo import criterios as cr
+    norma = "NBR 6118:2023"
+    assert cr.valor_efetivo("formas_cotagem_degrau", (), norma).valor == cc.DEGRAU_MINIMO == 0.10
+    assert cr.valor_efetivo("formas_cotagem_profundidade", (), norma).valor == cc.PROFUNDIDADE_MAXIMA == 5.0
+    assert cr.valor_efetivo("formas_cotagem_profundidade_pontas", (), norma).valor == cc.PROFUNDIDADE_PONTAS == 8.0
+
+
+def test_profundidade_menor_tira_o_pilar_do_fundo(figuras):
+    """Com o P5 sem a viga de baixo na frente (só ele no meio, a 3,00 m da face de baixo), a profundidade de 5 m o deixa
+    na cadeia de baixo; com 2 m ele sai."""
+    sem_vb = [f for f in figuras if f.elemento_id not in ("Vb", "Vm1")]
+    sol = cc.solidos(sem_vb)
+    com = [round(p.c, 3) for p in cc.envoltoria(sol, 0, 1, -1)]
+    sem = [round(p.c, 3) for p in cc.envoltoria(sol, 0, 1, -1, profundidade=2.0)]
+    assert 4.9 in com and 5.1 in com
+    assert 4.9 not in sem and 5.1 not in sem

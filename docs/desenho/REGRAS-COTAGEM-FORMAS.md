@@ -42,5 +42,6 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 
 - Texto de vão longo sobre o título da laje (o desenho da cota não tem deslocamento do texto; 3 casos na OBRA-1 Superior).
 - Cruzamento de texto entre uma cadeia interna horizontal e uma vertical («104» sobre «139» na OBRA-3).
-- Os parâmetros (D-1484) ainda são constantes do módulo; vão para os critérios de pranchas quando o Eng. Rodrigo
-  confirmar os valores.
+- Critérios (Formas): `formas_cotagem_degrau` (0,10 m), `formas_cotagem_profundidade` (5 m) e
+  `formas_cotagem_profundidade_pontas` (8 m), lidos pelo «Cotar automaticamente». Os demais parâmetros de desenho
+  (afastamentos em mm de papel, trecho miúdo) seguem como constantes do módulo.

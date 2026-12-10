@@ -2816,6 +2816,15 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     laje, como as barras RIGID do TQS; Leila P303 4,9 → 11,0 cm²
   - [x] T.10r7 IP.2i (D-1377, 09/12/2026): rigidez 3 × 3 da laje com os termos cruzados na base do pilar que nasce em
     laje, critério `portico_mola_da_laje_acoplada`; Leila P302 base 1,00 → 1,33 tf·m (TQS 1,33)
+  - [ ] T.10r9 Modelo VI (ADR-0016, aprovado em 10/12/2026): TODAS as lajes de TODAS as plantas dentro do pórtico,
+    como o TQS, quando o edifício estiver em `modelo_estrutural = "VI"`
+    - [x] VI.1 (10/12) Superelemento por condensação estática (Guyan) no solver, com recuperação dos nós internos
+      (`solver/superelemento.py`, `Problema.superelementos`); oráculos: balanço à mão e pórtico com laje maciça e
+      nervurada igual ao modelo completo
+    - [ ] VI.2 Montagem do pórtico em VI com a grelha reduzida de cada planta (nó mestre do pilar, diafragma)
+    - [ ] VI.3 Cargas das plantas direto no superelemento (sem ANA-02 em VI)
+    - [ ] VI.4 Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV
+    - [ ] VI.5 Comparação: Leila e edifício EST-… com laje maciça rodado no TQS em Modelo VI
   - [ ] T.10r8 IP.2k (fila, decisão do Eng. Rodrigo em 09/12/2026 de fechar a IP.2 sem ela): Leila P302–P307 com Md a
     0,76–0,93 do LISPIL do TQS; recalque da laje e diafragma rígido não explicam; resto na divisão dos giros base/topo
     (o TQS gira menos no topo; hipótese: a laje do ático dentro do pórtico, Modelo VI)

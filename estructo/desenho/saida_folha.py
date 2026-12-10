@@ -780,6 +780,11 @@ class _FundoReportLab(BackendInterface):
                 and entity.dxf.get("solid_fill", 0):
             # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
             self._cor_propria = self.cor_pilar_morre_planta
+        if entity.dxftype() == "HATCH" and entity.dxf.get("solid_fill", 0) and entity.dxf.hasattr("true_color") \
+                and properties.color[:7].upper() == "#FFFFFF":
+            # o pilar que nasce sobre pilar que morre ou viga com desnível: hachura sólida branca (Eng. Rodrigo,
+            # 10/12/2026, P101 da 014 da OBRA-3 R02); sem isto saía preta
+            self._cor_propria = "#FFFFFF"
         if self.cinzas and camada == "CORTE-SECAO" and entity.dxftype() == "HATCH":
             self._cor_propria = self.cor_corte_rebatido_planta   # a seção rebatida cinza, como a entrega 021
         if self.cinzas and camada in ("VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"):

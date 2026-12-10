@@ -1,5 +1,5 @@
 """IP.2f (D-1374): dispensa do estribo mínimo de cortante no pilar (17.4.1.1.2 c) só por N de compressão e VSd ≤ Vc,
-como o TQS (obra Leila: P302 14 × 30, φ6,3 c/14 no TQS; c/6 com a leitura da D-238, que exige a seção sem tração).
+como o TQS (obra OBRA-10: P302 14 × 30, φ6,3 c/14 no TQS; c/6 com a leitura da D-238, que exige a seção sem tração).
 
 Oráculo à mão (C30, γc 1,4, seção 14 × 30, cortante na direção da altura 14, bw = 0,30, d = 0,10):
 - fctm = 0,3·30^(2/3) = 2,896 MPa (8.2.5); fctd = 0,7·2,896/1,4 = 1,448 MPa;

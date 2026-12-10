@@ -7,7 +7,7 @@
 - Conferido com o RSX do TQS (NC1): V142 18,4 × 18,2 mm no meio do vão (antes 43). OBRA-2 Cobertura: 16 de 17
   treliçadas (só a L112, borda livre).
 - A mesa colaborante (hipótese da D-1436) não era a causa: com a mesa do TQS, L107 12,8 → 11,6.
-- FERNANDO L210/L211 seguem recusadas: D-1438 aberta (o I = 0,30 do .GRE é o redutor de ELU 0,3/0,4 em todas as barras,
+- OBRA-9 L210/L211 seguem recusadas: D-1438 aberta (o I = 0,30 do .GRE é o redutor de ELU 0,3/0,4 em todas as barras,
   não da vigota; a diferença está nas cargas dos pilares que nascem na L1 e na rigidez dela). Próxima fatia TR.4c.
 - Testes: `tests/test_pontual_pilar_sem_barra_tr4b.py` (3; falham sem a correção); cargas pontuais, IP.2, TR.3/TR.4 e
   transferência passam.

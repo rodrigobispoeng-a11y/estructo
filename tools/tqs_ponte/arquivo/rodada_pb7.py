@@ -1,12 +1,12 @@
 r"""Rodada da PB.7 no TQS (D-1175): muro como viga-cortina com a carga de empuxo, viga de coroamento da cortina de
 estacas e viga marcada «Simula cortina» vão pela API do TQS V26 e voltam sem diferença.
 
-1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.rodada_pb7 preparar DEST`
+1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.arquivo.rodada_pb7 preparar DEST`
    grava DEST/pb7/{original.estr, ida.json}.
 2. TQS (segundo plano, com o janelas.py do PR #1022): `python tools/tqs_ponte/janelas.py -- <python do TQS>
    tools/tqs_ponte/montar_no_tqs.py DEST/pb7/ida.json --tudo --nome EST-PB7`; depois `<python do TQS>
    tools/tqs_ponte/ler_do_tqs.py EST-PB7 --saida DEST/pb7/volta.json`.
-3. Estructo: `python -m tools.tqs_ponte.rodada_pb7 conferir DEST/pb7 C:\TQS\EST-PB7 --volta DEST/pb7/volta.json`
+3. Estructo: `python -m tools.tqs_ponte.arquivo.rodada_pb7 conferir DEST/pb7 C:\TQS\EST-PB7 --volta DEST/pb7/volta.json`
    a volta de um edifício que o TQS não mudou tem de vir vazia; imprime as linhas do LDF das peças (V901, V902, V4,
    CORTINA, empuxo), as cargas de empuxo e o caso EMPU lidos pela API e as linhas das listagens do edifício que citam
    empuxo, para conferir as hipóteses da D-1175 (lado da carga pela ordem dos pontos, caso de grelha 5 do EMPU, os

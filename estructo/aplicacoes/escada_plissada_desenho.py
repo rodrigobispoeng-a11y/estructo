@@ -179,11 +179,6 @@ def _reta_fora(d, p, pts, base_rot, base_comp) -> None:
     _texto(d, ed.N_COTA, str(p.comprimento_cm), base_comp)
 
 
-def _ceil_cm(v_m: float) -> int:
-    from estructo.aplicacoes import escada_lisa as el
-    return el._ceil_rotina(v_m * 100.0 - 0.05)
-
-
 def documento(d, escada, arm, escala) -> dd.DocumentoDesenho:
     f, t = d.f, d.t
     vao = ed.VAO * t

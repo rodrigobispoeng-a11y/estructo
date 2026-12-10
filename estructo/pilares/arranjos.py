@@ -238,7 +238,6 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import (
         _retangulo_simetrico,
-        analisar_lance_pilar_padrao,
     )
     from estructo.pilares.verificacao import verificar_arranjo
 

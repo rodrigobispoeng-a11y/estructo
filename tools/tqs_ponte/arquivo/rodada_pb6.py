@@ -1,12 +1,12 @@
 r"""Rodada da PB.6 no TQS (D-1174): níveis auxiliares (PAX), escada como carga nas pontas e pilar fictício vão pela API
 do TQS V26 e voltam sem diferença.
 
-1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.rodada_pb6 preparar DEST`
+1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.arquivo.rodada_pb6 preparar DEST`
    grava DEST/pb6/{original.estr, ida.json}.
 2. TQS (segundo plano): `python tools/tqs_ponte/janelas.py -- <python do TQS> tools/tqs_ponte/montar_no_tqs.py
    DEST/pb6/ida.json --tudo --nome EST-PB6`; depois `<python do TQS> tools/tqs_ponte/ler_do_tqs.py EST-PB6 --saida
    DEST/pb6/volta.json`.
-3. Estructo: `python -m tools.tqs_ponte.rodada_pb6 conferir DEST/pb6 C:\TQS\EST-PB6 --volta DEST/pb6/volta.json`
+3. Estructo: `python -m tools.tqs_ponte.arquivo.rodada_pb6 conferir DEST/pb6 C:\TQS\EST-PB6 --volta DEST/pb6/volta.json`
    a volta de um edifício que o TQS não mudou tem de vir vazia; imprime as linhas do LDF das peças da rodada (PAX,
    cargas das escadas nas vigas, pilar fictício) e os pisos auxiliares lidos pela API, para conferir as hipóteses
    da D-1174 (PAX k no índice k − 1, rebaixo em m positivo para baixo, carga linear sobre a viga volta na viga).

@@ -29,7 +29,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPaint
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from estructo.desenho.fonte_romans import largura_do_texto, tracos_do_texto
-from estructo.modelo import TIPOS_FUNDACAO, TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
+from estructo.modelo import TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
 

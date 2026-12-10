@@ -263,9 +263,70 @@ def _theta_para_direcao(secao: SecaoConcreto, n: float, beta: float, centro: tup
         if abs(d[k]) < 1e-12:
             return float(ths[k]), _t_para_normal(secao, float(ths[k]), n)
         if d[k] * d[k + 1] < 0.0 and abs(d[k] - d[k + 1]) < math.pi:
+            r = _direcao_por_newton(secao, n, beta, centro, ths, d, k)
+            if r is not None:
+                return r
             th = brentq(dif, ths[k], ths[k + 1], xtol=1e-12)
             return th, _t_para_normal(secao, th, n)
     raise ForaDaCurva("direção de momento não encontrada na curva")
+
+
+def _direcao_por_newton(secao: SecaoConcreto, n: float, beta: float, centro: tuple[float, float], ths, d, k: int,
+                        iteracoes: int = 20) -> tuple[float, float] | None:
+    """(θ, t) do ponto da curva Mx-My em N = n na direção β vista do `centro`, entre as direções ths[k] e ths[k+1] da
+    amostra, pelo método de Newton nas duas incógnitas juntas: N(θ, t) − n = 0 e o ângulo de (Mx, My) − β = 0 (as
+    mesmas equações da busca em dois níveis de `_theta_para_direcao`, brentq em θ com brentq em t dentro). Começo na
+    interpolação linear da amostra; jacobiana por diferenças finitas, com os três planos numa integração só
+    (`resultantes_varios`, mesmo valor de `resultantes`). Para quando o passo fica abaixo de 1e-12 em θ e em t (o
+    xtol dos dois brentq); None quando sai do intervalo da amostra ou de t ∈ [0, 3], não converge ou a jacobiana se
+    anula: aí vale a busca em dois níveis. M5 (revisão do código, 10/12/2026): a busca em dois níveis integra ~35
+    planos por momento; esta, ~4 integrações de 3 planos. A raiz é a mesma, dentro do mesmo xtol (só o último
+    dígito muda, aceito pelo Eng. Rodrigo)."""
+    t0, t1 = _t_para_normal(secao, float(ths[k]), n), _t_para_normal(secao, float(ths[k + 1]), n)
+    if t0 is None or t1 is None:
+        return None
+    a, b = float(ths[k]), float(ths[k + 1])
+    frac = d[k] / (d[k] - d[k + 1])
+    th, t = a + frac * (b - a), t0 + frac * (t1 - t0)
+    cmx, cmy = centro
+    h = 1e-7
+
+    def avaliar(th, t):
+        """Resíduos (N − n, ângulo − β) em (θ, t) e a jacobiana por diferenças finitas, numa integração de 3 planos."""
+        ht = h if t + h <= 3.0 else -h
+        rs = resultantes_varios(secao, [plano_de_ruina(secao, th, t), plano_de_ruina(secao, th + h, t),
+                                        plano_de_ruina(secao, th, t + ht)])
+        f = [(r[0] - n, math.remainder(_direcao(r[1] - cmx, r[2] - cmy) - beta, 2.0 * math.pi)) for r in rs]
+        return f[0], ((f[1][0] - f[0][0]) / h, (f[2][0] - f[0][0]) / ht, (f[1][1] - f[0][1]) / h,
+                      (f[2][1] - f[0][1]) / ht)
+
+    f, (j11, j12, j21, j22) = avaliar(th, t)
+    escala = abs(j12) or 1.0                    # N em unidades de t, para comparar com o ângulo
+
+    def merito(f):
+        return (f[0] / escala) ** 2 + f[1] ** 2
+
+    for _ in range(iteracoes):
+        det = j11 * j22 - j12 * j21
+        if det == 0.0 or not math.isfinite(det):
+            return None
+        d_th = -(j22 * f[0] - j12 * f[1]) / det
+        d_t = -(-j21 * f[0] + j11 * f[1]) / det
+        if abs(d_th) <= 1e-12 and abs(d_t) <= 1e-12:
+            th, t = th + d_th, t + d_t
+            return (th, t) if a <= th <= b and 0.0 <= t <= 3.0 else None
+        lam = 1.0                               # passo amortecido: dentro do intervalo e com o resíduo caindo
+        for _ in range(8):
+            th1, t1_ = th + lam * d_th, t + lam * d_t
+            if a <= th1 <= b and 0.0 <= t1_ <= 3.0:
+                f1, j1 = avaliar(th1, t1_)
+                if merito(f1) < merito(f):
+                    break
+            lam *= 0.5
+        else:
+            return None
+        th, t, f, (j11, j12, j21, j22) = th1, t1_, f1, j1
+    return None
 
 
 def _razao_ao_contorno(secao: SecaoConcreto, n: float, mx: float, my: float) -> float:

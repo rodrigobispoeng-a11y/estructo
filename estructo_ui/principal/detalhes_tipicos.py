@@ -5,14 +5,12 @@ Métodos da `JanelaPrincipal` (item 10 da revisão de otimização, 24/11/2026),
 """
 from __future__ import annotations
 
-import copy
 import math
 import shiboken6
 from PySide6.QtCore import QModelIndex
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QInputDialog
-from estructo import planta as pl
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo_ui import volumetria as vol_ui

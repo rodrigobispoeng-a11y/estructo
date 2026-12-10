@@ -1566,7 +1566,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   # LP.10: PavPlus
                   "cabos_nas_nervuras", "cordoalhas_por_nervura",
                   # LP.10b: cordoalhas junto das ancoragens
-                  "separacao_ancoragens", "desvio_cordoalhas")
+                  "separacao_ancoragens", "desvio_cordoalhas",
+                  # VI.10d5h: perfil pelo diagrama (D-1610)
+                  "baixo_no_pico", "conferir_apoios")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}

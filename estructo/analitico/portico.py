@@ -55,7 +55,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
-                  "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao"):
+                  "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -859,7 +859,13 @@ class _Gerador:
                 fundidas[-1] = e
                 continue
             fundidas.append(e)
-        sem_dfs = (v.id, pav.id, inst.indice) in self._vigas_sem_dfs and not self._nivel      # D-1521
+        # D-1555 (OBRA-9, FOR0001.POR do TQS V26): todas as barras de viga ficam na cota da planta, com ou sem DFS; o
+        # único offset vertical do .POR é o do pilar com o topo rebaixado (nó 304, +0,25). A V205 (DFS −10 cm) ficava 10 cm
+        # acima do nó do P12: o braço vertical criava 84 kN de compressão e 70 kN de cortante horizontal na viga só com
+        # carga vertical, e o P12 girava em y com o sinal trocado (−0,76 × +0,60 mrad no TQS-IV). A D-1521 fazia isso só
+        # para a viga que chega ao pilar com o topo na planta; o critério `portico_vigas_com_dfs` = 1 volta a ela
+        sem_dfs = ((v.id, pav.id, inst.indice) in self._vigas_sem_dfs
+                   or self.p("portico_vigas_com_dfs") < 0.5) and not self._nivel                 # D-1521, D-1555
         z = self._cota - (0.0 if sem_dfs else r.dfs) - r.h / 2   # nós da viga no meio da alma; barra no centroide
         origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, inst.indice, 1, "viga")
         nos = []

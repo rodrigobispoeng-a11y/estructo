@@ -101,8 +101,21 @@ def _flexao(s) -> me.Secao:
         calculo=f"As + As′ = {_br(total)} cm² {'≤' if r.ok else '>'} As,máx = {_br(r.as_max)} cm²")
     resumo = (COLUNAS_FLEXAO, [s.rotulo, _tf(s.md), _br(r.d, 1), _br(r.x_d, 3), _br(r.as_calc), _br(r.as_min),
                                _br(total), _br(r.as_max)])
-    return me.Secao(f"{s.rotulo}: flexão (17.2.2 e 17.3.5.2)", [me.ChaveValor(pares), v_duct, v_min, v_max],
-                    resumo=resumo)
+    blocos = [me.ChaveValor(pares), v_duct, v_min, v_max]
+    lig = getattr(s, "ligacao", None)
+    if lig is not None:                                   # VT.1 (D-1530): plano aba-alma da seção T (18.3.7)
+        blocos.append(me.Verificacao(
+            "Ligação mesa-alma: compressão no plano aba-alma", lig.tau_sd * 10, lig.tau_rd2 * 10, "MPa",
+            f"{NORMA} 18.3.7", _situacao(lig.ok), expressao="τsd = VSd·(Fc,aba/Fc)/(z·hf) ≤ τRd2 = 0,27·αv2·fcd",
+            calculo=(f"VSd = {_tf(lig.vsd)} tf; Fc,aba/Fc = {_br(lig.fracao, 3)} (aba de {_br(lig.b_aba, 1)} cm, bloco "
+                     f"{'na mesa' if lig.na_mesa else 'na alma'}); z = {_br(lig.z, 1)} cm; hf = {_br(lig.hf, 1)} cm → "
+                     f"τsd = {_br(lig.tau_sd * 10)} MPa {'≤' if lig.ok else '>'} τRd2 = {_br(lig.tau_rd2 * 10)} MPa")))
+        blocos.append(me.Verificacao(
+            "Ligação mesa-alma: armadura transversal da mesa", lig.asf_calc * 100, lig.asf * 100, "cm²/m",
+            f"{NORMA} 18.3.7", me.ATENDE, expressao="Asf = q/fywd ≥ 1,5 cm²/m (a armadura da laje no plano conta)",
+            calculo=f"Asf,calc = {_br(lig.asf_calc * 100)} cm²/m; mínima 1,5 cm²/m → Asf = {_br(lig.asf * 100)} cm²/m",
+            construtiva=True))
+    return me.Secao(f"{s.rotulo}: flexão (17.2.2 e 17.3.5.2)", blocos, resumo=resumo)
 
 
 def _cortante(t, rotulo: str) -> me.Secao:

@@ -1,0 +1,137 @@
+"""Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, obra BOTANIQUE). Sem Qt.
+
+Regra geral do Eng. Rodrigo: obra em bloco sobre estacas sai com DUAS plantas de locação, como a entrega real do
+escritório (BOTANIQUE 002 e 003): uma das estacas (pilares e estacas numeradas, com as cotas de locação de cada estaca,
+sem os blocos nem as vigas) e outra dos blocos e pilares (a planta de fôrmas do pavimento Fundação de sempre).
+
+Este módulo dá o que a planta das estacas tem além da planta de fôrmas no estilo `ESTILO_FOLHA`: o número de cada estaca
+(«E1», «E2»…, `numeros_das_estacas`) e as cotas de locação das estacas de cada bloco (`tracos_das_estacas`).
+
+Hipóteses (D-1492): a numeração corre pelos blocos em ordem natural do nome (BE1, BE2… BE10) e, dentro do bloco, pela
+ordem das estacas do arranjo (de cima para baixo, da esquerda para a direita), como a entrega (BE3 → E5 e E6, BE4 → E7 e
+E8); o número fica embaixo da estaca, à esquerda do eixo vertical dela; as cotas de cada bloco são uma cadeia
+horizontal pelos centros das estacas e o do pilar, embaixo das estacas, e uma vertical quando as estacas não estão
+numa linha só, à esquerda (com a total quando a cadeia tem mais de um trecho).
+"""
+from __future__ import annotations
+
+import re
+
+LOCACAO_ESTACAS = "estacas"            # Folha.locacao: a planta de locação das estacas
+ESTILO_FOLHA = "Locação das estacas na folha"   # estilo de plotagem da planta dessa folha (`estilos_plotagem`)
+
+TEXTO_NUMERO_MM = 2.0                  # altura impressa do «E5» (mm de papel; a cota da entrega)
+FOLGA_NUMERO_MM = 1.0                  # do círculo da estaca à linha de cima do número
+AFASTAMENTO_COTA_MM = 6.0              # da estaca mais baixa (ou mais à esquerda) à linha da cadeia
+ENTRE_COTAS_MM = 5.0                   # da cadeia à linha da total
+TOL = 1e-4                             # m: centros na mesma linha
+
+
+def _chave_natural(nome: str):
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.casefold()) for t in re.split(r"(\d+)", nome or "") if t]
+
+
+def blocos_com_estacas(edificio) -> list:
+    """(pavimento, bloco) de todos os blocos com estacas do edifício, na ordem da numeração."""
+    pares = [(p, b) for p in edificio.pavimentos for b in getattr(p, "blocos", []) or [] if b.estacas]
+    return sorted(pares, key=lambda pb: (_chave_natural(pb[1].nome), pb[1].id))
+
+
+def tem_estacas(edificio) -> bool:
+    return bool(blocos_com_estacas(edificio))
+
+
+def numeros_das_estacas(edificio) -> dict[tuple[str, int], int]:
+    """{(id do bloco, índice da estaca no bloco): número} de todas as estacas do edifício, de 1 em diante."""
+    saida, n = {}, 0
+    for _p, b in blocos_com_estacas(edificio):
+        for i in range(len(b.estacas)):
+            n += 1
+            saida[(b.id, i)] = n
+    return saida
+
+
+def _centros_dos_pilares(edificio, pavimento, bloco) -> list[tuple[float, float]]:
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import blocos as bl
+    por_id = {p.id: p for p in edificio.pilares}
+    saida = []
+    for ident in bloco.pilares:
+        pilar = por_id.get(ident)
+        if pilar is None:
+            continue
+        try:
+            secao = bl.secao_do_pilar(edificio, pilar, pavimento.id)
+        except (ValueError, TypeError, IndexError):
+            continue
+        if len(secao) >= 3:
+            saida.append(tuple(pg.centroide(secao)))
+    return saida
+
+
+def _cadeia(valores: list[float], tol: float = TOL) -> list[float]:
+    saida = []
+    for v in sorted(valores):
+        if not saida or v - saida[-1] > tol:
+            saida.append(v)
+    return saida
+
+
+def tracos_das_estacas(edificio, pavimento, escala: float) -> list:
+    """Os números («E5») e as cotas de locação das estacas dos blocos do `pavimento` (traços da planta, m do modelo),
+    na escala 1:`escala`."""
+    from estructo.desenho import planta_dxf as pd
+    from estructo.modelo import blocos as bl
+    k = float(escala) / 1000.0
+    numeros = numeros_das_estacas(edificio)
+    h = TEXTO_NUMERO_MM * k
+    saida = []
+    for b in [b for b in getattr(pavimento, "blocos", []) or [] if b.estacas]:
+        try:
+            centros = [(e, c) for e, c in bl.estacas_na_planta(b)]
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        for i, (e, (cx, cy)) in enumerate(centros):
+            r = float(e.diametro) / 2
+            n = numeros.get((b.id, i))
+            if n is None:
+                continue
+            texto = f"E{n}"
+            largura = 0.8 * h * len(texto)
+            base = (cx - largura - 0.15 * h, cy - r - FOLGA_NUMERO_MM * k - h)
+            saida.append(pd.Traco("Texto", "texto", "texto", ((base,),), texto=texto, altura=h,
+                                  elemento_id=b.id))
+        pontos = [c for _e, c in centros] + _centros_dos_pilares(edificio, pavimento, b)
+        raio = max(float(e.diametro) / 2 for e in b.estacas)
+        xs = _cadeia([p[0] for p in pontos])
+        ys = _cadeia([p[1] for p in pontos])
+        if len(xs) >= 2:
+            linha = min(c[1] for _e, c in centros) - raio - (AFASTAMENTO_COTA_MM + TEXTO_NUMERO_MM) * k
+            saida += _cotas(pd, xs, linha, "horizontal", k)
+        if len(ys) >= 2:
+            linha = min(c[0] for _e, c in centros) - raio - AFASTAMENTO_COTA_MM * k
+            saida += _cotas(pd, ys, linha, "vertical", k)
+    return saida
+
+
+def _cotas(pd, valores: list[float], linha: float, orientacao: str, k: float) -> list:
+    """A cadeia entre `valores` na `linha` e, com mais de um trecho, a total `ENTRE_COTAS_MM` mais para fora."""
+    def cota(a, b, pos):
+        if orientacao == "horizontal":
+            pts = ((a, pos), (b, pos), ((a + b) / 2, pos))
+        else:
+            pts = ((pos, a), (pos, b), (pos, (a + b) / 2))
+        return pd.Traco("Cota", "linha", "cota", (pts,), padrao="linear", orientacao=orientacao)
+    saida = [cota(a, b, linha) for a, b in zip(valores, valores[1:])]
+    if len(valores) > 2:
+        saida.append(cota(valores[0], valores[-1], linha - ENTRE_COTAS_MM * k))
+    return saida
+
+
+def locacao_do_documento(edificio, documento_id: str) -> str:
+    """A `Folha.locacao` da folha onde está a vista do documento (a planta), "" se nenhuma."""
+    folhas = {f.id: f for f in edificio.folhas}
+    for v in edificio.vistas_folha:
+        if v.documento_id == documento_id and v.folha_id in folhas:
+            return getattr(folhas[v.folha_id], "locacao", "")
+    return ""

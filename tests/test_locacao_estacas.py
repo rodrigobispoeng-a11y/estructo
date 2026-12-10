@@ -1,0 +1,121 @@
+"""Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, BOTANIQUE 002/003): obra em blocos sobre estacas sai com
+duas plantas de locação, a das estacas e a dos blocos e pilares.
+
+Caso à mão: Fundação na cota 0. Três blocos de duas estacas Ø 40 com θ = 0, contorno 1,70 × 0,70, estacas locais
+(−0,50; 0) e (0,50; 0), pilar 20 × 50 no centro de cada um:
+- BE10 em (20; 0), BE2 em (10; 0), BE1 em (0; 0). Ordem natural dos nomes: BE1, BE2, BE10 → BE1: E1 (−0,50; 0) e
+  E2 (0,50; 0); BE2: E3 (9,50; 0) e E4 (10,50; 0); BE10: E5 (19,50; 0) e E6 (20,50; 0).
+- Cotas de BE1 em 1:50 (k = 0,05 m/mm): centros em x −0,50, 0 (pilar) e 0,50 → cadeia 0,50 + 0,50 e a total 1,00.
+  Linha da cadeia: y = 0 − 0,20 − (6 + 2)·0,05 = −0,60; total 5 mm mais para baixo, −0,85. Todos na mesma linha y,
+  sem cota vertical.
+- Número da estaca: altura 2 × 0,05 = 0,10 m; base em y = 0 − 0,20 − 1 × 0,05 − 0,10 = −0,35.
+"""
+
+import pytest
+
+from estructo.desenho import carimbo as cb
+from estructo.desenho import estilos_plotagem as es
+from estructo.desenho import locacao_estacas as le
+from estructo.fundacoes.blocos import contrato as ct
+from estructo.modelo import Edificio, Pavimento
+from estructo.modelo import elementos as el
+from estructo.modelo import emissao as em
+from estructo.modelo.pranchas import CriteriosPranchas
+
+
+def _edificio():
+    ed = Edificio("Blocos", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Tipo", 3.0, 3.0, "Tipo")])
+    fund, tipo = ed.pavimentos
+    for nome, x in (("BE10", 20.0), ("BE2", 10.0), ("BE1", 0.0)):
+        p = el.Pilar("P" + nome, id="P" + nome, x=x, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
+                     nasce_em="Pilar, sapata, bloco, tubulão ou cortina")
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b, lc.h = 0.20, 0.50
+        ed.pilares.append(p)
+        fund.blocos.append(el.BlocoEstacas(nome, id=nome, origem=(x, 0.0), angulo=0.0,
+                                           contorno=[(-0.85, -0.35), (0.85, -0.35), (0.85, 0.35), (-0.85, 0.35)],
+                                           altura=0.70, estacas=[ct.Estaca("E1", -0.50, 0.0, 0.40),
+                                                                 ct.Estaca("E2", 0.50, 0.0, 0.40)],
+                                           pilares=[p.id]))
+    return ed, fund
+
+
+def test_numeracao_pela_ordem_natural_dos_blocos():
+    ed, _f = _edificio()
+    assert le.numeros_das_estacas(ed) == {("BE1", 0): 1, ("BE1", 1): 2, ("BE2", 0): 3, ("BE2", 1): 4,
+                                          ("BE10", 0): 5, ("BE10", 1): 6}
+    assert le.tem_estacas(ed)
+
+
+def test_numeros_e_cotas_das_estacas():
+    ed, fund = _edificio()
+    tracos = le.tracos_das_estacas(ed, fund, 50)
+    textos = {t.texto: t for t in tracos if t.tipo == "texto"}
+    assert set(textos) == {f"E{n}" for n in range(1, 7)}
+    e1 = textos["E1"]
+    assert e1.altura == pytest.approx(0.10)
+    assert e1.pontos[0][0][1] == pytest.approx(-0.35)
+    assert e1.pontos[0][0][0] < -0.50                   # à esquerda do eixo vertical da estaca
+    cotas_be1 = sorted((round(t.pontos[0][0][0], 3), round(t.pontos[0][1][0], 3), round(t.pontos[0][2][1], 3))
+                       for t in tracos if t.tipo == "cota" and t.pontos[0][1][0] < 5)
+    assert cotas_be1 == [(-0.5, 0.0, -0.6), (-0.5, 0.5, -0.85), (0.0, 0.5, -0.6)]
+    assert all(t.orientacao == "horizontal" for t in tracos if t.tipo == "cota")
+
+
+def test_estilo_da_folha_sem_blocos_nem_vigas():
+    estilo = es.PADROES[le.ESTILO_FOLHA]
+    assert estilo["Bloco.contorno"] == {"visivel": False}
+    assert estilo["Viga.face"] == {"visivel": False}
+    assert "Pilar.contorno" not in estilo and "Pilar.dimensao" not in estilo     # os pilares como na entrega
+    assert es.validar({"estilos": {}, "por_categoria": {"Fundação": le.ESTILO_FOLHA}}) == []
+
+
+def test_codigos_e_sequencia_das_duas_locacoes():
+    ed, fund = _edificio()
+    blocos = em.Folha("Planta de locação", "Formas", "A1", fund.id)
+    estacas = em.Folha("Planta de locação das estacas", "Formas", "A1", fund.id, locacao=le.LOCACAO_ESTACAS)
+    ed.folhas = [blocos, estacas]
+    assert cb.partes_do_codigo(ed, estacas) == ("PLA", "FOR", "LOC-EST")
+    assert cb.partes_do_codigo(ed, blocos) == ("PLA", "FOR", "LOC-PIL")
+    assert em.ordenar_pela_sequencia([blocos, estacas], ed.pavimentos) == [estacas, blocos]
+    ed.folhas = [blocos]                                   # sem a das estacas (sapatas): como antes
+    assert cb.partes_do_codigo(ed, blocos) == ("PLA", "FOR", "LOC")
+    assert em.validar_folha(estacas) == []
+    assert em.titulo_sugerido("Locação das estacas", "Fundação", [], True, fund.id, CriteriosPranchas()) == \
+        "Planta de locação das estacas"
+
+
+def test_planta_grande_sobe_de_formato_antes_de_cair_de_escala():
+    """D-1493: planta de 40 × 20 m em 1:50 = 800 × 400 mm de papel. No A1 (841 × 594) não cabe ao lado das notas e do
+    carimbo; no A0 (1189 × 841) cabe: a folha vai para A0 e a planta fica em 1:50. Com o critério desligado, fica no A1
+    e a planta cai para uma escala menor."""
+    import ezdxf
+
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo import comandos as cm
+    from tests.test_elementos_fisicos import _edificio as ed_base
+
+    def retangulo(w, h):
+        dxf = ezdxf.new("R2018")
+        dxf.layers.add("FORMA", color=1)
+        dxf.modelspace().add_lwpolyline([(0, 0), (w, 0), (w, h), (0, h)], close=True, dxfattribs={"layer": "FORMA"})
+        return dxf
+
+    for cresce, formato in ((True, "A0"), (False, "A1")):
+        projeto = Projeto(obra=Obra("X", autores=["A"]))
+        ed = adicionar_edificio(projeto, ed_base())
+        pav = sorted(ed.pavimentos, key=lambda p: -p.cota)[0]
+        c = CriteriosPranchas(formato_cresce_planta=cresce, cotas_internas_formas=False, tipicos_formas=False)
+        r = gf.gerar(ed, {"formas"}, [pav.id], c, planta=lambda pid, escala=None: (retangulo(40000, 20000), 50))
+        ed.folhas.extend(r.novas)
+        cm.Historico(projeto).executar(r.diferenca)
+        folha = r.novas[0]
+        docs = {d.id: d for d in ed.documentos}
+        escala = next(v.escala for v in ed.vistas_folha if v.folha_id == folha.id
+                      and docs[v.documento_id].tipo == plf.TIPO_PLANTA)
+        assert folha.formato == formato
+        assert (escala == 50) == cresce

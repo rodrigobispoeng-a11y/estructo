@@ -181,6 +181,12 @@ def partes_do_codigo(edificio, folha) -> tuple[str, str, str]:
         local = "LOC" if not folha.pavimento_id or fundacao_pav else local
     elif folha.conteudo in ("Locação",) or (folha.conteudo == "Formas" and fundacao_pav):
         planos, elemento, local = "PLA", "FOR", "LOC"
+        # 10/12/2026 (BOTANIQUE 002/003): com as duas plantas de locação, PLA-FOR-LOC-EST e PLA-FOR-LOC-PIL
+        if getattr(folha, "locacao", ""):
+            local = "LOC-EST"
+        elif fundacao_pav and any(getattr(f, "locacao", "") and f.pavimento_id == folha.pavimento_id
+                                  for f in edificio.folhas):
+            local = "LOC-PIL"
     return planos, elemento, local
 
 
@@ -252,7 +258,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         if (pavimento is not None and getattr(pavimento, "tipo", "") == TIPO_FUNDACAO
                 and folha.conteudo in ("Formas", "Locação")):
             from estructo.desenho.formas_entrega import _primeira_linha
-            linhas[0] = _primeira_linha(edificio, pavimento).removeprefix("PLANTA DE ")
+            linhas[0] = _primeira_linha(edificio, pavimento, getattr(folha, "locacao", "")).removeprefix("PLANTA DE ")
     elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
     encartados = _encartados_na_folha(edificio, folha, pavimento)

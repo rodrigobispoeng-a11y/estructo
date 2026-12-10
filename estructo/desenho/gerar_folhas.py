@@ -124,12 +124,14 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     try:
         if FORMAS in categorias:
             from estructo.desenho import formas_entrega as fe
+            from estructo.desenho import locacao_estacas as le
             for p in pav_formas:
                 passo(f"Planta de fôrmas e corte — {p.nome}")
                 if fe.destino_do_encarte(edificio, p) is not None and not any(
                         x.conteudo == "Formas" and x.pavimento_id == p.id for x in edificio.folhas):
                     continue                # EO.3 (D-1323): vai encartado na folha do pavimento de baixo
-                f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id), None)
+                f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id
+                          and not getattr(x, "locacao", "")), None)
                 if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
                     i = edificio.folhas.index(f)
                     edificio.folhas[i] = copy.copy(f)
@@ -145,6 +147,9 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
                 # a folha já emitida também recebe: a planta já saía nela ao emitir (P.7l), o conteúdo é o mesmo
                 criados += _planta_e_corte(edificio, f, p, planta, corte, criterios, r)
+                if getattr(p, "tipo", "") == em.TIPO_FUNDACAO and le.tem_estacas(edificio):
+                    criados += _locacao_das_estacas(edificio, p, planta, corte, criterios, r, escritorio, novas,
+                                                    trocadas)
         if PERSPECTIVAS in categorias:
             passo("Perspectivas da estrutura")
         if PERSPECTIVAS in categorias and not any(f.conteudo == "Perspectivas" for f in edificio.folhas):
@@ -244,7 +249,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         for i, original, copia in trocadas:
             edificio.folhas[i] = original
             if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()) or \
-                    copia.planta_no_pe != original.planta_no_pe:
+                    copia.planta_no_pe != original.planta_no_pe or copia.formato != original.formato:
                 r.alteradas.append(copia)
     r.novas = novas
     r.diferenca = cm.Diferenca("Gerar detalhamento", edificio.id,
@@ -440,7 +445,74 @@ def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
     return None, fora
 
 
+def _locacao_das_estacas(edificio, pavimento, planta, corte, criterios, r, escritorio, novas, trocadas) -> list:
+    """10/12/2026 (regra geral do Eng. Rodrigo, BOTANIQUE 002 e 003): a obra em blocos sobre estacas sai com duas plantas
+    de locação, a das estacas (esta folha, `Folha.locacao` "estacas") e a dos blocos e pilares (a planta de fôrmas do
+    pavimento Fundação), com o mesmo arranjo da entrega: corte esquemático, locação geral e detalhes típicos."""
+    from estructo.desenho import locacao_estacas as le
+    from estructo.modelo import emissao as em
+    f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == pavimento.id
+              and getattr(x, "locacao", "") == le.LOCACAO_ESTACAS), None)
+    if f is not None:
+        i = edificio.folhas.index(f)
+        edificio.folhas[i] = copy.copy(f)
+        trocadas.append((i, f, edificio.folhas[i]))
+        f = edificio.folhas[i]
+    else:
+        f = em.Folha(em.titulo_sugerido("Locação das estacas", pavimento.nome, edificio.folhas, escritorio,
+                                        pavimento.id, criterios),
+                     "Formas", em.formatos_preferidos("Formas", criterios)[0], pavimento.id, locacao=le.LOCACAO_ESTACAS)
+        edificio.folhas.append(f)
+        novas.append(f)
+        r.resumo.append(f"Locação das estacas — {pavimento.nome}: folha {f.titulo}")
+    planta_estacas = None
+    if planta is not None:
+        def planta_estacas(pav, escala=None):
+            return planta(pav, escala, locacao=le.LOCACAO_ESTACAS)
+    return _planta_e_corte(edificio, f, pavimento, planta_estacas, corte, criterios, r)
+
+
+# 10/12/2026 (BOTANIQUE, D-1493): a planta de fôrmas ou de locação que não cabe na escala da vista sobe de formato antes
+# de cair de escala, até o A0 estendido do escritório (a entrega leva a locação em 1:50 no A0 de 1600 mm e as fôrmas no de
+# 1400 mm); só na folha ainda não emitida
+SEQUENCIA_FORMATOS_PLANTA = ("A4", "A3", "A2", "A1", "A0", "A0-EXT1", "A0-EXT2", "A0-EXT3")
+
+
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:
+    """A planta e o corte na folha (`_planta_e_corte_no_formato`); a planta que só cabe numa escala menor que a da vista
+    tenta antes os formatos maiores da `SEQUENCIA_FORMATOS_PLANTA` (D-1493), e fica no primeiro em que coube na escala
+    da vista (no último, na escala que couber)."""
+    from estructo.modelo import comandos as cm
+    if (planta is None or folha.revisao >= 0 or folha.formato not in SEQUENCIA_FORMATOS_PLANTA
+            or not getattr(criterios, "formato_cresce_planta", True)):
+        return _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criterios, r)
+    formatos = SEQUENCIA_FORMATOS_PLANTA[SEQUENCIA_FORMATOS_PLANTA.index(folha.formato):]
+    feitas = {}
+
+    def planta_lembrada(pav, escala=None):
+        # a mesma planta em cada formato tentado (as cotas automáticas entram e saem iguais): feita uma vez só
+        chave = (pav, escala, len(pavimento.desenhos))
+        if chave not in feitas:
+            feitas[chave] = planta(pav, escala)
+        return feitas[chave]
+    for i, formato in enumerate(formatos):
+        antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
+        folha.formato = formato
+        info = {}
+        difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte, criterios, r, info)
+        if i == len(formatos) - 1 or "vista" not in info or info["usada"] == info["vista"]:
+            if i:
+                r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
+            return difs
+        for dif in reversed(difs):
+            cm.reverter(edificio, dif)
+        folha.area_corte, folha.planta_no_pe = antes[0], antes[1]
+        del r.resumo[antes[2]:]
+        del r.nao_couberam[antes[3]:]
+    return []
+
+
+def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criterios, r, info=None) -> list:
     """A planta de fôrmas na área útil (na escala da vista; não cabendo, na seguinte de `ESCALAS_PLANTA`) e o corte
     esquemático no lugar reservado a ele, se a folha ainda não os tem. Devolve as diferenças já aplicadas."""
     from estructo.desenho import documento as dd
@@ -536,7 +608,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         n = int(n)
         if getattr(c, "cotas_internas_formas", True) and _cotar_planta(edificio, pavimento, n, difs):
             dxf = planta(pavimento.id)[0]         # a planta com as cotas novas
-        nome = f"Planta de fôrmas — {pavimento.nome}"
+        nome = (f"Planta de locação das estacas — {pavimento.nome}" if getattr(folha, "locacao", "")
+                else f"Planta de fôrmas — {pavimento.nome}")
         usada = None
         # na escala da vista; não cabendo, nas seguintes, a planta refeita em cada uma (os textos mantêm a altura
         # impressa, pedido de 27/11/2026 12h50)
@@ -563,6 +636,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
                     break
         if usada is not None and tabela is not None:
             _tabela_sobre_o_carimbo(edificio, folha, doc, tabela, usada, c, por)
+        if info is not None:
+            info.update(usada=usada, vista=n, nome=nome)
         if usada is None:
             r.nao_couberam.append(nome)
         elif usada != n:

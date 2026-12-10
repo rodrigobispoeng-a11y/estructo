@@ -219,10 +219,11 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
     - vão sem momento positivo relevante (máximo < %M(+)·maior |M| da RPU, `m` dado): o cabo não desce; fica no alto
       entre apoios internos e, no vão extremo, sobe da ancoragem direto ao apoio.
     - com `m_min` (envoltória mínima; VI.10d5i, D-1611): o momento do vão é lido longe dos apoios internos (a até
-      RAIO_VAO deles, no máximo 1/4 do vão: o pico junto da face do apoio é do apoio) e o vão só desce se o positivo
-      vencer o negativo ali (área do M+ da envoltória máxima ≥ área do M− da mínima). Vão curto entre dois apoios (OBRA-4 ROOFTOP RPU 20) e vão extremo
-      dominado pelo negativo (ROOFTOP RPU 10) ficam no alto, como o perfil do projetista; a ponta de um vão extremo
-      sem M+ e ponta contínua ancora a meia altura entre o CG e o alto (`_ancoragem`)."""
+      RAIO_VAO deles, no máximo 1/4 do vão: o pico junto da face do apoio é do apoio) e o vão só desce se, entre os
+      pontos com M+ relevante, o M+ vencer o |M−| em pelo menos metade deles (D-1612; um pico isolado de M− não
+      conta). Vão curto entre dois apoios (OBRA-4 ROOFTOP RPU 20) e vão extremo dominado pelo negativo (ROOFTOP RPU
+      10) ficam no alto, como o perfil do projetista; a ponta de um vão extremo sem M+ e ponta contínua ancora a meia
+      altura entre o CG e o alto (`_ancoragem`)."""
     c = criterios or CriteriosDetalhamento()
     nos = [0.0] + sorted(apoios) + [comprimento]
     nvaos = len(nos) - 1
@@ -250,6 +251,11 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
         vmax = max(m[i] for i in perto)
         if vmax < c.m_positivo * escala:
             return False
+        if m_min is not None:                                 # onde o M+ é relevante, ele vence o M− (D-1612)
+            relev = [i for i in perto if m[i] >= c.m_positivo * escala and i < len(m_min)]
+            perde = sum(1 for i in relev if -m_min[i] > m[i])
+            if relev and 2 * perde > len(relev):
+                return False
         return True
 
     for j in range(nvaos):

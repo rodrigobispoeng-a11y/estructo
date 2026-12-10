@@ -272,6 +272,9 @@ class CriteriosPranchas:
     cotas_internas_formas: bool = True
     tipicos_formas: bool = True
     ambientes_formas: bool = True           # EO.3 (D-1322): nome e área dos ambientes da arquitetura ao fundo
+    # 10/12/2026 (OBRA-7, D-1493): a planta que não cabe na escala da vista sobe de formato (até o A0 estendido)
+    # antes de cair de escala
+    formato_cresce_planta: bool = True
     tipicos_por_pavimento: dict = field(default_factory=dict)
     # OBRA-3 R02, folha 016 (09/12/2026): o pé da folha das vigas protendidas (atenções, convenção dos cabos, notas de
     # protensão, DET.01/DET.02 e detalhes das ancoragens) vem destes detalhes típicos da biblioteca, nesta ordem

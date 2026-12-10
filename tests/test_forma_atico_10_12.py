@@ -1,0 +1,45 @@
+"""Fôrma do Ático da OBRA-3 R02 (10/12/2026): título de viga curta entre pilares e laje pequena com desnível."""
+from estructo import planta as pl
+
+
+def _ret(x0, y0, x1, y1):
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def _viga(x0, x1, largura=0.19):
+    # viga horizontal de x0 a x1, face de cima em y = 0; o título começa em x0, sobre a face de cima
+    return pl.Figura("v", "Viga", "V403", (_ret(x0, -largura, x1, 0.0),), titulo="V403", dimensao="19/50",
+                     posicao_rotulo=(x0, 0.0), ancora_rotulo="inicio")
+
+
+def _pilar(x0, x1):
+    return pl.Figura("p", "Pilar", "P12", (_ret(x0, -0.30, x1, 0.0),), titulo="P12")
+
+
+def test_titulo_que_cabe_no_trecho_livre_e_a_largura_da_viga():
+    cabe, largura = pl.rotulo_da_viga_cabe(_viga(0.0, 3.0), [], 0.2, 1.0)
+    assert cabe
+    assert abs(largura - 0.19) < 1e-9          # a outra face, 19 cm abaixo do ponto do título
+
+
+def test_titulo_que_passa_por_cima_do_pilar_nao_cabe():
+    # V403 do Ático: 1,23 m livres e o título de 1,6 m chega ao P12
+    viga, pilar = _viga(0.0, 1.53), _pilar(1.23, 1.53)
+    assert not pl.rotulo_da_viga_cabe(viga, [pilar], 0.0, 1.6)[0]
+    assert pl.rotulo_da_viga_cabe(viga, [pilar], 0.0, 1.1)[0]
+
+
+def test_titulo_maior_que_a_viga_nao_cabe():
+    assert not pl.rotulo_da_viga_cabe(_viga(0.0, 1.0), [], 0.0, 1.5)[0]
+
+
+def test_pilar_fora_da_faixa_da_viga_nao_atrapalha():
+    longe = pl.Figura("p", "Pilar", "P1", (_ret(0.5, -2.0, 0.8, -1.7),))
+    assert pl.rotulo_da_viga_cabe(_viga(0.0, 3.0), [longe], 0.0, 2.0)[0]
+
+
+def test_marca_de_nivel_que_sai_da_laje_pequena():
+    # L401 de 1,64 m: a marca 0,5 m abaixo do título sai da laje; 0,2 m abaixo cabe
+    laje = _ret(0.0, 0.0, 1.2, 1.6)
+    assert pl.cabe_abaixo_na_laje(laje, (0.6, 0.6), 0.2)
+    assert not pl.cabe_abaixo_na_laje(laje, (0.6, 0.1), 0.2)

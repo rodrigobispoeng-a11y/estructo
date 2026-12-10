@@ -27,8 +27,8 @@ def test_mecanismo_localizado_volta_inteiro_pelo_pickle():
     """RAQUEL (07/12/2026): a grelha do 02-SUPERIOR quase singular; o snapshot não vai junto, a mensagem e os locais sim."""
     from types import SimpleNamespace as NS
     from estructo.analitico.solver import nucleo as nu
-    no = NS(id="N1", origem=[NS(elemento_id="V101")])
-    e0 = sn.MecanismoLocalizado(NS(nos=[no]), nu.Mecanismo("resíduo alto", (2, 99)))
+    no = NS(id="N1", x=0.0, y=0.0, z=0.0, origem=[NS(elemento_id="V101")])   # A2: a ordem dos nós vem da geometria
+    e0 = sn.MecanismoLocalizado(NS(nos=[no], barras=(), cascas=()), nu.Mecanismo("resíduo alto", (2, 99)))
     e = pickle.loads(pickle.dumps(e0))
     assert type(e) is sn.MecanismoLocalizado and isinstance(e, nu.Mecanismo)
     assert (str(e), e.gls, e.locais) == (str(e0), (2, 99), e0.locais)

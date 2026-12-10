@@ -678,6 +678,49 @@ class _Gerador:
                 for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
                         dentro.append(s)
+            if not dentro:
+                # D-1523 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o P205 nasce na V211 (30/40) com o centro 8 cm fora do
+                # eixo dela; o eixo passa 1 cm fora da seção 14/30 e o pilar ficava solto, preso só por faixas da laje
+                # (D-1050). No TQS o nó do pilar (443) liga ao nó do eixo da viga (444) pela barra rígida 483. Aqui: a
+                # viga cuja largura cobre o centro da seção do pilar ganha a estação dele na projeção do centro, ligada
+                # ao nó do pilar pelo offset rígido da ligação (o mesmo do pilar excêntrico à viga; elo rígido como em
+                # McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4)
+                c = pg.centroide(poli)
+                perto = None
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    if math.dist(a, b) <= pg.TOL:
+                        continue
+                    d = pg.distancia_ponto_segmento(c, a, b)
+                    if d <= viga.b / 2 + 1e-3 and (perto is None or d < perto[0]):
+                        perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                if perto is not None:
+                    dentro.append(perto[1])
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o eixo passa a {perto[0] * 100:.0f} cm do centro do "
+                               f"{pilar.nome}, fora da seção mas dentro da largura da viga; ligados por trecho rígido "
+                               "(como o TQS, D-1523)", pilar.id)
+                else:
+                    # D-1525 (VI.5, OBRA-9, FOR0001.POR do TQS V26 em Modelo IV): a V207 (19/50) passa com o eixo a 2 cm
+                    # da seção circular do P26 (Ø 40, centro a 22 cm do eixo) e a largura dela cobre 7 cm do pilar; o
+                    # TQS apoia a viga no pilar (nó 216 do P26 é nó da V207, EIXO «23P26» no LDF). Aqui ela passava
+                    # solta e o canto com a V209 descia 76 a 80 mm. A viga cuja largura entra pelo menos
+                    # `_SOBREPOSICAO_MINIMA` na seção do pilar ganha a estação na projeção do centro, ligada pelo
+                    # mesmo trecho rígido da D-1523
+                    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                        if math.dist(a, b) <= pg.TOL:
+                            continue
+                        dx, dy = b[0] - a[0], b[1] - a[1]
+                        t = ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (dx * dx + dy * dy)
+                        if not -1e-9 <= t <= 1.0 + 1e-9:     # projeção do centro fora do trecho: é a ponta encostada
+                            continue
+                        t = min(max(t, 0.0), 1.0)
+                        d = min(pg.distancia_ponto_segmento(q, a, b) for q in poli)
+                        if d <= viga.b / 2 - _SOBREPOSICAO_MINIMA and (perto is None or d < perto[0]):
+                            perto = (d, acum[i] + t * math.dist(a, b))
+                    if perto is not None:
+                        dentro.append(perto[1])
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
+                                   f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
+                                   "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli))
@@ -797,7 +840,12 @@ class _Gerador:
                 else:
                     ult.s1 = max(ult.s1, e.s1)
                 continue
-            if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo != "pilar":
+            if ult is not None and abs(e.s0 - ult.s1) <= JUNTAR_ESTACOES and e.tipo != "pilar" and \
+                    (abs(e.s0 - ult.s1) <= pg.TOL or ult.tipo != "pilar"):
+                # D-1442 (10/12/2026, OBRA-4): estações a menos de JUNTAR_ESTACOES viram um nó só. Duas vigas com
+                # desnível que se sobrepõem na ponta davam encontros a 0,66 cm um do outro: trechos de viga de 0,66,
+                # 1,4 e 2,4 cm (rigidez 12EI/L³ de 1,4e13) e o resíduo do pórtico no limite de 1e-6 (o FLE da grelha,
+                # #1198, só empurrava de um lado para o outro do limite)
                 ult.encontros += e.encontros
                 ult.apoio_viga = ult.apoio_viga or e.apoio_viga
                 ult.muro_nos += e.muro_nos
@@ -1611,9 +1659,11 @@ class _Gerador:
                     chave = (pav_id, ocorrencia, tuple(sorted((viga_id, outra_id))), ct.arred(ponto[0]), ct.arred(ponto[1]))
                     por_ponto[chave].append((viga_id, no))
         vigas = {v.id: v for p in self.ed.pavimentos for v in p.vigas}
+        feitos = set()
         for chave, itens in sorted(por_ponto.items()):
             nos = sorted({n for _v, n in itens})
-            if len(nos) == 2:
+            if len(nos) == 2 and tuple(nos) not in feitos:   # D-1442: dois encontros juntados no mesmo par de nós
+                feitos.add(tuple(nos))
                 origens = [(vid, vigas[vid].revisao, chave[1]) for vid in sorted({v for v, _n in itens})]
                 self.elo(nos[0], nos[1], origens, "encontro_vigas")
 
@@ -1847,6 +1897,11 @@ def _ponto_em(eixo, s) -> tuple[float, float]:
     return eixo[-1]
 
 
+# D-1525: quanto a largura da viga tem de entrar na seção do pilar para a viga se apoiar nele (hipótese: 1 cm, para não
+# ligar a viga que só encosta na face)
+_SOBREPOSICAO_MINIMA = 0.01
+
+
 def _distancia_poligono(p, poli) -> float:
     if pg.ponto_no_poligono(p, poli) != pg.FORA:
         return 0.0
@@ -1891,6 +1946,12 @@ def _corte_retas(a, b, c, d) -> tuple[float, float] | None:
         return None
     t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
     return (a[0] + t * r[0], a[1] + t * r[1])
+
+
+# D-1442 (10/12/2026): distância ao longo da viga abaixo da qual duas estações (encontro, vértice, ponta) viram um nó só;
+# trecho de viga de poucos centímetros no pórtico só piora o condicionamento (hipótese: 5 cm, menor que qualquer
+# largura de viga ou dimensão de pilar)
+JUNTAR_ESTACOES = 0.05
 
 
 def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:

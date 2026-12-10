@@ -59,7 +59,7 @@ RHO_MIN_TABELA = ((20, .150), (25, .150), (30, .150), (35, .164), (40, .179), (4
                   (50, .208), (55, .211), (60, .219), (65, .226), (70, .233), (75, .239),
                   (80, .245), (85, .251), (90, .256))
 # NBR 6118:2026, 8.3.2, Tabela 8.2 (coeficiente de aderência η1; valores do SapataCalc,
-# conferidos lá contra o texto da norma): CA-25 1,00; CA-50 2,25; CA-60 1,00
+# conferidos lá contra o texto da norma): CA-25 1,00; CA-50 2,25; CA-60 1,40 (entalhado, D-572)
 ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (D-572: CA-60 entalhado)
 # NBR 6118:2026, Tabela 13.4: abertura característica máxima de fissuras (mm), concreto armado,
 # ELS-W, combinação frequente

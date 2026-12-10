@@ -433,6 +433,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # D-1602 (10/12/2026): a sigla do pavimento pela prancha de fôrmas da entrega na pasta da planta
+    from estructo.tqs.siglas_pavimentos import importar_siglas
+    avisos += importar_siglas(edificio, pastas)
     # EO.2 (07/12/2026): os cortes do edifício marcados nas pranchas de fôrmas do TQS (posições da entrega)
     from estructo.tqs.cortes_dxf import importar_cortes
     avisos += importar_cortes(edificio, pastas)

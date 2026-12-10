@@ -32,11 +32,13 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 | R9 | Na envoltória, pontos a menos de 5 cm viram um só (o do pilar fica), menos duas faces de pilar (1 cm); eixo de pilar excêntrico a menos de 5 cm da face sai; face vizinha a menos de 3 cm do pilar não prende a cadeia. | TQS «distância mínima para cotagem» | `MEDIDA_MINIMA`, `TRECHO_EIXO_MINIMO`, `VIZINHA_MINIMA` |
 | R11 | Sólido inclinado (viga em diagonal, mais que 1:20) corta a cadeia interna como o sólido deitado: a viga inclinada se cota pelas pontas, não pelo ponto em que a linha a corta. | Entregas (nenhuma cota até o meio de viga inclinada) | `_corridas` (D-1487) |
 | R12 | Vazios lado a lado na mesma linha de cota formam uma cadeia só (viga → vazio 1 → vazio 2 → viga); a fileira de pilares fica a 6 mm de papel das outras linhas de pilar; os números das cotas de vazio também andam (R10). | Entregas (shafts) | `_juntar_aberturas`, `_fileiras` (D-1487) |
+| R13 | Na envoltória, o degrau mais de 1 m à frente da face de pilar mais perto dele (a menos de 40 cm) fica, e essa face recuada sai; o pilar volta a ser localizado pelas cadeias curtas (R8). | Entrega OBRA-1 Térreo («296 31 443», sem a face direita do P29, recuada 2 m) | `envoltoria`, `RECUO_MINIMO` (D-1488) |
 
 ## Resultado medido (10/12/2026)
 
-- OBRA-1 Térreo: as quatro cadeias externas iguais às do TQS cota a cota (menos o trecho «296 31 443» de baixo, em que
-  o TQS esconde o P29).
+- OBRA-1 Térreo: as quatro cadeias externas iguais às do TQS cota a cota; embaixo, «296 31 25 393 25» contra
+  «296 31 443» da entrega, que mede a viga V19 numa segunda linha («14 415 14») e não marca a largura dos pilares
+  redondos BC2 e BC3 na primeira (um caso só; os outros pilares redondos das entregas aparecem com a largura).
 - Pilares sem localizar nas duas direções (R8): OBRA-1 Térreo 20 → 3, Superior 16 → 1, Cobertura 9 → 1; OBRA-3
   Térreo 10 → 2, Superior 16 → 4 (os que restam estão em cantos sem painel vizinho dos dois lados).
 - Varredura em mais 7 obras (OBRA-2, OBRA-7 a OBRA-12; 54 plantas): nenhum erro,

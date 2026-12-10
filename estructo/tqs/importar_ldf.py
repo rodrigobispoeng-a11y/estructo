@@ -1115,6 +1115,12 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                 avisos.append(f"{pil.nome}: nasce na fundação {ref.titulo or ref.nome} do TQS em {pt0.nome} sem HFUN; "
                               "preencha a altura da fundação")
             continue
+        if ref is not None:
+            # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (Botanique,
+            # P702 sobre o P20); antes caía na viga que passa ali e o pórtico ficava sem caminho até o apoio
+            pil.nasce_em = abaixo
+            if apoio_do_pilar(e, pil):
+                continue
         for candidato in (abaixo, viga, laje):
             pil.nasce_em = candidato
             if apoio_do_pilar(e, pil):

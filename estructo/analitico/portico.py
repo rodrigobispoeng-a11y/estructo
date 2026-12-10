@@ -35,7 +35,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import (recebe_no_x, plantas_do_pilar, trecho_em, trechos_ao_longo,
+from estructo.modelo.elementos import (APOIOS_PILAR, recebe_no_x, plantas_do_pilar, trecho_em, trechos_ao_longo,
                                        trechos_do_pilar)
 
 GERADOR = "estructo.portico 1 (K.2)"
@@ -102,6 +102,9 @@ class _Gerador:
         # K.9a2 (D-112): (planta, ocorrência, nível) → pilares com nó na cota do nível auxiliar
         self.pilares_no_auxiliar: dict[tuple[str, int, int], list] = defaultdict(list)
         self.base_pilar: dict[str, str] = {}
+        # D-1420: os pilares que nascem «sobre pilar» à espera do de baixo: [(pilar, nó da base, (pav_id, ocorrência),
+        # seção)]
+        self._sobre_pilar: list = []
         self.pilares_por_id = {p.id: p for p in edificio.pilares}
 
     def p(self, chave: str):
@@ -354,7 +357,11 @@ class _Gerador:
                     else:
                         base = no_nivel
                     self.base_pilar[pilar.id] = base
-                    self.vinculo_da_base(p, base, inst.indice)
+                    if p.nasce_em == APOIOS_PILAR[3]:
+                        # D-1420: o apoio pode ser o topo de outro pilar, que talvez ainda não tenha nó (ordem pelo id)
+                        self._sobre_pilar.append((p, base, (base_inst.pavimento_id, base_inst.indice), corte_em(z0)))
+                    else:
+                        self.vinculo_da_base(p, base, inst.indice)
                 elif anterior_topo is not None and anterior_topo != no_nivel:
                     self.elo(anterior_topo, no_nivel, [(pilar.id, pilar.revisao, inst.indice)], "mudanca_secao")
                 self.pilares_no_nivel[(base_inst.pavimento_id, base_inst.indice)].append((pilar, no_nivel, corte_em(z0)))
@@ -400,6 +407,30 @@ class _Gerador:
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
                            "linear (não linearidade no G09)", pilar.id)
+
+    def pilares_sobre_pilares(self) -> None:
+        """D-1420 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR: a barra do 1º lance do P702, «NAS AP20»,
+        vai do topo dele ao nó do topo do P20 com offset rígido de (0,275; −0,500) m na base, e o P929 sobre o P702 da
+        mesma forma): o pilar que nasce em «Pilar, sapata, …» com a seção sobre a de um pilar com nó no nível (área
+        comum, não só o centro dentro: P702 e P20 se sobrepõem 25 × 20 cm com os centros fora) não tem vínculo próprio:
+        a base liga ao nó do de baixo no nível (o topo dele ou o nó do lance que passa) por trecho rígido (elo, McGuire, Gallagher e Ziemian, *Matrix Structural
+        Analysis*, 2.ª ed., 13.4) e sai da lista de apoios das vigas do nível (a viga apoia no de baixo, como no TQS).
+        Sem pilar embaixo (sapata, bloco, tubulão, muro), o vínculo da base continua o de sempre."""
+        sobre = {(p.id, base) for p, base, *_r in self._sobre_pilar}     # a base de outro que nasce sobre pilar
+
+        for p, base, chave, secao in self._sobre_pilar:
+            candidatos = [(pg.area_comum(secao, sq), q.nome, q, no) for q, no, sq in self.pilares_no_nivel.get(chave, ())
+                          if q.id != p.id and (q.id, no) not in sobre]
+            candidatos = [c for c in candidatos if c[0] > pg.TOL ** 2]
+            if not candidatos:
+                self.vinculo_da_base(p, base, chave[1])
+                continue
+            _a, _n, baixo, no = max(candidatos, key=lambda c: (c[0], c[1]))
+            self.elo(base, no, [(p.id, p.revisao, chave[1]), (baixo.id, baixo.revisao, chave[1])], "pilar_sobre_pilar")
+            nivel = self.pilares_no_nivel[chave]
+            nivel[:] = [x for x in nivel if x[0].id != p.id]
+            self.aviso("K2-SOBRE-PILAR", f"{p.nome}: nasce sobre o {baixo.nome}; base ligada ao topo dele por trecho "
+                       "rígido, sem apoio próprio (hipótese D-1420)", p.id)
 
     def apoio_na_planta(self, pilar) -> None:
         """IP.1 (D-1370, .POR do TQS: «Pilar 309 de fundação nasce no piso 5», nó das vigas da planta com as 6 molas
@@ -612,7 +643,8 @@ class _Gerador:
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
                         dentro.append(s)
             if dentro:
-                saida.append(_Estacao(min(dentro), max(dentro), "pilar", no, pilar.id, pilar.nome, poli))
+                for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
+                    saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli))
         return saida
 
     def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:
@@ -1606,6 +1638,7 @@ class _Gerador:
         self._vigas_escada = self.vigas_de_escada()
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()
+        self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem
         self.muros()                      # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro
         self.vigas()
         self.pilares_nos_muros()
@@ -1645,6 +1678,22 @@ class _Gerador:
 def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
     """Pórtico espacial do Modelo IV do edifício (sem grelha; as cargas entram com `cargas.carregar_portico`, K.4b2). Erro nos diagnósticos bloqueia o solver."""
     return _Gerador(projeto, edificio).gerar()
+
+
+def _trechos_dentro(eixo, dentro, poli) -> list[tuple[float, float]]:
+    """D-1421 (hipótese conferida no pórtico do TQS, Botanique FOR0001.POR, V1030 sobre as abas do P13 em U): a viga que
+    cruza um pilar não convexo duas vezes (uma aba, a abertura, a outra aba) apoia em cada travessia, cada uma com o seu
+    trecho rígido até o nó do pilar, e segue contínua entre elas (com os nós dos encontros no meio, a V1010); antes o
+    trecho rígido ia da primeira à última travessia e a viga que chega no meio ficava solta (mecanismo). Abscissas
+    `dentro` em ordem; parte onde o meio do eixo entre duas seguidas sai do polígono."""
+    trechos = [[dentro[0], dentro[0]]]
+    for s in dentro[1:]:
+        meio = _ponto_em(eixo, (trechos[-1][1] + s) / 2.0)
+        if s - trechos[-1][1] > pg.TOL and pg.ponto_no_poligono(meio, poli) == pg.FORA:
+            trechos.append([s, s])
+        else:
+            trechos[-1][1] = s
+    return [(a, b) for a, b in trechos]
 
 
 # --- geometria do eixo -------------------------------------------------------------------------------------------

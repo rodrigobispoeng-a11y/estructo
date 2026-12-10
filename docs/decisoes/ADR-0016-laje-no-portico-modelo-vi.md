@@ -1,6 +1,6 @@
 # ADR-0016 — Laje dentro do pórtico (Modelo VI) nas plantas com pilar que nasce em laje (IP.2k)
 
-Estado: Proposto em 10/12/2026 (aguarda o Eng. Rodrigo) | Data: 10/12/2026 | Revisa o ADR-0009 (solver) no ponto
+Estado: Aprovado pelo Eng. Rodrigo em 10/12/2026 21h59 Cuiabá («vamos seguir da mesma forma que o TQS trabalha; precisamos fazer testes também em lajes maciças») | Data: 10/12/2026 | Revisa o ADR-0009 (solver) no ponto
 «Modelo IV: lajes só nas grelhas dos pavimentos».
 
 ## Contexto
@@ -42,23 +42,32 @@ C. **Ficar no Modelo IV com aproximações.** Acrescentar ao topo dos pilares do
    base. Barato, mas não reproduz o diafragma nem a divisão das vigas, e a IP.2k já mostrou que as aproximações locais
    param perto de 0,75–0,95.
 
-## Decisão proposta
+## Decisão (10/12/2026)
 
-Opção A, construída de modo que a opção B seja a mesma rotina ligada em todas as plantas (fatia seguinte, só com nova
-ordem do Eng. Rodrigo). Critério `portico_laje_no_portico` («plantas com pilar nascendo em laje», «nunca»; padrão o
-primeiro), por edifício. Fatias:
+Como o TQS: o Modelo VI é uma escolha do edifício (`modelo_estrutural = "VI"`, já nos dados do edifício e lido do TQS na
+importação). Com o VI, a grelha reduzida (15.7.3) de cada planta entra no pórtico como superelemento condensado nos nós
+de ligação (opção B, com o mecanismo descrito na opção A). Pilar nascendo em laje num edifício em Modelo IV gera aviso
+pedindo o VI (o TQS não aceita); enquanto o usuário não troca, fica a aproximação da IP.2 (D-1371 a D-1410), marcada como
+tal na memória de cálculo.
 
-1. Superelemento da grelha: condensação estática dos nós internos da laje no solver (`solver/nucleo`), com a
-   recuperação dos deslocamentos internos (para a flecha e os esforços da laje).
-2. Montagem no pórtico: vigas e laje da planta vindas da grelha reduzida, ligação aos pilares e ao nó mestre, diafragma.
-3. Cargas da planta direto no superelemento; a transferência (ANA-02) pula essa planta.
-4. Leila: comparação com o FOR0001.RSX e o LISPIL (P302–P307, vigas do ático e da cobertura).
+Fatias:
+
+1. Superelemento da grelha: condensação estática dos nós internos da laje (`solver`), com a recuperação dos
+   deslocamentos internos (flecha e esforços da laje).
+2. Montagem do pórtico em VI: vigas e laje de cada planta vindas da grelha reduzida, ligadas aos pilares nos nós de apoio
+   da grelha e ao pilar que nasce pelo nó mestre da seção (barras rígidas aos cantos, como o FOR0007M.GRE); diafragma
+   rígido no plano.
+3. Cargas das plantas direto no superelemento; sem a transferência grelha → vigas (ANA-02) em VI.
+4. Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV.
+5. Comparação com o TQS: Leila (laje treliçada, FOR0001.RSX e LISPIL) e um edifício de teste EST-… com LAJE MACIÇA e
+   pilar nascendo nela, rodado no TQS em Modelo VI (pedido do Eng. Rodrigo).
 
 Oráculos:
 1. Condensação: deslocamentos dos nós de ligação e dos internos iguais aos do modelo completo sem condensar (a
-   condensação estática é exata, Guyan 1965; Soriano, *Análise de Estruturas*, cap. 5), em grelha pequena à mão.
-2. Pórtico de um vão com laje: viga apoiada em dois pilares com laje ligada; equilíbrio vertical e o momento no pilar
-   pelo método dos deslocamentos à mão, com e sem a laje.
+   condensação estática é exata, Guyan 1965; Soriano, *Análise de Estruturas*, cap. 5), em grelha pequena de laje
+   maciça e de laje nervurada.
+2. Pórtico de um vão com laje maciça: viga apoiada em dois pilares com a laje ligada; equilíbrio vertical e o momento no
+   pilar pelo método dos deslocamentos à mão, com e sem a laje.
 3. Coerência com a IP.2: com uma laje só e um pilar, a rigidez condensada no nó mestre é a K = F⁻¹ da D-1377.
 
 ## Consequências

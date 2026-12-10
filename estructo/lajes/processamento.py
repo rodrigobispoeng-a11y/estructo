@@ -368,7 +368,9 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         dv = "y" if lida.nervura is not None and round(lida.nervura.angulo / 90.0) % 2 == 1 else "x"
         subs = None
         if pn.retangular(lida.contorno) or lida.furos:
-            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
+            # TR.4c (D-1440): o lado sobre várias vigas em seguida, com o pilar entre elas, é apoio (FERNANDO L202)
+            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
+                                  pilares=[poli for _i, _n, poli in _pilares_da_planta(edificio, pav)])
         else:
             # TR.2 (D-1392): contorno com degraus; a laje se divide em retângulos ao longo das vigotas. TR.2b (D-1397):
             # o lado inclinado (chanfro) vira degraus, um por vigota, depois que as vigotas estão posicionadas

@@ -210,8 +210,31 @@ def reto_do_eixo(entrada, reto_da_face: float = 0.50) -> tuple[float, float]:
 
 
 # ---------------------------------------------------------------------------------------------- dimensionamento
+def mesa_da_protendida(proc, projeto, edificio, viga, entrada) -> tuple[float, float] | None:
+    """D-1701 (OBRA-9 R02, VPROT203: o TQS calcula a protendida em T, «B COLAB.S» 2,98 m e capa de 4 cm no VGESFS,
+    a mesma mesa da grelha do Estructo): (abas, hf) em m da mesa colaborante da grelha (VT.1, D-1630; 14.6.2.2) para a
+    seção ÚNICA do VigaCalc: a menor soma das abas e a menor hf dos vãos entre apoios (`VigaEntrada.mesa_vao`, a favor
+    da segurança); balanços não entram. None: critério `vigas_secao_t` desligado, sem mesa ou um vão retangular."""
+    from estructo.vigas import processamento as pv
+    if proc is None or not pv.secao_t_ligada(projeto, edificio, viga):
+        return None
+    mesas = pv.mesas_da_viga(getattr(proc, "snapshot", None), viga.id, entrada.inclinacao)
+    if not mesas:
+        return None
+    com = replace(entrada, mesas=mesas)
+    vaos = [v for v in com.vaos if not v.balanco] or list(com.vaos)
+    lidas = [com.mesa_vao(v) for v in vaos]
+    if not lidas or any(x is None for x in lidas):
+        return None
+    abas, hf = min(x[0] for x in lidas), min(x[1] for x in lidas)
+    if abas <= 1e-9 or not 0.0 < hf < float(entrada.h):
+        return None
+    return abas, hf
+
+
 def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
-                parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None) -> ProtensaoDaViga:
+                parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None,
+                mesa: tuple[float, float] | None = None, secao: fx.Secao | None = None) -> ProtensaoDaViga:
     """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
     Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
     eixo."""
@@ -222,7 +245,12 @@ def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
         par = parametros_da_viga(edificio, viga, projeto, pavimento)
         par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
     b, h = entrada.b * 100.0, entrada.h * 100.0
-    sec = fx.secao(b, h)
+    if secao is not None:                       # o recálculo dos Diagramas: a mesma seção do processamento
+        sec = secao
+    elif mesa is not None:                      # D-1701: seção T com a mesa da grelha (`mesa_da_protendida`)
+        sec = fx.secao(b, h, b + mesa[0] * 100.0, mesa[1] * 100.0)
+    else:
+        sec = fx.secao(b, h)
     fck = float(edificio.fck_protendido(pavimento))
     try:
         r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes))
@@ -340,7 +368,8 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
                                          eixo=vp.entrada.eixo)
             vp.protensao = dimensionar(vp.entrada, esf_n, edificio, pav, v,
                                        edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
-                                       projeto=projeto)
+                                       projeto=projeto,
+                                       mesa=mesa_da_protendida(proc, projeto, edificio, v, vp.entrada))
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)
             vp.dimensionamento = dimensionamento_da_passiva(vp.entrada, vp.esforco, vp.protensao, par)

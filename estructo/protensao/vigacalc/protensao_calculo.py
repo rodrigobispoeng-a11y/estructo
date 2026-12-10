@@ -1326,14 +1326,37 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     # o resultado era None. Fica o n_max, com o aviso de que nenhum número de cordoalhas passou.
     n = min(n, par.n_max)
     n_estimado = n
+
+    def tentar(nn: int):
+        res = _calcular(cg, sp, fck, par, tr_max, nn, agr, elu=False)
+        return _ajustar_flechas(res, cg, sp, fck, par, tr_max, agr, y_baixo)
+
+    def menor_abaixo(n_de: int, achado):
+        """Desce de `n_de` − 1 enquanto o serviço e o ELU passam e fica com o MENOR (ou `achado`, já completo)."""
+        menor = achado
+        for n_baixo in range(n_de - 1, 0, -1):
+            res = tentar(n_baixo)
+            if not res.ok_servico:
+                break
+            res = _completar_elu(res, fck)
+            if not res.ok_elu:
+                break
+            menor = res
+        return menor
+
     best = None
     while n <= par.n_max:
-        res = _calcular(cg, sp, fck, par, tr_max, n, agr, elu=False)
-        res = _ajustar_flechas(res, cg, sp, fck, par, tr_max, agr, y_baixo)
+        res = tentar(n)
         if best is None:
             best = res
         if res.ok_servico:
-            return _aviso_ato(_completar_elu(res, fck))
+            # D-1701 (OBRA-9 R02, VPROT203 em T): a estimativa pela carga balanceada (16) já passava do ato, e 12
+            # cordoalhas (as do TQS) passam no serviço e no ato. Com o ato falhando por excesso de protensão, desce
+            # enquanto o serviço passa e fica com o menor número.
+            res = _completar_elu(res, fck)
+            if not res.ok_ato and n == n_estimado:
+                res = menor_abaixo(n, res)
+            return _aviso_ato(res)
         best = res
         n += 1
     # D-1700 (OBRA-9 R02, VPROT203): a estimativa pela carga balanceada usa o M0 do tramo biapoiado e passa do número
@@ -1341,8 +1364,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     # demais na quase permanente). Sem nenhum n acima dela, desce da estimativa e fica com o MENOR que passa.
     menor = None
     for n_baixo in range(n_estimado - 1, 0, -1):
-        res = _calcular(cg, sp, fck, par, tr_max, n_baixo, agr, elu=False)
-        res = _ajustar_flechas(res, cg, sp, fck, par, tr_max, agr, y_baixo)
+        res = tentar(n_baixo)
         if res.ok_servico:
             menor = res
         elif menor is not None:

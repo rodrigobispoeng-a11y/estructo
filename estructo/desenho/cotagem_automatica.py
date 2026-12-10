@@ -36,6 +36,9 @@ TOL_ORTOGONAL = 1e-3          # m: trecho de viga com as pontas a menos disso na
 TOL_ALINHAMENTO = 0.02          # m: centros de pilar a menos disso estão no mesmo alinhamento (hipótese D-1123)
 TOL_COORDENADA = 1e-4           # m: faces na mesma coordenada viram uma só
 AFASTAMENTO_ABERTURA_MM = 4.0   # mm de papel da abertura até a linha de cota dela
+# D-1470 (10/12/2026, OBRA-1 × entrega real): sem eixos de locação, alinhamentos de centros a menos disso (mm de papel)
+# do anterior entram no mesmo elo (passos de 3 a 16 cm em 1:50 saíam com os números sobrepostos)
+PASSO_MINIMO_ALINHAMENTO_MM = 3.5
 DESCRICAO = "Cotar automaticamente"
 CAMPOS_DA_TRAVA = ("pontos", "texto", "orientacao", "ancoras", "modo_cota")
 
@@ -95,6 +98,30 @@ def _da_fileira_de_fora(pilares, k: int, outro: int):
     return saida
 
 
+def _espacados(refs, passo: float):
+    """Os alinhamentos (ordenados) a pelo menos `passo` (m) do último mantido (D-1470)."""
+    saida = []
+    for r in refs:
+        if not saida or r[0] - saida[-1][0] >= passo - TOL_COORDENADA:
+            saida.append(r)
+    return saida
+
+
+def _acumulada_legivel(refs, metros_por_mm: float):
+    """Os pontos da cota acumulada (sem a origem) cujo texto, posto à direita da seta (`cotas._cota_acumulada`), não
+    encosta no texto do ponto anterior mantido (D-1470, OBRA-1: números sobrepostos na cadeia acumulada). Texto em cm
+    na altura padrão das cotas de fôrma, largura estimada com 60 % de margem (na folha o texto se afasta das linhas
+    e anda até meia largura) e a folga do afastamento de cada lado."""
+    from estructo.desenho.cotas import _FORMA, largura_do_texto_mm
+    saida, fim = [], refs[0][0]
+    for r in refs[1:]:
+        if r[0] - fim >= -TOL_COORDENADA:
+            saida.append(r)
+            texto = f"{round((r[0] - refs[0][0]) * 100, 1):g}".replace(".", ",")
+            fim = r[0] + (1.6 * largura_do_texto_mm(texto, _FORMA.texto_mm) + 2 * _FORMA.afastamento_texto_mm) * metros_por_mm
+    return saida
+
+
 def _alinhamentos(itens):
     """Agrupa (coordenada, ...) ordenando pela coordenada: vizinhos a menos de `TOL_ALINHAMENTO` ficam juntos."""
     grupos: list[list] = []
@@ -143,6 +170,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                     centros.append((mapa[chave][k], chave, mapa[chave]))
             # um por alinhamento: o mais perto da linha de cota
             refs = [min(g, key=lambda t: t[2][outro]) for g in _alinhamentos(centros)]
+            refs = _espacados(refs, PASSO_MINIMO_ALINHAMENTO_MM * metros_por_mm)
         if "Faces dos pilares" in especies and pilares:
             # os pilares vistos da linha de cota (D-1123); as faces deles e, no pilar fora do eixo de locação, o eixo
             # também (a cota da face ao eixo, que loca o pilar excêntrico)
@@ -169,7 +197,8 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                 linhas.append(("eixos", [(a1, q1, a2, q2) for (_c1, a1, q1), (_c2, a2, q2) in zip(refs, refs[1:])],
                                False))
             if "Acumulada" in especies:
-                linhas.append(("acumulada", [(refs[0][1], refs[0][2], a, q) for _c, a, q in refs[1:]], True))
+                linhas.append(("acumulada", [(refs[0][1], refs[0][2], a, q)
+                                             for _c, a, q in _acumulada_legivel(refs, metros_por_mm)], True))
 
         if "Total" in especies:
             # vértices dos pilares ("n4v0") e das faixas das vigas ("n2f0v1"); fora: centros, eixos, aberturas

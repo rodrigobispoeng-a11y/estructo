@@ -330,6 +330,16 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(r.blocos.blocos) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "brocas", None) is not None and r.brocas.brocas:
+            # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
+            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central)
+            vs = list(r.brocas.brocas.values())
+            n_ok = sum(1 for v in vs if v.atende)
+            mensagem = f"Estacas broca: {n_ok} de {len(vs)} verificada(s) pela reação (FundaCalc)"
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < len(vs) and estado == "ok":
+                estado = "aviso"
         if r.detalhes is not None:
             mensagem = self._aplicar_detalhes_do_global(e, r)
             if mensagem:

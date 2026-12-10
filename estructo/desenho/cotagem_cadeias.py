@@ -507,9 +507,13 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
     fazem isso com as cadeias «25 39» e «35 14» ao lado dos pilares no meio das vigas (OBRA-1, folha 010).
     Devolve [(pos, [coords])]; `medidos` (coordenadas em `k` já cotadas) cresce com as cadeias novas."""
     from shapely.geometry import LineString, Point
-    pns, uni = paineis(sol, figuras, m)
-    if not pns:
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    if not sol:
         return []
+    pns, uni = paineis(sol, figuras, m)
+    if uni is None or uni[1] is None:            # planta sem painel nenhum (topo da fundação): só por fora
+        uni = (unary_union([p for _t, _i, p, _a in sol]), Polygon())
     uniao, interior = uni
     gx0, gy0, gx1, gy1 = uniao.bounds
     lo, hi = ((gx0, gx1) if k == 0 else (gy0, gy1))
@@ -579,4 +583,30 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
         else:
             c2 = sorted({*saida[junta][1][0], *cs})
             saida[junta] = (pos, [[c for i, c in enumerate(c2) if i == 0 or c - c2[i - 1] >= VIZINHA_MINIMA]])
+    saida += _fileiras(pilares, k, m, medidos)
+    return saida
+
+
+def _fileiras(pilares, k: int, m: float, medidos):
+    """Os pilares que ainda ficaram sem cota (soltos, sem painel nem coordenada cotada perto, como no topo da
+    fundação): uma cadeia pela fileira deles, ao lado, com as faces de todos os pilares alinhados (os que encostam na
+    faixa do pilar) e presa à coordenada já cotada mais perto, como a locação dos pilares das entregas."""
+    saida = []
+    for bb, _i in pilares:
+        f1, f2 = (bb[0], bb[2]) if k == 0 else (bb[1], bb[3])
+        if _medido(f1, medidos) and _medido(f2, medidos):
+            continue
+        o1, o2 = (bb[1], bb[3]) if k == 0 else (bb[0], bb[2])
+        fila = [b2 for b2, _j in pilares
+                if (b2[1] if k == 0 else b2[0]) < o2 - TOL and (b2[3] if k == 0 else b2[2]) > o1 + TOL]
+        faces = sorted({c for b2 in fila for c in ((b2[0], b2[2]) if k == 0 else (b2[1], b2[3]))})
+        if not any(_medido(c, medidos) for c in faces) and medidos:
+            perto = min(medidos, key=lambda v: min(abs(v - f1), abs(v - f2)))
+            faces = sorted({*faces, perto})
+        cs = [c for j, c in enumerate(faces) if j == 0 or c - faces[j - 1] >= VIZINHA_MINIMA]
+        if len(cs) < 2:
+            continue
+        pos = max((b2[3] if k == 0 else b2[2]) for b2 in fila) + AFASTAMENTO_PILAR_MM[1] * m
+        medidos.update(cs)
+        saida.append((pos, [cs]))
     return saida

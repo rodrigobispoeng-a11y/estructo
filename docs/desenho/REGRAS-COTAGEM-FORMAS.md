@@ -27,6 +27,7 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 | R6 | As linhas externas ficam além dos títulos de pilares e vigas da borda. | Entregas | `TITULOS_FORA` (D-1482) |
 | R7 | Cadeias internas pelos painéis (vazios fechados por pilares, vigas e muros, e as lajes): escolha gulosa das linhas que atravessam mais painéis ainda não cotados, a cerca de 1/3 do painel, longe dos títulos; cada linha mede a largura de todo sólido cortado e os vãos livres; corta-se num vão por fora da planta ou num sólido deitado ao longo da linha; fica só o pedaço que atravessa painéis novos; cadeia inteira repetida sai. | TQS (reconhece os painéis; «eliminar projeções repetidas»); entregas | `cadeias_internas` (D-1483) |
 | R8 | Todo pilar localizado nas duas direções: se nenhuma cadeia passa pelas duas faces dele, uma cadeia curta ao lado do pilar, no painel vizinho, a 3–10 mm de papel: com uma face já cotada só a largura; sem nenhuma, até a primeira face já cotada de um dos lados (a mais curta), sem trecho menor que 15 cm e sem texto sobre título. | Entregas OBRA-1 («25 39», «35 14» ao lado de P6, P7, P13) | `cadeias_dos_pilares` (D-1485) |
+| R8b | Pilar solto que ainda ficou sem cota (sem painel nem coordenada cotada perto, como no topo da fundação): uma cadeia pela fileira dos pilares alinhados com ele, presa à coordenada já cotada mais perto. | Locação de pilares das entregas | `_fileiras` (D-1485) |
 | R9 | Pontos a menos de 1 cm viram um só (o do pilar fica); face vizinha a menos de 3 cm do pilar não prende a cadeia. | TQS «distância mínima para cotagem» | `MEDIDA_MINIMA`, `VIZINHA_MINIMA` |
 
 ## Resultado medido (10/12/2026)
@@ -35,6 +36,8 @@ estilo de fôrma de `desenho/estilos_cota.py`.
   o TQS esconde o P29).
 - Pilares sem localizar nas duas direções (R8): OBRA-1 Térreo 20 → 3, Superior 16 → 1, Cobertura 9 → 1; OBRA-3
   Térreo 10 → 2, Superior 16 → 4 (os que restam estão em cantos sem painel vizinho dos dois lados).
+- Varredura em mais 7 obras (OBRA-2, Leila, Raquel, Regiane, Fernando, ED-TREL, Botanique; 54 plantas): nenhum erro,
+  0 a 2 pilares sem localizar por planta nas obras de casa; até 41 s na planta maior (ED-TREL 1º Lazer).
 - P6 e P13 da OBRA-1 cotados «25 39» e «30 20», como na entrega.
 - Textos de cota sobre títulos (conta aproximada): OBRA-1 Térreo 0, Superior 3; OBRA-3 Térreo 0.
 

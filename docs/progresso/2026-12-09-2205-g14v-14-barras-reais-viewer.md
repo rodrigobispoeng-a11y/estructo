@@ -1,4 +1,4 @@
-## 10/12/2026 — G14V.14 barras do viewer com a geometria real da vista 3D
+## 09/12/2026 — G14V.14 barras do viewer com a geometria real da vista 3D
 
 - Achado do Eng. Rodrigo: no viewer com armaduras as barras saíam distorcidas. Causa: o viewer fazia um tubo de 8 lados
   só sobre os cantos da poligonal, sem os arcos das dobras, e esticava o anel de cada quina (até 2×): gancho de 135° do

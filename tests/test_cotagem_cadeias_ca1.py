@@ -102,3 +102,38 @@ def test_profundidade_menor_tira_o_pilar_do_fundo(figuras):
     sem = [round(p.c, 3) for p in cc.envoltoria(sol, 0, 1, -1, profundidade=2.0)]
     assert 4.9 in com and 5.1 in com
     assert 4.9 not in sem and 5.1 not in sem
+
+
+def test_texto_da_cota_deslocado_ao_longo_da_linha():
+    """D-1486: o deslocamento anda o texto ao longo da linha e não muda a medida nem as linhas."""
+    from estructo.desenho import cotas as ct
+    pts = [(0.0, 0.0), (4.0, 0.0), (2.0, 1.0)]
+    par = ct.ParametrosCota()
+    mm = lambda v: v * M
+    g0 = ct.geometria("Cota linear", pts, par, mm, "horizontal")
+    g1 = ct.geometria("Cota linear", pts, par, mm, "horizontal", deslocamento=0.75)
+    assert g1.valor == g0.valor and g1.linhas == g0.linhas
+    assert round(g1.ponto_texto[0] - g0.ponto_texto[0], 6) == 0.75
+    assert round(g1.ponto_texto[1] - g0.ponto_texto[1], 6) == 0.0
+    gv = ct.geometria("Cota linear", [(0.0, 0.0), (0.0, 4.0), (1.0, 2.0)], par, mm, "vertical", deslocamento=-0.5)
+    gv0 = ct.geometria("Cota linear", [(0.0, 0.0), (0.0, 4.0), (1.0, 2.0)], par, mm, "vertical")
+    assert round(gv.ponto_texto[1] - gv0.ponto_texto[1], 6) == -0.5
+
+
+def test_numero_sai_de_cima_do_titulo_dentro_das_chamadas():
+    """Cota de 0 a 4 m na linha y = 0 (texto «400», 2 mm de altura a 1 mm da linha, em cima): um título cobrindo o meio
+    (x de 1,7 a 2,3 m) empurra o número para o primeiro lugar livre, a passos de 1 mm de papel (0,05 m), alternando
+    direita e esquerda; sem obstáculo fica no meio."""
+    from shapely.geometry import box
+    from estructo.desenho.cotas import largura_do_texto_mm
+    assert cc.deslocamento_livre(0.0, 4.0, 0.0, 0, M, []) == 0.0
+    titulo = box(1.7, 0.0, 2.3, 0.5)
+    ocupadas = [titulo]
+    d = cc.deslocamento_livre(0.0, 4.0, 0.0, 0, M, ocupadas)
+    w = largura_do_texto_mm("400", 2.0) * M
+    # o primeiro passo à direita em que o número (meia largura w/2) passa de 2,3 m: 2 + d − w/2 ≥ 2,3
+    esperado = next(i * 0.05 for i in range(1, 40) if 2.0 + i * 0.05 - w / 2 >= 2.3 - 1e-9)
+    assert abs(d - esperado) <= 0.05 + 1e-9 and d > 0
+    assert not ocupadas[-1].intersection(titulo).area > (0.2 * M) ** 2
+    # sem lugar dentro das chamadas: fica no meio
+    assert cc.deslocamento_livre(0.0, 0.5, 0.0, 0, M, [box(-1, -1, 2, 2)]) == 0.0

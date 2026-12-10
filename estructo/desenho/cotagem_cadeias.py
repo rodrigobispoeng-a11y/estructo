@@ -123,6 +123,12 @@ def caixas_de_texto(figuras, m: float):
         else:
             w = max(largura_do_texto_mm(f.titulo, ALTURA_TITULO_MM), 14.0) * m
             r = box(x - w / 2 - 1 * m, y - 9 * m, x + w / 2 + 1 * m, y + 5 * m)
+            # a marca de nível da laje: a gravada, ou a automática 9 mm abaixo do título (planta.MARCA_NIVEL_ABAIXO_MM);
+            # símbolo no ponto e o nível à direita, em cima do traço («+3,45 m», ~18 mm)
+            if f.tipo == "Laje" and getattr(f, "nivel", None) is not None:
+                marcas = f.marcas_nivel if getattr(f, "marcas_nivel", None) is not None else ((x, y - 9 * m),)
+                for mx, my in marcas:
+                    saida.append(box(mx - 2.5 * m, my - 2.5 * m, mx + 20 * m, my + 4 * m))
         saida.append(r)
     return saida
 
@@ -610,3 +616,42 @@ def _fileiras(pilares, k: int, m: float, medidos):
         medidos.update(cs)
         saida.append((pos, [cs]))
     return saida
+
+
+# --- R10: número da cota fora dos títulos e dos outros números (D-1486) ------------------------------------------------
+PASSO_DESLOCAMENTO_MM = 1.0   # mm de papel entre as posições testadas do texto ao longo da linha
+
+
+def caixa_do_numero(c1, c2, pos, k: int, m: float, deslocamento: float = 0.0):
+    """O retângulo do número da cota de c1 a c2 na linha `pos` como o desenho o põe (estilo FORMA: 2 mm a 1 mm da
+    linha, em cima; na vertical, à esquerda), com o meio deslocado de `deslocamento` ao longo da linha."""
+    from shapely.geometry import box
+    from estructo.desenho.cotas import largura_do_texto_mm
+    texto = f"{round((c2 - c1) * 100, 1):g}"
+    w = largura_do_texto_mm(texto, ALTURA_COTA_MM) * m
+    meio = (c1 + c2) / 2 + deslocamento
+    a, b = pos + 1.0 * m, pos + (1.0 + ALTURA_COTA_MM) * m
+    return (box(meio - w / 2, a, meio + w / 2, b) if k == 0
+            else box(2 * pos - b, meio - w / 2, 2 * pos - a, meio + w / 2))
+
+
+def deslocamento_livre(c1, c2, pos, k: int, m: float, ocupadas) -> float:
+    """O deslocamento (m do modelo, ao longo da linha, a partir do meio) que tira o número da cota de cima de um título
+    ou de outro número já posto, dentro das linhas de chamada; 0 se no meio está livre ou se não há lugar livre. A
+    caixa escolhida entra em `ocupadas` (o número seguinte desvia dele)."""
+    from estructo.desenho.cotas import largura_do_texto_mm
+    texto = f"{round((c2 - c1) * 100, 1):g}"
+    w = (largura_do_texto_mm(texto, ALTURA_COTA_MM) + 0.6) * m
+    folga = (c2 - c1 - w) / 2
+    escolhido = 0.0
+    if folga > 0:
+        passo = PASSO_DESLOCAMENTO_MM * m
+        opcoes = [0.0] + [s * i * passo for i in range(1, int(folga / passo) + 1) for s in (1, -1)]
+        for d in opcoes:
+            r = caixa_do_numero(c1, c2, pos, k, m, d)
+            if not any(r.intersects(o) and r.intersection(o).area > (0.2 * m) ** 2 for o in ocupadas):
+                escolhido = d
+                break
+    ocupadas.append(caixa_do_numero(c1, c2, pos, k, m, escolhido))
+    return round(escolhido, 4)
+

@@ -93,6 +93,7 @@ class Traco:
     espessura_mm: float | None = None      # texto: traço impresso próprio (títulos 0,3 / dimensões 0,2, 21/11/2026)
     elemento_id: str = ""
     orientacao: str = ""
+    deslocamento: float = 0.0              # cota: texto deslocado ao longo da linha, m do modelo (CA.1)
 
 
 @dataclass(frozen=True)
@@ -334,8 +335,15 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 k_ = 0 if orient == "horizontal" else 1
                 if p2[k_] < p1[k_]:
                     p1, p2 = p2, p1
+                local = None
+                if getattr(t, "deslocamento", 0.0):
+                    # CA.1: o texto deslocado ao longo da linha (cotagem automática), do mesmo lado de sempre (em cima;
+                    # na vertical, à esquerda), com o meio do texto a dimgap + meia altura da linha
+                    meio = (p1[k_] + p2[k_]) / 2 + t.deslocamento * k
+                    fora = (estilo_cota.afastamento_texto_mm + estilo_cota.texto_mm / 2) * papel
+                    local = (meio, pos[1] + fora) if k_ == 0 else (pos[0] - fora, meio)
                 dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
-                                         text=texto, dxfattribs=atrib, override=sobre)
+                                         text=texto, location=local, dxfattribs=atrib, override=sobre)
             dim.render()
             # as linhas do bloco da cota nascem na layer 0 com cor BYBLOCK; vão para a layer da cota, BYLAYER (como
             # as cotas da planta de fôrmas do TQS, tudo na COTAS), para a cor e a pena seguirem a layer em qualquer CAD

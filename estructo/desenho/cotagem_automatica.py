@@ -66,6 +66,7 @@ class CotaAuto:
     ancoras: tuple[str, str]
     acumulada: bool = False
     cadeia: str = ""
+    deslocamento: float = 0.0               # texto deslocado ao longo da linha, m do modelo (CA.1, D-1486)
 
 
 # --- geração ---------------------------------------------------------------------------------------------------------
@@ -171,6 +172,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
     sol = cc.solidos(figuras)
     envolt = cc.com_bordas(sol, figuras)
     caixas = cc.caixas_de_texto(figuras, metros_por_mm)
+    ocupadas = list(caixas)          # D-1486: títulos e textos de cota já postos, para deslocar os números das internas
     for ori, k, outro in (("horizontal", 0, 1), ("vertical", 1, 0)):
         base = caixa[outro]                          # y mínimo (cotas horizontais) ou x mínimo (verticais)
         if TITULOS_FORA in especies:                 # R6 (D-1482): a 1ª linha passa além dos títulos de fora
@@ -302,11 +304,50 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                     continue
                 saida += _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm, titulos)
 
+    if CADEIAS_INTERNAS in especies:
+        saida = _numeros_livres(saida, metros_por_mm, ocupadas)
+
     if "Vigas internas" in especies:
         vazios_planta = [[(float(x), float(y)) for x, y in c] for c in
                          [*(ab.contorno for ab in getattr(pavimento, "aberturas", None) or ()),
                           *(f for laje in pavimento.lajes for f in getattr(laje, "furos", None) or ())] if len(c) >= 3]
         saida += _vigas_internas(mapa, trechos, pilares, metros_por_mm, vazios_planta, titulos)
+    return saida
+
+
+def _numeros_livres(saida, metros_por_mm, ocupadas):
+    """D-1486 (CA.1): o número das cotas internas e das dos pilares que cairia sobre um título, sobre outro número ou
+    sobre a linha de uma cota interna da outra direção anda ao longo da linha (`cotagem_cadeias.deslocamento_livre`)."""
+    from dataclasses import replace
+    from shapely.geometry import LineString
+    m = metros_por_mm
+    internas = [i for i, c in enumerate(saida) if c.cadeia.startswith(("auto|interna|", "auto|pilar|"))]
+    linhas = {"horizontal": [], "vertical": []}
+    for i in internas:
+        c = saida[i]
+        linhas[c.orientacao].append(LineString([(c.pontos[0][0], c.pontos[2][1]), (c.pontos[1][0], c.pontos[2][1])]
+                                               if c.orientacao == "horizontal" else
+                                               [(c.pontos[2][0], c.pontos[0][1]), (c.pontos[2][0], c.pontos[1][1])])
+                                    .buffer(0.3 * m))
+    saida = list(saida)
+
+    def folga(i):                                      # os números sem lugar para andar entram primeiro
+        c = saida[i]
+        k = 0 if c.orientacao == "horizontal" else 1
+        v = abs(c.pontos[1][k] - c.pontos[0][k])
+        return v - ct.largura_do_texto_mm(f"{round(v * 100, 1):g}", cc.ALTURA_COTA_MM) * m
+    for i in sorted(internas, key=folga):
+        c = saida[i]
+        k = 0 if c.orientacao == "horizontal" else 1
+        c1, c2 = sorted((c.pontos[0][k], c.pontos[1][k]))
+        pos = c.pontos[2][1 - k]
+        outra = linhas["vertical" if k == 0 else "horizontal"]
+        obst = ocupadas + outra
+        n = len(obst)
+        desl = cc.deslocamento_livre(c1, c2, pos, k, m, obst)
+        ocupadas.append(obst[n])                       # a caixa escolhida
+        if desl:
+            saida[i] = replace(c, deslocamento=desl)
     return saida
 
 
@@ -502,7 +543,7 @@ def _desenho(c: CotaAuto, nome: str):
     from estructo.modelo.elementos import DesenhoPlanta
     extra = {"modo_cota": "acumulada"} if c.acumulada else {"cadeia": c.cadeia}
     return DesenhoPlanta("Cota linear", nome, pontos=list(c.pontos), estilo="planta", orientacao=c.orientacao,
-                         ancoras=list(c.ancoras), cota_auto=c.chave, **extra)
+                         ancoras=list(c.ancoras), cota_auto=c.chave, deslocamento_texto=c.deslocamento, **extra)
 
 
 def registro_da_planta(edificio, pavimento_id: str):
@@ -535,7 +576,8 @@ def cotar(edificio, pavimento_ids, metros_por_mm: float, especies=ESPECIES, afas
             if d.cota_travada:
                 continue
             c = desejadas.get(chave)
-            if c is None or [tuple(q) for q in d.pontos] != list(c.pontos) or list(d.ancoras) != list(c.ancoras):
+            if c is None or [tuple(q) for q in d.pontos] != list(c.pontos) or list(d.ancoras) != list(c.ancoras) \
+                    or abs(float(getattr(d, "deslocamento_texto", 0.0) or 0.0) - c.deslocamento) > 1e-6:
                 sair.append(d)
         usados = {d.nome for d in pav.desenhos if d not in sair}
         n, indice = 1, len(pav.desenhos) - len(sair)

@@ -121,11 +121,13 @@ class AnotacoesNucleo:
     def _mm_vista(self, v: float) -> float:
         return pl.altura_no_modelo(v, self.escala_vista)
 
-    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = "", modo: str = ""):
+    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = "", modo: str = "",
+                          deslocamento: float = 0.0):
         """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel). `exibido`: o
         texto próprio da cota ("<>" = a medida), para saber se ele cabe entre as linhas de chamada (J.15g4)."""
         from estructo.desenho import cotas as ct
-        return ct.geometria(tipo, pontos, self.parametros_cota(), self._mm_vista, orientacao, exibido, modo)
+        return ct.geometria(tipo, pontos, self.parametros_cota(), self._mm_vista, orientacao, exibido, modo,
+                            deslocamento)
 
     def parametros_cota(self):
         """O estilo de cota desta vista para a geometria: o do projeto (planta de fôrmas); os documentos de detalhe
@@ -142,7 +144,8 @@ class AnotacoesNucleo:
         from estructo.desenho import cotas as ct
         est = self.estilo_projeto
         pontos, perdida = ct.pontos_da_cota(d, mapa)
-        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "", getattr(d, "modo_cota", ""))
+        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "", getattr(d, "modo_cota", ""),
+                                   float(getattr(d, "deslocamento_texto", 0.0) or 0.0))
         if g is None:                                   # revisor J.12: a cota nunca some; sem medida, fica perdida
             perdida = True
             g = self.geometria_da_cota(d.tipo, pontos, "", d.texto or "")

@@ -24,6 +24,8 @@ class MalhaIFC:
     vertices: np.ndarray              # (n, 3) m, coordenadas de mundo
     triangulos: np.ndarray            # (m, 3) índices
     cor: tuple[float, float, float] | None = None   # do estilo de superfície do IFC, se houver
+    tipo: str = ""                    # Name do tipo do elemento (IfcPipeSegmentType «Tubos…»), se houver
+    classe_tipo: str = ""             # classe do tipo (IfcPipeSegmentType); no IFC2x3 é ela que diz o que é um IfcFlowSegment
 
 
 class ErroLeituraIFC(Exception):
@@ -121,11 +123,22 @@ def _ler(caminho: str, chave=None) -> list[MalhaIFC]:
             v = np.asarray(g.verts, dtype=float).reshape(-1, 3)
             t = np.asarray(g.faces, dtype=np.int64).reshape(-1, 3)
             if len(v) and len(t):
+                tipo = _tipo(elemento)
                 malhas.append(MalhaIFC(elemento.is_a(), getattr(elemento, "Name", None) or "",
-                                       getattr(elemento, "GlobalId", "") or "", v, t, _cor(g)))
+                                       getattr(elemento, "GlobalId", "") or "", v, t, _cor(g),
+                                       (getattr(tipo, "Name", None) or "") if tipo else "", tipo.is_a() if tipo else ""))
         if not iterador.next():
             break
     return malhas
+
+
+def _tipo(elemento):
+    """O objeto de tipo do elemento (IsTypedBy no IFC4, IsDefinedBy › IfcRelDefinesByType no IFC2x3), ou None."""
+    try:
+        from ifcopenshell.util.element import get_type
+        return get_type(elemento)
+    except Exception:  # noqa: BLE001 (elemento sem tipo ou relação malformada: segue sem o tipo)
+        return None
 
 
 def _cor(geometria) -> tuple[float, float, float] | None:

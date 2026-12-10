@@ -18,12 +18,16 @@ arquivo do site (estructocalc-site, Storage do Supabase), a malha vai compacta:
 - as arestas vivas (borda livre ou dobra ≥ 30°, a mesma regra de `estructo_ui/vista3d/modelos_ifc.ANGULO_ARESTA`)
   calculadas aqui, para o navegador não refazer a topologia de centenas de milhares de triângulos.
 
-Os elementos da coordenação não entram na escolha por clique, como na vista 3D (o clique continua escolhendo a estrutura).
+G14V.13c (10/12/2026): um toque num elemento da coordenação mostra o nome e a classe IFC dele. Cada camada leva a
+lista dos elementos na ordem dos triângulos (`elementos_da_camada`), em JSON comprimido: o navegador acha o elemento
+pela posição do triângulo tocado. A estrutura opaca ganha do IFC transparente no toque (o IFC em vidro só é escolhido
+onde não há estrutura atrás).
 """
 from __future__ import annotations
 
 import base64
 import gzip
+import json
 import math
 import os
 from dataclasses import dataclass
@@ -167,6 +171,45 @@ def _trechos_de_cor(malhas, manter: np.ndarray) -> list[list]:
     return trechos
 
 
+def elementos_da_camada(malhas, manter: np.ndarray) -> dict:
+    """Os elementos na ordem dos triângulos que ficaram: {"classes": [classe IFC, …], "n": [nº de triângulos], "c":
+    [índice da classe], "nome": [Name do IFC], "tipos": [[Name do tipo, classe do tipo], …], "t": [índice do tipo ou
+    −1]}. O tipo importa nos IFC de instalações em IFC2x3: o elemento vem sem nome e como IfcFlowSegment, e o que diz o
+    que ele é está no tipo (IfcPipeSegmentType «Tubos…»). Elemento que perdeu todos os triângulos na soldagem sai."""
+    classes: list[str] = []
+    indice: dict[str, int] = {}
+    tipos: list[list[str]] = []
+    indice_tipo: dict[tuple[str, str], int] = {}
+    n, c, nome, ti = [], [], [], []
+    base = 0
+    for m in malhas:
+        nt = len(m.triangulos)
+        k = int(manter[base:base + nt].sum())
+        base += nt
+        if not k:
+            continue
+        if m.classe not in indice:
+            indice[m.classe] = len(classes)
+            classes.append(m.classe)
+        n.append(k)
+        c.append(indice[m.classe])
+        nome.append(m.nome or "")
+        chave = (getattr(m, "tipo", "") or "", getattr(m, "classe_tipo", "") or "")
+        if chave == ("", ""):
+            ti.append(-1)
+            continue
+        if chave not in indice_tipo:
+            indice_tipo[chave] = len(tipos)
+            tipos.append(list(chave))
+        ti.append(indice_tipo[chave])
+    return {"classes": classes, "n": n, "c": c, "nome": nome, "tipos": tipos, "t": ti}
+
+
+def _gz_json(obj) -> str:
+    return base64.b64encode(gzip.compress(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                                          compresslevel=9, mtime=0)).decode("ascii")
+
+
 def camada(modelo, malhas) -> dict | None:
     """A camada do viewer de um IFC (ModeloIFC + as malhas de `ler_ifc`), com o estilo dele como estado inicial (cor
     vazia = as cores do próprio IFC). None se o IFC não tem geometria."""
@@ -191,7 +234,7 @@ def camada(modelo, malhas) -> dict | None:
             "nv": int(len(q)), "nt": int(len(tri)), "na": int(len(ares)), "elementos": len(malhas),
             "v": _gz(codificar_vertices(q).astype("<u2")), "i": _gz(codificar_indices(tri)),
             "a": _gz(codificar_indices(ares)),
-            "cores": _trechos_de_cor(malhas, manter)}
+            "cores": _trechos_de_cor(malhas, manter), "el": _gz_json(elementos_da_camada(malhas, manter))}
 
 
 def camadas(edificio, ids, pasta_projeto: str = "", georreferencia=None, avisos: list | None = None) -> list[dict]:

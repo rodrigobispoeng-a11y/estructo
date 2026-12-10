@@ -986,6 +986,9 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
         fab = documento_fabricacao(pavimento, tab, escala, linhas=linhas)
         if tipico is not None or tipicos[0] is not None:
             tipico_solto, tipico = copy.deepcopy(tipicos[0]), None
+            # no pé da folha, como a 017 (pedido do Rodrigo, 09/12/2026): as folhas o põem como os detalhes típicos
+            # (`gerar_folhas._tipicos_nas_folhas` → `folha.lugar_no_pe`), com o desenho e as cores de antes
+            tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
     if tabela_na_positiva:
         empilhar(fab, tabela, escala)
     if tipico is not None:
@@ -1034,6 +1037,7 @@ def _altura_mm(doc, escala: int) -> float:
 # EO.4 (folhas 027 e 028 da entrega real): o detalhe típico «Detalhe de parede sobre laje» (vigotas justapostas sob
 # a alvenaria) nas duas folhas, da biblioteca do escritório (DT.1, fora do repositório)
 TIPICO_PAREDE_SOBRE_LAJE = "LAJ-VIGOTA-JUSTAPOSTA"
+NO_PE_DA_FOLHA = "no_pe_da_folha"     # o documento vai ao pé da folha, como os detalhes típicos
 
 
 def documentos_parede_sobre_laje(pavimento, biblioteca=None) -> list:

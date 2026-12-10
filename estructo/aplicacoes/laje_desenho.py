@@ -56,13 +56,13 @@ ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
 def titulo_da_planta(pavimento, nome: str) -> str:
     """O título escrito na planta de lajes: «PAV. SUPERIOR - Armadura Positiva» para o documento «02-SUPERIOR -
     Armadura positiva» (pedido do Rodrigo, 09/12/2026, folha 019 da OBRA-3 R02: o «02-» é só a ordem das pastas no
-    TQS). Cobertura e ático sem o «PAV.», como no assunto das fôrmas (`formas_entrega.nome_do_encarte`). O nome do
+    TQS), com «PAV.» em todos os pavimentos (cobertura e ático também). O nome do
     documento não muda (as folhas e a lista o usam)."""
     from estructo.desenho.formas_entrega import nome_curto
     if getattr(pavimento, "titulo_planta_livre", False):       # a calculadora de lajes: «L1 - Armadura positiva»
         return nome
     curto = nome_curto(pavimento)
-    pav = curto if curto.startswith(("COB", "ÁTICO", "ATICO")) else f"PAV. {curto}"
+    pav = f"PAV. {curto}"                  # «PAV.» em todos, cobertura e ático também (Rodrigo, 09/12/2026)
     resto = nome[len(pavimento.nome):] if nome.startswith(pavimento.nome) else f" - {nome}"
     for r in ROTULOS.values():
         resto = resto.replace(r, r.title())
@@ -152,6 +152,12 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
             for c in fig.contornos:
                 objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=_de_viga_ou_pilar(Primitiva(
                     "Polilinha", [tuple(p) for p in c], fechada=True))))
+                if getattr(fig, "tracos_nos_cantos", False):
+                    # pilar que nasce: o traço em cada canto, como na planta de fôrmas (`planta.tracos_dos_cantos`;
+                    # pedido do Rodrigo, 09/12/2026, P104 e P105 da 019 da OBRA-3 R02)
+                    for a, b in pl.tracos_dos_cantos(list(c)):
+                        objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=_de_viga_ou_pilar(Primitiva(
+                            "Linha", [tuple(a), tuple(b)]))))
         else:
             continue
         rotulo = fig.titulo

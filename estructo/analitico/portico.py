@@ -887,6 +887,11 @@ class _Gerador:
             ini, fim = sa, sb
             rk = self.viga_no_trecho(v, r, sa, sb)                    # D-411: a seção do trecho
             secao, zc, com_laje = self.secao_da_barra(pav, v, rk, eixo, sa, sb, fundidas, k)
+            # D-1560: no Modelo VI o eixo da viga fica no plano do piso, como no FOR0001.POR do TQS (OBRA-10: nenhuma
+            # das 329 barras com offset tem componente vertical); abaixo, no centroide, a laje ligada por offset rígido
+            # trava a torção da viga (girar a laje na borda obriga a viga a fletir de lado, Iz × P16)
+            if getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+                zc = 0.0
             z_barra = self._cota - (0.0 if sem_dfs else rk.dfs) - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
@@ -972,7 +977,11 @@ class _Gerador:
         lado (P11). Devolve (id da seção, profundidade do centroide abaixo do topo, há laje ao lado)."""
         abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
-        if self.p("portico_secao_t") < 0.5 or not any(b > 0 for b, _hf in abas):
+        # D-1414/D-1415: no Modelo VI a mesa vem só das lajes MACIÇAS ao lado (a nervurada e a treliçada não dão mesa,
+        # ver `abas`): o TQS V26 põe a viga em T no superelemento e no .POR ao lado de laje maciça (EST-VI5-MACICA-V:
+        # V6 bf 1,80, V5 bf 0,80; OBRA-9: hf = espessura da maciça) e retangular ao lado de treliçada (OBRA-10 19 × 60)
+        if (self.p("portico_secao_t") < 0.5
+                or not any(b > 0 for b, _hf in abas)):
             return self.secao_retangular(r.b, r.h), r.h / 2, com_laje
         (be, he), (bd, hd) = abas
         pr = sec.viga_com_mesas(r.b, r.h, be, he, bd, hd)
@@ -1030,6 +1039,11 @@ class _Gerador:
                 continue
             laje, rl, contorno, vazios = achada
             hf_laje = rl.espessura
+            if rl.tipo != "Maciça" and getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+                # D-1415: no Modelo VI a nervurada e a treliçada não dão mesa à viga, como o TQS V26 (vigas ao lado
+                # delas retangulares no FOR000xMSE.GRE da OBRA-9 e da OBRA-10); a laje já está no pórtico (ADR-0016)
+                lados.append(None)
+                continue
             if rl.tipo != "Maciça":
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
@@ -1184,6 +1198,16 @@ class _Gerador:
             limite = abs(s_vizinho - s_apoio) / 2
             s = s_apoio + sentido * min(extensao, limite)
             base = "altura_viga"
+            # D-1554 (OBRA-4, núcleos P8/P9 no .POR do TQS V26: V409, V410, V411 e V425): a viga desenhada até a face
+            # (ou pouco dentro dela) também tem o trecho deformável até a face menos a fração da altura, entrando no
+            # pilar além do ponto desenhado; não passa do eixo da parede em que entra (meio da corda do eixo da viga
+            # dentro do pilar, a partir da face)
+            alvo = face - sentido * self.p("portico_trecho_rigido_fracao_h") * viga.h
+            # (só no pilar poligonal, onde foi conferida; no retangular segue o ponto desenhado até medir no TQS)
+            if len(est.poligono) > 4 and (s_apoio - alvo) * sentido > pg.TOL:
+                meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
+                s = alvo if (alvo - meio) * sentido >= 0.0 else meio
+                s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite
         x, y = _ponto_em(eixo, s)
         nx, ny, nz = self.xyz(est.pilar_no)
         ident = self.offset(est.pilar_no, (x - nx, y - ny, z - nz), base, (x, y, z), "ligacao_viga_pilar")
@@ -1924,6 +1948,30 @@ def _saida_do_poligono(eixo, poli, s, sentido) -> float:
     if not adiante:
         return acum[-1] if sentido > 0 else 0.0
     return min(adiante, key=lambda c: abs(c - s))
+
+
+def _corda_no_poligono(eixo, poli, s, sentido) -> float:
+    """D-1554: comprimento da reta do eixo (o trecho da ponta, prolongado) dentro do polígono, a partir de s andando no
+    sentido dado, até a primeira saída (0 se não entra)."""
+    total = pg.comprimento(eixo)
+    if sentido > 0:
+        a, b = (eixo[0], eixo[1]) if s < pg.TOL else (eixo[-2], eixo[-1])
+    else:
+        a, b = (eixo[-2], eixo[-1]) if s > total - pg.TOL else (eixo[0], eixo[1])
+    L = math.dist(a, b)
+    if L <= pg.TOL:
+        return 0.0
+    d = ((b[0] - a[0]) / L * sentido, (b[1] - a[1]) / L * sentido)
+    p = _ponto_em(eixo, s)
+    longe = (p[0] + d[0] * 1e3, p[1] + d[1] * 1e3)
+    cortes = [t * 1e3 for c, e in zip(poli, poli[1:] + poli[:1])
+              if (t := _corte_segmentos(p, longe, c, e)) is not None and t * 1e3 > 1e-6]
+    if not cortes:
+        return 0.0
+    meio = min(cortes) / 2
+    if pg.ponto_no_poligono((p[0] + d[0] * meio, p[1] + d[1] * meio), poli) == pg.FORA:
+        return 0.0
+    return min(cortes)
 
 
 def _corte_segmentos(a, b, c, d) -> float | None:

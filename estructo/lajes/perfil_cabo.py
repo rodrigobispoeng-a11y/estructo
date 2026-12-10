@@ -32,6 +32,7 @@ FOLGA_PONTA = 1.0          # m: pilar com o centro a menos disso de uma ponta da
 JUNTAR_PILARES = 0.5       # m: pilares lado a lado na largura da RPU (centros mais perto que isso) são um apoio só
 PENETRACAO_MINIMA = 0.001  # m: na «Projeção dos pilares», o apoio tem de ENTRAR na faixa ao menos isso; o que só encosta
                            # na borda não conta (D-1518: medido pelas tensões QP da OBRA-4)
+RAIO_VAO = 0.5            # m: junto do apoio interno o momento é do apoio; o do vão se lê além disso (D-1611)
 ESPACAMENTO_PONTOS = 50.0  # cm, «Espaçamento máximo entre pontos» do EAGLPRO (valor padrão do prompt)
 
 
@@ -48,6 +49,8 @@ class CriteriosDetalhamento:
     inflexao_momento_nulo: bool = True  # pontos de inflexão onde o momento se anula
     curvatura_minima: float = 2.00      # distância mínima para curvatura do cabo
     m_positivo: float = 0.15            # % do maior |M| abaixo do qual o momento positivo do vão não conta
+    baixo_no_pico: bool = False         # ponto baixo do vão no pico do M+ da envoltória (VI.10d5h, D-1610)
+    conferir_apoios: bool = False       # apoios da planta conferidos pelo momento negativo do diagrama (D-1610)
 
 
 # --- apoios -----------------------------------------------------------------------------------------
@@ -110,6 +113,25 @@ def apoios_internos(pilares: list[tuple[float, str]], comprimento: float, folga:
 
 
 # --- traçado pelos critérios --------------------------------------------------------------------------
+FATOR_PONTA_CONTINUA = 2.0  # × %M(+): negativo na própria ponta que indica continuidade além dela (D-1611)
+
+
+def ponta_continua(m_min: list[float], s: list[float], x: float, fracao: float) -> bool:
+    """A RPU termina sobre um apoio com continuidade (balanço ou laje além da ponta): a envoltória mínima NA ponta (a
+    até RAIO_VAO dela) fica abaixo de −FATOR_PONTA_CONTINUA·%M(+)·maior |M| (VI.10d5i, D-1611; OBRA-4 ROOFTOP RPU 21:
+    −100 kN·m/m na ponta). Na ponta livre o momento vai a zero."""
+    escala = max([abs(v) for v in m_min] + [0.0])
+    perto = [v for xi, v in zip(s, m_min) if abs(xi - x) <= RAIO_VAO + 1e-9]
+    return escala > 0.0 and bool(perto) and min(perto) < -FATOR_PONTA_CONTINUA * fracao * escala
+
+
+def _ancoragem(z_cg, z_max, x: float, alta: bool) -> float:
+    """Cota da ancoragem: o CG; no vão extremo sem M+ com a ponta contínua (`ponta_continua`: o cabo vem do alto do
+    apoio vizinho e a laje segue além da ponta) a meia altura entre o CG e o alto (VI.10d5i, D-1611; OBRA-4 ROOFTOP RPU 21: o projetista ancora a 12 cm com CG a 10)."""
+    zc = _cota(z_cg, x)
+    return (zc + _cota(z_max, x)) / 2.0 if alta else zc
+
+
 def _cota(f, s: float) -> float:
     return float(f(s)) if callable(f) else float(f)
 
@@ -145,10 +167,41 @@ def _momento_nulo(s: list[float], m: list[float], apoio: float, alvo: float) -> 
     return None
 
 
+def _pico_positivo(s: list[float], m: list[float], a: float, b: float) -> float | None:
+    """Abscissa do maior momento positivo da envoltória no vão [a, b] (o meio do patamar, se o máximo se repete);
+    None se o vão não tem M > 0."""
+    vals = [(x, v) for x, v in zip(s, m) if a - 1e-9 <= x <= b + 1e-9]
+    if not vals:
+        return None
+    vmax = max(v for _x, v in vals)
+    if vmax <= 0.0:
+        return None
+    xs = [x for x, v in vals if v >= vmax - 1e-9 * max(1.0, abs(vmax))]
+    return (xs[0] + xs[-1]) / 2.0
+
+
+def _baixo_no_pico(pico: float, a: float, b: float, ponta_a: bool, ponta_b: bool, reto_ini: float, reto_fim: float,
+                   c: CriteriosDetalhamento) -> tuple[float, float]:
+    """(xl, xr) do fundo do vão com o ponto baixo no pico do M+ (VI.10d5h, D-1610): onde o momento externo é maior
+    a excentricidade também é, e o Mcab = P·(k − e) cobre o diagrama com menos força (Lin & Burns, 1981, cap. 10,
+    «load balancing»: o cabo segue a forma do diagrama; Aalami, 2014, cap. 4: o baixo do vão extremo fica perto de
+    0,4 L da ponta, onde está o pico do M+). Trecho reto %A centrado no pico. Limites: o trecho curvo de cada lado
+    tem pelo menos a distância mínima para curvatura (limitada a 1/4 do vão), mais o reto da ancoragem na ponta."""
+    L = b - a
+    curva = min(c.curvatura_minima, L / 4.0)
+    lo = a + (min(reto_ini, L / 4.0) if ponta_a else 0.0) + curva
+    hi = b - (min(reto_fim, L / 4.0) if ponta_b else 0.0) - curva
+    meia = c.reto_vao * L / 2.0
+    if lo > hi:
+        return (a + b) / 2.0 - meia, (a + b) / 2.0 + meia
+    x = min(max(pico, lo), hi)
+    return max(x - meia, lo), min(x + meia, hi)
+
+
 def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max,
                      criterios: CriteriosDetalhamento | None = None, ancoragem: str = "Ativa à esquerda",
                      s: list[float] | None = None, m: list[float] | None = None, baixos: list[float] | None = None,
-                     nome: str = "RPU") -> tuple[vpro.Cabo, list[tuple[float, str]]]:
+                     nome: str = "RPU", m_min: list[float] | None = None) -> tuple[vpro.Cabo, list[tuple[float, str]]]:
     """Cabo da RPU pelos critérios de Detalhamento (cotas z em cm, abscissas em m; z_cg, z_min, z_max são números ou
     funções de s, como em `elevacao_rpu.perfil_parabolico`). Devolve o cabo e os pontos notáveis (s, tipo).
 
@@ -164,7 +217,12 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
     - distância mínima para curvatura: cada trecho curvo tem pelo menos `curvatura_minima` (limitada à metade do
       trecho disponível).
     - vão sem momento positivo relevante (máximo < %M(+)·maior |M| da RPU, `m` dado): o cabo não desce; fica no alto
-      entre apoios internos e, no vão extremo, sobe da ancoragem direto ao apoio."""
+      entre apoios internos e, no vão extremo, sobe da ancoragem direto ao apoio.
+    - com `m_min` (envoltória mínima; VI.10d5i, D-1611): o momento do vão é lido longe dos apoios internos (a até
+      RAIO_VAO deles, no máximo 1/4 do vão: o pico junto da face do apoio é do apoio) e o vão só desce se o positivo
+      vencer o negativo ali (área do M+ da envoltória máxima ≥ área do M− da mínima). Vão curto entre dois apoios (OBRA-4 ROOFTOP RPU 20) e vão extremo
+      dominado pelo negativo (ROOFTOP RPU 10) ficam no alto, como o perfil do projetista; a ponta de um vão extremo
+      sem M+ e ponta contínua ancora a meia altura entre o CG e o alto (`_ancoragem`)."""
     c = criterios or CriteriosDetalhamento()
     nos = [0.0] + sorted(apoios) + [comprimento]
     nvaos = len(nos) - 1
@@ -179,11 +237,20 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
             return
         pts.append(vpro.Ponto(x, z, math.degrees(math.atan(dzdx / 100.0))))
 
-    def com_positivo(a: float, b: float) -> bool:
+    def com_positivo(a: float, b: float, ponta_a: bool = True, ponta_b: bool = True) -> bool:
         if not m or not s or escala <= 0.0:
             return True
-        vals = [v for x, v in zip(s, m) if a - 1e-9 <= x <= b + 1e-9]
-        return bool(vals) and max(vals) >= c.m_positivo * escala
+
+        if m_min is not None:
+            folga = min(RAIO_VAO, (b - a) / 4.0)
+            a, b = a + (0.0 if ponta_a else folga), b - (0.0 if ponta_b else folga)
+        perto = [i for i, x in enumerate(s) if a - 1e-9 <= x <= b + 1e-9]
+        if not perto:
+            return False
+        vmax = max(m[i] for i in perto)
+        if vmax < c.m_positivo * escala:
+            return False
+        return True
 
     for j in range(nvaos):
         a, b = nos[j], nos[j + 1]
@@ -207,7 +274,11 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
             xl = xr - c.reto_vao * L
         else:
             xl, xr = meio - c.reto_vao * L / 2, meio + c.reto_vao * L / 2
-        positivo = com_positivo(a, b)
+        positivo = com_positivo(a, b, ponta_a, ponta_b)
+        if c.baixo_no_pico and baixos is None and positivo and m and s:
+            pico = _pico_positivo(s, m, a, b)
+            if pico is not None:
+                xl, xr = _baixo_no_pico(pico, a, b, ponta_a, ponta_b, reto_ini, reto_fim, c)
         if not positivo:                                      # sem M(+) relevante: o cabo não desce
             if ponta_a and not ponta_b:
                 xl = xr = b
@@ -226,7 +297,8 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
                 xl = min(a + lr + cmin, meio if ponta_b else b - min(cmin, L / 2.0))
                 xr = max(xr, xl)
                 D = xl - (a + lr)
-            zc = _cota(z_cg, a)
+            zc = _ancoragem(z_cg, z_max, a, m_min is not None and not positivo
+                            and ponta_continua(m_min, s or [], a, c.m_positivo))
             if D > 1e-9:
                 k = (zc - zb) / (D * D + 2.0 * D * lr)
                 inc = -2.0 * k * D
@@ -259,7 +331,8 @@ def perfil_detalhado(comprimento: float, apoios: list[float], z_cg, z_min, z_max
         if ponta_b:
             lr = min(reto_fim, max(b - xr, 0.0) / 2.0)
             D = (b - lr) - xr
-            zc = _cota(z_cg, b)
+            zc = _ancoragem(z_cg, z_max, b, m_min is not None and not positivo
+                            and ponta_continua(m_min, s or [], b, c.m_positivo))
             if D > 1e-9:
                 k = (zc - zb) / (D * D + 2.0 * D * lr)
                 inc = 2.0 * k * D

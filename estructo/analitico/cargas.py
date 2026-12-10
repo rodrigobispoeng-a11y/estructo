@@ -49,6 +49,7 @@ from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
 CORRECAO_GRANDE = 0.5        # |f − 1| acima disso, aviso (a malha cobre mal a laje)
@@ -78,7 +79,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) for v in pav.vigas}
     vigas_da_grelha = {b.id: largura.get(b.origem[0].elemento_id, 0.0) / 2 for b in snap.barras
                        if b.tipo == "grelha_viga"}
-    for laje in sorted((x for x in pav.lajes if do_nivel(x)), key=lambda x: x.id):
+    for laje in sorted((x for x in pav.lajes if do_nivel(x)), key=ordem_estavel):
         r = pt.ler(laje, pavimento_id, ocorrencia)
         if not any(e == laje.id for e, _c in totais) and not getattr(r, "cargas_lineares", None):
             continue
@@ -102,7 +103,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                   r.nome, diag)
             cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag)
-    for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=lambda x: x.id):
+    for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag)
     concentradas: list[ct.CargaConcentrada] = []
@@ -413,10 +414,10 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
         totais = _totais(som.somar(projeto, edificio, pav.id, inst.indice))
-        for viga in sorted(pav.vigas, key=lambda x: x.id):
+        for viga in sorted(pav.vigas, key=ordem_estavel):
             barras = vigas.get((viga.id, inst.indice), [])
             cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), totais, viga.nome, diag)
-    for pilar in sorted(edificio.pilares, key=lambda x: x.id):
+    for pilar in sorted(edificio.pilares, key=ordem_estavel):
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
             totais = {(pilar.id, "PP"): gama * prisma.volume}
@@ -589,7 +590,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
     pontas = _pontas(geo, barras)
     pilares = _contornos_dos_pilares(edificio, pav.id)
     geometria = _geometria_da_planta(edificio, pav, ocorrencia)
-    for c in sorted(lista, key=lambda x: x.id):
+    for c in sorted(lista, key=ordem_estavel):
         q = tuple(map(float, c.ponto))
         tipo, dono = _quem_recebe(edificio, pav, q, ocorrencia, geometria)
         if any(c.parcela(n)[0] or c.parcela(n)[1] for n in NATUREZAS_CARGA):
@@ -671,7 +672,7 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
         if not lista:
             continue
         geometria = _geometria_da_planta(edificio, pav, inst.indice)
-        for c in sorted(lista, key=lambda x: x.id):
+        for c in sorted(lista, key=ordem_estavel):
             q = tuple(map(float, c.ponto))
             tipo, dono = _quem_recebe(edificio, pav, q, inst.indice, geometria)
             alvo = None
@@ -769,7 +770,7 @@ def _parcelas_da_cobertura(edificio, pav, ocorrencia, diag) -> list:
     """As células das coberturas da planta como cargas pontuais (FZ = peso × área), já nos apoios (ver acima)."""
     from estructo.modelo.elementos import CargaPontual
     saida = []
-    coberturas = sorted(getattr(pav, "cargas_cobertura", ()) or (), key=lambda x: x.id)
+    coberturas = sorted(getattr(pav, "cargas_cobertura", ()) or (), key=ordem_estavel)
     if not coberturas:
         return saida
     geometria = _geometria_da_planta(edificio, pav, ocorrencia)
@@ -860,7 +861,7 @@ def _pontos_do_trecho(pontos, s0: float, s1: float):
 def _parcelas_dos_trechos(pav, ocorrencia, entre_faces: bool = True) -> list:
     from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual, carga_linear_da_viga
     saida = []
-    for viga in sorted(pav.vigas, key=lambda x: x.id):
+    for viga in sorted(pav.vigas, key=ordem_estavel):
         r = pt.ler(viga, pav.id, ocorrencia)
         for c in r.cargas:
             t = getattr(c, "trecho", None)
@@ -954,7 +955,7 @@ def _celulas_da_regiao(poligono):
 def _parcelas_das_regioes(pav, ocorrencia, diag=None) -> list:
     from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
     saida = []
-    for laje in sorted(pav.lajes, key=lambda x: x.id):
+    for laje in sorted(pav.lajes, key=ordem_estavel):
         r = pt.ler(laje, pav.id, ocorrencia)
         for c in r.cargas:
             reg = getattr(c, "regiao", None)
@@ -1013,7 +1014,7 @@ def _celulas_do_reservatorio(c):
 def _parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag) -> list:
     from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
     saida = []
-    lista = sorted(getattr(pav, "cargas_reservatorio", ()) or (), key=lambda x: x.id)
+    lista = sorted(getattr(pav, "cargas_reservatorio", ()) or (), key=ordem_estavel)
     if not lista:
         return saida
     geometria = _geometria_da_planta(edificio, pav, ocorrencia)
@@ -1111,7 +1112,7 @@ def cargas_de_impacto(edificio, snap: ct.AnalysisSnapshot) -> list:
             barras[b.origem[0].elemento_id].append(b)
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
-        for c in sorted(getattr(pav, "impactos_pilar", ()) or (), key=lambda x: x.id):
+        for c in sorted(getattr(pav, "impactos_pilar", ()) or (), key=ordem_estavel):
             z = inst.cota + imp.ALTURA_APLICACAO
             alvo = None
             for b in sorted(barras.get(c.pilar_id, []), key=lambda x: geo.ordem(x.id)):
@@ -1411,9 +1412,16 @@ def _totais(s: som.Somatorio) -> dict[tuple[str, str], float]:
     return dict(saida)
 
 
+def _pelo_intervalo(barras) -> list:
+    """A2 (revisão do código, 10/12/2026): as barras pelo trecho que cobrem (intervalo, motivo), não pelo id, para a
+    soma do total não depender do UUID do elemento."""
+    return sorted(barras, key=lambda b: (b.origem[0].intervalo is None, tuple(b.origem[0].intervalo or ()),
+                                         b.origem[0].motivo, b.id))
+
+
 def _partes_por_intervalo(barras) -> list[tuple[str, float]]:
     """(barra, fração do total): pelo trecho do eixo físico (viga) ou da altura (pilar) que a barra cobre."""
-    medidas = [(b.id, b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) for b in barras
+    medidas = [(b.id, b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) for b in _pelo_intervalo(barras)
                if b.origem[0].intervalo is not None]
     total = sum(m for _b, m in medidas)
     return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []
@@ -1425,8 +1433,8 @@ def _partes_do_pilar(snap, barras) -> list[tuple[str, float]]:
     if not any(o.motivo.startswith("lamina:") for b in barras for o in b.origem):
         return _partes_por_intervalo(barras)
     area = {s.id: s.area for s in snap.secoes}
-    medidas = [(b.id, (b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) * area[b.secao_id]) for b in barras
-               if b.origem[0].intervalo is not None]
+    medidas = [(b.id, (b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) * area[b.secao_id])
+               for b in _pelo_intervalo(barras) if b.origem[0].intervalo is not None]
     total = sum(m for _b, m in medidas)
     return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []
 
@@ -1445,7 +1453,7 @@ def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id):
         return [], avisos
     gx, gy = sx / area, sy / area                        # centroide da laje (referência, para condicionar)
     pesos = []
-    for b in barras:
+    for b in sorted(barras, key=lambda b: geo.ordem(b.id)):         # A2: a soma pela geometria, não pelo id
         (xa, ya, _), (xb, yb, _), comp = geo.trecho(b.id)
         pesos.append((b.id, b.largura_tributaria * comp / 2, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
     m = [[0.0] * 3 for _ in range(3)]
@@ -1740,14 +1748,15 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), us
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
         juntas[c.id].append(c)
-    unicas = [replace(v[0], q=(0.0, 0.0, sum(x.q[2] for x in v))) for v in juntas.values()]
+    unicas = [replace(v[0], q=(0.0, 0.0, math.fsum(x.q[2] for x in v))) for v in juntas.values()]   # A2: soma exata, sem depender da ordem
     diagnosticos = tuple(sorted(set(snap.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
-    extra = {"cargas_concentradas": tuple(snap.cargas_concentradas) + tuple(sorted(concentradas, key=lambda c: c.id))} \
+    ordem = ct.ordem_de_cargas(snap)                    # A2: pela geometria de quem recebe, não pelo id
+    extra = {"cargas_concentradas": tuple(sorted((*snap.cargas_concentradas, *concentradas), key=ordem))} \
         if concentradas else {}
     if nodais:
-        extra["cargas_nodais"] = tuple(sorted((*snap.cargas_nodais, *nodais), key=lambda c: c.id))
+        extra["cargas_nodais"] = tuple(sorted((*snap.cargas_nodais, *nodais), key=ordem))
     if superficie:
-        extra["cargas_de_superficie"] = tuple(snap.cargas_de_superficie) + tuple(sorted(superficie, key=lambda c: c.id))
-    return ct.com_hash(replace(snap, casos=casos, cargas=tuple(sorted(unicas, key=lambda c: c.id)),
+        extra["cargas_de_superficie"] = tuple(sorted((*snap.cargas_de_superficie, *superficie), key=ordem))
+    return ct.com_hash(replace(snap, casos=casos, cargas=tuple(sorted(unicas, key=ordem)),
                                diagnosticos=diagnosticos, **extra))

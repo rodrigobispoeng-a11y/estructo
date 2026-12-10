@@ -145,6 +145,55 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
     return saida
 
 
+
+ORCAMENTO_NERVURAS_RENDER = 3_000_000     # triângulos de nervura no render (o dobro da vista: imagem maior)
+
+
+def malhas_das_nervuras(nervuras, prismas, camera: rt.CameraRender, largura: int, altura: int, corte=None,
+                        aresta: float | None = None) -> list:
+    """Nervuras das barras no render (P.4e3d3b, 10/12/2026): os mesmos trechos da vista (`colisao.nervuras`), escolhidos
+    pela câmera e pela resolução do render, com o material da barra (o de `malhas_dos_prismas`). A barra escondida,
+    translúcida ou fora dos sólidos mostrados fica lisa. Com `corte`, recortadas sem tampa (a do tubo liso fecha)."""
+    if nervuras is None or not nervuras.barras:
+        return []
+    from estructo.cena3d import planos_do_corte
+    from estructo.colisao import nervuras as nv
+    from estructo.render import corte as rc
+    por_barra = {p.elemento_id: p for p in prismas if p.tipo == "Ferro"}
+    fora = frozenset(i for i in nervuras.barras
+                     if i not in por_barra or float(getattr(por_barra[i], "opacidade", 1.0)) < 1.0)
+    paralela = camera.meia_largura_paralela > 0
+    visada = nv.Visada(camera.posicao, camera.alvo, camera.cima, camera.campo_visao, paralela,
+                       camera.meia_largura_paralela * altura / max(largura, 1), max(int(largura), 1),
+                       max(int(altura), 1))
+    if not nervuras.com_caixas:
+        nervuras.definir_caixas({i: p.caixa for i, p in por_barra.items()})
+    escolhidos = nv.escolher(nervuras.trechos(visada, fora=fora), visada, orcamento=ORCAMENTO_NERVURAS_RENDER,
+                             fora=fora)
+    planos = planos_do_corte(corte)
+    grupos: dict = {}
+    for t in escolhidos:
+        p = por_barra[t.ident]
+        cor = getattr(p, "cor", None) or (0.6, 0.6, 0.6)
+        v, tri = nervuras.malha(t)
+        if planos:
+            if rc.fora_da_caixa(v, planos):
+                continue
+            if not rc.dentro_da_caixa(v, planos):
+                v, tri = rc.recortar(v, tri, planos, tampar=False)
+                if not len(tri):
+                    continue
+        grupos.setdefault(tuple(cor), []).append((v, tri))
+    saida = []
+    for cor, lista in grupos.items():
+        base = np.concatenate(([0], np.cumsum([len(v) for v, _t in lista])[:-1]))
+        v = np.concatenate([v for v, _t in lista])
+        t = np.concatenate([tri + b for (_v, tri), b in zip(lista, base)])
+        saida.append(rt.MalhaRender(v, t, material=rt.Material(cor=_linear(cor), rugosidade=0.35, metalico=0.2,
+                                                               especular=0.5),
+                                    aresta=ARESTAS_PADRAO["ferro"] if aresta is None else aresta))
+    return saida
+
 def camera_do_vtk(camera, largura: int, altura: int) -> rt.CameraRender:
     """A câmera da vista (estructo.cena3d.Camera) para o render. O ângulo do VTK é o vertical, como o do render. A
     projeção ortogonal vira perspectiva estreita (10°) recuada até ver a mesma altura (escala_ortogonal)."""
@@ -183,7 +232,7 @@ class _Trabalho(QThread):
 
 
 class DialogoRenderizar(QDialog):
-    def __init__(self, pai, prismas, camera, enviar=None, corte=None) -> None:
+    def __init__(self, pai, prismas, camera, enviar=None, corte=None, nervuras=None) -> None:
         """`enviar(jpeg, largura_px, altura_px)`: leva a imagem à folha de perspectivas (quem abriu a janela grava no
         projeto, com desfazer); devolve o aviso ou levanta ValueError com o motivo. Sem ele, o botão não aparece."""
         super().__init__(pai)
@@ -192,6 +241,7 @@ class DialogoRenderizar(QDialog):
         self.setWindowTitle("Renderizar (ray tracing)")
         self.prismas, self.camera_vista = list(prismas), camera
         self.corte = corte                 # o corte da vista (plano, caixa ou região): o render recorta as peças
+        self.nervuras = nervuras           # P.4e3d3b: nervuras das barras perto da câmera (colisao.nervuras.Nervuras)
         self.cor_corte = COR_CORTE_PADRAO
         self.imagem: np.ndarray | None = None
         self.trabalho: _Trabalho | None = None
@@ -448,8 +498,11 @@ class DialogoRenderizar(QDialog):
             self._falhou(str(e))
             return
         camera = camera_do_vtk(self.camera_vista, op.largura, op.altura)
-        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte, self.cor_corte,
-                                                       {k: c.value() for k, c in self.arestas.items()}), camera, op, variante=v)
+        malhas = malhas_dos_prismas(self.prismas, self.corte, self.cor_corte,
+                                    {k: c.value() for k, c in self.arestas.items()})
+        malhas += malhas_das_nervuras(self.nervuras, self.prismas, camera, op.largura * op.superamostragem,
+                                      op.altura * op.superamostragem, self.corte, self.arestas["ferro"].value())
+        self.trabalho = _Trabalho(malhas, camera, op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.parcial.connect(self._mostrar)

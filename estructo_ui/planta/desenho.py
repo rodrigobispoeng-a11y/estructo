@@ -278,6 +278,8 @@ class DesenhoPlantaMixin:
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
+        if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
+            self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
         self._desenhar_vazios()
         self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
@@ -1367,6 +1369,24 @@ class DesenhoPlantaMixin:
         Devolve {pilar: deslocamento_titulo_nascimento} só dos pilares ainda sem ele (o arranjo gravado e o que o grip
         ajustou ficam); a janela grava no modelo e o arranjo vale também no modelador."""
         novos: dict[str, tuple[float, float]] = {}
+        for pilar, (el, delta) in self._deltas_na_fundacao().items():
+            atual = el.deslocamento_titulo or (0.0, 0.0)
+            novos[pilar] = (float(atual[0] + delta.x()), float(atual[1] + delta.y()))
+        return novos
+
+    def arranjar_fundacao_na_folha(self) -> None:
+        """D-1549 (Eng. Rodrigo, 10/12/2026, locação da OBRA-1: «Alinhe os títulos de pilares com os títulos de
+        blocos», «O ctrl + p no modelador já faz esse alinhamento»): a planta da folha, feita fora da tela, leva o mesmo
+        arranjo do Ctrl+P (`arranjo_na_fundacao`) nos pilares que ainda não o têm gravado; só os textos da cena se
+        movem, o modelo não muda."""
+        for pilar, (_el, delta) in self._deltas_na_fundacao().items():
+            item = self.rotulos[pilar]
+            item.setPos(item.pos() + delta)
+
+    def _deltas_na_fundacao(self) -> dict:
+        """{pilar: (elemento, deslocamento na cena)} do arranjo do Ctrl+P, só dos pilares sem
+        `deslocamento_titulo_nascimento`."""
+        novos: dict = {}
         if self.edificio is None:
             return novos
         pilares_ed = {p.id: p for p in self.edificio.pilares}
@@ -1398,8 +1418,7 @@ class DesenhoPlantaMixin:
                 el = pilares_ed.get(pilar)
                 if el is None or el.deslocamento_titulo_nascimento is not None:
                     continue                          # já arranjado (ou ajustado pelo grip): fica
-                atual = el.deslocamento_titulo or (0.0, 0.0)
-                novos[pilar] = (float(atual[0] + delta.x()), float(atual[1] + delta.y()))
+                novos[pilar] = (el, delta)
         return novos
 
     @staticmethod

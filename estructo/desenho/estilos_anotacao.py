@@ -245,15 +245,6 @@ def desenhos_a_atualizar(edificio, conjunto: EstilosAnotacao,
     return mudancas
 
 
-def do_desenho(desenho, nome: str) -> EstiloAnotacao:
-    """Estilo novo com os valores de um desenho que já está na planta."""
-    est = padrao_do_tipo(desenho.tipo)
-    est.nome = nome
-    for c in CAMPOS[desenho.tipo]:
-        setattr(est, c, copy.deepcopy(getattr(desenho, c)))
-    return est
-
-
 def para_texto(dados: dict) -> str:
     return json.dumps(para_dados(ler(dados), completo=True), ensure_ascii=False, indent=1)
 

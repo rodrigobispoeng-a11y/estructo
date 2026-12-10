@@ -13,12 +13,9 @@ from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QCheckBox
 from PySide6.QtWidgets import QDialog
-from PySide6.QtWidgets import QFileDialog
-from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QVBoxLayout
-from datetime import date
 from estructo_ui.navegador import ANOTACOES
 from estructo_ui.navegador import Alvo
 from estructo_ui.navegador import COMPATIBILIZACAO
@@ -572,7 +569,6 @@ class TelaInicialMixin:
         """P.7i (DOC-16): duplo clique no detalhe da árvore abre o editor de armaduras dele. O detalhe feito por uma
         aplicação (sapata, viga alavanca) abre na janela da aplicação, com «Gravar no projeto»; o desenhado à mão, no
         editor gráfico do documento (OK grava). O editor completo de cada elemento, com Verificar, é a P.7j."""
-        import copy
         if self.projeto is None:
             return None
         e = next((x for x in self.projeto.edificios if any(d.id == documento_id for d in x.documentos)), None)
@@ -856,7 +852,6 @@ class TelaInicialMixin:
     def escolher_tipo_estribo(self, documento_id: str) -> bool:
         """D-413 (pedido do Eng. Rodrigo, 18/11/2026): no detalhe da viga, o tipo do estribo (Automático, Normal,
         Fechado, Aberto, Em C) fica na viga (`Viga.tipo_estribo`, comando `alterar`) e o detalhe é refeito pelo cálculo."""
-        from estructo.modelo import comandos as cm
         e = next((x for x in (self.projeto.edificios if self.projeto else [])
                   if any(d.id == documento_id for d in x.documentos)), None)
         if e is None:
@@ -1546,7 +1541,6 @@ class TelaInicialMixin:
         elementos de `tipo` («blocos», «sapatas», «pilares», «vigas») com a mesma geometria e armação, até 5 por grupo (comando
         de domínio, com desfazer), e refaz os detalhes desse tipo (os igualados com a tarja). Devolve o
         `detalhar.Resultado` (None se nada mudou ou não deu)."""
-        from estructo.aplicacoes import detalhar as dtl
         from estructo.aplicacoes import igualar as ig
         procs = {"pilares": self.processamentos_pilares.get(edificio.id),
                  "sapatas": self.processamentos_sapatas.get(edificio.id),

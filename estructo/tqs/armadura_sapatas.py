@@ -7,7 +7,7 @@ detalhamento, entra no `SapataDados` (`tqs`): as malhas inferiores saem com a bi
 TQS, a camada de baixo do TQS e o cobrimento do desenho; depois do detalhamento do Estructo, cada posição recebe o
 número, a reta e a perna do TQS (`aplicar`), com aviso quando o Estructo daria outra medida.
 
-Conferido no edifício Guilherme-Anna (V22, 27 sapatas) contra a listagem DIMSAP.LST do mesmo edifício (oráculo
+Conferido no edifício OBRA-5 (V22, 27 sapatas) contra a listagem DIMSAP.LST do mesmo edifício (oráculo
 independente do desenho: «Armaduras Detalhadas» nf, bit, esp por direção) e contra a planta FOR0002.DXF:
 - cada sapata tem dois retos com as dobras para cima, um por direção; a direção da barra é a perpendicular à faixa de
   distribuição na planta do desenho (faixa vertical: barras paralelas a x);

@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
@@ -136,8 +136,6 @@ class CampoNumerico(QWidget):
         self.rotulo_unidade.setText(unidade)
         self.definir_valor(self._valor)  # volta ao último valor válido, na unidade nova
 
-    def texto_mensagem(self) -> str:
-        return self.mensagem.texto.text() if self.mensagem.isVisible() or not self._valido else ""
 
     # --- interno -----------------------------------------------------------------------
     def _limites_texto(self, valor_interno: float) -> str | None:

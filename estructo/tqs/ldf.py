@@ -41,7 +41,7 @@ _APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)
                          rf"((?:\s+{NUMERO}){{5}}(?=\s|$))?(?:\s+DFS\s+({NUMERO})(?=\s|$))?"
                          # VI.10d3b (OBRA-4, D-1264): «ARE ENG 0.50» / «ARD ENG 0.50» depois do apoio: vinculação da
                          # viga à esquerda/direita do nó (engaste parcial 0,50 no TQS); lida e guardada, não modelada.
-                         # TR.3 (D-1430, RAQUEL V901 e WELINGTON V102): também «AZE»/«AZD» e vários grupos no mesmo nó
+                         # TR.3 (D-1430, OBRA-11 V901 e OBRA-13 V102): também «AZE»/«AZD» e vários grupos no mesmo nó
                          # («ARE ENG 0.90 AZE ENG 0.90», «ARE … AZE … ARD … AZD …»)
                          rf"((?:\s+A[RZ][ED]\s+[A-Z]{{3}}(?:\s+{NUMERO})?(?=\s|$))*)")
 _VINCULO = re.compile(rf"(A[RZ][ED])\s+([A-Z]{{3}})(?:\s+({NUMERO}))?(?=\s|$)")
@@ -102,7 +102,7 @@ class VerticeLaje:
     pilar: str = ""
     livre: bool = False
     dfs: float | None = None
-    # T.10f (Yara, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
+    # T.10f (OBRA-2, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
     engaste: bool = False
 
 
@@ -419,7 +419,7 @@ class _Leitor:
 
     def viga(self, n, nome, titulo, texto):
         apoios = []
-        # T.1b: «FIC a b» no começo do eixo (viga do patamar do Guilherme-Anna, V904); os dois números não são lidos
+        # T.1b: «FIC a b» no começo do eixo (viga do patamar da OBRA-5, V904); os dois números não são lidos
         fic = re.match(rf"\s*FIC((?:\s+{NUMERO}){{2}})(?=\s)", texto)
         if fic:
             texto = texto[fic.end():]
@@ -497,7 +497,7 @@ class _Leitor:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
         if isinstance(obj, VigaLDF):
             # T.4a: «S<i> b/h [DFS d]», o desnível do topo do trecho (cm, positivo para baixo), como na fôrma do TQS;
-            # T.10f (Yara 01-TÉRREO, V36 «S1 50.0/30.0 EXC -10.00»): «EXC e», a excentricidade do trecho em relação ao
+            # T.10f (OBRA-2 01-TÉRREO, V36 «S1 50.0/30.0 EXC -10.00»): «EXC e», a excentricidade do trecho em relação ao
             # eixo (cm, positiva à DIREITA do sentido da viga: conferido nas faces da FOR0003 da V36, V20 e V40)
             secao = rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})((?:\s+(?:DFS|EXC)\s+{NUMERO}(?=\s|$))*)"
             achados = re.findall(secao, texto)

@@ -1,7 +1,7 @@
 ## 29/11/2026 — T.4f2 Degrau do topo no detalhe da viga (D-798)
 
 Pedido (coordenador, 29/11/2026): desenhar o degrau do topo da viga com desnível por trecho (#826) na elevação e no
-corte e interromper as barras de cima nele como o TQS (V209 do Guilherme-Anna, 00040209.DWG); se der, mandar o DFS por
+corte e interromper as barras de cima nele como o TQS (V209 da OBRA-5, 00040209.DWG); se der, mandar o DFS por
 trecho na ida ao TQS.
 
 O TQS na V209 (lido do DWG nativo): N1 2 ø10 do balanço 19/30 rebaixado 20 cm passa reto pelo P18 (194 cm, dobra 16 na
@@ -27,7 +27,7 @@ Testes: `tests/test_d798_degrau_detalhe.py` (5, oráculo à mão no cabeçalho: 
 os 2 testes do aviso viraram os do degrau na entrada e dos trechos na ida (o comportamento pedido mudou).
 
 Resultado na V209: com a armadura do TQS, o desenho do Estructo fica como o do TQS (N1 baixo passando o P18, N2 com a
-perna no degrau). O Guilherme-Anna tem edições manuais (Eng. Rodrigo, 29/11): a V209 serve de forma, não de medida.
+perna no degrau). A OBRA-5 tem edições manuais (Eng. Rodrigo, 29/11): a V209 serve de forma, não de medida.
 
 Ajuste do mesmo dia (Eng. Rodrigo, 29/11/2026 17h54 Cuiabá: «detalhamentos mais enxutos... sem consumo de aço acima do
 necessário»): ℓb,nec com o As,calc/As,ef real (As exigida na seção do apoio do degrau, com o ΔAsl de torção, sobre a

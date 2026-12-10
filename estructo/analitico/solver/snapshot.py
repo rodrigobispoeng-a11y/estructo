@@ -125,8 +125,9 @@ class MecanismoLocalizado(nu.Mecanismo):
         locais = []
         for g in erro.gls:
             k, c = divmod(g, 6)
-            if k < len(snap.nos):
-                n = snap.nos[k]
+            nos = _nos_em_ordem(snap)                  # A2: a ordem dos nós no problema
+            if k < len(nos):
+                n = nos[k]
                 locais.append((n.id, ct.GLS[c], tuple(sorted({o.elemento_id for o in n.origem}))))
             else:
                 locais.append(("interno", ct.GLS[c], ()))
@@ -137,7 +138,7 @@ class MecanismoLocalizado(nu.Mecanismo):
             texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
         super().__init__(texto, erro.gls)
 
-    def __reduce__(self):                    # ver Bloqueado.__reduce__ (RAQUEL, 07/12/2026): o snapshot não viaja
+    def __reduce__(self):                    # ver Bloqueado.__reduce__ (OBRA-11, 07/12/2026): o snapshot não viaja
         return (_mecanismo_localizado, (str(self), self.gls, self.locais))
 
 
@@ -486,6 +487,7 @@ class _Montado:
     girados: dict
     barras: list
     avisos: tuple
+    nos: tuple = ()                 # A2: os nós do snapshot na ordem do problema (`_nos_em_ordem`)
 
 
 # L.6m2 (28/11/2026, desempenho da grelha não linear): os eixos locais só dependem do v_ref e das pontas; na grelha de
@@ -517,6 +519,41 @@ def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     return (tuple(sorted((a, c))), b.id)
 
 
+def _nos_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
+    """A2 (revisão do código, 10/12/2026; lição do VI.10b5, D-1226): os nós na ordem da geometria, não na do id. O id
+    do nó de apoio da grelha leva o id do pilar e da viga (UUID, muda a cada importação), e a ordem dos nós decide a
+    numeração dos GL, a permutação da fatoração e, com ela, o último dígito da solução. Chave: coordenadas (6 casas) e,
+    para nós coincidentes (apoios independentes, G7/G11), as outras pontas das barras e os nós das cascas que chegam
+    neles; o id só separa nós com tudo isso igual. Guardada na instância, como o `_indice` das combinações."""
+    ordem = snap.__dict__.get("_nos_em_ordem")
+    if ordem is not None:
+        return ordem
+    xyz = {n.id: (round(n.x, 6), round(n.y, 6), round(n.z, 6)) for n in snap.nos}
+    vizinhos: dict = {}
+    for b in snap.barras:
+        vizinhos.setdefault(b.no_i, []).append((0, b.tipo, xyz.get(b.no_j)))
+        vizinhos.setdefault(b.no_j, []).append((0, b.tipo, xyz.get(b.no_i)))
+    for c in snap.cascas:
+        outros = tuple(sorted(xyz.get(n) for n in c.nos))
+        for n in c.nos:
+            vizinhos.setdefault(n, []).append((1, "casca", outros))
+    ordem = tuple(sorted(snap.nos, key=lambda n: (xyz[n.id], tuple(sorted(vizinhos.get(n.id, ()))), n.id)))
+    object.__setattr__(snap, "_nos_em_ordem", ordem)
+    return ordem
+
+
+def _cascas_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
+    """A2: as cascas na ordem da geometria (coordenadas dos nós), não na do id (que leva o do muro): a ordem decide a
+    soma das rigidezes na montagem."""
+    ordem = snap.__dict__.get("_cascas_em_ordem")
+    if ordem is None:
+        xyz = {n.id: (round(n.x, 6), round(n.y, 6), round(n.z, 6)) for n in snap.nos}
+        ordem = tuple(sorted(snap.cascas, key=lambda c: (tuple(sorted(xyz[n] for n in c.nos)),
+                                                         tuple(xyz[n] for n in c.nos), c.id)))
+        object.__setattr__(snap, "_cascas_em_ordem", ordem)
+    return ordem
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -524,36 +561,33 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     if erros:
         raise Bloqueado(erros)
     conjunto = next(c.conjunto_id for c in snap.casos if c.id == caso)
-    indice = {n.id: k for k, n in enumerate(snap.nos)}
-    pontos = [(n.x, n.y, n.z) for n in snap.nos]
+    nos_ordem = _nos_em_ordem(snap)
+    indice = {n.id: k for k, n in enumerate(nos_ordem)}
+    pontos = [(n.x, n.y, n.z) for n in nos_ordem]
     secoes = {s.id: s for s in snap.secoes}
     mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q: dict[str, list[float]] = {}
     pontuais: dict[str, list] = {}
     parciais: dict[str, list] = {}                     # S.3e: (a, b, q) da carga uniforme parcial
-    for c in snap.cargas:
-        if c.caso != caso:
-            continue
+    for c in sorted((c for c in snap.cargas if c.caso == caso), key=ct.chave_de_carga):    # A2: soma pelo conteúdo
         if c.trecho is None:
             acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
             for k in range(3):
                 acc[k] += c.q[k]
             continue
         parciais.setdefault(c.barra_id, []).append((c.trecho[0], c.trecho[1], tuple(c.q)))
-    for c in snap.cargas_concentradas:
-        if c.caso == caso:
-            pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
+    for c in sorted((c for c in snap.cargas_concentradas if c.caso == caso), key=ct.chave_de_carga):
+        pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
     engastes: dict[str, list[float]] = {}               # LP.4: curvatura livre (hiperestático de protensão)
     engastes_j: dict[str, list[float]] = {}             # LP.4c: a ponta j quando varia linear ao longo da barra
-    for c in snap.engastamentos:
-        if c.caso == caso:
-            acc = engastes.setdefault(c.barra_id, [0.0, 0.0, 0.0])
-            acc_j = engastes_j.setdefault(c.barra_id, [0.0, 0.0, 0.0])
-            mj = c.momento if getattr(c, "momento_j", None) is None else c.momento_j
-            for k in range(3):
-                acc[k] += c.momento[k]
-                acc_j[k] += mj[k]
+    for c in sorted((c for c in snap.engastamentos if c.caso == caso), key=ct.chave_de_carga):
+        acc = engastes.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+        acc_j = engastes_j.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+        mj = c.momento if getattr(c, "momento_j", None) is None else c.momento_j
+        for k in range(3):
+            acc[k] += c.momento[k]
+            acc_j[k] += mj[k]
     elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     # VI.10b5 (achado C9, D-1226): as barras na ordem da geometria, não na do id (que leva o UUID do elemento e muda a
@@ -650,7 +684,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 acopladas[k] = tuple(termos)
         if any(ks):
             molas[k] = tuple(ks)
-    ativos = {indice[n.id]: tuple(n.gl_ativos) for n in snap.nos if not all(n.gl_ativos)}
+    ativos = {indice[n.id]: tuple(n.gl_ativos) for n in nos_ordem if not all(n.gl_ativos)}
     pares, mestres = _ligacoes(snap)
     for m, gl in mestres.items():
         base = ativos.get(indice[m], ct.TODOS_GL)
@@ -658,29 +692,27 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
     pressoes: dict[str, list[float]] = {}
     globais: dict[str, list[float]] = {}
-    for g in snap.cargas_de_superficie:
-        if g.caso == caso:
-            acc = pressoes.setdefault(g.casca_id, [0.0] * 4)
-            for k in range(4):
-                acc[k] += g.pressao[k]
-            acc = globais.setdefault(g.casca_id, [0.0] * 3)
-            for k in range(3):
-                acc[k] += g.q[k]
+    for g in sorted((g for g in snap.cargas_de_superficie if g.caso == caso), key=ct.chave_de_carga):
+        acc = pressoes.setdefault(g.casca_id, [0.0] * 4)
+        for k in range(4):
+            acc[k] += g.pressao[k]
+        acc = globais.setdefault(g.casca_id, [0.0] * 3)
+        for k in range(3):
+            acc[k] += g.q[k]
     cascas = []
-    for c in snap.cascas:
+    for c in _cascas_em_ordem(snap):
         fm, ff = dict(c.modificadores)[conjunto]
         cascas.append(cs.Casca(tuple(indice[n] for n in c.nos), mods[c.material_id][0], NU_CONCRETO, c.espessura,
                                tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff,
                                *c.apoio_elastico))
     nodais: dict[int, list[float]] = {}                   # S.7d: cargas nodais do caso
-    for c in snap.cargas_nodais:
-        if c.caso == caso:
-            acc = nodais.setdefault(indice[c.no], [0.0] * 6)
-            for k, v in enumerate((*c.forca, *c.momento)):
-                acc[k] += v
+    for c in sorted((c for c in snap.cargas_nodais if c.caso == caso), key=ct.chave_de_carga):
+        acc = nodais.setdefault(indice[c.no], [0.0] * 6)
+        for k, v in enumerate((*c.forca, *c.momento)):
+            acc[k] += v
     problema = nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas, ativos,
                            ligacoes, acopladas, cascas)
-    return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos))
+    return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos), nos_ordem)
 
 
 def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
@@ -708,15 +740,16 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,
-        {n.id: r.deslocamentos[k] for k, n in enumerate(snap.nos)},
-        {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
+        {n.id: r.deslocamentos[k] for k, n in enumerate(m.nos)},
+        {n.id: r.reacoes[k] for k, n in enumerate(m.nos) if n.id in vinculados},
         {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
          for b in barras},
         eixos, tuple(avisos),
         {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
                            girados.get(b.id)) for b in barras},
-        {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
-        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)},
+        {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(_cascas_em_ordem(snap), r.cascas)},
+        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3))
+         for c, e in zip(_cascas_em_ordem(snap), r.cascas)},
         {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
 
 
@@ -747,7 +780,7 @@ def modos_snapshot(snap: ct.AnalysisSnapshot, caso: str, n_modos: int, *, agrega
     if not r.frequencias:
         avisos += (ct.Diagnostico("aviso", "S10-SEM-MASSA",
                                   f"caso {caso}: sem carga vertical nos GL livres, nenhum modo com massa", ""),)
-    formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(snap.nos)}
+    formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(m.nos)}
                    for f in r.formas)
     return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos)
 

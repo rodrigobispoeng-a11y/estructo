@@ -202,10 +202,6 @@ class _Avaliador:
         return -v if grandeza in ("M", "V") else v
 
 
-def _divisor(snap, barra_id: str, grandeza: str, por_metro: bool) -> float:
-    return _Avaliador(snap, {}).divisor(barra_id, grandeza, por_metro)
-
-
 def _valores(snap, resultados, c, est, grandeza: str) -> float:
     return _Avaliador(snap, resultados).valor(c, est, grandeza)
 

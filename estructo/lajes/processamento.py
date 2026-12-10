@@ -369,7 +369,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         dv = "y" if lida.nervura is not None and round(lida.nervura.angulo / 90.0) % 2 == 1 else "x"
         subs = None
         if pn.retangular(lida.contorno) or lida.furos:
-            # TR.4c (D-1440): o lado sobre várias vigas em seguida, com o pilar entre elas, é apoio (FERNANDO L202)
+            # TR.4c (D-1440): o lado sobre várias vigas em seguida, com o pilar entre elas, é apoio (OBRA-9 L202)
             lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
                                   pilares=[poli for _i, _n, poli in _pilares_da_planta(edificio, pav)])
         else:
@@ -509,7 +509,7 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
 
 def _so_no_trecho(posicoes) -> None:
     """TR.2b: a faixa do negativo de um trecho de apoio da recortada (ou de um chanfro) é desenhada só na largura do
-    trecho, não de face a face da laje inteira (a planta negativa da LEILA L205 tinha 7 linhas de 22,57 m)."""
+    trecho, não de face a face da laje inteira (a planta negativa da OBRA-10 L205 tinha 7 linhas de 22,57 m)."""
     for p in posicoes:
         for f in p.faixas:
             f.parcial = True
@@ -656,7 +656,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                     cam = tl.negativo(lp.painel, lado, ta.direcao, max(ma, mb), sec, par, borda=False,
                                       papel=dm.NEGATIVA_CONTINUIDADE, faixas=faixas)
                 except tl.ErroTrelicada as erro:
-                    # 08/12/2026: a recusa é da laje, não do pavimento (WELINGTON 03-COBERTURA perdia todas as lajes)
+                    # 08/12/2026: a recusa é da laje, não do pavimento (OBRA-13 03-COBERTURA perdia todas as lajes)
                     lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
                     lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
                     continue

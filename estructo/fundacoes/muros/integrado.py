@@ -185,7 +185,7 @@ def esforcos_do_trecho(segment, porcomb: dict[str, list], ocorrencia: int | None
     if not es["base"].get("direta", True):
         raise ErroIntegrado("muro integrado sobre estacas: os esforços do bloco não vêm do modelo global")
     sec = segment["section"]
-    hb, a, tb, B = sec["base_height"], sec["a"], sec["t_base"], sec["B"]
+    a, tb, B = sec["a"], sec["t_base"], sec["B"]
     fu = es["fuste"]
     geo = list(fu["geometria"])
     fuste = {k: fileiras(listas, "fuste", ocorrencia) for k, listas in porcomb.items()}
@@ -194,7 +194,7 @@ def esforcos_do_trecho(segment, porcomb: dict[str, list], ocorrencia: int | None
         raise ErroIntegrado("o modelo global não tem cascas do fuste deste muro")
     # só as combinações que a análise deu (o motor lê ELU e FREQUENTE); os fatores do console não se aplicam
     fu["combinacoes"] = {nome: dict(fatores={}, amostras=[]) for nome in fuste}
-    elu, frq = fuste["ELU"], fuste["FREQUENTE"]
+    elu = fuste["ELU"]
     amostras = {nome: [] for nome in fuste}
     geometria = []
     lados = [("max", g) for g in geo]

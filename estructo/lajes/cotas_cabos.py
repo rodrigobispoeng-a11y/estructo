@@ -128,19 +128,6 @@ def _reta_perpendicular(cabo, s: float, cabos: Sequence, margem: float):
     return p, (nx, ny), ((p[0] + nx * t0, p[1] + ny * t0), (p[0] + nx * t1, p[1] + ny * t1))
 
 
-def reta_da_cota(cota: CotaAltura, cabos: Sequence, margem: float) -> tuple[tuple[float, float], tuple[float, float]]:
-    """A reta perpendicular ao cabo no ponto da elevação (pedido do Eng. Rodrigo, 06/12/2026: «retas pontilhadas
-    perpendiculares aos cabos, nos pontos de cotagem»): atravessa o feixe todo da RPU do cabo (a elevação vale para os
-    cabos do feixe) e passa `margem` (m) do cabo de cada borda."""
-    cabo = next((c for c in cabos if c.id == cota.cabo_id), None)
-    if cabo is None:
-        a = math.radians(cota.angulo)
-        nx, ny = -math.sin(a), math.cos(a)
-        x, y = cota.ponto
-        return (x - nx * margem, y - ny * margem), (x + nx * margem, y + ny * margem)
-    return _reta_perpendicular(cabo, ec.abscissa(cabo.pontos, cota.ponto)[0], cabos, margem)[2]
-
-
 def estacoes(L: float, passo: float = PASSO_COTAS, ponta: float = PONTA_COTAS) -> list[float]:
     """As abscissas das retas pontilhadas e das cotas em cadeia: as pontas do cabo e os pontos da elevação."""
     return [0.0, *[s for s in abscissas_das_cotas(L, passo, ponta) if 1e-6 < s < L - 1e-6], L]

@@ -427,7 +427,6 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
     """Vazios (`VazioLaje`, inteiros) distribuídos na laje pela malha da fôrma (D-320). Ordem: fileiras de y crescente
     e, em cada uma, x crescente, nos eixos da fôrma. `_so_nervuras` (uso interno de `nervuras_das_aberturas_da_laje`):
     recebe as nervuras transversais das aberturas em planta e a distribuição para aí."""
-    from estructo.modelo.elementos import VazioLaje
     erros = validar_forma(forma)
     if erros:
         raise ValueError("; ".join(erros))

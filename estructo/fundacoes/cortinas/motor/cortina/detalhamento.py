@@ -59,7 +59,6 @@ from estructo.fundacoes.cortinas.motor import detalhamento as DT
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import ficha as FI
 from estructo.fundacoes.cortinas.motor.cortina import geometria as G
-from estructo.fundacoes.cortinas.motor.cortina import processo as PRC
 from estructo.fundacoes.cortinas.motor.cortina import viga_coroamento as VG
 
 TOL = 1e-9

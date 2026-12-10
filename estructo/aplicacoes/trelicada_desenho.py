@@ -239,7 +239,7 @@ def _vigotas_do_tqs(objetos, dados: dict, com_nome: set, mm: float, xs: list, ys
             continue
         prox = nomes[i + 1] if i + 1 < len(nomes) else None
         h_txt = prox if prox is not None and prox["texto"].startswith("h=") else None
-        # Rodrigo 10/12/2026: título e dimensão SEMPRE na horizontal; o TQS deixa em pé na laje de vigotas em y (FERNANDO
+        # Rodrigo 10/12/2026: título e dimensão SEMPRE na horizontal; o TQS deixa em pé na laje de vigotas em y (OBRA-9
         # L202): o par fica no centro do que o TQS escreveu, deitado
         caixas = [_caixa_texto_girado(m((n["x"], n["y"])), laje, NOME_LAJE_MM, mm, n["angulo"])]
         if h_txt is not None:
@@ -359,14 +359,6 @@ def _caixa_no_vazio(direcao, u, t, w, alto, vazio, folga=0.05) -> bool:
     return x0 < max(vx) + folga and x1 > min(vx) - folga and y0 < max(vy) + folga and y1 > min(vy) - folga
 
 
-def _meio_do_bloco(tr, cubetas, fracao: float) -> float:
-    f0, f1 = tr.painel.faces(tr.direcao)
-    alvo = f0 + (f1 - f0) * fracao
-    k = 0 if tr.direcao == "x" else 1
-    meios = [(min(q[k] for q in c.contorno) + max(q[k] for q in c.contorno)) / 2 for c in cubetas]
-    return min(meios, key=lambda u: abs(u - alvo)) if meios else alvo
-
-
 def nome_positiva(pavimento, docs_existentes=()) -> str:
     """«<pav> - Armadura positiva» (prancha 015); com a positiva das maciças no mesmo pavimento, «… das lajes
     treliçadas»."""
@@ -442,7 +434,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         # Rodrigo 10/12/2026: título e dimensão da laje SEMPRE na horizontal (pode ficar sobre as vigotas)
         cx, cy = (meio_u, meio_t) if tr.direcao == "x" else (meio_t, meio_u)
         _nome_horizontal(objetos, lp.nome, texto, (cx, cy), mm)
-    # T.10f (Ronaldo, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
+    # T.10f (OBRA-3, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
     # montagem no lugar das barras das nervuras do Estructo, como na `laje_desenho.documento`. Com a positiva das
     # maciças em outra planta («… das lajes treliçadas»), os ferros do TQS ficam nela (não se contam duas vezes)
     tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(ld.dm.INFERIOR)
@@ -808,19 +800,6 @@ def _de_tabela(o, d, mm) -> None:
     for t in d.textos:
         x, y = t.pontos[0]
         _txt(o, N_TABELA_TEXTO, t.texto, x, y, t.altura_texto, "c", mm=mm)
-
-
-def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016). Desde a EO.4 a
-    emissão usa as duas separadas (`documento_tabela_vigotas`, `documento_aco_vigotas`); esta fica para o editor."""
-    from estructo.desenho import tabela_aco as ta
-    mm = escala / 1000.0
-    o: list = []
-    _tabela_vigotas(o, processadas, mm)
-    blocos, resumo = tabela_aco_vigotas(processadas)
-    x = (sum(w for _t, _u, w in COLUNAS_VIGOTAS) + 15.0) * mm
-    _de_tabela(o, ta.desenho(blocos, resumo, (x, 0.0), escala), mm)
-    return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
 
 
 def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:

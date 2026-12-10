@@ -198,8 +198,10 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         for palavra, trabalho in TRABALHO_PILAR_LDF.items():
             if palavra in extras:
                 pil.trabalho = trabalho
-        # «NDETALHAR» (`ColumnDetailing.isDetailable` 0) vem no LDF (OBRA-9, D-1620): o pilar não se detalha
-        if "NDETALHAR" in extras:
+        # «NDETALHAR» (`ColumnDetailing.isDetailable` 0) vem no LDF (OBRA-9, D-1620): o pilar não se detalha. Na
+        # escora e no tirante o TQS grava a palavra sozinho, mesmo com o detalhar ligado (rodada EST-D1620-MODOS,
+        # 10/12/2026): ali ela não é escolha do projetista, e o Estructo detalha o tirante (fatia 7 de pilares)
+        if "NDETALHAR" in extras and pil.trabalho not in (TRABALHO_PILAR[3], TRABALHO_PILAR[4]):
             pil.detalhar = False
         dft = _palavra(0, pu.extras or "", "DFT")
         if dft:

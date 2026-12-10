@@ -8,7 +8,9 @@ apoiar nele («3P201»); a carga da V201 descia em vez de subir e o P206 perdia 
 
 Oráculos à mão:
 - as palavras do LDF depois da situação → `Pilar.trabalho` (TIRANTE medido na OBRA-9; COMPAT da PB.8b, D-1252);
-- «NDETALHAR» → `Pilar.detalhar` falso;
+- «NDETALHAR» → `Pilar.detalhar` falso, salvo na escora e no tirante, em que o TQS grava a palavra sozinho (rodada
+  EST-D1620-MODOS, 10/12/2026: modo 3 «ESCORA NDETALHAR», modo 4 «TIRANTE NDETALHAR», com a ida mandando detalhar);
+- palavras dos 5 modos medidas na mesma rodada: nada, TRACAO, COMPAT, ESCORA, TIRANTE;
 - a constante do TQSModel (tqs-3.0.23, lida no pacote em 10/12/2026): COMPRESSAO 0, TRACAO 1, COMPAT 2, ESCORA 3,
   TIRANTE 4; cada um dos 5 modos do Estructo vai para o seu número."""
 import copy
@@ -63,7 +65,9 @@ def test_importacao_le_tirante_e_nao_detalhar():
     e = _edificio()
     p201 = _pilar(e, "P201")
     assert p201.trabalho == "Só tração (tirante)"
-    assert p201.detalhar is False
+    assert p201.detalhar is True            # NDETALHAR automático do TQS no tirante
+    e = _edificio(BAIXO.replace("TIRANTE ", ""), CIMA.replace("TIRANTE ", ""))
+    assert _pilar(e, "P201").trabalho == "Compressão" and _pilar(e, "P201").detalhar is False
     p1 = _pilar(e, "P1")
     assert p1.trabalho == "Compressão" and p1.detalhar is True
 
@@ -79,11 +83,10 @@ def test_cada_palavra_do_ldf_vira_o_seu_trabalho(palavra, trabalho):
 def test_ida_e_plano_gravam_columnmodel_4():
     pac = ida.pacote(_edificio())
     p = next(p for p in pac["pilares"] if p["nome"] == "P201")
-    assert p["trabalho"] == "Só tração (tirante)" and p["detalhar"] is False
+    assert p["trabalho"] == "Só tração (tirante)" and "detalhar" not in p
     ops, _ = mt.plano(pac)
     op = next(o for o in ops if o[0] == "pilar" and o[2] == "P201")
     assert op[12] == "Só tração (tirante)"
-    assert ("pilar_detalhe", "P201", False, False) in ops
 
 
 @pytest.mark.parametrize("trabalho, numero", [("Compressão", 0), ("Tração e compressão", 1), ("Compatibilização", 2),
@@ -102,3 +105,27 @@ def test_volta_traz_o_tirante_marcado_no_tqs():
     at = ao.planejar(e, base, tqs, e)
     depois = {getattr(x.depois, "nome", ""): x.depois for x in at.diferenca.alterados}
     assert depois["P201"].trabalho == "Só tração (tirante)"
+
+
+def test_tirante_ou_escora_liga_o_p_delta_na_montagem():
+    """D-1621 (rodada EST-OBRA9-R3): o FXEXTME recusa tirante e escora sem P-Δ; com um deles a análise vai com P-Δ,
+    mesmo com o critério do Estructo em γz. Sem tirante nem escora, a análise do pacote passa intacta."""
+    pac = ida.pacote(_edificio())
+    pac["analise"] = {"p_delta": "nunca"}
+    assert mt.analise_do_pacote(pac) == {"p_delta": "nunca", "tirante_ou_escora": True}
+    pac2 = ida.pacote(_edificio(BAIXO.replace("TIRANTE", "COMPAT"), CIMA.replace("TIRANTE", "COMPAT")))
+    pac2["analise"] = {"p_delta": "nunca"}
+    assert mt.analise_do_pacote(pac2) == {"p_delta": "nunca"}
+    gravado = {}
+    ed = type("Ed", (), {})()
+    ed.model = type("Mo", (), {})()
+    ed.loads = type("Lo", (), {})()
+    vento = type("Ve", (), {"GetWindLoadParametersNBR": lambda self: (0, 0, 0, 0, 0, 0),
+                            "SetWindLoadParametersNBR": lambda self, *a: gravado.setdefault("vento", a)})()
+    ed.loads.windloads = vento
+    m = mt.Montador.__new__(mt.Montador)
+    m.log = lambda *_: None
+    m._analise(ed, mt.analise_do_pacote(pac))
+    assert ed.model.secondOrderEfect == 1
+    m._analise(ed, mt.analise_do_pacote(pac2))
+    assert ed.model.secondOrderEfect == 0

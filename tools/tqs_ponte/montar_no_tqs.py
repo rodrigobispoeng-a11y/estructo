@@ -506,6 +506,19 @@ def lajes_em_balanco_finas(lajes: list[dict], minimo: float = BALANCO_MIN_TQS_CM
     return finas
 
 
+def analise_do_pacote(dados: dict) -> dict | None:
+    """Os tipos de análise do pacote, com o P-Δ obrigatório quando há pilar tirante ou escora (D-1621, rodada
+    EST-OBRA9-R3 de 10/12/2026: o FXEXTME para com «Elementos com escoras ou tirantes somente podem ser lançados em
+    edifícios calculados com P-Delta»; a obra de origem tinha o P-Δ ligado)."""
+    analise = dados.get("analise")
+    if any(p.get("trabalho") in TRABALHO_SO_P_DELTA for p in dados.get("pilares", ())):
+        return {**(analise or {}), "tirante_ou_escora": True}
+    return analise
+
+
+TRABALHO_SO_P_DELTA = ("Só tração (tirante)", "Só compressão (escora)")
+
+
 def gravar_balanco_min(pasta_tqs, cm: float) -> bool:
     """Grava no PARFOR.DAT do edifício montado a espessura mínima de laje em balanço (cm), na linha do rótulo; o
     arquivo é do TQS em cp1252. Devolve False se a linha não existe."""
@@ -974,6 +987,9 @@ class Montador:
             # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
             ed.model.structuralModel = B.PORTICO_HORVER
             self._analise(ed, analise or {})
+        elif (analise or {}).get("tirante_ou_escora"):
+            ed.model.secondOrderEfect = 1               # D-1621: sem P-Δ o FXEXTME recusa tirante e escora
+            self.log("2ª ordem global no TQS: P-Δ (obrigatório com tirante ou escora, D-1621)")
         for op in criterios:                       # PB.1: valem sempre, não só no edifício de comparação
             if op[0] == "materiais":
                 self._materiais(ed, op)
@@ -1169,10 +1185,11 @@ class Montador:
             # (TQSBuild.loads.outOfPlumbCases, pedido da frente da grelha em 29/11/2026: rodada só vertical)
             ed.loads.outOfPlumbCases = 0
             self.log("critérios de comparação: sem desaprumo (ações horizontais desligadas no Estructo)")
-        p_delta = analise.get("p_delta") == "sempre"
+        p_delta = analise.get("p_delta") == "sempre" or bool(analise.get("tirante_ou_escora"))
         ed.model.secondOrderEfect = 1 if p_delta else 0
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
-                 f"{analise.get('p_delta', '—')})")
+                 f"{analise.get('p_delta', '—')}"
+                 f"{'; P-Δ obrigatório com tirante ou escora, D-1621' if analise.get('tirante_ou_escora') else ''})")
 
     def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=(),
                      refazer: bool = True) -> None:
@@ -2041,7 +2058,7 @@ def main(argv=None) -> int:
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
-        m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
+        m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
                    [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "pisos_auxiliares")])
         m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "pisos_auxiliares")])
     if vigia.fechadas:

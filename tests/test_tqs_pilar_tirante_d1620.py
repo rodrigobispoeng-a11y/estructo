@@ -134,8 +134,9 @@ def test_tirante_ou_escora_liga_o_p_delta_na_montagem():
 
 def test_viga_que_recebe_pilar_vai_ao_tqs_como_transicao_inteira():
     """D-1624 (rodada D-1623 na OBRA-9): o TQS V26 «pela geometria» só enrijece o vão em que o pilar nasce; o Estructo (e
-    o V22 da obra de origem) enrijece a viga inteira. A ida marca `transicao` 1 na viga em que o pilar nasce e, no
-    tirante, também na viga em que ele morre (a V301 que «recebe» o P201, «3RP201»); o plano grava em
+    o V22 da obra de origem) enrijece a viga inteira. A ida marca `transicao` 1 na viga em que o pilar nasce; no
+    tirante, na viga em que ele morre (a V301 que «recebe» o P201, «3RP201») e não na de baixo, pendurada (a original não
+    a enrijecia, rodada EST-OBRA9-R3F); o plano grava em
     `BeamBond.transferGirder`; «Nunca» vai como 2. Planta «Fundo» embaixo para o P201 nascer na V201, não no solo."""
     fundo = """GEOMETRIA
  1 0.0, 0.0
@@ -162,12 +163,14 @@ FIM
     vigas = {v["nome"]: v for pl in ida.pacote(e)["plantas"] for v in pl["vigas"]}
     assert vigas["V201"].get("transicao") == 1 and "transicao" not in vigas["V301"]
     assert "transicao" not in vigas["V101"]
-    e = ed(baixo, CIMA)                                     # P201 tirante: a V301 também
+    e = ed(baixo, CIMA)              # P201 tirante: a V301, que o segura, sim; a V201, pendurada, não (rodada R3F)
     pac = ida.pacote(e)
     vigas = {v["nome"]: v for pl in pac["plantas"] for v in pl["vigas"]}
-    assert vigas["V201"].get("transicao") == 1 and vigas["V301"].get("transicao") == 1
+    assert "transicao" not in vigas["V201"] and vigas["V301"].get("transicao") == 1
     ops, _ = mt.plano(pac)
-    assert ("viga_transicao", "Baixo", "V201", 1) in ops and ("viga_transicao", "Cima", "V301", 1) in ops
+    assert ("viga_transicao", "Cima", "V301", 1) in ops
+    next(v for v in e.pavimentos[1].vigas if v.nome == "V201").transicao = "Sempre"
+    assert {v["nome"]: v for pl in ida.pacote(e)["plantas"] for v in pl["vigas"]}["V201"].get("transicao") == 1
     next(v for v in e.pavimentos[1].vigas if v.nome == "V201").transicao = "Nunca"
     ops, _ = mt.plano(ida.pacote(e))
     assert ("viga_transicao", "Baixo", "V201", 2) in ops

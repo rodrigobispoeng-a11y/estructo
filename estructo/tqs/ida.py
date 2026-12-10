@@ -133,17 +133,19 @@ def _transicao_tqs(v, transicao: set[str]) -> int | None:
     return 1 if v.id in transicao else None
 
 
-def _vigas_que_seguram_tirantes(edificio) -> set[str]:
-    """D-1624: ids das vigas da planta em que um pilar tirante morre, com o eixo a até meia largura do centro dele: é a
-    viga que «recebe» o tirante no TQS («3RP201» na V301 da OBRA-9) e a que a obra de origem marcava como transição
-    inteira. Hipótese: o centro do topo é o da base (tirante vertical)."""
+def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
+    """D-1624: ids das vigas da planta em que um pilar tirante morre («topo») ou nasce («base»), com o eixo a até meia
+    largura do centro dele. A do topo «recebe» o tirante no TQS («3RP201» na V301 da OBRA-9) e a obra de origem a
+    enrijecia inteira; a da base fica pendurada e não era enrijecida (rodada EST-OBRA9-R3F). Hipótese: o centro do
+    topo é o da base (tirante vertical)."""
     from estructo.analitico.pilares_nascendo import _distancia_ao_eixo, centro_da_base
     saida: set[str] = set()
     for pilar in edificio.pilares:
         if getattr(pilar, "trabalho", "") != "Só tração (tirante)":
             continue
         c = centro_da_base(edificio, pilar)
-        pav = next((p for p in edificio.pavimentos if p.id == pilar.morre_pavimento_id), None)
+        alvo = pilar.morre_pavimento_id if ponta == "topo" else pilar.nasce_pavimento_id
+        pav = next((p for p in edificio.pavimentos if p.id == alvo), None)
         if c is None or pav is None:
             continue
         for v in pav.vigas:
@@ -157,7 +159,11 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
     from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
     nome_viga = {v.id: v.nome for v in pav.vigas}
-    transicao = {vid for vid, _k in vigas_de_transicao(edificio)} | _vigas_que_seguram_tirantes(edificio)  # D-1624
+    # D-1624: as de transição do Estructo, sem a viga em que um tirante nasce (pendurada, não transição: a obra de
+    # origem não a enrijecia, rodada R3F) e com a viga que o segura em cima
+    sempre = {v.id for p in edificio.pavimentos for v in p.vigas if getattr(v, "transicao", "") == "Sempre"}
+    transicao = (({vid for vid, _k in vigas_de_transicao(edificio)} - (_vigas_dos_tirantes(edificio, "base") - sempre))
+                 | _vigas_dos_tirantes(edificio, "topo"))
     for v in pav.vigas:
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         # D-798 (T.4f2) e PB.5: seção e DFS de cada trecho vão na chave «trechos» (um por segmento do eixo, cm); a

@@ -11,3 +11,8 @@ Pedido do Eng. Rodrigo: estilo de render específico para armaduras, com textura
 - No preset Armaduras a cor por bitola não vale no render (todas as barras de aço real); nos outros presets nada muda.
 - Testes: `tests/test_render_preset_armaduras.py`. Capturas `docs/capturas/P.4e3d3c-*.png` (processador, sem remover
   ruído: os pontos brilhantes somem com a placa NVIDIA e o removedor de ruído).
+- Ajustes do Eng. Rodrigo (10/12/2026): «mais ferrugem / aço de obra» (óxido em ~40 % da área, do marrom escuro ao
+  laranja, véu fino sobre a carepa); «concreto mais transparente» (`Preset.fator_opacidade_concreto` = 0,45 sobre a
+  opacidade da vista); «um trecho com o aço exposto, sem concreto» (`Preset.trecho_exposto`: plano pelo alvo da
+  câmera, perpendicular ao maior lado da peça, tira o concreto do lado + — no pilar, a parte de cima, como a espera
+  antes da concretagem; `malhas_dos_prismas(corte_concreto=…)` recorta só o concreto, com a face cortada).

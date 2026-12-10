@@ -82,6 +82,8 @@ class Preset:
     # translúcidas (os Ferros em 3D mandam a cor de cada barra e o concreto translúcido com material próprio)
     aco: Material | None = None
     concreto_nas_pecas: bool = False
+    fator_opacidade_concreto: float = 1.0  # multiplica a opacidade do concreto translúcido (Armaduras: mais transparente)
+    trecho_exposto: bool = False           # Armaduras: um trecho da peça sem concreto, com o aço exposto
 
 
 LUZ_ENCOBERTO = (1.0, 1.0, 1.0)             # radiância do céu encoberto (o fundo estoura em branco na exposição fixa)
@@ -147,7 +149,11 @@ PRESETS = {
                         aco=Material(cor=(0.22, 0.215, 0.21), textura=_textura("aco_laminado"), cor_propria=1.0,
                                      relevo=True, forca_relevo=1.0, repeticao=0.15, rugosidade=0.5, metalico=0.75,
                                      especular=0.5, rugosidade_textura=True),
-                        concreto_nas_pecas=True),
+                        concreto_nas_pecas=True,
+                        # Eng. Rodrigo, 10/12/2026: «deixe o concreto mais transparente»
+                        fator_opacidade_concreto=0.45,
+                        # Eng. Rodrigo, 10/12/2026: «deixe um trecho com o aço exposto, sem concreto»
+                        trecho_exposto=True),
     "externo_preto": Preset("Externo, fundo preto", "sol_camera", "preto",
                             Material(cor=(0.52, 0.53, 0.50), rugosidade=0.6, especular=0.35),
                             exposicao=("fixa", -1.2), ceu=(0.24, 0.27, 0.34), sol=(-60.0, 50.0, 4.0)),
@@ -778,7 +784,7 @@ def material_da_malha(m: "MalhaRender", pr: Preset) -> Material:
     if pr.aco is not None and m.material.metalico > 0:
         return dataclasses.replace(pr.aco, opacidade=m.material.opacidade)
     if pr.concreto_nas_pecas and m.material.opacidade < 1.0 and not m.material.textura:
-        return dataclasses.replace(pr.concreto, opacidade=m.material.opacidade)
+        return dataclasses.replace(pr.concreto, opacidade=m.material.opacidade * pr.fator_opacidade_concreto)
     return m.material
 
 

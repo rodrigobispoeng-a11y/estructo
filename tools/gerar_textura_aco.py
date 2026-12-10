@@ -1,5 +1,5 @@
 """Gera a textura do aço das armaduras para o render (preset «Armaduras», 10/12/2026): carepa de laminação cinza-azulada
-com riscos finos no sentido da laminação e manchas leves de oxidação superficial (a barra exposta na obra), feita por
+com riscos finos no sentido da laminação e manchas de oxidação (a barra exposta na obra), feita por
 código (ruído fractal periódico, sem material de terceiros). Grava em estructo_ui/vista3d/texturas/aco_laminado/:
 cor.jpg (sRGB), rugosidade.png (linear) e normal.png (tangente, OpenGL). A imagem é periódica (repete sem emenda).
 
@@ -43,12 +43,18 @@ def gerar(n: int = 1024) -> None:
     fino = ruido(n, 0.6, rng)                       # grão
     riscos = ruido(n, 0.9, rng, esticar=12.0)       # laminação
     pontos = ruido(n, 0.3, rng)
-    oxido = suave(0.75 * grande + 0.35 * medio + 0.15 * fino, 0.9, 1.8)          # ~10 % da área
-    oxido = np.maximum(oxido, 0.6 * suave(pontos, 2.6, 3.4))                     # pontinhos esparsos
-    # cores lineares: carepa cinza-azulada escura e óxido marrom-alaranjado (fosco)
+    # aço de obra (Eng. Rodrigo, 10/12/2026, «mais ferrugem»): óxido em ~40 % da área, em manchas grandes, mais
+    # pontinhos e um véu fino de óxido sobre a carepa
+    oxido = suave(0.75 * grande + 0.35 * medio + 0.20 * fino, -0.45, 0.65)
+    oxido = np.maximum(oxido, 0.8 * suave(pontos, 1.6, 2.6))
+    oxido = np.clip(0.18 + 0.82 * oxido, 0.0, 1.0)
+    # cores lineares: carepa cinza-azulada escura; óxido do marrom escuro (antigo) ao laranja (novo), fosco
     carepa = np.array([0.105, 0.110, 0.120])
-    ferrugem = np.array([0.20, 0.085, 0.035])
-    var = 1.0 + 0.10 * medio + 0.06 * fino + 0.05 * riscos
+    escuro = np.array([0.11, 0.045, 0.020])
+    laranja = np.array([0.30, 0.115, 0.035])
+    tom = suave(0.7 * medio + 0.5 * fino, -0.8, 0.9)[..., None]
+    ferrugem = escuro * (1 - tom) + laranja * tom
+    var = 1.0 + 0.10 * medio + 0.08 * fino + 0.05 * riscos
     cor = (carepa * (1 - oxido[..., None]) + ferrugem * oxido[..., None]) * var[..., None]
     cor = np.clip(cor, 0.0, 1.0)
     srgb = np.where(cor <= 0.0031308, 12.92 * cor, 1.055 * cor ** (1 / 2.4) - 0.055)

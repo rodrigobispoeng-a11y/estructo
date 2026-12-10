@@ -2790,6 +2790,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     D-1215): vigas e lajes pelo CRITESC.DAT da raiz (conferido com GRELHANL e CRESCRIT), pilares pelo SELEC, fundações
     pela FUNDAC; janela de importação preenchida; validação por obra avisa RELGER com fck antigo. Teste
     `tests/test_tqs_criterios_pasta.py`
+  - [x] T.10o2 fck das vigas por planta na comparação (10ª rodada VI.10, 09/12/2026, D-1215): o TQS da OBRA-3 dimensionou
+    as vigas do 02-SUPERIOR em C40 e as das outras plantas em C30 (ESTRIB.LST); `importar(..., fck_vigas_por_planta=True)`
+    na validação e na tela põe o fck da listagem em cada planta (decisão do Eng. Rodrigo, 09/12). Classe das vigas protendidas = fck da
+    planta delas
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo
@@ -3099,8 +3103,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 3,
     OBRA-2 18), 07/12/2026: he = A/u ≤ bw − 2·c1 lido como limite de he, como o TQS V26 (D-1228), e TSd < 5 % de TRd2
     desprezado como o VC8_LIMDMT do CAD/Vigas (critério `vigas_torcao_limite_trd2`, D-1229)
-  - [ ] VI.10b9 Torção das vigas maior que a do TQS (C12): a) nervuras de travamento da treliçada pelo desenho dos
-    blocos (D-1280); b) leitura do TSd por trecho de estribo (o TQS toma o maior |T| do trecho em 13 pontos por vão)
+  - [x] VI.10b9 Torção das vigas maior que a do TQS (C12): a) nervuras de travamento da treliçada pelo desenho dos
+    blocos (D-1280); b) leitura do TSd em 13 pontos por vão entre as faces, como o TQS (D-1281, decisão 09/12)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)

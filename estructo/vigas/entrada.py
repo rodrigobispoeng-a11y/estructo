@@ -509,6 +509,117 @@ def figuras_ativas(edificio, pavimento_id: str) -> list:
     return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
 
 
+FRACAO_CORPO_PILAR = 0.25     # D-1626: o pilar entra pelo menos 1/4 da largura da viga protendida (hipótese)
+
+
+def _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, ja: set[str]) -> list:
+    """D-1626 (OBRA-9 R02, VPROT206/207 do TQS apoiadas na VPROT203 e na VPROT201): a viga escolhida como apoio
+    (`Viga.apoios`, do LDF) cujo encontro cai num pilar que só NASCE ali (P204) ficava fora: a planta não põe apoio
+    de viga dentro de pilar. Sem pilar que passa ou morre no ponto, o apoio na viga escolhida vale."""
+    from estructo import planta as pl
+    saida = []
+    eixo = [tuple(p) for p in viga.pontos]
+    for oid in getattr(viga, "apoios", None) or ():
+        outra = next((v for v in pavimento.vigas if v.id == oid and v.id != viga.id and len(v.pontos) > 1), None)
+        if outra is None or outra.nome in ja:
+            continue
+        eixo_o = [tuple(p) for p in outra.pontos]
+        achado = pl.ponto_de_encontro(eixo, eixo_o)
+        if achado is None or any(pl._dentro(achado[0], c) for _n, c in pilares):
+            continue
+        saida.append((outra.nome, achado[0], outra.b, pl._angulo_no_ponto(eixo_o, achado[0])))
+    return saida
+
+
+DIST_PILAR_DA_VIGA_APOIADA = 1.0   # m, D-1626: pilar da viga apoiada perto do encontro (hipótese)
+
+
+def _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, ja: set[str]) -> list:
+    """D-1626 (OBRA-9 R02, VPROT203 do TQS entre a V216 e o P15): a protendida com um apoio só, cruzada por uma viga
+    que se apoia nela (escolha do LDF) e que tem um pilar a até `DIST_PILAR_DA_VIGA_APOIADA` do encontro (V216 no P14,
+    a 0,27 m): o nó do cruzamento é praticamente fixo e o TQS desenha a outra viga como apoio na elevação dos cabos.
+    O encontro vira apoio em viga (hipótese; a grelha do pavimento não muda)."""
+    from estructo import planta as pl
+    eixo = [tuple(p) for p in viga.pontos]
+    saida = []
+    for outra in pavimento.vigas:
+        if (outra.id == viga.id or outra.nome in ja or len(outra.pontos) < 2
+                or viga.id not in (getattr(outra, "apoios", None) or ())):
+            continue
+        eixo_o = [tuple(p) for p in outra.pontos]
+        achado = pl.ponto_de_encontro(eixo, eixo_o)
+        if achado is None:
+            continue
+        s_enc, _ang = posicao_no_eixo(eixo_o, achado[0])
+        perto = False
+        for _n, c in pilares:
+            for s0, s1 in trechos_dentro(eixo_o, c):
+                if min(abs(s0 - s_enc), abs(s1 - s_enc)) <= DIST_PILAR_DA_VIGA_APOIADA or s0 <= s_enc <= s1:
+                    perto = True
+        if perto:
+            saida.append((outra.nome, achado[0], outra.b, pl._angulo_no_ponto(eixo_o, achado[0])))
+    return saida
+
+
+def _pilares_no_corpo(viga, pilares) -> list:
+    """D-1626 (OBRA-9 R02, VPROT204 do TQS em P23, P9 e P6): pilar que não toca o eixo da viga protendida mas entra no
+    corpo dela pelo menos `FRACAO_CORPO_PILAR` da largura (P9 com a face 1 cm fora do eixo, P23 com a face no eixo):
+    o TQS o trata como apoio. Vai como apoio pelo eixo deslocado de ±b/4 que o atravessa (hipótese; a D-286 continua
+    para as vigas de concreto armado)."""
+    eixo = [tuple(p) for p in viga.pontos]
+    if len(eixo) < 2:
+        return []
+    comprimento = sum(_comprimentos(eixo))
+    longo = _prolongado(eixo, EXTENSAO)
+    saida = []
+    for nome, contorno in pilares:
+        if any(s1 - EXTENSAO >= -TOL_FACE and s0 - EXTENSAO <= comprimento + TOL_FACE
+               for s0, s1 in trechos_dentro(longo, contorno)):
+            continue                                       # já é apoio pelo eixo
+        for lado in (-1.0, 1.0):
+            desl = _deslocado(longo, lado * FRACAO_CORPO_PILAR * float(viga.b))
+            trechos = [(s0 - EXTENSAO, s1 - EXTENSAO) for s0, s1 in trechos_dentro(desl, contorno)]
+            trechos = [(s0, s1) for s0, s1 in trechos if s1 >= -TOL_FACE and s0 <= comprimento + TOL_FACE]
+            if trechos:
+                # o contorno do pilar visto pelo eixo: o retângulo do trecho atravessado, centrado no eixo da viga
+                saida.append((nome, _faixa_no_eixo(longo, trechos[0][0] + EXTENSAO, trechos[-1][1] + EXTENSAO)))
+                break
+    return saida
+
+
+def _deslocado(eixo: Sequence[Ponto], d: float) -> list[Ponto]:
+    """O eixo deslocado de d (m) para a esquerda do sentido (trechos retos; vértice pela média das normais)."""
+    pts = [tuple(p) for p in eixo]
+    normais = []
+    for a, b in zip(pts, pts[1:]):
+        c = math.dist(a, b) or 1.0
+        normais.append((-(b[1] - a[1]) / c, (b[0] - a[0]) / c))
+    saida = []
+    for i, p in enumerate(pts):
+        ns = [normais[j] for j in (i - 1, i) if 0 <= j < len(normais)]
+        nx, ny = sum(n[0] for n in ns) / len(ns), sum(n[1] for n in ns) / len(ns)
+        saida.append((p[0] + nx * d, p[1] + ny * d))
+    return saida
+
+
+def _faixa_no_eixo(eixo: Sequence[Ponto], s0: float, s1: float, meia: float = 1e-3) -> list[Ponto]:
+    """Retângulo estreito em volta do eixo entre s0 e s1 (para `trechos_dentro` achar o mesmo intervalo)."""
+    def ponto(s: float) -> tuple[Ponto, Ponto]:
+        acum = 0.0
+        pts = [tuple(p) for p in eixo]
+        for a, b in zip(pts, pts[1:]):
+            c = math.dist(a, b)
+            if acum + c >= s - 1e-12 or b == pts[-1]:
+                t = 0.0 if c <= 0 else (s - acum) / c
+                q = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+                return q, (-(b[1] - a[1]) / (c or 1.0), (b[0] - a[0]) / (c or 1.0))
+            acum += c
+        return pts[-1], (0.0, 1.0)
+    (p0, n0), (p1, n1) = ponto(s0), ponto(s1)
+    return [(p0[0] - n0[0] * meia, p0[1] - n0[1] * meia), (p1[0] - n1[0] * meia, p1[1] - n1[1] * meia),
+            (p1[0] + n1[0] * meia, p1[1] + n1[1] * meia), (p0[0] + n0[0] * meia, p0[1] + n0[1] * meia)]
+
+
 def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
@@ -536,6 +647,11 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
                           and _encosta(v.pontos, ponto)), None)
             if outra is not None:
                 vigas.append((por_id[outra.id].nome, ponto, outra.b, angulo))
+    if el.viga_protendida(viga):
+        vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
+        pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
+        if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)) < 2:
+            vigas += _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, {n for n, *_ in vigas})
     furos = []
     for f in getattr(pavimento, "furos_viga", []) or []:
         if f.viga_id == viga_id:

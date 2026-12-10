@@ -425,6 +425,17 @@ def _com_sufixo(titulo: str, sufixo: str, folhas, pavimento_id) -> str:
     return f"{base} ({n})"
 
 
+def _detalhes_do_erro(erro: ValueError, docs) -> list:
+    """Os detalhes que o erro da montagem nomeia. D5 (revisão de 10/12/2026): `ferros.ErroPosicao` traz o elemento
+    (nome do detalhe ou «<id do documento>#k») e a escolha é por igualdade; erro sem ele cai na regra antiga, pelo
+    começo da mensagem («P404 N1: ...»)."""
+    elemento = getattr(erro, "elemento", None)
+    if isinstance(elemento, str) and elemento:
+        doc_id = elemento.split("#", 1)[0]
+        return [d for d in docs if (d.nome and d.nome == elemento) or d.id == doc_id]
+    return [d for d in docs if d.nome and str(erro).startswith(d.nome + " ")]
+
+
 def _no_menor_formato(edificio, folha, docs, p, conteudo, criterios):
     """OBRA-3 R02 (10/12/2026, vigas do Ático e do Hall em A2 na entrega 030/019): a folha nova de vigas que recebeu
     todos os detalhes vai para o menor formato da série A, até `criterios.formato_minimo_vigas`, onde eles ainda cabem
@@ -454,16 +465,16 @@ def _no_menor_formato(edificio, folha, docs, p, conteudo, criterios):
 
 
 def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
-    """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe cujo nome abre o `ValueError` da montagem («P404 N1:
-    marca repetida no elemento») sai do grupo e a montagem se refaz com os outros; erro que não diz o detalhe tira o
-    grupo todo. Sem nenhum que monte, (None, fora)."""
+    """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe que o `ValueError` da montagem nomeia («P404 N1:
+    marca repetida no elemento», `_detalhes_do_erro`) sai do grupo e a montagem se refaz com os outros; erro que não
+    diz o detalhe tira o grupo todo. Sem nenhum que monte, (None, fora)."""
     from estructo.desenho import arvore_detalhes as ad
     fora = []
     while docs:
         try:
             return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios), fora
         except ValueError as erro:
-            ruins = [d for d in docs if d.nome and str(erro).startswith(d.nome + " ")] or list(docs)
+            ruins = _detalhes_do_erro(erro, docs) or list(docs)
             fora += [(d, str(erro)) for d in ruins]
             docs = [d for d in docs if all(d is not x for x in ruins)]
     return None, fora

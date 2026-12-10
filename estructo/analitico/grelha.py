@@ -31,6 +31,7 @@ pórtico, trecho maciço da nervurada em 4 nervuras e capitéis (NERVURA.DAT), l
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 from collections import Counter, defaultdict
 from dataclasses import replace
@@ -46,6 +47,8 @@ from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoes_ao_longo, trechos_do_pilar
+
+_LOG_GRELHA = logging.getLogger(__name__)
 
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
@@ -3026,6 +3029,12 @@ def resolver_grelha_completa(projeto, edificio, pavimento_id: str, ocorrencia: i
         for c in snap.casos:
             try:
                 res[c.id] = resolvido(snap, c.id)
-            except Exception:                    # noqa: BLE001 (refeito e levantado no processo do pórtico)
-                pass
+            except Exception as erro:            # noqa: BLE001 (refeito e levantado no processo do pórtico)
+                # A3 (revisão de 10/12/2026): o mecanismo/bloqueio é esperado (o pórtico refaz e o erro sobe lá);
+                # qualquer outro vai ao registro
+                from estructo import falhas_esperadas as fe
+                from estructo.analitico.solver.nucleo import Mecanismo
+                from estructo.analitico.solver.snapshot import Bloqueado
+                fe.registrar(_LOG_GRELHA, f"grelha {pavimento_id}/{ocorrencia}/{nivel} caso {c.id}", erro,
+                             (Mecanismo, Bloqueado, *fe.GEOMETRIA))
     return snap, res

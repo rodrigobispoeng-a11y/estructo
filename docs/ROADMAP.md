@@ -2822,6 +2822,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       (`solver/superelemento.py`, `Problema.superelementos`); oráculos: balanço à mão e pórtico com laje maciça e
       nervurada igual ao modelo completo
     - [ ] VI.2 Montagem do pórtico em VI com a grelha reduzida de cada planta (nó mestre do pilar, diafragma)
+      - [x] VI.2a (10/12) `modelo_vi.incorporar_lajes`: barras de laje no pórtico, vigas divididas, base do pilar que
+        nasce em laje por elos (D-1411); Leila monta e resolve
+      - [ ] VI.2b Ligar ao processamento quando `modelo_estrutural = "VI"` (junto com a VI.3) e sem as aproximações IP.2
     - [ ] VI.3 Cargas das plantas direto no superelemento (sem ANA-02 em VI)
     - [ ] VI.4 Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV
     - [ ] VI.5 Comparação: Leila e edifício EST-… com laje maciça rodado no TQS em Modelo VI
@@ -3161,6 +3164,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d7 Desempenho dos pilares-parede: a faixa da 15.9.3 que recusou um arranjo é testada antes das seções
       nos arranjos seguintes do lance (mesma armadura; motivo da faixa nos descartados, D-1267); teto de entradas da
       memória dividida das seções (~250 MB por processo).
+    - [x] VI.10d4 Perdas imediatas das RPUs × TQS conferidas à mão: o lado −1 da listagem é a ativa no FIM do perfil
+      (importação corrigida, D-1268); com o lado certo o motor bate com o TQS (mediana 0,7–1,8 %); motor sem mudança
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 
@@ -3421,4 +3426,4 @@ biblioteca do escritório.
   passo «Estacas broca» no processamento global e avisos BR-01 a BR-05 na Central (D-1404, D-1405). A armadura do
   detalhe fica a do FundaCalc para a Padm estrutural, que cobre toda carga aceita (Nk acima dela é erro BR-01).
 - [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
-  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.
+  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Conferida no TQS (EST-BR4-BROCA, 10/12).

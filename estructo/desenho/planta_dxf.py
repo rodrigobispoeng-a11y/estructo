@@ -55,6 +55,10 @@ UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.U
 OBJETOS_EM_BLOCO = ("Cubeta",)                             # P.7l2: cubetas e EPS vão como BLOCK + INSERT (TQS)
 TOL_BLOCO = 1e-5                                           # m: peças com a mesma geometria a menos disso dividem o bloco
 PADROES_HACHURA = ("SOLID", "ANSI31", "ANSI37")
+# Eng. Rodrigo, 10/12/2026: hachura sólida branca do pilar que nasce sobre pilar que morre ou viga com desnível (cor
+# verdadeira branca: tapa o cinza no CAD e no papel; a layer é a do pilar com esta parte)
+PARTE_FUNDO_NASCE = "fundo_nasce"
+BRANCO_RGB = (255, 255, 255)
 ESPACAMENTO_HACHURA_MM = 2.0          # mm de papel entre as linhas da hachura inclinada
 ESPACAMENTO_ANSI31 = 3.175            # unidades do acad.pat (1/8") entre as linhas do ANSI31 na escala 1
 
@@ -304,7 +308,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                     novas.append(msp.add_lwpolyline([pt(q) for q in anel], close=t.fechada, dxfattribs=atrib))
         elif t.tipo == "hachura":
             h = msp.add_hatch(color=t.cor or 256, dxfattribs=atrib)
-            if t.padrao == "SOLID":
+            if t.parte == PARTE_FUNDO_NASCE:
+                h.set_solid_fill(color=7, rgb=BRANCO_RGB)
+            elif t.padrao == "SOLID":
                 h.set_solid_fill(color=t.cor or 256)
             else:
                 h.set_pattern_fill(t.padrao, color=256, angle=t.angulo,

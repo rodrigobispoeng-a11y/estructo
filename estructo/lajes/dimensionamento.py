@@ -65,6 +65,10 @@ class ParametrosLaje:
     # máquinas (0 = sem malha dupla; o processamento põe o critério `lajes_conferencia_casa_maquinas_as` no pavimento
     # «Casa de Máquinas» com `lajes_casa_maquinas_malha_dupla` ligado)
     malha_dupla: float = 0.0
+    # TR.5b (D-1451, critério `lajes_trelicada_tolerancia_ln` = «Tolerância da LN» do TQS, LJT_PERCEMAXLNCIS): fração da
+    # altura da seção que o banzo superior da treliça pode ficar abaixo da LN e ainda colaborar no cortante (momento
+    # positivo); None = a treliça não colabora (a verificação antiga, só VRd1)
+    trelicada_tolerancia_ln: float | None = None
 
 
 def _texto_minima_borda(par) -> str:

@@ -157,6 +157,54 @@ def vrd1(bw: float, d: float, as_cm2: float, fck: float) -> float:
     return trd * k * (1.2 + 40 * rho1) * bw * d
 
 
+# TR.5b (D-1451): geometria das sinusoides da treliça (NBR 14862): passo de 20 cm; base (distância entre os dois fios
+# do banzo inferior) de 8 cm, hipótese pelos catálogos (Belgo/Gerdau: 8 a 9 cm; a menor deixa a diagonal mais em pé)
+PASSO_SINUSOIDE = 0.20
+BASE_TRELICA = 0.08
+
+
+def fywd_laje(h: float) -> float:
+    """MPa, 19.4.2: tensão na armadura transversal da laje: 250 MPa até h = 15 cm, 435 MPa a partir de 35 cm,
+    interpolada entre os dois."""
+    return 250.0 + (435.0 - 250.0) * min(max((h - 0.15) / 0.20, 0.0), 1.0)
+
+
+def asw_trelica(tr: Trelica) -> tuple[float, float]:
+    """(Asw/s em m²/m, α em graus) das diagonais que trabalham num sentido do cortante: uma diagonal de cada uma das
+    duas sinusoides por passo. A diagonal vai de um nó do banzo superior (no meio da base) a um do inferior: meio passo
+    ao longo da vigota, meia base para o lado e a altura entre eixos dos banzos. A componente lateral não resiste ao
+    cortante: a área entra projetada no plano vertical da vigota (fator L_plano/L)."""
+    dx, dy = PASSO_SINUSOIDE / 2, BASE_TRELICA / 2
+    dz = tr.altura - (tr.phi_superior + tr.phi_inferior) / 2000.0
+    l_plano = math.hypot(dx, dz)
+    fator = l_plano / math.sqrt(dx * dx + dy * dy + dz * dz)
+    a = dm.area_barra(tr.phi_diagonal) * 1e-4
+    return 2 * a * fator / PASSO_SINUSOIDE, math.degrees(math.atan2(dz, dx))
+
+
+def trelica_colabora(sec, tr: Trelica, cobrimento: float, m_no_v: float, x_ln: float, tol_ln: float) -> bool:
+    """«Tolerância da LN» do TQS (LJT_PERCEMAXLNCIS): com momento positivo onde está o V, a treliça colabora se o eixo
+    do banzo superior está acima da LN (x, profundidade a partir do topo) ou no máximo tol_ln·h abaixo dela; com
+    momento negativo, só se o banzo superior está na face de cima (profundidade ≤ cobrimento + φ/2)."""
+    y_inf = cobrimento + tr.phi_inferior / 2000.0
+    prof_sup = sec.h - y_inf - (tr.altura - (tr.phi_superior + tr.phi_inferior) / 2000.0)
+    if m_no_v >= 0.0:
+        return prof_sup <= x_ln + tol_ln * sec.h + 1e-9
+    return prof_sup <= cobrimento + tr.phi_superior / 2000.0 + 1e-3
+
+
+def vrd_com_trelica(sec, tr: Trelica, d: float, fck: float) -> tuple[float, float]:
+    """(VRd3, VRd2) em kN da nervura com as diagonais da treliça como armadura transversal (19.4.2 → 17.4.2.2, modelo
+    I, flexão simples): Vc = Vc0 = 0,6·fctd·bw·d; Vsw = (Asw/s)·0,9·d·fywd·(sen α + cos α), fywd pela 19.4.2;
+    VRd2 = 0,27·αv2·fcd·bw·d, αv2 = 1 − fck/250."""
+    asw_s, alfa = asw_trelica(tr)
+    a = math.radians(alfa)
+    vc = 0.6 * fctd(min(fck, 60.0)) * 1000.0 * sec.bw * d
+    vsw = asw_s * 0.9 * d * fywd_laje(sec.h) * 1000.0 * (math.sin(a) + math.cos(a))
+    vrd2 = 0.27 * (1 - fck / 250.0) * fck / GAMA_C * 1000.0 * sec.bw * d
+    return vc + vsw, vrd2
+
+
 @dataclass(frozen=True)
 class SecaoVigota:
     bw: float              # m, alma (largura da nervura em cima)
@@ -181,6 +229,8 @@ class Vigota:
     adicional: tuple       # (n, φ mm) ou (0, 0)
     vrd1: float = 0.0
     avisos: list = field(default_factory=list)
+    # TR.5b (D-1451): V > VRd1 com a treliça colaborando (VRd3 = Vc + Vsw das diagonais, limitado a VRd2); 0 = não
+    vrd_trelica: float = 0.0
     linha_grelha: float = 0.0   # m, a linha da grelha de onde veio o esforço
     # S.5 (22/11/2026): trecho da vigota cortada por abertura, (início, fim) do vão livre ao longo dela (m) e os apoios
     # (cm) de cada ponta; None = de face a face das vigas, apoios de b/2 nelas
@@ -207,7 +257,7 @@ class Vigota:
 
     @property
     def ok(self) -> bool:
-        return self.as_resistente >= self.as_necessaria - 1e-9 and self.v <= self.vrd1 + 1e-9
+        return self.as_resistente >= self.as_necessaria - 1e-9 and self.v <= max(self.vrd1, self.vrd_trelica) + 1e-9
 
 
 @dataclass
@@ -289,7 +339,10 @@ def secao_da_vigota(nervura, painel, direcao: str, continuas: int) -> SecaoVigot
 
 
 def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: float, cobrimento: float,
-                       bitolas=ADICIONAIS_PADRAO, coord: float = 0.0, combinacao: str = "") -> Vigota:
+                       bitolas=ADICIONAIS_PADRAO, coord: float = 0.0, combinacao: str = "", m_no_v: float = 0.0,
+                       tolerancia_ln: float | None = None) -> Vigota:
+    """`m_no_v` (kN·m por vigota, positivo = tração embaixo): o momento onde está o V; `tolerancia_ln` (fração de h,
+    None = a treliça não colabora): TR.5b, D-1451."""
     d_linha = cobrimento + tr.phi_inferior / 2000.0
     d = sec.h - d_linha
     r = fx.dimensionar_md(sec.bw, sec.h, d_linha, fck, max(md, 0.0), 500.0, sec.bf, sec.hf)
@@ -299,7 +352,12 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
     vig = Vigota(coord, md, combinacao, abs(v), as_calc, float(r.as_min), tr.as_inferior, (0, 0.0))
     vig.adicional = escolher_adicional(vig.as_necessaria - vig.as_trelica_ca50, bitolas)
     vig.vrd1 = vrd1(sec.bw, d, vig.as_trelica + vig.as_adicional, fck)
-    if vig.v > vig.vrd1 + 1e-9:
+    if vig.v > vig.vrd1 + 1e-9 and tolerancia_ln is not None:
+        x_ln = (float(r.x) / 100.0 if md > 1e-9 and math.isfinite(r.x) else 0.0)
+        if trelica_colabora(sec, tr, cobrimento, m_no_v, x_ln, tolerancia_ln):
+            vrd3, vrd2 = vrd_com_trelica(sec, tr, d, fck)
+            vig.vrd_trelica = min(vrd3, vrd2)
+    if vig.v > max(vig.vrd1, vig.vrd_trelica) + 1e-9:
         vig.avisos.append(f"cortante V = {vig.v:.2f} kN > VRd1 = {vig.vrd1:.2f} kN na nervura (19.4.1): aumente a "
                           "altura, a nervura ou use vigotas justapostas")
     return vig
@@ -308,6 +366,12 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
 def cortantes(proc, painel, direcao: str) -> dict:
     """Maior |V| por metro (kN/m) de ELU por alinhamento das barras da `direcao` da laje na grelha (V = −Vz,
     `vigas.leitura`), entre as faces das vigas de apoio (o trecho dentro da viga fica de fora: VSd na face)."""
+    return {t: v for t, (v, _m) in cortantes_e_momentos(proc, painel, direcao).items()}
+
+
+def cortantes_e_momentos(proc, painel, direcao: str) -> dict:
+    """TR.5b (D-1451): {alinhamento: (|V| por metro, m por metro na mesma estação e combinação)}; m = −My (positivo =
+    tração embaixo, como em `esforcos`). O sinal de m diz se a treliça pode colaborar no cortante ali."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes import esforcos as es
@@ -325,11 +389,12 @@ def cortantes(proc, painel, direcao: str) -> dict:
         for e in cm.estacoes(snap, b.id):
             if not f0 - 1e-6 <= cm.ponto_da_estacao(snap, e)[k] <= f1 + 1e-6:     # VSd na face do apoio
                 continue
-            vz = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[2]) for caso in casos}
+            ef = {caso: cm.esforcos_na_estacao(snap, proc.resultados[caso], e) for caso in casos}
             for c in elu:
-                v = abs(sum(f * vz[caso] for caso, f in c.parcelas)) / larg      # por metro
-                if v > res.get(t, 0.0):
-                    res[t] = v
+                vz = sum(f * float(ef[caso][2]) for caso, f in c.parcelas)
+                v = abs(vz) / larg      # por metro
+                if v > res.get(t, (0.0, 0.0))[0]:
+                    res[t] = (v, -sum(f * float(ef[caso][4]) for caso, f in c.parcelas) / larg)
     return res
 
 
@@ -351,7 +416,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     sec = secao_da_vigota(nervura, painel, direcao, continuas)
     tr = escolher_trelica(trelicas, nervura.forma.altura)
     res = DimensionamentoTrelicada(painel, direcao, sec, tr)
-    vs = cortantes(proc, painel, direcao) if proc is not None else {}
+    vs = cortantes_e_momentos(proc, painel, direcao) if proc is not None else {}
     if proc is None:
         res.avisos.append("cortante das nervuras não verificado (sem a grelha)")
     faixas = sorted(mom.faixas.get(direcao, []), key=lambda f: f.coord)
@@ -380,9 +445,11 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         # e dava V > VRd1 e negativo «não cabe na nervura» falsos (LEILA L203, OBRA-3 L101/L103/L110)
         w = larguras[c]
         md = m_da_faixa(f) * w
-        v = vs.get(round(f.coord, 4), 0.0) * w
+        v_m, m_v = vs.get(round(f.coord, 4), (0.0, 0.0))
+        v = v_m * w
         for trecho in (trechos or {}).get(round(c, 4), [None]):
-            vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao)
+            vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao,
+                                     m_v * w, getattr(par, "trelicada_tolerancia_ln", None))
             vig.linha_grelha = f.coord
             vig.trecho = trecho
             res.vigotas.append(vig)

@@ -137,13 +137,14 @@ def numero_da_folha(edificio, folha, folhas=None) -> tuple[int, int]:
 # 07/12/2026: PLANOS e CODELEM da nomenclatura do escritório por conteúdo da folha (hipótese, D-1300); a fundação e
 # a locação dependem do tipo de fundação e do pavimento (`partes_do_codigo`)
 PARTES_DO_CONTEUDO = {
-    "Perspectivas": ("PER", "GER"), "Formas": ("FOR", "FOR"), "Locação": ("PLA", "LOC"), "Cargas": ("PLA", "DET"),
+    # 10/12/2026 (decisão do Eng. Rodrigo, D-1300): siglas das entregas reais da OBRA-1 e da OBRA-2 (DET-PER-GER,
+    # PLA-FOR-<pav>, PLA-FOR-LOC, ARM-FUN-LOC); antes PER-GER-GER, FOR-FOR-<pav>, PLA-{SAP|BLC|FUN}-LOC, ARM-{…}-GER
+    "Perspectivas": ("DET", "PER"), "Formas": ("PLA", "FOR"), "Locação": ("PLA", "FOR"), "Cargas": ("PLA", "DET"),
     "Armação de pilares": ("ARM", "PIL"), "Armação de vigas": ("ARM", "VIG"), "Armação de lajes": ("ARM", "LAJ"),
     "Armação de lajes protendidas": ("ARM", "PRO"), "Escadas e reservatórios": ("ARM", "ESC"),
     "Armação de vigas protendidas": ("ARM", "VIG"),          # 016-SCO-PE-ARM-VIG-SUP da OBRA-3
     "Cortes": ("CRT", "FOR"), "Detalhes": ("DET", "DET"), "Memorial": ("GER", "CAL"),
 }
-ELEMENTO_DA_FUNDACAO = {"Sapatas": "SAP", "Blocos sobre estacas": "BLC"}     # senão FUN (tipos mistos ou radier)
 
 
 def _sem_acento(texto: str) -> str:
@@ -169,16 +170,17 @@ def sigla_automatica_da_obra(edificio, projeto=None) -> str:
 
 def partes_do_codigo(edificio, folha) -> tuple[str, str, str]:
     """(PLANOS, CODELEM, LOCALIZAÇÃO) da folha na nomenclatura do escritório. A planta de fôrmas do pavimento Fundação
-    é a planta de locação (PLA-FUN-LOC, como o exemplo 001 do modelo); a folha sem pavimento é GER."""
+    é a planta de locação (PLA-FOR-LOC) e a armação das fundações ARM-FUN-LOC, como as entregas reais (D-1300,
+    10/12/2026); a folha sem pavimento é GER."""
     planos, elemento = PARTES_DO_CONTEUDO.get(folha.conteudo, ("DET", "DET"))
     local = _sigla(edificio, folha.pavimento_id)
     pav = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
     fundacao_pav = pav is not None and pav.tipo == "Fundação"
     if folha.conteudo == "Armação de fundações":
-        planos, elemento = "ARM", ELEMENTO_DA_FUNDACAO.get(getattr(edificio, "fundacao", ""), "FUN")
-        local = "GER" if not folha.pavimento_id or fundacao_pav else local
+        planos, elemento = "ARM", "FUN"
+        local = "LOC" if not folha.pavimento_id or fundacao_pav else local
     elif folha.conteudo in ("Locação",) or (folha.conteudo == "Formas" and fundacao_pav):
-        planos, elemento, local = "PLA", ELEMENTO_DA_FUNDACAO.get(getattr(edificio, "fundacao", ""), "FUN"), "LOC"
+        planos, elemento, local = "PLA", "FOR", "LOC"
     return planos, elemento, local
 
 

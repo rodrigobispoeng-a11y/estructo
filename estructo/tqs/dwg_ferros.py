@@ -23,12 +23,19 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ASSINATURA_R10 = b"AC1006"
+from estructo.tqs.dwg_r10 import (
+    ASSINATURA_R10,
+    ErroDWGTQS,
+    conteudo,
+    entidades_r10,
+    texto_r10,
+)
+
+__all__ = ["ASSINATURA_R10", "ErroDWGTQS", "ler_dwg_tqs"]
 
 # Tipos de entidade do DWG R10 usados aqui (numeração do formato anterior ao R13).
-_LINHA, _TEXTO, _INSERCAO, _FIM_SEQ, _POLILINHA, _VERTICE, _PROPRIA = 1, 7, 14, 17, 19, 20, 22
+_LINHA, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE = 1, 7, 17, 19, 20
 _CIRCULO = 3  # R10: x, y, raio (letras dos blocos de enchimento nas plantas ARP; OBRA-3 R02)
-_TAM_CABECALHO_PROPRIO = 264
 
 # Campos do cabeçalho do Ferro Inteligente (deslocamentos dentro do bloco de dados).
 _POS_POSICAO = 0x54  # conferido na V1/V8 do Mod-Padrão contra o desenho do TQS
@@ -84,10 +91,6 @@ _TAM_TEXTO = 36
 
 # Códigos de tipo vistos no Mod-Padrão; os demais ficam como «outro» com o código (D-524).
 TIPOS_FERRO = {0: "reto", 2: "estribo", 3: "grampo", 4: "poligonal", 5: "distribuicao"}
-
-
-class ErroDWGTQS(ValueError):
-    """Arquivo que não é um DWG do TQS legível por este leitor."""
 
 
 @dataclass(frozen=True)
@@ -329,60 +332,34 @@ def _ferro(b: bytes) -> FerroTQS:
 
 
 def ler_dwg_tqs(origem: str | Path | bytes) -> DesenhoTQS:
-    """Lê um DWG do TQS (só leitura). Aceita o caminho ou o conteúdo em bytes."""
-    d = origem if isinstance(origem, bytes) else Path(origem).read_bytes()
-    if d[:6] != ASSINATURA_R10:
-        raise ErroDWGTQS(f"não é um DWG R10 do TQS (assinatura {d[:6]!r})")
-    inicio, fim = struct.unpack_from("<ii", d, 0x14)
-    if not (0 < inicio <= fim <= len(d)):
-        raise ErroDWGTQS("seção de entidades fora do arquivo")
+    """Lê um DWG do TQS (só leitura). Aceita o caminho ou o conteúdo em bytes. Arquivo cortado ou fora do formato:
+    `ErroDWGTQS` (T1, revisão de 10/12/2026); um ferro ilegível vira aviso e o resto do desenho é lido."""
     des = DesenhoTQS()
-    p, poli = inicio, None
-    while p < fim:
-        if p + 8 > fim:
-            raise ErroDWGTQS(f"entidade incompleta em {p}")
-        tipo, tam = d[p], struct.unpack_from("<H", d, p + 2)[0]
-        if tam < 8 or p + tam > len(d):
-            raise ErroDWGTQS(f"entidade de tamanho inválido em {p}")
-        if tipo == _PROPRIA and tam == _TAM_CABECALHO_PROPRIO:
-            nome = d[p + 8:p + 14]
-            # T.10f (Rangel V108, FOR0003/0006/0007 do Ronaldo): com o bit 0x80 no 8º byte do cabeçalho, um prefixo de
-            # u16 bytes (16 nos desenhos lidos: «02 00 10 00 dc 00 00 00 ...») antes do tamanho do bloco; sem pular
-            # esse prefixo o tamanho lido (1 048 578) passava do fim e o desenho inteiro não era lido
-            extra = struct.unpack_from("<H", d, p + tam + 2)[0] if d[p + 7] & 0x80 else 0
-            tam += extra
-            n = struct.unpack_from("<i", d, p + tam)[0]
-            bloco = d[p + tam + 4:p + tam + 4 + n]
-            if len(bloco) != n:
-                raise ErroDWGTQS(f"bloco do {nome!r} incompleto em {p}")
-            if nome == b"IPOFER":
+    poli = None
+    for e in entidades_r10(conteudo(origem)):
+        if e.propria:
+            if e.nome == b"IPOFER":
                 try:
-                    des.ferros.append(_ferro(bloco))
-                except ErroDWGTQS as e:
-                    des.avisos.append(f"ferro inteligente em {p} não lido: {e}")
-            elif nome == b"IPOCOT":
+                    des.ferros.append(_ferro(e.bloco))
+                except (ErroDWGTQS, struct.error, IndexError) as erro:
+                    des.avisos.append(f"ferro inteligente em {e.posicao} não lido: {erro}")
+            elif e.nome == b"IPOCOT":
                 des.cotagens += 1
-            p += tam + 4 + n
             continue
-        r = d[p:p + tam]
-        if tipo == _LINHA and tam >= 40:
+        r, tipo = e.registro, e.tipo
+        if tipo == _LINHA and len(r) >= 40:
             des.linhas.append(LinhaDWG(*struct.unpack_from("<4d", r, 8)))
-        elif tipo == _CIRCULO and tam >= 32:
+        elif tipo == _CIRCULO and len(r) >= 32:
             des.circulos.append(struct.unpack_from("<3d", r, 8))
-        elif tipo == _TEXTO and tam >= 34:
-            x, y, h = struct.unpack_from("<3d", r, 8)
-            n = struct.unpack_from("<H", r, 32)[0]
-            s = r[34:34 + n].split(b"\0")[0].decode("cp1252", "replace").replace("{", "ø")
-            opcoes = struct.unpack_from("<H", r, 6)[0]
-            ang = struct.unpack_from("<d", r, 34 + n)[0] if opcoes & 1 and tam >= 42 + n else 0.0
-            des.textos.append(TextoDWG(x, y, h, s, ang))
+        elif tipo == _TEXTO and (t := texto_r10(e)) is not None:
+            x, y, h, s, ang = t
+            des.textos.append(TextoDWG(x, y, h, s.replace("{", "ø"), ang))
         elif tipo == _POLILINHA:
             poli = []
-        elif tipo == _VERTICE and poli is not None and tam >= 24:
+        elif tipo == _VERTICE and poli is not None and len(r) >= 24:
             poli.append(struct.unpack_from("<2d", r, 8))
         elif tipo == _FIM_SEQ and poli is not None:
             des.polilinhas.append(tuple(poli))
             poli = None
-        p += tam
     des.ferros.sort(key=lambda f: f.posicao)
     return des

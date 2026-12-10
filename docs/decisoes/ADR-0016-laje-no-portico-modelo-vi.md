@@ -17,6 +17,9 @@ laje na base dos P303, P304 e P307 e do deslocamento horizontal do ático. Foram
 seções da laje (1086 nós coincidentes com o FOR0007M.GRE), vigas do ático (seções 36 a 39 do .POR), acoplamento entre
 os pilares na mesma laje (< 0,3 %) e a ligação do pilar à laje do TQS (cantos rígidos e pontas I/40).
 
+Pelo Eng. Rodrigo (10/12/2026): o TQS não aceita pilar nascendo em laje no Modelo IV; ele exige o Modelo VI, com a
+laje no pórtico. A aproximação da IP.2 é, portanto, um caminho próprio do Estructo, sem par no TQS.
+
 O que o TQS faz na Leila (Modelo VI, PORFOR.LST «Modelo com vigas, pilares e lajes discretizados»): a grelha de cada
 planta (FOR<n>M.GRE, «ESPAC», nervuras 0,30·Ic e vigas 0,40·Ic, 15.7.3) entra no pórtico como superelemento
 (FOR0001SE.*). As vigas do pórtico ficam divididas nos nós da laje (cobertura: 681 barras; ático: 106) e a laje é
@@ -31,7 +34,7 @@ A. **Laje no pórtico nas plantas que pedem (recomendada).** A grelha reduzida (
    pelo nó mestre da seção (D-1376); o plano fica no diafragma da planta. Para não pesar o sistema, a laje (nós internos)
    é condensada nos nós de ligação (vigas, pilares) por condensação estática exata (Guyan), como o superelemento do
    TQS. As cargas da planta entram direto nas barras da grelha (sem transferência para as vigas nessa planta). Nas
-   outras plantas continua o Modelo IV. As molas e o Thévenin da IP.2 deixam de valer onde a laje estiver no pórtico.
+   outras plantas continua o Modelo IV. É o mínimo que o TQS exige para ter o pilar (ele pede o Modelo VI). As molas e o Thévenin da IP.2 deixam de valer onde a laje estiver no pórtico.
 B. **Modelo VI no edifício inteiro.** O mesmo mecanismo da opção A em todas as plantas, pela escolha
    `modelo_estrutural = "VI"` dos dados do edifício (já existe no modelo, sem solver). Mais fiel quando o TQS da obra
    está em VI, mas pesa (OBRA-4 tem plantas de milhares de nós) e muda os esforços de todas as vigas e pilares.

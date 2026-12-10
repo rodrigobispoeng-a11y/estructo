@@ -15,3 +15,5 @@
 - (00h10 UTC) D-1732: porta-estribos ancorados entram no MRd da face (critério `vigas_porta_estribos_na_capacidade`),
   pela fração ancorada a partir da ponta. OBRA-2: vigas 4 286 → 4 145 kg. Teste
   `tests/test_porta_estribos_capacidade_d1732.py` (ℓb de ø10 em C25 à mão = 37,7 cm).
+- D-1733 (Eng. Rodrigo, cartão de 10/12): viga de desnível com só a As calculada do negativo da laje no ramo do
+  estribo; critério `vigas_desnivel_laje_minima` passa a desligado por padrão (era a hipótese conservadora da D-1167).

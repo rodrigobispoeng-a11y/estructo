@@ -201,8 +201,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("vigas_desnivel_laje_minima",
                       "Vigas: viga de desnível: a armadura do negativo da laje no ramo respeita a mínima de flexão da "
                       "faixa de 100 cm × bw (desligado: só a calculada)",
-                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
-                      "NBR 6118:2023 17.3.5.2.1; hipótese conservadora da D-1167", ("escritório", "edifício"),
+                      "Vigas: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.3.5.2.1; D-1167, padrão só a calculada desde a calibração CAL.1 (D-1733)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("vigas_desnivel_laje_minimo",
                       "Vigas: desnível entre as lajes a partir do qual o estribo da viga recebe o negativo da laje",

@@ -347,7 +347,7 @@ def apoio_do_pilar(edificio, pilar) -> bool:
         abaixo = [list(s) for pid, s in _secoes_do_lance(edificio, pav).items() if pid != pilar.id]   # D-590
         if any(pg.ponto_no_poligono(centro, s) != pg.FORA for s in abaixo):
             return True
-        # D-1420 (Botanique, «P702 NAS AP20» no TQS): sobre outro pilar com excentricidade, os centros fora das seções
+        # D-1420 (OBRA-7, «P702 NAS AP20» no TQS): sobre outro pilar com excentricidade, os centros fora das seções
         # e só parte da seção em comum (25 × 20 cm); área comum, não o simples toque na face (pilares justapostos)
         propria = _secoes(edificio, pav).get(pilar.id)
         return bool(propria) and any(pg.area_comum(list(propria), s) > pg.TOL ** 2 for s in abaixo)

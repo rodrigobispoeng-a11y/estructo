@@ -190,7 +190,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             try:
                 doc = desenhar(exibido.get(vp.nome, vp.nome))
             except ValueError as erro:
-                # 07/12/2026 (emissão real, obra BOTANIQUE: «V425 N8: quantidade deve ser inteiro positivo»): a viga
+                # 07/12/2026 (emissão real, obra OBRA-7: «V425 N8: quantidade deve ser inteiro positivo»): a viga
                 # cujo desenho falha sai só com a geometria e a tarja, com o aviso; antes nenhuma viga da obra saía
                 if viga is None:
                     raise

@@ -1034,6 +1034,16 @@ def arquivo_de_formas(pasta_planta: Path) -> tuple[Path | None, list[str]]:
             avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em {ext}; conferida a {escolhido.name}"] \
                 if len(achados) > 1 else []
             return escolhido, avisos
+    # D-1471 (10/12/2026, OBRA-1): o escritório renomeia a FOR<nnnn> da planta com o código da folha
+    # («010-SCO-PLA-FOR-TER-R00.DXF»); sem FOR<nnnn>, a fôrma renomeada (não a de locação), da revisão mais alta
+    for ext in ("DXF", "DWG"):
+        achados = sorted(f for f in arquivos if f.suffix.upper() == f".{ext}"
+                         and re.search(r"-PLA-FOR-(?!LOC)", f.name.upper()))
+        if achados:
+            escolhido = achados[-1]
+            avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas renomeadas em {ext}; conferida a {escolhido.name}"] \
+                if len(achados) > 1 else []
+            return escolhido, avisos
     return None, []
 
 

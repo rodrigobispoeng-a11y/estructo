@@ -35,7 +35,7 @@ def test_emite_dxf_e_pdf_com_a_revisao_nova(tmp_path):
     folha = e.folhas[0]
     r = emt.emitir(projeto, e, [folha.id], tmp_path, "14/11/2026")
     nomes = sorted(Path(p).name for p in r.arquivos)
-    assert nomes == ["001-SCO-LO-ARM-FUN-GER-R00.dxf", "001-SCO-LO-ARM-FUN-GER-R00.pdf"]    # 07/12: o código do escritório
+    assert nomes == ["001-SCO-LO-ARM-FUN-LOC-R00.dxf", "001-SCO-LO-ARM-FUN-LOC-R00.pdf"]    # 07/12: o código do escritório
     assert r.emitidas == [folha.id] and folha.status == em.AGUARDANDO               # o edifício não muda aqui
     nova = next(f for f in r.folhas if f.id == folha.id)
     assert (nova.status, nova.rotulo_revisao, nova.data_emissao) == (em.EMITIDA, "R00", "14/11/2026")

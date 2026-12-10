@@ -78,6 +78,13 @@ def vigas_apoiadas(edificio, pilar) -> list:
 
 def comprimento(edificio, pilar) -> tuple[float, list[str]]:
     """(m, avisos): da base da broca ao fundo da viga mais alta apoiada nela (D-1401)."""
+    topo, base, avisos = extremos(edificio, pilar)
+    return round(topo - base, 4), avisos
+
+
+def extremos(edificio, pilar) -> tuple[float, float, list[str]]:
+    """(cota do topo, cota da base, avisos), m absolutos: o topo é o fundo da viga mais alta apoiada na broca (D-1401),
+    a base é a cota da planta em que ela nasce menos o rebaixo. ValueError sem as plantas ou com comprimento nulo."""
     pavs = _pavimentos(edificio)
     base_pav, topo_pav = pavs.get(pilar.nasce_pavimento_id), pavs.get(pilar.morre_pavimento_id)
     if base_pav is None or topo_pav is None:
@@ -90,10 +97,9 @@ def comprimento(edificio, pilar) -> tuple[float, list[str]]:
         topo = min(topo, min(topo_pav.cota - (v.dfs or 0.0) - v.h for v in vigas))
     else:
         avisos.append(f"{nome(pilar)}: broca sem viga baldrame sobre ela; o comprimento vai até o topo do pilar")
-    L = topo - base
-    if L <= 0:
+    if topo - base <= 0:
         raise ValueError(f"{nome(pilar)}: broca de comprimento nulo (base {base:.2f} m, fundo da viga {topo:.2f} m)")
-    return round(L, 4), avisos
+    return topo, base, avisos
 
 
 def _projetar(ponto, pontos) -> tuple[float, float]:

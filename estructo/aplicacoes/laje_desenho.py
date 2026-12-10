@@ -3316,14 +3316,77 @@ def _nome_da_recusada(doc, laje, nome: str, caixa) -> None:
                                   DIM_MM))
 
 
+# OBRA-3 R02 (Eng. Rodrigo, cartão de 10/12/2026, folha 032 do Ático): a planta de lajes de um pavimento em que as
+# lajes ocupam pouco da fôrma (a L401 de 1,6 m junto da caixa d'água) mostra só a região delas, em escala maior
+FRACAO_RECORTE_LAJES = 0.25        # área da caixa das lajes / área da caixa da estrutura abaixo da qual recorta
+MARGEM_RECORTE_LAJES = 0.6         # m em volta da caixa das lajes (vigas, pilares e os títulos deles)
+LADO_AMPLIAR_LAJES = 4.0           # m: recortada com a caixa das lajes até este lado, a planta vai a 1:25
+ESCALA_AMPLIADA_LAJES = 25
+
+
+def janela_das_lajes(pavimento):
+    """(x0, y0, x1, y1) da região das lajes quando ela é pequena diante da estrutura do pavimento; senão None."""
+    def caixa(pontos):
+        pontos = [tuple(p) for p in pontos]
+        if not pontos:
+            return None
+        return (min(p[0] for p in pontos), min(p[1] for p in pontos), max(p[0] for p in pontos),
+                max(p[1] for p in pontos))
+    lajes = caixa([p for laje in pavimento.lajes for p in laje.contorno])
+    tudo = caixa([p for laje in pavimento.lajes for p in laje.contorno]
+                 + [p for v in pavimento.vigas for p in v.pontos]
+                 + [p for a in getattr(pavimento, "aberturas", ()) for p in a.contorno])
+    if lajes is None or tudo is None:
+        return None
+    area = (lajes[2] - lajes[0]) * (lajes[3] - lajes[1])
+    total = (tudo[2] - tudo[0]) * (tudo[3] - tudo[1])
+    if total <= 0 or area / total >= FRACAO_RECORTE_LAJES:
+        return None
+    m = MARGEM_RECORTE_LAJES
+    return (lajes[0] - m, lajes[1] - m, lajes[2] + m, lajes[3] + m)
+
+
+def _recortar(objetos, rotulos_viga, janela) -> None:
+    """Só o que está na `janela`: linhas e polilinhas da fôrma cortadas nela, títulos fora dela tirados."""
+    from shapely.geometry import LineString, box
+    caixa = box(*janela)
+    dentro = (lambda p: janela[0] <= p[0] <= janela[2] and janela[1] <= p[1] <= janela[3])
+    saida = []
+    for o in objetos:
+        pr = o.primitiva
+        if pr is not None and pr.tipo in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            if all(dentro(p) for p in pr.pontos):
+                saida.append(o)
+                continue
+            pts = [tuple(p) for p in pr.pontos] + ([tuple(pr.pontos[0])] if pr.fechada else [])
+            corte = LineString(pts).intersection(caixa)
+            for g in getattr(corte, "geoms", [corte]):
+                if g.geom_type == "LineString" and g.length > 1e-6:
+                    q = copy.copy(o)
+                    q.primitiva = Primitiva("Polilinha" if len(g.coords) > 2 else "Linha",
+                                            [tuple(map(float, c)) for c in g.coords])
+                    saida.append(q)
+            continue
+        if pr is not None and pr.pontos and not dentro(pr.pontos[0]):
+            continue
+        if o.anotacao is not None and o.anotacao.pontos and not dentro(o.anotacao.pontos[0]):
+            continue
+        saida.append(o)
+    objetos[:] = saida
+    rotulos_viga[:] = [g for g in rotulos_viga if dentro(g["origem"])]
+
+
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
-              titulos_forma: bool = True) -> dd.DocumentoDesenho:
+              titulos_forma: bool = True, janela=None) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
-    lajes processadas (`lajes.processamento.LajeProcessada` com armação)."""
+    lajes processadas (`lajes.processamento.LajeProcessada` com armação). `janela`: só essa região da fôrma
+    (`janela_das_lajes`)."""
     mm = escala / 1000.0
     objetos: list = []
     rotulos_viga: list = []
     _forma(objetos, edificio, pavimento.id, mm, titulos_forma, rotulos_viga)
+    if janela is not None:
+        _recortar(objetos, rotulos_viga, janela)
     xs, ys = [], []
     proxima = 0
     marcas: dict = {}
@@ -3568,12 +3631,16 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
                                     pavimento=pav.id).valor)
     trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
+    janela = janela_das_lajes(pav)
+    if janela is not None and max(janela[2] - janela[0], janela[3] - janela[1]) - 2 * MARGEM_RECORTE_LAJES \
+            <= LADO_AMPLIAR_LAJES:
+        escala = min(escala, ESCALA_AMPLIADA_LAJES)
     do_pav: list = []
     for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
         if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
-            do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
+            do_pav.append(documento(edificio, pav, boas, face, escala, titulos, janela))
     if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
-        do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
+        do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos, janela))
     # OBRA-3 R02 (019/020, cartão de 09/12/2026): a laje que o TQS detalhou (vigotas importadas) não leva a tarja: a
     # folha sai com o detalhamento dele
     from estructo.tqs.vigotas_tqs import CHAVE as _VT

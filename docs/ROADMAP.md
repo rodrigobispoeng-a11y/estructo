@@ -3411,7 +3411,9 @@ biblioteca do escritório.
   lê o «DFS» da base; critérios `brocas_tipo` e `brocas_diametro_maximo`.
 - [x] BR.2 Ferramenta «Estaca broca» na aba Fundações do modelador (clique sobre a viga baldrame; diâmetro e
   profundidade na janela; comando de domínio `inserir_broca`, D-1403) e marca «Estaca broca» nas propriedades do pilar.
-- [ ] BR.3 Carga da broca pela reação do pórtico/grelha (verificação estrutural e geotécnica pelo FundaCalc com a
-  sondagem, quando houver) e a armadura acima da mínima quando a carga pedir.
+- [x] BR.3 Carga da broca pela reação do pórtico (maior compressão característica na base) contra a admissível do
+  FundaCalc: estrutural (NBR 6122:2022, tabela 4) e geotécnica pela sondagem mais próxima (escavada sem fluido);
+  passo «Estacas broca» no processamento global e avisos BR-01 a BR-05 na Central (D-1404, D-1405). A armadura do
+  detalhe fica a do FundaCalc para a Padm estrutural, que cobre toda carga aceita (Nk acima dela é erro BR-01).
 - [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
   (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.

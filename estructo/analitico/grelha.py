@@ -47,6 +47,7 @@ from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.ids import ordem_estavel
 
 _LOG_GRELHA = logging.getLogger(__name__)
 
@@ -176,6 +177,11 @@ class _Gerador:
 
     def p(self, chave):
         return self.par[chave].valor
+
+    def _ordem_barra(self, b) -> tuple:
+        """A2 (revisão do código, 10/12/2026): barras do snapshot pela geometria (pontas e tipo), não pelo id, que leva o
+        do elemento: quem percorre `snap.barras` soma na mesma ordem com quaisquer ids."""
+        return (tuple(sorted((tuple(self.nos[b.no_i]["xyz"]), tuple(self.nos[b.no_j]["xyz"])))), b.tipo, b.id)
 
     def aviso(self, codigo, msg, ident=""):
         self.diag.append(ct.Diagnostico("aviso", codigo, msg, ident))
@@ -537,7 +543,7 @@ class _Gerador:
                            f"{baixo.nome} (hipótese, D-793)", pilar.id)
 
     def _ler_pilares(self, nascem_aqui: set[str]) -> None:
-        for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
+        for pilar in sorted(self.ed.pilares, key=ordem_estavel):
             trechos = trechos_do_pilar(self.ed, pilar)
             if getattr(pilar, "apoio_na_planta", False):
                 # IP.1 (D-1370): apoio elástico na planta, sem lance (fundação fictícia do TQS): apoia só ela
@@ -608,7 +614,7 @@ class _Gerador:
         self._nascendo.append(pilar)
 
     def ler_vigas(self) -> None:
-        for v in sorted(self.pav.vigas, key=lambda x: x.id):
+        for v in sorted(self.pav.vigas, key=ordem_estavel):
             r = pt.ler(v, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
                 continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
@@ -631,7 +637,7 @@ class _Gerador:
         self.muros_apoio: list[tuple] = []
         if self.nivel:
             return
-        muros = [pt.ler(m, self.pav.id, self.k) for m in sorted(getattr(self.pav, "muros", ()) or (), key=lambda x: x.id)]
+        muros = [pt.ler(m, self.pav.id, self.k) for m in sorted(getattr(self.pav, "muros", ()) or (), key=ordem_estavel)]
         # S.7e2: o muro não integrado apoia do mesmo jeito; a reação vai ao cálculo isolado dele (`transferencia`)
         muros = [m for m in muros if not mu.problema_da_linha(m) and mu._trechos(m.pontos)]
         for m in muros:
@@ -859,7 +865,7 @@ class _Gerador:
                                              [tuple(map(float, q)) for q in rl.contorno],
                                              [[tuple(map(float, q)) for q in f] for f in rl.furos if len(f) >= 3]))
         self._desniveis_avisados = set()
-        for laje in sorted(self.pav.lajes, key=lambda x: x.id):
+        for laje in sorted(self.pav.lajes, key=ordem_estavel):
             r = pt.ler(laje, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
                 continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
@@ -2412,7 +2418,7 @@ class _Gerador:
         há trecho solto: o resto da grelha não muda. A seção, o material e a largura tributária são os de uma barra do
         trecho solto."""
         tol = 1e-3
-        for laje in sorted(self.pav.lajes, key=lambda x: x.id):
+        for laje in sorted(self.pav.lajes, key=ordem_estavel):
             todas = [b for b in self.barras if b.tipo == "grelha_laje" and b.origem
                      and b.origem[0].elemento_id == laje.id]
             if not todas:
@@ -2543,11 +2549,11 @@ class _Gerador:
                        "um edifício do projeto (D-82)")
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
-                            for i, d in self.nos.items()), key=lambda n: n.id))
+                            for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         snap = ct.AnalysisSnapshot(
             ct.VERSAO_ESQUEMA, self.projeto.revisao, revisoes.calcular_hash(self.projeto, self.ed), "IV_grelha",
             GERADOR, tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
-            tuple(sorted(self.barras, key=lambda b: b.id)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
+            tuple(sorted(self.barras, key=self._ordem_barra)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
             (ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav))),), (),
             tuple(sorted(self.vinculos.values(), key=lambda x: x.id)),
             (ct.ConjuntoRigidez(CONJUNTO, "rigidez integral; torção dividida por G1 (lajes) e G2 (vigas)"),),

@@ -1,0 +1,11 @@
+# Roadmap do Estructo
+
+Fila de trabalho dos agentes. Regra: pegar o **primeiro** `[ ]`, fazer só ele, marcar `[x]` com
+teste verde e registrar em `PROGRESSO.md`. Itens grandes podem ser quebrados aqui mesmo antes de
+começar. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO:` e só são marcados `[x]` depois da
+resposta do Eng. Rodrigo, registrada em PROGRESSO.
+
+Ordem escolhida pelo Eng. Rodrigo em 05/11/2026: **interface primeiro** (janelas, botões, layout,
+janelas de entrada de dados e configurações); inventário, protocolo TQS e análise depois.
+Enquanto não houver cálculo, nenhuma tela mostra resultado de engenharia: só entrada de dados.
+Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2 (critérios) e 16.

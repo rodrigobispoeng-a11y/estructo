@@ -37,8 +37,10 @@ Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import pickle
+import threading
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -58,7 +60,7 @@ MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardwa
 # A grelha é uma malha 2D: a banda depois do RCM cresce com a raiz do número de nós e o custo n·b² da banda passa o da
 # LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
 BANDA_LARGA = 64
-RESIDUO_RELATIVO = 1e-6      # resíduo ‖K·x − f‖ / ‖f‖ acima disso: mecanismo (sem resultado)
+RESIDUO_RELATIVO = 1e-6      # resíduo escalado ‖D^-½(K·x − f)‖ / ‖D^-½f‖ acima disso: mecanismo (D-1443)
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
@@ -249,18 +251,21 @@ def _offset(oi, oj) -> np.ndarray:
 
 # L.6m2 (28/11/2026, desempenho da grelha não linear, cartão ao Eng. Rodrigo): na grelha de Branson só a inércia muda
 # entre as iterações, mas o elemento com a inércia nova não acha o `_Dados` guardado (ES.5) e refazia também os eixos, a
-# rotação, as cargas nodais equivalentes e o offset, que não dependem da rigidez. Esses ficam guardados à parte, pelo
-# conteúdo exato do que eles usam (nós, offsets, v_ref, cargas), com as mesmas contas de antes (mesmo resultado bit a
-# bit). As matrizes guardadas são só lidas (nada nelas muda em lugar).
+# rotação e o offset, que não dependem da rigidez. Esses ficam guardados à parte, pelo conteúdo exato do que eles usam
+# (nós, offsets, v_ref), com as mesmas contas de antes (mesmo resultado bit a bit). As matrizes guardadas são só lidas
+# (nada nelas muda em lugar).
+# A1 (revisão do código, 10/12/2026): as cargas nodais equivalentes saíram desta memória e da memória da rigidez
+# (`_rigidez_do_elemento`): com a carga na chave, cada caso de carga refazia eixos, rotação e rigidez de todos os
+# elementos, embora sejam os mesmos em todos os casos. As contas de cada parte são as mesmas de antes, na mesma ordem.
 _MEMORIA_GEOMETRIA: dict = {}
 MEMORIA_GEOMETRIA_MAX = 20000
 
 
 def _geometria(el: Elemento, nos):
-    """(L, rot 12 × 12, cargas nodais equivalentes locais 12, T nós → pontas, GL globais e os índices de linha e
-    coluna da montagem) do elemento."""
-    chave = pickle.dumps((el.i, el.j, el.v_ref, el.offset_i, el.offset_j, el.q, el.pontuais, el.engaste,
-                          el.engaste_j, tuple(nos[el.i]), tuple(nos[el.j])), protocol=pickle.HIGHEST_PROTOCOL)
+    """(L, rot 12 × 12, T nós → pontas, GL globais e os índices de linha e coluna da montagem) do elemento, sem as
+    cargas (`_cargas_locais`)."""
+    chave = pickle.dumps((el.i, el.j, el.v_ref, el.offset_i, el.offset_j, tuple(nos[el.i]), tuple(nos[el.j])),
+                         protocol=pickle.HIGHEST_PROTOCOL)
     g = _MEMORIA_GEOMETRIA.get(chave)
     if g is not None:
         return g
@@ -271,6 +276,22 @@ def _geometria(el: Elemento, nos):
     rot = np.zeros((12, 12))                    # kron(I4, r) sem o np.kron genérico (desempenho)
     for k0 in (0, 3, 6, 9):
         rot[k0:k0 + 3, k0:k0 + 3] = r
+    t = rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
+    gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
+    linhas, colunas = np.repeat(gl, 12), np.tile(gl, 12)       # índices da montagem (`_montar`)
+    for m in (rot, t, linhas, colunas):
+        m.setflags(write=False)
+    g = (L, rot, t, gl, linhas, colunas)
+    if len(_MEMORIA_GEOMETRIA) >= MEMORIA_GEOMETRIA_MAX:
+        _MEMORIA_GEOMETRIA.clear()
+    _MEMORIA_GEOMETRIA[chave] = g
+    return g
+
+
+def _cargas_locais(el: Elemento, L: float, rot: np.ndarray) -> np.ndarray:
+    """Cargas nodais equivalentes do elemento nos 12 GL locais das pontas (engastamento perfeito, concentradas e a
+    curvatura livre do LP.4)."""
+    r = np.ascontiguousarray(rot[0:3, 0:3])         # a mesma matriz dos eixos, contígua como a de `eixos`
     f = _engastamento(*(r @ np.asarray(el.q, float)), L)
     for a_p, f_p, m_p in el.pontuais:
         f = f + _concentrada(a_p, r @ np.asarray(f_p, float), r @ np.asarray(m_p, float), L)
@@ -294,29 +315,22 @@ def _geometria(el: Elemento, nos):
             f[2] += d[1] / L
             f[7] += d[2] / L
             f[8] -= d[1] / L
-    t = rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
-    gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
-    linhas, colunas = np.repeat(gl, 12), np.tile(gl, 12)       # índices da montagem (`_montar`)
-    for m in (rot, f, t, linhas, colunas):
-        m.setflags(write=False)
-    g = (L, rot, f, t, gl, linhas, colunas)
-    if len(_MEMORIA_GEOMETRIA) >= MEMORIA_GEOMETRIA_MAX:
-        _MEMORIA_GEOMETRIA.clear()
-    _MEMORIA_GEOMETRIA[chave] = g
-    return g
+    f.setflags(write=False)
+    return f
 
 
-class _Dados:
-    """Matrizes de um elemento: k condensada, carga equivalente condensada e o que recupera os GL liberados."""
+class _Rigidez:
+    """Parte do elemento que não depende das cargas: geometria, k (com a geométrica do P-Δ), a condensação dos GL
+    liberados e a rigidez nos GL dos nós (Tᵀ·kc·T). A mesma em todos os casos de carga do conjunto (A1)."""
 
     def __init__(self, el: Elemento, nos) -> None:
-        self.L, self.rot, f, t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
+        self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
         k = rigidez_local(el, self.L)
         if el.n_geo:
             k = k + rigidez_geometrica(el.n_geo, self.L, el.kg_consistente)
         lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
         self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
-        self.k, self.f = k, f
+        self.k = k
         if len(self.c):
             kcc = k[np.ix_(self.c, self.c)]
             try:
@@ -324,21 +338,38 @@ class _Dados:
             except np.linalg.LinAlgError as erro:
                 raise Mecanismo("liberações que deixam a barra solta") from erro
             kc = np.zeros((12, 12))
-            fc = np.zeros(12)
-            kmc = k[np.ix_(self.m, self.c)]
-            kc[np.ix_(self.m, self.m)] = k[np.ix_(self.m, self.m)] - kmc @ self.kcc_inv @ kmc.T
-            fc[self.m] = f[self.m] - kmc @ self.kcc_inv @ f[self.c]
-            self.kc, self.fc = kc, fc
+            self.kmc = k[np.ix_(self.m, self.c)]
+            kc[np.ix_(self.m, self.m)] = k[np.ix_(self.m, self.m)] - self.kmc @ self.kcc_inv @ self.kmc.T
+            self.kc = kc
         else:
-            self.kc, self.fc = k, f
-        self.t = t
+            self.kc = k
+        self.kg = self.t.T @ self.kc @ self.t
+
+
+class _Dados:
+    """Matrizes de um elemento: k condensada, carga equivalente condensada e o que recupera os GL liberados."""
+
+    def __init__(self, el: Elemento, nos, rigidez: _Rigidez | None = None) -> None:
+        rg = rigidez if rigidez is not None else _Rigidez(el, nos)
+        self.rigidez = rg
+        self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas
+        self.k, self.c, self.m, self.kc = rg.k, rg.c, rg.m, rg.kc
+        f = _cargas_locais(el, self.L, self.rot)
+        self.f = f
+        if len(self.c):
+            self.kcc_inv = rg.kcc_inv
+            fc = np.zeros(12)
+            fc[self.m] = f[self.m] - rg.kmc @ self.kcc_inv @ f[self.c]
+            self.fc = fc
+        else:
+            self.fc = f
 
     def globais(self) -> tuple[np.ndarray, np.ndarray]:
         """(Tᵀ·kc·T, Tᵀ·fc): a rigidez e a carga do elemento nos GL dos nós, feitas uma vez (ES.4/ES.5, 28/11/2026:
-        o elemento igual volta em cada iteração da grelha não linear)."""
+        o elemento igual volta em cada iteração da grelha não linear; A1: a rigidez é a mesma em todos os casos)."""
         g = self.__dict__.get("_globais")
         if g is None:
-            g = self._globais = (self.t.T @ self.kc @ self.t, self.t.T @ self.fc)
+            g = self._globais = (self.rigidez.kg, self.t.T @ self.fc)
         return g
 
     def locais(self, u_nos: np.ndarray) -> np.ndarray:
@@ -398,6 +429,25 @@ _MEMORIA_ELEMENTOS: dict = {}
 MEMORIA_ELEMENTOS_MAX = 6000
 
 
+# A1 (revisão do código, 10/12/2026): a rigidez do elemento fica guardada à parte, pela chave sem as cargas, para os
+# casos de carga do mesmo conjunto (mesma rigidez, cargas diferentes) não refazerem a matriz de cada elemento.
+_MEMORIA_RIGIDEZ: dict = {}
+MEMORIA_RIGIDEZ_MAX = 20000
+
+
+def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
+                          el.offset_i, el.offset_j, el.n_geo, el.kg_consistente, tuple(nos[el.i]), tuple(nos[el.j])),
+                         protocol=pickle.HIGHEST_PROTOCOL)
+    rg = _MEMORIA_RIGIDEZ.get(chave)
+    if rg is None:
+        rg = _Rigidez(el, nos)
+        if len(_MEMORIA_RIGIDEZ) >= MEMORIA_RIGIDEZ_MAX:
+            _MEMORIA_RIGIDEZ.clear()
+        _MEMORIA_RIGIDEZ[chave] = rg
+    return rg
+
+
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
                           el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
@@ -406,7 +456,7 @@ def _dados_do_elemento(el: Elemento, nos) -> _Dados:
                          protocol=pickle.HIGHEST_PROTOCOL)
     d = _MEMORIA_ELEMENTOS.get(chave)
     if d is None:
-        d = _Dados(el, nos)
+        d = _Dados(el, nos, _rigidez_do_elemento(el, nos))
         if len(_MEMORIA_ELEMENTOS) >= MEMORIA_ELEMENTOS_MAX:
             _MEMORIA_ELEMENTOS.clear()
         _MEMORIA_ELEMENTOS[chave] = d
@@ -649,10 +699,50 @@ def gls_sem_rigidez(kl) -> tuple[int, ...]:
     return tuple(sorted(gls))
 
 
+# A1 (revisão do código, 10/12/2026): os casos de carga do mesmo conjunto têm a mesma matriz de rigidez; a fatoração
+# fica guardada pela matriz exata (os bytes dos valores e dos índices, resumidos em BLAKE2b de 256 bits) e cada caso só
+# faz a substituição. A fatoração é determinística: a mesma matriz dá o mesmo fator e a mesma solução, bit a bit.
+# Só a matriz que passou nas conferências (pivôs, positiva) entra; o mecanismo não se guarda (refaz e sobe de novo).
+_MEMORIA_FATORES: dict = {}
+MEMORIA_FATORES_MAX = 2          # os casos de um conjunto vêm em sequência; 2 cobre a troca entre dois conjuntos
+_TRAVA_FATORES = threading.Lock()
+
+
+def _chave_fator(kl, metodo: str, positiva: bool) -> tuple:
+    h = hashlib.blake2b(digest_size=32)
+    for arr in (kl.data, kl.indices, kl.indptr):
+        h.update(np.ascontiguousarray(arr).tobytes())
+    return metodo, bool(positiva), kl.shape, str(kl.data.dtype), h.digest()
+
+
 def _resolver_sistema(kl, f, metodo: str, positiva: bool = False):
     """`positiva` (S.11e, P-Δ com rigidez geométrica): exige também os pivôs da LU positivos. Com pivô na diagonal e a
     matriz simétrica, o número de pivôs negativos é o de autovalores negativos (lei da inércia de Sylvester): K + KG
     indefinida = instabilidade na 2ª ordem. O Cholesky em banda já recusa a matriz não positiva definida."""
+    kl = kl.tocsr()
+    chave = _chave_fator(kl, metodo, positiva)
+    with _TRAVA_FATORES:
+        fator = _MEMORIA_FATORES.get(chave)
+    if fator is None:
+        fator = _fatorar(kl, metodo, positiva)
+        with _TRAVA_FATORES:
+            while len(_MEMORIA_FATORES) >= MEMORIA_FATORES_MAX:
+                _MEMORIA_FATORES.pop(next(iter(_MEMORIA_FATORES)))
+            _MEMORIA_FATORES[chave] = fator
+    if fator[0] == "banda":
+        _tipo, cho, perm = fator
+        x = sla.cho_solve_banded((cho, False), f[perm], check_finite=False)
+        saida = np.empty_like(x)
+        saida[perm] = x
+        _conferir(kl, saida, f)
+        return saida, "banda"
+    x = fator[1].solve(f)
+    _conferir(kl, x, f)
+    return x, "superlu"
+
+
+def _fatorar(kl, metodo: str, positiva: bool) -> tuple:
+    """("banda", fator de Cholesky em banda, permutação RCM) ou ("superlu", LU), com as conferências da matriz."""
     if not np.all(np.isfinite(kl.data)):
         raise Mecanismo("rigidez não finita")
     diag = kl.diagonal()
@@ -671,18 +761,13 @@ def _resolver_sistema(kl, f, metodo: str, positiva: bool = False):
             except sla.LinAlgError as erro:
                 raise Mecanismo("matriz de rigidez não positiva definida (mecanismo)") from erro
             _conferir_pivos(fator[meia_banda] ** 2, diag[perm])
-            x = sla.cho_solve_banded((fator, False), f[perm], check_finite=False)
-            saida = np.empty_like(x)
-            saida[perm] = x
-            _conferir(kl, saida, f)
-            return saida, "banda"
+            fator.setflags(write=False)
+            return "banda", fator, perm
     lu = _lu_simetrica(kl)
     if positiva and np.any(lu.U.diagonal() <= 0.0):
         raise Mecanismo("matriz de rigidez com a geométrica não positiva definida (instabilidade na 2ª ordem)")
     _conferir_pivos(lu.U.diagonal(), diag[np.argsort(lu.perm_c)])
-    x = lu.solve(f)
-    _conferir(kl, x, f)
-    return x, "superlu"
+    return "superlu", lu
 
 
 def _lu_simetrica(kl):
@@ -708,9 +793,18 @@ def _conferir_pivos(pivo, diag_original) -> None:
 
 
 def _conferir(kl, x, f) -> None:
-    """Resíduo relativo: solução sem sentido vira mecanismo, nunca resultado."""
+    """Resíduo relativo: solução sem sentido vira mecanismo, nunca resultado.
+
+    D-1443 (10/12/2026, decisão do Eng. Rodrigo, cartão «resíduo escalado»): o resíduo é medido escalado pela diagonal,
+    ‖D^-½·(K·x − f)‖ / ‖D^-½·f‖ com D = diag(K). No pórtico da OBRA-4 a diagonal vai de 3,6 a 1e12: o resíduo bruto era
+    dominado pelos GL rígidos (arredondamento de ε·‖K‖·‖x‖) e ficava entre 3e-7 e 9,5e-7, passando ou falhando no limite
+    de 1e-6 conforme a máquina; o escalado dá 1e-9. O mecanismo verdadeiro continua pego pelo pivô (`_conferir_pivos`)
+    e pela solução não finita."""
     if not np.all(np.isfinite(x)):
         raise Mecanismo("solução não finita (mecanismo)")
-    escala = max(np.linalg.norm(f), 1e-300)
-    if np.linalg.norm(kl @ x - f) > RESIDUO_RELATIVO * escala:
+    d = np.abs(kl.diagonal())
+    s = np.zeros_like(d)
+    np.divide(1.0, np.sqrt(d), out=s, where=d > 0.0)
+    escala = max(np.linalg.norm(s * f), 1e-300)
+    if np.linalg.norm(s * (kl @ x - f)) > RESIDUO_RELATIVO * escala:
         raise Mecanismo("resíduo alto: sistema quase singular (mecanismo)")

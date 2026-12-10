@@ -105,7 +105,6 @@ def modelo(res, arm) -> dict:
                           "lado": [0.0, dy, -1.0 if cima else 1.0]})
     _recuar_das_pernas(pecas)
     # pele: n por face, igualmente espaçadas entre a última barra de baixo e a primeira de cima do corte (V.7)
-    from estructo.desenho.barra import pino_minimo
     for b in peles:
         marca = arm.marca(b)
         n = max(1, b.qtd // 2)

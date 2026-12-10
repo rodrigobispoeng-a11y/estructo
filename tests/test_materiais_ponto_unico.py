@@ -60,6 +60,15 @@ def test_motores_portados_dao_o_ponto_unico(fck):
     assert fc.modulo_concreto(fck, par) == pytest.approx(mt.ecs(fck, par.alfa_e))
     assert rules.fbd(fck, 1.4, 20.0) == pytest.approx(anc.fbd(fck, 20.0))
     assert mancor.fbd(fck, 1.4, 500.0, 20.0) == pytest.approx(anc.fbd(fck, 20.0))
+    # M1 (revisão de 10/12/2026): a ancoragem e o Eci da cortina pelo mesmo ponto único do muro
+    from estructo.fundacoes.cortinas.motor import ancoragem as cancor
+    from estructo.fundacoes.cortinas.motor.cortina import deslocamento as cdes
+    assert cancor.fbd(fck, 1.4, 500.0, 20.0) == pytest.approx(anc.fbd(fck, 20.0))
+    for phi in (10.0, 25.0, 32.0, 40.0):
+        assert cancor.eta3(phi) == mancor.eta3(phi) == anc.eta3(phi)
+    for alfa in (0.7, 1.0, 1.2):
+        m = cdes.modulo_elasticidade(fck, alfa)
+        assert m["Eci"] == pytest.approx(mt.eci(fck, alfa)) and m["Ecs"] == pytest.approx(mt.ecs(fck, alfa))
 
 
 def test_blocos_lb_do_tirante():
@@ -80,7 +89,8 @@ def test_eta1_um_so_valor():
 
 # expressões de 8.2.5 e 8.2.8 escritas à mão; só o ponto único (e o artigo de Araújo da pele dos blocos, que é a
 # fórmula do CEB, não a da NBR) pode tê-las
-PADROES = [r"fck\s*\*\*\s*\(\s*2(\.0)?\s*/\s*3", r"5600(\.0)?\s*\*\s*(math\.)?sqrt", r"\(\s*132(\.0)?\s*-\s*phi"]
+# M1 (revisão de 10/12/2026): «5600.» e «132.» (ponto sem zero) escapavam dos padrões; a cortina tinha os dois
+PADROES = [r"fck\s*\*\*\s*\(\s*2(\.0*)?\s*/\s*3", r"5600(\.0*)?\s*\*\s*(math\.)?sqrt", r"\(\s*132(\.0*)?\s*-\s*phi"]
 PERMITIDOS = {"normas/materiais_6118.py", "concreto/ancoragem.py", "fundacoes/blocos/pele.py"}
 
 

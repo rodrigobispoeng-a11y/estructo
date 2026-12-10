@@ -391,7 +391,7 @@ class _Maior(bd._Desenho):
         n0 = len(f.objetos)
         x0, y0, x1, y1 = self.caixa
         u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-        h, c = b.altura, b.cobrimento
+        h = b.altura
         v = self._corte_em(eixo)
         trechos, topo = self._forma_e_pilar(eixo, v, u0, u1)
         self._estacas_no_corte(eixo, v, u0, u1, cota_livre=eixo == "y", alem=self.uniforme)

@@ -206,7 +206,7 @@ def test_cabecalho_blocos_e_avisos(planta):
 
 
 def test_borda_engastada_eng_no_vertice():
-    """T.10f (Yara, 03-ÁTICO: «L201 GRE AREA … 8 ENG 17 ENG 2 1 ANG 0.000»): «ENG» depois do vértice é a borda
+    """T.10f (OBRA-2, 03-ÁTICO: «L201 GRE AREA … 8 ENG 17 ENG 2 1 ANG 0.000»): «ENG» depois do vértice é a borda
     engastada imposta no TQS; a laje é lida (antes: «vértice ilegível 'ENG'» e a laje saía da importação)."""
     texto = LDF.replace("  LB      GRE PATAMAR AREA 99.00     5 LIV    2     4     6 ANG 90.000",
                         "  LB      GRE PATAMAR AREA 99.00     5 ENG    2 ENG     4     6 ANG 90.000")
@@ -228,7 +228,7 @@ def test_vinculacao_are_ard_no_eixo_da_viga():
 
 
 def test_vinculacao_are_aze_varios_grupos_no_eixo_da_viga():
-    """TR.3 (D-1430; RAQUEL 02-SUPERIOR V901 e WELINGTON 02-SUPERIOR V102, texto inventado no mesmo formato): «AZE»/«AZD»
+    """TR.3 (D-1430; OBRA-11 02-SUPERIOR V901 e OBRA-13 02-SUPERIOR V102, texto inventado no mesmo formato): «AZE»/«AZD»
     depois do «ARE»/«ARD» e os quatro grupos no mesmo nó. Antes o eixo era «ilegível», a V901 saía da importação e a
     V904, que apoia nela, deixava a grelha do pavimento quase singular (mecanismo). Agora a viga é lida, o primeiro
     grupo fica em `vinculo` (como no D-1264) e todos em `vinculos`, na ordem do LDF."""

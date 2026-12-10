@@ -218,7 +218,6 @@ def _dimensionar(escada, apoios, c: float, fck: float, par):
     """D-575: a viga pelo motor das vigas; devolve ({"res", "par"}, n da principal, n dos porta-estribos), com a
     bitola da principal subindo só se as barras não cabem numa camada; (None, 0, 2) se o esquema não fecha."""
     from estructo.vigas import flexao as vf
-    from estructo.vigas import parametros as pm
     try:
         res = cv.dimensionar(escada, apoios, c, fck, par.bitola_estribo, par.bitola_principal)
         # Eng. Rodrigo (27/11/2026, D-575, «sim»): espaçamento calculado abaixo do mínimo → estribo de bitola maior

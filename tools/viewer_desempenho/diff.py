@@ -1,6 +1,6 @@
 """Compara as capturas do comparar.js pixel a pixel: python diff.py saida.json [pasta para as PNG]."""
 import json,sys,base64,io
-from PIL import Image, ImageChops
+from PIL import Image
 import numpy as np
 d=json.load(open(sys.argv[1])); pasta=sys.argv[2] if len(sys.argv)>2 else None
 for nome,(a,b) in d.items():

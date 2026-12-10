@@ -9,7 +9,8 @@ NBR 6118:2023 com a Emenda 1 de 2026: flexão 17.2 (motor `flexao`), arranjo e e
 pele 17.3.5.2.3, cortante 17.4, torção 17.5 e 17.7 (`cortante`, `torcao`), fissuração 17.3.3 (`els`).
 Unidades da entrada (ADR-0001): m, kN, kN·m; bitolas e agregado em mm. O resultado traz os objetos dos motores do
 app como estão (cm, kN·cm, áreas em cm²); `d` sai em m.
-Ainda não: torção repartida entre alma e abas da seção T (17.5.1.4.2) e ligação mesa-alma (18.3.7).
+Seção T com Md > 0 e Vd: ligação mesa-alma (18.3.7, `cortante.ligacao_mesa_alma`, D-1530).
+Ainda não: torção repartida entre alma e abas da seção T (17.5.1.4.2).
 """
 from __future__ import annotations
 
@@ -71,6 +72,7 @@ class ResultadoSecao:
     estribos: tc.Estribos
     fissuracao: els.Fissuracao | None
     avisos: list[str] = field(default_factory=list)
+    ligacao: ct.LigacaoMesaAlma | None = None    # seção T com Md > 0 e Vd (18.3.7, D-1530)
 
     @property
     def d(self) -> float:
@@ -81,7 +83,7 @@ class ResultadoSecao:
     def ok(self) -> bool:
         flex = self.flexao is None or (self.flexao.ok and self.verificacao.md <= self.verificacao.mrd * (1 + 1e-9))
         return (flex and self.cortante.ok and (self.torcao is None or self.torcao.ok)
-                and (self.fissuracao is None or self.fissuracao.ok))
+                and (self.fissuracao is None or self.fissuracao.ok) and (self.ligacao is None or self.ligacao.ok))
 
 
 def _camadas(arr: dt.Arranjo, h: float, tracao: bool) -> list[fx.Camada]:
@@ -91,6 +93,20 @@ def _camadas(arr: dt.Arranjo, h: float, tracao: bool) -> list[fx.Camada]:
         por_prof[round(b.prof, 6)] = por_prof.get(round(b.prof, 6), 0) + 1
     a1 = pm.area_barra(arr.phi)
     return [fx.Camada(k * a1, h - p if tracao else p) for p, k in por_prof.items()]
+
+
+def _ligacao(ver: fx.ResultadoVerificacao, bw: float, bf: float, hf: float, vd: float, fywk: float,
+             crit: pm.Criterios) -> ct.LigacaoMesaAlma:
+    """Plano aba-alma da seção T comprimida em cima (18.3.7, D-1530).
+
+    Fc é a compressão total do ELU (concreto + As′ comprimida); a parcela de uma aba é a do concreto nela: com o
+    bloco dentro da mesa, Rc·b_aba/bf; com o bloco na alma, metade de Rc,abas (abas iguais)."""
+    blk = ver.bloco
+    f_aco = sum(cam.area * sg for cam, sg in zip(ver.camadas, ver.sigma) if sg > 0)
+    b_aba = (bf - bw) / 2.0
+    fc_aba = blk.r_abas / 2.0 if blk.na_alma else blk.rc * b_aba / bf
+    return ct.ligacao_mesa_alma(abs(vd), ver.mrd, blk.rc + f_aco, fc_aba, b_aba, bf, hf, not blk.na_alma,
+                                ver.conc, fywk, crit)
 
 
 def calcular(dados: DadosSecao) -> ResultadoSecao:
@@ -158,7 +174,17 @@ def calcular(dados: DadosSecao) -> ResultadoSecao:
                       "o diâmetro ou os ramos do estribo.")
     if bf is not None and abs(v.td) > 1e-12:
         avisos.append("Seção T: a torção foi toda para a alma (a favor da segurança); a repartição entre alma e abas "
-                      "(17.5.1.4.2) e a ligação mesa-alma (18.3.7) ainda não são verificadas.")
+                      "(17.5.1.4.2) ainda não é verificada.")
+    lig = None
+    if (ver is not None and positivo and sec.tipo == pm.SECAO_T and abs(v.vd) > 1e-12
+            and ver.mrd > 0 and ver.bloco.rc > 0):
+        lig = _ligacao(ver, bw, bf, hf, v.vd, fywk, crit)
+        if not lig.ok:
+            avisos.append(f"Ligação mesa-alma: τsd = {_n(lig.tau_sd * 10)} MPa maior que τRd2 = "
+                          f"{_n(lig.tau_rd2 * 10)} MPa no plano aba-alma (18.3.7): aumente hf ou a seção.")
+        elif not lig.usa_minima:
+            avisos.append(f"Ligação mesa-alma: armadura transversal na mesa de {_n(lig.asf * CM)} cm²/m, acima da "
+                          f"mínima de {_n(lig.asf_min * CM)} cm²/m (18.3.7).")
     if est.st > est.st_max + 1e-9:
         avisos.append(f"Distância entre ramos {est.st:.1f} cm maior que st,máx = {est.st_max:.1f} cm (18.3.3.2): "
                       "aumente o número de ramos.")
@@ -178,4 +204,4 @@ def calcular(dados: DadosSecao) -> ResultadoSecao:
                            max(profs), h - min(profs))
         fiss = els.fissuracao(sec, positivo, arm, v.m_freq * CM, conc, es / (mod.ecs / 10.0), es,
                               els.ETA1[v.aco], els.CAA[v.caa])
-    return ResultadoSecao(v, r, arr_t, arr_c, ver, pele, cort, tor, est, fiss, avisos)
+    return ResultadoSecao(v, r, arr_t, arr_c, ver, pele, cort, tor, est, fiss, avisos, lig)

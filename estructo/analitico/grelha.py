@@ -71,6 +71,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
+              "grelha_trelicada_macico_do_buraco",
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
@@ -917,6 +918,14 @@ class _Gerador:
                 c = round((min(q[k0] for q in rr) + max(q[k0] for q in rr)) / 2, 9)
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
                 limites.setdefault((d_nerv, c), []).append((min(q[k1] for q in rr), max(q[k1] for q in rr)))
+            for mc in (self._nerv or {}).get("macicos", ()):      # VI.3d (D-1413): longitudinais do maciço do buraco
+                d_m = self._nerv["trelicada"]
+                self._nerv.setdefault("mac", {})
+                for c in mc["longitudinais"]:
+                    linhas[d_m] = sorted(set(linhas[d_m]) | {c})
+                    limites.setdefault((d_m, c), []).append(mc["limite"])
+                    self._nerv["mac"][c] = mc["b"]
+                    self._nerv.setdefault("mac_lim", {})[c] = mc["limite"]
             if self._nerv is not None and self._nerv.get("travamentos"):
                 # VI.10b9 (D-1280): nervura de travamento da faixa sem bloco: de viga a viga quando atravessa todas as
                 # colunas, senão só de vigota a vigota
@@ -1214,9 +1223,19 @@ class _Gerador:
                                                                 for a, b in cob[direcao].get(x, ()))] or paralelas
             else:
                 paralelas_aqui = paralelas
+            mac = (self._nerv or {}).get("mac") if direcao == (self._nerv or {}).get("trelicada") else None
+            if mac:              # VI.3d (D-1413): a longitudinal do maciço do buraco só divide a largura onde existe
+                ao_longo = m[1] if direcao == "y" else m[0]
+                lims = self._nerv["mac_lim"]
+                paralelas_aqui = [x for x in paralelas_aqui
+                                  if x not in mac or lims[x][0] - pg.TOL <= ao_longo <= lims[x][1] + pg.TOL]
             largura = self.largura(m, d, regiao, direcao, paralelas_aqui, c)
             b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True) \
                 if self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5 else largura
+            if mac and c in mac:
+                largura = b_rigidez = mac[c]
+            elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
+                b_rigidez = self.largura(m, d, regiao, direcao, [x for x in paralelas_aqui if x not in mac], c)
             bt = self.transversal_de_borda(direcao, c)
             if bt is None:
                 bt = self.travamento(direcao, c)          # VI.10b9 (D-1280): a nervura de travamento, idem
@@ -1497,6 +1516,18 @@ class _Gerador:
                 # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
                 dados["travamentos"] = tl.travamentos_dos_enchimentos(
                     cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno)
+            if self.p("grelha_trelicada_macico_do_buraco") >= 0.5 and cubetas:
+                # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça, como o .GRE do TQS
+                _v, pils, _a = en.obstaculos_da_planta(self.ed, self.pav.id)
+                macicos = tl.macicos_dos_enchimentos(cubetas, dv, posicoes or (),
+                                                     self.p("lajes_trelicada_largura_vigota"), pils)
+                if macicos:
+                    dados["macicos"] = macicos
+                    trav = [t for t in dados.get("travamentos", ())         # o travamento do buraco sai: as
+                            if not any(m["buraco"][0] - 1e-6 <= t[0] <= m["buraco"][1] + 1e-6 and   # transversais
+                                       (t[2] is None or (t[2][0] < m["buraco"][3] and t[2][1] > m["buraco"][2]))
+                                       for m in macicos)]                                         # do maciço ficam
+                    dados["travamentos"] = trav + [t for m in macicos for t in m["transversais"]]
             if borda and cubetas:
                 dados["base"] = en.base_da_vigota(n.forma)
                 k = 1 if dv == "x" else 0
@@ -1537,6 +1568,10 @@ class _Gerador:
                 h = r.espessura - self.p("grelha_trelicada_reducao_transversal_borda")
                 return self.secao(bt, h), 1.0 / self.p(nv["divisor"]), 1.0
             if direcao == dv:
+                bm = next((b for c0, b in nv.get("mac", {}).items()
+                           if abs(c0 - (m[1] if dv == "x" else m[0])) < 1e-6), None)
+                if bm is not None:                        # VI.3d (D-1413): maciço do buraco, retângulo b × h
+                    return self.secao(bm, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 b = self.faixa_de_borda(direcao, m[1] if dv == "x" else m[0])
                 if b is not None:                         # S.5d4: faixa maciça de borda, retângulo b × h
                     return self.secao(b, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0

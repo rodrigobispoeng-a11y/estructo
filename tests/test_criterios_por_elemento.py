@@ -127,7 +127,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
                                           "grelha_divisor_plastificacao_borda_trelicada",   # S.5d4
                                           "grelha_nervurada_faixa_borda", "grelha_trelicada_transversal_borda",
-                                          "grelha_trelicada_travamentos",
+                                          "grelha_trelicada_travamentos", "grelha_trelicada_macico_do_buraco",   # VI.3d
                                           "grelha_trelicada_travamento_folga_min",   # VI.10b9 (D-1280)
                                           "grelha_trelicada_reducao_transversal_borda",   # S.5d5
                                           "grelha_espacamento_trelicada",   # S.5a, S.5d3

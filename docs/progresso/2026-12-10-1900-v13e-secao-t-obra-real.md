@@ -16,4 +16,4 @@
 - Fica: V141 da Cobertura (capa de 4 cm, TpS 8): a mínima do negativo do TQS fica entre a retangular e a T; o Estructo
   usa a T, a favor da segurança (D-1631).
 
-AGUARDA VALIDAÇÃO: aceite da comparação da seção T com a OBRA-2 (V.13e).
+APROVADO pelo Eng. Rodrigo em 10/12/2026 19h16 UTC (junto com a V.13f).

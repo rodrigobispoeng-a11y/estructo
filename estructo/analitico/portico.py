@@ -77,6 +77,7 @@ class _Estacao:
     apoio_viga: bool = False        # a viga desta estação se apoia na outra aqui (ponto de apoio do vão, P11)
     muro_nos: list = field(default_factory=list)     # S.7d: (nó do topo do muro, muro, ocorrência) sob a viga aqui
     muro_apoio: list = field(default_factory=list)   # S.7e2: (muro não integrado, ocorrência) sob a viga aqui
+    eixo_fora: bool = False         # D-1528: o eixo passa fora da seção do pilar (D-1523/D-1525): ligação rígida, sem P1
 
 
 def ml_raio(pilar) -> float:
@@ -666,6 +667,7 @@ class _Gerador:
         total = pg.comprimento(eixo)
         acum = _acumulados(eixo)
         for pilar, no, poli in pilares:
+            fora = False
             dentro = [acum[i] for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
             if not dentro:
                 c = pg.centroide(poli)
@@ -695,6 +697,7 @@ class _Gerador:
                         perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
                 if perto is not None:
                     dentro.append(perto[1])
+                    fora = True
                     self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o eixo passa a {perto[0] * 100:.0f} cm do centro do "
                                f"{pilar.nome}, fora da seção mas dentro da largura da viga; ligados por trecho rígido "
                                "(como o TQS, D-1523)", pilar.id)
@@ -718,12 +721,13 @@ class _Gerador:
                             perto = (d, acum[i] + t * math.dist(a, b))
                     if perto is not None:
                         dentro.append(perto[1])
+                        fora = True
                         self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
                                    f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
                                    "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
-                    saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli))
+                    saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora))
         return saida
 
     def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:
@@ -912,10 +916,13 @@ class _Gerador:
             elif abs(z_barra - z) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
+            # D-1528 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV): a viga com o eixo fora da seção do pilar (D-1523/
+            # D-1525) chega ao nó do pilar só pelo offset rígido, sem o trecho flexível P1 (V211 no P12 e no P26, V207
+            # no P26: barras 301/303/304/305/283/284 sem P1; a V205, com o eixo dentro do P12, tem a P1 273)
             mola_i = self.mola_p1(ea, eixo, rk, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) \
-                and not self.no_apoio_na_planta(ea) else None
+                and not self.no_apoio_na_planta(ea) and not ea.eixo_fora else None
             mola_j = self.mola_p1(eb, eixo, rk, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) \
-                and not self.no_apoio_na_planta(eb) else None
+                and not self.no_apoio_na_planta(eb) and not eb.eixo_fora else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue

@@ -171,6 +171,9 @@ class Parametros:
     sigma_s_ato: float = 250.0       # MPa, acréscimo máximo na armadura do ato (barras
     #                                  nervuradas, 17.2.4.3.2; 150 MPa para fios e barras lisas)
     lim_flecha: float = 250.0        # ℓ/...
+    # m, raio mínimo de curvatura da cordoalha (o mesmo 2,5 m do V-PRO, D-897). D-1700: no balanço em que o cabo não
+    # sobe da ancoragem ao alto do apoio sem passar dele, o cabo passa direto (uma parábola da ponta ao vão)
+    raio_minimo: float = 2.5
 
     @property
     def k_ondulacao(self) -> float:
@@ -248,6 +251,10 @@ class Tracado:
     # cabo desce em contracurva curta (inflexão a λ·ℓ do fim do reto, como sobre os apoios
     # internos; duas parábolas com inclinação nula nas duas pontas) até o ponto baixo, sem quebra
     reto: tuple[float, float] = (0.0, 0.0)
+    # D-1700 (OBRA-9 R02, VPROT203: balanço de 0,68 m com o cabo C3 do TQS numa parábola só, da ponta ao vão): balanço
+    # inicial/final em que o cabo PASSA DIRETO pelo apoio, sem subir ao alto (a curva do raio mínimo não cabe nele);
+    # o meio tramo vizinho vai da ancoragem na ponta do balanço ao ponto baixo
+    passante: tuple[bool, bool] = (False, False)
 
     def _tramo(self, x: float) -> int:
         for k in range(len(self.nos) - 1):
@@ -311,17 +318,31 @@ class Tracado:
             cache[(i, x)] = self._y_ed(i, x)
         return cache[(i, x)]
 
+    def _vao_do_cabo(self, k: int) -> tuple:
+        """(x0, x1, y0, y1, tipo0, tipo1, reto0, reto1) do trecho do cabo do tramo k: o tramo, ou, com o balanço
+        vizinho passante (D-1700), do tramo estendido até a ponta do balanço (ancoragem)."""
+        n = len(self.nos) - 1
+        i0, i1 = k, k + 1
+        if self.passante[0] and k == 1 and n >= 2:
+            i0 = 0
+        if self.passante[1] and k == n - 2 and n >= 2:
+            i1 = n
+        t0 = "anc" if i0 != k else self.tipo_nos[i0]
+        t1 = "anc" if i1 != k + 1 else self.tipo_nos[i1]
+        r0 = self.reto[0] if (i0 == 0 and t0 == "anc") else 0.0
+        r1 = self.reto[1] if (i1 == n and t1 == "anc") else 0.0
+        return self.nos[i0], self.nos[i1], self.y_nos[i0], self.y_nos[i1], t0, t1, r0, r1
+
     def _y_auto(self, x: float) -> float:
         k = self._tramo(x)
-        x0, x1 = self.nos[k], self.nos[k + 1]
-        ya, yb = self.y_nos[k], self.y_nos[k + 1]
+        n = len(self.nos) - 1
+        if n >= 2 and ((self.passante[0] and k == 0) or (self.passante[1] and k == n - 1)):
+            k = 1 if k == 0 else n - 2               # D-1700: o balanço passante segue o cabo do tramo vizinho
+        x0, x1, ya, yb, t0, t1, r0, r1 = self._vao_do_cabo(k)
         xb, ylo = self.x_baixo[k], self.y_baixo[k]
         L = x1 - x0
-        n = len(self.nos) - 1
-        r0 = self.reto[0] if (k == 0 and self.tipo_nos[0] == "anc") else 0.0
-        r1 = self.reto[1] if (k == n - 1 and self.tipo_nos[n] == "anc") else 0.0
         if xb is None:                               # balanço: alto no apoio, desce à ponta
-            if self.tipo_nos[k] == "anc":            # ponta livre à esquerda
+            if t0 == "anc":                          # ponta livre à esquerda
                 if x <= x0 + r0:
                     return ya
                 s = (x1 - x) / (L - r0)
@@ -336,13 +357,13 @@ class Tracado:
                     return ya
                 a = xb - x0 - r0
                 return _meia(x - x0 - r0, a, ya, ylo, "alto", min(self.inflexao * L, 0.5 * a))
-            return _meia(x - x0, xb - x0, ya, ylo, self.tipo_nos[k], self.inflexao * L)
+            return _meia(x - x0, xb - x0, ya, ylo, t0, self.inflexao * L)
         if r1 > 0:
             if x >= x1 - r1:
                 return yb
             a = x1 - r1 - xb
             return _meia(x1 - r1 - x, a, yb, ylo, "alto", min(self.inflexao * L, 0.5 * a))
-        return _meia(x1 - x, x1 - xb, yb, ylo, self.tipo_nos[k + 1], self.inflexao * L)
+        return _meia(x1 - x, x1 - xb, yb, ylo, t1, self.inflexao * L)
 
     def pontos(self, passo: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
         xs = _grade(self.nos, passo)
@@ -359,7 +380,8 @@ class Tracado:
             ya, yb = self.y(x0), self.y(x1)
             xs = np.linspace(x0, x1, 81)
             return max(0.0, max(ya + (yb - ya) * (x - x0) / (x1 - x0) - self.y(x) for x in xs))
-        corda = self.y_nos[k] + (self.y_nos[k + 1] - self.y_nos[k]) * (xb - x0) / (x1 - x0)
+        x0, x1, y0, y1, *_ = self._vao_do_cabo(k)      # D-1700: corda da ponta do balanço passante
+        corda = y0 + (y1 - y0) * (xb - x0) / (x1 - x0)
         return corda - self.y_baixo[k]
 
 
@@ -1166,10 +1188,18 @@ def tracado_inicial(cg: Cargas, sp: SecaoProt, par: Parametros) -> Tracado:
         y_nos.append(y_alto if interno else y_anc)
     xb, yb = [], []
     m_pos = cg.mg + cg.mq_max
+    r0, r1 = (max(float(v), 0.0) for v in par.reto_ancoragem)
+    passante = [False, False]
     for k in range(m.n):
         if m.balanco(k):
             xb.append(None), yb.append(None)
             j_apoio = k + 1 if k == 0 else k
+            if m.n >= 2 and balanco_passante(nos[k + 1] - nos[k], r0 if k == 0 else r1, y_alto - y_anc,
+                                              par.raio_minimo):
+                passante[0 if k == 0 else 1] = True          # D-1700: o cabo não sobe ao alto deste apoio
+                tipos[j_apoio] = "passa"
+                y_nos[j_apoio] = y_anc
+                continue
             y_nos[j_apoio] = y_alto
             tipos[j_apoio] = "alto"
             continue
@@ -1183,14 +1213,25 @@ def tracado_inicial(cg: Cargas, sp: SecaoProt, par: Parametros) -> Tracado:
         L = b - a
         x_lo = min(max(x_lo, a + 0.25 * L), b - 0.25 * L)
         xb.append(x_lo), yb.append(par.a_inf)
-    r0, r1 = (max(float(v), 0.0) for v in par.reto_ancoragem)
     for k in range(m.n):                        # o reto não passa de 40 % até o ponto baixo
         if xb[k] is not None:
-            if k == 0:
+            if k == 0 or (k == 1 and passante[0]):
                 r0 = min(r0, 0.4 * (xb[k] - nos[0]))
-            if k == m.n - 1:
+            if k == m.n - 1 or (k == m.n - 2 and passante[1]):
                 r1 = min(r1, 0.4 * (nos[-1] - xb[k]))
-    return Tracado(list(nos), y_nos, xb, yb, tipos, par.inflexao, (), (r0, r1))
+    return Tracado(list(nos), y_nos, xb, yb, tipos, par.inflexao, (), (r0, r1), tuple(passante))
+
+
+def balanco_passante(comprimento: float, reto: float, subida_cm: float, raio_minimo: float) -> bool:
+    """D-1700: no balanço, o traçado padrão sobe da ancoragem na ponta (depois do trecho reto) ao alto do apoio numa
+    parábola y = Δ·(s/a)², de curvatura 2Δ/a² (Δ = subida, a = comprimento − reto). Se o raio dela, a²/(2Δ), fica
+    abaixo do raio mínimo da cordoalha, o cabo não cabe no balanço e passa direto pelo apoio, como o TQS faz no
+    balanço curto (OBRA-9 R02, VPROT203: cabo C3 numa parábola só, da ponta ao vão)."""
+    d = subida_cm / 100.0
+    if d <= 1e-9:
+        return False
+    a = comprimento - reto
+    return a <= 0 or a * a / (2.0 * d) < raio_minimo - 1e-9
 
 
 def _com_flechas(tr: Tracado, fl: list[float | None]) -> Tracado:
@@ -1199,9 +1240,9 @@ def _com_flechas(tr: Tracado, fl: list[float | None]) -> Tracado:
         if tr.x_baixo[k] is None or f is None:
             yb.append(tr.y_baixo[k])
             continue
-        x0, x1 = tr.nos[k], tr.nos[k + 1]
+        x0, x1, y0, y1, *_ = tr._vao_do_cabo(k)        # D-1700: corda da ponta do balanço passante
         xb = tr.x_baixo[k]
-        corda = tr.y_nos[k] + (tr.y_nos[k + 1] - tr.y_nos[k]) * (xb - x0) / (x1 - x0)
+        corda = y0 + (y1 - y0) * (xb - x0) / (x1 - x0)
         yb.append(max(corda - f, tr.y_baixo[k]))
     return replace(tr, y_baixo=yb)
 
@@ -1284,6 +1325,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     # BOT.3 (OBRA-7, 06-LAZER): a estimativa pela carga balanceada pode passar do n_max; sem isso o laço não rodava e
     # o resultado era None. Fica o n_max, com o aviso de que nenhum número de cordoalhas passou.
     n = min(n, par.n_max)
+    n_estimado = n
     best = None
     while n <= par.n_max:
         res = _calcular(cg, sp, fck, par, tr_max, n, agr, elu=False)
@@ -1294,6 +1336,19 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
             return _aviso_ato(_completar_elu(res, fck))
         best = res
         n += 1
+    # D-1700 (OBRA-9 R02, VPROT203): a estimativa pela carga balanceada usa o M0 do tramo biapoiado e passa do número
+    # que atende o serviço quando o balanço alivia o vão (16 cordoalhas passam; a estimativa dava 25, já com tração
+    # demais na quase permanente). Sem nenhum n acima dela, desce da estimativa e fica com o MENOR que passa.
+    menor = None
+    for n_baixo in range(n_estimado - 1, 0, -1):
+        res = _calcular(cg, sp, fck, par, tr_max, n_baixo, agr, elu=False)
+        res = _ajustar_flechas(res, cg, sp, fck, par, tr_max, agr, y_baixo)
+        if res.ok_servico:
+            menor = res
+        elif menor is not None:
+            break
+    if menor is not None:
+        return _aviso_ato(_completar_elu(menor, fck))
     _aviso_ato(_completar_elu(best, fck))
     best.avisos.append(f"Nenhum número de cordoalhas até {par.n_max} passou em todas as "
                        "verificações: veja as tensões e o ELU.")

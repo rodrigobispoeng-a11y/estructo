@@ -117,6 +117,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_flexibilizar_ligacoes", "Pórtico: flexibilizar as ligações viga–pilar (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P1)", ("escritório", "edifício"), _GLOBAL),
+    # D-1552 (10/12/2026): no .POR do TQS V26 o pilar que nasce na fundação tem o apoio na cota do nascimento, sem descer
+    # a altura da fundação (HFUN): OBRA-4 no topo do bloco; OBRA-9 P12 «NAS AP8012», HFUN 40, base engastada em −1,05.
+    # 0 = como o TQS; 1 = a base desce a altura da fundação (regra antiga da D-51)
+    DefinicaoCriterio("portico_base_na_altura_fundacao", "Pórtico: base do pilar desce a altura da fundação (1 sim, 0 não)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1552, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -581,6 +587,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "p_delta_matriz_consistente": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
+    "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),

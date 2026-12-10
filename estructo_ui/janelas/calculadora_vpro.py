@@ -307,7 +307,6 @@ class AreaGrafica(QWidget):
         p.setPen(self._caneta(BRANCO))
         p.drawLine(QPointF(0, y0), QPointF(L, y0))
         stub = 0.35 * h
-        (a0, a1), (b0, b1) = v.apoios[0], v.apoios[-1]
         p.drawLine(QPointF(0, y0), QPointF(0, y0 + h + stub))
         p.drawLine(QPointF(L, y0), QPointF(L, y0 + h + stub))
         livres = [0.0]

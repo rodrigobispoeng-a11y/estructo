@@ -1383,7 +1383,6 @@ class Montador:
         deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
         seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
         2ª rodada na V26, 29/11/2026) e a nova seção é copiada da anterior. Hipótese D-681 a confirmar no TQS."""
-        M = self.M
         col, fins = pilar
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")

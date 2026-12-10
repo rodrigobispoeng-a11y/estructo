@@ -41,7 +41,6 @@ def corte(d, arm) -> None:
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
-    P = {p.marca: p for p in arm.pecas}
     por_fam = lambda fam: [p for p in arm.pecas if p.familia == fam]
     dd_ = g["dd"]
     f.prim(ed.N_FORMA, "Polilinha", [tuple(q) for q in g["conc"]], fechada=True)

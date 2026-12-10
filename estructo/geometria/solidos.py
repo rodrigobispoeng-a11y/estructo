@@ -541,7 +541,7 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
             # K.9b4: os degraus de concreto ficam deslocados das camadas (c_pé − c_d)
             pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
             e, h = float(r.espelho), float(r.espessura)
-            tipo, largura = esc.tipo(r), float(r.largura)
+            tipo = esc.tipo(r)
             faixa = esc.faixa_da_viga(r)
             placa = esc.espessura_do_degrau(r)                                       # K.10g: com ou sem espelho
             pisos = esc.pisos(r)                                                     # K.10l: com o de ajuste

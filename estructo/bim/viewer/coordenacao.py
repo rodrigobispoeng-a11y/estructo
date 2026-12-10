@@ -19,7 +19,8 @@ arquivo do site (estructocalc-site, Storage do Supabase), a malha vai compacta:
   calculadas aqui, para o navegador não refazer a topologia de centenas de milhares de triângulos.
 
 G14V.13c (10/12/2026): um toque num elemento da coordenação mostra o nome e a classe IFC dele. Cada camada leva a
-lista dos elementos na ordem dos triângulos (`elementos_da_camada`), em JSON comprimido: o navegador acha o elemento
+lista dos elementos na ordem dos triângulos (`elementos_da_camada`), com a geometria de cada um (medida na malha) e as
+medidas que o próprio IFC escreve (diâmetro, comprimento…), em JSON comprimido: o navegador acha o elemento
 pela posição do triângulo tocado. A estrutura opaca ganha do IFC transparente no toque (o IFC em vidro só é escolhido
 onde não há estrutura atrás).
 """
@@ -171,7 +172,52 @@ def _trechos_de_cor(malhas, manter: np.ndarray) -> list[list]:
     return trechos
 
 
-def elementos_da_camada(malhas, manter: np.ndarray) -> dict:
+def geometria_da_malha(vertices, triangulos) -> list:
+    """[comprimento, largura, altura, volume, cota da base, cota do topo] do elemento, em m e m³, da própria malha:
+    comprimento e largura são os lados do menor retângulo que cobre a planta do elemento (lados do retângulo apoiados
+    numa aresta do contorno convexo, o que é exato para peças retangulares em qualquer direção), altura = topo − base.
+    Volume pelo teorema da divergência, V = Σ a·(b × c) / 6 sobre os triângulos, só se a malha for fechada (cada
+    aresta em exatamente dois triângulos, depois de soldar a 0,1 mm); aberta, volume None."""
+    v = np.asarray(vertices, float).reshape(-1, 3)
+    t = np.asarray(triangulos, np.int64).reshape(-1, 3)
+    z0, z1 = float(v[:, 2].min()), float(v[:, 2].max())
+    xy = v[:, :2]
+    comp, larg = np.ptp(xy, axis=0)
+    try:
+        from scipy.spatial import ConvexHull
+        h = xy[ConvexHull(xy).vertices]
+        melhor = None
+        for i in range(len(h)):
+            d = h[(i + 1) % len(h)] - h[i]
+            n = math.hypot(*d)
+            if n < 1e-9:
+                continue
+            u = d / n
+            a = h @ u
+            b = h @ np.array([-u[1], u[0]])
+            lados = (float(np.ptp(a)), float(np.ptp(b)))
+            if melhor is None or lados[0] * lados[1] < melhor[0] * melhor[1] - 1e-12:
+                melhor = lados
+        if melhor is not None:
+            comp, larg = melhor
+    except Exception:  # noqa: BLE001 (planta em linha ou ponto: fica a caixa nos eixos)
+        pass
+    comp, larg = max(comp, larg), min(comp, larg)
+    volume = None
+    if len(t):
+        q = np.rint(v / 1e-4).astype(np.int64)
+        _, ids = np.unique(q, axis=0, return_inverse=True)
+        ts = ids.reshape(-1)[t]
+        lados = np.sort(np.concatenate([ts[:, [0, 1]], ts[:, [1, 2]], ts[:, [2, 0]]]), axis=1)
+        _, conta = np.unique(lados, axis=0, return_counts=True)
+        if len(conta) and bool(np.all(conta == 2)):
+            a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+            volume = abs(float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum()) / 6.0)
+    return [round(float(comp), 4), round(float(larg), 4), round(z1 - z0, 4),
+            None if volume is None else round(volume, 6), round(z0, 4), round(z1, 4)]
+
+
+def elementos_da_camada(malhas, manter: np.ndarray, medidas: dict | None = None) -> dict:
     """Os elementos na ordem dos triângulos que ficaram: {"classes": [classe IFC, …], "n": [nº de triângulos], "c":
     [índice da classe], "nome": [Name do IFC], "tipos": [[Name do tipo, classe do tipo], …], "t": [índice do tipo ou
     −1]}. O tipo importa nos IFC de instalações em IFC2x3: o elemento vem sem nome e como IfcFlowSegment, e o que diz o
@@ -180,7 +226,8 @@ def elementos_da_camada(malhas, manter: np.ndarray) -> dict:
     indice: dict[str, int] = {}
     tipos: list[list[str]] = []
     indice_tipo: dict[tuple[str, str], int] = {}
-    n, c, nome, ti = [], [], [], []
+    n, c, nome, ti, geo, med = [], [], [], [], [], []
+    medidas = medidas or {}
     base = 0
     for m in malhas:
         nt = len(m.triangulos)
@@ -194,6 +241,8 @@ def elementos_da_camada(malhas, manter: np.ndarray) -> dict:
         n.append(k)
         c.append(indice[m.classe])
         nome.append(m.nome or "")
+        geo.append(geometria_da_malha(m.vertices, m.triangulos))
+        med.append([list(x) for x in medidas.get(m.guid, [])])
         chave = (getattr(m, "tipo", "") or "", getattr(m, "classe_tipo", "") or "")
         if chave == ("", ""):
             ti.append(-1)
@@ -202,7 +251,7 @@ def elementos_da_camada(malhas, manter: np.ndarray) -> dict:
             indice_tipo[chave] = len(tipos)
             tipos.append(list(chave))
         ti.append(indice_tipo[chave])
-    return {"classes": classes, "n": n, "c": c, "nome": nome, "tipos": tipos, "t": ti}
+    return {"classes": classes, "n": n, "c": c, "nome": nome, "tipos": tipos, "t": ti, "geo": geo, "med": med}
 
 
 def _gz_json(obj) -> str:
@@ -210,7 +259,7 @@ def _gz_json(obj) -> str:
                                           compresslevel=9, mtime=0)).decode("ascii")
 
 
-def camada(modelo, malhas) -> dict | None:
+def camada(modelo, malhas, medidas: dict | None = None) -> dict | None:
     """A camada do viewer de um IFC (ModeloIFC + as malhas de `ler_ifc`), com o estilo dele como estado inicial (cor
     vazia = as cores do próprio IFC). None se o IFC não tem geometria."""
     malhas = [m for m in malhas if len(m.vertices) and len(m.triangulos)]
@@ -234,12 +283,12 @@ def camada(modelo, malhas) -> dict | None:
             "nv": int(len(q)), "nt": int(len(tri)), "na": int(len(ares)), "elementos": len(malhas),
             "v": _gz(codificar_vertices(q).astype("<u2")), "i": _gz(codificar_indices(tri)),
             "a": _gz(codificar_indices(ares)),
-            "cores": _trechos_de_cor(malhas, manter), "el": _gz_json(elementos_da_camada(malhas, manter))}
+            "cores": _trechos_de_cor(malhas, manter), "el": _gz_json(elementos_da_camada(malhas, manter, medidas))}
 
 
 def camadas(edificio, ids, pasta_projeto: str = "", georreferencia=None, avisos: list | None = None) -> list[dict]:
     """As camadas dos IFC escolhidos (`ids`, na ordem do edifício). IFC ausente ou ilegível vira aviso e fica fora."""
-    from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
+    from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc, medidas_do_ifc
     escolhidos = set(ids or ())
     saida = []
     for m in getattr(edificio, "modelos_ifc", []) or []:
@@ -252,7 +301,8 @@ def camadas(edificio, ids, pasta_projeto: str = "", georreferencia=None, avisos:
             if avisos is not None:
                 avisos.append(f"IFC «{rotulo}» fora do viewer: {erro}")
             continue
-        c = camada(m, malhas)
+        caminho = caminho_do_modelo(m, pasta_projeto)
+        c = camada(m, malhas, medidas_do_ifc(caminho, [x.guid for x in malhas]))
         if c is None:
             if avisos is not None:
                 avisos.append(f"IFC «{rotulo}» sem geometria: ficou fora do viewer.")

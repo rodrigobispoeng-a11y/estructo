@@ -225,7 +225,9 @@ class CriteriosPranchas:
     # uns 60%» nas vigas protendidas, D-1337): o fundo e as listras na planta de fôrmas, clareados pela transparência
     cor_protendida_planta_pdf: str = "#FFD400"
     cor_listras_protendida_planta_pdf: str = "#FF8000"
-    transparencia_protendida_planta_pdf: int = 60       # %: 0 = cor cheia, 100 = some
+    # D-1742 (Eng. Rodrigo, 10/12/2026 23h22 UTC, VPROT102 da OBRA-2: «adicione 60% de transparência na hachura de vigas
+    # protendidas»): mais 60 % sobre os 60 % de antes, 1 − 0,4 × 0,4 = 84 %
+    transparencia_protendida_planta_pdf: int = 84       # %: 0 = cor cheia, 100 = some
     # (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02: «os pilares que morrem devem receber uma hachura sólida cinza
     # escura; no estructo está sólida completamente preto»): o preenchimento do pilar que morre na planta de fôrmas,
     # medido na entrega 021 (#727272)

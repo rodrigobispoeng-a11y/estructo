@@ -33,4 +33,13 @@ def test_cor_do_pdf_clareada_pela_transparencia():
     assert clarear("#123456", 0) == "#123456" and clarear("#123456", 100) == "#FFFFFF"
     c = CriteriosPranchas()
     assert (c.cor_protendida_planta_pdf, c.cor_listras_protendida_planta_pdf,
-            c.transparencia_protendida_planta_pdf) == ("#FFD400", "#FF8000", 60)
+            c.transparencia_protendida_planta_pdf) == ("#FFD400", "#FF8000", 84)
+
+
+def test_mais_60_por_cento_de_transparencia_d1742():
+    # D-1742 (Eng. Rodrigo, 10/12/2026 23h22 UTC: «adicione 60% de transparência»): mais 60 % sobre os 60 % de
+    # antes. À mão: sobra 0,4 × 0,4 = 0,16 da cor → 84 %; #FFD400 → (255, 0,16·212 + 214,2 = 248,1 → 248,
+    # 214,2 → 214) = #FFF8D6; #FF8000 → (255, 0,16·128 + 214,2 = 234,7 → 235, 214) = #FFEBD6
+    assert CriteriosPranchas().transparencia_protendida_planta_pdf == 84
+    assert clarear("#FFD400", 84) == "#FFF8D6"
+    assert clarear("#FF8000", 84) == "#FFEBD6"

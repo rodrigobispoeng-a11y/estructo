@@ -26,7 +26,7 @@ estilo de fôrma de `desenho/estilos_cota.py`.
 | R5 | Sem eixos de locação lançados, não há cadeia de eixos nem acumulada (só com a espécie «Alinhamentos sem eixos»). | Entregas: acumulada só com eixos | D-1481 |
 | R6 | As linhas externas ficam além dos títulos de pilares e vigas da borda. | Entregas | `TITULOS_FORA` (D-1482) |
 | R7 | Cadeias internas pelos painéis (vazios fechados por pilares, vigas e muros, e as lajes): escolha gulosa das linhas que atravessam mais painéis ainda não cotados, a cerca de 1/3 do painel, longe dos títulos; cada linha mede a largura de todo sólido cortado e os vãos livres; corta-se num vão por fora da planta ou num sólido deitado ao longo da linha; fica só o pedaço que atravessa painéis novos; cadeia inteira repetida sai. | TQS (reconhece os painéis; «eliminar projeções repetidas»); entregas | `cadeias_internas` (D-1483) |
-| R8 | Todo pilar localizado nas duas direções: se nenhuma cadeia passa pelas duas faces dele, uma cadeia curta ao lado do pilar, no painel vizinho, a 3–10 mm de papel: com uma face já cotada só a largura; sem nenhuma, da face vizinha mais perto até as faces do pilar. | Entregas OBRA-1 («25 39», «35 14» ao lado de P6, P7, P13) | `cadeias_dos_pilares` (D-1485) |
+| R8 | Todo pilar localizado nas duas direções: se nenhuma cadeia passa pelas duas faces dele, uma cadeia curta ao lado do pilar, no painel vizinho, a 3–10 mm de papel: com uma face já cotada só a largura; sem nenhuma, até a primeira face já cotada de um dos lados (a mais curta), sem trecho menor que 15 cm e sem texto sobre título. | Entregas OBRA-1 («25 39», «35 14» ao lado de P6, P7, P13) | `cadeias_dos_pilares` (D-1485) |
 | R9 | Pontos a menos de 1 cm viram um só (o do pilar fica); face vizinha a menos de 3 cm do pilar não prende a cadeia. | TQS «distância mínima para cotagem» | `MEDIDA_MINIMA`, `VIZINHA_MINIMA` |
 
 ## Resultado medido (10/12/2026)
@@ -35,9 +35,12 @@ estilo de fôrma de `desenho/estilos_cota.py`.
   o TQS esconde o P29).
 - Pilares sem localizar nas duas direções (R8): OBRA-1 Térreo 20 → 3, Superior 16 → 1, Cobertura 9 → 1; OBRA-3
   Térreo 10 → 2, Superior 16 → 4 (os que restam estão em cantos sem painel vizinho dos dois lados).
+- P6 e P13 da OBRA-1 cotados «25 39» e «30 20», como na entrega.
+- Textos de cota sobre títulos (conta aproximada): OBRA-1 Térreo 0, Superior 3; OBRA-3 Térreo 0.
 
 ## Pendências
 
+- Texto de vão longo sobre o título da laje (o desenho da cota não tem deslocamento do texto; 3 casos na OBRA-1 Superior).
 - Cruzamento de texto entre uma cadeia interna horizontal e uma vertical («104» sobre «139» na OBRA-3).
 - Os parâmetros (D-1484) ainda são constantes do módulo; vão para os critérios de pranchas quando o Eng. Rodrigo
   confirmar os valores.

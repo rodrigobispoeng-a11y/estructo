@@ -365,6 +365,7 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
     medidos: set[tuple[int, int]] = set()          # trechos já cotados (mm), para não repetir (TQS: «eliminar projeções
     #                                                de cotas repetidas»)
     # o texto da cota fica ao lado da linha: os títulos a menos de ~3 mm dela também atrapalham
+    caixas_texto = list(caixas)
     caixas = [r.buffer(3.0 * m) for r in caixas]
     usadas = list(proibidas)
     passo = PASSO_CANDIDATO_MM * m
@@ -378,6 +379,27 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
         linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
         return pns[i][0].intersection(linha).length > PAINEL_MINIMO_MM * m
 
+    memo = {}
+
+    def choques(pos, novos):
+        """Quantos textos da cadeia que a linha `pos` daria nos painéis `novos` caem sobre um título."""
+        if pos not in memo:
+            segs = []
+            for c in _corridas(uniao, interior, k, pos, lo, hi, m):
+                for c1, c2 in zip(c, c[1:]):
+                    r = _caixa_do_texto(c1, c2, pos, k, m)
+                    meio = (c1 + c2) / 2
+                    q = Point((meio, pos) if k == 0 else (pos, meio))
+                    dono = next((j for j, (pp, _b) in enumerate(pns) if pp.contains(q)), None)
+                    segs.append((dono, c1, c2, any(r.intersects(t) for t in caixas_texto)))
+            memo[pos] = segs
+        segs = memo[pos]
+        faixa = [(c1, c2) for dono, c1, c2, _h in segs if dono in novos]
+        if not faixa:
+            return 0
+        a, b = min(f[0] for f in faixa), max(f[1] for f in faixa)
+        return sum(1 for _d, c1, c2, h in segs if h and c1 >= a - 0.5 and c2 <= b + 0.5)
+
     while faltam:
         melhor = None
         for pos in candidatos:
@@ -388,6 +410,7 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
                 continue
             linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
             textos = sum(1 for r in caixas if r.intersects(linha) and r.intersection(linha).length > 0)
+            textos += 2 * choques(pos, set(novos))      # texto da cota em cima de um título pesa mais
             # perto de 1/3 dos painéis novos (das entregas)
             desvio = sum(abs((pos - faixas[i][2]) / max(faixas[i][3] - faixas[i][2], TOL) - ALVO_PAINEL)
                          for i in novos) / len(novos)
@@ -429,6 +452,17 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
         if novas:
             escolhidas.append((pos, novas))
     return escolhidas
+
+
+def _caixa_do_texto(c1, c2, pos, k, m):
+    """O retângulo do texto da cota de c1 a c2 na linha `pos`: no meio, dos dois lados da linha."""
+    from shapely.geometry import box
+    from estructo.desenho.cotas import largura_do_texto_mm
+    texto = f"{round((c2 - c1) * 100, 1):g}"
+    w = (largura_do_texto_mm(texto, ALTURA_COTA_MM) + 1.0) * m
+    meio, h = (c1 + c2) / 2, (ALTURA_COTA_MM + 1.5) * m
+    return (box(meio - w / 2, pos - h, meio + w / 2, pos + h) if k == 0
+            else box(pos - h, meio - w / 2, pos + h, meio + w / 2))
 
 
 def caixas_das_cotas(internas, k: int, m: float):
@@ -522,6 +556,8 @@ def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, cai
                     presa, cs = min(opcoes, key=lambda o: (not o[0], _miudas(o[1]), o[1][-1] - o[1][0]))
                 linha = LineString([(cs[0], pos), (cs[-1], pos)] if k == 0 else [(pos, cs[0]), (pos, cs[-1])])
                 textos = sum(1 for r in caixas if r.intersects(linha))
+                textos += 2 * sum(1 for c1, c2 in zip(cs, cs[1:])
+                                  if any(_caixa_do_texto(c1, c2, pos, k, m).intersects(r) for r in caixas))
                 # presa ao resto, sem texto atravessado, sem trecho miúdo, a mais curta, a mais perto
                 nota = (not presa, textos, _miudas(cs), round(cs[-1] - cs[0]), d)
                 if melhor is None or nota < melhor[0]:

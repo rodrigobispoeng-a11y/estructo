@@ -381,6 +381,10 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
     tracos = arquitetura_ao_fundo(vista, tracos, ambientes)
     tracos = so_o_encarte(vista, tracos)
+    if getattr(vista, "locacao", ""):
+        # 10/12/2026 (OBRA-7 002): a planta de locação das estacas leva o número e as cotas de cada estaca
+        from estructo.desenho import locacao_estacas as le
+        tracos = le.so_o_da_locacao(tracos) + tracos_das_estacas(vista)
     tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
 
@@ -404,6 +408,14 @@ def so_o_encarte(vista, tracos) -> list:
     return fe.so_o_encarte(edificio, pav, tracos) if pav is not None else tracos
 
 
+def tracos_das_estacas(vista) -> list:
+    """10/12/2026: o número («E5») e as cotas de locação das estacas dos blocos do pavimento (`locacao_estacas`)."""
+    from estructo.desenho import locacao_estacas as le
+    edificio, pav_id = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
+    return le.tracos_das_estacas(edificio, pav, vista.escala_vista) if pav is not None else []
+
+
 def tracos_do_titulo(vista, tracos) -> list:
     """EO.3 (07/12/2026): «PLANTA DE FÔRMAS DO PAVIMENTO … / NÍVEL / ESCALA» no canto superior esquerdo do desenho,
     como nas folhas de fôrmas do escritório (`formas_entrega.tracos_do_titulo`)."""
@@ -412,7 +424,7 @@ def tracos_do_titulo(vista, tracos) -> list:
     pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
     if pav is None:
         return []
-    return fe.tracos_do_titulo(edificio, pav, tracos, vista.escala_vista)
+    return fe.tracos_do_titulo(edificio, pav, tracos, vista.escala_vista, getattr(vista, "locacao", ""))
 
 
 def tracos_dos_quantitativos(vista, tracos) -> list:

@@ -416,7 +416,9 @@ class TelaInicialMixin:
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.registro = registro
-        aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(e, doc.pavimento_id, n)[0]
+        from estructo.desenho import locacao_estacas as le
+        aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(
+            e, doc.pavimento_id, n, le.locacao_do_documento(e, doc.id))[0]
         from estructo.desenho.planta_folha import fator_largura as plf_fator
         # 07/12/2026: com `fator`, o corte refeito mais fino (sem ele, a largura guardada no documento)
         aba.refazer_corte = lambda doc, n, fator=None, e=edificio: self.corte_para_folha(

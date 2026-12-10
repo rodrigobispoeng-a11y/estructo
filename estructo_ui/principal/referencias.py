@@ -509,7 +509,8 @@ class ReferenciasExternasMixin:
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                         planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
+                         planta=lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala,
+                                                                                                 locacao),
                          corte=lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala), aviso=a.avisar)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
@@ -560,7 +561,9 @@ class ReferenciasExternasMixin:
             if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
                 continue
             try:
-                dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala)[0] if plf.e_planta(doc)
+                folha = next((f for f in edificio.folhas if f.id == v.folha_id), None)
+                dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala,
+                                              getattr(folha, "locacao", ""))[0] if plf.e_planta(doc)
                        else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
@@ -569,17 +572,23 @@ class ReferenciasExternasMixin:
                 trocados += 1
         return trocados
 
-    def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None):
+    def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None, locacao: str = ""):
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da
         emissão) e o N da escala 1:N. Sem `escala`, a da vista da planta; com ela, a planta é feita nessa escala
-        (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50)."""
+        (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50). `locacao` "estacas"
+        (10/12/2026, OBRA-7 002): a planta de locação das estacas (estilo próprio, número e cotas das estacas)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
+        from estructo.desenho import locacao_estacas as le
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
         # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
         vista.eixos_de_um_lado = True
+        vista.locacao = locacao
+        vista.locacao_conjunta = True       # D-1494: a planta de locação leva as outras fundações (só a da Fundação)
+        if locacao == le.LOCACAO_ESTACAS:
+            vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
         vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
         try:
             if escala:

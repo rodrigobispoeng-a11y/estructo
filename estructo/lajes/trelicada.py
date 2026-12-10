@@ -686,6 +686,83 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
     return sorted(round(c, 4) for c in saida)
 
 
+def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), largura: float = 0.13,
+                            pilares: Sequence = ()) -> list:
+    """VI.3d (D-1413, hipótese pelo .GRE do TQS V26, OBRA-10 Cobertura L305 junto dos P305–P307 que nascem nela): o
+    bloco que falta no meio de uma coluna de blocos (os blocos das duas colunas vizinhas cobrem o buraco) é região
+    maciça, e o TQS a discretiza como as justapostas: n = arredondado(largura do vão / `largura`) barras retangulares
+    ao longo da vigota (vão / n × h, seção 25 do FOR0007M.GRE: 3 × 13,33 cm no vão de 40 cm), e na transversal uma
+    barra no meio de cada faixa do buraco (largura = a faixa), com as faces do pilar que cai no buraco dividindo as
+    faixas (no TQS, 22,115 e 22,2268 de cada lado da face 22,144 do P305) e uma faixa de 4/3 · `largura` em cada ponta
+    (quando a da ponta passa de 1,5 vez isso). As longitudinais vão da primeira à última
+    transversal; as transversais, da vigota antes à vigota depois do buraco e do pilar.
+
+    Devolve [{"longitudinais": [t...], "b": vão / n, "limite": (s0, s1), "transversais": [(c, b, (t0, t1))],
+    "buraco": (s0, s1, t0, t1)}]: s ao longo da vigota, t na transversal. `pilares`: contornos dos pilares da planta."""
+    k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
+    kt = 1 - k
+    colunas: list = []                             # [t0, t1, [(s0, s1), ...]]
+    for c in cubetas:
+        s = [q[k] for q in c.contorno]
+        t = [q[kt] for q in c.contorno]
+        t0, t1, s0, s1 = min(t), max(t), min(s), max(s)
+        for col in colunas:
+            if t0 < col[1] - 1e-3 and t1 > col[0] + 1e-3:
+                col[0], col[1] = min(col[0], t0), max(col[1], t1)
+                col[2].append((s0, s1))
+                break
+        else:
+            colunas.append([t0, t1, [(s0, s1)]])
+    colunas.sort(key=lambda col: col[0])
+
+    def coberto(blocos, a, b):
+        tot, fim = 0.0, a
+        for s0, s1 in sorted(blocos):
+            lo, hi = max(s0, fim), min(s1, b)
+            if hi > lo:
+                tot += hi - lo
+                fim = hi
+        return tot
+
+    saida = []
+    for i, (t0, t1, blocos) in enumerate(colunas):
+        if i == 0 or i == len(colunas) - 1:
+            continue
+        w = t1 - t0
+        ordem = sorted(blocos)
+        fim = ordem[0][1]
+        for s0, s1 in ordem[1:]:
+            a, b = fim, s0
+            fim = max(fim, s1)
+            if b - a < max(w, 0.05) - 1e-9:        # faixa estreita: é nervura de travamento (D-1280), não buraco
+                continue
+            if any(coberto(colunas[j][2], a, b) < 0.5 * (b - a) for j in (i - 1, i + 1)):
+                continue                           # a faixa atravessa as colunas: travamento (D-1280)
+            n = max(1, int(round(w / largura))) if largura > 0 else 1
+            cortes, lo_t, hi_t = {a, b}, t0, t1
+            for poli in pilares:
+                ps = [q[k] for q in poli]
+                pt = [q[kt] for q in poli]
+                if min(pt) < t1 - 1e-6 and max(pt) > t0 + 1e-6 and min(ps) < b - 1e-6 and max(ps) > a + 1e-6:
+                    cortes |= {v for v in (min(ps), max(ps)) if a + 1e-6 < v < b - 1e-6}
+                    lo_t, hi_t = min(lo_t, min(pt)), max(hi_t, max(pt))
+            cortes = sorted(cortes)
+            # faixa da ponta do buraco: no TQS a primeira transversal fica a 2/3 de `largura` da ponta (21,3963 com o
+            # buraco a 21,309: faixa de 17,39 cm, seção 33); a faixa longa da ponta se divide ali
+            d = 4.0 / 3.0 * largura
+            if len(cortes) >= 2 and cortes[1] - cortes[0] > 1.5 * d:
+                cortes.insert(1, cortes[0] + d)
+            if len(cortes) >= 2 and cortes[-1] - cortes[-2] > 1.5 * d:
+                cortes.insert(-1, cortes[-1] - d)
+            antes = [v for v in vigotas if v <= lo_t + 1e-6]
+            depois = [v for v in vigotas if v >= hi_t - 1e-6]
+            lim_t = (max(antes) if antes else lo_t, min(depois) if depois else hi_t)
+            transv = [(round((p + q) / 2, 9), q - p, lim_t) for p, q in zip(cortes, cortes[1:])]
+            saida.append({"longitudinais": [round(t0 + (j + 0.5) * w / n, 9) for j in range(n)], "b": w / n,
+                          "limite": (transv[0][0], transv[-1][0]), "transversais": transv, "buraco": (a, b, t0, t1)})
+    return saida
+
+
 def numero_da_laje(nome: str) -> str:
     m = re.search(r"\d+", nome)
     return m.group(0) if m else nome

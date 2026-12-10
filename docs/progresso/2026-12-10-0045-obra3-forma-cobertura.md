@@ -34,3 +34,7 @@
   cinza #CCCCCC no PDF (critério `cor_corte_rebatido_planta_pdf`, medido na entrega 021).
 - `tests/test_vigas_protendidas_tqs_09_12.py` (2 testes do pé das protendidas) já falhavam neste contêiner sem estas
   mudanças (biblioteca de típicos local).
+- Corte rebatido (Eng. Rodrigo, 10/12 01h15–01h17 UTC): laje com vazios entra com capa e nervuras
+  (`solidos_da_laje_na_vista`: no EPS a espessura da capa, na nervura a seção cheia); a ponta cortada da laje fica
+  aberta, sem a linha de fechamento e sem o símbolo de interrupção (substitui o contorno que seguia a interrupção, de
+  23/11); contorno com a pena da seção dos cortes (0,381 mm, SECVIGA da entrega) no PDF.

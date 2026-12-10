@@ -124,3 +124,25 @@ def test_cortes_rebatidos_do_dxf_do_tqs(tmp_path):
     assert nota <= crd.TOLERANCIA
     assert a[1] == pytest.approx(3.0) and b[1] == pytest.approx(3.0)
     assert sorted((a[0], b[0])) == pytest.approx([0.5, 1.7])
+
+
+def test_corte_rebatido_na_laje_com_vazios_mostra_capa_e_nervuras():
+    """Eng. Rodrigo, 10/12/2026: «quando o corte passa pela capa de concreto, a espessura indicada é da capa; se cruza
+    nervuras, deve mostrar as nervuras». Laje 5,0 × 4,0 m com a cubeta T80 do `test_enchimentos_3d` (pegada 0,70,
+    altura 0,20, capa 0,05; 6 × 4 vazios). Corte pelo meio de uma fileira de vazios: a capa (0,05) corre a laje toda e
+    as nervuras (0,20) só entre os vazios, 7 delas (6 vazios na fileira); corte por uma nervura: a seção cheia."""
+    from estructo import corte_rebatido as cr
+    from tests.test_enchimentos_3d import _distribuida
+    _h, ed, pav, laje = _distribuida()
+    ys = sorted({round(v.centro[1], 4) for v in laje.nervura.vazios})
+    y_vazio = ys[0]
+    x0, x1 = -10.0, 10.0
+    secoes = [s for s in cr.secoes_do_pavimento(ed, pav.id, (x0, y_vazio), (x1, y_vazio)) if s.tipo == "Laje"]
+    alturas = sorted({round(s.z1 - s.z0, 4) for s in secoes})
+    assert alturas == [0.05, 0.2]
+    assert sum(1 for s in secoes if round(s.z1 - s.z0, 4) == 0.2) == 7
+    assert sum(s.u1 - s.u0 for s in secoes if round(s.z1 - s.z0, 4) == 0.05) == pytest.approx(5.0)
+    # entre duas fileiras de vazios (no meio da nervura): só a seção cheia, capa e nervura de ponta a ponta
+    y_nervura = (ys[0] + ys[1]) / 2
+    secoes = [s for s in cr.secoes_do_pavimento(ed, pav.id, (x0, y_nervura), (x1, y_nervura)) if s.tipo == "Laje"]
+    assert sum(s.u1 - s.u0 for s in secoes if round(s.z1 - s.z0, 4) == 0.2) == pytest.approx(5.0)

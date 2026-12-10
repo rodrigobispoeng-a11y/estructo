@@ -142,11 +142,14 @@ def cortes_do_dxf(caminho, edificio, pavimento_id: str) -> tuple[list, list[str]
         return [], []
     cota = instancias[0].cota
     prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
-    prismas += [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
-                if s.ocorrencia == 1]
+    macicas = [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
+               if s.ocorrencia == 1]
+    # a seção desenhada tem capa e nervuras (`corte_rebatido.secoes_do_pavimento`); o encaixe com o TQS (que traça o
+    # contorno da laje inteira) é pelo prisma cheio, que dá a mesma linha
+    prismas_encaixe = prismas + macicas
     cortes, sem = [], 0
     for g in gs:
-        achado = linha_do_grupo(g, prismas, cota)
+        achado = linha_do_grupo(g, prismas_encaixe, cota)
         if achado is None:
             sem += 1
             continue

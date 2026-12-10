@@ -28,10 +28,22 @@ import copy
 import re
 from dataclasses import dataclass
 
+from estructo.desenho import cotagem_cadeias as cc
 from estructo.desenho import cotas as ct
 from estructo.desenho.cotas import PREFIXO_COTA
 
-ESPECIES = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Vigas internas")
+# CA.1 (10/12/2026, D-1480..D-1483): as entregas reais e o TQS cotam os 4 lados e por dentro em cadeias corridas pelos
+# painéis; as cadeias de través de cada viga interna (G.17d) e os alinhamentos dos centros sem eixos ficam como opção
+QUATRO_LADOS = "Quatro lados"
+CADEIAS_INTERNAS = "Cadeias internas"
+ALINHAMENTOS_SEM_EIXOS = "Alinhamentos sem eixos"
+TITULOS_FORA = "Linhas além dos títulos"
+ESPECIES = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", QUATRO_LADOS,
+            CADEIAS_INTERNAS, TITULOS_FORA)
+# o padrão do G.17 (05/12/2026, D-1123/D-1124), mantido como opção e nos testes daquela fatia
+ESPECIES_G17 = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Vigas internas",
+                ALINHAMENTOS_SEM_EIXOS)
+TODAS_AS_ESPECIES = (*ESPECIES[:5], "Vigas internas", ALINHAMENTOS_SEM_EIXOS, *ESPECIES[5:])
 TOL_ORTOGONAL = 1e-3          # m: trecho de viga com as pontas a menos disso na mesma coordenada é ortogonal
 TOL_ALINHAMENTO = 0.02          # m: centros de pilar a menos disso estão no mesmo alinhamento (hipótese D-1123)
 TOL_COORDENADA = 1e-4           # m: faces na mesma coordenada viram uma só
@@ -73,6 +85,11 @@ def _caixa(figuras) -> tuple[float, float, float, float] | None:
 
 def _chave(especie: str, ori: str, a: str, b: str) -> str:
     return f"{especie}|{ori}|{a}|{b}"
+
+
+def _solta(q) -> str:
+    """Parte da chave de um ponto sem âncora (a posição, em mm)."""
+    return f"@{round(q[0] * 1000)},{round(q[1] * 1000)}"
 
 
 def _cadeia(pontos: list[tuple[float, str, Ponto]]) -> list[tuple[str, Ponto, str, Ponto]]:
@@ -149,8 +166,12 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
     eixos = [x for x in getattr(edificio, "eixos", None) or () if len(x.pontos) == 2 and eixo_visivel(x, pavimento.id)]
     trechos = _trechos(mapa)
     titulos = [f.posicao_rotulo for f in figuras if f.tipo in ("Laje", "Pilar") and f.camada == "ativo"]
+    sol = cc.solidos(figuras)
+    caixas = cc.caixas_de_texto(figuras, metros_por_mm)
     for ori, k, outro in (("horizontal", 0, 1), ("vertical", 1, 0)):
         base = caixa[outro]                          # y mínimo (cotas horizontais) ou x mínimo (verticais)
+        if TITULOS_FORA in especies:                 # R6 (D-1482): a 1ª linha passa além dos títulos de fora
+            base = cc.extremo_dos_titulos(caixas, -1, outro, base)
         linhas: list[tuple[str, list[tuple[str, Ponto, str, Ponto]], bool]] = []
 
         # eixos de locação na direção (os verticais medem em x) ou, sem eles, os alinhamentos dos centros dos pilares
@@ -172,27 +193,25 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             refs = [min(g, key=lambda t: t[2][outro]) for g in _alinhamentos(centros)]
             refs = _espacados(refs, PASSO_MINIMO_ALINHAMENTO_MM * metros_por_mm)
         if "Faces dos pilares" in especies and pilares:
-            # os pilares vistos da linha de cota (D-1123); as faces deles e, no pilar fora do eixo de locação, o eixo
-            # também (a cota da face ao eixo, que loca o pilar excêntrico)
-            faces = []
-            for ident, anel in _da_fileira_de_fora(pilares, k, outro):
+            # R2 (CA.1, D-1480): os pilares vistos da linha de cota, com as vigas e muros tapando o que está atrás
+            # delas, e os degraus do contorno; no pilar fora do eixo de locação, o eixo também (a cota da face ao
+            # eixo, que loca o pilar excêntrico, D-1123)
+            faces = [(p.c, 0, p.ancora, p.ponto) for p in cc.envoltoria(sol, k, outro, -1, mapa)]
+            for ident, anel in pilares:
                 n = len(anel)
-                for alvo in (min, max):
-                    c = alvo(q[k] for q in anel)
-                    i = min((i for i, q in enumerate(anel) if abs(q[k] - c) <= TOL_COORDENADA),
-                            key=lambda i: anel[i][outro])          # o vértice mais perto da linha de cota
-                    faces.append((c, 0, f"{ident}|n{n}v{i}", anel[i]))
                 centro = mapa.get(f"{ident}|n{n}c")
-                if de_eixos and centro is not None:
-                    e = min(refs, key=lambda r: abs(r[0] - centro[k]))
-                    a, b = min(q[k] for q in anel), max(q[k] for q in anel)
-                    perto = a - TOL_ALINHAMENTO <= e[0] <= b + TOL_ALINHAMENTO
-                    if perto and abs(e[0] - centro[k]) > TOL_ALINHAMENTO:
-                        faces.append((e[0], 1, e[1], e[2]))
+                a, b = min(q[k] for q in anel), max(q[k] for q in anel)
+                if not de_eixos or centro is None or not any(abs(c - a) <= TOL_COORDENADA for c, *_r in faces):
+                    continue
+                e = min(refs, key=lambda r: abs(r[0] - centro[k]))
+                perto = a - TOL_ALINHAMENTO <= e[0] <= b + TOL_ALINHAMENTO
+                if perto and abs(e[0] - centro[k]) > TOL_ALINHAMENTO:
+                    faces.append((e[0], 1, e[1], e[2]))
             faces.sort(key=lambda t: (t[0], t[1]))
             linhas.append(("faces", _cadeia([(c, a, q) for c, _o, a, q in faces]), False))
 
-        if len(refs) >= 2:
+        if len(refs) >= 2 and (de_eixos or ALINHAMENTOS_SEM_EIXOS in especies):
+            # R3 (CA.1, D-1481): sem eixos de locação, as entregas não cotam os centros dos pilares
             if "Eixos dos pilares" in especies:
                 linhas.append(("eixos", [(a1, q1, a2, q2) for (_c1, a1, q1), (_c2, a2, q2) in zip(refs, refs[1:])],
                                False))
@@ -201,14 +220,11 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                                              for _c, a, q in _acumulada_legivel(refs, metros_por_mm)], True))
 
         if "Total" in especies:
-            # vértices dos pilares ("n4v0") e das faixas das vigas ("n2f0v1"); fora: centros, eixos, aberturas
-            extremos = [(q[k], a, q) for a, q in mapa.items() if _VERTICE.fullmatch(a.rsplit("|", 1)[-1])]
-            if extremos:
-                lo = min(extremos, key=lambda t: (t[0], t[2][outro]))
-                hi = min((t for t in extremos if abs(t[0] - max(e[0] for e in extremos)) <= TOL_COORDENADA),
-                         key=lambda t: t[2][outro])
-                if hi[0] - lo[0] > TOL_COORDENADA:
-                    linhas.append(("total", [(lo[1], lo[2], hi[1], hi[2])], False))
+            # R5 (CA.1, D-1484): de ponta a ponta da cadeia externa do lado (o que se vê dele, até a profundidade
+            # máxima), como o TQS (OBRA-1 010: 809 à esquerda, 1199 à direita, não a altura toda da planta)
+            pts = cc.envoltoria(sol, k, outro, -1, mapa)
+            if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
+                linhas.append(("total", [(pts[0].ancora, pts[0].ponto, pts[-1].ancora, pts[-1].ponto)], False))
 
         nivel = 0
         for especie, elos, acum in linhas:
@@ -219,8 +235,53 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             for a1, q1, a2, q2 in elos:
                 meio = (q1[k] + q2[k]) / 2
                 linha = (meio, pos) if k == 0 else (pos, meio)
-                saida.append(CotaAuto(_chave(especie, ori, a1, a2), (tuple(q1), tuple(q2), linha), ori, (a1, a2),
+                saida.append(CotaAuto(_chave(especie, ori, a1 or _solta(q1), a2 or _solta(q2)),
+                                      (tuple(q1), tuple(q2), linha), ori, (a1, a2),
                                       acum, "" if acum else f"auto|{especie}|{ori}"))
+
+        if QUATRO_LADOS in especies:
+            # R2/R5 (CA.1, D-1480): do lado oposto (em cima e à direita) as faces vistas de lá e a total, como nas
+            # entregas e no TQS
+            topo = caixa[outro + 2]
+            if TITULOS_FORA in especies:
+                topo = cc.extremo_dos_titulos(caixas, +1, outro, topo)
+            opostas = []
+            if "Faces dos pilares" in especies and pilares:
+                pts = cc.envoltoria(sol, k, outro, +1, mapa)
+                opostas.append(("faces_oposto", _cadeia([(p.c, p.ancora, p.ponto) for p in pts])))
+            if "Total" in especies:
+                pts = cc.envoltoria(sol, k, outro, +1, mapa)
+                if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
+                    opostas.append(("total_oposto", [(pts[0].ancora, pts[0].ponto, pts[-1].ancora, pts[-1].ponto)]))
+            nivel = 0
+            for especie, elos in opostas:
+                if not elos:
+                    continue
+                pos = topo + (afastamento_mm + nivel * passo_mm) * metros_por_mm
+                nivel += 1
+                for a1, q1, a2, q2 in elos:
+                    meio = (q1[k] + q2[k]) / 2
+                    linha = (meio, pos) if k == 0 else (pos, meio)
+                    saida.append(CotaAuto(_chave(especie, ori, a1 or _solta(q1), a2 or _solta(q2)),
+                                          (tuple(q1), tuple(q2), linha), ori, (a1, a2), False,
+                                          f"auto|{especie}|{ori}"))
+
+        if CADEIAS_INTERNAS in especies:
+            # R4 (CA.1, D-1483): cadeias corridas pelos painéis, largura dos sólidos cortados e vãos livres
+            internas = cc.cadeias_internas(sol, figuras, k, outro, metros_por_mm, caixas)
+            caixas += cc.caixas_das_cotas(internas, k, metros_por_mm)     # as da outra direção desviam dos textos
+            for pos, corridas in internas:
+                for j, cs in enumerate(corridas):
+                    cadeia = f"auto|interna|{ori}|{round(pos, 3)}|{j}"
+                    for c1, c2 in zip(cs, cs[1:]):
+                        if c2 - c1 < cc.MEDIDA_MINIMA:
+                            continue
+                        q1 = (c1, pos) if k == 0 else (pos, c1)
+                        q2 = (c2, pos) if k == 0 else (pos, c2)
+                        meio = (c1 + c2) / 2
+                        linha = (meio, pos) if k == 0 else (pos, meio)
+                        saida.append(CotaAuto(f"interna|{ori}|{_solta(q1)}|{_solta(q2)}", (q1, q2, linha), ori,
+                                              ("", ""), False, cadeia))
 
         if "Aberturas" in especies:
             vazios = [(ab.contorno, f"{ab.id}|n{len(ab.contorno)}a{{}}")

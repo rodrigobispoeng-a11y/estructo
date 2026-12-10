@@ -1,0 +1,429 @@
+"""CA.1 (pedido do Eng. Rodrigo, 10/12/2026): as cadeias da cotagem automática no nível das entregas reais do
+escritório e do TQS. Sem Qt. Regras em `docs/desenho/REGRAS-COTAGEM-FORMAS.md` (R1–R9); dúvidas D-1480..D-1489.
+
+Duas peças, ambas sobre os «sólidos» da planta (pilares, vigas e muros do pavimento, como a fôrma os desenha):
+
+1. `envoltoria(...)`: a cadeia externa de um lado da planta (R2). Olhando a planta daquele lado, entram as faces dos
+   pilares que se veem (nenhum sólido na frente deles) e os degraus do contorno (onde a face mais de fora muda de
+   alinhamento), como a 1ª linha externa das fôrmas do TQS e das entregas (OBRA-1 010 e OBRA-3 009: os 4 lados).
+2. `cadeias_internas(...)`: as cadeias corridas por dentro da planta (R4), como a «Cotagem automática geral» do TQS
+   (o comando reconhece os painéis de laje e passa cadeias contínuas por eles): cada linha atravessa painéis vizinhos
+   de uma vez, com a largura de cada viga ou pilar cortado e o vão livre entre eles; as linhas são escolhidas para
+   que todo painel seja atravessado por uma linha em cada direção, com o menor número de linhas, longe dos títulos e
+   das outras linhas.
+
+Os pontos medidos são devolvidos com a coordenada e, quando há, a âncora paramétrica (`cotas.mapa_de_ancoras`) do
+vértice que está ali; ponto sem vértice (a face cortada por uma linha interna) fica solto (âncora vazia) e é refeito ao
+cotar de novo, como o vão livre das vigas internas (D-1124)."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+TOL = 1e-4                    # m: coordenadas iguais
+FOLGA_FECHAR = 0.005         # m: sólidos a menos disso fecham um painel
+TOL_FACE = 0.01               # m: face do pilar a menos disso da face mais de fora ainda «se vê» (D-1480)
+DEGRAU_MINIMO = 0.10          # m: degrau do contorno menor que isso não entra na cadeia externa (D-1484: o TQS
+#                               ignora os degraus pequenos entre vigas desalinhadas; OBRA-1 010: «245 14 281»)
+PROFUNDIDADE_MAXIMA = 5.0     # m: elemento mais para dentro que isso, a partir da face mais de fora do lado, não entra
+#                               na cadeia externa daquele lado (D-1484; TQS «distância máxima para alinhamento de
+#                               cotas»: OBRA-1 010/011/012 cotam até 4,25 m e deixam de fora 5,9 m e mais) ...
+PROFUNDIDADE_PONTAS = 8.0     # ... menos as pontas da planta (o primeiro e o último sólido na direção medida), que
+#                               entram até esta profundidade (OBRA-1 010: a cadeia de baixo começa no P14, a 7,6 m)
+FRACAO_VISTA = 0.75           # o pilar entra na cadeia externa se pelo menos esta fração da largura se vê (D-1484)
+PERTO_DO_PILAR = 0.40         # m: degrau de viga mais perto que isso de uma face de pilar não entra (D-1484)
+MEDIDA_MINIMA = 0.01          # m: «distância mínima para cotagem» do TQS: pontos mais perto que isso viram um
+SOLIDO_AO_LONGO_MM = 18.0     # mm de papel: trecho sólido mais comprido que isso na linha interna é uma viga deitada
+#                               ao longo da linha (a linha corta a cadeia ali em vez de medir o comprimento da viga)
+MARGEM_PAINEL = 0.18          # fração da altura do painel livre de cada lado da linha interna
+MARGEM_PAINEL_MM = 4.0        # e no mínimo isto, em mm de papel, das faces do painel
+SEPARACAO_MM = 6.0            # mm de papel entre duas linhas internas paralelas
+PAINEL_MINIMO_MM = 9.0        # mm de papel: painel mais estreito que isso (folga entre vigas duplas) não pede linha
+PASSO_CANDIDATO_MM = 1.0      # mm de papel entre as posições testadas para cada linha interna
+ALVO_PAINEL = 1 / 3           # posição preferida da linha no painel (das entregas: entre 1/4 e 1/2)
+
+# Títulos (medidos no DXF da folha, 1:50, 10/12/2026): pilar = nome com 3,2 mm e seção com 2,4 mm logo abaixo, a partir
+# do ponto do título para a direita e para baixo; viga = nome e seção na mesma linha, 3,2 mm, a partir do ponto
+# (encostados na face do lado de fora); laje = 3 linhas centradas.
+ALTURA_TITULO_MM = 3.2
+ALTURA_DIMENSAO_MM = 2.4
+ALTURA_COTA_MM = 2.0          # cota da fôrma (estilos_cota.FORMA)
+
+
+@dataclass(frozen=True)
+class PontoMedido:
+    c: float                  # coordenada na direção medida
+    ponto: tuple[float, float]
+    ancora: str = ""
+
+
+def _poly(anel):
+    from shapely.geometry import Polygon
+    try:
+        p = Polygon(anel)
+        if not p.is_valid:
+            p = p.buffer(0)
+        return p if not p.is_empty and p.area > 1e-8 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def solidos(figuras):
+    """[(tipo, elemento_id, polígono, anel)] dos pilares, vigas e muros do pavimento."""
+    saida = []
+    for f in figuras:
+        if f.camada != "ativo" or f.tipo not in ("Pilar", "Viga", "Muro") or not f.contornos:
+            continue
+        for anel in f.contornos:
+            p = _poly(anel)
+            if p is not None:
+                saida.append((f.tipo, f.elemento_id, p, tuple((float(x), float(y)) for x, y in anel)))
+    return saida
+
+
+def caixas_de_texto(figuras, m: float):
+    """Retângulos (shapely) que os títulos de pilares, vigas e lajes ocupam na planta (`m` = metros por mm de papel)."""
+    from shapely.affinity import rotate
+    from shapely.geometry import box
+    from estructo.desenho.cotas import largura_do_texto_mm
+    saida = []
+    for f in figuras:
+        if f.camada != "ativo" or not f.titulo or f.tipo not in ("Pilar", "Viga", "Laje"):
+            continue
+        x, y = f.posicao_rotulo
+        if f.tipo == "Pilar":
+            w = max(largura_do_texto_mm(f.titulo, ALTURA_TITULO_MM),
+                    largura_do_texto_mm(f.dimensao or "", ALTURA_DIMENSAO_MM)) * m
+            r = box(x - 0.5 * m, y - 8.5 * m, x + w + 1.0 * m, y - 0.5 * m)
+        elif f.tipo == "Viga":
+            w = (largura_do_texto_mm(f.titulo, ALTURA_TITULO_MM) + 2.0
+                 + largura_do_texto_mm(f.dimensao or "", ALTURA_DIMENSAO_MM)) * m
+            if f.ancora_rotulo == "centro":
+                x0 = x - w / 2
+            elif f.ancora_rotulo == "fim":
+                x0 = x - w
+            else:
+                x0 = x
+            r = box(x0 - 0.5 * m, y, x0 + w + 0.5 * m, y + 4.5 * m)
+            if abs(f.angulo_rotulo) > 1e-6:
+                r = rotate(r, f.angulo_rotulo, origin=(x, y))
+        else:
+            w = max(largura_do_texto_mm(f.titulo, ALTURA_TITULO_MM), 14.0) * m
+            r = box(x - w / 2 - 1 * m, y - 9 * m, x + w / 2 + 1 * m, y + 5 * m)
+        saida.append(r)
+    return saida
+
+
+# --- R2: cadeia externa de um lado ------------------------------------------------------------------------------------
+def _ancora_no(mapa, ponto, ident=None, tol=1e-3):
+    """A âncora de vértice (pilar «|n4v0», faixa de viga «|n2f0v1») que está em `ponto`, a do elemento `ident` antes."""
+    achadas = []
+    for a, q in mapa.items():
+        cauda = a.rsplit("|", 1)[-1]
+        if not cauda.startswith("n") or "v" not in cauda or "h" in cauda:
+            continue
+        if max(abs(q[0] - ponto[0]), abs(q[1] - ponto[1])) <= tol:
+            achadas.append((0 if ident is not None and a.startswith(ident + "|") else 1, a))
+    return min(achadas)[1] if achadas else ""
+
+
+def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedido]:
+    """Os pontos da cadeia externa vista do lado `sinal` (−1: de baixo/da esquerda; +1: de cima/da direita) na
+    direção `outro`, medindo em `k`. Ordenados por k."""
+    from shapely.geometry import box
+    if not sol:
+        return []
+    mapa = mapa or {}
+    cortes = sorted({round(q[k], 6) for _t, _i, _p, anel in sol for q in anel})
+    big = 1e6
+    faixas = []         # (a, b, extremo, indice do sólido) por faixa elementar
+    extremos = []       # todos os (extremo, índice) de cada faixa
+    for a, b in zip(cortes, cortes[1:]):
+        if b - a < TOL:
+            continue
+        tira = box(a, -big, b, big) if k == 0 else box(-big, a, big, b)
+        melhor = None
+        todos = []
+        for j, (_t, _i, p, _anel) in enumerate(sol):
+            if not p.intersects(tira):
+                continue
+            g = p.intersection(tira)
+            if g.is_empty or g.area <= 1e-9:
+                continue
+            x0, y0, x1, y1 = g.bounds
+            ext = (y0 if outro == 1 else x0) if sinal < 0 else (y1 if outro == 1 else x1)
+            todos.append((ext, j))
+            if melhor is None or sinal * (ext - melhor[0]) > 0:
+                melhor = (ext, j)
+        faixas.append((a, b, None if melhor is None else melhor[0], None if melhor is None else melhor[1]))
+        extremos.append(todos)
+    valores = [e for _a, _b, e, _j in faixas if e is not None]
+    if not valores:
+        return []
+    mais_fora = min(valores) if sinal < 0 else max(valores)
+    cheias = [i for i, f in enumerate(faixas) if f[2] is not None]
+    pontas = {cheias[0], cheias[-1]}
+    faixas = [(a, b, e, j) if e is not None and abs(e - mais_fora) <= (
+        PROFUNDIDADE_PONTAS if i in pontas else PROFUNDIDADE_MAXIMA) else (a, b, None, None)
+        for i, (a, b, e, j) in enumerate(faixas)]
+    pontos: dict[float, PontoMedido] = {}
+    de_pilar: set[float] = set()
+
+    def por(c, ext, ident, pilar=False):
+        q = (c, ext) if k == 0 else (ext, c)
+        chave = round(c, 4)
+        if chave not in pontos:
+            pontos[chave] = PontoMedido(c, q, _ancora_no(mapa, q, ident))
+        if pilar:
+            de_pilar.add(chave)
+
+    # pilares vistos: o extremo dele é o extremo da envoltória em alguma faixa que ele cobre
+    for j, (t, ident, p, anel) in enumerate(sol):
+        if t != "Pilar":
+            continue
+        lo, hi = min(q[k] for q in anel), max(q[k] for q in anel)
+        ext_p = min(q[outro] for q in anel) if sinal < 0 else max(q[outro] for q in anel)
+        # visto onde nenhum outro sólido passa à frente da face mais de fora dele (pilar redondo dentro da viga se
+        # vê inteiro, embora a curva fique atrás da face da viga nas bordas)
+        visto = sum(b - a for (a, b, e, _j), todos in zip(faixas, extremos)
+                    if e is not None and a >= lo - TOL and b <= hi + TOL and abs(ext_p - mais_fora) <= PROFUNDIDADE_MAXIMA
+                    and not any(jj != j and sinal * (x - ext_p) > TOL_FACE for x, jj in todos))
+        if visto >= FRACAO_VISTA * (hi - lo):
+            for c in (lo, hi):
+                vs = [q for q in anel if abs(q[k] - c) <= TOL]
+                q = min(vs, key=lambda q: sinal * -q[outro])
+                por(c, q[outro], ident, True)
+    # degraus do contorno e pontas; onde a envoltória some (nada visto ou fundo demais) a cadeia segue direto até o
+    # próximo ponto visto, sem marcar a borda do trecho (OBRA-1 010: «266» da ponta esquerda ao P15)
+    cheias = [f for f in faixas if f[2] is not None]
+    if cheias:
+        a, _b, e, j = cheias[0]
+        por(a, e, sol[j][1])
+        _a, b, e, j = cheias[-1]
+        por(b, e, sol[j][1])
+    anterior = None
+    for a, b, e, j in faixas:
+        if e is not None and anterior is not None and anterior[2] is not None and abs(e - anterior[2]) > DEGRAU_MINIMO:
+            # o ponto fica no sólido mais de fora dos dois
+            if sinal * (e - anterior[2]) > 0:
+                por(a, e, sol[j][1])
+            else:
+                por(a, anterior[2], sol[anterior[3]][1])
+        anterior = (a, b, e, j)
+    # D-1484: a face do pilar manda; degrau de viga a menos de `PERTO_DO_PILAR` de uma face de pilar sai (o TQS
+    # cota «245» da face do P2 à do P9, sem o degrau da V5 a 16 cm do P9), menos as pontas da cadeia
+    ordem = sorted(pontos)
+    pil = [c for c in ordem if c in de_pilar]
+    saida = []
+    for i, c in enumerate(ordem):
+        ponta = i in (0, len(ordem) - 1)
+        if c not in de_pilar and not ponta and any(abs(c - d) < PERTO_DO_PILAR for d in pil):
+            continue
+        if saida and c - saida[-1][0] < MEDIDA_MINIMA:
+            if c in de_pilar and saida[-1][0] not in de_pilar:
+                saida[-1] = (c, pontos[c])
+            continue
+        saida.append((c, pontos[c]))
+    # ponta de viga a menos de um degrau mínimo da face de pilar vizinha: a cadeia termina no pilar (TQS: «270 19»
+    # até o topo do P4, sem os 3 cm da V2)
+    for i, j in ((0, 1), (-1, -2)):
+        if len(saida) > 2 and saida[i][0] not in de_pilar and saida[j][0] in de_pilar \
+                and abs(saida[i][0] - saida[j][0]) < DEGRAU_MINIMO:
+            saida.pop(i)
+    return [p for _c, p in saida]
+
+
+def extremo_dos_titulos(caixas, sinal: int, outro: int, base: float) -> float:
+    """O extremo, do lado `sinal`, dos títulos que passam da planta (a 1ª linha externa fica além deles)."""
+    ext = base
+    for r in caixas:
+        x0, y0, x1, y1 = r.bounds
+        v = (y0 if outro == 1 else x0) if sinal < 0 else (y1 if outro == 1 else x1)
+        if sinal * (v - ext) > 0:
+            ext = v
+    return ext
+
+
+# --- R4: cadeias internas corridas ------------------------------------------------------------------------------------
+def paineis(sol, figuras, m: float):
+    """Os painéis da planta: os vazios fechados por pilares, vigas e muros e as lajes (menos os sólidos), cada um
+    como (polígono, caixa). Sem os estreitos demais (folga entre vigas duplas)."""
+    from shapely.ops import unary_union
+    from shapely.geometry import Polygon
+    if not sol:
+        return [], None
+    uniao = unary_union([p for _t, _i, p, _a in sol])
+    # as figuras das vigas param na face do apoio com folgas de décimos de mm: fechadas com 5 mm para achar os vazios
+    fechada = unary_union([p.buffer(FOLGA_FECHAR) for _t, _i, p, _a in sol])
+    pecas = []
+    for g in getattr(fechada, "geoms", [fechada]):
+        for anel in getattr(g, "interiors", ()):
+            pecas.append(Polygon(anel))
+    for f in figuras:
+        if f.camada == "ativo" and f.tipo == "Laje" and f.contornos:
+            p = _poly(f.contornos[0])
+            if p is not None:
+                resto = p.difference(uniao)
+                pecas += [g for g in getattr(resto, "geoms", [resto]) if g.area > 1e-6]
+    saida = []
+    for p in pecas:
+        x0, y0, x1, y1 = p.bounds
+        if min(x1 - x0, y1 - y0) < PAINEL_MINIMO_MM * m:
+            continue
+        # painel repetido (a laje que é o próprio vazio): fica o primeiro
+        if any(abs(q.area - p.area) < 1e-4 and q.symmetric_difference(p).area < 1e-3 for q, _b in saida):
+            continue
+        saida.append((p, (x0, y0, x1, y1)))
+    interior = unary_union([p for p, _b in saida]) if saida else None
+    return saida, (uniao, interior)
+
+
+def _intervalos_solidos(uniao, k: int, pos: float, lo: float, hi: float):
+    """Os trechos (a, b) da linha `outro = pos`, de lo a hi, dentro dos sólidos."""
+    from shapely.geometry import LineString
+    linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
+    g = uniao.intersection(linha)
+    trechos = []
+    for s in getattr(g, "geoms", [g]):
+        if s.is_empty or s.geom_type not in ("LineString", "LinearRing"):
+            continue
+        cs = [c[k] for c in s.coords]
+        trechos.append((min(cs), max(cs)))
+    trechos.sort()
+    juntos = []
+    for a, b in trechos:
+        if juntos and a - juntos[-1][1] <= MEDIDA_MINIMA:
+            juntos[-1] = (juntos[-1][0], max(b, juntos[-1][1]))
+        else:
+            juntos.append((a, b))
+    return juntos
+
+
+def _corridas(uniao, interior, k: int, pos: float, lo: float, hi: float, m: float):
+    """As cadeias da linha `pos`: listas de coordenadas (faces cortadas), cada uma de uma face de sólido até outra,
+    com os vãos entre elas dentro de painéis (vão por fora da planta ou sólido deitado ao longo da linha cortam a
+    cadeia)."""
+    from shapely.geometry import Point
+    trechos = _intervalos_solidos(uniao, k, pos, lo, hi)
+    corridas, atual = [], []
+    for i, (a, b) in enumerate(trechos):
+        deitado = b - a > SOLIDO_AO_LONGO_MM * m
+        if deitado:
+            if len(atual) >= 3:
+                corridas.append(atual)
+            atual = []
+            continue
+        if atual:
+            meio = (atual[-1] + a) / 2
+            q = (meio, pos) if k == 0 else (pos, meio)
+            if interior is None or not interior.contains(Point(q)):
+                if len(atual) >= 3:
+                    corridas.append(atual)
+                atual = []
+        if not atual:
+            atual = [a, b]
+        else:
+            atual += [a, b]
+    if len(atual) >= 3:
+        corridas.append(atual)
+    return corridas
+
+
+def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proibidas=()):
+    """As linhas internas que medem em `k` (cadeias paralelas a k, em `outro` constante). Devolve [(pos, [coords])],
+    na ordem de escolha. `proibidas`: posições (em `outro`) já usadas por outras linhas (a separação vale para elas)."""
+    from shapely.geometry import LineString, Point
+    pns, uni = paineis(sol, figuras, m)
+    if not pns:
+        return []
+    uniao, interior = uni
+    gx0, gy0, gx1, gy1 = uniao.bounds
+    lo, hi = ((gx0, gx1) if k == 0 else (gy0, gy1))
+    lo, hi = lo - 1.0, hi + 1.0
+    faixas = []
+    for p, bb in pns:
+        a, b = (bb[1], bb[3]) if outro == 1 else (bb[0], bb[2])
+        mg = max(MARGEM_PAINEL * (b - a), MARGEM_PAINEL_MM * m)
+        if b - a - 2 * mg <= 0:
+            mg = (b - a) / 3
+        faixas.append((a + mg, b - mg, a, b))
+    faltam = set(range(len(pns)))
+    escolhidas = []
+    medidos: set[tuple[int, int]] = set()          # trechos já cotados (mm), para não repetir (TQS: «eliminar projeções
+    #                                                de cotas repetidas»)
+    # o texto da cota fica ao lado da linha: os títulos a menos de ~3 mm dela também atrapalham
+    caixas = [r.buffer(3.0 * m) for r in caixas]
+    usadas = list(proibidas)
+    passo = PASSO_CANDIDATO_MM * m
+    candidatos = sorted({round(fa + i * passo, 4) for fa, fb, _a, _b in faixas
+                         for i in range(int((fb - fa) / passo) + 1)})
+
+    def cruza(i, pos):
+        fa, fb, _a, _b = faixas[i]
+        if not fa - TOL <= pos <= fb + TOL:
+            return False
+        linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
+        return pns[i][0].intersection(linha).length > PAINEL_MINIMO_MM * m
+
+    while faltam:
+        melhor = None
+        for pos in candidatos:
+            if any(abs(pos - u) < SEPARACAO_MM * m for u in usadas):
+                continue
+            novos = [i for i in faltam if cruza(i, pos)]
+            if not novos:
+                continue
+            linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
+            textos = sum(1 for r in caixas if r.intersects(linha) and r.intersection(linha).length > 0)
+            # perto de 1/3 dos painéis novos (das entregas)
+            desvio = sum(abs((pos - faixas[i][2]) / max(faixas[i][3] - faixas[i][2], TOL) - ALVO_PAINEL)
+                         for i in novos) / len(novos)
+            nota = (len(novos), -textos, -desvio)
+            if melhor is None or nota > melhor[0]:
+                melhor = (nota, pos, novos)
+        if melhor is None:
+            break
+        _nota, pos, novos = melhor
+        corridas = [c for c in _corridas(uniao, interior, k, pos, lo, hi, m)]
+        # só as corridas que atravessam um painel novo
+        uteis = []
+        for c in corridas:
+            meios = [((c[i] + c[i + 1]) / 2) for i in range(1, len(c) - 1, 2)]
+            pts = [Point((x, pos) if k == 0 else (pos, x)) for x in meios]
+            if any(pns[i][0].contains(q) for i in novos for q in pts):
+                uteis.append(c)
+        for i in novos:
+            faltam.discard(i)
+        # painéis que a linha também atravessa ficam atendidos
+        for i in list(faltam):
+            if cruza(i, pos):
+                faltam.discard(i)
+        usadas.append(pos)
+        novas = []
+        for c in uteis:
+            trechos = [(c[i], c[i + 1]) for i in range(len(c) - 1)]
+            chaves = [(round(a * 100), round(b * 100)) for a, b in trechos]
+            if all(ch in medidos for ch in chaves):
+                continue                    # a cadeia inteira já está cotada em outra linha
+            medidos.update(chaves)
+            novas.append(c)
+        if novas:
+            escolhidas.append((pos, novas))
+    return escolhidas
+
+
+def caixas_das_cotas(internas, k: int, m: float):
+    """Os retângulos que os textos das cadeias `internas` (as de `cadeias_internas`) ocupam: no meio de cada trecho,
+    dos dois lados da linha (o desenho põe o texto de um lado ou, se não cabe, ao lado)."""
+    from shapely.geometry import box
+    from estructo.desenho.cotas import largura_do_texto_mm
+    saida = []
+    for pos, corridas in internas:
+        for cs in corridas:
+            for c1, c2 in zip(cs, cs[1:]):
+                texto = f"{round((c2 - c1) * 100, 1):g}"
+                w = (largura_do_texto_mm(texto, ALTURA_COTA_MM) + 1.0) * m
+                meio, h = (c1 + c2) / 2, (ALTURA_COTA_MM + 1.5) * m
+                saida.append(box(meio - w / 2, pos - h, meio + w / 2, pos + h) if k == 0
+                             else box(pos - h, meio - w / 2, pos + h, meio + w / 2))
+    return saida

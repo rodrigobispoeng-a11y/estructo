@@ -440,6 +440,43 @@ def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
     return None, fora
 
 
+# D-1477 (10/12/2026, OBRA-2 × entrega): a planta de fôrmas que não cabe em 1:50 na A1 sai em 1:50 na A0, como as
+# folhas 010 a 012 da entrega (antes caía para 1:100 na A1)
+FORMATOS_MAIORES = {"A2": "A1", "A1": "A0"}
+
+
+def _formato_para_a_planta(edificio, folha, pavimento, pronta, c, r) -> None:
+    """A folha nova (vazia, não emitida) cresce para o formato seguinte enquanto a planta, na escala da vista, não cabe
+    na área útil e no formato maior cabe."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    from estructo.desenho import planta_folha as plf
+    if folha.revisao >= 0 or fl.vistas_da_folha(edificio, folha.id):
+        return
+    dxf, n = pronta
+    doc = plf.documento(plf.TIPO_PLANTA, "", plf.separar_tabela(dxf)[0], int(n), pavimento.id)
+    cx = dd.caixa(doc)
+    if cx is None:
+        return
+    w, h = (cx[2] - cx[0]) * 1000.0 / int(n), (cx[3] - cx[1]) * 1000.0 / int(n)
+
+    def cabe():
+        if fl.lugar_livre(edificio, folha, w, h, c) is not None:
+            return True
+        antes, folha.planta_no_pe = folha.planta_no_pe, True
+        ok = fl.lugar_livre(edificio, folha, w, h, c) is not None
+        folha.planta_no_pe = antes
+        return ok
+    original = folha.formato
+    while not cabe() and folha.formato in FORMATOS_MAIORES:
+        folha.formato = FORMATOS_MAIORES[folha.formato]
+    if not cabe():
+        folha.formato = original
+    elif folha.formato != original:
+        r.resumo.append(f"Planta de fôrmas — {pavimento.nome}: não cabia em 1:{int(n)} na {original}, "
+                        f"folha em {folha.formato}")
+
+
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:
     """A planta de fôrmas na área útil (na escala da vista; não cabendo, na seguinte de `ESCALAS_PLANTA`) e o corte
     esquemático no lugar reservado a ele, se a folha ainda não os tem. Devolve as diferenças já aplicadas."""
@@ -469,6 +506,23 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         cm.reverter(edificio, difs.pop())          # não entrou na folha: o documento não fica solto no projeto
         return None
 
+    pronta = None
+    if planta is not None and plf.TIPO_PLANTA not in tem and not tem:
+        # D-1477: o formato da folha nova sai do tamanho da planta antes de pôr o corte (a área reservada dele muda
+        # com o formato); o corte continua pedido primeiro, guardado para não ser refeito
+        if corte is not None:
+            import functools
+            feito, corte_original = {}, corte
+
+            @functools.wraps(corte_original)          # a assinatura (com ou sem `escala`) continua a do original
+            def corte(*args):
+                if args not in feito:
+                    feito[args] = corte_original(*args)
+                return feito[args]
+            corte(*((pavimento.id, int(getattr(c, "escala_corte", 250))) if _corte_com_escala(corte_original)
+                    else (pavimento.id,)))
+        pronta = planta(pavimento.id)
+        _formato_para_a_planta(edificio, folha, pavimento, pronta, c, r)
     # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra
     area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
     if corte is not None and plf.TIPO_CORTE not in tem and area is not None and _corte_com_escala(corte):
@@ -532,7 +586,7 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         if por(doc, [(n, pos)]) is None:
             r.nao_couberam.append(doc.nome)
     if planta is not None and plf.TIPO_PLANTA not in tem:
-        dxf, n = planta(pavimento.id)
+        dxf, n = pronta if pronta is not None else planta(pavimento.id)
         n = int(n)
         if getattr(c, "cotas_internas_formas", True) and _cotar_planta(edificio, pavimento, n, difs):
             dxf = planta(pavimento.id)[0]         # a planta com as cotas novas

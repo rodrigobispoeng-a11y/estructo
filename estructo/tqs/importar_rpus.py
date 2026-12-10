@@ -88,12 +88,50 @@ def espessura_sob_a_rpu(pavimento, rpu: RegiaoProtensaoUniforme) -> float | None
 
 def altura_da_rpu(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU, pavimento) -> None:
     """«Altura da laje na RPU» (LP.3c2) a partir da altura gravada no registro do TQS, quando difere da espessura da
-    laje sob a RPU: uma faixa só, do início ao fim. Na OBRA-4 o TQS grava 22 cm (mesa 12) em RPUs de laje PavPlus de
-    20/10 (VI.10d5d, D-1515: altura dada no editor; o LDF só tem 20)."""
+    laje sob a RPU. Na OBRA-4 o TQS grava 22 cm (mesa 12) em RPUs de laje PavPlus de 20/10 (VI.10d5d, D-1515: altura
+    dada no editor; o LDF só tem 20).
+
+    VI.10d5i (D-1611): a altura vale só nos TRECHOS em que o TQS a usou, pela altura da seção gravada ponto a ponto
+    (vetor 36): na OBRA-4 a RPU 24 do TIPO_01 tem 50 cm nos primeiros 11 m e 20 cm no resto (antes, 50 cm na RPU
+    inteira levava o cabo a 41 cm numa laje de 20). RPU sem laje embaixo (RPU lançada sobre uma viga, COBERTURA RPU 1:
+    100 e 115 cm) toma a altura de cada trecho do TQS, porque o corte não acha seção. Sem o perfil gravado, a altura
+    vale na RPU inteira, como antes."""
     h = reg.altura * CM
     e = espessura_sob_a_rpu(pavimento, rpu)
-    if h > 0 and e is not None and abs(h - e) > 0.005:
-        rpu.alturas = [(0.0, round(comprimento(rpu), 4), round(h, 4))]
+    if h <= 0:
+        return
+    trechos = _trechos_da_altura(reg, comprimento(rpu))
+    if not trechos:
+        if e is not None and abs(h - e) > 0.005:
+            rpu.alturas = [(0.0, round(comprimento(rpu), 4), round(h, 4))]
+        return
+    if e is None:
+        rpu.alturas = [(round(a, 4), round(b, 4), round(hh, 4)) for a, b, hh in trechos if hh > 0]
+        return
+    if abs(h - e) <= 0.005:
+        return
+    rpu.alturas = [(round(a, 4), round(b, 4), round(hh, 4)) for a, b, hh in trechos if abs(hh - h) <= 0.005]
+
+
+def _trechos_da_altura(reg: RegistroRPU, comprimento_m: float) -> list[tuple[float, float, float]]:
+    """(s0, s1, h) em m dos trechos de mesma altura da seção gravada ponto a ponto no registro (vetor 36); o limite de
+    dois trechos fica no meio entre os pontos vizinhos, as pontas em 0 e no comprimento da RPU. Vazio sem perfil."""
+    from estructo.tqs.rpu_dat import V_ALTURA
+    if not hasattr(reg, "vetor"):
+        return []
+    xs, hs = reg.x, reg.vetor(V_ALTURA)
+    if not xs or len(hs) != len(xs):
+        return []
+    trechos: list[list[float]] = []
+    for i, (x, hh) in enumerate(zip(xs, hs)):
+        hh = round(hh * CM, 4)
+        if trechos and abs(trechos[-1][2] - hh) <= 0.005:
+            continue
+        corte = 0.0 if i == 0 else 0.5 * (xs[i - 1] + x) * CM
+        if trechos:
+            trechos[-1][1] = corte
+        trechos.append([corte, comprimento_m, hh])
+    return [tuple(t) for t in trechos]
 
 
 def rtes_do_tqs(indice, rpus_por_numero: dict[int, RegiaoProtensaoUniforme]

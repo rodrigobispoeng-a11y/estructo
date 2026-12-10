@@ -60,7 +60,7 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas import furos as fur
-from estructo.vigas.dimensionamento import ResultadoViga, SecaoFlexao, extremo
+from estructo.vigas.dimensionamento import ResultadoViga, SecaoFlexao, extremo, mesa_flexao
 from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga
 
 CM = 100.0
@@ -952,31 +952,46 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     bw, h = secao_minima(ent)                    # D-411: com variação de seção, a menor (a favor da segurança)
     sec, conc, aco = fx.secao(bw, h), fx.concreto(pv.fck, pv.crit), fx.aco(pv.fyk, pv.crit)
     memo: dict[tuple, float | None] = {}
+    apoios = sorted(ent.apoios, key=lambda a: a.s0)
 
-    def bruto(face: str, n: int, outros: tuple[int, float]) -> float | None:
-        if (face, n, outros) not in memo:
+    def mesa_em(face: str, x: float | None) -> tuple[float, float] | None:
+        """VT.1 (D-1631): (abas, hf) em cm da mesa comprimida no positivo em x (a da seção de flexão do vão, ou a
+        do apoio que contém x); None em cima, sem x ou sem mesa."""
+        if face != INFERIOR or x is None or not ent.mesas:
+            return None
+        ap = next((a for a in apoios if a.s0 - 1e-9 <= x <= a.s1 + 1e-9), None)
+        m = mesa_flexao(ent, x, ap)
+        if m is None or not 0.0 < m[1] * CM < h:
+            return None
+        return round(m[0] * CM, 6), round(m[1] * CM, 6)
+
+    def bruto(face: str, n: int, outros: tuple[int, float], mesa=None) -> float | None:
+        if (face, n, outros, mesa) not in memo:
             try:
                 arr, princ = arranjo_misto(n, pv.phi_long, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador_na(face))
-                ver = fx.verificar(sec, _camadas_de(princ, pv.phi_long, h), conc, aco, positivo=face == INFERIOR,
+                sec_ = sec if mesa is None else fx.secao(bw, h, bw + mesa[0], mesa[1])
+                ver = fx.verificar(sec_, _camadas_de(princ, pv.phi_long, h), conc, aco, positivo=face == INFERIOR,
                                    crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
                 area = n * pm.area_barra(pv.phi_long)
                 aceita = ver.ductil and area <= pv.crit.rho_max * bw * h + 1e-9
-                memo[(face, n, outros)] = ver.mrd / CM if aceita else None
+                memo[(face, n, outros, mesa)] = ver.mrd / CM if aceita else None
             except (dt.ErroDetalhamento, fx.ErroEntrada):
-                memo[(face, n, outros)] = None   # as n barras (com as outras da face) não cabem na seção
-        return memo[(face, n, outros)]
+                memo[(face, n, outros, mesa)] = None   # as n barras (com as outras da face) não cabem na seção
+        return memo[(face, n, outros, mesa)]
 
-    def cap(face: str, n: int, outros: tuple[int, float] = (0, 0.0)) -> float | None:
+    def cap(face: str, n: int, outros: tuple[int, float] = (0, 0.0), x: float | None = None) -> float | None:
+        """MRd (kN·m) de n barras na face; com x, embaixo, com a mesa da seção T em x (VT.1, D-1631)."""
         if n <= 0:
             return 0.0
+        mesa = mesa_em(face, x)
         if n == 1:
-            c2 = bruto(face, 2, outros)
+            c2 = bruto(face, 2, outros, mesa)
             return None if c2 is None else 0.5 * c2
-        if (face, -n, outros) not in memo:        # memo da envoltória dos arranjos válidos (chave negativa)
-            validos = [v for v in (bruto(face, m, outros) for m in range(2, n + 1)) if v is not None]
-            memo[(face, -n, outros)] = max(validos) if validos else None
-        return memo[(face, -n, outros)]
+        if (face, -n, outros, mesa) not in memo:        # memo da envoltória dos arranjos válidos (chave negativa)
+            validos = [v for v in (bruto(face, m, outros, mesa) for m in range(2, n + 1)) if v is not None]
+            memo[(face, -n, outros, mesa)] = max(validos) if validos else None
+        return memo[(face, -n, outros, mesa)]
     return cap
 
 
@@ -1021,15 +1036,16 @@ def _n_equivalente(barras: list[BarraViga], face: str, x: float, phi_long: float
     return sum(b.qtd * pm.area_barra(b.phi) for b in aqui) / pm.area_barra(phi_long)
 
 
-def _cap_equivalente(cap_fn, face: str, n: float, outros) -> float | None:
+def _cap_equivalente(cap_fn, face: str, n: float, outros, x: float | None = None) -> float | None:
     """MRd de n barras equivalentes (D-726, HIPÓTESE CONSERVADORA): n inteiro, o da `capacidade`; n fracionário, a
     interpolação linear entre ⌊n⌋ e ⌊n⌋ + 1 barras. O MRd cresce com a área de forma côncava (o braço de alavanca diminui
     com mais aço), então a reta entre os dois pontos fica abaixo da curva, a favor da segurança. None se ⌊n⌋ + 1 não cabe
     (vale então o MRd de ⌊n⌋)."""
+    extra = () if x is None else (x,)                 # VT.1: a posição, para a mesa da seção T
     if abs(n - round(n)) < 1e-9:
-        return cap_fn(face, int(round(n)), outros)
+        return cap_fn(face, int(round(n)), outros, *extra)
     lo = math.floor(n)
-    c0, c1 = cap_fn(face, lo, outros), cap_fn(face, lo + 1, outros)
+    c0, c1 = cap_fn(face, lo, outros, *extra), cap_fn(face, lo + 1, outros, *extra)
     if c0 is None:
         return None
     return c0 if c1 is None else c0 + (n - lo) * (c1 - c0)
@@ -1052,7 +1068,7 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
                 continue
             m = sinal * y
             cap = (_cap_equivalente(cap_fn, face, _n_equivalente(barras, face, x, res.parametros.phi_long),
-                                    outros_na_face(barras, face, x)) if m > TOL else 0.0)
+                                    outros_na_face(barras, face, x), x) if m > TOL else 0.0)
             pts.append((x, m, cap, m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)))
         i = 0
         while i < len(pts):
@@ -1126,9 +1142,13 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         return dt.arranjar(n, phi_, bw if bw_ is None else bw_, c, phit, par.brita,
                            par.vibrador_na(INFERIOR if positivo else SUPERIOR))
 
-    def mrd(arr: dt.Arranjo, positivo: bool, bh: tuple[float, float] | None = None) -> float:
-        """MRd (kN·m) da seção (bh em cm; None = a da viga) com o arranjo real (17.2.2)."""
+    def mrd(arr: dt.Arranjo, positivo: bool, bh: tuple[float, float] | None = None,
+            mesa: fx.Secao | None = None) -> float:
+        """MRd (kN·m) da seção (bh em cm; None = a da viga) com o arranjo real (17.2.2); `mesa`: a seção T da flexão
+        (VT.1, D-1631), cujas abas entram no positivo."""
         sec_, h_ = (sec, h) if bh is None else (fx.secao(*bh), bh[1])
+        if positivo and mesa is not None and mesa.tipo == pm.SECAO_T and mesa.hf < h_:
+            sec_ = fx.secao(sec_.bw, h_, sec_.bw + mesa.bf - mesa.bw, mesa.hf)
         return fx.verificar(sec_, _camadas(arr, h_), conc, aco, positivo=positivo, crit=crit).mrd / CM
 
     def torcao_vao(v) -> float:
@@ -1162,14 +1182,14 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         def com(phi_: float, n_min: int):
             nb = max(n_min, dt.barras_para_area(as_total, phi_))
             arr = arranjo(nb, phi_, bw_, positivo)
-            m_rd = mrd(arr, positivo, bh)
+            m_rd = mrd(arr, positivo, bh, sf.resultado.sec)
             limite = 2 * nb
             while not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9) and nb < limite:
                 try:
                     novo = arranjo(nb + 1, phi_, bw_, positivo)
                 except dt.ErroDetalhamento:
                     break
-                nb, arr, m_rd = nb + 1, novo, mrd(novo, positivo, bh)
+                nb, arr, m_rd = nb + 1, novo, mrd(novo, positivo, bh, sf.resultado.sec)
             return nb, arr, m_rd, phi_
 
         imposta = dict(par.bitolas_impostas).get(sf.rotulo)
@@ -1555,7 +1575,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             outros = outros_na_face(barras, face, xp)
             k = mr = None
             for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
-                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_barra, outros)
+                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_barra, outros, xp)
                 if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
                     break
                 if mr_kk >= mp * (1 + 1e-9):
@@ -2083,6 +2103,8 @@ class CorteSecao:
     estribo: int | None               # marca do estribo do vão (None: dentro de um apoio sem estribo)
     pele: int | None                  # marca da armadura de pele (as posições da pele entram com a V.7)
     avisos: tuple[str, ...] = ()
+    # VT.1b: lajes encostadas na viga em s ((lado, topo, espessura), ...) em cm, como em `VigaEntrada.lajes_em`
+    lajes: tuple = ()
 
 
 CORTE_PEDIDO = "Corte pedido"
@@ -2248,7 +2270,8 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
         saida.append(CorteSecao(f"{letra}-{letra}", rotulo, x, bw, h,
                                 tuple(sorted(pecas, key=lambda q: (q.y, q.x))),
                                 arm.marca(est) if est else None, arm.marca(pele) if pele else None,
-                                tuple(avisos)))
+                                tuple(avisos),
+                                tuple((lado, topo * CM, esp * CM) for lado, topo, esp in ent.lajes_em(x))))
     return saida
 
 

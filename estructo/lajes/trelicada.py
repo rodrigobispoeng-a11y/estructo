@@ -525,7 +525,7 @@ def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
                 bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
                 trechos: dict | None = None, negativos_de_borda: bool = True,
-                apoio: float = 0.0, cubetas=None) -> DimensionamentoTrelicada:
+                apoio: float = 0.0, cubetas=None, vizinhas=()) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
@@ -533,7 +533,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     (S.5, `trechos_das_vigotas`): coordenada → trechos da vigota cortada por abertura; cada trecho é uma vigota, com o
     esforço da mesma linha da grelha. `negativos_de_borda=False` (TR.2, D-1392): a treliçada recortada faz os negativos
     por trecho de apoio (`lajes.recorte`). `cubetas` (TR.4, D-1435): os enchimentos da laje, para a largura de concreto
-    embaixo de cada linha no negativo (`largura_comprimida`); sem eles, a nervura em todas as linhas."""
+    embaixo de cada linha no negativo (`largura_comprimida`); sem eles, a nervura em todas as linhas. `vizinhas` (TR.5d,
+    D-1455): vigotas de outro retângulo da recortada ao lado destas, só para a largura (`larguras_das_vigotas`)."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -562,7 +563,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
 
     coords = list(posicoes) if posicoes else [f.coord for f in faixas]
     linha = {c: min(faixas, key=lambda x: abs(x.coord - c)) for c in coords}    # a linha da grelha mais próxima (D-447)
-    larguras = larguras_das_vigotas(coords, sec.intereixo)
+    larguras = larguras_das_vigotas(coords, sec.intereixo, vizinhas)
     for c in sorted(coords):
         f = linha[c]
         # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas
@@ -595,15 +596,21 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     return res
 
 
-def larguras_das_vigotas(coords, intereixo: float) -> dict:
+def larguras_das_vigotas(coords, intereixo: float, vizinhas=()) -> dict:
     """D-1391: {c: largura (m) que a vigota em c leva}: metade da distância a cada vizinha (sem vizinha de um lado, metade
     do intereixo), no máximo o intereixo. Nas vigotas correntes dá o intereixo (como antes); nas justapostas, a largura
-    da barra da grelha delas (OBRA-3 L103: 0,0875 e 0,288 m)."""
+    da barra da grelha delas (OBRA-3 L103: 0,0875 e 0,288 m).
+    TR.5d (D-1455): `vizinhas` são vigotas que não entram na saída mas contam como vizinhas (as do retângulo ao lado na
+    treliçada recortada). Sem elas, a vigota da borda de um retângulo levava meio intereixo do lado do outro retângulo,
+    onde a vizinha está bem mais perto (OBRA-9 Superior L210, justaposta em −0,078: 0,303 m em vez de 0,117 m, com V e
+    Md 2,6 vezes maiores que os da barra da grelha)."""
     cs = sorted(set(coords))
+    todas = sorted(set(cs) | {float(v) for v in vizinhas})
     saida = {}
-    for i, c in enumerate(cs):
-        esq = c - cs[i - 1] if i > 0 else intereixo
-        dir_ = cs[i + 1] - c if i + 1 < len(cs) else intereixo
+    for c in cs:
+        i = todas.index(c)
+        esq = c - todas[i - 1] if i > 0 else intereixo
+        dir_ = todas[i + 1] - c if i + 1 < len(todas) else intereixo
         saida[c] = min(intereixo, (esq + dir_) / 2)
     return saida
 

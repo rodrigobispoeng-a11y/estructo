@@ -162,11 +162,9 @@ def modulo_elasticidade(fck, alpha_E=ALPHA_E_PADRAO):
     conservador — D-99 hip. 3)."""
     if not fck > 0 or not alpha_E > 0:
         raise ValueError('fck e αE devem ser > 0.')
-    if fck <= 50. + TOL:
-        Eci = alpha_E * 5600. * math.sqrt(fck)
-    else:
-        Eci = 21.5e3 * alpha_E * (fck / 10. + 1.25) ** (1. / 3.)
-    ai = min(0.8 + 0.2 * fck / 80., 1.0)
+    from estructo.normas import materiais_6118 as mt     # ponto único (M1 da revisão de 10/12/2026)
+    Eci = mt.eci(fck, alpha_E)
+    ai = mt.alfa_i(fck)
     return dict(Eci=Eci, alpha_i=ai, Ecs=ai * Eci, fck=float(fck), alpha_E=float(alpha_E))
 
 

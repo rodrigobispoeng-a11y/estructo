@@ -15,7 +15,6 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from estructo.geometria import poligonos as pg
 
 CAMADA = "SECVIGA"
 CM = 0.01

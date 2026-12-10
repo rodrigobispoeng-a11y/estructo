@@ -52,7 +52,7 @@ def pagina_materiais(ctx) -> str:
     cab = [("Pavimento", 1, 2), ("Concreto", 2, 1), ("Fôrmas", 2, 1), ("Aço", 3, 1)] + (
         [("Cordoalhas<br>(kg)", 1, 2)] if protensao else [])
     cab2 = ["m³", "m³/m²", "m²", "m²/m²", "kg", "kg/m²", "kg/m³"]
-    corpo += ["<h2>Resumo do consumo e taxas</h2>",
+    corpo += ["<h2>Resumo do consumo e taxas</h2>", rr.aviso_detalhes_fora(c),
               rr._tabela(cab, linhas, ["left"] + ["right"] * 8, cab2=cab2),
               rr._notas("As taxas são divididas pela área do pavimento (projeção das peças) e pelo volume de concreto, "
                         "como no resumo estrutural do TQS.")]

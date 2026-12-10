@@ -127,12 +127,14 @@ def _sobre(a, b, p, q) -> float:
 
 
 def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
-           cobrimento_borda: float | None = None, furos: list | None = None) -> Painel:
+           cobrimento_borda: float | None = None, furos: list | None = None, pilares: list | None = None) -> Painel:
     """O painel da `laje` (já lida na ocorrência, `pavimento_tipo.ler`) com as vigas do `pavimento` nos lados.
     `cobrimento_viga(viga) -> m`. L.10n5 (D-504): com `cobrimento_borda` (laje lisa nervurada), o lado sem viga vira
     borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c).
     L.7c4 (D-508): `furos` (contornos, m: os furos da laje e as aberturas do pavimento nela) entram no painel quando
-    retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro."""
+    retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro.
+    TR.4c (D-1440): o lado sobre várias vigas em seguida é apoio (OBRA-9 L202, OBRA-2 L112); com `pilares`
+    (polígonos das seções na planta) a folga entre duas vigas dentro de um pilar também conta."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
     if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)
         pts = _sem_colineares(pts, TOL_CONTORNO)
@@ -154,6 +156,17 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
             cobre = sum(_sobre(a, b, p, q) for p, q in zip(v.pontos, v.pontos[1:]))
             if cobre > (melhor[0] if melhor else 0.0):
                 melhor = (cobre, v)
+        if melhor is not None and melhor[0] < comp - 1e-3:
+            varias = _varias_vigas(pavimento, a, b, pilares)
+            if varias is not None:
+                # TR.4c (D-1440): duas vigas em seguida no lado (com o pilar entre elas): a de nome é a que mais cobre e a
+                # largura é a menor (o vão livre maior), como no trecho de apoio da recortada (D-1392)
+                v, b_min = varias
+                viz = _vizinha(pavimento, laje, a, b)
+                apoios[lado] = Apoio(lado, v.id, v.nome, b_min, float(cobrimento_viga(v)),
+                                     viz.id if viz is not None else "", viz.nome if viz is not None else "",
+                                     _acao_local(v))
+                continue
         if (melhor is None or melhor[0] < comp - 1e-3) and cobrimento_borda is not None:
             # sem viga nenhuma no lado: borda livre; viga cobrindo só um pedaço continua erro
             if melhor is None or melhor[0] <= 1e-3:
@@ -237,6 +250,50 @@ def _tipo(laje) -> str:
     if laje.tipo == "Maciça" and getattr(laje, "nervura", None) is None:
         return "Maciça"
     return ""
+
+
+def _varias_vigas(pavimento, a, b, pilares=None, tol: float = 1e-3):
+    """TR.4c (D-1440): (viga que mais cobre, menor largura) quando as vigas do `pavimento` com o eixo sobre o segmento
+    ab, somadas às seções dos `pilares` (polígonos) que o segmento atravessa, cobrem o segmento inteiro (folga de até
+    `tol`); None se sobra um trecho sem viga nem pilar (borda livre de verdade)."""
+    L = math.dist(a, b)
+    if L < TOL:
+        return None
+    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    trechos, vigas = [], []
+    for v in pavimento.vigas:
+        cobre = 0.0
+        for p, q in zip(v.pontos, v.pontos[1:]):
+            c = _sobre(a, b, p, q)
+            if c > TOL:
+                t = sorted(((r[0] - a[0]) * ux + (r[1] - a[1]) * uy) for r in (p, q))
+                trechos.append((max(0.0, t[0]), min(L, t[1])))
+                cobre += c
+        if cobre > TOL:
+            vigas.append((cobre, v))
+    if len(vigas) < 1:
+        return None
+    for poli in pilares or ():
+        # o trecho do segmento dentro da seção (a reta do lado cruza o polígono: projeção das arestas que ela corta)
+        n = (-uy, ux)
+        ds = [((r[0] - a[0]) * n[0] + (r[1] - a[1]) * n[1], (r[0] - a[0]) * ux + (r[1] - a[1]) * uy) for r in poli]
+        ts = []
+        for (d0, t0), (d1, t1) in zip(ds, ds[1:] + ds[:1]):
+            if abs(d0) <= tol:
+                ts.append(t0)
+            if (d0 < -tol < tol < d1) or (d1 < -tol < tol < d0):
+                ts.append(t0 + (t1 - t0) * d0 / (d0 - d1))
+        if len(ts) >= 2 and max(ts) > tol and min(ts) < L - tol:       # pilar na reta, mas fora do lado: não conta
+            trechos.append((max(0.0, min(ts)), min(L, max(ts))))
+    fim = 0.0
+    for t0, t1 in sorted(trechos):
+        if t0 > fim + tol:
+            return None
+        fim = max(fim, t1)
+    if fim < L - tol:
+        return None
+    vigas.sort(key=lambda cv: (-cv[0], cv[1].nome))
+    return vigas[0][1], min(float(v.b) for _c, v in vigas)
 
 
 def _vizinha(pavimento, laje, a, b):

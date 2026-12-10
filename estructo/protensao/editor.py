@@ -103,7 +103,7 @@ def acao(ferramenta: str, pontos_m, info: dict) -> dict:
     obj = info["objetos"]
     p = [para_cm(info, q) for q in pontos_m]
     x, y = p[0]
-    L, h = obj["L"], obj["h"]
+    L = obj["L"]
     if ferramenta in ("Eixo", "Seção", "Encontro"):
         if not -TOLERANCIA <= x <= L + TOLERANCIA:
             raise ForaDoAlvo("Clique ao longo da viga")

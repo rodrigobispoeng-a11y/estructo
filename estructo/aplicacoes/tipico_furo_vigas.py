@@ -52,5 +52,3 @@ def documentos(pavimento_id: str, vigas) -> tuple[list, list[str]]:
     return docs, avisos
 
 
-def e_tipico_de_furo(doc) -> bool:
-    return isinstance(getattr(doc, "aplicacao", None), dict) and doc.aplicacao.get("tipo") == APLICACAO

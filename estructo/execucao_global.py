@@ -9,7 +9,8 @@ linha da interface: a tela congelava minutos no edifício-modelo. Aqui fica a se
    sapatas e blocos (antes cada um resolvia o seu);
 2. grelhas e vigas: `vigas.processamento.processar_pavimento` em cada planta com vigas;
 3. pilares: `pilares.processamento.processar` com o pórtico pronto, lance a lance com andamento;
-4. fundações: `fundacoes.sapatas.processamento.processar` e `fundacoes.blocos.processamento.processar`;
+4. fundações: `fundacoes.sapatas.processamento.processar`, `fundacoes.blocos.processamento.processar` e as estacas
+   broca pela reação (`fundacoes.estacas.broca_carga.processar`, BR.3);
 5. detalhamento (pedido de 22/11/2026, «integrar o detalhamento e dimensionamento ao processamento global»): com
    `detalhar=True` (o Processar do plano), os detalhes dos grupos escolhidos pelas aplicações validadas
    (`aplicacoes.detalhar.gerar`) com o que o global acabou de calcular: as grelhas resolvidas (vigas, lajes e punção
@@ -38,13 +39,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS = "portico", "vigas", "pilares", "sapatas", "blocos"
+BROCAS = "brocas"                                # BR.3: estacas broca pela reação (FundaCalc)
 DETALHAR = "detalhamento"
 TITULOS = {PORTICO: "Pórtico espacial", VIGAS: "Grelhas e vigas", PILARES: "Pilares", SAPATAS: "Sapatas",
-           BLOCOS: "Blocos sobre estacas", DETALHAR: "Detalhamento"}
+           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", DETALHAR: "Detalhamento"}
 # grupos do plano (estructo.processamento.CHAVES) → passos desta execução
 DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pilares": (PORTICO, PILARES),
-            "fundacoes": (PORTICO, SAPATAS, BLOCOS)}
-ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, DETALHAR)
+            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS)}
+ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao", "cabos_lajes"), "pilares": ("pilares",),
                      "fundacoes": ("sapatas", "blocos", "brocas", "muros", "cortinas", "piscinas"),
@@ -79,6 +81,7 @@ class ResultadoGlobal:
     pilares: object = None                               # ProcessamentoPilares
     sapatas: object = None                               # ProcessamentoSapatas
     blocos: object = None                                # ProcessamentoBlocos
+    brocas: object = None                                # broca_carga.ProcessamentoBrocas (BR.3)
     avisos_portico: list = field(default_factory=list)
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
     tipos_detalhados: tuple = ()                         # tipos do Detalhar elementos que geraram `detalhes`
@@ -112,10 +115,11 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]
     tem = {VIGAS: any(p.vigas for p in edificio.pavimentos),
            PILARES: bool(edificio.pilares),
            SAPATAS: any(getattr(p, "sapatas", None) for p in edificio.pavimentos),
-           BLOCOS: any(getattr(p, "blocos", None) for p in edificio.pavimentos)}
+           BLOCOS: any(getattr(p, "blocos", None) for p in edificio.pavimentos),
+           BROCAS: any(getattr(p, "estaca_broca", False) for p in edificio.pilares)}
     escolhidos = {s for g in grupos for s in DO_GRUPO.get(g, ())}
     passos = [s for s in ORDEM if s in escolhidos and (s == PORTICO or tem[s])]
-    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS}) and not edificio.pilares:
+    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS}) and not edificio.pilares:
         passos.remove(PORTICO)                   # sem pilares não há pórtico a montar
     if detalhar and tipos_a_detalhar(grupos):
         passos.append(DETALHAR)
@@ -316,6 +320,13 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 avisar(passo, 0, 0, "Ações na fundação e cálculo dos blocos sobre estacas")
                 try:
                     r.blocos = pb.processar(projeto, edificio, portico=portico)
+                except Exception as erro:            # noqa: BLE001
+                    r.erros[passo] = str(erro)
+            elif passo == BROCAS:
+                avisar(passo, 0, 0, "Reação na base e carga admissível das estacas broca (FundaCalc)")
+                try:
+                    from estructo.fundacoes.estacas import broca_carga as bcg
+                    r.brocas = bcg.processar(projeto, edificio, portico=portico)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio

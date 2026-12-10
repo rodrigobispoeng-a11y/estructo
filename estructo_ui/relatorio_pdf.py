@@ -21,7 +21,6 @@ from PySide6.QtCore import QMarginsF, QPointF, QRectF, QSizeF, QUrl
 from PySide6.QtGui import (
     QColor,
     QFont,
-    QFontMetricsF,
     QPageLayout,
     QPageSize,
     QPainter,
@@ -31,7 +30,6 @@ from PySide6.QtGui import (
 )
 
 from estructo import relatorio_completo as rc
-from estructo import relatorios_resultados as rr
 
 MARGENS_MM = (25.0, 20.0, 22.0, 23.0)  # esquerda, direita, superior, inferior (as do memorial)
 A4_MM = (210.0, 297.0)

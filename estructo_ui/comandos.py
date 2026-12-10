@@ -221,8 +221,6 @@ class RegistroComandos(QObject):
     def implementado(self, id_comando: str) -> bool:
         return APELIDOS.get(id_comando, id_comando) in self._acoes_executar
 
-    def da_etapa(self, numero: int) -> list[Comando]:
-        return [c for c in self._comandos.values() if c.etapa == numero]
 
     # --- execução -------------------------------------------------------------------
     def disponivel(self, id_comando: str) -> bool:

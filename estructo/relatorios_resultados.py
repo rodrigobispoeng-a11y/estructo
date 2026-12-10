@@ -191,6 +191,17 @@ def _pagina(corpo: str) -> str:
     return f"<html><head><style>{ESTILO}</style></head><body>{corpo}</body></html>"
 
 
+def aviso_detalhes_fora(c) -> str:
+    """D1 (revisão de 10/12/2026): detalhes cujo aço não entrou no consumo (`Consumo.detalhes_fora`), em destaque,
+    para o total de aço não parecer completo. Vazio se todos entraram."""
+    fora = getattr(c, "detalhes_fora", None) or []
+    if not fora:
+        return ""
+    itens = "".join(f"<li>{escape(t)}</li>" for t in fora)
+    return (f"<p style='color:{COR['aviso']}'><b>Aço de {len(fora)} detalhe(s) fora da soma</b> (o resumo de aço "
+            f"do detalhe não pôde ser montado; o total de aço está abaixo do real):</p><ul>{itens}</ul>")
+
+
 def _notas(*linhas: str) -> str:
     return "".join(f'<p class="nota">{t}</p>' for t in linhas)
 
@@ -1051,7 +1062,6 @@ def pagina_resumo(ctx: Contexto) -> str:
     corpo.append("<h2>Situação dos grupos</h2>")
     linhas = []
     for g in ctx.grupos:
-        c = g.contagem()
         linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(len(g.elementos)),
                        selo(g.situacao), _conferencia(ctx, g)])
     corpo.append(_tabela(["Grupo", "Elementos", "Pior situação", "Conferência"], linhas,
@@ -1151,7 +1161,7 @@ def _consumo_html(e, precos=None) -> str:
     linhas_kv = "".join(f"<tr bgcolor='{COR['linha_alt'] if k % 2 else COR['linha']}'>"
                         f"<td style='padding:4px 10px; color:{COR['secundario']}'>{t}</td>"
                         f"<td style='padding:4px 10px' align='right'>{v}</td></tr>" for k, (t, v) in enumerate(indices))
-    saida = ["<h2>Consumo de materiais</h2>",
+    saida = ["<h2>Consumo de materiais</h2>", aviso_detalhes_fora(c),
              f"<table cellspacing='0' style='border:1px solid {COR['borda']}'>{linhas_kv}</table>",
              "<h3>Concreto por pavimento (m³)</h3>", legenda(grupos)]
     escala = max(p.concreto_total for p in c.pavimentos)

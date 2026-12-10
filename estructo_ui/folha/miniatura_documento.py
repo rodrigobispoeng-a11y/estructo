@@ -13,6 +13,9 @@ from estructo_ui.tema import CORES
 AZUL_FERRO = "#0040FF"                # ACI 160 (critério cor_ferro), como na folha
 COR_VERIFICADO = "#2E7D32"            # P.7j: o símbolo verde do detalhe verificado
 _CACHE: dict = {}
+# Revisão do código, V4 (10/12/2026): cada revisão de cada detalhe deixava a sua miniatura para sempre; agora ficam
+# as MAX_MINIATURAS usadas por último (a pasta mostra bem menos que isso de uma vez).
+MAX_MINIATURAS = 200
 
 
 def _chave(doc, tamanho: int, escuro: bool):
@@ -53,6 +56,7 @@ def _geometria_com_cor(doc):
 def miniatura_do_documento(doc, tamanho: int = 72, escuro: bool = False) -> QPixmap:
     chave = _chave(doc, tamanho, escuro)
     if chave in _CACHE:
+        _CACHE[chave] = _CACHE.pop(chave)       # usada agora: vai para o fim (a mais recente)
         return _CACHE[chave]
     from estructo.desenho import documento as dd
     imagem = QPixmap(tamanho * 2, tamanho * 2)
@@ -101,6 +105,8 @@ def miniatura_do_documento(doc, tamanho: int = 72, escuro: bool = False) -> QPix
         _cadeado(p, t)
     p.end()
     _CACHE[chave] = imagem
+    while len(_CACHE) > MAX_MINIATURAS:           # a usada há mais tempo sai
+        del _CACHE[next(iter(_CACHE))]
     return imagem
 
 

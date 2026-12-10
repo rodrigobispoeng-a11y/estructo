@@ -374,7 +374,6 @@ class JanelaSecaoObliqua(QDialog):
                 k, m = zip(*curva)
                 g.plot(list(k), [v / km for v in m], pen=pg.mkPen(cor, width=2.4), name=nome)
         partes = [f"Nsd = {_n(d.n / u.grandeza('forca').fator(uf))} {uf}; MRd = {_n(d.m_rd / km)} {um}"]
-        tracejado = pg.mkPen(CORES.texto_secundario, width=1, style=Qt.PenStyle.DashLine)
         self.rotulos_nm1r = []
 
         def rotulo(texto, x, y, cor, ancora):

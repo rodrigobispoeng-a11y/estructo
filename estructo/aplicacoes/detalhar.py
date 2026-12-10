@@ -331,7 +331,6 @@ def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos, recusadas=None):
     """Corrida sob parede (27/11/2026): o detalhe da sapata com o cálculo por metro (`sapata.dados_da_corrida`). Sem
     processamento, calcula com os critérios padrão do projeto vazio; sem cálculo que feche, fica de fora, avisada."""
     from estructo.aplicacoes import sapata as sp
-    from estructo.fundacoes.sapatas import processamento as ps
     if getattr(s, "eixo_parede", None):        # a em L tem o detalhe próprio (`documentos_corridas_l`)
         return
     item = _corrida_calculada(edificio, pav, s, proc)

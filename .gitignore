@@ -18,3 +18,9 @@ estructo/versao_empacotada.json
 dist/
 build/
 .venv-instalador/
+
+# S5+C5 (revisão do código, 10/12/2026): sobras de mesclagem e instaladores de ferramenta nunca entram
+# (tests/test_repositorio_sem_sobras.py barra no CI)
+*.orig
+*.rej
+*.whl

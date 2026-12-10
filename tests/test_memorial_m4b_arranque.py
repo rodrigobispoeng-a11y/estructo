@@ -56,7 +56,7 @@ def test_bitola_do_arranque():
 
 
 def test_bitola_do_arranque_com_o_lance_de_baixo_recusado():
-    """07/12/2026 (WELINGTON): o lance recusado guarda a exceção no resultado; o arranque fica NÃO VERIFICADO (None),
+    """07/12/2026 (OBRA-13): o lance recusado guarda a exceção no resultado; o arranque fica NÃO VERIFICADO (None),
     como sem processamento, em vez de parar as sapatas da obra."""
     from estructo.pilares.dimensoes import DimensaoInsuficiente
     pil = NS(pilares={"a": NS(lances=[_lance(3.0, 20.0), NS(cota_base=0.0, resultado=DimensaoInsuficiente("b < 14"))])})

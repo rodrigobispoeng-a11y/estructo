@@ -315,7 +315,6 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     H = bloco.altura
     cont = bloco.contorno
     pils = [p.contorno() for p in bloco.pilares]
-    pil = pils[0]
     D = max(e.diametro for e in bloco.estacas)
     lq = {e.id: e.diametro * math.sqrt(math.pi) / 2 for e in bloco.estacas}
     hs = D

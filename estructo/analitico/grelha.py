@@ -158,6 +158,9 @@ class _Gerador:
         self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
         if nivel:
             self.par["nivel_auxiliar"] = ct.Parametro("nivel_auxiliar", nivel, "grelha do nível auxiliar (K.9a2, D-112)")
+        # BOT.4 (D-1428): patamar sem apoio no nível, sustentado só pelos lances, fica fora da grelha do nível
+        from estructo.analitico import escadas as _esc
+        self._patamares_soltos = _esc.patamares_soltos(edificio, pavimento_id, ocorrencia) if nivel else {}
         self.e = self.p("grelha_espacamento_macica")
         self.o = (self.p("grelha_origem_x"), self.p("grelha_origem_y"))       # K.3d6b: origem da malha (G5)
         self.dmin = self.p("grelha_distancia_contorno")
@@ -893,7 +896,8 @@ class _Gerador:
         self._lajes_do_nivel = []
         for lj in self.pav.lajes:
             rl = pt.ler(lj, self.pav.id, self.k)
-            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas:
+            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas \
+                    and lj.id not in self._patamares_soltos:
                 self._lajes_do_nivel.append((lj.id, float(getattr(rl, "rebaixo", 0.0) or 0.0),
                                              [tuple(map(float, q)) for q in rl.contorno],
                                              [[tuple(map(float, q)) for q in f] for f in rl.furos if len(f) >= 3]))
@@ -902,6 +906,11 @@ class _Gerador:
             r = pt.ler(laje, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
                 continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
+            if laje.id in self._patamares_soltos:
+                self.aviso("K3-PATAMAR-NOS-LANCES", f"{laje.nome}: patamar sem viga, pilar nem laje com apoio no "
+                           "nível; fica fora da grelha e o peso e as cargas dele vão com os lances que chegam nele às "
+                           "pontas de fora (escada em viga quebrada, hipótese D-1428)", laje.id)
+                continue
             if laje.id in elevadas:                       # D-834: o fundo da piscina elevada chega pelas reações
                 self.aviso("K3-PISCINA-ELEVADA", f"{laje.nome}: fundo de piscina elevada fora da grelha; entram as "
                            "reações das cascas da piscina nas vigas e nos pilares (D-834)", laje.id)
@@ -2683,8 +2692,11 @@ def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int 
 
 def niveis_da_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[int]:
     """K.9a2: níveis com grelha nesta ocorrência: 0 e os auxiliares que têm viga ou laje (pela leitura da ocorrência)."""
+    from estructo.analitico import escadas as _esc
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    usados = {getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) for x in (*pav.vigas, *pav.lajes)}
+    soltos = _esc.patamares_soltos(edificio, pavimento_id, ocorrencia)    # BOT.4 (D-1428): fora da grelha do nível
+    usados = {getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) for x in (*pav.vigas, *pav.lajes)
+              if x.id not in soltos}
     return sorted({0} | {n for n in usados if isinstance(n, int) and n > 0})
 
 

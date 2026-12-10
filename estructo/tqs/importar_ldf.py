@@ -529,11 +529,17 @@ def _escada(laje, planta: PlantaLDF):
     vs = laje.vertices
     if laje.degraus is None:
         return "sem espelho e piso no LANCE"
-    if len(vs) != 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
+    if len(vs) < 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
         return "contorno sem quatro vértices com DFS"
     dfs = sorted({round(v.dfs, 6) for v in vs})
     if len(dfs) != 2:
         return "os cantos não estão em dois níveis"
+    if len(vs) > 4:
+        # BOT.4 (D-1428, OBRA-7 E2 no 03-TOPO-FUND2): contorno com mais de quatro vértices, os de cada nível seguidos
+        # (um dente de 6,5 × 10 cm no pé): ficam as duas pontas de cada sequência, o lado do pé e o do topo
+        vs = _pontas_das_sequencias(vs)
+        if vs is None:
+            return "os vértices de cada nível não estão seguidos no contorno"
     baixo = [k for k, v in enumerate(vs) if round(v.dfs, 6) == dfs[1]]
     if len(baixo) != 2 or (baixo[1] - baixo[0]) % 4 not in (1, 3):
         return "o pé não é um lado do contorno"
@@ -549,6 +555,23 @@ def _escada(laje, planta: PlantaLDF):
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
     return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
+def _pontas_das_sequencias(vs):
+    """Os quatro vértices (primeiro e último de cada nível) do contorno cujos vértices de cada um dos dois níveis vêm
+    seguidos (na volta do contorno), na ordem do contorno; None se um nível aparece em dois trechos."""
+    nivel = [round(v.dfs, 6) for v in vs]
+    n = len(vs)
+    inicio = next((k for k in range(n) if nivel[k] != nivel[k - 1]), None)
+    if inicio is None:
+        return None
+    ordem = [vs[(inicio + k) % n] for k in range(n)]
+    niv = [nivel[(inicio + k) % n] for k in range(n)]
+    trocas = [k for k in range(1, n) if niv[k] != niv[k - 1]]
+    if len(trocas) != 1:
+        return None
+    t = trocas[0]
+    return [ordem[0], ordem[t - 1], ordem[t], ordem[-1]]
 
 
 TOL_APOIO_ESCADA_Z = 0.05      # m: o topo da viga de apoio a até 5 cm do nível da ponta do lance

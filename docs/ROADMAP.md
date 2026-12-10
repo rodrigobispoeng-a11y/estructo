@@ -2850,6 +2850,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     7,30, não 8,00; P102 «DFT 25» até 3,83)
   - [x] T.10r13 D-1521 (10/12/2026): a viga que chega ao pilar com topo na planta vai ao pórtico sem o DFS (nós no meio
     da alma de uma viga da planta), sem o braço rígido longo (OBRA-13 Ático DFS 150: 1,60 m)
+  - [x] T.10r14 D-1523 (10/12/2026, VI.5 OBRA-9): a viga cuja largura cobre o centro do pilar (eixo fora da seção)
+    liga ao pilar por trecho rígido, como a barra 483 do TQS (P205 na V211, 8 cm fora do eixo); antes a base ficava solta
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

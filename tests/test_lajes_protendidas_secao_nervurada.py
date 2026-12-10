@@ -55,3 +55,39 @@ def test_lajes_de_espessuras_diferentes_seguem_pela_parte_mais_fina():
     """Sem nervurada, a regra da D-1153 (item 6) fica: duas maciças de 0,20 e 0,15 no corte → fundo do cabo em −0,15."""
     sc = el.Secao([(1.0, 0.0, 0.20), (1.0, 0.0, 0.15)])
     assert sc.fundo_cabo == pytest.approx(-0.15)
+
+
+# --- VI.10d5d (D-1515): altura da RPU na laje nervurada vai para a mesa ------------------------------------------
+def test_altura_na_rpu_nervurada_engrossa_a_mesa_e_mantem_as_nervuras():
+    from estructo.lajes.diagramas_rpu import secao_com_altura
+    from estructo.lajes.elevacao_rpu import Secao
+    # corte 20/10: nervura 0,28 × 0,20 e capa sobre vazio 0,94 × 0,10, topo 0
+    sec = Secao([(0.28, 0.0, 0.20), (0.94, 0.0, 0.10)], (1,))
+    nova = secao_com_altura(sec, 0.22, 1.22)
+    # à mão: h 22 → nervura 0,28 × 0,22, mesa 0,94 × 0,12 (TQS: altura 22, mesa 12, mesmas nervuras)
+    assert [v for r in nova.retangulos for v in r] == pytest.approx([0.28, 0.0, 0.22, 0.94, 0.0, 0.12])
+    assert nova.capas == (1,)
+    # A = 0,28·0,22 + 0,94·0,12 = 0,0616 + 0,1128 = 0,1744
+    assert nova.area == pytest.approx(0.1744)
+    assert nova.fundo_cabo == pytest.approx(-0.22)
+
+
+def test_altura_na_rpu_macica_continua_retangular():
+    from estructo.lajes.diagramas_rpu import secao_com_altura
+    from estructo.lajes.elevacao_rpu import Secao
+    nova = secao_com_altura(Secao([(1.0, -0.02, 0.20)]), 0.22, 1.0)
+    assert [v for r in nova.retangulos for v in r] == pytest.approx([1.0, -0.02, 0.22])
+
+
+def test_importacao_grava_a_altura_do_tqs_quando_difere_da_laje():
+    from types import SimpleNamespace
+    from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme
+    from estructo.tqs.importar_rpus import altura_da_rpu
+    laje = SimpleNamespace(contorno=[(0, 0), (10, 0), (10, 5), (0, 5)], espessura=0.20)
+    pav = SimpleNamespace(lajes=[laje])
+    rpu = RegiaoProtensaoUniforme(nome="RPU 1", pontos=[(1.0, 2.0), (9.0, 2.0)], largura=1.0)
+    altura_da_rpu(rpu, SimpleNamespace(altura=22.0), pav)
+    assert rpu.alturas == [(0.0, 8.0, 0.22)]
+    igual = RegiaoProtensaoUniforme(nome="RPU 2", pontos=[(1.0, 2.0), (9.0, 2.0)], largura=1.0)
+    altura_da_rpu(igual, SimpleNamespace(altura=20.0), pav)
+    assert igual.alturas == []

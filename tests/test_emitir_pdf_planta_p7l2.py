@@ -102,7 +102,7 @@ def test_hachura_cinza_da_planta():
 
 
 def test_tabela_de_consumo_vai_para_baixo_quando_ao_lado_nao_cabe():
-    """T.10f (Yara 02-COBERTURA, 1015 × 508 mm na A0 a 1:50): a tabela «CONSUMO PREVISTO DE MATERIAIS» à direita
+    """T.10f (OBRA-2 02-COBERTURA, 1015 × 508 mm na A0 a 1:50): a tabela «CONSUMO PREVISTO DE MATERIAIS» à direita
     não deixa a planta caber; embaixo dela, sim, na escala da vista.
     Oráculo (A1, retângulo B = 606 × 404 mm com o afastamento): planta 25 × 15 m → 500 × 300 mm; tabela de
     136 × 35 mm (680 × 175 cm) a 20 mm (100 cm) à direita: 500 + 20 + 136 = 656 > 606, não cabe. Embaixo, alinhada

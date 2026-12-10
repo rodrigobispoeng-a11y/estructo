@@ -16,12 +16,20 @@ from typing import Callable, Iterable
 
 import numpy as np
 
+from estructo.modelo.ids import ordem_estavel
+
 # camada e cor ACI por tipo; os demais tipos vão para EST-3D-OUTROS
 CAMADAS = {"Pilar": ("EST-3D-PILARES", 1), "Viga": ("EST-3D-VIGAS", 3), "Laje": ("EST-3D-LAJES", 8),
            "Sapata": ("EST-3D-FUNDACOES", 30), "Bloco": ("EST-3D-FUNDACOES", 30), "Estaca": ("EST-3D-FUNDACOES", 30),
            "VigaAlavanca": ("EST-3D-VIGAS", 3), "Escada": ("EST-3D-ESCADAS", 4), "Muro": ("EST-3D-MUROS", 5),
            "Parede": ("EST-3D-MUROS", 5)}
 OUTROS = ("EST-3D-OUTROS", 7)
+
+
+def _ordem_prisma(p) -> tuple:
+    """A2/V5 (revisão do código, 10/12/2026): os sólidos na ordem do tipo, da cota e da geometria, não do id (UUID do
+    elemento, muda a cada importação); muda só a ordem no arquivo exportado."""
+    return (p.tipo, round(float(p.z0), 6), round(float(p.z1), 6), ordem_estavel(p))
 
 
 def camada_do_tipo(tipo: str) -> tuple[str, int]:
@@ -92,7 +100,7 @@ def exportar_dxf_3d(prismas: Iterable, caminho: str | Path, malha: Callable, nom
     msp = doc.modelspace()
     usados: set[str] = set()
     n = 0
-    for p in sorted(prismas, key=lambda q: q.id):
+    for p in sorted(prismas, key=_ordem_prisma):
         v, t, a = malha(p)
         if not len(t):
             continue

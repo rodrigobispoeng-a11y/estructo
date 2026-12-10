@@ -746,9 +746,21 @@ def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
     from estructo.analitico import desaprumo as dp
     from estructo.analitico import p_delta as pd
     modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
-    _gamas, mapa, resultados, av = pd.segunda_ordem(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio),
-                                                    modo)
-    return mapa, resultados, av
+    limite = dp.limite_do_projeto(projeto, edificio)
+    # PG.23 (10/12/2026): pilares, sapatas e blocos do mesmo global pedem a mesma 2ª ordem do mesmo pórtico (OBRA-4: ~40 s
+    # cada); a última conta fica guardada pela identidade das entradas e pelos parâmetros que ela lê
+    chave = (modo, limite)
+    ult = _SEGUNDA_ORDEM[0]
+    if ult is not None and ult[0] is snap and ult[1] is resultados and ult[2] == tuple(map(id, combs)) and \
+            ult[3] == chave and ult[4] is combs:
+        mapa, res, av = ult[5]
+        return dict(mapa), dict(res), list(av)
+    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo)
+    _SEGUNDA_ORDEM[0] = (snap, resultados, tuple(map(id, combs)), chave, combs, (dict(mapa), dict(res), list(av)))
+    return mapa, res, av
+
+
+_SEGUNDA_ORDEM: list = [None]      # PG.23: a última 2ª ordem calculada (uma entrada só, sem crescer)
 
 
 def opcoes_de_detalhamento(projeto, edificio) -> dict:
@@ -882,7 +894,7 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         return so_do_detalhe is None or so_do_detalhe == nome or so_do_detalhe.startswith(nome + " ")
 
     def detalhar_ou_avisar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
-        # T.10 (05/12/2026, aceite no Guilherme-Anna): um pilar que não se desenha (ex.: armadura do TQS sem estribo num
+        # T.10 (05/12/2026, aceite na OBRA-5): um pilar que não se desenha (ex.: armadura do TQS sem estribo num
         # lance) vira aviso com o nome dele; antes derrubava o Detalhar do edifício inteiro
         try:
             return detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm)

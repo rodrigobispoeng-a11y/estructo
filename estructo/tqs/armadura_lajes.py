@@ -100,7 +100,7 @@ def ferros_da_planta(dados: dict, face: str) -> list:
         else:
             nx, ny = (-1.0 if positiva else 1.0), 0.0
         pts = [a, b]
-        # D-1012 (T.10f, Ronaldo 02-SUPERIOR ARN N3: reto 268, dobra 12 e 2ª dobra 20 → C=300 da tabela): a 2ª dobra
+        # D-1012 (T.10f, OBRA-3 02-SUPERIOR ARN N3: reto 268, dobra 12 e 2ª dobra 20 → C=300 da tabela): a 2ª dobra
         # na ponta da dobra, paralela ao reto, com o sinal ao longo do ferro
         pi = float(f.get("ponta_ini") or 0.0) if f["dobra_ini"] > 0 else 0.0
         pf = float(f.get("ponta_fim") or 0.0) if f["dobra_fim"] > 0 else 0.0
@@ -120,7 +120,7 @@ def ferros_da_planta(dados: dict, face: str) -> list:
             x1, y1, x2, y2 = f["faixas"][0]
             esp = (f.get("esp") or 0.0) / 100.0
             if esp <= 0.0:
-                # posição sem espaçamento gravado (Rangel, 02-SUPERIOR, T.10): o espaçamento sai da própria faixa,
+                # posição sem espaçamento gravado (OBRA-1, 02-SUPERIOR, T.10): o espaçamento sai da própria faixa,
                 # L / (n − 1); faixa de um ferro só ou sem comprimento fica sem faixa (o ferro é desenhado sozinho)
                 comp = math.hypot(x2 - x1, y2 - y1) / 100.0
                 esp = comp / (qtd - 1) if qtd > 1 and comp > 1e-6 else 0.0

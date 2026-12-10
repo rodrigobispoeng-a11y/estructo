@@ -92,12 +92,23 @@ def _no_segmento(p: Ponto, a: Ponto, b: Ponto) -> bool:
 
 
 def distancia_ponto_segmento(p: Ponto, a: Ponto, b: Ponto) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
+    # PG.23 (10/12/2026): as mesmas contas, com as coordenadas em variáveis locais e o t preso por comparação (a função
+    # mais chamada do global da OBRA-4); o valor é o mesmo, bit a bit
+    ax = a[0]
+    ay = a[1]
+    px = p[0]
+    py = p[1]
+    dx = b[0] - ax
+    dy = b[1] - ay
     comp2 = dx * dx + dy * dy
     if comp2 == 0.0:
-        return math.hypot(p[0] - a[0], p[1] - a[1])
-    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / comp2))
-    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+        return math.hypot(px - ax, py - ay)
+    t = ((px - ax) * dx + (py - ay) * dy) / comp2
+    if t < 0.0:
+        t = 0.0
+    elif t > 1.0:
+        t = 1.0
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
 def segmentos_se_tocam(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> bool:
@@ -149,13 +160,34 @@ def problemas_poligono(poligono: Sequence[Ponto]) -> list[str]:
 
 
 def ponto_no_poligono(p: Ponto, poligono: Sequence[Ponto]) -> str:
-    """DENTRO, BORDA ou FORA (cruzamento de raio horizontal para a direita)."""
-    for a, b in _arestas(poligono):
+    """DENTRO, BORDA ou FORA (cruzamento de raio horizontal para a direita). PG.23 (10/12/2026): o ponto a mais de
+    2·TOL fora da caixa do polígono sai FORA sem percorrer as arestas (a distância a todas passa de TOL e o raio cruza
+    um número par de lados, ou nenhum): a mesma resposta da conta completa."""
+    x, y = p
+    if not poligono:
+        return FORA
+    xmin = xmax = poligono[0][0]
+    ymin = ymax = poligono[0][1]
+    for q in poligono:
+        qx = q[0]
+        qy = q[1]
+        if qx < xmin:
+            xmin = qx
+        elif qx > xmax:
+            xmax = qx
+        if qy < ymin:
+            ymin = qy
+        elif qy > ymax:
+            ymax = qy
+    folga = 2.0 * TOL
+    if x < xmin - folga or x > xmax + folga or y < ymin - folga or y > ymax + folga:
+        return FORA
+    arestas = _arestas(poligono)
+    for a, b in arestas:
         if distancia_ponto_segmento(p, a, b) <= TOL:
             return BORDA
     dentro = False
-    x, y = p
-    for (x1, y1), (x2, y2) in _arestas(poligono):
+    for (x1, y1), (x2, y2) in arestas:
         if (y1 > y) != (y2 > y):
             x_corte = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
             if x_corte > x:

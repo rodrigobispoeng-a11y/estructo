@@ -1,4 +1,4 @@
-"""Plantas de lajes com erro num pavimento (08/12/2026, BOTANIQUE da emissão em lote): «faixa com comprimento precisa
+"""Plantas de lajes com erro num pavimento (08/12/2026, OBRA-7 da emissão em lote): «faixa com comprimento precisa
 de 2 barras ou mais» num ferro de uma barra derrubava as plantas de lajes da obra inteira. Agora o ferro de uma barra
 desenha o ponto dela, e o erro de um pavimento fica só nele (aviso), como vigas (#1111) e pilares."""
 from __future__ import annotations
@@ -12,7 +12,7 @@ from test_fatia_laje_trelicada import _duas
 
 
 def test_ferro_de_uma_barra_com_faixa_comprida_desenha_o_ponto():
-    # BOTANIQUE 12-RESERVATÓRIO: 1 barra com faixa de 15 cm; na planta de lajes a faixa vira o ponto da barra
+    # OBRA-7 12-RESERVATÓRIO: 1 barra com faixa de 15 cm; na planta de lajes a faixa vira o ponto da barra
     from estructo.desenho import documento as dd
     f = fd.Ferro(pontos=[[0.0, 0.0], [1.0, 0.0]], bitola=8.0, faixa=[[0.5, 14.628], [0.5, 14.777], 0.15, 1])
     with pytest.raises(ValueError):           # fora da planta de lajes continua recusada (editor: «precisa de 2»)

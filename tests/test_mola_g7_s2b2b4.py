@@ -126,7 +126,7 @@ def test_g11_desligado_centroide_com_giros_do_pilar():
 
 def test_eixo_fora_do_pilar_circular_nao_apoia():
     """TR.3 (D-1433): o eixo da viga fora do pilar circular (Ø 0,40, eixo em y = 0,21; a largura da viga encosta, D-794)
-    não apoia nele, como o TQS (GREFOR.LST do FERNANDO, P26). Antes era o exemplo de mola sem fórmula, que bloqueava a
+    não apoia nele, como o TQS (GREFOR.LST da OBRA-9, P26). Antes era o exemplo de mola sem fórmula, que bloqueava a
     grelha (S2-MOLA-REGRA); o bloqueio de mola sem fórmula segue coberto pelo eixo fora do pilar em L
     (`test_mola_pilar_poligonal_d375.test_eixo_fora_do_pilar_em_l_bloqueia`)."""
     proj, ed, cob, _laje = _caso(plastifica=False, vigas=())

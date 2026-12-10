@@ -13,7 +13,8 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos
+from estructo.geometria.poligonos import ponto_no_poligono
+from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos, comprimento
 from estructo.tqs.rpu_dat import V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento
 
 CM = 0.01
@@ -56,6 +57,81 @@ def rpu_do_tqs(entrada: EntradaRPP, reg: RegistroRPU) -> RegiaoProtensaoUniforme
         perfil=_perfil(reg) if reg.num_pontos >= 2 else [],
         descricao="importada do TQS (EAGLPRO)",
     )
+
+
+def _ponto_no_eixo(pontos, frac: float):
+    total = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
+    alvo = frac * total
+    for a, b in zip(pontos, pontos[1:]):
+        L = math.dist(a, b)
+        if alvo <= L or (a, b) == (pontos[-2], pontos[-1]):
+            t = alvo / L if L > 1e-12 else 0.0
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        alvo -= L
+    return pontos[-1]
+
+
+def espessura_sob_a_rpu(pavimento, rpu: RegiaoProtensaoUniforme) -> float | None:
+    """Espessura (m) da laje do pavimento sob o eixo da RPU: a primeira que contém um dos pontos do eixo a 50, 25, 75,
+    10 e 90 % do comprimento (o meio pode cair num furo ou numa viga); None se nenhuma contém."""
+    pts = rpu.pontos
+    if len(pts) < 2:
+        return None
+    lajes = [l for l in getattr(pavimento, "lajes", []) or [] if len(getattr(l, "contorno", None) or []) >= 3]
+    for frac in (0.5, 0.25, 0.75, 0.1, 0.9):
+        p = _ponto_no_eixo(pts, frac)
+        for laje in lajes:
+            if ponto_no_poligono(p, laje.contorno) != "fora":
+                return float(laje.espessura)
+    return None
+
+
+def altura_da_rpu(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU, pavimento) -> None:
+    """«Altura da laje na RPU» (LP.3c2) a partir da altura gravada no registro do TQS, quando difere da espessura da
+    laje sob a RPU. Na OBRA-4 o TQS grava 22 cm (mesa 12) em RPUs de laje PavPlus de 20/10 (VI.10d5d, D-1515: altura
+    dada no editor; o LDF só tem 20).
+
+    VI.10d5i (D-1611): a altura vale só nos TRECHOS em que o TQS a usou, pela altura da seção gravada ponto a ponto
+    (vetor 36): na OBRA-4 a RPU 24 do TIPO_01 tem 50 cm nos primeiros 11 m e 20 cm no resto (antes, 50 cm na RPU
+    inteira levava o cabo a 41 cm numa laje de 20). RPU sem laje embaixo (RPU lançada sobre uma viga, COBERTURA RPU 1:
+    100 e 115 cm) toma a altura de cada trecho do TQS, porque o corte não acha seção. Sem o perfil gravado, a altura
+    vale na RPU inteira, como antes."""
+    h = reg.altura * CM
+    e = espessura_sob_a_rpu(pavimento, rpu)
+    if h <= 0:
+        return
+    trechos = _trechos_da_altura(reg, comprimento(rpu))
+    if not trechos:
+        if e is not None and abs(h - e) > 0.005:
+            rpu.alturas = [(0.0, round(comprimento(rpu), 4), round(h, 4))]
+        return
+    if e is None:
+        rpu.alturas = [(round(a, 4), round(b, 4), round(hh, 4)) for a, b, hh in trechos if hh > 0]
+        return
+    if abs(h - e) <= 0.005:
+        return
+    rpu.alturas = [(round(a, 4), round(b, 4), round(hh, 4)) for a, b, hh in trechos if abs(hh - h) <= 0.005]
+
+
+def _trechos_da_altura(reg: RegistroRPU, comprimento_m: float) -> list[tuple[float, float, float]]:
+    """(s0, s1, h) em m dos trechos de mesma altura da seção gravada ponto a ponto no registro (vetor 36); o limite de
+    dois trechos fica no meio entre os pontos vizinhos, as pontas em 0 e no comprimento da RPU. Vazio sem perfil."""
+    from estructo.tqs.rpu_dat import V_ALTURA
+    if not hasattr(reg, "vetor"):
+        return []
+    xs, hs = reg.x, reg.vetor(V_ALTURA)
+    if not xs or len(hs) != len(xs):
+        return []
+    trechos: list[list[float]] = []
+    for i, (x, hh) in enumerate(zip(xs, hs)):
+        hh = round(hh * CM, 4)
+        if trechos and abs(trechos[-1][2] - hh) <= 0.005:
+            continue
+        corte = 0.0 if i == 0 else 0.5 * (xs[i - 1] + x) * CM
+        if trechos:
+            trechos[-1][1] = corte
+        trechos.append([corte, comprimento_m, hh])
+    return [tuple(t) for t in trechos]
 
 
 def rtes_do_tqs(indice, rpus_por_numero: dict[int, RegiaoProtensaoUniforme]
@@ -119,6 +195,7 @@ def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
         por_numero = {}
         for reg in vivas:
             rpu = rpu_do_tqs(entradas[reg.numero], reg)
+            altura_da_rpu(rpu, reg, pav)
             pav.rpus.append(rpu)
             novas.append(rpu)
             por_numero[reg.numero] = rpu

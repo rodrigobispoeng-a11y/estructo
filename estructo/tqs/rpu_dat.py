@@ -39,6 +39,20 @@ NUM_VETORES = 43
 V_X, V_EXCENTRICIDADE = 0, 1
 V_P0, V_PINF = 33, 35
 V_ALTURA, V_LARGURA, V_YCG = 36, 37, 40
+V_NERVURAS, V_MESA = 38, 39
+"""Seção T da RPU no ponto (VI.10d5c, D-1512): soma das larguras das nervuras na faixa (0 = maciça) e espessura da
+MESA (não a altura da nervura; nervura = altura − mesa), cm."""
+V_MCAB_PINF, V_MCAB_P0 = 13, 34
+"""Mcab por metro (tf·m/m) com P∞ e com P0 (D-1512, 127/127 RPUs da OBRA-4): ``mcab_por_metro``."""
+
+# Diagramas por metro da grelha na faixa (VI.10d5c, D-1511): cada par é (mínimo, máximo) de M/b nas barras da grelha
+# de lajes que cruzam o corte dentro da largura da RPU (b = largura da SEÇÃO da barra; tf·m/m, positivo traciona
+# embaixo). Ato, quase permanente, frequente, rara e o caso «Hiperestático de protensão» da grelha ELU.
+V_ATO = (3, 4)
+V_QP = (5, 6)
+V_FREQUENTE = (7, 8)
+V_RARA = (9, 10)
+V_HIPERESTATICO = (11, 12)
 
 
 class ErroRPU(ValueError):
@@ -87,7 +101,8 @@ class RegistroRPU:
 
     @property
     def p0(self) -> tuple[float, ...]:
-        """Força no cabo após as perdas imediatas, por ponto (tf), como a listagem de perdas."""
+        """Força após as perdas imediatas, por ponto (tf), como a listagem de perdas: a da RPU inteira (todos os cabos;
+        VI.10d5c, conferido pelo Mcab nas RPUs de 2 a 11 cabos)."""
         return self.vetor(V_P0)
 
     @property
@@ -262,3 +277,38 @@ def ler_auxiliar(dados: bytes) -> tuple[float, tuple[float, ...]]:
         raise ErroRPU("RPU auxiliar: tamanho não é múltiplo de 8")
     v = struct.unpack(f"<{len(dados) // 8}d", dados)
     return v[0], v[1:]
+
+
+def secao_t(altura: float, largura: float, nervuras: float, mesa: float) -> tuple[float, float, float]:
+    """(A cm², y do CG a partir do fundo cm, I cm⁴) da seção da RPU como o EAGLPRO grava: mesa ``mesa`` × ``largura``
+    no topo e nervuras de largura somada ``nervuras`` com altura ``altura − mesa`` embaixo; ``nervuras`` 0 (ou ≥ a
+    largura) = maciça. Steiner nos dois retângulos (Timoshenko & Gere, «Mechanics of Materials», 1972, cap. 6)."""
+    if nervuras <= 0.0 or nervuras >= largura or mesa <= 0.0 or mesa >= altura:
+        return largura * altura, altura / 2.0, largura * altura ** 3 / 12.0
+    hn = altura - mesa
+    a1, y1 = largura * mesa, hn + mesa / 2.0
+    a2, y2 = nervuras * hn, hn / 2.0
+    a = a1 + a2
+    yc = (a1 * y1 + a2 * y2) / a
+    i = largura * mesa ** 3 / 12.0 + a1 * (y1 - yc) ** 2 + nervuras * hn ** 3 / 12.0 + a2 * (y2 - yc) ** 2
+    return a, yc, i
+
+
+def mcab_por_metro(reg: RegistroRPU, forca: int = V_PINF) -> tuple[float, ...]:
+    """O Mcab por metro que o EAGLPRO grava nos vetores 13 (P∞) e 34 (P0), em tf·m/m, ponto a ponto (D-1512).
+
+    Com P a força da RPU no ponto (vetor 35 ou 33: todos os cabos da RPU, conferido nas RPUs de 2 a 11 cabos), e a
+    excentricidade (positiva acima do CG), b a largura da RPU e os núcleos centrais
+    k_inf = I/(A·(h − yc)) (abaixo do CG) e k_sup = I/(A·yc) (acima): cabo acima do CG, P·(e + k_inf)/b (o negativo
+    que zera a fibra superior, com o sinal do TQS); no CG ou abaixo, P·(e − k_sup)/b (o positivo que zera a inferior,
+    negativo no TQS). É o ``ElevacaoRpu.mcab_do_cabo`` do Estructo com o sinal trocado. Conferido na OBRA-4: os
+    8328 valores dos vetores 13 e 34 das 127 RPUs vivas, a 0,2 %."""
+    saida = []
+    v = reg.vetor
+    for k in range(reg.num_pontos):
+        a, yc, i = secao_t(v(V_ALTURA)[k], v(V_LARGURA)[k], v(V_NERVURAS)[k], v(V_MESA)[k])
+        h, b, e, p = v(V_ALTURA)[k], v(V_LARGURA)[k], v(V_EXCENTRICIDADE)[k], v(forca)[k]
+        k_inf, k_sup = i / (a * (h - yc)), i / (a * yc)
+        braco = e + k_inf if e > 1e-9 else e - k_sup                       # cm
+        saida.append(p * braco / b)                                         # tf·cm/cm = tf·m/m
+    return tuple(saida)

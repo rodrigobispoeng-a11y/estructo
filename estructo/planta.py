@@ -1703,7 +1703,11 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
                             titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
                             dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            # D-1621 (Eng. Rodrigo, 10/12/2026: «adicione hachura na planta como blocos de fundação,
+                            # igual a hachura de sapata»): na plotagem, o topo do bloco cinza claro com a hachura de
+                            # concreto, como a plataforma da sapata
+                            faces=((contorno, "clara"),)))
     return saida
 
 
@@ -2457,6 +2461,14 @@ def vazios_com_x(figuras: Sequence[Figura], pisos_sobre_solo: Sequence[Ponto] = 
     if not pisos_sobre_solo:
         return todos
     return [c for c in todos if not any(_dentro(q, c) for q in pisos_sobre_solo)]
+
+
+def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
+    """Os vazios na folha de fôrmas: os da tela (`vazios`), menos no pavimento sem nenhuma laje (só baldrames, piso sobre
+    o solo), que não leva X (D-1473, 10/12/2026: a entrega do escritório não marca os painéis do Térreo como vazios)."""
+    if not any(f.camada == "ativo" and f.tipo == "Laje" and f.contornos for f in figuras):
+        return []
+    return vazios(figuras)
 
 
 FRESTA_VAZIO = 0.02          # m: tiras mais finas que 2 × isto não contam como vão livre (vazio_nas_faces)

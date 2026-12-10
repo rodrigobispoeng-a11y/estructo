@@ -133,6 +133,61 @@ class VigaEntrada:
     # OBRA-3 R02 (cartão do Eng. Rodrigo, 09/12/2026): ((nome, título do TQS), ...) dos apoios, das vigas apoiadas e
     # dos pilares que nascem com título próprio no TQS ('PB4' do P904): o detalhe mostra o título (`rotulo`)
     rotulos: tuple = ()
+    # VT.1 (D-1630, 10/12/2026): mesa colaborante das lajes (NBR 6118:2023, 14.6.2.2) ao longo do eixo, a mesma da
+    # grelha do pavimento (a T das barras de viga, que o pórtico calcula, K.3d7a): ((s0, s1, b_esq, hf_esq, b_dir,
+    # hf_dir), ...) em m; vazio = seção retangular (critério `vigas_secao_t` desligado ou viga sem laje ao lado)
+    mesas: tuple = ()
+    # VT.1b (Eng. Rodrigo, 10/12/2026: «em seções T, o TQS representa a mesa no corte da viga»; entregas da OBRA-2):
+    # as lajes encostadas na viga, para o corte: ((s0, s1, lado, topo, espessura), ...) em m, lado "esq"/"dir" do
+    # sentido do eixo, topo = quanto o topo da laje fica abaixo do topo da viga (negativo: acima); a espessura é a da
+    # laje maciça ou a capa da nervurada/treliçada, como o TQS desenha. Só desenho: o cálculo usa `mesas`
+    lajes_lado: tuple = ()
+
+    def lajes_em(self, s: float) -> tuple[tuple[str, float, float], ...]:
+        """((lado, topo, espessura), ...) em m das lajes encostadas no trecho que contém s (o mais perto, se s cai fora
+        de todos, como no corte do apoio)."""
+        if not self.lajes_lado:
+            return ()
+        trechos = sorted({(t[0], t[1]) for t in self.lajes_lado})
+        s0, s1 = min(trechos, key=lambda t: 0.0 if t[0] - 1e-9 <= s <= t[1] + 1e-9
+                     else min(abs(s - t[0]), abs(s - t[1])))
+        return tuple((t[2], t[3], t[4]) for t in self.lajes_lado if (t[0], t[1]) == (s0, s1))
+
+    def mesa_em(self, s: float) -> tuple[float, float, float] | None:
+        """(abas, hf, maior aba) em m da mesa no trecho que contém s (o mais perto, se s cai fora de todos): abas = soma das duas
+        abas; hf = a menor espessura das abas que existem (HIPÓTESE CONSERVADORA da D-1630: a seção do motor tem uma
+        só hf). None sem mesa."""
+        if not self.mesas:
+            return None
+        t = min(self.mesas, key=lambda m: 0.0 if m[0] - 1e-9 <= s <= m[1] + 1e-9 else min(abs(s - m[0]), abs(s - m[1])))
+        _s0, _s1, be, he, bd, hd = t
+        abas = [(b, hf) for b, hf in ((be, he), (bd, hd)) if b > 1e-9 and hf > 1e-9]
+        if not abas:
+            return None
+        return sum(b for b, _hf in abas), min(hf for _b, hf in abas), max(b for b, _hf in abas)
+
+    def mesa_vao(self, v) -> tuple[float, float, float] | None:
+        """(abas, hf, maior aba) do vão `v`: a menor soma das abas e a menor hf dos trechos do vão livre (a favor da segurança;
+        14.6.2.2: a largura do trecho de positivos onde ela é mínima). Um trecho sem mesa no vão: None (retangular)."""
+        if not self.mesas:
+            return None
+        dentro = [m for m in self.mesas if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6]
+        if not dentro:
+            return self.mesa_em(0.5 * (v.s0 + v.s1))
+        lidas = [self.mesa_em(0.5 * (max(m[0], v.s0) + min(m[1], v.s1))) for m in dentro]
+        if any(x is None for x in lidas):
+            return None
+        abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
+        return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
+
+    def mesa_apoio(self, ap) -> tuple[float, float, float] | None:
+        """(abas, hf, maior aba) sobre o apoio: a do vão vizinho de MAIOR mesa (D-1631, conferido no TQS da OBRA-2: o
+        RELGER dá a cada ponta de vão a mínima do negativo com a T do próprio vão, e a barra do apoio cobre a maior; no
+        negativo a mesa fica tracionada e só pesa na armadura mínima, 17.3.5.2.1, onde a maior é a favor da
+        segurança). None: nenhum vizinho com mesa."""
+        vizinhos = [v for v in self.vaos if v.apoio_esq is ap or v.apoio_dir is ap]
+        lidas = [x for x in (self.mesa_vao(v) for v in vizinhos) if x is not None]
+        return max(lidas, key=lambda x: (x[0], x[1])) if lidas else None
 
     def rotulo(self, nome: str) -> str:
         """O nome que o detalhe mostra para o apoio/viga/pilar `nome` (o título do TQS, se houver)."""
@@ -446,19 +501,27 @@ def _apoios_na_planta(edificio, pavimento_id: str) -> list[tuple[str, list[Ponto
     return saida
 
 
-def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
+def figuras_ativas(edificio, pavimento_id: str) -> list:
+    """As figuras do pavimento ativo da planta (`planta.figuras_da_planta` sem os vizinhos, que a entrada não usa: as
+    do ativo não dependem deles). PG.23 (10/12/2026): quem processa as vigas de uma planta calcula uma vez e passa a
+    `entrada_da_viga`; antes, refeitas a cada viga (OBRA-4: ~270 s de processador no global)."""
+    from estructo import planta as pl
+    return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
+
+
+def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
-    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30)."""
-    from estructo import planta as pl
-
+    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30). `figuras`: as de `figuras_ativas` do
+    mesmo pavimento, já calculadas (PG.23); sem elas, calculadas aqui."""
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pavimento is None:
         raise ErroEntradaViga("Pavimento não encontrado.")
     viga = next((v for v in pavimento.vigas if v.id == viga_id), None)
     if viga is None:
         raise ErroEntradaViga("Viga não encontrada no pavimento.")
-    figuras = [f for f in pl.figuras_da_planta(edificio, pavimento_id) if f.camada == "ativo"]
+    if figuras is None:
+        figuras = figuras_ativas(edificio, pavimento_id)
     pilares = [(f.nome, f.contornos[0]) for f in figuras
                if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")]
     pilares += _apoios_na_planta(edificio, pavimento_id)
@@ -562,6 +625,8 @@ def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
         furos=tuple(dataclasses.replace(f, s=f.s * k) for f in ent.furos),
         secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes),
         desniveis=tuple((s0 * k, d) for s0, d in ent.desniveis), inclinacao=alfa, avisos=ent.avisos + (aviso,),
+        mesas=tuple((m[0] * k, m[1] * k, *m[2:]) for m in ent.mesas),
+        lajes_lado=tuple((t[0] * k, t[1] * k, *t[2:]) for t in ent.lajes_lado),
         pontas=tuple(p * k for p in ent.pontas))
 
 

@@ -2177,7 +2177,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 # C-08 título da laje sobre abertura ou furo (J.15p): o lançamento da laje recusa na tela; uma abertura desenhada
 # sobre o título, ou o título levado para o shaft, fica lançado com o título vermelho (erro: o processamento não roda).
 # LP.10b: RPU fora da laje ou sobreposta (erro grave, impede o processamento) fica lançada para o grip/mover corrigir
-ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:", "C-09:", "C-10:", "C-11:", "LP-RPU:")   # K.10f: escadas
+ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:", "C-09:", "C-10:", "C-11:", "C-12:", "LP-RPU:")   # K.10f: escadas
 
 
 def _erros(projeto, documentos: bool = True) -> Counter:

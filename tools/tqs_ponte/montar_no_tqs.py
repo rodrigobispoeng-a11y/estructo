@@ -325,6 +325,15 @@ def fundacao(planta: str, fu: dict) -> tuple:
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
 # fundação, 3 laje)
 NASCE_EM_FUNDACAO = "Pilar, sapata, bloco, tubulão ou cortina"
+# D-1625: `Pilar.trabalho` (TRABALHO_PILAR) → constante ColumnData.columnModel do TQSModel (tqs-3.0.23: COMPRESSAO 0,
+# TRACAO 1 «principalmente tração, pode compressão», COMPAT 2, ESCORA 3 «só compressão», TIRANTE 4 «só tração»). Antes
+# só «Tirante» (o rótulo da viga, que o pilar nunca tem) e «Compatibilização» eram mapeados: o tirante da OBRA-9 ia
+# como pilar comprimido
+COLUMNUSE_TQS = {"Compressão": "COLUMNUSE_COMPRESSAO", "Tração e compressão": "COLUMNUSE_TRACAO",
+                 "Compatibilização": "COLUMNUSE_COMPAT", "Só compressão (escora)": "COLUMNUSE_ESCORA",
+                 "Só tração (tirante)": "COLUMNUSE_TIRANTE"}
+COLUMNUSE_NUMERO = {"COLUMNUSE_COMPRESSAO": 0, "COLUMNUSE_TRACAO": 1, "COLUMNUSE_COMPAT": 2, "COLUMNUSE_ESCORA": 3,
+                    "COLUMNUSE_TIRANTE": 4}
 NASCE_TQS = {"Vinculado no solo": "COLUMNSTART_NASCEDIRT", "Viga": "COLUMNSTART_NASCEVIGA",
              "Laje": "COLUMNSTART_NASCELAJE", "Pilar, sapata, bloco, tubulão ou cortina": "COLUMNSTART_NASCEPIFU"}
 
@@ -473,6 +482,57 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
     return [(x, y, r, a) for x, y, r, a in saida]
 
 
+# D-1522 (OBRA-9, 10/12/2026): o FXEXTME da V26 confere a espessura das lajes em balanço contra o critério do edifício
+# (PARFOR.DAT, «Espessura mínima de laje em balanço», 10 cm no modelo padrão, NBR 6118:2014 item 13.2.4.1) e, abaixo
+# dele, para com ERRO na lista de mensagens, que o gerenciador só mostra como «erro inesperado» (lido com depurador:
+# «A Laje L1 tem h=8 cm, que é menor que o mínimo normativo de 10 cm»). O TQS acha o balanço pela parte do contorno sem
+# apoio («% bordos livres p/considr laje em balanço», 30 % no padrão). A obra de origem tinha o critério em 8 cm.
+BALANCO_MIN_TQS_CM = 10.0
+BALANCO_FRACAO_LIVRE_TQS = 0.30
+PARFOR_BALANCO_MIN = "Espessura mínima de laje em balanço"
+
+
+def lajes_em_balanco_finas(lajes: list[dict], minimo: float = BALANCO_MIN_TQS_CM) -> list[tuple[str, float]]:
+    """Lajes maciças que o TQS toma por balanço (bordos livres ≥ 30 % do perímetro do contorno) com h < `minimo` cm."""
+    finas = []
+    for lj in lajes:
+        c = lj.get("contorno") or ()
+        if lj.get("nervura") or len(c) < 3 or not lj["espessura"] < minimo - 1e-9:
+            continue
+        perimetro = sum(math.dist(c[i], c[(i + 1) % len(c)]) for i in range(len(c)))
+        livre = sum(math.dist(a, b) for a, b in lj.get("bordos_livres", ()))
+        if perimetro > 0 and livre / perimetro >= BALANCO_FRACAO_LIVRE_TQS - 1e-9:
+            finas.append((lj["nome"], float(lj["espessura"])))
+    return finas
+
+
+def analise_do_pacote(dados: dict) -> dict | None:
+    """Os tipos de análise do pacote, com o P-Δ obrigatório quando há pilar tirante ou escora (D-1626, rodada
+    EST-OBRA9-R3 de 10/12/2026: o FXEXTME para com «Elementos com escoras ou tirantes somente podem ser lançados em
+    edifícios calculados com P-Delta»; a obra de origem tinha o P-Δ ligado)."""
+    analise = dados.get("analise")
+    if any(p.get("trabalho") in TRABALHO_SO_P_DELTA for p in dados.get("pilares", ())):
+        return {**(analise or {}), "tirante_ou_escora": True}
+    return analise
+
+
+TRABALHO_SO_P_DELTA = ("Só tração (tirante)", "Só compressão (escora)")
+
+
+def gravar_balanco_min(pasta_tqs, cm: float) -> bool:
+    """Grava no PARFOR.DAT do edifício montado a espessura mínima de laje em balanço (cm), na linha do rótulo; o
+    arquivo é do TQS em cp1252. Devolve False se a linha não existe."""
+    arq = Path(pasta_tqs) / "PARFOR.DAT"
+    linhas = arq.read_text(encoding="cp1252").splitlines()
+    for i, ln in enumerate(linhas):
+        if PARFOR_BALANCO_MIN in ln:
+            brancos, valor, rotulo = re.match(r"(\s*)(\S+)(.*)$", ln).groups()
+            linhas[i] = f"{cm:.3f}".rjust(len(brancos) + len(valor)) + rotulo     # mesma coluna do valor
+            arq.write_text("\n".join(linhas) + "\n", encoding="cp1252", newline="\r\n")
+            return True
+    return False
+
+
 def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     """Operações em ordem (tuplas com nome e parâmetros, nas unidades do Modelador) e avisos."""
     if dados.get("formato") != "estructo-ida-tqs":
@@ -582,6 +642,9 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 # PB.8b (D-1252): «TOR»/«FLE»/«COMPAT» do LDF; também logo depois da viga (último objeto criado)
                 ops.append(("viga_inercia", p["nome"], v["nome"], v.get("divisor_torcao"), v.get("divisor_flexao"),
                             bool(v.get("compat"))))
+            if v.get("transicao"):
+                # D-1624: «Considerar como viga de transição» (BeamBond.transferGirder 1 sim, 2 não), no último objeto
+                ops.append(("viga_transicao", p["nome"], v["nome"], int(v["transicao"])))
             ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
         ops += _contencoes(dados, p, avisos)
         # PB.7b (rodada EST-PB7B, variantes P e C): a viga-cortina/de coroamento entra nos cruzamentos como as outras;
@@ -634,6 +697,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             for cap in (nerv or {}).get("capiteis", ()):
                 ops.append(("capitel", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in cap),
                             nerv["capa"] + nerv["altura"]))
+        for lj, h in lajes_em_balanco_finas(p["lajes"]):
+            avisos.append(f"{p['nome']}, {lj}: laje em balanço com h = {h:g} cm, abaixo do mínimo de "
+                          f"{BALANCO_MIN_TQS_CM:g} cm do critério do TQS: o FXEXTME para com «erro inesperado» "
+                          "(D-1522); se o edifício de origem tinha o critério menor, monte com --balanco-min")
         # PB.5: abertura (shaft, furo em laje) como furo de laje do TQS (CreateSlabOpening, tipo 0 «Shaft», normal)
         for a in p.get("aberturas", ()):
             ops.append(("furo", p["nome"], f"{a['laje']} (abertura {a['nome']})",
@@ -716,6 +783,11 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
                if (t["b"], t["h"], t["dfs"]) != geral]
     if trechos:
         ops.append(("viga_trechos", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), tuple(trechos)))
+    # D-1622: inércia própria do trecho («INE» do LDF), depois dos trechos de seção (mesma passada de interseções)
+    inercias = tuple((t["trecho"], tuple(sorted(t["inercia"].items()))) for t in v.get("trechos", ())
+                     if t.get("inercia"))
+    if inercias:
+        ops.append(("viga_inercia_trechos", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), inercias))
     if v.get("dfs_fim") is not None and abs(v["dfs_fim"] - v.get("dfs", 0.0)) > 1e-6:
         ops.append(("viga_rampa", planta, v["nome"], v["b"], v["h"], v.get("dfs", 0.0), v["dfs_fim"]))
         avisos.append(f"{planta}, {v['nome']}: viga inclinada (DFS {v.get('dfs', 0.0):g} → {v['dfs_fim']:g} cm) vai "
@@ -749,6 +821,23 @@ def geometria_por_no(pontos, trechos, nos) -> list[tuple[int, float, float, floa
         if i in por:
             saida.append((k, *por[i]))
     return saida
+
+
+def inercia_por_no(pontos, por_trecho, nos) -> list[tuple[int, dict]]:
+    """D-1622: os trechos do TQS (nó k → k+1) que recebem a inércia própria de um trecho do Estructo, casados pelo meio
+    do trecho como na `geometria_por_no`; `por_trecho` = [(i, ((campo, valor), ...))]."""
+    ines = {i: dict(campos) for i, campos in por_trecho}
+    return [(k, ines[i]) for k, i, *_ in geometria_por_no(pontos, [(i, i, 0.0, 0.0) for i in ines], nos)]
+
+
+def gravar_inercia(ine, dados: dict) -> None:
+    """D-1622: os campos do «INE» do trecho na `BeamInertia` do TQS (formato medido na rodada EST-D1621-INE)."""
+    ine.effectiveFlange = 1 if dados.get("mesa", True) else 0
+    ine.maxEffectiveFlange = float(dados.get("mesa_max", 0.0))
+    ine.fixedEffectiveFlange = float(dados.get("mesa_fixa", 0.0))
+    ine.torsionalMomentMode = 1 if dados.get("torcao_propria") else 0
+    ine.torsionalMomentDivider = float(dados.get("divisor_torcao", 0.0))
+    ine.inertiaMomentDivider = float(dados.get("divisor_flexao", 0.0))
 
 
 def _dist_segmento(p, a, b) -> float:
@@ -827,6 +916,11 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "viga_trechos":
             linhas.append(f"  {op[1]}: viga {op[2]}, " + "; ".join(
                 f"trecho {i + 1} {b:g}/{h:g} DFS {d:g}" for i, b, h, d in op[4]))
+        elif tipo == "viga_inercia_trechos":
+            linhas.append(f"  {op[1]}: viga {op[2]}, inércia própria nos trechos "
+                          + ", ".join(str(i + 1) for i, _ in op[4]))
+        elif tipo == "viga_transicao":
+            linhas.append(f"  {op[1]}: viga {op[2]} de transição: {'sim' if op[3] == 1 else 'não'}")
         elif tipo == "viga_rampa":
             linhas.append(f"  {op[1]}: viga {op[2]} inclinada, DFS {op[5]:g} → {op[6]:g} cm (seção variável)")
         elif tipo == "pisos_auxiliares":
@@ -923,6 +1017,9 @@ class Montador:
             # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
             ed.model.structuralModel = B.PORTICO_HORVER
             self._analise(ed, analise or {})
+        elif (analise or {}).get("tirante_ou_escora"):
+            ed.model.secondOrderEfect = 1               # D-1626: sem P-Δ o FXEXTME recusa tirante e escora
+            self.log("2ª ordem global no TQS: P-Δ (obrigatório com tirante ou escora, D-1626)")
         for op in criterios:                       # PB.1: valem sempre, não só no edifício de comparação
             if op[0] == "materiais":
                 self._materiais(ed, op)
@@ -1118,10 +1215,11 @@ class Montador:
             # (TQSBuild.loads.outOfPlumbCases, pedido da frente da grelha em 29/11/2026: rodada só vertical)
             ed.loads.outOfPlumbCases = 0
             self.log("critérios de comparação: sem desaprumo (ações horizontais desligadas no Estructo)")
-        p_delta = analise.get("p_delta") == "sempre"
+        p_delta = analise.get("p_delta") == "sempre" or bool(analise.get("tirante_ou_escora"))
         ed.model.secondOrderEfect = 1 if p_delta else 0
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
-                 f"{analise.get('p_delta', '—')})")
+                 f"{analise.get('p_delta', '—')}"
+                 f"{'; P-Δ obrigatório com tirante ou escora, D-1626' if analise.get('tirante_ou_escora') else ''})")
 
     def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=(),
                      refazer: bool = True) -> None:
@@ -1435,15 +1533,37 @@ class Montador:
         parava. Hipótese da PB.8b (D-1250), a conferir na rodada: os trechos e os tipos dos nós sobrevivem um ao outro
         nesta ordem, com uma só passada de interseções por planta."""
         trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
-        com_trechos = {*trechos, *rampas}
+        inercias = _por_planta(ops, "viga_inercia_trechos")
+        com_trechos = {*trechos, *rampas, *inercias}
         for pl in com_trechos:
             self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))
+            self._inercia_trechos(piso(pl), pl, inercias.get(pl, ()))
         cantos = _por_planta(ops, "canto")
         encontros_pl = _por_planta(ops, "cruzamento")
         morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
         for pl in {*encontros_pl, *cantos, *morrem}:
             self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()),
                               refazer=pl not in com_trechos)
+
+    def _inercia_trechos(self, f, pl: str, vigas) -> None:
+        """D-1622: inércia própria dos trechos (`SetSegmentBeamInertiaDefined(ino, 1)` e `GetSegmentBeamInertia(ino)` do
+        tqs-3.0.23; rodada EST-OBRA9-R3B: as 16 linhas «INE» da Cobertura saíram iguais às da original). Os nós já
+        foram contados pelo `_trechos` (DoIntersections) na mesma planta."""
+        if not vigas:
+            return
+        for titulo, pontos, por_trecho in vigas:
+            viga = self._viga(f, titulo)
+            if viga is None:
+                self.log(f"{pl}: viga {titulo} não achada para a inércia dos trechos; ajuste à mão")
+                continue
+            nos = [(viga.GetBeamNode(k).nodeX, viga.GetBeamNode(k).nodeY) for k in range(viga.NumNodes())]
+            for k, ine in inercia_por_no(pontos, por_trecho, nos):
+                try:
+                    viga.SetSegmentBeamInertiaDefined(k, 1)
+                    gravar_inercia(viga.GetSegmentBeamInertia(k), ine)
+                    self.log(f"{pl}: viga {titulo}, trecho {k + 1} do TQS com inércia própria {ine}")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"{pl}: AVISO viga {titulo}, trecho {k + 1} sem a inércia própria ({erro}); ajuste à mão")
 
     def _trechos(self, f, pl: str, trechos, rampas) -> None:
         """PB.5: seção e DFS por trecho (`SetSegmentBeamGeometryDefined(ino, 1)` e `GetSegmentBeamGeometry(ino)`, exemplo
@@ -1537,6 +1657,16 @@ class Montador:
         except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
             self.log(f"{pl}: AVISO viga {nome} sem inércia/compatibilização ({erro}); ajuste à mão")
 
+    def _viga_transicao(self, viga, op: tuple) -> None:
+        """D-1624: «Considerar como viga de transição» (`Beam.beamBond.transferGirder` do tqs-3.0.23: 0 pela geometria,
+        1 sim, 2 não)."""
+        _, pl, nome, valor = op
+        try:
+            viga.beamBond.transferGirder = int(valor)
+            self.log(f"{pl}: viga {nome}, transição {'sim' if valor == 1 else 'não'}")
+        except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"{pl}: AVISO viga {nome} sem a marca de transição ({erro}); ajuste à mão")
+
     def _pilar_base(self, pilar, op) -> None:
         """BR.4 (D-1406): o DFS da base da estaca broca no pilar criado, o mesmo `ColumnDetailing.baseRecess` do DFS
         da fundação (PB.8, sonda da rodada 9)."""
@@ -1617,10 +1747,9 @@ class Montador:
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
                 dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
-                # PB.8b (D-1252): «Compatibilização» = COLUMNUSE_COMPAT (2), «COMPAT» no LDF
-                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE,
-                                     "Compatibilização": getattr(M, "COLUMNUSE_COMPAT", 2)}.get(
-                    trabalho, M.COLUMNUSE_COMPRESSAO)
+                # PB.8b (D-1252) e D-1625: `Pilar.trabalho` → ColumnData.columnModel (COLUMNUSE_xxx do tqs-3.0.23)
+                dados.columnModel = getattr(M, COLUMNUSE_TQS.get(trabalho, "COLUMNUSE_COMPRESSAO"),
+                                            COLUMNUSE_NUMERO[COLUMNUSE_TQS.get(trabalho, "COLUMNUSE_COMPRESSAO")])
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)
                 lista = f.current.floorColumnData.columnFloorNames
@@ -1772,6 +1901,8 @@ class Montador:
                 self._pilar_base(pilares[op[1]][0], op)
             elif tipo == "viga_inercia":
                 self._viga_inercia(ultimo, op)
+            elif tipo == "viga_transicao":
+                self._viga_transicao(ultimo, op)
             elif tipo == "carga_area":
                 _, pl, pontos, g, q, adic, nome = op
                 f = piso(pl)
@@ -1970,6 +2101,9 @@ def main(argv=None) -> int:
                     help="não minimizar as janelas do TQS (o padrão é segundo plano, sem roubar o foco)")
     ap.add_argument("--pax-na-api", action="store_true",
                     help="lançar os níveis auxiliares como PAX pela API (sondas; o FXEXTME para, D-1174)")
+    ap.add_argument("--balanco-min", type=float, metavar="CM",
+                    help="espessura mínima de laje em balanço no PARFOR.DAT do edifício montado (padrão do TQS: 10 cm); "
+                         "use o valor do edifício de origem quando ele tinha laje em balanço mais fina (D-1522)")
     args = ap.parse_args(argv)
     global SEGUNDO_PLANO
     SEGUNDO_PLANO = not args.primeiro_plano
@@ -1988,13 +2122,18 @@ def main(argv=None) -> int:
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
-        m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
+        m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
                    [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "pisos_auxiliares")])
         m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "pisos_auxiliares")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")
     pasta_tqs = str(m.raiz() / nome)
+    if args.balanco_min is not None:
+        if gravar_balanco_min(pasta_tqs, args.balanco_min):
+            print(f"PARFOR.DAT: {PARFOR_BALANCO_MIN} = {args.balanco_min:g} cm (--balanco-min)")
+        else:
+            print(f"AVISO: o PARFOR.DAT de {pasta_tqs} não tem a linha «{PARFOR_BALANCO_MIN}»; --balanco-min não valeu")
     erro = None
     if args.processar:
         print("processando no TQS (lote)...")

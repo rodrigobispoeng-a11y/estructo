@@ -499,12 +499,43 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
             continue
         mom = es.momentos(proc, sp, malha, *agrupamento)
         parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
-                               {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio)
+                               {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio,
+                               vizinhas=_vizinhas_de_outro_retangulo(cs, coords, trechos))
         res.vigotas += parte.vigotas
         res.avisos += [a for a in parte.avisos if a not in res.avisos]
     res.vigotas.sort(key=lambda v: (v.coord, (v.trecho or (0,))[0]))
     res.tipos = tl.tipos(lp.painel, dv, res.vigotas, tr, apoio)
     return res
+
+
+def _vizinhas_de_outro_retangulo(cs, coords, trechos, fracao: float = 0.5) -> list:
+    """TR.5d (D-1455): as vigotas de outros retângulos da recortada (`coords` fora de `cs`) que correm ao lado de alguma
+    de `cs`: a sobreposição ao longo do vão (`trechos`, {c: [(início, fim, …)]}) é de pelo menos `fracao` da mais curta
+    das duas (hipótese D-1455). Entram só como vizinhas na largura de cada vigota (`trelicada.larguras_das_vigotas`):
+    na OBRA-9 Superior L210 a justaposta da borda do 1.º retângulo (−0,078, 32,43–37,39 m) tem a vizinha a 11,7 cm, no
+    2.º (0,039, 32,63–37,39 m), e levava meio intereixo (24,5 cm) desse lado."""
+    def faixa(c):
+        return [(min(t[0], t[1]), max(t[0], t[1])) for t in trechos.get(round(c, 4)) or []]
+
+    def comprimento(ts):
+        return sum(b - a for a, b in ts)
+
+    def sobreposicao(ta, tb):
+        return sum(max(0.0, min(a1, b1) - max(a0, b0)) for a0, a1 in ta for b0, b1 in tb)
+
+    dentro = {round(c, 4) for c in cs}
+    saida = []
+    for c2 in coords:
+        if round(c2, 4) in dentro:
+            continue
+        t2 = faixa(c2)
+        for c in cs:
+            t = faixa(c)
+            curta = min(comprimento(t), comprimento(t2))
+            if curta > 1e-9 and sobreposicao(t, t2) >= fracao * curta - 1e-9:
+                saida.append(c2)
+                break
+    return saida
 
 
 def _so_no_trecho(posicoes) -> None:

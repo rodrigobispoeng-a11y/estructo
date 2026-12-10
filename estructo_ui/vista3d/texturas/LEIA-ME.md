@@ -10,3 +10,8 @@ papel) e convertidas do EXR: `cor.jpg` (albedo, sRGB), `normal.png` (normal Open
 | `concreto_granular` | granular_concrete | 2 m (hipótese, D-595) |
 | `concreto_desgastado` | concrete_floor_worn_001 | 2 m (hipótese, D-595) |
 | `reboco` | plastered_wall_04 | 2 m (hipótese, D-595) |
+
+## Aço das armaduras (preset «Armaduras», 10/12/2026)
+
+`aco_laminado` não vem do Poly Haven: é gerada por `tools/gerar_textura_aco.py` (ruído fractal periódico, semente fixa;
+carepa de laminação cinza-azulada, riscos de laminação e manchas leves de oxidação). Repetição adotada: 0,15 m.

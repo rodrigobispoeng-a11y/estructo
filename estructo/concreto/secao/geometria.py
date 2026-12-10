@@ -67,6 +67,15 @@ class SecaoConcreto:
         self.contornos = [_orientado(c, True) for c in self.contornos]
         self.furos = [_orientado(f, False) for f in self.furos]
 
+    def __getstate__(self) -> dict:
+        """Estado para o pickle sem o cache da integração (`integracao._geometria`: dados fixos e a memória dos planos
+        de ruína, até ~25 MB por seção). Ele vale só neste processo (a chave é pela identidade dos objetos, que muda
+        ao desserializar) e ia junto em cada resultado de pilar devolvido pelos processos de trabalho: na OBRA-4 o
+        processo principal passava de 10 GB (10/12/2026). Sem ele a seção recalcula os mesmos dados, iguais."""
+        estado = dict(self.__dict__)
+        estado.pop("_geometria_integracao", None)
+        return estado
+
     # -- construtores usuais -------------------------------------------------------------------------------
     @classmethod
     def retangular(cls, concreto: Concreto, b: float, h: float, barras=(), **kw) -> "SecaoConcreto":

@@ -39,8 +39,8 @@ from dataclasses import replace
 from estructo import criterios as cr
 from estructo.analitico import checagem
 from estructo.analitico import contrato as ct
-from estructo.analitico.portico import (ROTULA_Y, _abscissa, _acumulados, _eixo_analitico, _encontros_de_vigas,
-                                        _ponto_em)
+from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _eixo_analitico,
+                                        _encontros_de_vigas, _ponto_em)
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
@@ -430,11 +430,12 @@ class _Gerador:
         raio = math.sqrt(pg.area(poli) / math.pi)        # o polígono tem a área do círculo (D-81, `circulo_pilar`)
         e = abs((ponto[0] - cx) * t[1] - (ponto[1] - cy) * t[0])
         if e >= raio - pg.TOL:
-            # revisão do T.1b2: o eixo da viga passa fora do círculo (o apoio vem da largura da viga encostada); sem corda
-            # medida, a mola fica sem fórmula e o solver bloqueia
-            self.aviso("K3-G7-CIRCULAR-FORA", f"{pilar.nome}: o eixo da viga passa fora do pilar circular; mola G7 sem "
-                       "fórmula medida (D-794)", pilar.id)
-            return ct.MolaLigacao(texto, lepmol, redmol)
+            # D-1526 (medido no FOR0004M.GRE do TQS V26 da OBRA-9, P26 Ø 40 na Superior): o eixo da V207 passa a 22,3 cm
+            # do centro e o da V211 a 22,8 cm (fora do círculo, a largura da viga entra na seção); o TQS põe nos dois nós
+            # de apoio a mesma mola do nó do centro (KRX = KRY = 4034 tf·m, KZ = 1,035e5 tf/m): Capo = Lapo = diâmetro
+            self.aviso("K3-G7-CIRCULAR-FORA", f"{pilar.nome}: o eixo da viga passa fora do pilar circular (a largura "
+                       "entra na seção); mola G7 com Capo = diâmetro, como o TQS (D-1526)", pilar.id)
+            e = 0.0
         d_t = 2.0 * math.sqrt(raio ** 2 - e ** 2)
         d_n = 2.0 * raio
         k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
@@ -759,6 +760,14 @@ class _Gerador:
                 if pilar.id in estacao_face:
                     s = estacao_face[pilar.id]
                     faixa += [s, s]
+                elif not faixa:
+                    # D-1526 (OBRA-9, grelha «Pav Superior» do TQS V26 em Modelo IV, apoios 53 e 78 do P26): a viga com o
+                    # eixo fora da seção do pilar mas com a largura cobrindo o centro dele (D-1523) ou entrando pelo
+                    # menos 1 cm na seção (D-1525) também se apoia no pilar na grelha, como no pórtico; aqui ela passava
+                    # solta e a laje em volta do P26 descarregava metade do que descarrega no TQS
+                    s = _estacao_na_largura(eixo, acum, float(r.b), poli, c)
+                    if s is not None:
+                        faixa += [s, s]
                 if not faixa:
                     continue
                 s0, s1 = min(faixa), max(faixa)
@@ -2832,6 +2841,35 @@ def _corte_reta(p0, d, a, b) -> float | None:
     t = (w[0] * r[1] - w[1] * r[0]) / den
     u = (w[0] * d[1] - w[1] * d[0]) / den
     return t if -1e-9 <= u <= 1 + 1e-9 else None
+
+
+def _estacao_na_largura(eixo, acum, b, poli, c) -> float | None:
+    """D-1526: abscissa da projeção do centro do pilar no eixo da viga quando o eixo passa fora da seção mas a largura
+    da viga cobre o centro (D-1523) ou entra pelo menos `_SOBREPOSICAO_MINIMA` na seção (D-1525), com a projeção dentro
+    do trecho e a viga continuando além do pilar dos dois lados (a ponta encostada é a regra da face, D-1433); None nos
+    outros casos. A mesma regra do pórtico."""
+    melhor = None
+    for i, (a, q) in enumerate(zip(eixo, eixo[1:])):
+        L = math.dist(a, q)
+        if L <= pg.TOL:
+            continue
+        dx, dy = q[0] - a[0], q[1] - a[1]
+        t = ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (L * L)
+        if not -1e-9 <= t <= 1.0 + 1e-9:
+            continue
+        t = min(max(t, 0.0), 1.0)
+        d_centro = pg.distancia_ponto_segmento(c, a, q)
+        d_secao = min(pg.distancia_ponto_segmento(v, a, q) for v in poli)
+        if d_centro <= b / 2 + 1e-3 or d_secao <= b / 2 - _SOBREPOSICAO_MINIMA:
+            d = min(d_centro, d_secao)
+            if melhor is None or d < melhor[0]:
+                melhor = (d, acum[i] + t * L)
+    if melhor is None:
+        return None
+    # só a viga que PASSA pelo pilar (TQS: «apoio nulo» entre dois vãos, OBRA-9 Superior); a que termina encostada
+    # com o eixo fora do círculo não apoia nele (D-1433, GREFOR.LST do Subsolo)
+    alcance = max(math.dist(v, c) for v in poli)
+    return melhor[1] if acum[0] + alcance < melhor[1] < acum[-1] - alcance else None
 
 
 def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:

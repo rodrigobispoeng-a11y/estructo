@@ -1,0 +1,342 @@
+"""VI.2a (ADR-0016): lajes dentro do pórtico, como o Modelo VI do TQS. Sem Qt.
+
+No Modelo VI do TQS («vigas, pilares e lajes discretizados») as barras de laje da grelha de TODAS as plantas entram no
+pórtico espacial; as vigas ficam divididas nos nós em que a laje chega (Leila: 681 barras na cobertura, 106 no ático),
+com as reduções de rigidez da análise global (NBR 6118, 15.7.3: lajes `inercia_lajes`, vigas como no pórtico). Aqui:
+
+- barras de laje (`grelha_laje`) da grelha de cada planta da transferência, com os nós internos de 6 GL; a seção e a
+  torção (divisor G1) da grelha; flexão (Iy e Iz) multiplicada por `inercia_lajes` nos conjuntos ELU (ELS integral,
+  como as vigas do pórtico, P9);
+- nó da grelha sobre uma viga (até 0,50 m do eixo dela no pórtico, que pode ter excentricidade): a barra da viga no
+  pórtico é dividida ali (mesma seção, liberações nas pontas originais);
+  o nó novo fica na cota da laje e liga ao eixo da viga por offset rígido, como as pontas da viga no pilar (o TQS liga a
+  laje à viga nos nós comuns); nó dentro do trecho rígido da viga no pilar: elo rígido ao nó do pilar;
+- apoios da grelha nas vigas (`apoio_viga_grelha`) saem: a viga é do pórtico. Apoio de laje em pilar sem viga (G11):
+  elo rígido ao nó do pilar na cota (como as barras RIGID do .GRE do TQS);
+- pilar que nasce em laje: sai a aproximação da IP.2 (vínculo/mola da base e faixas no plano) e a base liga por elos
+  rígidos aos nós de laje dentro da seção (nó mestre do pilar, como o FOR0007M.GRE; D-1376); sem nó dentro, aos nós à
+  distância do mais próximo (+5 cm) (hipótese, D-1411).
+
+As cargas das lajes direto nas barras de laje são a VI.3; a condensação (`solver.superelemento`, VI.1) é otimização
+da solução e não muda resultado.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from estructo import criterios as cr
+from estructo.analitico import contrato as ct
+from estructo.analitico import grelha as gr
+
+TOL = 1e-3            # m: nós coincidentes
+TOL_EIXO = 0.50       # m: distância em planta do nó da grelha ao eixo da mesma viga no pórtico (excentricidade)
+TODOS = (True,) * 6
+CONJUNTOS = ("ELS", "ELU_horizontal", "ELU_vertical")
+
+
+def _criterio(projeto, edificio, chave: str) -> float:
+    return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+
+
+class _Montagem:
+    def __init__(self, snap: ct.AnalysisSnapshot, f_laje: float) -> None:
+        self.snap = snap
+        self.f_laje = f_laje
+        self.nos = {n.id: n for n in snap.nos}
+        self.barras = list(snap.barras)
+        self.offsets = {o.id: o for o in snap.offsets}
+        self.secoes = {s.id: s for s in snap.secoes}
+        self.materiais = {m.id: m for m in snap.materiais}
+        self.vinculos = list(snap.vinculos)
+        self.diagnosticos = list(snap.diagnosticos)
+        self.cortes: dict[str, list[tuple[float, str]]] = {}     # barra do pórtico → [(t, nó novo)]
+        self.novas: list[ct.BarraAnalitica] = []
+        self._por_viga = None       # barras do pórtico por elemento (viga)
+        self._grade = None          # nós do pórtico original por célula de TOL (busca dos coincidentes)
+
+    def xyz(self, no: str) -> tuple[float, float, float]:
+        n = self.nos[no]
+        return (n.x, n.y, n.z)
+
+    def ponta(self, no: str, off: str | None) -> tuple[float, float, float]:
+        x = self.xyz(no)
+        if off is None:
+            return x
+        v = self.offsets[off].vetor
+        return (x[0] + v[0], x[1] + v[1], x[2] + v[2])
+
+    def aviso(self, codigo: str, mensagem: str, elemento: str = "") -> None:
+        self.diagnosticos.append(ct.Diagnostico("aviso", codigo, mensagem, elemento))
+
+    def elo(self, a: str, b: str, origem: ct.OrigemAnalitica, motivo: str) -> None:
+        if a == b:
+            return
+        xa, xb = self.xyz(a), self.xyz(b)
+        vertical = math.hypot(xb[0] - xa[0], xb[1] - xa[1]) <= 1e-6
+        if math.dist(xa, xb) <= 1e-9:
+            # nós no mesmo ponto: um elo sem comprimento não tem eixo; a ligação fica pelo offset nulo de uma barra
+            # rígida curta não serve, então o nó de laje passa a ser o próprio nó do pórtico (quem chama trata)
+            raise ValueError("elo sem comprimento")
+        ni, nj = (a, b) if xa < xb else (b, a)
+        o = replace(origem, papel="trecho_rigido", motivo=motivo, intervalo=None)
+        ident = ct.id_curto("B", "elo_rigido", "vi", ni, nj, motivo)
+        self.novas.append(ct.BarraAnalitica(ident, "elo_rigido", ni, nj,
+                                            (0.0, 1.0, 0.0) if vertical else (0.0, 0.0, 1.0), "", "",
+                                            self.barras[0].formulacao if self.barras else "", (False,) * 6,
+                                            (False,) * 6, None, None, None, None, (), "", (o,)))
+
+    # --- nós ------------------------------------------------------------------------------------------------------
+    def no_coincidente(self, x, y, z) -> str | None:
+        if self._grade is None:
+            self._grade = {}
+            for n in sorted(self.nos.values(), key=lambda n: n.id):
+                self._grade.setdefault(_celula(n.x, n.y, n.z), []).append(n.id)
+        cx, cy, cz = _celula(x, y, z)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for ident in self._grade.get((cx + dx, cy + dy, cz + dz), ()):
+                        n = self.nos[ident]
+                        if abs(n.x - x) <= TOL and abs(n.y - y) <= TOL and abs(n.z - z) <= TOL:
+                            return ident
+        return None
+
+    def no_novo(self, g: ct.NoAnalitico, chave) -> str:
+        ident = ct.id_curto("N", "vi", chave, g.id)
+        if ident not in self.nos:
+            self.nos[ident] = ct.NoAnalitico(ident, g.x, g.y, g.z, TODOS, "1", g.planta_id, g.ocorrencia, g.origem)
+        return ident
+
+    def barra_da_viga(self, viga_id: str, x: float, y: float, z: float):
+        """(barra, t no trecho deformável, dentro) da barra da viga no pórtico mais perto do ponto em planta."""
+        if self._por_viga is None:
+            self._por_viga = {}
+            for b in self.barras:
+                if b.tipo == "portico":
+                    for e in {o.elemento_id for o in b.origem}:
+                        self._por_viga.setdefault(e, []).append(b)
+        melhor = None
+        for b in self._por_viga.get(viga_id, ()):
+            pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+            dx, dy = pj[0] - pi_[0], pj[1] - pi_[1]
+            l2 = dx * dx + dy * dy
+            if l2 <= 1e-12:
+                continue
+            t = ((x - pi_[0]) * dx + (y - pi_[1]) * dy) / l2
+            tc = min(1.0, max(0.0, t))
+            d = math.hypot(pi_[0] + tc * dx - x, pi_[1] + tc * dy - y)
+            # nas pontas, o trecho rígido: a distância vai até o nó analítico da ponta
+            xi, xj = self.xyz(b.no_i), self.xyz(b.no_j)
+            if t < 0.0:
+                d = min(d, _dist_segmento((x, y), xi, pi_))
+            if t > 1.0:
+                d = min(d, _dist_segmento((x, y), pj, xj))
+            if d > TOL_EIXO:
+                continue
+            # a mesma viga em várias ocorrências da planta: a da cota mais perto (viga com desnível fica abaixo)
+            dz = min(abs(xi[2] - z), abs(xj[2] - z))
+            if melhor is None or (dz, d) < melhor[0]:
+                melhor = ((dz, d), b, t)
+        if melhor is None:
+            return None
+        return melhor[1], melhor[2]
+
+    def no_na_viga(self, g: ct.NoAnalitico, viga_id: str, chave) -> str | None:
+        achado = self.barra_da_viga(viga_id, g.x, g.y, g.z)
+        if achado is None:
+            return None
+        b, t = achado
+        # trecho flexível P1 da ligação viga–pilar (S.3f) fica inteiro na ponta: nó da laje dentro dele vai à ponta
+        pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+        comp = math.dist(pi_, pj)
+        ci = b.mola_i.comprimento if b.mola_i is not None else 0.0
+        cj = b.mola_j.comprimento if b.mola_j is not None else 0.0
+        folga = 1e-3 / max(comp, 1e-9)
+        if 0.0 < t <= ci / max(comp, 1e-9) + folga:
+            t = 0.0
+        elif 1.0 > t >= 1.0 - cj / max(comp, 1e-9) - folga:
+            t = 1.0
+        if t <= 1e-6 or t >= 1.0 - 1e-6:
+            # no trecho rígido (ou na ponta do deformável): o nó de laje liga ao nó do pórtico da ponta por elo
+            fim = b.no_i if t <= 1e-6 else b.no_j
+            if math.dist(self.xyz(fim), (g.x, g.y, g.z)) <= TOL:
+                return fim
+            novo = self.no_novo(g, chave)
+            self.elo(fim, novo, b.origem[0], "vi_laje_trecho_rigido")
+            return novo
+        lista = self.cortes.setdefault(b.id, [])
+        for tt, no in lista:
+            if abs(tt - t) <= 1e-6:
+                return no
+        novo = self.no_novo(g, chave)
+        lista.append((t, novo))
+        return novo
+
+    # --- divisão das vigas ----------------------------------------------------------------------------------------
+    def dividir_vigas(self) -> None:
+        saida = []
+        for b in self.barras:
+            cortes = sorted(self.cortes.get(b.id, ()))
+            if not cortes:
+                saida.append(b)
+                continue
+            pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+            o0 = b.origem[0]
+            a0, a1 = o0.intervalo if o0.intervalo else (0.0, 1.0)
+            pontos = [(0.0, b.no_i, b.offset_i)]
+            for t, no in cortes:
+                p = tuple(pi_[k] + t * (pj[k] - pi_[k]) for k in range(3))
+                x = self.xyz(no)
+                v = tuple(ct.arred(p[k] - x[k]) for k in range(3))
+                off = None
+                if any(abs(c) > 1e-9 for c in v):
+                    off = ct.id_curto("O", no, v, "vi_laje_viga")
+                    self.offsets[off] = ct.Offset(off, no, v, "altura_viga", tuple(ct.arred(c) for c in p),
+                                                  "vi_laje_viga")
+                pontos.append((t, no, off))
+            pontos.append((1.0, b.no_j, b.offset_j))
+            for k in range(len(pontos) - 1):
+                (ta, na, oa), (tb, nb, ob) = pontos[k], pontos[k + 1]
+                intervalo = (ct.arred(a0 + ta * (a1 - a0)), ct.arred(a0 + tb * (a1 - a0))) if o0.intervalo else None
+                origem = tuple(replace(o, intervalo=intervalo) for o in b.origem)
+                ident = ct.id_curto("B", b.id, "vi", k)
+                saida.append(replace(b, id=ident, no_i=na, no_j=nb, offset_i=oa, offset_j=ob, origem=origem,
+                                     liberacoes_i=b.liberacoes_i if k == 0 else (False,) * 6,
+                                     liberacoes_j=b.liberacoes_j if k == len(pontos) - 2 else (False,) * 6,
+                                     mola_i=b.mola_i if k == 0 else None,
+                                     mola_j=b.mola_j if k == len(pontos) - 2 else None))
+        self.barras = saida
+
+
+def _celula(x, y, z) -> tuple[int, int, int]:
+    return (math.floor(x / TOL), math.floor(y / TOL), math.floor(z / TOL))
+
+
+def _dist_segmento(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    if l2 <= 1e-12:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+    return math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1])
+
+
+def _nos_de_pilar(m: _Montagem, pilares: dict, z: float) -> list[tuple[str, object]]:
+    out = []
+    for n in m.nos.values():
+        if abs(n.z - z) > TOL:
+            continue
+        for o in n.origem:
+            if o.motivo == "pilar" and o.elemento_id in pilares:
+                out.append((n.id, pilares[o.elemento_id]))
+                break
+    return out
+
+
+def _raio_do_pilar(pilar) -> float:
+    lc = pilar.lances[0] if getattr(pilar, "lances", None) else pilar
+    return 0.5 * math.hypot(float(getattr(lc, "b", 0.2) or 0.2), float(getattr(lc, "h", 0.2) or 0.2))
+
+
+def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None) -> ct.AnalysisSnapshot:
+    """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
+    (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI)."""
+    f_laje = _criterio(projeto, edificio, "inercia_lajes")
+    m = _Montagem(snap, f_laje)
+    pilares = {p.id: p for p in edificio.pilares}
+    nascem_laje = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Laje"}
+    if grelhas is None:
+        grelhas = [(pav, oc, nv, gr.gerar(projeto, edificio, pav, oc, nv))
+                   for pav, oc, nv in gr.grelhas_da_transferencia(edificio)]
+
+    # 1) a aproximação da IP.2 sai: vínculo/mola da base do pilar que nasce em laje e as faixas no plano
+    bases = {}
+    for v in list(m.vinculos):
+        for o in v.origem:
+            if o.motivo == "base_pilar" and o.elemento_id in nascem_laje:
+                bases[v.no] = pilares[o.elemento_id]
+                m.vinculos.remove(v)
+                break
+    m.barras = [b for b in m.barras if not any(o.motivo == "faixa_laje_pilar_solto" for o in b.origem)]
+
+    for pav, oc, nv, g in grelhas:
+        chave = (pav, oc, nv)
+        for s in g.secoes:
+            m.secoes.setdefault(s.id, s)
+        for mat in g.materiais:
+            m.materiais.setdefault(mat.id, mat)
+        no_g = {n.id: n for n in g.nos}
+        viga_do_no: dict[str, str] = {}
+        for b in g.barras:
+            if b.tipo == "grelha_viga" and b.origem:
+                for no in (b.no_i, b.no_j):
+                    viga_do_no.setdefault(no, b.origem[0].elemento_id)
+        usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)}
+        mapa: dict[str, str] = {}
+        for gid in sorted(usados):
+            n = no_g[gid]
+            ident = m.no_coincidente(n.x, n.y, n.z)
+            if ident is None and gid in viga_do_no:
+                ident = m.no_na_viga(n, viga_do_no[gid], chave)
+                if ident is None:
+                    m.aviso("VI-NO-VIGA", f"nó da laje em ({n.x:.2f}; {n.y:.2f}) longe do eixo da viga no pórtico: "
+                                          "fica só na laje", viga_do_no[gid])
+            if ident is None:
+                ident = m.no_novo(n, chave)
+            mapa[gid] = ident
+        for b in g.barras:
+            if b.tipo != "grelha_laje":
+                continue
+            mods = dict(b.modificadores)
+            fa, fy, fz, fj = mods.get("grelha", (1.0, 1.0, 1.0, 1.0))
+            novos = tuple((c, (fa, fy * (1.0 if c == "ELS" else f_laje), fz * (1.0 if c == "ELS" else f_laje), fj))
+                          for c in CONJUNTOS)
+            ni, nj = mapa[b.no_i], mapa[b.no_j]
+            if ni == nj:
+                continue
+            m.novas.append(replace(b, id=ct.id_curto("B", "vi", chave, b.id), no_i=ni, no_j=nj, offset_i=None,
+                                   offset_j=None, modificadores=novos))
+        # apoios da grelha: nas vigas saem (a viga é do pórtico); em pilar sem viga (G11) viram elo ao nó do pilar
+        z = g.nos[0].z if g.nos else 0.0
+        nos_pilar = _nos_de_pilar(m, pilares, z)
+        for v in g.vinculos:
+            if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
+                continue
+            n = m.nos[mapa[v.no]]
+            perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
+            if perto is not None and math.hypot(m.nos[perto[0]].x - n.x, m.nos[perto[0]].y - n.y) \
+                    <= _raio_do_pilar(perto[1]) + 0.5:
+                if perto[0] != n.id:
+                    m.elo(perto[0], n.id, v.origem[0], "vi_laje_pilar")
+            else:
+                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+        # pilar que nasce na laje desta planta: base ligada aos nós de laje da seção
+        laje_nos = [mapa[k] for k in sorted(mapa)]
+        for base, pilar in sorted(bases.items(), key=lambda kv: kv[0]):
+            xb = m.xyz(base)
+            if abs(xb[2] - z) > TOL:
+                continue
+            r = _raio_do_pilar(pilar)
+            dist = {k: math.hypot(m.nos[k].x - xb[0], m.nos[k].y - xb[1]) for k in laje_nos if k != base}
+            dentro = [k for k, d in dist.items() if d <= r]
+            if not dentro and dist:
+                # sem nó de laje na seção: os nós no anel do mais próximo (hipótese, D-1411)
+                dmin = min(dist.values())
+                dentro = [k for k, d in dist.items() if d <= dmin + 0.05]
+                m.aviso("VI-NASCE-LAJE", f"pilar que nasce em laje sem nó de laje na seção: ligado aos {len(dentro)} "
+                                         f"nós a {dmin:.2f} m (hipótese, D-1411)", pilar.id)
+            orig = ct.OrigemAnalitica(pilar.id, 0, "trecho_rigido", None, oc, 1, "vi_base_nasce_laje")
+            for k in sorted(set(dentro)):
+                m.elo(base, k, orig, "vi_base_nasce_laje")
+
+    m.dividir_vigas()
+    barras = tuple(m.barras) + tuple(m.novas)
+    usados_off = {o for b in barras for o in (b.offset_i, b.offset_j) if o}
+    novo = replace(snap, nos=tuple(sorted(m.nos.values(), key=lambda n: n.id)), barras=barras,
+                   secoes=tuple(sorted(m.secoes.values(), key=lambda s: s.id)),
+                   materiais=tuple(sorted(m.materiais.values(), key=lambda x: x.id)),
+                   offsets=tuple(sorted((o for o in m.offsets.values() if o.id in usados_off), key=lambda o: o.id)),
+                   vinculos=tuple(m.vinculos), diagnosticos=tuple(m.diagnosticos),
+                   estrategia=f"{snap.estrategia} + lajes no pórtico (Modelo VI, ADR-0016)", hash="")
+    return ct.com_hash(novo)

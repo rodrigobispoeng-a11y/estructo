@@ -286,12 +286,13 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     avisar("resolvendo a grelha")
     proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia, portico=portico)
     feitos += 1
+    figuras = en.figuras_ativas(edificio, pavimento_id) if escolhidas else None      # PG.23: uma vez por planta
     for v in escolhidas:
         avisar(f"{v.nome}: esforços e dimensionamento")
         feitos += 1
         vp = VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
-        _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico)
+        _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico, figuras)
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
     if servico and not flechas_ligadas(projeto, edificio):
@@ -313,12 +314,15 @@ def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, o
     if portico is None or not esforcos_do_portico(projeto, edificio):
         return
     pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
+    figuras = None
     for v in pav.vigas:
         vp = proc.vigas.get(v.id)
         if vp is None or el.viga_protendida(v):
             continue
+        if figuras is None:
+            figuras = en.figuras_ativas(edificio, pav.id)                          # PG.23: uma vez por planta
         novo = VigaProcessada(v.id, v.nome, protensao=vp.protensao)
-        _dimensionar(proc, projeto, edificio, pav, v, novo, ocorrencia, portico)
+        _dimensionar(proc, projeto, edificio, pav, v, novo, ocorrencia, portico, figuras)
         proc.vigas[v.id] = novo
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, proc.pavimento_id)
@@ -342,11 +346,13 @@ def _flechas_da_planta(proc, projeto, edificio, ocorrencia, avisar=lambda texto,
                 vp.avisos.append(f"flecha não calculada ({erro})")
 
 
-def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico) -> None:
-    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação."""
+def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico,
+                 figuras: list | None = None) -> None:
+    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação. `figuras`: as
+    do pavimento (`entrada.figuras_ativas`), calculadas uma vez para a planta (PG.23)."""
     pavimento_id = pav.id
     try:
-        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
+        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
@@ -776,13 +782,15 @@ def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas,
 # grelhas (cada viga refaz a grelha inteira várias vezes). Com um `ProcessPoolExecutor`, cada viga roda num processo,
 # com a mesma chamada do serial (resultado igual). O projeto vai uma vez a cada processo (`iniciar_processo`).
 _PROJETO_DO_PROCESSO = None
+_GUARDADOS_DO_PROCESSO: dict = {}      # PG.23: o pórtico das mesas e as molas das lajes, entre as tarefas do processo
 
 
 def iniciar_processo(projeto) -> None:
-    global _PROJETO_DO_PROCESSO
+    global _PROJETO_DO_PROCESSO, _GUARDADOS_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _PROJETO_DO_PROCESSO = projeto
+    _GUARDADOS_DO_PROCESSO = {}
 
 
 def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, dimensionamento, entrada, ocorrencia):

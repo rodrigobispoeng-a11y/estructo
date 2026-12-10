@@ -222,11 +222,13 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 except Exception as erro:            # noqa: BLE001 (o pórtico que não monta vira erro do passo)
                     r.erros[passo] = str(erro)
             elif passo == VIGAS:
+                grelhas_prontas = getattr(portico_futuro, "grelhas", None) or {}     # PG.23
                 pavs = [p for p in edificio.pavimentos if p.vigas]
                 n_pavs = len(pavs)
                 # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
                 # trabalho (a mesma chamada do serial, sem a flecha); os resultados entram na ordem das plantas
-                prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar) if (
+                prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar,
+                                               grelhas_prontas) if (
                     processos > 2 and n_pavs > 1) else {}
                 for k, pav in enumerate(pavs):
                     checar()
@@ -265,15 +267,18 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
                     # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
                     refazer = [pid for pid in r.vigas if pv.tem_pilar_nascendo(edificio, pid)]
+                    refeitas = set()
                     if refazer:
                         resultado_portico()
                     for pid in refazer if portico is not None else ():
                         checar()
+                        _receber_grelha(projeto, edificio, pid, grelhas_prontas.get((pid, 1, 0)))
                         try:
                             r.vigas[pid] = pv.processar_pavimento(projeto, edificio, pid, servico=False,
                                                                   portico=portico)
                             from estructo.protensao import processamento as ppr
                             ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                            refeitas.add(pid)
                         except Cancelado:
                             raise
                         except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
@@ -284,6 +289,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     resultado_portico()
                     for pid, proc in r.vigas.items():
                         checar()
+                        if pid in refeitas:          # PG.23: refeita acima já com o pórtico (o mesmo ELU)
+                            continue
                         pv.trocar_pelo_portico(proc, projeto, edificio, portico)
                 if processos > 1 and r.vigas:
                     def por_flecha(feitos, total, texto):
@@ -342,6 +349,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         r.cancelado = True
     finally:
         mesas.__exit__(None, None, None)
+        pm._SEGUNDA_ORDEM[0] = None          # PG.23: a 2ª ordem guardada não segura o pórtico depois do global
         if paralelo is not None:
             if r.cancelado:                  # ES.6: o Cancelar não espera o pórtico ou a flecha em curso
                 pt.encerrar_processos(paralelo)
@@ -444,11 +452,15 @@ def _portico_em_processos(projeto, edificio, processos: int):
         return _portico_com_grelhas_em_paralelo(ex, edificio, extras=False).result()
 
 
-def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar) -> dict:
+def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar, grelhas: dict | None = None) -> dict:
     """PG.8: {id da planta: futuro} da grelha e das vigas de cada planta num processo de trabalho; volta quando todas
-    terminam (o cancelamento é checado a cada meio segundo). A exceção de uma planta fica no futuro dela."""
+    terminam (o cancelamento é checado a cada meio segundo). A exceção de uma planta fica no futuro dela. `grelhas`
+    (PG.23): {(planta, ocorrência, nível): futuro} das grelhas da transferência ao pórtico, que já rodam nos processos;
+    a planta espera a dela (ocorrência 1, nível 0, a mesma chave do serial) e a recebe pronta, sem gerar, carregar e
+    resolver de novo (OBRA-4: ~370 s de processador)."""
     from concurrent.futures import FIRST_COMPLETED, wait
-    futuros = {pav.id: executor.submit(_pavimento_no_processo, edificio.id, pav.id) for pav in pavs}
+    futuros = {pav.id: _planta_depois_da_grelha(executor, edificio.id, pav.id, (grelhas or {}).get((pav.id, 1, 0)))
+               for pav in pavs}
     pendentes = set(futuros.values())
     while pendentes:
         checar()
@@ -460,13 +472,63 @@ def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar) -> dict:
     return futuros
 
 
-def _pavimento_no_processo(edificio_id, pavimento_id):
-    """A grelha e as vigas de uma planta num processo de trabalho (PG.8), como no serial com processos: sem a flecha."""
+def _receber_grelha(projeto, edificio, pavimento_id, futuro) -> None:
+    """PG.23: põe no contexto do processo principal a grelha da transferência da planta (ocorrência 1, nível 0) que um
+    processo de trabalho já resolveu, para a planta refeita com o pórtico não gerar, carregar e resolver de novo."""
+    if futuro is None or not futuro.done() or futuro.cancelled() or futuro.exception() is not None:
+        return
+    from estructo.analitico import grelha
+    grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *futuro.result())
+
+
+def _planta_depois_da_grelha(executor, edificio_id, pavimento_id, grelha_futura):
+    """PG.23: o futuro de `_pavimento_no_processo` da planta, mandado ao processo quando a grelha da transferência dela
+    (`grelha_futura`, ou None) termina, já com ela. Grelha que falhou: a planta segue sem ela (refaz e o erro sobe lá,
+    como antes)."""
+    from concurrent.futures import Future
+    if grelha_futura is None:
+        return executor.submit(_pavimento_no_processo, edificio_id, pavimento_id)
+    externo: Future = Future()
+
+    def passar(origem, destino=externo):
+        if destino.cancelled():
+            return
+        try:
+            destino.set_result(origem.result())
+        except BaseException as erro:            # noqa: BLE001 (o erro da planta fica no futuro dela)
+            try:
+                destino.set_exception(erro)
+            except Exception:                    # noqa: BLE001 (cancelado no meio)
+                pass
+
+    def mandar(g):
+        try:
+            pronta = g.result()
+        except BaseException:                    # noqa: BLE001 (sem a grelha pronta, a planta gera a dela)
+            pronta = None
+        try:
+            f = executor.submit(_pavimento_no_processo, edificio_id, pavimento_id, pronta)
+        except BaseException as erro:            # noqa: BLE001 (executor encerrado: cancelamento)
+            try:
+                externo.set_exception(erro)
+            except Exception:                    # noqa: BLE001
+                pass
+            return
+        f.add_done_callback(passar)
+    grelha_futura.add_done_callback(mandar)
+    return externo
+
+
+def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None):
+    """A grelha e as vigas de uma planta num processo de trabalho (PG.8), como no serial com processos: sem a flecha.
+    `pronta` (PG.23): (grelha carregada, {caso: resultado}) da ocorrência 1, nível 0, vinda da transferência."""
     from estructo.analitico import grelha
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    with grelha.mesas_guardadas():
+    with grelha.mesas_guardadas(pv._GUARDADOS_DO_PROCESSO):
+        if pronta is not None:
+            grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
 
 
@@ -478,7 +540,8 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True):
     from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
+    # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas (PG.23: guardado entre as tarefas do processo)
+    with grelha.mesas_guardadas(pv._GUARDADOS_DO_PROCESSO):
         for (pav_id, k, nivel), (snap, res) in prontas:
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         return pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras)
@@ -490,7 +553,7 @@ def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    with grelha.mesas_guardadas():
+    with grelha.mesas_guardadas(pv._GUARDADOS_DO_PROCESSO):
         return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
 
 
@@ -505,6 +568,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True):
     lista = grelha.grelhas_da_transferencia(edificio)
     futs = [ex.submit(_grelha_no_processo, edificio.id, *g) for g in lista]
     externo: Future = Future()
+    externo.grelhas = dict(zip(lista, futs))     # PG.23: as plantas das vigas esperam a delas e a recebem pronta
 
     def seguir():
         try:

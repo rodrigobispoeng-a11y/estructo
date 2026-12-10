@@ -127,6 +127,7 @@ def test_viewer_leva_so_os_ifc_escolhidos(ifc_arq, tmp_path):
     html = html_do_viewer(ed, projeto=projeto, coordenacao=["hid"], pasta_projeto=str(tmp_path))
     assert _dados(html)["coordenacao"][0]["cor"] == "#3D8BD9"
     assert 'id="p-coord"' in html and "carregarCoord" in html
+    assert 'class="botao ver"' in html          # «Aproximar» de cada IFC (09/12, modelos fora da estrutura)
 
 
 def test_publicar_recusa_acima_do_limite_sem_enviar(tmp_path, monkeypatch):

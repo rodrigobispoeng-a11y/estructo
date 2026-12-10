@@ -5,7 +5,8 @@ do TQS. Oráculos:
    até duas faixas até os já presos (o mais perto e o mais perto a mais de 45° dele), com o caminho sobre a laje; a
    seção é o painel da laje no plano: A = L·h e Iz = h·L³/12, Iy = J = 0. Pilar com viga não ganha faixa; abertura no
    caminho corta a faixa (laje em L também); a divisa entre duas lajes não corta; o critério em 0 e o diafragma por
-   nó mestre desligam as faixas; pilar que nasce na laje não ganha faixa e o erro de mecanismo (Q5) continua.
+   nó mestre desligam as faixas; IP.2 (D-1371, substitui o Q5): a base do pilar que nasce na laje ganha o apoio
+   vertical e faixas da laje, e o pórtico deixa de ter o erro de mecanismo.
 2. Dois pilares iguais em balanço (laje lisa, sem viga), força F em X no topo de um deles, na linha da faixa. A faixa
    é rígida no eixo (E·A/L = E·h = E·0,12 contra a rigidez lateral do pilar 3·E·I/H³ = 3·E·(0,2⁴/12)/3³ ≈ E·1,5·10⁻⁵,
    razão < 2·10⁻⁴) e passa pelos dois nós, sem binário. Os dois topos andam juntos e cada base reage −F/2 (cálculo à mão:
@@ -139,8 +140,9 @@ def test_laje_em_l_sem_caminho_pela_laje_nao_liga():
     assert _faixas(s) == [] and any("sem caminho" in d.mensagem for d in s.diagnosticos)
 
 
-def test_pilar_que_nasce_na_laje_continua_com_o_erro_de_mecanismo():
-    """Q5: o pilar que nasce em laje não tem apoio no pórtico; a faixa (sem rigidez vertical) não pode esconder isso."""
+def test_pilar_que_nasce_na_laje_ganha_apoio_vertical_e_faixas():
+    """IP.2 (D-1371, substitui o Q5): a base do pilar que nasce em laje tem o apoio vertical da laje e faixas no plano;
+    sem mecanismo."""
     ed = Edificio("F", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("P1", 3.0, 3.0, "Tipo"), Pavimento("P2", 6.0, 3.0, "Tipo")])
     f, p1, p2 = ed.pavimentos
@@ -156,7 +158,10 @@ def test_pilar_que_nasce_na_laje_continua_com_o_erro_de_mecanismo():
         ed.pilares.append(p)
     for pv in (p1, p2):
         pv.lajes.append(el.Laje("L", contorno=[(-1, -1), (6, -1), (6, 5), (-1, 5)], espessura=H_LAJE))
-    s = portico.gerar(Projeto(edificios=[ed]), ed)
-    assert any(d.codigo == "K2-SEM-APOIO" and "P4" in d.mensagem for d in s.erros)
+    proj = Projeto(edificios=[ed])
+    proj.criterios.append(Criterio("portico_mola_da_laje", 0.0, "edifício", ed.id))   # D-1371 sem a D-1372
+    s = portico.gerar(proj, ed)
+    assert not any(d.codigo == "K2-SEM-APOIO" for d in s.erros)
     base = {n.id for n in s.nos if abs(n.x - 2.5) < 1e-9 and abs(n.z - 3.0) < 1e-9}
-    assert not any({b.no_i, b.no_j} & base for b in _faixas(s))
+    assert any({b.no_i, b.no_j} & base for b in _faixas(s))
+    assert any(v.no in base and v.restricoes == (False, False, True, False, False, False) for v in s.vinculos)

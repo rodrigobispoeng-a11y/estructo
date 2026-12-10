@@ -17,7 +17,6 @@ vértice que está ali; ponto sem vértice (a face cortada por uma linha interna
 cotar de novo, como o vão livre das vigas internas (D-1124)."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 TOL = 1e-4                    # m: coordenadas iguais

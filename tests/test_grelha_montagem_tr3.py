@@ -2,15 +2,15 @@
 
 Cada caso é a geometria da obra reduzida ao mínimo, com o oráculo tirado das listagens do TQS da própria obra
 (GREFOR.LST, LDF), não do código:
-- D-1433 (FERNANDO, P26 Ø 40): viga encostada no pilar circular com o eixo fora do círculo não apoia nele. GREFOR.LST do
+- D-1433 (OBRA-9, P26 Ø 40): viga encostada no pilar circular com o eixo fora do círculo não apoia nele. GREFOR.LST do
   Subsolo: só «Viga 3 apoio pilar 26» (a V3 corta o círculo); a V2, com a ponta no mesmo nó e o eixo 2,2 cm abaixo do
   círculo, não aparece (fica apoiada na V3).
-- D-1432 (WELINGTON 04-ÁTICO, V308 e V309 sobrepostas em planta no P202 e no P204): cada viga tem o seu apoio G7 no
+- D-1432 (OBRA-13 04-ÁTICO, V308 e V309 sobrepostas em planta no P202 e no P204): cada viga tem o seu apoio G7 no
   pilar. GREFOR.LST: «Viga 308 apoio pilar 202» e «Viga 309 apoio pilar 202». Antes as pontas dos trechos rígidos das
   duas fundiam num nó preso aos dois apoios (S2-ELO-APOIO).
-- D-1431 (RAQUEL 02-SUPERIOR, P105 nascendo na V902): o LDF põe o nascimento no nó do cruzamento com a V904
+- D-1431 (OBRA-11 02-SUPERIOR, P105 nascendo na V902): o LDF põe o nascimento no nó do cruzamento com a V904
   («49RP105 49RV904»); o centroide do lance de cima cai 5 mm ao lado. A viga não ganha barra de 5 mm.
-- D-1434 (FERNANDO Superior): a linha de laje que chega a uma viga a menos de 1 cm de uma estação já existente usa o
+- D-1434 (OBRA-9 Superior): a linha de laje que chega a uma viga a menos de 1 cm de uma estação já existente usa o
   nó dela (antes 5 mm, D-1224); com 8 mm a viga ganhava uma barra de 8 mm e a grelha ficava quase singular.
 """
 import pytest
@@ -60,8 +60,7 @@ def _resolve(proj, ed, pav):
 
 # --- D-1433: pilar circular -----------------------------------------------------------------------------------------
 def _caso_circular():
-    """PC Ø 40 com centro em (0; 0). V3 vertical em x = 0,148 (14,8 cm do centro: corta o círculo, como a V3 do
-    FERNANDO a 15 cm), de (0,148; −0,2225) a (0,148; 4); V2 horizontal em y = −0,2225 (o círculo vai até −0,20: eixo
+    """PC Ø 40 com centro em (0; 0). V3 vertical em x = 0,148 (14,8 cm do centro: corta o círculo, como a V3 da OBRA-9 a 15 cm), de (0,148; −0,2225) a (0,148; 4); V2 horizontal em y = −0,2225 (o círculo vai até −0,20: eixo
     2,25 cm fora), de (0,148; −0,2225) a (4; −0,2225). As duas nascem no mesmo nó, como «4P26» no LDF do Subsolo."""
     proj, ed = _edificio("Circular")
     fund, ter, cob = ed.pavimentos
@@ -97,7 +96,7 @@ def test_viga_que_corta_o_circulo_continua_apoiada():
 
 # --- D-1432: vigas sobrepostas no mesmo pilar ------------------------------------------------------------------------
 def _caso_sobrepostas():
-    """PB 25 × 14 (25 em x) com centro em (0; 0) e P1 igual em (0; −3), como o P202 e o P204 do WELINGTON. VA
+    """PB 25 × 14 (25 em x) com centro em (0; 0) e P1 igual em (0; −3), como o P202 e o P204 da OBRA-13. VA
     (rebaixada 1,5 m) de (0,055; −3) a (0,055; 2), com vértice em (0,055; −0,00024); VB (topo) de (0,055; −3) a
     (0,055; −0,00024), terminando dentro do PB, 0,24 mm antes da projeção do centro (como a V309 no P202). P2 no fim
     da VA. Pontas dos trechos rígidos: a face do PB menos 0,3·h nas duas vigas, a menos de 0,06 mm uma da outra."""

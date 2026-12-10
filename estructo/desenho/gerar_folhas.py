@@ -93,7 +93,6 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
 
     `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
     de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
-    from estructo.desenho import arvore_detalhes as ad
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -192,7 +191,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         novas.append(folha)
                     p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
                     for d, erro in fora:
-                        # 07/12/2026 (emissão real, obra BOTANIQUE: «P404 N1: marca repetida no elemento» no
+                        # 07/12/2026 (emissão real, obra OBRA-7: «P404 N1: marca repetida no elemento» no
                         # desenho de reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
                         r.nao_couberam.append(d.nome)
                         r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "

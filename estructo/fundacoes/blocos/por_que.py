@@ -15,7 +15,6 @@ Sem Qt. Valores formatados na unidade de apresentação (tf na tela; kN só inte
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import numpy as np

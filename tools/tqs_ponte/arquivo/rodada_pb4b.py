@@ -4,11 +4,11 @@ Como o «Atualizar o original» compara a volta com o `ida.json` do envio, a rod
 edifício de teste sem perda (`tools.edificio_teste_tqs --sem-perda`), no lugar de mexer pela API (achado da PB.4:
 mudanças pela API param o FXEXTME), e confere o que volta contra o original e o `ida.json` dele.
 
-1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.rodada_pb4b preparar DEST`
+1. Estructo (qualquer máquina): `python -m tools.tqs_ponte.arquivo.rodada_pb4b preparar DEST`
    grava DEST/original.estr, DEST/ida.json (a base) e DEST/mexido/ida.json (o que vai ao TQS, como EST-PB4B).
 2. TQS (segundo plano): `python tools/tqs_ponte/janelas.py -- <python do TQS> tools/tqs_ponte/montar_no_tqs.py
    DEST/mexido/ida.json --tudo --nome EST-PB4B` e, para os critérios, `ler_do_tqs.py EST-PB4B`.
-3. Estructo: `python -m tools.tqs_ponte.rodada_pb4b conferir DEST C:\TQS\EST-PB4B [--volta ARQ.json]`
+3. Estructo: `python -m tools.tqs_ponte.arquivo.rodada_pb4b conferir DEST C:\TQS\EST-PB4B [--volta ARQ.json]`
    mostra as linhas da atualização, confere as mudanças esperadas e imprime os números do FUNDACAO de cada fundação no
    LDF (para identificar embutimento, comprimento e distância à face, D-1170).
 

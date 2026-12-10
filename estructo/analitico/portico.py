@@ -541,11 +541,11 @@ class _Gerador:
             return                        # o nó da base é da viga de transição (D-20); conferido depois das vigas
         if pilar.nasce_em == "Laje":
             # IP.2 (D-1371, hipótese): no TQS o pórtico avisa «Pilar nasce no piso N mas não aparece apoiando em viga
-            # ==>> criada restrição de apoio» (PORFOR.LST da obra Leila, V22). No Modelo IV do Estructo a laje não está no
+            # ==>> criada restrição de apoio» (PORFOR.LST da obra OBRA-10, V22). No Modelo IV do Estructo a laje não está no
             # pórtico: a base fica apoiada na vertical (a laje recebe a normal na grelha, `pilares_nascendo`), presa no
             # plano do piso por faixas da laje (`faixas_de_laje`, D-1050) e com os giros livres (a laje não engasta o
             # pilar no Modelo IV; a favor da segurança no topo do lance e nas vigas de cima). Sem o apoio, o piso que só
-            # se apoia nesses pilares fica solto (Leila: ático com 82 m no PP e γz 4,3).
+            # se apoia nesses pilares fica solto (OBRA-10: ático com 82 m no PP e γz 4,3).
             # IP.2c (D-1372): com o critério `portico_mola_da_laje`, a base fica nas molas que a laje dá ao ponto (UZ, RX
             # e RY tirados da grelha da planta, `mola_laje`), como a laje do Modelo VI do TQS; sem elas, o apoio vertical
             acoplada = self.rigidez_da_laje(pilar, no, ocorrencia, origem)
@@ -807,7 +807,7 @@ class _Gerador:
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
             # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
-            # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 do Ronaldo tem FLE 0,5
+            # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 da OBRA-3 tem FLE 0,5
             ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
             mods = tuple((c, (1.0, fy * ffle, fiz if fiz is not None else fy, fj))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))

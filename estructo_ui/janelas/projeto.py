@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.modelo.obra import UFS
-from estructo.modelo import ERRO, PERFIS_NORMA, Edificio, Obra, Projeto, adicionar_edificio, edificio_padrao, validar
+from estructo.modelo import ERRO, PERFIS_NORMA, Obra, Projeto, adicionar_edificio, edificio_padrao, validar
 from estructo.propriedades import ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista

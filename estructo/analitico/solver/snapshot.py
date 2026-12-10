@@ -137,7 +137,7 @@ class MecanismoLocalizado(nu.Mecanismo):
             texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
         super().__init__(texto, erro.gls)
 
-    def __reduce__(self):                    # ver Bloqueado.__reduce__ (RAQUEL, 07/12/2026): o snapshot não viaja
+    def __reduce__(self):                    # ver Bloqueado.__reduce__ (OBRA-11, 07/12/2026): o snapshot não viaja
         return (_mecanismo_localizado, (str(self), self.gls, self.locais))
 
 

@@ -113,6 +113,3 @@ def levar_ao_editor(edificio, documento_ids=None):
     return res
 
 
-def sem_marca(doc) -> None:
-    """Tira a marca do T.7 do detalhe refeito pelo cálculo (os ferros novos já vêm sem a origem do TQS)."""
-    doc.tqs_editor = {}

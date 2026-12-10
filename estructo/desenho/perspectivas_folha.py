@@ -279,12 +279,6 @@ def separar(doc) -> list:
     return saida
 
 
-def caixas_das_imagens(doc) -> list[tuple]:
-    """As caixas (m do documento) das imagens das perspectivas: a conferência de sobreposição entre perspectivas na
-    folha usa só elas (as chamadas e os detalhes de uma podem passar por cima da caixa envolvente da outra)."""
-    return [tuple(f["caixa"]) for f in ((doc.aplicacao or {}).get("dados", {}).get("figuras", []))]
-
-
 def trocar_escala(edificio, vista_id: str, escala: int):
     """A escala da perspectiva na folha (pedido de 28/11/2026): a vista e o documento juntos, numa diferença só; as
     imagens e as linhas mudam de tamanho no papel, os textos ficam com a mesma altura impressa (estão em mm do papel

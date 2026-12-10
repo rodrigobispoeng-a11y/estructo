@@ -245,7 +245,6 @@ class VistaFolha(VistaDesenho2D):
         if folha is None:
             return
         p = self.papel()
-        fino = QPen(QColor(COR_MOLDURA), 0)
         papel = self.cena.addRect(QRectF(0.0, 0.0, p.largura, p.altura), QPen(QColor(COR_FORA), 0),
                                   QBrush(QColor(COR_PAPEL)))
         papel.setZValue(-10)

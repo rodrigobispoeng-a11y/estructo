@@ -29,7 +29,7 @@ from functools import wraps
 from estructo.aplicacoes import alavanca as av
 from estructo.aplicacoes import sapata as sp
 from estructo.aplicacoes import sapata_desenho as sd
-from estructo.aplicacoes.sapata_desenho import (LARGURA_LETRA, N_BARRA, N_BARRA_CORTE, N_BARRA_SUP, N_CORTE, N_COTA,
+from estructo.aplicacoes.sapata_desenho import (N_BARRA, N_BARRA_CORTE, N_BARRA_SUP, N_CORTE, N_COTA,
                                                 N_FERRO, N_FORMA, N_MAGRO, N_NOTAS, N_PILAR, N_SECAO, N_TABELA,
                                                 N_TITULO, NIVEIS, TEXTO_MM, TITULO_MM, VAO, quebrar)
 from estructo.desenho import documento as dd

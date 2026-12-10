@@ -665,7 +665,6 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
     do ponto ao eixo); as cinco componentes. A que cai em laje chega pela transferência da grelha (só a vertical)."""
     from estructo.modelo.elementos import NATUREZAS_CARGA
     saida = []
-    z = {n.id: n.z for n in snap.nos}
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
         lista = getattr(pav, "cargas_pontuais", ()) if lista_de is None else lista_de(pav, inst.indice)

@@ -8,7 +8,7 @@ O que mudou:
   tolerância.
 - Objetivo (pedido do Eng. Rodrigo, 30/11 13h27 Cuiabá): reduzir a diferença entre os resultados; cada divergência acima
   da faixa vira fatia de correção até cair na tolerância ou ficar explicada e aceita, com a evolução registrada por obra.
-- Obras com detalhamento editado à mão (ex.: Guilherme-Anna) valem só para cálculo, não para detalhe.
+- Obras com detalhamento editado à mão (ex.: OBRA-5) valem só para cálculo, não para detalhe.
 
 Pendências: o Eng. Rodrigo indica as 2 ou 3 obras iniciais; as faixas de tolerância seguem o Q.3f (1/5/10 %) até
 decisão própria. Nada implementado.

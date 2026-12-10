@@ -37,7 +37,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
-from estructo.analitico import cargas, grelha
+from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import nucleo as nu
@@ -380,7 +380,7 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
     RX e RY (sem o nó do pilar a base giraria θ0; Soriano, *Análise de Estruturas*, cap. 5, superposição). Critério
     `portico_giro_da_laje` (0 desliga). IP.2k (D-1410): com `portico_recalque_da_laje` (padrão 1) entra também o
     recalque uz0 da laje carregada no ponto (força kz·uz0, ou a linha de K·u0 com a mola acoplada), como a base do
-    pilar no Modelo VI do TQS, que desce com a laje (Leila P302: −29,6 mm no FOR0001.RSX); com 0, só os giros
+    pilar no Modelo VI do TQS, que desce com a laje (OBRA-10 P302: −29,6 mm no FOR0001.RSX); com 0, só os giros
     (hipótese D-1373)."""
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import mola_laje as ml

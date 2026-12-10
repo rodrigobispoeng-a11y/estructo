@@ -128,7 +128,7 @@ def casos_de_grelha(dados: dict) -> dict[str, int]:
 
 
 EMPUXO = "EMPU"                  # TQSBuild.PREFIXOEMPU
-NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', Guilherme-Anna)
+NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', OBRA-5)
 
 
 def tem_empuxo(dados: dict) -> bool:
@@ -1383,7 +1383,6 @@ class Montador:
         deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
         seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
         2ª rodada na V26, 29/11/2026) e a nova seção é copiada da anterior. Hipótese D-681 a confirmar no TQS."""
-        M = self.M
         col, fins = pilar
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")

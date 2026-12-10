@@ -323,7 +323,7 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
                      and min(q[1] for q in rr) < vy1 + perto and max(q[1] for q in rr) > vy0 - perto]
             pts = [q for f in junto for q in f.pontos] + [q for rr in nervs for q in rr] + list(v)
             bx0, bx1 = min(q[0] for q in pts), max(q[0] for q in pts)
-            by0, by1 = min(q[1] for q in pts), max(q[1] for q in pts)
+            by1 = max(q[1] for q in pts)
             folga = (alt * 2.0 + 2.0) * mm                    # espaço das chamadas em volta, mm de papel
             ox = x + folga - bx0 * amp                         # origem: canto de cima à esquerda do detalhe em (x, y)
             titulo_h = (TITULO_MM * 0.75 + 2.2 * ESCALA_MM) * mm
@@ -390,7 +390,6 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
     última marca e {número: (estribo, descrição)}."""
     from estructo.desenho import ferro_desenho as fd
-    from estructo.desenho.fonte_romans import largura_do_texto
     from estructo.lajes import nervurada as nvm
 
     def nv_desloc(nd, d):
@@ -2695,7 +2694,7 @@ FOLGA_CHAMADA_CRUZAMENTO_MM = 1.0   # papel livre entre a ponta da chamada e a l
 
 def _faixa_de_uma_barra_no_ponto(objetos) -> None:
     """Ferro de uma barra só com faixa de comprimento: a faixa vira o ponto da barra (`ds.Faixa` recusa comprimento
-    com 1 barra; 08/12/2026, BOTANIQUE 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
+    com 1 barra; 08/12/2026, OBRA-7 12-RESERVATÓRIO: uma faixa de 15 cm com 1 barra derrubava as plantas de lajes da
     obra inteira). Só na planta de lajes: no editor a faixa encurtada até 1 barra continua recusada."""
     for o in objetos:
         f = o.ferro
@@ -3421,7 +3420,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
         # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
-        larg, alto = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm, 2.6 * NOME_MM * mm
+        larg = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm
         pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
             [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
 
@@ -3631,7 +3630,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
 
 def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     """As plantas de lajes do `pav` processado (`res`), postas em `docs`, com os avisos em `avisos`. Separado de
-    `documentos` (08/12/2026, BOTANIQUE) para que o erro de um pavimento fique nele."""
+    `documentos` (08/12/2026, OBRA-7) para que o erro de um pavimento fique nele."""
     from estructo import criterios as cr
     from estructo.desenho.montagem import chave_natural
     boas, ruins = [], []

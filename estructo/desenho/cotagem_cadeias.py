@@ -40,6 +40,7 @@ MARGEM_PAINEL_MM = 4.0        # e no mínimo isto, em mm de papel, das faces do 
 SEPARACAO_MM = 6.0            # mm de papel entre duas linhas internas paralelas
 PAINEL_MINIMO_MM = 9.0        # mm de papel: painel mais estreito que isso (folga entre vigas duplas) não pede linha
 PASSO_CANDIDATO_MM = 1.0      # mm de papel entre as posições testadas para cada linha interna
+PESO_TEXTO = 0.6              # painéis que um texto atravessado «custa» na escolha da linha interna
 ALVO_PAINEL = 1 / 3           # posição preferida da linha no painel (das entregas: entre 1/4 e 1/2)
 
 # Títulos (medidos no DXF da folha, 1:50, 10/12/2026): pilar = nome com 3,2 mm e seção com 2,4 mm logo abaixo, a partir
@@ -78,6 +79,18 @@ def solidos(figuras):
             p = _poly(anel)
             if p is not None:
                 saida.append((f.tipo, f.elemento_id, p, tuple((float(x), float(y)) for x, y in anel)))
+    return saida
+
+
+def com_bordas(sol, figuras):
+    """Os sólidos e as lajes do pavimento: a laje que passa da face das vigas (balanço, beiral) entra na cadeia externa
+    pelas pontas e degraus dela (TQS: «71» do beiral na Cobertura da OBRA-1), mas não esconde pilar nenhum."""
+    saida = list(sol)
+    for f in figuras:
+        if f.camada == "ativo" and f.tipo == "Laje" and f.contornos:
+            p = _poly(f.contornos[0])
+            if p is not None:
+                saida.append(("Laje", f.elemento_id, p, tuple((float(x), float(y)) for x, y in f.contornos[0])))
     return saida
 
 
@@ -187,7 +200,7 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None) -> list[PontoMedi
         # vê inteiro, embora a curva fique atrás da face da viga nas bordas)
         visto = sum(b - a for (a, b, e, _j), todos in zip(faixas, extremos)
                     if e is not None and a >= lo - TOL and b <= hi + TOL and abs(ext_p - mais_fora) <= PROFUNDIDADE_MAXIMA
-                    and not any(jj != j and sinal * (x - ext_p) > TOL_FACE for x, jj in todos))
+                    and not any(jj != j and sol[jj][0] != "Laje" and sinal * (x - ext_p) > TOL_FACE for x, jj in todos))
         if visto >= FRACAO_VISTA * (hi - lo):
             for c in (lo, hi):
                 vs = [q for q in anel if abs(q[k] - c) <= TOL]
@@ -378,20 +391,26 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
             # perto de 1/3 dos painéis novos (das entregas)
             desvio = sum(abs((pos - faixas[i][2]) / max(faixas[i][3] - faixas[i][2], TOL) - ALVO_PAINEL)
                          for i in novos) / len(novos)
-            nota = (len(novos), -textos, -desvio)
+            # cada título atravessado pesa mais que meio painel: melhor uma linha a mais que um texto sobre outro
+            nota = (len(novos) - PESO_TEXTO * textos, -desvio)
             if melhor is None or nota > melhor[0]:
                 melhor = (nota, pos, novos)
         if melhor is None:
             break
         _nota, pos, novos = melhor
         corridas = [c for c in _corridas(uniao, interior, k, pos, lo, hi, m)]
-        # só as corridas que atravessam um painel novo
+        # só o pedaço de cada corrida que atravessa painéis novos (da face antes do primeiro à face depois do último):
+        # o resto da linha já foi cotado por outra (OBRA-3: linhas de cima a baixo da planta repetiam os mesmos vãos)
         uteis = []
         for c in corridas:
-            meios = [((c[i] + c[i + 1]) / 2) for i in range(1, len(c) - 1, 2)]
-            pts = [Point((x, pos) if k == 0 else (pos, x)) for x in meios]
-            if any(pns[i][0].contains(q) for i in novos for q in pts):
-                uteis.append(c)
+            novos_vaos = []
+            for i in range(1, len(c) - 1, 2):
+                meio = (c[i] + c[i + 1]) / 2
+                q = Point((meio, pos) if k == 0 else (pos, meio))
+                if any(pns[j][0].contains(q) for j in novos):
+                    novos_vaos.append(i)
+            if novos_vaos:
+                uteis.append(c[novos_vaos[0] - 1:novos_vaos[-1] + 3])
         for i in novos:
             faltam.discard(i)
         # painéis que a linha também atravessa ficam atendidos

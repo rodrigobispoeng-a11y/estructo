@@ -167,6 +167,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
     trechos = _trechos(mapa)
     titulos = [f.posicao_rotulo for f in figuras if f.tipo in ("Laje", "Pilar") and f.camada == "ativo"]
     sol = cc.solidos(figuras)
+    envolt = cc.com_bordas(sol, figuras)
     caixas = cc.caixas_de_texto(figuras, metros_por_mm)
     for ori, k, outro in (("horizontal", 0, 1), ("vertical", 1, 0)):
         base = caixa[outro]                          # y mínimo (cotas horizontais) ou x mínimo (verticais)
@@ -196,7 +197,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             # R2 (CA.1, D-1480): os pilares vistos da linha de cota, com as vigas e muros tapando o que está atrás
             # delas, e os degraus do contorno; no pilar fora do eixo de locação, o eixo também (a cota da face ao
             # eixo, que loca o pilar excêntrico, D-1123)
-            faces = [(p.c, 0, p.ancora, p.ponto) for p in cc.envoltoria(sol, k, outro, -1, mapa)]
+            faces = [(p.c, 0, p.ancora, p.ponto) for p in cc.envoltoria(envolt, k, outro, -1, mapa)]
             for ident, anel in pilares:
                 n = len(anel)
                 centro = mapa.get(f"{ident}|n{n}c")
@@ -222,7 +223,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
         if "Total" in especies:
             # R5 (CA.1, D-1484): de ponta a ponta da cadeia externa do lado (o que se vê dele, até a profundidade
             # máxima), como o TQS (OBRA-1 010: 809 à esquerda, 1199 à direita, não a altura toda da planta)
-            pts = cc.envoltoria(sol, k, outro, -1, mapa)
+            pts = cc.envoltoria(envolt, k, outro, -1, mapa)
             if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
                 linhas.append(("total", [(pts[0].ancora, pts[0].ponto, pts[-1].ancora, pts[-1].ponto)], False))
 
@@ -247,10 +248,10 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                 topo = cc.extremo_dos_titulos(caixas, +1, outro, topo)
             opostas = []
             if "Faces dos pilares" in especies and pilares:
-                pts = cc.envoltoria(sol, k, outro, +1, mapa)
+                pts = cc.envoltoria(envolt, k, outro, +1, mapa)
                 opostas.append(("faces_oposto", _cadeia([(p.c, p.ancora, p.ponto) for p in pts])))
             if "Total" in especies:
-                pts = cc.envoltoria(sol, k, outro, +1, mapa)
+                pts = cc.envoltoria(envolt, k, outro, +1, mapa)
                 if len(pts) >= 2 and pts[-1].c - pts[0].c > TOL_COORDENADA:
                     opostas.append(("total_oposto", [(pts[0].ancora, pts[0].ponto, pts[-1].ancora, pts[-1].ponto)]))
             nivel = 0

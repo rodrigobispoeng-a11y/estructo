@@ -156,3 +156,21 @@ def test_justapostas_em_planta_iguais_como_o_tqs():
     assert all(w == pytest.approx(0.35 / 3, abs=2e-4) for _c, w in desenhos)
     assert desenhos[0][0] - desenhos[0][1] / 2 == pytest.approx(b0, abs=2e-4)
     assert desenhos[2][0] + desenhos[2][1] / 2 == pytest.approx(b0 + 0.35, abs=2e-4)
+
+
+def test_tipos_das_justapostas_encostados_ficam_sobre_a_propria_vigota():
+    # Eng. Rodrigo (10/12/2026): «mantenha o texto da vigota sobre ela, como no TQS»: VT105B ×3 da OBRA-2 com os textos
+    # lado a lado. Dois tipos em pé de 2 mm a 2,34 mm de passo (1:50) se encostam sem se sobrepor: não andam.
+    import math
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.aplicacoes import trelicada_desenho as td
+    mm = 50 / 1000.0
+    objs = [ld._texto(td.N_TIPO_VIGOTA, "VT1B", (1.0 + i * 0.117, 2.0), td.TIPO_VIGOTA_MM, math.pi / 2)
+            for i in range(3)]
+    td._afastar_tipos_dos_rotulos(objs, mm)
+    assert [o.anotacao.pontos[0] for o in objs] == [(1.0 + i * 0.117, 2.0) for i in range(3)]
+    # sobrepostos (passo de 1,2 mm, OBRA-3 R02 VT103 a 6 cm) continuam saindo do lugar (outro lado ou ao longo)
+    objs = [ld._texto(td.N_TIPO_VIGOTA, "VT1B", (1.0 + i * 0.06, 2.0), td.TIPO_VIGOTA_MM, math.pi / 2)
+            for i in range(2)]
+    td._afastar_tipos_dos_rotulos(objs, mm)
+    assert objs[1].anotacao.pontos[0] != (1.06, 2.0)

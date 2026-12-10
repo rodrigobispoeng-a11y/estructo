@@ -305,9 +305,11 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
                 rot.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
                             max(q[1] for q in pts)))
     f = folga_mm * mm
+    tipos: list = []        # os tipos já postos: só não podem SOBREPOR (encostar pode, como a planta do TQS)
 
     def cruza(c):
-        return any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3] for r in rot)
+        return any(c[0] < r[2] + f and r[0] - f < c[2] and c[1] < r[3] + f and r[1] - f < c[3] for r in rot) or \
+            any(c[0] < r[2] - 1e-9 and r[0] < c[2] - 1e-9 and c[1] < r[3] - 1e-9 and r[1] < c[3] - 1e-9 for r in tipos)
     for o in objetos:
         a = o.anotacao
         if o.nivel != N_TIPO_VIGOTA or a is None:
@@ -321,7 +323,7 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             if cruza(_caixa(a, mm)):
                 a.pontos = [(x, y)]
             else:
-                rot.append(_caixa(a, mm))
+                tipos.append(_caixa(a, mm))
                 continue
         for _ in range(60):
             if not cruza(_caixa(a, mm)):
@@ -329,8 +331,10 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             x, y = (x, y + passo_mm * mm) if vertical else (x + passo_mm * mm, y)
             a.pontos = [(x, y)]
         # OBRA-3 R02, 019 (09/12/2026): vigotas coladas (VT103A/VT103B/VT103A a 6 cm) tinham os tipos uns sobre os
-        # outros; o tipo já posto passa a contar para os seguintes, que andam ao longo da vigota
-        rot.append(_caixa(a, mm))
+        # outros; o tipo já posto passa a contar para os seguintes, que andam ao longo da vigota. Eng. Rodrigo
+        # (10/12/2026): o texto fica sobre a própria vigota, como no TQS (VT105B ×3 da OBRA-2 lado a lado): entre tipos
+        # só a sobreposição conta, sem a folga de 1 mm
+        tipos.append(_caixa(a, mm))
 
 
 def _caixa_do_texto(o, mm) -> list:

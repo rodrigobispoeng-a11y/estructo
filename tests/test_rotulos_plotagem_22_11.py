@@ -1,6 +1,7 @@
 """Pedidos do Eng. Rodrigo de 21/11/2026 23h (Cuiabá):
 
-- bloco em planta: título, dimensão em planta, HF (altura), NE (número de estacas) e Ø (diâmetro da estaca);
+- bloco em planta: título, dimensão em planta, HF (altura), NE (número de estacas) e Ø (diâmetro da estaca) (e, desde
+  10/12/2026, a cota de arrasamento CA, D-1603);
 - na plotagem, traço dos títulos 0,3 mm e das dimensões 0,2 mm (tela e DXF);
 - o DXF fiel à plotagem: cubetas com os cantos arredondados também no arquivo.
 
@@ -25,7 +26,10 @@ def test_rotulo_do_bloco():
     ed, fund, b = _bloco()
     (f,) = [x for x in pl.figuras_da_planta(ed, fund.id) if x.tipo == "Bloco"]
     assert f.titulo == "B1" and f.dimensao == "230/230"
-    assert f.dimensao_superior == f"HF={round(b.altura * 100)}\nNE=4 Ø=50"
+    # D-1603 (Eng. Rodrigo, 10/12/2026): e a cota de arrasamento embaixo. À mão: planta 0,00 − HF 0,90 + embutimento
+    # 0,05 = −0,85; estacas sem comprimento → sem a cota da ponta
+    assert b.altura == pytest.approx(0.90) and b.embutimento == pytest.approx(0.05)
+    assert f.dimensao_superior == f"HF={round(b.altura * 100)}\nNE=4 Ø=50\nCA=-0.85m"
     assert f.posicao_rotulo == pytest.approx((6.15, 3.15))        # canto superior direito, por fora
 
 

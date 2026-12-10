@@ -240,7 +240,10 @@ def envoltoria(sol, k: int, outro: int, sinal: int, mapa=None, degrau: float = D
         ponta = i in (0, len(ordem) - 1)
         if c not in de_pilar and not ponta and any(abs(c - d) < PERTO_DO_PILAR for d in pil):
             continue
-        if saida and c - saida[-1][0] < MEDIDA_MINIMA:
+        # pontos a menos de 1 cm viram um; e degrau a menos de 5 cm de outro ponto que não é de pilar também (LEILA
+        # Superior: «11,4 4,7» entre dois degraus de viga), menos entre duas faces de pilar
+        junto = MEDIDA_MINIMA if (c in de_pilar and saida and saida[-1][0] in de_pilar) else TRECHO_EIXO_MINIMO
+        if saida and c - saida[-1][0] < junto:
             if c in de_pilar and saida[-1][0] not in de_pilar:
                 saida[-1] = (c, pontos[c])
             continue
@@ -492,6 +495,7 @@ def caixas_das_cotas(internas, k: int, m: float):
 
 # --- R8: todo pilar localizado nas duas direções -----------------------------------------------------------------------
 AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)   # mm de papel da face do pilar às posições testadas da linha
+TRECHO_EIXO_MINIMO = 0.05    # m: eixo mais perto que isso da face do pilar excêntrico não entra na cadeia das faces
 TRECHO_MIUDO = 0.15          # m: trecho menor que isso aperta o texto; a cadeia do pilar evita
 VIZINHA_MINIMA = 0.03        # m: face vizinha mais perto que isso do pilar (viga desalinhada 1 cm) não prende a cadeia
 ALCANCE_FORA = 3.0            # m: linha por fora da planta prende-se a uma coordenada cotada até esta distância do pilar
@@ -637,16 +641,20 @@ def caixa_do_numero(c1, c2, pos, k: int, m: float, deslocamento: float = 0.0):
 
 def deslocamento_livre(c1, c2, pos, k: int, m: float, ocupadas) -> float:
     """O deslocamento (m do modelo, ao longo da linha, a partir do meio) que tira o número da cota de cima de um título
-    ou de outro número já posto, dentro das linhas de chamada; 0 se no meio está livre ou se não há lugar livre. A
+    ou de outro número já posto, dentro das linhas de chamada (ou, sem lugar ali, logo depois de uma ponta, por fora);
+    0 se no meio está livre ou se não há lugar livre. A
     caixa escolhida entra em `ocupadas` (o número seguinte desvia dele)."""
     from estructo.desenho.cotas import largura_do_texto_mm
     texto = f"{round((c2 - c1) * 100, 1):g}"
     w = (largura_do_texto_mm(texto, ALTURA_COTA_MM) + 0.6) * m
     folga = (c2 - c1 - w) / 2
     escolhido = 0.0
-    if folga > 0:
-        passo = PASSO_DESLOCAMENTO_MM * m
-        opcoes = [0.0] + [s * i * passo for i in range(1, int(folga / passo) + 1) for s in (1, -1)]
+    passo = PASSO_DESLOCAMENTO_MM * m
+    opcoes = [0.0] + ([s * i * passo for i in range(1, int(folga / passo) + 1) for s in (1, -1)] if folga > 0 else [])
+    # sem lugar entre as chamadas: o número logo depois de uma das pontas, por fora (cota apertada, como no CAD)
+    fora = (c2 - c1) / 2 + w / 2 + 1.0 * m
+    opcoes += [s * (fora + i * passo) for i in range(0, 4) for s in (1, -1)]
+    if True:
         for d in opcoes:
             r = caixa_do_numero(c1, c2, pos, k, m, d)
             if not any(r.intersects(o) and r.intersection(o).area > (0.2 * m) ** 2 for o in ocupadas):

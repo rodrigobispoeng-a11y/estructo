@@ -210,7 +210,9 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                     continue
                 e = min(refs, key=lambda r: abs(r[0] - centro[k]))
                 perto = a - TOL_ALINHAMENTO <= e[0] <= b + TOL_ALINHAMENTO
-                if perto and abs(e[0] - centro[k]) > TOL_ALINHAMENTO:
+                # o eixo a menos de 5 cm de uma face do pilar daria um trecho miúdo («4,7»): a face já loca o pilar
+                if perto and abs(e[0] - centro[k]) > TOL_ALINHAMENTO \
+                        and min(abs(e[0] - a), abs(e[0] - b)) >= cc.TRECHO_EIXO_MINIMO:
                     faces.append((e[0], 1, e[1], e[2]))
             faces.sort(key=lambda t: (t[0], t[1]))
             linhas.append(("faces", _cadeia([(c, a, q) for c, _o, a, q in faces]), False))

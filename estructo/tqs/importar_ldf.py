@@ -30,7 +30,7 @@ from estructo.modelo import elementos as el
 from estructo.modelo.elementos import DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
-from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra
+from estructo.tqs.ldf import CM, NUMERO, PilarLDF, PlantaLDF, _palavra, chave_vazio
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
 CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
@@ -692,6 +692,13 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
             capiteis.append(pts)
     dados = {} if n.trelicada is None else {"trelicada": list(n.trelicada),
                                             "numeros": list(getattr(n, "trelicada_numeros", ()) or ())}
+    # PB.8e (D-1256): o ângulo de cada VNERV é dado da fôrma, não sai do ANG da laje (OBRA-2: 283 fôrmas a 270° em
+    # lajes de ANG 90; OBRA-1 e OBRA-3 a 90° nas de ANG 90). Guarda os que diferem do ANG da laje, para a ida
+    ang_laje = float(laje.angulo) % 360.0
+    diferentes = {chave_vazio(v.centro): round(float(v.angulo) % 360.0, 6) for _, v in proprios
+                  if abs((float(v.angulo) - ang_laje + 180.0) % 360.0 - 180.0) > 1e-2}
+    if n.trelicada is not None and diferentes:
+        dados["ang_vazios"] = diferentes
     return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios, capiteis, dados_tqs=dados)
 
 

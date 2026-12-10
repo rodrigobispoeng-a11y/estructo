@@ -59,8 +59,21 @@ def test_plantas_de_baixo_para_cima_com_classe_pe_direito_e_repeticoes():
     assert any("Tipo: a 1ª repetição fica 1 m acima de Fundação" in a for a in d["avisos"])
     assert any("Cobertura: pé-direito 2.8 m não confere com as cotas; vai ao TQS 3 m" in a for a in d["avisos"])
     assert all("pe_direito_estructo" not in p for p in d["plantas"])
-    assert d["plantas"][1]["fck"] == 30.0 and d["plantas"][1]["fck_pilares"] == 35.0
+    # PB.8e (D-1257): o fck de vigas e lajes por planta não vai ao TQS (o do edifício, C30, vale para todas)
+    assert d["plantas"][1]["fck"] is None and d["plantas"][1]["fck_estructo"] == 30.0
+    assert d["plantas"][1]["fck_pilares"] == 35.0 and not any("fck por planta" in a for a in d["avisos"])
     assert [c["nome"] for c in d["casos"]] == ["G", "Q", "Paredes"]
+
+
+def test_fck_da_planta_diferente_do_edificio_fica_no_estructo():
+    """PB.8e (D-1257, rodadas EST-PB8E2/E3 da OBRA-3): fck por planta diferente do do edifício derruba o FXEXTME. Tipo
+    em C40 num edifício C30: a planta vai sem fck (o TQS usa C30) e o C40 fica no balanço."""
+    e = edificio_exemplo()
+    e.pavimentos[1].fck = 40.0
+    d = ida.pacote(e)
+    assert d["plantas"][1]["fck"] is None and d["plantas"][1]["fck_estructo"] == 40.0
+    assert any(a.startswith("Tipo: vigas e lajes em C40 na planta e C30 no edifício") and "D-1257" in a
+               for a in d["avisos"])
 
 
 def test_pilares_pelo_centro_em_cm_e_lances_na_planta_a_que_chegam():

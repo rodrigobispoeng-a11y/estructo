@@ -184,7 +184,7 @@ def test_forma_a_89_999_graus_conta_como_90_d1222():
 
 
 def test_sem_vazio_inteiro_alinha_pelo_vazio_corrente_d1422():
-    """D-1422 (hipótese; Botanique L202/L801/L902, vazios do LDF de 47 × 47 na fôrma de 61): todos os vazios com as duas
+    """D-1422 (hipótese; OBRA-7 L202/L801/L902, vazios do LDF de 47 × 47 na fôrma de 61): todos os vazios com as duas
     medidas, nenhum inteiro. O mais comum (dois de 0,55 × 0,55 nos centros do caso) alinha a malha; o cortado de
     0,30 × 0,55 fora da modulação, em (2,20; 0,975), não. Linhas a meio intereixo dos centros, como no caso com os
     vazios inteiros: x = 0,65, 1,30, 1,95 e y = 0,65, 1,30; aviso K3-NERVURA-ALINHAMENTO, sem erro."""
@@ -200,7 +200,7 @@ def test_sem_vazio_inteiro_alinha_pelo_vazio_corrente_d1422():
 
 
 def test_lasca_de_laje_menor_que_1mm_nao_vira_trecho_bot2():
-    """BOT.2 (Botanique L303/L407): pilar importado a 0,16 mm do bordo da laje. Na reta x = 1 (ao longo de y), a laje
+    """BOT.2 (OBRA-7 L303/L407): pilar importado a 0,16 mm do bordo da laje. Na reta x = 1 (ao longo de y), a laje
     vai de y = 0 a 3 e o pilar ocupa y de 0,00016 a 0,30: sobram a lasca (0; 0,00016), que sai por ter menos de 1 mm,
     e o trecho (0,30; 3,00)."""
     from estructo.analitico.grelha import _intervalos

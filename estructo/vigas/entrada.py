@@ -115,12 +115,12 @@ class VigaEntrada:
     # dos cortes pedidos além dos automáticos
     cortes_extras: tuple = ()
     # (m, ≥ 0) quanto a viga passa das pontas do eixo até a face de fora de outra viga que está na ponta sem ser apoio
-    # (canto em L, viga que nasce na ponta do balanço): o TQS desenha a viga até essa face (Guilherme-Anna: V201 até a
+    # (canto em L, viga que nasce na ponta do balanço): o TQS desenha a viga até essa face (OBRA-5: V201 até a
     # face de fora da V213, V204 até a da V220; o Estructo parava no eixo, 6 cm antes, e as barras do TQS passavam da
     # viga, Eng. Rodrigo, 29/11/2026)
     pontas: tuple = (0.0, 0.0)
     # D-798 (fatia T.4f2, 29/11/2026): ((s de início, dfs em m, positivo para baixo), ...) ao longo do eixo quando o
-    # desnível do topo muda por trecho (V209 do Guilherme-Anna: S1 19/30 com DFS 20 no balanço); vazio = topo alinhado.
+    # desnível do topo muda por trecho (V209 da OBRA-5: S1 19/30 com DFS 20 no balanço); vazio = topo alinhado.
     # A mudança fica na face do pilar do lado do trecho alterado, como a da seção (D-411)
     desniveis: tuple = ()
     # FR.3a (procedimento França 9074, D-1163): (tipo, inversão em m) da ação local na borda (balancim, gancho de

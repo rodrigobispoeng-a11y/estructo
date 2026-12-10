@@ -307,7 +307,7 @@ def test_pilar_poligonal_na_posicao_exata():
 
 
 def test_pilar_poligonal_com_lance_retangular_fica_todo_em_poligono():
-    """T.10 (Rangel P18, achado da VI.10: o lance retangular de um pilar poligonal saía sem polígono, K2-SECAO). PL em
+    """T.10 (OBRA-1 P18, achado da VI.10: o lance retangular de um pilar poligonal saía sem polígono, K2-SECAO). PL em
     L nas plantas N0 e N1 e retangular 20 × 40 (BASE 0,0, ângulo 0, nó 1 em (0, 0)) na N2. Oráculo à mão: o pilar fica
     poligonal; o lance que chega a N1 tem o L e o que chega a N2 o retângulo (0, 0) (0,2, 0) (0,2, 0,4) (0, 0,4), em
     coordenadas da planta."""
@@ -338,7 +338,7 @@ def test_dip_que_cobre_um_pedaco_e_primeiro_trecho_curto():
 
 
 def test_no_repetido_no_eixo_sem_secao():
-    """T.1b: como a V312 do Guilherme-Anna («3RP301 3RV303»): «1N 3N 3N 2N», nó 3 repetido = trecho nulo sem seção no
+    """T.1b: como a V312 da OBRA-5 («3RP301 3RV303»): «1N 3N 3N 2N», nó 3 repetido = trecho nulo sem seção no
     LDF; 2 seções para 2 trechos úteis de 2,00 m: 1 → 3 em 19/50 e 3 → 2 em 19/30; empate, fica a primeira."""
     t = _ldf("", "", "  VY EIXO 1N 3N 3N 2N\n", "  VY S1 19.0/50.0 S2 19.0/30.0\n")
     e, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
@@ -369,7 +369,7 @@ def test_avisos_de_cota_apoio_descartado_e_bloco():
 
 
 def test_apoio_de_nascimento_como_o_tqs():
-    """T.1b (D-523), como P201 a P206 do Guilherme-Anna: NAS sem apoio fora da planta mais baixa. PS nasce em N1 sobre o
+    """T.1b (D-523), como P201 a P206 da OBRA-5: NAS sem apoio fora da planta mais baixa. PS nasce em N1 sobre o
     PB (mesmo nó, seção do PB em N0 contém o centro) → «Pilar, sapata...»; PL nasce em N1 no meio da laje LQ (nós 1,
     2, 4' e 5') → «Laje»; PZ nasce no nó 3 de N1 sem nada embaixo → «Vinculado no solo», com aviso."""
     n0 = _ldf("  PB 1 NAS\n", "  PB R 30.0/30.0 BASE 15.0,15.0\n")
@@ -391,7 +391,7 @@ def test_apoio_de_nascimento_como_o_tqs():
 
 
 def test_viga_ficticia_com_desnivel_por_no():
-    """T.1b (D-523), como a V904 do Guilherme-Anna: «FIC 2 7», nós com pilar fictício «PF 0 0 19 19 0» e «DFS 340»
+    """T.1b (D-523), como a V904 da OBRA-5: «FIC 2 7», nós com pilar fictício «PF 0 0 19 19 0» e «DFS 340»
     em todos: lida no LDF com os PF e os DFS dos nós."""
     t = ("GEOMETRIA\n 1 0.0, 0.0\n 2 200.0, 0.0\n 3 400.0, 0.0\n"
          "  VF EIXO FIC 2 7    1 PF 0 0 19.00 19.00 0 DFS 340.00    2 N -\n"
@@ -454,7 +454,7 @@ def test_lance_vira_escada():
 
 def test_espelho_real_pelo_desnivel():
     """T.1b (D-523): LANCE com 7 espelhos nominais de 17,5 cm e desnível 140 cm (DFS): o TQS recalcula o espelho real,
-    140 / 7 = 20,0 cm (caso da E1 do Guilherme-Anna: 19 espelhos em 340 cm = 17,89 cm), com aviso."""
+    140 / 7 = 20,0 cm (caso da E1 da OBRA-5: 19 espelhos em 340 cm = 17,89 cm), com aviso."""
     sete = ESCADA.replace("LANCE 25.00 17.50 8", "LANCE 25.00 17.50 7")
     plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(sete, FATOR))]
     e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
@@ -513,7 +513,7 @@ FIM
 
 
 def test_topo_do_pilar_acompanha_o_desnivel_das_vigas():
-    """T.10h (Eng. Rodrigo, 05/12/2026, Ronaldo): o pilar termina no topo mais alto das vigas que chegam nele.
+    """T.10h (Eng. Rodrigo, 05/12/2026, OBRA-3): o pilar termina no topo mais alto das vigas que chegam nele.
     PA morre no Topo com VD1 (DFS 50) e VD2 (DFS 30), as duas rebaixadas: topo no da VD2, 0,30 abaixo da planta
     (`desnivel_topo` = 0,30). PB com VD1 (DFS 50) e VD3 (DFS −20, acima da planta): topo no da VD3, −0,20."""
     plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(TOPO_DESNIVEL, FATOR)),
@@ -533,7 +533,7 @@ def test_topo_do_pilar_sem_desnivel_fica_na_planta(importado):
 
 
 def test_viga_faixa_do_tqs_marcada():
-    """T.10 (D-1017): «FAI» no DIMENSOES (V901 100/30 «FAI FLE 0.50» do Ronaldo) marca a viga faixa; sem FAI, não."""
+    """T.10 (D-1017): «FAI» no DIMENSOES (V901 100/30 «FAI FLE 0.50» da OBRA-3) marca a viga faixa; sem FAI, não."""
     texto = TOPO_DESNIVEL.replace("VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00", "VD1 S1 100.0/30.0 FAI FLE 0.50")
     plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
                PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
@@ -564,7 +564,7 @@ def test_viga_faixa_recebe_a_carga_das_lajes_vizinhas():
 
 
 def test_buraco_do_ldf_vira_furo_na_laje():
-    """T.10f (Yara 02-COBERTURA: «BURACO 1822.66,1422.36; 1782.66,1422.36; …; NVD 206», furo de 40 × 40 com o X na
+    """T.10f (OBRA-2 02-COBERTURA: «BURACO 1822.66,1422.36; 1782.66,1422.36; …; NVD 206», furo de 40 × 40 com o X na
     camada BURACO da FOR0004 e as cotas «40»): vira abertura «Furo em laje» na laje que contém o centro dele; o furo
     fora das lajes fica de fora com aviso. Oráculo: o quadrado de 20 × 40 cm em x 100–120, y 50–90 → centro (1,10;
     0,70) m, dentro da LT1 (x 0–2,5); o de x 600 está fora do edifício."""

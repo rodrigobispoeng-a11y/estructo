@@ -9,7 +9,7 @@ Formato registrado em ``docs/inventario/TQS-DWG-FERROS.md``: a seção de entida
 cada entidade começa com tipo (1 byte), bandeiras (1), tamanho (2), nível do TQS (2) e opções (2), e os dados vêm a
 partir do byte 8. Entidade própria do TQS = tipo 22 com cabeçalho de 264 bytes, o nome da aplicação no byte 8
 (``IPOFER``, ``IPOCOT``) e um bloco de dados (tamanho int32 + bytes); com o bit 0x80 no 8º byte do cabeçalho vem antes
-do tamanho um prefixo de u16 bytes (T.10f, Rangel V108 e FOR0003/0006/0007 do Ronaldo).
+do tamanho um prefixo de u16 bytes (T.10f, OBRA-1 V108 e FOR0003/0006/0007 da OBRA-3).
 """
 from __future__ import annotations
 

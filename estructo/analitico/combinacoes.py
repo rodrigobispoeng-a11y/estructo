@@ -243,7 +243,7 @@ def _conferir_superposicao(resultados: dict[str, ss.ResultadoSnapshot], c: Combi
 def conferir(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> tuple[str, tuple[str, ...]]:
     """(conjunto, avisos) da combinação, com as mesmas recusas de `combinar`, sem somar a grelha (PG.2, 28/11/2026:
     a leitura dos esforços de cada viga chamava `combinar` só pelo conjunto e pelos avisos, somando o pavimento
-    inteiro por viga e por combinação; 20 % das vigas do Guilherme-Anna)."""
+    inteiro por viga e por combinação; 20 % das vigas da OBRA-5)."""
     _usados, conjunto, avisos = _conferir_superposicao(resultados, c)
     return conjunto, avisos
 

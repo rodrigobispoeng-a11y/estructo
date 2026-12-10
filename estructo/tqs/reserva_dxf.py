@@ -462,7 +462,7 @@ def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
 
 
 # --- nomes dos níveis do pilar ---------------------------------------------------------------------------------------
-# EO.5b (07/12/2026, OBRA-3 do Ronaldo, P104–P106 na folha 008): o desenho de pilar do TQS escreve o nome de cada nível
+# EO.5b (07/12/2026, OBRA-3, P104–P106 na folha 008): o desenho de pilar do TQS escreve o nome de cada nível
 # (camada INDICACAO, nível 216 da reserva) com o título que o pavimento tinha quando o TQS-Pilar rodou («1o Andar»,
 # «Cobertura», «TOPO_FUN» no DXF R00); a entrega R01 e o detalhe nativo do Estructo escrevem o nome do pavimento
 # («SUPERIOR», «COBERTURA»). A reserva troca o texto pelo nível do modelo no mesmo critério do detalhe nativo

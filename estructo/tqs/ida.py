@@ -233,11 +233,19 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         n = len(getattr(pav, lista, ()) or ())
         if n:
             avisos.append(f"{pav.nome}: {n} {lista.replace('_', ' ')} fora desta fatia da ida")
+    # PB.8e (D-1257, rodadas EST-PB8E2/E3 da OBRA-3): qualquer fck de vigas e lajes por planta diferente do fck do
+    # edifício (SetFloorPlanConcreteStrength, em qualquer ordem) derrubou o FXEXTME; igual ao do edifício é redundante,
+    # e o original não tem fck por planta. Vai só o do edifício; o da planta que difere fica no Estructo, com aviso
+    fck_planta = edificio.fck_do_pavimento(pav)
+    if abs(fck_planta - edificio.fck) > 1e-6:
+        avisos.append(f"{pav.nome}: vigas e lajes em C{fck_planta:g} na planta e C{edificio.fck:g} no edifício; o fck "
+                      f"por planta fica no Estructo e no TQS a planta vai com o do edifício (o FXEXTME parou com "
+                      f"ele, D-1257)")
     return {"id": pav.id, "nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
             "pe_direito": round(float(pav.pe_direito), 4), "repeticoes": int(pav.repeticoes),
             "pe_direito_estructo": round(float(pav.pe_direito), 4),
             "cota": round(float(pav.cota), 4),
-            "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
+            "fck": None, "fck_estructo": fck_planta, "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
@@ -1373,7 +1381,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
                       "renomeie no Estructo antes de enviar")
     plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
     _pe_direito_pelas_cotas(plantas, avisos)
-    fck_vl = min([edificio.fck] + [p["fck"] for p in plantas if p.get("fck")])
+    fck_vl = edificio.fck                     # PB.8e (D-1257): só o fck do edifício vai ao TQS
     if edificio.caa_projeto in ("III", "IV") and fck_vl < FCK_MINIMO_CAA_TQS:
         # rodada PB.1 (TQS V26.8.42, 05/12/2026): com CAA III ou IV o TQS recusa gravar o edifício (SaveAs com erro)
         # com vigas e lajes abaixo de C35, mesmo com a verificação de fck desligada

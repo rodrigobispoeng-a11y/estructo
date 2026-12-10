@@ -101,7 +101,8 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         if bool(_crit(projeto, edificio, "lajes_positivo_espacamento_franca", pavimento.id)) else (),
         malha_dupla=float(_crit(projeto, edificio, "lajes_conferencia_casa_maquinas_as", pavimento.id))
         if pavimento.tipo == CASA_DE_MAQUINAS
-        and bool(_crit(projeto, edificio, "lajes_casa_maquinas_malha_dupla", pavimento.id)) else 0.0)
+        and bool(_crit(projeto, edificio, "lajes_casa_maquinas_malha_dupla", pavimento.id)) else 0.0,
+        trelicada_tolerancia_ln=float(_crit(projeto, edificio, "lajes_trelicada_tolerancia_ln", pavimento.id)) / 100.0)
 
 
 # FR.5c1 (procedimento França 9501, D-1240): o pavimento da malha dupla (o mesmo tipo da conferência FR-LAJ-09)

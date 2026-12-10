@@ -334,7 +334,8 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
                 t = totais.setdefault(parc.elemento_id, {})
                 t[caso] = t.get(caso, 0.0) + parc.total
     pavs = {p.id: p for p in edificio.pavimentos}
-    for ponta in ae.pontas(edificio):
+    # BOT.4 (D-1428): na ida o patamar solto vai como laje (o TQS o apoia nos lances); as pontas ficam com a metade
+    for ponta in ae.pontas(edificio, pelos_patamares=False):
         if ponta.ocorrencia != 1:
             continue                       # o TQS repete a planta: uma ocorrência só
         if ponta.grelha is None:

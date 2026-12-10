@@ -1,7 +1,8 @@
 """G14V.1: visualizador leve para cliente e obra (pacote HTML único, sem o Estructo).
 
 `exportar_viewer` grava um arquivo `.html` que abre em qualquer navegador (celular da obra, computador do cliente),
-sem instalar nada e sem internet: o modelo 3D vai embutido como malha (posições e índices em base64) e as pranchas
+sem instalar nada e sem internet: o modelo 3D vai embutido como malha (G14V.6: um bloco só, compactado, ver
+`geometria_compacta`) e as pranchas
 (PDF ou PNG) vão embutidas como data URI. O desenho é WebGL puro, escrito aqui (sem three.js nem CDN), no estilo
 Trimble aprovado no #676: cinza 0.75/0.75/0.73 por tipo (`estilo3d.CORES_TIPO`), câmera axonométrica az −50°,
 elevação 23°, campo 49°, seleção com contorno amarelo #FDCB14. O QR das pranchas (G.10b4, `link_modelo`, PR #726)
@@ -116,6 +117,45 @@ def _b64(fmt: str, valores: Sequence) -> str:
     return base64.b64encode(struct.pack(f"<{len(valores)}{fmt}", *valores)).decode("ascii")
 
 
+def geometria_compacta(malhas: Sequence) -> dict:
+    """G14V.6 (10/12/2026): a malha de todas as peças num bloco só, sem perda (o float32 de cada coordenada e cada
+    índice voltam iguais), para o arquivo ficar pequeno. `malhas`: (vértices, triângulos, arestas) de cada peça, na
+    ordem de `pecas`; cada peça guarda só as contagens (nv, ni, na).
+    - "v": x de todos os vértices, depois y de todos, depois z (float32), em gzip: coordenadas vizinhas se repetem e
+      o gzip as acha, o que não acontece com x, y, z intercalados (OBRA-4: 1,58 MB → 0,07 MB);
+    - "i" e "a": índices locais de cada peça (triângulos e pares das arestas), em sequência, como diferença do anterior
+      com os bytes separados por posição (`coordenacao.codificar_indices`, o mesmo dos IFC da coordenação), em gzip.
+    O viewer desfaz tudo em JavaScript (`abrirGeo`); `pecas_da_geometria` é o mesmo em Python."""
+    import numpy as np
+    from estructo.bim.viewer.coordenacao import _gz, codificar_indices
+    v = [np.asarray(m[0], dtype=np.float32).reshape(-1, 3) for m in malhas]
+    t = [np.asarray(m[1], dtype=np.int64).reshape(-1) for m in malhas]
+    a = [np.asarray(m[2], dtype=np.int64).reshape(-1) for m in malhas]
+    junta = (lambda x, forma: np.concatenate(x) if x else np.zeros(forma))
+    vv = junta(v, (0, 3)).astype(np.float32)
+    return {"v": _gz(np.ascontiguousarray(vv.T).reshape(-1)),
+            "i": _gz(codificar_indices(junta(t, 0)).astype(np.uint8)),
+            "a": _gz(codificar_indices(junta(a, 0)).astype(np.uint8))}
+
+
+def pecas_da_geometria(dados: dict) -> list[tuple]:
+    """Inverso de `geometria_compacta` (o que o viewer faz em `abrirGeo`): (vértices (n, 3) float32, índices dos
+    triângulos, índices das arestas) de cada peça de `dados["pecas"]`."""
+    import gzip
+
+    import numpy as np
+    from estructo.bim.viewer.coordenacao import decodificar_indices
+    g = dados["geo"]
+    des = (lambda s, tipo: np.frombuffer(gzip.decompress(base64.b64decode(s)), dtype=tipo))
+    vv = des(g["v"], "<f4").reshape(3, -1).T
+    ix, ar = decodificar_indices(des(g["i"], np.uint8)), decodificar_indices(des(g["a"], np.uint8))
+    saida, ov, oi, oa = [], 0, 0, 0
+    for p in dados["pecas"]:
+        saida.append((vv[ov:ov + p["nv"]], ix[oi:oi + p["ni"]], ar[oa:oa + p["na"]]))
+        ov, oi, oa = ov + p["nv"], oi + p["ni"], oa + p["na"]
+    return saida
+
+
 @dataclass
 class Prancha:
     titulo: str
@@ -181,6 +221,7 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
     nomes = nomes_dos_elementos(edificio)
     nomes_pav = {pv.id: (pv.nome or pv.id) for pv in getattr(edificio, "pavimentos", [])}
     pecas = []
+    geo: list = []
     por_chave: dict[str, list] = {}
     for p in cena.exibidos.values():
         if p.tipo in TIPOS_FORA:
@@ -194,15 +235,14 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
         cor = getattr(p, "cor", None) if isinstance(p, SolidoMalha) else None
         chave = _chave(p.elemento_id, p.pavimento_id)
         por_chave.setdefault(chave, []).append(p)
+        geo.append((m.vertices, m.triangulos, arestas))
         pecas.append({
             "id": p.id, "elemento": _nome_da_peca(p.elemento_id, nomes), "tipo": p.tipo,
             "pavimento": nomes_pav.get(p.pavimento_id, p.pavimento_id), "e": chave, "o": int(p.ocorrencia),
             "cor": [round(c, 4) for c in (cor or estilo.cor(p.tipo))],
             "op": round(float(getattr(p, "opacidade", 1.0) or 1.0) * estilo.opacidade(p.tipo), 3),
             "volume": round(abs(m.volume()), 4),
-            "v": _b64("f", [c for v in m.vertices for c in v]),
-            "i": _b64("I", [i for t in m.triangulos for i in t]),
-            "a": _b64("I", [i for a in arestas for i in a]),
+            "nv": len(m.vertices), "ni": 3 * len(m.triangulos), "na": 2 * len(arestas),
             **({"curva": 1} if curva else {}),
         })
     fichas = inf.elementos(edificio, por_chave)
@@ -212,7 +252,7 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
     dados = {"versao": VERSAO_PACOTE, "edificio": getattr(edificio, "nome", "") or "Edifício",
              "pavimentos": [nomes_pav[pv.id] for pv in sorted(getattr(edificio, "pavimentos", []),
                                                                key=lambda q: q.cota)] or list(nomes_pav.values()),
-             "pecas": pecas, "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
+             "pecas": pecas, "geo": geometria_compacta(geo), "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
              "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None, "cabos": None,
              "medicao": _unidade_de_medicao()}
     if armaduras:

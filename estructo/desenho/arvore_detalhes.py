@@ -44,6 +44,8 @@ APLICACOES_DE_CONTENCAO = frozenset({"muro", "cortina", "contencao"})
 
 def e_contencao(doc) -> bool:
     ap = getattr(doc, "aplicacao", None)
+    if isinstance(ap, dict) and ap.get("tipo") == "impossivel_dimensionar":
+        ap = {"tipo": ap.get("elemento")}           # o muro e a cortina recusados também (ID.2)
     return doc.tipo == "armadura_muro" or (isinstance(ap, dict) and ap.get("tipo") in APLICACOES_DE_CONTENCAO)
 
 

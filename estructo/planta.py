@@ -2453,6 +2453,14 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 
 
+def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
+    """Os vazios na folha de fôrmas: os da tela (`vazios`), menos no pavimento sem nenhuma laje (só baldrames, piso sobre
+    o solo), que não leva X (D-1473, 10/12/2026: a entrega do escritório não marca os painéis do Térreo como vazios)."""
+    if not any(f.camada == "ativo" and f.tipo == "Laje" and f.contornos for f in figuras):
+        return []
+    return vazios(figuras)
+
+
 FRESTA_VAZIO = 0.02          # m: tiras mais finas que 2 × isto não contam como vão livre (vazio_nas_faces)
 
 

@@ -408,7 +408,8 @@ FATOR_APOIO_NOVO = 2.0       # o apoio que só o diagrama mostra pede negativo d
 
 
 def apoios_conferidos(planta: list[float], diagrama: list[float], s: list[float], m_min: list[float],
-                      fracao: float, folga: float) -> list[float]:
+                      fracao: float, folga: float, m_max: list[float] | None = None,
+                      reto_pontas: tuple[float, float] = (0.0, 0.0)) -> list[float]:
     """Apoios internos do perfil conferidos pelo diagrama (VI.10d5h, D-1610; critério do Eng. Rodrigo de 10/12/2026:
     o Mcab cobre o diagrama, então o cabo sobe onde o momento é negativo e desce onde é positivo).
     - Fica o apoio da planta (pilar ou viga) com momento negativo em volta: envoltória mínima abaixo de
@@ -416,17 +417,42 @@ def apoios_conferidos(planta: list[float], diagrama: list[float], s: list[float]
     - Entra o apoio do diagrama (mínimo local da envoltória mínima, `pontos_notaveis`) que a planta não tem (mais de
       DISTANCIA_APOIO_NOVO de um dela), a pelo menos `folga` das pontas (a curvatura mínima: perto da ancoragem o
       cabo já está subindo ao CG) e com negativo de pelo menos FATOR_APOIO_NOVO × a fração (prova mais forte, porque
-      não há pilar nem viga ali). Dois apoios novos a menos de `folga` um do outro ficam no mais negativo."""
+      não há pilar nem viga ali). Dois apoios novos a menos de `folga` um do outro ficam no mais negativo.
+    VI.10d5i (D-1611), com `m_max` dado:
+    - o negativo do apoio tem de VENCER o positivo no mesmo ponto (|M mín| ≥ M máx onde a envoltória mínima é menor
+      dentro de RAIO_APOIO): viga da planta no meio de um vão com M+ forte não levanta o cabo (OBRA-4 LAZER RPU 45);
+    - junto de uma ponta contínua (`perfil_cabo.ponta_continua`) o apoio do diagrama pode ficar mais perto que a
+      `folga`, até o reto da ancoragem + RAIO_APOIO (OBRA-4 ROOFTOP RPU 21: apoio a 1,5 m da ponta)."""
     escala = max([abs(v) for v in m_min] + [1e-12])
 
-    def minimo(x: float) -> float:
-        return min([v for xi, v in zip(s, m_min) if abs(xi - x) <= RAIO_APOIO + 1e-9] + [0.0])
+    def onde_minimo(x: float) -> tuple[float, int]:
+        perto = [(v, i) for i, (xi, v) in enumerate(zip(s, m_min)) if abs(xi - x) <= RAIO_APOIO + 1e-9]
+        return min(perto) if perto else (0.0, -1)
 
-    ficam = [x for x in planta if minimo(x) < -fracao * escala]
+    def minimo(x: float) -> float:
+        return min(onde_minimo(x)[0], 0.0)
+
+    def vence(x: float) -> bool:
+        if m_max is None:
+            return True
+        v, i = onde_minimo(x)
+        return i < 0 or -v >= m_max[i]
+
+    def longe_das_pontas(x: float) -> bool:
+        if s[0] + folga <= x <= s[-1] - folga:
+            return True
+        if m_max is None:
+            return False
+        from estructo.lajes.perfil_cabo import ponta_continua
+        if x < s[0] + folga:
+            return ponta_continua(m_min, s, s[0], fracao) and x >= s[0] + reto_pontas[0] + RAIO_APOIO
+        return ponta_continua(m_min, s, s[-1], fracao) and x <= s[-1] - reto_pontas[1] - RAIO_APOIO
+
+    ficam = [x for x in planta if minimo(x) < -fracao * escala and vence(x)]
     candidatos = [x for x in diagrama
-                  if s[0] + folga <= x <= s[-1] - folga
+                  if longe_das_pontas(x)
                   and all(abs(x - y) > DISTANCIA_APOIO_NOVO for y in planta)
-                  and minimo(x) < -FATOR_APOIO_NOVO * fracao * escala]
+                  and minimo(x) < -FATOR_APOIO_NOVO * fracao * escala and vence(x)]
     novos: list[float] = []
     for x in sorted(candidatos):
         if novos and x - novos[-1] < folga:
@@ -608,12 +634,23 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         from estructo.lajes import perfil_cabo as pc
         pelo_diagrama = detalhamento.apoios == pc.APOIOS[2] or apoios is None
         internos = ([p.s for p in notaveis if p.tipo == "apoio"] if pelo_diagrama else sorted(apoios))
-        if not pelo_diagrama and getattr(detalhamento, "conferir_apoios", False):
+        conferir = getattr(detalhamento, "conferir_apoios", False)
+        if not pelo_diagrama and conferir:
             internos = apoios_conferidos(internos, [p.s for p in notaveis if p.tipo == "apoio"], s, m_min,
-                                         detalhamento.m_positivo, detalhamento.curvatura_minima)
+                                         detalhamento.m_positivo, detalhamento.curvatura_minima, list(m_max),
+                                         pc._retos_das_pontas(rpu.ancoragem, detalhamento))
         baixos = [p.s for p in notaveis if p.tipo == "baixo"] if detalhamento.apoios == pc.APOIOS[2] else None
-        cabo, nts = pc.perfil_detalhado(s[-1] - s[0], [x - s[0] for x in internos], z_cg, z_lo, z_hi, detalhamento,
-                                        rpu.ancoragem, [x - s[0] for x in s], list(m_max), baixos, rpu.nome)
+        z_alto = z_hi
+        if conferir:
+            # VI.10d5i (D-1611): no alto (apoio ou patamar) o cabo fica na laje MAIS FINA a até RAIO_APOIO: o apoio
+            # entre uma laje rebaixada e outra cheia (OBRA-4 LAZER RPU 47) não leva o cabo ao topo da cheia para
+            # descer de novo na rebaixada logo depois
+            def z_alto(x: float) -> float:
+                perto = [limites_do_cabo(rpu, sc, ref)[1] for xi, sc in zip(s, secoes) if abs(xi - x) <= RAIO_APOIO]
+                return min(perto) if perto else z_hi(x)
+        cabo, nts = pc.perfil_detalhado(s[-1] - s[0], [x - s[0] for x in internos], z_cg, z_lo, z_alto, detalhamento,
+                                        rpu.ancoragem, [x - s[0] for x in s], list(m_max), baixos, rpu.nome,
+                                        m_min=list(m_min) if conferir else None)
         notaveis = [PontoNotavel(x + s[0], tipo) for x, tipo in nts]
     if gravado is not None:                       # o perfil editado vale; os pontos notáveis ficam os dos critérios
         cabo = vpro.Cabo(rpu.nome, elevacao=gravado)

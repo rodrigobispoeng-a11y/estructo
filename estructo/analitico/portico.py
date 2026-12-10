@@ -887,6 +887,11 @@ class _Gerador:
             ini, fim = sa, sb
             rk = self.viga_no_trecho(v, r, sa, sb)                    # D-411: a seção do trecho
             secao, zc, com_laje = self.secao_da_barra(pav, v, rk, eixo, sa, sb, fundidas, k)
+            # D-1560: no Modelo VI o eixo da viga fica no plano do piso, como no FOR0001.POR do TQS (OBRA-10: nenhuma
+            # das 329 barras com offset tem componente vertical); abaixo, no centroide, a laje ligada por offset rígido
+            # trava a torção da viga (girar a laje na borda obriga a viga a fletir de lado, Iz × P16)
+            if getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+                zc = 0.0
             z_barra = self._cota - (0.0 if sem_dfs else rk.dfs) - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
@@ -972,9 +977,10 @@ class _Gerador:
         lado (P11). Devolve (id da seção, profundidade do centroide abaixo do topo, há laje ao lado)."""
         abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
-        # D-1414: no Modelo VI a laje já está no pórtico (barras de laje, ADR-0016); a viga entra RETANGULAR, como o
-        # TQS (FOR0001.POR da OBRA-10: viga 19 × 60 com I = 0,40 × 0,19 × 0,60³/12), sem contar a mesa duas vezes
-        if (self.p("portico_secao_t") < 0.5 or getattr(self.ed, "modelo_estrutural", "IV") == "VI"
+        # D-1414/D-1415: no Modelo VI a mesa vem só das lajes MACIÇAS ao lado (a nervurada e a treliçada não dão mesa,
+        # ver `abas`): o TQS V26 põe a viga em T no superelemento e no .POR ao lado de laje maciça (EST-VI5-MACICA-V:
+        # V6 bf 1,80, V5 bf 0,80; OBRA-9: hf = espessura da maciça) e retangular ao lado de treliçada (OBRA-10 19 × 60)
+        if (self.p("portico_secao_t") < 0.5
                 or not any(b > 0 for b, _hf in abas)):
             return self.secao_retangular(r.b, r.h), r.h / 2, com_laje
         (be, he), (bd, hd) = abas
@@ -1033,6 +1039,11 @@ class _Gerador:
                 continue
             laje, rl, contorno, vazios = achada
             hf_laje = rl.espessura
+            if rl.tipo != "Maciça" and getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+                # D-1415: no Modelo VI a nervurada e a treliçada não dão mesa à viga, como o TQS V26 (vigas ao lado
+                # delas retangulares no FOR000xMSE.GRE da OBRA-9 e da OBRA-10); a laje já está no pórtico (ADR-0016)
+                lados.append(None)
+                continue
             if rl.tipo != "Maciça":
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)

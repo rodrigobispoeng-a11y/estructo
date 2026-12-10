@@ -234,6 +234,8 @@ class DesenhoPlantaMixin:
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
         if self.modo_plotagem:       # 09/12/2026 (OBRA-3 folha 012): títulos de pilares próximos afastados
             self.figuras = pl.afastar_titulos_de_pilares(self.figuras, self.escala_vista)
+            # 10/12/2026 (OBRA-3 folha 023): título de laje fora de cima dos pilares e dos títulos deles
+            self.figuras = pl.afastar_titulos_de_lajes(self.figuras, self.escala_vista)
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):

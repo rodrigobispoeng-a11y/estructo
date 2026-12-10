@@ -149,3 +149,26 @@ def test_tabela_da_planta_de_formas_diz_pavimento_e_o_nome_curto():
     q = qp.com_nome_da_entrega(e, terreo.id, qp.quantitativos_do_pavimento(e, terreo.id))
     textos = [t.texto for t in qp.tracos_da_tabela(q, (0.0, 0.0), 50) if t.tipo == "texto"]
     assert "PAVIMENTO TÉRREO" in textos and "01-TERREO" not in textos
+
+
+def test_rotulo_longo_da_tabela_cabe_na_primeira_coluna():
+    """OBRA-3 R02 folha 023 (10/12/2026): «PAVIMENTO COBERTURA» na altura do cabeçalho (2,8 mm) passava dos 48 mm da
+    primeira coluna e saía da tabela para a esquerda; o texto ficava na planta ao separar a tabela, a planta crescia
+    3,4 m para a direita e a folha caía de 1:50 para 1:75. A coluna cresce pela altura em que o rótulo é escrito."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    e, tipo = _edificio()
+    q = qp.quantitativos_do_pavimento(e, tipo.id)
+    q.pavimento = "Pavimento Cobertura"
+    k = 50 / 1000.0
+    tracos = qp.tracos_da_tabela(q, (0.0, 0.0), 50)
+    rotulo = next(t for t in tracos if t.tipo == "texto" and t.texto == "PAVIMENTO COBERTURA")
+    x_texto = rotulo.pontos[0][0][0]
+    largura = largura_do_texto("PAVIMENTO COBERTURA", rotulo.altura)
+    caixa = [x for t in tracos if t.tipo != "texto" for anel in t.pontos for (x, _y) in anel]
+    assert x_texto >= min(caixa) + 1e-9
+    # o texto fica dentro da primeira coluna (até a primeira linha vertical depois da borda esquerda)
+    verticais = sorted({p[0][0] for t in tracos if t.tipo != "texto" for p in t.pontos
+                        if len(p) == 2 and abs(p[0][0] - p[1][0]) < 1e-12})
+    assert x_texto + largura <= verticais[0] + 1e-9
+    assert largura_do_texto("PAVIMENTO COBERTURA", qp.CABECALHO_MM) > qp.COLUNA_ROTULO_MM - 4.0   # o caso que falhava
+    assert rotulo.altura == pytest.approx(qp.CABECALHO_MM * k)

@@ -1248,6 +1248,39 @@ def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto
     return ((p0, p1), (p0, em(0.3, -0.1)), (p1, em(0.7, 0.1)))
 
 
+FOLGA_MINIMA_TITULO_LAJE = 0.15   # m: centróide mais perto da borda que isto conta como fora da laje
+
+
+def ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
+    """Onde vai o título da laje (m): o centróide do contorno; se ele cai fora da laje (contorno em «L» ou «U»), o
+    ponto da laje mais longe das bordas (polo de inacessibilidade), achado por malha e refinado em volta do melhor.
+    OBRA-3 R02 folha 023 (10/12/2026): o centróide da L314 (em «U») caía junto do P18 e o título saía sobre o pilar;
+    a entrega 021 escreve o título no vão maior da laje."""
+    c = pg.centroide(contorno)
+    pts = [tuple(map(float, q)) for q in contorno]
+    arestas = list(zip(pts, pts[1:] + pts[:1]))
+
+    def folga(p):
+        return min(pg.distancia_ponto_segmento(p, a, b) for a, b in arestas)
+    if pg.ponto_no_poligono(c, pts) == pg.DENTRO and folga(c) >= FOLGA_MINIMA_TITULO_LAJE:
+        return c
+    x0, y0, x1, y1 = _caixa_de((pts,))
+    melhor, dist = c, -1.0
+    for _ in range(4):                                       # malha cada vez mais fina em volta do melhor
+        dx, dy = (x1 - x0) / divisoes, (y1 - y0) / divisoes
+        for i in range(divisoes + 1):
+            for j in range(divisoes + 1):
+                p = (x0 + i * dx, y0 + j * dy)
+                if pg.ponto_no_poligono(p, pts) != pg.DENTRO:
+                    continue
+                d = folga(p)
+                if d > dist + 1e-9:
+                    melhor, dist = p, d
+        x0, x1 = melhor[0] - 2 * dx, melhor[0] + 2 * dx
+        y0, y1 = melhor[1] - 2 * dy, melhor[1] + 2 * dy
+    return melhor if dist >= 0 else c
+
+
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.consistencia_planta import titulos_sobre_vazio
@@ -1270,7 +1303,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             continue
         contorno = _anti_horario(lj.contorno)
         furos = tuple(_anti_horario(f) for f in lj.furos if len(f) >= 3)
-        posicao = pg.centroide(contorno)
+        posicao = ponto_do_titulo_da_laje(contorno)
         desl = laje.deslocamento_titulo
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
@@ -2694,6 +2727,86 @@ def afastar_titulos_de_pilares(figuras: Sequence[Figura], denominador: float) ->
         postas.append(c)
         novas[f.elemento_id] = replace(f, posicao_rotulo=ancora, titulo_movido=True)
     return [novas.get(f.elemento_id, f) if f.tipo == "Pilar" and f.camada == "ativo" else f for f in figuras]
+
+
+LARGURA_NIVEL_LAJE_MM = 20.0      # mm de papel: o símbolo e o texto do nível da laje («+17,20 m»)
+PASSO_AFASTAR_LAJE_MM = 2.0       # mm de papel entre as posições tentadas ao escorregar o título da laje
+ALCANCE_AFASTAR_LAJE_MM = 60.0    # mm de papel: o mais longe que o título escorrega
+
+
+def caixa_titulo_laje(f: Figura, ponto: Ponto, k: float) -> tuple[float, float, float, float]:
+    """Caixa (m) do título da laje com o ponto do título em `ponto`: o nome em cima (centrado, base no ponto), o h=
+    embaixo e a marca de nível automática `MARCA_NIVEL_ABAIXO_MM` abaixo do ponto (`posicoes_marcas_nivel` da tela)."""
+    a = ALTURAS_TEXTO_MM
+    largura = max(len(f.titulo or "") * a["titulo"], len(f.dimensao or "") * a["dimensao"]) * CHAR_TITULO
+    if f.nivel is not None and f.marcas_nivel is None:
+        largura = max(largura, LARGURA_NIVEL_LAJE_MM)
+        baixo = MARCA_NIVEL_ABAIXO_MM + 1.0
+    else:
+        baixo = a["dimensao"] + 1.0
+    # o nome fica todo acima do ponto com a caixa inteira da fonte (≈ 1,5 vez a altura da letra) e 1 mm de folga
+    caixa = (ponto[0] - (largura / 2 + 1.0) * k, ponto[1] - baixo * k, ponto[0] + (largura / 2 + 1.0) * k,
+             ponto[1] + (1.5 * a["titulo"] + 1.0) * k)
+    if f.direcao:            # o símbolo da direção das vigotas, acima do título, anda junto com ele
+        dx, dy = ponto[0] - f.posicao_rotulo[0], ponto[1] - f.posicao_rotulo[1]
+        xs = [x + dx for seg in f.direcao for x, _y in seg]
+        ys = [y + dy for seg in f.direcao for _x, y in seg]
+        caixa = (min(caixa[0], min(xs)), min(caixa[1], min(ys)), max(caixa[2], max(xs)), max(caixa[3], max(ys)))
+    return caixa
+
+
+def afastar_titulos_de_lajes(figuras: Sequence[Figura], denominador: float) -> list[Figura]:
+    """Título da laje fora de cima dos pilares (OBRA-3 R02 folha 023, 10/12/2026: L306, faixa de 46 cm, com o título
+    sobre o P9). O título que encosta na seção de um pilar escorrega ao longo da laje (na direção mais comprida dela
+    primeiro, depois na outra) até o lugar livre mais perto sem pilar nem título de pilar, com o ponto ainda dentro da
+    laje, como a entrega (L306 entre o P8 e o P9). Título movido pelo grip e laje com marcas de nível gravadas ficam
+    como estão. Só para a plotagem: o modelo não muda. Chamar depois de `afastar_titulos_de_pilares` (os títulos dos
+    pilares já no lugar final)."""
+    k = denominador / 1000.0
+    pilares = [f for f in figuras if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos]
+    lajes = [f for f in figuras if f.tipo == "Laje" and f.camada == "ativo" and f.contornos and f.titulo
+             and not f.titulo_movido and not f.sem_contorno]
+    if not pilares or not lajes:
+        return list(figuras)
+    m = 1.0 * k                                   # 1 mm de papel de folga em volta do pilar e do título dele
+    secoes = [_caixa_de(f.contornos) for f in pilares]
+    ocupados = secoes + [_caixa_titulo_pilar(f, f.posicao_rotulo, k) for f in pilares if f.titulo]
+    ocupados = [(c[0] - m, c[1] - m, c[2] + m, c[3] + m) for c in ocupados]
+    novas: dict[str, Figura] = {}
+    for f in lajes:
+        # só o título sobre a seção de um pilar escorrega: encostar só no título do pilar fica como está (nas lajes
+        # pequenas do Superior, aprovadas em 09/12, o lugar livre caía sobre vigas e cotas, que a busca não vê)
+        if not any(_tocam(caixa_titulo_laje(f, f.posicao_rotulo, k), o) for o in secoes):
+            continue
+        x0, y0, x1, y1 = _caixa_de(f.contornos)
+        eixos = [(0.0, 1.0), (1.0, 0.0)] if (y1 - y0) >= (x1 - x0) else [(1.0, 0.0), (0.0, 1.0)]
+        bx, by = f.posicao_rotulo
+        escolhido = None
+        passos = int(ALCANCE_AFASTAR_LAJE_MM / PASSO_AFASTAR_LAJE_MM)
+        for n in range(1, passos + 1):
+            d = n * PASSO_AFASTAR_LAJE_MM * k
+            for ux, uy in eixos:
+                for s in (1.0, -1.0):
+                    p = (bx + s * ux * d, by + s * uy * d)
+                    if pg.ponto_no_poligono(p, f.contornos[0]) != pg.DENTRO:
+                        continue
+                    c = caixa_titulo_laje(f, p, k)
+                    if not any(_tocam(c, o) for o in ocupados):
+                        escolhido = p
+                        break
+                if escolhido:
+                    break
+            if escolhido:
+                break
+        if escolhido is None:
+            continue
+        dx, dy = escolhido[0] - bx, escolhido[1] - by
+        direcao = tuple(tuple((x + dx, y + dy) for x, y in seg) for seg in f.direcao) if f.direcao else f.direcao
+        novas[f.elemento_id] = replace(f, posicao_rotulo=escolhido, direcao=direcao)
+        ocupados.append(caixa_titulo_laje(f, escolhido, k))
+    if not novas:
+        return list(figuras)
+    return [novas.get(f.elemento_id, f) if f.tipo == "Laje" and f.camada == "ativo" else f for f in figuras]
 
 
 def pilares_sobre_fundacao(figuras) -> set[str]:

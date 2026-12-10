@@ -414,6 +414,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     # EO.2 (07/12/2026): os cortes do edifício marcados nas pranchas de fôrmas do TQS (posições da entrega)
     from estructo.tqs.cortes_dxf import importar_cortes
     avisos += importar_cortes(edificio, pastas)
+    # OBRA-3 R02 folha 023 (Eng. Rodrigo, 10/12/2026): os cortes rebatidos da prancha de fôrmas do TQS (SECVIGA)
+    from estructo.tqs.cortes_rebatidos_dxf import importar_cortes_rebatidos
+    avisos += importar_cortes_rebatidos(edificio, pastas)
     # VI.10d2b (OBRA-4): as RPUs do editor de lajes protendidas do TQS, pelos binários da planta (D-1261)
     from estructo.tqs.importar_rpus import importar_rpus
     avisos += importar_rpus(edificio, pastas)

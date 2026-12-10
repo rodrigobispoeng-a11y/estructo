@@ -25,3 +25,12 @@
   nos volumes) e título com « (INC)»; P801 dentro do P108.
 - Títulos de pilares afastados: o pilar no mesmo lugar conta como o próprio e o lugar novo não cai sobre o título de
   uma viga (P801 (INC) acima do P108, fora da V314).
+- V320 «invertida»: a última ponta importada saía 0,6 mm torta e a direção geral (90,005°) mandava o título para a
+  ponta de cima, lido de cima para baixo; até 0,5° da vertical a viga é vertical, e trecho de ponta < 5 cm não dá o
+  ângulo do título.
+- Cortes rebatidos lidos da prancha de fôrmas do TQS (`estructo/tqs/cortes_rebatidos_dxf.py`, camada SECVIGA): a linha
+  de cada seção é achada pelo desenho (horizontal/vertical nas coordenadas dos vértices, a seção do modelo que cobre o
+  contorno do TQS a até 5 cm); entram como `CortePlanta` «local» na importação. OBRA-3 Cobertura: 17 de 17. Seção
+  cinza #CCCCCC no PDF (critério `cor_corte_rebatido_planta_pdf`, medido na entrega 021).
+- `tests/test_vigas_protendidas_tqs_09_12.py` (2 testes do pé das protendidas) já falhavam neste contêiner sem estas
+  mudanças (biblioteca de típicos local).

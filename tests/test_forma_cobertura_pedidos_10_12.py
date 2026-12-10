@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import math
+
 import ezdxf
 import pytest
 
@@ -77,3 +79,48 @@ def test_caixa_do_titulo_da_viga_vertical():
     x0, y0, x1, y1 = pl._caixa_titulo_viga(v, 1.0)
     assert (x0, x1) == pytest.approx((-3.2, 0.0), abs=1e-9)
     assert (y0, y1) == pytest.approx((-9.88, 9.88), abs=1e-9)
+
+
+def test_viga_quase_vertical_tem_o_titulo_na_ponta_de_baixo():
+    # V320 da OBRA-3 R02: a última ponta 0,6 mm à esquerda (direção geral 90,005°) → título embaixo, lido para cima
+    v320 = [(2.05328042, -9.60445859), (2.05328042, -8.65445859), (2.05328042, -2.64445859), (2.05267082, -2.61945859)]
+    assert pl.ponta_do_titulo(v320) == 0
+    _pos, angulo, ancora = pl.rotulo_da_viga(v320)
+    assert angulo == pytest.approx(90.0) and ancora == "inicio"
+
+
+def test_trecho_curto_na_ponta_nao_da_o_angulo_do_titulo():
+    # trecho de 2,5 cm torto na ponta de início: o ângulo sai do trecho seguinte (horizontal)
+    _pos, angulo, _a = pl.rotulo_da_viga([(0.0, 0.0), (0.02, 0.015), (5.0, 0.015)])
+    assert angulo == pytest.approx(math.degrees(math.atan2(0.015, 5.0)), abs=1e-6)
+
+
+def test_cortes_rebatidos_do_dxf_do_tqs(tmp_path):
+    """Seção rebatida sintética: viga 20 × 50 com 50 cm de laje de 10 cm de cada lado, cortada por uma linha
+    horizontal em y = 3 m (topo da laje), rebatida para cima (vista à esquerda de a → b, d = +x). Os prismas são os do
+    `corte_rebatido` (z0, z1 absolutos, cota 0): viga x ∈ [1,0; 1,2], z ∈ [−0,5; 0]; laje z ∈ [−0,1; 0]. Rebatida em
+    torno de y = 3: z → y = 3 + z (acima do nível, à esquerda). O contorno no DXF (cm) é a seção da viga e da laje."""
+    from types import SimpleNamespace
+
+    from estructo.tqs import cortes_rebatidos_dxf as crd
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    # laje de x = 0,5 a 1,7 (y de 290 a 300 cm), viga de 1,0 a 1,2 descendo a y = 250
+    pts = [(50, 300), (170, 300), (170, 290), (120, 290), (120, 250), (100, 250), (100, 290), (50, 290), (50, 300)]
+    msp.add_lwpolyline(pts, dxfattribs={"layer": "SECVIGA"})
+    msp.add_lwpolyline([(400, 400), (400, 400)], dxfattribs={"layer": "SECVIGA"})   # marca de 2 pontos: fora
+    caminho = tmp_path / "021-FORMAS.DXF"
+    doc.saveas(caminho)
+    linhas = crd._polilinhas(caminho)
+    assert len(linhas) == 1
+    gs = crd.grupos(linhas)
+    assert len(gs) == 1
+
+    def prisma(tipo, x0, x1, y0, y1, z0, z1):
+        return SimpleNamespace(tipo=tipo, elemento_id=tipo, contorno=((x0, y0), (x1, y0), (x1, y1), (x0, y1)),
+                               furos=(), z0=z0, z1=z1)
+    prismas = [prisma("Viga", 1.0, 1.2, -5.0, 5.0, -0.5, 0.0), prisma("Laje", -5.0, 5.0, -5.0, 5.0, -0.1, 0.0)]
+    a, b, nota = crd.linha_do_grupo(gs[0], prismas, 0.0)
+    assert nota <= crd.TOLERANCIA
+    assert a[1] == pytest.approx(3.0) and b[1] == pytest.approx(3.0)
+    assert sorted((a[0], b[0])) == pytest.approx([0.5, 1.7])

@@ -1168,15 +1168,22 @@ def inicio_da_viga(pontos: Sequence[Ponto]) -> int:
     return 0 if p0[1] >= pn[1] else len(pontos) - 1
 
 
+# OBRA-3 R02 folha 023 (Eng. Rodrigo, 10/12/2026: «a V320 está invertida em relação ao projeto original»): a última
+# ponta da V320 importada sai 0,6 mm à esquerda das outras (2,05267 × 2,05328); a direção geral dava 90,005° e o título
+# ia para a ponta de cima, lido de cima para baixo. Até 0,5° da vertical a viga é vertical (lida de baixo para cima).
+TOLERANCIA_VERTICAL_GRAUS = 0.5
+TRECHO_MINIMO_ROTULO = 0.05   # m: trecho da ponta mais curto que isso não dá o ângulo do título (usa o seguinte)
+
+
 def ponta_do_titulo(pontos: Sequence[Ponto], invertido: bool = False) -> int:
     """Índice da ponta onde fica o título: o início no sentido de leitura (Eng. Rodrigo, 09/11/2026: "extremidade
     esquerda, do ponto de vista do observador"): na horizontal a da esquerda; na vertical, com o texto lido de baixo
     para cima, a de baixo. Vale a direção geral, da primeira à última ponta."""
     p0, pn = pontos[0], pontos[-1]
     geral = math.degrees(math.atan2(pn[1] - p0[1], pn[0] - p0[0]))
-    if geral > 90.0 + 1e-9:
+    if geral > 90.0 + TOLERANCIA_VERTICAL_GRAUS:
         geral -= 180.0
-    elif geral <= -90.0 + 1e-9:
+    elif geral <= -90.0 + TOLERANCIA_VERTICAL_GRAUS:
         geral += 180.0
     if invertido:                          # J.15h: lido do outro lado, o início de leitura é a outra ponta
         geral += 180.0
@@ -1215,7 +1222,9 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
     título fica sempre acima da face superior, em qualquer escala; a vista põe o texto acima desse ponto). J.15h:
     `invertido` gira o título 180° (ângulo de −180 a 180): começa na outra ponta e fica do lado da outra face."""
     k = ponta_do_titulo(pontos, invertido)          # a mesma ponta da faixa que `_figuras_vigas` passa (revisor M1)
-    s, q = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+    seq = list(pontos) if k == 0 else list(reversed(pontos))
+    s = seq[0]
+    q = next((p for p in seq[1:] if math.dist(p, s) >= TRECHO_MINIMO_ROTULO), seq[1])
     w = (q[0] - s[0], q[1] - s[1])
     n = math.hypot(*w)
     w = (w[0] / n, w[1] / n)

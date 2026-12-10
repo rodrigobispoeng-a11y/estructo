@@ -451,7 +451,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_trelicada_macico_do_buraco", "Grelha: bloco que falta no meio da treliçada vira região "
                       "maciça com barras longitudinais e transversais (1 = sim, como o TQS; 0 = só o travamento)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da LEILA, junto dos P305–P307)",
+                      "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",

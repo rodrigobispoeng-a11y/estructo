@@ -494,7 +494,7 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
 
 def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), largura: float = 0.13,
                             pilares: Sequence = ()) -> list:
-    """VI.3d (D-1413, hipótese pelo .GRE do TQS V26, LEILA Cobertura L305 junto dos P305–P307 que nascem nela): o
+    """VI.3d (D-1413, hipótese pelo .GRE do TQS V26, OBRA-10 Cobertura L305 junto dos P305–P307 que nascem nela): o
     bloco que falta no meio de uma coluna de blocos (os blocos das duas colunas vizinhas cobrem o buraco) é região
     maciça, e o TQS a discretiza como as justapostas: n = arredondado(largura do vão / `largura`) barras retangulares
     ao longo da vigota (vão / n × h, seção 25 do FOR0007M.GRE: 3 × 13,33 cm no vão de 40 cm), e na transversal uma

@@ -1,5 +1,5 @@
 """VI.3d (D-1413): bloco que falta no meio de uma coluna de blocos da treliçada = região maciça, como o FOR0007M.GRE do
-TQS V26 da LEILA (Cobertura, L305 junto dos P305–P307): ao longo da vigota, n = arredondado(vão / 0,13) barras
+TQS V26 da OBRA-10 (Cobertura, L305 junto dos P305–P307): ao longo da vigota, n = arredondado(vão / 0,13) barras
 retangulares vão / n × h (seção 25: 3 × 0,1333 × 0,16 no vão de 0,40); na transversal, uma barra no meio de cada faixa
 do buraco, com faixas de 4/3 · 0,13 nas pontas (seção 33: 0,1739) e as faces do pilar dividindo as faixas.
 

@@ -6,5 +6,5 @@
   inteira; o travamento da D-1280 do buraco dá lugar às transversais do maciço. Critério
   `grelha_trelicada_macico_do_buraco` (padrão 1).
 - Teste `tests/test_grelha_trelicada_macico_vi3d.py` (oráculo à mão).
-- Leila (Modelo VI, base dos P302–P307 / TQS): 0,89 0,94 0,75 0,81 1,01 0,75 → 1,10 1,03 0,86 1,18 1,14 0,90.
+- OBRA-10 (Modelo VI, base dos P302–P307 / TQS): 0,89 0,94 0,75 0,81 1,01 0,75 → 1,10 1,03 0,86 1,18 1,14 0,90.
   Pendência: o TQS só faz o maciço na L305, não na L302 (D-1413).

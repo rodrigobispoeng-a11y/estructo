@@ -111,9 +111,8 @@ def test_blocos_iguais_num_detalhe_so():
     # o B3, igualado ao B1, fica com o detalhe próprio e a tarja «Elemento IGUALADO»
     assert [tarja.tem_tarja(d) for d in docs] == [False, False, True] and docs[2].aplicacao["igualado_em"] == "B1=B3"
     e, folhas, nomes, avisos = montar_blocos(projeto)
-    # Q.9g2 (D-254): o detalhe das estacas (FundaCalc) entra na prancha dos blocos. Decisão do Eng. Rodrigo (10/12/2026
-    # 03h47 UTC): o detalhe da estaca em 1:25 (era 1:50): com o dobro do tamanho, ele vai à folha de continuação
-    assert nomes[:2] == ["B1=B3", "B2"] and nomes[2:] == ["Estacas Ø40"] and avisos == [] and len(folhas) == 2
+    # Q.9g2 (D-254): o detalhe das estacas (FundaCalc) entra na prancha dos blocos
+    assert nomes[:2] == ["B1=B3", "B2"] and nomes[2:] == ["Estacas Ø40"] and avisos == [] and len(folhas) == 1
     assert [b.titulo for b in rp.relacao(e, folhas[0].id)][:2] == ["B1=B3   (X2)", "B2"]
 
 
@@ -122,13 +121,12 @@ def test_folha_de_blocos_montada():
     from tools.prancha_fundacoes import montar_blocos
     projeto = projeto_exemplo()
     e, folhas, nomes, avisos = montar_blocos(projeto)
-    # Q.9g2 (D-254): mais o detalhe das estacas do FundaCalc; em 1:25 (decisão do Eng. Rodrigo, 10/12/2026) ele vai à
-    # folha de continuação
-    assert nomes == ["B1", "B2", "B3", "Estacas Ø40"] and avisos == [] and len(folhas) == 2
+    # Q.9g2 (D-254): mais o detalhe das estacas do FundaCalc na mesma prancha
+    assert nomes == ["B1", "B2", "B3", "Estacas Ø40"] and avisos == [] and len(folhas) == 1
     folha = folhas[0]
     assert folha.conteudo == "Armação de fundações" and folha.status == em.AGUARDANDO
     assert folha.titulo == "Det. armadura dos blocos"
-    titulos = [b.titulo for f in folhas for b in rp.relacao(e, f.id)]
+    titulos = [b.titulo for b in rp.relacao(e, folha.id)]
     assert titulos == ["B1", "B2", "B3", "ESTACAS Ø40"]       # a relação escreve o nome em maiúsculas
 
 

@@ -563,6 +563,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                         tuple((n["numero"], round(n["desnivel"] / 100.0, 6)) for n in p["niveis_auxiliares"])))
     sobre_fundacao = {(p["nome"], n) for p in dados["plantas"] for fu in p.get("fundacoes", ())
                       for n in fu.get("pilares", ())}
+    nascem_em_laje: dict[str, list[tuple]] = {}   # D-1720: planta → (pilar, centro) dos que nascem em laje
     for pil in ordem_de_criacao(dados):
         num, tit = numero_e_titulo(pil["nome"], "P")
         if pil.get("titulo") and num:
@@ -593,6 +594,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             # parava; com «nasce em viga» ia até o fim. Hipótese: falta `ColumnDetailing.canStartOutOfFoundation` 1
             # («pode nascer fora do piso fundação»)
             ops.append(("pilar_fora_fundacao", pil["nome"]))
+        if nasce_em == "Laje" and trechos and pil.get("nasce"):
+            nascem_em_laje.setdefault(pil["nasce"], []).append((pil["nome"], tuple(trechos[0]["centro"])))
         if pil.get("dft"):                     # PB.8b (D-1252): rebaixo do topo («DFT» no LDF)
             ops.append(("pilar_topo", pil["nome"], float(pil["dft"])))
         if pil.get("dfs"):                     # BR.4 (D-1406): base rebaixada da estaca broca («DFS» no LDF)
@@ -690,6 +693,13 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("laje_contorno", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in lj.get("contorno", ()))))
             ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
                         lj.get("rebaixo", 0.0), g, q, nerv, adic))
+            apoiados = [n for n, (x, y) in nascem_em_laje.get(p["nome"], ())
+                        if _dentro(x, y, [tuple(q_) for q_ in lj.get("contorno", ())])]
+            if apoiados:
+                # D-1720 (VI.5, rodada EST-VI5-MACICA no TQS V26): com um pilar «nasce em laje» sobre uma laje que
+                # não é plana, o FXEXTME (extração de fôrmas) da planta cai sem mensagem; com `flatSlab` 1 na laje de
+                # apoio processa (conferido nos dois sentidos na mesma rodada)
+                ops.append(("laje_plana", p["nome"], lj["nome"], tuple(apoiados)))
             if lj.get("nivel_auxiliar"):
                 ops.append(("pax", p["nome"], "laje", lj["nome"], int(lj["nivel_auxiliar"])))
             for furo in lj.get("furos", ()):
@@ -927,6 +937,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"PISOS AUXILIARES de {op[2]}: " + ", ".join(f"PAX {n} a {d:g} m abaixo" for n, d in op[3]))
         elif tipo == "pax":
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
+        elif tipo == "laje_plana":
+            linhas.append(f"  {op[1]}: laje {op[2]} plana (nela nasce {', '.join(op[3])})")
         elif tipo == "pilar_cortina":
             linhas.append(f"  pilar {op[1]}: simula cortina")
         elif tipo == "pilar_fora_fundacao":
@@ -980,6 +992,7 @@ class Montador:
         self._contornos: dict[tuple, list] = {}          # PB.8: contornos auxiliares por (planta, laje)
         self._lajes_falhas: set[tuple] = set()
         self._contorno_laje: dict[tuple, list] = {}
+        self._lajes: dict[tuple, object] = {}             # D-1720: (planta, laje) → Slab criado
 
     RAIZ_PADRAO = Path(r"C:\TQS")
 
@@ -1811,6 +1824,7 @@ class Montador:
                     # PB.8 (sonda R7): o CreateSlab devolve um Slab mesmo sem achar o contorno; m_laje None = falhou
                     self._laje_falhou(f, pl, nome)
                     continue
+                self._lajes[(pl, nome)] = laje
                 if nerv:
                     self._formas(f, laje, nerv)
                 self.log(f"{pl}: laje {nome}" + (f" {'treliçada' if nerv.get('trelicada') else 'nervurada'}, "
@@ -1882,6 +1896,15 @@ class Montador:
                     self.log(f"pilar {nome}: fictício {det.isFictitious}, detalhável {det.isDetailable}")
                 except Exception as erro:                    # noqa: BLE001
                     self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
+            elif tipo == "laje_plana":
+                _, pl, nome, apoiados = op
+                laje = self._lajes.get((pl, nome))
+                try:
+                    laje.slabDetailing.flatSlab = 1
+                    self.log(f"{pl}: laje {nome} plana (apoia o pilar que nasce em laje: {', '.join(apoiados)})")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"{pl}: AVISO laje {nome} sem «laje plana» ({erro}); marque à mão, senão o FXEXTME "
+                             f"para (pilar {', '.join(apoiados)} nasce nela, D-1720)")
             elif tipo == "pilar_cortina":
                 self._pilar_cortina(pilares[op[1]][0], op)
             elif tipo == "pilar_fora_fundacao":

@@ -123,7 +123,7 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
     from estructo.vigas import processamento as pr
     feitas = []
     for v in sorted(vigas, key=lambda x: chave_natural(x.nome)):
-        if not getattr(v, "armadura_tqs", None) or el.viga_protendida(v):
+        if not getattr(v, "armadura_tqs", None) or el.viga_protendida_no_detalhe(v):
             continue
         try:
             vp = pr.viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo)

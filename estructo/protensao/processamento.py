@@ -294,7 +294,7 @@ def area_da_passiva(prot: ProtensaoDaViga, s: float, face: str = "inf") -> float
 
 
 def protendidas_do_pavimento(pav, vigas=None) -> list:
-    return [v for v in pav.vigas if el.viga_protendida(v) and (vigas is None or v.id in vigas)]
+    return [v for v in pav.vigas if el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
 
 
 def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=None, andamento=None) -> None:

@@ -49,6 +49,13 @@ def publicar_viewer(viewer: str | Path, site: str | None = None, token: str | No
     token = (token if token is not None else os.environ.get(VARIAVEL_TOKEN, "")).strip()
     if not token:
         raise ErroPublicacao(f"Falta a senha de publicação (variável {VARIAVEL_TOKEN} do computador).")
+    # G14V.13 (09/12/2026): com os IFC da coordenação o arquivo cresce; acima do limite do site (45 MB), avisar antes
+    # de enviar, em vez do 413 do site
+    from estructo.bim.viewer.coordenacao import LIMITE_SITE, tamanho_mb
+    if viewer.stat().st_size > LIMITE_SITE:
+        raise ErroPublicacao(f"O viewer tem {tamanho_mb(viewer.stat().st_size)}, acima do limite de "
+                             f"{tamanho_mb(LIMITE_SITE)} do site: ficou só no arquivo. Tire algum IFC da coordenação "
+                             "ou as armaduras e gere de novo.")
     site = (site or os.environ.get(VARIAVEL_SITE) or SITE_PADRAO).rstrip("/")
     endereco = f"{site}/api/viewers"
     codigo = codigo_salvo(viewer)

@@ -157,7 +157,8 @@ def torcoes(geo: GeometriaTransversal, tsd: float, c1: float, **kw) -> tuple[Tor
 
 def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l: float, cobrimento: float,
                           fck: float, gama_c: float = 1.4, fywk: float = 500.0, gama_s: float = 1.15,
-                          gama_f_max: float = 1.5, ramos: int = 2) -> TransversalCombinacao:
+                          gama_f_max: float = 1.5, ramos: int = 2,
+                          dispensa_pela_cortante: bool = False) -> TransversalCombinacao:
     """`TransversalCombinacao` de uma `SolicitacaoTransversal` na L, na U ou na vazada (para `estribo_do_lance`)."""
     c1 = cobrimento + (phi_t + phi_l / 2.0) / 1000.0
     kw = {"fck": fck, "gama_c": gama_c, "fywk": fywk, "gama_s": gama_s}
@@ -167,7 +168,7 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
     def cortante(vsd, m_sd, bw, altura, d, w_ac) -> Cortante:
         c = cortante_modelo_i(vsd=vsd, n_sd=sol.n, m_sd=m_sd, bw=bw, h=altura, d=d, gama_f_max=gama_f_max,
                               n_gama_1=sol.n_gama_1, w_ac=w_ac, **kw)
-        return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303)
+        return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303), também com a D-1374
 
     cx = cortante(sol.vx, sol.my_max, geo.bw_x, geo.b, dx, geo.w_ac_x)
     cy = cortante(sol.vy, sol.mx_max, geo.bw_y, ay, dy, geo.w_ac_y)

@@ -76,7 +76,8 @@ def test_placas_do_editor_acompanham_as_vistas():
     assert placas
     x0, y0 = vista["origem"]
     for p in placas:
-        assert p["x"] == round(x0 + p["z"] * 2.5, 2) and p["y"] == round(y0 + p["o"] * 2.5, 2)
+        CORTE = 2.0          # a ampliação do corte (1:25 com a elevação 1:50, Eng. Rodrigo 09/12/2026; era 2,5)
+        assert p["x"] == round(x0 + p["z"] * CORTE, 2) and p["y"] == round(y0 + p["o"] * CORTE, 2)
 
 
 def test_sem_secoes_o_corte_fica_a_direita_como_no_app():

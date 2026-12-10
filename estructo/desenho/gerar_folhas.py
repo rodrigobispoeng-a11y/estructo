@@ -306,10 +306,14 @@ def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
     for bib in bibs:
         for d in (bib.detalhes if bib is not None else ()):
             por_nome.setdefault(d.nome, d)
+    campos = campos_das_protendidas(edificio)
+    notas = [_com_campos(por_nome[n], campos) for n in getattr(c, "notas_vigas_protendidas", []) if n in por_nome]
+    if notas:
+        _notas_das_protendidas(edificio, folha, notas, c, criados)
+        r.resumo.append(f"Vigas protendidas: notas {', '.join(d.nome for d in notas)}")
     detalhes = [por_nome[n] for n in getattr(c, "tipicos_vigas_protendidas", []) if n in por_nome]
     if not detalhes:
         return
-    campos = campos_das_protendidas(edificio)
     detalhes = [_com_campos(d, campos) for d in detalhes]
     dif, fora = fl.adicionar_detalhes_tipicos(edificio, folha.id, detalhes, c)
     cm.aplicar(edificio, dif)
@@ -318,19 +322,58 @@ def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
                     + (f" ({len(fora)} fora do papel)" if fora else ""))
 
 
+TIPO_NOTAS_PROTENDIDAS = "notas_vigas_protendidas"
+
+
+def _notas_das_protendidas(edificio, folha, notas, c, criados) -> None:
+    """OBRA-3 R02, folha 016 (09/12/2026): a coluna de notas da entrega (memorial dos escoramentos, concreto,
+    carregamentos, cobrimentos, protensão, normas) no alto da coluna do carimbo, uma embaixo da outra, encostadas à
+    esquerda do carimbo e encostadas na moldura, como a entrega (o quadro da 016 vai da moldura ao carimbo). A coluna é a reserva «notas» da folha (`folha.papel`); o que não couber
+    nela vai para onde couber, como o «Adicionar detalhe típico»."""
+    import dataclasses
+
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.emissao import _novo_id
+    p = fl.papel_da_folha(folha, c)
+    coluna = (p.reservas or {}).get("notas") or (p.carimbo[0], p.carimbo[3], p.moldura[2], p.moldura[3])
+    topo = coluna[3]                # encostada na moldura e no carimbo, sem afastamento: o quadro das notas é a moldura
+    for detalhe in notas:
+        doc = dataclasses.replace(dd.de_detalhe(detalhe), id=_novo_id())
+        doc.aplicacao = {"tipo": TIPO_NOTAS_PROTENDIDAS, "coluna_das_notas": True}
+        dif = fl.documento_no_projeto(edificio, doc)
+        cm.aplicar(edificio, dif)
+        criados.append(dif)
+        cx = fl.caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+        largura, altura = (cx[2] - cx[0]) * 1000.0 / doc.escala, (cx[3] - cx[1]) * 1000.0 / doc.escala
+        if topo - altura >= coluna[1] - 0.5 and largura <= coluna[2] - coluna[0] + 0.5:    # 0,5 mm: o traço
+            posicao = (coluna[0], topo - altura)
+            topo -= altura + c.espacamento_vertical
+        else:
+            posicao = (fl.lugar_livre(edificio, folha, largura, altura, c)
+                       or fl._lugar_fora(edificio, folha, largura, altura, c))
+        dif = fl.inserir_vista(edificio, folha.id, doc.id, posicao=posicao, criterios=c)
+        cm.aplicar(edificio, dif)
+        criados.append(dif)
+
+
 def _mpa(v: float) -> str:
     return f"{float(v):g}".replace(".", ",")
 
 
 def campos_das_protendidas(edificio, sobrescritas=()) -> dict[str, str]:
     """Os campos paramétricos dos típicos das vigas protendidas (pedido do Eng. Rodrigo, 09/12/2026: «o fck é um texto
-    paramétrico, obtido a partir dos dados do edifício»): FCK_PROTENDIDOS = `Edificio.fck_protendidos` (Dados do
-    edifício › Materiais, D-530) e FCKJ_PROTENSAO = o fckj no ato da protensão do critério `protensao_fckj`
+    paramétrico, obtido a partir dos dados do edifício»): FCK_PROTENDIDOS = `Edificio.fck_vigas_protendidas` (Dados do
+    edifício › Materiais, D-530), ECI_PROTENDIDOS = o Eci dele (NBR 6118 8.2.8, GPa) e FCKJ_PROTENSAO = o fckj no ato da protensão do critério `protensao_fckj`
     (o mesmo do dimensionamento), ambos em MPa."""
     from estructo import criterios as cr
     fckj = cr.valor_efetivo("protensao_fckj", sobrescritas, getattr(edificio, "norma", ""),
                             edificio=getattr(edificio, "id", None)).valor
-    return {"FCK_PROTENDIDOS": _mpa(edificio.fck_vigas_protendidas), "FCKJ_PROTENSAO": _mpa(fckj)}
+    from estructo.normas.materiais_6118 import modulo_tangente_inicial
+    eci = modulo_tangente_inicial(float(edificio.fck_vigas_protendidas)) / 1000.0      # NBR 6118 8.2.8, GPa
+    return {"FCK_PROTENDIDOS": _mpa(edificio.fck_vigas_protendidas), "FCKJ_PROTENSAO": _mpa(fckj),
+            "ECI_PROTENDIDOS": f"{eci:.1f}".replace(".", ",")}
 
 
 def _com_campos(detalhe, campos: dict):

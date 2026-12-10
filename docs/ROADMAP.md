@@ -2790,6 +2790,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     D-1215): vigas e lajes pelo CRITESC.DAT da raiz (conferido com GRELHANL e CRESCRIT), pilares pelo SELEC, fundações
     pela FUNDAC; janela de importação preenchida; validação por obra avisa RELGER com fck antigo. Teste
     `tests/test_tqs_criterios_pasta.py`
+  - [x] T.10o2 fck das vigas por planta na comparação (10ª rodada VI.10, 09/12/2026, D-1215): o TQS da OBRA-3 dimensionou
+    as vigas do 02-SUPERIOR em C40 e as das outras plantas em C30 (ESTRIB.LST); `importar(..., fck_vigas_por_planta=True)`
+    na validação e na tela põe o fck da listagem em cada planta (decisão do Eng. Rodrigo, 09/12). Classe das vigas protendidas = fck da
+    planta delas
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo
@@ -2797,6 +2801,24 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     FICTICIO com `APO 'EC' CML … ELA …` vira `Pilar.apoio_na_planta` (sem lance), nó do pórtico com as 6 molas sem
     barra de pilar nem trecho P1, apoio elástico contínuo na grelha; as vigas apoiadas só nele deixam de ser mecanismo.
     Teste `tests/test_tqs_apoio_na_planta.py`
+  - [x] T.10r Pilar que nasce em laje apoiado no pórtico (IP.2, D-1371, 07/12/2026): base com apoio vertical, faixas
+    da laje no plano e giros livres; a carga dele vai à barra de laje da grelha (normal do pórtico nas vigas, descida
+    na transferência). Leila: γz 4,3 → 1,13. Teste `tests/test_pilar_nasce_laje_ip2.py`
+  - [x] T.10r2 IP.2c/IP.2d (D-1372, 08/12/2026): rigidez da laje (grelha da planta) na base do pilar que nasce em laje e
+    no apoio elástico na planta, critério `portico_mola_da_laje`; Leila: apoios 238 m → 2,3 cm no PP
+  - [x] T.10r3 IP.2e (D-1373, 08/12/2026): giro da laje carregada na base do pilar que nasce nela (momento k·θ0 por
+    caso), critério `portico_giro_da_laje`; Leila P302 base 0,13 → 0,63 tf·m (TQS 1,33)
+  - [x] T.10r4 IP.2f (D-1374, decidida 07/12/2026): estribo do pilar com a dispensa do mínimo de cortante como o TQS
+    (VSd ≤ Vc com compressão; só a 18.4.3), critério `pilares_dispensa_minimo_cortante_tqs`
+  - [x] T.10r5 IP.2g (D-1375, 08/12/2026): mola e giro da laje com a rigidez da análise global (15.7.3, lajes 0,3 e
+    vigas 0,4), como o Modelo VI do TQS; Leila P302 base 1,01 tf·m (TQS 1,33)
+  - [x] T.10r6 IP.2h (D-1376, 09/12/2026): nó mestre com elos rígidos aos nós de laje da seção do pilar que nasce em
+    laje, como as barras RIGID do TQS; Leila P303 4,9 → 11,0 cm²
+  - [x] T.10r7 IP.2i (D-1377, 09/12/2026): rigidez 3 × 3 da laje com os termos cruzados na base do pilar que nasce em
+    laje, critério `portico_mola_da_laje_acoplada`; Leila P302 base 1,00 → 1,33 tf·m (TQS 1,33)
+  - [ ] T.10r8 IP.2k (fila, decisão do Eng. Rodrigo em 09/12/2026 de fechar a IP.2 sem ela): Leila P302–P307 com Md a
+    0,76–0,93 do LISPIL do TQS; recalque da laje e diafragma rígido não explicam; resto na divisão dos giros base/topo
+    (o TQS gira menos no topo; hipótese: a laje do ático dentro do pórtico, Modelo VI)
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
@@ -3081,8 +3103,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 3,
     OBRA-2 18), 07/12/2026: he = A/u ≤ bw − 2·c1 lido como limite de he, como o TQS V26 (D-1228), e TSd < 5 % de TRd2
     desprezado como o VC8_LIMDMT do CAD/Vigas (critério `vigas_torcao_limite_trd2`, D-1229)
-  - [ ] VI.10b9 Torção das vigas maior que a do TQS (C12): a) nervuras de travamento da treliçada pelo desenho dos
-    blocos (D-1280); b) leitura do TSd por trecho de estribo (o TQS toma o maior |T| do trecho em 13 pontos por vão)
+  - [x] VI.10b9 Torção das vigas maior que a do TQS (C12): a) nervuras de travamento da treliçada pelo desenho dos
+    blocos (D-1280); b) leitura do TSd em 13 pontos por vão entre as faces, como o TQS (D-1281, decisão 09/12)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)

@@ -42,7 +42,7 @@ FAIXAS = {
     "texto_minimo_corte": (0.5, 10.0), "escala_corte": (10, 5000),
     "regularizacao_contrapiso": (0.0, 50.0), "regularizacao_lajes": (0.0, 50.0),
     "ampliacao_chamada": (1.0, 20.0),
-    "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
+    "altura_detalhes_tipicos": (0.0, 300.0), "altura_pe_vigas_protendidas": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
@@ -263,6 +263,13 @@ class CriteriosPranchas:
     # OBRA-3 R02, folha 016 (09/12/2026): o pé da folha das vigas protendidas (atenções, convenção dos cabos, notas de
     # protensão, DET.01/DET.02 e detalhes das ancoragens) vem destes detalhes típicos da biblioteca, nesta ordem
     tipicos_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-PE-DA-FOLHA"])
+    # OBRA-3 R02, folha 016 (09/12/2026): a coluna de notas da folha das vigas protendidas (memorial dos escoramentos,
+    # concreto, carregamentos, cobrimentos, protensão, normas), detalhes típicos da biblioteca postos no alto da coluna
+    # do carimbo; com ela, a relação do aço fica à esquerda da coluna, como a entrega. Lista vazia = sem a coluna.
+    notas_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-NOTAS"])
+    # com a coluna de notas, o pé da folha (os típicos acima) fica reservado nesta altura (mm), à esquerda do carimbo:
+    # os detalhes e a relação do aço não descem nele (o pé da 016 tem 101 mm, a 10 mm da moldura)
+    altura_pe_vigas_protendidas: float = 120.0
 
 
 def _numero(v) -> bool:
@@ -325,6 +332,9 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     if not (isinstance(c.tipicos_vigas_protendidas, list)
             and all(isinstance(n, str) for n in c.tipicos_vigas_protendidas)):
         erros.append(("tipicos_vigas_protendidas", "os detalhes típicos das vigas protendidas são uma lista de nomes."))
+    if not (isinstance(c.notas_vigas_protendidas, list)
+            and all(isinstance(n, str) for n in c.notas_vigas_protendidas)):
+        erros.append(("notas_vigas_protendidas", "as notas das vigas protendidas são uma lista de nomes."))
     if not isinstance(c.estilo_perspectiva, dict):
         erros.append(("estilo_perspectiva", "o estilo das perspectivas é uma tabela."))
     elif c.estilo_perspectiva:

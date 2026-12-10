@@ -19,7 +19,9 @@ do centro da seção (o nó do pilar nascendo), com o momento do transporte do c
 
 Hipóteses (D-995, a favor da segurança na viga de transição):
 - só a força vertical; os momentos na base do pilar (pórtico) não entram na grelha, como a carga pontual (D-461);
-- a grelha só leva o pilar que nasce em VIGA (o que nasce em laje continua com o aviso K3-CARGA-PILAR, Q5);
+- IP.2 (D-1371): o pilar que nasce em LAJE também leva a carga à grelha, na barra de laje mais perto do centro da
+  seção (a até `ALCANCE_LAJE`); no pórtico a base dele só tem o apoio vertical da laje, então essa carga também vai ao
+  pórtico pela transferência (`transferencia._com_pilares_em_laje`, pela descida), ao contrário do que nasce em viga;
 - caso de carga que não existe na grelha de baixo fica fora, com aviso.
 
 Esta carga NÃO vai ao pórtico pela transferência (S.3b): no pórtico o pilar é barra e a carga dele já chega à viga de
@@ -41,13 +43,17 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import trechos_do_pilar
 
 MOTIVO = "pilar_nascendo"
+# IP.2 (D-1371): o pilar que nasce em laje também leva a carga dele à grelha da planta, na barra de laje mais perto
+NASCE_EM = ("Viga", "Laje")
+ALCANCE_LAJE = 0.50        # m: a malha da grelha das lajes é de 0,50 m ou menos (K.3); fora disso, aviso
 
 
-def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list:
-    """Pilares que nascem em viga nesta ocorrência da planta (a base do primeiro lance é ela, D-590)."""
+def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1, tipos=NASCE_EM) -> list:
+    """Pilares que nascem em viga ou, IP.2 (D-1371), em laje nesta ocorrência da planta (a base do primeiro lance é
+    ela, D-590)."""
     saida = []
     for pilar in sorted(edificio.pilares, key=lambda x: x.id):
-        if getattr(pilar, "nasce_em", "") != "Viga":
+        if getattr(pilar, "nasce_em", "") not in tipos:
             continue
         trechos = trechos_do_pilar(edificio, pilar)
         if trechos and (trechos[0].base.pavimento_id, trechos[0].base.indice) == (pavimento_id, ocorrencia):
@@ -104,7 +110,7 @@ def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
     from estructo.fundacoes.blocos.cargas import ELU
     if portico is None:
         return {}
-    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") in NASCE_EM}
     if not alvo:
         return {}
     enr = getattr(portico, "enrijecido", None)
@@ -129,31 +135,39 @@ def pela_normal_do_portico(projeto, edificio) -> bool:
 
 
 def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, ocorrencia: int,
-             resolver, normais: dict | None = None) -> ct.AnalysisSnapshot:
+             resolver, normais: dict | None = None, tipos=NASCE_EM, pela_descida: bool = False) -> ct.AnalysisSnapshot:
     """A grelha carregada (`cargas.carregar_grelha`) com a carga de cada pilar que nasce em viga nesta planta.
     S.13c (D-1055): com o critério `grelha_transicao_normal_portico` e `normais` (`normais_do_portico`) com o pilar, a
     carga é a normal do pórtico enrijecido; sem o pórtico resolvido (grelha avulsa), a descida (D-995), avisada."""
     if next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0):
         return snap                                   # K.9a2: o pilar nasce no nível da planta
-    pilares = nascendo_na_planta(edificio, pavimento_id, ocorrencia)
+    pilares = nascendo_na_planta(edificio, pavimento_id, ocorrencia, tipos)
     if not pilares:
         return snap
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) / 2 for v in pav.vigas}
     vigas = [b for b in snap.barras if b.tipo == "grelha_viga"]
+    barras_laje = [b for b in snap.barras if b.tipo == "grelha_laje"]
     geo = cg._Geometria(snap)
     casos = {c.id for c in snap.casos}
     novas, diag = [], []
-    pelo_portico = pela_normal_do_portico(projeto, edificio)
+    pelo_portico = pela_normal_do_portico(projeto, edificio) and not pela_descida
     for pilar in pilares:
         c = centro_da_base(edificio, pilar)
         if c is None:
             continue
         perto = []
-        for b in vigas:
+        em_laje = pilar.nasce_em == "Laje"
+        for b in (barras_laje if em_laje else vigas):
             t, p3, d = cg._projecao(geo, b.id, c)
-            if d <= largura.get(b.origem[0].elemento_id, 0.0) + 1e-3:
+            # IP.2 (D-1371): na laje, a barra mais perto do centro, a até meia malha da grelha (ALCANCE_LAJE)
+            if d <= (ALCANCE_LAJE if em_laje else largura.get(b.origem[0].elemento_id, 0.0) + 1e-3):
                 perto.append((round(d, 9), b.id, t, p3))
+        if not perto and em_laje:
+            diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-SEM-LAJE", f"{pilar.nome}: nasce em laje, mas nenhuma "
+                                       "barra de laje da grelha passa perto do centro dele; a carga fica fora (D-1371)",
+                                       pilar.id))
+            continue
         if not perto:
             diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-SEM-VIGA", f"{pilar.nome}: nasce em viga, mas nenhuma "
                                        "barra de viga da grelha passa sob o centro dele; a carga fica fora (D-995)",
@@ -163,12 +177,14 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "carga", None, ocorrencia, 1, MOTIVO),)
         partes = []
         if pelo_portico and normais and pilar.id in normais:
-            cargas, regra = normais[pilar.id], "normal do pórtico com a transição enrijecida (S.13c, D-1055)"
+            cargas, regra = normais[pilar.id], ("normal do pórtico (D-1371)" if em_laje else
+                                                "normal do pórtico com a transição enrijecida (S.13c, D-1055)")
             for caso in sorted(casos - set(cargas)):
                 diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-CASO", f"{pilar.nome}: o caso «{caso}» da grelha não "
                                            "tem normal no pórtico; a parcela fica fora (D-1055)", pilar.id))
         else:
-            cargas, regra = carga_de_cima(projeto, edificio, pilar, resolver), "descida com a viga indeformável (D-995)"
+            cargas = carga_de_cima(projeto, edificio, pilar, resolver)
+            regra = "descida das grelhas de cima (D-1371)" if em_laje else "descida com a viga indeformável (D-995)"
             if pelo_portico:
                 diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-DESCIDA", f"{pilar.nome}: sem a normal do pórtico "
                                            "resolvido, a carga na viga sai da descida das grelhas de cima, a favor da segurança "
@@ -187,7 +203,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
                                              (ct.arred(m[0]), ct.arred(m[1]), 0.0), origem))
             partes.append(f"{caso} {f:.1f} kN")
         if partes:
-            diag.append(ct.Diagnostico("aviso", "K4-NASCENDO", f"{pilar.nome}: carga dos pisos de cima na viga, pela "
+            diag.append(ct.Diagnostico("aviso", "K4-NASCENDO", f"{pilar.nome}: carga dos pisos de cima na "
+                                       f"{'laje' if em_laje else 'viga'}, pela "
                                        f"{regra} ({'; '.join(partes)})", pilar.id))
     if not novas and not diag:
         return snap

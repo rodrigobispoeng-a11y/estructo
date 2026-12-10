@@ -449,6 +449,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             poli(pts, bool(getattr(e, "closed", False)))
         elif t in ("TEXT", "MTEXT"):
             texto = e.plain_text()                       # TEXT: %%c, %%d e %%p viram Ø, ° e ± (J.20d)
+            texto = texto.replace("\t", "  ")         # 09/12/2026: o TAB das notas do TQS («-\tfck») saía «?» no PDF
             if not texto.strip():
                 continue
             altura = float(e.dxf.char_height if t == "MTEXT" else e.dxf.height)

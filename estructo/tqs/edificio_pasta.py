@@ -235,14 +235,41 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     return ed
 
 
-def fck_dos_protendidos_do_tqs(edificio) -> None:
+def _fck_das_plantas(ed: EdificioPasta, edificio, aplicar: bool) -> list[str]:
+    """T.10o2: plantas cujas vigas o TQS dimensionou com outro fck que o do edifício (listagem de antes da mudança do
+    fck nos Materiais). Com `aplicar`, `Pavimento.fck` da planta = o da listagem; sem, só o aviso."""
+    from estructo.tqs.criterios_pasta import TOL_MPA, fck_vigas_das_plantas
+    avisos = []
+    por_planta = fck_vigas_das_plantas(ed.pasta)
+    for pav in edificio.pavimentos:
+        lido = por_planta.get(pav.nome)
+        if lido is None or abs(lido[0] - edificio.fck_do_pavimento(pav)) <= TOL_MPA:
+            continue
+        if aplicar:
+            pav.fck = lido[0]
+            avisos.append(f"{pav.nome}: vigas e lajes em C{lido[0]:g}, como o TQS dimensionou ({lido[1]}); o edifício "
+                          f"está em C{edificio.fck:g}")
+        else:
+            avisos.append(f"{pav.nome}: o TQS dimensionou as vigas em C{lido[0]:g} ({lido[1]}) e o edifício está em "
+                          f"C{edificio.fck:g}: a planta não foi reprocessada no TQS depois da mudança do fck")
+    return avisos
+
+
+def fck_dos_protendidos_do_tqs(edificio, avisos: list[str] | None = None) -> None:
     """OBRA-3 R02 (09/12/2026): o TQS não tem classe de concreto própria para os protendidos; a viga protendida
     (LDF «PROTENDIDA», D-1338) é calculada com o fck das vigas e lajes (VIGAS/ESTRIB.LST da Superior: «FCK = 400
     KGF/CM2», a entrega 016 diz C40). Com alguma viga protendida importada, `Edificio.fck_protendidos` (D-530, que vai
     nas notas da folha das vigas protendidas) fica com o fck das vigas e lajes, não com o padrão do Estructo."""
     from estructo.modelo.elementos import viga_protendida
-    if any(viga_protendida(v) for p in edificio.pavimentos for v in p.vigas):
-        edificio.fck_vigas_protendidas = edificio.fck
+    # T.10o2: o fck das vigas da PLANTA onde está a protendida (o TQS dimensiona por planta; OBRA-3: C40 no 02-SUPERIOR
+    # e C30 nas outras); em plantas com fck diferentes, o maior, com aviso
+    fcks = sorted({float(p.fck if p.fck is not None else edificio.fck)
+                   for p in edificio.pavimentos if any(viga_protendida(v) for v in p.vigas)})
+    if fcks:
+        edificio.fck_vigas_protendidas = fcks[-1]
+        if len(fcks) > 1 and avisos is not None:
+            avisos.append(f"vigas protendidas em plantas com fck {', '.join(f'C{v:g}' for v in fcks)}; a classe das "
+                          f"vigas protendidas fica C{fcks[-1]:g} (a maior)")
 
 
 def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
@@ -297,17 +324,20 @@ def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
 
 
 def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None,
-             volta: dict | None = None, semente_ids: str | None = None):
+             volta: dict | None = None, semente_ids: str | None = None, fck_vigas_por_planta: bool = True):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
     de avisos (os da pasta e os da montagem pelo LDF). PB.3: os critérios lidos pela API do TQS (`volta`, ou o
     `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz.
     `semente_ids` (VI.10b5, achado C9): os ids dos objetos saem da sequência reproduzível dessa semente
     (`modelo.ids.ids_reproduziveis`), e a mesma pasta importada de novo dá o mesmo edifício, id por id; sem ela, ids
-    aleatórios, como na importação pela tela."""
+    aleatórios, como na importação pela tela.
+    `fck_vigas_por_planta` (T.10o2, D-1215 DECIDIDA pelo Eng. Rodrigo em 09/12/2026, «fck da listagem de cada planta»,
+    também na importação pela tela): cada planta fica com o fck com que o TQS dimensionou as vigas dela (ESTRIB/RELGER),
+    quando difere do edifício; com False, o fck do edifício vale em todas e essas plantas só avisam."""
     if semente_ids is not None:
         from estructo.modelo.ids import ids_reproduziveis
         with ids_reproduziveis(semente_ids):
-            return importar(ed, fck, nome, fator_tf_kn, volta)
+            return importar(ed, fck, nome, fator_tf_kn, volta, fck_vigas_por_planta=fck_vigas_por_planta)
     from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
     from estructo.tqs.ldf import ler_ldf
     from estructo.unidades import KN_POR_TF
@@ -343,7 +373,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         if ed.fck.vigas_lajes is not None and abs(ed.fck.vigas_lajes - fck) > 0.05:
             avisos.append(f"fck de vigas e lajes C{fck:g} na importação × C{ed.fck.vigas_lajes:g} no "
                           f"{ed.fck.origem_vigas_lajes} do TQS; vale o escolhido na importação")
-    fck_dos_protendidos_do_tqs(edificio)
+    avisos += _fck_das_plantas(ed, edificio, fck_vigas_por_planta)
+    fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
     # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)

@@ -1,0 +1,43 @@
+# Regras da cotagem automática da planta de fôrmas (CA.1)
+
+Pedido do Eng. Rodrigo (10/12/2026): o botão «Cotar automaticamente» do modelador deve chegar ao nível das entregas
+reais em qualquer planta, com poucos ajustes manuais. Este documento registra as regras, de onde vieram e onde estão no
+código (`estructo/desenho/cotagem_cadeias.py` e `estructo/desenho/cotagem_automatica.py`). Toda cota passa pelo
+estilo de fôrma de `desenho/estilos_cota.py`.
+
+## Fontes estudadas
+
+- TQS, «Cotagem automática de formas» (docs.tqs.com.br): cadeias externas por lado, cadeias internas que reconhecem os
+  painéis de laje e os critérios «distância à linha de cotagem», «distância à largura total», «eliminar projeções de
+  cotas repetidas», «distância mínima para cotagem», «desalinhamento de pilares» e «distância máxima para alinhamento de
+  cotas».
+- Entregas reais do escritório: OBRA-1 (folhas 010, 011, 012) e OBRA-3 (009, 012, 021, 029), com as fôrmas do TQS em
+  DXF (`*-PLA-FOR-*.DXF`) lidas cadeia por cadeia (agrupadas por linha e classificadas pelos pontos medidos).
+- Os arquivos das obras ficam fora do repositório (privado/OBRA1-EMISSAO, privado/OBRA3-EMISSAO).
+
+## Regras
+
+| # | Regra | Origem | Código |
+|---|---|---|---|
+| R1 | Quatro lados cotados, cada um com a cadeia das faces e a total. | Entregas (todas as folhas) | `QUATRO_LADOS` |
+| R2 | A cadeia das faces de um lado mede a envoltória vista dali: as faces dos pilares que se veem (≥ 75 % da largura sem sólido na frente), as duas pontas da cadeia e os degraus do contorno maiores que 10 cm. Degrau de viga a menos de 40 cm de uma face de pilar não entra (o pilar manda). Elemento a mais de 5 m da face mais de fora do lado não entra (8 m nas pontas). | TQS OBRA-1 Térreo, cadeias conferidas cota a cota | `envoltoria` (D-1480, D-1484) |
+| R3 | A laje que passa da viga (beiral, balanço) entra na envoltória pelas pontas e degraus, mas não esconde pilar. | TQS OBRA-1 Cobertura («71» do beiral) | `com_bordas` |
+| R4 | A total vai de ponta a ponta da cadeia daquele lado, não da planta inteira. | TQS OBRA-1 Térreo (809 à esquerda, 1199 à direita) | `cotas_da_planta` |
+| R5 | Sem eixos de locação lançados, não há cadeia de eixos nem acumulada (só com a espécie «Alinhamentos sem eixos»). | Entregas: acumulada só com eixos | D-1481 |
+| R6 | As linhas externas ficam além dos títulos de pilares e vigas da borda. | Entregas | `TITULOS_FORA` (D-1482) |
+| R7 | Cadeias internas pelos painéis (vazios fechados por pilares, vigas e muros, e as lajes): escolha gulosa das linhas que atravessam mais painéis ainda não cotados, a cerca de 1/3 do painel, longe dos títulos; cada linha mede a largura de todo sólido cortado e os vãos livres; corta-se num vão por fora da planta ou num sólido deitado ao longo da linha; fica só o pedaço que atravessa painéis novos; cadeia inteira repetida sai. | TQS (reconhece os painéis; «eliminar projeções repetidas»); entregas | `cadeias_internas` (D-1483) |
+| R8 | Todo pilar localizado nas duas direções: se nenhuma cadeia passa pelas duas faces dele, uma cadeia curta ao lado do pilar, no painel vizinho, a 3–10 mm de papel: com uma face já cotada só a largura; sem nenhuma, da face vizinha mais perto até as faces do pilar. | Entregas OBRA-1 («25 39», «35 14» ao lado de P6, P7, P13) | `cadeias_dos_pilares` (D-1485) |
+| R9 | Pontos a menos de 1 cm viram um só (o do pilar fica); face vizinha a menos de 3 cm do pilar não prende a cadeia. | TQS «distância mínima para cotagem» | `MEDIDA_MINIMA`, `VIZINHA_MINIMA` |
+
+## Resultado medido (10/12/2026)
+
+- OBRA-1 Térreo: as quatro cadeias externas iguais às do TQS cota a cota (menos o trecho «296 31 443» de baixo, em que
+  o TQS esconde o P29).
+- Pilares sem localizar nas duas direções (R8): OBRA-1 Térreo 20 → 3, Superior 16 → 1, Cobertura 9 → 1; OBRA-3
+  Térreo 10 → 2, Superior 16 → 4 (os que restam estão em cantos sem painel vizinho dos dois lados).
+
+## Pendências
+
+- Cruzamento de texto entre uma cadeia interna horizontal e uma vertical («104» sobre «139» na OBRA-3).
+- Os parâmetros (D-1484) ainda são constantes do módulo; vão para os critérios de pranchas quando o Eng. Rodrigo
+  confirmar os valores.

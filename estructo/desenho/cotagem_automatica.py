@@ -271,9 +271,15 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             # R4 (CA.1, D-1483): cadeias corridas pelos painéis, largura dos sólidos cortados e vãos livres
             internas = cc.cadeias_internas(sol, figuras, k, outro, metros_por_mm, caixas)
             caixas += cc.caixas_das_cotas(internas, k, metros_por_mm)     # as da outra direção desviam dos textos
-            for pos, corridas in internas:
+            # R7 (D-1485): todo pilar localizado nas duas direções
+            medidos = {q[k] for c in saida if c.orientacao == ori for q in c.pontos[:2]}
+            medidos.update(v for _p, cr in internas for cs in cr for v in cs)
+            dos_pilares = cc.cadeias_dos_pilares(sol, figuras, k, outro, metros_por_mm, medidos, caixas)
+            caixas += cc.caixas_das_cotas(dos_pilares, k, metros_por_mm)
+            for n, (pos, corridas) in enumerate([*internas, *dos_pilares]):
                 for j, cs in enumerate(corridas):
-                    cadeia = f"auto|interna|{ori}|{round(pos, 3)}|{j}"
+                    cadeia = f"auto|interna|{ori}|{round(pos, 3)}|{j}" if n < len(internas) else \
+                        f"auto|pilar|{ori}|{round(pos, 3)}|{cs[0]:.3f}"
                     for c1, c2 in zip(cs, cs[1:]):
                         if c2 - c1 < cc.MEDIDA_MINIMA:
                             continue

@@ -446,3 +446,84 @@ def caixas_das_cotas(internas, k: int, m: float):
                 saida.append(box(meio - w / 2, pos - h, meio + w / 2, pos + h) if k == 0
                              else box(pos - h, meio - w / 2, pos + h, meio + w / 2))
     return saida
+
+
+# --- R7: todo pilar localizado nas duas direções -----------------------------------------------------------------------
+AFASTAMENTO_PILAR_MM = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)   # mm de papel da face do pilar às posições testadas da linha
+VIZINHA_MINIMA = 0.03        # m: face vizinha mais perto que isso do pilar (viga desalinhada 1 cm) não prende a cadeia
+ALCANCE_FORA = 3.0            # m: linha por fora da planta prende-se a uma coordenada cotada até esta distância do pilar
+
+
+def _medido(c, medidos):
+    return any(abs(c - v) <= MEDIDA_MINIMA for v in medidos)
+
+
+def cadeias_dos_pilares(sol, figuras, k: int, outro: int, m: float, medidos, caixas=()):
+    """R7 (CA.1, D-1485): o pilar que nenhuma cadeia de `k` localiza (as duas faces dele em `k` fora de toda cadeia, as
+    externas e as internas) ganha uma cadeia curta ao lado dele, dentro do painel vizinho: das faces já cotadas mais
+    próximas (ou das faces dos sólidos que a linha corta) até as faces do pilar, projetadas na linha. As entregas
+    fazem isso com as cadeias «25 39» e «35 14» ao lado dos pilares no meio das vigas (OBRA-1, folha 010).
+    Devolve [(pos, [coords])]; `medidos` (coordenadas em `k` já cotadas) cresce com as cadeias novas."""
+    from shapely.geometry import LineString, Point
+    pns, uni = paineis(sol, figuras, m)
+    if not pns:
+        return []
+    uniao, interior = uni
+    gx0, gy0, gx1, gy1 = uniao.bounds
+    lo, hi = ((gx0, gx1) if k == 0 else (gy0, gy1))
+    lo, hi = lo - 1.0, hi + 1.0
+    caixas = [r.buffer(1.0 * m) for r in caixas]
+    medidos = medidos if isinstance(medidos, set) else set(medidos)
+    pilares = sorted((p.bounds, i) for t, i, p, _a in sol if t == "Pilar")
+    saida = []
+    for bb, _ident in pilares:
+        f1, f2 = (bb[0], bb[2]) if k == 0 else (bb[1], bb[3])
+        o1, o2 = (bb[1], bb[3]) if k == 0 else (bb[0], bb[2])
+        if _medido(f1, medidos) and _medido(f2, medidos):
+            continue
+        melhor = None
+        for d in AFASTAMENTO_PILAR_MM:
+            for pos in (o2 + d * m, o1 - d * m):
+                meio = (f1 + f2) / 2
+                q = Point((meio, pos) if k == 0 else (pos, meio))
+                if uniao.contains(q):
+                    continue                    # a linha passa no painel vizinho (ou por fora), fora dos sólidos
+                if interior.contains(q):
+                    corrida = next((c for c in _corridas(uniao, interior, k, pos, lo, hi, m)
+                                    if c[0] - TOL <= f1 and f2 <= c[-1] + TOL), None)
+                    faces = sorted({*(corrida or ()), f1, f2})
+                else:                           # por fora da planta: presa à coordenada cotada mais próxima
+                    faces = sorted({f1, f2, *(v for v in medidos if f1 - ALCANCE_FORA <= v <= f2 + ALCANCE_FORA)})
+                    d += 100                    # só se não há painel vizinho
+                # com uma face já cotada, basta a largura do pilar (TQS: «14», «30»); sem nenhuma, a face vizinha
+                # mais perto (a do sólido cortado, ou o ponto já cotado) prende o pilar: «25 39», «35 14»
+                antes = [c for c in faces if c < f1 - VIZINHA_MINIMA]
+                depois = [c for c in faces if c > f2 + VIZINHA_MINIMA]
+                if _medido(f1, medidos) or _medido(f2, medidos):
+                    cs = [f1, f2]
+                elif antes or depois:
+                    opcoes = ([[max(antes), f1, f2]] if antes else []) + ([[f1, f2, min(depois)]] if depois else [])
+                    cs = min(opcoes, key=lambda o: o[-1] - o[0])
+                else:
+                    continue                    # nada a que prender a cadeia
+                linha = LineString([(cs[0], pos), (cs[-1], pos)] if k == 0 else [(pos, cs[0]), (pos, cs[-1])])
+                textos = sum(1 for r in caixas if r.intersects(linha))
+                nota = (textos, round(cs[-1] - cs[0]), d)    # sem texto atravessado, a mais curta, a mais perto
+                if melhor is None or nota < melhor[0]:
+                    melhor = (nota, pos, cs)
+        if melhor is None:
+            continue
+        _n, pos, cs = melhor
+        cs = [c for i, c in enumerate(cs) if i == 0 or c - cs[i - 1] >= VIZINHA_MINIMA]
+        if len(cs) < 2:
+            continue
+        medidos.update(cs)
+        # na mesma linha de outra cadeia de pilar e encostada nela: uma cadeia só
+        junta = next((j for j, (p2, (c2,)) in enumerate(saida)
+                      if abs(p2 - pos) <= TOL and cs[0] <= c2[-1] + TOL and c2[0] <= cs[-1] + TOL), None)
+        if junta is None:
+            saida.append((pos, [cs]))
+        else:
+            c2 = sorted({*saida[junta][1][0], *cs})
+            saida[junta] = (pos, [[c for i, c in enumerate(c2) if i == 0 or c - c2[i - 1] >= VIZINHA_MINIMA]])
+    return saida

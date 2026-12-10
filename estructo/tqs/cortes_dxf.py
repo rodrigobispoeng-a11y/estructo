@@ -61,10 +61,12 @@ def cortes_do_dxf(caminho) -> list:
 
 
 def importar_cortes(edificio, pastas: dict) -> list[str]:
-    """Na importação pela pasta do TQS: sem corte do edifício, os das pranchas de fôrmas (a primeira planta que os
-    tiver, de baixo para cima). Devolve os avisos."""
+    """Na importação pela pasta do TQS: sem corte do edifício, os das pranchas de fôrmas: os da prancha que marca mais
+    cortes (empate: a mais baixa). D-1476 (10/12/2026, obra real): a locação da fundação marcava só A, C e D, e as
+    fôrmas dos pavimentos A a E; a primeira planta de baixo para cima deixava B e E de fora. Devolve os avisos."""
     if any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
         return []
+    melhor, origem = [], None
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         pasta = pastas.get(pav.id)
         if pasta is None or not Path(pasta).is_dir():
@@ -73,7 +75,9 @@ def importar_cortes(edificio, pastas: dict) -> list[str]:
             if arq.suffix.upper() != ".DXF" or "FOR" not in arq.stem.upper():
                 continue
             cortes = cortes_do_dxf(arq)
-            if cortes:
-                edificio.cortes = list(edificio.cortes) + cortes
-                return [f"cortes do edifício {', '.join(c.titulo for c in cortes)} lidos de {arq.name}"]
-    return []
+            if len(cortes) > len(melhor):
+                melhor, origem = cortes, arq
+    if not melhor:
+        return []
+    edificio.cortes = list(edificio.cortes) + melhor
+    return [f"cortes do edifício {', '.join(c.titulo for c in melhor)} lidos de {origem.name}"]

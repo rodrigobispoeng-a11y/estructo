@@ -46,3 +46,25 @@ def test_importar_cortes_nao_troca_os_do_edificio(tmp_path):
     ja = CortePlanta("X", (0, 0), (1, 0), "edificio", 1.0)
     ed2 = SimpleNamespace(cortes=[ja], pavimentos=[pav])
     assert importar_cortes(ed2, {"p": tmp_path}) == [] and ed2.cortes == [ja]
+
+
+def test_importar_cortes_da_prancha_com_mais_cortes_d1476(tmp_path):
+    """D-1476: a locação (planta de baixo) marca só o corte A; a fôrma de cima marca A e B: entram A e B."""
+    import ezdxf
+    from types import SimpleNamespace
+    from estructo.tqs.cortes_dxf import importar_cortes
+    baixo, cima = tmp_path / "fund", tmp_path / "ter"
+    baixo.mkdir()
+    cima.mkdir()
+    doc = ezdxf.new("R2010")
+    doc.blocks.new("_CORTEA").add_line((0, 0), (-1.2, 0))
+    msp = doc.modelspace()
+    for x in (-640, 1130):
+        msp.add_blockref("_CORTEA", (x, -210), dxfattribs={"xscale": 50})
+        msp.add_text("A", dxfattribs={"insert": (x + 10, -205), "height": 20})
+    doc.saveas(baixo / "002-X-PLA-FOR-LOC-R00.DXF")
+    _prancha(cima / "010-X-PLA-FOR-TER-R00.DXF")
+    pavs = [SimpleNamespace(id="f", cota=-0.6), SimpleNamespace(id="t", cota=0.0)]
+    ed = SimpleNamespace(cortes=[], pavimentos=pavs)
+    avisos = importar_cortes(ed, {"f": baixo, "t": cima})
+    assert [c.titulo for c in ed.cortes] == ["A", "B"] and "010-X-PLA-FOR-TER-R00.DXF" in avisos[0]

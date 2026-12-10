@@ -3548,6 +3548,32 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
     return docs, avisos
 
+# D-1478 (10/12/2026, OBRA-2 × entrega): a planta de lajes que não cabe na A1 na escala dos critérios vai à escala
+# seguinte de `planta_folha.ESCALAS_PLANTA` em que caiba, como as folhas 025 a 027 da entrega (A1 em 1:75); antes
+# saía uma A1 vazia e a planta numa A0 de continuação
+FOLHA_LAJES = "A1"
+ESCALAS_PLANTA_LAJES = (50, 75, 100, 125, 150, 200, 250)       # as de `planta_folha.ESCALAS_PLANTA`
+
+
+def _cabe_na_folha(doc) -> bool:
+    """A planta de lajes `doc` cabe na área útil da folha `FOLHA_LAJES`, à esquerda da coluna de notas."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    from estructo.modelo.emissao import Folha
+    from estructo.modelo.pranchas import CriteriosPranchas
+    cx = dd.caixa(doc)
+    if cx is None:
+        return True
+    c = CriteriosPranchas()
+    p = fl.papel_da_folha(Folha("", formato=FOLHA_LAJES), c)
+    a = c.afastamento_moldura
+    notas = (p.reservas or {}).get("notas")
+    lw = (notas[0] if notas else p.moldura[2]) - p.moldura[0] - 2 * a
+    lh = p.moldura[3] - p.moldura[1] - 2 * a
+    n = doc.escala
+    return (cx[2] - cx[0]) * 1000.0 / n <= lw + 1e-6 and (cx[3] - cx[1]) * 1000.0 / n <= lh + 1e-6
+
+
 def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     """As plantas de lajes do `pav` processado (`res`), postas em `docs`, com os avisos em `avisos`. Separado de
     `documentos` (08/12/2026, BOTANIQUE) para que o erro de um pavimento fique nele."""
@@ -3568,12 +3594,24 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
                                     pavimento=pav.id).valor)
     trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
-    do_pav: list = []
-    for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
-        if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
-            do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
-    if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
-        do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
+
+    def plantas(n):
+        feitas = [documento(edificio, pav, boas, face, n, titulos) for face in (dm.INFERIOR, dm.SUPERIOR)  # positiva
+                  if any(p.face == face for lp in boas for p in lp.armacao.posicoes)]                   # primeiro
+        if ruins and not feitas:        # só lajes recusadas: a planta positiva com a fôrma, sem ferro
+            feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos))
+        return feitas
+    do_pav = plantas(escala)
+    pedida = escala
+    while do_pav and not _cabe_na_folha(do_pav[0]):     # D-1478
+        maiores = [x for x in ESCALAS_PLANTA_LAJES if x > escala]
+        if not maiores:
+            do_pav, escala = plantas(pedida), pedida
+            break
+        escala = maiores[0]
+        do_pav = plantas(escala)
+    if escala != pedida:
+        avisos.append(f"{pav.nome}: plantas de lajes em 1:{escala} (em 1:{pedida} não cabem na {FOLHA_LAJES})")
     # OBRA-3 R02 (019/020, cartão de 09/12/2026): a laje que o TQS detalhou (vigotas importadas) não leva a tarja: a
     # folha sai com o detalhamento dele
     from estructo.tqs.vigotas_tqs import CHAVE as _VT

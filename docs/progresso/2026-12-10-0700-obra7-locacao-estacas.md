@@ -13,7 +13,7 @@ O que mudou:
 - Estilo de plotagem «Locação das estacas na folha» (D-1491).
 - Relação do aço desce abaixo do detalhe que ocupa o alto da coluna dela também sem a coluna de notas.
 
-Comparação lado a lado com a entrega em privado/BOTANIQUE-EMISSAO/lado/ (fora do repositório).
+Comparação lado a lado com a entrega em privado/ (pasta da emissão da OBRA-7) (fora do repositório).
 
 Pendências: cotas das estacas a partir dos eixos; detalhe das estacas agrupado como a entrega (3 tipos); tabelas
 «Fundação» e «Cargas de projeto», croqui de locação, detalhes típicos da locação, hachura dos setores e limite do terreno.

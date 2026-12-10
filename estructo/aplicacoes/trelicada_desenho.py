@@ -1025,12 +1025,34 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             # no pé da folha, como a 017 (pedido do Rodrigo, 09/12/2026): as folhas o põem como os detalhes típicos
             # (`gerar_folhas._tipicos_nas_folhas` → `folha.lugar_no_pe`), com o desenho e as cores de antes
             tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
-    if tabela_na_positiva:
+    montagem = documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
+                                  nome_positiva(pavimento, docs_existentes))
+    abaixo = _fabricacao_abaixo_da_planta(pavimento, tab, escala, montagem, fab, n_tipos)
+    if abaixo is not None:
+        # Eng. Rodrigo (10/12/2026, OBRA-1): a fabricação e a tabela de vigotas preferencialmente na folha da
+        # positiva, com as linhas e colunas redistribuídas para caberem; a planta larga não deixa a coluna ao lado
+        # dela, então a fabricação vai embaixo, em mais pares de colunas (como a 019 da entrega da OBRA-1, 3 × 7)
+        fab = abaixo
+        if _largura_mm(fab, escala) + ENTRE_QUADROS_MM + _largura_mm(tabela, escala) <= LARGURA_UTIL_MM:
+            ao_lado(fab, tabela, escala)
+            tabela_na_positiva = True
+        else:
+            tabela_na_positiva = False
+        if tipico is not None and tipico_solto is None:
+            tipico_solto, tipico = copy.deepcopy(tipico), None
+            tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
+    elif tabela_na_positiva:
         empilhar(fab, tabela, escala)
+    elif _altura_mm(tabela, escala) <= (ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala)
+                                        - ENTRE_PLANTA_E_QUADRO_MM) \
+            and _largura_mm(tabela, escala) <= _largura_mm(montagem, escala):
+        # D-1475 (pedido de 10/12/2026: a tabela de vigotas preferencialmente na positiva): sem lugar embaixo da
+        # fabricação, ela vai na positiva, embaixo da planta (no mesmo documento), se couber ali (021 da entrega da OBRA-1)
+        tabela_na_positiva = True
+        empilhar(montagem, tabela, escala, ENTRE_PLANTA_E_QUADRO_MM)
     if tipico is not None:
         empilhar(fab, copy.deepcopy(tipico), escala)
-    pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
-                              nome_positiva(pavimento, docs_existentes)), fab]
+    pos = [montagem, fab]
     if tipico_solto is not None:
         pos.append(tipico_solto)
     aco = documento_aco_vigotas(pavimento, tab, escala)
@@ -1048,6 +1070,13 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             blocos = None
         empilhar(tabela, aco, escala)
         neg = [tabela]
+    if blocos is not None and abaixo is not None:
+        # D-1475: com a planta larga, os blocos ao lado do aço das vigotas, embaixo da planta, se couberem
+        sobra = ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala) - ENTRE_PLANTA_E_QUADRO_MM
+        if (_largura_mm(neg[-1], escala) + ENTRE_QUADROS_MM + _largura_mm(blocos, escala) <= LARGURA_UTIL_MM
+                and max(_altura_mm(neg[-1], escala), _altura_mm(blocos, escala)) <= sobra):
+            ao_lado(neg[-1], blocos, escala)
+            blocos = None
     if blocos is not None:
         # embaixo do último quadro da coluna se couber na altura útil; senão numa coluna própria (018: 71 blocos)
         if _altura_mm(neg[-1], escala) + ENTRE_QUADROS_MM + _altura_mm(blocos, escala) <= ALTURA_MAXIMA_COLUNA_MM:
@@ -1058,10 +1087,46 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
         neg.append(documento_tela(pavimento, processadas, tela, escala))
     if tipicos[1] is not None:
         empilhar(neg[-1], tipicos[1], escala)
+    if abaixo is not None and len(neg) > 1:
+        # D-1475: com a planta larga, os quadros da negativa lado a lado embaixo dela, se couberem (a folha de
+        # continuação só com o aço das vigotas e os blocos sobrava, como na 020 da entrega da OBRA-1)
+        sobra = ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala) - ENTRE_PLANTA_E_QUADRO_MM
+        largura = sum(_largura_mm(d, escala) for d in neg) + ENTRE_QUADROS_MM * (len(neg) - 1)
+        if largura <= LARGURA_UTIL_MM and max(_altura_mm(d, escala) for d in neg) <= sobra:
+            for d in neg[1:]:
+                ao_lado(neg[0], d, escala)
+            neg = neg[:1]
     return pos, neg
 
 
 ALTURA_MAXIMA_COLUNA_MM = 540.0      # a altura útil da A1 (574 mm de moldura) menos os afastamentos
+# a largura útil da A1 sem a coluna das notas e do carimbo (806 mm de moldura − 180 mm − afastamentos)
+LARGURA_UTIL_MM = 600.0
+ENTRE_PLANTA_E_QUADRO_MM = 20.0      # o espaçamento das vistas nos critérios das pranchas
+
+
+def _largura_mm(doc, escala: int) -> float:
+    from estructo.desenho import folha as fl
+    c = fl.caixa_ocupada(doc)
+    return 0.0 if c is None else (c[2] - c[0]) * 1000.0 / escala
+
+
+def _fabricacao_abaixo_da_planta(pavimento, tab, escala: int, montagem, fab, n_tipos: int):
+    """A fabricação em pares de colunas embaixo da planta (10/12/2026, OBRA-1, D-1475), quando a coluna dela não
+    cabe ao lado da planta na largura útil e, embaixo, cabe ao menos uma linha com os pares na largura útil. None
+    quando a coluna ao lado cabe (fica como estava) ou quando nem embaixo cabe."""
+    larg_planta, alt_planta = _largura_mm(montagem, escala), _altura_mm(montagem, escala)
+    if larg_planta + ENTRE_PLANTA_E_QUADRO_MM + _largura_mm(fab, escala) <= LARGURA_UTIL_MM:
+        return None
+    sobra = ALTURA_MAXIMA_COLUNA_MM - alt_planta - ENTRE_PLANTA_E_QUADRO_MM - FAB_TITULO
+    linhas = int(sobra // FAB_LINHA)
+    if linhas < 1:
+        return None
+    pares = math.ceil(n_tipos / linhas)
+    if pares * (FAB_ROTULO + FAB_DESENHO) > LARGURA_UTIL_MM:
+        return None
+    linhas = math.ceil(n_tipos / pares)          # colunas equilibradas
+    return documento_fabricacao(pavimento, tab, escala, linhas=linhas)
 
 
 def _altura_mm(doc, escala: int) -> float:

@@ -61,6 +61,8 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas"}
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
+# OBRA-3 R02 (10/12/2026): folha de vigas no menor formato que couber
+PEDIDOS |= {"menor_formato_vigas", "formato_minimo_vigas"}
 # G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
 PERSPECTIVAS = {"estilo_perspectiva"}
 # 07/12/2026: agente e obra da nomenclatura do escritório no código da folha (grupo do carimbo)

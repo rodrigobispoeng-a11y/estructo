@@ -43,3 +43,35 @@ def test_marca_de_nivel_que_sai_da_laje_pequena():
     laje = _ret(0.0, 0.0, 1.2, 1.6)
     assert pl.cabe_abaixo_na_laje(laje, (0.6, 0.6), 0.2)
     assert not pl.cabe_abaixo_na_laje(laje, (0.6, 0.1), 0.2)
+
+
+def test_hachura_branca_do_pilar_que_nasce_sobre_o_cinza():
+    """Eng. Rodrigo, 10/12/2026: pilar que nasce sobre pilar que morre ou viga com desnível leva hachura sólida
+    branca (cor verdadeira), que tapa o cinza no CAD e no PDF."""
+    from estructo.desenho import planta_dxf as pd
+    t = pd.Traco("Pilar", pd.PARTE_FUNDO_NASCE, "hachura", (_ret(0.0, 0.0, 0.19, 0.30),), padrao="SOLID")
+    dxf, _rel = pd.gravar([t], unidade="cm", escala=50.0)
+    h = [e for e in dxf.modelspace() if e.dxftype() == "HATCH"]
+    assert len(h) == 1 and h[0].dxf.solid_fill == 1 and h[0].rgb == (255, 255, 255)
+
+
+def test_folha_de_vigas_no_menor_formato_que_couber(monkeypatch):
+    """Vigas do Ático e do Hall em A2 como a entrega (030 e 019): a folha nova vai ao menor formato, até o mínimo
+    dos critérios, onde a montagem ainda põe tudo numa folha."""
+    from types import SimpleNamespace
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo.pranchas import CriteriosPranchas
+    cabe = {"A1": True, "A2": True, "A3": False}
+    folha = SimpleNamespace(id="f", formato="A1")
+
+    def puxar(_e, _fid, _ids, _c):
+        return SimpleNamespace(novas=[] if cabe[folha.formato] else ["outra"], nao_couberam=[], formato=folha.formato)
+    monkeypatch.setattr(ad, "puxar_com_continuacao", puxar)
+    c = CriteriosPranchas()
+    c.formato_minimo_vigas = "A3"
+    p = gf._no_menor_formato(None, folha, [], puxar(None, "f", [], c), "Armação de vigas", c)
+    assert folha.formato == "A2" and p.formato == "A2"
+    folha.formato = "A1"
+    c.menor_formato_vigas = False
+    assert gf._no_menor_formato(None, folha, [], puxar(None, "f", [], c), "Armação de vigas", c).formato == "A1"

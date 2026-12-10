@@ -198,6 +198,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                         r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: "
                                         f"{d.nome or 'detalhe'} não montado ({erro})")
                     docs = [d for d in docs if all(d is not x for x, _ in fora)]
+                    if p is not None and folha in novas and not tipicos:
+                        p = _no_menor_formato(edificio, folha, docs, p, conteudo, criterios)
                     if p is None:
                         if folha in novas:
                             novas.remove(folha)
@@ -422,6 +424,33 @@ def _com_sufixo(titulo: str, sufixo: str, folhas, pavimento_id) -> str:
     while f"{base} ({n})" in titulos:
         n += 1
     return f"{base} ({n})"
+
+
+def _no_menor_formato(edificio, folha, docs, p, conteudo, criterios):
+    """OBRA-3 R02 (10/12/2026, vigas do Ático e do Hall em A2 na entrega 030/019): a folha nova de vigas que recebeu
+    todos os detalhes vai para o menor formato da série A, até `criterios.formato_minimo_vigas`, onde eles ainda cabem
+    numa folha só (`criterios.menor_formato_vigas`). Devolve a montagem que vale; a folha fica com o formato dela."""
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.modelo import emissao as em
+    if conteudo != "Armação de vigas" or not getattr(criterios, "menor_formato_vigas", False) or p.novas \
+            or p.nao_couberam:
+        return p
+    serie = [f for f in em.FORMATOS_FOLHA if f.startswith("A") and len(f) == 2]
+    minimo = getattr(criterios, "formato_minimo_vigas", "A2")
+    if folha.formato not in serie or minimo not in serie:
+        return p
+    original = folha.formato
+    for formato in serie[serie.index(original) + 1: serie.index(minimo) + 1]:
+        folha.formato = formato
+        try:
+            q = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
+        except ValueError:
+            break
+        if q.novas or q.nao_couberam:
+            break
+        p, original = q, formato
+    folha.formato = original
+    return p
 
 
 def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):

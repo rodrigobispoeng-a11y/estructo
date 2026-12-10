@@ -1,4 +1,4 @@
-# 10/12/2026 — CA.1 cotagem automática da fôrma no nível das entregas
+## 10/12/2026 — CA.1 cotagem automática da fôrma no nível das entregas
 
 - Novo `estructo/desenho/cotagem_cadeias.py`: envoltória por lado (R2/R3), painéis e cadeias internas (R7), pilar
   localizado nas duas direções (R8). `cotagem_automatica.py` usa o módulo; padrão do critério

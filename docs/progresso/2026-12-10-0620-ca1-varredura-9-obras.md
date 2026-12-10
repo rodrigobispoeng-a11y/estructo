@@ -1,4 +1,4 @@
-# 10/12/2026 — CA.1 varredura das 9 obras
+## 10/12/2026 — CA.1 varredura das 9 obras
 
 - Números curtos podem sair pela ponta da linha (R10); pontos a menos de 5 cm se fundem na envoltória, menos duas
   faces de pilar (R9).

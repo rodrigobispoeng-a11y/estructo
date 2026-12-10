@@ -535,6 +535,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("pilar_fora_fundacao", pil["nome"]))
         if pil.get("dft"):                     # PB.8b (D-1252): rebaixo do topo («DFT» no LDF)
             ops.append(("pilar_topo", pil["nome"], float(pil["dft"])))
+        if pil.get("dfs"):                     # BR.4 (D-1406): base rebaixada da estaca broca («DFS» no LDF)
+            ops.append(("pilar_base", pil["nome"], float(pil["dfs"])))
         if pil.get("ficticio") or pil.get("detalhar") is False:
             # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
             ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
@@ -1532,6 +1534,16 @@ class Montador:
         except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
             self.log(f"{pl}: AVISO viga {nome} sem inércia/compatibilização ({erro}); ajuste à mão")
 
+    def _pilar_base(self, pilar, op) -> None:
+        """BR.4 (D-1406): o DFS da base da estaca broca no pilar criado, o mesmo `ColumnDetailing.baseRecess` do DFS
+        da fundação (PB.8, sonda da rodada 9)."""
+        _, nome, dfs = op
+        try:
+            pilar.columnDetailing.baseRecess = dfs
+            self.log(f"pilar {nome}: DFS da base {dfs:g} cm (baseRecess, estaca broca)")
+        except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"pilar {nome}: AVISO sem o DFS da base {dfs:g} ({erro}); ajuste à mão")
+
     def _pilar_cortina(self, col, op: tuple) -> None:
         """PB.7b (D-1176): «Simula cortina» do pilar (`ColumnDetailing.isCurtain`; no LDF «CORTINA» na linha do pilar,
         rodada EST-PB7BQ). O pacote tqs-3.0.23 não tem a exposição do pilar (só a da viga)."""
@@ -1753,6 +1765,8 @@ class Montador:
                     self.log(f"pilar {nome}: rebaixo do topo {dft:g} cm (topRecess)")
                 except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
                     self.log(f"pilar {nome}: AVISO sem o rebaixo do topo {dft:g} ({erro}); ajuste à mão")
+            elif tipo == "pilar_base":
+                self._pilar_base(pilares[op[1]][0], op)
             elif tipo == "viga_inercia":
                 self._viga_inercia(ultimo, op)
             elif tipo == "carga_area":

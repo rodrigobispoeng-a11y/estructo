@@ -130,6 +130,11 @@ class _Checagem:
             # fora do eixo dela; OBRA-4, V27 da fundação, 06/12/2026, D-1260)
             ne = math.hypot(*eixo)
             invertido = ne > TOL and sum(a * c for a, c in zip(eixo, trecho)) <= -0.5 * ne * L
+            if invertido and L > TOL and max(_afastamento(n, pi, trecho, L) for n in (ni, nj)) > max(0.5 * L, 0.5):
+                # D-1421: um dos nós longe da linha do trecho (mais de meio trecho e de 0,5 m) é o nó de um pilar não
+                # convexo do outro lado da abertura (Botanique, V1030 nas abas do P13 em U, como a barra 13414 do
+                # pórtico do TQS), não offsets que passaram um do outro, que ficam na linha da viga
+                invertido = False
             if L <= TOL or invertido:
                 self.erro("K6-BARRA-CURTA", f"barra {b.id}: trecho deformável de {L:.4f} m"
                           + (" com os offsets cruzados" if invertido and L > TOL else ""), b)
@@ -319,3 +324,11 @@ def anexar(snapshot: ct.AnalysisSnapshot, omitir: tuple[str, ...] = ()) -> ct.An
     todos = tuple(sorted(set(snapshot.diagnosticos) | set(novos),
                          key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     return ct.com_hash(replace(snapshot, diagnosticos=todos))
+
+
+def _afastamento(no, p, trecho, L) -> float:
+    """Distância (m) do nó à reta do trecho deformável (ponto `p`, direção `trecho` de comprimento L)."""
+    d = (no.x - p[0], no.y - p[1], no.z - p[2])
+    u = tuple(c / L for c in trecho)
+    ao_longo = sum(a * b for a, b in zip(d, u))
+    return math.sqrt(max(0.0, sum(c * c for c in d) - ao_longo * ao_longo))

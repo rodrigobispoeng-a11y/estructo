@@ -2831,6 +2831,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     - [x] T.10r8a IP.2k1 (10/12) Recalque da laje carregada na base (D-1410, `portico_recalque_da_laje`): uz e N da base
       iguais ao TQS (P302 −28 × −30 mm, 0,90 × 0,88 tf); momento quase igual. Resto diagnosticado: laje no pórtico do
       Modelo VI (cobertura e ático); decisão do Eng. Rodrigo
+  - [x] T.10r9 BOT.1 (D-1420, D-1421, 10/12/2026): pórtico do Botanique monta. Pilar «NAS AP<pilar>» do TQS nasce sobre
+    o pilar (área comum na C-05, não só o centro) e a base liga ao nó do de baixo por trecho rígido, sem vínculo de
+    fundação no meio do prédio (P702 sobre o P20, como a barra 12493 do .POR); viga que cruza as duas abas de um pilar
+    em U apoia em cada aba e segue contínua pela abertura (V1030 no P13, barras 13413/13414 do .POR). Pórtico resolve
+    os casos verticais e o desaprumo em X
+  - [ ] T.10r10 BOT.2: desaprumo em Y do Botanique quase singular: grelha do 11-TELHADO não monta (L902 nervurada
+    «sem vazio inteiro»), então P913/P914/P922/P923 nascem na laje sem a rigidez dela (giros livres, D-1371); e torção do
+    núcleo P13 (J simbólico do poligonal, D-180) nos tipos
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
@@ -3389,7 +3397,8 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [x] ID.1 Tarja «IMPOSSÍVEL DIMENSIONAR» a 45° (estilo da «IGUALADO») no detalhe só com a geometria dos elementos
   recusados: vigas, pilares, sapatas, blocos, muros e lajes (na planta); crivo da recusa na D-1290 (07/12/2026)
 - [x] ID.1b selecionar e apagar a tarja (IGUALADO e IMPOSSÍVEL DIMENSIONAR) no editor de armaduras (07/12/2026).
-- [ ] ID.2 Viga alavanca, escadas, piscinas e cortinas recusadas com a mesma tarja; nome da laje recusada na planta
+- [x] ID.2 Viga alavanca, escadas, piscinas e cortinas recusadas com a mesma tarja; nome da laje recusada na planta
+  (10/12/2026, D-1291)
 
 ## Fase BR — Estaca broca (pedido do Eng. Rodrigo, 09/12/2026; D-1400..D-1409)
 
@@ -3404,4 +3413,5 @@ biblioteca do escritório.
   profundidade na janela; comando de domínio `inserir_broca`, D-1403) e marca «Estaca broca» nas propriedades do pilar.
 - [ ] BR.3 Carga da broca pela reação do pórtico/grelha (verificação estrutural e geotécnica pelo FundaCalc com a
   sondagem, quando houver) e a armadura acima da mínima quando a carga pedir.
-- [ ] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce.
+- [x] BR.4 Ponte de volta ao TQS: o `rebaixo_base` da broca volta como «DFS» na planta em que ela nasce
+  (`ColumnDetailing.baseRecess`, D-1406); a volta traz o DFS mudado no TQS. Falta a rodada de conferência no TQS.

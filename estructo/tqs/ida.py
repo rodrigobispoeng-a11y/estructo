@@ -1315,6 +1315,11 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> di
             **({"detalhar": False} if not pilar.detalhar else {}),
             # PB.8b (D-1252): rebaixo do topo (`ColumnDetailing.topRecess`, «DFT» no LDF), cm, positivo para baixo
             **({"dft": _cm(pilar.desnivel_topo)} if edificio is not None and _rebaixo_proprio(edificio, pilar) else {}),
+            # BR.4 (D-1406): estaca broca (D-1400) com a base rebaixada: «DFS» do pilar na planta em que nasce
+            # (`ColumnDetailing.baseRecess`, o mesmo da fundação, PB.8), o inverso da importação (D-1402), cm
+            **({"broca": True} if getattr(pilar, "estaca_broca", False) else {}),
+            **({"dfs": _cm(pilar.rebaixo_base)} if getattr(pilar, "estaca_broca", False)
+               and abs(pilar.rebaixo_base or 0.0) > 1e-9 else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
 

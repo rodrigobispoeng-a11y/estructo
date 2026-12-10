@@ -69,6 +69,10 @@ class AlavancaProcessada:
     erro: str | None = None
     dados: object = None           # AlavancaDados com o arranjo do dimensionamento
     dados_s2: object = None        # SapataDados da sapata do equilíbrio com a envoltória do motor
+    # ID.2 (D-1291): verificação de ELU que não atende (o detalhe sai «IMPOSSÍVEL DIMENSIONAR»); as de serviço
+    # (recalque, distorção angular) não recusam: vão em `avisos` e o detalhe sai armado (D-1290)
+    recusa: str | None = None
+    avisos: list = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -358,11 +362,17 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
                                                por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO,
                                                bitola_do_arranque(pilares, list(s1.pilares or [])))
                 res = item.calculo["resultado"]
-                ruins = ma.falhas(res)
-                if ruins:
-                    raise ValueError("; ".join(ruins))
+                elu = ma.falhas_elu(res)
+                item.avisos = ma.falhas_servico(res)
+                if elu:
+                    item.recusa = "; ".join(elu)
+                    raise ValueError(item.recusa)
                 item.dados = ma.dados_calculados(item.calculo["dados"], res)
-                item.dados_s2 = ma.armadura_sapata2(res, item.calculo["dados_s2"])
+                try:
+                    item.dados_s2 = ma.armadura_sapata2(res, item.calculo["dados_s2"])
+                except ma.FalhaDaEnvoltoria as erro:          # a sapata do equilíbrio não fecha (ELU, solo)
+                    item.recusa = f"sapata do equilíbrio: {erro}"
+                    raise
             except (ValueError, KeyError, StopIteration, ZeroDivisionError) as erro:
                 item.erro, item.dados, item.dados_s2 = str(erro), None, None
     if len(tarefas) > 1:

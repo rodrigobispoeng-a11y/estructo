@@ -4,12 +4,13 @@ from __future__ import annotations
 import base64
 import json
 import re
-import struct
 from pathlib import Path
 
 import pytest
 
-from estructo.bim.viewer import Prancha, _nome_da_peca, exportar_viewer, malha_do_solido
+import numpy as np
+
+from estructo.bim.viewer import Prancha, _nome_da_peca, exportar_viewer, malha_do_solido, pecas_da_geometria
 from estructo.geometria.solidos import Prisma
 
 EXEMPLO = Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-completo.estr"
@@ -61,10 +62,8 @@ def test_pacote_autocontido_com_modelo_e_prancha(tmp_path):
     tipos = {p["tipo"] for p in dados["pecas"]}
     assert {"Pilar", "Viga", "Laje"} <= tipos
     # malha decodificável: índices dentro dos vértices e múltiplos de 3
-    for p in dados["pecas"]:
-        v = base64.b64decode(p["v"])
-        ix = struct.unpack(f"<{len(base64.b64decode(p['i'])) // 4}I", base64.b64decode(p["i"]))
-        assert len(ix) % 3 == 0 and max(ix) < len(v) // 12
+    for v, ix, _a in pecas_da_geometria(dados):
+        assert len(ix) % 3 == 0 and max(ix) < len(v)
     # nomes legíveis (P1, V1…), não identificadores internos
     assert not any(re.fullmatch(r"[0-9a-f-]{36}", p["elemento"]) for p in dados["pecas"])
 
@@ -190,10 +189,11 @@ def test_viewer_tem_as_pecas_e_as_arestas_da_vista_3d(exemplo):
     esperadas = {p.id: p for p in cena.exibidos.values() if p.tipo not in TIPOS_FORA}
     dados = dados_do_modelo(ed, projeto=exemplo)
     assert {p["id"] for p in dados["pecas"]} == set(esperadas)
-    for peca in dados["pecas"]:
-        _v, t, a = _peca(esperadas[peca["id"]])
-        assert len(base64.b64decode(peca["i"])) // 4 == t.size
-        assert len(base64.b64decode(peca["a"])) // 4 == a.size
+    for peca, (v, ix, ar) in zip(dados["pecas"], pecas_da_geometria(dados)):
+        m, t, a = _peca(esperadas[peca["id"]])
+        # G14V.6: o bloco compactado devolve o float32 e os índices de cada peça sem perda nenhuma
+        assert np.array_equal(v, np.asarray(m, dtype=np.float32).reshape(-1, 3))
+        assert np.array_equal(ix, np.asarray(t).reshape(-1)) and np.array_equal(ar, np.asarray(a).reshape(-1))
 
 
 def test_aparencia_e_camera_iguais_as_da_vista_3d():

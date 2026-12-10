@@ -189,6 +189,11 @@ LINHA_EIXO_PRINCIPAL = "EIXO_PRINCIPAL"
 # 07/12/2026 (Eng. Rodrigo, «no TQS é traço longo e dois traços curtos»): o ESTILO_TQS_0004 da entrega (- .. - ..),
 # medido no PDF da 002: traço 5,08 mm, vão 4,06, traço 1,02, vão 4,06, traço 1,02, vão 5,08 (mm de papel)
 PADRAO_EIXO_PRINCIPAL = (20.32, 5.08, -4.064, 1.016, -4.064, 1.016, -5.08)
+# 10/12/2026 (OBRA-3 R02 folha 023, Eng. Rodrigo: «as vigas totalmente invertidas devem aparecer tracejadas»): a face
+# oculta da viga com o tipo da camada VIGAINV do TQS (ESTILO_TQS_0001: 0,7/−0,3 cm × LTSCALE 50 = 7 mm de traço e 3 mm
+# de vão no papel; na entrega 021, 7,45/2,84 mm). O DASHED do ezdxf (1,27/0,25) saía como linha cheia no PDF.
+LINHA_VIGA_OCULTA = "ESTILO_TQS_0001"
+PADRAO_VIGA_OCULTA = (10.0, 7.0, -3.0)
 
 
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
@@ -238,6 +243,10 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 tipo = LINHA_EIXO_PRINCIPAL
                 if tipo not in dxf.linetypes:
                     dxf.linetypes.add(tipo, pattern=list(PADRAO_EIXO_PRINCIPAL), description="____ __ __ ____ __ __")
+            elif (objeto, parte) == ("Viga", "oculta") and tipo == "DASHED":
+                tipo = LINHA_VIGA_OCULTA
+                if tipo not in dxf.linetypes:
+                    dxf.linetypes.add(tipo, pattern=list(PADRAO_VIGA_OCULTA), description="__ __ __")
             camada = dxf.layers.add(c.layer, color=c.cor if 1 <= c.cor <= 255 else 7, linetype=tipo)
             camada.dxf.lineweight = round(cd.lineweight(c.espessura_mm) * 100)
         layers[chave] = c.layer

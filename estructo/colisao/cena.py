@@ -99,6 +99,12 @@ def _eixo(b: b3.Barra3D) -> tuple[list[np.ndarray], bool]:
     return pts, fechado
 
 
+def eixo_de_exibicao(b: b3.Barra3D) -> tuple[list[np.ndarray], bool]:
+    """Os pontos do eixo que o `tubo` varre (retos e arcos das dobras a cada `PASSO_ARCO`) e se o eixo fecha: o viewer
+    (G14V.14) monta o tubo dele sobre estes mesmos pontos, para a barra sair igual à da vista 3D."""
+    return _eixo(b)
+
+
 def _perpendicular(t: np.ndarray) -> np.ndarray:
     ref = np.array([0.0, 0.0, 1.0]) if abs(t[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
     n = np.cross(ref, t)

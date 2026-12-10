@@ -270,11 +270,13 @@ def test_rigidez_acoplada_da_laje_e_a_inversa_da_flexibilidade_inteira():
 def test_base_na_rigidez_acoplada_e_giro_por_k_vezes_u0():
     """IP.2i (D-1377): com o padrão (`portico_mola_da_laje_acoplada` = 1) a base do P3 é uma mola de coeficientes (k = E ×
     coef, D-183) que devolve K com o Ecs do material do pilar; a carga da laje carregada no nó é K·(0, θx0, θy0)
-    (Thévenin, Soriano cap. 5; recalque da laje fora, D-1373), com θ0 da grelha à parte."""
+    (Thévenin, Soriano cap. 5), com θ0 da grelha à parte. Aqui com o recalque fora (`portico_recalque_da_laje` = 0,
+    hipótese D-1373); com ele, o teste seguinte."""
     from estructo.analitico.solver.snapshot import modulos
     proj, ed, piso, _cob, p3 = _caso()
     for chave in ("inercia_lajes", "inercia_vigas"):
         proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("portico_recalque_da_laje", 0.0, "edifício", ed.id))
     k, _no = mola_laje.rigidez_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0), raio=mola_laje.raio_do_pilar(p3))
     s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
@@ -300,3 +302,41 @@ def test_base_na_rigidez_acoplada_e_giro_por_k_vezes_u0():
         ku = [sum(k[i][j] * u0[j] for j in range(3)) for i in range(3)]
         assert c.forca == pytest.approx((0.0, 0.0, ku[0]), abs=1e-9)
         assert c.momento == pytest.approx((ku[1], ku[2], 0.0), rel=1e-9, abs=1e-12)
+
+
+def test_recalque_da_laje_entra_na_base_por_k_vezes_u0():
+    """IP.2k (D-1410). Oráculo: equivalente de Thévenin da grelha no ponto com o vetor inteiro u0 = (uz0, θx0, θy0) da
+    laje carregada sem o pilar (Soriano, *Análise de Estruturas*, cap. 5, superposição): carga nodal K·u0, agora com a
+    parcela do recalque. Conferência independente pela superposição: a diferença para o caso só com os giros (critério 0)
+    é K·(uz0, 0, 0), e a base do P3 desce mais no pórtico, com a laje (peso próprio da L1), como a base do pilar no
+    Modelo VI do TQS (Leila, FOR0001.RSX: P302 −29,6 mm)."""
+    proj, ed, piso, _cob, p3 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
+    k, _no = mola_laje.rigidez_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0), raio=mola_laje.raio_do_pilar(p3))
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    assert t.erros == []
+    v = _base(t, p3)
+    g = grelha.carregada(proj, ed, piso.id, 1, 0)
+    gm, no_g = mola_laje.com_mestre(g, (3.0, 3.0), mola_laje.raio_do_pilar(p3))
+    r = cm.resolver_casos(mola_laje.reduzida(gm, *mola_laje.reducoes(proj, ed)))
+    com = {c.caso: c for c in t.cargas_nodais if c.no == v.no and c.origem[0].motivo == "giro_da_laje"}
+    assert com
+    for caso, c in com.items():
+        d = r[caso].deslocamentos[no_g]
+        ku = [sum(k[i][j] * u0 for j, u0 in enumerate((d[2], d[3], d[4]))) for i in range(3)]
+        assert c.forca == pytest.approx((0.0, 0.0, ku[0]), rel=1e-9, abs=1e-12)
+        assert c.momento == pytest.approx((ku[1], ku[2], 0.0), rel=1e-9, abs=1e-12)
+    assert r["PP"].deslocamentos[no_g][2] < 0.0
+    proj.criterios.append(Criterio("portico_recalque_da_laje", 0.0, "edifício", ed.id))
+    s0 = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t0 = transferencia.transferir_edificio(proj, ed, s0, isolar=False).portico
+    sem = {c.caso: c for c in t0.cargas_nodais if c.no == v.no and c.origem[0].motivo == "giro_da_laje"}
+    for caso, c in com.items():
+        uz0 = r[caso].deslocamentos[no_g][2]
+        dif = [a - b for a, b in zip((*c.forca, *c.momento), (*sem[caso].forca, *sem[caso].momento))]
+        assert dif == pytest.approx([0.0, 0.0, k[0][0] * uz0, k[1][0] * uz0, k[2][0] * uz0, 0.0], rel=1e-9, abs=1e-12)
+    uz_com = cm.resolver_casos(t)["PP"].deslocamentos[v.no][2]
+    uz_sem = cm.resolver_casos(t0)["PP"].deslocamentos[v.no][2]
+    assert uz_com < uz_sem                                                  # a base desce mais com o recalque

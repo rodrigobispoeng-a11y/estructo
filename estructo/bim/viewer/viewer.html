@@ -64,6 +64,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 #ficha dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0}
 #ficha dt{color:var(--sub)}#ficha dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 #ficha .acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 18px 12px}
+#ficha .acoes.so-enq button:not(#a-enq){display:none}#ficha .acoes.so-enq{grid-template-columns:1fr}
 #ficha .cores{display:flex;gap:8px;align-items:center;padding:0 18px 16px}
 .chip{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--linha);cursor:pointer;padding:0}
 .chip.orig{background:conic-gradient(#c3bfb7 0 50%,#fff 0)}
@@ -279,23 +280,51 @@ const pecas=D.pecas.map((p,k)=>{const v=b64(p.v,Float32Array),ix=b64(p.i,Uint32A
   oculto:false,vidro:false,pintura:null,idc:[((k+1)&255)/255,(((k+1)>>8)&255)/255,(((k+1)>>16)&255)/255]});});
 if(!pecas.length){min=[0,0,0];max=[1,1,1];}
 const centro=[0,1,2].map(e=>(min[e]+max[e])/2),diag=Math.max(1,Math.hypot(max[0]-min[0],max[1]-min[1],max[2]-min[2]));
-// ---- armaduras: tubos de 6 lados no eixo de cada barra, um lote por elemento (some com o elemento)
-function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=8,saida=[];let o=0;const por={};
+// ---- armaduras: o tubo da vista 3D (`colisao.cena.tubo`, G14V.14): eixo com as dobras em arco (eixoReal), seção
+// de B.lados lados, anel de cada vértice na bissetriz das direções e o referencial levado de um anel ao outro pela rotação
+// mínima (transporte paralelo, sem torcer); barra aberta com tampa nas pontas, estribo fechado sem emenda
+// eixoReal: os pontos que a vista 3D varre (`colisao.cena.eixo_de_exibicao` sobre `barra3d.curva`): cada canto de
+// deflexão θ vira o arco de raio r (recuo r·tan(θ/2) de cada lado), amostrado em ceil(θ/passo) partes; r = 0 deixa a
+// poligonal. Devolve [pontos, fecha]. Conferido contra o Python em test_viewer_barras_reais.
+// <eixoReal>
+function eixoReal(c,fecha,r,passo){const m=c.length,nl=fecha?m:m-1,sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],mais=(p,v,t)=>[p[0]+v[0]*t,p[1]+v[1]*t,p[2]+v[2]*t],
+  un=v=>{const l=Math.hypot(v[0],v[1],v[2]);return[v[0]/l,v[1]/l,v[2]/l];},dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const dirs=[];for(let k=0;k<nl;k++)dirs.push(un(sub(c[(k+1)%m],c[k])));
+ const arcos={},rec=dirs.map(()=>[0,0]);
+ if(r>0)for(let k=fecha?0:1;k<nl;k++){const u=dirs[(k-1+nl)%nl],v=dirs[k],d=dot(u,v),th=Math.acos(Math.max(-1,Math.min(1,d)));
+  if(th<1e-6||th>Math.PI-1e-6)continue;const t=r*Math.tan(th/2),ini=mais(c[k],u,-t),fim=mais(c[k],v,t),w=un(sub(v,u.map(x=>x*d))),
+   ctr=mais(ini,w,r),e1=un(sub(ini,ctr)),n=Math.max(1,Math.ceil(th/passo-1e-12)),pts=[ini];
+  for(let i=1;i<n;i++){const f=th*i/n,cs=Math.cos(f),sn=Math.sin(f);pts.push([0,1,2].map(j=>ctr[j]+r*(cs*e1[j]+sn*u[j])));}
+  pts.push(fim);arcos[k]=pts;rec[(k-1+nl)%nl][1]+=t;rec[k][0]+=t;}
+ const out=[],por=p=>{const q=out[out.length-1];if(!q||Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])>1e-9)out.push(p);};
+ for(let k=0;k<nl;k++){if(arcos[k]&&!(fecha&&k===0))arcos[k].forEach(por);
+  por(mais(c[k],dirs[k],rec[k][0]));por(mais(c[(k+1)%m],dirs[k],-rec[k][1]));}
+ if(fecha&&arcos[0])arcos[0].forEach(por);
+ const f=fecha&&out.length>2&&Math.hypot(...sub(out[0],out[out.length-1]))<=1e-9;if(f)out.pop();return[out,fecha&&out.length>2];}
+// </eixoReal>
+function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=B.lados||8,fechadas=new Set(B.f||[]),saida=[];let o=0;const por={};
  B.n.forEach((n,i)=>{(por[B.k[i]]=por[B.k[i]]||[]).push([o,n,i]);o+=n*3;});
- const nrm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l);},cruz=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],pt=(e,q)=>[P[e+q*3],P[e+q*3+1],P[e+q*3+2]];
+ const nrm=v=>{const l=Math.hypot(...v);return l>1e-12?v.map(x=>x/l):null;},cruz=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+  esc=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],pt=(e,q)=>[P[e+q*3],P[e+q*3+1],P[e+q*3+2]],
+  levar=(v,t0,t1)=>{const e=cruz(t0,t1),s=Math.hypot(...e),c=esc(t0,t1);if(s<1e-12)return v;const k=e.map(x=>x/s),kv=cruz(k,v),d=esc(k,v);
+   return[0,1,2].map(j=>v[j]*c+kv[j]*s+k[j]*d*(1-c));};
  Object.entries(por).forEach(([k,lista])=>{const pos=[],nor=[],cor=[],idc=[],ind=[];
   lista.forEach(([o,n,i])=>{const r=raioDe(i),cc=corDe(i),id=idBase+i,ic=[(id&255)/255,((id>>8)&255)/255,((id>>16)&255)/255];
-   // tubo contínuo: um anel por vértice, na bissetriz das duas direções (junta sem degrau nas dobras), e o referencial
-   // levado de um anel ao outro sem girar (transporte paralelo), para as faces não se torcerem ao longo da curva
-   const ps=[];for(let q=0;q<n;q++){const c=pt(o,q);if(!ps.length||Math.hypot(c[0]-ps[ps.length-1][0],c[1]-ps[ps.length-1][1],c[2]-ps[ps.length-1][2])>1e-6)ps.push(c);}
-   if(ps.length<2)return;const m=ps.length,seg=[];for(let q=0;q<m-1;q++)seg.push(nrm([0,1,2].map(e=>ps[q+1][e]-ps[q][e])));
-   let u=null;const base=pos.length/3;
-   for(let q=0;q<m;q++){const a=seg[Math.max(0,q-1)],b=seg[Math.min(m-2,q)],t=nrm([a[0]+b[0],a[1]+b[1],a[2]+b[2]]);
-    if(!u){const ref=Math.abs(t[2])<.9?[0,0,1]:[1,0,0];u=nrm(cruz(t,ref));}else{const d=u[0]*t[0]+u[1]*t[1]+u[2]*t[2];u=nrm([u[0]-d*t[0],u[1]-d*t[1],u[2]-d*t[2]]);}
-    const w=cruz(t,u),esc=1/Math.max(.5,a[0]*b[0]+a[1]*b[1]+a[2]*b[2]>=1?1:Math.sqrt((1+a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/2));
-    for(let s=0;s<L;s++){const g=s/L*2*Math.PI,nx=[0,1,2].map(j=>Math.cos(g)*u[j]+Math.sin(g)*w[j]);
-     pos.push(...[0,1,2].map(j=>ps[q][j]+nx[j]*r*(q>0&&q<m-1?esc:1)));nor.push(...nx);cor.push(...cc);idc.push(...ic);}}
-   for(let q=0;q<m-1;q++)for(let s=0;s<L;s++){const a0=base+q*L+s,a1=base+q*L+(s+1)%L,b0=a0+L,b1=a1+L;ind.push(a0,a1,b1,a0,b1,b0);}});
+   let ps=[];for(let q=0;q<n;q++){const c=pt(o,q);if(!ps.length||Math.hypot(c[0]-ps[ps.length-1][0],c[1]-ps[ps.length-1][1],c[2]-ps[ps.length-1][2])>1e-6)ps.push(c);}
+   let fecha=fechadas.has(i)&&ps.length>2;if(fecha&&Math.hypot(...[0,1,2].map(e=>ps[0][e]-ps[ps.length-1][e]))<=1e-6)ps.pop();
+   if(B.r&&ps.length>1)[ps,fecha]=eixoReal(ps,fecha&&ps.length>2,B.r[i]||0,B.passo);
+   if(ps.length<2)return;const m=ps.length;if(m<3)fecha=false;
+   const dirs=[];for(let q=0;q<(fecha?m:m-1);q++)dirs.push(nrm([0,1,2].map(e=>ps[(q+1)%m][e]-ps[q][e])));
+   const tg=[];for(let q=0;q<m;q++){const a=fecha?dirs[(q-1+m)%m]:dirs[Math.max(q-1,0)],z=fecha?dirs[q]:dirs[Math.min(q,m-2)];tg.push(nrm([a[0]+z[0],a[1]+z[1],a[2]+z[2]])||z);}
+   const v=(p,nx)=>{pos.push(...p);nor.push(...nx);cor.push(...cc);idc.push(...ic);};
+   let n1=nrm(cruz(Math.abs(tg[0][2])<.9?[0,0,1]:[1,0,0],tg[0]));const base=pos.length/3;
+   for(let q=0;q<m;q++){if(q){n1=levar(n1,tg[q-1],tg[q]);const d=esc(n1,tg[q]);n1=nrm([0,1,2].map(j=>n1[j]-tg[q][j]*d));}
+    const n2=cruz(tg[q],n1);
+    for(let s=0;s<L;s++){const g=s/L*2*Math.PI,nx=[0,1,2].map(j=>Math.cos(g)*n1[j]+Math.sin(g)*n2[j]);v([0,1,2].map(j=>ps[q][j]+nx[j]*r),nx);}}
+   for(let q=0;q<(fecha?m:m-1);q++){const a0=base+q*L,b0=base+((q+1)%m)*L;for(let s=0;s<L;s++){const t=(s+1)%L;ind.push(a0+s,a0+t,b0+t,a0+s,b0+t,b0+s);}}
+   if(!fecha)[[0,-1],[m-1,1]].forEach(([q,sinal])=>{const nx=tg[q].map(x=>x*sinal),c0=pos.length/3;v(ps[q],nx);
+    for(let s=0;s<L;s++){const pp=pos.slice((base+q*L+s)*3,(base+q*L+s)*3+3);v(pp,nx);}
+    for(let s=0;s<L;s++){const t=(s+1)%L;if(sinal<0)ind.push(c0,c0+1+t,c0+1+s);else ind.push(c0,c0+1+s,c0+1+t);}});});
   saida.push({chave:B.chaves[k],bp:buf(new Float32Array(pos)),bn:buf(new Float32Array(nor)),bc:buf(new Float32Array(cor)),bi:buf(new Float32Array(idc)),
    ix:(()=>{const b=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(ind),gl.STATIC_DRAW);return b;})(),n:ind.length});});
  return saida;}
@@ -442,15 +471,28 @@ function ancoragens(pick,vis){gl.uniform1f(L.inst,1);[L.io,L.idr].forEach(a=>gl.
  gl.uniform1f(L.inst,0);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.alfa,1);}
 // ---------------------------------------------------------------- G14V.13: IFC da coordenação (09/12/2026)
 // Uma camada por IFC: vértices soldados em 16 bits na caixa da camada, triângulos e arestas vivas em gzip (montados no
-// Estructo, `estructo/bim/viewer/coordenacao.py`). Não entram na escolha pelo toque (como na vista 3D).
-const COR_AR_IFC=[.25,.27,.30];
-const CO=(D.coordenacao||[]).map(c=>Object.assign({},c,{on:c.visivel!==false,corUso:c.cor?rgb(c.cor):null,opac:c.op??1,ar:c.arestas!==false,pronto:false,erro:""}));
+// Estructo, `estructo/bim/viewer/coordenacao.py`). G14V.13c (10/12/2026): um toque num elemento mostra o nome e a classe
+// IFC dele; cada camada reserva `elementos` ids de escolha a partir de BASE_CO (acima de toda peça, barra e cabo).
+const COR_AR_IFC=[.25,.27,.30],BASE_CO=1<<23;
+let baseCo=BASE_CO;
+const CO=(D.coordenacao||[]).map(c=>{const o=Object.assign({},c,{on:c.visivel!==false,corUso:c.cor?rgb(c.cor):null,opac:c.op??1,ar:c.arestas!==false,pronto:false,erro:"",base:baseCo});baseCo+=c.elementos;return o;});
+let selCo=null;   // {c: camada, j: elemento} escolhido num IFC da coordenação
+// nome em português das classes mais comuns (a classe IFC aparece sempre ao lado)
+const CLASSES_IFC={IfcWall:"Parede",IfcWallStandardCase:"Parede",IfcCurtainWall:"Fachada-cortina",IfcSlab:"Laje",IfcBeam:"Viga",IfcColumn:"Pilar",
+ IfcFooting:"Fundação",IfcPile:"Estaca",IfcMember:"Peça linear",IfcPlate:"Chapa",IfcDoor:"Porta",IfcWindow:"Janela",IfcStair:"Escada",IfcStairFlight:"Lance de escada",
+ IfcRamp:"Rampa",IfcRailing:"Guarda-corpo",IfcRoof:"Cobertura",IfcCovering:"Revestimento",IfcFurnishingElement:"Mobiliário",IfcBuildingElementProxy:"Elemento genérico",
+ IfcPipeSegment:"Tubo",IfcPipeFitting:"Conexão de tubo",IfcDuctSegment:"Duto",IfcDuctFitting:"Conexão de duto",IfcValve:"Registro",IfcFlowTerminal:"Terminal",
+ IfcSanitaryTerminal:"Louça sanitária",IfcCableCarrierSegment:"Eletrocalha ou eletroduto",IfcCableCarrierFitting:"Conexão de eletroduto",IfcCableSegment:"Cabo",
+ IfcLightFixture:"Luminária",IfcOutlet:"Tomada",IfcSwitchingDevice:"Interruptor",IfcElectricDistributionBoard:"Quadro elétrico",IfcFlowSegment:"Trecho de tubulação",
+ IfcFlowFitting:"Conexão",IfcFlowController:"Registro ou válvula",IfcDistributionElement:"Elemento de instalação",IfcReinforcingBar:"Barra de armadura",
+ IfcWasteTerminal:"Ralo ou caixa sifonada",IfcJunctionBox:"Caixa de passagem",IfcFlowStorageDevice:"Reservatório",IfcTank:"Reservatório",IfcPump:"Bomba",
+ IfcFlowMovingDevice:"Bomba ou ventilador",IfcFireSuppressionTerminal:"Hidrante ou sprinkler",IfcAirTerminal:"Difusor ou grelha de ar"};
 async function gunzip(s,T){const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  const r=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();return new T(r);}
 // índices: diferença do anterior em int32 com os bytes separados por posição (coordenacao.codificar_indices)
 function indices(b){const n=b.length>>2,r=new Uint32Array(n);let acc=0;
  for(let k=0;k<n;k++){acc+=(b[k]|(b[n+k]<<8)|(b[2*n+k]<<16)|(b[3*n+k]<<24));r[k]=acc;}return r;}
-async function carregarCoord(c){const[d,bi,ba]=await Promise.all([gunzip(c.v,Uint16Array),gunzip(c.i,Uint8Array),gunzip(c.a,Uint8Array)]);
+async function carregarCoord(c){const[d,bi,ba,be]=await Promise.all([gunzip(c.v,Uint16Array),gunzip(c.i,Uint8Array),gunzip(c.a,Uint8Array),c.el?gunzip(c.el,Uint8Array):null]);
  const ix=indices(bi),ar=indices(ba),P=new Float32Array(c.nv*3);
  // vértices: x de todos, y de todos, z de todos, cada um como diferença do anterior módulo 2¹⁶ (coordenacao.codificar_vertices)
  for(let e=0;e<3;e++){let acc=0;const o=e*c.nv;for(let k=0;k<c.nv;k++){acc=(acc+d[o+k])&65535;P[k*3+e]=c.lo[e]+acc*c.passo[e];}}
@@ -461,7 +503,13 @@ async function carregarCoord(c){const[d,bi,ba]=await Promise.all([gunzip(c.v,Uin
   for(const[j,s]of[[0,a],[1,b],[2,d]]){const o=(t+j)*3;pos[o]=P[s];pos[o+1]=P[s+1];pos[o+2]=P[s+2];nor[o]=nx;nor[o+1]=ny;nor[o+2]=nz;}}
  let o=0;for(const[k,h]of c.cores){const v=rgb(h);for(let t=0;t<k*3;t++,o++)cor.set(v,o*3);}
  const lin=new Float32Array(ar.length*3);for(let k=0;k<ar.length;k++){const s=ar[k]*3;lin[k*3]=P[s];lin[k*3+1]=P[s+1];lin[k*3+2]=P[s+2];}
- Object.assign(c,{bp:buf(pos),bn:buf(nor),bc:buf(cor),bl:buf(lin),n,nl:ar.length,pronto:true});}
+ // elementos (G14V.13c): 1º triângulo, caixa e cor de escolha de cada um, na ordem dos triângulos (coordenacao.elementos_da_camada)
+ let el=null,idc=null;if(be){el=JSON.parse(new TextDecoder().decode(be));const ne=el.n.length;el.t0=new Uint32Array(ne+1);el.lo=new Float32Array(ne*3);el.hi=new Float32Array(ne*3);el.cor=new Float32Array(ne*3);
+  idc=new Float32Array(n*3);let t=0;
+  for(let j=0;j<ne;j++){el.t0[j]=t;const id=c.base+j+1,r=(id&255)/255,g=((id>>8)&255)/255,b=((id>>16)&255)/255;const lo=[1e18,1e18,1e18],hi=[-1e18,-1e18,-1e18];
+   for(let v=t*3;v<(t+el.n[j])*3;v++){idc[v*3]=r;idc[v*3+1]=g;idc[v*3+2]=b;for(let e=0;e<3;e++){const x=pos[v*3+e];if(x<lo[e])lo[e]=x;if(x>hi[e])hi[e]=x;}}
+   el.lo.set(lo,j*3);el.hi.set(hi,j*3);el.cor.set(cor.subarray(t*9,t*9+3),j*3);t+=el.n[j];}el.t0[ne]=t;}
+ Object.assign(c,{bp:buf(pos),bn:buf(nor),bc:buf(cor),bl:buf(lin),bi:idc?buf(idc):null,el,n,nl:ar.length,pronto:true});}
 function coordFaces(c,a){gl.uniform1f(L.cap,0);gl.uniform1f(L.teste,0);gl.uniform1f(L.alfa,a);
  if(c.corUso){gl.uniform1f(L.porVertice,0);gl.uniform3fv(L.cor,c.corUso);}
  else{gl.enableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,1);gl.bindBuffer(gl.ARRAY_BUFFER,c.bc);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);}
@@ -472,6 +520,20 @@ function coordArestas(c,a){if(!c.ar||!c.nl)return;gl.uniform1f(L.modo,1);gl.unif
  gl.uniform1f(L.puxa,3e-5);gl.drawArrays(gl.LINES,0,c.nl);gl.uniform1f(L.puxa,0);gl.uniform1f(L.modo,0);}
 // opacas junto com a estrutura opaca; transparentes depois das peças transparentes (sem escrever profundidade)
 function coordenacao(vidro){CO.forEach(c=>{if(!c.on||!c.pronto||(c.opac<.999)!==vidro)return;coordFaces(c,c.opac);if(arestasOn)coordArestas(c,vidro?Math.min(1,c.opac*1.6):1);});}
+// escolha pelo toque: cada elemento com a sua cor de id (só as camadas opacas, ou só as transparentes)
+function coordEscolha(vidro){CO.forEach(c=>{if(!c.on||!c.pronto||!c.bi||(c.opac<.999)!==vidro)return;
+ gl.enableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,1);gl.uniform1f(L.alfa,1);gl.bindBuffer(gl.ARRAY_BUFFER,c.bi);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);
+ gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
+ gl.drawArrays(gl.TRIANGLES,0,c.n);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,0);});}
+// cor da seleção: a da estrutura; num modelo de cor parecida com ela (eletroduto amarelo), azul, para o elemento aparecer
+const SEL_AZUL=[.16,.47,.96];
+function corSelCoord(c,j){const base=c.corUso||[...c.el.cor.slice(j*3,j*3+3)];
+ return Math.hypot(base[0]-SELF[0],base[1]-SELF[1],base[2]-SELF[2])<.5||(base[0]>.6&&base[1]>.6&&base[2]<.5)?SEL_AZUL:SELF;}
+// o elemento escolhido de um IFC: os triângulos dele por cima, na cor de seleção da estrutura
+function coordSelecionado(){if(!selCo||!selCo.c.on||!selCo.c.pronto)return;const c=selCo.c,el=c.el,j=selCo.j;
+ gl.depthFunc(gl.LEQUAL);gl.uniform1f(L.cap,0);gl.uniform1f(L.teste,0);gl.uniform1f(L.alfa,1);gl.uniform1f(L.porVertice,0);gl.uniform3fv(L.cor,corSelCoord(c,j));
+ gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
+ gl.drawArrays(gl.TRIANGLES,el.t0[j]*3,el.n[j]*3);gl.depthFunc(gl.LESS);gl.uniform1f(L.cap,cheia?1:0);}
 function cartaoCoord(c,i){const d=document.createElement("div");
  const transp=Math.round((1-c.opac)*100);
  // compacto e recolhido (pedido do Eng. Rodrigo, 09/12/2026): o cabeçalho com o olho fica sempre; a seta abre os ajustes
@@ -527,16 +589,30 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  vidros.forEach(p=>{const a=alfaDe(p);faces(p,p.g===selE?SELF:corDe(p),a);if(arestasOn&&p.g!==selE)arestas(p,corDe(p).map(x=>x*AP.fator_aresta),Math.min(1,a*2.2));});
  coordenacao(true);
  gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND);
- if(sel>=0&&sel<pecas.length)pecas.filter(p=>p.g===pecas[sel].g&&visivel(p)).forEach(p=>{arestas(p,SELC,1);silhueta(p,SELC,1);});}
+ if(sel>=0&&sel<pecas.length)pecas.filter(p=>p.g===pecas[sel].g&&visivel(p)).forEach(p=>{arestas(p,SELC,1);silhueta(p,SELC,1);});
+ coordSelecionado();}
 function ajustar(){const r=window.devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=ov.width=w;cv.height=ov.height=h;}gl.viewport(0,0,cv.width,cv.height);}
 let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;if(!$("#v3d").classList.contains("on"))return;ajustar();cena();sobrepor();});}
 // ---------------------------------------------------------------- escolha pelo toque e ponto exato (medir)
-function idNoPixel(x,y){ajustar();uniformes(1);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DITHER);gl.disable(gl.BLEND);
+// comCoord (G14V.13c): os IFC da coordenação entram; o IFC transparente vai primeiro e perde para tudo que está atrás dele
+// (a estrutura vista através do vidro continua escolhida). Medir não passa os IFC (o ponto exato é só da estrutura).
+function idNoPixel(x,y,comCoord){ajustar();uniformes(1);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DITHER);gl.disable(gl.BLEND);
+ if(comCoord){coordEscolha(true);gl.clear(gl.DEPTH_BUFFER_BIT);}
  pecas.forEach(p=>{if(visivel(p))faces(p,p.idc,1);});
+ if(comCoord)coordEscolha(false);
  // concreto transparente com as armaduras: a barra (ou o cabo) vista através dele é a escolhida
  if(armOn&&armVidro)gl.clear(gl.DEPTH_BUFFER_BIT);armaduras(true);
- const r=window.devicePixelRatio||1,px=new Uint8Array(4);gl.readPixels(x*r|0,cv.height-(y*r|0),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);gl.enable(gl.DITHER);
- return(px[0]|(px[1]<<8)|(px[2]<<16))-1;}
+ const r=window.devicePixelRatio||1,px=new Uint8Array(4);gl.readPixels(x*r|0,cv.height-(y*r|0),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ const centro=(px[0]|(px[1]<<8)|(px[2]<<16))-1;
+ if(!comCoord){gl.enable(gl.DITHER);return centro;}
+ // G14V.13c: o canvas tem antialias, e na borda de um elemento a cor de id sai misturada com a do vizinho (um id qualquer,
+ // de outro elemento: com os ids dos IFC, acima de 2²³, isso acontecia de verdade). Vale o id que mais se repete num
+ // quadrado de 5 × 5 pixels (2 ou mais vezes); a mistura aparece solta, uma vez só
+ const R=2,lado=2*R+1,x0=Math.max(0,(x*r|0)-R),y0=Math.max(0,cv.height-(y*r|0)-R),bloco=new Uint8Array(lado*lado*4);
+ gl.readPixels(x0,y0,lado,lado,gl.RGBA,gl.UNSIGNED_BYTE,bloco);gl.enable(gl.DITHER);
+ const conta=new Map();for(let i=0;i<bloco.length;i+=4){const k=(bloco[i]|(bloco[i+1]<<8)|(bloco[i+2]<<16))-1;if(k>=0)conta.set(k,(conta.get(k)||0)+1);}
+ let melhor=-1,n=1;conta.forEach((v,k)=>{if(v>n||(v===n&&k===centro&&melhor>=0)){melhor=k;n=v;}});
+ return melhor>=0?melhor:centro;}
 function raio(x,y){const{s,u,E}=MAT||matriz(),t=Math.tan(CAM.campo/2*rad),asp=cv.clientWidth/cv.clientHeight;
  const nx=(2*x/cv.clientWidth-1)*t*asp,ny=(1-2*y/cv.clientHeight)*t,f=dirOlho().map(v=>-v);
  const d=[0,1,2].map(i=>f[i]+nx*s[i]+ny*u[i]),l=Math.hypot(...d);return{o:E,d:d.map(v=>v/l)};}
@@ -617,7 +693,24 @@ const CORES_PINTAR=[[.84,.29,.25],[.96,.6,.16],[.98,.82,.25],[.27,.66,.4],[.24,.
 CORES_PINTAR.forEach(c=>{const b=document.createElement("button");b.className="chip";b.style.background=hex(c);b.title="Pintar este elemento";b.onclick=()=>{mesmoElemento().forEach(p=>p.pintura=c);desenhar();};$("#fcores").appendChild(b);});
 {const b=document.createElement("button");b.className="chip orig";b.title="Cor original";b.onclick=()=>{mesmoElemento().forEach(p=>p.pintura=null);desenhar();};$("#fcores").appendChild(b);}
 function mesmoElemento(){if(sel<0||sel>=pecas.length)return[];const g=pecas[sel].g;return pecas.filter(p=>p.g===g);}
-function mostrarFicha(k,barra){const f=$("#ficha");if(k<0){f.style.display="none";return;}
+function modoFicha(ifc){$("#ficha .acoes").classList.toggle("so-enq",ifc);$("#fcores").style.display=ifc?"none":"";}
+// comprimento: até 1 m em cm (diâmetro de tubo, espessura), acima em m; volume pequeno em litros
+function medida(m){return m<1?String(+(m*100).toFixed(2)).replace(".",",")+" cm":num(m,2)+" m";}
+function cota(m){return(m>0?"+":"")+num(m,2)+" m";}
+function volume(v){return v<.01?num(v*1000,2)+" L":num(v,3)+" m³";}
+// no IFC2x3 das instalações o elemento vem sem nome e como IfcFlowSegment: o tipo (IfcPipeSegmentType «Tubos…») diz o que é
+function mostrarFichaCoord(){const f=$("#ficha"),c=selCo.c,el=c.el,j=selCo.j,classe=el.classes[el.c[j]],nome=el.nome[j];
+ const tp=el.tipos&&el.t[j]>=0?el.tipos[el.t[j]]:["",""],ctp=tp[1]||"",pt=CLASSES_IFC[ctp.replace(/Type$/,"")]||CLASSES_IFC[classe]||"";
+ $("#ftipo").textContent=c.disciplina||"Coordenação";$("#fnome").textContent=nome||tp[0]||pt||"Sem nome";$("#fdesc").textContent=pt?`${pt} · ${classe}`:classe;
+ let h=`<h4>Elemento do IFC</h4><dl><dt>Nome</dt><dd>${esc(nome||"—")}</dd><dt>Classe IFC</dt><dd>${esc(classe)}</dd>${tp[0]?`<dt>Tipo</dt><dd>${esc(tp[0])}</dd>`:""}${ctp?`<dt>Classe do tipo</dt><dd>${esc(ctp)}</dd>`:""}<dt>Modelo</dt><dd>${esc(c.nome)}</dd></dl>`;
+ // geometria medida na malha (coordenacao.geometria_da_malha) e as medidas que o próprio IFC escreve
+ const g=el.geo&&el.geo[j];
+ if(g)h+=`<h4>Geometria</h4><dl><dt>Planta</dt><dd>${medida(g[0])} × ${medida(g[1])}</dd><dt>Altura</dt><dd>${medida(g[2])}</dd>${g[3]!==null?`<dt>Volume</dt><dd>${volume(g[3])}</dd>`:""}<dt>Cota da base</dt><dd>${cota(g[4])}</dd><dt>Cota do topo</dt><dd>${cota(g[5])}</dd></dl>`;
+ const md=el.med&&el.med[j];
+ if(md&&md.length)h+=`<h4>Medidas do IFC</h4><dl>${md.map(([r,t,v])=>`<dt>${esc(r)}</dt><dd>${esc(t==="c"?medida(v):t==="a"?num(v,2)+" m²":t==="v"?volume(v):String(v))}</dd>`).join("")}</dl>`;
+ $("#fcorpo").innerHTML=h;
+ modoFicha(true);f.style.display="block";}
+function mostrarFicha(k,barra){const f=$("#ficha");if(k<0){f.style.display="none";return;}modoFicha(false);
  const p=pecas[k],fi=(D.fichas||{})[p.e]||{nome:p.elemento,tipo:p.tipo,descricao:"",grupos:[]};
  $("#ftipo").textContent=fi.tipo;$("#fnome").textContent=fi.nome||p.elemento;$("#fdesc").textContent=fi.descricao;
  let h="";if(barra&&barra.anc){h+=`<h4>Peça escolhida</h4><dl><dt>Peça</dt><dd>${esc(barra.pos)}</dd></dl>`;}
@@ -625,16 +718,19 @@ function mostrarFicha(k,barra){const f=$("#ficha");if(k<0){f.style.display="none
  else if(barra){h+=`<h4>Barra escolhida</h4><dl><dt>Posição</dt><dd>${esc(barra.pos)}</dd><dt>Bitola</dt><dd>Ø ${String(barra.d).replace(".",",")} mm</dd></dl>`;}
  fi.grupos.forEach(([t,linhas])=>{if(linhas.length)h+=`<h4>${esc(t)}</h4><dl>${linhas.map(([r,v])=>`<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;});
  $("#fcorpo").innerHTML=h;$("#a-vid").lastChild.textContent=p.vidro?"Opaco":"Transparente";f.style.display="block";}
-$("#fechaficha").onclick=()=>{sel=-1;mostrarFicha(-1);desenhar();};
+$("#fechaficha").onclick=()=>{sel=-1;selCo=null;mostrarFicha(-1);desenhar();};
 function atualizarTudo(){$("#tudo").style.display=(isolado!==null||pecas.some(p=>p.oculto))?"inline-flex":"none";}
 $("#a-ocu").onclick=()=>{mesmoElemento().forEach(p=>p.oculto=true);sel=-1;mostrarFicha(-1);atualizarTudo();desenhar();};
 $("#a-iso").onclick=()=>{if(sel<0)return;isolado=new Set([pecas[sel].g]);enquadrar(mesmoElemento());atualizarTudo();};
 $("#a-vid").onclick=()=>{const ps=mesmoElemento(),v=!(ps[0]&&ps[0].vidro);ps.forEach(p=>p.vidro=v);mostrarFicha(sel);desenhar();};
-$("#a-enq").onclick=()=>enquadrar(mesmoElemento());
+// elemento de IFC: caixa de pelo menos 4 m de lado, para ver em volta dele (uma conexão de tubo tem poucos cm)
+$("#a-enq").onclick=()=>{if(selCo){const el=selCo.c.el,j=selCo.j,lo=[...el.lo.slice(j*3,j*3+3)],hi=[...el.hi.slice(j*3,j*3+3)];
+ for(let e=0;e<3;e++){const f=Math.max(0,4-(hi[e]-lo[e]))/2;lo[e]-=f;hi[e]+=f;}enquadrar([{lo,hi}]);}else enquadrar(mesmoElemento());};
 $("#tudo").onclick=()=>{isolado=null;pecas.forEach(p=>p.oculto=false);atualizarTudo();desenhar();};
 function enquadrar(ps){if(!ps.length)return;const lo=[0,1,2].map(e=>Math.min(...ps.map(p=>p.lo[e]))),hi=[0,1,2].map(e=>Math.max(...ps.map(p=>p.hi[e])));
  cam.alvo=[0,1,2].map(e=>(lo[e]+hi[e])/2);cam.dist=Math.max(1.5,CAM.distancia*Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*1.2);desenhar();}
-function escolher(x,y){const k=idNoPixel(x,y);let barra=null;sel=k;
+function escolher(x,y){const k=idNoPixel(x,y,true);let barra=null;sel=k;selCo=null;
+ if(k>=BASE_CO){sel=-1;const c=CO.find(o=>k>=o.base&&k<o.base+o.elementos);if(c&&c.el&&k-c.base<c.el.n.length){selCo={c,j:k-c.base};mostrarFichaCoord();}else mostrarFicha(-1);desenhar();return;}
  if(k>=pecas.length&&k<pecas.length+nBar){const i=k-pecas.length;const ch=D.barras.chaves[D.barras.k[i]];barra={pos:D.barras.pos[i],d:D.barras.d[i]};sel=pecas.findIndex(p=>p.e===ch);}
  else if(k>=pecas.length+nBar&&C){const i=k-pecas.length-nBar,j=i-nCab;
   if(j<0)barra={pos:C.pos[i],d:C.d[i],cabo:C.t[i]};else if(j<C.anc.k.length)barra={pos:C.anc.tipo[j]==="A"?"Ancoragem ativa":"Ancoragem passiva",anc:1};
@@ -656,8 +752,8 @@ cv.onpointermove=e=>{const rc=cv.getBoundingClientRect();
 cv.onpointerup=e=>{toques.delete(e.pointerId);const rc=cv.getBoundingClientRect();
  if(arr&&mov<5&&toques.size===0){const x=e.clientX-rc.left,y=e.clientY-rc.top;if(modoMedir)medirEm(x,y,e.shiftKey);else escolher(x,y);}if(!toques.size)arr=null;};
 cv.onwheel=e=>{e.preventDefault();cam.dist*=Math.exp(e.deltaY*.0012);desenhar();};
-cv.ondblclick=e=>{const rc=cv.getBoundingClientRect();if(idNoPixel(e.clientX-rc.left,e.clientY-rc.top)<0)irPara("axon");else desenhar();};
-addEventListener("keydown",e=>{if(e.key==="Escape"){pts=[];tipo1=null;cursorPt=null;sel=-1;mostrarFicha(-1);desenhar();}});
+cv.ondblclick=e=>{const rc=cv.getBoundingClientRect();if(idNoPixel(e.clientX-rc.left,e.clientY-rc.top,true)<0)irPara("axon");else desenhar();};
+addEventListener("keydown",e=>{if(e.key==="Escape"){pts=[];tipo1=null;cursorPt=null;sel=-1;selCo=null;mostrarFicha(-1);desenhar();}});
 setTimeout(()=>$("#dica").style.opacity=0,7000);
 addEventListener("resize",desenhar);desenhar();
 </script></body></html>

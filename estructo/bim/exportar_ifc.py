@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -89,6 +89,11 @@ class BarraIFC:
     pontos: tuple                 # ((x, y, z), …) m, o eixo da barra
     chave: str = ""               # identifica a barra dentro do elemento (GUID estável)
     aco: str = "50A"              # categoria do aço (NBR 7480): 50A → CA-50, 60A → CA-60
+    # G14V.14 (10/12/2026): o que o viewer precisa para a geometria real da vista 3D (`colisao.cena.tubo`: arcos das
+    # dobras com o pino da NBR 6118 9.4.2.3 / 9.4.6.1, estribo fechado sem emenda); o IFC segue pelo eixo poligonal
+    fechada: bool = False
+    uso: str = "longitudinal"
+    pino: float | None = None     # mm; None = o mínimo da norma
 
 
 def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), angulo: float = 0.0) -> list[BarraIFC]:
@@ -103,7 +108,9 @@ def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), ang
             pts = pts + pts[:1]
         marca = getattr(b, "marca", None)
         saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id,
-                              float(b.bitola), pts, b.id, getattr(b, "aco", "50A") or "50A"))
+                              float(b.bitola), pts, b.id, getattr(b, "aco", "50A") or "50A",
+                              bool(getattr(b, "fechada", False)), getattr(b, "uso", "longitudinal") or "longitudinal",
+                              getattr(b, "pino", None)))
     return saida
 
 
@@ -651,14 +658,13 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
                     dobradas = _barras_no_eixo(c.barras, local, eixo, float(caixa[0][2]), pav)
                     if dobradas:
                         for b in dobradas:
-                            barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos,
-                                                   f"{pav}:{b.chave}", b.aco))
+                            barras.append(replace(b, elemento_id=eid, chave=f"{pav}:{b.chave}"))
                         colocadas += 1
                         continue
             if t is None:
                 continue
             for b in barras_da_colocacao(c.barras, pav, t[1], t[0]):
-                barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, f"{pav}:{b.chave}", b.aco))
+                barras.append(replace(b, elemento_id=eid, chave=f"{pav}:{b.chave}"))
             colocadas += 1
         if not colocadas:
             avisos.append(f"{nome}: não foi possível posicionar as barras (caixa do detalhe ≠ sólido do 3D)")
@@ -710,8 +716,7 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 pe = min(q[2] for q in b.pontos)
                 dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
                     min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))
-                barras.append(BarraIFC(eid, dono.pavimento_id, b.posicao, b.bitola, b.pontos, f"{eid}:{b.chave}",
-                                       b.aco))
+                barras.append(replace(b, elemento_id=eid, pavimento_id=dono.pavimento_id, chave=f"{eid}:{b.chave}"))
             feitos.add(eid)
             continue
         ocorrencias = sorted({(q.pavimento_id, q.ocorrencia) for q in solidos[eid] if q.tipo != "Estaca"},
@@ -725,8 +730,7 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 continue                   # lance de outra altura: o detalhe não serve (não inventar)
             origem = (p["x"], p["y"], float(inst.cota) + p["z"])
             for b in barras_da_colocacao(c.barras, pav, origem, p["angulo"]):
-                barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, f"{pav}#{oc}:{b.chave}",
-                                       b.aco))
+                barras.append(replace(b, elemento_id=eid, chave=f"{pav}#{oc}:{b.chave}"))
             colocadas += 1
         if not colocadas:
             avisos.append(f"{nome}: nenhuma ocorrência de {eid[:8]} com a geometria do detalhe")
@@ -796,8 +800,7 @@ def _barras_das_lajes(doc, solidos: dict) -> tuple[list[BarraIFC], list[str]]:
             continue
         for (pav, oc), topo in sorted(topos.items(), key=lambda kv: kv[1]):
             for b in barras_da_colocacao(bs, pav, (0.0, 0.0, topo)):
-                saida.append(BarraIFC(eid, pav, f"{b.posicao} {face}", b.bitola, b.pontos, f"{pav}#{oc}:{nome}:{laje_nome}:{b.chave}",
-                                      b.aco))
+                saida.append(replace(b, elemento_id=eid, pavimento_id=pav, posicao=f"{b.posicao} {face}", chave=f"{pav}#{oc}:{nome}:{laje_nome}:{b.chave}"))
     return saida, avisos
 
 
@@ -826,8 +829,7 @@ def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:
         cx, cy = (b.max(axis=0) + b.min(axis=0)) / 2
         rotulo = p.id.rsplit(":", 1)[-1]
         for r in barras_da_colocacao(c.barras, p.pavimento_id, (cx - cx_l, cy - cy_l, float(p.z1))):
-            saida.append(BarraIFC(p.elemento_id, r.pavimento_id, f"{rotulo} {r.posicao}", r.bitola, r.pontos,
-                                  f"{p.id}:{r.chave}", r.aco))
+            saida.append(replace(r, elemento_id=p.elemento_id, posicao=f"{rotulo} {r.posicao}", chave=f"{p.id}:{r.chave}"))
     return saida, []
 
 
@@ -928,5 +930,6 @@ def _barras_no_eixo(barras3d, local, eixo, z_base: float, pavimento_id: str, fol
         marca = getattr(b, "marca", None)
         saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id,
                               float(b.bitola), tuple(para_mundo(*q) for q in novos), b.id,
-                              getattr(b, "aco", "50A") or "50A"))
+                              getattr(b, "aco", "50A") or "50A", bool(getattr(b, "fechada", False)),
+                              getattr(b, "uso", "longitudinal") or "longitudinal", getattr(b, "pino", None)))
     return saida

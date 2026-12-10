@@ -337,8 +337,10 @@ def tracos_da_tabela(q: Quantitativo, canto: tuple[float, float], escala: float)
     # 07/12/2026 (emissão de ponta a ponta): «MUROS E CORTINAS» passava da coluna de 22 mm e cobria a vizinha; a
     # coluna cresce até caber o título e os valores, com 2 mm de folga de cada lado
     from estructo.desenho.fonte_romans import largura_do_texto
-    rotulos = [rotulo] + [r for r, _v in linhas]
-    larg_rotulo = max([COLUNA_ROTULO_MM] + [largura_do_texto(t, TEXTO_MM) + 4.0 for t in rotulos])
+    # 10/12/2026 (OBRA-3 R02, folha 023): o rótulo do pavimento é escrito na altura do cabeçalho, não na dos valores;
+    # medido em 2,5 mm, «PAVIMENTO COBERTURA» saía da coluna e da tabela, ficava na planta e a derrubava para 1:75
+    larg_rotulo = max([COLUNA_ROTULO_MM, largura_do_texto(rotulo, CABECALHO_MM) + 4.0]
+                      + [largura_do_texto(r, TEXTO_MM) + 4.0 for r, _v in linhas])
     xs = [x0, x0 + larg_rotulo * k]
     for j, c in enumerate(colunas):
         textos = [largura_do_texto(c, CABECALHO_MM)] + [largura_do_texto(v[j], TEXTO_MM) for _r, v in linhas]

@@ -214,7 +214,7 @@ class Estribos:
 
 
 def estribos(cort: ResultadoCortante, tor: ResultadoTorcao | None, phi: float, ramos: int,
-             c: float, local: float = 0.0) -> Estribos:
+             c: float, local: float = 0.0, minima_unica: bool = False) -> Estribos:
     """Estribos que somam as armaduras calculadas separadamente (17.7.2.3): a da cortante, já
     com a mínima e repartida nos n ramos, e a da torção, só nos ramos externos (como na
     bibliografia, a favor da segurança). Espaçamentos de 18.3.3.2.
@@ -222,14 +222,20 @@ def estribos(cort: ResultadoCortante, tor: ResultadoTorcao | None, phi: float, r
     FR.3a (procedimento França 9074, D-1163): `local` (cm²/cm) é a armadura de UM ramo para a ação local na borda
     (balancim, gancho, impacto; `vigas.acao_local`); soma-se à da cortante calculada SEM a mínima e à da torção, e o
     ramo nunca fica com menos que a cortante com a mínima mais a torção. Como na torção, o espaçamento sai do ramo
-    externo e vale para todos os ramos (com 4 ou mais, sobra estribo nos internos, a favor da segurança)."""
+    externo e vale para todos os ramos (com 4 ou mais, sobra estribo nos internos, a favor da segurança).
+
+    CAL.5 (D-1822, calibração do detalhamento contra o TQS): com `minima_unica` e torção, somam-se as armaduras
+    CALCULADAS (17.7.2.3) e a soma, em todos os ramos, fica acima de UMA taxa mínima, a maior entre a da cortante
+    (17.4.1.1.1) e a da torção (17.5.1.2), que valem 0,2·fctm/fywk·bw as duas; sem ela, a da cortante entra já com a
+    mínima e a da torção soma por cima (a mínima conta duas vezes, como no VigaCalc). É o «Asw[C+T]» do RELGER do
+    CAD/Vigas do TQS (V208 da OBRA-2: Asw[C] 0 + 2 × 1,3 = 2,7 cm²/m ≥ 2,2, ø5 c/14,7)."""
     if ramos < 2:
         raise ErroEntrada("O estribo tem pelo menos 2 ramos.")
     if phi < 5.0:
         raise ErroEntrada("O estribo tem diâmetro mínimo de 5 mm (18.3.3.2).")
     a1 = pm.area_barra(phi)
     a90 = tor.a90 if tor else 0.0
-    por_ramo = cort.asw / ramos + a90
+    por_ramo = (cort.asw_calc if minima_unica and tor is not None else cort.asw) / ramos + a90
     if local > 0.0:
         por_ramo = max(por_ramo, cort.asw_calc / ramos + a90 + local)
     total_min = cort.asw_min

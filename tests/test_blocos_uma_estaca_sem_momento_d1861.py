@@ -47,3 +47,27 @@ def test_com_recusar_o_momento_continua():
     itens = [x for x in r.blocos.values() if x.combinacoes]
     assert any(f.Mx != 0.0 or f.My != 0.0 for x in itens for c in x.combinacoes for f in c.carregamento.esforcos.values())
     assert not any("D-1861" in a for x in itens for a in x.avisos)
+
+
+def test_pilar_fora_do_eixo_da_estaca_calcula_com_n_no_eixo():
+    """Decisão do Eng. Rodrigo (cartão de 11/12/2026, «como o TQS: só N no bloco»): o P901 da OBRA-4 está 22,5 cm fora
+    do eixo da estaca e o N·e passava pelos arranques (BLO-06). Oráculo: o bloco B13 deslocado 22,5 cm sob o P13 (BASE
+    do LDF) dá a mesma armação e as mesmas forças da treliça que o centrado; o aviso dá a excentricidade."""
+    import tests.test_portico_base_dfs_d1860 as base
+    centrado = _processar()
+    original = base.N1
+    try:
+        base.N1 = original.replace("P8913 R 70.000/70.000 BASE 35.000000,35.000000",
+                                   "P8913 R 70.000/70.000 BASE 35.000000,12.500000")
+        fora = _processar()
+    finally:
+        base.N1 = original
+
+    def b13(r):
+        return next(x for x in r.blocos.values() if x.combinacoes and "13" in x.nome)
+    a, b = b13(centrado), b13(fora)
+    assert any("22.5 cm do eixo da estaca" in m for m in b.avisos)
+    assert not any("cm do eixo da estaca" in m for m in a.avisos)
+    assert not any(x.codigo == "BLO-06" for x in b.avisos_central())
+    assert [(q.bitola_mm, q.quantidade) for q in b.armacao.posicoes()] == \
+        [(q.bitola_mm, q.quantidade) for q in a.armacao.posicoes()]

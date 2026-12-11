@@ -1666,6 +1666,11 @@ def _referencia_estribo(res, e) -> dict:
     if tr is None:
         return {}
     est = tr.estribos
+    meio = (e.s0 + e.s1) / 2.0
+    for a, b, _vsd, es in getattr(tr, "faixas", ()):        # CAL.4 (D-1821): a faixa de cortante do trecho
+        if a - 1e-6 <= meio <= b + 1e-6:
+            est = es
+            break
     return {"por_ramo": float(est.por_ramo), "s_max": float(est.s_max), "phi_max": float(est.phi_max)}
 
 

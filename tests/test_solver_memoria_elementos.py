@@ -146,3 +146,18 @@ def test_limite_acompanha_o_maior_problema(monkeypatch):
     assert criadas == []
     assert nu._MAIOR_PROBLEMA == 12 and nu._limite(4) == 18
     assert _igual(nu.resolver(_viga_pontual(n=12)), ref)
+
+
+def test_soltar_memorias_grandes(monkeypatch):
+    """PG.29: depois do pórtico as memórias voltam ao limite fixo (as que passaram dele são esvaziadas) e as fatorações
+    saem; o resultado seguinte é o mesmo."""
+    monkeypatch.setattr(nu, "MEMORIA_RIGIDEZ_MAX", 4)
+    monkeypatch.setattr(nu, "MEMORIA_GEOMETRIA_MAX", 4)
+    monkeypatch.setattr(nu, "_MAIOR_PROBLEMA", 0)
+    _limpar()
+    ref = nu.resolver(_viga_pontual(n=12))
+    assert len(nu._MEMORIA_RIGIDEZ) == 12
+    nu.soltar_memorias_grandes()
+    assert nu._MAIOR_PROBLEMA == 0 and not nu._MEMORIA_RIGIDEZ and not nu._MEMORIA_GEOMETRIA
+    assert not nu._MEMORIA_FATORES
+    assert _igual(nu.resolver(_viga_pontual(n=12)), ref)

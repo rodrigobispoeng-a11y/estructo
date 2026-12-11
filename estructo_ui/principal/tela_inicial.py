@@ -143,6 +143,16 @@ class TelaInicialMixin:
                 if chave_pavimento(e.id, p.id) in guardadas or ("pavimento", e.id, p.id) in self._miniaturas_feitas:
                     self.pedir_miniatura(("pavimento", e.id, p.id), refazer=True)
 
+    def _plantas_abertas(self) -> list:
+        """As vistas de planta dos editores abertos (a miniatura do pavimento empresta as figuras delas)."""
+        saida = []
+        abas = getattr(self, "abas_centrais", None)
+        for i in range(abas.count() if abas is not None and shiboken6.isValid(abas) else 0):
+            plantas = getattr(abas.widget(i), "plantas", None)
+            if isinstance(plantas, dict):
+                saida.extend(v for v in plantas.values() if shiboken6.isValid(v))
+        return saida
+
     def _desenhar_miniatura_pedida(self) -> None:
         from estructo_ui.principal import miniaturas_modelo as mm
         if not getattr(self, "_miniaturas_pedidas", None):
@@ -157,7 +167,11 @@ class TelaInicialMixin:
         if e is not None:
             escuro = self.vista_principal.fundo_escuro
             try:
-                img = mm.imagem_3d(e, escuro) if origem[0] == "edificio" else mm.imagem_planta(e, origem[2], escuro)
+                if origem[0] == "edificio":
+                    pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    img = mm.imagem_3d(e, escuro, cena_pronta=pronta)
+                else:
+                    img = mm.imagem_planta(e, origem[2], escuro, plantas_abertas=self._plantas_abertas())
             except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
                 self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
         if img is not None and not img.isNull():

@@ -158,6 +158,26 @@ def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tu
     return saida
 
 
+def _pilares_no_eixo_da_estaca(item, contrato, pilares: frozenset, nomes: dict):
+    """D-1861 (decisão do Eng. Rodrigo, cartão de 11/12/2026, «como o TQS: só N no bloco»; OBRA-4 BE1, P901 a 22,5 cm do
+    eixo da estaca ø40): no bloco de uma estaca com o momento indo às vigas de travamento, o momento da excentricidade
+    do pilar sobre a estaca, N·e, também vai a elas; o bloco é calculado com a normal no eixo da estaca, como o TQS
+    (BLOCO.LST do BE1: armado com FN, «Momento(s) não considerado(s)»). Só no cálculo: o desenho usa o pilar no lugar."""
+    from dataclasses import replace
+    e0 = contrato.estacas[0]
+    novos, maior = [], 0.0
+    for p in contrato.pilares:
+        if p.id in pilares:
+            maior = max(maior, math.hypot(p.x - e0.x, p.y - e0.y))
+            p = replace(p, x=e0.x, y=e0.y)
+        novos.append(p)
+    if maior > 1e-3:
+        item.avisos.append(f"bloco de uma estaca: pilar a {maior * 100:.1f} cm do eixo da estaca; o momento N·e vai às "
+                           "vigas de travamento e o bloco é calculado com a normal no eixo da estaca, como o TQS "
+                           "(D-1861)")
+    return replace(contrato, pilares=type(contrato.pilares)(novos))
+
+
 def _momento_maximo(bloco, combs, acoes: dict, pilares: frozenset) -> float:
     """Maior |M| (kN·m, resultante de Mx e My) dos `pilares` do bloco nas combinações de ELU (D-1861, para o aviso)."""
     from estructo.fundacoes.blocos import cargas as cb
@@ -463,10 +483,10 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
                 else frozenset()
             item = BlocoProcessado(b.id, b.nome, pav.id, combinacoes_do_bloco(b, uteis, acoes, tipos,
                                                                               sem_momento=sem_momento,
-                                                                              so_normal=com_pilar))
+                                                                              so_normal=com_pilar | sem_momento))
             if sem_momento:
                 item.avisos.append("viga apoiada direto no bloco de uma estaca: o momento do apoio fica com a viga de "
-                                   "equilíbrio; o bloco recebe só a normal e as forças horizontais (D-1780)")
+                                   "equilíbrio; o bloco recebe só a normal (D-1780, D-1861)")
             if com_pilar and item.combinacoes:
                 m = _momento_maximo(b, uteis, acoes, com_pilar)
                 if m > 1e-6:
@@ -479,13 +499,16 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
                 continue
             try:
                 # Q.4d (D-700): o solo sobre o topo anda com o peso próprio (γ do critério × altura do modelo)
-                contrato = com_nomes_dos_pilares(edificio, para_contrato(edificio, pav.id, b, crit.gama_solo))
+                contrato = para_contrato(edificio, pav.id, b, crit.gama_solo)
             except (ValueError, KeyError) as erro:
                 item.erro_armacao = f"modelo: {erro}"
                 continue
+            if com_pilar and len(contrato.estacas) == 1:
+                contrato = _pilares_no_eixo_da_estaca(item, contrato, com_pilar, nomes)
+            contrato = com_nomes_dos_pilares(edificio, contrato)
             item.combinacoes = [_renomear(c, nomes) for c in item.combinacoes]
             item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",),
-                                                                                  sem_momento, com_pilar)]
+                                                                                  sem_momento, com_pilar | sem_momento)]
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
             if getattr(b, "altura_automatica", False):
                 contrato = _subir_altura(item, contrato, crit, ck)

@@ -64,8 +64,10 @@ def _snap(alinhadas: float, v8: str = "V8"):
 
     barras = (viga("BV7", "A", "C", "V7", None, mola), viga("BV8", "C", "B", v8, mola, None))
     vinc = tuple(ct.Vinculo(f"VI{n}", n, TODOS, (), "", False, ()) for n in ("C", "B"))
-    par = tuple(p for p in base.parametros if p.chave != "portico_p1_vigas_alinhadas")
+    par = tuple(p for p in base.parametros if p.chave not in ("portico_p1_vigas_alinhadas", "portico_p1_perpendicular"))
     par += (ct.Parametro("portico_p1_vigas_alinhadas", alinhadas, "teste"),)
+    # o oráculo é o da ligação ao longo da viga (nó N em x = −a); a perpendicular (D-1935) tem o seu teste
+    par += (ct.Parametro("portico_p1_perpendicular", 0.0, "teste"),)
     s = replace(base, nos=nos, barras=barras, offsets=(), vinculos=vinc, parametros=par,
                 casos=(ct.CasoAnalise("T", "ELS"),), cargas=(), cargas_concentradas=(),
                 cargas_nodais=(ct.CargaNodal("Q", "T", "A", (0.0, 0.0, -P), (0.0, 0.0, 0.0), ()),))

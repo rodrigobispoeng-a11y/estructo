@@ -31,12 +31,13 @@ TOL_CONTATO = 1e-3
 
 def _secoes(edificio, pav) -> dict[str, tuple]:
     """Seções dos pilares que sobem do nível da planta (D-590: o lance da planta de cima, ou o da própria entre as
-    repetições dela)."""
+    repetições dela). D-1843: no nível da planta, o corte da BASE desse lance (no inclinado, o pé; antes o topo, e o
+    P801 da OBRA-3, «NAS AP16», ficava 3,4 m longe do P16 e caía na viga)."""
     from estructo.modelo.elementos import lances_no_nivel
     saida = {}
     for p in edificio.pilares:
         sobe = lances_no_nivel(edificio, p, pav.id)[1]
-        _guardar(saida, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None)
+        _guardar(saida, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None, topo=False)
     return saida
 
 

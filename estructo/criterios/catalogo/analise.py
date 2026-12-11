@@ -244,6 +244,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "nervurada ou treliçada, com a espessura da capa (1 sim; 0 sem mesa dos dois lados, como o TQS)",
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
+    # D-1558 (11/12/2026): o TQS V26 não limita a mesa pela geometria da laje (b1 ≤ 0,5·b2 pela viga vizinha e b3 ≤ b4
+    # pelo bordo livre, NBR 6118, item 14.6.2.2): no FOR0001.POR de 4 obras a mesa é 0,1·a com a vizinha ou o bordo
+    # perto. 0 faz como ele; vale também para a grelha, que usa a mesa do pórtico (K.3d7a)
+    DefinicaoCriterio("portico_mesa_meia_distancia", "Pórtico e grelha: mesa colaborante limitada pela laje (metade "
+                      "da distância livre à viga vizinha e bordo livre; 1 sim, NBR 6118 14.6.2.2; 0 só 0,1·a, como o TQS)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (P11, D-53, D-1558)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11); largura pelo item 14.6.2.2",

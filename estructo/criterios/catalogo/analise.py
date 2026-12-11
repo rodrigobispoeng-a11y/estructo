@@ -485,12 +485,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (medido no .GRE do TQS V26, D-1931)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1972 (OBRA-9, P101 do Superior, .GRE do TQS V22): a linha de laje que chega à face do pilar e só cruzaria o eixo
-    # da viga dentro do pilar apoia no pilar (G11), não na viga
+    # da viga dentro do pilar apoia no pilar (G11), não na viga. D-1937 (VI.10b3o): ligado por padrão, conferido no .GRE
+    # do TQS V26 da OBRA-2 (Cobertura, 34 de 37 apoios com a mola de laje do TQS) e da OBRA-1 (Superior, 13 de 15)
     DefinicaoCriterio("grelha_laje_no_pilar_antes_da_viga",
                       "Grelha: linha de laje que chega à face do pilar e só cruza o eixo da viga dentro dele apoia no "
-                      "pilar (G11), como o TQS V22 no P101 da OBRA-9 (1 sim; 0 vai à viga, hipótese da D-91)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (medido no .GRE do TQS V22, D-1972; desligado até conferir mais pilares)",
+                      "pilar (G11), como o TQS (1 sim; 0 vai à viga, hipótese da D-91)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-1972, e do TQS V26 das OBRA-1 e "
+                      "OBRA-2, D-1937)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
                       "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "

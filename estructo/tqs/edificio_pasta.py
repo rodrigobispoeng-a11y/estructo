@@ -612,7 +612,7 @@ def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
 def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     """T.6: junta à armadura importada de cada elemento a linha da tabela de ferros do TQS (`<prancha>_TB.LST`), em
     `armadura_tqs["tabela"]` ([aço, pos, ø, quantidade, C unitário, C total]); as lajes pelo título «<planta> -
-    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir com o Estructo»
+    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir aço»
     (`tqs.conferencia`)."""
     from estructo.tqs.tabela_ferros import resumos_da_pasta, tabelas_da_pasta
     tabelas = tabelas_da_pasta(ed.pasta)

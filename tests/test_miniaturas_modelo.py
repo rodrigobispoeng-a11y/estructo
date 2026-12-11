@@ -173,3 +173,24 @@ def test_3d_do_edificio_pela_vista_aberta_igual_e_sem_recortar(qtbot, monkeypatc
     _q, outro = _modelo()
     mm.imagem_3d(outro, cena_pronta=aberta)            # outro edifício: faz a conta como antes
     assert contas
+
+
+def test_planta_empresta_as_figuras_da_planta_aberta_e_sai_igual(qtbot, monkeypatch):
+    """Fluidez (11/12/2026): a miniatura do pavimento usa as figuras da planta aberta do mesmo pavimento (mesma
+    configuração): a mesma imagem, sem `figuras_da_planta`; outra configuração (vizinhos) faz a conta."""
+    from estructo import planta as pl
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    antes = mm.imagem_planta(ed, tipo.id)
+    contas = []
+    original = pl.figuras_da_planta
+    monkeypatch.setattr(pl, "figuras_da_planta", lambda *a, **k: (contas.append(1), original(*a, **k))[1])
+    pronta = mm.imagem_planta(ed, tipo.id, plantas_abertas=[planta])
+    assert contas == []
+    assert pronta == antes
+    assert mm.imagem_planta(ed, tipo.id, plantas_abertas=janela._plantas_abertas()) == antes
+    planta.vizinhos = "Nenhum" if planta.vizinhos != "Nenhum" else "Abaixo"
+    mm.imagem_planta(ed, tipo.id, plantas_abertas=[planta])
+    assert contas
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

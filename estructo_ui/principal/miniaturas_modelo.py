@@ -169,9 +169,16 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
         janela.Finalize()
 
 
+# o que muda as figuras da planta (`VistaPlanta._figuras_do_pavimento`): igual nas duas vistas, as figuras servem
+_CONFIGURACAO_DAS_FIGURAS = ("pavimento_ativo", "vizinhos", "escala_vista", "modo_plotagem", "locacao_conjunta",
+                             "forma_sem_locacao")
+
+
 def imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: int = LARGURA,
-                  altura: int = ALTURA) -> QImage | None:
-    """A planta de lançamento do pavimento (a do modelador), enquadrada, fora da tela."""
+                  altura: int = ALTURA, plantas_abertas=()) -> QImage | None:
+    """A planta de lançamento do pavimento (a do modelador), enquadrada, fora da tela. `plantas_abertas`: as vistas de
+    planta abertas; a do mesmo edifício e pavimento, com a mesma configuração, empresta as figuras já calculadas
+    (fluidez, 11/12/2026: a miniatura refazia a planta inteira logo depois de trocar de pavimento)."""
     from estructo_ui.planta.vista import VistaPlanta
     if not any(p.id == pavimento_id for p in edificio.pavimentos):
         return None
@@ -189,7 +196,14 @@ def imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: in
         vp = vista.canvas.viewport().size()              # a barra da planta come uma parte da altura
         vista.resize(largura + largura - vp.width(), altura + altura - vp.height())
         QApplication.processEvents()
-        vista.carregar(edificio, pavimento_id)
+        figuras = _figuras_emprestadas(vista, edificio, pavimento_id, plantas_abertas)
+        if figuras is None:
+            vista.carregar(edificio, pavimento_id)
+        else:                                            # o mesmo que `carregar`, com as figuras prontas
+            vista.edificio, vista.pavimento_ativo = edificio, pavimento_id
+            vista.redesenhar(figuras)
+            vista.enquadrar()
+            vista._enquadrar_pendente = True
         vista.enquadrar()
         img = vista.canvas.viewport().grab().toImage()
         return img.scaled(largura, altura, Qt.AspectRatioMode.IgnoreAspectRatio,
@@ -197,3 +211,16 @@ def imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: in
     finally:
         vista.hide()
         vista.deleteLater()
+
+
+def _figuras_emprestadas(vista, edificio, pavimento_id: str, plantas_abertas) -> list | None:
+    for planta in plantas_abertas:
+        try:
+            if (planta.edificio is edificio and planta.pavimento_ativo == pavimento_id and planta.figuras
+                    and not planta.modo_plotagem
+                    and all(getattr(planta, a, None) == (pavimento_id if a == "pavimento_ativo" else getattr(vista, a, None))
+                            for a in _CONFIGURACAO_DAS_FIGURAS)):
+                return list(planta.figuras)
+        except RuntimeError:                              # vista já destruída pelo Qt
+            continue
+    return None

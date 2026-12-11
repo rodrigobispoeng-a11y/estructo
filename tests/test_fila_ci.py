@@ -125,6 +125,14 @@ class ApiFalsa:
         self.acoes.append(("destravar", ramo))
 
     mesclados = ()
+    contidos = ()                                   # pares (topo, baixo): o commit topo contém o baixo
+
+    def contem(self, topo, baixo):
+        return (topo, baixo) in self.contidos
+
+    def fechar(self, n, texto):
+        self.acoes.append(("fechar", n))
+        del self.prs[n]
 
     def ramo_mesclado(self, ramo):
         return ramo in self.mesclados
@@ -1001,3 +1009,32 @@ def test_testes_afetados_ate_duas_importacoes_do_que_mudou(tmp_path):
     assert afetados.escolher(["estructo/base.py"], tmp_path, profundidade=2) == todos[:2]
     assert afetados.escolher(["estructo/base.py"], tmp_path, profundidade=1) == todos[:1]
     assert afetados.escolher(["tests/test_topo.py"], tmp_path, profundidade=2) == ["tests/test_topo.py"]
+
+
+def test_pilha_com_o_meio_em_conflito_entra_pelo_topo_e_os_de_baixo_sao_fechados(lote):
+    """11/12/2026, pilha VI.10b3: #1326–#1331 conflitavam com a main e o #1340, no topo, já tinha trazido a main e
+    resolvido. O topo entra no lote sozinho, levando os de baixo; verde, é mesclado e os de baixo são fechados."""
+    prs = [_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d", base="ramo-3"), _pr(5, "e")]
+    api = ApiFalsa(prs, atras={s: 1 for s in "abcde"})
+    api.conflito_no_lote = (2,)
+    api.contidos = {("d", "b"), ("d", "c")}
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#5@e,#4@d"
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d", base="ramo-3")],
+                   atras={s: 1 for s in "abcd"})
+    api.contidos = {("d", "b"), ("d", "c")}
+    _avancar(api, lote_verde=[(1, "a"), (4, "d")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
+        ("mesclar", 1), ("mudar_base", 4), ("mesclar", 4), ("fechar", 3), ("fechar", 2)]
+
+
+def test_topo_que_nao_contem_os_de_baixo_nao_entra_nem_fecha_ninguem(lote):
+    prs = [_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(5, "e")]
+    api = ApiFalsa(prs, atras={s: 1 for s in "abce"})
+    api.conflito_no_lote = (2,)
+    api.contidos = {("c", "x")}
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#5@e"
+    api = ApiFalsa([_pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(1, "a")], atras={s: 1 for s in "abc"})
+    _avancar(api, lote_verde=[(3, "c")])
+    assert not _tipos(api, "mesclar") and not _tipos(api, "fechar")

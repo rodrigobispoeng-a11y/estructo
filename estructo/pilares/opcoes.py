@@ -21,6 +21,9 @@ METODOS_SEGUNDA_ORDEM = {"Rigidez κ aproximada (15.8.3.3.3)": METODO_KAPPA_ITER
                          "Curvatura aproximada (15.8.3.3.2)": METODO_CURVATURA}
 
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
+# D-2062: opções do critério `pilares_estribo_por_bitola`
+ESTRIBO_TABELA = "Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)"
+ESTRIBO_NORMA = "Só a norma (φℓ/4, menor consumo)"
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,11 @@ class OpcoesPilar:
     selecao_bitolas_lances: str = "Por lance"
     porcentagem_lances: float = 10.0     # %
     mesma_distribuicao_lances: bool = True   # D-419
+    # D-2063: a regra do lance de cima pula o lance recusado. Padrão da classe False (testes do U.10b2n); o dos
+    # critérios é True
+    regra_atravessa_recusado: bool = False
+    # D-2064: aço crescente de cima para baixo na prumada (a regra também compara a área); desligado por padrão
+    aco_crescente_prumada: bool = False
     uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
     circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
     envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
@@ -58,12 +66,19 @@ class OpcoesPilar:
     le_por_direcao: bool = True
     # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
     fluencia_phi: float = 2.5
+    # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
+    # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
+    folga_bitola_maior: float = 0.0
+    # D-2062: φt mínimo pela tabela do escritório (φ10→5; 12,5–20→6,3; 25→8). Padrão da classe False (calculadora
+    # direta e testes da 18.4.3); o dos critérios é a tabela
+    estribo_tabela: bool = False
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
         from estructo.pilares.uniformizacao import CriterioLances
         return CriterioLances(self.selecao_bitolas_lances, self.porcentagem_lances, self.lance_superior_nao_excede,
-                              self.mesma_distribuicao_lances)
+                              self.mesma_distribuicao_lances, self.regra_atravessa_recusado,
+                              self.aco_crescente_prumada)
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
@@ -80,7 +95,8 @@ class OpcoesPilar:
 
     def kw_estribo(self) -> dict:
         """Argumentos de `transversal.estribo_do_lance` (U.10c2)."""
-        return {"bitolas_t": self.bitolas_estribo, "passo": self.passo_estribo, **self.kw_cortante()}
+        return {"bitolas_t": self.bitolas_estribo, "passo": self.passo_estribo, "tabela_bitola": self.estribo_tabela,
+                **self.kw_cortante()}
 
     def kw_arranjo(self) -> dict:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
@@ -121,6 +137,8 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         selecao_bitolas_lances=v("pilares_selecao_bitolas_lances"),
         porcentagem_lances=v("pilares_porcentagem_admissivel_lances"),
         mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"),
+        regra_atravessa_recusado=bool(v("pilares_regra_atravessa_recusado")),
+        aco_crescente_prumada=bool(v("pilares_aco_crescente_prumada")),
         uniformizar_lances=v("pilares_uniformizar_lances"),
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
@@ -129,4 +147,6 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         intermediaria_alfa_b=bool(v("pilares_intermediaria_alfa_b")),
         acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
         le_por_direcao=bool(v("pilares_le_por_direcao")),
-        fluencia_phi=float(v("pilares_coeficiente_fluencia")))
+        fluencia_phi=float(v("pilares_coeficiente_fluencia")),
+        folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
+        estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA)

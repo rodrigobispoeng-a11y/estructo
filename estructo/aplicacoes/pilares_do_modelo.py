@@ -666,11 +666,13 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)
     avisos += av
     extras = esforcos_da_transicao(edificio, getattr(portico, "enrijecido", None), combs, mapa, avisos)
+    combs_elastico = combinacoes_do_elastico(projeto, edificio, combs, mapa, extras)            # D-2020
     extras += esforcos_do_vtn(getattr(portico, "vtn", None), combs, mapa, avisos)
-    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento,
-                            extras=extras)
+    res = processar_pilares(projeto, edificio, snap, resultados, combs_elastico, mapa, processos=processos,
+                            andamento=andamento, extras=extras)
     from estructo.pilares.dimensionamento import unir_lances_sem_travamento
-    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa) + extras
+    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa)
+    esforcos += extras
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360: os mesmos do processar
     return res, esforcos, avisos
 
@@ -698,6 +700,22 @@ def esforcos_da_transicao(edificio, enrijecido, combs, mapa, avisos: list) -> li
         avisos.append(f"pilares de transição sem o pórtico enrijecido ({str(erro)[:120]}; D-996)")
         return []
     return [_replace(e, combinacao=f"{e.combinacao} (transição enrijecida)") for e in todos if e.pilar in alvo]
+
+
+def combinacoes_do_elastico(projeto, edificio, combs, mapa, extras_transicao) -> list:
+    """D-2020: as combinações do pórtico elástico que entram na envoltória dos pilares. Com a transição enrijecida na
+    envoltória (`extras_transicao` não vazio) e o critério `pilares_envoltoria_elastico_com_transicao` desligado, o
+    elástico só fica com as combinações que o enrijecido não monta (2ª ordem pelo P-Δ, casos que só o elástico tem),
+    como o TQS-Pilar (PARTEPL.LST da OBRA-3 R02: casos principais com a transição × MULETR e os do VTN, D-1846). O
+    cenário da viga de transição que desce sem enrijecer continua coberto pelo VTN, que não enrijece a transição."""
+    from estructo import criterios as cr
+    if not extras_transicao:
+        return list(combs)
+    if cr.valor_efetivo("pilares_envoltoria_elastico_com_transicao", projeto.criterios, edificio.norma,
+                        edificio=edificio.id).valor:
+        return list(combs)
+    montadas = {e.combinacao.removesuffix(" (transição enrijecida)") for e in extras_transicao}
+    return [c for c in combs if c.nome not in montadas]
 
 
 def esforcos_do_vtn(vtn, combs, mapa, avisos: list) -> list:

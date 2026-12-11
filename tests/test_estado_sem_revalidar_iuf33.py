@@ -22,8 +22,9 @@ def test_ocorrencias_sem_validar_de_novo_e_iguais(qtbot, monkeypatch):
     assert janela._executar_dominio(cm.mover(ed, [viga.id], 0.05, 0.0))
     assert chamadas == []                                   # a do histórico
     curto = _ocorrencias(janela)
-    janela.historico._validacao = None                      # sem a guardada: valida como antes
+    janela.historico._validacao = None                      # sem a guardada: valida de novo
     janela.atualizar_estado_do_projeto()
-    assert chamadas and _ocorrencias(janela) == curto
+    # MS.1 (11/12/2026): valida pelo histórico (`validar_agora`), que guarda para o próximo comando
+    assert janela.historico._validacao is not None and _ocorrencias(janela) == curto
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

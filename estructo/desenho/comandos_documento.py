@@ -248,8 +248,9 @@ def apagar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
 # --- as tarjas «IGUALADO» e «IMPOSSÍVEL DIMENSIONAR» (pedido do Eng. Rodrigo, 07/12/2026) ---------------------------
 # «no editor de armaduras, permita selecionar e apagar a tarja»: a faixa e o texto dela saem juntos.
 def niveis_de_tarja() -> tuple[int, ...]:
-    from estructo.desenho.tarja_igualado import N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA
-    return (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA)
+    from estructo.desenho.tarja_igualado import (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA,
+                                                 N_TARJA_SEM_CABOS)
+    return (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA, N_TARJA_SEM_CABOS)
 
 
 def _dentro(p, poligono) -> bool:

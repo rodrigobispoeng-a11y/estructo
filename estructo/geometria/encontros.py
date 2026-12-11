@@ -31,6 +31,7 @@ TOL_Z = 1e-6                           # m: cotas iguais
 TOL_PONTA = 1e-4                       # m: pontas de dois trechos da mesma viga no mesmo nó (T.10)
 AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
 PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
+TIPOS_TIRANTE = ("Tirante", "BulboTirante", "PerfuracaoTirante", "BainhaTirante", "CabecaTirante")   # = cortina_3d
 
 
 def _int(poligono) -> list[tuple[int, int]]:
@@ -115,6 +116,8 @@ def ganha(q: Prisma, p: Prisma) -> bool:
     """`q` recorta `p`: prioridade maior (ou viga que contém a outra) e faixa de cotas de `q` contendo a de `p`."""
     # N.2: volumetria não recorta nem é recortada; P.6c1: o muro (malha varrida) também não, por enquanto
     if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo) or "Muro" in (q.tipo, p.tipo):
+        return False
+    if q.tipo in TIPOS_TIRANTE or p.tipo in TIPOS_TIRANTE:   # CA3D: malhas inclinadas do tirante (cortina_3d)
         return False
     if not (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z):
         return False

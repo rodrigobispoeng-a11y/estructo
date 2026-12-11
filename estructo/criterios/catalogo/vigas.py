@@ -103,9 +103,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-1030 (comparação de aço com o TQS, 29/11/2026): a bitola das barras de flexão escolhida em cada vão e apoio
     DefinicaoCriterio("vigas_bitolas_flexao",
                       "Vigas: bitolas das barras de flexão (cada vão e apoio usa a de menor área que resiste)",
-                      "Vigas: detalhamento", (10.0, 12.5, 16.0, 20.0, 25.0), 0.0, 0.0, "adimensional",
+                      "Vigas: detalhamento", (8.0, 10.0, 12.5, 16.0, 20.0, 25.0), 0.0, 0.0, "adimensional",
                       "TQS (docs.tqs.com.br id 3761; RELGER do edifício de teste: ø10 a ø16 pela As do trecho, "
-                      "mínimo de 2 barras); D-1030", ("escritório", "edifício"),
+                      "mínimo de 2 barras); D-1030; ø8 desde a CAL.6 (RELGER da OBRA-2: 2 ø8 nas seções de As "
+                      "mínima, D-1825)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="lista",
                       opcoes=(8.0, 10.0, 12.5, 16.0, 20.0, 25.0)),
     DefinicaoCriterio("vigas_bitola_flexao_modo",
@@ -290,6 +291,45 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 18.3.2.3.1 e 18.3.2.4; calibração do detalhamento contra o TQS (D-1739)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.7 (D-1828): positivos iguais de vãos vizinhos corridos pelos apoios internos
+    DefinicaoCriterio("vigas_juntar_positivos_apoios",
+                      "Vigas: positivos que vão aos apoios em vãos vizinhos, de mesma quantidade e bitola, correm numa "
+                      "barra só pelos apoios internos (mesmo fundo e largura dos dois lados, até 12 m)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 c (10φ além da face é o mínimo; continuar é a favor); calibração do "
+                      "detalhamento contra o TQS (D-1828)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.8 (D-1829): emenda dos positivos corridos sobre o apoio onde a barra passaria de 12 m
+    DefinicaoCriterio("vigas_emendar_positivos_apoio",
+                      "Vigas: onde os positivos corridos pelos apoios param por passar de 12 m, as duas barras se "
+                      "emendam por traspasse sobre o apoio (no lugar de parar 10φ além de cada face)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 (último parágrafo: contínuas ou emendadas sobre o apoio) e 9.5.2.2.1 "
+                      "(ℓ0t, α0t = 2); calibração do detalhamento contra o TQS (D-1829)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.6 (D-1826, D-1827): porta-estribos e bitolas finas das barras longitudinais
+    DefinicaoCriterio("vigas_bitola_porta_estribos",
+                      "Vigas: bitola dos porta-estribos (mm; sobe à do estribo mais grosso da viga)",
+                      "Vigas: detalhamento", 8.0, 5.0, 12.5, "adimensional",
+                      "armadura construtiva, sem exigência da NBR 6118; ø10 fixo do VigaCalc até a CAL.5; o TQS usa ø5 a "
+                      "ø10 nas obras do escritório (OBRA-2); calibração do detalhamento (D-1826, hipótese)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_bitolas_finas_max_barras",
+                      "Vigas: número máximo de barras de bitola abaixo de ø10 numa seção (acima disso, ø10 ou mais; "
+                      "0 = sem limite)",
+                      "Vigas: detalhamento", 2.0, 0.0, 10.0, "adimensional",
+                      "RELGER.LST do TQS nas OBRA-2 e OBRA-3: só 2 ø8 e 2 ø6,3, nunca 3 ou 4; calibração do "
+                      "detalhamento (D-1825)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_bitolas_finas_so_se_economizam",
+                      "Vigas: bitolas abaixo de ø10 (flexão e porta-estribos) só quando a viga fica mais leve com elas "
+                      "(a viga é armada com e sem elas e fica a de menor peso)",
+                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "a escolha por seção (D-1030) pode separar barras que se juntariam numa só (V14, V117 da OBRA-3); "
+                      "calibração do detalhamento (D-1827)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     # CAL.4 (D-1821): estribos por trecho do vão, cada um com a maior cortante dele (ESTRIB.LST do TQS)
     DefinicaoCriterio("vigas_estribo_trechos",
                       "Vigas: número máximo de trechos de estribos por vão, cada um com a maior cortante dele "
@@ -382,6 +422,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_bitola_flexao_modo": ("Vigas", "Armações"),
     "vigas_flexao_max_barras": ("Vigas", "Armações"),
     "vigas_flexao_folga_menos_barras": ("Vigas", "Armações"),
+    "vigas_bitola_porta_estribos": ("Vigas", "Armações"),
+    "vigas_bitolas_finas_so_se_economizam": ("Vigas", "Armações"),
+    "vigas_bitolas_finas_max_barras": ("Vigas", "Armações"),
     **{f"vigas_acao_local_{k}": ("Vigas",) for k in (
         "balancim_forca", "balancim_braco", "balancim_espacamento", "gancho_forca", "gancho_largura_max",
         "gancho_inversao_minima", "gancho_inversao_maxima", "impacto_forca", "gama_balancim", "gama_gancho",

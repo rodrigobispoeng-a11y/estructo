@@ -191,6 +191,40 @@ class ParametrosArmacao:
     # com gancho + 2 ø25 retas do mesmo tamanho; o TQS leva as 5 ø20 aos apoios). Critério
     # `vigas_juntar_positivo_cortado`; aqui desligado, para os cálculos avulsos e os oráculos à mão
     juntar_positivo_cortado: bool = False
+    # CAL.6 (D-1826, calibração do detalhamento contra o TQS, 11/12/2026): o porta-estribo nunca é mais fino que o
+    # estribo mais grosso da viga (o canto do estribo dobra em volta dele; HIPÓTESE construtiva). Critério ligado no
+    # processamento; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    porta_ao_menos_estribo: bool = False
+    # CAL.6 (D-1827): com bitolas finas (abaixo de `PHI_FINA`) nas `bitolas_flexao` ou no porta-estribo, a viga também é
+    # armada sem elas (bitolas de flexão a partir de ø10 e porta-estribo ø10, o detalhamento até a CAL.5) e fica a de
+    # menor peso; no empate, a de menos posições. A escolha por seção (D-1030) olha só a seção: uma ø8 num apoio ao lado
+    # de uma ø10 no outro impede juntar as barras de cima numa só (V14, V117 da OBRA-3) e pode custar mais que a
+    # economia da bitola. Critério `vigas_bitolas_finas_so_se_economizam`; aqui desligado
+    comparar_sem_finas: bool = False
+    # CAL.6 (D-1825): as bitolas finas (abaixo de `PHI_FINA`) só em grupos de até `max_barras_finas` barras numa seção,
+    # reforço ou ponta escalonada; acima disso, a bitola de ø10 para cima (RELGER.LST das OBRA-2 e OBRA-3: o TQS só
+    # usa 2 ø8 e 2 ø6,3, nunca 3 ou 4; 4 ø8 em duas camadas numa viga de 14 cm, no lugar de 2 ø12,5, não é o detalhe
+    # do escritório). Critério `vigas_bitolas_finas_max_barras`; aqui 0, sem limite
+    max_barras_finas: int = 0
+    # CAL.7 (D-1828, calibração do detalhamento contra o TQS, 11/12/2026): os positivos que vão aos apoios em vãos
+    # vizinhos, de mesma quantidade e bitola, com o fundo e a largura iguais dos dois lados do apoio interno, viram uma
+    # barra só que atravessa o apoio, enquanto a barra couber em 12 m (V12 da OBRA-3 R02: o TQS corre 2 ø8 C=1180 por
+    # P19 e P20; o Estructo parava cada vão 10φ além da face, 18.3.2.4 c, e punha reforços curtos nos apoios). Critério
+    # `vigas_juntar_positivos_apoios`; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    juntar_positivos_apoios: bool = False
+    # CAL.8 (D-1829, 11/12/2026): onde a cadeia de positivos iguais parte por passar de 12 m, as duas barras se emendam
+    # por traspasse sobre o apoio (18.3.2.4, último parágrafo; o TQS sobrepõe as duas, V29 da OBRA-3 R02 no P9), no lugar
+    # de parar 10φ além de cada face com um reforço curto no meio. Critério `vigas_emendar_positivos_apoio`; aqui
+    # desligado, para os cálculos avulsos e os oráculos à mão
+    emendar_positivos_apoio: bool = False
+
+    def fina_demais(self, phi: float, n: int) -> bool:
+        """D-1825: n barras de φ fina passam do limite `max_barras_finas`."""
+        return bool(self.max_barras_finas) and phi < PHI_FINA - 1e-9 and n > self.max_barras_finas
+
+
+# bitola (mm) a partir da qual as barras longitudinais eram escolhidas até a CAL.5 (D-1030, porta-estribos do VigaCalc)
+PHI_FINA = 10.0
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -1212,7 +1246,7 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             continue
         base = b.descricao[: -len("(longo)")].rstrip()
         opcoes = []
-        for phi_f in (x for x in finas if x < b.phi - 1e-9):
+        for phi_f in (x for x in finas if x < b.phi - 1e-9 and not par.fina_demais(x, b.qtd)):     # D-1825
             # MRd de n barras φf: o do arranjo real e o que a conferência (`descobertos`, D-726) enxerga, o menor
             cap = mrd_n(b.qtd, phi_f)
             cap_c = _cap_equivalente(cap_fn, SUPERIOR, b.qtd * pm.area_barra(phi_f) / pm.area_barra(pv.phi_long),
@@ -1394,8 +1428,117 @@ def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoVi
                              f"{_n(junta.s1, 3)} m", "barras iguais sobrepostas numa só (D-1735)"))
 
 
+def _juntar_positivos(barras: list[BarraViga], vaos, por_vao: dict, ent, comprimentos: list,
+                      emenda=None) -> None:
+    """CAL.7 (D-1828): positivos «até os apoios» de vãos vizinhos (`por_vao`: índice do vão → barra), de mesma
+    quantidade e bitola, viram uma barra só, da ponta da primeira à da última, com os ganchos das pontas, enquanto
+    couber em `COMPRIMENTO_MAXIMO_CM` (sem emenda nova: a cadeia para antes). Só atravessa o apoio interno com a mesma
+    largura e o mesmo fundo dos dois lados (desnível do topo + altura; senão a barra não seria reta). A barra contínua
+    cobre tudo o que as duas cobriam (18.3.2.4 c pede só 10φ além da face; continuar é a favor); MRd por barra, o menor.
+    Esquerda para a direita, gulosa: o menor número de peças numa cadeia de vãos. O porta-estribo de um vão sem
+    positivo (papel PORTA) de mesma quantidade e bitola entra na cadeia como o positivo (V12 da OBRA-2: o vão curto até a
+    V43 fica dentro da barra corrida, como o N3 do TQS); a cadeia precisa de ao menos um positivo e o MRd por barra é
+    o dos positivos.
+
+    CAL.8 (D-1829): `emenda(esq, dir_, apoio)` (ou None) recebe as duas barras vizinhas onde a cadeia parte só por
+    passar de 12 m (mesma quantidade, bitola, largura e fundo dos dois lados do apoio) e devolve as duas emendadas sobre
+    esse apoio (18.3.2.4, último parágrafo: com possibilidade de momento positivo no apoio, as barras são contínuas ou
+    emendadas sobre ele), ou None para deixá-las como estavam."""
+    def fundo(s: float) -> tuple[float, float]:
+        b_, h_ = ent.secao(s)
+        return round(b_, 4), round(ent.desnivel(s) + h_, 4)
+
+    cadeia: list = []                                  # [(vão, barra)] da barra que está sendo juntada
+    partidas: list = []                                # CAL.8: [(barra da esquerda, primeira da direita, apoio)]
+
+    def fechar():
+        """A barra que a cadeia vira (a junta, ou a própria barra de uma cadeia de um vão), ou None."""
+        principais = [b for _v, b in cadeia if b.papel == PRINCIPAL]
+        if len(cadeia) < 2 or not principais:
+            return cadeia[-1][1] if len(cadeia) == 1 else None
+        (v0, b0), (v1, b1) = cadeia[0], cadeia[-1]
+        junta = replace(principais[0], s0=b0.s0, s1=b1.s1, gancho_e=b0.gancho_e, gancho_d=b1.gancho_d,
+                        mrd_barra=min(b.mrd_barra for b in principais),
+                        descricao=f"positivo dos vãos {v0.indice} a {v1.indice} (até os apoios)")
+        k = barras.index(b0)
+        for _v, b in cadeia:
+            barras.remove(b)
+        barras.insert(k, junta)
+        comprimentos.append((f"{junta.qtd} Ø{_b(junta.phi)} inferior, vãos {v0.indice} a {v1.indice} (juntas)",
+                             f"s = {_n(junta.s0, 3)} a {_n(junta.s1, 3)} m",
+                             "positivos iguais corridos pelos apoios internos, até 12 m (D-1828)"))
+        return junta
+
+    for v in sorted((v for v in vaos if not v.balanco), key=lambda v: v.s0):
+        b = por_vao.get(v.indice)
+        partiu = None
+        if cadeia and b is not None:
+            v_ant, b_ant = cadeia[-1]
+            ap = v.apoio_esq
+            teste = replace(cadeia[0][1], s1=b.s1, gancho_d=b.gancho_d)
+            if ap is not None and v_ant.apoio_dir is ap and (b.qtd, b.phi) == (b_ant.qtd, b_ant.phi) \
+                    and fundo(ap.s0 - 1e-4) == fundo(ap.s1 + 1e-4):
+                if teste.comprimento <= COMPRIMENTO_MAXIMO_CM:
+                    cadeia.append((v, b))
+                    continue
+                partiu = ap                           # só os 12 m separam as duas barras: emenda no apoio (D-1829)
+        fechada = fechar()
+        if partiu is not None and fechada is not None:
+            partidas.append((fechada, b, partiu))
+        cadeia = [(v, b)] if b is not None else []
+    fechada = fechar()
+    if emenda is None:
+        return
+    trocas: dict[int, BarraViga] = {}                  # id da barra original → a emendada (a da direita é a primeira
+    for esq, dir_, ap in partidas:                     # de uma cadeia que pode ter virado junta)
+        esq = trocas.get(id(esq), esq)
+        dir_ = next((x for x in barras if x.face == dir_.face and abs(x.s0 - dir_.s0) < 1e-9
+                     and (x.qtd, x.phi) == (dir_.qtd, dir_.phi) and x.papel == PRINCIPAL), None)
+        if dir_ is None or esq not in barras or esq.papel != PRINCIPAL:
+            continue
+        par_ = emenda(esq, dir_, ap)
+        if par_ is None:
+            continue
+        a, b = par_
+        barras[barras.index(esq)] = a
+        barras[barras.index(dir_)] = b
+        trocas[id(dir_)] = b
+        trocas[id(esq)] = a
+
+
+def massa_kg(arm: ArmacaoViga) -> float:
+    """Peso de aço (kg) das posições da armação: Σ quantidade × comprimento × massa linear (NBR 7480)."""
+    return sum(p.quantidade * p.grupos * p.comprimento_cm / 100.0 * ferros.massa_linear(p.bitola_mm)
+               for p in arm.posicoes())
+
+
 def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> ArmacaoViga:
-    """Barras longitudinais, ancoragens, estribos e posições da viga (ver o cabeçalho)."""
+    """Barras longitudinais, ancoragens, estribos e posições da viga (ver o cabeçalho). Com `porta_ao_menos_estribo`
+    (CAL.6, D-1826) o porta-estribo sobe à bitola do estribo mais grosso; com `comparar_sem_finas` (D-1827) a viga é
+    armada também sem as bitolas abaixo de `PHI_FINA` e fica a armação de menor peso (empate: menos posições)."""
+    if par.porta_ao_menos_estribo and res.cortante:
+        phi_est = max(t.estribos.phi for t in res.cortante)
+        if phi_est > par.phi_porta + 1e-9:
+            par = replace(par, phi_porta=phi_est)
+    arm = _armar_viga(res, par)
+    finas = [x for x in par.bitolas_flexao if x < PHI_FINA - 1e-9]
+    if not par.comparar_sem_finas or (not finas and par.phi_porta >= PHI_FINA - 1e-9):
+        return arm
+    grossas = tuple(x for x in par.bitolas_flexao if x >= PHI_FINA - 1e-9)
+    try:
+        alt = _armar_viga(res, replace(par, bitolas_flexao=grossas, phi_porta=max(par.phi_porta, PHI_FINA)))
+    except (fx.ErroEntrada, dt.ErroDetalhamento):
+        return arm
+    # peso a 0,1 kg (o arredondamento dos comprimentos não troca a armação); no empate, menos posições
+    if (round(massa_kg(alt), 1), len(alt.posicoes())) < (round(massa_kg(arm), 1), len(arm.posicoes())):
+        alt.comprimentos.append(("Bitolas", "sem as finas (abaixo de ø10)",
+                                 f"{_n(massa_kg(alt), 1)} kg × {_n(massa_kg(arm), 1)} kg com elas (D-1827)"))
+        return alt
+    return arm
+
+
+def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
+    """Barras longitudinais, ancoragens, estribos e posições da viga com as bitolas de `par`."""
     ent, pv, crit = res.entrada, res.parametros, res.parametros.crit
     if pv.fyk not in ACO_TABELA:
         raise fx.ErroEntrada(f"Aço da armadura longitudinal com fyk = {pv.fyk:g} MPa: use CA-50 ou CA-60.")
@@ -1509,6 +1652,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                     continue
                 if vertices and not (arr.por_camada and arr.por_camada[0] >= ramos):
                     continue
+                if par.fina_demais(phi_, nb):                     # D-1825
+                    continue
                 if not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9):
                     continue                          # não resiste nem com o dobro das barras
                 demais = bool(par.max_barras_flexao) and nb > par.max_barras_flexao
@@ -1562,6 +1707,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     n_porta = max([n_porta] + [math.ceil(torcao_vao(v) / pm.area_barra(par.phi_porta) - 1e-9) for v in vaos])
 
     # positivos de cada vão
+    positivos_aos_apoios: dict[int, BarraViga] = {}
     for v in vaos:
         if v.balanco:
             raiz = v.apoio_dir if v.apoio_esq is None else v.apoio_esq
@@ -1576,8 +1722,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         sf: SecaoFlexao | None = flex.get(f"Vão {v.indice}")
         p10 = 10 * par.phi_porta / 1000.0
         if sf is None:
-            barra(INFERIOR, n_porta, par.phi_porta, v.s0 - p10, v.s1 + p10, 0.0, 0.0, "porta-estribos (sem positivo)",
-                  papel=PORTA)
+            positivos_aos_apoios[v.indice] = barra(INFERIOR, n_porta, par.phi_porta, v.s0 - p10, v.s1 + p10, 0.0, 0.0,
+                                                   "porta-estribos (sem positivo)", papel=PORTA)
             continue
         r = sf.resultado
         bwv, hv = (x * CM for x in ent.secao_vao(v))                    # D-411: a seção do vão
@@ -1632,8 +1778,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             else:                                     # apoio interno: 10φ além da face (18.3.2.4 c)
                 ganchos.append(0.0)
                 pontas.append(apoio.s0 + 10 * phi_v / 1000.0 if direita else apoio.s1 - 10 * phi_v / 1000.0)
-        barra(INFERIOR, n_corr, phi_v, pontas[0], pontas[1], ganchos[0], ganchos[1],
-              f"positivo do vão {v.indice} (até os apoios)", m_rd / nb)
+        positivos_aos_apoios[v.indice] = barra(INFERIOR, n_corr, phi_v, pontas[0], pontas[1], ganchos[0], ganchos[1],
+                                               f"positivo do vão {v.indice} (até os apoios)", m_rd / nb)
         if t is not None:
             l_b, a_lk = lb(phi_v, False, hv), a_l[v.indice]
             pa, pb = max(t[0] - a_lk - l_b, pontas[0]), min(t[1] + a_lk + l_b, pontas[1])
@@ -1655,6 +1801,40 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         if arr.ah < arr.ah_min - 1e-9:
             avisos.append(f"Vão {v.indice}: espaçamento livre de {_n(arr.ah)} cm menor que ah,mín = "
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")
+
+    if par.juntar_positivos_apoios:                   # CAL.7 (D-1828)
+        def emenda_no_apoio(esq: BarraViga, dir_: BarraViga, ap: ApoioViga):
+            """CAL.8 (D-1829): as duas barras onde a cadeia parte por passar de 12 m, emendadas por traspasse sobre o
+            apoio (18.3.2.4, último parágrafo). ℓ0t = α0t·ℓb,nec ≥ ℓ0t,mín = máx(0,3·α0t·ℓb; 15φ; 200 mm), α0t = 2
+            (9.5.2.2.1 e Tabela 9.4: todas as barras emendadas na mesma seção), de 5 em 5 cm para cima, centrado no eixo
+            do apoio; ℓb,nec = ℓb·As,calc/As,ef (9.4.2.5) com As,calc/As,ef ≤ Md/MRd (o MRd cresce menos que a área),
+            Md o maior positivo da decalada no apoio e no trecho de α0t·ℓb em volta (a favor da segurança). Cada ponta
+            fica também a 10φ além da face (18.3.2.4 c). Passando de 12 m, as barras ficam como estavam (None)."""
+            l_b = lb(esq.phi, False)
+            eixo = (ap.s0 + ap.s1) / 2
+            meia = max(ALFA_0T_TODAS * l_b / 2, (ap.s1 - ap.s0) / 2)
+            dec = res.decalada
+            md = max([0.0] + [m for x, m in zip(dec.x, dec.m_max) if eixo - meia - 1e-9 <= x <= eixo + meia + 1e-9])
+            mrd_t = esq.qtd * min(b.mrd_barra for b in (esq, dir_) if b.mrd_barra > 0) \
+                if any(b.mrd_barra > 0 for b in (esq, dir_)) else 0.0
+            razao = min(1.0, md / mrd_t) if mrd_t > 0 else 1.0
+            l0_min = max(0.3 * ALFA_0T_TODAS * l_b, 15.0 * esq.phi / 1000.0, 0.20)
+            l0 = _para_cima_5(max(ALFA_0T_TODAS * l_b * razao, l0_min) * CM) / CM
+            dez = 10 * esq.phi / 1000.0
+            a = replace(esq, s1=round(max(esq.s1, ap.s0 + dez, eixo + l0 / 2), 4))
+            b = replace(dir_, s0=round(min(dir_.s0, ap.s1 - dez, eixo - l0 / 2), 4))
+            if a.comprimento > COMPRIMENTO_MAXIMO_CM or b.comprimento > COMPRIMENTO_MAXIMO_CM:
+                avisos.append(f"{esq.qtd} Ø{_b(esq.phi)} inferior em {ap.nome}: a emenda de {_n(l0 * CM, 0)} cm "
+                              f"passaria de {COMPRIMENTO_MAXIMO_CM} cm; ficaram as pontas de antes (D-1829).")
+                return None
+            comprimentos.append((f"{esq.qtd} Ø{_b(esq.phi)} inferior, emenda sobre {ap.nome}",
+                                 f"s = {_n(b.s0, 3)} a {_n(a.s1, 3)} m",
+                                 f"traspasse ℓ0t = {_n(l0 * CM, 0)} cm (α0t = 2; Md = {_n(md)} kN·m de "
+                                 f"{_n(mrd_t)} kN·m; 9.5.2.2.1, 18.3.2.4; D-1829)"))
+            return a, b
+
+        _juntar_positivos(barras, vaos, positivos_aos_apoios, ent, comprimentos,
+                          emenda_no_apoio if par.emendar_positivos_apoio else None)
 
     # negativos de cada apoio
     # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): apoios na MESMA zona de Md < 0 (a protendida com o negativo corrido
@@ -1912,6 +2092,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             for phi_c in cands:
                 por_c = pm.area_barra(phi_c) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
                 for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
+                    if par.fina_demais(phi_c, kk):                                    # D-1825
+                        break
                     mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_c, outros, xp)
                     if mr_kk is None:                 # não cabem mais barras: fica o aviso de cobertura
                         break

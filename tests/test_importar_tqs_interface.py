@@ -56,7 +56,7 @@ def test_importar_cria_obra_nova_e_abre_o_modelador(janela_planta, pasta):  # no
     assert novo.nome == "EDIF-T" and [p.nome for p in novo.pavimentos] == ["Fundacao", "Cobertura"]
     assert {p.nome for p in novo.pilares} == {"PA", "PB", "PC"}
     assert janela.projeto.criterios                         # critérios do edifício criados, como no Novo projeto
-    assert mostrado["titulo"] == "Importar do TQS: EDIF-T"
+    assert mostrado["titulo"] == "Importar obra do TQS: EDIF-T"
     assert mostrado["linhas"][0][0] == "Fundacao (Fundação, cota 0.00 m, pé-direito 0.00 m)"
     assert mostrado["linhas"][-1][0].startswith("Aviso") or mostrado["linhas"][-1][0] == "Total"
     from estructo_ui.janelas.consultas import JanelaResultadoConsulta

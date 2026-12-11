@@ -54,7 +54,7 @@ def test_carga_grande_respeita_o_vibrador():
 
 def test_criterio_no_catalogo_e_no_processamento():
     from estructo import criterios as cr
-    assert cr.valor_efetivo("vigas_suspensao_grampo_mais_leve", (), "NBR 6118:2023").valor is True
+    assert cr.valor_efetivo("vigas_suspensao_grampo_mais_leve", (), "NBR 6118:2023").valor is False
     import inspect
     from estructo.vigas import processamento as vpr
     assert "grampo_mais_leve=bool(v(\"vigas_suspensao_grampo_mais_leve\"))" in inspect.getsource(vpr)

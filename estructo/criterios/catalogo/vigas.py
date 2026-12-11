@@ -313,7 +313,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
                       "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "
                       "sempre",
-                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "Vigas: detalhamento", False, 0.0, 0.0, "adimensional",
                       "NBR 6118 18.3.6 (a mesma As,susp = Rd/fywd, somada à da cortante); exemplos do escritório com "
                       "ø10 (D-405); calibração do detalhamento (D-2002)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),

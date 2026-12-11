@@ -15,3 +15,6 @@
 - D-2002 (PR seguinte): grampos da bitola de menor peso (OBRA-3 1 450,0 → 1 429,4; OBRA-2 3 283,8 → 3 256,3).
 - Fila: (o TQS toma o maior entre cortante e suspensão, K66; a NBR manda somar,
   decisão); trechos de estribos cortados na carga (o TQS corta ~h + 10 cm; sem ganho de aço onde a mínima governa).
+
+**Decisão (11/12/2026 19h31 UTC, cartão da D-2002):** o Eng. Rodrigo escolheu «ø10 sempre». O critério
+`vigas_suspensao_grampo_mais_leve` fica desligado por padrão; os grampos continuam ø10 (D-405).

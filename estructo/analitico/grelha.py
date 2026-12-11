@@ -2752,8 +2752,13 @@ class _Gerador:
                             na_borda.append((t, ident))
                     if not any(i in ativos for _t, i in na_borda):
                         continue
-                    vertices = [(0.0, self.no(a[0], a[1], origem[0])), (1.0, self.no(c[0], c[1], origem[0]))]
-                    cadeia = sorted(set(na_borda) | set(vertices))
+                    # D-2050 (OBRA-7, L8008 da 05-GARAGEM): o vértice que cai num nó já existente (o apoio do P540
+                    # na viga, nó próprio do G7) usa esse nó; nós coincidentes na borda viram um só elo da cadeia
+                    vertices = [(t, self.no(q[0], q[1], origem[0])) for t, q in ((0.0, a), (1.0, c))
+                                if not any(math.dist(q, self.nos[i]["xyz"][:2]) <= tol for _t, i in na_borda)]
+                    apoiados = {v.no for v in self.vinculos.values()}
+                    cadeia = _cadeia_sem_coincidentes(sorted(set(na_borda) | set(vertices)),
+                                                      lambda i: self.nos[i]["xyz"][:2], apoiados, ativos, tol)
                     for (_t0, i), (_t1, j) in zip(cadeia, cadeia[1:]):
                         if i != j:
                             self.barra("grelha_laje", i, j, modelo.secao_id, modelo.material_id, origem, fj,
@@ -3162,6 +3167,27 @@ def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
                 saida[-1] = (saida[-1][0], t1)
             else:
                 saida.append((t0, t1))
+    return saida
+
+
+def _cadeia_sem_coincidentes(cadeia, xyz, apoiados, ativos, tol) -> list[tuple[float, str]]:
+    """D-2050: a cadeia de nós de uma borda (`ligar_pelas_bordas`, [(t, nó)] em ordem de t) sem nós na mesma posição
+    (a menos de `tol`, m). A barra entre dois nós coincidentes teria comprimento zero (na OBRA-7 a carga da laje
+    dividia por zero e a planta inteira saía do pórtico, D-2050). De cada grupo de coincidentes fica um nó: o que tem
+    vínculo (a borda chega ao apoio), senão o do trecho solto (`ativos`), senão o de menor id (ordem fixa, D-1226)."""
+    saida: list[tuple[float, str]] = []
+    grupo: list[tuple[float, str]] = []
+
+    def fechar():
+        if grupo:
+            saida.append(min(grupo, key=lambda ti: (ti[1] not in apoiados, ti[1] not in ativos, ti[1])))
+    for t, i in cadeia:
+        if grupo and math.dist(xyz(grupo[0][1]), xyz(i)) <= tol:
+            grupo.append((t, i))
+            continue
+        fechar()
+        grupo = [(t, i)]
+    fechar()
     return saida
 
 

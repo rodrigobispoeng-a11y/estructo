@@ -140,7 +140,9 @@ class _Montagem:
             if d > TOL_EIXO:
                 continue
             # a mesma viga em várias ocorrências da planta: a da cota mais perto (viga com desnível fica abaixo)
-            dz = min(abs(xi[2] - z), abs(xj[2] - z))
+            # D-1818 (OBRA-9, P102 do Superior): a cota do EIXO da viga (ponta com o offset), não a do nó analítico; a
+            # viga que chega ao topo de um pilar mais baixo tem o nó 0,25 m abaixo do eixo e perdia para a barra vizinha
+            dz = min(abs(pi_[2] - z), abs(pj[2] - z))
             if melhor is None or (dz, d) < melhor[0]:
                 melhor = ((dz, d), b, t)
         if melhor is None:

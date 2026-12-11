@@ -277,6 +277,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "favor da segurança)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.13c, D-1055; D-995 com 0)", ("escritório", "edifício"), _GRELHA),
+    # VI.10b3l (D-1934, 11/12/2026): a grelha que vai ao pórtico leva a carga do pilar que nasce em viga (pela
+    # descida), como a «carga estimada nas vigas de transição» do TQS (FOR0004M.GRE da Cobertura da OBRA-2, P107)
+    DefinicaoCriterio("grelha_transferencia_pilar_nascendo_viga", "Grelha da transferência ao pórtico: carregar a viga "
+                      "com o pilar que nasce nela (1, como o TQS; a carga do pilar não sobe ao pórtico pela laje, só "
+                      "muda o quanto a laje leva a cada viga) ou não (0)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.10b3l, D-1934)", ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
                       "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga); com `portico_vtn`, também a área "
                       "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
@@ -339,6 +346,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: pilar sem viga no piso preso no plano por faixas da laje (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1050, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # D-1960 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 os pilares de uma ilha de vigas (grupo de 1 a 3 pilares
+    # ligados só entre si, fora do grupo maior do piso) também ganham as barras de diafragma; 0 volta à regra antiga
+    DefinicaoCriterio("portico_faixa_ilha_max_pilares",
+                      "Pórtico: ilha de vigas com até este número de pilares também ganha faixas da laje (0 desliga)",
+                      "Pórtico espacial", 3.0, 0.0, 50.0, "adimensional",
+                      "critério de modelo (hipótese D-1960, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
@@ -715,6 +729,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
+    "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),
@@ -736,6 +751,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
+    "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),

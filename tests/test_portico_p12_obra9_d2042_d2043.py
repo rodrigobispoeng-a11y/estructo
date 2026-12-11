@@ -9,20 +9,21 @@ na projeção do centro (0,080; 0) que o Estructo usava. O braço de 13 cm em y 
 lados) excêntrica ao pilar: o momento do P12 em torno de x no topo do lance de baixo passa de 15,7 a 23,2 kN·m
 (TQS 23,5) e o do pé do lance de cima de 7,6 a 14,6 (TQS 15,3).
 
-D-2043 — no Térreo (nó 69 do P12) a V17 (14/50) começa na face do pilar (y = 2,687, 20 cm do centro). No .POR a barra
-234 sai do nó 69 com o offset 0,050 = 0,20 − 0,3 · 0,50: o trecho deformável vai até a face menos 0,3 h (NBR 6118:2023
-14.6.2.1), entrando no pilar além do ponto desenhado. O Estructo já fazia isso no pilar poligonal (D-1554) e, no
-retangular, parava no ponto desenhado (offset 0,20). Com as duas, os pontos de ligação viga-pilar do Estructo sem par
-no .POR caem de 11 para 6 em 103 (OBRA-9) e de 16 para 7 em 173 (OBRA-10).
+D-2043 — no Térreo (nó 69 do P12) a V17 (14/50) começa na face do pilar e a barra 234 sai com o offset 0,050 = 0,20 −
+0,3 · 0,50 (NBR 6118:2023 14.6.2.1); é a regra da D-1968 (OBRA-4, TQS V26), que a main ganhou em paralelo. No nó 297
+(pilar 34 × 40) a V219 14/50 começa 10 cm DENTRO da face e a barra 645 também sai com o offset 0,05: a ponta desenhada
+dentro do retangular, antes da face menos 0,3·h, vai até ela (a D-1968 só pega a ponta na face). Com as duas, os pontos
+de ligação viga-pilar do Estructo sem par no .POR caem de 11 para 6 em 103 (OBRA-9) e de 16 para 7 em 173 (OBRA-10).
 
 Casos (cálculo à mão):
 1. Fundação 0, Piso 1 a 3 m. P2 (4; 0) 14 × 40 (faces x = 3,93 e 4,07; y = −0,20 e 0,20). VB 30/40 de (4,08; −3) a
    (4,08; 3), eixo 1 cm fora da face, sobre P4 (4,08; −3) e P5 (4,08; 3). VA 19/40 de (0; −0,13) a (8; −0,13),
    sobre P1 e P3, cruza a VB em (4,08; −0,13), a 1 cm da face, dentro da largura da VB. Esperado: as duas barras da VB
    no P2 com offset (0,08; −0,13) (antes (0,08; 0)). Contraprova: com `portico_eixo_fora_no_cruzamento` 0, (0,08; 0).
-2. P2 (4; 0) 30 × 20 (faces x = 3,85 e 4,15). VA 19/40 de (0; 0) a (3,85; 0), desenhada até a face. Esperado: ponta
-   em x = 3,85 + 0,3 · 0,40 = 3,97 (offset −0,03). Contraprova: com `portico_trecho_rigido_face_retangular` 0, a ponta
-   fica na face (3,85)."""
+2. P2 (4; 0) 30 × 20 (faces x = 3,85 e 4,15). VA 19/40 de (0; 0) a (3,85; 0), desenhada até a face (D-1968). Esperado:
+   ponta em x = 3,85 + 0,3 · 0,40 = 3,97 (offset −0,03); com `portico_trecho_rigido_face_retangular` 0, na face (3,85).
+3. A mesma VA até (3,90; 0), 5 cm dentro da face (D-2043). Esperado: 3,97 (offset −0,03); com
+   `portico_trecho_rigido_ponta_dentro_retangular` 0, no ponto desenhado (3,90)."""
 import pytest
 
 from estructo.analitico import portico
@@ -84,7 +85,7 @@ def test_sem_o_criterio_a_viga_de_eixo_fora_liga_na_projecao_do_centro():
         assert dy == pytest.approx(0.0, abs=1e-6)
 
 
-def _ate_a_face(**crit):
+def _ate_a_face(x_ponta=3.85, **crit):
     ed = Edificio("D-2043", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
     fund, piso = ed.pavimentos
@@ -92,7 +93,7 @@ def _ate_a_face(**crit):
     p2 = _pilar(ed, "P2", 4.0, 0.0, fund, fund)
     for lc in p2.lances:
         lc.b, lc.h = 0.30, 0.20
-    va = el.Viga("VA", b=0.19, h=0.40, pontos=[(0.0, 0.0), (3.85, 0.0)])
+    va = el.Viga("VA", b=0.19, h=0.40, pontos=[(0.0, 0.0), (x_ponta, 0.0)])
     piso.vigas.append(va)
     snap = _gerar(ed, **crit)
     return _ligacoes(snap, p2, va.id)
@@ -109,3 +110,15 @@ def test_sem_o_criterio_a_viga_ate_a_face_para_no_ponto_desenhado():
     pontos = _ate_a_face(portico_trecho_rigido_face_retangular=0)
     assert len(pontos) == 1
     assert pontos[0][0] == pytest.approx(-0.15, abs=1e-6)       # 3,85 − 4,00
+
+
+def test_viga_que_acaba_dentro_do_pilar_retangular_entra_ate_a_face_menos_03h():
+    pontos = _ate_a_face(3.90)
+    assert len(pontos) == 1
+    assert pontos[0][0] == pytest.approx(-0.03, abs=1e-6)       # 3,97 − 4,00
+
+
+def test_sem_o_criterio_a_ponta_dentro_fica_no_ponto_desenhado():
+    pontos = _ate_a_face(3.90, portico_trecho_rigido_ponta_dentro_retangular=0)
+    assert len(pontos) == 1
+    assert pontos[0][0] == pytest.approx(-0.10, abs=1e-6)       # 3,90 − 4,00

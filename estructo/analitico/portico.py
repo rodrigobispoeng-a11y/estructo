@@ -58,12 +58,13 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
-                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_face_retangular",
-                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
-                  "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular"):
+                  "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
+                  "portico_p1_braco_viga_continua"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     # D-1970: o solver lê a regra já resolvida (2 = pelo modelo: VI sim, IV não)
@@ -119,6 +120,10 @@ class _Gerador:
         self.pilares_no_nivel: dict[tuple[str, int], list] = defaultdict(list)
         # K.9a2 (D-112): (planta, ocorrência, nível) → pilares com nó na cota do nível auxiliar
         self.pilares_no_auxiliar: dict[tuple[str, int, int], list] = defaultdict(list)
+        # D-1967 (OBRA-4, FOR0001.POR do TQS V26): Σ(1/Lᵢ) da mola P1 com o lance inteiro entre plantas. Barra do pilar
+        # → comprimento do trecho entre cortes que não são de nível auxiliar; nó do nível auxiliar → nó do topo do lance
+        self.p1_lance_da_barra: dict[tuple[str, str], float] = {}
+        self.p1_no_do_auxiliar: dict[str, str] = {}
         self.base_pilar: dict[str, str] = {}
         # D-1420: os pilares que nascem «sobre pilar» à espera do de baixo: [(pilar, nó da base, (pav_id, ocorrência),
         # seção)]
@@ -351,6 +356,11 @@ class _Gerador:
                 fj_pilar = 1.0 / self.p("portico_divisor_torcao_pilares")
                 mods_barra = tuple((c, (fa, fy, fz, fj_pilar)) for c, (fa, fy, fz, _fj) in mods)
                 comprimento = z1 - (z0 - ajuste_base)
+                # D-1967: cortes que partem o lance para a mola P1 (o nível auxiliar não parte: o TQS conta o lance
+                # inteiro entre plantas no Σ(1/Lᵢ))
+                duros = sorted({0.0, ajuste_base, comprimento} | {z_e - (z0 - ajuste_base)
+                                                                  for z_e in self._cotas_escada.get(pilar.id, ())
+                                                                  if z0 + pg.TOL < z_e < z1 - pg.TOL})
                 laminas = self.laminas(pilar, p, lance)
                 # D-1553: com «Inércia à torção aproximada», o J do lance é o do modelo isolado de faixas do TQS
                 # (`torcao_laminar`), já dividido pelo L106; o divisor dos pilares de barra única não se aplica
@@ -367,6 +377,10 @@ class _Gerador:
                 def barra_pilar(ni, nj, s0, s1):
                     o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
                                            inst.indice, 1, "lance_pilar")
+                    # D-1967: o trecho entre cortes «duros» (base, ajuste da base, escada, topo) que contém a barra
+                    lo = max((h for h in duros if h <= s0 + pg.TOL), default=s0)
+                    hi = min((h for h in duros if h >= s1 - pg.TOL), default=s1)
+                    self.p1_lance_da_barra[(ni, nj)] = hi - lo
                     if not laminas:
                         rot = ROTULA_YZ if biarticulado else LIVRE
                         self.barra("portico", ni, nj, v_ref, secao, mat, [o], lib_i=rot, lib_j=rot,
@@ -396,6 +410,12 @@ class _Gerador:
                     if ajuste_base > pg.TOL:
                         base = self.no(*em(z0 - ajuste_base), z0 - ajuste_base, pav.id, inst.indice, origem_no)
                         barra_pilar(base, no_nivel, 0.0, ajuste_base)
+                        # D-1967: o pilar que nasce numa planta com outra embaixo (rebaixo da base acima da fundação)
+                        # conta no Σ(1/Lᵢ) da P1 o andar de baixo inteiro, de planta a planta, não o trecho do rebaixo
+                        # (OBRA-4: P919 nasce no lazer, 3,01, rebaixo 0,50; o .POR tem 1/3,11 + 1/3,42)
+                        abaixo = [i.cota for i in self.instancias if i.cota < z0 - pg.TOL]
+                        if abaixo and self.p("portico_p1_lance_inteiro") >= 0.5:
+                            self.p1_lance_da_barra[(base, no_nivel)] = z0 - max(abaixo)
                     else:
                         base = no_nivel
                     self.base_pilar[pilar.id] = base
@@ -449,6 +469,7 @@ class _Gerador:
                             barra_pilar(de, meio, s_de, s_meio)
                         de, s_de = meio, s_meio
                         self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, poligono))
+                        self.p1_no_do_auxiliar[meio] = topo
                 if de != topo:
                     barra_pilar(de, topo, s_de, comprimento)
                 anterior_topo = topo
@@ -1612,11 +1633,17 @@ class _Gerador:
         # U.11d: as barras das lâminas de um trecho têm os mesmos nós; o lance conta uma vez
         # D-1814 (OBRA-9, .RSX do TQS V22): na mudança de seção o lance de cima sai do nó do pilar pelo elo rígido
         # (D-1812); ele também chega à ligação e conta no Σ(1/Lᵢ) (P22: V252, V218 e V219 com 2,12 × a mola de um lance só)
-        nos_pilar = {est.pilar_no} | {b.no_i if b.no_j == est.pilar_no else b.no_j for b in self.barras
-                                      if b.tipo == "elo_rigido" and est.pilar_no in (b.no_i, b.no_j)
-                                      and b.origem[0].motivo == "mudanca_secao"}
-        lances = [math.dist(self.xyz(a), self.xyz(b)) for a, b in {(b.no_i, b.no_j) for b in self.barras
-                  if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}]
+        # D-1967 (OBRA-4, FOR0001.POR do TQS V26: P5, P6 e P10 com patamar da escada a meia altura): o TQS conta o lance
+        # INTEIRO entre plantas, não a barra partida no nível auxiliar (V406 no P5: Σ = 2/3,06, não 2/1,53, 80 ligações
+        # com 0,5 × a mola); no nó do nível auxiliar, os lances do nó do topo (V901 a 53,76: 1/3,06 + 1/3,26)
+        inteiro = self.p("portico_p1_lance_inteiro") >= 0.5
+        no_p1 = self.p1_no_do_auxiliar.get(est.pilar_no, est.pilar_no) if inteiro else est.pilar_no
+        nos_pilar = {no_p1} | {b.no_i if b.no_j == no_p1 else b.no_j for b in self.barras
+                               if b.tipo == "elo_rigido" and no_p1 in (b.no_i, b.no_j)
+                               and b.origem[0].motivo == "mudanca_secao"}
+        lances = [(self.p1_lance_da_barra.get((a, b)) if inteiro else None) or math.dist(self.xyz(a), self.xyz(b))
+                  for a, b in {(b.no_i, b.no_j) for b in self.barras
+                               if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}]
         lances_mat = {b.material_id for b in self.barras
                       if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}
         soma = sum(1.0 / L for L in lances if L > pg.TOL)
@@ -1689,12 +1716,17 @@ class _Gerador:
             # pilar além do ponto desenhado; não passa do eixo da parede em que entra (meio da corda do eixo da viga
             # dentro do pilar, a partir da face)
             alvo = face - sentido * self.p("portico_trecho_rigido_fracao_h") * viga.h
-            # (no pilar poligonal; no retangular desde a D-2043: OBRA-9, FOR0001.POR do TQS V22, barra 234 do P12 no nó
-            # 69, a viga 14/50 desenhada até a face com offset 0,05 = 0,20 − 0,3·0,50; também a ponta desenhada dentro,
-            # antes da face menos 0,3·h: nó 297, a V219 14/50 começa 10 cm dentro da face do pilar 34 × 40 e a barra 645
-            # sai com o offset 0,05 = 0,20 − 0,3·0,50)
-            retangular = self.p("portico_trecho_rigido_face_retangular") >= 0.5
-            if (len(est.poligono) > 4 or retangular) and (s_apoio - alvo) * sentido > pg.TOL:
+            # D-1968 (OBRA-4, FOR0001.POR do TQS V26: V523 no P13 28/150, desenhada até a face y = 47,83, barra
+            # deformável a partir de 47,68 = face − 0,3·0,50): no pilar retangular também, critério
+            # `portico_trecho_rigido_face_retangular` (0 = só no poligonal, a regra da D-1554)
+            # (só com a viga desenhada até a face: a ponta dentro do retangular, como a viga que dobra no vértice da
+            # D-1932, segue no ponto desenhado até medir no TQS)
+            na_face = abs(face - s_apoio) <= pg.TOL and self.p("portico_trecho_rigido_face_retangular") >= 0.5
+            # D-2043 (OBRA-9, FOR0001.POR do TQS V22, nó 297: a V219 14/50 começa 10 cm dentro da face do pilar 34 × 40 e
+            # a barra 645 sai com o offset 0,05 = 0,20 − 0,3·0,50): a ponta desenhada dentro do retangular, antes da face
+            # menos a fração da altura, também; critério `portico_trecho_rigido_ponta_dentro_retangular`
+            dentro = abs(face - s_apoio) > pg.TOL and self.p("portico_trecho_rigido_ponta_dentro_retangular") >= 0.5
+            if (na_face or dentro or len(est.poligono) > 4) and (s_apoio - alvo) * sentido > pg.TOL:
                 meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
                 s = alvo if (alvo - meio) * sentido >= 0.0 else meio
                 s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite

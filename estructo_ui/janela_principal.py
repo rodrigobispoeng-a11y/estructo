@@ -1669,7 +1669,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
             try:
-                malhas = ler_ifc(caminho, geo)
+                from estructo_ui.janelas import em_segundo_plano          # fluidez (11/12/2026): fora da linha da tela
+                malhas = em_segundo_plano.executar(lambda c=caminho: ler_ifc(c, geo), "Lendo o modelo IFC…", self,
+                                                   titulo="Ler IFC")
             except ErroLeituraIFC:
                 falhas.append(m.nome or m.caminho)
                 continue
@@ -5859,6 +5861,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._barras_contexto.append((barra, origem))
         origem.destroyed.connect(barra.deleteLater)
         self._atualizar_linha_contexto()
+        # 11/12/2026 (Eng. Rodrigo: «os botões de alterar os pavimentos só aparecem se eu clicar no Início e voltar»):
+        # a janela da planta refeita pelo modelo de vista (ou criada antes de a aba entrar) ainda não está dentro do
+        # editor da guia atual nesse instante; a barra ficava escondida até a troca de guia. Confere de novo na volta
+        # seguinte do laço de eventos, quando a janela já está no lugar.
+        QTimer.singleShot(0, self._atualizar_linha_contexto)
 
     def _atualizar_linha_contexto(self) -> None:
         """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""

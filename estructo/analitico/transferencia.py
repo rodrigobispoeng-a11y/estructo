@@ -40,6 +40,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
+from estructo.analitico.cargas import PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.normas import materiais_6118 as m6118
@@ -321,16 +322,24 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     """IP.2 (D-1371): a grelha da planta em que um pilar nasce em laje leva a carga dele (a descida das grelhas de cima
     mais o peso dos lances, `pilares_nascendo.carga_de_cima`, D-995) e a transfere ao pórtico pelas vigas que apoiam a
     laje. No pórtico a base desse pilar tem só o apoio vertical da laje (`portico.vinculo_da_base`), que não leva a carga
-    adiante: sem isto as fundações perderiam a carga dos pisos de cima dele. O pilar que nasce em viga não entra aqui: a
-    carga dele chega à viga de transição do pórtico pelo nó comum (D-20)."""
+    adiante: sem isto as fundações perderiam a carga dos pisos de cima dele.
+    VI.10b3l (D-1934, critério `grelha_transferencia_pilar_nascendo_viga`): o pilar que nasce em VIGA também carrega a
+    grelha da transferência, pela descida, como a «carga estimada nas vigas de transição» do TQS (FOR0004M.GRE da
+    Cobertura da OBRA-2: o P107 nasce na V124 com 9,5 tf na barra 43). A carga fica na barra da viga e não sobe ao
+    pórtico (a transferência só leva as forças das barras de laje e as cargas distribuídas de outros elementos sobre a
+    viga; o pórtico recebe o pilar pelo nó comum, D-20); muda só o quanto a laje leva a cada viga, porque a viga de
+    transição deforma com a carga do pilar."""
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import pilares_nascendo as pn
-    if not any(getattr(p, "nasce_em", "") == "Laje" for p in edificio.pilares):
+    from estructo import criterios as cr
+    tipos = ("Laje", "Viga") if float(cr.valor_efetivo("grelha_transferencia_pilar_nascendo_viga", projeto.criterios,
+                                                       edificio.norma, edificio=edificio.id).valor) >= 0.5 else ("Laje",)
+    if not any(getattr(p, "nasce_em", "") in tipos for p in edificio.pilares):
         return grelhas
     cache: dict = {}
 
     def com_carga(snap, pav_id, k):
-        return pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
+        return pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, tipos, pela_descida=True)
 
     def resolver(pav_id, k):
         if (pav_id, k) not in cache:
@@ -345,7 +354,7 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
             saida.append(g)
             continue
         pav, k = _parametro(g, "planta")
-        if not pn.nascendo_na_planta(edificio, pav, k, ("Laje",)):
+        if not pn.nascendo_na_planta(edificio, pav, k, tipos):
             saida.append(g)
             continue
         try:
@@ -354,6 +363,24 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
             if not isolar:
                 raise
             saida.append((pav, k, 0, erro))
+    return saida
+
+
+def _com_hiperestatico(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
+    """VI.10b3d (D-1663): com o caso «Hiperestático de protensão» no pórtico (`hiperestatico.portico_com_hiperestatico`),
+    a grelha do nível principal de cada pavimento com RPU leva o caso, e a ação das lajes chega ao pórtico como a das
+    outras cargas (o «FORCAS»/«CARREG» do caso 5 no FOR0001.POR do TQS)."""
+    from estructo.lajes import hiperestatico as hp
+    if not any(c.id == hp.CASO for c in portico.casos):
+        return grelhas
+    pavs = {p.id: p for p in edificio.pavimentos if getattr(p, "rpus", None)}
+    saida = []
+    for g in grelhas:
+        if isinstance(g, tuple) or _parametro(g, "nivel_auxiliar", 0):
+            saida.append(g)
+            continue
+        pav, _k = _parametro(g, "planta")
+        saida.append(hp.grelha_da_transferencia(projeto, edificio, g, pavs[pav]) if pav in pavs else g)
     return saida
 
 
@@ -458,6 +485,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
         from estructo.analitico import modelo_vi
         return modelo_vi.transferir_vi(projeto, edificio, portico, grelhas, agregado=agregado, metodo=metodo,
                                        isolar=isolar)
+    grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
@@ -642,6 +670,20 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 forca[no_id] = (_soma(acc[0], f), _soma(acc[1], m))
                 o = b.origem[0]
                 origem_no[no_id].add((o.elemento_id, o.elemento_revisao))
+        for cc in (g.cargas_concentradas if r is not None else ()):
+            # D-1675: a carga pontual sobre pilar que o pórtico já recebe no lance (D-461) não sobe de novo pela ponta
+            # da barra de laje em que a grelha a pôs: sai da força do nó (com o momento do braço rígido, se houver)
+            b = barras.get(cc.barra_id)
+            if (cc.caso != caso or b is None or b.tipo != "grelha_laje" or not cc.origem
+                    or cc.origem[0].papel != PAPEL_NO_PILAR):
+                continue
+            _a, _d = _trecho(g, b, offsets)
+            no_id, off = ((b.no_i, b.offset_i) if cc.posicao <= math.dist(_a, _d) / 2 else (b.no_j, b.offset_j))
+            if destino(no_id) is None:            # a grelha só marca a ponta no apoio; nó solto não se desconta
+                continue
+            m = cc.momento if not off else _soma(cc.momento, _vetorial(offsets[off], cc.forca))
+            acc = forca[no_id]
+            forca[no_id] = (_soma(acc[0], _vezes(cc.forca, -1.0)), _soma(acc[1], _vezes(m, -1.0)))
         cargas_viga = []
         for cb in g.cargas:
             if cb.caso != caso:

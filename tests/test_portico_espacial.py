@@ -467,6 +467,8 @@ def test_mesa_fixa_com_laje_grossa_e_diafragma_sem_mesa():
     exceção; o diafragma (P16) vale mesmo sem mesa (há laje ao lado): fIz = 10."""
     proj, ed, _p1, _p2, v1 = _com_laje(espessura=0.20)
     v1.h, v1.mesa, v1.mesa_largura = 0.20, "Fixa", 0.95
+    # o P16 como multiplicador (regra antiga); no Modelo IV o padrão passou a 10 m⁴ fixos (D-1936)
+    proj.criterios.append(Criterio("portico_inercia_lateral_vigas", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert _secao(s, bv).forma == "Retangular"
@@ -490,6 +492,8 @@ def test_sem_secao_t_e_diafragma():
     (fIz) multiplicada por 10 em todos os conjuntos; com o fator 1, volta ao redutor do conjunto."""
     proj, ed, _p1, _p2, v1 = _com_laje()
     proj.criterios.append(Criterio("portico_secao_t", 0.0, "edifício", ed.id))
+    # o P16 como multiplicador (regra antiga); no Modelo IV o padrão passou a 10 m⁴ fixos (D-1936)
+    proj.criterios.append(Criterio("portico_inercia_lateral_vigas", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert _secao(s, bv).forma == "Retangular"

@@ -100,13 +100,17 @@ def test_esforcos_do_lance_continuo():
 
 
 def test_esbeltez_pelo_lance_continuo():
-    """O dimensionamento do lance contínuo usa ℓe = 3,25 m: λ = 3,25·√12/0,19 = 59,25 e 3,25·√12/0,30 = 37,53."""
+    """O dimensionamento do lance contínuo usa ℓe = 3,25 m: λ = 3,25·√12/0,19 = 59,25 e 3,25·√12/0,30 = 37,53 (ℓ de piso a
+    piso nas duas direções; o ℓe por direção da D-1841 fica no test_le_por_direcao_d1841)."""
+    from dataclasses import replace
+
     from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
+    from estructo.pilares.opcoes import OpcoesPilar
     e, p, (_f, _sup, hall, cob) = _edificio()
     es = [_esf(p, hall.id, "base", 3.0, 5.0, 300.0), _esf(p, hall.id, "topo", 5.25, 2.0, 295.0),
           _esf(p, cob.id, "base", 5.25, 2.0, 295.0), _esf(p, cob.id, "topo", 6.25, 4.0, 290.0)]
     out = [x for x in unir_lances_sem_travamento(None, e, es) if x.lance == cob.id]
-    r = dimensionar_lance_do_modelo(e, p, cob.id, out)
+    r = dimensionar_lance_do_modelo(e, p, cob.id, out, opcoes=replace(OpcoesPilar(), le_por_direcao=False))
     lam = sorted(r.esbeltez)
     assert lam[0] == pytest.approx(3.25 * math.sqrt(12) / 0.30, rel=1e-3)
     assert lam[1] == pytest.approx(3.25 * math.sqrt(12) / 0.19, rel=1e-3)

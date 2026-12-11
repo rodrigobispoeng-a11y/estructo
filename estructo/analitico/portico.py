@@ -58,7 +58,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
-                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_face_retangular",
+                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_face_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
@@ -1639,6 +1639,17 @@ class _Gerador:
             self.aviso("K2-P1-CORDAS", f"{viga.nome} no {est.pilar_nome}: trecho flexível P1 com Capo × Lapo = "
                        f"{capo:.3f} × {lapo:.3f} m pelas cordas do pilar no apoio (regra medida no TQS V26, D-375)",
                        est.pilar_id)
+        if circular and not de_lado and self.p("portico_p1_corda_circular") >= 0.5:
+            # D-2044 (OBRA-9, .RSX do TQS V22 em Modelo VI, caso VTN): a V16 (19/50) passa com o eixo a 14,8 cm do centro
+            # do P26 (Ø 40). Pelos giros da ponta da viga e do nó (barra 223 no Térreo, 13,0 kN·m com 0,266 mrad; barra 25
+            # no Subsolo) a mola é a de um pilar com Capo = Lapo = a corda do círculo no eixo da viga, 2·√(0,20² −
+            # 0,148²) = 0,269 (3,5 × mais flexível que com o diâmetro; a razão entre a P1 do P26 e a do P23 no mesmo
+            # pórtico bate a 1 %). Viga pelo centro: a corda é o diâmetro, nada muda
+            corda = gr.cordas_no_apoio(poli, _ponto_em(eixo, s), t)
+            if corda is not None and corda[0] < max(capo, lapo) - 1e-6:
+                capo = lapo = corda[0]
+                self.aviso("K2-P1-CORDA-CIRCULAR", f"{viga.nome} no {est.pilar_nome}: eixo fora do centro do pilar "
+                           f"circular; trecho flexível P1 com Capo = Lapo = corda {corda[0]:.3f} m (D-2044)", est.pilar_id)
         if de_lado:
             # D-1811 (OBRA-9, .RSX do TQS V22 em Modelo VI, caso VTN): a V211 (30/40) passa 1 cm fora do P12 (14 × 40,
             # 40 ao longo da viga). A ponta dela gira 2,98 mrad e o pilar 0,10; o momento que passa (18,6 kN·m) dá

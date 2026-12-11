@@ -725,10 +725,6 @@ class _Gerador:
                         t = _projecao(c, a, b)
                         dentro.append(acum[i] + t * math.dist(a, b))
                         break
-            if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
-                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
-                    if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
-                        dentro.append(s)
             if not dentro:
                 # D-1523 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o P205 nasce na V211 (30/40) com o centro 8 cm fora do
                 # eixo dela; o eixo passa 1 cm fora da seção 14/30 e o pilar ficava solto, preso só por faixas da laje
@@ -774,6 +770,13 @@ class _Gerador:
                         self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
                                    f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
                                    "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
+            # D-1556 (OBRA-9, FOR0001.POR do TQS V26, barras 301/303): a ponta encostada vem depois da D-1523/D-1525. A V211
+            # começa no canto com a V207, a 12 cm da face do P26, e passa por ele com o eixo 2,8 cm fora: o TQS liga na
+            # projeção do centro e deixa o canto como nó próprio; a ponta encostada ligava pelo canto (braço de 32 cm)
+            if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
+                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
+                    if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
+                        dentro.append(s)
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora))

@@ -174,6 +174,17 @@ class ParametrosArmacao:
     # essa bitola, emendadas (`_escalonar_negativos`). Critério `vigas_negativo_escalonado`; aqui desligado, para os
     # cálculos avulsos e os oráculos à mão
     negativo_escalonado: bool = False
+    # CAL.3 (D-1736, calibração do detalhamento contra o TQS, 11/12/2026): o reforço que iria da ponta da viga até um
+    # trecho descoberto sobre um porta-estribo de área suficiente vira o gancho do próprio porta-estribo (calculado no
+    # apoio extremo, a perna mínima na ponta livre), que passa a contar inteiro ali (V101 N5 da OBRA-2, 2 ø10 C=61 ao
+    # lado do porta-estribo 2 ø10; o TQS só dobra a barra corrida). Critério `vigas_porta_estribos_como_reforco`; só com o
+    # `porta_na_capacidade`. Aqui desligado, para os cálculos avulsos e os oráculos à mão
+    porta_como_reforco: bool = False
+    # CAL.3 (D-1737): porta-estribo sobreposto a um negativo longo (em cima) ou a um positivo que vai aos apoios
+    # (embaixo) de mesma quantidade e bitola vira uma barra só com ele, sem o traspasse (o pedido de juntar barras iguais
+    # da D-1735 estendido aos porta-estribos; V101 N1 do TQS, 2 ø10 corridas). Critério `vigas_juntar_porta_estribos`;
+    # aqui desligado
+    juntar_porta_estribos: bool = False
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -481,6 +492,10 @@ class BarraViga:
     # crescente); só a barra importada do TQS (V202 N4 da OBRA-5: 9 + 43 + 43 e −15 na ponta do fim, C=110)
     ponta_e: float = 0.0
     ponta_d: float = 0.0
+    # CAL.3 (D-1736): ponta do porta-estribo ancorada pelo gancho calculado (no apoio extremo) ou pela perna mínima
+    # (na ponta livre), como o reforço que ela substitui; ali o porta-estribo conta inteiro no MRd (`_fracao_porta`)
+    ancorada_e: bool = False
+    ancorada_d: bool = False
 
     @property
     def reto(self) -> float:
@@ -1032,11 +1047,15 @@ def _camadas_de(posicoes: list[dt.Barra], phi: float, h: float) -> list[fx.Camad
 def _fracao_porta(b: BarraViga, x: float, lb_porta) -> float:
     """D-1732: fração da força de escoamento que o porta-estribo desenvolve em x (0 a 1): a tensão cresce ao longo da
     ancoragem a partir da ponta, σs/fyd = dist/ℓb (9.4.2.4 e 9.4.2.5, ℓb,nec = ℓb·As,calc/As,ef), e nada antes de
-    ℓb,mín = máx(0,3·ℓb; 10φ; 100 mm). 0 sem o critério ou fora do porta-estribo."""
+    ℓb,mín = máx(0,3·ℓb; 10φ; 100 mm). 0 sem o critério ou fora do porta-estribo. CAL.3 (D-1736): a ponta ancorada
+    pelo gancho (`ancorada_e`/`ancorada_d`) não conta como ponta: a distância vem só da outra."""
     if lb_porta is None or b.papel != PORTA or not b.s0 - 1e-6 <= x <= b.s1 + 1e-6:
         return 0.0
     lb_m = lb_porta(b.phi, b.face)
-    dist = min(x - b.s0, b.s1 - x)
+    pontas = ([] if b.ancorada_e else [x - b.s0]) + ([] if b.ancorada_d else [b.s1 - x])
+    if not pontas:
+        return 1.0
+    dist = min(pontas)
     if lb_m <= 0.0 or dist < max(0.3 * lb_m, 10 * b.phi / 1000.0, 0.10) - 1e-9:
         return 0.0
     return min(1.0, dist / lb_m)
@@ -1249,8 +1268,89 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
     _juntar_longos(barras, comprimentos, res, par)
 
 
+def _porta_como_reforco(barras: list[BarraViga], face: str, a: float, b: float, xp: float, mp: float,
+                        area_reforco: float, na_esq: bool, na_dir: bool, ini: float, fim: float, apoios, pv, h: float,
+                        c: float, crit, topo: bool, fbd_boa, cap_fn, phi_long: float, lb_porta, ancoragens: list,
+                        comprimentos: list, avisos: list) -> bool:
+    """CAL.3 (D-1736, calibração do detalhamento contra o TQS, 11/12/2026; V101 N5 da OBRA-2): o reforço do trecho
+    descoberto [a, b] que chegaria à ponta da viga (`na_esq`/`na_dir`) sai e o porta-estribo da face que passa por
+    todo o trecho, chega à mesma ponta e tem área ≥ a do reforço ganha ali o gancho do reforço: calculado no apoio
+    extremo (9.4.2.5, As,calc = As,ef, como o reforço, a favor da segurança) ou a perna mínima na ponta livre; a ponta
+    fica ancorada e o porta-estribo conta inteiro no MRd (`_fracao_porta`). Só se a capacidade em `xp` passar a cobrir
+    `mp`; senão nada muda e fica o reforço. Devolve se trocou."""
+    if not (na_esq or na_dir):
+        return False
+    for i, p in enumerate(barras):
+        if (p.face != face or p.papel != PORTA or p.s0 > a + 1e-6 or p.s1 < b - 1e-6
+                or p.qtd * pm.area_barra(p.phi) < area_reforco - 1e-9
+                or (na_esq and p.s0 > ini + 1e-6) or (na_dir and p.s1 < fim - 1e-6)):
+            continue
+        novo, notas = p, []
+        for lado, chega in ((0, na_esq), (1, na_dir)):
+            if not chega:
+                continue
+            apoio = apoios[0] if lado == 0 else apoios[-1]
+            no_apoio = (apoio.s0 <= ini + 1e-6) if lado == 0 else (apoio.s1 >= fim - 1e-6)
+            area = p.qtd * pm.area_barra(p.phi)
+            if no_apoio:
+                an = ancoragem(f"{p.qtd} Ø{_b(p.phi)} ({face}, porta-estribos ancorado) em {apoio.nome}", pv.fck,
+                               p.phi, pv.fyk, fbd_boa(p.phi, topo), area, area, apoio.largura * CM - c, h - 2 * c, crit)
+                if not an.ok:
+                    return False                      # o gancho não ancora: fica o reforço (e o aviso dele)
+                notas.append(an)
+                g = min(an.perna, h - 2 * c)
+            else:
+                g = perna_minima(p.phi, pv.fyk)
+            novo = (replace(novo, gancho_e=max(novo.gancho_e, g), ancorada_e=True) if lado == 0 else
+                    replace(novo, gancho_d=max(novo.gancho_d, g), ancorada_d=True))
+        barras[i] = novo
+        n_ex = _n_equivalente(barras, face, xp, phi_long, lb_porta)
+        mr = _cap_equivalente(cap_fn, face, n_ex, outros_na_face(barras, face, xp, lb_porta), xp)
+        if mr is None or mr < mp * (1 + 1e-9):
+            barras[i] = p                             # não cobre: desfaz
+            continue
+        ancoragens.extend(notas)
+        comprimentos.append((f"{p.qtd} Ø{_b(p.phi)} porta-estribos {face}", f"s = {_n(novo.s0, 3)} a {_n(novo.s1, 3)} m",
+                             f"ancorado na ponta no lugar do reforço (D-1736): decalada {_n(mp)} kN·m de {_n(a, 3)} a "
+                             f"{_n(b, 3)} m; MRd {_n(mr)} kN·m"))
+        return True
+    return False
+
+
+def _juntar_porta(barras: list[BarraViga], comprimentos: list) -> None:
+    """CAL.3 (D-1737): porta-estribo sobreposto a um negativo longo (em cima) ou a um positivo que vai aos apoios
+    (embaixo) de mesma quantidade e bitola vira uma barra só com ele, da ponta mais à esquerda à mais à direita (sem o
+    traspasse). Depois dos reforços: a barra junta é a principal e só soma capacidade onde o porta-estribo já estava."""
+    def principal(q: BarraViga) -> bool:
+        return q.papel == PRINCIPAL and (q.descricao.endswith("(longo)") if q.face == SUPERIOR else
+                                         q.face == INFERIOR and "(até os apoios)" in q.descricao)
+    recusados: set = set()
+    while True:
+        par_ = next(((p, q) for p in barras if p.papel == PORTA and p.face in (SUPERIOR, INFERIOR)
+                     for q in barras if principal(q) and q.face == p.face and q.qtd == p.qtd
+                     and abs(q.phi - p.phi) < 1e-9 and p.s0 <= q.s1 + 1e-6 and q.s0 <= p.s1 + 1e-6
+                     and (id(p), id(q)) not in recusados), None)
+        if par_ is None:
+            return
+        p, q = par_
+        esq = p if p.s0 < q.s0 - 1e-9 else q
+        dir_ = p if p.s1 > q.s1 + 1e-9 else q
+        fim_ = " (longo)" if q.descricao.endswith("(longo)") else ""
+        base = q.descricao[: -len(fim_)].rstrip() if fim_ else q.descricao
+        junta = replace(q, s0=esq.s0, s1=dir_.s1, gancho_e=esq.gancho_e, gancho_d=dir_.gancho_d,
+                        descricao=f"{base} + porta-estribos{fim_}")
+        if junta.comprimento > COMPRIMENTO_MAXIMO_CM:  # passaria de 12 m: fica o traspasse que já havia
+            recusados.add((id(p), id(q)))
+            continue
+        barras[barras.index(q)] = junta
+        barras.remove(p)
+        comprimentos.append((f"{junta.qtd} Ø{_b(junta.phi)} {junta.face} (juntas)",
+                             f"s = {_n(junta.s0, 3)} a {_n(junta.s1, 3)} m",
+                             "porta-estribos e barra principal iguais sobrepostos numa só (D-1737)"))
+
+
 def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoViga | None = None,
-                   par: ParametrosArmacao | None = None) -> None:
+                   par: ParametrosArmacao | None = None, ate_12m: bool = False) -> None:
     """D-1735 (pedido do Eng. Rodrigo, 11/12/2026, V315 da OBRA-3: 2 ø10 de cada lado do P6 sobrepostos): negativos
     longos de cima com a mesma quantidade e bitola que se sobrepõem viram uma barra só, da ponta mais à esquerda à mais à
     direita. Na sobreposição ficam metade das barras: com `res`, só junta se a conferência (`descobertos`) não achar
@@ -1272,6 +1372,9 @@ def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoVi
         base = esq.descricao[: -len("(longo)")].rstrip()
         junta = replace(esq, s0=esq.s0, s1=fim_.s1, gancho_d=fim_.gancho_d, mrd_barra=min(a.mrd_barra, b.mrd_barra),
                         descricao=f"{base} + {dir_.descricao}")
+        if ate_12m and junta.comprimento > COMPRIMENTO_MAXIMO_CM:     # CAL.3: fica o traspasse que já havia
+            recusados.add((id(a), id(b)))
+            continue
         k = barras.index(esq)
         barras[k] = junta
         barras.remove(dir_)
@@ -1805,6 +1908,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             l_b = lb(phi_r, topo)
             pa, pb = a - l_b, b + l_b
             ganchos = [0.0, 0.0]
+            n_anc, n_av = len(ancoragens), len(avisos)        # D-1736: o que o reforço anota, se ele sair
             for lado, na_ponta in ((0, pa <= ini + 1e-6), (1, pb >= fim - 1e-6)):
                 if not na_ponta:
                     continue
@@ -1819,6 +1923,16 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                         avisos.append(f"Ancoragem de {an.rotulo} insuficiente: ℓb,nec = {_n(an.lb_nec, 1)} cm.")
                 else:
                     ganchos[lado] = perna_minima(phi_r, pv.fyk)
+            anc_r, av_r = ancoragens[n_anc:], avisos[n_av:]
+            del ancoragens[n_anc:], avisos[n_av:]
+            if par.porta_como_reforco and lb_porta is not None and \
+                    _porta_como_reforco(barras, face, a, b, xp, mp, k * pm.area_barra(phi_r), pa <= ini + 1e-6,
+                                        pb >= fim - 1e-6, ini, fim, apoios, pv, h, c, crit, topo, fbd_boa, cap_fn,
+                                        res.parametros.phi_long, lb_porta, ancoragens, comprimentos, avisos):
+                novas = True                          # D-1736: o porta-estribo ancorado faz o papel do reforço
+                break
+            ancoragens.extend(anc_r)
+            avisos.extend(av_r)
             nova = barra(face, k, phi_r, pa, pb, ganchos[0], ganchos[1], f"reforço {face} em s = {_n(xp, 2)} m",
                          mr / (n_ex + k * por_barra) * por_barra)       # MRd por barra φ_r
             comprimentos.append((f"{k} Ø{_b(phi_r)} {face} (reforço)", f"s = {_n(nova.s0, 3)} a {_n(nova.s1, 3)} m",
@@ -1830,6 +1944,9 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         if not novas:
             break
 
+    if par.juntar_porta_estribos:                     # CAL.3 (D-1737)
+        _juntar_porta(barras, comprimentos)
+        _juntar_longos(barras, comprimentos, res, par, ate_12m=True)    # os longos que o porta-estribo ligava
     avisos += cobertura(barras, res, par)
     def as_no_degrau(s_d: float) -> float | None:
         """As exigida (cm²) na seção de cálculo do apoio onde fica o degrau (flexão + ΔAsl de torção, D-408)."""

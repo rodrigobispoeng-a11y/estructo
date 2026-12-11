@@ -282,6 +282,49 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "barra contínua no lugar do traspasse (9.5.2); calibração do detalhamento contra o TQS (D-1737)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.4 (D-1739): positivo cortado que chega às pontas das que vão aos apoios vai aos apoios com elas
+    DefinicaoCriterio("vigas_juntar_positivo_cortado",
+                      "Vigas: positivo cortado cujo comprimento (aℓ + ℓb além do ponto necessário) já chega às pontas "
+                      "das barras que vão aos apoios vai aos apoios com elas, numa posição só",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.3.1 e 18.3.2.4; calibração do detalhamento contra o TQS (D-1739)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.4 (D-1821): estribos por trecho do vão, cada um com a maior cortante dele (ESTRIB.LST do TQS)
+    DefinicaoCriterio("vigas_estribo_trechos",
+                      "Vigas: número máximo de trechos de estribos por vão, cada um com a maior cortante dele "
+                      "(1 = o vão todo com a maior cortante do vão)",
+                      "Vigas: dimensionamento", 4.0, 1.0, 8.0, "adimensional",
+                      "NBR 6118 17.4.2 (cortante na seção); o CAD/Vigas do TQS divide o vão em até 4 trechos "
+                      "(ESTRIB.LST); calibração do detalhamento (D-1821)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_estribo_trecho_minimo",
+                      "Vigas: comprimento mínimo de um trecho de estribos (o vão tem no máximo ⌊ℓ/este⌋ trechos)",
+                      "Vigas: dimensionamento", 1.0, 0.3, 5.0, "comprimento",
+                      "hipótese pelos trechos do ESTRIB.LST do TQS na OBRA-2 (2,5 m: 2; 3,0 m: 3; 6,3 m: 4) (D-1821)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # CAL.5 (D-1822, D-1823): torção nos estribos como o CAD/Vigas do TQS
+    DefinicaoCriterio("vigas_torcao_minima_unica",
+                      "Vigas: torção: a armadura mínima de estribos vale uma vez para a soma cortante + torção "
+                      "calculadas (desligado: a cortante já com a mínima, mais a torção)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.7.2.3 com 17.4.1.1.1 e 17.5.1.2 (a mesma taxa 0,2·fctm/fywk); «Asw[C+T]» do "
+                      "RELGER do CAD/Vigas do TQS; calibração do detalhamento (D-1822)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    DefinicaoCriterio("vigas_torcao_por_trecho",
+                      "Vigas: torção: cada trecho de estribos do vão com o maior TSd lido nele (desligado: o TSd do vão "
+                      "em todos os trechos)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.5.1 (torção na seção); trechos de «T O R C A O» do RELGER do CAD/Vigas do TQS; "
+                      "calibração do detalhamento (D-1823)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    DefinicaoCriterio("vigas_estribo_trecho_economia",
+                      "Vigas: dois trechos vizinhos de estribos de mesma bitola só ficam separados se economizam pelo "
+                      "menos este número de estribos (senão, um trecho com o menor espaçamento; 0 desliga)",
+                      "Vigas: dimensionamento", 3.0, 0.0, 20.0, "adimensional",
+                      "regra construtiva do escritório (menos trechos, detalhe mais simples); hipótese da calibração do "
+                      "detalhamento (D-1824)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
     # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
     DefinicaoCriterio("vigas_estribo_s_minimo",
                       "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",

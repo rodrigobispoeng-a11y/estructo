@@ -637,6 +637,8 @@ class ProcessamentoMixin:
             self.statusBar().showMessage(f"IA (MCP): o servidor não ligou ({erro})", 8000)
 
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+        if hasattr(self, "esperar_salvamento_automatico"):
+            self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
@@ -792,6 +794,7 @@ class ProcessamentoMixin:
         if self.projeto is None:
             self.statusBar().showMessage("Nenhum projeto aberto para salvar", 4000)
             return False
+        self.esperar_salvamento_automatico()    # IU.F43: um salvamento automático em curso termina antes
         caminho = self.caminho_projeto
         if como or caminho is None:
             sugestao = str(Path(self.preferencias.pasta_projetos or ".")
@@ -819,6 +822,11 @@ class ProcessamentoMixin:
             else:
                 QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
+        self._depois_de_salvar(caminho, silencioso)
+        return True
+
+    def _depois_de_salvar(self, caminho, silencioso: bool) -> None:
+        """O que segue a gravação do arquivo (IU.F43: também ao fim do salvamento automático em segundo plano)."""
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         anterior = self.caminho_projeto
         novo_caminho = str(caminho) != str(anterior)
@@ -842,7 +850,6 @@ class ProcessamentoMixin:
         situacao = " (incompleto)" if incompleto else ""
         self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)
         self.atualizar_estado_do_projeto()
-        return True
 
     def lancar_bloco(self, aceitar=None) -> bool:
         """Q.2b2/Q.2b4 (fluxo do Eng. Rodrigo, 13/11/2026): Modelagem › Fundação abre a janela com as dimensões do bloco

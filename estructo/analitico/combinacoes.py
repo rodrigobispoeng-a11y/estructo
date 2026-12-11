@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 import re
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from estructo import criterios as cr
@@ -42,6 +43,7 @@ TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": c
 ESTADO_PILAR = {cb.ELU: "ELU", cb.CARACTERISTICA: "CARACTERISTICO", cb.FREQUENTE: "ELS-FREQ",
                 cb.QUASE_PERMANENTE: "ELS-QP"}
 COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")
+PROTENSAO = "protensão"          # VI.10b3d: tipo do caso do hiperestático (`lajes.hiperestatico.TIPO`)
 MODELO_IV = {"ELU_vertical", "ELU_horizontal"}   # conjuntos do pórtico que a combinação de ELU soma (D-191)
 TOL_X = 1e-9                    # m: mesma tolerância da checagem de capacidades (posição até L + 1e-9)
 
@@ -162,8 +164,10 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
         p = getattr(proprios.get(c), "psi", None)
         return tuple(p) if p is not None else psi_variavel
     excepcionais = [c for c in casos if tipos[c] == EXCEPCIONAL]
+    # VI.10b3d: o hiperestático de protensão não é ação do gerador; quem monta o caso soma-o depois com γp
+    # (`lajes.hiperestatico.combinacoes_com_hiperestatico`, NBR 6118:2023, 11.7.1)
     entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c), direcao=_direcao_do_nome(c)) for c in casos
-               if tipos[c] != EXCEPCIONAL]
+               if tipos[c] not in (EXCEPCIONAL, PROTENSAO)]
     geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
     saida += _excepcionais(entrada, excepcionais, coef, excepcional)
@@ -274,8 +278,11 @@ def _indice(snap: ct.AnalysisSnapshot) -> dict:
         concentradas: dict = {}
         for c in snap.cargas_concentradas:
             concentradas.setdefault((c.barra_id, c.caso), []).append(c)
+        secoes: dict = {}
+        for x in snap.secoes:                     # PG.31: o primeiro com o id, como a busca linear
+            secoes.setdefault(x.id, x)
         idx = {"barras": barras, "offsets": {o.id: o for o in snap.offsets}, "cargas": cargas,
-               "concentradas": concentradas}
+               "concentradas": concentradas, "secoes": secoes, "nos": None}
         object.__setattr__(snap, "_indice_combinacoes", idx)
     return idx
 
@@ -482,8 +489,16 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     if b.tipo == "elo_rigido" or (b.mola_i is not None and b.mola_i.comprimento) or \
             (b.mola_j is not None and b.mola_j.comprimento):
         raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com trecho P1 ou elo rígido")
-    secao = next(x for x in snap.secoes if x.id == b.secao_id)
-    if ss._com_iyz(secao) and not ss._flexao_restrita(b, {n.id: n for n in snap.nos}):
+    # PG.31 (11/12/2026): a seção e os nós pelo índice do snapshot (antes, a busca linear nas seções e o dicionário de
+    # todos os nós a cada estação: 57 % da 2ª ordem global dos pilares da OBRA-7); os mesmos objetos
+    idx = _indice(snap)
+    secao = idx["secoes"].get(b.secao_id)
+    if secao is None:
+        secao = next(x for x in snap.secoes if x.id == b.secao_id)
+    if ss._com_iyz(secao):
+        if idx["nos"] is None:
+            idx["nos"] = {n.id: n for n in snap.nos}      # o último com o id, como o dicionário de antes
+    if ss._com_iyz(secao) and not ss._flexao_restrita(b, idx["nos"]):
         raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com Iyz (eixos principais)")
     eixos = resultado.eixos[b.id]
     L = _comprimento(snap, b)
@@ -502,35 +517,75 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     return (u, v, w)
 
 
+# PG.31 (11/12/2026): dentro de `deslocamentos_guardados()` (a 2ª ordem global, γz e FAVt de cada combinação de ELU),
+# o deslocamento de cada caso em cada estação é feito uma vez e reaproveitado pelas outras combinações (antes, cada
+# combinação refazia os de todos os casos dela). O mesmo valor: a mesma função dos mesmos objetos. A chave leva o sinal
+# do zero do x; a memória vale só dentro do bloco e some com ele (não segura snapshots vivos depois).
+_DESLOCAMENTOS: dict | None = None
+
+
+@contextmanager
+def deslocamentos_guardados():
+    global _DESLOCAMENTOS
+    if _DESLOCAMENTOS is not None:              # bloco dentro de outro: vale o de fora
+        yield
+        return
+    _DESLOCAMENTOS = {}
+    try:
+        yield
+    finally:
+        _DESLOCAMENTOS = None
+
+
+def _deslocamento_do_caso(snap, r, est: Estacao):
+    memo = _DESLOCAMENTOS
+    if memo is None:
+        return deslocamento_na_estacao(snap, r, est)
+    chave = (id(snap), id(r), est.barra, est.x, math.copysign(1.0, est.x), est.lado)
+    g = memo.get(chave)
+    if g is not None and g[0] is snap and g[1] is r:
+        return g[2]
+    v = deslocamento_na_estacao(snap, r, est)
+    memo[chave] = (snap, r, v)
+    return v
+
+
 def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
                            est: Estacao) -> tuple[float, float, float]:
     """Superposição linear dos deslocamentos dos casos na estação, com as mesmas recusas de `combinar`."""
     _conferir_superposicao(resultados, c)
     total = [0.0, 0.0, 0.0]
     for caso, f in c.parcelas:
-        total = [t + f * x for t, x in zip(total, deslocamento_na_estacao(snap, resultados[caso], est))]
+        total = [t + f * x for t, x in zip(total, _deslocamento_do_caso(snap, resultados[caso], est))]
     return tuple(total)
 
 
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
-                        est: Estacao, memo: dict | None = None) -> tuple[float, ...]:
+                        est: Estacao, memo: dict | None = None, conferida: bool = False) -> tuple[float, ...]:
     """`memo` (IU.F17, 05/12/2026): dict de quem chama para todas as combinações das mesmas estações; o esforço de
     cada caso na estação é calculado uma vez e serve a todas as combinações que têm o caso (antes, refeito em cada
-    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit."""
-    _conferir_superposicao(resultados, c)          # mesmas recusas da superposição, sem somar a grelha
-    total = [0.0] * 6
-    for caso, f in c.parcelas:
-        if memo is None:
+    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit. `conferida` (PG.41): quem chama já
+    conferiu a superposição da combinação (`conferir`), que não depende da estação."""
+    if not conferida:
+        _conferir_superposicao(resultados, c)      # mesmas recusas da superposição, sem somar a grelha
+    t0 = t1 = t2 = t3 = t4 = t5 = 0.0
+    if memo is None:
+        for caso, f in c.parcelas:
             v = esforcos_na_estacao(snap, resultados[caso], est)
-        else:
-            res = resultados[caso]
-            chave = (id(res), est.barra, est.x.hex() if isinstance(est.x, float) else est.x, est.lado)
-            guardado = memo.get(chave)
-            if guardado is None or guardado[0] is not res:
-                guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
-            v = guardado[1]
-        total = [t + f * x for t, x in zip(total, v)]
-    return tuple(total)
+            t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+        return (t0, t1, t2, t3, t4, t5)
+    x = est.x.hex() if isinstance(est.x, float) else est.x
+    barra, lado = est.barra, est.lado
+    for caso, f in c.parcelas:
+        res = resultados[caso]
+        chave = (id(res), barra, x, lado)
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not res:
+            guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
+        v = guardado[1]
+        # PG.41: a mesma soma parcela a parcela da lista de antes ([t + f·x ...]), sem montar listas
+        t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+    return (t0, t1, t2, t3, t4, t5)
 
 
 def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Estacao]) -> list[EnvoltoriaEstacao]:
@@ -695,18 +750,65 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
     `esforcos_de_pilares`."""
     segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     bases = {}
+    bloco = {}                                   # D-1964: pilar → nó da base ligado ao apoio único do bloco
     for v in snap.vinculos:
         o = v.origem[0] if v.origem else None
         if o is not None and o.motivo == "base_pilar":
             bases[o.elemento_id] = v.no
+    ids_apoio = {v.no for v in snap.vinculos}
+    for b in snap.barras:
+        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == "base_bloco":
+            base = b.no_j if b.no_i in ids_apoio else b.no_i
+            bloco[b.origem[0].elemento_id] = base
+    for v in snap.vinculos:
+        for o in v.origem:
+            # o pilar com a base no centro do bloco não tem trecho rígido: o nó dele é o do apoio
+            if o.motivo == "base_bloco" and o.elemento_id not in bloco:
+                bloco[o.elemento_id] = v.no
     saida = {}
+    eixos = {}
     for r_ in resultados.values():
         _confere(snap, r_)
+        eixos.update(r_.eixos)
     for c in combs:
-        r = combinar(resultados, segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c).reacoes
+        cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
+        comb = combinar(resultados, cc)
+        r = dict(comb.reacoes)
+        for no in bloco.values():
+            r[no] = _forca_do_elo(snap, comb, eixos, no, cc)
+        todas = {**bases, **bloco}
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
-                         for p, no in sorted(bases.items())}
+                         for p, no in sorted(todas.items())}
     return saida
+
+
+def _forca_do_elo(snap, comb: ResultadoCombinado, eixos_barras: dict, no: str, c: CombinacaoAnalise) -> tuple[float, ...]:
+    """D-1964: força (global, no nó) que o trecho rígido até o apoio único do bloco aplica no nó da base do pilar, pelo
+    equilíbrio do nó: F = Σ(força da ponta de cada barra sobre o nó, trocada de sinal) − cargas nodais, com o momento da
+    ponta deslocada pelo offset levado ao nó (M + o × F; Beer e Johnston, *Vector Mechanics for Engineers*, 3.17). É o
+    que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`)."""
+    nd = snap.no(no)
+    f = [0.0] * 6
+    for b in snap.barras:
+        if b.tipo == "elo_rigido" or no not in (b.no_i, b.no_j) or b.id not in comb.esforcos:
+            continue
+        lado = "i" if b.no_i == no else "j"
+        e = comb.esforcos[b.id][0:6] if lado == "i" else comb.esforcos[b.id][6:12]
+        eixos = eixos_barras[b.id]
+        fg, mg = _global(e[0:3], eixos), _global(e[3:6], eixos)
+        pt_ = _ponta(snap, b, lado)
+        o = (pt_[0] - nd.x, pt_[1] - nd.y, pt_[2] - nd.z)
+        m = (mg[0] + o[1] * fg[2] - o[2] * fg[1], mg[1] + o[2] * fg[0] - o[0] * fg[2], mg[2] + o[0] * fg[1] - o[1] * fg[0])
+        for k in range(3):
+            f[k] += fg[k]
+            f[3 + k] += m[k]
+    fatores = dict(c.parcelas)
+    for q in snap.cargas_nodais:
+        if q.no == no and q.caso in fatores:
+            for k in range(3):
+                f[k] -= fatores[q.caso] * q.forca[k]
+                f[3 + k] -= fatores[q.caso] * q.momento[k]
+    return tuple(f)
 
 
 __all__ = ["pares_do_projeto", "CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",

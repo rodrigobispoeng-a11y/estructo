@@ -106,7 +106,12 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                   torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")),              # VI.10b8 (D-1229)
                   torcao_pontos_leitura=int(round(float(valor("vigas_torcao_pontos_leitura")))),  # VI.10b9b (D-1281)
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
-                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")))                       # CAL.1 (D-1731)
+                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
+                  estribo_trechos=int(round(float(valor("vigas_estribo_trechos")))),             # CAL.4 (D-1821)
+                  estribo_trecho_minimo=float(valor("vigas_estribo_trecho_minimo")),
+                  torcao_minima_unica=bool(valor("vigas_torcao_minima_unica")),                  # CAL.5 (D-1822)
+                  torcao_por_trecho=bool(valor("vigas_torcao_por_trecho")),                      # CAL.5 (D-1823)
+                  estribo_trecho_economia=int(round(float(valor("vigas_estribo_trecho_economia")))))  # CAL.5 (D-1824)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par
@@ -137,12 +142,34 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 porta_na_capacidade=bool(v("vigas_porta_estribos_na_capacidade")),
                                 # D-1735: negativo longo escalonado (calibração CAL.2)
                                 negativo_escalonado=bool(v("vigas_negativo_escalonado")),
+                                # D-1736/D-1737: porta-estribo ancorado no lugar do reforço da ponta; junto da principal
+                                porta_como_reforco=bool(v("vigas_porta_estribos_como_reforco")),
+                                juntar_porta_estribos=bool(v("vigas_juntar_porta_estribos")),
+                                # D-1739: positivo cortado do tamanho do que vai aos apoios (calibração CAL.4)
+                                juntar_positivo_cortado=bool(v("vigas_juntar_positivo_cortado")),
+                                # D-1828: positivos iguais corridos pelos apoios internos (calibração CAL.7)
+                                juntar_positivos_apoios=bool(v("vigas_juntar_positivos_apoios")),
+                                # D-1829: emenda sobre o apoio onde a cadeia parte por 12 m (calibração CAL.8)
+                                emendar_positivos_apoio=bool(v("vigas_emendar_positivos_apoio")),
+                                # D-2000: parte dos positivos corrida pelo apoio quando a quantidade muda (CAL.9)
+                                juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
+                                # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
+                                phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
+                                porta_ao_menos_estribo=True,
+                                comparar_sem_finas=bool(v("vigas_bitolas_finas_so_se_economizam")),
+                                max_barras_finas=int(round(float(v("vigas_bitolas_finas_max_barras")))),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),
                                 dispensa_asw_banzo_furo=float(v("vigas_furo_dispensa_asw_banzo")),
                                 suspensao_quatro_ramos_bw=float(v("vigas_furo_suspensao_quatro_ramos_bw")) * 100.0,
                                 ancoragem_furo_50phi=bool(v("vigas_furo_ancoragem_50phi")))
+
+
+def _bitola_comercial(phi: float) -> float:
+    """A bitola da NBR 7480 mais próxima de `phi` (mm), para um valor digitado nos critérios (D-1826)."""
+    from estructo.vigas import parametros as vpm
+    return min(vpm.BITOLAS_MM, key=lambda b: (abs(b - phi), b))
 
 
 class _SemCobrimento:
@@ -162,7 +189,9 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
         s = grelha_carregada(projeto, edificio, pav_id, k, normais)
         if s.erros:
             raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
-        return s, cm.resolver_casos(s)
+        # PG.39 (P4 do ranking): os casos da grelha de cima pelo `grelha.resolvido` (no global, os já resolvidos da
+        # transferência e da própria planta; fora dele, a mesma `resolver_snapshot` de `cm.resolver_casos`)
+        return s, {c.id: grelha.resolvido(s, c.id) for c in s.casos}
     return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima, normais)
 
 
@@ -172,10 +201,14 @@ def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool
     return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
 
 
-def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None) -> ProcessamentoGrelha:
+def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
+                    hiperestatico: bool = True) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
     carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
-    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido."""
+    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido.
+    `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). Aqui só
+    entram as RPUs com o «Calcular hiperestático» (LP.4); o cálculo do processamento (`hiperestatico.pavimento_efetivo`)
+    vai ao pórtico."""
     normais = None
     if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         from estructo.analitico import pilares_nascendo as pn
@@ -188,10 +221,11 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     # LP.4: hiperestático de protensão das lajes (só nesta grelha; a da transferência ao pórtico fica sem ele, D-1159)
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
-    if pav is not None and getattr(pav, "rpus", None):
+    if hiperestatico and pav is not None and getattr(pav, "rpus", None):
         from estructo.lajes import hiperestatico as hp
         com = hp.com_hiperestatico(snap, pav)
         if com is not snap:
+            grelha.herdar_resolvidos(snap, com)
             snap = com
             combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, pav))
         avisos = [*avisos, *hp.avisos(pav)]
@@ -672,6 +706,8 @@ def _suspensoes(proc: ProcessamentoGrelha) -> None:
         if getattr(vp.armacao, "origem", "") == "TQS":
             vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
                              + ", ".join(c.nome for c in cargas_) + ")")
+            continue
+        if vp.armacao is None:                        # viga recusada (sem armação): nunca derruba o edifício
             continue
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)

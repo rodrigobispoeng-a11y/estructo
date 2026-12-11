@@ -42,6 +42,15 @@ def fatores(snap: ct.AnalysisSnapshot) -> tuple[float, float] | None:
     return principal, mulaxi
 
 
+def _vertical(b: ct.BarraAnalitica, m: tuple, mulaxi: float) -> tuple:
+    """Modificadores das verticais no VTN: área × MULAXI; no pilar-parede com faixas (D-2080), também a inércia do
+    feixe com a área × MULAXI (fIy = MULAXI·ty + oy)."""
+    if b.inercia_faixas is None:
+        return (mulaxi, *m[1:])
+    ty, oy, tz, oz = b.inercia_faixas
+    return (mulaxi, mulaxi * ty + oy, mulaxi * tz + oz, m[3])
+
+
 def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
     """O snapshot VTN: a área das barras dos pilares × MULAXI no conjunto das verticais; None se não há VTN."""
     f = fatores(snap)
@@ -51,7 +60,7 @@ def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
     barras, mudou = [], False
     for b in snap.barras:
         if b.origem and b.origem[0].motivo in MOTIVOS_PILAR:
-            b = replace(b, modificadores=tuple((c, (mulaxi, *m[1:]) if c == CONJUNTO else m)
+            b = replace(b, modificadores=tuple((c, _vertical(b, m, mulaxi) if c == CONJUNTO else m)
                                                for c, m in b.modificadores))
             mudou = True
         barras.append(b)

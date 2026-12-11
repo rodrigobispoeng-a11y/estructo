@@ -35,7 +35,8 @@ def _edificio():
 def _topos(e, com_dfs=False):
     """{nome do pilar: cota do nó mais alto das barras do pilar} no pórtico gerado. `com_dfs`: critério
     `portico_vigas_com_dfs` = 1 (regra anterior à D-1555, a barra da viga desce o DFS)."""
-    proj = Projeto(edificios=[e])
+    # D-1662: o braço rígido vertical da ligação (h/2) só existe com o eixo da viga no centroide
+    proj = Projeto(edificios=[e], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", e.id)])
     if com_dfs:
         proj.criterios.append(Criterio("portico_vigas_com_dfs", 1.0, "edifício", e.id))
     snap = portico.gerar(proj, e)

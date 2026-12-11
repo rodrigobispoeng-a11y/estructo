@@ -95,6 +95,16 @@ def area_entre_faces(projeto, edificio) -> bool:
     return v.valor != AREA_CONTORNO
 
 
+# VI.10d9f (D-1676, OBRA-4 × TQS): as cargas lançadas no lance de escada valem na área inclinada (projeção / cos α),
+# como o GREFOR.LST do TQS (carga lançada do lance = q × área / cos α); critério `cargas_area_escada`
+ESCADA_INCLINADA, ESCADA_PROJECAO = "Área inclinada do lance (TQS)", "Projeção horizontal"
+
+
+def escada_na_area_inclinada(projeto, edificio) -> bool:
+    v = cr.valor_efetivo("cargas_area_escada", projeto.criterios, edificio.norma, edificio=edificio.id)
+    return v.valor != ESCADA_PROJECAO
+
+
 def area_de_carga(laje, cortadores, area_contorno: float) -> float:
     """D-378: m² da laje para as cargas distribuídas: o prisma da laje (contorno menos furos e aberturas) menos, em planta,
     a união das vigas e dos lances de pilar cuja faixa de cotas cruza a da laje (pilar > viga > laje, como no recorte
@@ -203,7 +213,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                 s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome,
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
-    _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio)
+    _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio, escada_na_area_inclinada(projeto, edificio))
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
             v = c.parcela(natureza)
@@ -313,10 +323,12 @@ def _coberturas(edificio, pav, s: Somatorio) -> None:
                                       "cobertura"))
 
 
-def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio, edificio=None) -> None:
+def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio, edificio=None,
+             inclinada: bool = False) -> None:
     """K.9b1 (D-115): peso próprio do lance, γ · (h / cos α + e / 2) por m² em projeção horizontal
-    (`modelo.escadas.volume`), e as cargas lançadas na área em projeção. Sem recorte dos encontros: a escada encosta nas
-    vigas de apoio, não as atravessa."""
+    (`modelo.escadas.volume`), e as cargas lançadas na área em projeção ou, com `inclinada` (D-1676, como o TQS), na
+    área inclinada, projeção × 1 / cos α (tg α = espelho / piso). O peso próprio fica o volume real nos dois casos.
+    Sem recorte dos encontros: a escada encosta nas vigas de apoio, não as atravessa."""
     from estructo.modelo import escadas as esc
     for escada in sorted(getattr(pav, "escadas", ()), key=ordem_estavel):
         r = pt.ler(escada, pavimento_id, ocorrencia)
@@ -330,9 +342,12 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
             continue
         s.parcelas.append(Parcela("PP", escada.id, r.nome, "peso próprio do lance (laje inclinada h/cos α e degraus e/2)",
                                   gama, v, gama * v))
+        onde = "em projeção horizontal"
+        if inclinada:
+            area, onde = area * esc.um_sobre_cos(r), "na área inclinada, D-1676"
         for c in _validas(r):
             s.parcelas.append(Parcela(_caso(edificio, c), escada.id, r.nome,
-                                      f"{descricao_da_carga(c)} (em projeção horizontal)", c.valor, area,
+                                      f"{descricao_da_carga(c)} ({onde})", c.valor, area,
                                       c.valor * area))
 
 
@@ -365,10 +380,20 @@ def _livres(r, obstaculos: list) -> list:
     base sem invadir viga ou pilar."""
     n = r.nervura
     contorno = [tuple(q) for q in r.contorno]
-    return [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
-            and all(pg.ponto_no_poligono(tuple(c.centro), [tuple(q) for q in f]) == pg.FORA
-                    for f in r.furos if len(f) >= 3)
-            and not any(pg.se_sobrepoem(_base_do_vazio(n, c), o) for o in obstaculos)]
+    # PG.28 (11/12/2026): a base de cada vazio uma vez só (antes, refeita para cada obstáculo); a mesma pergunta
+    furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+    livres = []
+    for c in n.vazios:
+        centro = tuple(c.centro)
+        if pg.ponto_no_poligono(centro, contorno) != pg.DENTRO \
+                or not all(pg.ponto_no_poligono(centro, f) == pg.FORA for f in furos):
+            continue
+        if obstaculos:
+            base = _base_do_vazio(n, c)
+            if any(pg.se_sobrepoem(base, o) for o in obstaculos):
+                continue
+        livres.append(c)
+    return livres
 
 
 def _lista_dos_vazios(r, obstaculos: list) -> list[tuple[list[tuple[float, float]], float]]:
@@ -381,8 +406,8 @@ def _lista_dos_vazios(r, obstaculos: list) -> list[tuple[list[tuple[float, float
 def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
     """S.5: volume dos blocos de enchimento da treliçada com centro dentro do contorno (fora dos furos) e quantos são;
     None sem blocos (cai na maciça). Cada bloco é um prisma de seção trapezoidal (só a largura varia com a altura):
-    V = h · (A_inferior + A_superior) / 2, exato. O bloco que invade a planta de viga ou pilar não é descontado (o
-    recorte dos encontros já tirou esse volume), com aviso, como na nervurada."""
+    V = h · (A_inferior + A_superior) / 2, exato. O bloco que entra na planta de viga ou pilar é descontado só na parte
+    fora dela, pela fração da pegada (D-1815; o recorte dos encontros já tirou o volume sob a viga), com aviso."""
     from estructo.modelo import enchimentos as en
     n = getattr(r, "nervura", None)
     if n is None or not n.vazios or n.forma.tipo != "unidirecional" or en.validar_forma(n.forma):
@@ -394,19 +419,35 @@ def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | 
     if len(dentro) < len(n.vazios):
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} bloco(s) com o centro fora do contorno da laje; não "
                         "descontados")
-    volume, contados = 0.0, 0
+    volume, contados, parciais = 0.0, 0, 0
     for c in dentro:
         inf = en.contorno_da_cubeta(n.forma, n.angulo, c, "inferior")
         sup = en.contorno_da_cubeta(n.forma, n.angulo, c, "superior")
         pegada = en.contorno_da_cubeta(n.forma, n.angulo, c, "pegada")
         encolhida = [(x - 1e-3 * math.copysign(1, x - c.centro[0]), y - 1e-3 * math.copysign(1, y - c.centro[1]))
                      for x, y in pegada]
-        if any(pg.se_sobrepoem(encolhida, o) for o in obstaculos):
-            continue
-        volume += n.forma.altura * (abs(pg.area(inf)) + abs(pg.area(sup))) / 2
+        invadidos = [o for o in obstaculos if pg.se_sobrepoem(encolhida, o)]
+        fora = 1.0
+        if invadidos:
+            # D-1815 (OBRA-9, superelemento da laje do TQS V22, FOR0005MSE.GRE): o bloco encostado na viga que entra
+            # alguns centímetros na planta dela (L302/L303 da Cobertura: 1,7 cm sob a V301 e a V304) é descontado na
+            # parte fora da viga ou do pilar, pela fração da pegada que fica fora (o recorte dos encontros já tirou o
+            # volume sob a viga). Antes o bloco inteiro ficava sem desconto: a L302 pesava 2,68 kN/m² × 1,82 do TQS
+            from shapely.geometry import Polygon
+            from shapely.ops import unary_union
+            base = Polygon(pegada)
+            comum = base.intersection(unary_union([Polygon(o).buffer(0) for o in invadidos])).area
+            fora = max(0.0, 1.0 - comum / base.area) if base.area > 0.0 else 0.0
+            if fora <= 1e-9:
+                continue
+            parciais += 1
+        volume += fora * n.forma.altura * (abs(pg.area(inf)) + abs(pg.area(sup))) / 2
         contados += 1
     if contados < len(dentro):
         s.avisos.append(f"{r.nome}: {len(dentro) - contados} bloco(s) sobre viga ou pilar; não descontados")
+    if parciais:
+        s.avisos.append(f"{r.nome}: {parciais} bloco(s) entram na planta de viga ou pilar; descontada só a parte fora "
+                        "(D-1815)")
     return volume, contados
 
 

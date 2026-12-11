@@ -21,6 +21,9 @@ METODOS_SEGUNDA_ORDEM = {"Rigidez κ aproximada (15.8.3.3.3)": METODO_KAPPA_ITER
                          "Curvatura aproximada (15.8.3.3.2)": METODO_CURVATURA}
 
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
+# D-2062: opções do critério `pilares_estribo_por_bitola`
+ESTRIBO_TABELA = "Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)"
+ESTRIBO_NORMA = "Só a norma (φℓ/4, menor consumo)"
 
 
 @dataclass(frozen=True)
@@ -54,6 +57,16 @@ class OpcoesPilar:
     # FR.2a (procedimento França 9300, D-1063): pilar que nasce em sapata, ℓe do 1º lance com este acréscimo (m; a cota
     # da sapata pode descer na obra); 0 = desligado
     acrescimo_sapata: float = 0.0
+    # D-1841: ℓe por direção da seção (o nível só trava a direção em que tem viga ou laje), como o TQS Pilar
+    le_por_direcao: bool = True
+    # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
+    fluencia_phi: float = 2.5
+    # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
+    # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
+    folga_bitola_maior: float = 0.0
+    # D-2062: φt mínimo pela tabela do escritório (φ10→5; 12,5–20→6,3; 25→8). Padrão da classe False (calculadora
+    # direta e testes da 18.4.3); o dos critérios é a tabela
+    estribo_tabela: bool = False
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -65,7 +78,7 @@ class OpcoesPilar:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
         kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef,
               "minimo_so_envoltoria": self.minimo_so_envoltoria,
-              "intermediaria_alfa_b": self.intermediaria_alfa_b}
+              "intermediaria_alfa_b": self.intermediaria_alfa_b, "fluencia_phi": self.fluencia_phi}
         if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=True)
         return kw
@@ -76,7 +89,8 @@ class OpcoesPilar:
 
     def kw_estribo(self) -> dict:
         """Argumentos de `transversal.estribo_do_lance` (U.10c2)."""
-        return {"bitolas_t": self.bitolas_estribo, "passo": self.passo_estribo, **self.kw_cortante()}
+        return {"bitolas_t": self.bitolas_estribo, "passo": self.passo_estribo, "tabela_bitola": self.estribo_tabela,
+                **self.kw_cortante()}
 
     def kw_arranjo(self) -> dict:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
@@ -123,4 +137,8 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")],
         minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")),
         intermediaria_alfa_b=bool(v("pilares_intermediaria_alfa_b")),
-        acrescimo_sapata=float(v("pilares_acrescimo_sapata")))
+        acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
+        le_por_direcao=bool(v("pilares_le_por_direcao")),
+        fluencia_phi=float(v("pilares_coeficiente_fluencia")),
+        folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
+        estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA)

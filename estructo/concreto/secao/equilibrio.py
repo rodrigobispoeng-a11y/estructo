@@ -41,7 +41,9 @@ def _rigidez_inicial(secao: SecaoConcreto) -> np.ndarray:
     return e0 * np.array([[a, sx, sy], [sx, ixx, ixy], [sy, ixy, iyy]])
 
 
-def _newton(secao, alvo, x, w, k_reg, tol, max_iter):
+def _newton(secao, alvo, x, w, k_reg, tol, max_iter, tangente: bool = False):
+    """Newton com busca linear. `tangente` (PG.37): devolve também a tangente da seção no x devolvido (a mesma
+    `esforcos(...).tangente` que quem chama refaria nesse plano)."""
     def residuo(v):
         r = esforcos(secao, PlanoDeformacao(*v))
         return np.array([r.n, r.mx, r.my]) - alvo, r.tangente
@@ -50,7 +52,7 @@ def _newton(secao, alvo, x, w, k_reg, tol, max_iter):
     norma = float(np.linalg.norm(res * w))
     for it in range(1, max_iter + 1):
         if norma < tol:
-            return x, True, it - 1, norma
+            return (x, True, it - 1, norma, K) if tangente else (x, True, it - 1, norma)
         Kr = K + k_reg
         dx = np.linalg.solve(Kr, -res)
         passo = 1.0
@@ -62,9 +64,9 @@ def _newton(secao, alvo, x, w, k_reg, tol, max_iter):
                 break
             passo *= 0.5
         if passo < 1e-6 and norma_nova >= norma:
-            return x, False, it, norma
+            return (x, False, it, norma, K) if tangente else (x, False, it, norma)
         x, res, K, norma = x_novo, res_novo, K_novo, norma_nova
-    return x, norma < tol, max_iter, norma
+    return (x, norma < tol, max_iter, norma, K) if tangente else (x, norma < tol, max_iter, norma)
 
 
 def _minimos_quadrados(secao, alvo, x, w, tol):

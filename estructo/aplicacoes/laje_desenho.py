@@ -26,6 +26,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import logging
 import math
+from contextlib import contextmanager
 from dataclasses import replace
 
 from estructo.desenho import documento as dd
@@ -1801,21 +1802,39 @@ def _resolver_choques_finais(objetos, mm) -> None:
         fixos_segs += sg
         fixos_caixas += cg
 
+    ja_desenhadas = {}
+
     def geometria(g):
-        """(segmentos, caixas dos textos, quais caixas são da chamada)."""
+        """(segmentos, caixas dos textos, quais caixas são da chamada). PG.33 (11/12/2026): o ferro que volta a um
+        estado já desenhado (as opções repetem entre as passadas, o `empurrar` e o `por_fora`) reusa o desenho dele;
+        a chave é o texto de todos os campos do ferro (sem objeto de endereço no texto, que não diria o estado)."""
+        chave = repr(vars(g))
+        if " at 0x" in chave:
+            return _geometria(g)
+        guardada = ja_desenhadas.get((id(g), chave))
+        if guardada is not None and guardada[0] is g:
+            return guardada[1]
+        saida = _geometria(g)
+        ja_desenhadas[(id(g), chave)] = (g, saida)
+        return saida
+
+    def _geometria(g):
         rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
         segs, _c = _geometria_desenhada(rep, mm)
         ts = [t for t in rep.textos if t.texto]
         caixas = [_caixa_do_texto(t, mm) for t in ts]
         caixas = [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas]
         chama = [" N" in t.texto or "C/" in t.texto or "C=" in t.texto for t in ts]
-        # as mesmas listas em arrays para a conta vetorizada (P.12d6f: o custo ia por pares em Python puro)
+        # as mesmas listas em arrays para a conta vetorizada (P.12d6f: o custo ia por pares em Python puro);
+        # PG.32: a representação vai junto ([4]) para quem precisa dela no mesmo estado do ferro
         return (segs, caixas, chama, (np.array([[p[0], p[1], q[0], q[1]] for p, q in segs]).reshape(-1, 4),
-                                      np.array(caixas).reshape(-1, 4), np.array(chama, dtype=bool)))
+                                      np.array(caixas).reshape(-1, 4), np.array(chama, dtype=bool)), rep)
 
-    def chamada_cruzada_pela_faixa(g) -> int:
-        """A linha da faixa do próprio ferro cruzando a chamada dele (a largura «(L)» fica de fora: vai junto dela)."""
-        rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+    def chamada_cruzada_pela_faixa(g, rep=None) -> int:
+        """A linha da faixa do próprio ferro cruzando a chamada dele (a largura «(L)» fica de fora: vai junto dela).
+        `rep` (PG.32): a representação do ferro no estado atual, já feita (a mesma conta)."""
+        if rep is None:
+            rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
         lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
                for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
         cham = [_caixa_do_texto(t, mm) for t in rep.textos if t.texto and (" N" in t.texto or "C/" in t.texto
@@ -1842,10 +1861,13 @@ def _resolver_choques_finais(objetos, mm) -> None:
         return ((a[:, 0:1] + folga < b[:, 2] - fo) & (b[:, 0] + fo < a[:, 2:3] - folga)
                 & (a[:, 1:2] + folga < b[:, 3] - fo) & (b[:, 1] + fo < a[:, 3:4] - folga))
 
-    def custo(f, gf=None):
+    def custo(f, gf=None, rep=None):
         """(textos encostados, custo total) do ferro contra os outros e os textos da fôrma (vetorizado: as mesmas
-        contas que iam por pares)."""
-        gf = gf or geometria(f)
+        contas que iam por pares). PG.32: `rep`, a representação do ferro no estado atual (a de `gf` quando ela acabou
+        de ser feita); sem ela, refeita como antes."""
+        if gf is None:
+            gf = geometria(f)
+            rep = gf[4]
         caixas = gf[1]
         segs_a, caixas_a, chama_a = gf[3]
         outros = [geo[id(g)][3] for g in ferros if g is not f]
@@ -1862,7 +1884,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
         total = int((_cortes_matriz(o_segs, caixas_a) * pesos).sum())
         total += int((_cortes_matriz(segs_a, o_caixas) * np.where(o_chama, PESO_TEXTO_SOBRE_TEXTO, 1)).sum())
         total += int(_cortes_matriz(fixos_segs_a, caixas_a).sum()) + int(_cortes_matriz(segs_a, fixos_caixas_a).sum())
-        total += PESO_FAIXA_NA_CHAMADA * chamada_cruzada_pela_faixa(f)
+        total += PESO_FAIXA_NA_CHAMADA * chamada_cruzada_pela_faixa(f, rep)
         total += 50 * fora_do_livre(f, caixas)
         # encostar (a menos da folga) pesa 20; passar por cima do outro texto, mais 20
         return tt, total + PESO_TEXTO_SOBRE_TEXTO * (tt + real)
@@ -1885,11 +1907,11 @@ def _resolver_choques_finais(objetos, mm) -> None:
               "recuo_texto_faixa_mm")
 
     def guardar(f):
-        return {c: copy.deepcopy(getattr(f, c, None)) for c in campos}
+        return {c: _copia_estado(getattr(f, c, None)) for c in campos}
 
     def repor(f, est):
         for c, v in est.items():
-            setattr(f, c, copy.deepcopy(v))
+            setattr(f, c, _copia_estado(v))
 
     def reta_e_fracao(f):
         a, b = _reta(f)
@@ -1973,12 +1995,13 @@ def _resolver_choques_finais(objetos, mm) -> None:
                     repor(f, base)
                     try:
                         aplicar(f)
-                        t_, c = custo(f)
+                        gf = geometria(f)             # PG.32: uma representação para o custo e os parceiros
+                        t_, c = custo(f, gf, gf[4])
                     except Exception as erro:     # noqa: BLE001 — opção que o desenho não aceita
                         _recusada("opção de texto (choques)", erro)
                         continue
                     # não encosta em quem ainda não encostava (a troca de um choque por outro não vale)
-                    if c < melhor[0] and t_ <= tt0 and parceiros(f) <= com_quem:
+                    if c < melhor[0] and t_ <= tt0 and parceiros(f, gf) <= com_quem:
                         melhor = (c, guardar(f))
                 repor(f, melhor[1] if melhor[1] is not None else base)
                 if melhor[1] is not None:
@@ -2017,13 +2040,13 @@ def _resolver_choques_finais(objetos, mm) -> None:
                 except Exception as erro:         # noqa: BLE001
                     _recusada("opção de texto (vizinhos)", erro)
                     continue
-                fixo = custo(f, gf)[0] - sum(
+                fixo = custo(f, gf, gf[4])[0] - sum(
                     1 for g in ferros if g is not f for c in caixas for o in geo[id(g)][1] if _caixas_se_tocam(c, o))
                 if fixo or fora_do_livre(f, caixas):
                     continue              # encosta num título da fôrma ou nele mesmo, ou sai do vão: não adianta
                 vizinhos = [g for g in ferros if g is not f
                             and any(_caixas_se_tocam(c, o) for c in caixas for o in geo[id(g)][1])]
-                tentativas.append((custo(f, gf)[1], guardar(f), vizinhos))
+                tentativas.append((custo(f, gf, gf[4])[1], guardar(f), vizinhos))
         tentativas.sort(key=lambda t: t[0])
         for _c, est, vizinhos in tentativas[:TENTATIVAS_EMPURRAR]:
             repor(f, est)
@@ -2126,6 +2149,19 @@ BARRAS_TEXTO_LINHA = 9                                # barras vizinhas tentadas
 FRACOES_CHAMADA_REFORCO = tuple(sorted((round(0.05 + 0.025 * i, 3) for i in range(37)), key=lambda x: (abs(x - 0.5), x)))
 
 
+def _copia_estado(v):
+    """PG.33 (11/12/2026): cópia funda dos campos do ferro guardados nas opções (listas e tuplas de números e
+    textos), sem o custo geral do `copy.deepcopy`; o que não for desses tipos vai ao `deepcopy`."""
+    t = type(v)
+    if v is None or t in (float, int, str, bool):
+        return v
+    if t is list:
+        return [_copia_estado(x) for x in v]
+    if t is tuple:
+        return tuple(_copia_estado(x) for x in v)
+    return copy.deepcopy(v)
+
+
 def _afastar_textos_das_linhas(objetos, mm) -> None:
     """P.12d6f (07/12/2026, regra do Eng. Rodrigo de 22/11/2026: textos afastados das linhas de ferro e de cota em todos
     os detalhes): a última passada da planta conta, para cada ferro, os textos dele que encostam em linha (faces das
@@ -2196,8 +2232,25 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
     fixos_caixas = np.array(fixos_caixas).reshape(-1, 4)
     fixos_est = np.array(fixos_est).reshape(-1, 4)
     geo = {id(g): geometria(g) for g in moveis}
+    # PG.33 (11/12/2026): a vizinhança e a conta são funções puras da geometria guardada em `geo`; enquanto nenhum
+    # ferro troca de geometria (`versao`), a mesma pergunta devolve a mesma resposta guardada (a última passada, que
+    # só confirma que nada muda, e as contas repetidas do `abrir_lugar` saem da memória, com o mesmo resultado)
+    versao = [0]
+    memo_viz, memo_conta = {}, {}
+
+    def trocar(f, gf):
+        geo[id(f)] = gf
+        versao[0] += 1
+        memo_viz.clear()
+        memo_conta.clear()
 
     def vizinhanca(f, sem=()):
+        chave = (id(f),) + tuple(id(h) for h in sem)
+        if chave not in memo_viz:
+            memo_viz[chave] = _vizinhanca(f, sem)
+        return memo_viz[chave]
+
+    def _vizinhanca(f, sem=()):
         """As linhas e os textos de tudo menos o ferro `f` (fixos e os outros ferros), juntos para a conta; sem os
         ferros `sem` também, quando a geometria deles entra depois."""
         outros = [geo[id(g)] for g in moveis if g is not f and all(g is not h for h in sem)]
@@ -2218,12 +2271,23 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
         return segs[ps], caixas[pc], est[pc]
 
     def conta(f, gf=None, viz=None, so_real=False) -> int:
+        gf = gf if gf is not None else geo[id(f)]
+        viz = viz if viz is not None else vizinhanca(f)
+        chave = (id(gf), id(viz), so_real)
+        guardada = memo_conta.get(chave)
+        if guardada is not None and guardada[0] is gf and guardada[1] is viz:
+            return guardada[2]
+        n = _conta(gf, viz, so_real)
+        memo_conta[chave] = (gf, viz, n)
+        return n
+
+    def _conta(gf, viz, so_real=False) -> int:
         """Encostos do ferro `f`: texto × linha 1, texto × texto PESO_TEXTO_SOBRE_TEXTO, com os fixos, os outros
         ferros e ele mesmo; duas vezes: com os textos inflados da folga (`FOLGA_TEXTO_LINHA_MM`, o afastamento que se
         quer) e com os textos encolhidos como no teste `colisao_textos` (o encosto de verdade, que pesa
         PESO_ENCOSTO_REAL: a troca de um quase-encosto por um encosto não vale, a de um encosto por um quase, sim)."""
-        segs, caixas, est = gf if gf is not None else geo[id(f)]
-        o_segs, o_caixas, o_est = viz if viz is not None else vizinhanca(f)
+        segs, caixas, est = gf
+        o_segs, o_caixas, o_est = viz
         m = len(caixas)
         if m == 0 and len(segs) == 0:
             return 0
@@ -2248,16 +2312,16 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
         o2 = np.concatenate([o_caixas, o_est])
         # a linha de outro ferro ou da fôrma pesa o triplo da do próprio ferro: a troca de uma pela outra não vale
         # (a faixa do U da borda livre sobre a própria chamada ia para a barra vizinha, laje lisa sem viga)
-        linhas = np.concatenate([np.full(len(o_segs), PESO_LINHA_DE_OUTRO), np.ones(len(segs), dtype=int)]) @ \
-            _cortes_matriz(np.concatenate([o_segs, segs]), c2) if m else np.zeros(0)
+        # PG.33: a parte do próprio ferro (as linhas dele sobre os textos dele e os textos dele entre si) só depende
+        # da geometria dele e sai da memória; somas de inteiros, o mesmo total da matriz única de antes
+        proprias, entre_si = parte_propria(gf)
+        linhas = PESO_LINHA_DE_OUTRO * _cortes_matriz(o_segs, c2).sum(axis=0) + proprias if m else np.zeros(0)
         toques = _toques_matriz(o2, c2)
-        proprios = _toques_matriz(c2, c2)
         sobre = _cortes_matriz(segs, o2)
 
         def encostos(a, b, ob):
             n = int(linhas[a:b].sum())
-            n += PESO_TEXTO_SOBRE_TEXTO * (int(toques[ob:ob + k, a:b].sum())
-                                           + (int(proprios[a:b, a:b].sum()) - int(np.trace(proprios[a:b, a:b]))) // 2)
+            n += PESO_TEXTO_SOBRE_TEXTO * (int(toques[ob:ob + k, a:b].sum()) + entre_si[0 if a == 0 else 1])
             return n + PESO_LINHA_DE_OUTRO * int(sobre[:, ob:ob + k].sum())
         if so_real:
             return encostos(m, 2 * m, k)
@@ -2267,11 +2331,27 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
 
 
     def guardar(f):
-        return {c: copy.deepcopy(getattr(f, c, None)) for c in campos}
+        return {c: _copia_estado(getattr(f, c, None)) for c in campos}
 
     def repor(f, est):
         for c, v in est.items():
-            setattr(f, c, copy.deepcopy(v))
+            setattr(f, c, _copia_estado(v))
+
+    memo_proprio = {}
+
+    def parte_propria(gf):
+        guardada = memo_proprio.get(id(gf))
+        if guardada is not None and guardada[0] is gf:
+            return guardada[1]
+        segs, caixas, est = gf
+        m = len(caixas)
+        c2 = np.concatenate([caixas, est])
+        proprios = _toques_matriz(c2, c2)
+        entre_si = tuple((int(proprios[a:b, a:b].sum()) - int(np.trace(proprios[a:b, a:b]))) // 2
+                         for a, b in ((0, m), (m, 2 * m)))
+        saida = (_cortes_matriz(segs, c2).sum(axis=0) if m else None, entre_si)
+        memo_proprio[id(gf)] = (gf, saida)
+        return saida
 
     def opcoes(f):
         a, b = _reta(f)
@@ -2386,7 +2466,8 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                         break
             repor(f, base if melhor[1] is None else melhor[1])
             if melhor[1] is not None:
-                atual, geo[id(f)] = melhor[0], melhor[2]
+                atual = melhor[0]
+                trocar(f, melhor[2])
                 mudou = True
             if atual == 0:
                 break
@@ -2443,13 +2524,12 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                      if conta(f, gf, sem_moveis) == 0]
         if not op_livres:
             return False
-        bloq = []
-        for i, g in enumerate(moveis):
-            if g is f:
-                continue
-            n = int(np.count_nonzero(interacoes(op_livres, [(None, geo[id(g)])])))
-            if n:
-                bloq.append((-n, i, g))
+        # PG.26 (11/12/2026): todos os outros ferros numa matriz só (uma coluna por ferro); antes, uma `interacoes`
+        # por ferro juntava de novo as opções de `f` a cada um. Pesos positivos: a contagem de não nulos é a mesma
+        outros = [(i, g) for i, g in enumerate(moveis) if g is not f]
+        cruzados = np.count_nonzero(interacoes(op_livres, [(None, geo[id(g)]) for _i, g in outros]), axis=0) \
+            if outros else ()
+        bloq = [(-int(n), i, g) for (i, g), n in zip(outros, cruzados, strict=True) if n]
         bloq = [g for _n, _i, g in sorted(bloq, key=lambda b: (b[0], b[1]))]
         mudou = False
         for g in bloq[:BLOQUEADORES_TEXTO_LINHA]:
@@ -2464,7 +2544,7 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                 for h, (est, gh) in ((f, op_f[i_f]), (g, op_g[i_g])):
                     if est is not None:
                         repor(h, est)
-                        geo[id(h)] = gh
+                        trocar(h, gh)
                 mudou = True
         return mudou
 
@@ -2860,10 +2940,23 @@ def _cortes_matriz(segs, caixas):
     # a reta do segmento, dy·x − dx·y + k, nos quatro cantos: o mínimo e o máximo saem dos extremos de cada termo
     dx, dy = qx - px, qy - py
     k = dx * py - dy * px
+    if ok.size > _CORTES_DENSO:
+        # PG.26 (11/12/2026): na matriz grande (todas as opções de um ferro × as de outro) só uns 3 % dos pares têm
+        # as caixas se tocando; a reta só é testada neles, com as mesmas operações na mesma ordem (mesmo resultado)
+        i, j = np.nonzero(ok)
+        dxi, dyi, ki = dx[i, 0], dy[i, 0], k[i, 0]
+        ax0, ax1, by0, by1 = dyi * x0[j], dyi * x1[j], dxi * y0[j], dxi * y1[j]
+        lo = np.minimum(ax0, ax1) - np.maximum(by0, by1) + ki
+        hi = np.maximum(ax0, ax1) - np.minimum(by0, by1) + ki
+        ok[i, j] = (lo <= 0) & (hi >= 0)
+        return ok
     ax0, ax1, by0, by1 = dy * x0, dy * x1, dx * y0, dx * y1
     lo = np.minimum(ax0, ax1) - np.maximum(by0, by1) + k
     hi = np.maximum(ax0, ax1) - np.minimum(by0, by1) + k
     return ok & (lo <= 0) & (hi >= 0)
+
+
+_CORTES_DENSO = 4096       # PG.26: acima disso, `_cortes_matriz` testa a reta só nos pares com as caixas se tocando
 
 
 def _toques_matriz(a, b):
@@ -3239,6 +3332,7 @@ def _nomear_recusadas(docs, pavimento, ruins) -> None:
     da laje (texto inteiro dentro do contorno) com menos barras e chamadas por perto (`FAIXA_TITULO_LAJE_MM`), e o mais
     perto do ponto do título da fôrma (`planta.ponto_do_titulo_da_laje`). L301 da OBRA-3: faixa de 97 cm ao longo da
     V301, com as chamadas das N1/N2 do TQS no meio dela."""
+    import numpy as np
     from estructo import planta as pl
     from estructo.geometria import poligonos as pg
     from estructo.desenho import ferro_desenho as fd
@@ -3274,6 +3368,11 @@ def _nomear_recusadas(docs, pavimento, ruins) -> None:
             melhor = None
             n = 40
             folga = fd.AFASTAMENTO_TEXTO_LAJE_MM * mm
+            # PG.33 (11/12/2026): os limites de `_caixa_cruza_segmento` de cada segmento calculados uma vez (as mesmas
+            # contas e comparações, em vetor) em vez de uma chamada por segmento em cada um dos 41 × 41 pontos
+            lim = np.array([(min(sa[0], sb[0]), max(sa[0], sb[0]), min(sa[1], sb[1]), max(sa[1], sb[1]))
+                            for sa, sb in segs], dtype=float).reshape(-1, 4)
+            lx0, lx1, ly0, ly1 = lim[:, 0] - folga, lim[:, 1] + folga, lim[:, 2] - folga, lim[:, 3] + folga
             for a in range(n + 1):
                 for b in range(n + 1):
                     base = (x0 + (x1 - x0) * a / n, y0 + (y1 - y0) * b / n)
@@ -3282,7 +3381,8 @@ def _nomear_recusadas(docs, pavimento, ruins) -> None:
                     cantos = [(caixa[0], caixa[1]), (caixa[2], caixa[1]), (caixa[2], caixa[3]), (caixa[0], caixa[3])]
                     if any(pg.ponto_no_poligono(q, pts) != pg.DENTRO for q in cantos):
                         continue
-                    conflitos = sum(_caixa_cruza_segmento(caixa, sa, sb, folga) for sa, sb in segs)
+                    conflitos = int(np.count_nonzero((caixa[0] < lx1) & (caixa[2] > lx0) & (caixa[1] < ly1)
+                                                     & (caixa[3] > ly0)))
                     meio = ((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
                     chave = (conflitos, math.dist(meio, c))
                     if melhor is None or chave < melhor[0]:
@@ -3608,8 +3708,17 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
     from estructo.lajes import processamento as lpr
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
+    encomendas = _ENCOMENDAS if pavimentos is None and _ENCOMENDAS is not None else {}
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
+            continue
+        futuro = encomendas.get((edificio.id, pav.id))
+        if futuro is not None and grelhas is not None and grelhas.get(pav.id) is futuro.proc:
+            res, d, a = futuro.result()               # PG.27: feito num processo de trabalho, a mesma conta
+            if res is not None and calculadas is not None:
+                calculadas[pav.id] = res
+            docs += d
+            avisos += a
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None
@@ -3627,6 +3736,55 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
         except Exception as erro:          # noqa: BLE001 — 08/12/2026: um pavimento não derruba as lajes da obra
             avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
     return docs, avisos
+
+# PG.27 (11/12/2026): no processamento global com processos, as plantas de cada pavimento já resolvido saem em paralelo
+# (`encomendar`, chamado no começo do passo de detalhamento); `documentos` pega a planta pronta no lugar dela, na
+# ordem dos pavimentos. É a mesma conta de `documentos`, pavimento a pavimento, num processo de trabalho.
+_ENCOMENDAS: dict | None = None
+
+
+def _pavimento_no_processo(edificio_id: str, pav_id: str, proc) -> tuple:
+    """(processamento das lajes ou None, documentos, avisos) do pavimento: o corpo de `documentos` para ele."""
+    from estructo.lajes import processamento as lpr
+    from estructo.vigas import processamento as vpr
+    projeto = vpr._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    try:
+        res = lpr.processar_pavimento(projeto, edificio, pav.id, proc=proc)
+    except Exception as erro:              # noqa: BLE001 — como em `documentos`
+        return None, [], [f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})"]
+    docs, avisos = [], []
+    try:
+        _documentos_do_pavimento(edificio, pav, res, getattr(projeto, "criterios", ()) or (), docs, avisos)
+    except Exception as erro:              # noqa: BLE001 — como em `documentos`
+        avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
+    return res, docs, avisos
+
+
+def encomendar(edificio, grelhas: dict, executor) -> dict:
+    """Manda ao `executor` (processos com `vigas.processamento.iniciar_processo` do projeto) as plantas de lajes de
+    cada pavimento com lajes e com a grelha já resolvida em `grelhas`, os de mais lajes primeiro. Devolve as
+    encomendas para `encomendadas()`."""
+    pavs = [p for p in edificio.pavimentos if p.lajes and grelhas.get(p.id) is not None]
+    saida = {}
+    for pav in sorted(pavs, key=lambda p: -len(p.lajes)):
+        futuro = executor.submit(_pavimento_no_processo, edificio.id, pav.id, grelhas[pav.id])
+        futuro.proc = grelhas[pav.id]          # a encomenda vale só para esta grelha
+        saida[(edificio.id, pav.id)] = futuro
+    return saida
+
+
+@contextmanager
+def encomendadas(encomendas: dict):
+    """Enquanto dura o bloco, `documentos` usa as plantas encomendadas."""
+    global _ENCOMENDAS
+    anterior, _ENCOMENDAS = _ENCOMENDAS, encomendas
+    try:
+        yield
+    finally:
+        _ENCOMENDAS = anterior
+
 
 def separar_positiva_e_negativa(docs: list) -> None:
     """D-1548: marca para a folha positiva ou a negativa (`trelicada_desenho.marcar_folha`) os documentos de lajes

@@ -20,8 +20,10 @@ J_TQS_POLIGONAL = 1.0e-5          # D-180: o TQS V26 grava J = 1,0·10⁻⁵ no 
 
 
 def _projeto(pavimentos):
+    """D-1662: desde a VI.10b3b o eixo da viga fica no plano do piso por padrão; estes testes conferem a geometria do
+    eixo no centroide da seção (offsets verticais de h/2 e da mesa), então fixam o critério em 0."""
     ed = Edificio("Pórtico", "Residencial", pavimentos=pavimentos)
-    return Projeto(edificios=[ed]), ed
+    return Projeto(edificios=[ed], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id)]), ed
 
 
 def _pilar(ed, nome, x, y, b, h, nasce, morre, **kw):
@@ -465,6 +467,8 @@ def test_mesa_fixa_com_laje_grossa_e_diafragma_sem_mesa():
     exceção; o diafragma (P16) vale mesmo sem mesa (há laje ao lado): fIz = 10."""
     proj, ed, _p1, _p2, v1 = _com_laje(espessura=0.20)
     v1.h, v1.mesa, v1.mesa_largura = 0.20, "Fixa", 0.95
+    # o P16 como multiplicador (regra antiga); no Modelo IV o padrão passou a 10 m⁴ fixos (D-1936)
+    proj.criterios.append(Criterio("portico_inercia_lateral_vigas", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert _secao(s, bv).forma == "Retangular"
@@ -488,6 +492,8 @@ def test_sem_secao_t_e_diafragma():
     (fIz) multiplicada por 10 em todos os conjuntos; com o fator 1, volta ao redutor do conjunto."""
     proj, ed, _p1, _p2, v1 = _com_laje()
     proj.criterios.append(Criterio("portico_secao_t", 0.0, "edifício", ed.id))
+    # o P16 como multiplicador (regra antiga); no Modelo IV o padrão passou a 10 m⁴ fixos (D-1936)
+    proj.criterios.append(Criterio("portico_inercia_lateral_vigas", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert _secao(s, bv).forma == "Retangular"
@@ -800,8 +806,11 @@ def test_viga_desenhada_de_face_a_face_do_pilar():
     """K.7 (Mod-Padrão): a viga começa e termina exatamente na face dos pilares (eixo de x = 0,20 a 4,80; pilares
     40 × 20 centrados em x = 0 e x = 5). Sem trecho dentro do pilar não há trecho rígido: o offset vai do nó do
     pilar à ponta do eixo, (±0,20; 0; −0,25), e o trecho deformável é o vão livre, 4,60 m. Antes o eixo sobre a face
-    contava como "dentro" e a barra sumia (K2-BARRA-CURTA)."""
+    contava como "dentro" e a barra sumia (K2-BARRA-CURTA). Desde a D-1968 o padrão (como o TQS) leva o trecho
+    deformável até a face − 0,3·h também no retangular (`test_portico_ligacao_face_retangular_d1968.py`); este teste
+    confere a regra antiga, com o critério em 0."""
     proj, ed, _p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("portico_trecho_rigido_face_retangular", 0.0, "edifício", ed.id))
     v1.pontos = [(0.20, 0.0), (4.80, 0.0)]
     s = portico.gerar(proj, ed)
     assert not [d for d in s.diagnosticos if d.codigo in ("K2-BARRA-CURTA", "K2-TRECHO-NULO")]

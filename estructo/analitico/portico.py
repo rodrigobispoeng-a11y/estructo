@@ -877,7 +877,15 @@ class _Gerador:
             if apoiada:
                 apoios_da[v.id] = apoios_da.get(v.id, 0) + 1
         avisadas = set()
+        div_padrao = self.p("portico_divisor_torcao_vigas")
         for v, outra, s, ponto, apoiada, rot in pendentes:
+            # D-1930 (VI.10b3i, OBRA-2): a rótula da ponta apoiada em viga faz o papel da torção desprezível da viga que
+            # recebe (o TQS não põe rótula: liga a ponta e divide a inércia à torção por 100). Quando a viga que recebe
+            # tem divisor próprio menor que o dos critérios («TOR» do TQS; VPROT101 com 0,01, J × 100 no FOR0001.POR),
+            # o projetista quis a torção dela: a ponta fica contínua. Com a rótula, a V124 deixava de ser engastada na
+            # VPROT101 (M− 128 kN·m no TQS) e descarregava na V138, que saía com o dobro do Mk+ do TQS (93 × 48 kN·m)
+            if rot and outra.divisor_torcao and outra.divisor_torcao < div_padrao:
+                rot = False
             if rot and apoios_da.get(v.id, 0) == 1:
                 rot = False
                 self.aviso("K2-BALANCO-EM-VIGA", f"{v.nome}: o único apoio é a {outra.nome}; a ponta fica contínua "

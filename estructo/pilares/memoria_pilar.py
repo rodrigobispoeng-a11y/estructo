@@ -314,7 +314,10 @@ def _passo_da_segunda_ordem(res) -> list:
             ("M1d,A (com o mínimo)" if d.m1d_a >= e.m1d_min - 1e-9 else
              "M1d,A (real; o mínimo fica na envoltória mínima, 15.3.2)", f"{_tf(d.m1d_a)} tf·m"),
             ("Md,tot (15.8.3.3)", f"{_tf(d.md_tot)} tf·m"),
-            ("M2 = Md,tot − M1d,A", f"{_tf(max(0.0, d.md_tot - d.m1d_a))} tf·m")]))
+            ("M2 = Md,tot − M1d,A", f"{_tf(max(0.0, d.md_tot - d.m1d_a))} tf·m")]
+            # D-1760: na seção intermediária vai αb·M1d,A + M2, sem o «≥ M1d,A» (coberto pelo topo e pela base)
+            + ([("Seção intermediária: αb·M1d,A + M2 (D-1760)", f"{_tf(d.md_meio)} tf·m")]
+               if getattr(d, "md_meio", None) is not None else [])))
     return blocos
 
 

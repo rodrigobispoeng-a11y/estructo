@@ -250,6 +250,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "barras corridas ancoradas são armadura de tração (17.2.2, 9.4.2.4); calibração do detalhamento "
                       "contra o TQS (D-1732, hipótese)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    # CAL.2 (D-1735): negativo longo escalonado (bitola grossa só onde |Md| não cabe em barras finas)
+    DefinicaoCriterio("vigas_negativo_escalonado",
+                      "Vigas: negativo longo escalonado: a bitola grossa vai só até onde |Md| cabe no mesmo número de "
+                      "barras de bitola menor; as pontas seguem com a menor, emendadas",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.3.1 (cobertura da decalada) e 9.4.2.4 (ℓb de cada barra); calibração do "
+                      "detalhamento contra o TQS (D-1735, hipótese conservadora: ℓb básico inteiro nas duas barras)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
     DefinicaoCriterio("vigas_estribo_s_minimo",
                       "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",

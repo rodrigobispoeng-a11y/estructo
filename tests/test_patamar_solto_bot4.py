@@ -145,3 +145,25 @@ def test_lance_com_cinco_vertices_importa_pelas_pontas_das_sequencias():
     # um nível em dois trechos não importa
     vs2 = [SimpleNamespace(no=n, dfs=d) for n, d in ((37, 2.74), (44, 1.376), (47, 2.74), (46, 1.376), (55, 2.74))]
     assert isinstance(il._escada(SimpleNamespace(**{**vars(laje), "vertices": vs2}), SimpleNamespace(nos=nos)), str)
+
+
+def test_lance_com_vertice_de_nivel_intermediario_importa():
+    """D-1672 (OBRA-4, L8004 'E4' do 03-TIPO_01): contorno 138, 128, 180 (DFS 342), 181 (DFS 248,47, no lado do lance),
+    182, 183 (DFS 171), nós do LDF em cm. Antes: «os cantos não estão em dois níveis» e o lance saía com as cargas.
+    Sem o 181, os vértices de cada nível vêm seguidos: pé = 138 e 180 (primeiro e último do nível baixo), topo = 182 e
+    183. Linha de subida do meio de 138–180, ((29,78777778 + 31,00777778)/2; (50,94441452 + 51,03941452)/2) =
+    (30,39777778; 50,99191452), ao meio de 182–183, (30,39777778; 53,43441452); largura |138–180| = √(1,22² + 0,095²);
+    desnível 3,42 → 1,71."""
+    import math
+    from estructo.tqs import importar_ldf as il
+    nos = {138: (29.78777778, 50.94441452), 128: (31.13277778, 50.94441452), 180: (31.00777778, 51.03941452),
+           181: (31.00777778, 52.34941452), 182: (31.00777778, 53.43441452), 183: (29.78777778, 53.43441452)}
+    vs = [SimpleNamespace(no=n, dfs=d) for n, d in ((138, 3.42), (128, 3.42), (180, 3.42), (181, 2.4847),
+                                                    (182, 1.71), (183, 1.71))]
+    laje = SimpleNamespace(nome="L8004", titulo="E4", espessura=0.20, degraus=(0.28, 0.17, 10), vertices=vs)
+    e = il._escada(laje, SimpleNamespace(nos=nos))
+    assert not isinstance(e, str), e
+    assert e.pontos[0] == pytest.approx((30.39777778, 50.99191452))
+    assert e.pontos[1] == pytest.approx((30.39777778, 53.43441452))
+    assert e.largura == pytest.approx(math.hypot(1.22, 0.095), rel=1e-9)
+    assert (e.desnivel_inicio, e.desnivel_fim) == pytest.approx((3.42, 1.71))

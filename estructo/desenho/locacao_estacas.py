@@ -62,12 +62,35 @@ def outras_fundacoes(edificio, pavimento) -> list:
 
 def so_na_locacao(edificio, pavimento) -> bool:
     """O pavimento só de fundações (blocos ou sapatas, sem lajes) que já sai inteiro na planta de locação: não tem
-    folha de fôrmas própria (a entrega do OBRA-7 não tem folha do 03-TOPO-FUND2)."""
+    folha de fôrmas própria (a entrega do OBRA-7 não tem folha do 03-TOPO-FUND2). D-1691 (OBRA-9): o pavimento com
+    vigas tem fôrmas (o Subsolo, sapatas e as vigas V1–V4, sai na entrega como «PLANTA DE FÔRMAS DO PAV. SUBSOLO»)."""
     from estructo.modelo.emissao import TIPO_FUNDACAO
-    if getattr(pavimento, "lajes", None):
+    if getattr(pavimento, "lajes", None) or getattr(pavimento, "vigas", None):
         return False
     return any(pavimento in outras_fundacoes(edificio, f) for f in edificio.pavimentos
                if getattr(f, "tipo", "") == TIPO_FUNDACAO)
+
+
+def figuras_da_forma(edificio, pavimento, figuras: list) -> list:
+    """D-1691 (OBRA-9, 010 da entrega «PLANTA DE FÔRMAS DO PAV. SUBSOLO»): a planta de fôrmas do pavimento que também
+    entra na locação (sapatas ou blocos e vigas, `outras_fundacoes`) leva só as vigas e os pilares em que elas tocam;
+    as sapatas, os blocos e os outros pilares ficam na locação. Outro pavimento: as figuras como estão."""
+    if not getattr(pavimento, "vigas", None) or not any(
+            pavimento in outras_fundacoes(edificio, f) for f in edificio.pavimentos):
+        return figuras
+    caixas = [_caixa(f, 0.05) for f in figuras if f.tipo == "Viga" and f.camada == "ativo" and f.contornos]
+
+    def toca(f) -> bool:
+        a = _caixa(f, 0.0)
+        return any(a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3] for b in caixas)
+
+    return [f for f in figuras if f.tipo not in ("Sapata", "Bloco") and (f.tipo != "Pilar" or toca(f))]
+
+
+def _caixa(figura, folga: float) -> tuple[float, float, float, float]:
+    pts = [p for c in figura.contornos for p in c] or list(figura.eixo)
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (min(xs) - folga, min(ys) - folga, max(xs) + folga, max(ys) + folga)
 
 
 def numeros_das_estacas(edificio) -> dict[tuple[str, int], int]:

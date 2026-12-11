@@ -507,6 +507,34 @@ def _contornos_dos_pilares(edificio, pav_id):
     return saida
 
 
+def _secoes_dos_pilares(edificio, pav_id) -> dict:
+    """{pilar: [seção do lance que sobe, seção do lance que chega]} (sem repetir), em planta, no nível da planta.
+    VI.10b10 (D-1750): a carga do LDF do TQS no pilar («Cargas em pilares», `P947 20.00`) vem no nó do pilar NA
+    planta, isto é, na seção do lance que CHEGA a ela (o TQS desenha na planta o lance de baixo). Com só a seção que sobe
+    (`_contornos_dos_pilares`), o pilar que muda de seção com inserção pelo canto (OBRA-8, 04-TIPO_02: P947 25×50 chega,
+    25×19 sobe) deixava o ponto fora dele; a carga de 20 tf ia à ponta de barra mais próxima com o transporte r × F
+    (K4-PONTUAL-FORA) e punha 670 kN·m no canto de balanços V303/V330 a 3,4 m. O ponto é do pilar se cai em qualquer
+    das duas seções."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import lance_no_nivel
+    saida = {}
+    for pilar in edificio.pilares:
+        polis = []
+        for preferir in ("sobe", "chega"):
+            lance = lance_no_nivel(edificio, pilar, pav_id, preferir)
+            if lance is None:
+                continue
+            try:
+                poli = [tuple(map(float, q)) for q in contorno_do_pilar(pilar, lance)]
+            except (TypeError, ValueError, IndexError):
+                continue
+            if len(poli) >= 3 and poli not in polis:
+                polis.append(poli)
+        if polis:
+            saida[pilar.id] = polis
+    return saida
+
+
 def _geometria_da_planta(edificio, pav, ocorrencia) -> dict:
     """Pilares (seção), vigas (eixo, largura) e lajes (contorno) da planta na ocorrência, lidos uma vez."""
     vigas = []
@@ -518,7 +546,8 @@ def _geometria_da_planta(edificio, pav, ocorrencia) -> dict:
         r = pt.ler(laje, pav.id, ocorrencia)
         if len(r.contorno) >= 3:
             lajes.append((laje.id, [tuple(map(float, q)) for q in r.contorno]))
-    pilares = [(k, v) for k, v in sorted(_contornos_dos_pilares(edificio, pav.id).items()) if len(v) >= 3]
+    # VI.10b10 (D-1750): as duas seções do pilar no nível (a que sobe primeiro, como antes)
+    pilares = [(k, v) for k, polis in sorted(_secoes_dos_pilares(edificio, pav.id).items()) for v in polis]
     return {"pilares": pilares, "vigas": vigas, "lajes": lajes}
 
 
@@ -613,7 +642,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
     if not lista:
         return saida
     pontas = _pontas(geo, barras)
-    pilares = _contornos_dos_pilares(edificio, pav.id)
+    pilares = _secoes_dos_pilares(edificio, pav.id)                 # VI.10b10 (D-1750): as duas seções
     geometria = _geometria_da_planta(edificio, pav, ocorrencia)
     for c in sorted(lista, key=ordem_estavel):
         q = tuple(map(float, c.ponto))
@@ -627,8 +656,8 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
             continue
         alvos = None                     # [(barra, posição, ponto 3D, peso)]
         if tipo == "Pilar":
-            poli = pilares[dono]
-            dentro = [v for k, v in pontas.items() if pg.ponto_no_poligono(k, poli) != pg.FORA]
+            dentro = [v for k, v in pontas.items()
+                      if any(pg.ponto_no_poligono(k, poli) != pg.FORA for poli in pilares[dono])]
             if dentro:
                 b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]

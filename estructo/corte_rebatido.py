@@ -204,6 +204,78 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
                             sinal_de_leitura(a, b), girar=tipo != "local")
 
 
+PASSO_AFASTAR_PILAR = 0.05      # m: passo da reta de cortes ao fugir dos pilares (D-1749)
+ALCANCE_AFASTAR_PILAR = 1.50    # m: o mais longe que a reta anda de onde estava
+
+
+def contornos_dos_pilares(edificio, pavimento_id: str) -> list[tuple[Ponto, ...]]:
+    """Pegadas dos pilares que aparecem na planta do pavimento: os lances que chegam ou saem da cota dele."""
+    from estructo.geometria.solidos import solidos_do_pilar
+    instancias = edificio.instancias_de(pavimento_id)
+    if not instancias:
+        return []
+    cota = instancias[0].cota
+    return [pr.contorno for pl in edificio.pilares for pr in solidos_do_pilar(edificio, pl)
+            if pr.z0 <= cota + 0.01 and pr.z1 >= cota - 0.01]
+
+
+def _sobre_pilar(secoes, pilares) -> bool:
+    return any(pg.area_comum(s.contorno, c) > 1e-6 for s in secoes for c in pilares)
+
+
+def _vigas(secoes) -> list[str]:
+    return sorted(s.elemento_id for s in secoes if s.tipo == "Viga")
+
+
+def retas_fora_dos_pilares(edificio, pavimento_id: str, cortes: list) -> list:
+    """D-1749 (Eng. Rodrigo, 11/12/2026, Cobertura da OBRA-2: «evite posicionar os cortes rebatidos de forma que fiquem
+    sobrepostos sobre algum pilar»; «os cortes ficam alinhados por uma reta horizontal/vertical ao longo de toda a
+    planta»). Os cortes «local» horizontais com o mesmo y (e os verticais com o mesmo x) formam uma reta; se a seção
+    rebatida de algum deles cai sobre um pilar, a reta inteira anda, de `PASSO_AFASTAR_PILAR` em passo, até
+    `ALCANCE_AFASTAR_PILAR` para um lado ou outro (o menor deslocamento), onde nenhum corte dela toca pilar e cada um
+    ainda corta as mesmas vigas. Sem posição assim, a reta fica onde estava. Devolve os cortes (novos onde a reta andou)."""
+    from dataclasses import replace
+    pilares = contornos_dos_pilares(edificio, pavimento_id)
+    if not pilares:
+        return list(cortes)
+    retas: dict[tuple[str, float], list[int]] = {}
+    for i, c in enumerate(cortes):
+        if getattr(c, "tipo", "") != "local":
+            continue
+        (x0, y0), (x1, y1) = c.a, c.b
+        if abs(y0 - y1) <= pg.TOL:
+            retas.setdefault(("h", round(y0, 3)), []).append(i)
+        elif abs(x0 - x1) <= pg.TOL:
+            retas.setdefault(("v", round(x0, 3)), []).append(i)
+    saida = list(cortes)
+    for (eixo, _coord), indices in retas.items():
+        def mover(c, d):
+            dx, dy = (0.0, d) if eixo == "h" else (d, 0.0)
+            return ((c.a[0] + dx, c.a[1] + dy), (c.b[0] + dx, c.b[1] + dy))
+        originais = {i: secoes_do_pavimento(edificio, pavimento_id, cortes[i].a, cortes[i].b) for i in indices}
+        if not any(_sobre_pilar(originais[i], pilares) for i in indices):
+            continue
+        passos = int(round(ALCANCE_AFASTAR_PILAR / PASSO_AFASTAR_PILAR))
+        for k in range(1, passos + 1):
+            achou = None
+            for d in (k * PASSO_AFASTAR_PILAR, -k * PASSO_AFASTAR_PILAR):
+                novos = {i: mover(cortes[i], d) for i in indices}
+                ok = True
+                for i in indices:
+                    sec = secoes_do_pavimento(edificio, pavimento_id, *novos[i])
+                    if _sobre_pilar(sec, pilares) or _vigas(sec) != _vigas(originais[i]):
+                        ok = False
+                        break
+                if ok:
+                    achou = novos
+                    break
+            if achou is not None:
+                for i, (a, b) in achou.items():
+                    saida[i] = replace(cortes[i], a=(round(a[0], 4), round(a[1], 4)), b=(round(b[0], 4), round(b[1], 4)))
+                break
+    return saida
+
+
 def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: float, cantos: Sequence[Ponto],
                    margem: float, cotas_extra: Sequence[float] = (), sinal: float = 1.0
                    ) -> tuple[list[SecaoRebatida], float]:

@@ -60,9 +60,15 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
-                  "portico_tirante_articulado"):
+                  "portico_tirante_articulado", "portico_p1_vigas_alinhadas"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
+    # D-1970: o solver lê a regra já resolvida (2 = pelo modelo: VI sim, IV não)
+    alinhadas = saida["portico_p1_vigas_alinhadas"]
+    if round(alinhadas.valor) == 2:
+        vi = getattr(edificio, "modelo_estrutural", "IV") == "VI"
+        saida["portico_p1_vigas_alinhadas"] = ct.Parametro(alinhadas.chave, 1.0 if vi else 0.0,
+                                                           f"{alinhadas.fonte} (pelo modelo {'VI' if vi else 'IV'})")
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
     saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão")
     return saida

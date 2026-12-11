@@ -40,3 +40,5 @@ Aprovado em 12/11/2026 (U.0): ADR-0011 motor de pilares (Fase U, G10P).
 Aprovado em 13/11/2026: ADR-0012 elemento de casca plana (muro integrado S.7, escadas K.9d; D-193).
 
 Aprovado em 28/11/2026: ADR-0014 leitura dos IFC das outras disciplinas na vista 3D da compatibilização (IfcOpenShell).
+
+Aprovado em 11/12/2026: ADR-0017 núcleo geométrico compilado em Rust (PG.R1).

@@ -381,6 +381,7 @@ class Vista3D(QWidget):
         self.fechada = False
         self._quadro_pendente = False      # J.7: um quadro por volta do laço de eventos
         self._suja_escondida = False       # J.7: mudou enquanto escondida; desenha ao aparecer
+        self._difs_escondida: list = []    # 11/12/2026: diferenças que chegaram escondida; aplicadas ao aparecer
         if self.na_tela:
             import vtkmodules.qt
             vtkmodules.qt.PyQtImpl = "PySide6"
@@ -2365,6 +2366,7 @@ class Vista3D(QWidget):
     def carregar(self, edificio, pavimento_id: str | None = None, modo: str | None = None,
                  enquadrar: bool = True) -> None:
         """Mostra o edifício (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
+        self._difs_escondida = []                       # a cena nova já tem o que elas traziam
         if edificio is not self.cena.edificio:          # o corte era do outro edifício
             self._desmarcar_planos()
             for botao in (self.caixa_corte, self.corte_planta):
@@ -2387,9 +2389,27 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def aplicar(self, diferenca) -> set[str]:
-        """Diferença do domínio (comando, desfazer, refazer): refaz só os elementos afetados."""
+        """Diferença do domínio (comando, desfazer, refazer): refaz só os elementos afetados.
+
+        Escondida (atrás de outra aba, como a do Início com o modelador aberto), a diferença fica guardada e é aplicada,
+        na mesma ordem, quando a vista aparece ou alguém pede a cena (`em_dia`): o recorte do 3D que ninguém vê não
+        segura a tela a cada comando (11/12/2026, modelador sem travar; antes, mover um pilar da OBRA-7 recortava o
+        edifício duas vezes)."""
         if self.cena.edificio is None or (diferenca.edificio_id and diferenca.edificio_id != self.cena.edificio.id):
             return set()
+        if self.escondida():
+            self._difs_escondida.append(diferenca)
+            self._suja_escondida = True
+            return set()
+        return self._aplicar_agora(diferenca)
+
+    def em_dia(self) -> None:
+        """Aplica as diferenças guardadas enquanto escondida (quem vai ler a cena chama antes)."""
+        difs, self._difs_escondida = self._difs_escondida, []
+        for diferenca in difs:
+            self._aplicar_agora(diferenca)
+
+    def _aplicar_agora(self, diferenca) -> set[str]:
         afetados = self.cena.aplicar(diferenca)
         if afetados:
             self.modeloRecarregado.emit()
@@ -2502,6 +2522,8 @@ class Vista3D(QWidget):
 
     def showEvent(self, evento) -> None:
         super().showEvent(evento)
+        if self._difs_escondida:
+            self.em_dia()
         if self._suja_escondida:
             self._suja_escondida = False
             self.desenhar()

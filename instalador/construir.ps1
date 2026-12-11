@@ -16,6 +16,21 @@ if (-not (Test-Path $venv)) { py -3.13 -m venv $venv }
 $py = Join-Path $venv "Scripts\python.exe"
 & $py -m pip install -q -r requirements.txt -r requirements-instalador.txt
 
+# Núcleo compilado em Rust (ADR-0017): com o Rust instalado (rustup, https://rustup.rs), compila e instala no ambiente do
+# instalador, e o PyInstaller o leva junto. Sem o Rust, o instalador sai assim mesmo e o programa usa o Python de
+# referência (mesmo resultado, mais lento).
+Remove-Item (Join-Path $raiz "build\nucleo") -Recurse -ErrorAction SilentlyContinue
+try { & $py -m pip uninstall -y -q estructo-nucleo 2>&1 | Out-Null } catch { }
+if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    & $py -m maturin build --release -m nucleo\Cargo.toml -i $py -o build\nucleo
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o núcleo em Rust (nucleo\)." }
+    $roda = Get-ChildItem (Join-Path $raiz "build\nucleo\estructo_nucleo-*.whl") | Select-Object -First 1
+    & $py -m pip install -q --force-reinstall $roda.FullName
+    & $py -c "import estructo_nucleo; print('núcleo Rust', estructo_nucleo.VERSAO)"
+} else {
+    Write-Warning "Rust (cargo) não encontrado: o instalador sai sem o núcleo compilado; o programa usa o Python de referência."
+}
+
 # versão do build: a cópia instalada não tem git (estructo/versao.py, ler_versao_empacotada)
 & $py -m estructo.versao --gravar
 $versao = (& $py -m estructo.versao).Trim()

@@ -92,3 +92,4 @@ Regras novas, além das do PG.R1:
 3. Cobertura: diagrama parábola-retângulo com n = 2 (até C50, ELU e 2ª ordem com fluência) e aço bilinear `Aco`.
    Plano uniforme, estádio II, n fracionário (C55–C90) e outra lei de aço ficam no Python.
 4. Igualdade: `tests/test_nucleo_secao.py` (5 seções, 2 aços, com e sem desconto, ~900 planos, valor e tipo).
+5. PG.R3 (mesmo dia): `resultantes` e `resultantes_varios` do ELU também no núcleo, mesmas regras (soma por plano = soma par a par do bloco; `np.hypot` em vetor pelo laço do numpy).

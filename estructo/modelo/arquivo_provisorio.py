@@ -336,8 +336,9 @@ def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_text
 
     IU.F35 (11/12/2026, cópia de recuperação mais leve): os documentos de desenho são a maior parte do projeto de uma
     obra grande (OBRA-7: 37 de 53 MB) e quase nunca mudam entre duas cópias. `memo_textos` guarda o JSON de cada
-    documento pela identidade ({id(doc): (doc, recuo, texto)}), com a mesma regra do `memo_documentos` da validação:
-    quem o passa o renova quando um comando mexe em documento (`Historico.geracao_documentos`). O resto do projeto vai
+    documento pela identidade e pela revisão ({id(doc): (doc, recuo, revisão, texto)}; IU.F37: todo comando que cria
+    ou altera um documento lhe dá uma revisão nova, `revisoes.marcar_revisao`, então só o documento editado é refeito).
+    O resto do projeto vai
     para o JSON com cada documento trocado por uma marca, e a marca vira o texto guardado com o recuo da linha onde ela
     está (o `indent` só soma o recuo da profundidade a cada linha). O coletor de ciclos fica parado durante a montagem:
     os milhares de dicionários novos o disparavam sobre o projeto inteiro (OBRA-7: 1,5 → 0,95 s). `incompleto`: já
@@ -376,9 +377,10 @@ def _partes_com_documentos_guardados(projeto: Projeto, memo_textos: dict, incomp
         k = texto.index(_MARCA_NO_JSON, k)
         recuo = k - 2 - texto.rfind("\n", 0, k)               # as aspas da marca vêm antes dela, em k − 1
         guardado = memo_textos.get(id(d))
-        if guardado is None or guardado[0] is not d or guardado[1] != recuo:
-            guardado = memo_textos[id(d)] = (d, recuo, _json(asdict(d)).replace("\n", "\n" + " " * recuo))
-        partes += [texto[inicio:k - 1], guardado[2]]
+        if guardado is None or guardado[0] is not d or guardado[1] != recuo or guardado[2] != d.revisao:
+            guardado = memo_textos[id(d)] = (d, recuo, d.revisao,
+                                             _json(asdict(d)).replace("\n", "\n" + " " * recuo))
+        partes += [texto[inicio:k - 1], guardado[3]]
         inicio = texto.index('"', k) + 1                       # fecha as aspas da marca
         k = inicio
     partes.append(texto[inicio:])

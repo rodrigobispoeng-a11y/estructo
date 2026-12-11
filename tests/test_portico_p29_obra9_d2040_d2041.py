@@ -23,7 +23,9 @@ Casos (cálculo à mão):
 1. Fundação 0, Piso 1 a 3 m; P1 (0; 0) 20 × 20, P2 (4; 0) 30 × 20; VA 19/70 de (0; 0) a (4,055; 0), ponta 5,5 cm além
    do centro do P2, dentro dele (faces x = 3,85 e 4,15). Trecho rígido nulo (a face fica a 0,15 do centro, menos que
    0,3·h = 0,21), como no TQS. Esperado: a ponta da VA no P2 em x = 4,000, braço (0; 0) (antes: 4,055). Contraprova: com `portico_apoio_ponta_no_centro` 0, volta a 4,055; a ponta que acaba antes do centro
-   (3,95) fica no vértice (projeção fora do trecho, sem conferência no TQS).
+   (3,95) fica no vértice (projeção fora do trecho, sem conferência no TQS). As duas contraprovas desligam a D-2030
+   (`portico_trecho_rigido_face_retangular` 0): com ela a ponta dentro do retangular vai a face + 0,3·h, aqui além do
+   centro, então ao centro (4,000), como a V102 no P1 do .POR da OBRA-2.
 2. A mesma VA com dois trechos (pontos (0; 0), (2; 0), (4; 0)) e «INE» só no trecho 0 com divisor à torção 5: as barras
    do trecho 0 ficam com 1/5 na torção e as do trecho 1 com 1/100 (o dos critérios). «e» = 2 (torção dos critérios)
    não muda nada; o divisor à flexão «c» > 0 entra na flexão vertical. Com `portico_inercia_do_trecho` 0, tudo 1/100."""
@@ -79,12 +81,13 @@ def test_ponta_dentro_do_pilar_apoia_na_projecao_do_centro():
 
 
 def test_criterio_desligado_volta_ao_vertice():
-    pontas = _pontas_no_p2([(0.0, 0.0), (4.055, 0.0)], portico_apoio_ponta_no_centro=0)
+    pontas = _pontas_no_p2([(0.0, 0.0), (4.055, 0.0)], portico_apoio_ponta_no_centro=0,
+                           portico_trecho_rigido_face_retangular=0)      # sem a D-2030 (face + 0,3·h → centro)
     assert pontas and pontas[0][0] == pytest.approx(4.055, abs=1e-9)
 
 
 def test_ponta_antes_do_centro_fica_no_vertice():
-    pontas = _pontas_no_p2([(0.0, 0.0), (3.95, 0.0)])
+    pontas = _pontas_no_p2([(0.0, 0.0), (3.95, 0.0)], portico_trecho_rigido_face_retangular=0)
     assert pontas and pontas[0][0] == pytest.approx(3.95, abs=1e-9)
 
 

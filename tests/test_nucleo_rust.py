@@ -186,7 +186,9 @@ def test_campo_rigido_da_sapata_igual_com_e_sem_nucleo(monkeypatch):
                                   polygon=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)])
         campo = design.CampoRigido(contato, B, L, rnd.uniform(0, 30))
         convexo = _convexo(rnd)
+        monkeypatch.setattr(design, "_RECORTES", {})          # sem a memória do PG.40: as duas contas de verdade
         com = campo.poligono(convexo)
+        monkeypatch.setattr(design, "_RECORTES", {})
         monkeypatch.setattr(design, "_rs", None)
         sem = campo.poligono(convexo)
         monkeypatch.setattr(design, "_rs", rs)

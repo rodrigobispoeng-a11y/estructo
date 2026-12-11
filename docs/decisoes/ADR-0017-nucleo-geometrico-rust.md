@@ -46,6 +46,10 @@ que as chamam (marcar emendas, recortar encontros, a malha) ficam em Python e co
 | OBRA-7 | `marcar_emendas` (abrir o projeto) | 4,6 s | 1,8 s | igual (e igual à main) |
 | OBRA-7 | recorte dos encontros inteiro | 15,6 s | 12,7 s | igual |
 | OBRA-3 | Dimensionar sapatas (`sapatas.processamento.processar`) | 140–168 s | 66 s | igual |
+| OBRA-3 | Dimensionar sapatas, com a memória dos recortes do PG.40 (#1428) | 32–44 s | 26–29 s | igual |
+
+Com o PG.40 (contas repetidas cortadas primeiro, a ordem do Eng. Rodrigo) a memória guarda o recorte pelo valor e o
+núcleo faz só os recortes diferentes; os dois ganhos se somam.
 
 No recorte 3D da OBRA-7 o `_fora` já não pesa (a triagem das peças de 11/12 tirou o custo); o que sobra lá é a
 triangulação (frente de fluidez). Em `marcar_emendas` o resto é `_sobre_um_lado` (numpy por lado), candidato a uma

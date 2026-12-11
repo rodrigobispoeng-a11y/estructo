@@ -243,7 +243,6 @@ def _momentos_convexo(poly, convex):
         return tuple(np.float64(v) for v in r) if numpy else r
     return _momentos(_clip_convex(poly, convex))
 
-
 # PG.40 (11/12/2026): na busca da punção (80 contornos por combinação e por altura tentada) o mesmo polígono ativo é
 # recortado pelo mesmo contorno muitas vezes (OBRA-3: 135 mil recortes, 2.686 diferentes). Os momentos do recorte
 # ficam guardados pelo valor das coordenadas (com o sinal do zero), a mesma conta, o mesmo resultado bit a bit.
@@ -252,7 +251,7 @@ _RECORTES_MAX = 50_000
 
 
 def _momentos_recorte(poly, convex):
-    """_momentos_convexo(poly, convex), guardado pelo valor (PG.40)."""
+    """_momentos(_clip_convex(poly, convex)), guardado pelo valor (PG.40); a conta, no núcleo compilado quando existe."""
     chave = chave_pontos(poly, convex)
     m = _RECORTES.get(chave)
     if m is None:

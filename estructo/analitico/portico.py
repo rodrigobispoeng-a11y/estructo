@@ -83,6 +83,7 @@ class _Estacao:
     muro_nos: list = field(default_factory=list)     # S.7d: (nó do topo do muro, muro, ocorrência) sob a viga aqui
     muro_apoio: list = field(default_factory=list)   # S.7e2: (muro não integrado, ocorrência) sob a viga aqui
     eixo_fora: bool = False         # D-1528: o eixo passa fora da seção do pilar (D-1523/D-1525): ligação rígida, sem P1
+    centro: float | None = None     # D-1932: abscissa do apoio (projeção do centro do pilar) na viga que o atravessa reta
 
 
 def ml_raio(pilar) -> float:
@@ -851,8 +852,11 @@ class _Gerador:
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
                         dentro.append(s)
             if dentro:
-                for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
-                    saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora))
+                trechos = _trechos_dentro(eixo, sorted(dentro), poli)
+                centro = _centro_na_travessia(eixo, acum, poli) if len(trechos) == 1 and not fora else None
+                for s0, s1 in trechos:
+                    saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora,
+                                          centro=centro))
         return saida
 
     def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:
@@ -1067,6 +1071,11 @@ class _Gerador:
         for k in range(len(fundidas) - 1):
             ea, eb = fundidas[k], fundidas[k + 1]
             sa, sb = ea.s1, eb.s0
+            # D-1932: na viga que atravessa o pilar em linha reta, o apoio fica na projeção do centro do pilar
+            if ea.tipo == "pilar" and ea.centro is not None:
+                sa = ea.centro
+            if eb.tipo == "pilar" and eb.centro is not None:
+                sb = eb.centro
             if sb - sa <= pg.TOL:
                 continue
             ini, fim = sa, sb
@@ -2119,6 +2128,36 @@ def _cruzamento(p0, p1, a, b):
     if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
         return (p0[0] + t * d1[0], p0[1] + t * d1[1])
     return None
+
+
+def _centro_na_travessia(eixo, acum, poli) -> float | None:
+    """D-1932 (VI.10b3k, OBRA-2, FOR0001.POR do TQS V26 em Modelo IV): a VPROT101 (V801) passa reta pelo P29 com um
+    vértice do eixo dentro dele, 13 cm antes do centro (o ponto onde a V122 encosta); o TQS põe o nó da viga na
+    projeção do centro do pilar (nó 486, y = 11,5468 = y do P29; o vértice vira o nó 402, só da V122) e as duas barras da
+    viga chegam a ele sem trecho rígido (568 e 570). Aqui o apoio ia ao vértice: o vão da esquerda terminava 13 cm antes
+    e o M− lido na ponta da barra saía 15 kN·m menor. Abscissa da projeção do centro quando o eixo entra e sai do
+    polígono (as pontas fora) e os vértices de dentro são seguidos e sem mudança de direção (< 1°); senão None (viga
+    que termina no pilar ou dobra dentro dele: segue o vértice, sem conferência no TQS)."""
+    dentro = [i for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
+    if not dentro or dentro[0] == 0 or dentro[-1] == len(eixo) - 1 or dentro != list(range(dentro[0], dentro[-1] + 1)):
+        return None
+    a, b = eixo[dentro[0] - 1], eixo[dentro[-1] + 1]
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(ux, uy)
+    if L <= pg.TOL:
+        return None
+    for i in range(dentro[0] - 1, dentro[-1] + 1):
+        p, q = eixo[i], eixo[i + 1]
+        vx, vy = q[0] - p[0], q[1] - p[1]
+        m = math.hypot(vx, vy)
+        if m > pg.TOL and abs(ux * vy - uy * vx) / (L * m) > math.sin(math.radians(1.0)):
+            return None
+    c = pg.centroide(poli)
+    t = _projecao(c, a, b)
+    ponto = (a[0] + t * ux, a[1] + t * uy)
+    if pg.ponto_no_poligono(ponto, poli) == pg.FORA:
+        return None
+    return acum[dentro[0] - 1] + t * L
 
 
 def _projecao(p, a, b) -> float:

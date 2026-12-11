@@ -1376,10 +1376,15 @@ class _Gerador:
                            "poligonal; trecho flexível P1 sem fórmula (D-375), o solver bloqueia", est.pilar_id)
                 return sem
         # U.11d: as barras das lâminas de um trecho têm os mesmos nós; o lance conta uma vez
+        # D-1814 (OBRA-9, .RSX do TQS V22): na mudança de seção o lance de cima sai do nó do pilar pelo elo rígido
+        # (D-1812); ele também chega à ligação e conta no Σ(1/Lᵢ) (P22: V252, V218 e V219 com 2,12 × a mola de um lance só)
+        nos_pilar = {est.pilar_no} | {b.no_i if b.no_j == est.pilar_no else b.no_j for b in self.barras
+                                      if b.tipo == "elo_rigido" and est.pilar_no in (b.no_i, b.no_j)
+                                      and b.origem[0].motivo == "mudanca_secao"}
         lances = [math.dist(self.xyz(a), self.xyz(b)) for a, b in {(b.no_i, b.no_j) for b in self.barras
-                  if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}]
+                  if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}]
         lances_mat = {b.material_id for b in self.barras
-                      if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}
+                      if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}
         soma = sum(1.0 / L for L in lances if L > pg.TOL)
         if soma <= 0.0:
             return sem

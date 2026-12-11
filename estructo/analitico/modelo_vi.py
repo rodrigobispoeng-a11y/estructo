@@ -424,6 +424,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                     viga_do_no.setdefault(no, b.origem[0].elemento_id)
         usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)}
         mapa: dict[str, str] = {}
+        novos: set[str] = set()
         for gid in sorted(usados):
             n = no_g[gid]
             ident = m.no_coincidente(n.x, n.y, n.z)
@@ -434,6 +435,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                                           "fica só na laje", viga_do_no[gid])
             if ident is None:
                 ident = m.no_novo(n, chave)
+                novos.add(gid)
             mapa[gid] = ident
         if mapas is not None:
             mapas[chave] = mapa
@@ -452,6 +454,22 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         # apoios da grelha: nas vigas saem (a viga é do pórtico); em pilar sem viga (G11) viram elo ao nó do pilar
         z = g.nos[0].z if g.nos else 0.0
         nos_pilar = _nos_de_pilar(m, pilares, z)
+        # D-1817 (OBRA-9, P20/P22): o nó de laje dentro do pilar que a grelha liga às pontas da viga pelo trecho rígido
+        # (`elo_rigido` da grelha, que não entra no pórtico) ficava solto, só com as barras de laje: a laje perdia a
+        # ligação com o pilar ali (nós a −48 mm no P20). Como as barras RIGID do .GRE do TQS no pilar, vira elo rígido
+        # ao nó do pilar
+        presos = {}
+        for b in g.barras:
+            if b.tipo == "elo_rigido" and b.origem:
+                for no in (b.no_i, b.no_j):
+                    if no in mapa:
+                        presos.setdefault(no, b.origem[0])
+        for gid, org in sorted(presos.items()):
+            n = m.nos[mapa[gid]]
+            perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
+            if perto is not None and perto[0] != n.id and math.hypot(m.nos[perto[0]].x - n.x,
+                                                                     m.nos[perto[0]].y - n.y) <= _raio_do_pilar(perto[1]):
+                m.elo(perto[0], n.id, org, "vi_laje_pilar")
         for v in g.vinculos:
             if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
                 continue

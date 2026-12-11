@@ -106,3 +106,53 @@ def test_base_do_portico_desce_o_dfs_como_o_tqs():
     assert _base_do_pilar(e, "P13") == pytest.approx(3.0 - 1.50)
     assert _base_do_pilar(e, "P14") == pytest.approx(3.0 - 0.50)
     assert _base_do_pilar(e, "P15") == pytest.approx(3.0)
+
+
+# D-1963 (OBRA-4, ESPACIAL/FOR0001.POR do TQS V26, 00-TOPO-FUND na cota −0,60): os núcleos P8 e P9 «NAS AP8008», bloco
+# 0014 com «DFS 130», têm a barra do pilar de −0,60 a −1,90 (barras 102 e 104 do .POR). Caso à mão: o P1 da planta mais
+# baixa N0 (cota 0,00) nasce no bloco B1 com «DFS 130» → base em 0,00 − 1,30 = −1,30; o P2 sem DFS fica em 0,00.
+M0 = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 400.0, 0.0
+  V1 EIXO 1P1 2P2
+  P8001 1 FUNDACAO RP1 SVENTO
+  P1 1 NAS AP8001
+  P8002 2 FUNDACAO RP2 SVENTO
+  P2 2 NAS AP8002
+FIM
+DIMENSOES
+  V1 S1 20.0/50.0
+  P8001 R 70.000/70.000 BASE 35.000000,35.000000 DFS 130.000 -
+         FUNDACAO 1 1 50.0 25.0 1 70.00 70.00 70.00 1 0 40.00 -
+         5.00 0.00 0.00 35.00 1200.00 0.000 1.960 0.343
+  P1     R 25.000/50.000 BASE 12.500000,25.000000 HFUN 230.000 DFS 130.000
+  P8002 R 70.000/70.000 BASE 35.000000,35.000000 -
+         FUNDACAO 1 1 50.0 25.0 1 70.00 70.00 70.00 1 0 40.00 -
+         5.00 0.00 0.00 35.00 1200.00 0.000 1.960 0.343
+  P2     R 25.000/50.000 BASE 12.500000,25.000000 HFUN 230.000
+FIM
+"""
+
+M1 = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 400.0, 0.0
+  V2 EIXO 1P1 2P2
+  P1 1 MOR
+  P2 2 MOR
+FIM
+DIMENSOES
+  V2 S1 20.0/50.0
+  P1 R 25.000/50.000 BASE 12.500000,25.000000
+  P2 R 25.000/50.000 BASE 12.500000,25.000000
+FIM
+"""
+
+
+def test_d1963_planta_mais_baixa_tambem_desce_o_dfs():
+    plantas = [PlantaTQS(f"M{k}", "Outro", 3.0 * k, 3.0, ler_ldf(t, FATOR)) for k, t in enumerate((M0, M1))]
+    e, _avisos = edificio_de_ldf("T", plantas, 25.0)
+    p = {q.nome: q for q in e.pilares}
+    assert p["P1"].rebaixo_base == pytest.approx(1.30)
+    assert p["P2"].rebaixo_base == pytest.approx(0.0)
+    assert _base_do_pilar(e, "P1") == pytest.approx(0.0 - 1.30)
+    assert _base_do_pilar(e, "P2") == pytest.approx(0.0)

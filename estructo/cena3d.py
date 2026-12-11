@@ -349,6 +349,20 @@ class Cena3D:
         self.renderer.definir_estados(self.estados_pavimentos())
         self._avisar_visibilidade()
 
+    def carregar_como(self, outra: "Cena3D") -> None:
+        """Fluidez (11/12/2026): a montagem que outra cena do mesmo edifício já tem (a vista 3D aberta, com as edições
+        aplicadas), sem recortar os encontros de novo; a miniatura do Início depois de salvar levava 15 s no OBRA-7."""
+        for pid in self.exibidos:
+            self.renderer.remover(pid)
+        self.edificio = outra.edificio
+        self.por_elemento = {k: list(v) for k, v in outra.por_elemento.items()}
+        self.exibidos = dict(outra.exibidos)
+        for p in self.exibidos.values():
+            self.renderer.adicionar(p)
+        self._limpar_selecao_inexistente()
+        self.renderer.definir_estados(self.estados_pavimentos())
+        self._avisar_visibilidade()
+
     def carregar_solidos(self, solidos: Iterable[Prisma]) -> None:
         """P.4e2: cena sem edifício, só com os sólidos dados (armaduras e colisões do editor de armaduras). Recarregar
         mantém ocultar, isolar e cor dos IDs que continuam; a seleção perde só os que saíram."""

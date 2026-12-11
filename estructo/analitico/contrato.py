@@ -429,11 +429,58 @@ def _json(dados) -> str:
     return json.dumps(dados, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+# PG.30 (11/12/2026): o texto de cada elemento congelado de uma tupla grande guardado pela identidade dele. O pórtico
+# enrijecido, o VTN, a transferência e as grelhas trocam poucos elementos de tuplas com dezenas de milhares (OBRA-7: 96
+# mil barras) e o hash refazia o texto de todos. O texto da lista é o mesmo: com os separadores compactos, o
+# `json.dumps` de uma lista é «[» + os textos dos itens separados por vírgula + «]».
+_ITENS: dict = {}                    # (campo, id do item) → (item, texto)
+_ITENS_MAXIMO = 400000
+
+
+def _congelado(item) -> bool:
+    params = getattr(type(item), "__dataclass_params__", None)
+    return params is not None and params.frozen
+
+
+def _ajustar(nome: str, d) -> None:
+    if nome == "barras":                          # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        for m in (d.get("mola_i"), d.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
+    elif nome == "casos":                         # D-469: caso sem tipo nem ψ próprios, o mesmo texto de antes
+        if not d.get("tipo"):
+            d.pop("tipo", None)
+        if d.get("psi") is None:
+            d.pop("psi", None)
+
+
+def _texto_do_item(nome: str, item) -> str:
+    chave = (nome, id(item))
+    guardado = _ITENS.get(chave)
+    if guardado is not None and guardado[0] is item:
+        return guardado[1]
+    dados = _canonico_direto(item)
+    if isinstance(dados, dict):
+        _ajustar(nome, dados)
+    texto = _json(dados)
+    if len(_ITENS) >= _ITENS_MAXIMO:
+        _ITENS.clear()
+    _ITENS[chave] = (item, texto)
+    return texto
+
+
 def _pedaco(nome: str, valor) -> str:
     chave = (nome, id(valor))
     guardado = _PEDACOS.get(chave) if type(valor) is tuple else None
     if guardado is not None and guardado[0] is valor:
         return guardado[1]
+    if type(valor) is tuple and len(valor) > 8 and all(_congelado(v) for v in valor):
+        texto = "[" + ",".join(_texto_do_item(nome, v) for v in valor) + "]"
+        _PEDACOS.pop(chave, None)
+        _PEDACOS[chave] = (valor, texto)
+        while len(_PEDACOS) > _PEDACOS_MAXIMO:
+            _PEDACOS.pop(next(iter(_PEDACOS)))
+        return texto
     dados = _canonico_direto(valor)
     if nome == "barras":
         for b in dados or ():                     # D-188: ligação sem o fator de torção, o mesmo texto de antes

@@ -19,6 +19,7 @@ as notas dos detalhes fora da folha (`notas_dos_detalhes`): pedidos de 14/11/202
 from __future__ import annotations
 
 import math
+import random
 import re
 from dataclasses import dataclass
 
@@ -1018,6 +1019,9 @@ def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, crit
     c.save()
 
 
+SEMENTE_HACHURA_PDF = 6118          # EM.8: o sorteio do ezdxf nas hachuras com padrão, o mesmo em toda emissão
+
+
 def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
     PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
@@ -1061,9 +1065,19 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
                     and e.dxf.get("ltscale", 1.0) != 1.0:
                 trocados.append((e, e.dxf.ltscale))
                 e.dxf.ltscale = 1.0
-    Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
-    for e, v in trocados:
-        e.dxf.ltscale = v
+    # EM.8 (11/12/2026): o ezdxf desloca a origem das linhas da hachura com padrão de um valor sorteado
+    # (`hatching._jiggle_factor`, para a linha não passar exatamente num canto do contorno); com o sorteio global, o
+    # mesmo desenho saía com as linhas da hachura em outro lugar (milésimos de ponto) a cada emissão. O sorteio passa a
+    # vir de um gerador com semente fixa durante o PDF: o deslocamento continua, o mesmo em toda emissão
+    from ezdxf.render import hatching
+    sorteio = hatching.random
+    hatching.random = random.Random(SEMENTE_HACHURA_PDF)
+    try:
+        Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    finally:
+        hatching.random = sorteio
+        for e, v in trocados:
+            e.dxf.ltscale = v
 
 
 # P.7l2: a planta de fôrmas na folha (PDF). Unidades do DXF da planta ($INSUNITS) → mm do modelo.

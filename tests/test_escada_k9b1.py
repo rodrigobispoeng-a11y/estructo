@@ -30,6 +30,8 @@ from estructo.modelo import escadas
 
 from test_cargas_k4a import _caso
 
+pytestmark = pytest.mark.usefixtures("escada_em_projecao")   # D-1676: oráculos na projeção horizontal
+
 UM_SOBRE_COS = math.sqrt(1 + 0.625 ** 2)
 
 

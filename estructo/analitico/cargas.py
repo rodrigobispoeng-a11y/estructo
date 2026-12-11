@@ -1691,6 +1691,26 @@ def _entre(p0, p1, t0, t1):
             (p0[0] + t1 * (p1[0] - p0[0]), p0[1] + t1 * (p1[1] - p0[1])))
 
 
+def _caixas_dos_trechos(trechos: dict):
+    """(itens de `trechos` na ordem, array n×4 das caixas xmin, ymin, xmax, ymax) para `_perto_da_caixa`."""
+    import numpy as np
+    itens = list(trechos.items())
+    arr = np.array([(min(a[0], c[0]), min(a[1], c[1]), max(a[0], c[0]), max(a[1], c[1]))
+                    for _b, (a, c, _l) in itens], dtype=float).reshape(-1, 4)
+    return itens, arr
+
+
+def _perto_da_caixa(caixas, q, raio: float) -> list:
+    """Os itens cuja caixa fica a menos de `raio` (com folga relativa de 1e-9, a favor de entrar) do ponto `q`, na
+    ordem. A distância à caixa nunca passa da distância ao segmento: quem fica de fora tem d ≥ raio."""
+    import numpy as np
+    itens, arr = caixas
+    dx = np.maximum(np.maximum(arr[:, 0] - q[0], q[0] - arr[:, 2]), 0.0)
+    dy = np.maximum(np.maximum(arr[:, 1] - q[1], q[1] - arr[:, 3]), 0.0)
+    lim = raio * (1.0 + 1e-9) + 1e-12
+    return [itens[i] for i in np.flatnonzero(dx * dx + dy * dy <= lim * lim)]
+
+
 def _partes_espalhadas(geo, barras, vigas, pedacos, nome, laje_id):
     """(barra, fração) dos pedaços da linha fora das vigas: pesos pela distância de cada pedaço às barras da laje,
     corrigidos pelo fator linear que preserva a resultante e os momentos estáticos (D-111)."""
@@ -1703,11 +1723,21 @@ def _partes_espalhadas(geo, barras, vigas, pedacos, nome, laje_id):
     total = sum(math.dist(p0, p1) for p0, p1 in pedacos)
     pesos: dict[str, float] = defaultdict(float)
     sx = sy = 0.0
+    caixas = _caixas_dos_trechos(da_laje) if len(da_laje) > 32 and raio > 0.0 else None
     for p0, p1 in pedacos:
         q = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
         w = math.dist(p0, p1) / total
         sx, sy = sx + w * q[0], sy + w * q[1]
-        dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in da_laje.items()}
+        if caixas is not None:
+            # PG.28 (11/12/2026): só as barras cuja caixa fica a menos do raio entram na conta da distância (as
+            # outras ficariam de fora do `perto` de qualquer jeito), na ordem de antes; sem nenhuma perto, todas,
+            # como antes (a mais próxima). Mesmos valores, mesma ordem das somas
+            dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2])
+                    for bid, (a, c, _l) in _perto_da_caixa(caixas, q, raio)}
+            if not any(d < raio for d in dist.values()):
+                dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in da_laje.items()}
+        else:
+            dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in da_laje.items()}
         if not dist:
             dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in trechos.items()}
         perto = {bid: 1.0 - d / raio for bid, d in dist.items() if raio > 0.0 and d < raio}

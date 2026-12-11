@@ -331,7 +331,11 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
     return saida
 
 
-_ULTIMO: list = []          # J.7: (chave, resultado) do último recorte; as várias vistas 3D pedem o mesmo
+# J.7: (chave, resultado) dos últimos recortes; as várias vistas 3D pedem o mesmo. EM.5 (11/12/2026): um guardado para o
+# edifício inteiro (`somente` None) e outro para a edição (`somente`): a edição da vista 3D (até uma troca só de
+# documento, `somente` vazio) apagava o do edifício, e a planta de fôrmas exportada para a folha (quantitativos da
+# tabela de consumo) refazia o edifício inteiro (27 s na OBRA-7) a cada emissão
+_ULTIMO: list = []
 
 
 def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
@@ -342,10 +346,11 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
     O último resultado fica guardado: com as mesmas entradas (prismas iguais, mesmo `somente`), volta sem recalcular
     (cada vista 3D aberta recorta o mesmo edifício a cada comando; latência do G05A, J.7)."""
     chave = (tuple(prismas), None if somente is None else frozenset(somente))
-    if _ULTIMO and _ULTIMO[0][0] == chave:
-        return {k: list(v) for k, v in _ULTIMO[0][1].items()}
+    for guardada, resultado in _ULTIMO:
+        if (guardada[1] is None) == (chave[1] is None) and guardada == chave:
+            return {k: list(v) for k, v in resultado.items()}
     saida = _recortar_encontros(chave[0], somente)
-    _ULTIMO[:] = [(chave, saida)]
+    _ULTIMO[:] = [x for x in _ULTIMO if (x[0][1] is None) != (chave[1] is None)] + [(chave, saida)]
     return {k: list(v) for k, v in saida.items()}
 
 
@@ -417,6 +422,7 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
     if not cortadores:
         return
     caixas = {q.id: _caixa_3d(q) for q in cortadores}
+    memo_cortadores: dict = {}                          # IU.F48: cada cortador feito uma vez na passada
     for lista in saida.values():
         for k, p in enumerate(lista):
             aceitos = CORTADORES_3D.get(p.tipo)
@@ -427,7 +433,7 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
                      and all(caixas[q.id][i] < cp[i + 3] - TOL_Z and cp[i] < caixas[q.id][i + 3] - TOL_Z
                              for i in range(3))]
             if perto:
-                novo = recortar_solido(p, perto)
+                novo = recortar_solido(p, perto, memo_cortadores)
                 if novo is not None:
                     lista[k] = novo
     for chave in list(saida):

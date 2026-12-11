@@ -209,6 +209,14 @@ class Api:
         return any(p.get("merged_at") for p in
                    self._req("GET", f"/pulls?state=closed&head={owner}:{ramo}&per_page=10"))
 
+    def contem(self, topo: str, baixo: str) -> bool:
+        """O commit topo já tem o baixo inteiro (baixo é ancestral de topo)."""
+        return int(self._req("GET", f"/compare/{baixo}...{topo}")["behind_by"]) == 0
+
+    def fechar(self, numero: int, texto: str) -> None:
+        self.comentar(numero, texto)
+        self._req("PATCH", f"/pulls/{numero}", {"state": "closed"})
+
     def mudar_base(self, numero: int, base: str) -> None:
         self._req("PATCH", f"/pulls/{numero}", {"base": base})
 
@@ -516,6 +524,34 @@ def _juntar_candidatos(api: Api, ramo: str, candidatos: list[dict], refs_dentro:
             refs_dentro.add(pr["head"]["ref"])
         else:
             log(f"#{n}: {aviso_conflito}")
+    membros += _juntar_pelo_topo(api, ramo, candidatos[:LOTE_MAXIMO], refs_dentro, log)
+    return membros
+
+
+def _juntar_pelo_topo(api: Api, ramo: str, candidatos: list[dict], refs_dentro: set[str],
+                      log: Relatorio) -> list[tuple[int, str]]:
+    """Pilha cujo elo do meio conflita com a main, mas o topo já trouxe a main e resolveu (11/12/2026, pilha VI.10b3:
+    #1326–#1331 em conflito, o #1340 no topo resolvido): entra só o topo, que contém os de baixo; ao mesclar, o topo
+    leva a pilha e os de baixo são fechados (_mesclar)."""
+    por_ref = {p["head"]["ref"]: p for p in candidatos}
+    bases = {p["base"]["ref"] for p in candidatos}
+    membros = []
+    for topo in candidatos:
+        if topo["head"]["ref"] in refs_dentro or topo["head"]["ref"] in bases or not empilhado(topo):
+            continue
+        abaixo, ref = [], topo["base"]["ref"]
+        while ref != "main" and ref not in refs_dentro and ref in por_ref:
+            abaixo.append(por_ref[ref])
+            ref = por_ref[ref]["base"]["ref"]
+        if not abaixo or (ref != "main" and ref not in refs_dentro):
+            continue
+        n, sha = topo["number"], topo["head"]["sha"]
+        if not all(api.contem(sha, p["head"]["sha"]) for p in abaixo):
+            continue
+        if api.juntar(ramo, sha, f"lote: #{n} {topo['title']} (com {', '.join(f'#{p['number']}' for p in abaixo)})"):
+            membros.append((n, sha))
+            refs_dentro.update(p["head"]["ref"] for p in [*abaixo, topo])
+            log(f"#{n}: entrou pelo topo da pilha, com {', '.join(f'#{p['number']}' for p in reversed(abaixo))}")
     return membros
 
 
@@ -683,14 +719,28 @@ def _esperar_novo_head(api: Api, numero: int, sha_antigo: str, tentativas: int =
 def _mesclar(api: Api, pr: dict, log: Relatorio, lentos: bool = True) -> bool:
     n = pr["number"]
     try:
+        abaixo: list[dict] = []
         if empilhado(pr):
-            # empilhado: só depois que o de baixo entrou; a base passa para a main (o ramo de baixo não é apagado)
-            if any(p["head"]["ref"] == pr["base"]["ref"] for p in api.prs_abertos()):
+            # empilhado: só depois que o de baixo entrou, ou se ele contém os de baixo ainda abertos (pilha mesclada
+            # pelo topo); a base passa para a main (o ramo de baixo não é apagado)
+            por_ref = {p["head"]["ref"]: p for p in api.prs_abertos()}
+            ref = pr["base"]["ref"]
+            while ref != "main" and ref in por_ref and por_ref[ref] not in abaixo:
+                abaixo.append(por_ref[ref])
+                ref = por_ref[ref]["base"]["ref"]
+            if abaixo and not all(api.contem(pr["head"]["sha"], p["head"]["sha"]) for p in abaixo):
                 log(f"#{n}: o PR de baixo ({pr['base']['ref']}) ainda não entrou na main; não mescla")
                 return False
             api.mudar_base(n, "main")
-            log(f"#{n}: base mudada para a main (o de baixo já entrou)")
+            log(f"#{n}: base mudada para a main" + (" (leva a pilha de baixo)" if abaixo else " (o de baixo já entrou)"))
         api.mesclar(n, pr["head"]["sha"], pr["title"])
+        for p in abaixo:
+            try:
+                api.fechar(p["number"], f"Fila de mesclagem: entrou na main pelo #{n}, que contém este PR inteiro "
+                                        "(pilha mesclada pelo topo, testada no lote).")
+                log(f"#{p['number']}: fechado, entrou pelo #{n}")
+            except ErroApi as e:
+                log(f"#{p['number']}: não fechado ({e}); já está na main pelo #{n}")
     except ErroApi as e:
         log(f"#{n}: não mesclou ({e}); fica na fila")
         return False

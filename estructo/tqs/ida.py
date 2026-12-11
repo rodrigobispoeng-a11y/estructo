@@ -372,7 +372,7 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
             s = som.Somatorio(pav.id, 1)
-            som._escadas(pav, pav.id, 1, gama, s, edificio)
+            som._escadas(pav, pav.id, 1, gama, s, edificio, som.escada_na_area_inclinada(projeto, edificio))
             for parc in s.parcelas:
                 caso = {"PP": "G", "Permanente": "G", "Variável": "Q"}.get(parc.caso) or nome_caso.get(parc.caso, "G")
                 t = totais.setdefault(parc.elemento_id, {})

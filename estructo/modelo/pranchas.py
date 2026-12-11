@@ -277,6 +277,9 @@ class CriteriosPranchas:
     cotas_internas_formas: bool = True
     tipicos_formas: bool = True
     ambientes_formas: bool = True           # EO.3 (D-1322): nome e área dos ambientes da arquitetura ao fundo
+    # GD.1 (Eng. Rodrigo, 11/12/2026): a arquitetura inserida como referência externa visível sai ao fundo da planta
+    # de fôrmas da folha (D-1322); desligado, a folha sai só com a estrutura
+    arquitetura_formas: bool = True
     # 10/12/2026 (OBRA-7, D-1493): a planta que não cabe na escala da vista sobe de formato (até o A0 estendido)
     # antes de cair de escala
     formato_cresce_planta: bool = True

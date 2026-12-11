@@ -561,24 +561,31 @@ def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c:
 
 
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
-                        est: Estacao, memo: dict | None = None) -> tuple[float, ...]:
+                        est: Estacao, memo: dict | None = None, conferida: bool = False) -> tuple[float, ...]:
     """`memo` (IU.F17, 05/12/2026): dict de quem chama para todas as combinações das mesmas estações; o esforço de
     cada caso na estação é calculado uma vez e serve a todas as combinações que têm o caso (antes, refeito em cada
-    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit."""
-    _conferir_superposicao(resultados, c)          # mesmas recusas da superposição, sem somar a grelha
-    total = [0.0] * 6
-    for caso, f in c.parcelas:
-        if memo is None:
+    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit. `conferida` (PG.41): quem chama já
+    conferiu a superposição da combinação (`conferir`), que não depende da estação."""
+    if not conferida:
+        _conferir_superposicao(resultados, c)      # mesmas recusas da superposição, sem somar a grelha
+    t0 = t1 = t2 = t3 = t4 = t5 = 0.0
+    if memo is None:
+        for caso, f in c.parcelas:
             v = esforcos_na_estacao(snap, resultados[caso], est)
-        else:
-            res = resultados[caso]
-            chave = (id(res), est.barra, est.x.hex() if isinstance(est.x, float) else est.x, est.lado)
-            guardado = memo.get(chave)
-            if guardado is None or guardado[0] is not res:
-                guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
-            v = guardado[1]
-        total = [t + f * x for t, x in zip(total, v)]
-    return tuple(total)
+            t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+        return (t0, t1, t2, t3, t4, t5)
+    x = est.x.hex() if isinstance(est.x, float) else est.x
+    barra, lado = est.barra, est.lado
+    for caso, f in c.parcelas:
+        res = resultados[caso]
+        chave = (id(res), barra, x, lado)
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not res:
+            guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
+        v = guardado[1]
+        # PG.41: a mesma soma parcela a parcela da lista de antes ([t + f·x ...]), sem montar listas
+        t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+    return (t0, t1, t2, t3, t4, t5)
 
 
 def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Estacao]) -> list[EnvoltoriaEstacao]:

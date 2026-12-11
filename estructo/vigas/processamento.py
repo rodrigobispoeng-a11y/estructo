@@ -703,6 +703,8 @@ def _suspensoes(proc: ProcessamentoGrelha) -> None:
             vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
                              + ", ".join(c.nome for c in cargas_) + ")")
             continue
+        if vp.armacao is None:                        # viga recusada (sem armação): nunca derruba o edifício
+            continue
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)
         vp.avisos += list(vp.armacao.avisos[antes:])

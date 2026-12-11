@@ -56,7 +56,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
-                  "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs"):
+                  "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
+                  "portico_viga_no_plano_do_piso"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -999,8 +1000,11 @@ class _Gerador:
             secao, zc, com_laje = self.secao_da_barra(pav, v, rk, eixo, sa, sb, fundidas, k)
             # D-1560: no Modelo VI o eixo da viga fica no plano do piso, como no FOR0001.POR do TQS (OBRA-10: nenhuma
             # das 329 barras com offset tem componente vertical); abaixo, no centroide, a laje ligada por offset rígido
-            # trava a torção da viga (girar a laje na borda obriga a viga a fletir de lado, Iz × P16)
-            if getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+            # trava a torção da viga (girar a laje na borda obriga a viga a fletir de lado, Iz × P16).
+            # D-1662 (VI.10b3b): no Modelo IV também (OBRA-2 e OBRA-3, FOR0001.POR do TQS V26: os nós das vigas na
+            # cota do piso). No centroide, a viga presa ao pilar por braços rígidos de h/2 quase não tem normal e o
+            # engastamento nos pilares de extremidade sai ~20 % menor (V50 da OBRA-2: N 4,6 × 16,2 kN, M− 5,7 × 7,2)
+            if getattr(self.ed, "modelo_estrutural", "IV") == "VI" or self.p("portico_viga_no_plano_do_piso") >= 0.5:
                 zc = 0.0
             z_barra = self._cota - (0.0 if sem_dfs else rk.dfs) - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga

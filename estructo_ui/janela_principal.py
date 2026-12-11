@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import math
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -357,6 +358,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
         self.temporizador_recuperacao.timeout.connect(lambda: self.salvar_recuperacao(segundo_plano=True))
+        # IU.F37 (11/12/2026): com a interface parada, o texto de cada documento de desenho vai sendo preparado para o
+        # Ctrl+S (`arquivo.aquecer_textos`, ~15 ms por vez): depois de abrir a obra ou de refazer os desenhos, o salvar
+        # seguinte já acha tudo pronto
+        self.temporizador_textos = QTimer(self)
+        self.temporizador_textos.setObjectName("temporizadorTextos")
+        self.temporizador_textos.setInterval(self.INTERVALO_TEXTOS_PRONTOS_MS)
+        self.temporizador_textos.timeout.connect(self._preparar_textos_do_salvar)
+        self.temporizador_textos.start()
         self.temporizador_salvamento = QTimer(self)          # J.23: salvamento automático incremental
         self.temporizador_salvamento.setObjectName("temporizadorSalvamento")
         self.temporizador_salvamento.timeout.connect(self.salvar_automatico)
@@ -378,9 +387,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
-        from estructo.estilo3d import EstiloVisualizacao as _Estilo
-        from estructo_ui.vista3d.widget import Vista3D as _Vista3D
-        _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
+        # outra janela ou projeto anterior não passa o estilo. I10 (fluidez, 11/12/2026): só se a vista 3D já foi
+        # importada; senão ela nasce com o estilo padrão e o VTK (5–13 s na partida do notebook) fica para depois
+        _widget3d = sys.modules.get("estructo_ui.vista3d.widget")
+        if _widget3d is not None:
+            from estructo.estilo3d import EstiloVisualizacao as _Estilo
+            _widget3d.Vista3D.estilo_projeto = _Estilo()
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.abrirEmModeloVista.connect(self.abrir_editor_no_modelo)   # clique na prévia da planta
@@ -5070,12 +5082,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._esperar_gravacao_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            memo = self.memo_documentos()
-            problemas = (self.historico.problemas(memo)
-                         if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
-                         else None)
-            incompleto = None if problemas is None else any(p.severidade == ERRO for p in problemas)
-            partes = arquivo_provisorio.para_partes(self.projeto, memo, self.memo_textos_documentos(), incompleto)
+            partes = arquivo_provisorio.para_partes(self.projeto, self.memo_documentos(), self.memo_textos_documentos(),
+                                                    self.incompleto_conhecido())
             if segundo_plano:
                 import threading
                 self._gravacao_recuperacao = threading.Thread(
@@ -5108,13 +5116,40 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self._erro_gravacao_recuperacao = None
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
 
-    def memo_textos_documentos(self) -> dict:
-        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação, guardado com a mesma
-        regra do `memo_documentos` (renovado quando um comando mexe em documento)."""
-        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
+    def memo_textos_documentos(self, formato: str = "recuperacao") -> dict:
+        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação. IU.F37: `formato`
+        "estr" guarda o texto compacto do arquivo `.estr` (Ctrl+S), noutro dicionário. Cada texto vale enquanto o
+        documento for o mesmo objeto com a mesma revisão (todo comando que o cria ou altera lhe dá revisão nova): um
+        comando num detalhe refaz só o texto dele. O dicionário é novo a cada projeto ou histórico."""
+        chave = (id(self.projeto), id(self.historico))
         if getattr(self, "_chave_memo_textos", None) != chave:
-            self._chave_memo_textos, self._memo_textos = chave, {}
-        return self._memo_textos
+            self._chave_memo_textos, self._memos_textos = chave, {}
+        return self._memos_textos.setdefault(formato, {})
+
+    INTERVALO_TEXTOS_PRONTOS_MS = 1000      # IU.F37: tudo pronto, confere de vez em quando
+    INTERVALO_TEXTOS_PREPARANDO_MS = 30     # IU.F37: preparando, 15 ms de trabalho a cada 30 ms com a tela parada
+
+    def _preparar_textos_do_salvar(self) -> None:
+        """IU.F37: um pouco do texto do Ctrl+S (`arquivo.aquecer_textos`), só com a interface parada (nenhum botão do
+        mouse apertado, nenhum cálculo ou gravação noutra linha, nenhuma janela modal). O resultado é o mesmo texto
+        que o salvar faria; só adianta o trabalho."""
+        if self.projeto is None or self.calculo_em_curso():
+            return
+        from PySide6.QtWidgets import QApplication
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
+        pronto = arquivo_projeto.aquecer_textos(self.projeto, self.memo_textos_documentos("estr"))
+        intervalo = self.INTERVALO_TEXTOS_PRONTOS_MS if pronto else self.INTERVALO_TEXTOS_PREPARANDO_MS
+        if self.temporizador_textos.interval() != intervalo:
+            self.temporizador_textos.setInterval(intervalo)
+
+    def incompleto_conhecido(self) -> bool | None:
+        """IU.F35/IU.F37: «incompleto» pela validação do último comando (`Historico.problemas`), sem validar o projeto
+        de novo; None quando o histórico não é deste projeto (quem chama valida)."""
+        if getattr(self, "historico", None) is None or self.historico.projeto is not self.projeto:
+            return None
+        problemas = self.historico.problemas(self.memo_documentos())
+        return None if problemas is None else any(p.severidade == ERRO for p in problemas)
 
     def arquivos_de_recuperacao(self) -> list[Path]:
         pasta = Path(self.preferencias.pasta_recuperacao_efetiva())

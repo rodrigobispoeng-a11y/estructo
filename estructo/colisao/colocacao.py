@@ -1602,11 +1602,27 @@ def barras_estaca(dados: dict) -> tuple[list, list, set]:
         barras.append(b)
         return b
     longs = []
+    # CA3D.7 (D-784): a barra é cortada em esquadro; no cone ela inclina α e o disco da ponta desce r·sen α abaixo do
+    # eixo. Com a armadura parando no cobrimento da ponta (cortina, D-780: L − comp = c), a borda mais baixa do disco
+    # (raio envolvente, D-150: as nervuras chegam ao corte) entrava r·sen α no cobrimento. A ponta recua ao longo da
+    # barra o que falta para a borda ficar a c do fundo (sobe no máximo r·sen α); armadura que para mais acima não se
+    # move, e a que chega à ponta (detalhe curto do FundaCalc) segue acusada como está. O 2D não muda (décimos de mm).
+    recuo, ln = 0.0, 1.0
+    if cone > 0:
+        ln = math.hypot(r_bar - r_ponta, cone)
+        sen, cos = abs(r_bar - r_ponta) / ln, cone / ln
+        folga = d["L"] * cm - comp                     # do fim da armadura ao fundo da estaca
+        c_ponta = d["cobrimento"] * cm
+        if folga >= c_ponta - 1e-9:
+            sobe = c_ponta + b3.diametro_envolvente(phi_l) / 2000.0 * sen - folga
+            recuo = max(0.0, sobe) / cos
     for a in angs:
         c, sn = math.cos(a), math.sin(a)
         pts = [(r_bar * c, r_bar * sn, arr), (r_bar * c, r_bar * sn, -(comp - cone))]
         if cone > 0:
-            pts.append((r_ponta * c, r_ponta * sn, -comp))
+            f = 1.0 - recuo / ln
+            r_tip = r_bar - (r_bar - r_ponta) * f
+            pts.append((r_tip * c, r_tip * sn, -(comp - cone) - cone * f))
         longs.append(nova(2, pts, phi_l, uso="longitudinal", papel="longitudinal"))
 
     def anel(marca, r, z, phi):

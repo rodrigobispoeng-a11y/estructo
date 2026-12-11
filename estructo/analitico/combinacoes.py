@@ -537,16 +537,27 @@ def deslocamentos_guardados():
         _DESLOCAMENTOS = None
 
 
-def _deslocamento_do_caso(snap, r, est: Estacao):
+def _memo_do_caso(snap, r) -> dict | None:
+    """O dicionário {(barra, x, sinal do zero de x, lado): deslocamento} do caso dentro de `deslocamentos_guardados()`,
+    ou None fora dele. PG.35: um dicionário por (snapshot, caso), que quem percorre muitas estações pega uma vez."""
     memo = _DESLOCAMENTOS
     if memo is None:
-        return deslocamento_na_estacao(snap, r, est)
-    chave = (id(snap), id(r), est.barra, est.x, math.copysign(1.0, est.x), est.lado)
+        return None
+    chave = (id(snap), id(r))
     g = memo.get(chave)
-    if g is not None and g[0] is snap and g[1] is r:
-        return g[2]
-    v = deslocamento_na_estacao(snap, r, est)
-    memo[chave] = (snap, r, v)
+    if g is None or g[0] is not snap or g[1] is not r:
+        g = memo[chave] = (snap, r, {})
+    return g[2]
+
+
+def _deslocamento_do_caso(snap, r, est: Estacao):
+    memo = _memo_do_caso(snap, r)
+    if memo is None:
+        return deslocamento_na_estacao(snap, r, est)
+    chave = (est.barra, est.x, math.copysign(1.0, est.x), est.lado)
+    v = memo.get(chave)
+    if v is None:
+        v = memo[chave] = deslocamento_na_estacao(snap, r, est)
     return v
 
 
@@ -560,25 +571,79 @@ def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c:
     return tuple(total)
 
 
+def deslocador(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise):
+    """PG.35 (11/12/2026): a função (barra, x, lado) → `deslocamento_combinado` da combinação, com as recusas da
+    superposição conferidas uma vez e a memória de cada caso pega uma vez (γz e FAVt da OBRA-7: milhões de estações).
+    A mesma soma, na mesma ordem (0,0 + f·v de cada caso): valores iguais bit a bit."""
+    _conferir_superposicao(resultados, c)
+    partes = tuple((f, resultados[caso], _memo_do_caso(snap, resultados[caso])) for caso, f in c.parcelas)
+    copysign = math.copysign
+
+    def em(barra: str, x: float, lado: str) -> tuple[float, float, float]:
+        chave = (barra, x, copysign(1.0, x), lado)
+        t0 = t1 = t2 = 0.0
+        for f, r, memo in partes:
+            v = memo.get(chave) if memo is not None else None
+            if v is None:
+                v = deslocamento_na_estacao(snap, r, Estacao(barra, x, lado))
+                if memo is not None:
+                    memo[chave] = v
+            t0 = t0 + f * v[0]
+            t1 = t1 + f * v[1]
+            t2 = t2 + f * v[2]
+        return (t0, t1, t2)
+    return em
+
+
+def deslocamentos_nodais(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise):
+    """PG.35: (função nó → deslocamento combinado, avisos) com as recusas de `combinar`, sem somar a grelha inteira:
+    cada nó pedido soma os casos na ordem de `_soma` (o primeiro caso que tem o nó dá f·v, os seguintes acrescentam),
+    o mesmo valor de `combinar(...).deslocamentos[no]`; nó que nenhum caso tem dá KeyError, como o dicionário."""
+    usados, _conjunto, avisos = _conferir_superposicao(resultados, c)
+    partes = tuple((r.deslocamentos, f) for r, (_n, f) in zip(usados, c.parcelas))
+    feitos: dict = {}
+
+    def de(no):
+        acc = feitos.get(no)
+        if acc is not None:
+            return acc
+        for d, f in partes:
+            v = d.get(no)
+            if v is not None:
+                acc = tuple(f * x for x in v) if acc is None else tuple(a + f * x for a, x in zip(acc, v))
+        if acc is None:
+            raise KeyError(no)
+        feitos[no] = acc
+        return acc
+    return de, avisos
+
+
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
-                        est: Estacao, memo: dict | None = None) -> tuple[float, ...]:
+                        est: Estacao, memo: dict | None = None, conferida: bool = False) -> tuple[float, ...]:
     """`memo` (IU.F17, 05/12/2026): dict de quem chama para todas as combinações das mesmas estações; o esforço de
     cada caso na estação é calculado uma vez e serve a todas as combinações que têm o caso (antes, refeito em cada
-    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit."""
-    _conferir_superposicao(resultados, c)          # mesmas recusas da superposição, sem somar a grelha
-    total = [0.0] * 6
-    for caso, f in c.parcelas:
-        if memo is None:
+    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit. `conferida` (PG.41): quem chama já
+    conferiu a superposição da combinação (`conferir`), que não depende da estação."""
+    if not conferida:
+        _conferir_superposicao(resultados, c)      # mesmas recusas da superposição, sem somar a grelha
+    t0 = t1 = t2 = t3 = t4 = t5 = 0.0
+    if memo is None:
+        for caso, f in c.parcelas:
             v = esforcos_na_estacao(snap, resultados[caso], est)
-        else:
-            res = resultados[caso]
-            chave = (id(res), est.barra, est.x.hex() if isinstance(est.x, float) else est.x, est.lado)
-            guardado = memo.get(chave)
-            if guardado is None or guardado[0] is not res:
-                guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
-            v = guardado[1]
-        total = [t + f * x for t, x in zip(total, v)]
-    return tuple(total)
+            t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+        return (t0, t1, t2, t3, t4, t5)
+    x = est.x.hex() if isinstance(est.x, float) else est.x
+    barra, lado = est.barra, est.lado
+    for caso, f in c.parcelas:
+        res = resultados[caso]
+        chave = (id(res), barra, x, lado)
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not res:
+            guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
+        v = guardado[1]
+        # PG.41: a mesma soma parcela a parcela da lista de antes ([t + f·x ...]), sem montar listas
+        t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+    return (t0, t1, t2, t3, t4, t5)
 
 
 def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Estacao]) -> list[EnvoltoriaEstacao]:

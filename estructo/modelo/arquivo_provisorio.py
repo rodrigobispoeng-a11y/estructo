@@ -63,8 +63,8 @@ def para_dicionario(projeto: Projeto, memo_documentos: dict | None = None) -> di
 def _construir(classe, dados: dict[str, Any], caminho: str):
     if not isinstance(dados, dict):
         raise ArquivoInvalido(f"{caminho}: esperado objeto")
-    conhecidos = {f.name for f in fields(classe)}
-    desconhecidos = set(dados) - conhecidos
+    from estructo.desenho.documento import _nomes_dos_campos      # I9 (11/12/2026): nomes guardados por classe
+    desconhecidos = dados.keys() - _nomes_dos_campos(classe)
     if desconhecidos:
         raise ArquivoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
     return classe(**dados)

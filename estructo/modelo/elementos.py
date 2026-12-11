@@ -2381,6 +2381,7 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
     if not isinstance(lista, list):
         return [Problema(ERRO, f"{base}.cargas_lineares", f"{nome}: cargas lineares inválidas.")]
     contorno = laje.contorno if _pontos_validos(laje.contorno) and len(laje.contorno) >= 3 else None
+    furos = caixas = None                 # I4: os furos válidos e as caixas deles, uma vez por laje
     for i, c in enumerate(lista):
         bc = f"{base}.cargas_lineares[{i}]"
         if not isinstance(c, CargaLinearLaje):
@@ -2403,21 +2404,26 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
             continue
         if contorno is None:
             continue                      # laje sem contorno: a validação do contorno já acusa
-        if not _linha_sobre_a_laje(c.pontos, contorno, [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]):
+        if furos is None:
+            furos = [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]
+            caixas = [pg.caixa_do_poligono(f) for f in furos]
+        if not _linha_sobre_a_laje(c.pontos, contorno, furos, caixas=caixas):
             p.append(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1} sai da laje ou passa por um furo."))
     return p
 
 
-def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32) -> bool:
+def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None) -> bool:
     """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
-    fora do interior dos furos."""
+    fora do interior dos furos. I4 (11/12/2026): o furo cuja `pg.caixa_do_poligono` não tem o ponto fica de fora sem a
+    conta (ela daria FORA), o que pesa na laje com mil cubetas; `caixas` (uma por furo) poupa refazê-las."""
+    furos = list(zip(furos, caixas if caixas is not None else [pg.caixa_do_poligono(f) for f in furos]))
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
         for k in range(divisoes + 1):
             t = k / divisoes
             q = (xa + t * (xb - xa), ya + t * (yb - ya))
             if pg.ponto_no_poligono(q, contorno) == pg.FORA:
                 return False
-            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f in furos):
+            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f, cx in furos if not pg.fora_da_caixa(q, cx)):
                 return False
     return True
 

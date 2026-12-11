@@ -59,7 +59,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
-                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_secao_do_lance_de_baixo",
+                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -768,6 +768,10 @@ class _Gerador:
         self._nivel_faixas = [(v.id, r, eixos[v.id]) for v, r in vigas if v.id in eixos]
         estacoes = {v.id: self.estacoes_nos_pilares(eixos[v.id], r, pilares) for v, r in vigas if v.id in eixos}
         if nivel == 0:
+            for v, r in vigas:
+                if v.id in eixos:
+                    estacoes[v.id] += self.estacoes_nas_fundacoes(eixos[v.id], r, pav, pilares, estacoes[v.id])
+        if nivel == 0:
             # D-1521 (FOR0001.POR do TQS: os nós das vigas ficam na cota da planta, com ou sem DFS): a viga que chega a
             # um pilar com o topo mantido na planta (D-1520) vai ao pórtico sem o DFS, com os nós no meio da alma como
             # uma viga da planta; com o DFS, ligava ao topo por um braço rígido de até DFS + h/2 (OBRA-13 Ático,
@@ -853,6 +857,45 @@ class _Gerador:
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora))
+        return saida
+
+    def estacoes_nas_fundacoes(self, eixo, viga, pav, pilares, ja) -> list[_Estacao]:
+        """VI.10b3g (D-1853, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS, barra 66): o baldrame V23 começa na borda do bloco B3
+        («40P8003» no LDF), 2,3 m longe do P3 que nasce nele; o TQS liga a ponta da viga ao nó da base do P3 por trecho
+        rígido (offset 1,80; 1,05). Aqui a ponta ficava solta e a torre da escada, sobre o baldrame, pendurada.
+        A ponta da viga que cai no contorno de um bloco ou sapata da planta (até meia largura da viga) sem estação num
+        pilar dele ganha a estação do pilar do elemento mais perto, ligada ao nó da base por trecho rígido, sem P1
+        (elo rígido como em McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4)."""
+        from estructo.modelo import blocos as mb, sapatas as ms
+        if not pilares:
+            return []
+        com_estacao = {e.pilar_id for e in ja if e.tipo == "pilar"}
+        por_id = {}
+        for pilar, no, poli in pilares:
+            por_id.setdefault(pilar.id, (pilar, no, poli))
+        saida: list[_Estacao] = []
+        total = pg.comprimento(eixo)
+        usados: set[tuple[str, float]] = set()
+        for elementos, contorno in ((getattr(pav, "blocos", ()), mb.contorno_na_planta),
+                                    (getattr(pav, "sapatas", ()), ms.contorno_na_planta)):
+            for f in elementos:
+                ids = [i for i in (f.pilares if isinstance(f.pilares, list) else []) if i in por_id]
+                if not ids or any(i in com_estacao for i in ids):
+                    continue
+                poli_f = contorno(f)
+                if len(poli_f) < 3:
+                    continue
+                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
+                    if pg.ponto_no_poligono(q, poli_f) == pg.FORA and _distancia_poligono(q, poli_f) > viga.b / 2 + 1e-3:
+                        continue
+                    pilar, no, poli = min((por_id[i] for i in ids), key=lambda t: math.dist(q, pg.centroide(t[2])))
+                    if (pilar.id, s) in usados:
+                        continue
+                    usados.add((pilar.id, s))
+                    saida.append(_Estacao(s, s, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=True))
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: ponta sobre a fundação do {pilar.nome}, longe da "
+                               f"seção dele ({math.dist(q, pg.centroide(poli)):.2f} m); ligada à base por trecho rígido "
+                               "(como o TQS, D-1853)", pilar.id)
         return saida
 
     def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:
@@ -1084,6 +1127,11 @@ class _Gerador:
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
+            # D-1816 (OBRA-9 e OBRA-10, .RSX do TQS V22 em Modelo VI): a inércia lateral (em torno do eixo vertical) de
+            # toda barra de viga é a da alma retangular, h·bw³/12, sem a redução de 15.7.3 e sem o P16 (o «10» do .POR
+            # não vale: a laje no pórtico faz o diafragma); medida pela flexão no plano de 199 barras, razão 1,000
+            if self.inercia_lateral_da_alma():
+                fiz = (rk.h * rk.b ** 3 / 12.0) / self.secoes[secao].iz
             # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
             # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 da OBRA-3 tem FLE 0,5
             ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
@@ -1332,6 +1380,14 @@ class _Gerador:
         de um apoio elástico na planta (pilar sem lance, sem Σ(1/Lᵢ) para a fórmula)."""
         return getattr(self.pilares_por_id.get(est.pilar_id), "apoio_na_planta", False)
 
+    def inercia_lateral_da_alma(self) -> bool:
+        """D-1816: a inércia lateral das vigas é a da alma retangular (h·bw³/12, sem redução nem P16)? Critério
+        `portico_inercia_lateral_vigas`: 0 não (P16 multiplica a da seção), 1 sim, 2 pelo modelo (VI sim, IV não)."""
+        modo = round(self.p("portico_inercia_lateral_vigas"))
+        if modo == 2:
+            return getattr(self.ed, "modelo_estrutural", "IV") == "VI"
+        return modo == 1
+
     def p1_eixo_fora(self) -> bool:
         """D-1811: a viga com o eixo fora da seção do pilar ganha a mola P1 (de lado)? Critério `portico_p1_eixo_fora`:
         0 não (D-1528), 1 sim, 2 pelo modelo estrutural (Modelo VI sim, Modelo IV não)."""
@@ -1376,10 +1432,15 @@ class _Gerador:
                            "poligonal; trecho flexível P1 sem fórmula (D-375), o solver bloqueia", est.pilar_id)
                 return sem
         # U.11d: as barras das lâminas de um trecho têm os mesmos nós; o lance conta uma vez
+        # D-1814 (OBRA-9, .RSX do TQS V22): na mudança de seção o lance de cima sai do nó do pilar pelo elo rígido
+        # (D-1812); ele também chega à ligação e conta no Σ(1/Lᵢ) (P22: V252, V218 e V219 com 2,12 × a mola de um lance só)
+        nos_pilar = {est.pilar_no} | {b.no_i if b.no_j == est.pilar_no else b.no_j for b in self.barras
+                                      if b.tipo == "elo_rigido" and est.pilar_no in (b.no_i, b.no_j)
+                                      and b.origem[0].motivo == "mudanca_secao"}
         lances = [math.dist(self.xyz(a), self.xyz(b)) for a, b in {(b.no_i, b.no_j) for b in self.barras
-                  if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}]
+                  if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}]
         lances_mat = {b.material_id for b in self.barras
-                      if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}
+                      if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"}
         soma = sum(1.0 / L for L in lances if L > pg.TOL)
         if soma <= 0.0:
             return sem

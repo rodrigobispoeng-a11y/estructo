@@ -639,8 +639,11 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
                           and _encosta(v.pontos, ponto)), None)
             if outra is not None:
                 vigas.append((por_id[outra.id].nome, ponto, outra.b, angulo))
+    # D-1694 nas protendidas; CAL.3 (D-1738, 11/12/2026) em todas: a viga escolhida como apoio no LDF sob um pilar que
+    # só nasce ali (V107/V116 da OBRA-2 na V802, sob o P102) ficava fora e a viga virava balanço de 6,4 m com o
+    # positivo de 270 kN·m em reforço; o pórtico já apoiava a viga ali
+    vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
     if el.viga_protendida(viga):
-        vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
         pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
         if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)) < 2:
             vigas += _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, {n for n, *_ in vigas})

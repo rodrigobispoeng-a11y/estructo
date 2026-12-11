@@ -8,6 +8,8 @@ VA1 30 × 80). Oráculo à mão (Bastos, 2019, 1.10, eq. 1.77):
 """
 from __future__ import annotations
 
+import re
+
 from types import SimpleNamespace as NS
 
 import pytest
@@ -59,7 +61,10 @@ def test_reacao_da_divisa_contra_a_conta_a_mao(alavanca):
     n1 = next(a["N"] for a in ap.calculo["projeto"]["actions"] if a["case"] == "ELU1" and a["column"] == "P1")
     r1 = n1 * 5.00 / 4.55 / KN_TF
     flex = next(b for b in m.secoes[3].blocos if b.nome == "Sapata de divisa: flexão")
-    assert f"ELU1: R1 = {r1:.2f} tf".replace(".", ",") in flex.calculo and flex.situacao == me.ATENDE
+    # a ELU1 e a ELU1 (VTN) dão o mesmo R1 neste caso (sem viga de transição); qual das duas o memorial mostra é
+    # desempate de arredondamento (D-1662 trocou), o oráculo é o valor
+    assert re.search(r"ELU1( \(VTN\))?: R1 = " + f"{r1:.2f}".replace(".", ",") + " tf", flex.calculo)
+    assert flex.situacao == me.ATENDE
 
 
 def test_textos_em_tf_e_arranque_com_o_pilar(alavanca):

@@ -398,6 +398,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
     avisos += modelo_do_porfor(ed.pasta, edificio)              # VI.2b (ADR-0016)
+    from estructo.tqs.carrpor import vento_do_carrpor
+    avisos += vento_do_carrpor(ed.pasta, edificio)              # D-1710: o vento do TQS sem a API (a API substitui)
     # T.10f (OBRA-1): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
     numeros = {}
@@ -610,7 +612,7 @@ def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
 def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     """T.6: junta à armadura importada de cada elemento a linha da tabela de ferros do TQS (`<prancha>_TB.LST`), em
     `armadura_tqs["tabela"]` ([aço, pos, ø, quantidade, C unitário, C total]); as lajes pelo título «<planta> -
-    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir com o Estructo»
+    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir aço»
     (`tqs.conferencia`)."""
     from estructo.tqs.tabela_ferros import resumos_da_pasta, tabelas_da_pasta
     tabelas = tabelas_da_pasta(ed.pasta)

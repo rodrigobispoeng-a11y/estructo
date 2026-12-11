@@ -56,7 +56,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1579,6 +1579,8 @@ class _Gerador:
                 por_no[n] |= {o.elemento_id for o in c.origem}
         rot = (False,) * 6
         mods = tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in ("ELS", "ELU_horizontal", "ELU_vertical"))
+        ilha_max = int(round(self.p("portico_faixa_ilha_max_pilares")))
+        raiz = self._grupos_sem_pilares() if ilha_max > 0 else None
         for inst in self.instancias:
             pav = pavs[inst.pavimento_id]
             lajes = []
@@ -1602,12 +1604,13 @@ class _Gerador:
                 return None
 
             nivel = self.pilares_no_nivel.get((pav.id, inst.indice), [])
+            ilha = self._pilares_em_ilha(nivel, por_no, raiz, ilha_max, apoiados) if raiz else set()
             soltos, presos = [], []
             for pilar, no, poligono in nivel:
                 if no in apoiados or no not in self.nos:
                     continue
                 nasce_aqui = (getattr(pilar, "nasce_em", "") == "Laje" and self.base_pilar.get(pilar.id) == no)
-                if por_no[no] - {pilar.id} and not nasce_aqui:
+                if por_no[no] - {pilar.id} and not nasce_aqui and no not in ilha:
                     presos.append(no)
                     continue
                 pontos = [self.xyz(no)[:2]] + [tuple(map(float, q)) for q in (poligono or ())]
@@ -1625,18 +1628,26 @@ class _Gerador:
                 x0 = self.xyz(no)
                 cands = []
                 for m in presos:
+                    if no in ilha and raiz(m) == raiz(no):
+                        continue                          # D-1960: a ilha se prende fora dela
                     xm = self.xyz(m)
                     # caminho pela laje: 9 pontos internos do segmento, todos em laje (fora de furo e abertura); a seção
                     # usa a laje do meio
                     pontos = [(x0[0] + (xm[0] - x0[0]) * k / 10, x0[1] + (xm[1] - x0[1]) * k / 10) for k in range(1, 10)]
                     achados = [na_laje(q) for q in pontos]
                     achou = achados[4] if all(achados) else None
+                    if achou is None and no in ilha:
+                        # D-1960: a barra de diafragma do TQS liga a ilha ao corpo do piso também por cima de um
+                        # vazio (escada, poço): o piso em volta é o mesmo diafragma; a seção é a da laje do pilar
+                        achou = na_laje(x0[:2]) or next((a for a in achados if a), None)
                     d = math.hypot(xm[0] - x0[0], xm[1] - x0[1])
                     if achou and d > pg.TOL:
                         cands.append((round(d, 6), xm[1], xm[0], m, achou))
                 cands.sort(key=lambda c: c[:3])
                 escolhidos = cands[:1]
-                if cands:
+                if no in ilha:
+                    escolhidos = cands[:2]                # D-1960: os dois mais perto fora da ilha, como o TQS
+                elif cands:
                     xa = self.xyz(cands[0][3])
                     u = ((xa[0] - x0[0]) / cands[0][0], (xa[1] - x0[1]) / cands[0][0])
                     for c in cands[1:]:
@@ -1660,8 +1671,49 @@ class _Gerador:
                     self.barra("portico", a, b, (0.0, 0.0, 1.0), secao, self.material(self.ed.fck_do_pavimento(pav)),
                                [origem], lib_i=rot, lib_j=rot, modificadores=mods)
                 presos.append(no)
+                if no in ilha:
+                    self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} numa ilha de vigas sem ligação ao resto do "
+                               f"piso, preso no plano por {len(escolhidos)} faixa(s) da laje (hipótese D-1960, como o "
+                               "TQS)", pilar.id)
+                    continue
                 self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
                            f"{len(escolhidos)} faixa(s) da laje (hipótese D-1050, como o TQS)", pilar.id)
+
+    def _grupos_sem_pilares(self):
+        """D-1960: raiz de cada nó no grafo das barras e cascas que não são lance de pilar (vigas, elos, trechos, muros):
+        dois pilares no mesmo grupo estão ligados por elementos do piso."""
+        pilares = {p.id for p in self.ed.pilares}
+        pai: dict[str, str] = {}
+
+        def raiz(n):
+            pai.setdefault(n, n)
+            while pai[n] != n:
+                pai[n] = pai[pai[n]]
+                n = pai[n]
+            return n
+        for b in self.barras:
+            if b.origem and all(o.elemento_id in pilares for o in b.origem):
+                continue                                  # lance de pilar: liga pisos, não o plano
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+        for c in self.cascas:
+            for k in range(1, len(c.nos)):
+                pai[raiz(c.nos[0])] = raiz(c.nos[k])
+        return raiz
+
+    def _pilares_em_ilha(self, nivel, por_no, raiz, ilha_max, apoiados) -> set[str]:
+        """D-1960 (hipótese, lida no .POR do TQS V26 da OBRA-4): no piso, os pilares com viga se agrupam pelos elementos
+        do piso que os ligam; o grupo com mais pilares é o corpo do piso e fica como está; grupo menor com até
+        `ilha_max` pilares é uma ilha (vigas ligadas só entre si) e os pilares dele ganham faixas da laje como o pilar
+        sem viga. Grupos maiores que o limite não se ligam entre si (no TQS, o piso de 12,55 m da OBRA-4)."""
+        grupos: dict[str, list[str]] = defaultdict(list)
+        for pilar, no, _pol in nivel:
+            if no in apoiados or no not in self.nos or not (por_no[no] - {pilar.id}):
+                continue
+            grupos[raiz(no)].append(no)
+        if len(grupos) < 2:
+            return set()
+        corpo = max(grupos, key=lambda r: (len(grupos[r]), [-c for c in min(self.xyz(n) for n in grupos[r])]))
+        return {n for r, nos in grupos.items() if r != corpo and len(nos) <= ilha_max for n in nos}
 
     def diafragmas(self) -> None:
         """Q3 (a), D-61: por ocorrência de planta com laje, nó mestre no centroide das lajes (na cota da planta) e os nós

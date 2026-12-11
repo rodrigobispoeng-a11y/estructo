@@ -67,6 +67,10 @@ def caso():
     # D-1081: e com o M1d,mín também na seção intermediária (o arranjo e as barras tracionadas que os testes tomam
     # como dado saíram assim)
     proj.criterios.append(Criterio("pilares_minimo_so_envoltoria", False, "edifício", ed.id))
+    # D-1935 (11/12/2026): a ligação P1 perpendicular à viga (padrão, como o TQS) sai para um lado da viga e deixa
+    # ~10⁻⁵ kN·m fora do plano neste pórtico plano; os testes daqui conferem a simetria exata, então o caso fixa a
+    # ligação ao longo da viga (a perpendicular tem o seu teste, test_portico_p1_perpendicular_d1935)
+    proj.criterios.append(Criterio("portico_p1_perpendicular", 0.0, "edifício", ed.id))
     return proj, ed
 
 

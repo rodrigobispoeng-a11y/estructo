@@ -276,16 +276,27 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if inclinado:
             from estructo.modelo import pilar_inclinado
             pilar_inclinado.atualizar(e, pil)
+            # D-1843 (OBRA-3 R02, P801 «NAS AP16 … INCLINADO»): o TQS guarda uma seção por planta, cada uma no seu ponto,
+            # e o pórtico dele liga os pontos planta a planta (FOR0001.POR: barra 434 inclinada do Superior ao Hall,
+            # 480 vertical do Hall à Cobertura, com o nó do Hall comum ao P108). Seção fora da reta da base ao topo:
+            # o eixo fica quebrado por lance, com o topo de cada lance no ponto da planta dele
+            pontos = {}
             for i in range(i0 + 1, iu + 1):
                 if i not in por_planta:
                     continue
                 pt_l, p_l = por_planta[i]
                 c = _centro(pt_l.planta.contorno_pilar(p_l))
                 lc = next((x for x in pil.lances if x.pavimento_id == _id_do_pavimento(e, plantas[i])), None)
-                if lc is not None and math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) > 0.01:
-                    avisos.append(f"{nome}: inclinado; a seção em {pt_l.nome} sai da reta entre a base e o topo "
-                                  f"({math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) * 100:.1f} cm); importada "
-                                  "na reta")
+                if lc is not None:
+                    pontos[id(lc)] = (lc, c)
+            fora = [(lc, c) for lc, c in pontos.values() if math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) > 0.01]
+            if fora:
+                for lc, c in pontos.values():
+                    lc.dx_topo, lc.dy_topo = c[0] - bx, c[1] - by
+                pil.eixo_por_lance = True
+                pilar_inclinado.atualizar(e, pil)
+                avisos.append(f"{nome}: inclinado com a seção de {len(fora)} planta(s) fora da reta entre a base e o "
+                              "topo; eixo quebrado em cada planta, como o TQS (D-1843)")
 
 
 def _ao_longo(planta: PlantaLDF, nos: list[int], i: int, j: int) -> float:
@@ -1261,6 +1272,13 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
     for pil in e.pilares:
         i0, pt0, p0 = next((i, pt, p) for i, pt in enumerate(plantas) for p in pt.planta.pilares if p.nome == pil.nome)
         if i0 == 0:
+            # D-1963 (OBRA-4, ESPACIAL/FOR0001.POR do TQS V26): na planta mais baixa vale também o DFS da D-1860. Os
+            # núcleos P8 e P9 «NAS AP8008» no bloco 0014 rebaixado («DFS 130» no 00-TOPO-FUND) têm a barra do pilar de
+            # −0,60 a −1,90 (barras 102 e 104); com a base em −0,60 a torre ficava rígida demais em Y no pé
+            ref0 = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
+            if (ref0 is not None and ref0.fundacao and (p0.dfs or 0.0) > 1e-9
+                    and not getattr(pil, "estaca_broca", False)):
+                pil.rebaixo_base = float(p0.dfs)
             # BOT.3 (D-1426, OBRA-7 01-TOPO-FUND1: P507, P508 e P510 «NAS LAJE» na planta mais baixa): no TQS o pilar
             # nasce na laje da própria planta (no .GRE, nó com as 6 molas de 0,01, sem apoio); antes ficava «Vinculado no
             # solo» e virava apoio da laje na grelha, sem fórmula de mola (G11 sem lance abaixo)

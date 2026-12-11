@@ -1284,7 +1284,24 @@ def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto
 FOLGA_MINIMA_TITULO_LAJE = 0.15   # m: centróide mais perto da borda que isto conta como fora da laje
 
 
+_TITULOS_LAJE: dict = {}          # fluidez (11/12/2026): a conta é pura e a planta a repete a cada comando
+
+
 def ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
+    """O ponto de `_ponto_do_titulo_da_laje`, guardado pelo valor exato do contorno (bits dos floats: −0,0 ≠ 0,0)."""
+    try:
+        chave = (tuple((float(q[0]).hex(), float(q[1]).hex()) for q in contorno), divisoes)
+    except (TypeError, ValueError, IndexError):
+        return _ponto_do_titulo_da_laje(contorno, divisoes)
+    ponto = _TITULOS_LAJE.get(chave)
+    if ponto is None:
+        if len(_TITULOS_LAJE) >= 20000:
+            _TITULOS_LAJE.clear()
+        ponto = _TITULOS_LAJE[chave] = _ponto_do_titulo_da_laje(contorno, divisoes)
+    return ponto
+
+
+def _ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
     """Onde vai o título da laje (m): o centróide do contorno; se ele cai fora da laje (contorno em «L» ou «U»), o
     ponto da laje mais longe das bordas (polo de inacessibilidade), achado por malha e refinado em volta do melhor.
     OBRA-3 R02 folha 023 (10/12/2026): o centróide da L314 (em «U») caía junto do P18 e o título saía sobre o pilar;
@@ -2493,18 +2510,16 @@ def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
 FRESTA_VAZIO = 0.02          # m: tiras mais finas que 2 × isto não contam como vão livre (vazio_nas_faces)
 
 
-def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tuple[Ponto, ...]:
-    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
-    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
-    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
-    sobra; sem sobra (ou sem shapely), o contorno como veio."""
+def uniao_das_faces(figuras: Sequence[Figura]):
+    """A união (shapely) das faces dos elementos ativos que o X do vazio não atravessa (vigas, pilares, lajes e bordos),
+    calculada uma vez para todos os vazios da planta (`vazio_nas_faces(..., uniao=)`); None sem nenhuma face e
+    `FALHOU_UNIAO` se a geometria não monta (o X fica no painel, como antes)."""
     try:
         from shapely.geometry import Polygon
         from shapely.ops import unary_union
     except ImportError:          # pragma: no cover
-        return tuple(contorno)
+        return FALHOU_UNIAO
     try:
-        livre = Polygon(contorno)
         solidos = []
         for f in figuras:
             if f.camada != "ativo" or f.tipo not in ("Viga", "Pilar", "Laje", "Bordo"):
@@ -2513,8 +2528,30 @@ def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tup
                 if len(anel) >= 3:
                     pol = Polygon(anel)
                     solidos.append(pol if pol.is_valid else pol.buffer(0))
-        if solidos:
-            livre = livre.difference(unary_union(solidos))
+        return unary_union(solidos) if solidos else None
+    except Exception:            # noqa: BLE001 (geometria inválida: o X fica no painel)
+        return FALHOU_UNIAO
+
+
+FALHOU_UNIAO = object()
+_CALCULAR = object()
+
+
+def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:
+    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
+    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
+    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
+    sobra; sem sobra (ou sem shapely), o contorno como veio. `uniao`: a de `uniao_das_faces(figuras)` já calculada
+    (11/12/2026, fluidez: a planta com muitos vazios refazia a mesma união para cada um)."""
+    if uniao is _CALCULAR:
+        uniao = uniao_das_faces(figuras)
+    if uniao is FALHOU_UNIAO:
+        return tuple(contorno)
+    from shapely.geometry import Polygon
+    try:
+        livre = Polygon(contorno)
+        if uniao is not None:
+            livre = livre.difference(uniao)
         # as frestas entre as faces (vigas que não se tocam, eixos fora da face) deixam tiras finas: uma abertura
         # morfológica (encolhe e cresce `FRESTA_VAZIO`, cantos vivos) tira as tiras e os bicos
         livre = livre.buffer(-FRESTA_VAZIO, join_style=2).buffer(FRESTA_VAZIO, join_style=2)

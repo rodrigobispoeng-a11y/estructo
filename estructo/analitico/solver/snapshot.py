@@ -635,10 +635,17 @@ def _chave_p1(b, no: str, sentido: float, a: tuple, c: tuple, lados_p1: dict) ->
     return chave
 
 
-def _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) -> set:
+def _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1, excentrica_fica: bool = True) -> set:
     """D-1938: chaves das ligações P1 divididas pelas duas barras da mesma viga, dos dois lados do pilar (sentidos
-    opostos ao longo do eixo): a viga atravessa o pilar. Viga que termina no pilar (uma ponta só) fica fora."""
+    opostos ao longo do eixo): a viga atravessa o pilar. Viga que termina no pilar (uma ponta só) fica fora.
+
+    D-2045 (OBRA-9, P12 da Superior, .RSX do TQS V22 caso VTN): a V211 passa ao lado do P12 e liga no cruzamento com a
+    V205, 13 cm antes da projeção do centro (D-2042, barras 520/521 com offset (0,08; −0,13) no nó do pilar). O braço
+    ao longo da viga aponta para dentro do vão numa barra e para trás na outra: não é o trecho rígido até a face. Com o
+    braço do lado da viga a excentricidade da carga passava pela P1 e o P12 levava 16,5 × TQS 23,5 kN·m; com o braço
+    do lado do pilar, 23,0. `excentrica_fica` = critério `portico_p1_braco_excentrico_no_pilar`."""
     sentidos: dict = {}
+    fora: set = set()
     for b in barras:
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
@@ -653,12 +660,17 @@ def _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) -> set
         if L <= 0.0:
             continue
         tx = tuple((c[k] - a[k]) / L for k in range(3))
-        for no, lm, sentido in ((b.no_i, li, 1.0), (b.no_j, lj, -1.0)):
+        for no, lm, sentido, o in ((b.no_i, li, 1.0, oi), (b.no_j, lj, -1.0, oj)):
             if lm:
                 chave = _chave_p1(b, no, sentido, a, c, lados_p1)
-                sentidos.setdefault(chave, []).append(tuple(sentido * x for x in tx))
+                t = tuple(sentido * x for x in tx)
+                sentidos.setdefault(chave, []).append(t)
+                # D-2045: braço ao longo da viga para TRÁS da barra (o ponto da ligação deslocado ao longo do eixo, D-2042,
+                # e não o trecho rígido até a face): a ligação fica com o braço do lado do pilar
+                if sum(o[k] * t[k] for k in range(3)) < -1e-6 and excentrica_fica:
+                    fora.add(chave)
     return {ch for ch, ts in sentidos.items()
-            if any(sum(u[k] * v[k] for k in range(3)) < -0.99 for u in ts for v in ts)}
+            if ch not in fora and any(sum(u[k] * v[k] for k in range(3)) < -0.99 for u in ts for v in ts)}
 
 
 def _nos_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
@@ -751,7 +763,9 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     # `portico_p1_braco_viga_continua` (padrão 1; 0 = braço inteiro do lado do pilar, D-1550)
     braco_continua = perpendicular_p1 and any(x.chave == "portico_p1_braco_viga_continua" and float(x.valor) >= 0.5
                                               for x in snap.parametros)
-    continuas_p1 = _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) if braco_continua else set()
+    excentrica = any(x.chave == "portico_p1_braco_excentrico_no_pilar" and float(x.valor) >= 0.5 for x in snap.parametros)
+    continuas_p1 = _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1, excentrica) \
+        if braco_continua else set()
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)

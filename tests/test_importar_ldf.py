@@ -471,6 +471,26 @@ def test_lance_sem_dfs_fica_fora():
     assert any("LE: escada (LANCE/INC) não importada: contorno sem quatro vértices com DFS" in a for a in avisos)
 
 
+def test_rampa_inc_sem_lance_vira_laje_da_grelha():
+    """VI.10d9b (D-1673): laje «INC» sem «LANCE» é rampa (OBRA-4 L8005 'R5', PAX -1, DFS 262 → 0). O TQS a põe na grelha
+    como laje plana em projeção (GREFOR.LST da OBRA-4: área 81,76 m² entre faces, PP 40,88 tf = 81,76 × 0,20 × 2,5, sem
+    1/cos α). Aqui: a laje entra no nível da planta (não no PAX -1), contorno em planta 1,75 × 1,00, espessura 12 cm, com
+    a carga ADI e um aviso; nenhuma escada."""
+    rampa = ESCADA.replace("LE 'E1' GRE LANCE 25.00 17.50 8 AREA", "LE 'R1' GRE AREA").replace(
+        "LE 12.000", "LE 12.000 PAX -1 LARM 1 1")
+    plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(rampa, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    pav = e.pavimentos[0]
+    assert not pav.escadas
+    (laje,) = pav.lajes
+    assert laje.nome == "LE" and laje.espessura == pytest.approx(0.12)
+    assert laje.nivel_auxiliar == 0 and laje.rebaixo == pytest.approx(0.0)
+    assert [c for q in sorted(laje.contorno) for c in q] == pytest.approx([0.0, 0.0, 0.0, 1.0, 1.75, 0.0, 1.75, 1.0])
+    assert [(c.natureza, round(c.valor, 6)) for c in laje.cargas] == [("Permanente", 0.980665)]
+    assert any("LE: rampa (INC sem LANCE) importada como laje plana na grelha" in a for a in avisos)
+    assert not any("LE: escada" in a or "PAX -1" in a for a in avisos)
+
+
 def test_ponta_livre_do_balanco_b_da_v26():
     """T.4g: o LDF do TQS V26 marca a ponta livre do balanço com «B» (EST-ENC-T: «V4 EIXO 10B 3AV1 … 11 B», com a
     continuação «-» na linha de baixo). Lida como «N» (sem apoio): VX com 3 nós, ponta livre, pilar PA e ponta livre."""
@@ -641,3 +661,22 @@ def test_viga_protendida_do_tqs_marcada():
     e, _avisos = edificio_de_ldf("Teste", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
                                            PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))], 25.0)
     assert {v.nome: v.protensao for p in e.pavimentos for v in p.vigas}["VD1"] == "Viga protendida"
+
+
+def test_dsc_1_vira_inercia_a_torcao_aproximada_d1553():
+    """D-1553: «DSC 1» (inércia à torção laminar do TQS, com as faixas em «LAMINAS») → «Inércia à torção aproximada»;
+    sem a palavra, o pilar fica «Não»."""
+    lam = ("     LAMINAS 1 2\n          0.0,0.0; 19.0,0.0; 19.0,60.0; 0.0,60.0; 0.0,0.0;\n"
+           "          0.0,60.0; 19.0,60.0; 19.0,120.0; 0.0,120.0; 0.0,60.0;\n")
+    n0 = _ldf("  PG 3 NAS\n  PH 1 NAS\n", "  PG R 19.0/120.0 BASE 9.5,60.0 DSC 1\n" + lam
+              + "  PH R 19.0/120.0 BASE 9.5,60.0\n")
+    n1 = _ldf("  PG 3 MOR\n  PH 1 MOR\n", "  PG R 19.0/120.0 BASE 9.5,60.0 DSC 1\n" + lam
+              + "  PH R 19.0/120.0 BASE 9.5,60.0\n")
+    e, _avisos = edificio_de_ldf("T", _plantas(n0, n1), 25.0)
+    por_nome = {p.nome: p for p in e.pilares}
+    assert por_nome["PG"].pilar_parede == "Inércia à torção aproximada"
+    assert por_nome["PH"].pilar_parede == "Não"
+    (lc,) = por_nome["PG"].lances
+    assert [len(r) for r in lc.faixas_torcao] == [4, 4]            # fechamento repetido fora
+    assert lc.faixas_torcao[1][2] == pytest.approx((0.19, 1.20))     # relativas ao 1.º vértice
+    assert por_nome["PH"].lances[0].faixas_torcao is None

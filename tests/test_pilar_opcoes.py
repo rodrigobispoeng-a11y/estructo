@@ -4,6 +4,8 @@ Oráculos: os valores da norma como padrão (11.3.3.4.3: a = 0,015 m e b = 0,03;
 NBR 7480 a partir de 10 mm), o M1d,mín com coeficientes maiores feito à mão e o efeito das opções no αb (U.5b/U.5c)
 conferido à mão.
 """
+from dataclasses import replace
+
 import pytest
 
 from estructo import criterios as cr
@@ -19,7 +21,10 @@ from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
 
 def test_padroes_iguais_aos_dos_motores():
     o = opcoes_dos_criterios()
-    assert o == OpcoesPilar()
+    # D-2060/D-2062: a folga da bitola maior (10 %) e a tabela de estribos do escritório são padrão só nos critérios; a
+    # classe fica com o menor peso e a 18.4.3 (calculadora direta e testes dos motores)
+    assert (o.folga_bitola_maior, o.estribo_tabela) == (pytest.approx(0.10), True)
+    assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False) == OpcoesPilar()
     assert o.m1d_min_coef == (0.015, 0.03) and o.caso_d == CASO_D_MAIOR_EXTREMO and o.emenda_traspasse
     assert o.bitolas == (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
     for chave in ("pilares_m1d_min_parcela_fixa", "pilares_m1d_min_parcela_h"):
@@ -30,7 +35,7 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 53 and all("Pilares" in d.elementos for d in pilares)   # + um lance sem travamento (D-1360), + pontos da envoltória mínima (PG.19), uniformizar entre lances (PG.13) e 2ª ordem do circular (PG.14), + 2 do arranque sem fundação (D-581), + estribo do pilar-parede (fatia 6), + variação de seção (fatia 5, 20/11/2026), + fim no topo (D-309), + traspasse do escritório (D-422), + mesma distribuição entre lances (D-419), + igualar pilares iguais (19/11/2026), + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356), método da 2ª ordem local (D-1080), mínimo só pela envoltória (D-1081), + acréscimo sobre sapata e traspasse no reservatório (FR.2a), + 3 da emenda alternada (FR.2b), + 2·ℓb no balanço e arranque em viga (FR.2c1), + 2 do arranque em bloco alto (FR.2c2), + dispensa do estribo mínimo como o TQS (D-1374)
+    assert len(pilares) == 58 and all("Pilares" in d.elementos for d in pilares)   # + ℓe por direção (D-1841) e φ da fluência (D-1842), + um lance sem travamento (D-1360), + pontos da envoltória mínima (PG.19), uniformizar entre lances (PG.13) e 2ª ordem do circular (PG.14), + 2 do arranque sem fundação (D-581), + estribo do pilar-parede (fatia 6), + variação de seção (fatia 5, 20/11/2026), + fim no topo (D-309), + traspasse do escritório (D-422), + mesma distribuição entre lances (D-419), + igualar pilares iguais (19/11/2026), + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356), método da 2ª ordem local (D-1080), mínimo só pela envoltória (D-1081), + acréscimo sobre sapata e traspasse no reservatório (FR.2a), + 3 da emenda alternada (FR.2b), + 2·ℓb no balanço e arranque em viga (FR.2c1), + 2 do arranque em bloco alto (FR.2c2), + dispensa do estribo mínimo como o TQS (D-1374), + seção intermediária com αb·M1d,A + M2 (D-1760)
     # U.13e3b: engarrafamento desligado por padrão, como no motor (`armar_pilar`)
     import inspect
 
@@ -65,7 +70,7 @@ def test_sobrescritas_mudam_as_opcoes_e_o_calculo():
     assert o.saltos_canto == 2 and o.kw_arranjo()["saltos_canto"] == 2
     assert o.bitolas_estribo == (5.0, 6.3, 8.0, 12.5) and o.passo_estribo == pytest.approx(25.0)
     assert o.kw_estribo() == {"bitolas_t": o.bitolas_estribo, "passo": o.passo_estribo, "gama_f_max": 1.6,
-                                "dispensa_pela_cortante": True}
+                                "dispensa_pela_cortante": True, "tabela_bitola": True}     # D-2062
     assert o.caso_d == CASO_D_QUALQUER_EXTREMO and o.altera_mb_tqs and not o.emenda_traspasse
     assert o.m1d_min_coef == (0.025, 0.03) and o.fator_vertice == 1.5 and o.kw_cortante() == {"gama_f_max": 1.6,
                                                                                                    "dispensa_pela_cortante": True}

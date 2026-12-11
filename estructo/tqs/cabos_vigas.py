@@ -10,7 +10,9 @@ calculado pelo Estructo (D-1339, hipótese: o cabo do TQS manda, como a armadura
 from __future__ import annotations
 
 import math
+import tempfile
 from dataclasses import asdict
+from itertools import pairwise
 from pathlib import Path
 
 TOL_COMPRIMENTO = 0.60          # m: diferença máxima entre o cabo e o eixo da viga somado às meias larguras
@@ -19,12 +21,27 @@ TOL_ALTURA = 0.005              # m
 
 def _comprimento_do_eixo(viga) -> float:
     pts = [tuple(p) for p in viga.pontos]
-    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+    return sum(math.dist(a, b) for a, b in pairwise(pts))
 
 
 def _comprimento_do_cabo(cabo) -> float:
     xs = [x for anel in cabo.contorno for x, _y in anel] or [x for x, _y in cabo.perfil]
     return (max(xs) - min(xs)) / 100.0
+
+
+def _alturas_do_cabo(cabo) -> set[float]:
+    """As alturas (cm) que a elevação do TQS mostra: a do leitor e a distância entre duas linhas horizontais longas
+    do contorno (D-1693: OBRA-9 R02, C1 com dente embaixo da ponta lido com h 125 para a VP201 19/85, linhas em
+    10/40/125; C6 desenhado junto do C7, linhas em 20/40/80, para a V906 h 40)."""
+    ys = sorted({round(a[1], 1) for anel in cabo.contorno for a, b in pairwise(anel)
+                 if abs(a[1] - b[1]) < 0.01 and abs(a[0] - b[0]) >= 100.0})
+    return {round(float(cabo.altura), 1)} | {round(b - a, 1) for i, a in enumerate(ys) for b in ys[i + 1:]}
+
+
+def _mesmo_perfil(a, b, tol: float = 0.1) -> bool:
+    """Dois cabos com o mesmo perfil (cm) e o mesmo comprimento."""
+    return (len(a.perfil) == len(b.perfil) and abs(_comprimento_do_cabo(a) - _comprimento_do_cabo(b)) <= 0.01
+            and all(abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol for p, q in zip(a.perfil, b.perfil)))
 
 
 def dados_do_cabo(cabo, linha, tabela, arquivo: str) -> dict:
@@ -48,6 +65,11 @@ def cabo_do_tqs(dados: dict):
                    c.get("grupo", ""))
 
 
+def _dxf_do_dwg(dwg: Path, pasta: Path) -> Path:
+    from estructo.tqs.dwg_para_dxf import converter
+    return converter(dwg, pasta / (dwg.stem + ".DXF"))
+
+
 def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
     """Na importação pela pasta do TQS (`pastas`: id do pavimento → pasta da planta)."""
     from estructo.modelo.elementos import viga_protendida
@@ -59,16 +81,38 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
         if pasta is None or not protendidas or not Path(pasta).is_dir():
             continue
         elevacoes = sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DXF"))
+        temp = None
         if not elevacoes:
-            continue
+            # D-1693: sem o DXF exportado, o TQS só tem o DWG (OBRA-9 R02): converte para uma pasta temporária
+            dwgs = sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DWG"))
+            if not dwgs:
+                continue
+            temp = tempfile.TemporaryDirectory(prefix="estructo-pro-")
+            try:
+                elevacoes = [_dxf_do_dwg(dwgs[0], Path(temp.name))]
+                td = dwgs[0].with_name(dwgs[0].stem[:-1] + "T.DWG")
+                if td.exists():
+                    _dxf_do_dwg(td, Path(temp.name))
+            except Exception as erro:             # noqa: BLE001 (DWG ilegível: aviso, a planta segue)
+                avisos.append(f"{pav.nome}: cabos das vigas protendidas do TQS não lidos ({dwgs[0].name}: "
+                              f"{str(erro)[:120]})")
+                temp.cleanup()
+                continue
         e = elevacoes[0]
         t = e.with_name(e.stem[:-1] + "T.DXF")
         try:
-            cabos = [c for c in ptqs.ler_cabos(e) if c.grupo != "TRANSVERSAIS"]
+            # D-1693: os TRANSVERSAIS do TQS também são cabos de vigas (OBRA-9 R02: V904–V907); os LONGITUDINAIS têm a
+            # preferência, como antes
+            cabos = ptqs.ler_cabos(e)
             tabela = ptqs.ler_tabela(t) if t.exists() else None
         except Exception as erro:                 # noqa: BLE001 (arquivo do TQS ilegível: aviso, a planta segue)
             avisos.append(f"{pav.nome}: cabos das vigas protendidas do TQS não lidos ({e.name}: {str(erro)[:120]})")
             continue
+        finally:
+            if temp is not None:
+                temp.cleanup()
+        if temp is not None:
+            e = e.with_suffix(".DWG")             # o nome gravado na viga é o do arquivo do TQS
         livres = list(cabos)
         for v in sorted(protendidas, key=lambda x: x.nome):
             b = v.b
@@ -76,12 +120,22 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
             # 26/30 nos outros; a elevação do TQS traz h = 50)
             alturas = {float(v.h)} | {float(s.get("h", v.h)) for s in (getattr(v, "secoes_trecho", None) or [])}
             alvo = _comprimento_do_eixo(v)
-            cand = [c for c in livres if any(abs(c.altura / 100.0 - h) <= TOL_ALTURA for h in alturas)
-                    and abs(_comprimento_do_cabo(c) - alvo) <= TOL_COMPRIMENTO + max(b, 0.0)]
+            def serve(c, alturas=alturas, alvo=alvo, b=b) -> bool:
+                return (any(abs(a / 100.0 - h) <= TOL_ALTURA for h in alturas for a in _alturas_do_cabo(c))
+                        and abs(_comprimento_do_cabo(c) - alvo) <= TOL_COMPRIMENTO + max(b, 0.0))
+
+            cand = [c for c in livres if serve(c)]
+            if not cand:
+                # D-1693: cabo igual (mesmo perfil) a um que serve e já foi usado: o TQS desenha os cabos iguais um a
+                # um e junta na tabela («C6 A C7», OBRA-9 R02 V906 = V907), e o contorno do segundo pode vir errado
+                usados = [c for c in cabos if serve(c) and c not in livres]
+                cand = [c for c in livres if any(_mesmo_perfil(c, u) for u in usados)]
             if not cand:
                 avisos.append(f"{pav.nome} {v.nome}: viga protendida sem cabo no {e.name} (fica o cabo calculado)")
                 continue
-            c = min(cand, key=lambda x: abs(_comprimento_do_cabo(x) - alvo))
+            c = min(cand, key=lambda x: (x.grupo == "TRANSVERSAIS",
+                                         not any(abs(x.altura / 100.0 - h) <= TOL_ALTURA for h in alturas),
+                                         abs(_comprimento_do_cabo(x) - alvo)))
             livres.remove(c)
             linha = None
             if tabela is not None:

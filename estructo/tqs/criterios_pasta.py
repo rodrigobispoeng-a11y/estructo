@@ -157,3 +157,109 @@ def listagens_desatualizadas(pasta: str | Path, fck_vigas_lajes: float) -> list[
 
 
 __all__ = ["FckPasta", "fck_vigas_das_plantas", "ler_fck", "listagens_desatualizadas"]
+
+
+# C3 (VI.10, 10/12/2026, D-1660): critérios do modelo que mudam a ligação viga–pilar, lidos dos critérios em texto da
+# raiz do edifício do TQS (cp1252, valor nas 15 primeiras colunas e a descrição depois, como os do fck). A OBRA-2 tem
+# «Multipl largura equiv ligacao viga-pilar» = 3 no ESPACIAL/CRITPOR.DAT (o padrão do TQS e do Estructo é 1,5) e o
+# .POR dela confirma: as barras de ligação de 0,10 m têm a inércia de Leqv = mín(3·bw; Lapo) nas 255 ligações.
+# (arquivo, descrição inteira sem acento e em minúsculas, chave do critério do Estructo)
+CRITERIOS_MODELO = (
+    ("ESPACIAL/CRITPOR.DAT", "(0) nao (1) flexibilizar ligacao viga-pilar", "portico_flexibilizar_ligacoes"),
+    ("ESPACIAL/CRITPOR.DAT", "redutor de mola ligacao viga-pilar", "portico_redmol"),
+    ("ESPACIAL/CRITPOR.DAT", "multipl largura equiv ligacao viga-pilar", "portico_lepmol"),
+    ("CRITGRE.DAT", "fator de reducao de mola", "grelha_redmol"),
+    ("CRITGRE.DAT", "multiplicador da largura equival de pilares", "grelha_lepmol"),
+)
+
+
+@dataclass
+class CriteriosModeloPasta:
+    """Valores dos critérios do modelo (`CRITERIOS_MODELO`) achados na pasta: {chave: (valor, arquivo)}."""
+    valores: dict[str, tuple[float, str]] = field(default_factory=dict)
+    avisos: list[str] = field(default_factory=list)
+
+
+def _valor_e_descricao(linha: str) -> tuple[float | None, str]:
+    """(valor, descrição normalizada) de uma linha «     3.00000         Multipl largura ...»."""
+    import unicodedata
+    partes = linha.strip().split(None, 1)
+    if len(partes) < 2:
+        return None, ""
+    try:
+        v = float(partes[0])
+    except ValueError:
+        return None, ""
+    desc = "".join(c for c in unicodedata.normalize("NFD", partes[1]) if unicodedata.category(c) != "Mn").lower()
+    return (v if math.isfinite(v) else None), " ".join(desc.split())
+
+
+def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
+    """Os critérios de `CRITERIOS_MODELO` da pasta do edifício do TQS (só leitura). A linha é achada pela descrição
+    inteira, não pela posição (a ordem muda entre versões do TQS); descrição repetida ou valor fora do intervalo do catálogo
+    do Estructo fica de fora, com aviso."""
+    from estructo.criterios import POR_CHAVE
+    raiz = Path(pasta)
+    r = CriteriosModeloPasta()
+    cache: dict[str, list[tuple[float | None, str]]] = {}
+    for arquivo, trecho, chave in CRITERIOS_MODELO:
+        if arquivo not in cache:
+            pasta_arq, _, nome = arquivo.rpartition("/")
+            alvo = _filho(raiz, pasta_arq) if pasta_arq else raiz
+            cache[arquivo] = [_valor_e_descricao(x) for x in _linhas(_filho(alvo, nome))]
+        achados = [v for v, d in cache[arquivo] if d == trecho and v is not None]
+        if not achados:
+            continue
+        if len(achados) > 1:
+            r.avisos.append(f"{arquivo}: «{trecho}» aparece {len(achados)} vezes; fica o padrão do Estructo")
+            continue
+        v = achados[0]
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"{arquivo}: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
+            continue
+        r.valores[chave] = (v, arquivo)
+    _ler_lajeplan(raiz, r)
+    return r
+
+
+# D-1974 (11/12/2026): critérios da malha das lajes do edifício do TQS no LAJEPLAN.DAT da raiz (mesmo formato: valor nas
+# primeiras colunas e a descrição depois). A OBRA-9 tem malha de 40 cm (linhas 30/31; as linhas 18/19 com a mesma
+# descrição ficam em 0 nas obras e no padrão do TQS: vale a última ocorrência positiva), distância mínima ao contorno de
+# 10 cm (linha 15) e «(0) nao plastifica (1) plastifica extremos das barras» = 0 (linha 8): no superelemento do TQS V22
+# (Superior e Térreo da OBRA-9) a barra de laje que chega à face do pilar pelo G11 não tem a ponta de 0,01 m com I/40,
+# que o EST-CT-D4-P2 (linha 8 = 1, TQS V26) tem (D-1083). Em cm no arquivo; aqui em m.
+# (descrição sem acento e em minúsculas, chave do critério, fator do arquivo para o Estructo)
+LAJEPLAN = (
+    ("espacamento vertical de malha", "grelha_espacamento_macica", 0.01),
+    ("distancia minima de barra a contorno (cm)", "grelha_distancia_contorno", 0.01),
+    ("(0) nao plastifica (1) plastifica extremos das barras", "grelha_ponta_plastificada_pilar_g11", 1.0),
+)
+_HORIZONTAL = "espacamento horizontal de malha"
+
+
+def _ler_lajeplan(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    linhas = [_valor_e_descricao(x) for x in _linhas(_filho(raiz, "LAJEPLAN.DAT"))]
+    if not linhas:
+        return
+    def ultimo(desc):
+        achados = [v for v, d in linhas if d == desc and v is not None and v > 0.0]
+        return achados[-1] if achados else None
+    for trecho, chave, fator in LAJEPLAN:
+        if trecho.startswith("(0)"):
+            achados = [v for v, d in linhas if d == trecho and v is not None]
+            v = achados[-1] if len(achados) == 1 else None
+        else:
+            v = ultimo(trecho)
+        if v is None:
+            continue
+        if chave == "grelha_espacamento_macica":
+            h = ultimo(_HORIZONTAL)
+            if h is not None and abs(h - v) > 1e-9:
+                r.avisos.append(f"LAJEPLAN.DAT: malha {_txt(v)} × {_txt(h)} cm; o Estructo usa uma só, a menor")
+                v = min(v, h)
+        v = round(v * fator, 6)
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"LAJEPLAN.DAT: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
+            continue
+        r.valores[chave] = (v, "LAJEPLAN.DAT")

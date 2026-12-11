@@ -24,8 +24,8 @@ fila = _carregar("fila")
 venv_ci = _carregar("venv_ci")
 
 
-def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None):
-    return {"number": n, "title": f"PR {n}", "draft": draft, "base": {"ref": "main"},
+def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None, base="main"):
+    return {"number": n, "title": f"PR {n}", "draft": draft, "base": {"ref": base},
             "head": {"sha": sha, "ref": ref or f"ramo-{n}"}, "labels": [{"name": r} for r in rotulos]}
 
 
@@ -113,6 +113,33 @@ class ApiFalsa:
         self.acoes.append(("comentar", n))
 
     conflito_no_lote = ()
+    trava_ocupada = False
+
+    def travar(self, ramo, validade_s):
+        if self.trava_ocupada:
+            return False
+        self.acoes.append(("travar", ramo))
+        return True
+
+    def destravar(self, ramo):
+        self.acoes.append(("destravar", ramo))
+
+    mesclados = ()
+    contidos = ()                                   # pares (topo, baixo): o commit topo contém o baixo
+
+    def contem(self, topo, baixo):
+        return (topo, baixo) in self.contidos
+
+    def fechar(self, n, texto):
+        self.acoes.append(("fechar", n))
+        del self.prs[n]
+
+    def ramo_mesclado(self, ramo):
+        return ramo in self.mesclados
+
+    def mudar_base(self, n, base):
+        self.acoes.append(("mudar_base", n, base))
+        self.prs[n]["base"]["ref"] = base
 
     def mover_ramo(self, ramo, sha):
         self.acoes.append(("mover_ramo", ramo, sha))
@@ -878,3 +905,136 @@ def test_tirar_fila_conflito_devolve_o_pr_a_fila():
         assert so_conflito in corpo, job
     grupo = texto.split("concurrency:", 1)[1].split("cancel-in-progress", 1)[0]
     assert "github.event.label.name != 'fila-conflito' && github.run_id" in grupo
+
+
+# --- sempre em lote (10/12/2026, Eng. Rodrigo: «sempre que possível, mesclar em lote») ------------------------------
+def test_empilhados_entram_na_fila_logo_depois_do_pr_de_baixo():
+    prs = [_pr(5, "e"), _pr(3, "c", base="ramo-1"), _pr(1, "a"), _pr(4, "d", base="ramo-3"),
+           _pr(6, "f", base="ramo-9"), _pr(9, "i", rotulos=())]
+    assert [p["number"] for p in fila.na_fila(prs)] == [1, 3, 4, 5]   # o 6 está sobre um PR sem `pronto`: fica fora
+
+
+def test_cadeia_empilhada_vai_inteira_no_mesmo_lote(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d")],
+                   atras={s: 1 for s in "abcd"})
+    _avancar(api)
+    assert _tipos(api, "disparar") == [("disparar", "fila/lote", {"escopo": "pr", "lote": "#1@a,#2@b,#3@c,#4@d"})]
+    assert ("travar", fila.RAMO_TRAVA) in api.acoes and api.acoes[-1] == ("destravar", fila.RAMO_TRAVA)
+
+
+def test_empilhado_cujo_pr_de_baixo_deu_conflito_nao_entra_nem_vai_um_a_um(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   conflito={1})
+    api.conflito_no_lote = (1,)
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#3@c,#4@d"
+    assert not [a for a in api.acoes if a[0] in ("atualizar", "disparar") and a[1] in (2, "ramo-2")]
+
+
+def test_lote_verde_com_cadeia_muda_a_base_do_empilhado_depois_de_mesclar_o_de_baixo(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base")] == [("mesclar", 1), ("mudar_base", 2),
+                                                                             ("mesclar", 2)]
+
+
+def test_empilhado_nao_mescla_com_o_pr_de_baixo_aberto(lote):
+    api = ApiFalsa([_pr(1, "x9"), _pr(2, "b", base="ramo-1")], atras={"x9": 0, "b": 1})
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])                   # o 1 mudou de commit: não mescla por este lote
+    assert not _tipos(api, "mesclar") and not _tipos(api, "mudar_base")
+
+
+def test_empilhado_vai_por_cima_do_lote_em_que_esta_o_pr_de_baixo(lote, monkeypatch):
+    monkeypatch.setenv("CI_HOSPEDADO", "1")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c", base="ramo-1"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   em_curso=[_lote_rodando()])
+    _avancar(api)
+    assert _tipos(api, "disparar") == [("disparar", "fila/lote2", {"escopo": "pr", "lote": "#3@c,#4@d",
+                                                                   "base": "#1@a,#2@b"})]
+
+
+def test_pronto_sozinho_espera_o_pre_teste_dos_outros_para_ir_em_lote(lote):
+    agora = fila.dt.datetime.now(fila.dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1},
+                   rodadas={"b": [_evento(21, None, status="in_progress", criada=agora)]})
+    _avancar(api)
+    assert not _tipos(api, "disparar") and not _tipos(api, "atualizar")
+
+
+def test_trava_solta_logo_esta_fila_monta_o_lote(lote):
+    class Api(ApiFalsa):
+        recusas = 2
+
+        def travar(self, ramo, validade_s):
+            if self.recusas:
+                self.recusas -= 1
+                return False
+            return super().travar(ramo, validade_s)
+    api = Api([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1})
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#2@b"
+
+
+def test_outra_fila_montando_o_lote_esta_para(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1})
+    api.trava_ocupada = True
+    _avancar(api)
+    assert not _tipos(api, "disparar") and not _tipos(api, "juntar") and not _tipos(api, "atualizar")
+
+
+def test_empilhado_cujo_pr_de_baixo_ja_mesclou_vai_para_a_main_e_entra_no_lote(lote):
+    api = ApiFalsa([_pr(2, "b", base="ramo-1"), _pr(3, "c"), _pr(4, "d", base="ramo-velho")],
+                   atras={s: 1 for s in "bcd"})
+    api.mesclados = ("ramo-1",)                                     # o ramo-velho não foi mesclado: fica como está
+    _avancar(api)
+    assert _tipos(api, "mudar_base") == [("mudar_base", 2, "main")]
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#2@b,#3@c"
+
+
+def test_testes_afetados_ate_duas_importacoes_do_que_mudou(tmp_path):
+    """11/12/2026: no pré-teste, só testes a até 2 importações do que mudou (base -> meio -> topo; test_meio importa o
+    meio, a 2 da base; test_topo importa o topo, a 3). Sem limite, entram todos, como antes."""
+    afetados = _carregar("afetados")
+    (tmp_path / "estructo").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "estructo" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "estructo" / "base.py").write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "estructo" / "meio.py").write_text("from estructo.base import X\n", encoding="utf-8")
+    (tmp_path / "estructo" / "topo.py").write_text("from estructo.meio import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_base.py").write_text("from estructo.base import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_meio.py").write_text("from estructo.meio import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_topo.py").write_text("from estructo.topo import X\n", encoding="utf-8")
+    todos = ["tests/test_base.py", "tests/test_meio.py", "tests/test_topo.py"]
+    assert afetados.escolher(["estructo/base.py"], tmp_path) == todos
+    assert afetados.escolher(["estructo/base.py"], tmp_path, profundidade=2) == todos[:2]
+    assert afetados.escolher(["estructo/base.py"], tmp_path, profundidade=1) == todos[:1]
+    assert afetados.escolher(["tests/test_topo.py"], tmp_path, profundidade=2) == ["tests/test_topo.py"]
+
+
+def test_pilha_com_o_meio_em_conflito_entra_pelo_topo_e_os_de_baixo_sao_fechados(lote):
+    """11/12/2026, pilha VI.10b3: #1326–#1331 conflitavam com a main e o #1340, no topo, já tinha trazido a main e
+    resolvido. O topo entra no lote sozinho, levando os de baixo; verde, é mesclado e os de baixo são fechados."""
+    prs = [_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d", base="ramo-3"), _pr(5, "e")]
+    api = ApiFalsa(prs, atras={s: 1 for s in "abcde"})
+    api.conflito_no_lote = (2,)
+    api.contidos = {("d", "b"), ("d", "c")}
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#5@e,#4@d"
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d", base="ramo-3")],
+                   atras={s: 1 for s in "abcd"})
+    api.contidos = {("d", "b"), ("d", "c")}
+    _avancar(api, lote_verde=[(1, "a"), (4, "d")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
+        ("mesclar", 1), ("mudar_base", 4), ("mesclar", 4), ("fechar", 3), ("fechar", 2)]
+
+
+def test_topo_que_nao_contem_os_de_baixo_nao_entra_nem_fecha_ninguem(lote):
+    prs = [_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(5, "e")]
+    api = ApiFalsa(prs, atras={s: 1 for s in "abce"})
+    api.conflito_no_lote = (2,)
+    api.contidos = {("c", "x")}
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#5@e"
+    api = ApiFalsa([_pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(1, "a")], atras={s: 1 for s in "abc"})
+    _avancar(api, lote_verde=[(3, "c")])
+    assert not _tipos(api, "mesclar") and not _tipos(api, "fechar")

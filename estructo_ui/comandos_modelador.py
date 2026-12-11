@@ -580,7 +580,7 @@ class ComandosModelador:
         pav_id = pilar.nasce_pavimento_id if pilar is not None else self.j.pavimento_atual
         return self.executar("Importar", lambda: cmd.sapatas_do_sapatacalc(e, pav_id, dados))
 
-    # --- TQS › Importar do TQS (T.1, pedido de 22/11/2026) -----------------------------------------------------------
+    # --- TQS › Importar obra do TQS (T.1, pedido de 22/11/2026) -----------------------------------------------------------
     def pedir_importacao_tqs(self, fck: float):
         """Gancho dos testes: (EdificioPasta conferido, nome, fck) ou None se cancelado."""
         from estructo_ui.janelas.importar_tqs import DialogoImportarTQS
@@ -592,7 +592,7 @@ class ComandosModelador:
         foi importado do TQS entra como uma nova obra e não dentro de uma obra aberta»): plantas, pilares, vigas, lajes,
         escadas e cargas num projeto novo com o nome do edifício. A obra aberta fica intacta; se ela tem alterações não
         salvas, pergunta antes (Salvar, Descartar, Cancelar), como o Novo e o Abrir. A volta de um edifício que saiu
-        daqui pelo «Enviar ao TQS» é o «Atualizar o original» (PB.4), que mexe na obra aberta."""
+        daqui pelo «Enviar ao TQS» é o «Atualizar edifício» (PB.4), que mexe na obra aberta."""
         from datetime import date
 
         from estructo.modelo import Obra, Projeto, adicionar_edificio
@@ -606,12 +606,17 @@ class ComandosModelador:
         try:
             edificio, avisos = importar(lido, fck, nome)
         except (OSError, ValueError) as erro:
-            self.avisar(f"Importar do TQS: {erro}")
+            self.avisar(f"Importar obra do TQS: {erro}")
             return False
         if j.projeto is not None and not j.pode_descartar_alteracoes():
             return False
         projeto = Projeto(obra=Obra(nome=nome), perfil_unidades=j.preferencias.perfil_unidades)
-        adicionar_edificio(projeto, edificio, date.today().strftime("%d/%m/%Y"))
+        # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE); o
+        # `adicionar_edificio` só copia do escritório o que o edifício ainda não tem
+        from estructo.tqs.edificio_pasta import criterios_do_tqs
+        hoje = date.today().strftime("%d/%m/%Y")
+        projeto.criterios.extend(criterios_do_tqs(lido, edificio, hoje))
+        adicionar_edificio(projeto, edificio, hoje)
         j.definir_projeto(projeto)
         j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
         j.atualizar_estado_do_projeto()
@@ -625,41 +630,41 @@ class ComandosModelador:
             if indice >= 0:
                 j.barra_topo.pavimento.setCurrentIndex(indice)
         self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
-        self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
+        self.mostrar_consulta(f"Importar obra do TQS: {novo.nome}", resumo_importacao(novo, avisos),
                               f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
                               "obra nova; salve-a com Ctrl+S.")
         return True
 
     def conferir_tqs(self) -> bool:
-        """TQS › Conferir com o Estructo (T.5N2c): o peso de aço de cada detalhe com armadura importada do TQS, ao lado
+        """TQS › Conferir aço (T.5N2c): o peso de aço de cada detalhe com armadura importada do TQS, ao lado
         do da armação calculada pelo Estructo, por bitola (`tqs.conferencia`); com os processamentos que o global já
         fez."""
         from estructo.tqs.conferencia import conferir, linhas_da_conferencia
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
-            self.avisar("Conferir com o Estructo: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            self.avisar("Conferir aço: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
             return False
         confs, avisos = conferir(j.projeto, e, pilares=j.processamentos_pilares.get(e.id),
                                  sapatas=j.processamentos_sapatas.get(e.id), blocos=j.processamentos_blocos.get(e.id))
         if not confs:
-            self.avisar("Conferir com o Estructo: nenhum detalhe com armadura importada do TQS", 6000)
+            self.avisar("Conferir aço: nenhum detalhe com armadura importada do TQS", 6000)
             return False
         nota = ("Peso de aço sem perdas, pelos ferros dos dois detalhes (o do TQS e o que o Estructo faria). Sem o "
                 "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
         linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
-        self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
+        self.mostrar_consulta(f"Conferir aço: {e.nome}", linhas, nota)
         return True
 
     def levar_tqs_editor(self) -> bool:
-        """TQS › Levar ao editor (T.7): as posições do TQS conferidas com a tabela de ferros dele viram ferros do editor
+        """TQS › Ferros no editor (T.7): as posições do TQS conferidas com a tabela de ferros dele viram ferros do editor
         em todos os detalhes do edifício (`tqs.editor.levar_ao_editor`, um desfazer); o relatório por detalhe."""
         from estructo.modelo import comandos as cm
         from estructo.tqs.editor import levar_ao_editor
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
-            self.avisar("Levar ao editor: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            self.avisar("Ferros no editor: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
             return False
         try:
             res = levar_ao_editor(e)
@@ -672,28 +677,28 @@ class ComandosModelador:
                 f"{res.travadas} travada(s) por divergir da tabela de ferros do TQS (Central de avisos, TQS-TAB). "
                 "O Processar não refaz esses detalhes; «Refazer pelo cálculo» ou «Liberar armadura do TQS» tiram a "
                 "marca.")
-        self.mostrar_consulta(f"Levar ao editor: {e.nome}", res.linhas, nota)
+        self.mostrar_consulta(f"Ferros no editor: {e.nome}", res.linhas, nota)
         return True
 
     def promover_tqs(self) -> bool:
-        """TQS › Promover a ferros (T.8): relê o DXF de cada elemento importado como desenho (sem DWG nativo) e troca
+        """TQS › Desenho em ferros (T.8): relê o DXF de cada elemento importado como desenho (sem DWG nativo) e troca
         pela armadura do TQS o que o leitor converte e confere (`tqs.reserva_dxf.promover_todos`, um desfazer)."""
         from estructo.tqs.reserva_dxf import promover_todos
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
-            self.avisar("Promover a ferros: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            self.avisar("Desenho em ferros: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
             return False
         dif, linhas = promover_todos(e)
         if not linhas:
-            self.avisar("Promover a ferros: nenhum elemento entrou como desenho do DXF do TQS")
+            self.avisar("Desenho em ferros: nenhum elemento entrou como desenho do DXF do TQS")
             return False
         if dif.alterados and not j._executar_dominio(dif):
             return False
         nota = (f"{len(dif.alterados)} de {len(linhas)} elemento(s) promovido(s) a ferros; os demais seguem como "
                 "desenho do DXF, com o aço declarado na tabela do TQS. Corrija o DXF e promova de novo; o Detalhar "
                 "refaz os detalhes promovidos.")
-        self.mostrar_consulta(f"Promover a ferros: {e.nome}", linhas, nota)
+        self.mostrar_consulta(f"Desenho em ferros: {e.nome}", linhas, nota)
         return True
 
     def janela_conferir_forma(self, conferir, pasta: str, ir_para):
@@ -706,7 +711,7 @@ class ComandosModelador:
         return janela
 
     def conferir_forma_tqs(self) -> bool:
-        """TQS › Conferir a fôrma (T.4d): cada planta importada do TQS contra o `FOR<nnnn>.DXF` da pasta dela
+        """TQS › Conferir fôrma (T.4d): cada planta importada do TQS contra o `FOR<nnnn>.DXF` da pasta dela
         (`tqs.formas_dxf.conferir_edificio`): pilares, vigas, lajes, sapatas, eixos e cotas, com o relatório por planta.
         Começa na pasta da última importação ou comparação. Só lê a pasta do TQS."""
         from estructo.tqs.formas_dxf import conferir_edificio
@@ -714,7 +719,7 @@ class ComandosModelador:
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
-            self.avisar("Conferir a fôrma: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            self.avisar("Conferir fôrma: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
             return False
         conf = configuracoes_do_usuario()
 
@@ -779,7 +784,7 @@ class ComandosModelador:
             from estructo.tqs.ida_roteiro import script_bat
             (destino / "MONTAR-NO-TQS.bat").write_bytes(script_bat().encode("ascii"))
         from estructo_ui.janela_principal import configuracoes_do_usuario
-        configuracoes_do_usuario().setValue("tqs/ultima_ida", str(destino))     # T.11f: o «Trazer do TQS» a acha
+        configuracoes_do_usuario().setValue("tqs/ultima_ida", str(destino))     # T.11f: o «Trazer resultados» a acha
         planta = j._planta_de_trabalho()
         dxfs, falhas = 0, []
         if planta is not None and getattr(planta, "edificio", None) is e:
@@ -813,13 +818,13 @@ class ComandosModelador:
         self.avisar(f"Enviar ao TQS: {destino} ({resumo})", 10000)
         return str(destino)
     def conferir_montagem_tqs(self) -> bool:
-        """TQS › Conferir a montagem (T.11d): lê a pasta do edifício que foi montado no TQS (a mesma janela do Importar
+        """TQS › Conferir montagem (T.11d): lê a pasta do edifício que foi montado no TQS (a mesma janela do Importar
         do TQS, para conferir cotas e repetições) e compara as plantas, os pilares, as vigas e as lajes com o edifício
         de trabalho, pelo pacote de ida dos dois (`tqs.conferir_ida`, 1 mm). Não cria edifício nem grava nada."""
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
-            self.avisar("Conferir a montagem: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            self.avisar("Conferir montagem: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
             return False
         pedido = self.pedir_importacao_tqs(e.fck)
         if pedido is None:
@@ -836,22 +841,22 @@ class ComandosModelador:
         try:
             montado, avisos_leitura = importar(lido, fck)
         except (OSError, ValueError) as erro:
-            self.avisar(f"Conferir a montagem: {erro}")
+            self.avisar(f"Conferir montagem: {erro}")
             return None
         res = conferir(ida.pacote(e), ida.pacote(montado))
         nota = (f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. Os dois edifícios em cm, pelo centro do "
                 "pilar e pelo eixo da viga no centroide da seção; tolerância de 1 mm (item 1).")
-        self.mostrar_consulta(f"Conferir a montagem no TQS: {e.nome}",
+        self.mostrar_consulta(f"Conferir montagem no TQS: {e.nome}",
                               linhas(res) + [("Leitura", a) for a in avisos_leitura], nota)
         return res
 
     def escolher_pasta_trazer(self) -> str:
         """Gancho dos testes: a pasta da ida (a que o «Enviar ao TQS» criou)."""
         from PySide6.QtWidgets import QFileDialog
-        return QFileDialog.getExistingDirectory(self.j, "Trazer do TQS: a pasta EST-… do «Enviar ao TQS»")
+        return QFileDialog.getExistingDirectory(self.j, "Trazer resultados: a pasta EST-… do «Enviar ao TQS»")
 
     def trazer_do_tqs(self, pasta_ida: str | None = None) -> bool:
-        """TQS › Trazer do TQS (T.11f, pedido de 27/11/2026: «o mínimo esforço»): pela pasta da ida (a última enviada,
+        """TQS › Trazer resultados (T.11f, pedido de 27/11/2026: «o mínimo esforço»): pela pasta da ida (a última enviada,
         sem perguntar), acha o edifício que o script montou e processou no TQS (`tqs_edificio.json`), confere a
         montagem e abre o «Comparar resultados» já nessa pasta. Só lê a pasta do TQS."""
         import json
@@ -861,7 +866,7 @@ class ComandosModelador:
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
-            self.avisar("Trazer do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            self.avisar("Trazer resultados: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
             return False
         conf = configuracoes_do_usuario()
         if pasta_ida is None:
@@ -872,7 +877,7 @@ class ComandosModelador:
                     return False
         arq = Path(pasta_ida) / "tqs_edificio.json"
         if not arq.is_file():
-            self.avisar(f"Trazer do TQS: {arq} não existe; monte o edifício no TQS pelo MONTAR-NO-TQS.bat dessa pasta",
+            self.avisar(f"Trazer resultados: {arq} não existe; monte o edifício no TQS pelo MONTAR-NO-TQS.bat dessa pasta",
                         10000)
             return False
         montado = json.loads(arq.read_text(encoding="utf-8"))
@@ -880,11 +885,11 @@ class ComandosModelador:
         try:
             lido = ler_pasta(pasta_tqs)
         except (OSError, ValueError) as erro:
-            self.avisar(f"Trazer do TQS: {erro}")
+            self.avisar(f"Trazer resultados: {erro}")
             return False
         faltam = [p.nome for p in lido.plantas if p.cota is None or p.altura is None]
         if faltam:
-            self.avisar(f"Trazer do TQS: sem as listagens de pisos de {', '.join(faltam)}; processe o edifício no TQS "
+            self.avisar(f"Trazer resultados: sem as listagens de pisos de {', '.join(faltam)}; processe o edifício no TQS "
                         "e traga de novo", 10000)
             return False
         if self._conferir_montagem(e, lido, e.fck) is None:
@@ -892,7 +897,7 @@ class ComandosModelador:
         conf.setValue("tqs/pasta_resultados", pasta_tqs)
         from estructo.tqs.conferir_ida import processado_no_tqs
         if not montado.get("processado") and not processado_no_tqs(arq, pasta_tqs):
-            self.avisar("Trazer do TQS: o edifício foi montado sem processar; processe no TQS para comparar os "
+            self.avisar("Trazer resultados: o edifício foi montado sem processar; processe no TQS para comparar os "
                         "resultados", 10000)
             return True
         # o Estructo também precisa do processamento dele: se faltar, roda o global (vigas, pilares e fundações) antes
@@ -914,7 +919,7 @@ class ComandosModelador:
         return caixa.exec() == QMessageBox.StandardButton.Yes
 
     def atualizar_original_tqs(self, pasta_ida: str | None = None) -> bool:
-        """TQS › Atualizar o original (PB.4, ponte sem perda, pedido do Eng. Rodrigo em 05/12/2026): o edifício que foi
+        """TQS › Atualizar edifício (PB.4, ponte sem perda, pedido do Eng. Rodrigo em 05/12/2026): o edifício que foi
         ao TQS pelo «Enviar ao TQS» e foi mexido lá volta como ATUALIZAÇÃO deste edifício, não como outro. Base = o
         `ida.json` da pasta da ida (com os ids); o que o TQS mudou em relação a ela entra por comando de domínio (um
         Ctrl+Z); o que também mudou aqui depois do envio fica como está (conflito, listado); critérios do edifício só
@@ -926,7 +931,7 @@ class ComandosModelador:
         from estructo.tqs import volta as vt
         from estructo.tqs.edificio_pasta import importar, ler_pasta
         from estructo_ui.janela_principal import configuracoes_do_usuario
-        rotulo = "Atualizar o original"
+        rotulo = "Atualizar edifício"
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:

@@ -134,8 +134,21 @@ class TelaInicialMixin:
 
     def refazer_miniaturas(self) -> None:
         """Projeto salvo: refaz o 3D de todos os edifícios (é a miniatura dos Recentes do Início, 05/12/2026) e as
-        plantas que o projeto já tem (as dos pavimentos abertos alguma vez)."""
+        plantas que o projeto já tem (as dos pavimentos abertos alguma vez).
+
+        IU.F37 (11/12/2026): Ctrl+S de novo sem nada mudado desde o último (mesma revisão do projeto, mesma posição das
+        pilhas de desfazer, mesmo fundo) não refaz: o 3D da OBRA-7 custava ~1 s de tela parada logo depois de salvar."""
         from estructo_ui.principal.miniaturas_modelo import chave_pavimento
+        projeto = self.projeto
+        pilhas = tuple(p.index() for p in self._pilhas_do_modelo()) if hasattr(self, "_pilhas_do_modelo") else ()
+        configuracoes = getattr(self, "pilha_configuracoes", None)
+        vista = getattr(self, "vista_principal", None)
+        chave = (id(projeto), getattr(projeto, "revisao", None), pilhas,
+                 configuracoes.index() if configuracoes is not None else None,
+                 getattr(vista, "fundo_escuro", None))
+        if projeto is not None and chave == getattr(self, "_miniaturas_refeitas_em", None):
+            return
+        self._miniaturas_refeitas_em = chave
         guardadas = self.miniaturas_modelo().chaves()
         for e in (self.projeto.edificios if self.projeto else []):
             self.pedir_miniatura(("edificio", e.id), refazer=True)
@@ -143,23 +156,61 @@ class TelaInicialMixin:
                 if chave_pavimento(e.id, p.id) in guardadas or ("pavimento", e.id, p.id) in self._miniaturas_feitas:
                     self.pedir_miniatura(("pavimento", e.id, p.id), refazer=True)
 
+    def _plantas_abertas(self) -> list:
+        """As vistas de planta dos editores abertos (a miniatura do pavimento empresta as figuras delas)."""
+        saida = []
+        abas = getattr(self, "abas_centrais", None)
+        for i in range(abas.count() if abas is not None and shiboken6.isValid(abas) else 0):
+            plantas = getattr(abas.widget(i), "plantas", None)
+            if isinstance(plantas, dict):
+                saida.extend(v for v in plantas.values() if shiboken6.isValid(v))
+        return saida
+
+    INTERVALO_DESENHO_3D_MS = 30     # IU.F42: de quanto em quanto a linha da interface olha se o 3D ficou pronto
+
     def _desenhar_miniatura_pedida(self) -> None:
         from estructo_ui.principal import miniaturas_modelo as mm
-        if not getattr(self, "_miniaturas_pedidas", None):
+        desenhando = getattr(self, "_desenho_3d", None) is not None    # IU.F42: um 3D sendo desenhado noutra linha
+        if desenhando and not self._desenho_3d.linha.is_alive():
+            self._concluir_desenho_3d()
+            desenhando = False
+        pedidas = getattr(self, "_miniaturas_pedidas", None) or []
+        # com um 3D em curso, as plantas (linha da interface) seguem na ordem; os outros 3D esperam a vez
+        proxima = next((o for o in pedidas if not (desenhando and o[0] == "edificio")), None)
+        if proxima is None:
+            if desenhando:
+                self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)
             return
         from estructo_ui.mcp_sessao import interface_ocupada
         if interface_ocupada():           # o desenho abre uma janela fora da tela e fecharia o menu ou o gesto aberto
             self._agendar_miniatura(500)
             return
-        origem = self._miniaturas_pedidas.pop(0)
+        origem = proxima
+        pedidas.remove(origem)
         e = next((x for x in (self.projeto.edificios if self.projeto else []) if x.id == origem[1]), None)
         img = None
         if e is not None:
             escuro = self.vista_principal.fundo_escuro
             try:
-                img = mm.imagem_3d(e, escuro) if origem[0] == "edificio" else mm.imagem_planta(e, origem[2], escuro)
+                if origem[0] == "edificio":
+                    # IU.F42 (11/12/2026): a cena sai montada aqui (lê o modelo e a vista aberta) e o desenho vai
+                    # para outra linha; a OBRA-7 parava a tela ~0,7 s a cada salvar com mudança
+                    pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    desenho = mm.preparar_3d(e, escuro, cena_pronta=pronta)
+                    if desenho is not None:
+                        self._desenho_3d = _Desenho3D(origem, self.projeto, desenho)
+                        self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)
+                        return
+                else:
+                    img = mm.imagem_planta(e, origem[2], escuro, plantas_abertas=self._plantas_abertas())
             except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
                 self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
+        self._guardar_miniatura(origem, img)
+        if self._miniaturas_pedidas or getattr(self, "_desenho_3d", None) is not None:
+            self._agendar_miniatura(0 if self._miniaturas_pedidas else self.INTERVALO_DESENHO_3D_MS)
+
+    def _guardar_miniatura(self, origem: tuple, img) -> None:
+        from estructo_ui.principal import miniaturas_modelo as mm
         if img is not None and not img.isNull():
             self.miniaturas_modelo().guardar(mm.chave_da_origem(origem), img)
             self._miniaturas_feitas.add(origem)
@@ -168,8 +219,22 @@ class TelaInicialMixin:
             alvo = self.vista_principal.alvo
             if alvo is not None and alvo.origem == origem and self.vista_principal.edificio is None:
                 self.vista_principal.mostrar(alvo)
-        if self._miniaturas_pedidas:
-            self._agendar_miniatura(0)
+
+    def _concluir_desenho_3d(self) -> None:
+        """IU.F42: o 3D desenhado noutra linha volta para a guarda, se o projeto ainda é o mesmo."""
+        d, self._desenho_3d = self._desenho_3d, None
+        d.linha.join()
+        if d.erro is not None:
+            self.statusBar().showMessage(f"Miniatura não desenhada ({d.erro})", 4000)
+        elif d.projeto is self.projeto:
+            self._guardar_miniatura(d.origem, d.imagem)
+
+    def esperar_miniatura_3d(self) -> None:
+        """IU.F42: fechar a janela espera o 3D em curso (o VTK fecha a janela dele na própria linha)."""
+        d = getattr(self, "_desenho_3d", None)
+        if d is not None:
+            self._desenho_3d = None
+            d.linha.join()
 
     def _miniatura_do_detalhe(self, alvo, tamanho: int, escuro: bool):
         from estructo_ui.folha.miniatura_documento import miniatura_do_alvo
@@ -416,7 +481,9 @@ class TelaInicialMixin:
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.registro = registro
-        aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(e, doc.pavimento_id, n)[0]
+        from estructo.desenho import locacao_estacas as le
+        aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(
+            e, doc.pavimento_id, n, le.locacao_do_documento(e, doc.id))[0]
         from estructo.desenho.planta_folha import fator_largura as plf_fator
         # 07/12/2026: com `fator`, o corte refeito mais fino (sem ele, a largura guardada no documento)
         aba.refazer_corte = lambda doc, n, fator=None, e=edificio: self.corte_para_folha(
@@ -1151,6 +1218,14 @@ class TelaInicialMixin:
             janela.accept()
             return feito
         janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        if getattr(janela, "abrir_3d_depois", False):     # «Gerar elevação e detalhamento dos cabos» (11/12/2026)
+            janela.abrir_3d_depois = False
+            if feito and hasattr(janela, "abrir_3d"):
+                antiga = getattr(janela, "janela_3d", None)
+                if antiga is not None:                    # o 3D aberto é o do detalhe de antes
+                    antiga.close()
+                    janela.janela_3d = None
+                janela.abrir_3d()
         if feito and pilha.index() > topo:
             def desfazer_no_modelo():
                 # a ação do modelo volta, o detalhe gravado antes dela entra no editor e o histórico das edições
@@ -1408,6 +1483,8 @@ class TelaInicialMixin:
         if pav is None:
             return False
         viga = next(v for v in pav.vigas if v.id == viga_id)
+        if acao.get("tipo") == "gerar_cabos":
+            return self.gerar_cabos_da_viga(edificio, viga, doc, bool(acao.get("preservar", True)))
         vp = None
         if acao.get("tipo") not in ("cabo", "restaurar_cabo", "restaurar_detalhe"):
             try:                  # o detalhe dos cabos de agora (o cabo pode ter sido editado depois do cache)
@@ -1427,6 +1504,20 @@ class TelaInicialMixin:
             return False
         if not self._executar_dominio(cm.alterar(edificio, viga.id, **campos)):
             return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
+
+    def gerar_cabos_da_viga(self, edificio, viga, doc, preservar: bool) -> bool:
+        """«Gerar elevação e detalhamento dos cabos» do editor da viga protendida (pedido do Eng. Rodrigo, 11/12/2026):
+        sem preservar, os ajustes do detalhe e as edições do cabo voltam ao padrão (`gerar_cabos.campos_da_viga`,
+        comando `alterar`) e a edição à mão do detalhe não é reaplicada; o detalhe (passiva, elevação e detalhe dos
+        cabos e o 3D) se refaz pelo cálculo de agora. Preservando, a edição à mão é reaplicada (`aplicar_no_editor`)."""
+        from estructo.modelo import comandos as cm
+        from estructo.protensao import gerar_cabos as gc
+        campos = gc.campos_da_viga(viga, preservar)
+        if campos and not self._executar_dominio(cm.alterar(edificio, viga.id, **campos)):
+            return False
+        if not preservar:
+            self._reaplicar = None
         return self.refazer_detalhe_pelo_calculo(doc.id)
 
     def gravar_cabo_da_viga(self, edificio, viga, edicoes) -> bool:
@@ -1643,11 +1734,13 @@ class TelaInicialMixin:
         return resposta == QMessageBox.StandardButton.Yes
 
     def redesenhar_folhas(self) -> None:
+        from estructo.desenho import folha as fl
         from estructo_ui.folha.vista_folha import AbaFolha
-        for i in range(1, self.abas_centrais.count()):
-            aba = self.abas_centrais.widget(i)
-            if isinstance(aba, AbaFolha):
-                aba.vista.redesenhar()
+        with fl.memoria():      # E2 (11/12/2026): as folhas abertas dividem as caixas dos documentos
+            for i in range(1, self.abas_centrais.count()):
+                aba = self.abas_centrais.widget(i)
+                if isinstance(aba, AbaFolha):
+                    aba.vista.redesenhar()
 
     def fechar_editor(self, indice: int) -> None:
         from estructo_ui.folha.vista_folha import AbaFolha
@@ -1782,3 +1875,26 @@ class TelaInicialMixin:
             self.editar_criterios()
         elif isinstance(dado, tuple) and dado[0] in ("grupo", "pasta_edificio"):
             self.abrir_editor(alvo_do_item(dado, self._rotulos))
+
+
+class _Desenho3D:
+    """IU.F42 (11/12/2026): a miniatura 3D de um edifício desenhada numa linha própria (`threading`, sem Qt além do
+    QImage, que é reentrante). A cena já vem montada da linha da interface (`miniaturas_modelo.preparar_3d`): a linha
+    não lê o modelo. A coleta de lixo só roda na linha da interface (`coleta_lixo.instalar`, no app.py e no conftest),
+    como na gravação da cópia de recuperação (IU.F35): nenhum objeto do Qt é destruído nesta linha."""
+
+    def __init__(self, origem: tuple, projeto, desenho) -> None:
+        import threading
+        self.origem, self.projeto, self.desenho = origem, projeto, desenho
+        self.imagem = None
+        self.erro: BaseException | None = None
+        self.linha = threading.Thread(target=self._rodar, name="miniatura-3d")
+        self.linha.start()
+
+    def _rodar(self) -> None:
+        try:
+            self.imagem = self.desenho()
+        except Exception as erro:       # noqa: BLE001  volta à linha da interface como aviso na barra de estado
+            self.erro = erro
+        finally:
+            self.desenho = None

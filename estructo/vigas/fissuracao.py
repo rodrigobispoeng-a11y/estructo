@@ -7,12 +7,21 @@ O momento é o da combinação frequente (11.8.3.1, ψ1) que chega à viga pelos
 principais nas posições de menor d, a favor da segurança), com a bitola `phi_long` do V.5.
 
 Cálculo da seção (17.3.3.2), pelo motor do VigaCalc (`els.fissuracao`, sem mudar o cálculo):
-- Mr = α·fct·Ic/yt, fct = fctk,inf = 0,7·fctm, α = 1,5 na seção retangular (17.3.1); abaixo de Mr, wk = 0;
+- Mr = α·fct·Ic/yt, fct = fctk,inf = 0,7·fctm, α = 1,5 na seção retangular e 1,2 na T com a mesa comprimida
+  (17.3.1); abaixo de Mr, wk = 0;
 - estádio II (concreto à tração desprezado, aço homogeneizado por αe = Es/Ecs, 8.2.8 e 8.3.5);
 - σs = αe·M·(d1 − x)/I2 na camada mais afastada da linha neutra;
 - wk = mín(wk1; wk2), wk1 = φ/(12,5·η1)·σs/Es·(4/ρr + 45), wk2 = φ/(12,5·η1)·σs/Es·3σs/fctm, ρr = As/Acr com
   Acr = bw·mín(prof + 7,5φ; h − x) (a área de envolvimento de todas as barras da face, como no VigaCalc);
 - limite wk,lim da Tabela 13.4 pela classe de agressividade (CAA I 0,4 mm; II e III 0,3 mm; IV 0,2 mm).
+
+Seção T (VT.2, D-1680): com a mesa colaborante na entrada (`VigaEntrada.mesas`, a mesma da grelha e do ELU, D-1630),
+o momento positivo (mesa comprimida) usa a T no Mr (α = 1,2, Ic e yt da T) e no estádio II (a linha neutra pode
+cortar a mesa ou cair na alma); a mesa é a menor do vão (`VigaEntrada.mesa_vao`) e, sobre um apoio, a menor dos
+vãos vizinhos (menos mesa, Mr menor e σs maior: a favor da segurança). No negativo (mesa tracionada) a mesa é
+desprezada e a seção fica retangular (HIPÓTESE CONSERVADORA da D-1680, como a calculadora de fissuras do TQS, que
+desconsidera a mesa pelo sinal do momento): a mesa tracionada só subiria o Mr (α = 1,3 da T invertida) e o estádio II
+não muda, porque o concreto tracionado não conta. Acr segue com a largura da alma bw (ρr menor, wk1 maior).
 
 Hipóteses (a favor da segurança): As′ não entra no estádio II (sem ela a linha neutra sobe e σs cresce); os
 porta-estribos e a pele também não. Nos apoios, como no ELU (D-288, `dimensionamento.momento_no_apoio`), entram as
@@ -21,6 +30,11 @@ faces e o centro: com trecho rígido o diagrama para na face; sem ele, vale o pi
 verificados são os do diagrama, as faces e os centros dos apoios e as pontas das barras principais (logo depois do
 corte o número de barras cai). Em cada trecho (positivo de cada vão, negativo de cada apoio, negativo no meio de um
 vão, positivo sobre um apoio), fica a seção de maior wk/wk,lim; se nenhuma fissura, a de maior |M|.
+
+Armadura importada do TQS (VT.2b, D-1790): a `armacao_importada` não marca o MRd das barras; entram todas as barras
+longitudinais da face tracionada que passam no ponto (a pele não; o TQS não separa porta-estribo de negativo), cada
+uma com a bitola dela, no arranjo da maior bitola com o estribo do TQS. Bitolas diferentes (HIPÓTESE CONSERVADORA): as
+mais grossas nas posições mais internas (menor d), σs na camada mais afastada e a maior bitola no wk.
 """
 from __future__ import annotations
 
@@ -96,9 +110,52 @@ def _pontos(esforco: EsforcoViga, res: ResultadoViga, arm: am.ArmacaoViga) -> li
     xs = {x for d in esforco.do_tipo(ELS_FREQ) for x in d.x}
     xs |= {f for a in ent.apoios for f in (a.s0, a.centro, a.s1)}
     for b in arm.barras:
-        if b.mrd_barra > 0:
+        if b.mrd_barra > 0 or (_importada(arm) and b.papel == am.PRINCIPAL):
             xs |= {b.s0, b.s1, b.s0 - PASSO_CORTE, b.s1 + PASSO_CORTE}
     return sorted(x for x in xs if ini - TOL <= x <= fim + TOL)
+
+
+def _importada(arm: am.ArmacaoViga) -> bool:
+    """VT.2b (D-1790): armação com as posições do TQS (`tqs.armadura_vigas.armacao_importada`)."""
+    return getattr(arm, "origem", "") == "TQS"
+
+
+def bitolas_tracionadas(arm: am.ArmacaoViga, face: str, x: float, phi_long: float) -> tuple[float, ...]:
+    """As bitolas (mm), uma por barra e da maior para a menor, das barras da face tracionada que entram na abertura de
+    fissuras em x. Na armação do Estructo, as principais (`mrd_barra > 0`) com a bitola `phi_long` do V.5. Na armação
+    importada do TQS (VT.2b, D-1790), que não marca o MRd das barras, todas as barras longitudinais da face que passam
+    em x (o TQS não separa porta-estribo de negativo; a pele fica de fora), cada uma com a bitola dela."""
+    if _importada(arm):
+        return tuple(sorted((b.phi for b in arm.barras if b.face == face and b.papel == am.PRINCIPAL
+                             and b.s0 - 1e-6 <= x <= b.s1 + 1e-6 for _ in range(b.qtd)), reverse=True))
+    return (phi_long,) * am._n_barras(arm.barras, face, x)
+
+
+PONTA_TQS = 0.03     # m: folga, na ponta da viga, entre a barra do TQS e o cobrimento do Estructo (VT.2c)
+
+
+def _alem_da_ponta(arm: am.ArmacaoViga, face: str, x: float) -> bool:
+    """VT.2c (D-1791): x fica antes da primeira ou depois da última barra longitudinal da face, a menos de `PONTA_TQS`.
+    O TQS termina as barras com o cobrimento dele na ponta da viga (OBRA-2 V17, V38, V42: 1 a 3 cm antes do cobrimento
+    do Estructo, pela geometria de cada um); ali não há seção de concreto armado a verificar. Mais longe que isso, a
+    falta de barra continua com o aviso."""
+    da_face = [b for b in arm.barras if b.face == face and b.papel == am.PRINCIPAL]
+    if not da_face:
+        return False
+    ini, fim = min(b.s0 for b in da_face), max(b.s1 for b in da_face)
+    return ini - PONTA_TQS - 1e-9 <= x < ini or fim < x <= fim + PONTA_TQS + 1e-9
+
+
+def armadura_de_bitolas(phis: tuple[float, ...], posicoes: list, h: float) -> els.Armadura:
+    """Estádio II de barras de bitolas diferentes (VT.2b, D-1790), `posicoes` = as do arranjo com a MAIOR bitola
+    (`armacao.arranjo_misto`). HIPÓTESE CONSERVADORA: as barras mais grossas nas posições mais perto da linha neutra
+    (maior profundidade a partir da face tracionada), o que dá o menor d do centroide; σs na camada mais afastada
+    (d1) e a maior bitola no wk (wk cresce com φ, 17.3.3.2). Com uma bitola só, d é a média das posições, como antes."""
+    profs = sorted((b.prof for b in posicoes), reverse=True)
+    areas = [pm.area_barra(p) for p in phis]                   # phis da maior para a menor
+    area = sum(areas)
+    d = h - sum(a * p for a, p in zip(areas, profs)) / area
+    return els.Armadura(area, d, 0.0, 0.0, max(phis), max(profs), h - min(profs))
 
 
 def _trecho(res: ResultadoViga, face: str, x: float) -> str:
@@ -114,6 +171,32 @@ def _trecho(res: ResultadoViga, face: str, x: float) -> str:
     return "Ponta"
 
 
+def mesa_fissuracao(ent, x: float) -> tuple[float, float, float] | None:
+    """(abas, hf, maior aba) em m da mesa comprimida do positivo em x (D-1680): a menor do vão que contém x; sobre um
+    apoio (faces incluídas), a menor dos vãos vizinhos (um vizinho sem mesa: retangular). None: retangular."""
+    if not ent.mesas:
+        return None
+    for a in ent.apoios:
+        if a.s0 - TOL <= x <= a.s1 + TOL:
+            lidas = [ent.mesa_vao(v) for v in ent.vaos if v.apoio_esq is a or v.apoio_dir is a]
+            if not lidas or any(m is None for m in lidas):
+                return None
+            return min(lidas, key=lambda m: (m[0], m[1]))
+    v = next((v for v in ent.vaos if v.s0 - TOL <= x <= v.s1 + TOL), None)
+    if v is None:
+        v = min(ent.vaos, key=lambda w: min(abs(x - w.s0), abs(x - w.s1)))
+    return ent.mesa_vao(v)
+
+
+def secao_fissuracao(ent, x: float, bw: float, h: float, positivo: bool) -> fx.Secao:
+    """Seção do motor (cm) em x: a T com a mesa comprimida no positivo; retangular no negativo e sem mesa (D-1680).
+    Com abas de espessuras diferentes, a menor hf (como o ELU, D-1630)."""
+    mesa = mesa_fissuracao(ent, x) if positivo else None
+    if mesa is None or not 0.0 < mesa[1] * CM < h or mesa[0] <= 0.0:
+        return fx.secao(bw, h)
+    return fx.secao(bw, h, bw + mesa[0] * CM, mesa[1] * CM)
+
+
 def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: EsforcoViga,
                          ps: ParametrosServico = ParametrosServico(),
                          par: am.ParametrosArmacao = am.ParametrosArmacao()) -> FissuracaoViga:
@@ -125,7 +208,14 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
         return FissuracaoViga(nome, [], ["Sem combinação frequente (ELS-FREQ): a abertura de fissuras não foi "
                                          "verificada."])
     bw, h = am.secao_minima(ent)                                  # D-411: com variação, a menor (conservadora)
-    sec, conc = fx.secao(bw, h), fx.concreto(pv.fck, pv.crit)
+    conc = fx.concreto(pv.fck, pv.crit)
+    secoes_t: dict[tuple, fx.Secao] = {}
+
+    def secao(x: float, positivo: bool) -> fx.Secao:
+        m = mesa_fissuracao(ent, x) if positivo else None
+        if (m, positivo) not in secoes_t:
+            secoes_t[(m, positivo)] = secao_fissuracao(ent, x, bw, h, positivo)
+        return secoes_t[(m, positivo)]
     es = pv.crit.es / 10.0                                         # kN/cm²
     ae = es / (els.modulo(pv.fck, ps.agregado).ecs / 10.0)         # αe = Es/Ecs (8.2.8, 8.3.5)
     eta1 = els.ETA1[ACO[pv.fyk]]
@@ -133,20 +223,22 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     phi = pv.phi_long
 
     armaduras: dict[tuple, els.Armadura | None] = {}
+    importada = _importada(arm)
+    # VT.2b: na importada, o estribo do TQS (o maior), que põe as barras no arranjo
+    phi_t = max((e.phi for e in arm.estribos), default=pv.phi_estribo) if importada else pv.phi_estribo
 
-    def armadura(n: int, outros: tuple[int, float]) -> els.Armadura | None:
-        """n principais no arranjo com o As′ e os porta-estribos do ponto (V.6c3b, `armacao.arranjo_misto`: as
-        principais nas posições de menor d, a favor da segurança)."""
-        if (n, outros) not in armaduras:
+    def armadura(phis: tuple[float, ...], outros: tuple[int, float], face: str) -> els.Armadura | None:
+        """As barras `phis` no arranjo com o As′ e os porta-estribos do ponto (V.6c3b, `armacao.arranjo_misto`: as
+        principais nas posições de menor d, a favor da segurança); bitolas diferentes, `armadura_de_bitolas`."""
+        chave = (phis, outros, face)
+        if chave not in armaduras:
             try:
-                _, princ = am.arranjo_misto(n, phi, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador_na(face))
-                profs = [b.prof for b in princ]
-                area = n * pm.area_barra(phi)
-                armaduras[(n, outros)] = els.Armadura(area, h - sum(profs) / n, 0.0, 0.0, phi, max(profs),
-                                                      h - min(profs))
+                _, princ = am.arranjo_misto(len(phis), max(phis), outros, bw, pv.cobrimento * CM, phi_t, par.brita,
+                                            par.vibrador_na(face))
+                armaduras[chave] = armadura_de_bitolas(phis, princ, h)
             except dt.ErroDetalhamento:
-                armaduras[(n, outros)] = None
-        return armaduras[(n, outros)]
+                armaduras[chave] = None
+        return armaduras[chave]
 
     piores: dict[tuple[str, str], tuple[float, FissuracaoSecao]] = {}
     avisos: list[str] = []
@@ -159,7 +251,12 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                     continue
                 face = am.INFERIOR if m > 0 else am.SUPERIOR
                 positivo = m > 0
-                n = am._n_barras(arm.barras, face, x)
+                phis = bitolas_tracionadas(arm, face, x, phi)
+                n = len(phis)
+                if not phis and importada and _alem_da_ponta(arm, face, x):
+                    continue                     # VT.2c: entre a ponta da barra do TQS e o cobrimento, não há barra
+                phi_x = max(phis, default=phi)
+                sec = secao(x, positivo)
                 mr = els.momento_fissuracao(sec, positivo, 0.7 * conc.fctm) / CM
                 rotulo = _trecho(res, face, x)
                 if n < 2:
@@ -169,13 +266,14 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                                       f"com M frequente de {_n(m)} kN·m acima de Mr = {_n(mr)} kN·m ({d.nome}): "
                                       "fissuração não verificada.")
                     continue
-                a = armadura(n, am.outros_na_face(arm.barras, face, x))
+                outros = (0, 0.0) if importada else am.outros_na_face(arm.barras, face, x)
+                a = armadura(phis, outros, face)
                 r = None if a is None else els.fissuracao(sec, positivo, a, m * CM, conc, ae, es, eta1, wk_lim)
                 if r is None and (rotulo, face, n) not in sem_barra:
                     sem_barra.add((rotulo, face, n))
-                    avisos.append(f"{n} Ø{am._b(phi)} {face} em {rotulo}, s = {_n(x)} m, não cabem na seção: fissuração "
+                    avisos.append(f"{n} Ø{am._b(phi_x)} {face} em {rotulo}, s = {_n(x)} m, não cabem na seção: fissuração "
                                   "não verificada.")
-                sec_f = FissuracaoSecao(rotulo, face, x, m, d.nome, n, phi, r)
+                sec_f = FissuracaoSecao(rotulo, face, x, m, d.nome, n, phi_x, r)
                 # pior seção do trecho: maior wk/wk,lim; sem fissura, maior |M| (chave negativa abaixo de 0)
                 chave = r.wk / wk_lim if r is not None and r.wk > 0 else -1.0 / (1.0 + abs(m))
                 k = (sec_f.rotulo, face)
@@ -190,4 +288,4 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     return FissuracaoViga(nome, secoes, list(dict.fromkeys(avisos)))
 
 
-__all__ = ["ParametrosServico", "FissuracaoSecao", "FissuracaoViga", "verificar_fissuracao"]
+__all__ = ["bitolas_tracionadas", "armadura_de_bitolas", "mesa_fissuracao", "secao_fissuracao", "ParametrosServico", "FissuracaoSecao", "FissuracaoViga", "verificar_fissuracao"]

@@ -119,7 +119,7 @@ def esticar_tabela(tabela, largura: float) -> None:
     tabela (mm do modelo) estica até `largura`, da esquerda dela; as linhas e o centro de cada texto vão na proporção
     e as letras ficam do mesmo tamanho. Mais larga que `largura`, fica como está."""
     from estructo.desenho.fonte_romans import largura_do_texto
-    x0, _y0, x1, _y1 = _caixa_mm(tabela)
+    x0, _y0, x1, _y1 = _caixa_das_linhas(tabela)
     if largura <= (x1 - x0) + 1e-6 or x1 - x0 <= 1e-9:
         return
     f = largura / (x1 - x0)
@@ -189,6 +189,18 @@ def dxf_do_texto(texto: str):
 CAIXA_FIXA = "ESTRUCTO_CAIXA"      # 07/12/2026: a caixa do desenho dita por quem o fez (o quadro do template)
 
 
+def _caixa_das_linhas(tabela) -> tuple[float, float, float, float]:
+    """D-1745 (Eng. Rodrigo, 11/12/2026: «Tabela de consumo de materiais deve ocupar a largura do carimbo»): a largura
+    da tabela é a das linhas dela. Numa tabela de poucas colunas (a da fundação: blocos e total) o título passa das
+    linhas, e esticar pela caixa com o título deixava as linhas mais curtas que o carimbo."""
+    from ezdxf import bbox
+    linhas = [e for e in tabela.modelspace() if e.dxftype() in ("LINE", "LWPOLYLINE")]
+    e = bbox.extents(linhas, fast=True) if linhas else None
+    if e is None or not e.has_data or e.extmax.x - e.extmin.x <= 1e-9:
+        return _caixa_mm(tabela)
+    return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
+
+
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
     from ezdxf import bbox
     fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
@@ -224,11 +236,12 @@ def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") ->
 
 def mesmo_desenho(doc, dxf) -> bool:
     """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores)."""
+    guardado = _assinatura(dxf_do_documento(doc))      # E3 (11/12/2026): o texto guardado lido uma vez só
     if e_planta(doc):
         sem_tabela, _t = separar_tabela(dxf)
-        if _assinatura(dxf_do_documento(doc)) == _assinatura(sem_tabela):
+        if guardado == _assinatura(sem_tabela):
             return True
-    return _assinatura(dxf_do_documento(doc)) == _assinatura(dxf)
+    return guardado == _assinatura(dxf)
 
 
 def _assinatura(dxf) -> str:

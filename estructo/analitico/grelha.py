@@ -70,6 +70,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
+              "grelha_laje_no_pilar_antes_da_viga",
               "grelha_comprimento_plastificado_pilar",
               "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
@@ -560,6 +561,21 @@ class _Gerador:
                 self.pilares.remove(item)
                 self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: nasce sobre o {baixo.nome}; a planta apoia só no "
                            f"{baixo.nome} (hipótese, D-793)", pilar.id)
+        # D-1844 (OBRA-3 R02, Cobertura: o P801 inclinado chega no ponto do P108, como no TQS, barras 478 e 480 do
+        # FOR0001.POR no mesmo par de nós): o inclinado que chega sobreposto a outro pilar se apoia na planta pelo nó
+        # dele (o pórtico junta os nós pela posição); com os dois, o segundo apoio no mesmo ponto ficava sem barra
+        # (K3-NO-SOLTO) e a grelha não montava
+        from estructo.modelo.pilar_inclinado import eh_inclinado
+        for item in [x for x in self.pilares if x[0].id not in nascem_aqui and eh_inclinado(self.leitura.get(x[0].id, x[0]))]:
+            pilar, poli, _c = item
+            outro = next((p for p, pb, _ in self.pilares if p.id != pilar.id and p.id not in nascem_aqui
+                          and not eh_inclinado(self.leitura.get(p.id, p))
+                          and (pg.ponto_no_poligono(pg.centroide(poli), pb) == pg.DENTRO
+                               or pg.ponto_no_poligono(pg.centroide(pb), poli) == pg.DENTRO)), None)
+            if outro is not None:
+                self.pilares.remove(item)
+                self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: inclinado chega sobre o {outro.nome}; a planta apoia só "
+                           f"no {outro.nome} (D-1844)", pilar.id)
 
     def _ler_pilares(self, nascem_aqui: set[str]) -> None:
         for pilar in sorted(self.ed.pilares, key=ordem_estavel):
@@ -599,7 +615,10 @@ class _Gerador:
                 self.erro("K3-SECAO", f"{pilar.nome}: seção {p.forma} ainda sem contorno no gerador (MODELO-ANALITICO "
                           "11)", pilar.id)
                 continue
-            poli = list(contorno_do_pilar(p, lance))
+            # D-1844: o lance que chega à planta apoia nela pelo corte do TOPO (no inclinado, o ponto da planta; antes
+            # o pé do lance, e o P801 da OBRA-3 apoiava a V316 da Cobertura 1 m antes do ponto dele)
+            chegando = not self.nivel and chega is not None and ref == (self.pav.id, self.k)
+            poli = list(contorno_do_pilar(p, lance, topo=chegando))
             if p.vinculo == "Articulado independente":
                 self.aviso("K3-APOIO-INDEPENDENTE", f"{pilar.nome}: articulado independente com a laje apoiada só em Z "
                            "na face do pilar (hipótese, D-185)", pilar.id)
@@ -869,6 +888,15 @@ class _Gerador:
                             apoiada = (forma == "T" and ponta_de == v.id) or (
                                 forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
+                        # VI.10b3l (D-1933, como a D-1930 do pórtico): a rótula da D-51 faz o papel da torção desprezível
+                        # da viga que recebe (o TQS liga a ponta e divide J por 100). Viga que recebe com divisor de
+                        # torção próprio menor que o dos critérios («TOR» do TQS) segura o giro: a ponta fica contínua.
+                        # FOR0004M.GRE da Cobertura da OBRA-2: a V123 chega à VPROT101 (V801, «TOR 0,01») com M 1,6
+                        # tf·m na ponta (barra 4027); com a rótula ela girava solta e se pendurava na quina da L102
+                        # (barra de laje x = 14,35 com 20 kN × 1 kN no TQS)
+                        ro = dados[outra.id][1]
+                        if getattr(ro, "divisor_torcao", None) and ro.divisor_torcao < self.p("grelha_divisor_torcao_vigas"):
+                            engastada = True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         nos.append((v, s, eixo))
                     self.pares_elo.append(nos)
@@ -1986,6 +2014,21 @@ class _Gerador:
             return fp
         return L / ((L - c) / fi_barra + c / fp)
 
+    def _viga_dentro_do_pilar(self, q, corte) -> bool:
+        """D-1972 (OBRA-9, P101 do Superior; .GRE e superelemento do TQS V22): a linha de laje que chega à face do pilar
+        em q e só encontraria o eixo da viga DENTRO do pilar apoia no pilar (G11), não na viga. No P101 (14 × 30, a
+        V210 de 14 cm com as faces no alinhamento das faces do pilar) o FOR0004M.GRE tem a barra 617 parando na face
+        (nó 657), o RIGID 618 levando a d/2 dentro (nó 693) e ali a mola G11; com a viga, a linha ia por barra
+        plastificada ao nó do centro e a laje levava ao pilar 13 kN em vez de 5. Contradiz a hipótese da D-91 (o toco
+        até o nó G7 da viga, «a conferir»); por isso o critério `grelha_laje_no_pilar_antes_da_viga` nasce desligado
+        (0, a viga ganha, como antes) até a conferência em mais pilares (D-1972)."""
+        if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
+            return False
+        for _pilar, poli, _c in self.pilares:
+            if _distancia_poligono(q, poli) <= 1e-6 and pg.ponto_no_poligono(corte, poli) == pg.DENTRO:
+                return True
+        return False
+
     def ponta(self, laje, p0, d, t, sentido, origem_no):
         """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre.
         Devolve (parâmetro, nó, "viga" | "muro" | "pilar" | "livre")."""
@@ -2006,6 +2049,8 @@ class _Gerador:
                     continue
                 dt = (corte - t) * sentido                # viga inclinada: o alcance ao longo da linha é b/2 / sen θ
                 if -pg.TOL <= dt <= alcance / seno + pg.TOL and (melhor is None or dt < melhor[0]):
+                    if self._viga_dentro_do_pilar(q, (p0[0] + corte * d[0], p0[1] + corte * d[1])):
+                        continue
                     melhor = (dt, corte, v, eixo)
         if melhor is not None:
             _dt, corte, v, eixo = melhor

@@ -50,7 +50,7 @@ ROTULA_YZ = (False, False, False, False, True, True)                  # D-1813: 
 def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
-                  "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
+                  "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_meia_distancia",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
@@ -1154,12 +1154,12 @@ class _Gerador:
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
             if ea.tipo == "pilar":
-                ini, off_i = self.ligacao(ea, eixo, rk, z_barra, sa, +1, sb)
+                ini, off_i = self.ligacao(ea, eixo, self.h_do_apoio(r, rk, sa, -1), z_barra, sa, +1, sb)
             elif abs(z_barra - z) > pg.TOL:
                 off_i = self.offset(nos[k], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sa), z_barra), "centroide_secao_t")
             if eb.tipo == "pilar":
-                fim, off_j = self.ligacao(eb, eixo, rk, z_barra, sb, -1, sa)
+                fim, off_j = self.ligacao(eb, eixo, self.h_do_apoio(r, rk, sb, +1), z_barra, sb, -1, sa)
             elif abs(z_barra - z) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
@@ -1214,6 +1214,19 @@ class _Gerador:
             vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + aberturas[laje.id]
             saida.append((laje, r, [tuple(map(float, q)) for q in r.contorno], vazios))
         return saida
+
+    def h_do_apoio(self, r, rk, s, lado):
+        """D-1973 (OBRA-9, V201 no P1 do Superior, FOR0001.POR do TQS V22): no pilar em que a viga contínua muda de
+        altura, o trecho rígido dos dois lados sai da MAIOR altura (S1 14/25 e S2 14/40: as barras 334 e 335 com offset
+        0,03 = 0,15 − 0,3·0,40 dos dois lados; o Estructo dava 0,075 ao S1). Critério `portico_trecho_rigido_h_maior`
+        (1 sim, 0 a altura do próprio trecho). Devolve a viga do trecho com a altura usada."""
+        if self.p("portico_trecho_rigido_h_maior") < 0.5:
+            return rk
+        trechos = trechos_ao_longo(r)
+        if len(trechos) == 1:
+            return rk
+        _b, h, _dfs = trecho_em(trechos, s + lado * 1e-3)
+        return replace(rk, h=h) if h > rk.h else rk
 
     def viga_no_trecho(self, v, r, sa, sb):
         """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra

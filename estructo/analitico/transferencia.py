@@ -322,16 +322,24 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     """IP.2 (D-1371): a grelha da planta em que um pilar nasce em laje leva a carga dele (a descida das grelhas de cima
     mais o peso dos lances, `pilares_nascendo.carga_de_cima`, D-995) e a transfere ao pórtico pelas vigas que apoiam a
     laje. No pórtico a base desse pilar tem só o apoio vertical da laje (`portico.vinculo_da_base`), que não leva a carga
-    adiante: sem isto as fundações perderiam a carga dos pisos de cima dele. O pilar que nasce em viga não entra aqui: a
-    carga dele chega à viga de transição do pórtico pelo nó comum (D-20)."""
+    adiante: sem isto as fundações perderiam a carga dos pisos de cima dele.
+    VI.10b3l (D-1934, critério `grelha_transferencia_pilar_nascendo_viga`): o pilar que nasce em VIGA também carrega a
+    grelha da transferência, pela descida, como a «carga estimada nas vigas de transição» do TQS (FOR0004M.GRE da
+    Cobertura da OBRA-2: o P107 nasce na V124 com 9,5 tf na barra 43). A carga fica na barra da viga e não sobe ao
+    pórtico (a transferência só leva as forças das barras de laje e as cargas distribuídas de outros elementos sobre a
+    viga; o pórtico recebe o pilar pelo nó comum, D-20); muda só o quanto a laje leva a cada viga, porque a viga de
+    transição deforma com a carga do pilar."""
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import pilares_nascendo as pn
-    if not any(getattr(p, "nasce_em", "") == "Laje" for p in edificio.pilares):
+    from estructo import criterios as cr
+    tipos = ("Laje", "Viga") if float(cr.valor_efetivo("grelha_transferencia_pilar_nascendo_viga", projeto.criterios,
+                                                       edificio.norma, edificio=edificio.id).valor) >= 0.5 else ("Laje",)
+    if not any(getattr(p, "nasce_em", "") in tipos for p in edificio.pilares):
         return grelhas
     cache: dict = {}
 
     def com_carga(snap, pav_id, k):
-        return pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
+        return pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, tipos, pela_descida=True)
 
     def resolver(pav_id, k):
         if (pav_id, k) not in cache:
@@ -346,7 +354,7 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
             saida.append(g)
             continue
         pav, k = _parametro(g, "planta")
-        if not pn.nascendo_na_planta(edificio, pav, k, ("Laje",)):
+        if not pn.nascendo_na_planta(edificio, pav, k, tipos):
             saida.append(g)
             continue
         try:

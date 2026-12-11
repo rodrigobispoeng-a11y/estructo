@@ -97,3 +97,39 @@ def test_retrato_ve_lista_mudada_por_dentro_e_ignora_a_revisao():
     assert cmd._retrato(proj) == r
     viga.pontos.append((9.0, 9.0))
     assert cmd._retrato(proj) != r
+
+
+def test_problemas_do_historico_iguais_a_validar_com_documentos(ctx):
+    """A lista que a tela pede ao histórico é a de `validar(projeto)` (com documentos e avisos), na mesma ordem."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    proj, e, h, _ = ctx
+    assert h.problemas() is None                             # nada validado ainda
+    ruim = dd.DocumentoDesenho(nome="Ruim", niveis=[dd.NivelDesenho(9, "Geral")])
+    ruim.objetos = [dd.ObjetoDesenho(77, Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)]), id="L")]
+    e.documentos.append(ruim)                                 # documento inválido de arquivo antigo
+    proj.registrar_alteracao()
+    h.executar(cmd.alterar(e, _viga(e, "V1").id, b=0.20))     # não mexe em documento: validado sem eles
+    esperado = [(p.severidade, p.caminho, p.mensagem, p.chave) for p in validar(proj)]
+    assert any("Ruim" in m for _s, _c, m, _k in esperado)
+    assert [(p.severidade, p.caminho, p.mensagem, p.chave) for p in h.problemas()] == esperado
+    assert [(p.severidade, p.caminho, p.mensagem) for p in h.problemas({})] == [x[:3] for x in esperado]
+    _viga(e, "V1").b = 0.30                                   # mudou por fora: a tela valida
+    assert h.problemas() is None
+
+
+def test_com_documentos_reconstroi_a_lista_completa():
+    from estructo.desenho import documento as dd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    from estructo.modelo import com_documentos
+    proj = Projeto(obra=Obra("Obra", autores=["A"]))
+    for nome in ("A", "B"):
+        e = adicionar_edificio(proj, _modelo())
+        e.nome = nome
+        d = dd.DocumentoDesenho(nome=f"D{nome}", niveis=[dd.NivelDesenho(9, "Geral")])
+        d.objetos = [dd.ObjetoDesenho(77, Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)]), id="L")]
+        e.documentos.append(d)
+    marcas = []
+    sem = validar(proj, False, marcas_documentos=marcas)
+    assert len(marcas) == 2
+    assert com_documentos(sem, marcas) == validar(proj)

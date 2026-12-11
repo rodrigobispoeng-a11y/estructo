@@ -269,6 +269,20 @@ def _limite(base: int) -> int:
     return max(base, _MAIOR_PROBLEMA + _MAIOR_PROBLEMA // 2)
 
 
+def soltar_memorias_grandes() -> None:
+    """PG.29: depois do pórtico (`pilares_do_modelo.portico_resolvido`), as memórias voltam ao limite fixo: as matrizes
+    das ~100 mil barras e as fatorações do pórtico (~1 GB e mais na OBRA-7) não ficam presas no processo principal
+    (e nos processos de trabalho, que nascem dele) durante os pilares e as fundações. Só memória: nada muda nas contas."""
+    global _MAIOR_PROBLEMA
+    _MAIOR_PROBLEMA = 0
+    for memo, base in ((_MEMORIA_GEOMETRIA, MEMORIA_GEOMETRIA_MAX), (_MEMORIA_RIGIDEZ, MEMORIA_RIGIDEZ_MAX),
+                       (_MEMORIA_ELEMENTOS, MEMORIA_ELEMENTOS_MAX)):
+        if len(memo) > base:
+            memo.clear()
+    with _TRAVA_FATORES:
+        _MEMORIA_FATORES.clear()
+
+
 def _geometria(el: Elemento, nos):
     """(L, rot 12 × 12, T nós → pontas, GL globais e os índices de linha e coluna da montagem) do elemento, sem as
     cargas (`_cargas_locais`)."""

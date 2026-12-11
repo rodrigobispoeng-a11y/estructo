@@ -1,4 +1,4 @@
-"""D-1860 (11/12/2026, VI.10d9f): pilar que nasce num bloco do TQS numa planta elevada («NAS AP<fundação>») tem a base do
+"""D-1860 (11/12/2026, VI.10d9g): pilar que nasce num bloco do TQS numa planta elevada («NAS AP<fundação>») tem a base do
 pórtico abaixo da planta pelo «DFS» dele, como o TQS.
 
 Oráculo: ESPACIAL/FOR0001.POR do TQS V26 da OBRA-4 (pasta privada), planta 02-01_PAV-LAZER na cota 3,01: os 16 pilares

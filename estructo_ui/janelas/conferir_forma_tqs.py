@@ -1,4 +1,4 @@
-"""T.4d: «TQS › Conferir a fôrma», a planta de fôrmas do edifício importado × a fôrma do TQS (`FOR<nnnn>.DXF`).
+"""T.4d: «TQS › Conferir fôrma», a planta de fôrmas do edifício importado × a fôrma do TQS (`FOR<nnnn>.DXF`).
 
 Em cima, a pasta do edifício do TQS. À esquerda, uma linha por planta com o que foi conferido (pilares, vigas, lajes,
 sapatas, cotas) e quantas diferenças saíram; à direita, as diferenças da planta escolhida e as notas da conferência.
@@ -51,7 +51,7 @@ class JanelaConferirForma(QDialog):
     def __init__(self, conferir, pasta_inicial: str = "", ir_para=None, pai=None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaConferirFormaTqs")
-        self.setWindowTitle("Conferir a fôrma com a do TQS")
+        self.setWindowTitle("Conferir fôrma com a do TQS")
         self._conferir = conferir
         self._ir_para = ir_para
         self.plantas: list = []

@@ -1,4 +1,4 @@
-"""VI.10d9f (D-1862, .POR e .RSX do pórtico do TQS V26 da OBRA-4, vigas de equilíbrio V801–V803 nos blocos BE2–BE4): a
+"""VI.10d9g (D-1862, .POR e .RSX do pórtico do TQS V26 da OBRA-4, vigas de equilíbrio V801–V803 nos blocos BE2–BE4): a
 viga apoiada direto na fundação (D-1674) passa contínua pelo nó da planta, ligado ao apoio por UM trecho P1 de 0,10 m.
 
 Oráculo à mão (fórmula do P1 da D-188, `mola_p1`): apoio 70 × 70, Σ(1/L) = 1/pé-direito de baixo = 1/3,00 (lance

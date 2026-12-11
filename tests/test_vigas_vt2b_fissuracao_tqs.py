@@ -149,3 +149,18 @@ def test_armacao_do_estructo_nao_muda():
     vao = _meio(fs.verificar_fissuracao(res, arm, esf))
     sigma, wk, _ = _oraculo(M_MEIO, vao.n)
     assert vao.resultado.wk == pytest.approx(wk, rel=1e-6)
+
+
+def test_ponta_da_barra_do_tqs_antes_do_cobrimento_sem_aviso():
+    """VT.2c (D-1791): a barra do TQS termina 1 a 3 cm antes do cobrimento do Estructo na ponta da viga (OBRA-2 V17:
+    barras de −0,039 m com a viga de −0,07 m e c = 2 cm). Entre a ponta da barra e o cobrimento não há o que
+    verificar; a 5 cm, a falta de barra continua avisada."""
+    res, arm, esf = _biapoiada_com(14.0)
+    ini, fim = res.entrada.s_inicio + C / 100, res.entrada.s_fim - C / 100
+    tqs = _do_tqs(arm, [])
+    perto = dataclasses.replace(tqs, barras=[_barra(am.INFERIOR, 2, 12.5, ini + 0.02, fim - 0.02)])
+    r = fs.verificar_fissuracao(res, perto, esf)
+    assert not any("Menos de 2 barras" in a and "inferior" in a for a in r.avisos)
+    assert fs._alem_da_ponta(perto, am.INFERIOR, ini) and not fs._alem_da_ponta(perto, am.INFERIOR, 2.5)
+    longe = dataclasses.replace(tqs, barras=[_barra(am.INFERIOR, 2, 12.5, 0.6, fim - 0.02)])
+    assert not fs._alem_da_ponta(longe, am.INFERIOR, 0.3)

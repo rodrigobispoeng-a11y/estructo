@@ -1,6 +1,6 @@
 # Resultados do pórtico espacial do TQS: ESPACIAL/FOR<nnnn>.RSX
 
-Sem leitor no repositório (11/12/2026): o formato foi decifrado na VI.10d9f (OBRA-4, TQS V26, pasta privada) para ter
+Sem leitor no repositório (11/12/2026): o formato foi decifrado na VI.10d9g (OBRA-4, TQS V26, pasta privada) para ter
 os esforços por barra do pórtico, que a listagem `FOR0001.Lst` não imprime (só «REACOES DOS APOIOS»). Só leitura
 (CLAUDE.md, decisão de 22/11/2026), conferido contra o texto como abaixo. Mesma família do `FOR<nnnn>M.RSX` da grelha
 (`TQS-GRELHA-RSX.md`), com 6 graus de liberdade.

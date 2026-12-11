@@ -877,6 +877,21 @@ def _altura_pelos_dfs(laje) -> float | None:
     return round(max(dfs) - min(dfs), 4)
 
 
+def _patamar_comum(lances) -> float | None:
+    """m: o DFS (> 0) de uma ponta comum a todos os lances (pé de um e topo do outro), pelos DFS dos cantos; None se
+    falta DFS, se há menos de dois lances ou se não há um único valor comum."""
+    if len(lances) < 2:
+        return None
+    pontas = []
+    for lj in lances:
+        dfs = [v.dfs for v in lj.vertices]
+        if len(dfs) < 3 or any(d is None for d in dfs):
+            return None
+        pontas.append({round(min(dfs), 4), round(max(dfs), 4)})
+    comuns = {d for d in set.intersection(*pontas) if d > 0}
+    return comuns.pop() if len(comuns) == 1 else None
+
+
 def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
     """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
     sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
@@ -905,6 +920,14 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
                 avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
                               f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do "
                               "edifício do TQS)")
+        if desnivel is None and len(usados) == 1 and (comum := _patamar_comum(lances)) is not None:
+            # VI.10d9f (D-1677, OBRA-4 07-ROOFTOP: L8013 DFS 306 → 163 e L8014 163 → 0, lances de alturas diferentes):
+            # o patamar fica no DFS da ponta comum a todos os lances, onde o TQS liga o lance ao patamar (PAX); a meia
+            # altura da planta de baixo (1,53 m) deixava a ponta de cada lance sem grelha e a metade fora do modelo
+            desnivel = comum
+            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pela ponta comum dos lances "
+                          f"{', '.join(lj.nome for lj in lances)} (DFS dos cantos): {desnivel:.3f} m (hipótese, "
+                          "confira nos dados do edifício do TQS)")
         if desnivel is None and baixo is not None:
             desnivel = baixo.altura / 2
             avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) não informado; adotada a meia altura "

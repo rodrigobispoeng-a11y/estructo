@@ -1,4 +1,4 @@
-## 11/12/2026 — VI.10d9f: momento nos apoios das vigas de equilíbrio e BE1 da OBRA-4
+## 11/12/2026 — VI.10d9g: momento nos apoios das vigas de equilíbrio e BE1 da OBRA-4
 
 - `analitico/portico.py` (`ligacao_do_apoio`): a viga apoiada direto na fundação (D-1674) passa contínua pelo nó da
   planta, ligado ao apoio 0,10 m abaixo por um trecho P1, como o pórtico do TQS (D-1862, medido no .POR/.RSX da OBRA-4).

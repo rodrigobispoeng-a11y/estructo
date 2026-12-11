@@ -118,7 +118,8 @@ MODOS = ("γz > 1,3", "sempre", "nunca")
 
 
 def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
-                  limite_nos_fixos: float = 1.1, modo: str = "γz > 1,3", pavimentos: int | None = None):
+                  limite_nos_fixos: float = 1.1, modo: str = "γz > 1,3", pavimentos: int | None = None,
+                  favt=None):
     """S.11e2: a 2ª ordem global do dimensionamento com o P-Δ (critério `p_delta_aplicar`). Devolve (γz das
     combinações, mapa {nome: (combinação, γz ou RM2M1)} como o de `desaprumo.segunda_ordem_global`, resultados com os
     casos do P-Δ acrescentados, avisos).
@@ -130,7 +131,7 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
     recusada (None), como o γz acima de 1,3."""
     if modo not in MODOS:
         raise ValueError(f"P-Δ: modo desconhecido {modo!r}")
-    gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, limite_nos_fixos, pavimentos)
+    gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, limite_nos_fixos, pavimentos, favt=favt)   # D-1711
     ext, avisos = dict(resultados), []
     if modo == "nunca":
         return gamas, mapa, ext, avisos

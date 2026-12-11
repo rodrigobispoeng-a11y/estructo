@@ -1,4 +1,4 @@
-"""D-1861 (11/12/2026, VI.10d9f): pilar sobre bloco de UMA estaca, com o momento não absorvido indo às vigas de
+"""D-1861 (11/12/2026, VI.10d9g): pilar sobre bloco de UMA estaca, com o momento não absorvido indo às vigas de
 travamento (D-210, padrão): o bloco recebe só a normal, como o TQS; momento e forças horizontais vão às vigas.
 
 Oráculo: FUNDAC/BLOCO.LST do TQS da OBRA-4 (pasta privada), BE1 (P901 «NAS AP8901», uma estaca ø40, 70 × 70 × 70):

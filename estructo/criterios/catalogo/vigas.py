@@ -259,6 +259,22 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "detalhamento contra o TQS (D-1735, hipótese conservadora: ℓb básico inteiro nas duas barras)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.3 (D-1736): o porta-estribo ancorado na ponta faz o papel do reforço curto ali
+    DefinicaoCriterio("vigas_porta_estribos_como_reforco",
+                      "Vigas: o reforço que iria da ponta da viga até o trecho descoberto vira o gancho do porta-estribo "
+                      "que já passa ali (com área suficiente)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 9.4.2.5 (gancho calculado no apoio extremo, As,calc = As,ef) e 18.3.2.3.1; calibração do "
+                      "detalhamento contra o TQS (D-1736, V101 da OBRA-2)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    # CAL.3 (D-1737): porta-estribo e barra principal iguais sobrepostos viram uma barra só
+    DefinicaoCriterio("vigas_juntar_porta_estribos",
+                      "Vigas: porta-estribo sobreposto a um negativo longo ou a um positivo que vai aos apoios, de mesma "
+                      "quantidade e bitola, vira uma barra só com ele (sem o traspasse)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "barra contínua no lugar do traspasse (9.5.2); calibração do detalhamento contra o TQS (D-1737)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
     DefinicaoCriterio("vigas_estribo_s_minimo",
                       "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",

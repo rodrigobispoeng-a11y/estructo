@@ -30,6 +30,7 @@ outra (U.13e3), L ou U sem abas, e lances que não se encadeiam (lance do meio s
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import replace
 from itertools import pairwise
 
@@ -43,9 +44,69 @@ from estructo.pilares.armacao import (
 TOL_COTA = 1e-6
 
 
+# PG.25 (11/12/2026): `lances_de_armacao` roda 3× por pilar no detalhamento (lances, arranjos, armação) e cada vez
+# refazia o equilíbrio de todas as seções verificadas do lance. Dentro de `tracionadas_guardadas()` a resposta fica
+# guardada pelo próprio `ResultadoPilar` (mesmo objeto → mesma conta, resultado idêntico).
+_TRACAO_GUARDADA: dict | None = None
+
+
+@contextmanager
+def tracionadas_guardadas():
+    """Guarda `barras_tracionadas` por resultado enquanto durar o bloco (aninhado: vale o de fora)."""
+    global _TRACAO_GUARDADA
+    if _TRACAO_GUARDADA is not None:
+        yield
+        return
+    _TRACAO_GUARDADA = {}
+    try:
+        yield
+    finally:
+        _TRACAO_GUARDADA = None
+
+
 def barras_tracionadas(resultado) -> bool:
     """Alguma barra do arranjo adotado com tração (ε < 0) em alguma seção verificada do lance; torção e faixas do
     pilar-parede contam como tração (cabeçalho)."""
+    memo = _TRACAO_GUARDADA
+    if memo is None:
+        return _barras_tracionadas(resultado)
+    guardado = memo.get(id(resultado))
+    if guardado is None or guardado[0] is not resultado:    # o objeto fica vivo no memo: o id não se repete
+        guardado = memo[id(resultado)] = (resultado, _barras_tracionadas(resultado))
+    return guardado[1]
+
+
+def _tracionadas_do_lote(lote: list) -> list[bool]:
+    """Processo de trabalho de `guardar_tracionadas`: a mesma conta de `barras_tracionadas`, lance a lance."""
+    return [_barras_tracionadas(r) for r in lote]
+
+
+def guardar_tracionadas(resultados, processos: int, minimo_secoes: int = 20000) -> int:
+    """PG.25: dentro de `tracionadas_guardadas()`, faz `barras_tracionadas` de todos os `resultados` (valores de
+    `ProcessamentoPilares.resultados`) em `processos` processos de trabalho e guarda as respostas. É a mesma função,
+    só em paralelo: o detalhe sai igual. Com 1 processo, sem memo ativo ou com menos de `minimo_secoes` seções a
+    verificar (abrir os processos custaria mais), não faz nada e a conta fica para quando o detalhe pedir. Devolve
+    quantos lances guardou."""
+    memo = _TRACAO_GUARDADA
+    if memo is None or processos <= 1:
+        return 0
+    pend = [r for r in resultados if getattr(getattr(r, "escolha", None), "resultado", None) is not None
+            and memo.get(id(r), (None,))[0] is not r]
+    if not pend or sum(len(r.escolha.resultado.verificadas) for r in pend) < minimo_secoes:
+        return 0
+    # os lances com mais seções primeiro, um lance por tarefa (os todo comprimidos verificam todas as seções)
+    pend.sort(key=lambda r: -len(r.escolha.resultado.verificadas))
+    from concurrent.futures import ProcessPoolExecutor
+    from estructo.processos_trabalho import limitar_fios_de_algebra, preparar_processo_de_trabalho
+    limitar_fios_de_algebra()
+    with ProcessPoolExecutor(min(processos, len(pend)), initializer=preparar_processo_de_trabalho) as ex:
+        respostas = ex.map(_tracionadas_do_lote, [[r] for r in pend])
+        for r, (t,) in zip(pend, respostas, strict=True):
+            memo[id(r)] = (r, t)
+    return len(pend)
+
+
+def _barras_tracionadas(resultado) -> bool:
     from estructo.concreto.secao.equilibrio import equilibrio
     t = getattr(resultado, "transversal", None)
     if getattr(resultado, "torcao_no_arranjo", None) or (t is not None and getattr(t, "asl_torcao", 0.0) > 0.0):

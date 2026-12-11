@@ -66,3 +66,24 @@ próxima primitiva.
   cache em disco no programa instalado.
 - Cython/C: mesma velocidade, mais código de cola e sem as garantias de memória do Rust.
 - Só numpy: bom para contas em vetor, ruim para recortes de tamanho variável.
+
+## Extensão PG.R2: a seção dos pilares (11/12/2026)
+
+O Eng. Rodrigo escolheu (cartão de 11/12/2026, 18h57 UTC, «Sim, começar pelos pilares») portar para o núcleo a
+integração da seção, que é ~54 % do tempo dos pilares (método geral: `integracao.esforcos` chamada pelo Newton do
+`equilibrio`). Mesmo crate e mesmo módulo (`nucleo/src/secao.rs`, classe `SecaoNucleo`), mesma ponte
+(`estructo.geometria.nucleo`) e o Python como reserva e referência.
+
+Regras novas, além das do PG.R1:
+
+1. Somas do numpy: `ndarray.sum` de float64 contíguo = identidade 0,0 + soma par a par do numpy (blocos de 8
+   acumuladores até 128 valores, metades múltiplas de 8 acima). Repetida em `soma_par_a_par` e conferida contra o
+   numpy em vetores de 0 a 9.000 valores.
+2. Potência e hipotenusa: o numpy escolhe a rotina de `v ** 3` conforme o processador (com AVX-512 no Linux usa a SVML,
+   que difere da biblioteca C em ~3 % dos valores no último bit). O núcleo chama o PRÓPRIO laço `dd->d` do ufunc
+   (`np.power`, `np.hypot`), com o endereço lido da estrutura do ufunc do numpy 2.x pela ponte e conferido contra o
+   numpy no primeiro uso; se a conferência falhar, a seção fica no Python. Assim o valor é o do numpy em qualquer
+   máquina.
+3. Cobertura: diagrama parábola-retângulo com n = 2 (até C50, ELU e 2ª ordem com fluência) e aço bilinear `Aco`.
+   Plano uniforme, estádio II, n fracionário (C55–C90) e outra lei de aço ficam no Python.
+4. Igualdade: `tests/test_nucleo_secao.py` (5 seções, 2 aços, com e sem desconto, ~900 planos, valor e tipo).

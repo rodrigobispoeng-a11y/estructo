@@ -52,7 +52,7 @@ from estructo_ui.planta.comum import (  # noqa: F401  (reexportados: testes e ou
     _misturar, LADO_PONTO_FIXO_MM, _triangulo_do_canto, SIMBOLO_CORTE_MM, ITENS_DO_CORTE, _pai_do_item,
     _caminho_cruza, _descendentes, _ident_do_item, TEXTO_NIVEL_X, FOLGA_TRACO_NIVEL, _simbolo_de_nivel,
     ESPESSURA_TITULO_MM, ESPESSURA_DIMENSAO_MM, FOLGA_ROTULO_PILAR_MM, _caneta_1px, _ItemTraco, _ItemFigura,
-    _Canvas)
+    _Canvas, CenaPlanta)
 from estructo_ui.planta.desenho import DesenhoPlantaMixin
 from estructo_ui.planta.selecao import SelecaoGripsMixin
 from estructo_ui.planta.cursor import CursorSnapsMixin
@@ -248,7 +248,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.barra.addWidget(self.entrada)
         coluna.addWidget(self.barra)
 
-        self.cena = QGraphicsScene(self)
+        self.cena = CenaPlanta(self)          # MS.2: anota os itens de cada parte do desenho
         self.canvas = _Canvas(self)
         self.canvas.setScene(self.cena)
         coluna.addWidget(self.canvas, 1)

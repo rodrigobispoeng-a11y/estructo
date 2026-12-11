@@ -96,7 +96,7 @@ class EstilosNucleo:
         """Nome do estilo de plotagem da planta: o escolhido, ou o da categoria do pavimento (dados do edifício)."""
         from estructo.desenho import estilos_plotagem as es
         dados = getattr(getattr(self, "edificio", None), "estilos_plotagem", None) or {}
-        if self.estilo_plotagem_escolhido and self.estilo_plotagem_escolhido in es.todos(dados):
+        if self.estilo_plotagem_escolhido and es.existe(dados, self.estilo_plotagem_escolhido):
             return self.estilo_plotagem_escolhido
         ed = getattr(self, "edificio", None)
         pav = next((q for q in getattr(ed, "pavimentos", []) if q.id == getattr(self, "pavimento_ativo", None)), None)
@@ -105,7 +105,7 @@ class EstilosNucleo:
     def _estilo_aplicado(self, p, objeto: str, parte: str):
         from estructo.desenho import estilos_plotagem as es
         dados = getattr(getattr(self, "edificio", None), "estilos_plotagem", None) or {}
-        estilo = es.todos(dados).get(self.estilo_plotagem(), {})
+        estilo = es.estilo(dados, self.estilo_plotagem())        # sem copiar (E3, 11/12/2026)
         return es.aplicar(p, estilo, objeto, parte) if estilo else p
 
     def definir_estilo_plotagem(self, nome: str | None) -> None:

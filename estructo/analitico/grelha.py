@@ -2857,7 +2857,6 @@ class _Gerador:
                           + ("…" if len(lista) > 8 else ""), min(elementos))
 
     def gerar(self) -> ct.AnalysisSnapshot:
-        from estructo.modelo import revisoes
         self._nascendo: list = []
         self.ler_pilares()
         self.ler_vigas()
@@ -2897,7 +2896,7 @@ class _Gerador:
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         snap = ct.AnalysisSnapshot(
-            ct.VERSAO_ESQUEMA, self.projeto.revisao, revisoes.calcular_hash(self.projeto, self.ed), "IV_grelha",
+            ct.VERSAO_ESQUEMA, self.projeto.revisao, hash_do_modelo(self.projeto, self.ed), "IV_grelha",
             GERADOR, tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
             tuple(sorted(self.barras, key=self._ordem_barra)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
             (ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav))),), (),
@@ -3340,6 +3339,25 @@ def mesas_guardadas():
 def _chave_criterios(projeto) -> tuple:
     # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
     return tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios)
+
+
+def hash_do_modelo(projeto, edificio) -> str:
+    """`revisoes.calcular_hash(projeto, edificio)`, guardado dentro de `mesas_guardadas()` (PG.36, 11/12/2026): o
+    global gerava a grelha de cada pavimento e cada variante do pórtico das mesas refazendo o hash do edifício inteiro
+    (1,1 s por chamada na OBRA-7; 70 % do `gerar` da grelha na OBRA-4). Dentro do bloco o edifício não muda (a mesma
+    hipótese do pórtico das mesas e das grelhas guardadas, acima); a chave leva a identidade do edifício, todos os
+    campos de cada critério (o id entra no hash) e a norma, que podem mudar entre as chamadas."""
+    from dataclasses import astuple
+
+    from estructo.modelo import revisoes
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return revisoes.calcular_hash(projeto, edificio)
+    chave = ("hash", id(edificio), repr([astuple(c) for c in projeto.criterios]), repr(projeto.norma))
+    item = guardados.get(chave)
+    if item is None or item[0] is not edificio:
+        item = guardados[chave] = (edificio, revisoes.calcular_hash(projeto, edificio))
+    return item[1]
 
 
 def _portico_das_mesas(projeto, edificio):

@@ -32,8 +32,11 @@ import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
-from estructo.geometria.triangulacao import _area_triangulos, trapezios, triangular
+from estructo.geometria.triangulacao import _area_triangulos, trapezios, triangular, triangular_tela
+
+_rs = _modulo_nucleo()
 
 TOL = 1e-6                    # m: ponto a menos que isso da face de C conta como dentro
 ESCALA = 1_000_000            # m → µm no Clipper
@@ -48,11 +51,27 @@ class Face:
     furos: list = field(default_factory=list)
 
 
-@dataclass
 class Cortador:
-    pecas: list               # cada peça convexa: array (k, 4) com a·x + d ≤ 0 dentro (a unitário)
-    faces: list               # Face
-    caixa: tuple              # x0, y0, z0, x1, y1, z1
+    """`pecas`: cada peça convexa, array (k, 4) com a·x + d ≤ 0 dentro (a unitário); `faces`: Face; `caixa`: x0, y0,
+    z0, x1, y1, z1.
+
+    11/12/2026 (abrir o OBRA-7, item (b) da fila de fluidez): as peças podem vir de `fazer_pecas`, feitas só na
+    primeira leitura de `pecas`. As do prisma são a triangulação da planta (meio segundo numa laje de mil cubetas) e
+    o recorte só as lê quando um triângulo do sólido toca a caixa do cortador; a laje que a escada não alcança deixa
+    de ser triangulada. As peças, quando feitas, são as mesmas."""
+
+    def __init__(self, pecas: list | None, faces: list, caixa: tuple, fazer_pecas=None) -> None:
+        self._pecas = pecas
+        self._fazer_pecas = fazer_pecas
+        self.faces = faces
+        self.caixa = caixa
+
+    @property
+    def pecas(self) -> list:
+        if self._pecas is None:
+            self._pecas = self._fazer_pecas()
+            self._fazer_pecas = None
+        return self._pecas
 
 
 # --- malha de entrada ----------------------------------------------------------------------------------------------
@@ -136,7 +155,7 @@ def _bits(anel) -> tuple:
 _FOLGA_PECA = 1e-7      # m: além da caixa exata da peça com a tolerância (erro de arredondamento ~1e-14 m)
 
 
-def _caixa_da_peca(planos: np.ndarray) -> tuple | None:
+def _caixa_da_peca(planos: np.ndarray, tol: float = TOL) -> tuple | None:
     """Caixa da região {x: a·x + d ≤ TOL} de uma peça de prisma (fundo, topo e três lados verticais), com a folga
     `_FOLGA_PECA`; None se a peça não tem essa forma (a caixa fica sem uso e a peça é sempre testada). Os lados com a
     tolerância são as retas afastadas de TOL para fora; os cantos do triângulo afastado (pontudos num triângulo
@@ -153,12 +172,50 @@ def _caixa_da_peca(planos: np.ndarray) -> tuple | None:
         det = a1 * b2 - a2 * b1
         if abs(det) < 1e-9:
             return None
-        r1, r2 = TOL - d1, TOL - d2                        # a·x + b·y = TOL − d
+        r1, r2 = tol - d1, tol - d2                        # a·x + b·y = tol − d
         xs.append((r1 * b2 - r2 * b1) / det)
         ys.append((a1 * r2 - a2 * r1) / det)
-    z0, z1 = fundo[3] - TOL, -topo[3] + TOL                # −z + z0 ≤ TOL; z − z1 ≤ TOL
+    z0, z1 = fundo[3] - tol, -topo[3] + tol                # −z + z0 ≤ tol; z − z1 ≤ tol
     f = _FOLGA_PECA
     return (min(xs) - f, min(ys) - f, z0 - f, max(xs) + f, max(ys) + f, z1 + f)
+
+
+def _caixas_das_pecas(c: Cortador, tol: float = TOL) -> np.ndarray:
+    """(n, 6) com a caixa de cada peça de `c` para a tolerância `tol` (`_caixa_da_peca`, a mesma conta em vetor) e
+    ±inf na peça sem caixa; guardada no cortador por tolerância.
+
+    11/12/2026 (abrir o OBRA-7, item (b) da fila de fluidez): as 8 mil caixas da laje de 1.272 cubetas, peça a peça em
+    Python, levavam ~0,5 s por cortador; em vetor, ~10 ms. Os números são os mesmos: cada operação é a mesma, na
+    mesma ordem, em ponto flutuante de 64 bits (conferido contra `_caixa_da_peca` em `test_recorte_malha_rapido`)."""
+    guardadas = c.__dict__.setdefault("_caixas_pecas_por_tol", {})
+    caixas = guardadas.get(tol)
+    if caixas is not None:
+        return caixas
+    n = len(c.pecas)
+    caixas = np.empty((n, 6), dtype=np.float64)
+    caixas[:, :3], caixas[:, 3:] = -np.inf, np.inf
+    cinco = [j for j, pl in enumerate(c.pecas) if len(pl) == 5]
+    if cinco:
+        pl = np.stack([c.pecas[j] for j in cinco])                     # (m, 5, 4)
+        fundo, topo, lados = pl[:, 0], pl[:, 1], pl[:, 2:]
+        ok = ((fundo[:, 0] == 0.0) & (fundo[:, 1] == 0.0) & (fundo[:, 2] == -1.0)
+              & (topo[:, 0] == 0.0) & (topo[:, 1] == 0.0) & (topo[:, 2] == 1.0) & np.all(lados[:, :, 2] == 0.0, axis=1))
+        a1, b1, d1 = lados[:, :, 0], lados[:, :, 1], lados[:, :, 3]
+        a2, b2, d2 = np.roll(a1, -1, axis=1), np.roll(b1, -1, axis=1), np.roll(d1, -1, axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            det = a1 * b2 - a2 * b1
+            ok &= np.all(np.abs(det) >= 1e-9, axis=1)
+            r1, r2 = tol - d1, tol - d2                                # a·x + b·y = tol − d
+            xs = (r1 * b2 - r2 * b1) / det
+            ys = (a1 * r2 - a2 * r1) / det
+        z0, z1 = fundo[:, 3] - tol, -topo[:, 3] + tol                  # −z + z0 ≤ tol; z − z1 ≤ tol
+        f = _FOLGA_PECA
+        calc = np.stack([xs.min(axis=1) - f, ys.min(axis=1) - f, z0 - f,
+                         xs.max(axis=1) + f, ys.max(axis=1) + f, z1 + f], axis=1)
+        idx = np.asarray(cinco)[ok]
+        caixas[idx] = calc[ok]
+    guardadas[tol] = caixas
+    return caixas
 
 
 def _pecas_perto(c: Cortador, caixa_t: tuple) -> list:
@@ -166,39 +223,76 @@ def _pecas_perto(c: Cortador, caixa_t: tuple) -> list:
     914 cubetas tem 5,5 mil peças e cada triângulo do lance de escada era recortado por todas). Uma peça cuja caixa
     com a tolerância não toca a do triângulo não tem ponto em comum com ele: `_recortar_poligono` daria menos de 3
     pontos e a peça não entraria; ela só deixa de ser contada. Peça sem caixa (`_caixa_da_peca` None) entra sempre."""
-    caixas = c.__dict__.get("_caixas_pecas")
-    if caixas is None:
-        lista = [_caixa_da_peca(pl) for pl in c.pecas]
-        infinita = (-np.inf, -np.inf, -np.inf, np.inf, np.inf, np.inf)
-        caixas = np.asarray([cx if cx is not None else infinita for cx in lista], dtype=np.float64).reshape(-1, 6)
-        c.__dict__["_caixas_pecas"] = caixas
-    if len(caixas) < 16:
+    if len(c.pecas) < 16:
         return c.pecas
+    caixas = _caixas_das_pecas(c)
     perto = np.ones(len(caixas), dtype=bool)
     for i in range(3):
         perto &= (caixas[:, i] <= caixa_t[i + 3]) & (caixa_t[i] <= caixas[:, i + 3])
     return [c.pecas[j] for j in np.flatnonzero(perto).tolist()]
 
 
+_FOLGA_FACE = 1e-5      # m: 10 µm, folga da caixa de M no teste das faces (o Clipper trabalha em µm)
+_FOLGA_PLANO = 1e-9     # m: além da caixa da peça (já com tolerância e `_FOLGA_PECA`) no teste peça × plano
+
+
+def _pecas_no_plano(c: Cortador, o: np.ndarray, n: np.ndarray) -> list:
+    """As peças de `c` que podem cortar o plano (o, n) em `_em_plano` com tolerância até 2·TOL, na ordem de
+    `c.pecas`. A peça fica de fora só se a caixa dela para 2·TOL (que contém a peça com tolerância 0 ou 2·TOL) está
+    inteira de um lado do plano: aí `_em_plano` não acha polígono e a peça não entraria (11/12/2026: cada face de
+    viga ou pilar cortava a laje de 8 mil peças uma a uma)."""
+    if len(c.pecas) < 16:
+        return c.pecas
+    caixas = _caixas_das_pecas(c, 2 * TOL)
+    finitas = np.all(np.isfinite(caixas), axis=1)
+    centro = np.where(finitas[:, None], (caixas[:, :3] + caixas[:, 3:]) / 2, 0.0)
+    meia = np.where(finitas[:, None], (caixas[:, 3:] - caixas[:, :3]) / 2, 0.0)
+    dist = (centro - o) @ n
+    raio = meia @ np.abs(n)
+    perto = ~finitas | (np.abs(dist) <= raio + _FOLGA_PLANO)
+    return [c.pecas[j] for j in np.flatnonzero(perto).tolist()]
+
+
+def _caixa_da_face(f: Face) -> tuple:
+    pts = [*f.contorno, *(q for furo in f.furos for q in furo)]
+    return (*np.min(pts, axis=0), *np.max(pts, axis=0))
+
+
+def _pecas_do_prisma(contorno: list, furos: list, z0: float, z1: float) -> list:
+    """As peças convexas do prisma: os triângulos da planta extrudados.
+
+    IU.F46 (11/12/2026, OBRA-7: 7,2 s triangulando as lajes com cubetas que as escadas alcançam): a planta sai pelo
+    Delaunay conferido do GEOS (`triangular_tela`, a mesma da malha da vista e guardada com ela), não pelo corte de
+    orelhas. Qualquer triangulação da planta serve: as peças cobrem a mesma região, e o sólido recortado é o mesmo
+    (mesmas arestas vivas, mesma área; o volume muda no último bit e a ordem dos triângulos das faces cortadas muda).
+    Decisão do Eng. Rodrigo no cartão de 11/12/2026."""
+    planta, tris = triangular_tela(contorno, furos)
+    if not tris:
+        return []
+    xy = np.asarray(planta, dtype=np.float64).reshape(-1, 2)
+    t = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
+    a, b, c = xy[t[:, 0]], xy[t[:, 1]], xy[t[:, 2]]
+    horario = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0
+    b, c = np.where(horario[:, None], c, b), np.where(horario[:, None], b, c)
+    cantos = np.stack((a, b, c), axis=1)                   # (n, 3, 2), anti-horário
+    p0, p1 = cantos, np.roll(cantos, -1, axis=1)
+    nx, ny = p1[..., 1] - p0[..., 1], -(p1[..., 0] - p0[..., 0])   # à direita da aresta anti-horária: para fora
+    nn = np.hypot(nx, ny)
+    nx, ny = nx / nn, ny / nn
+    lados = np.stack((nx, ny, np.zeros_like(nx), -(nx * p0[..., 0] + ny * p0[..., 1])), axis=2)   # (n, 3, 4)
+    tampas = np.array(((0.0, 0.0, -1.0, z0), (0.0, 0.0, 1.0, -z1)))
+    curtos = (nn < 1e-12).any(axis=1)
+    pecas = []
+    for k in range(len(t)):
+        ls = lados[k][nn[k] >= 1e-12] if curtos[k] else lados[k]   # aresta nula (pontos repetidos): sem plano
+        pecas.append(np.concatenate((tampas, ls)))
+    return pecas
+
+
 def _cortador_do_prisma(p) -> Cortador:
     contorno = _anel(p.contorno, True)
     furos = [_anel(f, False) for f in p.furos]
-    planta, tris = triangular(contorno, furos)
-    pecas = []
-    for a, b, c in tris:
-        pts = [planta[a], planta[b], planta[c]]
-        if pg.area_assinada(pts) < 0:
-            pts = pts[::-1]
-        planos = [(0.0, 0.0, -1.0, p.z0), (0.0, 0.0, 1.0, -p.z1)]
-        for k in range(3):
-            (x0, y0), (x1, y1) = pts[k], pts[(k + 1) % 3]
-            nx, ny = y1 - y0, -(x1 - x0)                    # à direita da aresta anti-horária: para fora
-            nn = math.hypot(nx, ny)
-            if nn < 1e-12:
-                continue
-            nx, ny = nx / nn, ny / nn
-            planos.append((nx, ny, 0.0, -(nx * x0 + ny * y0)))
-        pecas.append(np.asarray(planos, dtype=np.float64))
+    z0, z1 = p.z0, p.z1
 
     def em3d(anel, z):
         return [np.array((x, y, z)) for x, y in anel]
@@ -219,7 +313,8 @@ def _cortador_do_prisma(p) -> Cortador:
                                np.array((x1, y1, p.z1)), np.array((x0, y0, p.z1))]))
     xs = [q[0] for q in contorno]
     ys = [q[1] for q in contorno]
-    return Cortador(pecas, faces, (min(xs), min(ys), p.z0, max(xs), max(ys), p.z1))
+    return Cortador(None, faces, (min(xs), min(ys), p.z0, max(xs), max(ys), p.z1),
+                    fazer_pecas=lambda: _pecas_do_prisma(contorno, furos, z0, z1))
 
 
 def cortador_da_malha(p) -> Cortador | None:
@@ -263,6 +358,17 @@ def cortador_da_malha(p) -> Cortador | None:
 
 def cortador_de(p) -> Cortador | None:
     return cortador_da_malha(p) if getattr(p, "vertices", ()) else cortador_do_prisma(p)
+
+
+def _cortador_guardado(q, memo: dict | None) -> Cortador | None:
+    if memo is None:
+        return cortador_de(q)
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    c = cortador_de(q)
+    memo[id(q)] = (q, c)
+    return c
 
 
 # --- recorte --------------------------------------------------------------------------------------------------------
@@ -473,8 +579,14 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
     # 3. tampas nas faces dos cortadores
     elemento = np.zeros(len(triangulos), dtype=np.int64)
     tris_m = np.asarray(triangulos)
+    # 11/12/2026 (item (b) da fila de fluidez): face cuja caixa não chega perto da de M não tem tampa (a seção de M
+    # fica na caixa de M, a tampa é a parte dela dentro da face); antes cada uma das 5 mil faces das cubetas da laje
+    # fazia a seção de M e a interseção, vazia, no Clipper
+    perto_m = tuple(x - _FOLGA_FACE for x in caixa_m[:3]) + tuple(x + _FOLGA_FACE for x in caixa_m[3:])
     for j, c in enumerate(cortadores):
         for f in c.faces:
+            if not _toca(perto_m, _caixa_da_face(f)):
+                continue
             o = f.ponto + f.normal * TOL
             secoes = secoes_da_malha(pontos, tris_m, elemento, o, f.normal)
             if not secoes:
@@ -493,10 +605,10 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
                 continue
             outros = []
             for i, ci in enumerate(cortadores):
-                if i == j:
+                if i == j or not tampas:                        # sem tampa, `outros` não é usado
                     continue
                 tol = 2 * TOL if i < j else 0.0                 # ver a nota «faces coincidentes» de `subtrair`
-                for planos in ci.pecas:
+                for planos in _pecas_no_plano(ci, o, f.normal):
                     sec = _em_plano(planos, o, u, w, tol)
                     if len(sec) >= 3:
                         outros.append(sec)
@@ -538,13 +650,33 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
 
 
 def _fora(a: np.ndarray, b: np.ndarray, cortadores: list) -> list[tuple[float, float]]:
-    """Trechos [s0, s1] do segmento a → b fora dos cortadores."""
+    """Trechos [s0, s1] do segmento a → b fora dos cortadores.
+
+    ADR-0017 (11/12/2026): o laço das peças roda no núcleo compilado quando ele existe (igual bit a bit; 10 s de tempo
+    próprio ao abrir a OBRA-7). O produto escalar é escrito como fma(a2, z, fma(a1, y, a0·x)) + d: é o que o
+    `a @ n` do numpy fazia no OpenBLAS com FMA (conferido em 200 mil casos, nenhuma diferença), agora sem depender da
+    biblioteca nem do processador, e é a conta que o Rust repete."""
+    # 11/12/2026: só as peças cuja caixa (com a tolerância) toca a do segmento; as outras não têm ponto em comum com
+    # ele e não dariam trecho (ver `_pecas_perto`)
+    caixa_ab = (*np.minimum(a, b), *np.maximum(a, b))
+    pecas = [pl for c in cortadores for pl in _pecas_perto(c, caixa_ab)]
+    if _rs is not None:
+        return _rs.fora(a, b, pecas)
+    return _fora_referencia(a, b, pecas)
+
+
+def _fora_referencia(a, b, pecas: list) -> list[tuple[float, float]]:
+    """A referência em Python de `_fora` (depois da triagem das peças)."""
+    fma = math.fma
+    a0, a1, a2 = float(a[0]), float(a[1]), float(a[2])
+    b0, b1, b2 = float(b[0]), float(b[1]), float(b[2])
     dentro = []
-    for planos in (pl for c in cortadores for pl in c.pecas):
+    for planos in pecas:
         s0, s1 = 0.0, 1.0
         for x, y, z, d in planos:
-            n = np.array((x, y, z))
-            da, db = float(a @ n + d), float(b @ n + d)
+            x, y, z, d = float(x), float(y), float(z), float(d)
+            da = fma(a2, z, fma(a1, y, a0 * x)) + d
+            db = fma(b2, z, fma(b1, y, b0 * x)) + d
             if da > TOL and db > TOL:
                 s0, s1 = 1.0, 0.0
                 break
@@ -568,13 +700,18 @@ def _fora(a: np.ndarray, b: np.ndarray, cortadores: list) -> list[tuple[float, f
     return saida
 
 
-def recortar_solido(p, cortadores: list):
+def recortar_solido(p, cortadores: list, memo: dict | None = None):
     """O sólido `p` menos os cortadores (prismas ou malhas convexas), como `SolidoMalha` com o volume da malha
-    recortada; o próprio `p` se nenhum cortador o toca."""
+    recortada; o próprio `p` se nenhum cortador o toca.
+
+    `memo` (IU.F48, 11/12/2026): os cortadores já feitos, por prisma (o mesmo objeto), para quem recorta vários
+    sólidos pelos mesmos cortadores numa passada (`encontros._recortar_em_3d`: na OBRA-7, 15 lajes de cubetas
+    cortam 38 lances e cada lance refazia o cortador e a chave da triangulação da laje inteira). O cortador não muda
+    depois de feito (as peças e as caixas delas são guardadas nele): o recorte é o mesmo."""
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo.muros import volume_da_malha
     malha = malha_do_solido(p)
-    r = subtrair(*malha, [cortador_de(q) for q in cortadores])
+    r = subtrair(*malha, [_cortador_guardado(q, memo) for q in cortadores])
     if r is None:
         return p
     malha = r

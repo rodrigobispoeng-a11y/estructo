@@ -19,7 +19,10 @@ import numpy as np
 
 from .geometry import moments, clip_positive, outline, distance_segment, intersects, contains, edges
 from . import rules
-from .forma import PesoUniforme
+from .forma import PesoUniforme, chave_pontos
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
+
+_rs = _modulo_nucleo()
 
 EPS = 1e-9
 ATENDE, NAO_ATENDE, NAO_VERIFICADO, NAO_APLICAVEL = ('Atende', 'Não atende', 'Não verificado',
@@ -231,9 +234,36 @@ def _momentos(poly):
     return moments(poly) if len(poly) >= 3 else (0.,)*6
 
 
+def _momentos_convexo(poly, convex):
+    """`_momentos(_clip_convex(poly, convex))`. ADR-0017 (11/12/2026): o laço inteiro no núcleo compilado quando ele
+    existe (igual bit a bit; F1 da 3ª rodada do ranking de desempenho: 25 % do global sem pilares estava aqui)."""
+    if _rs is not None:
+        r, numpy = _rs.momentos_recorte_convexo(poly, convex)
+        # mesmo tipo da referência: com uma coordenada numpy.float64 no recorte, os momentos saem numpy.float64
+        return tuple(np.float64(v) for v in r) if numpy else r
+    return _momentos(_clip_convex(poly, convex))
+
+# PG.40 (11/12/2026): na busca da punção (80 contornos por combinação e por altura tentada) o mesmo polígono ativo é
+# recortado pelo mesmo contorno muitas vezes (OBRA-3: 135 mil recortes, 2.686 diferentes). Os momentos do recorte
+# ficam guardados pelo valor das coordenadas (com o sinal do zero), a mesma conta, o mesmo resultado bit a bit.
+_RECORTES: dict = {}
+_RECORTES_MAX = 50_000
+
+
+def _momentos_recorte(poly, convex):
+    """_momentos(_clip_convex(poly, convex)), guardado pelo valor (PG.40); a conta, no núcleo compilado quando existe."""
+    chave = chave_pontos(poly, convex)
+    m = _RECORTES.get(chave)
+    if m is None:
+        if len(_RECORTES) >= _RECORTES_MAX:
+            _RECORTES.clear()
+        m = _RECORTES[chave] = _momentos_convexo(poly, convex)
+    return m
+
+
 def _peso_poligono(peso, base, convexo):
     if isinstance(peso, PesoUniforme):
-        return peso.g*_momentos(_clip_convex(base, convexo))[0]
+        return peso.g*_momentos_recorte(base, convexo)[0]
     return peso.poligono(convexo)
 
 
@@ -266,7 +296,7 @@ class CampoRigido:
     def poligono(self, convexo):
         """∫(q−g) dA dentro do polígono convexo (anti-horário), limitado à base."""
         base = [(-self.B/2, -self.L/2), (self.B/2, -self.L/2), (self.B/2, self.L/2), (-self.B/2, self.L/2)]
-        A, Sx, Sy, *_ = _momentos(_clip_convex(self.ativo, convexo))
+        A, Sx, Sy, *_ = _momentos_recorte(self.ativo, convexo)
         return self.a*A+self.b*Sx+self.c*Sy-_peso_poligono(self.peso, base, convexo)
 
     def pressao(self, x, y):
@@ -406,6 +436,27 @@ def armadura_flexao_secao(Md, u, t, d, mat, n=60):
     return dict(r)
 
 
+_VARREDURAS: dict = {}
+
+
+def _varredura_guardada(u, t, d, mat, conta):
+    """PG.40 (11/12/2026): a varredura do momento resistente em 201 profundidades só depende da seção (u, t, d, mat),
+    não de Md; as combinações e as tentativas repetem a mesma seção. Guardada pelo pickle da seção (valores e tipos
+    exatos), a mesma conta; o array guardado não é alterado por quem o usa."""
+    import pickle
+    try:
+        chave = pickle.dumps((u, t, d, mat), protocol=pickle.HIGHEST_PROTOCOL)
+    except Exception:                    # noqa: BLE001 (entrada que não serializa: a conta direta)
+        return conta()
+    ms = _VARREDURAS.get(chave)
+    if ms is None:
+        if len(_VARREDURAS) >= MEMORIA_FLEXAO_MAX:
+            _VARREDURAS.clear()
+        ms = _VARREDURAS[chave] = conta()
+        ms.flags.writeable = False
+    return ms
+
+
 def _armadura_flexao_secao(Md, u, t, d, mat, n=60):
     """As (m²) para Md (kN·m, módulo) com compressão no topo da seção real de espessura t(u)
     (fundo plano, fibra mais comprimida na cota h = máx t, d medido dela): o bloco retangular de
@@ -456,7 +507,7 @@ def _armadura_flexao_secao(Md, u, t, d, mat, n=60):
 
     # momento resistente cresce com y até o máximo em [0, d]; bissecção no ramo crescente
     ys = np.linspace(0., d, 201)
-    ms = mr(ys)
+    ms = _varredura_guardada(u, t, d, mat, lambda: mr(ys))
     k = int(np.argmax(ms))
     if Md > ms[k]:
         return dict(Md=Md, As=None, As_min=as_min, x_d=None, ok=False, b_c=None)
@@ -531,8 +582,15 @@ def offset_convexo(poligono, r, passos=16):
 
 
 def contorno_offset(p, r, passos=16):
-    """Contorno do pilar (real, convexo) afastado r, com cantos em arco."""
-    return offset_convexo(p.poligono, r, passos)
+    """Contorno do pilar (real, convexo) afastado r, com cantos em arco (PG.40: guardado pelo valor; devolve uma
+    lista nova a cada chamada)."""
+    chave = ("offset", passos) + chave_pontos(p.poligono, ((r,),))
+    pts = _RECORTES.get(chave)
+    if pts is None:
+        if len(_RECORTES) >= _RECORTES_MAX:
+            _RECORTES.clear()
+        pts = _RECORTES[chave] = tuple(offset_convexo(p.poligono, r, passos))
+    return list(pts)
 
 
 def _no_contorno_da_base(a, b, B, L):
@@ -570,6 +628,18 @@ def _int_abs(e0, e1, comp):
 
 
 def perimetro(poligono, p, B, L, excluir_borda):
+    """(u, Wpx, Wpy) do contorno dentro da base (PG.40: guardado pelo valor; a busca da punção pede o mesmo contorno
+    em cada combinação). Ver `_perimetro`."""
+    chave = ("perimetro", excluir_borda) + chave_pontos(poligono, ((p.x, p.y, B, L),))
+    r = _RECORTES.get(chave)
+    if r is None:
+        if len(_RECORTES) >= _RECORTES_MAX:
+            _RECORTES.clear()
+        r = _RECORTES[chave] = _perimetro(poligono, p, B, L, excluir_borda)
+    return r
+
+
+def _perimetro(poligono, p, B, L, excluir_borda):
     """(u, Wpx, Wpy) do contorno dentro da base; Wpx = ∫|x − xc| dℓ (momento My) e Wpy =
     ∫|y − yc| dℓ (momento Mx), 19.5.2.2. Trechos sobre a borda da base são descartados
     quando excluir_borda (contorno C de pilar na divisa)."""

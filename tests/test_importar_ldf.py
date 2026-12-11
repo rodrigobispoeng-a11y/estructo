@@ -601,6 +601,34 @@ def test_buraco_do_ldf_vira_furo_na_laje():
     assert any("fora das lajes" in a for a in avisos)
 
 
+def test_buraco_pelos_nos_da_geometria_vira_furo_na_laje():
+    """D-2051 (OBRA-7, 08-TIPO-03: «Buracos ficticios - laje dentro de laje», «BURACO 5; 54; 55; 6; 5; NVD -1», o poço
+    dentro do pilar em U): o buraco dado pelos números dos nós vira o mesmo furo que o dado por coordenadas. Oráculo
+    (manual): nós 9 (0,50; 1,00), 10 (1,50; 1,00), 11 (1,50; 3,00) e 12 (0,50; 3,00) → retângulo de x 0,5–1,5 m e
+    y 1–3 m, centro (1,00; 2,00), dentro da LT1 (x 0–2,5)."""
+    texto = TOPO.replace(" 8 0.0, 200.0\n", " 8 0.0, 200.0\n 9 50.0, 100.0\n 10 150.0, 100.0\n 11 150.0, 300.0\n"
+                         " 12 50.0, 300.0\n", 1)
+    texto = texto.replace("CAPITEL", "  BURACO      9;    10;    11;    12;     9;  NVD -1\nCAPITEL", 1)
+    planta = ler_ldf(texto, FATOR)
+    assert not planta.avisos
+    assert [tuple(round(v, 6) for v in q) for q in planta.buracos[0]] == [(0.5, 1.0), (1.5, 1.0), (1.5, 3.0),
+                                                                           (0.5, 3.0)]
+    e, _avisos = edificio_de_ldf("T", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, planta)], 25.0)
+    pav = _pav(e, "Topo")
+    (f1,) = pav.aberturas
+    assert f1.laje_id == next(lj for lj in pav.lajes if lj.nome == "LT1").id
+
+
+def test_buraco_ficticio_recorta_a_laje_de_fora_e_nao_a_de_dentro():
+    """D-2051: «laje dentro de laje» — o buraco com o contorno da laje de dentro recorta a de fora. Oráculo: buraco nos
+    nós 1, 5, 8 (o triângulo da LT4, que também está dentro da LT1): o furo vai para a LT1, não para a LT4."""
+    texto = TOPO.replace("CAPITEL", "  BURACO      1;     5;     8;     1;  NVD -1\nCAPITEL", 1)
+    e, _avisos = edificio_de_ldf("T", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR))], 25.0)
+    pav = _pav(e, "Topo")
+    (f1,) = pav.aberturas
+    assert f1.laje_id == next(lj for lj in pav.lajes if lj.nome == "LT1").id
+
+
 def test_parede_girada_90_entre_lances_troca_b_e_h():
     """VI.10d3c (OBRA-4 P20, D-1265, texto inventado no mesmo formato): parede «R 25/100 ANG 90» nas plantas de baixo
     e «R 100/19» sem ângulo em cima. Nos dois casos os 100 cm estão ao longo de x (TQS: b em x, h em y, ANG gira).

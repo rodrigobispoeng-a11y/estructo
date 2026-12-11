@@ -151,6 +151,7 @@ class DesenhoPlantaMixin:
                 item.setDefaultTextColor(tinta)
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
+        self._redesenhar_ao_aparecer = False
         self.edificio = edificio
         if edificio is not None and (pavimento_id is None or not any(p.id == pavimento_id for p in edificio.pavimentos)):
             pavimento_id = edificio.pavimentos[0].id if edificio.pavimentos else None
@@ -167,7 +168,13 @@ class DesenhoPlantaMixin:
         """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
         J.7 (latência do G05A): se a diferença só tem elementos que a planta mostra como figuras, não há corte
         desenhado e as figuras saem iguais às desenhadas (exceção numa ocorrência que não é a da planta, por exemplo),
-        o desenho fica como está."""
+        o desenho fica como está.
+
+        11/12/2026 (modelador sem travar): escondida atrás de outra aba com a janela na tela (a planta do Início com o
+        modelador aberto), a planta só anota que mudou e se redesenha ao aparecer: é o mesmo desenho do fim."""
+        if self._escondida_na_janela():
+            self._redesenhar_ao_aparecer = True
+            return
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
@@ -184,6 +191,16 @@ class DesenhoPlantaMixin:
                 self.redesenhar(figuras)          # as figuras já calculadas (sem a conta de novo)
                 return
         self.redesenhar()
+
+    def _escondida_na_janela(self) -> bool:
+        janela = self.window()
+        return janela is not self and janela.isVisible() and not self.isVisible()
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().showEvent(evento)
+        if getattr(self, "_redesenhar_ao_aparecer", False):
+            self._redesenhar_ao_aparecer = False
+            self.redesenhar()
 
     # 11/12/2026 (fluidez, título automático): a diferença só de anotações (títulos, textos, cotas) não muda as
     # figuras da planta (nenhuma conta delas lê `pavimento.desenhos`): refaz só os desenhos, no mesmo lugar da pilha
@@ -1612,14 +1629,37 @@ class DesenhoPlantaMixin:
         a, b = titulo.mapToScene(QPointF(r.left(), r.bottom())), titulo.mapToScene(QPointF(r.right(), r.bottom()))
         return (a.x(), a.y()), (b.x(), b.y())
 
-    def _estilo_selecao(self) -> None:
+    def _assinatura_do_estilo(self) -> tuple:
+        """O que, além da seleção, decide o estilo dos itens: os próprios itens (refeitos a cada redesenho), cores,
+        estado e modo de plotagem e o zoom (o tracejado na tela é em pixels)."""
+        return (id(self.figuras), id(getattr(self, "itens", None)), id(getattr(self, "itens_desenho", None)),
+                id(getattr(self, "itens_corte", None)), id(getattr(self, "partes_rotulo", None)),
+                id(getattr(self, "marcas_nivel_itens", None)),
+                tuple(sorted((k, repr(c)) for k, c in self.cores.items())), self.estado_plotagem,
+                self.modo_plotagem, getattr(self, "_escala", None), getattr(self, "escala_vista", None))
+
+    def _estilo_selecao(self, somente: frozenset | None = None) -> None:
+        """Pinta cada item pela seleção. I11 (fluidez, 11/12/2026: 0,28 s por clique na OBRA-7, ~6 mil itens): com
+        `somente` (os ids que entraram ou saíram da seleção), só os itens deles, e só se nada mais mudou desde a
+        última pintura inteira (`_assinatura_do_estilo`) e fora da plotagem (as penas passam por todos os itens);
+        senão pinta tudo, como antes. O estilo de cada item depende só de ele estar ou não na seleção."""
+        if somente is not None and (self.modo_plotagem
+                                    or getattr(self, "_estilo_pintado", None) != self._assinatura_do_estilo()):
+            somente = None
+
+        def conta(ident) -> bool:
+            return somente is None or ident in somente
         cores = self.cores
         cor_selecao = QColor(CORES.selecao_vista)
         for ident, partes in getattr(self, "partes_rotulo", {}).items():   # título e dimensão do escolhido (10/11/2026)
+            if not conta(ident):
+                continue
             escolhido = ident in self.selecao
             for parte, pincel in partes:
                 parte.setBrush(QBrush(cor_selecao) if escolhido else pincel)
         for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():   # marcas de nível da laje
+            if not conta(ident):
+                continue
             escolhida = ident in self.selecao
             caneta = QPen(cor_selecao if escolhida else QColor(cores["nivel"]), 2.0 if escolhida else 1.0)
             caneta.setCosmetic(True)                         # 22/11/2026: 1 px na tela, sem crescer com o zoom
@@ -1627,6 +1667,8 @@ class DesenhoPlantaMixin:
             for filho in marca.childItems():
                 filho.setBrush(cor_selecao if escolhida else QColor(cores["titulo"]))
         for item, caneta, pincel in getattr(self, "itens_corte", ()):     # J.1h: o corte escolhido na cor da seleção
+            if not conta(item.data(2)):
+                continue
             escolhido = item.data(2) in self.selecao
             if caneta is None:                                         # texto (letra, título)
                 item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
@@ -1639,6 +1681,8 @@ class DesenhoPlantaMixin:
             if pincel.style() != Qt.BrushStyle.NoBrush:
                 item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
         for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: textos e símbolos
+            if not conta(ident):
+                continue
             base = itens[0].data(6) or self.cores["titulo"]                  # eixo: a cor dos eixos (J.3i)
             cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(base)
             for item in itens:
@@ -1655,7 +1699,7 @@ class DesenhoPlantaMixin:
                     if item.data(5) == "cheio":
                         item.setBrush(cor)
         for f in self.figuras:
-            if f.camada != "ativo" or f.elemento_id not in self.itens:
+            if f.camada != "ativo" or f.elemento_id not in self.itens or not conta(f.elemento_id):
                 continue
             item = self.itens[f.elemento_id][0]
             selecionado = f.elemento_id in self.selecao
@@ -1778,6 +1822,8 @@ class DesenhoPlantaMixin:
                 padrao = self.parte(f.tipo, parte_cheia).hachura_padrao if parte_cheia and not selecionado else ""
                 item.setBrush(QBrush(fundo, ESTILOS_HACHURA.get(padrao, Qt.BrushStyle.SolidPattern)))
         self._penas_nos_itens()
+        if somente is None:
+            self._estilo_pintado = self._assinatura_do_estilo()
 
     # --- hachuras ------------------------------------------------------------------------------------
     def definir_hachuras(self, ligadas: bool) -> None:

@@ -609,8 +609,9 @@ class ReferenciasExternasMixin:
             crit = self.projeto.criterios_pranchas if self.projeto is not None else None
             titulo = bool(getattr(crit, "titulo_planta_formas", True))
             ambientes = bool(getattr(crit, "ambientes_formas", True))
+            arquitetura = bool(getattr(crit, "arquitetura_formas", True))      # GD.1 (11/12/2026)
             dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
-                                                  ambientes=ambientes)
+                                                  ambientes=ambientes, arquitetura=arquitetura)
             return dxf, vista.escala_vista
         finally:
             vista.deleteLater()

@@ -51,7 +51,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
-                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_meia_distancia",
+                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
+                  "portico_mesa_meia_distancia",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -851,9 +852,12 @@ class _Gerador:
                     if perto is not None:
                         dentro.append(perto[1])
                         fora = True
-                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
-                                   f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
-                                   "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
+                        cobre = viga.b / 2 - perto[0]
+                        quanto = (f"cobre {cobre * 100:.0f} cm da seção" if cobre >= 0.005
+                                  else "encosta na face")                                    # D-1845
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
+                                   "(eixo fora dela); apoiada nele por trecho rígido (como o TQS, D-1525/D-1845)",
+                                   pilar.id)
             # D-1556 (OBRA-9, FOR0001.POR do TQS V26, barras 301/303): a ponta encostada vem depois da D-1523/D-1525. A V211
             # começa no canto com a V207, a 12 cm da face do P26, e passa por ele com o eixo 2,8 cm fora: o TQS liga na
             # projeção do centro e deixa o canto como nó próprio; a ponta encostada ligava pelo canto (braço de 32 cm)
@@ -1323,7 +1327,11 @@ class _Gerador:
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
                 capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
-                if self.p("portico_mesa_capa_nervurada") < 0.5:
+                # D-1962 (OBRA-4, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): a regra do TQS é pela
+                # espessura da mesa, não pelo tipo da laje: as vigas da torre ao lado da nervurada PavPlus (capa 0,10,
+                # Esp.LS 0,10) saem em T no pórtico com hf = 0,10 e I2 = 0,4·I(T) em 20 seções. Capa abaixo do limite
+                # (a de 0,04 das treliçadas da OBRA-9, D-1557) deixa a viga retangular dos dois lados
+                if self.p("portico_mesa_capa_nervurada") < 0.5 and capa < self.p("portico_mesa_capa_minima") - pg.TOL:
                     # D-1557 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): o TQS usa uma espessura
                     # de mesa por vão (Esp.LS, a menor dos dois lados) e, quando ela é a capa de uma treliçada ou
                     # nervurada (0,04), a viga fica RETANGULAR no pórtico, mesmo com maciça do outro lado (V211 com a
@@ -2349,9 +2357,14 @@ def _ponto_em(eixo, s) -> tuple[float, float]:
     return eixo[-1]
 
 
-# D-1525: quanto a largura da viga tem de entrar na seção do pilar para a viga se apoiar nele (hipótese: 1 cm, para não
-# ligar a viga que só encosta na face)
-_SOBREPOSICAO_MINIMA = 0.01
+# D-1525: quanto a largura da viga tem de entrar na seção do pilar para a viga se apoiar nele. Era 1 cm (hipótese, para
+# não ligar a viga que só encosta na face). D-1845 (VI.10b4e, OBRA-3 R02, 02-SUPERIOR.LDF e FOR0001.POR do TQS V26): a
+# V118 (19/55, eixo em x = 2,0276) passa encostada na face do P23 (30/30, centro em x = 1,7826: face em 1,9326 = face
+# da viga), sobreposição 0; o LDF lista o P23 entre os apoios da V118 («52P23») e o .POR liga as barras 282/284 da V118
+# ao nó 184 do P23. Sem o apoio, o balanço da V118 até o P109 (que nasce nela) descia 1,2 mm (TQS 0,18) e o P109
+# pendurava carga no P21 pelas vigas curtas do Hall e da Cobertura. Agora basta encostar (folga de 1 mm para o
+# arredondamento das coordenadas). A ponta encostada continua com a regra da face (D-1433)
+_SOBREPOSICAO_MINIMA = -0.001
 
 
 def _distancia_poligono(p, poli) -> float:

@@ -140,7 +140,9 @@ def test_pilar_de_transicao_dimensiona_pela_envoltoria_dos_dois_porticos():
     port = pm.portico_resolvido(proj, ed, "teste")
     avisos = []
     extras = pm.esforcos_da_transicao(ed, port.enrijecido, port[2], {}, avisos)
-    assert extras and {e.pilar for e in extras} == {p3.id} and avisos == []
+    # D-1846: todos os pilares vão à envoltória do enrijecido, como o TQS-Pilar (PARTEPL.LST da OBRA-3 R02)
+    assert extras and {e.pilar for e in extras} == {p.id for p in ed.pilares} and avisos == []
+    extras = [e for e in extras if e.pilar == p3.id]
     assert all(e.combinacao.endswith("(transição enrijecida)") for e in extras)
     from estructo.analitico import combinacoes as cm
     elu = [c for c in port[2] if c.finalidade == "ELU"]

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from estructo.desenho import carimbo as cb
-from estructo.desenho.folha import FORMATOS_MM
+from estructo.desenho.folha import FORMATOS_MM, com_memoria
 from estructo.modelo.emissao import (
     ATUALIZAR,
     ROTULO_ATUALIZAR,
@@ -39,6 +39,7 @@ def _nome_do_pavimento(edificio, pavimento_id: str) -> str:
     return p.nome if p is not None else EDIFICIO
 
 
+@com_memoria
 def propriedades_da_folha(projeto, edificio, folha, criterios=None) -> PropriedadesFolha:
     c = criterios or projeto.criterios_pranchas
     dados = cb.dados_do_carimbo(projeto, edificio, folha, c)

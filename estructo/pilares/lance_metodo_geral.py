@@ -106,10 +106,11 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
         return fluencia_phi * (max(rs) if rs else 1.0 / 1.4)
 
     def barra(n, mx_b, mx_t, my_b, my_t, real=None):
-        lei_n = fazer_lei(n)
         if fluencia_phi > 0.0 and lei is None:
             aplic = (max(abs(mx_b), abs(mx_t)), max(abs(my_b), abs(my_t)))
             lei_n = LeiSecao2D(secao, n, gama_f3, phi_ef(aplic, real or aplic))
+        else:                       # PG.37: a lei sem fluência só quando é ela que vale (antes, montada e descartada)
+            lei_n = fazer_lei(n)
         return analisar_barra_obliqua(lei_n, n=n, comprimento=le, mx_base=mx_b, mx_topo=mx_t, my_base=my_b,
                                       my_topo=my_t, n_elementos=n_elementos, passos=passos, tol=tol)
 

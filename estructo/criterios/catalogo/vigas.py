@@ -293,6 +293,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "detalhamento contra o TQS (D-1828)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.8 (D-1829): emenda dos positivos corridos sobre o apoio onde a barra passaria de 12 m
+    DefinicaoCriterio("vigas_emendar_positivos_apoio",
+                      "Vigas: onde os positivos corridos pelos apoios param por passar de 12 m, as duas barras se "
+                      "emendam por traspasse sobre o apoio (no lugar de parar 10φ além de cada face)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 (último parágrafo: contínuas ou emendadas sobre o apoio) e 9.5.2.2.1 "
+                      "(ℓ0t, α0t = 2); calibração do detalhamento contra o TQS (D-1829)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.6 (D-1826, D-1827): porta-estribos e bitolas finas das barras longitudinais
     DefinicaoCriterio("vigas_bitola_porta_estribos",
                       "Vigas: bitola dos porta-estribos (mm; sobe à do estribo mais grosso da viga)",

@@ -22,7 +22,9 @@ Critérios (Central de critérios, categoria Pilares; `OpcoesPilar`):
 Pré-seleção = o arranjo de menor peso de cada lance (`calculadora.dimensionar_lance`). Cada troca refaz o lance com o
 filtro de arranjos (`DadosPilar.restricao`), de modo que toda a verificação do lance (2ª ordem, detalhamento, torção,
 estribos) vale para o arranjo final. Lance não dimensionado (exceção) quebra a cadeia: os vizinhos não se comparam
-através dele.
+através dele. Exceção (D-2063, critério `pilares_regra_atravessa_recusado`): na regra do lance de cima, o lance é
+comparado com o lance dimensionado mais próximo acima, pulando os recusados (OBRA-7: um lance do meio recusado pelo
+traspasse da 17.3.5.3.2 deixava os de baixo sem a regra, com menos aço que os de cima).
 """
 from __future__ import annotations
 
@@ -44,6 +46,7 @@ class CriterioLances:
     porcentagem: float = 10.0          # %, entre as áreas (D-228)
     superior_nao_excede: bool = True   # regra do Eng. Rodrigo (15/11/2026)
     mesma_distribuicao: bool = True    # D-419 (19/11/2026)
+    atravessa_recusado: bool = False   # D-2063: a regra do lance de cima pula o lance recusado
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -120,9 +123,12 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
                 final[i] = forcado
     # --- regra do Eng. Rodrigo: de cima para baixo, por último ------------------------------------------------------
     for i in range(1, len(chaves)):
-        if not criterio_de(chaves[i]).superior_nao_excede:
+        crit = criterio_de(chaves[i])
+        if not crit.superior_nao_excede:
             continue
         cima, atual = final[i - 1], final[i]
+        if crit.atravessa_recusado and not _ok(cima):        # D-2063: o dimensionado mais próximo acima
+            cima = next((final[j] for j in range(i - 2, -1, -1) if _ok(final[j])), cima)
         if not (_ok(cima) and _ok(atual)):
             continue
         s = _arr(cima)

@@ -67,6 +67,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério de detalhamento (Eng. Rodrigo, 15/11/2026; D-228)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2063 (11/12/2026, OBRA-7): a regra acima compara o lance com o lance DIMENSIONADO mais próximo acima, pulando
+    # o lance recusado (sem arranjo, impossível); desligado, o lance recusado interrompe a regra na prumada
+    DefinicaoCriterio("pilares_regra_atravessa_recusado",
+                      "Pilares: a regra do lance de cima pula o lance recusado e compara com o dimensionado logo acima",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-2063)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     # fatia 2 de pilares (19/11/2026, D-419): mesma distribuição das barras nas faces entre lances seguidos
     DefinicaoCriterio("pilares_mesma_distribuicao_lances",
                       "Pilares: lances seguidos com as mesmas barras ficam com a mesma distribuição nas faces",
@@ -366,6 +372,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_folga_bitola_maior": ("Pilares",),
     "pilares_estribo_por_bitola": ("Pilares",),
     "pilares_lance_superior_nao_excede": ("Pilares",),
+    "pilares_regra_atravessa_recusado": ("Pilares",),
     "pilares_mesma_distribuicao_lances": ("Pilares",),
     "pilares_uniformizar_lances": ("Pilares",),
     "pilares_circular_segunda_ordem": ("Pilares",),

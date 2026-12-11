@@ -85,6 +85,11 @@ class ParametrosViga:
     # vire TSd; a torção de equilíbrio, que se acumula ao longo da viga, passa pela média. Critério
     # `vigas_torcao_faixa_media`, 0 desliga (leitura direta do diagrama)
     torcao_faixa_media: float = 2.0
+    # CAL.1 (D-1731, calibração do detalhamento, 10/12/2026): espaçamento mínimo (m) dos estribos de cortante e torção;
+    # abaixo dele, a bitola sobe (até bw/10, 18.3.3.2) como na ação local (D-1163). 18.3.3.2 pede espaçamento que deixe
+    # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (7 cm no edifício); aqui 0,
+    # desligado, para os cálculos avulsos e os oráculos à mão
+    s_minimo_estribo: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -342,6 +347,17 @@ def _estribos(cort, tor, par: ParametrosViga, indice: int, avisos: list, local: 
     """Estribos do vão: com `par.ramos` fixo, esse número; com 0 (automático), o menor número par de ramos (2, 4, 6...)
     cuja distância entre ramos st = (bw − 2c − φt)/(n − 1) não passa de st,max (18.3.3.2), como faz o TQS. `local`
     (cm²/cm por ramo) e `phi` (mm): ação local na borda (FR.3a)."""
+    if phi is None and par.s_minimo_estribo > 0.0:
+        # D-1731: a bitola dos critérios e, se o espaçamento fica abaixo do mínimo, a seguinte (até bw/10, 18.3.3.2)
+        cands = [p for p in BITOLAS_ESTRIBO_LOCAL if par.phi_estribo - 1e-9 <= p <= cort.bw + 1e-9] or [par.phi_estribo]
+        for p in cands:
+            est = _estribos(cort, tor, replace(par, s_minimo_estribo=0.0), indice, [], local, p)
+            if est.s >= par.s_minimo_estribo * CM - 1e-9:
+                break
+        else:
+            avisos.append(f"Vão {indice}: nem Ø{_virg(cands[-1])} deixa o espaçamento dos estribos em "
+                          f"{_virg(par.s_minimo_estribo * CM)} cm ou mais (D-1731).")
+        return _estribos(cort, tor, replace(par, s_minimo_estribo=0.0), indice, avisos, local, est.phi)
     phi = par.phi_estribo if phi is None else phi
     if par.ramos:
         return tc.estribos(cort, tor, phi, par.ramos, par.cobrimento * CM, local)

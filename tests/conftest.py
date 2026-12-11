@@ -415,7 +415,7 @@ def vigas_sem_mesa_na_nervurada(monkeypatch):
 
     def valor_efetivo(chave, *args, **kwargs):
         v = original(chave, *args, **kwargs)
-        if chave == "portico_mesa_capa_nervurada" and v.escopo == "padrão":
+        if chave in ("portico_mesa_capa_nervurada", "grelha_mesa_capa_nervurada") and v.escopo == "padrão":
             return dataclasses.replace(v, valor=0.0)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

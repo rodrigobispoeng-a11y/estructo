@@ -78,6 +78,10 @@ class VigaLDF:
     inercia_secoes: list[dict | None] = field(default_factory=list)
     extras: str = ""
     ficticia: bool = False                                              # T.1b: «FIC» no eixo
+    # D-1671 (OBRA-4, vigas VR da rampa): «PSUP» antes dos apoios e «PLA a b» no fim do eixo, da definição da viga
+    # inclinada no Modelador (hipótese: posição do eixo de definição e plano); guardados como texto, não usados: a
+    # inclinação vem do DFS de cada nó (T.1b). Vazio na viga comum
+    inclinada: str = ""
 
 
 @dataclass
@@ -97,6 +101,9 @@ class PilarLDF:
     altura_fundacao: float | None = None
     dfs: float | None = None
     extras: str = ""
+    # D-1553: «DSC 1» nas dimensões (`shearWallDiscretization` da API, «inércia à torção laminar») e as faixas que o TQS
+    # gravou em «LAMINAS <pilar> <n>», um retângulo fechado por faixa (m, o referencial do LDF: só a forma importa)
+    laminas: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,9 @@ class VerticeLaje:
     dfs: float | None = None
     # T.10f (OBRA-2, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
     engaste: bool = False
+    # D-1670 (OBRA-4, L603 do ROOFTOP «8 APO 9 20»): apoio articulado imposto à borda no Modelador («L1/L2 Vincular»);
+    # na grelha do TQS a articulação não entra explicitamente (docs.tqs.com.br, doc. 3779), e aqui também não
+    articulado: bool = False
 
 
 @dataclass(frozen=True)
@@ -386,6 +396,8 @@ class _Leitor:
         self.tabela = tabela
         self.p = PlantaLDF()
         self.por_nome = {}
+        self._ultimo_pilar = None
+        self._laminas_faltam = 0
 
     def no(self, n, numero):
         if numero not in self.p.nos:
@@ -441,6 +453,15 @@ class _Leitor:
         fic = re.match(rf"\s*FIC((?:\s+{NUMERO}){{2}})(?=\s)", texto)
         if fic:
             texto = texto[fic.end():]
+        inclinada = []
+        pos = re.match(r"\s*(P[A-Z]{3})(?=\s)", texto)      # D-1671: «PSUP» antes do primeiro apoio
+        if pos:
+            inclinada.append(pos.group(1))
+            texto = texto[pos.end():]
+        pla = re.search(r"\s+PLA\s+(\d+)\s+(\d+)\s*$", texto)  # D-1671: «PLA a b» no fim
+        if pla:
+            inclinada += [pla.group(1), pla.group(2)]
+            texto = texto[:pla.start()]
         for m in _APOIO_VIGA.finditer(texto):
             suf = m.group(2)
             tipo = "N" if suf in ("N", "B") else next((k for k in ("RV", "AV", "CV", "RP", "PF") if suf.startswith(k)), "P")
@@ -454,7 +475,8 @@ class _Leitor:
                                     vinculo=grupos[0] if grupos else (), vinculos=grupos))
         if _APOIO_VIGA.sub("", texto).strip() or len(apoios) < 2:
             raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
-        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic)), self.p.vigas)
+        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic), inclinada=" ".join(inclinada)),
+                       self.p.vigas)
 
     def pilar(self, n, nome, titulo, resto):
         no = self.no(n, int(resto[0]))
@@ -483,6 +505,8 @@ class _Leitor:
                 atual["livre"] = True
             elif t == "ENG":
                 atual["engaste"] = True
+            elif t == "APO":
+                atual["articulado"] = True
             elif t == "DFS":
                 j += 1
                 atual["dfs"] = _num(n, resto[j]) * CM
@@ -510,6 +534,21 @@ class _Leitor:
     # --- DIMENSOES ---
     def dimensoes(self, n, linha):
         nome, texto = (linha.split(None, 1) + [""])[:2]
+        # D-1553: «LAMINAS <pilar> <n>» depois das dimensões do pilar, e as n faixas, uma por linha («x,y; ...;»)
+        if nome == "LAMINAS":
+            numeros = texto.split()
+            if self._ultimo_pilar is None or len(numeros) < 2:
+                raise ValueError(f"linha {n}: LAMINAS sem pilar antes")
+            self._laminas_faltam = int(float(numeros[1]))
+            self._ultimo_pilar.laminas = []
+            return
+        if self._laminas_faltam and re.match(rf"\s*{NUMERO}\s*,", linha):
+            pontos = _pares(linha)
+            if len(pontos) >= 2 and math.dist(pontos[0], pontos[-1]) < 1e-9:
+                pontos = pontos[:-1]
+            self._ultimo_pilar.laminas.append(pontos)
+            self._laminas_faltam -= 1
+            return
         obj = self.por_nome.get(nome)
         if obj is None:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
@@ -539,6 +578,7 @@ class _Leitor:
             obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
+            self._ultimo_pilar, self._laminas_faltam = obj, 0
         else:
             self.dimensoes_laje(n, obj, texto)
 

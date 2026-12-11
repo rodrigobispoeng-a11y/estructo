@@ -333,12 +333,17 @@ class LancePilar:
     dy: float = 0.0
     dx_topo: float = 0.0
     dy_topo: float = 0.0
+    # D-1553: faixas da torção laminar do TQS («LAMINAS» do LDF, um retângulo por faixa, m, referência qualquer: só a
+    # forma entra no J). Importadas do TQS; sem elas, o pórtico divide as lâminas do Estructo (`pilares.torcao_laminar`)
+    faixas_torcao: list[list[tuple[float, float]]] | None = None
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
             self.poligono = [(float(u), float(v)) for u, v in self.poligono]
         if self.abas is not None:
             self.abas = [(float(c), float(e)) for c, e in self.abas]
+        if self.faixas_torcao is not None:
+            self.faixas_torcao = [[(float(u), float(v)) for u, v in r] for r in self.faixas_torcao]
 
 
 @dataclass
@@ -2038,8 +2043,10 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: apoio na planta nasce e morre na mesma planta."))
         if [lc.pavimento_id for lc in pilar.lances] != [pilar.nasce_pavimento_id]:
             p.append(Problema(ERRO, f"{base}.lances", f"{nome}: apoio na planta tem uma seção, a da própria planta."))
-        if not pilar.vinculo.startswith("Elástico"):
-            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico."))
+        # VI.10d9c (D-1674): ou o vínculo dos critérios (viga apoiada direto na fundação do TQS, sem pilar)
+        if not (pilar.vinculo.startswith("Elástico") or pilar.vinculo == "Conforme critérios"):
+            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico ou o dos "
+                                                         "critérios."))
     elif pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:

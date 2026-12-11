@@ -61,6 +61,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "17.2.4.3 (hipótese do VigaCalc)"),
           ("reto_face", "trecho reto do cabo junto às ancoragens, da face", 0.50, 0.0, 2.0, "comprimento",
            "D69 do VigaCalc"),
+          ("raio_minimo", "raio mínimo de curvatura da cordoalha (balanço curto: cabo passa direto)", 2.50, 0.5,
+           10.0, "comprimento", "D-897 (padrão do V-PRO) e D-1700"),
           ("frac_fptk", "tensão na saída do macaco σpi (fração de fptk; limitada ao máximo da norma)", 0.70, 0.5,
            0.8, "adimensional", "9.6.1.2.1 (escritório: 0,70·fptk, alongamento de 6,5 a 6,7 mm/m; 23/11/2026)"),
       )),
@@ -201,8 +203,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("vigas_desnivel_laje_minima",
                       "Vigas: viga de desnível: a armadura do negativo da laje no ramo respeita a mínima de flexão da "
                       "faixa de 100 cm × bw (desligado: só a calculada)",
-                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
-                      "NBR 6118:2023 17.3.5.2.1; hipótese conservadora da D-1167", ("escritório", "edifício"),
+                      "Vigas: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.3.5.2.1; D-1167, padrão só a calculada desde a calibração CAL.1 (D-1733)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("vigas_desnivel_laje_minimo",
                       "Vigas: desnível entre as lajes a partir do qual o estribo da viga recebe o negativo da laje",
@@ -240,6 +242,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 2.0, 0.0, 10.0, "adimensional",
                       "2h = a região da torção de compatibilidade de 17.5.1.2 da NBR 6118; tira o par de momentos das "
                       "vigotas desencontradas dos dois lados da viga (D-1282, hipótese)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # CAL.1 (D-1732): porta-estribos ancorados contam no MRd da face (o reforço não repete as mesmas barras)
+    DefinicaoCriterio("vigas_porta_estribos_na_capacidade",
+                      "Vigas: os porta-estribos contam na capacidade da face onde estão ancorados (a ℓb das pontas)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "barras corridas ancoradas são armadura de tração (17.2.2, 9.4.2.4); calibração do detalhamento "
+                      "contra o TQS (D-1732, hipótese)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
+    DefinicaoCriterio("vigas_estribo_s_minimo",
+                      "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",
+                      "Vigas: dimensionamento", 0.07, 0.0, 0.3, "comprimento",
+                      "NBR 6118 18.3.3.2 (passagem do vibrador); 7 cm é hipótese de exequibilidade da calibração "
+                      "(D-1731; o TQS detalhou até c/6 na OBRA-2)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     # FR.6 (procedimento França 9452 sobre os dois banzos da V.6c4b, D-1067 e D-1241): regras do reforço de furos
     DefinicaoCriterio("vigas_furo_estribo_banzo_min",
@@ -280,7 +296,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_estribos_no_gabarito": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
-                                               "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face",
+                                               "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",
                                                "ativa", "nivel", "frac_fptk",
                                                "fretagem_phi", "fretagem_gama_p", "fretagem_min")},
     "protensao_massa_cordoalha": ("Vigas", "Armações"),

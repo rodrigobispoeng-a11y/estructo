@@ -123,6 +123,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_base_na_altura_fundacao", "Pórtico: base do pilar desce a altura da fundação (1 sim, 0 não)",
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1552, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-1555 (10/12/2026): no .POR do TQS V26 as barras de viga ficam na cota da planta com ou sem DFS (OBRA-9, V205 com
+    # DFS −10 cm no P12). 0 = como o TQS; 1 = a barra desce o DFS (regra antiga; a D-1521 tira o DFS só da viga que chega
+    # ao pilar com o topo na planta)
+    DefinicaoCriterio("portico_vigas_com_dfs", "Pórtico: barra da viga desce o DFS (1 sim, 0 não)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1555, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -221,10 +227,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # K.2b: seção T (P11, POR_INERVG = 0, considera) e diafragma pelas vigas (P16, "inércia lateral fixa = 10", lido como
     # multiplicador até o CT-C; DUVIDAS D-18 e D-53)
     # S.3c3 (D-1056, 30/11/2026): mesa da viga ao lado de nervurada ou treliçada com a espessura da capa, como o TQS V26
-    DefinicaoCriterio("portico_mesa_capa_nervurada", "Pórtico e grelha: mesa colaborante da viga ao lado de laje "
-                      "nervurada ou treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
-                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (S.3c3, D-1056)", ("escritório", "edifício"), _GLOBAL),
+    # D-1557 (11/12/2026): no pórtico do TQS V26 em Modelo IV (OBRA-9) a viga ao lado de nervurada ou treliçada fica
+    # retangular, dos dois lados; 1 volta à mesa com a espessura da capa (S.3c3, D-1056)
+    DefinicaoCriterio("portico_mesa_capa_nervurada", "Pórtico: mesa colaborante da viga ao lado de laje "
+                      "nervurada ou treliçada, com a espessura da capa (1 sim; 0 sem mesa dos dois lados, como o TQS)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11); largura pelo item 14.6.2.2",
@@ -244,6 +252,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_divisor_torcao_pilares", "Pórtico: divisor da inércia à torção dos pilares (1 = J cheio)",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (como o TQS, D-1052)", ("escritório", "edifício"), _GLOBAL),
+    # D-1553 (rodadas EST-NUCLEO-1/2/3 no TQS V26, 10/12/2026): «Inércia à torção aproximada» do pilar-parede, U e L,
+    # pelo modelo isolado de faixas do TQS (`pilares.torcao_laminar`); critérios L106, L103 e L117 do CRITPOR
+    DefinicaoCriterio("portico_torcao_laminar_divisor",
+                      "Pórtico: divisor da inércia à torção laminar dos pilares com torção aproximada (L106)",
+                      "Pórtico espacial", 2.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (padrão do escritório no TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_faixa_comprimento_max",
+                      "Pórtico: comprimento máximo da faixa do pilar-parede na torção laminar (L103), em m",
+                      "Pórtico espacial", 1.0, 0.05, 10.0, "comprimento",
+                      "critério de modelo (como o TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_faixa_larguras_max",
+                      "Pórtico: comprimento máximo da faixa em espessuras do pilar-parede (L117)",
+                      "Pórtico espacial", 5.0, 1.0, 100.0, "adimensional",
+                      "critério de modelo (como o TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
     # S.11e3d (D-1050): pilar sem viga no piso preso no plano pela laje, como o pórtico do Modelo IV do TQS (R2 da ponte)
     DefinicaoCriterio("portico_faixa_laje_pilar_solto",
                       "Pórtico: pilar sem viga no piso preso no plano por faixas da laje (1 sim, 0 não)",
@@ -394,6 +416,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _GRELHA),
     # K.3d7a: inércia T das vigas na grelha (TQS: a seção da barra de viga do .GRE tem a inércia da seção T e a torção
     # da alma); mesa pela regra do pórtico, item 14.6.2.2 (D-53), com o critério próprio da grelha
+    DefinicaoCriterio("grelha_mesa_capa_nervurada", "Grelha: mesa colaborante da viga ao lado de laje nervurada ou "
+                      "treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("grelha_secao_t", "Grelha: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (inércia T das vigas na grelha); largura pelo item 14.6.2.2",
@@ -588,6 +614,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
+    "portico_vigas_com_dfs": ("Análise", "Vigas"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
@@ -620,6 +647,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
+    "portico_torcao_laminar_divisor": ("Análise", "Pilares"),
+    "portico_faixa_comprimento_max": ("Análise", "Pilares"),
+    "portico_faixa_larguras_max": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),
@@ -640,6 +670,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
+    "grelha_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
     "grelha_espacamento_trelicada": ("Análise", "Lajes"),

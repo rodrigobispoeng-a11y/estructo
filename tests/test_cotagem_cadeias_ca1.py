@@ -137,3 +137,20 @@ def test_numero_sai_de_cima_do_titulo_dentro_das_chamadas():
     assert not ocupadas[-1].intersection(titulo).area > (0.2 * M) ** 2
     # sem lugar dentro das chamadas: fica no meio
     assert cc.deslocamento_livre(0.0, 0.5, 0.0, 0, M, [box(-1, -1, 2, 2)]) == 0.0
+
+
+def test_degrau_a_frente_tira_a_face_do_pilar_recuado():
+    """D-1488 (OBRA-1 Térreo, entrega «296 31 443»): vista de baixo, a viga de trás (y = 2,00) acaba no P_t (14 cm, de
+    x = 3,86 a 4,00); 17 cm adiante começa a parte da frente (y = 0), com o P_f (25 cm) na ponta. O degrau da frente,
+    2 m à frente e a 17 cm da face direita do P_t, fica; essa face sai. Oráculo à mão: 0 | 3,86 | 4,17 | 4,42 | 8,00 →
+    386, 31, 25 e 358 cm."""
+    figs = [
+        _fig("Viga", "Vt", _ret(0.0, 2.0, 3.86, 2.14)),
+        _fig("Pilar", "Pt", _ret(3.86, 2.0, 4.0, 2.30)),
+        _fig("Viga", "Vl", _ret(4.17, 0.25, 4.31, 2.0)),
+        _fig("Pilar", "Pf", _ret(4.17, 0.0, 4.42, 0.25)),
+        _fig("Viga", "Vf", _ret(4.42, 0.0, 8.0, 0.14)),
+    ]
+    pts = cc.envoltoria(cc.solidos(figs), 0, 1, -1)
+    medidas = [round((b.c - a.c) * 100, 1) for a, b in zip(pts, pts[1:])]
+    assert medidas == [386.0, 31.0, 25.0, 358.0]

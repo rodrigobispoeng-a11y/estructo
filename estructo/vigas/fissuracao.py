@@ -7,12 +7,21 @@ O momento é o da combinação frequente (11.8.3.1, ψ1) que chega à viga pelos
 principais nas posições de menor d, a favor da segurança), com a bitola `phi_long` do V.5.
 
 Cálculo da seção (17.3.3.2), pelo motor do VigaCalc (`els.fissuracao`, sem mudar o cálculo):
-- Mr = α·fct·Ic/yt, fct = fctk,inf = 0,7·fctm, α = 1,5 na seção retangular (17.3.1); abaixo de Mr, wk = 0;
+- Mr = α·fct·Ic/yt, fct = fctk,inf = 0,7·fctm, α = 1,5 na seção retangular e 1,2 na T com a mesa comprimida
+  (17.3.1); abaixo de Mr, wk = 0;
 - estádio II (concreto à tração desprezado, aço homogeneizado por αe = Es/Ecs, 8.2.8 e 8.3.5);
 - σs = αe·M·(d1 − x)/I2 na camada mais afastada da linha neutra;
 - wk = mín(wk1; wk2), wk1 = φ/(12,5·η1)·σs/Es·(4/ρr + 45), wk2 = φ/(12,5·η1)·σs/Es·3σs/fctm, ρr = As/Acr com
   Acr = bw·mín(prof + 7,5φ; h − x) (a área de envolvimento de todas as barras da face, como no VigaCalc);
 - limite wk,lim da Tabela 13.4 pela classe de agressividade (CAA I 0,4 mm; II e III 0,3 mm; IV 0,2 mm).
+
+Seção T (VT.2, D-1680): com a mesa colaborante na entrada (`VigaEntrada.mesas`, a mesma da grelha e do ELU, D-1630),
+o momento positivo (mesa comprimida) usa a T no Mr (α = 1,2, Ic e yt da T) e no estádio II (a linha neutra pode
+cortar a mesa ou cair na alma); a mesa é a menor do vão (`VigaEntrada.mesa_vao`) e, sobre um apoio, a menor dos
+vãos vizinhos (menos mesa, Mr menor e σs maior: a favor da segurança). No negativo (mesa tracionada) a mesa é
+desprezada e a seção fica retangular (HIPÓTESE CONSERVADORA da D-1680, como a calculadora de fissuras do TQS, que
+desconsidera a mesa pelo sinal do momento): a mesa tracionada só subiria o Mr (α = 1,3 da T invertida) e o estádio II
+não muda, porque o concreto tracionado não conta. Acr segue com a largura da alma bw (ρr menor, wk1 maior).
 
 Hipóteses (a favor da segurança): As′ não entra no estádio II (sem ela a linha neutra sobe e σs cresce); os
 porta-estribos e a pele também não. Nos apoios, como no ELU (D-288, `dimensionamento.momento_no_apoio`), entram as
@@ -114,6 +123,32 @@ def _trecho(res: ResultadoViga, face: str, x: float) -> str:
     return "Ponta"
 
 
+def mesa_fissuracao(ent, x: float) -> tuple[float, float, float] | None:
+    """(abas, hf, maior aba) em m da mesa comprimida do positivo em x (D-1680): a menor do vão que contém x; sobre um
+    apoio (faces incluídas), a menor dos vãos vizinhos (um vizinho sem mesa: retangular). None: retangular."""
+    if not ent.mesas:
+        return None
+    for a in ent.apoios:
+        if a.s0 - TOL <= x <= a.s1 + TOL:
+            lidas = [ent.mesa_vao(v) for v in ent.vaos if v.apoio_esq is a or v.apoio_dir is a]
+            if not lidas or any(m is None for m in lidas):
+                return None
+            return min(lidas, key=lambda m: (m[0], m[1]))
+    v = next((v for v in ent.vaos if v.s0 - TOL <= x <= v.s1 + TOL), None)
+    if v is None:
+        v = min(ent.vaos, key=lambda w: min(abs(x - w.s0), abs(x - w.s1)))
+    return ent.mesa_vao(v)
+
+
+def secao_fissuracao(ent, x: float, bw: float, h: float, positivo: bool) -> fx.Secao:
+    """Seção do motor (cm) em x: a T com a mesa comprimida no positivo; retangular no negativo e sem mesa (D-1680).
+    Com abas de espessuras diferentes, a menor hf (como o ELU, D-1630)."""
+    mesa = mesa_fissuracao(ent, x) if positivo else None
+    if mesa is None or not 0.0 < mesa[1] * CM < h or mesa[0] <= 0.0:
+        return fx.secao(bw, h)
+    return fx.secao(bw, h, bw + mesa[0] * CM, mesa[1] * CM)
+
+
 def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: EsforcoViga,
                          ps: ParametrosServico = ParametrosServico(),
                          par: am.ParametrosArmacao = am.ParametrosArmacao()) -> FissuracaoViga:
@@ -125,7 +160,14 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
         return FissuracaoViga(nome, [], ["Sem combinação frequente (ELS-FREQ): a abertura de fissuras não foi "
                                          "verificada."])
     bw, h = am.secao_minima(ent)                                  # D-411: com variação, a menor (conservadora)
-    sec, conc = fx.secao(bw, h), fx.concreto(pv.fck, pv.crit)
+    conc = fx.concreto(pv.fck, pv.crit)
+    secoes_t: dict[tuple, fx.Secao] = {}
+
+    def secao(x: float, positivo: bool) -> fx.Secao:
+        m = mesa_fissuracao(ent, x) if positivo else None
+        if (m, positivo) not in secoes_t:
+            secoes_t[(m, positivo)] = secao_fissuracao(ent, x, bw, h, positivo)
+        return secoes_t[(m, positivo)]
     es = pv.crit.es / 10.0                                         # kN/cm²
     ae = es / (els.modulo(pv.fck, ps.agregado).ecs / 10.0)         # αe = Es/Ecs (8.2.8, 8.3.5)
     eta1 = els.ETA1[ACO[pv.fyk]]
@@ -160,6 +202,7 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                 face = am.INFERIOR if m > 0 else am.SUPERIOR
                 positivo = m > 0
                 n = am._n_barras(arm.barras, face, x)
+                sec = secao(x, positivo)
                 mr = els.momento_fissuracao(sec, positivo, 0.7 * conc.fctm) / CM
                 rotulo = _trecho(res, face, x)
                 if n < 2:
@@ -190,4 +233,4 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     return FissuracaoViga(nome, secoes, list(dict.fromkeys(avisos)))
 
 
-__all__ = ["ParametrosServico", "FissuracaoSecao", "FissuracaoViga", "verificar_fissuracao"]
+__all__ = ["mesa_fissuracao", "secao_fissuracao", "ParametrosServico", "FissuracaoSecao", "FissuracaoViga", "verificar_fissuracao"]

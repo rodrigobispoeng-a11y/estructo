@@ -209,9 +209,32 @@ class DesenhoPlantaMixin:
     def _figuras_do_pavimento(self) -> list:
         """Figuras da planta e, entre as lajes e as vigas, as cubetas das nervuradas e treliçadas (P.14)."""
         figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+        if getattr(self, "locacao_conjunta", False):
+            figuras += self._figuras_das_outras_fundacoes()
+        if getattr(self, "forma_sem_locacao", False):      # D-1691: na folha de fôrmas, sem o que vai na locação
+            from estructo.desenho import locacao_estacas as le
+            pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+            if pav is not None:
+                figuras = le.figuras_da_forma(self.edificio, pav, figuras)
         # o título levado pelo grip na escala da vista (gravado em 1:50, vale N/50; fila CD de 05/12/2026)
         figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
         return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)
+
+    def _figuras_das_outras_fundacoes(self) -> list:
+        """10/12/2026 (OBRA-7, D-1494): na folha de locação, os blocos, sapatas, vigas e os pilares que nascem nos
+        outros pavimentos de fundação (`locacao_estacas.outras_fundacoes`), como a entrega leva os dois níveis de topo
+        de bloco numa planta só."""
+        from estructo.desenho import locacao_estacas as le
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        saida = []
+        for outro in le.outras_fundacoes(self.edificio, pav) if pav is not None else []:
+            for f in pl.figuras_da_planta(self.edificio, outro.id, "Nenhum"):
+                if f.camada != "ativo" or f.tipo in ("Laje", "Abertura", "Bordo", "Escada"):
+                    continue
+                if f.tipo == "Pilar" and f.situacao != "nasce":
+                    continue
+                saida.append(f)
+        return saida
 
     def redesenhar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
@@ -632,7 +655,9 @@ class DesenhoPlantaMixin:
         self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
         caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
         caneta.setCosmetic(True)
-        for contorno in self.vazios:
+        pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
+        com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
+        for contorno in com_x:
             caminho = QPainterPath()
             for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras)):
                 caminho.moveTo(*a)

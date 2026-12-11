@@ -119,7 +119,7 @@ def esticar_tabela(tabela, largura: float) -> None:
     tabela (mm do modelo) estica até `largura`, da esquerda dela; as linhas e o centro de cada texto vão na proporção
     e as letras ficam do mesmo tamanho. Mais larga que `largura`, fica como está."""
     from estructo.desenho.fonte_romans import largura_do_texto
-    x0, _y0, x1, _y1 = _caixa_mm(tabela)
+    x0, _y0, x1, _y1 = _caixa_das_linhas(tabela)
     if largura <= (x1 - x0) + 1e-6 or x1 - x0 <= 1e-9:
         return
     f = largura / (x1 - x0)
@@ -187,6 +187,18 @@ def dxf_do_texto(texto: str):
 
 
 CAIXA_FIXA = "ESTRUCTO_CAIXA"      # 07/12/2026: a caixa do desenho dita por quem o fez (o quadro do template)
+
+
+def _caixa_das_linhas(tabela) -> tuple[float, float, float, float]:
+    """D-1745 (Eng. Rodrigo, 11/12/2026: «Tabela de consumo de materiais deve ocupar a largura do carimbo»): a largura
+    da tabela é a das linhas dela. Numa tabela de poucas colunas (a da fundação: blocos e total) o título passa das
+    linhas, e esticar pela caixa com o título deixava as linhas mais curtas que o carimbo."""
+    from ezdxf import bbox
+    linhas = [e for e in tabela.modelspace() if e.dxftype() in ("LINE", "LWPOLYLINE")]
+    e = bbox.extents(linhas, fast=True) if linhas else None
+    if e is None or not e.has_data or e.extmax.x - e.extmin.x <= 1e-9:
+        return _caixa_mm(tabela)
+    return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
 
 
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:

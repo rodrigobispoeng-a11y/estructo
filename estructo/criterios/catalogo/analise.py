@@ -155,6 +155,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_secao_do_lance_de_baixo", "Pórtico: na mudança de seção, vigas apoiam na seção do lance "
                       "de baixo (1 sim, 0 lance de cima)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1812, .POR do TQS V22)", ("escritório", "edifício"), _GLOBAL),
+    # D-1813 (11/12/2026): no FOR0001.POR do TQS V22 da OBRA-9 o pilar tirante (P201) é barra articulada nas duas
+    # pontas (momentos e cortantes nulos no .RSX). 1 = como o TQS; 0 = barra comum (regra antiga).
+    DefinicaoCriterio("portico_tirante_articulado", "Pórtico: pilar tirante articulado nas pontas (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1813, .POR do TQS V22)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -652,6 +657,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_viga_no_plano_do_piso": ("Análise", "Vigas", "Pilares"),
     "portico_p1_eixo_fora": ("Análise", "Vigas", "Pilares"),
     "portico_secao_do_lance_de_baixo": ("Análise", "Vigas", "Pilares"),
+    "portico_tirante_articulado": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),

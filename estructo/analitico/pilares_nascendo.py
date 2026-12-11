@@ -46,6 +46,8 @@ from estructo.modelo.ids import ordem_estavel
 MOTIVO = "pilar_nascendo"
 # IP.2 (D-1371): o pilar que nasce em laje também leva a carga dele à grelha da planta, na barra de laje mais perto
 NASCE_EM = ("Viga", "Laje")
+# D-1624/D-1847: modos de trabalho do pilar que pendura a viga em que nasce (TRACAO e TIRANTE do LDF do TQS)
+TRABALHO_PENDURA = ("Tração e compressão", "Só tração (tirante)")
 ALCANCE_LAJE = 0.50        # m: a malha da grelha das lajes é de 0,50 m ou menos (K.3); fora disso, aviso
 
 
@@ -258,6 +260,8 @@ def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
         if getattr(pilar, "nasce_em", "") != "Viga":
             continue
+        if getattr(pilar, "trabalho", "") in TRABALHO_PENDURA:
+            continue                    # D-1624/D-1847: pendura a viga de baixo; a transição é a de cima (abaixo)
         trechos = trechos_do_pilar(edificio, pilar)
         c = centro_da_base(edificio, pilar)
         if not trechos or c is None:
@@ -269,7 +273,33 @@ def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
             pontos = [tuple(map(float, q)) for q in r.pontos]
             if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(r.b) / 2 + 1e-3:
                 saida.add((v.id, base.indice))
+    saida |= {(v, None) for v in vigas_dos_tirantes(edificio, "topo")}
     return {(v, k) for v, k in saida if v not in nunca}
+
+
+def vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
+    """D-1624/D-1847: ids das vigas da planta em que um pilar que trabalha à tração (`TRABALHO_PENDURA`) morre
+    («topo») ou nasce («base»), com o eixo a até meia largura do centro dele. A do topo «recebe» o pilar no TQS e é
+    transição; a da base fica pendurada nele e não é:
+    - OBRA-9 (D-1624, tirante): «3RP201» na V301 de cima; a obra de origem não enrijecia a de baixo (rodada EST-OBRA9-R3F);
+    - OBRA-3 R02 (D-1847, «NAS TRACAO»): a V114 do Superior lista o P108 sem o «R» («40P108»), a V316 da Cobertura, onde
+      ele morre, com («3RP108»); no FOR0001.RSX o caso 1 (transição × MULETR) dá na V114 os momentos do caso 7 (VTN:
+      7,1 × 10,5 tf·m na ponta do P10) e na V316 três vezes os do VTN (12,6 × 4,1).
+    Hipótese: o centro do topo é o da base (pilar vertical)."""
+    saida: set[str] = set()
+    for pilar in edificio.pilares:
+        if getattr(pilar, "trabalho", "") not in TRABALHO_PENDURA:
+            continue
+        c = centro_da_base(edificio, pilar)
+        alvo = pilar.morre_pavimento_id if ponta == "topo" else pilar.nasce_pavimento_id
+        pav = next((p for p in edificio.pavimentos if p.id == alvo), None)
+        if c is None or pav is None:
+            continue
+        for v in pav.vigas:
+            pontos = [tuple(map(float, q)) for q in v.pontos]
+            if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(v.b) / 2 + 1e-3:
+                saida.add(v.id)
+    return saida
 
 
 def _distancia_ao_eixo(pontos, c) -> float:

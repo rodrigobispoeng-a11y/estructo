@@ -295,3 +295,40 @@ def test_eps_sobre_a_hachura_de_desnivel_d1746():
     dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
     tipos = [e.dxftype() for e in dxf.modelspace()]
     assert tipos.index("HATCH") < tipos.index("INSERT") < tipos.index("LINE")
+
+
+def test_eps_sobre_a_hachura_mais_escuro_d1747():
+    """D-1747 (Eng. Rodrigo, 11/12/2026: «os EPS em laje com hachura: deixe a linha com uma cor um pouco mais escura»).
+    Oráculo: dois EPS iguais, um com o centro (0,2; 0,5) dentro da hachura de desnível (0–2 × 0–2) e outro com o centro
+    (5,2; 0,5) fora. O de dentro vai num bloco próprio, com as linhas e o INSERT na camada «…_SOBRE_HACHURA» cor 8;
+    o de fora fica na camada do EPS."""
+    q = ((0.0, 0.0), (0.4, 0.0), (0.4, 1.0), (0.0, 1.0))
+    fora = tuple((x + 5.0, y) for x, y in q)
+    laje = ((0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0))
+    tracos = [pd.Traco("Cubeta", "enchimento_trelicada", "linha", (q,), True, elemento_id="L1#cubeta:0"),
+              pd.Traco("Cubeta", "enchimento_trelicada", "linha", (fora,), True, elemento_id="L2#cubeta:0"),
+              pd.Traco("Laje", "desnivel_negativo", "hachura", (laje,))]
+    dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
+    ins = list(dxf.modelspace().query("INSERT"))
+    camadas = sorted(i.dxf.layer for i in ins)
+    assert len({i.dxf.name for i in ins}) == 2
+    assert camadas[1] == camadas[0] + pd.SUFIXO_EPS_SOBRE_HACHURA
+    assert dxf.layers.get(camadas[1]).color == 8
+    dentro = next(i for i in ins if i.dxf.layer == camadas[1])
+    assert {e.dxf.layer for e in dxf.blocks[dentro.dxf.name]} == {camadas[1]}
+
+
+def test_eps_sobre_a_hachura_mais_escuro_no_pdf_d1747():
+    from types import SimpleNamespace
+
+    import ezdxf
+
+    from estructo.desenho import saida_folha as sf
+    doc = ezdxf.new()
+    linha = doc.modelspace().add_line((0, 0), (1, 0))
+    fundo = sf._FundoReportLab(canvas=None, k=1.0, cinzas=True)
+    fundo.penas_camadas = {}
+    fundo.enter_entity(linha, SimpleNamespace(layer="CUBETA-ENCHIMENTO_TRELICADA_SOBRE_HACHURA", color="#808080"))
+    assert fundo._cor_propria == "#A0A0A0"
+    fundo.enter_entity(linha, SimpleNamespace(layer="CUBETA-ENCHIMENTO_TRELICADA", color="#c0c0c0"))
+    assert fundo._cor_propria == "#C0C0C0"

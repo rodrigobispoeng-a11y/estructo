@@ -195,6 +195,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "da viga do lado da viga (1 como o TQS, 0 do lado do pilar)", "Pórtico espacial", 1.0, 0.0, 1.0,
                       "adimensional", "critério de modelo (D-1938, .POR/.RSX do TQS V26 em Modelo IV)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-2030 (VI.10b3o3, OBRA-2 em Modelo IV, FOR0001.POR do TQS V26): a viga desenhada só até dentro do pilar
+    # retangular tem o trecho deformável até a face menos 0,3·h (sem passar do eixo do pilar), como no pilar poligonal
+    # (D-1554): V135 no P1 da Cobertura até y 26,185 (desenhada até 25,992), V102 até o eixo. 1 = como o TQS; 0 = no
+    # retangular, para no ponto desenhado (regra antiga).
+    DefinicaoCriterio("portico_trecho_deformavel_alem_do_desenho", "Pórtico: viga desenhada até dentro do pilar "
+                      "retangular deforma até a face menos 0,3·h (1 como o TQS, 0 para no ponto desenhado)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2030, .POR do TQS V26 em Modelo IV)", ("escritório", "edifício"), _GLOBAL),
     # D-1812 (11/12/2026): no FOR0001.POR do TQS V22 da OBRA-9 (P22 34/40 → 34/19) as vigas da planta em que o pilar
     # muda de seção ligam ao topo do lance de BAIXO, com a seção dele (a da fôrma da planta) no trecho rígido e na P1.
     # 1 = como o TQS; 0 = a seção e o nó da base do lance de cima (regra antiga).
@@ -783,6 +791,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_inercia_lateral_vigas": ("Análise", "Vigas"),
     "portico_p1_perpendicular": ("Análise", "Vigas", "Pilares"),
     "portico_p1_braco_viga_continua": ("Análise", "Vigas", "Pilares"),
+    "portico_trecho_deformavel_alem_do_desenho": ("Análise", "Vigas", "Pilares"),
     "portico_secao_do_lance_de_baixo": ("Análise", "Vigas", "Pilares"),
     "portico_tirante_articulado": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),

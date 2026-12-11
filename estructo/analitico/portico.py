@@ -62,7 +62,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
-                  "portico_p1_braco_viga_continua"):
+                  "portico_p1_braco_viga_continua", "portico_trecho_deformavel_alem_do_desenho"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     # D-1970: o solver lê a regra já resolvida (2 = pelo modelo: VI sim, IV não)
@@ -1659,8 +1659,12 @@ class _Gerador:
             # pilar além do ponto desenhado; não passa do eixo da parede em que entra (meio da corda do eixo da viga
             # dentro do pilar, a partir da face)
             alvo = face - sentido * self.p("portico_trecho_rigido_fracao_h") * viga.h
-            # (só no pilar poligonal, onde foi conferida; no retangular segue o ponto desenhado até medir no TQS)
-            if len(est.poligono) > 4 and (s_apoio - alvo) * sentido > pg.TOL:
+            # D-2030 (VI.10b3o3, .POR do TQS V26 da OBRA-2: V135 no P1 até 26,185 = face + 0,3·0,96): também no
+            # pilar retangular (critério `portico_trecho_deformavel_alem_do_desenho`; 0 = só no poligonal), na PONTA do
+            # eixo: a viga que dobra dentro do pilar segue no vértice (D-1932, contraprova sem conferência no TQS)
+            ponta = min(abs(s_apoio), abs(s_apoio - pg.comprimento(eixo))) <= pg.TOL
+            if (len(est.poligono) > 4 or (self.p("portico_trecho_deformavel_alem_do_desenho") >= 0.5 and ponta)) \
+                    and (s_apoio - alvo) * sentido > pg.TOL:
                 meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
                 s = alvo if (alvo - meio) * sentido >= 0.0 else meio
                 s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite

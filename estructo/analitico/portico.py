@@ -57,7 +57,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1204,6 +1204,7 @@ class _Gerador:
         divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
         fj = 1.0 / divisor
         flex = self.p("portico_flexibilizar_ligacoes") >= 0.5
+        criadas = []                       # D-2010: (índice em self.barras, ini, fim, estação a, estação b)
         for k in range(len(fundidas) - 1):
             ea, eb = fundidas[k], fundidas[k + 1]
             sa, sb = ea.s1, eb.s0
@@ -1282,13 +1283,42 @@ class _Gerador:
                            "D-795)", v.id)
             lib_i = ROTULA_Y if any(rot for _o, _p, rot in ea.encontros) else LIVRE
             lib_j = ROTULA_Y if any(rot for _o, _p, rot in eb.encontros) else LIVRE
+            n_antes = len(self.barras)
             self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
                        [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), inst.indice, 1,
                                            "trecho_viga")],
                        lib_i=lib_i, lib_j=lib_j, mola_i=mola_i, mola_j=mola_j, off_i=off_i, off_j=off_j, modificadores=mods,
                        trabalho=rk.trabalho)
+            if len(self.barras) > n_antes:
+                criadas.append((n_antes, ini, fim, ea, eb))
+        self.engaste_parcial(v, criadas)
         if r.trabalho != "Viga":
             self.aviso("K2-TRABALHO", f"{v.nome}: \"{r.trabalho}\" entra como barra comum no solver linear (G09)", v.id)
+
+    def engaste_parcial(self, v, criadas) -> None:
+        """D-2010 (VI.10d8h, OBRA-4, FOR0001.POR/.RSX do TQS V26): o engaste parcial do TQS na ponta da viga («ARE/ARD
+        ENG f», `Viga.fixidez_inicio`/`fixidez_fim`) é uma mola de giro na flexão vertical na ponta da barra,
+        K = f/(1 − f)·3·E·I/L (fator de fixidez de Monforton e Wu), com L o vão deformável da viga entre a ponta e o
+        apoio seguinte (pilar fora de transição, muro ou viga em que ela se apoia): a V312 no P9 tem no .POR f = 0,5 e
+        L = 4,10 m, do nó da ligação P1 no P9 à ponta deformável no P10, e o .RSX dá K = 3·E·I/L. Critério
+        `portico_engaste_parcial` (1 sim, 0 a ponta contínua de antes)."""
+        if self.p("portico_engaste_parcial") < 0.5 or not criadas or self.barras[criadas[0][0]].origem[0].elemento_id != v.id:
+            return
+
+        def apoio(e) -> bool:
+            return (e.tipo == "pilar" and not self.transicao(e)) or e.tipo == "muro" or bool(e.apoio_viga)
+
+        for f, ordem, campo, ponta in ((getattr(v, "fixidez_inicio", 0.0), criadas, "fixidez_i", 3),
+                                       (getattr(v, "fixidez_fim", 0.0), criadas[::-1], "fixidez_j", 4)):
+            if not 0.0 < f < 1.0 or not apoio(ordem[0][ponta]):
+                continue
+            vao = 0.0
+            for _k, ini, fim, ea, eb in ordem:
+                vao += fim - ini
+                if apoio(eb if ponta == 3 else ea):
+                    break
+            k = ordem[0][0]
+            self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(f), ct.arred(vao))})
 
     # --- seção T (P11) e diafragma (P16) -------------------------------------------------------------------------
     def lajes_do_nivel(self, pav, inst) -> list:

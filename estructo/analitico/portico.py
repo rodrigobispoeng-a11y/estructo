@@ -52,7 +52,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia",
+                  "portico_mesa_meia_distancia", "portico_mesa_capa_fina_vi_retangular",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -1438,6 +1438,15 @@ class _Gerador:
             if rl.tipo != "Maciça" and getattr(self.ed, "modelo_estrutural", "IV") == "VI":
                 # D-1415: no Modelo VI a nervurada e a treliçada não dão mesa à viga, como o TQS V26 (vigas ao lado
                 # delas retangulares no FOR000xMSE.GRE da OBRA-9 e da OBRA-10); a laje já está no pórtico (ADR-0016)
+                capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
+                if (self.p("portico_mesa_capa_fina_vi_retangular") >= 0.5
+                        and capa < self.p("portico_mesa_capa_minima") - pg.TOL):
+                    # D-2046 (OBRA-9, FOR0001.POR do TQS V26 em Modelo VI): como no IV (D-1557), a capa fina de um lado
+                    # deixa a viga RETANGULAR também do lado da maciça: as 82 barras de viga entre maciça e treliçada
+                    # saem retangulares no .POR (V211 seção 40, 30×40, sem mesa), nenhuma em L
+                    self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} de capa fina ao lado; sem mesa "
+                               "colaborante dos dois lados no pórtico, como o TQS (D-2046)", v.id)
+                    return [(0.0, 0.0), (0.0, 0.0)]
                 lados.append(None)
                 continue
             if rl.tipo != "Maciça":

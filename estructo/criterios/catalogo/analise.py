@@ -373,6 +373,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "ter mesa colaborante (abaixo dela a viga fica retangular dos dois lados, como o TQS)",
                       "Pórtico espacial", 0.08, 0.0, 0.5, "dimensao_secao",
                       "critério de modelo (D-1557, D-1962)", ("escritório", "edifício"), _GLOBAL),
+    # D-2046 (12/12/2026): no FOR0001.POR do TQS V26 em Modelo VI (OBRA-9) a viga entre maciça e treliçada de capa
+    # 0,04 sai retangular (82 de 82 barras), como no IV (D-1557); 0 mantém a mesa do lado da maciça (L)
+    DefinicaoCriterio("portico_mesa_capa_fina_vi_retangular", "Pórtico (Modelo VI): viga ao lado de nervurada ou "
+                      "treliçada de capa abaixo da mínima sem mesa dos dois lados (1 sim, como o TQS; 0 mesa em L do "
+                      "lado da maciça)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-2046, como o Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # D-1558 (11/12/2026): o TQS V26 não limita a mesa pela geometria da laje (b1 ≤ 0,5·b2 pela viga vizinha e b3 ≤ b4
     # pelo bordo livre, NBR 6118, item 14.6.2.2): no FOR0001.POR de 4 obras a mesa é 0,1·a com a vizinha ou o bordo
     # perto. 0 faz como ele; vale também para a grelha, que usa a mesa do pórtico (K.3d7a)
@@ -865,6 +872,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_secao_t": ("Análise", "Vigas"),
     "portico_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_capa_minima": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_capa_fina_vi_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),

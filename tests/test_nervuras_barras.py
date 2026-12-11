@@ -170,3 +170,23 @@ def test_render_recebe_as_nervuras_de_perto_e_nao_de_longe():
     cortada = malhas_das_nervuras(n, prismas, perto, 1600, 1000, corte=metade)
     assert len(cortada) == 1
     assert cortada[0].vertices[:, 0].max() <= 0.5 + 1e-9          # só sobra o lado x ≤ 0,5
+
+
+def test_aneis_pelo_tamanho_na_tela_cabem_mais_trechos():
+    """Eng. Rodrigo (10/12/2026): «algumas barras ainda ficam lisas mesmo com a vista próxima». Oráculo à mão:
+    campo 30°, 1000 px, ø10 (passo 7 mm): a distância d o passo vale 7·1000/(2·d·tg 15°·1000) = 13,062/d px.
+    Trecho a 2,2 m do olho, raio 0,13 → d = 2,07 m → 6,31 px → 5 anéis por passo; a 0,6 m → d = 0,47 → 27,8 px → 14.
+    Custo de um trecho de 25 cm: 2·40·(0,25/(0,007/n) + 1): n = 14 → 40 080; n = 5 → 14 365 (2,8× mais trechos)."""
+    assert [nv.aneis_por_passo(x) for x in (6.31, 13.0, 27.8)] == [5, 8, 14]
+    assert nv.triangulos_do_trecho(10.0, 0.25) == 40080
+    assert nv.triangulos_do_trecho(10.0, 0.25, aneis=5) == 14365
+    v = nv.Visada((0, 0, 0.0), (0, 0, -1.0), (0, 1, 0), 30.0, False, 1.0, 1000, 1000)
+    perto = nv.Trecho("A", 0, 0.0, 0.25, (0.0, 0.0, -0.6), 0.13, 10.0)
+    longe = nv.Trecho("B", 0, 0.0, 0.25, (0.0, 0.0, -2.2), 0.13, 10.0)
+    esc = nv.escolher([longe, perto], v)
+    assert [(t.ident, t.aneis) for t in esc] == [("A", 14), ("B", 5)]
+    # anéis do nível na malha: grade k·1,4 mm (7 mm / 5) estritamente dentro de (0,25; 0,5): k = 179..357 → 179 anéis,
+    # mais as 2 pontas do trecho = 181 anéis de 40 lados
+    e = nv.EixoNervurado([(0, 0, 0), (1, 0, 0)], False, 10.0, "B")
+    v5, _ = nv.malha_trecho(e, 0.25, 0.5, aneis=5)
+    assert len(v5) == 181 * nv.LADOS_NERVURA

@@ -89,6 +89,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "base)", "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "15.8.2, 15.8.3.3.2, 15.8.3.3.3 e 15.8.3.3.5 (D-1760)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2020 (Eng. Rodrigo, cartão de 11/12/2026, «Sim, como o TQS-Pilar»; P10 da OBRA-3): com a viga de transição enrijecida na envoltória (D-996/D-1846), o TQS-Pilar
+    # dimensiona pelos casos principais (transição × MULETR) e pelos do VTN (sem enrijecer), sem um terceiro pórtico
+    # elástico. Sim = o elástico também entra (anterior); não = só as combinações que o enrijecido não monta (P-Δ).
+    DefinicaoCriterio("pilares_envoltoria_elastico_com_transicao",
+                      "Pilares: com transição enrijecida, o pórtico elástico também entra na envoltória (o VTN já "
+                      "cobre a transição sem enrijecer)", "Pilares: esforços", False, 0.0, 0.0, "adimensional",
+                      "critério de modelo (TQS-Pilar, PARTEPL.LST; D-996, D-1846, D-2020)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_segunda_ordem_metodo",
                       "Pilares: 2ª ordem local pelo pilar-padrão (λ ≤ 90)", "Pilares: 2ª ordem local",
                       "Rigidez κ aproximada (15.8.3.3.3)", 0.0, 0.0, "adimensional",
@@ -355,6 +363,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_circular_segunda_ordem": ("Pilares",),
     "pilares_segunda_ordem_metodo": ("Pilares",),
     "pilares_minimo_so_envoltoria": ("Pilares",),
+    "pilares_envoltoria_elastico_com_transicao": ("Pilares",),
     "pilares_intermediaria_alfa_b": ("Pilares",),
     "pilares_envoltoria_minima_pontos": ("Pilares",),
     "pilares_selecao_bitolas_lances": ("Pilares",),

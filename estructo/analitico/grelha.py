@@ -2326,10 +2326,14 @@ class _Gerador:
         nó da face vai por barra rígida ao nó do apoio G7 dessa viga (P9: nó 629 da face, y = 49,179, RIGID 1151 ao nó
         628 da V507, y = 49,204; P8: 519 → 536 pelo RIGID 1140). As outras linhas da mesma face seguem com o G11 (nós
         518, 497…). Só a viga do outro lado, e a linha fora do eixo dela: a que chega correndo sobre a viga e a que
-        prolonga o próprio eixo (a borda da sacada da T.10, D-1937, não medida nesta regra) seguem com o G11. None quando não há essa viga, com o critério `grelha_laje_no_g7_da_viga` desligado
-        ou sem direção."""
+        prolonga o próprio eixo (a borda da sacada da T.10, D-1937, não medida nesta regra) seguem com o G11. None
+        quando não há essa viga, com o critério `grelha_laje_no_g7_da_viga` desligado ou sem direção. Só fora da
+        treliçada: a vigota a 3 cm do eixo da viga do outro lado do pilar para na face com
+        o G11 no .GRE do TQS V22 da OBRA-9 (D-1976); a regra foi medida na nervurada bidirecional."""
         if d is None or self.p("grelha_laje_no_g7_da_viga") < 0.5:
             return None
+        if (getattr(self, "_nerv", None) or {}).get("trelicada"):
+            return None          # vigota da treliçada: D-1976 (TQS V22, OBRA-9: a 3 cm do eixo para na face, G11)
         n = math.hypot(d[0], d[1])
         if n <= pg.TOL:
             return None

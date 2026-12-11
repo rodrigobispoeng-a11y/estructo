@@ -586,8 +586,10 @@ class ReferenciasExternasMixin:
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
-            if not plf.mesmo_desenho(doc, dxf):
-                difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
+            # EM.7 (11/12/2026): a tabela de consumo separada da planta uma vez para conferir e para trocar
+            separada = plf.separar_tabela(dxf) if plf.e_planta(doc) else None
+            if not plf.mesmo_desenho(doc, dxf, separada):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, separada=separada))
         if not difs:
             return 0
         dif = difs[0] if len(difs) == 1 else cm.Diferenca(

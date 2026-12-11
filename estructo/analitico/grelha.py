@@ -2029,11 +2029,34 @@ class _Gerador:
                 return True
         return False
 
+    def _face_do_pilar_alem_da_viga(self, q, d, sentido, corte) -> float | None:
+        """D-1974 (OBRA-9, Térreo, P26 circular de 40 cm com a viga de 19 cm passando a 15 cm do centro; FOR0003M.GRE
+        do TQS V22): a linha que chega à face da VIGA (fora do pilar) e cruzaria o eixo dela DENTRO do pilar segue por
+        cima da viga até a face do pilar e apoia nele pelo G11 (nó 122 na face, RIGID ao 126 a d/2), como a D-1972 com
+        a face do pilar no alinhamento da face da viga. Devolve a distância de q à face do pilar ao longo da linha, ou
+        None. Só com o critério `grelha_laje_no_pilar_antes_da_viga`."""
+        if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
+            return None
+        n = math.hypot(d[0], d[1])
+        if n <= pg.TOL:
+            return None
+        u = (sentido * d[0] / n, sentido * d[1] / n)
+        melhor = None
+        for _pilar, poli, _c in self.pilares:
+            if _distancia_poligono(q, poli) <= 1e-6 or pg.ponto_no_poligono(corte, poli) != pg.DENTRO:
+                continue
+            for t0, _t1 in _dentro(q, u, poli, borda=False):
+                if t0 > pg.TOL and (melhor is None or t0 < melhor):
+                    melhor = t0
+                    break
+        return None if melhor is None else melhor / n
+
     def ponta(self, laje, p0, d, t, sentido, origem_no):
         """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre.
         Devolve (parâmetro, nó, "viga" | "muro" | "pilar" | "livre")."""
         q = (p0[0] + t * d[0], p0[1] + t * d[1])
         melhor = None
+        estende = None
         self._viga_da_ponta = None
         for v, r, eixo in self.vigas:
             alcance = r.b / 2 + self.p("grelha_folga_laje_viga")
@@ -2051,7 +2074,17 @@ class _Gerador:
                 if -pg.TOL <= dt <= alcance / seno + pg.TOL and (melhor is None or dt < melhor[0]):
                     if self._viga_dentro_do_pilar(q, (p0[0] + corte * d[0], p0[1] + corte * d[1])):
                         continue
+                    ext = self._face_do_pilar_alem_da_viga(q, d, sentido, (p0[0] + corte * d[0], p0[1] + corte * d[1]))
+                    if ext is not None:
+                        estende = ext if estende is None else min(estende, ext)
+                        continue
                     melhor = (dt, corte, v, eixo)
+        if melhor is None and estende is not None:
+            tf = t + sentido * estende
+            qf = (p0[0] + tf * d[0], p0[1] + tf * d[1])
+            no = self.apoio_no_pilar(laje, qf, origem_no, d)
+            if no is not None:
+                return tf, no, "pilar"
         if melhor is not None:
             _dt, corte, v, eixo = melhor
             x, y = p0[0] + corte * d[0], p0[1] + corte * d[1]
@@ -2165,9 +2198,12 @@ class _Gerador:
         fora = (q[0] + (corda + lado * 0.05) * u[0], q[1] + (corda + lado * 0.05) * u[1])
         if pg.ponto_no_poligono(fora, poli) != pg.FORA:
             return False
-        lajes, aberturas = self._regioes_de_laje()
+        lajes, aberturas = self._regioes_de_laje(so_macicas=True)
         if any(pg.ponto_no_poligono(fora, v) != pg.FORA for v in aberturas):
             return False
+        # D-1974 (OBRA-9, Superior, P7 14 × 30 na V de 14 cm; FOR0004M.GRE do TQS V22): do outro lado do pilar a laje
+        # precisa CONTINUAR a linha, ou seja, ser maciça (a malha das maciças é a mesma, G5). Com uma treliçada do outro
+        # lado (vigotas próprias, a linha não segue) o TQS para a linha na face e põe o G11 (nó 2287, RIGID 0,06 da face).
         if not any(pg.ponto_no_poligono(fora, c) != pg.FORA and all(pg.ponto_no_poligono(fora, f) == pg.FORA for f in fs)
                    for c, fs in lajes):
             return False
@@ -2214,9 +2250,11 @@ class _Gerador:
         return any(len(cap) >= 3 and pg.ponto_no_poligono(c, [tuple(map(float, q)) for q in cap]) == pg.DENTRO
                    for cap in n.capiteis)
 
-    def _regioes_de_laje(self):
-        """(lajes desta planta e nível como (contorno, furos), aberturas), guardadas na primeira chamada."""
-        regioes = self.__dict__.get("_regioes_laje")
+    def _regioes_de_laje(self, so_macicas: bool = False):
+        """(lajes desta planta e nível como (contorno, furos), aberturas), guardadas na primeira chamada; `so_macicas`
+        deixa só as lajes maciças (D-1974)."""
+        chave = "_regioes_laje_macicas" if so_macicas else "_regioes_laje"
+        regioes = self.__dict__.get(chave)
         if regioes is None:
             aberturas = [[tuple(map(float, q)) for q in pt.ler(a, self.pav.id, self.k).contorno]
                          for a in self.pav.aberturas]
@@ -2225,10 +2263,12 @@ class _Gerador:
                 r = pt.ler(laje, self.pav.id, self.k)
                 if getattr(r, "nivel_auxiliar", 0) != self.nivel or len(r.contorno) < 3:
                     continue
+                if so_macicas and r.tipo != "Maciça":
+                    continue
                 furos = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                 regioes.append(([tuple(map(float, q)) for q in r.contorno], furos))
             regioes = (regioes, [a for a in aberturas if len(a) >= 3])
-            self._regioes_laje = regioes
+            self.__dict__[chave] = regioes
         return regioes
 
     def _cercado_de_laje(self, poli) -> bool:
@@ -2386,6 +2426,11 @@ class _Gerador:
         `secao_nervura`); sem nervura nesse alcance (capitel, faixa maciça), fica a largura tributária."""
         def largura_t(b):
             dims = dict(self.secoes[b.secao_id].dimensoes) if b.secao_id in self.secoes else {}
+            if "bw" in dims and "mesa" in dims and "bw_inferior" not in dims:
+                # D-1974 (OBRA-9 P20/P22 e OBRA-10 P9 do Superior; superelemento do TQS V22): a vigota justaposta (T de
+                # alma bw, D-1395) dá ao G11 a alma bw, nas duas faces do pilar (k_n 37 e 37 no TQS; aqui a segunda
+                # face caía na largura tributária, 0,31, e saía 2,65 × mais rígida)
+                return dims["bw"], dims["mesa"]
             if "bw_inferior" not in dims or not dims.get("intereixo"):
                 return None, 0.0
             e = dims["intereixo"]
@@ -2393,17 +2438,24 @@ class _Gerador:
         propria, _e = largura_t(barra)
         if propria is not None:
             return propria
+        # D-1974 (superelemento do TQS V22, Modelo VI): na maciça o b do pilar fictício não passa do espaçamento da
+        # malha (OBRA-9 P102 do Superior, barra de bordo de 0,574: k_n 31 no TQS, b = 0,40), e a barra que não é da
+        # malha (faixa estreita junto do pilar) dá o b da própria seção (OBRA-10 P24 da Cobertura, faixa de 5 cm: k_n 16
+        # no TQS, b = 0,05; aqui saía a largura tributária, 0,26, k_n 83)
+        espac = self.p("grelha_espacamento_macica")
+        dims = dict(self.secoes[barra.secao_id].dimensoes) if barra.secao_id in self.secoes else {}
+        sem_nervura = min(dims["b"], espac) if "b" in dims and "bw" not in dims else barra.largura_tributaria or 0.0
         if barra.id in self._largura_malha:
-            # D-1085: na maciça, o b do pilar fictício é o da seção da barra (o espaçamento da malha, como o .GRE do TQS
-            # V26: kz = E·0,35·0,18/3/4 = 14091 tf/m no P2 do Piso 3 do EST-CT-D4-P2), não a largura tributária
-            return self._largura_malha[barra.id]
+            # D-1085: o b da seção da barra da malha (o espaçamento; kz = E·0,35·0,18/3/4 = 14091 tf/m no P2 do Piso 3
+            # do EST-CT-D4-P2, TQS V26), não a largura tributária
+            return min(self._largura_malha[barra.id], espac)
         alcance = max((dict(x.dimensoes).get("intereixo", 0.0) for x in self.secoes.values()), default=0.0)
         a0 = self.nos[no]["xyz"][:2]
         atual, b = no, barra
         p1 = self.nos[b.no_j if b.no_i == no else b.no_i]["xyz"][:2]
         L = math.dist(a0, p1)
         if alcance <= 0.0 or L <= pg.TOL:
-            return barra.largura_tributaria or 0.0
+            return sem_nervura
         d = ((p1[0] - a0[0]) / L, (p1[1] - a0[1]) / L)
         while b is not None and math.dist(a0, self.nos[atual]["xyz"][:2]) <= alcance + pg.TOL:
             larg, _e = largura_t(b)
@@ -2421,7 +2473,7 @@ class _Gerador:
                     seguinte = c
                     break
             b = seguinte
-        return barra.largura_tributaria or 0.0
+        return sem_nervura
 
     def _coef_g11(self, pilar, t, largura, d) -> tuple:
         if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:

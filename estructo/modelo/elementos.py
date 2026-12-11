@@ -333,12 +333,17 @@ class LancePilar:
     dy: float = 0.0
     dx_topo: float = 0.0
     dy_topo: float = 0.0
+    # D-1553: faixas da torção laminar do TQS («LAMINAS» do LDF, um retângulo por faixa, m, referência qualquer: só a
+    # forma entra no J). Importadas do TQS; sem elas, o pórtico divide as lâminas do Estructo (`pilares.torcao_laminar`)
+    faixas_torcao: list[list[tuple[float, float]]] | None = None
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
             self.poligono = [(float(u), float(v)) for u, v in self.poligono]
         if self.abas is not None:
             self.abas = [(float(c), float(e)) for c, e in self.abas]
+        if self.faixas_torcao is not None:
+            self.faixas_torcao = [[(float(u), float(v)) for u, v in r] for r in self.faixas_torcao]
 
 
 @dataclass
@@ -1077,6 +1082,9 @@ class DesenhoPlanta:
     tamanho_seta: float = 0.0    # mm de papel, Chamada: comprimento da seta (0 = o padrão, 2,5 mm); DT.2c típicos 1,5
     cota_auto: str = ""
     cota_travada: bool = False
+    # CA.1 (10/12/2026): o texto da cota linear deslocado ao longo da linha, em m do modelo a partir do meio (a cotagem
+    # automática tira o número de cima do título da laje ou de outro número, como o TQS)
+    deslocamento_texto: float = 0.0
     revisao: int = 0
 
 

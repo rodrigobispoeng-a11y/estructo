@@ -39,8 +39,8 @@ from dataclasses import replace
 from estructo import criterios as cr
 from estructo.analitico import checagem
 from estructo.analitico import contrato as ct
-from estructo.analitico.portico import (ROTULA_Y, _abscissa, _acumulados, _eixo_analitico, _encontros_de_vigas,
-                                        _ponto_em)
+from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _eixo_analitico,
+                                        _encontros_de_vigas, _ponto_em)
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
@@ -77,6 +77,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
+              "grelha_trelicada_macico_do_buraco",
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
@@ -157,6 +158,9 @@ class _Gerador:
         self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
         if nivel:
             self.par["nivel_auxiliar"] = ct.Parametro("nivel_auxiliar", nivel, "grelha do nível auxiliar (K.9a2, D-112)")
+        # BOT.4 (D-1428): patamar sem apoio no nível, sustentado só pelos lances, fica fora da grelha do nível
+        from estructo.analitico import escadas as _esc
+        self._patamares_soltos = _esc.patamares_soltos(edificio, pavimento_id, ocorrencia) if nivel else {}
         self.e = self.p("grelha_espacamento_macica")
         self.o = (self.p("grelha_origem_x"), self.p("grelha_origem_y"))       # K.3d6b: origem da malha (G5)
         self.dmin = self.p("grelha_distancia_contorno")
@@ -426,11 +430,12 @@ class _Gerador:
         raio = math.sqrt(pg.area(poli) / math.pi)        # o polígono tem a área do círculo (D-81, `circulo_pilar`)
         e = abs((ponto[0] - cx) * t[1] - (ponto[1] - cy) * t[0])
         if e >= raio - pg.TOL:
-            # revisão do T.1b2: o eixo da viga passa fora do círculo (o apoio vem da largura da viga encostada); sem corda
-            # medida, a mola fica sem fórmula e o solver bloqueia
-            self.aviso("K3-G7-CIRCULAR-FORA", f"{pilar.nome}: o eixo da viga passa fora do pilar circular; mola G7 sem "
-                       "fórmula medida (D-794)", pilar.id)
-            return ct.MolaLigacao(texto, lepmol, redmol)
+            # D-1526 (medido no FOR0004M.GRE do TQS V26 da OBRA-9, P26 Ø 40 na Superior): o eixo da V207 passa a 22,3 cm
+            # do centro e o da V211 a 22,8 cm (fora do círculo, a largura da viga entra na seção); o TQS põe nos dois nós
+            # de apoio a mesma mola do nó do centro (KRX = KRY = 4034 tf·m, KZ = 1,035e5 tf/m): Capo = Lapo = diâmetro
+            self.aviso("K3-G7-CIRCULAR-FORA", f"{pilar.nome}: o eixo da viga passa fora do pilar circular (a largura "
+                       "entra na seção); mola G7 com Capo = diâmetro, como o TQS (D-1526)", pilar.id)
+            e = 0.0
         d_t = 2.0 * math.sqrt(raio ** 2 - e ** 2)
         d_n = 2.0 * raio
         k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
@@ -755,6 +760,14 @@ class _Gerador:
                 if pilar.id in estacao_face:
                     s = estacao_face[pilar.id]
                     faixa += [s, s]
+                elif not faixa:
+                    # D-1526 (OBRA-9, grelha «Pav Superior» do TQS V26 em Modelo IV, apoios 53 e 78 do P26): a viga com o
+                    # eixo fora da seção do pilar mas com a largura cobrindo o centro dele (D-1523) ou entrando pelo
+                    # menos 1 cm na seção (D-1525) também se apoia no pilar na grelha, como no pórtico; aqui ela passava
+                    # solta e a laje em volta do P26 descarregava metade do que descarrega no TQS
+                    s = _estacao_na_largura(eixo, acum, float(r.b), poli, c)
+                    if s is not None:
+                        faixa += [s, s]
                 if not faixa:
                     continue
                 s0, s1 = min(faixa), max(faixa)
@@ -892,7 +905,8 @@ class _Gerador:
         self._lajes_do_nivel = []
         for lj in self.pav.lajes:
             rl = pt.ler(lj, self.pav.id, self.k)
-            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas:
+            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas \
+                    and lj.id not in self._patamares_soltos:
                 self._lajes_do_nivel.append((lj.id, float(getattr(rl, "rebaixo", 0.0) or 0.0),
                                              [tuple(map(float, q)) for q in rl.contorno],
                                              [[tuple(map(float, q)) for q in f] for f in rl.furos if len(f) >= 3]))
@@ -901,6 +915,11 @@ class _Gerador:
             r = pt.ler(laje, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
                 continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
+            if laje.id in self._patamares_soltos:
+                self.aviso("K3-PATAMAR-NOS-LANCES", f"{laje.nome}: patamar sem viga, pilar nem laje com apoio no "
+                           "nível; fica fora da grelha e o peso e as cargas dele vão com os lances que chegam nele às "
+                           "pontas de fora (escada em viga quebrada, hipótese D-1428)", laje.id)
+                continue
             if laje.id in elevadas:                       # D-834: o fundo da piscina elevada chega pelas reações
                 self.aviso("K3-PISCINA-ELEVADA", f"{laje.nome}: fundo de piscina elevada fora da grelha; entram as "
                            "reações das cascas da piscina nas vigas e nos pilares (D-834)", laje.id)
@@ -959,6 +978,14 @@ class _Gerador:
                 c = round((min(q[k0] for q in rr) + max(q[k0] for q in rr)) / 2, 9)
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
                 limites.setdefault((d_nerv, c), []).append((min(q[k1] for q in rr), max(q[k1] for q in rr)))
+            for mc in (self._nerv or {}).get("macicos", ()):      # VI.3d (D-1413): longitudinais do maciço do buraco
+                d_m = self._nerv["trelicada"]
+                self._nerv.setdefault("mac", {})
+                for c in mc["longitudinais"]:
+                    linhas[d_m] = sorted(set(linhas[d_m]) | {c})
+                    limites.setdefault((d_m, c), []).append(mc["limite"])
+                    self._nerv["mac"][c] = mc["b"]
+                    self._nerv.setdefault("mac_lim", {})[c] = mc["limite"]
             if self._nerv is not None and self._nerv.get("travamentos"):
                 # VI.10b9 (D-1280): nervura de travamento da faixa sem bloco: de viga a viga quando atravessa todas as
                 # colunas, senão só de vigota a vigota
@@ -1256,9 +1283,19 @@ class _Gerador:
                                                                 for a, b in cob[direcao].get(x, ()))] or paralelas
             else:
                 paralelas_aqui = paralelas
+            mac = (self._nerv or {}).get("mac") if direcao == (self._nerv or {}).get("trelicada") else None
+            if mac:              # VI.3d (D-1413): a longitudinal do maciço do buraco só divide a largura onde existe
+                ao_longo = m[1] if direcao == "y" else m[0]
+                lims = self._nerv["mac_lim"]
+                paralelas_aqui = [x for x in paralelas_aqui
+                                  if x not in mac or lims[x][0] - pg.TOL <= ao_longo <= lims[x][1] + pg.TOL]
             largura = self.largura(m, d, regiao, direcao, paralelas_aqui, c)
             b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True) \
                 if self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5 else largura
+            if mac and c in mac:
+                largura = b_rigidez = mac[c]
+            elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
+                b_rigidez = self.largura(m, d, regiao, direcao, [x for x in paralelas_aqui if x not in mac], c)
             bt = self.transversal_de_borda(direcao, c)
             if bt is None:
                 bt = self.travamento(direcao, c)          # VI.10b9 (D-1280): a nervura de travamento, idem
@@ -1549,6 +1586,18 @@ class _Gerador:
                 # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
                 dados["travamentos"] = tl.travamentos_dos_enchimentos(
                     cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno)
+            if self.p("grelha_trelicada_macico_do_buraco") >= 0.5 and cubetas:
+                # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça, como o .GRE do TQS
+                _v, pils, _a = en.obstaculos_da_planta(self.ed, self.pav.id)
+                macicos = tl.macicos_dos_enchimentos(cubetas, dv, posicoes or (),
+                                                     self.p("lajes_trelicada_largura_vigota"), pils)
+                if macicos:
+                    dados["macicos"] = macicos
+                    trav = [t for t in dados.get("travamentos", ())         # o travamento do buraco sai: as
+                            if not any(m["buraco"][0] - 1e-6 <= t[0] <= m["buraco"][1] + 1e-6 and   # transversais
+                                       (t[2] is None or (t[2][0] < m["buraco"][3] and t[2][1] > m["buraco"][2]))
+                                       for m in macicos)]                                         # do maciço ficam
+                    dados["travamentos"] = trav + [t for m in macicos for t in m["transversais"]]
             if borda and cubetas:
                 dados["base"] = en.base_da_vigota(n.forma)
                 k = 1 if dv == "x" else 0
@@ -1589,6 +1638,10 @@ class _Gerador:
                 h = r.espessura - self.p("grelha_trelicada_reducao_transversal_borda")
                 return self.secao(bt, h), 1.0 / self.p(nv["divisor"]), 1.0
             if direcao == dv:
+                bm = next((b for c0, b in nv.get("mac", {}).items()
+                           if abs(c0 - (m[1] if dv == "x" else m[0])) < 1e-6), None)
+                if bm is not None:                        # VI.3d (D-1413): maciço do buraco, retângulo b × h
+                    return self.secao(bm, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
                 b = self.faixa_de_borda(direcao, m[1] if dv == "x" else m[0])
                 if b is not None:                         # S.5d4: faixa maciça de borda, retângulo b × h
                     return self.secao(b, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
@@ -2648,8 +2701,11 @@ def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int 
 
 def niveis_da_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[int]:
     """K.9a2: níveis com grelha nesta ocorrência: 0 e os auxiliares que têm viga ou laje (pela leitura da ocorrência)."""
+    from estructo.analitico import escadas as _esc
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    usados = {getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) for x in (*pav.vigas, *pav.lajes)}
+    soltos = _esc.patamares_soltos(edificio, pavimento_id, ocorrencia)    # BOT.4 (D-1428): fora da grelha do nível
+    usados = {getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) for x in (*pav.vigas, *pav.lajes)
+              if x.id not in soltos}
     return sorted({0} | {n for n in usados if isinstance(n, int) and n > 0})
 
 
@@ -2785,6 +2841,35 @@ def _corte_reta(p0, d, a, b) -> float | None:
     t = (w[0] * r[1] - w[1] * r[0]) / den
     u = (w[0] * d[1] - w[1] * d[0]) / den
     return t if -1e-9 <= u <= 1 + 1e-9 else None
+
+
+def _estacao_na_largura(eixo, acum, b, poli, c) -> float | None:
+    """D-1526: abscissa da projeção do centro do pilar no eixo da viga quando o eixo passa fora da seção mas a largura
+    da viga cobre o centro (D-1523) ou entra pelo menos `_SOBREPOSICAO_MINIMA` na seção (D-1525), com a projeção dentro
+    do trecho e a viga continuando além do pilar dos dois lados (a ponta encostada é a regra da face, D-1433); None nos
+    outros casos. A mesma regra do pórtico."""
+    melhor = None
+    for i, (a, q) in enumerate(zip(eixo, eixo[1:])):
+        L = math.dist(a, q)
+        if L <= pg.TOL:
+            continue
+        dx, dy = q[0] - a[0], q[1] - a[1]
+        t = ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (L * L)
+        if not -1e-9 <= t <= 1.0 + 1e-9:
+            continue
+        t = min(max(t, 0.0), 1.0)
+        d_centro = pg.distancia_ponto_segmento(c, a, q)
+        d_secao = min(pg.distancia_ponto_segmento(v, a, q) for v in poli)
+        if d_centro <= b / 2 + 1e-3 or d_secao <= b / 2 - _SOBREPOSICAO_MINIMA:
+            d = min(d_centro, d_secao)
+            if melhor is None or d < melhor[0]:
+                melhor = (d, acum[i] + t * L)
+    if melhor is None:
+        return None
+    # só a viga que PASSA pelo pilar (TQS: «apoio nulo» entre dois vãos, OBRA-9 Superior); a que termina encostada
+    # com o eixo fora do círculo não apoia nele (D-1433, GREFOR.LST do Subsolo)
+    alcance = max(math.dist(v, c) for v in poli)
+    return melhor[1] if acum[0] + alcance < melhor[1] < acum[-1] - alcance else None
 
 
 def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:

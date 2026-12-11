@@ -648,6 +648,11 @@ def lugar_no_pe(edificio, folha, largura: float, altura: float, criterios=None) 
         pos = varrer(reserva[0] + a, reserva[1] + a, reserva[2] - a, reserva[3], lambda r: True)
         if pos is not None:
             return pos
+        # D-1474 (10/12/2026, obra real): o detalhe mais alto que a reserva sobe a partir dela, na largura dela, até
+        # encostar na planta (os detalhes do Térreo da OBRA-1 iam para fora do papel com o pé livre)
+        pos = varrer(reserva[0] + a, reserva[1] + a, reserva[2] - a, p.moldura[3] - a, lambda r: True)
+        if pos is not None:
+            return pos
     m = p.moldura
     return varrer(m[0] + a, m[1] + a, m[2] - a, m[3] - a, lambda r: cabe(r, p))
 

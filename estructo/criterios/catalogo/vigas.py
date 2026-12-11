@@ -61,6 +61,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "17.2.4.3 (hipótese do VigaCalc)"),
           ("reto_face", "trecho reto do cabo junto às ancoragens, da face", 0.50, 0.0, 2.0, "comprimento",
            "D69 do VigaCalc"),
+          ("raio_minimo", "raio mínimo de curvatura da cordoalha (balanço curto: cabo passa direto)", 2.50, 0.5,
+           10.0, "comprimento", "D-897 (padrão do V-PRO) e D-1700"),
           ("frac_fptk", "tensão na saída do macaco σpi (fração de fptk; limitada ao máximo da norma)", 0.70, 0.5,
            0.8, "adimensional", "9.6.1.2.1 (escritório: 0,70·fptk, alongamento de 6,5 a 6,7 mm/m; 23/11/2026)"),
       )),
@@ -210,6 +212,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "D-1167 (o mesmo 1 cm da separação do negativo da laje, D-1166)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     # VI.10b8 (D-1229): resíduo da torção de compatibilidade desprezado abaixo de uma fração de TRd2, como o TQS
+    # VT.1 (D-1630, 10/12/2026): seção T no dimensionamento das vigas do edifício, com a mesa da grelha (14.6.2.2)
+    DefinicaoCriterio("vigas_secao_t",
+                      "Vigas: dimensionar com a mesa colaborante das lajes (seção T), a mesma da grelha (1 sim, como o "
+                      "TQS; 0 retangular)",
+                      "Vigas: dimensionamento", 1.0, 0.0, 1.0, "adimensional",
+                      "NBR 6118:2023 14.6.2.2, 17.2.2, 17.3.5.2.1 e 18.3.7; TQS-Vigas usa a seção T no "
+                      "dimensionamento e nas armaduras mínimas (docs.tqs.com.br id 3586), D-1630",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
     DefinicaoCriterio("vigas_torcao_limite_trd2",
                       "Vigas: torção: TSd abaixo desta fração de TRd2 é desprezada no dimensionamento (0 considera "
                       "qualquer torção)",
@@ -272,7 +282,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_estribos_no_gabarito": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
-                                               "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face",
+                                               "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",
                                                "ativa", "nivel", "frac_fptk",
                                                "fretagem_phi", "fretagem_gama_p", "fretagem_min")},
     "protensao_massa_cordoalha": ("Vigas", "Armações"),

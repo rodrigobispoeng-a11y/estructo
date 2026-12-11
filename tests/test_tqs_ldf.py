@@ -245,3 +245,22 @@ def test_vinculacao_are_aze_varios_grupos_no_eixo_da_viga():
                 "FIM\n", FATOR).vigas[0]
     assert [(a.tipo, a.ref, a.vinculos) for a in w.nos] == [("P", "P3", (("ARD", "ENG", 0.85), ("AZD", "ENG", 0.85))),
                                                             ("AV", "V111", ())]
+
+
+def test_laminas_do_pilar_parede_d1553():
+    """D-1553: «DSC 1» nos extras do pilar e «LAMINAS <i> <n>» seguido de n retângulos fechados (cm), como no LDF da
+    OBRA-4 (P8: 4 faixas). O ponto de fechamento repetido sai; as coordenadas vêm em m."""
+    texto = LDF.replace("  PA     R 30.000/20.000  BASE 30.000000,10.000000\n",
+                        "  PA     R 30.000/20.000  BASE 30.000000,10.000000 DSC 1\n"
+                        "     LAMINAS 1 2\n"
+                        "          0.0,0.0; 15.0,0.0; -\n"
+                        "         15.0,20.0; 0.0,20.0; 0.0,0.0;\n"
+                        "          15.0,0.0; 30.0,0.0; 30.0,20.0; 15.0,20.0; 15.0,0.0;\n")
+    planta = ler_ldf(texto, FATOR)
+    pa = next(p for p in planta.pilares if p.nome == "PA")
+    assert "DSC 1" in pa.extras
+    assert len(pa.laminas) == 2
+    assert plano(pa.laminas[0]) == aprox([(0.0, 0.0), (0.15, 0.0), (0.15, 0.20), (0.0, 0.20)])
+    assert plano(pa.laminas[1]) == aprox([(0.15, 0.0), (0.30, 0.0), (0.30, 0.20), (0.15, 0.20)])
+    pc = next(p for p in planta.pilares if p.nome == "PC")
+    assert pc.laminas == []

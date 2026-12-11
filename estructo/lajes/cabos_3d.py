@@ -176,11 +176,12 @@ class _Topos:
     def __init__(self, prismas):
         self.prismas = [p for p in prismas if p.tipo == "Laje"]
 
-    def topo(self, p) -> tuple[float, str] | None:
-        for q in self.prismas:
-            if pg.ponto_no_poligono(tuple(p), q.contorno) != pg.FORA:
-                return q.z1, q.elemento_id
-        return None
+    def topo(self, p, aceitas: set | None = None, preferida: str | None = None) -> tuple[float, str] | None:
+        """`aceitas`: só as lajes (ids) na altura da laje da RPU (VI.10d5f, D-1519), `preferida` a da RPU."""
+        achados = [(q.z1, q.elemento_id) for q in self.prismas
+                   if (aceitas is None or q.elemento_id in aceitas)
+                   and pg.ponto_no_poligono(tuple(p), q.contorno) != pg.FORA]
+        return next((a for a in achados if a[1] == preferida), achados[0] if achados else None)
 
 
 def ocorrencias(edificio, pavimento) -> dict[int, list]:
@@ -277,9 +278,12 @@ def _um_cabo(saida: Cabos3D, cabo, rpu, pavimento, topos: _Topos, oc: int, ponta
     xs = abscissas(cabo, passo)
     # altura do fundo (m) e laje em cada abscissa; fora de laje (sobre a viga), a da última laje achada
     fundos, laje_meio, ultimo = [], "", None
+    from estructo.lajes import elevacao_rpu as er
+    ref = er.laje_da_rpu(pavimento, rpu) if rpu is not None else None
+    aceitas = {la.id for la in pavimento.lajes if er.na_altura_da_laje(la, ref)} if ref is not None else None
     for s in xs:
         p = ec.ponto_em(pts, s)
-        achado = topos.topo(p)
+        achado = topos.topo(p, aceitas, ref.id if ref is not None else None)
         esp = el._espessura_no_ponto(pavimento, rpu, p, s)
         if achado is not None and esp is not None:
             ultimo = achado[0] - esp / 100.0

@@ -73,6 +73,9 @@ class VigaLDF:
     flexao: float | None = None                                         # PB.8b: «FLE», divisor da inércia à flexão
     dfs_secoes: list[float | None] = field(default_factory=list)       # m, T.4a: «DFS d» depois de cada seção
     exc_secoes: list[float] = field(default_factory=list)              # m, T.10f: «EXC e» do trecho (+ à direita)
+    # D-1622: inércia própria do trecho, «INE a b c d e [INF f] [CPT]» depois do «S<i> b/h» (dict de `inercia_trecho`;
+    # None = a inércia geral da viga)
+    inercia_secoes: list[dict | None] = field(default_factory=list)
     extras: str = ""
     ficticia: bool = False                                              # T.1b: «FIC» no eixo
 
@@ -94,6 +97,9 @@ class PilarLDF:
     altura_fundacao: float | None = None
     dfs: float | None = None
     extras: str = ""
+    # D-1553: «DSC 1» nas dimensões (`shearWallDiscretization` da API, «inércia à torção laminar») e as faixas que o TQS
+    # gravou em «LAMINAS <pilar> <n>», um retângulo fechado por faixa (m, o referencial do LDF: só a forma importa)
+    laminas: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -311,6 +317,21 @@ class PlantaLDF:
         return [self.nos[v.no] for v in laje.vertices]
 
 
+def inercia_trecho(texto: str) -> dict | None:
+    """D-1622: «INE a b c d e [INF f] [CPT]» do trecho de viga (rodada EST-D1621-INE no TQS V26.8.42, 10/12/2026, pela
+    `Beam.GetSegmentBeamInertia(ino)` do tqs-3.0.23): a = mesa colaborante máxima (cm, `maxEffectiveFlange`), b = divisor
+    à torção (`torsionalMomentDivider`), c = divisor à flexão (`inertiaMomentDivider`, 0 = o dos critérios), d = mesa
+    colaborante 1 sim / 2 não (`effectiveFlange`), e = divisor à torção 1 próprio / 2 dos critérios
+    (`torsionalMomentMode`); «INF f» = mesa fixa (cm, `fixedEffectiveFlange`, só se ≠ 0); «CPT» = adaptação plástica à
+    torção. Trecho com a inércia geral não escreve nada (None). Os números ficam em cm, como no TQS."""
+    m = re.search(rf"(?<!\S)INE((?:\s+{NUMERO}){{5}})(?:\s+INF\s+({NUMERO}))?(\s+CPT(?!\S))?", texto)
+    if not m:
+        return None
+    a, b, c, d, e = (float(x) for x in m.group(1).split())
+    return {"mesa": int(d) == 1, "mesa_max": a, "mesa_fixa": float(m.group(2) or 0.0),
+            "torcao_propria": int(e) == 1, "divisor_torcao": b, "divisor_flexao": c, "cpt": bool(m.group(3))}
+
+
 def _sem_comentario(linha: str) -> str:
     dentro = False
     for i, ch in enumerate(linha):
@@ -368,6 +389,8 @@ class _Leitor:
         self.tabela = tabela
         self.p = PlantaLDF()
         self.por_nome = {}
+        self._ultimo_pilar = None
+        self._laminas_faltam = 0
 
     def no(self, n, numero):
         if numero not in self.p.nos:
@@ -492,6 +515,21 @@ class _Leitor:
     # --- DIMENSOES ---
     def dimensoes(self, n, linha):
         nome, texto = (linha.split(None, 1) + [""])[:2]
+        # D-1553: «LAMINAS <pilar> <n>» depois das dimensões do pilar, e as n faixas, uma por linha («x,y; ...;»)
+        if nome == "LAMINAS":
+            numeros = texto.split()
+            if self._ultimo_pilar is None or len(numeros) < 2:
+                raise ValueError(f"linha {n}: LAMINAS sem pilar antes")
+            self._laminas_faltam = int(float(numeros[1]))
+            self._ultimo_pilar.laminas = []
+            return
+        if self._laminas_faltam and re.match(rf"\s*{NUMERO}\s*,", linha):
+            pontos = _pares(linha)
+            if len(pontos) >= 2 and math.dist(pontos[0], pontos[-1]) < 1e-9:
+                pontos = pontos[:-1]
+            self._ultimo_pilar.laminas.append(pontos)
+            self._laminas_faltam -= 1
+            return
         obj = self.por_nome.get(nome)
         if obj is None:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
@@ -510,6 +548,10 @@ class _Leitor:
             obj.exc_secoes = [_campo(r, "EXC") or 0.0 for _b, _h, r in achados]
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
+            # D-1622: o texto de cada trecho vai do «S<i>» ao seguinte; o último, até o fim (onde ficam TOR, FLE, VOL)
+            inicios = [m.start() for m in re.finditer(r"(?<!\S)S\d+\s", texto)]
+            obj.inercia_secoes = [inercia_trecho(texto[a:b]) for a, b in zip(inicios, inicios[1:] + [len(texto)])]
+            texto = re.sub(rf"(?<!\S)INE(?:\s+{NUMERO}){{5}}(?:\s+INF\s+{NUMERO})?(?:\s+CPT(?!\S))?", "", texto)
             obj.torcao = _palavra(n, texto, "TOR")
             # PB.8b (D-1252): «FLE f» ao lado do «TOR t», os divisores da inércia (`BeamInertia.inertiaMomentDivider` e
             # `torsionalMomentDivider` do pacote da V26; hipótese: o LDF grava o divisor como está)
@@ -517,6 +559,7 @@ class _Leitor:
             obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
+            self._ultimo_pilar, self._laminas_faltam = obj, 0
         else:
             self.dimensoes_laje(n, obj, texto)
 

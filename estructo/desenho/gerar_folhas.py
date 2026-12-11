@@ -240,7 +240,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                     "de furo na área de detalhes típicos" + (f" ({len(fora)} fora do papel)" if fora
                                                                              else ""))
                 if conteudo == em.CONTEUDO_VIGAS_PROTENDIDAS and usadas:
-                    _tipicos_das_protendidas(edificio, usadas[-1], criterios, criados, r)
+                    _tipicos_nas_folhas_das_protendidas(edificio, usadas, criterios, criados, r)
         if CORTES in categorias:
             passo(ROTULOS[CORTES])
             criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
@@ -288,6 +288,19 @@ def _tipicos_nas_folhas(edificio, folhas, docs, criterios, criados) -> list:
         cm.aplicar(edificio, dif)
         criados.append(dif)
     return fora
+
+
+def _tipicos_nas_folhas_das_protendidas(edificio, folhas, criterios, criados, r) -> None:
+    """D-1695 (OBRA-9 R02, entrega 032–035): TODA folha das vigas protendidas tem a coluna de notas e o pé da folha
+    (atenções, convenção dos cabos, notas de protensão, ancoragens), não só a última; a reserva deles já existe em
+    todas (`folha.papel`)."""
+    from estructo.desenho import folha as fl
+    for f in folhas:
+        # a folha que ficou sem detalhe (o detalhe não coube e foi para a seguinte) não é emitida: sem notas nem pé,
+        # para não virar uma folha só de notas (OBRA-9 R02: VPROT201 não cabe na A1 e vai para a A0)
+        if not fl.vistas_da_folha(edificio, f.id):
+            continue
+        _tipicos_das_protendidas(edificio, f, criterios, criados, r)
 
 
 def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
@@ -733,8 +746,8 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
 
 def _cotar_planta(edificio, pavimento, escala: int, difs) -> bool:
     """EO.3 (Eng. Rodrigo, 07/12/2026): a planta de fôrmas que nunca passou pela cotagem automática (G.17) a recebe ao
-    gerar a folha, também a importada do TQS. Se a planta já tem cotas (as do TQS ou lançadas à mão), só as internas
-    (vigas internas e aberturas), para não repetir as externas; sem nenhuma, todas. Depois disso, «Cotar
+    gerar a folha, também a importada do TQS. Se a planta já tem cotas (as do TQS ou lançadas à mão), nenhuma (D-1472);
+    sem nenhuma, todas. Depois disso, «Cotar
     automaticamente» e as edições do usuário mandam (o registro da cotagem fica na planta). Devolve se mudou."""
     from estructo.desenho import cotagem_automatica as ca
     from estructo.modelo import comandos as cm
@@ -742,8 +755,11 @@ def _cotar_planta(edificio, pavimento, escala: int, difs) -> bool:
         return False
     if any(d.cota_auto for d in pavimento.desenhos):
         return False
-    tem_cotas = any(d.tipo.startswith("Cota") for d in pavimento.desenhos)
-    especies = ("Aberturas", "Vigas internas") if tem_cotas else ca.ESPECIES
+    if any(d.tipo.startswith("Cota") for d in pavimento.desenhos):
+        # D-1472 (10/12/2026, OBRA-1 × entrega): com as cotas do TQS (ou lançadas à mão), nenhuma automática; as
+        # cadeias de través das vigas internas atravessavam a planta e a entrega não as tem
+        return False
+    especies = ca.ESPECIES
     try:
         dif = ca.cotar(edificio, [pavimento.id], escala / 1000.0, especies)
     except cm.ComandoRecusado:
@@ -1105,9 +1121,16 @@ def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
     for f in p.novas:
         edificio.folhas.append(f)
         novas.append(f)
+    usadas = {v.folha_id for v in edificio.vistas_folha}
+    if folha in novas and folha.id not in usadas:
+        # OBRA-7 (10/12/2026): o corte maior que a folha nova foi todo para a continuação (que cresce até caber); a
+        # folha nova vazia sai
+        edificio.folhas.remove(folha)
+        novas.remove(folha)
     faltam = set(p.nao_couberam)
     r.nao_couberam += [d.nome for d in docs if d.id in faltam]
-    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {1 + len(p.novas)} folha(s)")
+    n_folhas = len({v.folha_id for v in edificio.vistas_folha if v.documento_id in {d.id for d in docs}})
+    r.resumo.append(f"{ROTULOS[CORTES]}: {len(docs) - len(faltam)} corte(s) em {n_folhas} folha(s)")
     return difs
 
 

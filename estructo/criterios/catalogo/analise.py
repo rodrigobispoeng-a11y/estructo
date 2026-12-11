@@ -117,6 +117,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_flexibilizar_ligacoes", "Pórtico: flexibilizar as ligações viga–pilar (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P1)", ("escritório", "edifício"), _GLOBAL),
+    # D-1552 (10/12/2026): no .POR do TQS V26 o pilar que nasce na fundação tem o apoio na cota do nascimento, sem descer
+    # a altura da fundação (HFUN): OBRA-4 no topo do bloco; OBRA-9 P12 «NAS AP8012», HFUN 40, base engastada em −1,05.
+    # 0 = como o TQS; 1 = a base desce a altura da fundação (regra antiga da D-51)
+    DefinicaoCriterio("portico_base_na_altura_fundacao", "Pórtico: base do pilar desce a altura da fundação (1 sim, 0 não)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1552, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -238,6 +244,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_divisor_torcao_pilares", "Pórtico: divisor da inércia à torção dos pilares (1 = J cheio)",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (como o TQS, D-1052)", ("escritório", "edifício"), _GLOBAL),
+    # D-1553 (rodadas EST-NUCLEO-1/2/3 no TQS V26, 10/12/2026): «Inércia à torção aproximada» do pilar-parede, U e L,
+    # pelo modelo isolado de faixas do TQS (`pilares.torcao_laminar`); critérios L106, L103 e L117 do CRITPOR
+    DefinicaoCriterio("portico_torcao_laminar_divisor",
+                      "Pórtico: divisor da inércia à torção laminar dos pilares com torção aproximada (L106)",
+                      "Pórtico espacial", 2.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (padrão do escritório no TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_faixa_comprimento_max",
+                      "Pórtico: comprimento máximo da faixa do pilar-parede na torção laminar (L103), em m",
+                      "Pórtico espacial", 1.0, 0.05, 10.0, "comprimento",
+                      "critério de modelo (como o TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_faixa_larguras_max",
+                      "Pórtico: comprimento máximo da faixa em espessuras do pilar-parede (L117)",
+                      "Pórtico espacial", 5.0, 1.0, 100.0, "adimensional",
+                      "critério de modelo (como o TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
     # S.11e3d (D-1050): pilar sem viga no piso preso no plano pela laje, como o pórtico do Modelo IV do TQS (R2 da ponte)
     DefinicaoCriterio("portico_faixa_laje_pilar_solto",
                       "Pórtico: pilar sem viga no piso preso no plano por faixas da laje (1 sim, 0 não)",
@@ -447,6 +467,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "bloco ao longo da vigota (1 = sim, como o TQS; 0 = só as vigotas)", "Modelo de grelha", 1.0, 0.0,
                       1.0, "adimensional", "critério de modelo (VI.10b9, D-1280: .GRE do TQS V22 das obras reais)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça discretizada como o .GRE do TQS
+    DefinicaoCriterio("grelha_trelicada_macico_do_buraco", "Grelha: bloco que falta no meio da treliçada vira região "
+                      "maciça com barras longitudinais e transversais (1 = sim, como o TQS; 0 = só o travamento)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
                       "critério de modelo (VI.10b9, D-1280: as faixas do TQS têm 10 cm ou mais; blocos encostados, 0)",
@@ -575,6 +601,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "p_delta_matriz_consistente": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
+    "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
@@ -607,6 +634,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
+    "portico_torcao_laminar_divisor": ("Análise", "Pilares"),
+    "portico_faixa_comprimento_max": ("Análise", "Pilares"),
+    "portico_faixa_larguras_max": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),
@@ -640,6 +670,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
+    "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

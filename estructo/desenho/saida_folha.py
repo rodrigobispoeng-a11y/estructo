@@ -776,6 +776,9 @@ class _FundoReportLab(BackendInterface):
             # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
             # 012; Eng. Rodrigo, 09/12/2026)
             self._cor_propria = self.cor_enchimentos_planta
+            if camada.endswith("_SOBRE_HACHURA"):
+                # D-1747 (Eng. Rodrigo, 11/12/2026): o EPS sobre a hachura de desnível um pouco mais escuro
+                self._cor_propria = COR_EPS_SOBRE_HACHURA_PDF
         if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
                 and entity.dxf.get("solid_fill", 0):
             # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
@@ -920,6 +923,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 # (07/12/2026 21h Rodrigo: o pavimento vizinho e a arquitetura em cinza-claro; as cotas na cor 12, como no TQS; os
 # eixos principais em azul, como a camada EIXOS do TQS, cor 170)
 COR_FUNDO_PLANTA_PDF = "#DCC9A6"      # areia (critério cor_arquitetura_planta_pdf; era cinza #CCCCCC até 09/12/2026)
+COR_EPS_SOBRE_HACHURA_PDF = "#A0A0A0"      # D-1747: o EPS sobre a hachura de desnível (o EPS solto é #C0C0C0)
 COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
 COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
 ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,381 mm)

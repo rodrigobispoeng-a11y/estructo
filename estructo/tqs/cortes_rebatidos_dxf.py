@@ -180,6 +180,9 @@ def importar_cortes_rebatidos(edificio, pastas: dict) -> list[str]:
             cortes, av = cortes_do_dxf(arq, edificio, pav.id)
             avisos += av
             if cortes:
+                # D-1749: a reta de cortes que cai sobre um pilar anda inteira até sair dele
+                from estructo import corte_rebatido as cr
+                cortes = cr.retas_fora_dos_pilares(edificio, pav.id, cortes)
                 pav.cortes = list(pav.cortes) + cortes
                 avisos.append(f"{pav.nome}: {len(cortes)} cortes rebatidos lidos de {arq.name}")
                 break

@@ -801,7 +801,7 @@ class _Gerador:
                 elif not faixa:
                     # D-1526 (OBRA-9, grelha «Pav Superior» do TQS V26 em Modelo IV, apoios 53 e 78 do P26): a viga com o
                     # eixo fora da seção do pilar mas com a largura cobrindo o centro dele (D-1523) ou entrando pelo
-                    # menos 1 cm na seção (D-1525) também se apoia no pilar na grelha, como no pórtico; aqui ela passava
+                    # menos `_SOBREPOSICAO_MINIMA` na seção (D-1525; encostada basta, D-1845) também se apoia no pilar na grelha, como no pórtico; aqui ela passava
                     # solta e a laje em volta do P26 descarregava metade do que descarrega no TQS
                     s = _estacao_na_largura(eixo, acum, float(r.b), poli, c)
                     if s is not None:

@@ -456,42 +456,101 @@ def _contido(a, b, c, d, tol: float = 1e-6) -> bool:
     return True
 
 
-def _dentro(ponto, q: Prisma) -> bool:
+def _dentro(ponto, q: Prisma, memo: dict | None = None) -> bool:
     if pg.ponto_no_poligono(ponto, q.contorno) != pg.DENTRO:
         return False
-    return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
+    if memo is None or len(q.furos) < 8:
+        return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
+    # IU.F47 (11/12/2026, 3D da OBRA-7: 5 s em 5 milhões de `ponto_no_poligono` nos furos das lajes de cubetas): a
+    # caixa de cada furo uma vez por prisma, em vetor; o furo cuja caixa (com a folga de 2·TOL de
+    # `ponto_no_poligono`) não tem o ponto dá FORA lá sem olhar as arestas, com as mesmas comparações. Só os outros
+    # passam pela conta completa: mesma resposta.
+    x, y = ponto
+    x0, x1, y0, y1 = _caixas_dos_furos(q, memo)
+    perto = np.flatnonzero(~((x < x0) | (x > x1) | (y < y0) | (y > y1)))
+    return all(pg.ponto_no_poligono(ponto, q.furos[j]) == pg.FORA for j in perto.tolist())
+
+
+def _caixas_dos_furos(q: Prisma, memo: dict) -> tuple:
+    """(xmin − folga, xmax + folga, ymin − folga, ymax + folga) de cada furo de q, as contas de `ponto_no_poligono`."""
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    folga = 2.0 * pg.TOL
+    x0, x1, y0, y1 = [], [], [], []
+    for f in q.furos:
+        if not f:                                       # anel vazio: FORA em `ponto_no_poligono`, nunca perto
+            x0.append(math.inf), x1.append(-math.inf), y0.append(math.inf), y1.append(-math.inf)
+            continue
+        xs = [pt[0] for pt in f]
+        ys = [pt[1] for pt in f]
+        x0.append(min(xs) - folga)
+        x1.append(max(xs) + folga)
+        y0.append(min(ys) - folga)
+        y1.append(max(ys) + folga)
+    caixas = tuple(np.asarray(v, dtype=np.float64) for v in (x0, x1, y0, y1))
+    memo[id(q)] = (q, caixas)
+    return caixas
 
 
 _FOLGA_CAIXA = 1e-5     # `_contido` aceita até 2·tol (2 µm) fora do segmento: a caixa com 10 µm não perde nenhum
 
 
 def _lados(q: Prisma, memo: dict) -> tuple:
-    """Os lados dos anéis de q (na ordem de `_aneis_da_malha`) e as caixas deles em vetor, uma vez por prisma
-    (11/12/2026: a laje de 1.644 cubetas refazia os anéis inteiros para cada lado do vizinho)."""
+    """Os lados dos anéis de q (na ordem de `_aneis_da_malha`) e as caixas deles, uma vez por prisma (11/12/2026: a
+    laje de 1.644 cubetas refazia os anéis inteiros para cada lado do vizinho).
+
+    IU.F47 (11/12/2026, 3D da OBRA-7: 221 mil buscas em vetor pelos 4 mil lados da laje de cubetas, 2,7 s): as caixas
+    também numa grade de células de `_CELULA` m. Um lado ab só pode estar sobre o lado cd se a caixa de cd (com folga)
+    tem o ponto a; a grade devolve os lados cuja caixa toca a célula de a, e a conta exata de antes decide (mesmas
+    comparações). Lado cuja caixa cobre mais de `_CELULAS_MAX` células fica numa lista olhada sempre."""
     guardado = memo.get(id(q))
     if guardado is not None and guardado[0] is q:
         return guardado[1]
     lados = [(an[j], an[(j + 1) % len(an)]) for an in _aneis_da_malha(q) for j in range(len(an))]
-    if lados:
-        arr = np.asarray([(c[0], c[1], d[0], d[1]) for c, d in lados], dtype=np.float64)
-        caixas = (np.minimum(arr[:, 0], arr[:, 2]) - _FOLGA_CAIXA, np.maximum(arr[:, 0], arr[:, 2]) + _FOLGA_CAIXA,
-                  np.minimum(arr[:, 1], arr[:, 3]) - _FOLGA_CAIXA, np.maximum(arr[:, 1], arr[:, 3]) + _FOLGA_CAIXA)
-    else:
-        caixas = None
-    memo[id(q)] = (q, (lados, caixas))
-    return lados, caixas
+    grade: dict[tuple[int, int], list[int]] = {}
+    sempre: list[int] = []
+    caixas = []
+    for j, (c, d) in enumerate(lados):
+        cx = (min(c[0], d[0]) - _FOLGA_CAIXA, max(c[0], d[0]) + _FOLGA_CAIXA,
+              min(c[1], d[1]) - _FOLGA_CAIXA, max(c[1], d[1]) + _FOLGA_CAIXA)
+        caixas.append(cx)
+        if not all(math.isfinite(v) for v in cx):
+            sempre.append(j)                            # NaN/infinito: sem célula; a comparação decide
+            continue
+        i0, i1 = math.floor(cx[0] / _CELULA), math.floor(cx[1] / _CELULA)
+        j0, j1 = math.floor(cx[2] / _CELULA), math.floor(cx[3] / _CELULA)
+        if (i1 - i0 + 1) * (j1 - j0 + 1) > _CELULAS_MAX:
+            sempre.append(j)
+            continue
+        for ci in range(i0, i1 + 1):
+            for cj in range(j0, j1 + 1):
+                grade.setdefault((ci, cj), []).append(j)
+    resultado = (lados, caixas, grade, sempre)
+    memo[id(q)] = (q, resultado)
+    return resultado
+
+
+_CELULA = 0.5           # m
+_CELULAS_MAX = 64
 
 
 def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
     """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
-    lados, caixas = lados_e_caixas
+    lados, caixas, grade, sempre = lados_e_caixas
     if not lados:
         return False
-    x0, x1, y0, y1 = caixas
     xa, xb = min(a[0], b[0]), max(a[0], b[0])
     ya, yb = min(a[1], b[1]), max(a[1], b[1])
-    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
-    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
+    if not (math.isfinite(a[0]) and math.isfinite(a[1])):
+        candidatos = range(len(lados))                  # NaN/infinito não cai em célula nenhuma; a comparação decide
+    else:
+        candidatos = (*grade.get((math.floor(a[0] / _CELULA), math.floor(a[1] / _CELULA)), ()), *sempre)
+    for j in candidatos:
+        x0, x1, y0, y1 = caixas[j]
+        if x0 <= xa and xb <= x1 and y0 <= ya and yb <= y1 and _contido(a, b, *lados[j]):
+            return True
+    return False
 
 
 def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
@@ -501,6 +560,7 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     linha fica (o Trimble desenha o contorno de cada objeto)."""
     grupos: dict[str, list[Prisma]] = {}
     memo_lados: dict[int, tuple] = {}
+    memo_furos: dict[int, tuple] = {}
     for lista in saida.values():
         for p in lista:
             if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
@@ -529,7 +589,7 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
                         for q in vizinhos:
                             # 11/12/2026: o lado sobre um lado de q primeiro (pelos lados de q perto dele) e só então
                             # o ponto dentro de q, que percorre todos os furos; as duas condições são as de sempre
-                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q):
+                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q, memo_furos):
                                 marcas.add((ia, i, cota))
                                 break
             if marcas:

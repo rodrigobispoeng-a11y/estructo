@@ -44,6 +44,7 @@ CORPO = "1"
 LIVRE = (False,) * 6
 P1_FRACAO_CURTA = 0.98     # T.1b3 (D-795): fração do trecho deformável curto que fica flexível (o resto no meio)
 ROTULA_Y = (False, False, False, False, True, False)
+ROTULA_YZ = (False, False, False, False, True, True)                  # D-1813: barra articulada (tirante)
 
 
 def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
@@ -58,7 +59,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
-                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora"):
+                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_secao_do_lance_de_baixo",
+                  "portico_tirante_articulado"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -347,12 +349,18 @@ class _Gerador:
                     secao = laminar
                     mods_barra = tuple((c, (fa_, fy, fz, 1.0)) for c, (fa_, fy, fz, _fj) in mods)
 
+                # D-1813 (OBRA-9, FOR0001.POR do TQS V22): o pilar «Só tração (tirante)» entra no pórtico como barra
+                # articulada nas duas pontas (P201 da Cobertura: seção 51 com o código de articulação, momentos e
+                # cortantes nulos no .RSX, só a normal de tração); a torção fica presa para a barra não girar solta
+                biarticulado = p.trabalho == "Só tração (tirante)" and self.p("portico_tirante_articulado") >= 0.5
+
                 def barra_pilar(ni, nj, s0, s1):
                     o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
                                            inst.indice, 1, "lance_pilar")
                     if not laminas:
-                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods_barra,
-                                   trabalho=p.trabalho)
+                        rot = ROTULA_YZ if biarticulado else LIVRE
+                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], lib_i=rot, lib_j=rot,
+                                   modificadores=mods_barra, trabalho=p.trabalho)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
@@ -388,7 +396,15 @@ class _Gerador:
                         self.vinculo_da_base(p, base, inst.indice)
                 elif anterior_topo is not None and anterior_topo != no_nivel:
                     self.elo(anterior_topo, no_nivel, [(pilar.id, pilar.revisao, inst.indice)], "mudanca_secao")
-                self.pilares_no_nivel[(base_inst.pavimento_id, base_inst.indice)].append((pilar, no_nivel, corte_em(z0)))
+                no_piso, corte_piso = no_nivel, corte_em(z0)
+                if anterior_topo is not None and not primeiro and self.p("portico_secao_do_lance_de_baixo") >= 0.5:
+                    # D-1812 (OBRA-9, FOR0001.POR do TQS V22): na planta em que o pilar muda de seção, as vigas ligam ao
+                    # nó do topo do lance de BAIXO e o apoio (trecho rígido, P1, eixo fora) é a seção dele, a da fôrma
+                    # da planta; o lance de cima sai desse nó pelo offset rígido. P22 34/40 → 34/19 no Superior: a
+                    # V252 (40/55) liga ao nó 297 (centro do 34/40) com a P1 normal; com o 34/19 o eixo dela ficava
+                    # 1 cm fora da seção e a P1 «de lado» (D-1811) era 6 × mais flexível
+                    no_piso, corte_piso = anterior_topo, anterior_corte
+                self.pilares_no_nivel[(base_inst.pavimento_id, base_inst.indice)].append((pilar, no_piso, corte_piso))
                 topo = self.no(*em(z1), z1, pav.id, inst.indice, origem_no)
                 # K.9a2: nível auxiliar dentro do lance (patamar a meia altura) parte o lance com nó próprio, ao qual as
                 # vigas daquele nível ligam; sem nível auxiliar, o lance continua uma barra só
@@ -426,6 +442,7 @@ class _Gerador:
                 if de != topo:
                     barra_pilar(de, topo, s_de, comprimento)
                 anterior_topo = topo
+                anterior_corte = corte_em(z1)
                 if ultimo:                # o nível em que o pilar morre (o do topo do último lance)
                     self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, topo, corte_em(z1)))
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
@@ -491,12 +508,14 @@ class _Gerador:
             cx, cy = pg.centroide(poligono)
             origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "apoio_na_planta")
             no = self.no(cx, cy, inst.cota, inst.pavimento_id, inst.indice, origem_no)
-            self.vinculo_da_base(p, no, inst.indice)
+            elastico = str(getattr(p, "vinculo", "")).startswith("Elástico")
+            apoio = no if elastico or self.p("portico_flexibilizar_ligacoes") < 0.5 \
+                else self.ligacao_do_apoio(pilar, p, poligono, no, inst)
+            self.vinculo_da_base(p, apoio, inst.indice)
             # IP.2c (D-1372): no Modelo VI do TQS a laje segura o apoio (mola de 0,01 tf/m); no Modelo IV, sem a laje no
             # pórtico, ele descia centenas de metros. UZ, RX e RY passam à rigidez da grelha no nó do apoio (com a mola
             # do CML junto); UX, UY e RZ ficam os do ELA
             # VI.10d9c (D-1674): a fundação sob a viga (vínculo dos critérios, não elástico) apoia no solo: sem a laje
-            elastico = str(getattr(p, "vinculo", "")).startswith("Elástico")
             molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id) if elastico else None
             if molas is not None and self.vinculos and self.vinculos[-1].no == no:
                 v = self.vinculos[-1]
@@ -515,6 +534,52 @@ class _Gerador:
         else:
             self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: viga apoiada direto na fundação, nó na cota da planta com o "
                        "vínculo da base dos critérios, sem barra de pilar, como no pórtico do TQS (D-1674)", pilar.id)
+
+    def ligacao_do_apoio(self, pilar, p, poligono, no, inst) -> str:
+        """VI.10d9g (D-1862, .POR e .RSX do pórtico do TQS V26 da OBRA-4, vigas de equilíbrio V801–V803 nos blocos
+        BE2–BE4): a viga apoiada direto na fundação (D-1674) passa contínua pelo nó da planta e esse nó liga ao apoio
+        por UM trecho P1 de 0,10 m (barras 826/833/839, I = 0,004385 m⁴) e um trecho rígido de volta (827/834/840). O
+        P1 fica no eixo x do bloco (ANG − 90°) e o giro da viga passa pela TORÇÃO dele, fator_torcao·G·I/L (839, caso 3:
+        T = 22,81 tf·m com giro 2,53e−4 rad, 0,5 % da fórmula); I é a do P1 (`mola_p1`) com o apoio inteiro (70 × 70) e
+        Σ(1/L) = 1/pé-direito de baixo, o lance fictício da mola G7 da grelha (D-1674): 3,11 m e fator 1,1 dão 0,004386.
+        Aqui: barra vertical de 0,10 m do nó da viga até o nó do apoio, logo abaixo, com a mesma rigidez ao giro em
+        cada eixo (em torno do x do bloco G·J/L do P1; em torno do eixo y do bloco e da vertical, a flexão do P1, E·I/L)
+        e rígida no resto. Sem ela o apoio engastava cada ponta de viga separada e o balanço da V803 não devolvia nada
+        ao vão: BE4 com 27,1 tf·m na permanente contra 22,7 do TQS. Hipótese: Leqv = Lapo (vigas de 70 cm, LEPMOV·bw
+        maior que o apoio); devolve o nó do apoio."""
+        comprimento = self.p("portico_p1_comprimento")
+        ang = getattr(pilar, "angulo", 0.0) or 0.0
+        u = (math.sin(ang), -math.cos(ang))                   # eixo x do bloco no TQS (ANG − 90°), o da torção do P1
+        n = (-u[1], u[0])
+        cx, cy = pg.centroide(poligono)
+        ao_longo = [(x - cx) * u[0] + (y - cy) * u[1] for x, y in poligono]
+        atraves = [(x - cx) * n[0] + (y - cy) * n[1] for x, y in poligono]
+        lapo, capo = max(ao_longo) - min(ao_longo), max(atraves) - min(atraves)
+        baixo = [i.cota for i in self.ed.instancias() if i.cota < inst.cota - pg.TOL]
+        pe = (inst.cota - max(baixo)) if baixo else cr.valor_efetivo(
+            "grelha_lance_fundacao", self.projeto.criterios, self.ed.norma, edificio=self.ed.id).valor
+        inercia = (self.p("portico_p1_fator_inercia") * lapo * capo ** 3 / 12.0 / pe / self.p("portico_redmol")
+                   / self.p("portico_fator_modulo"))
+        g_e = 1.0 / 2.4                                       # G = E/2,4 (ν = 0,2, NBR 6118:2023 8.2.9)
+        fator = self.p("portico_p1_fator_torcao") or 1.0 / g_e
+        # barra vertical: x local = vertical, z local = v_ref = −u (convenção dos pilares, ADR-0009 seção D):
+        # iz = giro em torno de u (o da viga), iy = em torno de n, J = em torno da vertical
+        ident = ct.id_curto("S", "ligacao_apoio", ct.arred(inercia))
+        if ident not in self.secoes:
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Ligação P1 do apoio na planta", 1.0e2, inercia,
+                                                   fator * g_e * inercia, 0.0, 0.0, inercia / g_e,
+                                                   False, (("b", ct.arred(lapo)), ("h", ct.arred(capo))), "tqs_p1_apoio")
+        pav = next(pv for pv in self.ed.pavimentos if pv.id == inst.pavimento_id)
+        fck = pilar.fck or self.ed.fck_do_pavimento(pav, pilares=True)
+        origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, inst.indice, 1, "apoio_na_planta")
+        apoio = self.no(cx, cy, inst.cota - comprimento, inst.pavimento_id, inst.indice, origem)
+        o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", None, inst.indice, 1, "ligacao_apoio")
+        mods = tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in ("ELS", "ELU_horizontal", "ELU_vertical"))
+        self.barra("portico", apoio, no, (-u[0], -u[1], 0.0), ident, self.material(fck), [o], modificadores=mods)
+        self.aviso("K2-P1-APOIO-PLANTA", f"{pilar.nome}: viga apoiada direto na fundação; nó da viga ligado ao apoio por "
+                   f"trecho P1 de {comprimento:.2f} m (I = {inercia:.6f} m⁴, lance fictício de {pe:.2f} m), como o TQS "
+                   "(D-1862)", pilar.id)
+        return apoio
 
     def molas_da_laje(self, pavimento_id: str, ocorrencia: int, ponto, apoio: str | None = None, raio: float = 0.0):
         """IP.2c (D-1372): (kz, krx, kry) que a laje da planta dá ao ponto (`mola_laje`), ou None com o critério

@@ -228,16 +228,21 @@ def esforcos_do_portico(projeto, edificio) -> bool:
     return modo_dos_esforcos(projeto, edificio) != ESFORCOS_GRELHA
 
 
-def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None) -> EsforcoViga:
+def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None, segunda_ordem=None) -> EsforcoViga:
     """D-379: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
     resultados, combinações, avisos), lidas como as da grelha (`leitura.esforco_do_solver`, V.1c). Pavimento repetido
     (tipo): os diagramas de TODAS as ocorrências entram no mesmo esforço, com o número da ocorrência no nome, e o
     dimensionamento toma a envoltória delas (hipótese D-379, a favor da segurança: o TQS dimensiona a viga do tipo
-    uma vez para todos os pisos)."""
+    uma vez para todos os pisos).
+    `segunda_ordem` (VI.10b3f, D-1850): {combinação: `segunda_ordem.FatorViga`}; os horizontais de cada combinação de
+    ELU × 0,95·γz (15.7.2), nos três pórticos (principal, enrijecido e VTN), como a transferência do TQS."""
     snap, resultados, combs, _avisos = portico
     # o pórtico só entra no ELU das vigas (a flecha e o serviço ficam na grelha): com vento ou desaprumo, as combinações
     # de serviço somariam casos de ELU_vertical e ELU_horizontal, que só se superpõem no ELU (Modelo IV, CAR2)
     combs = [c for c in combs if c.finalidade == cb.ELU]
+    if segunda_ordem:
+        from estructo.vigas import segunda_ordem as so
+        combs = so.majorar(snap, combs, segunda_ordem)
     ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
     esforcos = [lt.esforco_do_solver(snap, resultados, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                 for k in ocorrencias]
@@ -262,6 +267,10 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)") for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
+    if segunda_ordem:
+        from estructo.vigas import segunda_ordem as so
+        extra = so.avisos(segunda_ordem)
+        esforcos = [replace(e, avisos=e.avisos + tuple(a for a in extra if a not in e.avisos)) for e in esforcos]
     if len(esforcos) == 1:
         return esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")
@@ -372,7 +381,9 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
-                pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo)
+                from estructo.vigas import segunda_ordem as so          # VI.10b3f (D-1850): 0,95·γz, 15.7.2
+                pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo,
+                                                  segunda_ordem=so.do_projeto(projeto, edificio, portico))
             except lt.ErroLeitura as erro:        # D-379: sem a viga no pórtico, fica a grelha, com aviso
                 vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
         if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:

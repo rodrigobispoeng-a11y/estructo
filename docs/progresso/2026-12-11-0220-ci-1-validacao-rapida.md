@@ -14,12 +14,12 @@ O que mudou:
 - `protensao_lajes.regiao_do_pavimento`: só as figuras dos pilares (`planta._figuras_pilares`), não a planta inteira.
 - `documento._construir` e `arquivo_provisorio._construir` (I9): nomes dos campos guardados por classe.
 
-Medido (nuvem, 4 processadores, sem perfil), Botanique: mover pilar/viga 3,1–3,4 s → ~1,0 s; sequência de 33 comandos
-(com 14 recusas) 107 → 43 s; ED-TREL 83 → 33 s; abrir 7,0 → 6,0 s.
+Medido (nuvem, 4 processadores, sem perfil), OBRA-7: mover pilar/viga 3,1–3,4 s → ~1,0 s; sequência de 33 comandos
+(com 14 recusas) 107 → 43 s; obra treliçada 83 → 33 s; abrir 7,0 → 6,0 s.
 
 Conferência de resultado igual: `validar` (com e sem documentos) e `posicao_das_rpus` idênticos entre a main e este ramo
-nas 10 obras da nuvem (Botanique, ED-TREL, OBRA-1/2/3, LEILA, FERNANDO, RAQUEL, Mod-Padrao, edifício-modelo); a mesma
-sequência de comandos dá as mesmas aceitações e recusas, com as mesmas mensagens, no Botanique, OBRA-1 e ED-TREL.
+nas 10 obras da nuvem (OBRA-1/2/3, OBRA-7, Mod-Padrao, edifício-modelo e mais quatro obras do material privado); a mesma
+sequência de comandos dá as mesmas aceitações e recusas, com as mesmas mensagens, na OBRA-7, na OBRA-1 e numa obra treliçada do material privado.
 
 Testes: `test_poligonos_triagem_caixas.py` (oráculo: as funções antigas copiadas no teste, milhares de casos sorteados
 quase degenerados) e `test_historico_reusa_validacao.py`. Rodados: 262 arquivos que tocam validação/geometria, e os 238

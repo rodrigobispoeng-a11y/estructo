@@ -415,6 +415,8 @@ def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
     proj, ed, cob, _laje = _caso(espacamento=None)
     # D-1070: no meio da laje e sem viga o padrão é o nó no centroide (test_grelha_pilar_na_laje); aqui, o G11 por face
     proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
+    # D-1931: a linha que atravessa o pilar também iria ao centroide; aqui, o G11 por face (D-186)
+    proj.criterios.append(Criterio("grelha_linha_atravessa_pilar_no_centroide", 0.0, "edifício", ed.id))
     _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     p5 = ed.pilares[-1]
     s = _gerar(proj, ed, cob)

@@ -795,6 +795,14 @@ class _Gerador:
             return None
         ty, oy, tz, oz = r
         fator = tuple(ct.arred(x) for x in (ty, f * oy, tz, f * oz))
+        # D-2080b: seção com Iyz (parede em L, U ou poligonal assimétrica, P5/P8/P9 da OBRA-8): com fA ≠ f os fatores
+        # de Iy e Iz diferem e o produto de inércia do feixe também muda; vai junto (tyz, f·oyz) para o núcleo montar
+        # o tensor inteiro (I_vert,yz = (fA·tyz + f·oyz)·Iyz) e girar aos eixos principais dele. Sem isso a barra
+        # bloqueava em S2-SECAO-IYZ (modificadores diferentes em y e z com Iyz)
+        if abs(s.iyz) > 1e-9 * max(abs(s.iy), abs(s.iz)):
+            pr = inf.fatores_produto(faixas, s.iy, s.iz, s.iyz)
+            if pr is not None:
+                fator = fator + (ct.arred(pr[0]), ct.arred(f * pr[1]))
         return (fa * fator[0] + fator[1], fa * fator[2] + fator[3]), fator
 
     def laminas(self, pilar, p, lance) -> list:

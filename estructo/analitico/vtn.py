@@ -47,7 +47,7 @@ def _vertical(b: ct.BarraAnalitica, m: tuple, mulaxi: float) -> tuple:
     feixe com a área × MULAXI (fIy = MULAXI·ty + oy)."""
     if b.inercia_faixas is None:
         return (mulaxi, *m[1:])
-    ty, oy, tz, oz = b.inercia_faixas
+    ty, oy, tz, oz = b.inercia_faixas[:4]          # D-2080b: o par do Iyz segue com a área (fA = m[0]) no núcleo
     return (mulaxi, mulaxi * ty + oy, mulaxi * tz + oz, m[3])
 
 

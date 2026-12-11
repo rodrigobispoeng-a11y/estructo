@@ -24,7 +24,10 @@ import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
 from estructo.geometria.solidos import Prisma, _anti_horario
+
+_rs = _modulo_nucleo()
 
 ESCALA = 1_000_000                     # m → µm (o Clipper trabalha com inteiros)
 TOL_Z = 1e-6                           # m: cotas iguais
@@ -470,7 +473,16 @@ def _contido(a, b, c, d, tol: float = 1e-6) -> bool:
     return True
 
 
-def _dentro(ponto, q: Prisma) -> bool:
+def _dentro(ponto, q: Prisma, memo: dict | None = None) -> bool:
+    """O ponto DENTRO do contorno de q e FORA de todos os furos. ADR-0017 (11/12/2026): com `memo` e o núcleo
+    compilado, q vira uma `Regiao` lida uma vez e a conta roda lá (igual bit a bit; I3 do ranking: 4,9 milhões de
+    chamadas por comando em `marcar_emendas`)."""
+    if memo is not None and _rs is not None:
+        guardado = memo.get(id(q))
+        if guardado is None or guardado[0] is not q:
+            guardado = (q, _rs.Regiao(q.contorno, q.furos))
+            memo[id(q)] = guardado
+        return guardado[1].dentro(ponto[0], ponto[1])
     if pg.ponto_no_poligono(ponto, q.contorno) != pg.DENTRO:
         return False
     return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
@@ -536,7 +548,15 @@ def _caixas_dos_furos(q: Prisma, memo: dict):
 def _dentro_varios(pontos: list, q: Prisma, memo: dict) -> list[bool]:
     """`_dentro(ponto, q)` de cada ponto, com os furos de q triados pela caixa em matriz: o ponto fora da caixa (com
     2·TOL de folga) de um furo dá FORA nele sem percorrer as arestas, a mesma resposta de `pg.ponto_no_poligono`
-    (fluidez, 11/12/2026: a laje nervurada de 1.400 cubetas percorria todos os furos para cada lado do vizinho)."""
+    (fluidez, 11/12/2026: a laje nervurada de 1.400 cubetas percorria todos os furos para cada lado do vizinho).
+    ADR-0017: com o núcleo compilado, q vira uma `Regiao` (lida uma vez, guardada em `memo`) e a conta inteira roda lá,
+    com a mesma resposta."""
+    if _rs is not None:
+        chave = ("regiao", id(q))
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not q:
+            guardado = memo[chave] = (q, _rs.Regiao(q.contorno, q.furos))
+        return guardado[1].dentro_lote(pontos)
     saida = [pg.ponto_no_poligono(pt, q.contorno) == pg.DENTRO for pt in pontos]
     caixas = _caixas_dos_furos(q, memo)
     quais = [k for k, ok in enumerate(saida) if ok]

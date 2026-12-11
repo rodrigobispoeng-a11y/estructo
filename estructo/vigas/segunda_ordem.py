@@ -9,7 +9,7 @@ O TQS faz o mesmo na transferência do pórtico para as vigas (CRITPOR «aplica 
 «Carregamentos multiplicados por GAMAZ», e o valor de cada combinação é o MultH = 0,95·FAVt do PORALF (FAVt nas
 combinações com um caso de vento, mínimo = γz do caso simples). Conferido na V327 da OBRA-8 (04-TIPO_02): a envoltória
 do VGESFS sai, nos oito extremos de vão, da soma dos casos do pórtico do TQS (FOR0001.RSX) com o vento × MultH, ao
-milésimo de tf·m (privado/ED-TREL-EMISSAO/VI10b3b). Lá o FAVt passa de 1,3 (até 1,509) e o TQS NÃO corta o MultH:
+milésimo de tf·m (relatório privado da OBRA-8, VI.10b3f). Lá o FAVt passa de 1,3 (até 1,509) e o TQS NÃO corta o MultH:
 avisa («Obs E») e transfere mesmo assim.
 
 Regra das vigas (este módulo):

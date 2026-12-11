@@ -877,6 +877,21 @@ def _altura_pelos_dfs(laje) -> float | None:
     return round(max(dfs) - min(dfs), 4)
 
 
+def _patamar_comum(lances) -> float | None:
+    """m: o DFS (> 0) de uma ponta comum a todos os lances (pé de um e topo do outro), pelos DFS dos cantos; None se
+    falta DFS, se há menos de dois lances ou se não há um único valor comum."""
+    if len(lances) < 2:
+        return None
+    pontas = []
+    for lj in lances:
+        dfs = [v.dfs for v in lj.vertices]
+        if len(dfs) < 3 or any(d is None for d in dfs):
+            return None
+        pontas.append({round(min(dfs), 4), round(max(dfs), 4)})
+    comuns = {d for d in set.intersection(*pontas) if d > 0}
+    return comuns.pop() if len(comuns) == 1 else None
+
+
 def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
     """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
     sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
@@ -905,6 +920,14 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
                 avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
                               f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do "
                               "edifício do TQS)")
+        if desnivel is None and len(usados) == 1 and (comum := _patamar_comum(lances)) is not None:
+            # VI.10d9f (D-1677, OBRA-4 07-ROOFTOP: L8013 DFS 306 → 163 e L8014 163 → 0, lances de alturas diferentes):
+            # o patamar fica no DFS da ponta comum a todos os lances, onde o TQS liga o lance ao patamar (PAX); a meia
+            # altura da planta de baixo (1,53 m) deixava a ponta de cada lance sem grelha e a metade fora do modelo
+            desnivel = comum
+            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pela ponta comum dos lances "
+                          f"{', '.join(lj.nome for lj in lances)} (DFS dos cantos): {desnivel:.3f} m (hipótese, "
+                          "confira nos dados do edifício do TQS)")
         if desnivel is None and baixo is not None:
             desnivel = baixo.altura / 2
             avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) não informado; adotada a meia altura "
@@ -1265,6 +1288,14 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             if pil.altura_fundacao is None:
                 avisos.append(f"{pil.nome}: nasce na fundação {ref.titulo or ref.nome} do TQS em {pt0.nome} sem HFUN; "
                               "preencha a altura da fundação")
+            # D-1860 (OBRA-4, ESPACIAL/FOR0001.POR do TQS V26, os 16 pilares que nascem nos blocos da LAZER): no pórtico
+            # o TQS desce a base do pilar pelo «DFS» dele na planta em que nasce (DFS 50/90/150 → apoio 0,50/0,90/1,50
+            # abaixo da planta, P913 «NAS AP8913 … DFS 150»: barra 1060 de 3,01 a 1,51), não pela HFUN. Esse lance de
+            # baixo deixa o pilar girar no nó da planta; sem ele (base presa na própria planta) a viga de equilíbrio
+            # V803 não devolvia momento ao pilar e o apoio do BE4 ficava com 43 tf·m contra 36 do TQS. Fica no
+            # `rebaixo_base`, que o pórtico usa como o ajuste da base (a HFUN, com o critério da D-1552, vale sobre ele)
+            if (p0.dfs or 0.0) > 1e-9 and not getattr(pil, "estaca_broca", False):
+                pil.rebaixo_base = float(p0.dfs)
             continue
         if ref is not None:
             # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (OBRA-7,

@@ -11,3 +11,8 @@ caiu só porque o de baixo (20h58) caiu pelo import sobrando do #1443; os membro
 sem rodada de falhas e, empilhados, nunca vão um a um. Agora lote empilhado vermelho com o de baixo vermelho (ou ainda
 rodando) não marca os membros: eles voltam ao próximo lote (`fila.lote_de_baixo_nao_verde`). Os dois PRs receberam a
 main para sair da marca antiga.
+
+E (22h30 UTC): no lote verde das 21h53, o squash do #1412 e do #1432 deixou o #1417, o #1444, o #1445 e o #1453 (de
+cima nas pilhas) em conflito com a main (405), com a árvore do lote verde. Agora uma pilha inteira num lote verde entra
+pelo topo, que contém os de baixo; `_mesclar` muda a base dele, mescla e fecha os de baixo (`fila.pelo_topo`). De baixo
+que não está contido no de cima (commit depois) segue um a um, como antes.

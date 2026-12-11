@@ -702,6 +702,24 @@ def _membros_empilhados_esperando(api: Api, rodando: list[dict], ignorar_id: int
     return saida
 
 
+def pelo_topo(api: Api, membros: list[tuple[int, str]], fila: list[dict]) -> list[tuple[int, str]]:
+    """Membros de um lote verde a mesclar: de uma pilha inteira no lote, só o topo (11/12/2026). O topo contém os de
+    baixo; `_mesclar` muda a base dele para a main, mescla e fecha os de baixo. Mesclando um a um, o squash do de baixo
+    deixava o de cima em conflito com a main (o lote das 21h53: #1417, #1444, #1445 e #1453 deram 405 depois do #1412 e
+    do #1432 entrarem, com a árvore do lote verde)."""
+    por_n = {p["number"]: p for p in fila}
+    por_ref = {por_n[n]["head"]["ref"]: n for n, _ in membros if n in por_n}
+    cobertos = set()
+    for n, _ in membros:
+        if n not in por_n:
+            continue
+        baixo = por_ref.get(por_n[n]["base"]["ref"])
+        # só se o de cima contém mesmo o de baixo (de baixo que recebeu commit depois vai um a um, como antes)
+        if baixo is not None and api.contem(por_n[n]["head"]["sha"], por_n[baixo]["head"]["sha"]):
+            cobertos.add(baixo)
+    return [(n, s) for n, s in membros if n not in cobertos]
+
+
 def _mesclar_empilhados_verdes(api: Api, fila: list[dict], ignorar_id: int | None, log: Relatorio,
                                verde_agora: list[tuple[int, str]] = ()) -> tuple[list[dict], bool]:
     """Lote empilhado verde cujo lote de baixo já está todo na main: mescla os membros (mesmo commit do lote).
@@ -717,7 +735,7 @@ def _mesclar_empilhados_verdes(api: Api, fila: list[dict], ignorar_id: int | Non
             ler_titulo_lote(_titulo(b))[0] == base and b.get("conclusion") == "success" for b in concluidos)
         if not baixo_verde or {n for n, _ in base} & abertos:
             continue
-        for n, sha in membros:
+        for n, sha in pelo_topo(api, membros, fila):
             pr = next((p for p in fila if p["number"] == n), None)
             if pr and pr["head"]["sha"].startswith(sha) and _mesclar(api, pr, log, lentos=False):
                 mesclou = True
@@ -810,7 +828,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
         lote_verde = None
     if lote_verde:
         mesclados = 0
-        for n, sha in lote_verde:
+        for n, sha in pelo_topo(api, lote_verde, fila):
             pr = next((p for p in fila if p["number"] == n), None)
             if not pr or not pr["head"]["sha"].startswith(sha):
                 log(f"#{n}: mudou depois de entrar no lote (ou saiu da fila); não mescla por este lote")

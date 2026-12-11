@@ -932,10 +932,22 @@ def test_empilhado_cujo_pr_de_baixo_deu_conflito_nao_entra_nem_vai_um_a_um(lote)
 
 
 def test_lote_verde_com_cadeia_muda_a_base_do_empilhado_depois_de_mesclar_o_de_baixo(lote):
+    """De baixo que não está contido no de cima (recebeu commit depois): um a um, como antes."""
     api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
     _avancar(api, lote_verde=[(1, "a"), (2, "b")])
     assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base")] == [("mesclar", 1), ("mudar_base", 2),
                                                                              ("mesclar", 2)]
+
+
+def test_lote_verde_com_pilha_inteira_mescla_pelo_topo(lote):
+    """11/12/2026: no lote das 21h53 o squash do #1412 e do #1432 deixou #1417, #1444, #1445 e #1453 em conflito com a
+    main (405), com a árvore do lote verde. Pilha inteira no lote: entra o topo, que contém os de baixo, e eles fecham."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d")],
+                   atras={s: 1 for s in "abcd"})
+    api.contidos = {("b", "a"), ("c", "b"), ("c", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b"), (3, "c"), (4, "d")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
+        ("mudar_base", 3), ("mesclar", 3), ("fechar", 2), ("fechar", 1), ("mesclar", 4)]
 
 
 def test_empilhado_nao_mescla_com_o_pr_de_baixo_aberto(lote):

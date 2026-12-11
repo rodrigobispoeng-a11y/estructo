@@ -181,6 +181,10 @@ def test_planta_empresta_as_figuras_da_planta_aberta_e_sai_igual(qtbot, monkeypa
     from estructo import planta as pl
     from tests.test_cortes_edicao import _janela
     janela, planta, ed, tipo = _janela(qtbot)
+    # IU.F42: as miniaturas que a janela pediu ao abrir saem antes (o 3D vai para outra linha e as plantas da fila
+    # seguiam desenhando dentro do processEvents de `imagem_planta`, contando aqui as figuras delas)
+    qtbot.waitUntil(lambda: not janela._miniaturas_pedidas and getattr(janela, "_desenho_3d", None) is None,
+                    timeout=20000)
     antes = mm.imagem_planta(ed, tipo.id)
     contas = []
     original = pl.figuras_da_planta

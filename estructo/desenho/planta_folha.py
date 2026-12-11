@@ -236,11 +236,12 @@ def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") ->
 
 def mesmo_desenho(doc, dxf) -> bool:
     """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores)."""
+    guardado = _assinatura(dxf_do_documento(doc))      # E3 (11/12/2026): o texto guardado lido uma vez só
     if e_planta(doc):
         sem_tabela, _t = separar_tabela(dxf)
-        if _assinatura(dxf_do_documento(doc)) == _assinatura(sem_tabela):
+        if guardado == _assinatura(sem_tabela):
             return True
-    return _assinatura(dxf_do_documento(doc)) == _assinatura(dxf)
+    return guardado == _assinatura(dxf)
 
 
 def _assinatura(dxf) -> str:

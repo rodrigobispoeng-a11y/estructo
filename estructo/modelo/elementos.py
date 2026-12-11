@@ -484,6 +484,11 @@ class Viga:
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
     engaste_inicio: bool = False
     engaste_fim: bool = False
+    # D-2010 (VI.10d8h, OBRA-4): engaste parcial do TQS nas pontas («ARE ENG f» na ponta inicial, «ARD ENG f» na final,
+    # no eixo do LDF): fator de fixidez f (0 = ponta contínua, sem mola). O pórtico põe a mola de giro
+    # K = f/(1 − f)·3·E·I/L na ponta da barra (`contrato.BarraAnalitica.fixidez_i`); a grelha ainda não
+    fixidez_inicio: float = 0.0
+    fixidez_fim: float = 0.0
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]

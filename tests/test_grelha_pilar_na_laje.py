@@ -35,7 +35,8 @@ def test_g11_por_face_sem_a_regra_do_pilar_no_meio_da_laje():
     (D-186, .GRE do TQS): cada linha que atravessa o P5 tem um apoio por face; CT-D1-0 (D-186): o pilar de 0,20 passa
     de 1,5 × 0,12 = 0,18, então cada face tem a sua mola, sem elo (valores em test_mola_g11_s3c): 4 apoios, nenhum
     elo."""
-    proj, ed, cob, _l, p5 = _p5(("grelha_pilar_sem_viga_no_centroide", 0.0))
+    proj, ed, cob, _l, p5 = _p5(("grelha_pilar_sem_viga_no_centroide", 0.0),
+                                ("grelha_linha_atravessa_pilar_no_centroide", 0.0))    # D-1931 também desligada
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
     do_p5 = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]

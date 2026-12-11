@@ -7,7 +7,10 @@ O arquivo é um banco SQLite (sqlite.org, "SQLite As An Application File Format"
 - `objetos`: uma linha por elemento físico (pilar, viga, laje, abertura), com tipo, edifício,
   pavimento, revisão e os dados em JSON. Consulta por pavimento e tipo sem ler o edifício;
 - `diferencas`: as diferenças confirmadas pelo `Historico` (H.2), na ordem;
-- `blobs`: resultados grandes copiados para dentro do arquivo só em "Compactar modelo" (FER-01).
+- `blobs`: resultados grandes copiados para dentro do arquivo só em "Compactar modelo" (FER-01);
+- `imagens` (EM.4, 11/12/2026, opcional): as perspectivas já renderizadas (PNG), cada uma com a chave do modelo que
+  a gerou, para não renderizar de novo depois de reabrir. Tabela a mais não muda a versão do esquema: quem não a
+  conhece não a lê.
 
 Leitura estrita: a montagem final passa pelo `arquivo_provisorio.de_dicionario`, que recusa campo
 desconhecido; a versão de esquema mais nova que a do programa é erro, nunca adivinhação.
@@ -73,6 +76,27 @@ CREATE TABLE diferencas (seq INTEGER PRIMARY KEY AUTOINCREMENT, revisao INTEGER 
                          edificio_id TEXT NOT NULL, descricao TEXT NOT NULL, dados TEXT NOT NULL);
 CREATE TABLE blobs (nome TEXT PRIMARY KEY, hash TEXT NOT NULL, dados BLOB NOT NULL);
 """
+ESQUEMA_IMAGENS = "CREATE TABLE IF NOT EXISTS imagens (nome TEXT PRIMARY KEY, chave TEXT NOT NULL, dados BLOB NOT NULL)"
+
+
+def _imagens_para_gravar(projeto: Projeto) -> list[tuple[str, str, bytes]]:
+    """EM.4: as perspectivas renderizadas (só se o módulo delas já foi carregado: sem ele não há imagem nova nem lida)."""
+    import sys
+    pf = sys.modules.get("estructo.desenho.perspectivas_folha")
+    if pf is None:
+        return []
+    return [(f"perspectiva/{vaga}", chave, png) for vaga, chave, png in pf.imagens_para_gravar(projeto)]
+
+
+def _ler_imagens(con: sqlite3.Connection) -> None:
+    """EM.4: as perspectivas gravadas, entregues ao módulo delas; arquivo sem a tabela (ou ilegível) não tem nenhuma."""
+    try:
+        linhas = list(con.execute("SELECT nome, chave, dados FROM imagens WHERE nome LIKE 'perspectiva/%'"))
+    except sqlite3.Error:
+        return
+    if linhas:
+        from estructo.desenho import perspectivas_folha as pf
+        pf.carregar_imagens_gravadas([(n[len("perspectiva/"):], c, d) for n, c, d in linhas])
 
 # versão v -> função que leva o banco da v para a v+1 (nenhuma ainda: o esquema 1 é o primeiro)
 MIGRACOES: dict[int, Callable[[sqlite3.Connection], None]] = {}
@@ -294,6 +318,7 @@ def _abrir_em_memoria(caminho: Path, confirmar_migracao: bool) -> tuple[sqlite3.
         origem = _migrar(con)
         projeto = _montar_explicando(con)
         gravou = _programa_do_arquivo(con)
+        _ler_imagens(con)
     except BaseException:
         con.close()
         raise
@@ -353,6 +378,10 @@ def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[
             _escrever_linhas(con, linhas)
             con.executemany("INSERT INTO diferencas (revisao, edificio_id, descricao, dados) VALUES (?, ?, ?, ?)",
                             diferencas)
+            imagens = _imagens_para_gravar(projeto)
+            if imagens:
+                con.execute(ESQUEMA_IMAGENS)
+                con.executemany("INSERT INTO imagens (nome, chave, dados) VALUES (?, ?, ?)", imagens)
     finally:
         con.close()
 

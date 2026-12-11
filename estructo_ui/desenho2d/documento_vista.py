@@ -698,10 +698,12 @@ class VistaDocumento(VistaDesenho2D):
         estilo = pf.estilo_do_documento(self.doc)
         estilo.dpi = self.DPI_PERSPECTIVA
         k = 1000.0 / self.doc.escala
+        memo: dict = {}
         for f in pf.figuras(self.doc):
             x0, y0, x1, y1 = f.caixa
             try:
-                caminho = pf.arquivo_da_figura(self.edificio_perspectiva, f, estilo, (x1 - x0) * k, (y1 - y0) * k)
+                caminho = pf.arquivo_da_figura(self.edificio_perspectiva, f, estilo, (x1 - x0) * k, (y1 - y0) * k,
+                                               memo)
             except Exception:  # noqa: BLE001 — sem renderizador: fica só a moldura
                 caminho = None
             pm = QPixmap(caminho) if caminho else QPixmap()

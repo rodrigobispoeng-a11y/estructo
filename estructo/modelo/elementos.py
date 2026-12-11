@@ -543,6 +543,10 @@ class Viga:
     # OBRA-3 R02 (09/12/2026, D-1339): o cabo e a linha da tabela de protensão do TQS (`tqs.cabos_vigas`, dos
     # PRO####E/T.DXF da planta); vazio = o cabo calculado pelo Estructo
     protensao_tqs: dict[str, Any] = field(default_factory=dict)
+    # «Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): False = os cabos ainda não foram
+    # gerados; o detalhe da viga protendida sai só com a passiva e a tarja «CABOS NÃO GERADOS». O botão do editor e o
+    # «Gerar detalhamento» (`protensao.gerar_cabos`) põem True
+    cabos_gerados: bool = True
     # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
     # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""

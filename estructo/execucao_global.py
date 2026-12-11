@@ -596,15 +596,31 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
     tipos = tipos_a_detalhar(grupos)
     docs, avisos = [], []
     grelhas = dict(r.vigas)
+    from contextlib import ExitStack
+
+    from estructo.aplicacoes import laje_desenho as ld
     from estructo.pilares import armacao_modelo as am
 
-    with am.tracionadas_guardadas():                 # PG.25: tração nas barras uma vez por lance, em paralelo
+    with ExitStack() as pilha:
+        pilha.enter_context(am.tracionadas_guardadas())   # PG.25: tração nas barras uma vez por lance, em paralelo
+        ex = None
+        if processos > 1 and "lajes" in tipos and any(p.lajes and p.id in grelhas for p in edificio.pavimentos):
+            # PG.27: as plantas de lajes de cada pavimento começam já, nos processos de trabalho, enquanto os outros
+            # tipos saem aqui; a tração das barras dos pilares vai aos mesmos processos
+            from concurrent.futures import ProcessPoolExecutor
+
+            from estructo.processos_trabalho import limitar_fios_de_algebra
+            from estructo.vigas import processamento as pv
+            limitar_fios_de_algebra()
+            ex = pilha.enter_context(ProcessPoolExecutor(processos, initializer=pv.iniciar_processo,
+                                                         initargs=(projeto,)))
+            pilha.enter_context(ld.encomendadas(ld.encomendar(edificio, grelhas, ex)))
         for k, tipo in enumerate(tipos):
             checar()
             avisar(DETALHAR, k, len(tipos), f"Detalhando: {dt.ROTULOS[tipo]}")
             try:
                 if tipo == "pilares" and getattr(r.pilares, "resultados", None):
-                    am.guardar_tracionadas(list(r.pilares.resultados.values()), processos)
+                    am.guardar_tracionadas(list(r.pilares.resultados.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
                                 grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)

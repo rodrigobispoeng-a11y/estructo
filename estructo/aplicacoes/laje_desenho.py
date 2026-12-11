@@ -26,6 +26,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import logging
 import math
+from contextlib import contextmanager
 from dataclasses import replace
 
 from estructo.desenho import documento as dd
@@ -3620,8 +3621,17 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
     from estructo.lajes import processamento as lpr
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
+    encomendas = _ENCOMENDAS if pavimentos is None and _ENCOMENDAS is not None else {}
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
+            continue
+        futuro = encomendas.get((edificio.id, pav.id))
+        if futuro is not None and grelhas is not None and grelhas.get(pav.id) is futuro.proc:
+            res, d, a = futuro.result()               # PG.27: feito num processo de trabalho, a mesma conta
+            if res is not None and calculadas is not None:
+                calculadas[pav.id] = res
+            docs += d
+            avisos += a
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None
@@ -3639,6 +3649,55 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
         except Exception as erro:          # noqa: BLE001 — 08/12/2026: um pavimento não derruba as lajes da obra
             avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
     return docs, avisos
+
+# PG.27 (11/12/2026): no processamento global com processos, as plantas de cada pavimento já resolvido saem em paralelo
+# (`encomendar`, chamado no começo do passo de detalhamento); `documentos` pega a planta pronta no lugar dela, na
+# ordem dos pavimentos. É a mesma conta de `documentos`, pavimento a pavimento, num processo de trabalho.
+_ENCOMENDAS: dict | None = None
+
+
+def _pavimento_no_processo(edificio_id: str, pav_id: str, proc) -> tuple:
+    """(processamento das lajes ou None, documentos, avisos) do pavimento: o corpo de `documentos` para ele."""
+    from estructo.lajes import processamento as lpr
+    from estructo.vigas import processamento as vpr
+    projeto = vpr._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    try:
+        res = lpr.processar_pavimento(projeto, edificio, pav.id, proc=proc)
+    except Exception as erro:              # noqa: BLE001 — como em `documentos`
+        return None, [], [f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})"]
+    docs, avisos = [], []
+    try:
+        _documentos_do_pavimento(edificio, pav, res, getattr(projeto, "criterios", ()) or (), docs, avisos)
+    except Exception as erro:              # noqa: BLE001 — como em `documentos`
+        avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
+    return res, docs, avisos
+
+
+def encomendar(edificio, grelhas: dict, executor) -> dict:
+    """Manda ao `executor` (processos com `vigas.processamento.iniciar_processo` do projeto) as plantas de lajes de
+    cada pavimento com lajes e com a grelha já resolvida em `grelhas`, os de mais lajes primeiro. Devolve as
+    encomendas para `encomendadas()`."""
+    pavs = [p for p in edificio.pavimentos if p.lajes and grelhas.get(p.id) is not None]
+    saida = {}
+    for pav in sorted(pavs, key=lambda p: -len(p.lajes)):
+        futuro = executor.submit(_pavimento_no_processo, edificio.id, pav.id, grelhas[pav.id])
+        futuro.proc = grelhas[pav.id]          # a encomenda vale só para esta grelha
+        saida[(edificio.id, pav.id)] = futuro
+    return saida
+
+
+@contextmanager
+def encomendadas(encomendas: dict):
+    """Enquanto dura o bloco, `documentos` usa as plantas encomendadas."""
+    global _ENCOMENDAS
+    anterior, _ENCOMENDAS = _ENCOMENDAS, encomendas
+    try:
+        yield
+    finally:
+        _ENCOMENDAS = anterior
+
 
 def separar_positiva_e_negativa(docs: list) -> None:
     """D-1548: marca para a folha positiva ou a negativa (`trelicada_desenho.marcar_folha`) os documentos de lajes

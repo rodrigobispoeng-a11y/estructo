@@ -63,6 +63,16 @@ def test_bitola_do_arranque_com_o_lance_de_baixo_recusado():
     assert ps.bitola_do_arranque(pil, ["a"]) is None
 
 
+def test_bitola_do_arranque_de_pilar_circular():
+    """OBRA-9 (11/12/2026): o pilar circular (ArranjoCircular, sem barras de canto) sobre sapata parava as sapatas
+    da obra inteira («'ArranjoCircular' object has no attribute 'bitola_canto_mm'»). O Ø é o das barras do círculo."""
+    from estructo.pilares.arranjo_poligonal import ArranjoCircular
+    circ = NS(cota_base=0.0, resultado=NS(escolha=NS(arranjo=ArranjoCircular(bitola_mm=12.5, n=8, diametro=0.40))))
+    pil = NS(pilares={"a": NS(lances=[circ]), "b": NS(lances=[_lance(0.0, 10.0)])})
+    assert ps.bitola_do_arranque(pil, ["a"]) == 12.5
+    assert ps.bitola_do_arranque(pil, ["a", "b"]) == 12.5
+
+
 def test_arranque_phi16_nao_atende_contra_a_conta_a_mao():
     lb = 1.6 / 4 * 500 / 1.15 / FBD
     assert lb == pytest.approx(53.37, abs=0.01)

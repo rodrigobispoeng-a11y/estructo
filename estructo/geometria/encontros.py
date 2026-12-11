@@ -604,8 +604,6 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     Fluidez (11/12/2026): os lados de p contra os de cada vizinho q em matriz e os furos de q triados pela caixa; as
     condições são as de sempre (lado sobre um lado de q e o ponto 1 mm para dentro do sólido dentro de q)."""
     grupos: dict[str, list[Prisma]] = {}
-    memo_lados: dict[int, tuple] = {}
-    memo_regioes: dict[int, tuple] = {}
     memo_lados: dict = {}
     for lista in saida.values():
         for p in lista:
@@ -630,13 +628,6 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
                         continue
                     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
                     dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
-                    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
-                        for q in vizinhos:
-                            # 11/12/2026: o lado sobre um lado de q primeiro (pelos lados de q perto dele) e só então
-                            # o ponto dentro de q, que percorre todos os furos; as duas condições são as de sempre
-                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q, memo_regioes):
-                                marcas.add((ia, i, cota))
-                                break
                     lados_p.append((ia, i, a, b, dentro))
             if not lados_p:
                 continue

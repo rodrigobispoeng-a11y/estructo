@@ -979,7 +979,8 @@ ABAS = (
                                       ("recalcular_perfil", "Recalcular perfil", ""))),
                   ("Catálogo de perfil", (("catalogar", "Catalogar", ""), ("importar_perfil", "Importar", ""))))),
     # LP.5: a aba «Cabos» do EAGLPRO (captura 29); o que falta fica desligado com a fatia
-    ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", ""), ("dados_cabo", "Dados cabo", ""),
+    ("Cabos", (("Gerar", (("gerar_detalhe_cabos", "Gerar elevação e detalhamento dos cabos", ""),
+                          ("gerar_cabos", "Gerar todos", ""), ("dados_cabo", "Dados cabo", ""),
                           ("inserir_cabo", "Inserir cabo", ""))),
                ("Editar", (("alterar_cabos", "Alterar dados", ""),)),
                ("Alinhamento", (("inserir_ponto_cabo", "Inserir ponto", ""),
@@ -1023,6 +1024,7 @@ ICONES = {
     "catalogar": "lp_catalogar", "importar_perfil": "lp_importar_perfil",
     "alterar_ponto_diagrama": "lp_alterar_ponto_diagrama", "escalar_ponto_diagrama": "lp_escalar_ponto_diagrama",
     "reducao_negativos": "lp_reducao_negativos", "restaurar_diagramas": "lp_restaurar_diagramas",
+    "gerar_detalhe_cabos": "gerar_cabos_detalhe",
     "gerar_cabos": "lp_gerar_cabos", "inserir_cabo": "lp_inserir_cabo", "dados_cabo": "lp_dados_cabo",
     "desviar_cabos": "lp_desviar_cabos", "alterar_cabos": "lp_alterar_cabos",
     "inserir_ponto_cabo": "lp_inserir_ponto_cabo", "remover_ponto_cabo": "lp_remover_ponto_cabo",
@@ -1071,6 +1073,10 @@ DICAS_LP3C2 = {
     # LP.5: aba Cabos
     "gerar_cabos": "Gerar todos: regera os cabos de todas as RPUs do pavimento (número, força e perfil da elevação de "
                    "cada RPU; os cabos levam o número da RPU).",
+    "gerar_detalhe_cabos": "Gerar elevação e detalhamento dos cabos: regera os cabos de todas as RPUs do pavimento "
+                           "(pergunta se preserva as edições manuais), marca a elevação e as cotas no cabo do meio de "
+                           "cada RPU, refaz a planta e a elevação dos cabos do pavimento e abre a armadura e os cabos "
+                           "em 3D.",
     "alterar_cabos": "Alterar dados dos cabos escolhidos (cordoalhas, força P0, bitola, alongamentos).",
     "inserir_ativa": "Inserir ativa: a ponta do cabo mais perto do clique vira ancoragem ativa.",
     "inserir_passiva": "Inserir passiva: a ponta do cabo mais perto do clique vira ancoragem passiva.",
@@ -1183,7 +1189,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
                  "verificar_rte": self.consistencia, "consistencia": self.consistencia, "renumerar": self.renumerar,
                  "ver_diagramas": self.alternar_diagramas, "ver_cabos": self.alternar_cabos,
-                 "gerar_cabos": self.gerar_cabos, "alterar_cabos": lambda: self.comando_cabos("alterar"),
+                 "gerar_detalhe_cabos": self.gerar_detalhe_cabos, "gerar_cabos": self.gerar_cabos, "alterar_cabos": lambda: self.comando_cabos("alterar"),
                  "inserir_ativa": lambda: self.comando_cabos("ativa"),
                  "inserir_passiva": lambda: self.comando_cabos("passiva"),
                  "inverter_ancoragens": lambda: self.comando_cabos("inverter"),
@@ -2293,6 +2299,50 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.rodape.setText(f"Gerar todos: {len(ger.cabos)} cabo(s) em {len(ger.por_rpu)} RPU(s); os cabos levam "
                                 "o número da RPU. Passe o cursor sobre um cabo para ver os dados.")
         return ok
+
+    def gerar_detalhe_cabos(self, preservar: bool | None = None, abrir_3d: bool = True) -> bool:
+        """«Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): pergunta se preserva as
+        edições manuais dos cabos e, num comando só (um Ctrl+Z), regera os cabos, marca a elevação de cada RPU e põe ou
+        refaz a planta e a elevação dos cabos do pavimento (`protensao.gerar_cabos.do_pavimento`, a mesma do «Gerar
+        detalhamento»); depois abre a armadura e os cabos em 3D («Vista espacial»)."""
+        from estructo.protensao import gerar_cabos as gc
+        from estructo_ui.janelas import em_segundo_plano
+        if not [r for r in self.pavimento.rpus if len(r.pontos) >= 2]:
+            self.rodape.setText(f"{gc.TITULO}: não há RPU no pavimento.")
+            return False
+        if preservar is None:
+            r = QMessageBox.question(self, gc.TITULO, gc.PERGUNTA, QMessageBox.StandardButton.Yes
+                                     | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.Yes)
+            if r == QMessageBox.StandardButton.Cancel:
+                return False
+            preservar = r == QMessageBox.StandardButton.Yes
+        g = self.grelha()
+        central = self.criterios_protensao()
+        res = em_segundo_plano.executar(
+            lambda: gc.do_pavimento(self.projeto, self.edificio, self.pavimento, g, central, preservar),
+            "Gerando os cabos e o detalhamento…", self, titulo=gc.TITULO)
+        if not res.cabos:
+            self.rodape.setText(f"{gc.TITULO}: nenhuma RPU com cabos (veja as mensagens).")
+            self._mensagens_cabos(res)
+            return False
+        if not res.diferenca.vazia and not self._executar_dif(res.diferenca):
+            return False
+        self.area.ver_cabos = True
+        self._marcar_cabos()
+        self.area.desenhar_cabos()
+        self._mensagens_cabos(res)
+        d = res.documentos
+        partes = [f"{len(res.cabos)} cabo(s) em {len(res.por_rpu)} RPU(s)"]
+        if preservar:
+            partes.append(f"{res.preservados} com edição manual preservada")
+        if d is not None:
+            partes.append(f"detalhe: {len(d.novos)} novo(s), {len(d.refeitos)} refeito(s), {len(d.iguais)} sem mudança"
+                          + (f", {len(d.desatualizados)} editado(s) mantido(s) ⚠" if d.desatualizados else ""))
+        self.rodape.setText(f"{gc.TITULO}: " + "; ".join(partes) + ".")
+        if abrir_3d:
+            self.vista_espacial()
+        return True
 
     def _mensagens_cabos(self, ger) -> None:
         self.mensagens.clear()

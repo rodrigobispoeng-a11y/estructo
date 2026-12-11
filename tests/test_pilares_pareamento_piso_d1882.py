@@ -75,17 +75,17 @@ def test_sem_piso_continua_pela_ordem():
 
 
 def test_aco_necessario_do_pilar_pela_lispil_d1883():
-    """D-1883: o placar compara o As NECESSÁRIO do TQS (ASnec da LISPIL), não a SELEC. LISPIL do Mod-Padrão
-    (tests/test_tqs_resultados_pilares.py): P1 L.1 ASnec 5,10 cm² (a SELEC detalha 6 ø12,5 = 7,4 cm²). Estructo com
-    5,30 cm²: limite item 13 = 0,03·5,10 + 0,05 = 0,203 cm² → |5,30 − 5,10| = 0,20 → dentro; com 5,40 → fora."""
+    """D-1883: o placar compara o aço calculado pelo TQS na LISPIL (AS das Nb barras dimensionadas), não a SELEC.
+    LISPIL do Mod-Padrão (tests/test_tqs_resultados_pilares.py): P1 L.1 bitola escolhida 12,5 com AS 7,36 cm².
+    Limite item 13 = 0,03·7,36 + 0,05 = 0,2708 cm²: Estructo 7,60 (|Δ| 0,24) → dentro; 7,70 (|Δ| 0,34) → fora."""
     import dataclasses
 
     from tests.test_tqs_resultados_pilares import CARPIL, LISPIL
     from tests.test_tqs_resultados_pilares import SELEC as SELEC_MP
     s, li, c = rp.ler_selec(SELEC_MP), rp.ler_lispil(LISPIL), rp.ler_carpil(CARPIL)
-    base = cp.LanceEstructo(1, "Térreo", 50.0, 20.0, None, None, "6 ø12,5", 6, 12.5, 5.30, "ø6,3 c/14", 800.0, True,
+    base = cp.LanceEstructo(1, "Térreo", 50.0, 20.0, None, None, "6 ø12,5", 6, 12.5, 7.60, "ø6,3 c/14", 800.0, True,
                             "atende")
-    for as_e, sit in ((5.30, OK), (5.40, "fora")):
+    for as_e, sit in ((7.60, OK), (7.70, "fora")):
         comps, _ = cp.comparar_edificio(s, li, c, {"P1": [dataclasses.replace(base, as_cm2=as_e)]})
         ln = next(x for x in comps[0].linhas if x.vao == 1 and x.grupo == "Aço necessário")
-        assert ln.tqs == 5.10 and ln.estructo == as_e and ln.situacao == sit
+        assert ln.tqs == 7.36 and ln.estructo == as_e and ln.situacao == sit

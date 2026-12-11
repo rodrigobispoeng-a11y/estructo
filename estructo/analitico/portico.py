@@ -59,7 +59,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
-                  "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
+                  "portico_parede_inercia_faixas", "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
                   "portico_p1_braco_viga_continua"):
@@ -228,14 +228,15 @@ class _Gerador:
         return ident
 
     def barra(self, tipo, ni, nj, v_ref, secao, material, origem, *, lib_i=LIVRE, lib_j=LIVRE, mola_i=None,
-              mola_j=None, off_i=None, off_j=None, modificadores=(), trabalho="") -> None:
+              mola_j=None, off_i=None, off_j=None, modificadores=(), trabalho="", inercia_faixas=None) -> None:
         if ni == nj and off_i is None and off_j is None:
             self.erro("K2-BARRA-CURTA", "barra sem comprimento", origem[0].elemento_id)
             return
         ident = ct.id_curto("B", tipo, [(o.elemento_id, o.intervalo, o.ocorrencia, o.motivo) for o in origem], ni, nj)
         self.barras.append(ct.BarraAnalitica(ident, tipo, ni, nj, tuple(ct.arred(c) for c in v_ref), secao, material,
                                              self.p("P17_formulacao"), lib_i, lib_j, mola_i, mola_j, off_i, off_j,
-                                             tuple(modificadores), trabalho, tuple(origem)))
+                                             tuple(modificadores), trabalho, tuple(origem),
+                                             inercia_faixas=inercia_faixas))
 
     def elo(self, a, b, origens, motivo) -> None:
         if a == b:
@@ -366,6 +367,13 @@ class _Gerador:
                 if laminar is not None:
                     secao = laminar
                     mods_barra = tuple((c, (fa_, fy, fz, 1.0)) for c, (fa_, fy, fz, _fj) in mods)
+                # D-2080: nas verticais, o pilar-parede com torção aproximada fica com a inércia do feixe de faixas
+                # (área × fA, inércia própria × f), como o pórtico do TQS; vento e desaprumo seguem com f·I
+                inercia_faixas = self.inercia_vertical_parede(pilar, p, lance, secao, fa, f) if not laminas else None
+                if inercia_faixas is not None:
+                    (fy_v, fz_v), _ = inercia_faixas
+                    mods_barra = tuple((c, (m[0], fy_v, fz_v, m[3]) if c == "ELU_vertical" else m)
+                                       for c, m in mods_barra)
 
                 # D-1813 (OBRA-9, FOR0001.POR do TQS V22): o pilar «Só tração (tirante)» entra no pórtico como barra
                 # articulada nas duas pontas (P201 da Cobertura: seção 51 com o código de articulação, momentos e
@@ -382,7 +390,8 @@ class _Gerador:
                     if not laminas:
                         rot = ROTULA_YZ if biarticulado else LIVRE
                         self.barra("portico", ni, nj, v_ref, secao, mat, [o], lib_i=rot, lib_j=rot,
-                                   modificadores=mods_barra, trabalho=p.trabalho)
+                                   modificadores=mods_barra, trabalho=p.trabalho,
+                                   inercia_faixas=inercia_faixas[1] if inercia_faixas else None)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
@@ -728,24 +737,10 @@ class _Gerador:
         EST-NUCLEO-1/2/3, `pilares.torcao_laminar`) quando `pilar_parede = "Inércia à torção aproximada"`; None nos
         outros casos. As faixas saem das lâminas do Estructo (`pilares.laminas`, as mesmas do «LAMINAS» do LDF) divididas
         pelos critérios L103/L117. Uma faixa só: o TQS fica com o J da seção (None)."""
-        if getattr(pilar, "pilar_parede", "Não") != "Inércia à torção aproximada":
+        faixas = self.faixas_parede(pilar, p, lance)
+        if faixas is None:
             return None
-        from estructo.pilares.laminas import laminas_do_pilar
-        from estructo.pilares.torcao_laminar import faixa_do_retangulo, faixas_das_laminas, j_laminar
-        if lance.faixas_torcao:              # as do TQS («LAMINAS» do LDF, importação): já divididas pelo L103/L117
-            faixas = [faixa_do_retangulo(r) for r in lance.faixas_torcao]
-        elif lance.poligono or p.forma not in ("Retangular", "Em L", "Em U", "Em T"):
-            self.aviso("D1553-SEM-FAIXAS", f"{pilar.nome}: pilar {p.forma} sem lâminas; torção aproximada fica com o "
-                       "J da seção", pilar.id)
-            return None
-        else:
-            try:
-                faixas = faixas_das_laminas(laminas_do_pilar(p, lance), self.p("portico_faixa_comprimento_max"),
-                                            self.p("portico_faixa_larguras_max"))
-            except ValueError as exc:
-                self.aviso("D1553-SEM-FAIXAS", f"{pilar.nome}: {exc}; torção aproximada fica com o J da seção",
-                           pilar.id)
-                return None
+        from estructo.pilares.torcao_laminar import j_laminar
         if len(faixas) < 2 or comprimento <= pg.TOL:
             return None
         divisor = self.p("portico_torcao_laminar_divisor")
@@ -760,6 +755,46 @@ class _Gerador:
                                                               fonte="tqs_torcao_laminar"))
             cache[chave] = ident
         return cache[chave]
+
+    def faixas_parede(self, pilar, p, lance) -> list | None:
+        """D-1553: faixas do lance do pilar com «Inércia à torção aproximada» (as do «LAMINAS» do LDF, já divididas
+        pelo L103/L117, ou as das lâminas do Estructo divididas pelos critérios); None sem a opção ou sem lâminas."""
+        if getattr(pilar, "pilar_parede", "Não") != "Inércia à torção aproximada":
+            return None
+        from estructo.pilares.laminas import laminas_do_pilar
+        from estructo.pilares.torcao_laminar import faixa_do_retangulo, faixas_das_laminas
+        if lance.faixas_torcao:              # as do TQS («LAMINAS» do LDF, importação): já divididas pelo L103/L117
+            return [faixa_do_retangulo(r) for r in lance.faixas_torcao]
+        if lance.poligono or p.forma not in ("Retangular", "Em L", "Em U", "Em T"):
+            self.aviso("D1553-SEM-FAIXAS", f"{pilar.nome}: pilar {p.forma} sem lâminas; torção aproximada fica com o "
+                       "J da seção", pilar.id)
+            return None
+        try:
+            return faixas_das_laminas(laminas_do_pilar(p, lance), self.p("portico_faixa_comprimento_max"),
+                                      self.p("portico_faixa_larguras_max"))
+        except ValueError as exc:
+            self.aviso("D1553-SEM-FAIXAS", f"{pilar.nome}: {exc}; torção aproximada fica com o J da seção", pilar.id)
+            return None
+
+    def inercia_vertical_parede(self, pilar, p, lance, secao, fa, f) -> tuple | None:
+        """D-2080: (fatores do ELU_vertical (fIy, fIz), (ty, oy, tz, oz)) do lance do pilar-parede com «Inércia à
+        torção aproximada», pela regra das faixas do TQS (`pilares.inercia_faixas`): I = (fA·ty + f·oy)·Iy; None sem
+        a opção, com o critério desligado, com uma faixa só ou com o feixe diferente da seção."""
+        if self.p("portico_parede_inercia_faixas") < 0.5:
+            return None
+        faixas = self.faixas_parede(pilar, p, lance)
+        if not faixas or len(faixas) < 2:
+            return None
+        from estructo.pilares import inercia_faixas as inf
+        s = self.secoes[secao]
+        r = inf.fatores(faixas, s.iy, s.iz, s.iyz)
+        if r is None:
+            self.aviso("D2080-FAIXAS", f"{pilar.nome}: as faixas não reproduzem a seção do lance; a inércia nas "
+                       "verticais fica a da seção", pilar.id)
+            return None
+        ty, oy, tz, oz = r
+        fator = tuple(ct.arred(x) for x in (ty, f * oy, tz, f * oz))
+        return (fa * fator[0] + fator[1], fa * fator[2] + fator[3]), fator
 
     def laminas(self, pilar, p, lance) -> list:
         """U.11d: lâminas do lance (`pilares.laminas`) com `pilar_parede = "Discretizado"`; [] nos outros casos. Pilar
@@ -2279,7 +2314,6 @@ class _Gerador:
                           + ("…" if len(lista) > 8 else ""), min(elementos))
 
     def gerar(self) -> ct.AnalysisSnapshot:
-        from estructo.modelo import revisoes
         self._nos_de_encontro = {}
         self._diafragmas: list = []
         self._topos_muro: list = []
@@ -2306,7 +2340,8 @@ class _Gerador:
             # D-82 (Eng. Rodrigo, 11/11/2026 22h12): cada corpo é um edifício do projeto, com o seu pórtico
             self.aviso("K2-CORPOS", "corpos e juntas dentro do edifício não separam o pórtico: lance cada corpo como "
                        "um edifício do projeto (D-82)")
-        hash_origem = revisoes.calcular_hash(self.projeto, self.ed)
+        from estructo.analitico.grelha import hash_do_modelo     # PG.36: uma vez por global
+        hash_origem = hash_do_modelo(self.projeto, self.ed)
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], ct.TODOS_GL, CORPO, d["planta_id"], d["ocorrencia"],
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))

@@ -2279,7 +2279,6 @@ class _Gerador:
                           + ("…" if len(lista) > 8 else ""), min(elementos))
 
     def gerar(self) -> ct.AnalysisSnapshot:
-        from estructo.modelo import revisoes
         self._nos_de_encontro = {}
         self._diafragmas: list = []
         self._topos_muro: list = []
@@ -2306,7 +2305,8 @@ class _Gerador:
             # D-82 (Eng. Rodrigo, 11/11/2026 22h12): cada corpo é um edifício do projeto, com o seu pórtico
             self.aviso("K2-CORPOS", "corpos e juntas dentro do edifício não separam o pórtico: lance cada corpo como "
                        "um edifício do projeto (D-82)")
-        hash_origem = revisoes.calcular_hash(self.projeto, self.ed)
+        from estructo.analitico.grelha import hash_do_modelo     # PG.36: uma vez por global
+        hash_origem = hash_do_modelo(self.projeto, self.ed)
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], ct.TODOS_GL, CORPO, d["planta_id"], d["ocorrencia"],
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))

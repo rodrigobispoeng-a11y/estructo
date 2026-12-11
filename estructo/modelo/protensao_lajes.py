@@ -298,8 +298,10 @@ def regiao_do_pavimento(pavimento: Any, edificio: Any = None):
         partes += [g for f in faixas if (g := _poligono_valido(list(f))) is not None]
     if edificio is not None:
         from estructo import planta
+        # I4 (11/12/2026, desempenho): só as figuras dos pilares, as mesmas que `figuras_da_planta` devolve no fim (ela
+        # as junta sem mudar); a planta inteira custava 0,24 s por pavimento com RPU em cada validação do OBRA-7
         try:
-            figuras = planta.figuras_da_planta(edificio, pavimento.id)
+            figuras = planta._figuras_pilares(edificio, pavimento)
         except Exception:          # noqa: BLE001 — sem a planta, só as lajes e as vigas
             figuras = []
         partes += [g for f in figuras if f.camada == "ativo" and f.tipo == "Pilar"

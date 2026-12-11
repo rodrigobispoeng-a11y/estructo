@@ -1246,6 +1246,16 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                     pil.nasce_em = solo
                     avisos.append(f"{pil.nome}: «NAS LAJE» em {pt0.nome} sem laje embaixo; importado como vinculado no "
                                   "solo")
+            elif not p0.apoio and any(a.tipo == "RP" and a.ref == p0.nome for v in pt0.planta.vigas for a in v.nos):
+                # VI.10b3g (D-1852, OBRA-8 00-TOPO-FUND: P955–P959 da torre da escada, «NAS» sem AP, e o baldrame lista
+                # «35RP957»): no TQS o pilar nasce na viga da própria planta mais baixa (no .POR a base do pilar é nó
+                # solto, ligado ao baldrame por trecho rígido, sem restrição); antes ficava «Vinculado no solo», o
+                # baldrame não recalcava e o VTN não pendurava a torre
+                pil.nasce_em = viga
+                if not apoio_do_pilar(e, pil):
+                    pil.nasce_em = solo
+                    avisos.append(f"{pil.nome}: nasce na viga em {pt0.nome} (RP no eixo), mas nenhuma viga passa sob o "
+                                  "centro; importado como vinculado no solo")
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:

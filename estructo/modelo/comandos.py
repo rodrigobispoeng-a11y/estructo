@@ -2317,6 +2317,9 @@ class Historico:
         # I4 (11/12/2026): os erros do "depois" do último comando servem de "antes" do seguinte, se o modelo não mudou
         # (`_erros_guardados`): (documentos, erros, retrato, revisão do projeto, `_mudancas`)
         self._validacao: tuple | None = None
+        # MS.5 (11/12/2026, modelador sem travar): id(dif) → (validação do estado antes, do estado depois) das últimas
+        # ações, para o desfazer e o refazer em ordem acharem a lista pronta (conferida pelo retrato)
+        self._validacoes_da_acao: dict[int, tuple] = {}
 
     def origem(self, dif: Diferenca) -> str:
         """M.2: quem pediu a ação ("usuario" quando não foi informado)."""
@@ -2454,11 +2457,36 @@ class Historico:
         self._origens[id(dif)] = origem
         if retrato is not None:
             self._validacao = (docs, depois, retrato, self.projeto.revisao, self._mudancas)
+        if not self._simulando:
+            self._guardar_validacoes(dif, guardado if guardados is not None else None,
+                                     self._validacao if retrato is not None else None)
         # 11/12/2026 (modelador sem travar): a consistência da planta feita na validação do «depois» vale para os
         # marcadores da tela enquanto nada mais mudar (a tela confere `_mudancas`); antes ela era feita duas vezes
         self.consistencia_do_ultimo = (self._mudancas, memo_consistencia) if dif is completa else None
         self._invalidar(dif)
         return dif
+
+    VALIDACOES_DE_ACOES_GUARDADAS = 4
+
+    def _guardar_validacoes(self, dif: Diferenca, antes: tuple | None, depois: tuple | None) -> None:
+        guardadas = self._validacoes_da_acao
+        guardadas.pop(id(dif), None)
+        if antes is None and depois is None:
+            return
+        guardadas[id(dif)] = (antes, depois, dif)          # a própria diferença: o id não é reaproveitado
+        while len(guardadas) > self.VALIDACOES_DE_ACOES_GUARDADAS:
+            del guardadas[next(iter(guardadas))]
+
+    def _validacao_da_acao(self, dif: Diferenca, desfazendo: bool) -> None:
+        """MS.5: depois de desfazer (refazer) em ordem, a validação do estado antes (depois) da ação, guardada no
+        `executar`, vale de novo se o retrato do projeto é o mesmo: a tela e o próximo comando não validam de novo."""
+        par = self._validacoes_da_acao.get(id(dif))
+        alvo = None if par is None or par[2] is not dif else (par[0] if desfazendo else par[1])
+        if alvo is None:
+            return
+        docs, erros, retrato = alvo[0], alvo[1], alvo[2]
+        if _retrato(self.projeto, docs) == retrato:
+            self._validacao = (docs, erros, retrato, self.projeto.revisao, self._mudancas)
 
     def memo_consistencia(self) -> dict:
         """A consistência guardada pelo último `executar`, se o modelo não mudou depois; senão um memo vazio."""
@@ -2568,6 +2596,8 @@ class Historico:
         chaves_destino.append(c)
         if not self._simulando:
             self.projeto.registrar_alteracao()
+            if not fora_de_ordem:
+                self._validacao_da_acao(dif, desfazendo)
         self._invalidar(dif)
         return dif.inversa() if desfazendo else dif
 

@@ -167,6 +167,38 @@ class _Montagem:
                                             (False,) * 6, None, None, None, off, mods, "", (o,)))
         return True
 
+    def elo_alem_da_p1(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem) -> bool:
+        """D-1976 (OBRA-9, Superior, P13; FOR0004MSE.GRE do TQS V22 em Modelo VI): as faces da vigota que atravessa o
+        pilar vão por RIGID ao nó 575 da grelha, que é o nó da V213 no pilar, e ele ao nó do pilar 2434 pela ligação P1
+        da viga (barra 3661, RIGID tipo 7 de 0,10 m com I = 5,918e-5, a mesma P1 da V213 no Estructo, 5,917e-5). Aqui a
+        P1 fica dentro da barra da viga (mola na ponta): a face liga por elo ao nó da viga 1 cm além do trecho P1, com o
+        corte da barra nesse ponto. False quando a viga não tem P1 na ponta do pilar (fica o elo ao nó do pilar)."""
+        achado = self.barra_da_viga(viga_id, centro.x, centro.y, centro.z)
+        if achado is None:
+            return False
+        b, t = achado
+        pi_, pj = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+        comp = math.dist(pi_, pj)
+        if comp <= 1e-9:
+            return False
+        ponta_i = t <= 0.5
+        mola = b.mola_i if ponta_i else b.mola_j
+        # o corte fica 1 cm além do trecho P1 (o pedaço da ponta precisa de trecho deformável maior que a P1)
+        alem = mola.comprimento + 0.01 if mola is not None and mola.comprimento else 0.0
+        if not alem or alem >= comp - 1e-3:
+            return False
+        tc = alem / comp if ponta_i else 1.0 - alem / comp
+        lista = self.cortes.setdefault(b.id, [])
+        no = next((n_ for tt, n_ in lista if abs(tt - tc) <= 1e-6), None)
+        if no is None:
+            p = tuple(pi_[k] + tc * (pj[k] - pi_[k]) for k in range(3))
+            no = ct.id_curto("N", "vi_alem_p1", b.id, ct.arred(tc))
+            f = self.nos[face]
+            self.nos[no] = replace(f, id=no, x=p[0], y=p[1], z=p[2])
+            lista.append((tc, no))
+        self.elo(no, face, origem, "vi_laje_pilar")
+        return True
+
     # --- nós ------------------------------------------------------------------------------------------------------
     def no_coincidente(self, x, y, z) -> str | None:
         if self._grade is None:
@@ -537,12 +569,20 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         # ligação com o pilar ali (nós a −48 mm no P20). Como as barras RIGID do .GRE do TQS no pilar, vira elo rígido
         # ao nó do pilar
         presos = {}
+        alem_da_p1 = {}
+        # D-1976: o centroide do pilar na grelha é o nó de apoio (`pilar|…`), à parte do nó da viga no mesmo ponto
+        viga_no_ponto = {(round(no_g[k].x, 3), round(no_g[k].y, 3)): v_id for k, v_id in sorted(viga_do_no.items())}
         for b in g.barras:
             if b.tipo == "elo_rigido" and b.origem:
-                for no in (b.no_i, b.no_j):
+                for no, outro in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
                     if no in mapa:
                         presos.setdefault(no, b.origem[0])
+                        v_id = viga_no_ponto.get((round(no_g[outro].x, 3), round(no_g[outro].y, 3)))
+                        if b.origem[0].motivo.endswith("_pilar_atravessa") and v_id is not None:
+                            alem_da_p1[no] = (v_id, no_g[outro])
         for gid, org in sorted(presos.items()):
+            if gid in alem_da_p1 and m.elo_alem_da_p1(mapa[gid], *alem_da_p1[gid], org):
+                continue
             n = m.nos[mapa[gid]]
             perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
             if perto is not None and perto[0] != n.id and math.hypot(m.nos[perto[0]].x - n.x,

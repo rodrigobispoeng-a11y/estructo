@@ -56,8 +56,9 @@ def com_gama_n(carga, gama_n: float):
 
 
 def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
-                   solucao: str | None = None) -> ResultadoBloco:
-    """`criterios`: `blocos.criterios.ParametrosBlocos` (valores efetivos); sem eles, os do catálogo."""
+                   solucao: str | None = None, arranques: dict | None = None) -> ResultadoBloco:
+    """`criterios`: `blocos.criterios.ParametrosBlocos` (valores efetivos); sem eles, os do catálogo. `arranques`: id
+    do pilar no contrato → `ArranquePilar` no sistema do bloco (Q.5d3; no global, `arranque.do_processamento`)."""
     from estructo.fundacoes.blocos.criterios import parametros
     crit = parametros() if criterios is None else criterios
     solucao = crit.solucao_trelica if solucao is None else solucao
@@ -88,7 +89,7 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
         fend = tuple(fd.conferir(bloco, fd.calcular(bloco, so_pilares), pele.as_face)) if pele is not None else ()
         try:
             reac = crit.reacoes()(bloco, so_pilares)
-            res = bt.resolver(bt.montar(bloco, so_pilares, reac, **crit.trelica(bloco)), bloco, solucao)
+            res = bt.resolver(bt.montar(bloco, so_pilares, reac, arranques=arranques, **crit.trelica(bloco)), bloco, solucao)
         except (ForaDoDominio, ValueError, RuntimeError) as erro:
             saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}", comparacao=quadro,
                                              fendilhamento=fend))

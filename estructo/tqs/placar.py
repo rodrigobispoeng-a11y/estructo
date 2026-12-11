@@ -9,10 +9,16 @@ Rodrigo em 14/11/2026: 1 %, 5 % e 10 %) e quantas ficam dentro da META da grande
 | Equilíbrio | Equilíbrio · Equilíbrio (ΣFZ das reações por caso) | 1 % |
 | Reações | Vigas · Reações; Fundações · Cargas (carga do pilar no bloco) | 5 % |
 | Esforços | Vigas · Esforços; Pilares · Esforços verticais; Pórtico (VTN) · Esforços verticais (VTN) | 5 % |
-| Aço por elemento | Aço por elemento · Peso de aço (peso total do elemento) | 10 % |
+| Aço necessário | Vigas · Flexão (As calculada); Vigas · Cisalhamento, só «Asw calc.»; Pilares · Aço necessário (AS das Nb barras dimensionadas da LISPIL); Fundações · Aço necessário (blocos: Prin.X/Y calculado da BLOCO.LST; sapatas: As,det calculado da DIMSAP); Lajes · Aço necessário (As/m calculado no pico de cada laje maciça, faixas FAP/FAN do TQS) | 10 % |
 | γz | Estabilidade · γz (casos simples de vento) | 1 % |
 
-As metas são a proposta D-1880 (a decidir pelo Eng. Rodrigo); as faixas são as do Q.3f e não mudam.
+As metas são as da D-1880 (decidida pelo Eng. Rodrigo em 11/12/2026); as faixas são as do Q.3f e não mudam.
+D-1883 (Eng. Rodrigo, 11/12/2026): o aço do placar é o NECESSÁRIO calculado pelo TQS nas listagens, nunca o detalhado
+(o detalhamento entregue tem edição à mão: pilares com aço crescente de baixo para cima na prumada etc.); vale para
+lajes, vigas, pilares, sapatas e blocos. O peso detalhado (Aço por elemento · Peso de aço) fica só nas tolerâncias v1.
+Vigas, pilares, sapatas, blocos e lajes (D-1884) têm o As necessário dos dois lados. Nas lajes o consumo do TQS não
+é referência (Eng. Rodrigo, 11/12/2026: não é realista): entra só o As/m calculado no pico de cada laje maciça, das
+faixas do TQS extraídas no notebook (`--lajes-tqs` do tools/validar_obra.py).
 
 Diferença relativa de uma linha (D-1881, hipótese): |E − T| / max(|T|, 5 % do maior |T| da mesma grandeza na obra).
 O piso de 5 % é o mesmo que já ordena as divergências (`obra_real.PISO_ORDEM`): sem ele, um momento de 0,2 kN·m num
@@ -28,7 +34,7 @@ ROTULOS = ("≤ 1 %", "1–5 %", "5–10 %", "> 10 %")
 PISO = 0.05                                                   # D-1881
 
 # D-1880 (proposta): meta de cada grandeza, uma das faixas do Q.3f
-METAS = {"Equilíbrio": 0.01, "Reações": 0.05, "Esforços": 0.05, "Aço por elemento": 0.10, "γz": 0.01}
+METAS = {"Equilíbrio": 0.01, "Reações": 0.05, "Esforços": 0.05, "Aço necessário": 0.10, "γz": 0.01}
 GRANDEZAS = tuple(METAS)
 
 _MAPA = {("Equilíbrio", "Equilíbrio"): "Equilíbrio",
@@ -37,13 +43,18 @@ _MAPA = {("Equilíbrio", "Equilíbrio"): "Equilíbrio",
          ("Vigas", "Esforços"): "Esforços",
          ("Pilares", "Esforços verticais"): "Esforços",
          ("Pórtico (VTN)", "Esforços verticais (VTN)"): "Esforços",
-         ("Aço por elemento", "Peso de aço"): "Aço por elemento",
+         ("Vigas", "Flexão"): "Aço necessário",                     # D-1883: As calculada (RELGER)
+         ("Pilares", "Aço necessário"): "Aço necessário",            # D-1883: AS das Nb da LISPIL
+         ("Fundações", "Aço necessário"): "Aço necessário",          # D-1884: Prin. (BLOCO.LST), As,det (DIMSAP)
+         ("Lajes", "Aço necessário"): "Aço necessário",              # D-1884: As/m calculado no pico (FAP/FAN)
          ("Estabilidade", "γz"): "γz"}
+# D-1883: no grupo Cisalhamento só a armadura calculada entra (Vsd é esforço; Asw mín. e estribo adotado não)
+_MAPA_LINHA = {("Vigas", "Cisalhamento", "Asw calc. (cis. + torção)"): "Aço necessário"}
 
 
-def grandeza(area: str, grupo: str) -> str | None:
+def grandeza(area: str, grupo: str, nome: str = "") -> str | None:
     """A grandeza do placar de uma linha do relatório, ou None (fica só nas tolerâncias v1)."""
-    return _MAPA.get((area, grupo))
+    return _MAPA_LINHA.get((area, grupo, nome)) or _MAPA.get((area, grupo))
 
 
 def faixa(diferenca_relativa: float) -> int:
@@ -105,7 +116,7 @@ def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
     for area, comps in areas.items():
         for comp in comps:
             for ln in comp.linhas:
-                g = grandeza(area, ln.grupo)
+                g = grandeza(area, ln.grupo, ln.grandeza)
                 if g is None or ln.tqs is None or ln.estructo is None or ln.situacao not in ("dentro", "fora"):
                     continue
                 k = (area, ln.grupo, ln.grandeza)

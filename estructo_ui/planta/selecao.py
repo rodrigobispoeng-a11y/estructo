@@ -34,8 +34,9 @@ class SelecaoGripsMixin:
     def selecionar(self, ids) -> frozenset[str]:
         if frozenset(ids) != self.selecao:
             self.largar_grip_pendente()                 # outra seleção (árvore, 3D, painel): o grip pendente cai
+        antes = self.selecao
         self.selecao = frozenset(ids)
-        self._estilo_selecao()
+        self._estilo_selecao(somente=antes ^ self.selecao)     # I11: só o que entrou ou saiu da seleção
         self._mostrar_grip()
         return self.selecao
 
@@ -623,6 +624,7 @@ class SelecaoGripsMixin:
         p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         novo = QPointF(origem[0] + p[0] - inicio[0], origem[1] + p[1] - inicio[1])
         dono = pl.elemento_da_dimensao(ident)
+        self.marcar_sujo(dono or ident)                    # MS.2: o título mexido na tela é refeito no redesenho
         if dono is not None:                               # só a dimensão anda, dentro do título
             dim, sup = self.rotulos_dim[dono]
             self._colocar_dimensao(self.rotulos[dono], dim, sup, (novo.x(), novo.y()))

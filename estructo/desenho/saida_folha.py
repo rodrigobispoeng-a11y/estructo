@@ -664,15 +664,22 @@ def camadas_da_folha(c) -> tuple[str, str, str]:
     return CAMADA_MOLDURA, CAMADA_CARIMBO, CAMADA_TABELA
 
 
-def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
+def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None, montada=None):
+    """`montada`: a folha já montada por `dxf_da_folha` (EM.7, 11/12/2026: a emissão monta uma vez para o DXF e o
+    PDF); ela volta como estava (as imagens apontando para os PNGs de origem), para o PDF ler dela."""
     from pathlib import Path
 
     from estructo.desenho import perspectivas_folha as pf
-    dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    dxf = montada if montada is not None else dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    origens = [(d, d.dxf.filename) for d in dxf.objects.query("IMAGEDEF")] if montada is not None else []
     caminho = Path(caminho)
-    pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
-    from estructo.desenho import dxf_documento as dx
-    dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
+    try:
+        pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
+        from estructo.desenho import dxf_documento as dx
+        dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
+    finally:
+        for d, nome in origens:
+            d.dxf.filename = nome
     return dxf
 
 
@@ -737,8 +744,8 @@ class _FundoReportLab(BackendInterface):
         self.cor_pilar_morre_planta = "#727272"
         self.cor_corte_rebatido_planta = "#CCCCCC"
         self.espessura_corte_secao = 0.381
-        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
-        self.transparencia_protendida_planta = 60
+        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFF6CC", "#FFA040"
+        self.transparencia_protendida_planta = 20    # D-1742b (CriteriosPranchas)
         self.cor_desnivel_planta, self.transparencia_desnivel_planta = "#C0C0C0", 50     # D-1744
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
@@ -922,9 +929,10 @@ class _FundoReportLab(BackendInterface):
         self.c.drawImage(ImageReader(pil), x0 * self.k, y0 * self.k, (x1 - x0) * self.k, (y1 - y0) * self.k)
 
 
-def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
-    """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
-    dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None, montada=None):
+    """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas.
+    `montada`: a folha já montada por `dxf_da_folha` (EM.7)."""
+    dxf = montada if montada is not None else dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
     # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
     # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
     from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA

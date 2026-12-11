@@ -19,8 +19,9 @@ def _pro_e(caminho, k: float, escala: str | None):
     doc = ezdxf.new("R2000")
     msp = doc.modelspace()
     y0 = -100.0                                    # fundo da viga no desenho
-    if escala:
-        msp.add_text(escala, dxfattribs={"layer": "8", "insert": (0.0, 60.0)})
+    for i, texto in enumerate(escala.split("|") if escala else ()):
+        # o TQS escreve «ESC H= 1:75» e, 30 abaixo, «ESC V= 1:50» (camada NOMEVIGA, Térreo da OBRA-14)
+        msp.add_text(texto, dxfattribs={"layer": "NOMEVIGA", "insert": (0.0, 90.0 - 30.0 * i)})
     msp.add_text("C1 (2X)", dxfattribs={"layer": "9", "insert": (400.0, 40.0)})
     msp.add_lwpolyline([(0.0, y0), (1000.0, y0), (1000.0, y0 + 30 * k), (0.0, y0 + 30 * k)], close=True,
                        dxfattribs={"layer": "4"})
@@ -31,11 +32,12 @@ def _pro_e(caminho, k: float, escala: str | None):
 
 
 def test_escala_vertical_exagerada_volta_a_real(tmp_path):
-    _pro_e(tmp_path / "PRO0004E.DXF", 1.5, "ESC H 1:75  ESC V 1:50")
-    (c,) = ptqs.ler_cabos(tmp_path / "PRO0004E.DXF")
-    assert c.altura == 30.0
-    assert [round(z, 2) for _x, z in c.perfil] == [20.0, 5.0, 20.0]
-    assert max(y for anel in c.contorno for _x, y in anel) == 30.0
+    for escala in ("ESC H= 1:75|ESC V= 1:50", "ESC H 1:75  ESC V 1:50"):
+        _pro_e(tmp_path / "PRO0004E.DXF", 1.5, escala)
+        (c,) = ptqs.ler_cabos(tmp_path / "PRO0004E.DXF")
+        assert c.altura == 30.0
+        assert [round(z, 2) for _x, z in c.perfil] == [20.0, 5.0, 20.0]
+        assert max(y for anel in c.contorno for _x, y in anel) == 30.0
 
 
 def test_escalas_iguais_nao_mudam_nada(tmp_path):
@@ -86,3 +88,15 @@ def test_rpu_sem_cabo_igual_no_pro_nao_pega_outro(tmp_path, monkeypatch):
     avisos = cv.importar_cabos_das_vigas(NS(pavimentos=[pav]), {"c": tmp_path})
     assert v.protensao_tqs == {}
     assert any("V820" in a and "RPU" in a and "regerar" in a.lower() for a in avisos)
+
+
+def test_tabela_com_o_nome_prot_for(tmp_path, monkeypatch):
+    # OBRA-14 (edifício de 2024): a tabela do Térreo é PROT-FOR0004T.DXF, não PRO0004T.DXF
+    (tmp_path / "PRO0004E.DXF").write_text("")
+    (tmp_path / "PROT-FOR0004T.DXF").write_text("")
+    lidas = []
+    monkeypatch.setattr(ptqs, "ler_cabos", lambda _c: [_cabo("C1-C2", 2, 1881.0, 6.0)])
+    monkeypatch.setattr(ptqs, "ler_tabela", lambda c: lidas.append(c.name) or ptqs.TabelaProtensao("CP190", "", []))
+    v = Viga("V1", b=0.5, h=0.30, pontos=[(0.0, 0.0), (18.81, 0.0)], protensao="Viga faixa protendida")
+    cv.importar_cabos_das_vigas(NS(pavimentos=[NS(id="t", nome="Térreo", vigas=[v])]), {"t": tmp_path})
+    assert lidas == ["PROT-FOR0004T.DXF"] and v.protensao_tqs["aco"] == "CP190"

@@ -10,3 +10,12 @@
 - Oráculo: cálculo à mão no próprio teste (viga 1000 × 30, cabo 20/5/20 cm, desenho × 1,5).
 - Testes: `test_cabos_vigas_rpu_escala.py` (4 novos); subconjunto protensão/TQS/RPU/cabos todo passando.
 - Pendente: rodar a importação real de novo com os PRO regerados e conferir cabo a cabo com o TABPRO.LST.
+
+### Segunda rodada (11/12/2026, 00h30 Cuiabá)
+
+- `protensao_tqs._exagero_vertical`: «ESC H= 1:75» e «ESC V= 1:50» em textos separados (o V 30 abaixo do H) também
+  formam o par; antes só no mesmo texto ou na mesma linha, e o Térreo do ensaio ficava com k = 1.
+- `cabos_vigas._tabela_ao_lado`: a tabela pode vir como `PROT-FOR####T` (edifício de 2024 da OBRA-14).
+- `analitico/grelha.py`: D-1761, ponta entre pilares justapostos sem apoio duplicado.
+- Testes: `test_cabos_vigas_rpu_escala.py` (+1 e o caso dos textos separados), `test_grelha_ponta_entre_pilares_d1761.py`
+  (novo); subconjunto grelha/protensão/cabos/RPU passando.

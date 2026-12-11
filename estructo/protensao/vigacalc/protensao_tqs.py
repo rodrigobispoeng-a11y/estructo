@@ -214,13 +214,16 @@ def _exagero_vertical(msp, y_tit: float | None = None) -> float:
             achados.append((e.dxf.insert.y, e.dxf.insert.x, mh and _num(mh.group(1)), mv and _num(mv.group(1))))
     if not achados:
         return 1.0
-    # H e V em textos separados na mesma linha: junta pela altura
-    linhas: dict[float, list] = {}
-    for y, x, h, v in achados:
-        par = linhas.setdefault(round(y, 0), [None, None])
-        par[0] = par[0] or h
-        par[1] = par[1] or v
-    pares = sorted(((y, h, v) for y, (h, v) in linhas.items() if h and v), reverse=True)
+    # H e V no mesmo texto ou em textos separados (no Térreo da OBRA-14, «ESC H= 1:75» e, 30 unidades abaixo,
+    # «ESC V= 1:50»): cada H vai com o V mais perto na vertical, no mesmo texto ou abaixo dele
+    hs = [(y, h) for y, _x, h, _v in achados if h]
+    vs = [(y, v) for y, _x, _h, v in achados if v]
+    pares = []
+    for yh, h in hs:
+        abaixo = [(yh - yv, v) for yv, v in vs if yv <= yh + 1e-6]
+        if abaixo:
+            pares.append((yh, h, min(abaixo)[1]))
+    pares.sort(reverse=True)
     if not pares:
         return 1.0
     acima = [p for p in pares if y_tit is not None and p[0] >= y_tit]

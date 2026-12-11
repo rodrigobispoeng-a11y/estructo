@@ -131,6 +131,17 @@ def cabo_do_tqs(dados: dict):
                    c.get("grupo", ""))
 
 
+def _tabela_ao_lado(elevacao: Path, ext: str) -> Path | None:
+    """A tabela de protensão da elevação PRO####E: PRO####T, ou PROT-FOR####T (o nome da tabela na pasta da planta do
+    Térreo da OBRA-14, D-1760); None se nenhuma."""
+    n = elevacao.stem[3:-1]
+    for nome in (f"PRO{n}T{ext}", f"PROT-FOR{n}T{ext}"):
+        t = elevacao.with_name(nome)
+        if t.exists():
+            return t
+    return None
+
+
 def _dxf_do_dwg(dwg: Path, pasta: Path) -> Path:
     from estructo.tqs.dwg_para_dxf import converter
     return converter(dwg, pasta / (dwg.stem + ".DXF"))
@@ -156,8 +167,8 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
             temp = tempfile.TemporaryDirectory(prefix="estructo-pro-")
             try:
                 elevacoes = [_dxf_do_dwg(dwgs[0], Path(temp.name))]
-                td = dwgs[0].with_name(dwgs[0].stem[:-1] + "T.DWG")
-                if td.exists():
+                td = _tabela_ao_lado(dwgs[0], ".DWG")
+                if td is not None:
                     _dxf_do_dwg(td, Path(temp.name))
             except Exception as erro:             # noqa: BLE001 (DWG ilegível: aviso, a planta segue)
                 avisos.append(f"{pav.nome}: cabos das vigas protendidas do TQS não lidos ({dwgs[0].name}: "
@@ -165,7 +176,7 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
                 temp.cleanup()
                 continue
         e = elevacoes[0]
-        t = e.with_name(e.stem[:-1] + "T.DXF")
+        t = _tabela_ao_lado(e, ".DXF") or e.with_name(e.stem[:-1] + "T.DXF")
         try:
             # D-1693: os TRANSVERSAIS do TQS também são cabos de vigas (OBRA-9 R02: V904–V907); os LONGITUDINAIS têm a
             # preferência, como antes

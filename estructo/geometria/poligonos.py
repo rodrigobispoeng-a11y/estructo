@@ -111,8 +111,57 @@ def distancia_ponto_segmento(p: Ponto, a: Ponto, b: Ponto) -> float:
     return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
+# I4/I8 (11/12/2026, desempenho): folga da triagem pelas caixas. Dois segmentos cujas caixas ficam a mais de FOLGA_CAIXA
+# uma da outra (em x ou em y) não se cruzam (o cruzamento é um ponto comum, dentro das duas caixas) e ficam a mais de
+# TOL um do outro (a distância entre os segmentos é ao menos o afastamento das caixas), logo `segmentos_se_tocam` daria
+# False: a triagem só corta contas cujo resultado já se sabe. 2·TOL para não depender do arredondamento das contas.
+# Coordenada não finita (NaN, infinito) não entra na triagem e segue para a conta completa, como antes.
+FOLGA_CAIXA = 2.0 * TOL
+
+
+def _caixas_longe(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> bool:
+    f = FOLGA_CAIXA
+    ax, bx, cx, dx = a[0], b[0], c[0], d[0]
+    soma = ax + bx + cx + dx + a[1] + b[1] + c[1] + d[1]
+    if soma - soma != 0.0:          # NaN ou infinito: sem triagem (a conta completa decide, como antes)
+        return False
+    if (ax if ax > bx else bx) + f < (cx if cx < dx else dx) or (cx if cx > dx else dx) + f < (ax if ax < bx else bx):
+        return True
+    ay, by, cy, dy = a[1], b[1], c[1], d[1]
+    return ((ay if ay > by else by) + f < (cy if cy < dy else dy)
+            or (cy if cy > dy else dy) + f < (ay if ay < by else by))
+
+
+_SEM_CAIXA = (-math.inf, math.inf, -math.inf, math.inf)   # lado com coordenada não finita: nunca descartado
+
+
+def _caixa(a: Ponto, b: Ponto) -> tuple[float, float, float, float]:
+    soma = a[0] + b[0] + a[1] + b[1]
+    if soma - soma != 0.0:
+        return _SEM_CAIXA
+    return ((a[0] if a[0] < b[0] else b[0]) - FOLGA_CAIXA, (a[0] if a[0] > b[0] else b[0]) + FOLGA_CAIXA,
+            (a[1] if a[1] < b[1] else b[1]) - FOLGA_CAIXA, (a[1] if a[1] > b[1] else b[1]) + FOLGA_CAIXA)
+
+
+def _caixas_das_arestas(arestas) -> list[tuple[float, float, float, float]]:
+    return [_caixa(a, b) for a, b in arestas]
+
+
+def _pares_proximos(arestas_1, arestas_2):
+    """Pares (lado de 1, lado de 2), na ordem do laço duplo, que a triagem das caixas não descarta (FOLGA_CAIXA nas
+    duas caixas: só pula pares afastados de mais de 2·FOLGA_CAIXA, que `segmentos_se_tocam` daria False)."""
+    caixas_2 = _caixas_das_arestas(arestas_2)
+    for (a, b), (x0, x1, y0, y1) in zip(arestas_1, _caixas_das_arestas(arestas_1)):
+        for (c, d), (u0, u1, v0, v1) in zip(arestas_2, caixas_2):
+            if x1 < u0 or u1 < x0 or y1 < v0 or v1 < y0:
+                continue
+            yield a, b, c, d
+
+
 def segmentos_se_tocam(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> bool:
     """Os segmentos fechados ab e cd têm algum ponto em comum (cruzam, encostam ou se sobrepõem)."""
+    if _caixas_longe(a, b, c, d):
+        return False
     o1, o2 = _lado(a, b, c), _lado(a, b, d)
     o3, o4 = _lado(c, d, a), _lado(c, d, b)
     if o1 != o2 and o3 != o4 and 0 not in (o1, o2, o3, o4):
@@ -136,14 +185,22 @@ def problemas_poligono(poligono: Sequence[Ponto]) -> list[str]:
     if not all(math.isfinite(c) for p in poligono for c in p):
         return ["coordenada inválida"]
     for i, p in enumerate(poligono):
+        px, py = p[0], p[1]
         for q in poligono[i + 1:]:
-            if math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL:
+            # I4 (11/12/2026): hypot ≤ TOL exige |dx| ≤ TOL e |dy| ≤ TOL; a triagem só pula pares que dariam False
+            if abs(px - q[0]) <= TOL and abs(py - q[1]) <= TOL and math.hypot(px - q[0], py - q[1]) <= TOL:
                 return ["vértice repetido"]
     arestas = _arestas(poligono)
     n = len(arestas)
+    caixas = _caixas_das_arestas(arestas)     # I4: triagem pelas caixas (FOLGA_CAIXA), mesma ordem do laço
     for i in range(n):
+        x0, x1, y0, y1 = caixas[i]
         for j in range(i + 1, n):
             vizinhos = j == i + 1 or (i == 0 and j == n - 1)
+            if not vizinhos:
+                u0, u1, v0, v1 = caixas[j]
+                if x1 < u0 or u1 < x0 or y1 < v0 or v1 < y0:      # caixas com folga dos dois lados
+                    continue
             a, b = arestas[i]
             c, d = arestas[j]
             if vizinhos:
@@ -184,6 +241,16 @@ def ponto_no_poligono(p: Ponto, poligono: Sequence[Ponto]) -> str:
         return FORA
     arestas = _arestas(poligono)
     for a, b in arestas:
+        # I4 (11/12/2026): o lado cuja caixa fica a mais de 2·TOL do ponto está a mais de TOL dele (o ponto mais perto
+        # do lado está na caixa): pula a conta, que daria falso. Coordenada NaN nunca é pulada (comparação falsa)
+        ax = a[0]
+        bx = b[0]
+        if (x < ax - folga and x < bx - folga) or (x > ax + folga and x > bx + folga):
+            continue
+        ay = a[1]
+        by = b[1]
+        if (y < ay - folga and y < by - folga) or (y > ay + folga and y > by + folga):
+            continue
         if distancia_ponto_segmento(p, a, b) <= TOL:
             return BORDA
     dentro = False
@@ -195,13 +262,31 @@ def ponto_no_poligono(p: Ponto, poligono: Sequence[Ponto]) -> str:
     return DENTRO if dentro else FORA
 
 
+def caixa_do_poligono(poligono: Sequence[Ponto]) -> tuple[float, float, float, float] | None:
+    """I4 (11/12/2026): (xmin, xmax, ymin, ymax) com a folga de 2·TOL de `ponto_no_poligono`: o ponto fora desta caixa
+    sai FORA lá sem olhar as arestas. None para polígono vazio ou com coordenada não finita (sem triagem)."""
+    if not poligono:
+        return None
+    xs = [q[0] for q in poligono]
+    ys = [q[1] for q in poligono]
+    if not all(math.isfinite(c) for c in (*xs, *ys)):
+        return None
+    folga = 2.0 * TOL
+    return min(xs) - folga, max(xs) + folga, min(ys) - folga, max(ys) + folga
+
+
+def fora_da_caixa(p: Ponto, caixa) -> bool:
+    """O ponto está fora da `caixa_do_poligono` (então `ponto_no_poligono` dá FORA)."""
+    return caixa is not None and (p[0] < caixa[0] or p[0] > caixa[1] or p[1] < caixa[2] or p[1] > caixa[3])
+
+
 def contido_estritamente(interno: Sequence[Ponto], externo: Sequence[Ponto]) -> bool:
     """O polígono simples `interno` fica no interior de `externo`, sem encostar na borda.
     Basta: todos os vértices dentro e nenhum lado de um toca lado do outro."""
     if any(ponto_no_poligono(p, externo) != DENTRO for p in interno):
         return False
-    return not any(segmentos_se_tocam(a, b, c, d)
-                   for a, b in _arestas(interno) for c, d in _arestas(externo))
+    return not any(segmentos_se_tocam(a, b, c, d)          # I4: só os pares que a triagem das caixas não descarta
+                   for a, b, c, d in _pares_proximos(_arestas(interno), _arestas(externo)))
 
 
 def se_sobrepoem(p1: Sequence[Ponto], p2: Sequence[Ponto]) -> bool:
@@ -210,7 +295,7 @@ def se_sobrepoem(p1: Sequence[Ponto], p2: Sequence[Ponto]) -> bool:
     x2, y2 = [q[0] for q in p2], [q[1] for q in p2]
     if min(x1) > max(x2) + TOL or min(x2) > max(x1) + TOL or min(y1) > max(y2) + TOL or min(y2) > max(y1) + TOL:
         return False                  # caixas separadas (mais de TOL): nada em comum (J.7, latência)
-    if any(segmentos_se_tocam(a, b, c, d) for a, b in _arestas(p1) for c, d in _arestas(p2)):
+    if any(segmentos_se_tocam(a, b, c, d) for a, b, c, d in _pares_proximos(_arestas(p1), _arestas(p2))):
         return True
     return (ponto_no_poligono(p1[0], p2) != FORA) or (ponto_no_poligono(p2[0], p1) != FORA)
 

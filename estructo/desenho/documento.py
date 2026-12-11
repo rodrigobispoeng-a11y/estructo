@@ -269,10 +269,22 @@ def para_dict(doc: DocumentoDesenho) -> dict[str, Any]:
     return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, **dados}
 
 
+_NOMES_DOS_CAMPOS: dict[type, frozenset[str]] = {}
+
+
+def _nomes_dos_campos(classe) -> frozenset[str]:
+    """I9 (11/12/2026, desempenho): os nomes dos campos da classe, guardados (`fields` custava 1,9 s ao abrir os 509
+    documentos do Botanique, 168 mil objetos)."""
+    nomes = _NOMES_DOS_CAMPOS.get(classe)
+    if nomes is None:
+        nomes = _NOMES_DOS_CAMPOS[classe] = frozenset(f.name for f in fields(classe))
+    return nomes
+
+
 def _construir(classe, dados, caminho: str):
     if not isinstance(dados, dict):
         raise DocumentoInvalido(f"{caminho}: esperado objeto")
-    desconhecidos = set(dados) - {f.name for f in fields(classe)}
+    desconhecidos = dados.keys() - _nomes_dos_campos(classe)
     if desconhecidos:
         raise DocumentoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
     try:
@@ -284,6 +296,8 @@ def _construir(classe, dados, caminho: str):
 def _pontos(lista, caminho: str) -> list:
     if not isinstance(lista, list):
         raise DocumentoInvalido(f"{caminho}: esperada lista de pontos")
+    if all(type(p) is list for p in lista):          # I9 (11/12/2026): o caso do arquivo (JSON), sem o teste por ponto
+        return list(map(tuple, lista))
     return [tuple(p) if isinstance(p, list) else p for p in lista]
 
 

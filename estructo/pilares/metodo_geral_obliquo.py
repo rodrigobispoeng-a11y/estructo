@@ -46,21 +46,40 @@ class LeiSecao2D:
         self.gama_f3 = gama_f3
         from estructo.concreto.secao.equilibrio import _rigidez_inicial
         self._k_reg = 1e-9 * _rigidez_inicial(self.seg)
+        self._escala = None
+        self._feitos: dict = {}
 
     def curvatura(self, mx: float, my: float, inicial=None):
+        """PG.37 (11/12/2026): a mesma conta com os mesmos argumentos sai da memória da lei (os nós das pontas da barra
+        repetem o mesmo ponto em cada iteração e em cada tentativa da busca linear; na carga nula todos os nós são o
+        mesmo ponto). A chave leva o sinal dos zeros. A memória vive com a lei (uma barra)."""
+        cs = math.copysign
+        chave = (mx, cs(1.0, mx), my, cs(1.0, my)) + (
+            () if inicial is None else (inicial.e0, cs(1.0, inicial.e0), inicial.phi_x, cs(1.0, inicial.phi_x),
+                                        inicial.phi_y, cs(1.0, inicial.phi_y)))
+        if chave in self._feitos:
+            return self._feitos[chave]
+        r = self._feitos[chave] = self._curvatura(mx, my, inicial)
+        return r
+
+    def _curvatura(self, mx: float, my: float, inicial):
         from estructo.concreto.secao.equilibrio import _escala, _newton, equilibrio
         from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
         from estructo.concreto.secao.momento_curvatura import _excesso
 
         g = self.gama_f3
         alvo = np.array([self.n / g, mx / g, my / g])
+        k = None
         if inicial is not None:
             # partida no plano vizinho já em equilíbrio: só Newton (rápido). Se não converge daí, o ponto é tratado
             # como sem equilíbrio (a busca linear reduz o passo; perto da ruína isso vira recusa, a favor da
             # segurança) — evita a continuação e a região de confiança do `equilibrio` a cada tentativa.
-            fn, fm = _escala(self.seg)
-            x, ok, _, _ = _newton(self.seg, alvo, np.array([inicial.e0, inicial.phi_x, inicial.phi_y]),
-                                  np.array([1.0 / fn, 1.0 / fm, 1.0 / fm]), self._k_reg, 1e-11, 40)
+            if self._escala is None:                       # PG.37: a escala da seção uma vez por lei (o mesmo valor)
+                self._escala = _escala(self.seg)
+            fn, fm = self._escala
+            # PG.37: a tangente no plano final vem do próprio Newton (a mesma `esforcos` no mesmo plano)
+            x, ok, _, _, k = _newton(self.seg, alvo, np.array([inicial.e0, inicial.phi_x, inicial.phi_y]),
+                                     np.array([1.0 / fn, 1.0 / fm, 1.0 / fm]), self._k_reg, 1e-11, 40, tangente=True)
             if not ok:
                 return None
             plano = PlanoDeformacao(*x)
@@ -71,7 +90,8 @@ class LeiSecao2D:
             plano = r.plano
         if _excesso(self.seg, plano) > 1e-9:
             return None
-        k = esforcos(self.seg, plano).tangente
+        if k is None:
+            k = esforcos(self.seg, plano).tangente
         try:
             flex = np.linalg.inv(k)[1:, 1:] / g
         except np.linalg.LinAlgError:

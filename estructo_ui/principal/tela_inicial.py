@@ -134,8 +134,21 @@ class TelaInicialMixin:
 
     def refazer_miniaturas(self) -> None:
         """Projeto salvo: refaz o 3D de todos os edifícios (é a miniatura dos Recentes do Início, 05/12/2026) e as
-        plantas que o projeto já tem (as dos pavimentos abertos alguma vez)."""
+        plantas que o projeto já tem (as dos pavimentos abertos alguma vez).
+
+        IU.F36 (11/12/2026): Ctrl+S de novo sem nada mudado desde o último (mesma revisão do projeto, mesma posição das
+        pilhas de desfazer, mesmo fundo) não refaz: o 3D da OBRA-7 custava ~1 s de tela parada logo depois de salvar."""
         from estructo_ui.principal.miniaturas_modelo import chave_pavimento
+        projeto = self.projeto
+        pilhas = tuple(p.index() for p in self._pilhas_do_modelo()) if hasattr(self, "_pilhas_do_modelo") else ()
+        configuracoes = getattr(self, "pilha_configuracoes", None)
+        vista = getattr(self, "vista_principal", None)
+        chave = (id(projeto), getattr(projeto, "revisao", None), pilhas,
+                 configuracoes.index() if configuracoes is not None else None,
+                 getattr(vista, "fundo_escuro", None))
+        if projeto is not None and chave == getattr(self, "_miniaturas_refeitas_em", None):
+            return
+        self._miniaturas_refeitas_em = chave
         guardadas = self.miniaturas_modelo().chaves()
         for e in (self.projeto.edificios if self.projeto else []):
             self.pedir_miniatura(("edificio", e.id), refazer=True)

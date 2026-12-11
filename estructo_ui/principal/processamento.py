@@ -803,12 +803,15 @@ class ProcessamentoMixin:
             if not caminho.endswith(arquivo_projeto.EXTENSAO):
                 caminho += arquivo_projeto.EXTENSAO
         try:
+            # IU.F36 (11/12/2026): o texto de cada documento de desenho vem guardado do salvar anterior (renovado
+            # quando um comando mexe em documento); OBRA-7 3,5 → 0,8 s, o arquivo é o mesmo byte a byte
+            memo_textos = self.memo_textos_documentos("estr")
             if silencioso:                     # salvamento automático: sem janela no meio do trabalho
-                arquivo_projeto.salvar(self.projeto, caminho)
+                arquivo_projeto.salvar(self.projeto, caminho, memo_textos)
             else:                              # 04/12/2026: projeto grande leva segundos; a tela não fica parada
                 from estructo_ui.janelas import em_segundo_plano
                 projeto, destino = self.projeto, caminho
-                em_segundo_plano.executar(lambda: arquivo_projeto.salvar(projeto, destino),
+                em_segundo_plano.executar(lambda: arquivo_projeto.salvar(projeto, destino, memo_textos),
                                           f"Gravando {Path(caminho).name}…", self, "Salvar projeto")
         except (OSError, ValueError) as erro:
             if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
@@ -833,7 +836,10 @@ class ProcessamentoMixin:
             pilha.setClean()
         self.pilha_configuracoes.setClean()
         self._alteracoes_fora_das_pilhas = False
-        situacao = " (incompleto)" if self.projeto.incompleto(self.memo_documentos()) else ""
+        incompleto = self.incompleto_conhecido()      # IU.F36: a validação do último comando, sem validar de novo
+        if incompleto is None:
+            incompleto = self.projeto.incompleto(self.memo_documentos())
+        situacao = " (incompleto)" if incompleto else ""
         self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)
         self.atualizar_estado_do_projeto()
         return True

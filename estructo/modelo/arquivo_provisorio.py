@@ -309,14 +309,99 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         raise ArquivoInvalido(str(erro)) from erro
 
 
-def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict | None = None) -> Path:
+def _json(valor: Any) -> str:
+    return json.dumps(valor, ensure_ascii=False, indent=2, allow_nan=False)
+
+
+_MARCA_DOCUMENTO = "\x00estructo-documento:{}:{}\x00"
+_MARCA_NO_JSON = "\\u0000estructo-documento:"          # como o começo da marca sai no JSON
+
+
+def para_texto(projeto: Projeto, memo_documentos: dict | None = None, memo_textos: dict | None = None,
+               incompleto: bool | None = None) -> str:
+    """O texto do arquivo provisório, igual byte a byte a `json.dumps(para_dicionario(...), indent=2)`.
+
+    IU.F35 (11/12/2026, cópia de recuperação mais leve): ver `para_partes`."""
+    return "".join(para_partes(projeto, memo_documentos, memo_textos, incompleto))
+
+
+def _cabecalho(incompleto: bool, projeto: Any) -> dict[str, Any]:
+    return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "aviso": AVISO, "incompleto": incompleto,
+            "projeto": projeto}
+
+
+def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_textos: dict | None = None,
+                incompleto: bool | None = None) -> list[str]:
+    """`para_texto` em pedaços, na ordem (gravados um atrás do outro sem juntar 180 MB na memória).
+
+    IU.F35 (11/12/2026, cópia de recuperação mais leve): os documentos de desenho são a maior parte do projeto de uma
+    obra grande (OBRA-7: 37 de 53 MB) e quase nunca mudam entre duas cópias. `memo_textos` guarda o JSON de cada
+    documento pela identidade e pela revisão ({id(doc): (doc, recuo, revisão, texto)}; IU.F37: todo comando que cria
+    ou altera um documento lhe dá uma revisão nova, `revisoes.marcar_revisao`, então só o documento editado é refeito).
+    O resto do projeto vai
+    para o JSON com cada documento trocado por uma marca, e a marca vira o texto guardado com o recuo da linha onde ela
+    está (o `indent` só soma o recuo da profundidade a cada linha). O coletor de ciclos fica parado durante a montagem:
+    os milhares de dicionários novos o disparavam sobre o projeto inteiro (OBRA-7: 1,5 → 0,95 s). `incompleto`: já
+    sabido (a validação do último comando, `Historico.problemas`); None = valida aqui."""
+    if incompleto is None:
+        incompleto = projeto.incompleto(memo_documentos)
+    import gc
+    ligado = gc.isenabled()
+    gc.disable()
+    try:
+        if memo_textos is None:
+            return [_json(_cabecalho(incompleto, asdict(projeto)))]
+        return _partes_com_documentos_guardados(projeto, memo_textos, incompleto)
+    finally:
+        if ligado:
+            gc.enable()
+
+
+def _partes_com_documentos_guardados(projeto: Projeto, memo_textos: dict, incompleto: bool) -> list[str]:
+    import copy
+    esqueleto = copy.copy(projeto)
+    esqueleto.edificios = []
+    documentos = []
+    for i, e in enumerate(projeto.edificios):
+        sem_docs = copy.copy(e)
+        sem_docs.documentos = [_MARCA_DOCUMENTO.format(i, k) for k in range(len(e.documentos))]
+        documentos += e.documentos
+        esqueleto.edificios.append(sem_docs)
+    texto = _json(_cabecalho(incompleto, asdict(esqueleto)))
+    if not documentos:
+        return [texto]
+    if texto.count(_MARCA_NO_JSON) != len(documentos):    # a marca também num texto do projeto: o caminho inteiro
+        return [_json(_cabecalho(incompleto, asdict(projeto)))]
+    partes, inicio, k = [], 0, 0
+    for d in documentos:
+        k = texto.index(_MARCA_NO_JSON, k)
+        recuo = k - 2 - texto.rfind("\n", 0, k)               # as aspas da marca vêm antes dela, em k − 1
+        guardado = memo_textos.get(id(d))
+        if guardado is None or guardado[0] is not d or guardado[1] != recuo or guardado[2] != d.revisao:
+            guardado = memo_textos[id(d)] = (d, recuo, d.revisao,
+                                             _json(asdict(d)).replace("\n", "\n" + " " * recuo))
+        partes += [texto[inicio:k - 1], guardado[3]]
+        inicio = texto.index('"', k) + 1                       # fecha as aspas da marca
+        k = inicio
+    partes.append(texto[inicio:])
+    return partes
+
+
+def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict | None = None,
+           memo_textos: dict | None = None, incompleto: bool | None = None) -> Path:
     """Grava de forma atômica (arquivo temporário + troca), para não corromper o original. `memo_documentos`: o de
-    `validar` (IU.F8: a cópia de recuperação da tela não reconfere os documentos)."""
+    `validar` (IU.F8: a cópia de recuperação da tela não reconfere os documentos); `memo_textos` e `incompleto`: ver
+    `para_partes` (IU.F35)."""
+    return gravar_texto(para_partes(projeto, memo_documentos, memo_textos, incompleto), caminho)
+
+
+def gravar_texto(texto: str | list[str], caminho: str | os.PathLike) -> Path:
+    """A gravação atômica de `salvar`, com o texto já pronto, inteiro ou em pedaços (IU.F35: a tela grava a cópia de
+    recuperação fora da linha da interface)."""
     destino = Path(caminho)
-    texto = json.dumps(para_dicionario(projeto, memo_documentos), ensure_ascii=False, indent=2, allow_nan=False)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destino.parent, suffix=".tmp",
                                      delete=False) as temporario:
-        temporario.write(texto)
+        temporario.writelines([texto] if isinstance(texto, str) else texto)
         nome_temporario = temporario.name
     try:
         substituir(nome_temporario, destino)

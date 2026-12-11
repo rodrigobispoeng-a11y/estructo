@@ -156,6 +156,12 @@ def _abaixo_dos_detalhes(edificio, folha, x0: float, x1: float, criterios=None) 
 
 def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
+    from estructo.desenho import folha as fl
+    with fl.memoria():          # E1 (11/12/2026): a caixa de cada documento uma vez (`folha.memoria`)
+        return _desenho(edificio, folha, criterios)
+
+
+def _desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     c = criterios
     blocos, r = relacao(edificio, folha.id, c), resumo(edificio, folha.id, c)
     cabos = linhas_protensao(edificio, folha.id)

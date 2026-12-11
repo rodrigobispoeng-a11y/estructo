@@ -503,3 +503,76 @@ def triangular_aneis(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]]
         return pts, tris
     n = len(base)
     return base + pts, [(a + n, b + n, c + n) for a, b, c in tris]
+
+
+_TELA_A_PARTIR = 32       # vértices: polígono sem furo e menor que isso fica no corte de orelhas (rápido)
+
+
+def triangular_tela(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()
+                    ) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """Triangulação só para a malha de TELA (vista 3D, viewer): o mesmo contrato de `triangular_aneis` (pontos
+    começando por `contorno + furo 1 + …`, abertos, na ordem recebida; triângulos anti-horários), mas o polígono
+    grande sai pela triangulação de Delaunay com restrições do GEOS (`shapely.constrained_delaunay_triangles`;
+    Shewchuk, «Delaunay refinement algorithms for triangular mesh generation», Comput. Geom. 22, 2002, sem pontos
+    novos), em C.
+
+    I1b (fluidez, 11/12/2026): o corte de orelhas em Python levava 25 s ao abrir a OBRA-7 e 10 s a cada pilar movido
+    (as lajes vizinhas com cubetas são refeitas). A superfície é a mesma (mesma região, mesmos vértices, mesma área);
+    mudam só as diagonais internas da tampa, que a tela não desenha (as arestas vêm dos anéis). O recorte 3D
+    (`recorte_malha`), que dá volumes, continua no corte de orelhas. Conferência: a soma das áreas tem de dar a área
+    da região e todo vértice tem de ser um dos anéis; senão sai `triangular_aneis`, como antes."""
+    base = _aberto(contorno) + [q for f in furos for q in _aberto(f)]
+    if len(base) < _TELA_A_PARTIR and not furos:
+        return triangular_aneis(contorno, furos)
+    try:
+        tris = _delaunay(contorno, furos, base)
+    except Exception:                                   # noqa: BLE001 (GEOS recusou: o caminho de sempre)
+        tris = None
+    if tris is None:
+        return triangular_aneis(contorno, furos)
+    return base, tris
+
+
+def _delaunay(contorno, furos, base: list[Ponto]) -> list[tuple[int, int, int]] | None:
+    import shapely
+    externo = _aberto(contorno)
+    internos = [_aberto(f) for f in furos]
+    if len(externo) < 3 or any(len(f) < 3 for f in internos):
+        return None
+    poligono = shapely.Polygon(externo, internos)
+    tris = _delaunay_conferido(poligono, externo, internos, base)
+    if tris is None and not poligono.is_valid:
+        # cubeta encostada no contorno ou noutra cubeta (anel que toca anel): a região pelos anéis unidos; um ponto
+        # de cruzamento novo não é vértice dos anéis e a conferência devolve ao caminho de sempre
+        tris = _delaunay_conferido(shapely.make_valid(poligono, method="structure"), externo, internos, base)
+    return tris
+
+
+def _delaunay_conferido(poligono, externo, internos, base) -> list[tuple[int, int, int]] | None:
+    """Triângulos do GEOS em índices de `base`, anti-horários; None se algum vértice não é dos anéis ou se a soma
+    das áreas não dá a da região (o GEOS recebe também o polígono inválido: a conferência decide)."""
+    import shapely
+    try:
+        geo = shapely.constrained_delaunay_triangles(poligono)
+    except Exception:                                   # noqa: BLE001
+        return None
+    coords = shapely.get_coordinates(shapely.get_parts(geo))
+    if len(coords) == 0 or len(coords) % 4:
+        return None
+    tri = coords.reshape(-1, 4, 2)[:, :3, :]
+    indice: dict[Ponto, int] = {}
+    for k, q in enumerate(base):
+        indice.setdefault(q, k)
+    try:
+        ids = np.asarray([indice[(x, y)] for x, y in tri.reshape(-1, 2).tolist()], dtype=np.int64).reshape(-1, 3)
+    except KeyError:
+        return None                                      # ponto que não é vértice dos anéis
+    a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+    cruz = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    ids = np.where((cruz < 0)[:, None], ids[:, [0, 2, 1]], ids)
+    manter = np.abs(cruz) > 0
+    ids, cruz = ids[manter], cruz[manter]
+    alvo = abs(pg.area_assinada(externo)) - sum(abs(pg.area_assinada(f)) for f in internos)
+    if abs(float(np.abs(cruz).sum()) / 2 - alvo) > 1e-9 * abs(alvo) + 1e-12:
+        return None
+    return [tuple(t) for t in ids.tolist()]

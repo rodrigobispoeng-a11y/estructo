@@ -2027,8 +2027,10 @@ class _Gerador:
         V210 de 14 cm com as faces no alinhamento das faces do pilar) o FOR0004M.GRE tem a barra 617 parando na face
         (nó 657), o RIGID 618 levando a d/2 dentro (nó 693) e ali a mola G11; com a viga, a linha ia por barra
         plastificada ao nó do centro e a laje levava ao pilar 13 kN em vez de 5. Contradiz a hipótese da D-91 (o toco
-        até o nó G7 da viga, «a conferir»); por isso o critério `grelha_laje_no_pilar_antes_da_viga` nasce desligado
-        (0, a viga ganha, como antes) até a conferência em mais pilares (D-1972)."""
+        até o nó G7 da viga, «a conferir»). D-1937 (VI.10b3o): o .GRE do TQS V26 confirma a regra na OBRA-2 (Cobertura:
+        34 dos 37 apoios novos têm a mola de laje do TQS ao lado, RIGID da face ao nó restrito, como as barras 3139 e
+        3140 do P19) e na OBRA-1 (Superior: 13 de 15); o critério `grelha_laje_no_pilar_antes_da_viga` passou a 1 por
+        padrão (0 volta à viga, D-91)."""
         if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
             return False
         for _pilar, poli, _c in self.pilares:
@@ -2197,6 +2199,8 @@ class _Gerador:
         if corda is None:
             return False                  # a linha só encosta no canto ou corre sobre a face
         lado = 1.0 if corda > 0 else -1.0
+        if self._viga_logo_alem_do_pilar(q, u, corda, lado):
+            return True
         t_a, t_b = sorted((0.0, corda))
         for _v, _r, _e, fx in self.faixas:          # viga dentro do pilar cortando a linha (P29 × y = 11,55): G11
             for f in fx:
@@ -2217,6 +2221,26 @@ class _Gerador:
         folga = self.p("grelha_folga_laje_viga")
         return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL
                        for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL)
+
+    def _viga_logo_alem_do_pilar(self, q, u, corda, lado) -> bool:
+        """D-1975 (hipótese medida num par, OBRA-9, Superior, P26 circular de 40 cm; FOR0004MSE.GRE do TQS V22): a linha
+        que chega à face do pilar e, do outro lado dele, encontra o EIXO de uma viga fora do pilar (a menos de meia
+        largura da face de saída) ATRAVESSA o pilar: a linha x = 8,00 vem da laje por +y, entra na face y = −4,19 (nó 71,
+        RIGID ao centro 57, sem mola) e sai a 2,2 cm do eixo da V207 (b = 19), onde o toco da viga ao pilar leva o G11
+        (nó 43). Na mesma planta a linha y = −4,40, que vem da laje por −x com a V211 a 2,8 cm além da face oposta, para
+        na face com o G11 (nó 45): o TQS só atravessa com a viga do lado de coordenada MENOR (a linha da malha nasce no
+        eixo da viga e segue no sentido crescente). Só com o critério `grelha_laje_no_pilar_antes_da_viga` (D-1972);
+        o toco de 2 cm da viga ao pilar com o G11 não é gerado (a viga já chega ao pilar pelo eixo)."""
+        if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
+            return False
+        if u[0] * lado + u[1] * lado > 0.0:          # saída no sentido crescente: G11 na face (nó 45 do TQS)
+            return False
+        for _v, r, eixo in self.vigas:
+            for a, b in zip(eixo, eixo[1:]):
+                t = _corte_reta(q, u, a, b)
+                if t is not None and 1e-4 < (t - corda) * lado <= r.b / 2 + pg.TOL:
+                    return True
+        return False
 
     def no_centroide_sem_viga(self, pilar, poli) -> bool:
         """D-1070 (R4 da ponte, .GRE do Piso 1 do EST-TESTE-VALIDACAO no TQS V26): o pilar no meio da laje lisa, sem

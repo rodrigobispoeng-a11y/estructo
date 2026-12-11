@@ -43,7 +43,16 @@ CLASSES = {
     "Escada": ("IfcStair", "NOTDEFINED", "Pset_StairCommon"),
     "Muro": ("IfcWall", "SOLIDWALL", "Pset_WallCommon"),
     "Parede": ("IfcWall", "SOLIDWALL", "Pset_WallCommon"),
+    # CA3D (cortina atirantada): a longarina é viga; o tirante, tendão de barra (IFC4 IfcTendon .BAR.) com a cabeça
+    # (IfcTendonAnchor); bulbo, perfuração e bainha do livre ficam como peças genéricas
+    "Longarina": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
+    "Tirante": ("IfcTendon", "BAR", None),
+    "CabecaTirante": ("IfcTendonAnchor", "TENSIONING_END", None),
 }
+# CA3D: materiais que não são o concreto do elemento
+MATERIAL_DO_TIPO = {"Tirante": ("Aço do tirante", "steel"), "CabecaTirante": ("Aço do tirante", "steel"),
+                    "BulboTirante": ("Calda de cimento", "grout"), "PerfuracaoTirante": ("Calda de cimento", "grout"),
+                    "BainhaTirante": ("Bainha de PEAD", "plastic")}
 PROXY = ("IfcBuildingElementProxy", "NOTDEFINED", None)
 _B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
 
@@ -52,6 +61,16 @@ def _ordem_prisma(p) -> tuple:
     """A2/V5 (revisão do código, 10/12/2026): os sólidos na ordem do tipo, da cota e da geometria, não do id (UUID do
     elemento, muda a cada importação); muda só a ordem no arquivo exportado."""
     return (p.tipo, round(float(p.z0), 6), round(float(p.z1), 6), ordem_estavel(p))
+
+
+def _estilo_malha(f, cor: tuple, opacidade: float, cache: dict):
+    """Estilo de superfície da cor (e transparência) própria do sólido em malha, um por cor (CA3D)."""
+    k = (tuple(round(float(c), 4) for c in cor), round(float(opacidade), 4))
+    if k not in cache:
+        r, g, b = k[0]
+        cache[k] = f.createIfcSurfaceStyle("Estructo", "BOTH", [f.createIfcSurfaceStyleShading(
+            f.createIfcColourRgb(None, r, g, b), max(0.0, 1.0 - k[1]))])
+    return cache[k]
 
 
 def classe_ifc(tipo: str) -> tuple[str, str, str | None]:
@@ -206,36 +225,68 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         return materiais[valor]
 
     sem_andar, elementos = [], []
+    estilos_malha: dict = {}
     for p in sorted(prismas, key=_ordem_prisma):
         contorno = _anel(p.contorno)
         altura = float(p.z1) - float(p.z0)
         if len(contorno) < 3 or altura <= 0:
             continue
         st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
-        externo = f.createIfcPolyline([ponto(x, y) for x, y in contorno + contorno[:1]])
-        furos = [f.createIfcPolyline([ponto(x, y) for x, y in a + a[:1]])
-                 for a in (_anel(h) for h in (p.furos or ())) if len(a) >= 3]
-        perfil = (f.createIfcArbitraryProfileDefWithVoids("AREA", None, externo, furos) if furos else
-                  f.createIfcArbitraryClosedProfileDef("AREA", None, externo))
-        # extrusão a partir do fundo do sólido, em coordenadas do andar (z relativo à cota do pavimento)
-        base = f.createIfcAxis2Placement3D(ponto(0, 0, float(p.z0) - cota), None, None)
-        solido = f.createIfcExtrudedAreaSolid(perfil, base, eixo_z, altura)
-        f.createIfcStyledItem(solido, [estilo], None)
-        forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
-            corpo, "Body", "SweptSolid", [solido])])
+        if getattr(p, "vertices", ()) and getattr(p, "triangulos", ()):
+            # CA3D (11/12/2026): o sólido em malha (tirante inclinado, cabeça, sapata chanfrada, muro, escada, pilar
+            # inclinado) vai como é, em IfcTriangulatedFaceSet (IFC4 8.8.3.43), não como a extrusão da silhueta
+            lista = f.createIfcCartesianPointList3D([(float(x), float(y), float(z) - cota) for x, y, z in p.vertices])
+            solido = f.createIfcTriangulatedFaceSet(lista, None, True,
+                                                    [tuple(int(k) + 1 for k in t3) for t3 in p.triangulos], None)
+            cor = getattr(p, "cor", None)
+            opac = float(getattr(p, "opacidade", 1.0))
+            f.createIfcStyledItem(solido, [estilo if cor is None or (tuple(cor) == (0.72, 0.72, 0.72) and opac >= 1.0)
+                                           else _estilo_malha(f, tuple(cor), opac, estilos_malha)], None)
+            forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+                corpo, "Body", "Tessellation", [solido])])
+        else:
+            externo = f.createIfcPolyline([ponto(x, y) for x, y in contorno + contorno[:1]])
+            furos = [f.createIfcPolyline([ponto(x, y) for x, y in a + a[:1]])
+                     for a in (_anel(h) for h in (p.furos or ())) if len(a) >= 3]
+            perfil = (f.createIfcArbitraryProfileDefWithVoids("AREA", None, externo, furos) if furos else
+                      f.createIfcArbitraryClosedProfileDef("AREA", None, externo))
+            # extrusão a partir do fundo do sólido, em coordenadas do andar (z relativo à cota do pavimento)
+            base = f.createIfcAxis2Placement3D(ponto(0, 0, float(p.z0) - cota), None, None)
+            solido = f.createIfcExtrudedAreaSolid(perfil, base, eixo_z, altura)
+            f.createIfcStyledItem(solido, [estilo], None)
+            forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+                corpo, "Body", "SweptSolid", [solido])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         classe, predef, pset_comum = classe_ifc(p.tipo)
         nome = nomes.get(p.elemento_id) or p.tipo
+        if p.tipo in MATERIAL_DO_TIPO:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
+            nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
+        elif p.tipo == "Longarina":               # «CE1 L1»
+            nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)
-        if classe == "IfcBuildingElementProxy":
+        if classe == "IfcTendon":
+            el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
+                                 ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
+        elif classe == "IfcTendonAnchor":
+            el = f.create_entity(classe, GlobalId=g, OwnerHistory=dono, Name=nome, ObjectType=p.tipo,
+                                 ObjectPlacement=lp, Representation=forma, Tag=p.elemento_id, PredefinedType=predef)
+        elif classe == "IfcBuildingElementProxy":
             el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id)
         elif classe == "IfcStair":
             el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id, predef)
         else:
             el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id, predef)
         elementos.append(el)
-        valor_fck = float(fck(p)) if fck else None
-        por_material[material_de(valor_fck)].append(el)
+        if p.tipo in MATERIAL_DO_TIPO:
+            valor_fck = None
+            nome_mat, cat = MATERIAL_DO_TIPO[p.tipo]
+            if nome_mat not in materiais:
+                materiais[nome_mat] = f.createIfcMaterial(nome_mat, None, cat)
+                por_material[materiais[nome_mat]] = []
+            por_material[materiais[nome_mat]].append(el)
+        else:
+            valor_fck = float(fck(p)) if fck else None
+            por_material[material_de(valor_fck)].append(el)
         (filhos[st] if st else sem_andar).append(el)
         props = [f.createIfcPropertySingleValue("ID Estructo", None, f.createIfcIdentifier(p.elemento_id), None),
                  f.createIfcPropertySingleValue("Tipo", None, f.createIfcLabel(p.tipo), None),

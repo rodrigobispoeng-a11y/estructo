@@ -9,6 +9,7 @@ y = ±0,035 m. Elástico, sem fissura: A = 0,042 m², Ix = 0,30·0,14³/12 = 6,8
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import pytest
@@ -381,3 +382,69 @@ def test_pilar_em_u_do_modelo_a_mao():
     assert _plano(la.caixas) == pytest.approx(_plano([(0.0, 0.0, 0.8, 0.2), (0.0, 0.0, 0.2, 0.5),
                                                       (0.55, 0.0, 0.8, 0.7)]))
     assert max(y for _, y in la.barras_xy) == pytest.approx(0.7 - 0.03625)
+
+
+def _circular_do_tqs():
+    """O P23 da OBRA-9 (11/12/2026), em modelo sintético: pilar circular D = 30 cm de dois lances com a armadura
+    importada do TQS (10 φ10 e estribo φ5 c/12 em cada lance)."""
+    from estructo.pilares.arranjo_poligonal import ArranjoCircular
+    ed, p, fund, ter, es = _modelo()
+    p.forma = "Circular"
+    arr = ArranjoCircular(10.0, 6, 0.30)
+    sec = SecaoConcreto.circular(Concreto(fck=25.0), 0.30, arr.barras(None, cobrimento=0.025, estribo_mm=5.0))
+    r = _Pil(_Esc(arr, sec, _Res((_Ver(_Sec(600.0, 0.0, 0.0)),))), _Tr(5.0, 120.0))
+    circulo = [(15 + 12 * math.cos(math.radians(a)), 12 * math.sin(math.radians(a))) for a in range(0, 360, 36)]
+
+    def f(n, codigo, qtd, phi, y, reto=0.0, poligono=()):
+        return {"n": n, "tipo": "", "codigo": codigo, "qtd": qtd, "mult": 1, "phi": phi, "reto": reto,
+                "dobra_ini": 0.0, "dobra_fim": 0.0, "y": y, "poligono": [list(q) for q in poligono]}
+    p.armadura_tqs = {"arquivo": "sintetico.DWG", "avisos": [], "cobrimento": 2.5,
+                      "niveis": [[0, 0.0], [1, 150.0], [2, 300.0]],
+                      "faixas": [[0.0, 150.0, 12.0], [150.0, 300.0, 12.0]],
+                      "ferros": [f(1, 0, 10, 10.0, 0.0, 340.0), f(2, 0, 10, 10.0, 150.0, 380.0),
+                                 f(3, 4, 25, 5.0, 75.0, poligono=circulo), f(3, 4, 25, 5.0, 225.0, poligono=circulo)]}
+    return ed, p, fund, ter, es, r
+
+
+def test_circular_com_a_armadura_do_tqs_sai_desenhado():
+    """OBRA-9 P23 (11/12/2026): o lance circular não tem arranjo por face (None); com a armadura do TQS a lista de
+    arranjos ia com None ao detalhe e o desempacotamento derrubava o detalhe de TODOS os pilares da obra (o placar
+    rodou sem aço). Agora o circular vai com (0, 0), como em `arranjos_do_modelo`, e o detalhe sai com as barras do TQS."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    ed, p, fund, ter, es, r = _circular_do_tqs()
+    res = {(p.id, fund.id): r, (p.id, ter.id): r}
+    feitos, _avisos = pm._armados(ed, res, es)
+    (_p, lances, arranjos, *_r), = feitos
+    assert arranjos == [(0, 0), (0, 0)] and [la.n_barras for la in lances] == [10, 10]
+    docs, avisos = pm.documentos(ed, res, es)
+    assert [d.nome for d in docs] == ["P1"] and not any("não se desenha" in a for a in avisos)
+    assert any(o.ferro is not None for o in docs[0].objetos)
+    # o decágono do estribo do TQS vira o estribo circular do lance: D − 2c = 30 − 2 × 2,5 = 25 cm (D-1986)
+    est = [x for x in feitos[0][5].posicoes if x.tipo == "estribo"]
+    assert est and {x.medidas_cm for x in est} == {(25.0,)} and sum(x.quantidade for x in est) == 50
+
+
+def test_lance_sem_arranjo_vira_aviso_e_nao_excecao():
+    """Um lance retangular sem arranjo (None) no detalhe: ValueError com o nível (vira o aviso «detalhe não desenhado»
+    do pilar), nunca TypeError que para o detalhe do edifício."""
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    ed, p, fund, ter, es = _modelo()
+    res = {(p.id, fund.id): _resultado([(600.0, 0.0, 0.0)]), (p.id, ter.id): _resultado([(600.0, 0.0, 0.0)])}
+    lances, _arranjos, base, cob, arm = pm.armar_dimensionado(ed, p, res, es)
+    with pytest.raises(ValueError, match="não tem o arranjo"):
+        pdt.documentos(p.nome, lances, arm, nivel_base=base, cobrimento=cob, arranjos=[(2, 2), None])
+
+
+def test_circular_do_tqs_sem_dimensionamento_sai_impossivel():
+    """OBRA-9 P23 na main de 11/12: os lances de cima sem arranjo que passe (SemArranjo) e a partida não arma o
+    circular. Antes o pilar sumia da prancha só com o aviso; agora sai «IMPOSSÍVEL DIMENSIONAR» (Central e tarja,
+    D-1985), mesmo com a armadura do TQS."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.desenho import tarja_igualado as tj
+    from estructo.pilares.arranjos import SemArranjo
+    ed, p, fund, ter, es, r = _circular_do_tqs()
+    res = {(p.id, fund.id): r, (p.id, ter.id): SemArranjo("nenhum dos 158 arranjos passa")}
+    (doc,), avisos = pm.documentos(ed, res, es)
+    assert doc.nome == "P1" and tj.impossivel(doc)
+    assert any("P1: impossível dimensionar" in a for a in avisos)

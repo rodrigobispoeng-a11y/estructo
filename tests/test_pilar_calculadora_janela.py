@@ -57,8 +57,11 @@ def test_entrada_sem_solucao_mostra_o_erro(qtbot):
 def test_torcao_e_estribo_automatico(qtbot):
     """U.10c2: o campo T e o estribo "automático" chegam ao núcleo; U.10b2a: a Asl de torção sai das barras e o
     arranjo cresce para 6 φ 12,5 (contas em test_pilar_calculadora)."""
+    from dataclasses import replace
     j = JanelaCalculadoraPilar()
     qtbot.addWidget(j)
+    # D-2060/D-2062: as contas de test_pilar_calculadora são do menor peso e do estribo só pela 18.4.3
+    j.opcoes = replace(j.opcoes, folga_bitola_maior=0.0, estribo_tabela=False)
     for campo, v in ((j.le_x, 2.0), (j.le_y, 2.0), (j.mx_topo, -5.0), (j.my_topo, 5.0), (j.mx_base, 5.0),
                      (j.my_base, 5.0), (j.vx, 10.0), (j.vy, 50.0)):
         campo.definir_valor(v)
@@ -78,8 +81,12 @@ def test_forma_em_l_na_calculadora(qtbot):
     """U.10b2e/f: a forma em L mostra as espessuras, esconde o método, mantém as cortantes e a torção (U.10b2f) e
     entrega ao domínio a mesma L do teste à mão (test_pilar_lance_metodo_geral: 12 φ 10)."""
     from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+    from dataclasses import replace
     j = JanelaCalculadoraPilar(perfil="TQS")
     qtbot.addWidget(j)
+    # D-2060: o 12 φ10 do teste à mão é o arranjo de menor peso; o caso fixa a busca sem a bitola maior (o 8 φ12,5,
+    # +4 % de área, é o que a folga de 10 % do critério escolhe, test_pilar_bitola_maior_d2060)
+    j.opcoes = replace(j.opcoes, folga_bitola_maior=0.0, estribo_tabela=False)
     for campo, v in (("b", 0.60), ("h", 0.60), ("esp_x", 0.20), ("esp_y", 0.20), ("comprimento", 3.0),
                      ("le_x", 3.0), ("le_y", 3.0), ("n", 1500.0)):
         getattr(j, campo).definir_valor(v)

@@ -1687,10 +1687,12 @@ class _Gerador:
             alvo = face - sentido * self.p("portico_trecho_rigido_fracao_h") * viga.h
             # D-1968 (OBRA-4, FOR0001.POR do TQS V26: V523 no P13 28/150, desenhada até a face y = 47,83, barra
             # deformável a partir de 47,68 = face − 0,3·0,50): no pilar retangular também, critério
-            # `portico_trecho_rigido_face_retangular` (0 = só no poligonal, a regra da D-1554)
-            # (só com a viga desenhada até a face: a ponta dentro do retangular, como a viga que dobra no vértice da
-            # D-1932, segue no ponto desenhado até medir no TQS)
-            na_face = abs(face - s_apoio) <= pg.TOL and self.p("portico_trecho_rigido_face_retangular") >= 0.5
+            # `portico_trecho_rigido_face_retangular` (0 = só no poligonal, a regra da D-1554).
+            # D-2030 (VI.10b3o3, .POR do TQS V26 da OBRA-2: V135 desenhada até 0,095 dentro do P1, barra até 26,185 =
+            # face + 0,3·0,96): o mesmo critério vale para a PONTA do eixo desenhada dentro do retangular. A viga que
+            # dobra dentro do pilar segue no vértice (D-1932, contraprova sem conferência no TQS)
+            ponta = min(abs(s_apoio), abs(s_apoio - pg.comprimento(eixo))) <= pg.TOL
+            na_face = (abs(face - s_apoio) <= pg.TOL or ponta) and self.p("portico_trecho_rigido_face_retangular") >= 0.5
             if (na_face or len(est.poligono) > 4) and (s_apoio - alvo) * sentido > pg.TOL:
                 meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
                 s = alvo if (alvo - meio) * sentido >= 0.0 else meio

@@ -76,7 +76,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
-              "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
+              "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
@@ -814,6 +814,7 @@ class _Gerador:
                 conforme = self.mola_calculada(pilar)
                 if indep:
                     s = min(max(_abscissa(eixo, c), s0), s1)
+                    s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
                     x, y = _ponto_em(eixo, s)
                     no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}")
                     regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
@@ -824,7 +825,34 @@ class _Gerador:
                 self.vinculo(no, origem, regra, molas)
                 self.zonas[v.id].append((s0, s1, s, no))
                 self.zona_pilar[(v.id, pilar.id)] = (s0, s1)
-                self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
+                self.estacoes[v.id].append((min(max(s, s0), s1), "pilar", False))   # a viga que passa pelo pilar apoia nele
+
+    def _ponta_alem_do_desenho(self, pilar, poli, r, eixo, c, s0, s1, s) -> float:
+        """D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a PONTA do eixo que fica na face do pilar
+        ou pouco dentro dele apoia (mola G7) na face menos a fração da altura da viga (NBR 6118, 14.6.2.1, a mesma regra
+        do trecho rígido), sem passar da projeção do centro do pilar, além do ponto desenhado: V135 desenhada até
+        y = 25,992 (0,095 dentro do P1) com o nó de apoio 2978 em 26,185 = face 25,897 + 0,3 × 0,96; V102 desenhada até a
+        face do P1 com o apoio no centro (a face menos 0,3·h passaria dele) e até a face do P2 com o apoio em face +
+        0,3 × 0,50. É o apoio da grelha da D-1968/D-2030 do pórtico. Antes o apoio ficava no ponto desenhado e a barra
+        flexível terminava ali. Devolve a abscissa do apoio no eixo prolongado (< 0 ou > comprimento: além da ponta)."""
+        if self.p("grelha_apoio_alem_do_desenho") < 0.5 or self.p("grelha_trecho_rigido_vigas") < 0.5 \
+                or getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
+            return s
+        total = pg.comprimento(eixo)
+        fim = s1 >= total - 1e-3
+        if fim == (s0 <= 1e-3):                       # nenhuma ponta no pilar, ou a viga inteira dentro dele
+            return s
+        ponta, face = (total, s0) if fim else (0.0, s1)
+        sentido = 1.0 if fim else -1.0
+        t = _direcao_em(eixo, ponta) or (1.0, 0.0)
+        q = eixo[-1] if fim else eixo[0]
+        if _distancia_poligono(q, poli) > 1e-3:
+            return s                                  # ponta fora da face (D-1223: encostada a até b/2): no desenho
+        centro = ponta + (c[0] - q[0]) * t[0] + (c[1] - q[1]) * t[1]
+        h = float(r.h)                                # a altura da viga, como o pórtico (D-2030; V102 no P2: 0,50)
+        alvo = face + sentido * self.p("grelha_trecho_rigido_fracao_h") * h
+        alvo = alvo if (centro - alvo) * sentido >= 0.0 else centro
+        return alvo
 
     @staticmethod
     def _estacoes_pela_face(eixo, r, pela_face) -> dict:

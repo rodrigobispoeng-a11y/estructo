@@ -485,6 +485,16 @@ def _lados(q: Prisma, memo: dict) -> tuple:
     guardado = memo.get(id(q))
     if guardado is not None and guardado[0] is q:
         return guardado[1]
+    saida = _lados_da_planta(q.contorno, q.furos)
+    memo[id(q)] = (q, saida)
+    return saida
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _lados_da_planta(contorno, furos) -> tuple:
+    """`_lados` pelo valor da planta (11/12/2026, modelador sem travar: a laje vizinha de vários prismas, ou repetida
+    nos pavimentos tipo, não refaz os lados). Os vetores não são alterados por quem recebe."""
+    q = _Geo(contorno, furos)
     lados = [(an[j], an[(j + 1) % len(an)]) for an in _aneis_da_malha(q) for j in range(len(an))]
     if lados:
         arr = np.asarray([(c[0], c[1], d[0], d[1]) for c, d in lados], dtype=np.float64)
@@ -492,7 +502,6 @@ def _lados(q: Prisma, memo: dict) -> tuple:
                   np.minimum(arr[:, 1], arr[:, 3]) - _FOLGA_CAIXA, np.maximum(arr[:, 1], arr[:, 3]) + _FOLGA_CAIXA)
     else:
         caixas = None
-    memo[id(q)] = (q, (lados, caixas))
     return lados, caixas
 
 
@@ -592,7 +601,6 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     Fluidez (11/12/2026): os lados de p contra os de cada vizinho q em matriz e os furos de q triados pela caixa; as
     condições são as de sempre (lado sobre um lado de q e o ponto 1 mm para dentro do sólido dentro de q)."""
     grupos: dict[str, list[Prisma]] = {}
-    memo_lados: dict = {}
     for lista in saida.values():
         for p in lista:
             if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
@@ -606,34 +614,57 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
             abaixo = [q for q in outros if q is not p and abs(q.z1 - p.z0) <= TOL_Z]
             if not acima and not abaixo:
                 continue
-            lados_p = []          # (ia, i, a, b, ponto 1 mm para dentro do sólido, à esquerda do lado, no meio dele)
-            for ia, anel in enumerate(_aneis_da_malha(p)):
-                m = len(anel)
-                for i in range(m):
-                    a, b = anel[i], anel[(i + 1) % m]
-                    comp = math.dist(a, b)
-                    if comp < 1e-9:
-                        continue
-                    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                    dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
-                    lados_p.append((ia, i, a, b, dentro))
-            if not lados_p:
-                continue
-            arr = np.asarray([(a[0], a[1], b[0], b[1]) for _, _, a, b, _ in lados_p], dtype=np.float64)
-            caixas_p = (np.minimum(arr[:, 0], arr[:, 2]), np.maximum(arr[:, 0], arr[:, 2]),
-                        np.minimum(arr[:, 1], arr[:, 3]), np.maximum(arr[:, 1], arr[:, 3]))
-            marcas = set()
-            for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
-                for q in vizinhos:
-                    sobre = [i for i in _lados_sobre(lados_p, caixas_p, q, memo_lados)
-                             if (lados_p[i][0], lados_p[i][1], cota) not in marcas]
-                    if not sobre:
-                        continue
-                    for i, ok in zip(sobre, _dentro_varios([lados_p[i][4] for i in sobre], q, memo_lados)):
-                        if ok:
-                            marcas.add((lados_p[i][0], lados_p[i][1], cota))
+            marcas = _marcas_de_emenda(p.contorno, p.furos, tuple((q.contorno, q.furos) for q in acima),
+                                       tuple((q.contorno, q.furos) for q in abaixo))
             if marcas:
                 lista[k] = replace(p, emendas=frozenset(marcas))
+
+
+class _Geo:
+    """Só a planta de um prisma (o que as emendas olham)."""
+    __slots__ = ("contorno", "furos")
+
+    def __init__(self, contorno, furos) -> None:
+        self.contorno, self.furos = contorno, furos
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _marcas_de_emenda(contorno, furos, geo_acima: tuple, geo_abaixo: tuple) -> frozenset:
+    """Lados dos anéis de p (na ordem de `_aneis_da_malha`) sobre um lado de um vizinho acima (z1) ou abaixo (z0)
+    com o sólido do mesmo lado. Só depende da planta de p e da dos vizinhos: guardado pelo valor (11/12/2026,
+    modelador sem travar: a laje nervurada repetida nos pavimentos tipo era refeita em cada um a cada comando, e as
+    lajes que o comando não toca também)."""
+    p = _Geo(contorno, furos)
+    acima = [_Geo(*g) for g in geo_acima]
+    abaixo = [_Geo(*g) for g in geo_abaixo]
+    memo_lados: dict = {}
+    lados_p = []          # (ia, i, a, b, ponto 1 mm para dentro do sólido, à esquerda do lado, no meio dele)
+    for ia, anel in enumerate(_aneis_da_malha(p)):
+        m = len(anel)
+        for i in range(m):
+            a, b = anel[i], anel[(i + 1) % m]
+            comp = math.dist(a, b)
+            if comp < 1e-9:
+                continue
+            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
+            lados_p.append((ia, i, a, b, dentro))
+    if not lados_p:
+        return frozenset()
+    arr = np.asarray([(a[0], a[1], b[0], b[1]) for _, _, a, b, _ in lados_p], dtype=np.float64)
+    caixas_p = (np.minimum(arr[:, 0], arr[:, 2]), np.maximum(arr[:, 0], arr[:, 2]),
+                np.minimum(arr[:, 1], arr[:, 3]), np.maximum(arr[:, 1], arr[:, 3]))
+    marcas = set()
+    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
+        for q in vizinhos:
+            sobre = [i for i in _lados_sobre(lados_p, caixas_p, q, memo_lados)
+                     if (lados_p[i][0], lados_p[i][1], cota) not in marcas]
+            if not sobre:
+                continue
+            for i, ok in zip(sobre, _dentro_varios([lados_p[i][4] for i in sobre], q, memo_lados)):
+                if ok:
+                    marcas.add((lados_p[i][0], lados_p[i][1], cota))
+    return frozenset(marcas)
 
 
 def ganha_em_parte(q: Prisma, p: Prisma) -> bool:

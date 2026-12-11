@@ -22,6 +22,8 @@ from estructo.modelo import elementos as el
 
 from test_nivel_auxiliar_k9a2 import _caso as caso_k9a2
 
+pytestmark = pytest.mark.usefixtures("escada_em_projecao")   # D-1676: oráculos na projeção horizontal
+
 METADE_PP = 11.52506225
 METADE_REV = 2.40
 

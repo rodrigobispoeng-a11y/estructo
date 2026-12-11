@@ -724,6 +724,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "fina; ponta contínua ancora acima do CG; Não = só a projeção", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_hiperestatico_portico",
+                      "Lajes protendidas: hiperestático de protensão calculado no processamento e levado ao pórtico",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "VI.10b3d (D-1663, OBRA-3): como o TQS, o processamento calcula o hiperestático das RPUs sem o "
+                      "«Calcular hiperestático» e o pórtico recebe o caso «Hiperestático de protensão» (P·e nas vigas "
+                      "sob a RPU e a ação das lajes pela grelha) com γp 1,2/0,9 nas combinações de ELU; Não = só na "
+                      "grelha e só depois do «Calcular hiperestático» (LP.4)", _TODOS,
+                      ("análise global (esforços)", "dimensionamento de lajes"), tipo="escolha",
+                      opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -754,7 +763,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
         "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas",
-        "baixo_no_pico", "conferir_apoios")},
+        "baixo_no_pico", "conferir_apoios", "hiperestatico_portico")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

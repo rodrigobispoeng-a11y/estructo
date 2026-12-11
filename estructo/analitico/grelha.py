@@ -1705,9 +1705,16 @@ class _Gerador:
         s = nv["secoes"][direcao]
         folga = s.bw_inferior / 2 + 0.005                 # logo depois da face da nervura, embaixo
         perp = (1.0, 0.0) if direcao == "y" else (0.0, 1.0)
+        indice = _indice_das_bases(nv["bases"])
+
         def ao_lado_de_vazio(q):
-            return any(x0 < px < x1 and y0 < py < y1 for x0, x1, y0, y1 in nv["bases"]
-                       for px, py in ((q[0] + k * folga * perp[0], q[1] + k * folga * perp[1]) for k in (-1, 1)))
+            # PG.30 (11/12/2026): só as bases da célula do ponto (antes, todas as da laje para cada ponto); «algum
+            # vazio contém um dos dois pontos», a mesma resposta
+            for px, py in ((q[0] + k * folga * perp[0], q[1] + k * folga * perp[1]) for k in (-1, 1)):
+                for x0, x1, y0, y1 in indice.candidatas(px, py):
+                    if x0 < px < x1 and y0 < py < y1:
+                        return True
+            return False
         nervura = ao_lado_de_vazio(m)
         if not nervura and self.p("grelha_nervura_ate_a_face") >= 0.5:
             # D-1087 (06/12/2026, A2 do CT-D4): no .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26) a nervura que atravessa a
@@ -3050,6 +3057,47 @@ def _estacao_na_largura(eixo, acum, b, poli, c) -> float | None:
     # com o eixo fora do círculo não apoia nele (D-1433, GREFOR.LST do Subsolo)
     alcance = max(math.dist(v, c) for v in poli)
     return melhor[1] if acum[0] + alcance < melhor[1] < acum[-1] - alcance else None
+
+
+class _IndiceBases:
+    """PG.30 (11/12/2026): as bases (x0, x1, y0, y1) dos vazios da nervurada por célula quadrada de lado `_CELULA`;
+    a base entra em toda célula que a caixa dela toca (pontas incluídas), então o ponto estritamente dentro dela acha a
+    base na célula dele. Base com coordenada não finita fica numa lista testada sempre."""
+
+    def __init__(self, bases) -> None:
+        self.celulas: dict = {}
+        self.sempre = []
+        for b in bases:
+            x0, x1, y0, y1 = b
+            if not all(math.isfinite(v) for v in b):
+                self.sempre.append(b)
+                continue
+            for i in range(math.floor(x0 / _CELULA), math.floor(x1 / _CELULA) + 1):
+                for j in range(math.floor(y0 / _CELULA), math.floor(y1 / _CELULA) + 1):
+                    self.celulas.setdefault((i, j), []).append(b)
+
+    def candidatas(self, px, py):
+        if not (math.isfinite(px) and math.isfinite(py)):
+            return [*self.sempre, *(b for c in self.celulas.values() for b in c)]
+        perto = self.celulas.get((math.floor(px / _CELULA), math.floor(py / _CELULA)), ())
+        return [*perto, *self.sempre] if self.sempre else perto
+
+
+_CELULA = 0.5
+_INDICES_BASES: dict = {}
+
+
+def _indice_das_bases(bases) -> _IndiceBases:
+    """O índice da lista `bases` (guardado pela identidade dela e pelo tamanho: a lista é montada uma vez por laje em
+    `nervuras`/`trelicada` e só lida depois)."""
+    guardado = _INDICES_BASES.get(id(bases))
+    if guardado is not None and guardado[0] is bases and guardado[1] == len(bases):
+        return guardado[2]
+    indice = _IndiceBases(bases)
+    if len(_INDICES_BASES) > 256:
+        _INDICES_BASES.clear()
+    _INDICES_BASES[id(bases)] = (bases, len(bases), indice)
+    return indice
 
 
 def _longe_da_reta(p0, d, poli) -> bool:

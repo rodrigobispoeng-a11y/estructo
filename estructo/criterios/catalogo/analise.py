@@ -89,6 +89,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-1711 (11/12/2026, decisão do Eng. Rodrigo): a 2ª ordem global do dimensionamento nas combinações com um caso de
+    # vento pelo FAVt, como o TQS (mínimo = γz do caso simples; deslocamento das verticais pelas frações acima)
+    DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
+                      "(1 sim, 0 γz da combinação de cálculo)", "Análise global", 1.0, 0.0, 1.0, "adimensional",
+                      "15.7.2 (D-1711)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11e (ADR-0015): quando usar o P-Δ em dois passos, no relatório e no dimensionamento (no lugar do 0,95·γz)
     DefinicaoCriterio("p_delta_aplicar", "Estabilidade: P-Δ em dois passos (RM2M1 e 2ª ordem global dos pilares) nas combinações de ELU",
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
@@ -608,6 +613,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),

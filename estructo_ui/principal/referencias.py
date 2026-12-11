@@ -429,6 +429,8 @@ class ReferenciasExternasMixin:
                 "A fôrma de " + ", ".join(d.nome for d in alterados) + " mudou depois da importação do TQS, e a "
                 "armadura importada foi desenhada para a fôrma antiga (detalhe marcado ⚠). Emitir assim mesmo?"):
             return None                     # T.9 (R15): confirmação antes de emitir
+        if pela_janela and not self._otimizar_lajes_antes_de_emitir(e, folha_ids):
+            return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
@@ -448,6 +450,17 @@ class ReferenciasExternasMixin:
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
+
+    def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
+        """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento
+        global com o arranjo rápido dos textos são otimizadas antes de emitir, sem perguntar."""
+        from estructo.aplicacoes import laje_desenho as ld
+        docs = {d.id: d for d in edificio.documentos}
+        ids = {v.documento_id for v in edificio.vistas_folha if v.folha_id in folha_ids
+               and v.documento_id in docs and ld.tem_textos_rapidos(docs[v.documento_id])}
+        if ids:
+            self.otimizar_textos_lajes(edificio, documento_ids=ids)
+        return True
 
     def executar_janela_emitir(self, janela) -> bool:
         """Gancho dos testes."""
@@ -506,6 +519,10 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
+        if "lajes" in janela.categorias():
+            # PG.34: as plantas de lajes do processamento global (arranjo rápido dos textos) ganham o arranjo completo
+            # antes de ir para as folhas
+            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos())
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,

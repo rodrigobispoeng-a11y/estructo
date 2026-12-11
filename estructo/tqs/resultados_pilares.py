@@ -85,6 +85,13 @@ def ler_selec(texto: str) -> dict[str, list[LanceSelec]]:
         if r:
             b, h, resto = _f(r.group(1)), _f(r.group(2)), r.group(3)
             secao = f"{b:g} × {h:g}"
+        elif resto.strip().startswith("'"):             # D-1882: seção com nome entre aspas («'013 '», com espaço)
+            q = resto.strip()
+            fim = q.find("'", 1)
+            if fim < 0:
+                continue
+            b = h = None
+            secao, resto = q[1:fim].strip(), q[fim + 1:]
         else:                                           # seção qualquer: o nome e a área
             partes = resto.split()
             if len(partes) < 2:

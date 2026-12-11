@@ -484,6 +484,11 @@ class Viga:
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
     engaste_inicio: bool = False
     engaste_fim: bool = False
+    # D-2010 (VI.10d8h, OBRA-4): engaste parcial do TQS nas pontas («ARE ENG f» na ponta inicial, «ARD ENG f» na final,
+    # no eixo do LDF): fator de fixidez f (0 = ponta contínua, sem mola). O pórtico põe a mola de giro
+    # K = f/(1 − f)·3·E·I/L na ponta da barra (`contrato.BarraAnalitica.fixidez_i`); a grelha ainda não
+    fixidez_inicio: float = 0.0
+    fixidez_fim: float = 0.0
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]
@@ -543,6 +548,10 @@ class Viga:
     # OBRA-3 R02 (09/12/2026, D-1339): o cabo e a linha da tabela de protensão do TQS (`tqs.cabos_vigas`, dos
     # PRO####E/T.DXF da planta); vazio = o cabo calculado pelo Estructo
     protensao_tqs: dict[str, Any] = field(default_factory=dict)
+    # «Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): False = os cabos ainda não foram
+    # gerados; o detalhe da viga protendida sai só com a passiva e a tarja «CABOS NÃO GERADOS». O botão do editor e o
+    # «Gerar detalhamento» (`protensao.gerar_cabos`) põem True
+    cabos_gerados: bool = True
     # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
     # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
@@ -2239,6 +2248,26 @@ def trecho_em(trechos: list[tuple[float, float, float, float]], s: float) -> tup
         if s >= s0 - 1e-9:
             b, h, d = bb, hh, dd
     return b, h, d
+
+
+def inercia_do_trecho(viga, s: float) -> dict | None:
+    """D-2040: a inércia própria («INE» do TQS, D-1622) do trecho geométrico da viga que contém a abscissa s (m, ao
+    longo do eixo, como `trechos_ao_longo`): o dict de `secoes_trecho[i]["inercia"]` (divisores e mesa, em cm como no
+    TQS), ou None quando o trecho usa a inércia da viga inteira."""
+    import math
+    por_trecho = {t["trecho"]: t.get("inercia") for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    if not any(por_trecho.values()):
+        return None
+    pontos = list(getattr(viga, "pontos", []) or [])
+    s0 = 0.0
+    for i in range(max(len(pontos) - 1, 1)):
+        s1 = s0 + (math.dist(pontos[i], pontos[i + 1]) if i + 1 < len(pontos) else math.inf)
+        if s < s1 - 1e-9 or i == len(pontos) - 2:
+            ine = por_trecho.get(i)
+            return dict(ine) if isinstance(ine, dict) else None
+        s0 = s1
+    return None
 
 
 def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:

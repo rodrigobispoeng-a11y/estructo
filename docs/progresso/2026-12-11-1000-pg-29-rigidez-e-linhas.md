@@ -10,6 +10,9 @@ O que mudou (o mesmo resultado, bit a bit):
 - `analitico/grelha._intervalos`: o obstáculo (viga, pilar, furo) com todos os vértices do mesmo lado da linha, com
   folga, sai sem a conta do `_dentro` (que daria a lista vazia).
 
+No fim do `portico_resolvido`, `nucleo.soltar_memorias_grandes()` volta as memórias ao limite fixo e solta as
+fatorações: as matrizes do pórtico não ficam presas nos pilares (na OBRA-7 a memória dos 3 processos chegou a 12 GB).
+
 Medida (OBRA-7, nuvem, um processo, com o PG.28): pórtico **738 → 601 s** (main 1292 s). O `repr` do pórtico resolvido
 é IGUAL ao da main. Memória: o pico do processo sobe cerca de 1 GB nesse pórtico (matrizes das 96 mil barras).
 

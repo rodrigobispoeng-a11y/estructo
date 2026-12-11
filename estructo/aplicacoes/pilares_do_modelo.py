@@ -581,6 +581,11 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    from estructo.lajes import hiperestatico as hp
+    try:                                   # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
+        snap = hp.portico_com_hiperestatico(projeto, edificio, snap)
+    except Exception as erro:              # noqa: BLE001 (RPU que não calcula: o pórtico segue sem o caso, avisado)
+        avisos.append(f"{quem} sem o hiperestático de protensão ({str(erro)[:120]})")
     falha = None
     try:
         snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
@@ -596,6 +601,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
+    if any(c.id == hp.CASO for c in snap.casos):      # VI.10b3d: γp 1,2 e, repetidas, 0,9 no ELU (11.7.1)
+        combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.transferido = transferido
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
@@ -843,7 +850,9 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     detalhe = dict(detalhe or {})
     igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
     recusados: list = []
-    feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
+    from estructo.pilares import armacao_modelo as am
+    with am.tracionadas_guardadas():                 # PG.25: o equilíbrio das seções uma vez por lance
+        feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
     chaves = {p.id: assinatura(lances, arranjos, nivel_base, arm) for p, lances, arranjos, nivel_base, _c, arm in feitos}
     grupos: dict[tuple, list] = {}
     for p, lances, arranjos, nivel_base, cob, arm in feitos:

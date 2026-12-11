@@ -174,3 +174,73 @@ def test_com_a_mola_da_laje_o_apoio_na_planta_tem_uz_e_giros_da_grelha():
     assert dict(vp9.molas) == pytest.approx({"UX": 0.06 * k, "UY": 0.06 * k, "UZ": kz, "RX": krx, "RY": kry,
                                              "RZ": 0.05 * k})
     assert kz > 0.0 and krx > 0.0 and kry > 0.0   # aqui sem laje: só a ponta da V3 e a mola da grelha (0,01 tf/m)
+
+
+# VI.10d9c (D-1674): viga de equilíbrio apoiada direto na fundação, sem pilar (OBRA-4 LAZER, V801 «221P8902» com o
+# P8902 'BE2' FUNDACAO de 70 × 70 e os números do bloco). No TQS: na grelha o apoio é um pilar como os outros
+# (GREFOR.LST «Viga 801 apoio pilar 8902», Lapo = Capo = 0,70); no pórtico, nó na cota da planta com «EERRRE» (Z e giros
+# X e Y travados) e nenhuma barra. Aqui a V3 vai do P8 (fundação sem pilar) ao P2 (pilar de verdade).
+BLOCO = ("FUNDACAO 1 1 50.0 25.0 1 70.00 70.00 70.00 1 0 40.00 -\n"
+         "         5.00 0.00 0.00 35.00 1200.00 0.000 1.960 0.343")
+CIMA_BLOCO = f"""GEOMETRIA
+ 1 0.0, 0.0
+ 2 400.0, 0.0
+ 3 400.0, 300.0
+ 4 0.0, 300.0
+  V1 EIXO 1P1 2P2
+  V3 EIXO 4P8 3N
+  V4 EIXO 2P2 3AV3
+  P1 1 MOR
+  P2 2 MOR
+  P8 'B8' 4 FUNDACAO SVENTO
+FIM
+DIMENSOES
+  V1 S1 20.0/50.0
+  V3 S1 20.0/50.0
+  V4 S1 20.0/50.0
+  P1 R 30.000/30.000 BASE 15.000000,15.000000
+  P2 R 30.000/30.000 BASE 15.000000,15.000000
+  P8 R 70.000/70.000 BASE 35.000000,35.000000 DFS 50.000 -
+         {BLOCO}
+FIM
+"""
+
+
+def test_viga_apoiada_direto_na_fundacao_vira_apoio_na_planta_rigido():
+    e, avisos = _importar(CIMA_BLOCO)
+    cima = e.pavimentos[1]
+    p8 = next(p for p in e.pilares if p.nome == "P8")
+    assert p8.apoio_na_planta and p8.ficticio and not p8.detalhar
+    assert p8.vinculo == "Conforme critérios" and p8.titulo_tqs == "B8"
+    assert (p8.nasce_pavimento_id, p8.morre_pavimento_id) == (cima.id, cima.id)
+    assert [(lc.b, lc.h) for lc in p8.lances] == [(pytest.approx(0.70), pytest.approx(0.70))]
+    assert (p8.x, p8.y) == pytest.approx((0.0, 3.0))
+    assert any("Cima: B8: viga apoiada direto na fundação, sem pilar" in a for a in avisos)
+    assert not [p for p in validar(Projeto(obra=Obra("IP1"), edificios=[e])) if p.severidade == ERRO]
+
+
+def test_fundacao_sob_viga_e_apoio_da_grelha_e_do_portico():
+    """Grelha: o apoio do P8 com as molas G7 do critério (como um pilar), sem erro. Pórtico: nó na cota da planta com o
+    vínculo da base dos critérios, sem barra de pilar e sem a mola da laje (IP.2c só no elástico); a V3 descarrega nele."""
+    e, _ = _importar(CIMA_BLOCO)
+    cima = e.pavimentos[1]
+    proj = Projeto(obra=Obra("IP1"), edificios=[e])
+    p8 = next(p for p in e.pilares if p.nome == "P8")
+    g = grelha.gerar(proj, e, cima.id)
+    assert not [d for d in g.diagnosticos if d.gravidade == "erro"], g.diagnosticos
+    assert [x for x in g.vinculos if any(o.elemento_id == p8.id for o in x.origem)]
+    snap = portico.gerar(proj, e)
+    assert not [d for d in snap.diagnosticos if d.gravidade == "erro"], snap.diagnosticos
+    assert not [b for b in snap.barras if b.origem and b.origem[0].elemento_id == p8.id]
+    (vp8,) = [x for x in snap.vinculos if any(o.elemento_id == p8.id for o in x.origem)]
+    no = snap.no(vp8.no)
+    assert (no.x, no.y, no.z) == pytest.approx((0.0, 3.0, 3.0))
+    assert vp8.restricoes[2] and vp8.restricoes[3] and vp8.restricoes[4]     # Z e giros X e Y travados, como o TQS
+
+
+def test_fundacao_com_pilar_nascendo_nao_vira_apoio():
+    com_pilar = CIMA_BLOCO.replace("  P8 'B8' 4 FUNDACAO SVENTO", "  P7 4 NAS AP8\n  P8 'B8' 4 FUNDACAO RP7 SVENTO")
+    com_pilar = com_pilar.replace("  P8 R 70.000", "  P7 R 30.000/30.000 BASE 15.000000,15.000000\n  P8 R 70.000")
+    e, avisos = _importar(com_pilar)
+    assert not any(p.nome == "P8" for p in e.pilares)
+    assert not any("viga apoiada direto na fundação" in a for a in avisos)

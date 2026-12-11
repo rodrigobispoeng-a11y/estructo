@@ -436,12 +436,14 @@ def _trocar_atomicamente(destino: Path, escrever: Callable[[Path], None]) -> Pat
     return destino
 
 
-def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[tuple] = ()) -> None:
+def _novo_banco(caminho: Path, projeto: Projeto | None, linhas: dict, diferencas: list[tuple] = (),
+                manifesto: dict[str, str] | None = None) -> None:
     con = sqlite3.connect(caminho)
     try:
         with con:
             _criar_esquema(con)
-            con.executemany("INSERT INTO manifesto VALUES (?, ?)", _manifesto(projeto).items())
+            con.executemany("INSERT INTO manifesto VALUES (?, ?)",
+                            (manifesto if manifesto is not None else _manifesto(projeto)).items())
             _escrever_linhas(con, linhas)
             con.executemany("INSERT INTO diferencas (revisao, edificio_id, descricao, dados) VALUES (?, ?, ?, ?)",
                             diferencas)
@@ -451,8 +453,17 @@ def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[
 
 def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_textos: dict | None = None) -> Path:
     """Grava o projeto inteiro de forma atômica. `memo_textos`: o texto guardado de cada documento (IU.F37, `_linhas`)."""
+    return preparar_gravacao(projeto, memo_textos)(caminho)
+
+
+def preparar_gravacao(projeto: Projeto, memo_textos: dict | None = None) -> Callable[[str | os.PathLike], Path]:
+    """IU.F43 (11/12/2026): o texto do projeto inteiro (as linhas e o manifesto), tirado agora; devolve `gravar(caminho)`,
+    que só escreve no disco e não lê mais o projeto (pode rodar noutra linha enquanto o usuário edita). O arquivo é o
+    mesmo de `salvar` no mesmo instante, byte a byte."""
     linhas = _linhas(projeto, memo_textos)         # falha aqui não toca o disco
-    return _trocar_atomicamente(Path(caminho), lambda tmp: _novo_banco(tmp, projeto, linhas))
+    manifesto = _manifesto(projeto)
+    return lambda caminho: _trocar_atomicamente(Path(caminho),
+                                                lambda tmp: _novo_banco(tmp, None, linhas, manifesto=manifesto))
 
 
 # --- arquivo de trabalho (gravação incremental e recuperação) -------------------------------------

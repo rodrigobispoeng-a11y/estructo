@@ -2229,7 +2229,7 @@ def _retrato(projeto, documentos: bool = True) -> list:
     Dois retratos iguais (`==`, que compara primeiro a identidade, em C) = mesmo modelo para a validação, desde que nada
     tenha mudado por dentro de um objeto de terceiro nível sem passar pelo `Historico` nem pelo
     `Projeto.registrar_alteracao` (regra do projeto: toda alteração do modelo passa pelos comandos de domínio).
-    `documentos=False`: sem os objetos de dentro de cada documento de desenho (82 mil no Botanique), para a validação
+    `documentos=False`: sem os objetos de dentro de cada documento de desenho (82 mil no OBRA-7), para a validação
     sem a conferência interna dos documentos, que não os lê."""
     from estructo.desenho.documento import DocumentoDesenho
     saida: list = []
@@ -2462,7 +2462,7 @@ class Historico:
         """I4 (11/12/2026, item I4 do ranking de desempenho): os erros guardados do último comando, se ainda valem:
         mesma conferência dos documentos, nenhuma mudança pelo histórico nem pelo `registrar_alteracao` e o mesmo
         `_retrato` do projeto. O resultado do comando é o mesmo de validar de novo (metade do tempo de cada comando
-        no Botanique). Senão None (valida de novo)."""
+        no OBRA-7). Senão None (valida de novo)."""
         guardado = self._validacao
         if guardado is None:
             return None

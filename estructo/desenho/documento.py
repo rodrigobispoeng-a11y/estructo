@@ -274,7 +274,7 @@ _NOMES_DOS_CAMPOS: dict[type, frozenset[str]] = {}
 
 def _nomes_dos_campos(classe) -> frozenset[str]:
     """I9 (11/12/2026, desempenho): os nomes dos campos da classe, guardados (`fields` custava 1,9 s ao abrir os 509
-    documentos do Botanique, 168 mil objetos)."""
+    documentos do OBRA-7, 168 mil objetos)."""
     nomes = _NOMES_DOS_CAMPOS.get(classe)
     if nomes is None:
         nomes = _NOMES_DOS_CAMPOS[classe] = frozenset(f.name for f in fields(classe))

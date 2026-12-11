@@ -1048,3 +1048,32 @@ def test_pre_teste_so_em_pr_com_base_na_main():
     fila_pr = texto.split("\n  fila-pr:\n", 1)[1].split("runs-on", 1)[0]
     assert "github.event.pull_request.base.ref == 'main'" in pre
     assert "base.ref" not in fila_pr
+
+
+# --- lote empilhado vermelho por culpa do lote de baixo (11/12/2026) ------------------------------------------------
+def test_empilhado_vermelho_com_o_de_baixo_vermelho_nao_marca_os_membros():
+    """11/12/2026: o lote das 20h58 caiu pelo #1443 e derrubou o empilhado das 21h08; #1331 e #1438 ficaram marcados
+    vermelhos sem rodada de falhas e, empilhados, nunca vão um a um. A queda do de cima não diz nada dos membros dele."""
+    baixo = _rodada(10, "failure", criada="2026-12-11T20:58:00Z", titulo="fila lote #1@a,#2@b")
+    cima = _rodada(11, "failure", criada="2026-12-11T21:08:00Z", titulo="fila lote #3@c sobre #1@a,#2@b")
+    api = ApiFalsa([], em_curso=[baixo, cima])
+    assert fila.lote_de_baixo_nao_verde(api, fila.ler_lote("#1@a,#2@b"))
+    assert set(fila.membros_vermelhos(api, None)) == {(1, "a"), (2, "b")}
+
+
+def test_empilhado_vermelho_com_o_de_baixo_verde_marca_os_membros():
+    baixo = _rodada(10, "success", criada="2026-12-11T20:58:00Z", titulo="fila lote #1@a,#2@b")
+    cima = _rodada(11, "failure", criada="2026-12-11T21:08:00Z", titulo="fila lote #3@c sobre #1@a,#2@b")
+    api = ApiFalsa([], em_curso=[baixo, cima])
+    assert not fila.lote_de_baixo_nao_verde(api, fila.ler_lote("#1@a,#2@b"))
+    assert (3, "c") in fila.membros_vermelhos(api, None)
+
+
+def test_lote_empilhado_que_acabou_de_cair_com_o_de_baixo_vermelho_nao_roda_falhas(lote):
+    baixo = _rodada(10, "failure", criada="2026-12-11T20:58:00Z", titulo="fila lote #1@a")
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #2@b sobre #1@a")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1}, em_curso=[baixo, atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#2@b"), lote_base=fila.ler_lote("#1@a"),
+             falhas_do_lote=["tests/test_x.py"])
+    assert not any(a[1] == "fila/falhas-2" for a in _tipos(api, "disparar"))
+    assert ("atualizar", 2, "b") not in api.acoes

@@ -487,12 +487,32 @@ def ler_titulo_lote(titulo: str) -> tuple[list[tuple[int, str]], list[tuple[int,
     return ler_lote(membros), ler_lote(base)
 
 
+def lote_de_baixo_nao_verde(api: Api, base: list[tuple[int, str]], ignorar_id: int | None = None) -> bool:
+    """O lote de baixo (membros = `base`) caiu ou ainda roda. Lote empilhado vermelho sobre ele não diz nada dos
+    próprios membros: a árvore dele contém o de baixo (11/12/2026: o lote das 20h58 caiu pelo import sobrando do
+    #1443 e derrubou o empilhado das 21h08; #1331 e #1438 ficaram marcados vermelhos sem rodada de falhas e, empilhados,
+    nunca vão um a um: pararam até um commit novo)."""
+    if not base:
+        return False
+    alvo = set(base)
+    for status in ("completed", *STATUS_EM_CURSO):
+        for r in api.rodadas(status=status):
+            if r["id"] == ignorar_id or not _titulo(r).startswith(PREFIXO_LOTE):
+                continue
+            if set(ler_titulo_lote(_titulo(r))[0]) == alvo and r.get("conclusion") not in ("cancelled", "skipped"):
+                return r.get("conclusion") != "success"
+    return False
+
+
 def membros_vermelhos(api: Api, ignorar_id: int | None, ultimos: int = 6) -> dict[tuple[int, str], dict]:
     """Membro (PR, sha do título) -> o lote vermelho mais recente em que ele entrou, se nenhum lote concluído depois o
-    teve verde. Com lotes empilhados, o último lote concluído pode ser o de cima, verde, e esconder o de baixo."""
+    teve verde. Com lotes empilhados, o último lote concluído pode ser o de cima, verde, e esconder o de baixo. Lote
+    empilhado vermelho cujo lote de baixo também caiu não marca os membros (`lote_de_baixo_nao_verde`)."""
     concluidos = sorted((r for r in api.rodadas(status="completed") if r["id"] != ignorar_id
                          and _titulo(r).startswith(PREFIXO_LOTE) and r.get("conclusion") not in IGNORADAS),
                         key=lambda r: r["created_at"], reverse=True)[:ultimos]
+    concluidos = [r for r in concluidos if r.get("conclusion") == "success"
+                  or not lote_de_baixo_nao_verde(api, ler_titulo_lote(_titulo(r))[1], ignorar_id)]
     visto: dict[tuple[int, str], dict] = {}
     for r in concluidos:
         for m in ler_titulo_lote(_titulo(r))[0]:
@@ -840,7 +860,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             return log
         try:
             um_a_um = _passo_do_lote(api, fila, main, rodada_atual, log, lote_vermelho, falhas_do_lote, pre_vermelho,
-                                     pausa)
+                                     pausa, lote_base)
         finally:
             if travou:
                 try:
@@ -854,13 +874,17 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
 
 
 def _passo_do_lote(api: Api, fila: list[dict], main: str, rodada_atual: int | None, log: Relatorio,
-                   lote_vermelho, falhas_do_lote, pre_vermelho, pausa: float) -> set[int]:
+                   lote_vermelho, falhas_do_lote, pre_vermelho, pausa: float,
+                   lote_base: list[tuple[int, str]] | None = None) -> set[int]:
     """Passo 3 da fila (lote): devolve os PRs que seguem um a um."""
     rodando = lotes_em_curso(api, rodada_atual)
     # o lote que acabou de falhar é a própria rodada (ainda em curso quando a fila roda): vem por --lote-vermelho;
     # sem isso os mesmos commits voltavam ao lote seguinte e o lote falhava de novo (28/11/2026)
     vermelhos: dict[tuple[int, str], dict | None] = dict(membros_vermelhos(api, rodada_atual))
-    vermelhos.update({m: None for m in (lote_vermelho or [])})
+    if lote_vermelho and lote_base and lote_de_baixo_nao_verde(api, lote_base, rodada_atual):
+        log("lote empilhado vermelho com o lote de baixo vermelho ou rodando; os membros voltam ao próximo lote")
+    else:
+        vermelhos.update({m: None for m in (lote_vermelho or [])})
     # membros de lote em curso, e de lote empilhado verde à espera do de baixo, não entram em outro lote
     ocupados = [m for r in rodando for m in ler_titulo_lote(_titulo(r))[0]]
     ocupados += _membros_empilhados_esperando(api, rodando, rodada_atual)

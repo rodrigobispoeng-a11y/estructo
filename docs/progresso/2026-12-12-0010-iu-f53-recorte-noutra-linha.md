@@ -24,3 +24,7 @@
 - IU.F54 (mesmo lote): `consistencia_planta.vigas_soltas` separa o apoio em viga (regras 1 e 3 do C-04, só das
   vigas, guardado por `_apoiadas_em_vigas` pelo valor das vigas) do apoio em pilar; o resultado é o mesmo (o C-04 é
   «nenhum apoio»). Conferido com `igual.py` em OBRA-7, OBRA-3 e uma terceira obra (87 comandos, listas idênticas).
+- IU.F54, mais: `protensao_lajes.regiao_do_pavimento(perto=)` junta só as partes (lajes, vigas, pilares) cuja caixa
+  chega a 2·FOLGA_REGIAO das caixas das RPUs (a região dentro delas é a mesma); `posicao.ContornosDosPilares.vazios`
+  guarda as aberturas e os furos com a caixa de cada um, e `onde_cai` só percorre os lados quando o ponto está na
+  caixa (fora dela não é DENTRO). Listas idênticas em OBRA-7, OBRA-2 e numa terceira obra (90 comandos).

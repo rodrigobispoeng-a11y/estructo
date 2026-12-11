@@ -475,7 +475,10 @@ def _cortina_corte(d: dict, nome: str, motivo: str, elemento_id: str, pavimento_
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} ESTACAS", escala=corte.escala,
                               niveis=list(corte.niveis), objetos=list(corte.objetos) + list(f.objetos),
                               aplicacao={"tipo": TIPO, "elemento": "cortina", "elemento_id": elemento_id,
-                                         "motivo": motivo, "parte": "estaca"},
+                                         "motivo": motivo, "parte": "estaca",
+                                         # CA3D.2: a estaca vai ao pé calculado também no 3D da cortina recusada
+                                         "dados_3d": {k: d[k] for k in ("cortina_id", "trecho", "pe", "H", "D",
+                                                                        "topo", "n_estacas")}},
                               pavimento_id=pavimento_id)
     tarjar_impossivel(doc, cx, dd.caixa(doc, so_visiveis=False))
     return doc

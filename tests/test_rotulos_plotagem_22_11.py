@@ -205,3 +205,25 @@ def test_planta_da_folha_leva_o_arranjo_do_ctrl_p_sem_gravar(qtbot):
     assert ed.pilares[0].deslocamento_titulo_nascimento is None
     (resto,) = v.arranjo_na_fundacao().values()      # já arranjado na cena: o Ctrl+P não teria o que mover
     assert resto == pytest.approx((0.0, 0.0), abs=1e-9)
+
+
+def test_bloco_tracejado_sem_hachura_d1741(qtbot, monkeypatch):
+    """D-1741 (Eng. Rodrigo, 10/12/2026 23h21 UTC: «na planta de locação de estacas, o bloco sai tracejado e sem
+    hachura»): no estilo com o contorno do bloco tracejado (o da folha da locação das estacas, D-1603) as faces cinza da
+    D-1621 e o contorno cheio traçado por cima delas não entram; na planta de fôrmas de sempre continuam."""
+    from estructo.desenho import estilos_plotagem as es
+    from estructo_ui.planta.vista import VistaPlanta
+    monkeypatch.setitem(es.PADROES, "Teste D-1741", {"Bloco.contorno": {"estilo_linha": "Tracejada"},
+                                                     "Bloco.preenchimento": {"visivel": False}})
+
+    def papeis(estilo):
+        ed, fund, _b = _bloco()
+        v = VistaPlanta()
+        qtbot.addWidget(v)
+        if estilo:
+            v.estilo_plotagem_escolhido = estilo
+        v.carregar(ed, fund.id)
+        v.definir_estado_plotagem("formas")
+        return {i.data(1) for i in v.cena.items()}
+    assert {"face_sapata", "borda_por_cima"} <= papeis(None)
+    assert not {"face_sapata", "borda_por_cima"} & papeis("Teste D-1741")

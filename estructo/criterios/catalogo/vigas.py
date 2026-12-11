@@ -318,6 +318,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "detalhamento contra o TQS (D-2000)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.10 (D-2001): ponta das barras de baixo nos apoios internos onde nenhuma atravessa
+    DefinicaoCriterio("vigas_positivo_apoio_interno",
+                      "Vigas: ponta das barras de baixo nos apoios internos onde nenhuma barra atravessa o apoio",
+                      "Vigas: dimensionamento", "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)", 0.0, 0.0,
+                      "adimensional",
+                      "NBR 6118 18.3.2.4.1, último parágrafo (10φ só sem possibilidade de momento positivo no apoio, "
+                      "por vento ou recalque; senão contínuas ou emendadas sobre o apoio) e 9.5.2.2.1 (ℓ0t, α0t = 2); "
+                      "o TQS leva 30φ além da face; calibração do detalhamento (D-2001)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="escolha",
+                      opcoes=("10φ além da face (18.3.2.4.1)", "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)",
+                              "30φ além da face (como o TQS)")),
     # CAL.6 (D-1826, D-1827): porta-estribos e bitolas finas das barras longitudinais
     DefinicaoCriterio("vigas_bitola_porta_estribos",
                       "Vigas: bitola dos porta-estribos (mm; sobe à do estribo mais grosso da viga)",

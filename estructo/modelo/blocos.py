@@ -64,6 +64,23 @@ def secao_do_pilar(edificio, pilar, pavimento_id: str) -> list[tuple[float, floa
     return list(contorno_do_pilar(pilar, lance))
 
 
+def secao_no_bloco(edificio, pilar, pavimento_id: str, bloco) -> list[tuple[float, float]]:
+    """Seção (planta) por onde a carga do pilar entra no bloco: a do pilar (`secao_do_pilar`); no apoio na planta sobre
+    o bloco (viga apoiada direto nele, sem pilar, D-1674), o pilar fictício do bloco no TQS (`dados_tqs["ficticio"]`
+    = [?, Xpil, Ypil] cm, nos eixos do apoio), que é a seção com que o TQS dimensiona o bloco (BLOCO.LST da OBRA-4,
+    BE2–BE4: «Xpil = 50,0 Ypil = 25,0» com o apoio de 70 × 70). Hipótese da D-1780: menor que a seção do apoio (que é
+    o bloco inteiro), dá o fendilhamento maior; sem o fictício, a seção do apoio."""
+    if getattr(pilar, "apoio_na_planta", False):
+        fict = (getattr(bloco, "dados_tqs", None) or {}).get("ficticio") or ()
+        if len(fict) >= 3 and _positivo(fict[1]) and _positivo(fict[2]):
+            cx, cy = pg.centroide(secao_do_pilar(edificio, pilar, pavimento_id))
+            bx, by = float(fict[1]) / 100.0, float(fict[2]) / 100.0
+            c, s = math.cos(float(pilar.angulo)), math.sin(float(pilar.angulo))
+            return [(cx + c * u - s * v, cy + s * u + c * v)
+                    for u, v in ((-bx / 2, -by / 2), (bx / 2, -by / 2), (bx / 2, by / 2), (-bx / 2, by / 2))]
+    return secao_do_pilar(edificio, pilar, pavimento_id)
+
+
 def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
     """`contrato.PilarNoBloco` de cada pilar do bloco (hipótese do cabeçalho, D-216)."""
     from estructo.fundacoes.blocos.contrato import PilarNoBloco
@@ -73,7 +90,7 @@ def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
         pilar = por_id.get(ident)
         if pilar is None:
             raise ValueError(f"{bloco.nome}: pilar inexistente ({ident or 'vazio'})")
-        secao = [para_local(bloco, q) for q in secao_do_pilar(edificio, pilar, pavimento_id)]
+        secao = [para_local(bloco, q) for q in secao_no_bloco(edificio, pilar, pavimento_id, bloco)]
         cx, cy = pg.centroide(secao)
         saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0))
     return tuple(saida)
@@ -212,7 +229,7 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
             continue
         if contorno_ok and origem_ok:
             try:
-                secao = [para_local(bloco, q) for q in secao_do_pilar(edificio, pilar, pavimento.id)]
+                secao = [para_local(bloco, q) for q in secao_no_bloco(edificio, pilar, pavimento.id, bloco)]
             except (TypeError, ValueError, ZeroDivisionError, IndexError):
                 continue
             if any(pg.ponto_no_poligono(q, contorno) == pg.FORA for q in secao):

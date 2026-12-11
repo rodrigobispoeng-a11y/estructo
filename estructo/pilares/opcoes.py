@@ -48,6 +48,9 @@ class OpcoesPilar:
     metodo_segunda_ordem: str = METODO_KAPPA_ITERATIVO
     # D-1081: o M1d,mín só pela envoltória mínima (15.3.2), sem entrar na seção intermediária, como o TQS
     minimo_so_envoltoria: bool = True
+    # D-1760: seção intermediária com αb·M1d,A + M2 de cada direção (sem o «≥ M1d,A», que fica no topo e na base), como
+    # o TQS Pilar
+    intermediaria_alfa_b: bool = True
     # FR.2a (procedimento França 9300, D-1063): pilar que nasce em sapata, ℓe do 1º lance com este acréscimo (m; a cota
     # da sapata pode descer na obra); 0 = desligado
     acrescimo_sapata: float = 0.0
@@ -61,7 +64,8 @@ class OpcoesPilar:
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
         kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef,
-              "minimo_so_envoltoria": self.minimo_so_envoltoria}
+              "minimo_so_envoltoria": self.minimo_so_envoltoria,
+              "intermediaria_alfa_b": self.intermediaria_alfa_b}
         if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=True)
         return kw
@@ -118,4 +122,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
         metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")],
         minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")),
+        intermediaria_alfa_b=bool(v("pilares_intermediaria_alfa_b")),
         acrescimo_sapata=float(v("pilares_acrescimo_sapata")))

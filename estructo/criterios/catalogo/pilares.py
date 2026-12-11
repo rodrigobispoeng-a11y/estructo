@@ -80,6 +80,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: momento mínimo só pela envoltória mínima (fora da seção intermediária)",
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "11.3.3.4.3 e 15.3.2 (D-1081)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-1760 (11/12/2026, P3 da OBRA-3): na seção intermediária da flexão oblíqua, cada direção com αb·M1d,A + M2,
+    # sem o «≥ M1d,A» (que fica coberto pelo topo e pela base com os momentos reais), como o TQS Pilar (LISPESP, seção M
+    # com 0,4·M_A nas duas direções). Não = o anterior: Md,tot com o piso nas duas direções juntas (junta o maior Mx de
+    # um extremo com o maior My do outro, mais conservador).
+    DefinicaoCriterio("pilares_intermediaria_alfa_b",
+                      "Pilares: seção intermediária com αb·M1d,A + M2 em cada direção (o «≥ M1d,A» fica no topo e na "
+                      "base)", "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.8.2, 15.8.3.3.2, 15.8.3.3.3 e 15.8.3.3.5 (D-1760)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_segunda_ordem_metodo",
                       "Pilares: 2ª ordem local pelo pilar-padrão (λ ≤ 90)", "Pilares: 2ª ordem local",
                       "Rigidez κ aproximada (15.8.3.3.3)", 0.0, 0.0, "adimensional",
@@ -334,6 +343,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_circular_segunda_ordem": ("Pilares",),
     "pilares_segunda_ordem_metodo": ("Pilares",),
     "pilares_minimo_so_envoltoria": ("Pilares",),
+    "pilares_intermediaria_alfa_b": ("Pilares",),
     "pilares_envoltoria_minima_pontos": ("Pilares",),
     "pilares_selecao_bitolas_lances": ("Pilares",),
     "pilares_porcentagem_admissivel_lances": ("Pilares",),

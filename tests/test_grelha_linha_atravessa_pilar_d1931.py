@@ -4,7 +4,7 @@ Medido no .GRE do TQS V26 (arquivos só na pasta privada, VI10/C3): na OBRA-2 (C
 tem a VPROT101 passando dentro dele; a linha x = 14,35 da malha entra na face sul e sai na face norte, e os dois nós
 de face (1667 e 1694) vão por barras rígidas ao nó 1693 do centroide, «E E R» (Z preso, giros do pilar). A linha
 y = 11,55, que dentro do pilar bate na viga, tem o apoio G11 próprio (nó 1668, «E E E» com a mola de Z). O mesmo no
-P7 35 × 80 da obra Raquel (Superior, VPROT102). O Estructo dava G11 por face às duas pontas da linha que atravessa.
+P7 35 × 80 da OBRA-11 (Superior, VPROT102). O Estructo dava G11 por face às duas pontas da linha que atravessa.
 
 Caso montado (a laje e as vigas de borda de tests/test_grelha_pavimento.py, malha de 35 cm com origem em (0, 0)):
 - P5 0,50 × 0,50 com centro em (2,05; 1,20): faces x = 1,80 e 2,30, y = 0,95 e 1,45;

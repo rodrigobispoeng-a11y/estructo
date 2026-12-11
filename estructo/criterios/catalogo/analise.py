@@ -414,7 +414,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (medido no .GRE do TQS V26, D-1070)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1931 (VI.10b3j, 11/12/2026): no .GRE do TQS V26 a linha de laje que ATRAVESSA o pilar (entra numa face e sai na
-    # oposta para laje) vai ao nó do centroide por barras rígidas também no pilar com viga (OBRA-2 P29, OBRA-RAQUEL P7);
+    # oposta para laje) vai ao nó do centroide por barras rígidas também no pilar com viga (OBRA-2 P29, OBRA-11 P7);
     # o G11 por face fica para a linha que termina no pilar
     DefinicaoCriterio("grelha_linha_atravessa_pilar_no_centroide",
                       "Grelha: linha de laje que atravessa o pilar (com ou sem viga) apoia num nó comum no centroide, "

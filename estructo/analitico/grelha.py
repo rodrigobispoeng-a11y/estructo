@@ -2083,7 +2083,7 @@ class _Gerador:
         na face oposta para laje desta planta. No .GRE do TQS V26 o G11 só age na barra que termina no pilar; a linha
         que o atravessa para nas duas faces e chega por barras rígidas a um nó no centroide (Z preso, giros do pilar
         inteiro), também no pilar com viga: OBRA-2, Cobertura, P29 40 × 50 com a VPROT101 passando dentro dele (linha
-        x = 14,35, nós 1667 e 1694 ligados ao 1693 «E E R», FOR0004M.GRE); OBRA-RAQUEL, Superior, P7 35 × 80 com a
+        x = 14,35, nós 1667 e 1694 ligados ao 1693 «E E R», FOR0004M.GRE); OBRA-11, Superior, P7 35 × 80 com a
         VPROT102 (linha x = 0, nós 1616 e 1617 ligados ao 1583 «E E R», FOR0004M.GRE). Com o G11 por face, a laje
         apoiada no pilar por molas de divisor 4 em Z não segura a viga que passa a 18 cm dela, e a viga recebe a carga
         que no TQS a laje leva ao pilar (VPROT101: Estructo ~800 kN × TQS ~600 kN). É a regra da D-1070 estendida ao

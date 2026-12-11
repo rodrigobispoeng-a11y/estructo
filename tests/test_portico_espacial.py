@@ -806,8 +806,11 @@ def test_viga_desenhada_de_face_a_face_do_pilar():
     """K.7 (Mod-Padrão): a viga começa e termina exatamente na face dos pilares (eixo de x = 0,20 a 4,80; pilares
     40 × 20 centrados em x = 0 e x = 5). Sem trecho dentro do pilar não há trecho rígido: o offset vai do nó do
     pilar à ponta do eixo, (±0,20; 0; −0,25), e o trecho deformável é o vão livre, 4,60 m. Antes o eixo sobre a face
-    contava como "dentro" e a barra sumia (K2-BARRA-CURTA)."""
+    contava como "dentro" e a barra sumia (K2-BARRA-CURTA). Com `portico_trecho_rigido_face_retangular` 0: desde a
+    D-2043 (.POR do TQS V22 da OBRA-9) o padrão leva o trecho deformável até a face menos 0,3·h (offset 0,05), conferido
+    em tests/test_portico_p12_obra9_d2042_d2043.py."""
     proj, ed, _p1, _p2, v1 = _portico_simples()
+    proj.criterios = [Criterio("portico_trecho_rigido_face_retangular", 0.0, "edifício", ed.id)] + list(proj.criterios)
     v1.pontos = [(0.20, 0.0), (4.80, 0.0)]
     s = portico.gerar(proj, ed)
     assert not [d for d in s.diagnosticos if d.codigo in ("K2-BARRA-CURTA", "K2-TRECHO-NULO")]

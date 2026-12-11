@@ -58,6 +58,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
+                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_face_retangular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
@@ -1030,10 +1031,17 @@ class _Gerador:
                 for ponto, forma, ponta_de in achados:
                     if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, _n, poli in pilares):
                         continue          # encontro dentro do pilar: as duas ligam no nó dele
-                    if self.encontro_na_ligacao_fora(ponto, ((va, eixos[a], estacoes[a]), (vb, eixos[b], estacoes[b]))):
+                    lig = self.encontro_na_ligacao_fora(ponto, ((va, eixos[a], estacoes[a]),
+                                                                 (vb, eixos[b], estacoes[b])))
+                    if lig:
                         for vid in (a, b):        # o vértice do cruzamento também some (D-1529)
                             s = _abscissa(eixos[vid], ponto)
                             estacoes[vid].append(_Estacao(s, s, "ligacao"))
+                        # D-2042 (OBRA-9, FOR0001.POR do TQS V22, barras 520/521 com offset 0,080; −0,130 no nó 291 do
+                        # P12): a viga de eixo fora liga ao pilar no ponto do cruzamento, não na projeção do centro
+                        if self.p("portico_eixo_fora_no_cruzamento") >= 0.5:
+                            e, vid = lig
+                            e.s0 = e.s1 = _abscissa(eixos[vid], ponto)
                         continue
                     for (v, r, outra) in ((va, ra, vb), (vb, rb, va)):
                         s = _abscissa(eixos[v.id], ponto)
@@ -1089,7 +1097,7 @@ class _Gerador:
             estacoes[v.id].append(est)
 
     @staticmethod
-    def encontro_na_ligacao_fora(ponto, vigas) -> bool:
+    def encontro_na_ligacao_fora(ponto, vigas):
         """D-1529 (OBRA-9, FOR0001.POR do TQS V26): a V211 (30/40) passa com o eixo 1 cm fora do P12 (14/40), ligada a
         ele pelo trecho rígido da D-1523, e a V205 cruza a V211 a 1 cm da face do pilar, em cima da faixa da V211 que
         cobre o pilar. No TQS esse cruzamento não vira nó: as duas vigas chegam ao nó do pilar (291) por offsets rígidos
@@ -1109,8 +1117,8 @@ class _Gerador:
                     continue
                 proj = [_abscissa(eixo, q) for q in e.poligono]
                 if min(proj) - pg.TOL <= _abscissa(eixo, ponto) <= max(proj) + pg.TOL:
-                    return True
-        return False
+                    return e, v.id
+        return None
 
     def barras_da_viga(self, pav, inst, v, r, eixo, estacoes, mat) -> None:
         acum = _acumulados(eixo)
@@ -1681,8 +1689,12 @@ class _Gerador:
             # pilar além do ponto desenhado; não passa do eixo da parede em que entra (meio da corda do eixo da viga
             # dentro do pilar, a partir da face)
             alvo = face - sentido * self.p("portico_trecho_rigido_fracao_h") * viga.h
-            # (só no pilar poligonal, onde foi conferida; no retangular segue o ponto desenhado até medir no TQS)
-            if len(est.poligono) > 4 and (s_apoio - alvo) * sentido > pg.TOL:
+            # (no pilar poligonal; no retangular desde a D-2043: OBRA-9, FOR0001.POR do TQS V22, barra 234 do P12 no nó
+            # 69, a viga 14/50 desenhada até a face com offset 0,05 = 0,20 − 0,3·0,50; também a ponta desenhada dentro,
+            # antes da face menos 0,3·h: nó 297, a V219 14/50 começa 10 cm dentro da face do pilar 34 × 40 e a barra 645
+            # sai com o offset 0,05 = 0,20 − 0,3·0,50)
+            retangular = self.p("portico_trecho_rigido_face_retangular") >= 0.5
+            if (len(est.poligono) > 4 or retangular) and (s_apoio - alvo) * sentido > pg.TOL:
                 meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
                 s = alvo if (alvo - meio) * sentido >= 0.0 else meio
                 s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite

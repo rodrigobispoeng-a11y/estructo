@@ -1149,7 +1149,14 @@ class _Gerador:
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
                 capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
                 if self.p("portico_mesa_capa_nervurada") < 0.5:
-                    capa = 0.0
+                    # D-1557 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): o TQS usa uma espessura
+                    # de mesa por vão (Esp.LS, a menor dos dois lados) e, quando ela é a capa de uma treliçada ou
+                    # nervurada (0,04), a viga fica RETANGULAR no pórtico, mesmo com maciça do outro lado (V211 com a
+                    # L208 maciça e a L207 treliçada: seção 42, I2 = 0,4·b·h³/12). Todas as vigas com Esp.LS 0,04 saem
+                    # retangulares; as com Esp.LS ≥ 0,08 (maciças) saem em T
+                    self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado; sem mesa colaborante dos "
+                               "dois lados no pórtico, como o TQS (D-1557)", v.id)
+                    return [(0.0, 0.0), (0.0, 0.0)]
                 if capa <= pg.TOL:
                     self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado sem capa (ou "
                                "critério `portico_mesa_capa_nervurada` desligado); sem mesa colaborante desse lado", v.id)
@@ -1176,6 +1183,9 @@ class _Gerador:
             distancia = max(0.0, fim - r.b / 2)
             lados.append((distancia, vizinha, hf_laje))
         com = [x for x in lados if x is not None]
+        # D-1557: uma espessura de mesa por vão, a menor dos lados com laje (Esp.LS do RELGER.LST do TQS)
+        hf_vao = min((x[2] for x in com), default=0.0)
+        lados = [None if x is None else (x[0], x[1], hf_vao) for x in lados]
         saida = []
         for x in lados:
             if x is None:

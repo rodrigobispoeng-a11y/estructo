@@ -97,6 +97,19 @@ class ParametrosViga:
     # Critérios `vigas_estribo_trechos` e `vigas_estribo_trecho_minimo`; aqui 0, um trecho por vão
     estribo_trechos: int = 0
     estribo_trecho_minimo: float = 1.0
+    # CAL.5 (D-1822): com torção, a mínima vale UMA vez para a soma cortante + torção calculadas (17.7.2.3 com
+    # 17.4.1.1.1 e 17.5.1.2), como o «Asw[C+T]» do CAD/Vigas do TQS; critério `vigas_torcao_minima_unica`; aqui
+    # desligado (a do VigaCalc: a cortante já com a mínima + a torção)
+    torcao_minima_unica: bool = False
+    # CAL.5 (D-1823): nos trechos de estribos do vão (D-1821), a torção de cada um com o maior |T| lido nele (os
+    # trechos de «T O R C A O» do RELGER do TQS: V208 vão 3 0,61 tf·m até 1,02 m e 0,37 no resto); o limite de
+    # `torcao_limite_trd2` vale também por trecho. A armadura longitudinal de torção continua a do vão. Critério
+    # `vigas_torcao_por_trecho`; aqui desligado (a torção do vão em todos os trechos)
+    torcao_por_trecho: bool = False
+    # CAL.5 (D-1824): trechos vizinhos de estribos com a mesma bitola só ficam separados se economizam pelo menos
+    # `estribo_trecho_economia` estribos (senão viram um, com o menor espaçamento); critério
+    # `vigas_estribo_trecho_economia`; aqui 0, desligado
+    estribo_trecho_economia: int = 0
 
     @property
     def d_linha(self) -> float:
@@ -298,6 +311,26 @@ def media_na_faixa(xs: tuple[float, ...], ys: tuple[float, ...], a: float, b: fl
     return total / (b - a)
 
 
+def leituras_torcao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: float, pontos: int,
+                    faixa: float = 0.0) -> list[tuple[float, float]]:
+    """(x, |T|) das seções de leitura do vão entre as faces a e b (D-1281/D-1282), as mesmas de `tsd_do_vao`; o TSd do
+    vão é o maior delas e o de um trecho do vão (CAL.5, D-1823), o maior das que caem nele."""
+    if faixa > TOL and b - a > TOL:
+        if pontos < 2:
+            secoes = [a, b] + [x for x in xs if a < x < b]
+        else:
+            secoes = [a + (b - a) * i / (pontos - 1) for i in range(pontos)]
+        return [(x, media_na_faixa(xs, t_abs, max(a, x - faixa / 2), min(b, x + faixa / 2))) for x in secoes]
+    if pontos < 2 or b - a <= TOL:
+        return [extremo(xs, t_abs, a, b, maior=True)]
+    lidas = []
+    for i in range(pontos):
+        x = a + (b - a) * i / (pontos - 1)
+        vs = _valores(xs, t_abs, x)
+        lidas.append((x, vs[-1] if i == 0 else vs[0] if i == pontos - 1 else max(vs)))
+    return lidas
+
+
 def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: float, pontos: int,
                faixa: float = 0.0) -> float:
     """TSd do vão entre as faces a e b (D-1281): o maior |T| da envoltória em `pontos` seções igualmente espaçadas
@@ -305,23 +338,17 @@ def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: flo
     do vão; num salto no meio, o maior dos dois lados. `pontos` < 2: o pico em todos os pontos do diagrama.
     `faixa` (m) > 0 (D-1282): em cada seção, a média de |T| em [x − faixa/2, x + faixa/2] cortada nas faces (com
     `pontos` < 2, nas seções do diagrama e nas faces)."""
-    if faixa > TOL and b - a > TOL:
-        def lido(x):
-            return media_na_faixa(xs, t_abs, max(a, x - faixa / 2), min(b, x + faixa / 2))
-        if pontos < 2:
-            secoes = [a, b] + [x for x in xs if a < x < b]
-        else:
-            secoes = [a + (b - a) * i / (pontos - 1) for i in range(pontos)]
-        return max(lido(x) for x in secoes)
-    if pontos < 2 or b - a <= TOL:
-        return extremo(xs, t_abs, a, b, maior=True)[1]
-    maior = 0.0
-    for i in range(pontos):
-        x = a + (b - a) * i / (pontos - 1)
-        vs = _valores(xs, t_abs, x)
-        v = vs[-1] if i == 0 else vs[0] if i == pontos - 1 else max(vs)
-        maior = max(maior, v)
-    return maior
+    return max(v for _x, v in leituras_torcao(xs, t_abs, a, b, pontos, faixa))
+
+
+def tsd_do_trecho(lidas: list[tuple[float, float]], a: float, b: float) -> float:
+    """CAL.5 (D-1823): TSd do trecho [a, b] do vão, o maior |T| das seções de leitura do vão que caem nele (as das
+    divisas valem para os dois trechos); sem seção dentro, a mais próxima do meio do trecho."""
+    dentro = [v for x, v in lidas if a - 1e-9 <= x <= b + 1e-9]
+    if dentro:
+        return max(dentro)
+    meio = (a + b) / 2.0
+    return min(lidas, key=lambda p: abs(p[0] - meio))[1]
 
 
 # ---------------------------------------------------------------- envoltória decalada (18.3.2.3.1)
@@ -367,9 +394,9 @@ def _estribos(cort, tor, par: ParametrosViga, indice: int, avisos: list, local: 
         return _estribos(cort, tor, replace(par, s_minimo_estribo=0.0), indice, avisos, local, est.phi)
     phi = par.phi_estribo if phi is None else phi
     if par.ramos:
-        return tc.estribos(cort, tor, phi, par.ramos, par.cobrimento * CM, local)
+        return tc.estribos(cort, tor, phi, par.ramos, par.cobrimento * CM, local, par.torcao_minima_unica)
     for n in range(2, RAMOS_MAX + 1, 2):
-        est = tc.estribos(cort, tor, phi, n, par.cobrimento * CM, local)
+        est = tc.estribos(cort, tor, phi, n, par.cobrimento * CM, local, par.torcao_minima_unica)
         if est.st <= est.st_max + 1e-9:
             return est
     avisos.append(f"Vão {indice}: nem {RAMOS_MAX} ramos respeitam a distância máxima entre ramos st,max = "
@@ -706,27 +733,69 @@ def ligacao_mesa_alma(r: fx.ResultadoFlexao, aba: float, vsd: float, fywk: float
 
 def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float, h: float, tor) -> tuple:
     """CAL.4 (D-1821): o vão entre as faces em n = mín(`estribo_trechos`, ⌊ℓ/`estribo_trecho_minimo`⌋) trechos iguais;
-    cada um com os estribos da maior |Vsd| dentro dele (17.4.2.2 com a cortante da seção; a torção do vão, a favor da
-    segurança); trechos vizinhos com o mesmo estribo se juntam. () quando fica um só."""
+    cada um com os estribos da maior |Vsd| dentro dele (17.4.2.2 com a cortante da seção); trechos vizinhos com o
+    mesmo estribo se juntam. () quando fica um só. A torção é a do vão (a favor da segurança) ou, com
+    `torcao_por_trecho` (CAL.5, D-1823), a do maior |T| lido no trecho, desprezada abaixo de `torcao_limite_trd2`."""
     vao = v.s1 - v.s0
     n = min(par.estribo_trechos, int(vao / par.estribo_trecho_minimo + 1e-9)) if par.estribo_trecho_minimo > 0 else 0
     if n <= 1:
         return ()
     d_cm = (h - par.d_linha) * CM
-    faixas = []
+    lidas = None
+    if tor is not None and par.torcao_por_trecho:
+        lidas = leituras_torcao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura, par.torcao_faixa_media * h)
+    faixas, calc = [], []
     for k in range(n):
         a, b = v.s0 + vao * k / n, v.s0 + vao * (k + 1) / n
         vsd = max(abs(extremo(env.x, env.v_max, a, b, maior=True)[1]),
                   abs(extremo(env.x, env.v_min, a, b, maior=False)[1]))
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, par.crit)
-        est = _estribos(cort, tor, par, v.indice, [])
+        tor_k = tor
+        if lidas is not None:
+            tsd = tsd_do_trecho(lidas, a, b)
+            tor_k = tc.dimensionar(bw * CM, h * CM, conc, tsd * CM, cort.theta, par.c1 * CM, cortante=cort,
+                                   fywk=par.fywk, crit=par.crit) if tsd > TOL else None
+            if tor_k is not None:
+                tor_k = _torcao_a_considerar(tor_k, par, v.indice, [])
+        calc.append((a, b, vsd, cort, tor_k))
+    phi = None
+    if par.estribo_trecho_economia > 0:
+        # CAL.5 (D-1824): uma bitola no vão, a maior que algum trecho pede (D-1731), para não alternar ø5 e ø6,3
+        phi = max(_estribos(c, t, par, v.indice, []).phi for _a, _b, _v, c, t in calc)
+    for a, b, vsd, cort, tor_k in calc:
+        est = _estribos(cort, tor_k, par, v.indice, [], phi=phi)
         chave = (est.phi, est.ramos, est.s)
         if faixas and (faixas[-1][3].phi, faixas[-1][3].ramos, faixas[-1][3].s) == chave:
             a0, _b, v0, e0 = faixas[-1]
             faixas[-1] = (a0, b, max(v0, vsd), e0 if v0 >= vsd else est)
         else:
             faixas.append((a, b, vsd, est))
+    faixas = _juntar_faixas_parecidas(faixas, par.estribo_trecho_economia)
     return tuple(faixas) if len(faixas) > 1 else ()
+
+
+def _juntar_faixas_parecidas(faixas: list, economia: int) -> list:
+    """CAL.5 (D-1824): com a mesma bitola no vão inteiro (a maior que um trecho pede), dois trechos vizinhos com os
+    mesmos ramos viram um só, com o menor espaçamento,
+    quando separá-los economiza menos de `economia` estribos (a quantidade de cada trecho é ⌈ℓ/s⌉, como no detalhe):
+    um trecho a mais só vale a pena se economiza aço que se veja. 0 desliga."""
+    if economia <= 0:
+        return faixas
+    out = list(faixas)
+    mudou = True
+    while mudou:
+        mudou = False
+        for i in range(len(out) - 1):
+            (a, b, v0, e0), (_b, c, v1, e1) = out[i], out[i + 1]
+            if (e0.phi, e0.ramos) != (e1.phi, e1.ramos):
+                continue
+            junto = e0 if e0.s <= e1.s else e1
+            separados = math.ceil((b - a) * CM / e0.s - 1e-9) + math.ceil((c - b) * CM / e1.s - 1e-9)
+            if math.ceil((c - a) * CM / junto.s - 1e-9) - separados < economia:
+                out[i:i + 2] = [(a, c, max(v0, v1), junto)]
+                mudou = True
+                break
+    return out
 
 
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:

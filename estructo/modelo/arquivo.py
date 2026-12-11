@@ -462,7 +462,7 @@ def _trocar_atomicamente(destino: Path, escrever: Callable[[Path], None]) -> Pat
 
 
 def _novo_banco(caminho: Path, projeto: Projeto | None, linhas: dict, diferencas: list[tuple] = (),
-                manifesto: dict[str, str] | None = None) -> None:
+                manifesto: dict[str, str] | None = None, imagens: list | None = None) -> None:
     con = sqlite3.connect(caminho)
     try:
         with con:
@@ -472,7 +472,8 @@ def _novo_banco(caminho: Path, projeto: Projeto | None, linhas: dict, diferencas
             _escrever_linhas(con, linhas)
             con.executemany("INSERT INTO diferencas (revisao, edificio_id, descricao, dados) VALUES (?, ?, ?, ?)",
                             diferencas)
-            imagens = _imagens_para_gravar(projeto)
+            if imagens is None and projeto is not None:
+                imagens = _imagens_para_gravar(projeto)
             if imagens:
                 con.execute(ESQUEMA_IMAGENS)
                 con.executemany("INSERT INTO imagens (nome, chave, dados) VALUES (?, ?, ?)", imagens)
@@ -491,8 +492,10 @@ def preparar_gravacao(projeto: Projeto, memo_textos: dict | None = None) -> Call
     mesmo de `salvar` no mesmo instante, byte a byte."""
     linhas = _linhas(projeto, memo_textos)         # falha aqui não toca o disco
     manifesto = _manifesto(projeto)
+    imagens = _imagens_para_gravar(projeto)        # EM.4: as perspectivas renderizadas, tiradas agora também
     return lambda caminho: _trocar_atomicamente(Path(caminho),
-                                                lambda tmp: _novo_banco(tmp, None, linhas, manifesto=manifesto))
+                                                lambda tmp: _novo_banco(tmp, None, linhas, manifesto=manifesto,
+                                                                        imagens=imagens))
 
 
 # --- arquivo de trabalho (gravação incremental e recuperação) -------------------------------------

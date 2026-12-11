@@ -54,6 +54,10 @@ class OpcoesPilar:
     # FR.2a (procedimento França 9300, D-1063): pilar que nasce em sapata, ℓe do 1º lance com este acréscimo (m; a cota
     # da sapata pode descer na obra); 0 = desligado
     acrescimo_sapata: float = 0.0
+    # D-1841: ℓe por direção da seção (o nível só trava a direção em que tem viga ou laje), como o TQS Pilar
+    le_por_direcao: bool = True
+    # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
+    fluencia_phi: float = 2.5
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -65,7 +69,7 @@ class OpcoesPilar:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
         kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef,
               "minimo_so_envoltoria": self.minimo_so_envoltoria,
-              "intermediaria_alfa_b": self.intermediaria_alfa_b}
+              "intermediaria_alfa_b": self.intermediaria_alfa_b, "fluencia_phi": self.fluencia_phi}
         if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=True)
         return kw
@@ -123,4 +127,6 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")],
         minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")),
         intermediaria_alfa_b=bool(v("pilares_intermediaria_alfa_b")),
-        acrescimo_sapata=float(v("pilares_acrescimo_sapata")))
+        acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
+        le_por_direcao=bool(v("pilares_le_por_direcao")),
+        fluencia_phi=float(v("pilares_coeficiente_fluencia")))

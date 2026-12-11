@@ -67,17 +67,22 @@ def _com_minimo(m_t: float, m_b: float, m_min: float) -> tuple[float, float, boo
 def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: float = 1.1,
                                 m1d_min_coef: tuple[float, float] = M1D_MIN_COEF, fluencia_ef: float = 0.0,
                                 n_elementos: int = 16, n_pontos_envoltoria: int = 24, verificar: bool = True,
-                                lei=None):
+                                lei=None, le_entre_travamentos: bool = False, passos: int = 10, tol: float = 1e-10,
+                                minimo_so_envoltoria: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem pelo
     método geral. `lei(n)` (para os oráculos): lei M-1/r da barra no N dado; padrão, a `LeiSecao2D` da seção com
-    γf3 e `fluencia_ef`. Devolve (secoes, ResultadoLance | None), como o `analisar_lance_pilar_padrao`."""
+    γf3 e `fluencia_ef`. Devolve (secoes, ResultadoLance | None), como o `analisar_lance_pilar_padrao`.
+    `le_entre_travamentos` (D-1842): o ℓe maior que o lance vem do ℓe por direção (D-1841), entre dois níveis que travam
+    o pilar, e não de balanço: a barra biapoiada de comprimento ℓe vale. `passos` e `tol`: os da continuação da barra
+    (`metodo_geral_obliquo.analisar_barra_obliqua`). `minimo_so_envoltoria` (D-1081, como no pilar-padrão): a barra de
+    cada combinação leva os M1 reais dos extremos e o M1d,mín fica só na envoltória mínima (duas flexões isoladas)."""
     from estructo.pilares.metodo_geral_obliquo import LeiSecao2D, analisar_barra_obliqua
 
     from estructo.pilares.secoes_lance import EsbeltezExcessiva
 
     secao = lance.secao
     le = max(lance.le_x, lance.le_y)
-    if le > lance.comprimento + 1e-9:
+    if le > lance.comprimento + 1e-9 and not le_entre_travamentos:
         # balanço ou ℓe > ℓ: a barra biapoiada de comprimento ℓe com os M1 dos extremos não representa o lance e
         # perderia a 2ª ordem do balanço (contra a segurança); fica para o método geral com APOIO_BALANCO
         raise ForaDoDominio(f"{lance.id}: ℓe = {le:.2f} m > ℓ = {lance.comprimento:.2f} m (balanço) fora do método "
@@ -90,7 +95,7 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
 
     def barra(n, mx_b, mx_t, my_b, my_t):
         return analisar_barra_obliqua(fazer_lei(n), n=n, comprimento=le, mx_base=mx_b, mx_topo=mx_t, my_base=my_b,
-                                      my_topo=my_t, n_elementos=n_elementos)
+                                      my_topo=my_t, n_elementos=n_elementos, passos=passos, tol=tol)
 
     por_comb: dict[str, dict[str, tuple]] = {}
     cotas: dict[str, dict[str, float]] = {}
@@ -124,8 +129,11 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
                                 f"geral do lance")
         ns = [n for n in ([n_t, n_b] if n_b != n_t else [n_t]) if n > 0.0]
         mmin_x, mmin_y = momento_minimo(nd, hy, m1d_min_coef), momento_minimo(nd, bx, m1d_min_coef)
-        ax_t, ax_b, minx = _com_minimo(mx_t, mx_b, mmin_x)
-        ay_t, ay_b, miny = _com_minimo(my_t, my_b, mmin_y)
+        if minimo_so_envoltoria:
+            (ax_t, ax_b, minx), (ay_t, ay_b, miny) = (mx_t, mx_b, False), (my_t, my_b, False)
+        else:
+            ax_t, ax_b, minx = _com_minimo(mx_t, mx_b, mmin_x)
+            ay_t, ay_b, miny = _com_minimo(my_t, my_b, mmin_y)
         r = barra(nd, ax_b, ax_t, ay_b, ay_t)
         txt = "método geral (15.8.3.2)" + (", M1d,mín em x" if minx else "") + (", M1d,mín em y" if miny else "")
         for i in range(1, len(r.x) - 1):

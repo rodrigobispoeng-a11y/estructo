@@ -95,6 +95,7 @@ class Parametros:
     bitola_min_pele: float = 6.3
     s_max_pele: int = 20
     s_min: int = 10
+    folga_livre_min: float = 2.5        # cm, D-2071: folga livre mínima entre barras abaixo de s_min (18.3.2.2)
     pe_superior: float = 2.0            # cm acima do embutimento: ponta das pernas da malha superior (D-249)
     folga_pele: float = 2.0             # cm a mais no trecho reto da pele (D-249)
     traspasse_pele: float = 40.0        # ℓ0 = 40·φ entre os dois U da pele (D-249)
@@ -519,11 +520,28 @@ def _n_barras(trecho: float, s: int, real: bool = False) -> int:
     return int(math.floor(trecho / s + 1e-9)) + 1
 
 
+def espacamento_limite(phi: float, par: Parametros) -> int:
+    """D-2071: menor espaçamento (cm inteiros, eixo a eixo) da malha quando nada cabe até `s_min`: φ mais a folga livre
+    max(`folga_livre_min`, φ) da NBR 6118:2023, 18.3.2.2 (barras horizontais: ≥ 20 mm, ≥ φ e ≥ 1,2·dmax) com os
+    2,5 cm do escritório (nota «GARANTIR ESPAÇAMENTO … DE NO MÍNIMO 2.5cm ENTRE AS BARRAS», PADRAO-DESENHO-BLOCOS),
+    que cobrem 1,2·dmax até brita de 19 mm (HIPÓTESE, D-2071). ø25: 2,5 + 2,5 = 5 cm."""
+    return int(math.ceil(phi / 10.0 + max(par.folga_livre_min, phi / 10.0) - 1e-9))
+
+
 def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max: int,
            real: bool = False) -> tuple[float, int, int]:
-    """Menor bitola e maior espaçamento (cm inteiros, de s_max a s_min) com n·A ≥ As."""
-    for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
+    """Menor bitola e maior espaçamento (cm inteiros, de s_max a s_min) com n·A ≥ As. D-2071 (OBRA-7, B2): sem
+    nenhuma bitola que caiba até s_min, desce o espaçamento abaixo de s_min (o maior que serve, com a menor bitola
+    nele) até o limite `espacamento_limite` de cada bitola (folga livre do escritório e da 18.3.2.2), como o TQS
+    (B2 da OBRA-7: ø25 c/7,5)."""
+    bitolas = [b for b in par.bitolas if b >= phi_min - 1e-9]
+    for phi in bitolas:
         for s in range(s_max, par.s_min - 1, -1):
+            n = _n_barras(trecho, s, real)
+            if n * _area(phi) >= as_nec - 1e-9:
+                return phi, s, n
+    for s in range(min(s_max, par.s_min - 1), 0, -1):       # o maior espaçamento primeiro (exequível), depois a
+        for phi in (b for b in bitolas if s >= espacamento_limite(b, par)):          # menor bitola que cabe nele
             n = _n_barras(trecho, s, real)
             if n * _area(phi) >= as_nec - 1e-9:
                 return phi, s, n

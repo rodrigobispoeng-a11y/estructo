@@ -157,7 +157,11 @@ class TelaInicialMixin:
         if e is not None:
             escuro = self.vista_principal.fundo_escuro
             try:
-                img = mm.imagem_3d(e, escuro) if origem[0] == "edificio" else mm.imagem_planta(e, origem[2], escuro)
+                if origem[0] == "edificio":
+                    pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    img = mm.imagem_3d(e, escuro, cena_pronta=pronta)
+                else:
+                    img = mm.imagem_planta(e, origem[2], escuro)
             except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
                 self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
         if img is not None and not img.isNull():

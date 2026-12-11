@@ -152,3 +152,24 @@ def test_pedido_parado_na_fila_nao_segura_os_seguintes(qtbot):
     _espera_miniatura(qtbot, j, mm.chave_pavimento(e.id, pav.id))
     assert j._miniaturas_pedidas == []
     j.close()
+
+
+def test_3d_do_edificio_pela_vista_aberta_igual_e_sem_recortar(qtbot, monkeypatch):
+    """Fluidez (11/12/2026): com uma vista 3D aberta do mesmo edifício, a miniatura usa os prismas já recortados dela
+    (`Cena3D.carregar_como`): a mesma imagem, sem `recortar_encontros` (15 s no OBRA-7 depois de salvar)."""
+    from unittest.mock import MagicMock
+
+    from estructo import cena3d
+    _p, e = _modelo()
+    aberta = cena3d.Cena3D(MagicMock())
+    aberta.carregar(e)
+    antes = mm.imagem_3d(e)
+    contas = []
+    original = cena3d.recortar_encontros
+    monkeypatch.setattr(cena3d, "recortar_encontros", lambda *a, **k: (contas.append(1), original(*a, **k))[1])
+    pronta = mm.imagem_3d(e, cena_pronta=aberta)
+    assert contas == []
+    assert pronta == antes
+    _q, outro = _modelo()
+    mm.imagem_3d(outro, cena_pronta=aberta)            # outro edifício: faz a conta como antes
+    assert contas

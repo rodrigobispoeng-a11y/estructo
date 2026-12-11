@@ -120,8 +120,10 @@ class MiniaturasModelo:
 
 
 # --- desenho fora da tela ---------------------------------------------------------------------------------------------
-def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: int = ALTURA) -> QImage | None:
-    """A vista 3D isométrica do edifício inteiro, no estilo do projeto, fora da tela."""
+def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: int = ALTURA,
+              cena_pronta=None) -> QImage | None:
+    """A vista 3D isométrica do edifício inteiro, no estilo do projeto, fora da tela. `cena_pronta`: a cena de uma
+    vista 3D aberta do mesmo edifício, cujos prismas já recortados servem sem refazer a conta (fluidez, 11/12/2026)."""
     try:
         import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
         from vtkmodules.util.numpy_support import vtk_to_numpy
@@ -144,7 +146,10 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
         r.definir_fundo_escuro(escuro)
         cena = Cena3D(r)
         cena.definir_estilo(Vista3D.estilo_projeto)
-        cena.carregar(edificio)
+        if cena_pronta is not None and cena_pronta.edificio is edificio:
+            cena.carregar_como(cena_pronta)
+        else:
+            cena.carregar(edificio)
         cena.definir_modo("edificio", None)
         cena.vista_padrao("iso")
         r.atualizar()

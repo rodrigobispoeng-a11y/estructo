@@ -777,20 +777,23 @@ def ids_unicos(doc) -> int:
 
 
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
-             blocos=None, grelhas=None, muros=None, cortinas=None) -> Resultado:
+             blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
-    cabeçalho. Diferença vazia quando nada muda."""
+    cabeçalho. Diferença vazia quando nada muda. `pavimentos` (ids): só os detalhes desses pavimentos são gerados e
+    comparados (os outros ficam como estão). `forcar`: o detalhe editado ou verificado também é refeito pelo cálculo
+    («Gerar elevação e detalhamento dos cabos» sem preservar as edições, 11/12/2026)."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
     if docs is None:
-        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos, grelhas, muros, cortinas=cortinas)
+        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos, grelhas, muros, cortinas=cortinas,
+                             pavimentos=pavimentos)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
     for novo in docs:
         if ids_unicos(novo):
             res.avisos.append(f"{novo.nome}: objeto repetido no desenho; a cópia ganhou outro identificador")
     existentes = {}
     for d in edificio.documentos:
-        if _da_aplicacao(d):
+        if _da_aplicacao(d) and (pavimentos is None or d.pavimento_id in pavimentos):
             if chave(d) in existentes:
                 res.avisos.append(f"{d.nome}: dois detalhes com o mesmo nome no mesmo lugar; só o último é comparado")
             existentes[chave(d)] = d
@@ -815,7 +818,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             res.novos.append(obj.nome)
             continue
         mudou_forma = forma_mudou(edificio, atual)
-        refazer = not mudou_forma and atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo)
+        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and not mesmo_desenho(atual, novo)
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
@@ -827,6 +830,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
             depois.desatualizado = False
+            if forcar:
+                depois.verificacao = vf.GERADA
             res.refeitos.append(atual.nome)
             if vf.folhas_emitidas_com(edificio, atual.id):
                 res.refeitos_emitidos[atual.id] = atual.nome
@@ -960,9 +965,9 @@ def sem_refazer(res: Resultado, ids) -> Resultado:
     return novo
 
 
-def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
+def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> cm.Diferenca:
     """«Refazer pelo cálculo» (D-391): o detalhe volta a ser o do cálculo de agora, «Gerada», sem a marca; a edição
-    feita nele se perde (a janela confirma antes)."""
+    feita nele se perde (a janela confirma antes). `grelhas`: as já resolvidas ({id do pavimento: grelha})."""
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not _da_aplicacao(doc):
         raise cm.ComandoRecusado("o detalhe não é de uma aplicação do Detalhar elementos")
@@ -977,7 +982,7 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     # não linear: 352 s no edifício-exemplo para refazer uma viga; revisão do editor, 27/11/2026)
     pavimentos = frozenset({doc.pavimento_id}) if doc.pavimento_id else None
     # e, nos pilares (folha do edifício), só o pilar ou o grupo do detalhe: 1,5 s → 0,2 s no exemplo
-    docs, _ = gerar(projeto, edificio, tipos, pavimentos=pavimentos, detalhe=doc.nome)
+    docs, _ = gerar(projeto, edificio, tipos, grelhas=grelhas, pavimentos=pavimentos, detalhe=doc.nome)
     novo = next((d for d in docs if chave(d) == chave(doc)), None)
     if novo is None:
         raise cm.ComandoRecusado(f"{doc.nome}: o cálculo de agora não gera este detalhe (elemento apagado ou grupo "

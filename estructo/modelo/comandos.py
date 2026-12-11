@@ -151,6 +151,8 @@ def _copiar_campos(destino: Any, origem: Any) -> None:
 def aplicar(edificio, dif: Diferenca) -> None:
     """Aplica a diferença: apaga (do maior índice para o menor), altera e cria (do menor para o
     maior), para que os índices guardados valham na ida e na volta."""
+    from estructo.desenho.folha import esquecer
+    esquecer()                  # E1 (11/12/2026): o que uma `folha.memoria()` aberta guardou não vale mais
     for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         k = next(k for k, x in enumerate(lista) if x.id == e.id)

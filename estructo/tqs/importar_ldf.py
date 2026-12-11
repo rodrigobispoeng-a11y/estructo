@@ -717,6 +717,9 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     nivel_auxiliar=nivel)
         if laje.nervura:
             nova.nervura = _nervura(laje, nova.contorno, planta, usados)
+        if laje.base_elastica:            # BE.1 (D-2090): laje sobre base elástica (BEL), molas por nó da malha
+            nova.base_elastica = laje.base_elastica[0]
+            nova.base_elastica_horizontal = list(laje.base_elastica[1:])
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, laje.nome, caso, "ADI"):
                 nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))

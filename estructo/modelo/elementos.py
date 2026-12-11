@@ -658,6 +658,10 @@ class Laje:
     # grips). Cada uma {"chave": "x"/"y" (positivos) ou lado (negativos), "t0", "t1" (transversal às barras),
     # "a0", "a1" (ao longo delas)}, m. Uma chave com faixas aqui substitui as automáticas dela.
     faixas_editadas: list[dict] = field(default_factory=list)
+    # BE.1 (D-2090): laje sobre base elástica (radier, faixa sobre o solo; «BEL k, kx, ky» do TQS): mola vertical por nó
+    # da malha da grelha, kN/m, como o TQS (sem área de influência); 0 = laje comum. kx, ky (kN/m) só guardados para a ida
+    base_elastica: float = 0.0
+    base_elastica_horizontal: list[float] = field(default_factory=lambda: [0.0, 0.0])
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

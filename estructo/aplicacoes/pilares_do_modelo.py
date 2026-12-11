@@ -850,7 +850,9 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     detalhe = dict(detalhe or {})
     igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
     recusados: list = []
-    feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
+    from estructo.pilares import armacao_modelo as am
+    with am.tracionadas_guardadas():                 # PG.25: o equilíbrio das seções uma vez por lance
+        feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
     chaves = {p.id: assinatura(lances, arranjos, nivel_base, arm) for p, lances, arranjos, nivel_base, _c, arm in feitos}
     grupos: dict[tuple, list] = {}
     for p, lances, arranjos, nivel_base, cob, arm in feitos:

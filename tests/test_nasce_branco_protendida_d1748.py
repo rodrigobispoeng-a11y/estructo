@@ -42,3 +42,13 @@ def test_viga_protendida_com_desnivel_sem_o_cinza(planta):  # noqa: F811
     assert "hachura_clara" in papeis()                         # viga comum com desnível: o cinza
     v._desenhar_figura(dataclasses.replace(com_desnivel, protendida=True), QFont())
     assert "hachura_clara" not in papeis() and "protendida" in papeis()
+
+
+def test_secao_do_corte_rebatido_por_cima_das_listras():
+    """11/12/2026 01h59 UTC (VPROT101 × corte da V122): a seção do corte rebatido tapa as listras da protendida."""
+    viga = _ret(0, 0, 0.3, 2)
+    tracos = [pd.Traco("Corte", "secao", "hachura", (_ret(0, 0.5, 0.3, 1.0),), padrao="SOLID"),
+              pd.Traco("Viga", "protendida_listras", "hachura", (viga,), padrao="ANSI31")]
+    dxf, _ = pd.gravar(tracos, escala=50.0)
+    camadas = [e.dxf.layer for e in dxf.modelspace() if e.dxftype() == "HATCH"]
+    assert "SECAO" in camadas[-1].upper()

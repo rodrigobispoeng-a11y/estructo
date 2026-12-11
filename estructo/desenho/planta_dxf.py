@@ -43,8 +43,10 @@ def _ordem_de_desenho(t) -> tuple[int, int, int]:
     (objeto «Cota» ou traço «cota») por último. Entre as hachuras, as sólidas atrás das de linhas (09/12/2026: as
     listras laranja da viga protendida sobre o fundo amarelo)."""
     listras = int(t.tipo == "hachura" and t.padrao != "SOLID")
-    if t.parte == PARTE_FUNDO_NASCE:
-        listras = 2              # D-1748: o branco do pilar que nasce por cima de todas as hachuras (listras incluídas)
+    if t.parte == PARTE_FUNDO_NASCE or (t.objeto, t.parte) == ("Corte", "secao"):
+        # D-1748: o branco do pilar que nasce e a seção do corte rebatido por cima de todas as hachuras (listras da
+        # protendida incluídas; 11/12/2026 01h59 UTC: «resquício de hachura da protendida sobre o corte rebatido»)
+        listras = 2
     if t.objeto == "Vizinho":
         return (0, ORDEM_DOS_TIPOS[t.tipo], listras)
     if t.objeto == "Cota" or t.tipo == "cota":

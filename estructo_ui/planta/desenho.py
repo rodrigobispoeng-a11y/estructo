@@ -151,6 +151,7 @@ class DesenhoPlantaMixin:
                 item.setDefaultTextColor(tinta)
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
+        self._redesenhar_ao_aparecer = False
         self.edificio = edificio
         if edificio is not None and (pavimento_id is None or not any(p.id == pavimento_id for p in edificio.pavimentos)):
             pavimento_id = edificio.pavimentos[0].id if edificio.pavimentos else None
@@ -167,7 +168,13 @@ class DesenhoPlantaMixin:
         """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
         J.7 (latência do G05A): se a diferença só tem elementos que a planta mostra como figuras, não há corte
         desenhado e as figuras saem iguais às desenhadas (exceção numa ocorrência que não é a da planta, por exemplo),
-        o desenho fica como está."""
+        o desenho fica como está.
+
+        11/12/2026 (modelador sem travar): escondida atrás de outra aba com a janela na tela (a planta do Início com o
+        modelador aberto), a planta só anota que mudou e se redesenha ao aparecer: é o mesmo desenho do fim."""
+        if self._escondida_na_janela():
+            self._redesenhar_ao_aparecer = True
+            return
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
@@ -184,6 +191,16 @@ class DesenhoPlantaMixin:
                 self.redesenhar(figuras)          # as figuras já calculadas (sem a conta de novo)
                 return
         self.redesenhar()
+
+    def _escondida_na_janela(self) -> bool:
+        janela = self.window()
+        return janela is not self and janela.isVisible() and not self.isVisible()
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().showEvent(evento)
+        if getattr(self, "_redesenhar_ao_aparecer", False):
+            self._redesenhar_ao_aparecer = False
+            self.redesenhar()
 
     # 11/12/2026 (fluidez, título automático): a diferença só de anotações (títulos, textos, cotas) não muda as
     # figuras da planta (nenhuma conta delas lê `pavimento.desenhos`): refaz só os desenhos, no mesmo lugar da pilha

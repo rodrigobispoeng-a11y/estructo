@@ -93,7 +93,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # vento pelo FAVt, como o TQS (mínimo = γz do caso simples; deslocamento das verticais pelas frações acima)
     DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
                       "(1 sim, 0 γz da combinação de cálculo)", "Análise global", 1.0, 0.0, 1.0, "adimensional",
-                      "15.5.3 e 15.7.2 (D-1711)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
+                      "15.7.2 (D-1711)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11e (ADR-0015): quando usar o P-Δ em dois passos, no relatório e no dimensionamento (no lugar do 0,95·γz)
     DefinicaoCriterio("p_delta_aplicar", "Estabilidade: P-Δ em dois passos (RM2M1 e 2ª ordem global dos pilares) nas combinações de ELU",
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",

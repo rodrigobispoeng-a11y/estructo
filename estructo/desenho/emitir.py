@@ -141,8 +141,8 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
                                         "importação: " + ", ".join(d.nome for d in alterados) + ".")
             rapidas = plantas_de_lajes_rapidas_na_folha(edificio, f.id)
             if rapidas:                                  # PG.34: avisa, não trava
-                resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); use "
-                                        "«Otimizar textos das lajes» antes de emitir.")
+                resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); a tela "
+                                        "otimiza antes de emitir (ou otimizar_textos_lajes).")
         gravou = False
         if planta:
             gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)

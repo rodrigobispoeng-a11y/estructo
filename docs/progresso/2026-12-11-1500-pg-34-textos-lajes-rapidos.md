@@ -14,10 +14,11 @@ O que mudou:
   processos de trabalho (PG.27) recebem o modo de quem encomendou.
 - Processamento global: plantas de lajes no arranjo rápido, salvo o critério `lajes_textos_otimizados_no_global`
   (Lajes: detalhamento, padrão não).
-- `detalhar.otimizar_textos_lajes` (comando `otimizar_textos_lajes`, botão «Otimizar textos das lajes» na etapa
-  Armaduras): refaz as plantas escolhidas pelo cálculo, com o arranjo completo (o desenho de sempre), um pavimento por
-  vez; planta editada à mão não é refeita.
+- `detalhar.otimizar_textos_lajes` (comando `otimizar_textos_lajes`): refaz as plantas pelo cálculo com o arranjo
+  completo (o desenho de sempre), um pavimento por vez; planta editada à mão não é refeita. Decisão do Eng. Rodrigo
+  (11/12/2026 08h42 Cuiabá): roda sozinha no «Gerar detalhamento» (pavimentos escolhidos, categoria lajes) e no
+  «Emitir» (plantas das folhas escolhidas), sem botão próprio; ou o usuário ajusta à mão no editor.
 - `detalhar.detalhar`: a planta já otimizada, diante da rápida do mesmo cálculo, fica como está.
-- Emissão: aviso por folha com planta rápida; a janela pergunta se otimiza antes de emitir.
+- Emissão pelo domínio (IA): aviso por folha com planta rápida.
 
 Testes: `tests/test_lajes_textos_rapidos_pg34.py`. Capturas lado a lado em capturas/pg34 (fora do repositório).

@@ -16,9 +16,6 @@ DICAS = {
     "armaduras.detalhar": "Gera no projeto os detalhes de armação dos elementos do edifício (pilares, blocos, sapatas e "
                           "vigas alavanca, escadas lisas) pelas aplicações, num comando só, com desfazer. Detalhe "
                           "editado ou verificado não é sobrescrito: fica marcado ⚠ quando o cálculo daria outro desenho.",
-    "armaduras.otimizar_textos_lajes": "Refaz as plantas de lajes que o processamento global gerou com o arranjo rápido "
-                                       "dos textos (alguma sobreposição aceita), agora com o arranjo completo. Escolha "
-                                       "os pavimentos; planta editada à mão não é refeita. Com desfazer.",
     "armaduras.sapata": "Abre a aplicação de sapata: forma, pilar e arranjo das malhas no formulário, e o desenho no "
                         "arranjo do SapataCalc (planta, cortes, croquis, tabela) refeito a cada campo, com desfazer. "
                         "Salva o desenho e exporta DXF.",

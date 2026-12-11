@@ -3744,8 +3744,9 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
 # PG.34 (Eng. Rodrigo, 11/12/2026: «podemos admitir uma certa sobreposição de textos no processamento global e
 # adicionar um segundo processamento na fase de detalhamento e emissão», só nas lajes): no processamento global as
 # plantas de lajes saem sem os dois arranjos finos dos textos (`_resolver_choques_finais` e `_afastar_textos_das_linhas`,
-# ~90 % do desenho delas), marcadas com `TEXTOS_RAPIDOS` na aplicação; «Otimizar textos das lajes» (`detalhar.
-# otimizar_textos_lajes`) refaz as escolhidas com o arranjo completo, o mesmo desenho de sempre.
+# ~90 % do desenho delas), marcadas com `TEXTOS_RAPIDOS` na aplicação; o «Gerar detalhamento» e o «Emitir» (e o
+# comando `otimizar_textos_lajes`) as refazem com o arranjo completo (`detalhar.otimizar_textos_lajes`), o mesmo
+# desenho de sempre; a planta editada à mão fica como o usuário deixou.
 TEXTOS_RAPIDOS = "textos_rapidos"
 _TEXTOS_RAPIDOS = False
 

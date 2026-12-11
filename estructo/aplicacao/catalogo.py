@@ -1417,7 +1417,7 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
 
 
 @registrar("otimizar_textos_lajes", MODELAGEM,
-           "PG.34: «Otimizar textos das lajes»: as plantas de lajes que o processamento global gerou sem o arranjo fino "
+           "PG.34: otimizar os textos das lajes (na tela, automático no «Gerar detalhamento» e no «Emitir»): as plantas de lajes que o processamento global gerou sem o arranjo fino "
            "dos textos (alguma sobreposição aceita para ganhar tempo) refeitas com o arranjo completo; sem "
            "documento_ids, todas. Planta editada à mão não é refeita; planta em folha emitida não é refeita pela IA "
            "(D-871).", desfaz=True)

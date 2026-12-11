@@ -50,7 +50,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
-                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
+                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_meia_distancia",
+                  "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
@@ -1208,7 +1209,13 @@ class _Gerador:
             if r.mesa == "Fixa" and r.mesa_largura:
                 b = max(0.0, r.mesa_largura - r.b) / len(com)
             else:
-                limite = 0.5 * distancia if vizinha else distancia
+                # D-1558: o TQS V26 não aplica o 0,5·b2 da viga vizinha (OBRA-9 R02, WELINGTON, RAQUEL, OBRA-3: a mesa do
+                # .POR chega a 0,1·a mesmo com a vizinha a menos de 2·0,1·a, e até passa da distância livre); o
+                # critério `portico_mesa_meia_distancia` = 0 faz como ele (sem limite pela vizinha), 1 segue a NBR
+                if vizinha:
+                    limite = 0.5 * distancia if self.p("portico_mesa_meia_distancia") >= 0.5 else math.inf
+                else:
+                    limite = distancia
                 b = limite if r.mesa == "Máxima" else min(0.1 * a, limite)
             if b > pg.TOL and not 0 < hf < r.h:
                 self.aviso("K2-MESA-ESPESSURA", f"{v.nome}: laje ao lado com espessura ≥ altura da viga; sem mesa "

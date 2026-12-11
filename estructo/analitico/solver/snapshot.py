@@ -34,6 +34,7 @@ from estructo.normas import materiais_6118 as m6118
 G_SOBRE_E = 1.0 / 2.4                 # Gc = Ecs / 2,4, NBR 6118:2023 8.2.9
 MPA_KN_M2 = 1000.0                    # 1 MPa = 1000 kN/m² (ADR-0001)
 NU_CONCRETO = 0.2                     # coeficiente de Poisson, NBR 6118:2023 8.2.9 (coerente com G = E/2,4)
+CONJUNTO_VERTICAL = "ELU_vertical"   # D-2080b: o conjunto em que o feixe de faixas do pilar-parede vale
 IYZ_RELATIVO = 1e-9                   # |Iyz| / max(Iy, Iz) acima disso: eixos locais não principais
 
 # recurso do snapshot → (estado, nota). "resolve": entra no cálculo; "aviso": entra com aviso; "bloqueia": sem resultado.
@@ -244,7 +245,8 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
             # locais e o Iyz não entra (flexão com o deslocamento lateral impedido, Boresi e Schmidt, 6.ª ed., cap. 7)
             avisos.append(ct.Diagnostico("aviso", "S2-SECAO-IYZ-T",
                                          f"barra {b.id}: {CAPACIDADES['secao_iyz_viga_t'][1]}", elemento()))
-        elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto):
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto) \
+                and not _feixe_com_produto(b, conjunto):
             erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
         if v.mola_regra is not None and v.mola_regra.coeficientes:
@@ -465,6 +467,27 @@ def _giravel(b: ct.BarraAnalitica, conjunto: str) -> bool:
     mods = dict(b.modificadores).get(conjunto)
     simetricas = all(lib[1] == lib[2] and lib[4] == lib[5] for lib in (b.liberacoes_i, b.liberacoes_j))
     return simetricas and (mods is None or mods[1] == mods[2])
+
+
+def _feixe_com_produto(b: ct.BarraAnalitica, conjunto: str) -> bool:
+    """D-2080b: pilar-parede com o tensor de inércia do feixe de faixas nas verticais (Iy, Iz e Iyz com fatores
+    próprios, `BarraAnalitica.inercia_faixas` com o par do Iyz) e liberações iguais em y e z: o tensor inteiro é
+    conhecido, então os eixos principais dele se acham como os da seção (e os modificadores diferentes não atrapalham)."""
+    if conjunto != CONJUNTO_VERTICAL or b.inercia_faixas is None or len(b.inercia_faixas) < 6:
+        return False
+    return all(lib[1] == lib[2] and lib[4] == lib[5] for lib in (b.liberacoes_i, b.liberacoes_j))
+
+
+def inercias(b: ct.BarraAnalitica, s: ct.SecaoAnalitica, conjunto: str) -> tuple[float, float, float]:
+    """(Iy, Iz, Iyz) da barra no conjunto, nos eixos locais: a seção × modificadores; no pilar-parede com o feixe de
+    faixas (D-2080b), o Iyz das verticais × (fA·tyz + oyz), o produto de inércia do próprio feixe (eixo paralelo em
+    forma tensorial, I = fA·Σ A·d·dᵀ + f·Σ Iₖ; Pilkey, *Analysis and Design of Elastic Beams*, 2002, seção 1.3)."""
+    fa, fiy, fiz, _fj = dict(b.modificadores)[conjunto]
+    fiyz = fiy
+    if _feixe_com_produto(b, conjunto):
+        tyz, oyz = b.inercia_faixas[4:6]
+        fiyz = fa * tyz + oyz
+    return s.iy * fiy, s.iz * fiz, s.iyz * fiyz
 
 
 def principais(iy: float, iz: float, iyz: float) -> tuple[float, float, float]:
@@ -742,9 +765,10 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         s = secoes[b.secao_id]
         fa, fiy, fiz, fj = dict(b.modificadores)[conjunto]
         e, g = mods[b.material_id]
-        iy, iz, v_ref = s.iy * fiy, s.iz * fiz, z
+        iy, iz, iyz = inercias(b, s, conjunto)
+        v_ref = z
         if _com_iyz(s) and not _flexao_restrita(b, nos_por_id) and not _viga_t(s):   # eixos principais (S.2b2b-3)
-            teta, iy, iz = principais(iy, iz, s.iyz * fiy)
+            teta, iy, iz = principais(iy, iz, iyz)
             c_, s_ = math.cos(teta), math.sin(teta)
             v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
             girados[b.id] = (c_, s_)

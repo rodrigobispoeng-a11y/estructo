@@ -106,6 +106,24 @@ def _convexa(anel, i: int) -> bool:
     return (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1) > 0
 
 
+class _Planta:
+    __slots__ = ("contorno", "furos")
+
+    def __init__(self, contorno, furos) -> None:
+        self.contorno, self.furos = contorno, furos
+
+
+@lru_cache(maxsize=1 << 16)
+def _tampa(contorno, furos) -> tuple:
+    """Anéis e triangulação da planta de um prisma, pelo valor da planta (11/12/2026, modelador sem travar: a laje de
+    900 cubetas repetida nos pavimentos tipo mudava só de cota e era triangulada de novo em cada um). Nada do que sai
+    daqui é alterado por quem recebe."""
+    aneis = _aneis(_Planta(contorno, furos))
+    # 07/12/2026 (OBRA-2): contorno com auto-interseção abaixo de 1 µm sai pelos trapézios em vez de derrubar a vista
+    planta, tampa = triangular_tela(aneis[0], aneis[1:])     # I1b: só malha de tela (ver triangular_tela)
+    return aneis, planta, tampa
+
+
 # I1b (fluidez, 11/12/2026): 20 mil não cabia a OBRA-7 (25,7 mil prismas na vista): percorrida em ordem, a memória
 # LRU menor que a lista perdia todas, e cada comando refazia as malhas do edifício inteiro
 @lru_cache(maxsize=1 << 17)
@@ -117,9 +135,7 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return (np.asarray(p.vertices, dtype=np.float64).reshape(-1, 3),
                 np.asarray(p.triangulos, dtype=np.int64).reshape(-1, 3),
                 np.asarray(p.arestas, dtype=np.int64).reshape(-1, 2))
-    aneis = _aneis(p)
-    # 07/12/2026 (OBRA-2): contorno com auto-interseção abaixo de 1 µm sai pelos trapézios em vez de derrubar a vista
-    planta, tampa = triangular_tela(aneis[0], aneis[1:])     # I1b: só malha de tela (ver triangular_tela)
+    aneis, planta, tampa = _tampa(p.contorno, p.furos)
     n = len(planta)
     xy = np.asarray(planta, dtype=np.float64)
     v = np.empty((2 * n, 3))

@@ -347,7 +347,7 @@ def tracos_da_planta(vista) -> list[pd.Traco]:
 
 
 def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True,
-                           titulo: bool = False, ambientes: bool = True):
+                           titulo: bool = False, ambientes: bool = True, arquitetura: bool = True):
     """Grava a planta do pavimento da vista no estado fôrmas (troca e volta, se estava em outro). `config`: a
     configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional); `titulo` (EO.3,
     07/12/2026): o título de três linhas no canto superior esquerdo, se a planta não tem título próprio; só na folha
@@ -370,7 +370,7 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     config = pd.config_com_layerst(config, tabela)
     estilo = getattr(vista, "estilo_projeto", None)
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
-    tracos = arquitetura_ao_fundo(vista, tracos, ambientes)
+    tracos = arquitetura_ao_fundo(vista, tracos, ambientes, arquitetura)
     tracos = so_o_encarte(vista, tracos)
     if getattr(vista, "locacao", ""):
         # 10/12/2026 (OBRA-7 002): a planta de locação das estacas leva o número e as cotas de cada estaca
@@ -381,7 +381,7 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
 
 
-def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True) -> list:
+def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True, arquitetura: bool = True) -> list:
     """EO.3 (07/12/2026, D-1322): a referência externa (arquitetura) em cinza, recortada à estrutura, com o nome e a
     área dos ambientes (`ambientes`), como a máscara de arquitetura das folhas de fôrmas do escritório."""
     from estructo.desenho import formas_entrega as fe
@@ -389,7 +389,7 @@ def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True) -> list:
     pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
     if pav is None:
         return tracos
-    return fe.arquitetura_ao_fundo(pav, tracos, vista.escala_vista, ambientes)
+    return fe.arquitetura_ao_fundo(pav, tracos, vista.escala_vista, ambientes, arquitetura)
 
 
 def so_o_encarte(vista, tracos) -> list:

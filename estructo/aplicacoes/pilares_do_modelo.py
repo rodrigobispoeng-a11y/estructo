@@ -975,13 +975,24 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
             try:
                 feito = armar(edificio, p, estribos_traspasse, arranque)
             except (ArmacaoNaoCoberta, ValueError) as erro:
-                avisos.append(f"{p.nome}: {erro}")
+                # OBRA-9 P23 (11/12/2026, D-1985): o pilar com a armadura do TQS fica fora da recusa de cima; se nem o
+                # dimensionamento nem a partida o armam (circular de lance sem arranjo que passe), vai à Central e à
+                # prancha como «IMPOSSÍVEL DIMENSIONAR», em vez de sumir da prancha só com o aviso
+                motivo = (imp.recusa_pilar(None, edificio, resultados, p.id)
+                          if recusados is not None and resultados is not None else None)
+                if motivo is not None:
+                    avisos.append(f"{p.nome}: impossível dimensionar ({motivo})")
+                    recusados.append((p, motivo))
+                else:
+                    avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
         if getattr(p, "armadura_tqs", None):         # T.5N3: posições do desenho do pilar do TQS
             from estructo.tqs.armadura_pilares import armacao_importada
             lances, arm, _av = armacao_importada(lances, arm, p.armadura_tqs, [i.nome for i in edificio.instancias()])
-            arranjos = [la.arranjo for la in lances]
+            # o circular, a L, a U e o T não têm arranjo por face: (0, 0), como em `arranjos_do_modelo` (OBRA-9 P23,
+            # 11/12/2026: o None do lance circular derrubava o detalhe de todos os pilares da obra)
+            arranjos = [la.arranjo if la.arranjo is not None or la.forma == "retangular" else (0, 0) for la in lances]
             if p.armadura_tqs.get("cobrimento"):     # o do desenho do TQS (2,5 no Mod-Padrão), como na viga
                 cob = p.armadura_tqs["cobrimento"] / 100.0
         feitos.append((p, lances, arranjos, nivel_base, cob, arm))

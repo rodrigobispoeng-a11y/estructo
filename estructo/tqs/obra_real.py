@@ -24,9 +24,10 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 
+from estructo.tqs import placar as pl
 from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR, ComparacaoViga, Hipotese, Linha, avaliar, limite
 
-AREAS = ("Equilíbrio", "Vigas", "Pilares", "Fundações", "Aço por elemento")
+AREAS = ("Equilíbrio", "Estabilidade", "Vigas", "Pilares", "Pórtico (VTN)", "Fundações", "Aço por elemento")
 
 # PLANEJAMENTO 19.2 + «critério» (PLANO-VALIDACAO-INDEPENDENTE, princípio 6)
 CATEGORIAS = ("entrada", "transformação", "carga", "solver", "extração", "dimensionamento", "detalhamento",
@@ -36,7 +37,8 @@ CATEGORIAS = ("entrada", "transformação", "carga", "solver", "extração", "di
 _SUSPEITA = {"Geometria": "entrada", "Estacas": "entrada", "Equilíbrio": "carga", "Cargas": "carga",
              "Cargas no bloco": "carga", "Esforços verticais": "carga", "Reações": "solver", "Esforços": "solver",
              "Flexão": "dimensionamento", "Cisalhamento": "dimensionamento", "Dimensionamento": "dimensionamento",
-             "Armadura": "dimensionamento", "Peso de aço": "detalhamento"}
+             "Armadura": "dimensionamento", "Peso de aço": "detalhamento", "Esforços verticais (VTN)": "solver",
+             "γz": "solver"}
 
 TOL_PESO = (0.01, 0.0, 0.0)          # TOLERANCIAS.md v1, item 17: peso de aço por bitola e total, 1 %, sem piso
 
@@ -98,6 +100,8 @@ class RelatorioObra:
     divergencias: list[Divergencia] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
     medidas: dict = field(default_factory=dict)  # tempos, máquina, fck adotados...
+    placar: list[pl.PlacarGrandeza] = field(default_factory=list)   # faixas do Q.3f por grandeza (`tqs.placar`)
+    fora_meta: list[pl.ForaDaMeta] = field(default_factory=list)
 
     @property
     def fora(self) -> int:
@@ -178,6 +182,7 @@ def consolidar(obra: str, areas: dict[str, list[ComparacaoViga]], estabilidade_t
                     k = (area, ln.grupo)
                     maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
     rel.divergencias.sort(key=lambda d: _peso_divergencia(d, maiores.get((d.area, d.grupo), 0.0)), reverse=True)
+    rel.placar, rel.fora_meta = pl.calcular({a: areas.get(a, ()) for a in AREAS})
     return rel
 
 
@@ -272,6 +277,17 @@ def relatorio_md(rel: RelatorioObra, evol: Evolucao | None = None, maximo: int =
         out.append(f"| {r.area} | {r.grupo} | {r.dentro} | {r.fora} | {_n(100 * f, 0) if f is not None else '—'} "
                    f"| {r.informativo} | {r.sem_par} |")
     out.append("")
+    out += ["## Placar (faixas do Q.3f por grandeza)", "",
+            "Diferença relativa |E − T| / max(|T|, 5 % do maior |T| da grandeza na obra) (D-1881); metas D-1880.", ""]
+    out += pl.tabela_md(rel.placar) + [""]
+    if rel.fora_meta:
+        out += [f"### Fora da meta (as {min(maximo, len(rel.fora_meta))} maiores de {len(rel.fora_meta)})", "",
+                "| Grandeza | Área | Elemento | Vão/lance | Linha | TQS | Estructo | Dif. |", "|---|---|---|---:|---|---:|---:|---:|"]
+        maiores_fora = sorted(rel.fora_meta, key=lambda x: -x.diferenca)[:maximo]
+        for f in sorted(maiores_fora, key=lambda x: (pl.GRANDEZAS.index(x.grandeza), -x.diferenca)):
+            out.append(f"| {f.grandeza} | {f.area} | {f.elemento} | {'' if f.vao is None else f.vao} | {f.linha} | "
+                       f"{_n(f.tqs)} | {_n(f.estructo)} | {_n(100 * f.diferenca, 1)} % |")
+        out.append("")
     if evol is not None:
         out += [f"## Evolução (contra a rodada de {evol.data_anterior or '—'})", "",
                 f"Fora da faixa: {evol.fora_antes} → {evol.fora_depois}; {len(evol.resolvidas)} divergências "

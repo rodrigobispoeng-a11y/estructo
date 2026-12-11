@@ -74,3 +74,11 @@ comparador.
 - Tabela aceita como proposta.
 - Piso do atol: fração do maior valor da mesma grandeza no grupo e na combinação (`max_grupo`), como
   na seção 1. Não se usa atol fixo por grandeza.
+
+## 5. Placar das obras reais (VI.10e, 11/12/2026)
+
+As linhas comparadas nas obras reais continuam julgadas por esta tabela v1. O placar (`estructo/tqs/placar.py`)
+acrescenta, sem mudar a v1, a distribuição de cada grandeza pelas faixas do Q.3f (≤ 1 %, 1–5 %, 5–10 %, > 10 %,
+aprovadas pelo Eng. Rodrigo em 14/11/2026) e uma meta por grandeza: equilíbrio 1 %, reações 5 %, esforços 5 %, aço por
+elemento 10 %, γz 1 % (D-1880, hipótese adotada). A diferença relativa usa o piso de 5 % do maior valor da grandeza na
+obra (D-1881).

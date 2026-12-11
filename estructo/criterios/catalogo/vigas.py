@@ -309,6 +309,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(ℓ0t, α0t = 2); calibração do detalhamento contra o TQS (D-1829)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.9 (D-2000): parte dos positivos corrida pelo apoio quando a quantidade muda entre os vãos
+    DefinicaoCriterio("vigas_juntar_parte_positivos",
+                      "Vigas: vãos vizinhos com positivos que vão aos apoios da mesma bitola e quantidades diferentes "
+                      "correm a menor quantidade numa barra só pelo apoio interno; as que sobram param como antes",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 c (10φ além da face é o mínimo; continuar é a favor); calibração do "
+                      "detalhamento contra o TQS (D-2000)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.11 (D-2002): bitola dos grampos de suspensão
     DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
                       "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "

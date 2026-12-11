@@ -223,6 +223,11 @@ class ParametrosArmacao:
     # de parar 10φ além de cada face com um reforço curto no meio. Critério `vigas_emendar_positivos_apoio`; aqui
     # desligado, para os cálculos avulsos e os oráculos à mão
     emendar_positivos_apoio: bool = False
+    # CAL.9 (D-2000, 11/12/2026): vãos vizinhos com positivos que vão aos apoios da mesma bitola e quantidades
+    # diferentes correm a menor quantidade numa barra só pelo apoio interno; as que sobram ficam como estavam (V118 da
+    # OBRA-3 R02, 4/2 ø10; o TQS corre 2 ø10). Só com `juntar_positivos_apoios`. Critério `vigas_juntar_parte_positivos`;
+    # aqui desligado, para os cálculos avulsos e os oráculos à mão
+    juntar_parte_positivos: bool = False
 
     def fina_demais(self, phi: float, n: int) -> bool:
         """D-1825: n barras de φ fina passam do limite `max_barras_finas`."""
@@ -1435,7 +1440,7 @@ def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoVi
 
 
 def _juntar_positivos(barras: list[BarraViga], vaos, por_vao: dict, ent, comprimentos: list,
-                      emenda=None) -> None:
+                      emenda=None) -> tuple[list[BarraViga], set]:
     """CAL.7 (D-1828): positivos «até os apoios» de vãos vizinhos (`por_vao`: índice do vão → barra), de mesma
     quantidade e bitola, viram uma barra só, da ponta da primeira à da última, com os ganchos das pontas, enquanto
     couber em `COMPRIMENTO_MAXIMO_CM` (sem emenda nova: a cadeia para antes). Só atravessa o apoio interno com a mesma
@@ -1449,13 +1454,17 @@ def _juntar_positivos(barras: list[BarraViga], vaos, por_vao: dict, ent, comprim
     CAL.8 (D-1829): `emenda(esq, dir_, apoio)` (ou None) recebe as duas barras vizinhas onde a cadeia parte só por
     passar de 12 m (mesma quantidade, bitola, largura e fundo dos dois lados do apoio) e devolve as duas emendadas sobre
     esse apoio (18.3.2.4, último parágrafo: com possibilidade de momento positivo no apoio, as barras são contínuas ou
-    emendadas sobre ele), ou None para deixá-las como estavam."""
+    emendadas sobre ele), ou None para deixá-las como estavam.
+
+    Devolve as peças que ficaram (as juntas e os positivos sozinhos, já emendados) e os apoios emendados, para a
+    CAL.9 (D-2000, `_juntar_parte_positivos`)."""
     def fundo(s: float) -> tuple[float, float]:
         b_, h_ = ent.secao(s)
         return round(b_, 4), round(ent.desnivel(s) + h_, 4)
 
     cadeia: list = []                                  # [(vão, barra)] da barra que está sendo juntada
     partidas: list = []                                # CAL.8: [(barra da esquerda, primeira da direita, apoio)]
+    pecas: list = []                                   # CAL.9: o que cada cadeia virou
 
     def fechar():
         """A barra que a cadeia vira (a junta, ou a própria barra de uma cadeia de um vão), ou None."""
@@ -1489,12 +1498,17 @@ def _juntar_positivos(barras: list[BarraViga], vaos, por_vao: dict, ent, comprim
                     continue
                 partiu = ap                           # só os 12 m separam as duas barras: emenda no apoio (D-1829)
         fechada = fechar()
+        if fechada is not None:
+            pecas.append(fechada)
         if partiu is not None and fechada is not None:
             partidas.append((fechada, b, partiu))
         cadeia = [(v, b)] if b is not None else []
     fechada = fechar()
+    if fechada is not None:
+        pecas.append(fechada)
+    emendados: set = set()
     if emenda is None:
-        return
+        return pecas, emendados
     trocas: dict[int, BarraViga] = {}                  # id da barra original → a emendada (a da direita é a primeira
     for esq, dir_, ap in partidas:                     # de uma cadeia que pode ter virado junta)
         esq = trocas.get(id(esq), esq)
@@ -1510,6 +1524,59 @@ def _juntar_positivos(barras: list[BarraViga], vaos, por_vao: dict, ent, comprim
         barras[barras.index(dir_)] = b
         trocas[id(dir_)] = b
         trocas[id(esq)] = a
+        emendados.add(id(ap))
+        pecas = [a if x is esq else b if x is dir_ else x for x in pecas]
+    return pecas, emendados
+
+
+def _juntar_parte_positivos(barras: list[BarraViga], vaos, pecas: list[BarraViga], emendados: set, ent,
+                            comprimentos: list) -> None:
+    """CAL.9 (D-2000): onde dois vãos vizinhos têm positivos «até os apoios» da mesma bitola e quantidades diferentes
+    (as peças `pecas` que a CAL.7 deixou, já juntas onde eram iguais), as n = menor quantidade correm numa barra só pelo
+    apoio interno, e as que sobram na peça maior ficam como estavam (10φ além da face, 18.3.2.4 c; ganchos e MRd por
+    barra de antes). V118 da OBRA-3 R02: 4 ø10 num vão e 2 ø10 no outro; o TQS corre 2 ø10 pelo apoio. As condições são
+    as da D-1828: mesmo apoio entre os vãos, mesma largura e mesmo fundo dos dois lados, a barra junta até 12 m, ao menos
+    uma das peças é positivo (papel PRINCIPAL) e o apoio não teve emenda da D-1829. Cada barra que vai ao apoio continua
+    indo (a junta passa por ele): a quantidade que chega a cada apoio e as ancoragens das pontas extremas não mudam.
+    Esquerda para a direita; a barra junta segue como a peça da esquerda no apoio seguinte."""
+    def fundo(s: float) -> tuple[float, float]:
+        b_, h_ = ent.secao(s)
+        return round(b_, 4), round(ent.desnivel(s) + h_, 4)
+
+    def cobre(b: BarraViga, v) -> bool:
+        meio = (v.s0 + v.s1) / 2
+        return b.s0 < meio < b.s1
+
+    vs = sorted((v for v in vaos if not v.balanco), key=lambda v: v.s0)
+    for va, vb in zip(vs, vs[1:]):
+        ap = va.apoio_dir
+        if ap is None or vb.apoio_esq is not ap or id(ap) in emendados:
+            continue
+        esq = next((b for b in pecas if b in barras and cobre(b, va) and not cobre(b, vb)), None)
+        dir_ = next((b for b in pecas if b in barras and cobre(b, vb) and not cobre(b, va)), None)
+        if esq is None or dir_ is None or esq.phi != dir_.phi or esq.qtd == dir_.qtd:
+            continue
+        principais = [b for b in (esq, dir_) if b.papel == PRINCIPAL]
+        if not principais or fundo(ap.s0 - 1e-4) != fundo(ap.s1 + 1e-4):
+            continue
+        n = min(esq.qtd, dir_.qtd)
+        junta = replace(min(principais, key=lambda b: b.mrd_barra), qtd=n, s0=esq.s0, s1=dir_.s1,
+                        gancho_e=esq.gancho_e, gancho_d=dir_.gancho_d, ancorada_e=esq.ancorada_e,
+                        ancorada_d=dir_.ancorada_d, mrd_barra=min(b.mrd_barra for b in principais),
+                        descricao=f"positivo dos vãos {va.indice} e {vb.indice} (parte corrida pelo {ap.nome})")
+        if junta.comprimento > COMPRIMENTO_MAXIMO_CM:
+            continue
+        maior, menor = (esq, dir_) if esq.qtd > dir_.qtd else (dir_, esq)
+        resto = replace(maior, qtd=maior.qtd - n)
+        k = barras.index(esq)
+        barras[barras.index(maior)] = resto
+        barras.remove(menor)
+        barras.insert(min(k, len(barras)), junta)
+        pecas[:] = [junta if x is esq or x is dir_ else x for x in pecas]
+        comprimentos.append((f"{n} Ø{_b(junta.phi)} inferior, vãos {va.indice} e {vb.indice} (parte corrida)",
+                             f"s = {_n(junta.s0, 3)} a {_n(junta.s1, 3)} m",
+                             f"{n} das {maior.qtd} barras correm pelo {ap.nome} com as {n} do vão vizinho; as "
+                             f"{resto.qtd} que sobram param 10φ além da face (D-2000)"))
 
 
 def massa_kg(arm: ArmacaoViga) -> float:
@@ -1839,8 +1906,10 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                  f"{_n(mrd_t)} kN·m; 9.5.2.2.1, 18.3.2.4; D-1829)"))
             return a, b
 
-        _juntar_positivos(barras, vaos, positivos_aos_apoios, ent, comprimentos,
-                          emenda_no_apoio if par.emendar_positivos_apoio else None)
+        pecas, emendados = _juntar_positivos(barras, vaos, positivos_aos_apoios, ent, comprimentos,
+                                             emenda_no_apoio if par.emendar_positivos_apoio else None)
+        if par.juntar_parte_positivos:                # CAL.9 (D-2000)
+            _juntar_parte_positivos(barras, vaos, pecas, emendados, ent, comprimentos)
 
     # negativos de cada apoio
     # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): apoios na MESMA zona de Md < 0 (a protendida com o negativo corrido

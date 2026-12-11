@@ -29,7 +29,7 @@ from pathlib import Path
 
 from estructo.modelo import TIPOS_PAVIMENTO
 from estructo.tqs import texto_de_bytes
-from estructo.tqs.criterios_pasta import FckPasta, ler_fck
+from estructo.tqs.criterios_pasta import CriteriosModeloPasta, FckPasta, ler_criterios_modelo, ler_fck
 
 TOL = 1e-3      # m
 
@@ -100,6 +100,8 @@ class EdificioPasta:
     armaduras: bool = True
     # T.10o: fck do edifício pelos critérios em texto da raiz (CRITESC/GRELHANL/CRESCRIT, SELEC, FUNDAC); sem a API
     fck: FckPasta | None = None
+    # C3 (D-1660): critérios do modelo da ligação viga–pilar (CRITPOR/CRITGRE), que `criterios_do_tqs` leva ao projeto
+    criterios_modelo: CriteriosModeloPasta | None = None
 
 
 def _normal(texto: str) -> str:
@@ -232,7 +234,26 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     if ed.fck.vigas_lajes is not None:
         ed.avisos.append(f"fck de vigas e lajes C{ed.fck.vigas_lajes:g} lido do {ed.fck.origem_vigas_lajes}")
     ed.avisos += ed.fck.avisos
+    ed.criterios_modelo = ler_criterios_modelo(raiz)
+    ed.avisos += ed.criterios_modelo.avisos
+    from estructo.criterios import POR_CHAVE
+    fora = [f"{POR_CHAVE[k].rotulo} = {v:g} ({arq})" for k, (v, arq) in ed.criterios_modelo.valores.items()
+            if abs(v - float(POR_CHAVE[k].padrao)) > 1e-9]
+    if fora:
+        ed.avisos.append("critérios do modelo do TQS diferentes do padrão do Estructo, usados na obra importada: "
+                         + "; ".join(fora))
     return ed
+
+
+def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
+    """C3 (D-1660): as sobrescritas de escopo «edifício» com os critérios do modelo lidos da pasta do TQS
+    (`ler_criterios_modelo`), para a obra importada calcular com a mesma ligação viga–pilar que o TQS usou. Quem cria o
+    projeto as põe em `projeto.criterios` antes de `adicionar_edificio` (que só copia do escritório o que o edifício
+    ainda não tem)."""
+    from estructo.modelo import Criterio
+    lidos = ed.criterios_modelo or CriteriosModeloPasta()
+    return [Criterio(chave, valor, "edifício", edificio.id, f"TQS: {arquivo}", data)
+            for chave, (valor, arquivo) in lidos.valores.items()]
 
 
 def _fck_das_plantas(ed: EdificioPasta, edificio, aplicar: bool) -> list[str]:
@@ -414,6 +435,12 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # D-1499 (10/12/2026): painel sem laje sem X na fôrma editada do escritório = piso sobre o solo (sem X)
+    from estructo.tqs.pisos_solo import importar_pisos_sobre_solo
+    avisos += importar_pisos_sobre_solo(edificio, pastas)
+    # D-1602 (10/12/2026): a sigla do pavimento pela prancha de fôrmas da entrega na pasta da planta
+    from estructo.tqs.siglas_pavimentos import importar_siglas
+    avisos += importar_siglas(edificio, pastas)
     # EO.2 (07/12/2026): os cortes do edifício marcados nas pranchas de fôrmas do TQS (posições da entrega)
     from estructo.tqs.cortes_dxf import importar_cortes
     avisos += importar_cortes(edificio, pastas)
@@ -473,7 +500,8 @@ def tipo_de_fundacao(edificio) -> str:
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_vigas import bitolas_fora_da_norma, criar_furos, ler_viga, mapa_de_vigas
+    from estructo.tqs.armadura_vigas import (bitolas_fora_da_norma, criar_furos, desenho_pelo_numero, ler_viga,
+                                             mapa_de_vigas)
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -484,6 +512,9 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
         if pav is None or not mapa:
             continue
+        for v in pav.vigas:                     # D-1692: a viga fora do NOMVIG.DAT pelo número do desenho
+            if v.nome not in mapa and (arq := desenho_pelo_numero(pasta, mapa, v.nome)) is not None:
+                mapa[v.nome] = arq
         lidas = 0
         for v in pav.vigas:
             arq = mapa.get(v.nome)
@@ -618,6 +649,26 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
             + (f"; sem tabela: {', '.join(sem)}" if sem else "")]
 
 
+def _tirar_bitolas_sem_solucao(planta: str, dados: dict) -> list[str]:
+    """D-1690 (OBRA-9 Superior, 10/12/2026): o TQS desenha ø50 nas posições de laje sem solução, como nas vigas
+    (`armadura_vigas.bitolas_fora_da_norma`). A posição sai da armação importada, com aviso; o resto da planta fica.
+    Antes, a barra ø50 derrubava as plantas de lajes do pavimento inteiro («ø 50.0 não é bitola nominal»)."""
+    from estructo.desenho import ferros as fe
+    nominais = {b for bs in fe.BITOLAS.values() for b in bs}
+    avisos = []
+    for d in dados.values():
+        fora = [f for f in d.get("ferros", ()) if float(f["phi"]) not in nominais]
+        if not fora:
+            continue
+        d["ferros"] = [f for f in d["ferros"] if f not in fora]
+        texto = ", ".join(f"N{f.get('n_tqs', f['n'])} ø{float(f['phi']):g}" for f in fora)
+        aviso = (f"{planta}: {texto} de {', '.join(d.get('arquivos', ()))} fora da armação importada: não é bitola "
+                 "nominal (NBR 7480); o TQS desenha ø50 onde não achou solução")
+        d.setdefault("avisos", []).append(aviso)
+        avisos.append(aviso)
+    return avisos
+
+
 def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N3c: grava em cada planta importada a armação das lajes dos desenhos ARP/ARN do TQS da pasta da planta. Só
     lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
@@ -633,6 +684,7 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
             continue
+        avisos += _tirar_bitolas_sem_solucao(p.nome, dados)
         if dados:
             # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)
             # vão com a positiva, para a folha das treliçadas sair com o detalhamento dele

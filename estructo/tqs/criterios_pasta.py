@@ -157,3 +157,65 @@ def listagens_desatualizadas(pasta: str | Path, fck_vigas_lajes: float) -> list[
 
 
 __all__ = ["FckPasta", "fck_vigas_das_plantas", "ler_fck", "listagens_desatualizadas"]
+
+
+# C3 (VI.10, 10/12/2026, D-1660): critérios do modelo que mudam a ligação viga–pilar, lidos dos critérios em texto da
+# raiz do edifício do TQS (cp1252, valor nas 15 primeiras colunas e a descrição depois, como os do fck). A OBRA-2 tem
+# «Multipl largura equiv ligacao viga-pilar» = 3 no ESPACIAL/CRITPOR.DAT (o padrão do TQS e do Estructo é 1,5) e o
+# .POR dela confirma: as barras de ligação de 0,10 m têm a inércia de Leqv = mín(3·bw; Lapo) nas 255 ligações.
+# (arquivo, descrição inteira sem acento e em minúsculas, chave do critério do Estructo)
+CRITERIOS_MODELO = (
+    ("ESPACIAL/CRITPOR.DAT", "(0) nao (1) flexibilizar ligacao viga-pilar", "portico_flexibilizar_ligacoes"),
+    ("ESPACIAL/CRITPOR.DAT", "redutor de mola ligacao viga-pilar", "portico_redmol"),
+    ("ESPACIAL/CRITPOR.DAT", "multipl largura equiv ligacao viga-pilar", "portico_lepmol"),
+    ("CRITGRE.DAT", "fator de reducao de mola", "grelha_redmol"),
+    ("CRITGRE.DAT", "multiplicador da largura equival de pilares", "grelha_lepmol"),
+)
+
+
+@dataclass
+class CriteriosModeloPasta:
+    """Valores dos critérios do modelo (`CRITERIOS_MODELO`) achados na pasta: {chave: (valor, arquivo)}."""
+    valores: dict[str, tuple[float, str]] = field(default_factory=dict)
+    avisos: list[str] = field(default_factory=list)
+
+
+def _valor_e_descricao(linha: str) -> tuple[float | None, str]:
+    """(valor, descrição normalizada) de uma linha «     3.00000         Multipl largura ...»."""
+    import unicodedata
+    partes = linha.strip().split(None, 1)
+    if len(partes) < 2:
+        return None, ""
+    try:
+        v = float(partes[0])
+    except ValueError:
+        return None, ""
+    desc = "".join(c for c in unicodedata.normalize("NFD", partes[1]) if unicodedata.category(c) != "Mn").lower()
+    return (v if math.isfinite(v) else None), " ".join(desc.split())
+
+
+def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
+    """Os critérios de `CRITERIOS_MODELO` da pasta do edifício do TQS (só leitura). A linha é achada pela descrição
+    inteira, não pela posição (a ordem muda entre versões do TQS); descrição repetida ou valor fora do intervalo do catálogo
+    do Estructo fica de fora, com aviso."""
+    from estructo.criterios import POR_CHAVE
+    raiz = Path(pasta)
+    r = CriteriosModeloPasta()
+    cache: dict[str, list[tuple[float | None, str]]] = {}
+    for arquivo, trecho, chave in CRITERIOS_MODELO:
+        if arquivo not in cache:
+            pasta_arq, _, nome = arquivo.rpartition("/")
+            alvo = _filho(raiz, pasta_arq) if pasta_arq else raiz
+            cache[arquivo] = [_valor_e_descricao(x) for x in _linhas(_filho(alvo, nome))]
+        achados = [v for v, d in cache[arquivo] if d == trecho and v is not None]
+        if not achados:
+            continue
+        if len(achados) > 1:
+            r.avisos.append(f"{arquivo}: «{trecho}» aparece {len(achados)} vezes; fica o padrão do Estructo")
+            continue
+        v = achados[0]
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"{arquivo}: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
+            continue
+        r.valores[chave] = (v, arquivo)
+    return r

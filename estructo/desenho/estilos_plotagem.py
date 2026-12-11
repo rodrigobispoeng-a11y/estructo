@@ -41,6 +41,21 @@ PADROES: dict[str, dict[str, dict]] = {
         "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
         "Pilar.dimensao": {"visivel": False},
     },
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002): a folha da planta de locação das estacas, como a entrega do escritório:
+    # os pilares (seção, título e dimensão) e as estacas em linha cheia, sem os blocos, as vigas e os títulos das lajes
+    # (`locacao_estacas`; o estilo «Locação de estacas» de 21/11/2026 continua como estava para a tela)
+    "Locação das estacas na folha": {
+        "Bloco.contorno": {"visivel": False}, "Bloco.preenchimento": {"visivel": False},
+        "Bloco.titulo": {"visivel": False}, "Bloco.dimensao": {"visivel": False},
+        "Bloco.estacas": {"estilo_linha": "Contínua"},
+        "Viga.face": {"visivel": False}, "Viga.oculta": {"visivel": False}, "Viga.preenchimento": {"visivel": False},
+        "Viga.eixo": {"visivel": False}, "Viga.no": {"visivel": False}, "Viga.apoio": {"visivel": False},
+        "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
+        "Viga.desnivel_negativo": {"visivel": False}, "Viga.desnivel_positivo": {"visivel": False},
+        "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False}, "Laje.direcao": {"visivel": False},
+        "Cubeta.contorno": {"visivel": False}, "Cubeta.interno": {"visivel": False},
+        "Cubeta.enchimento": {"visivel": False}, "Cubeta.enchimento_trelicada": {"visivel": False},
+    },
     # D-455: corte: a planta como nas fôrmas, sem cotas e sem eixos (o corte rebatido é o assunto)
     "Corte": {
         "Cota.linha": {"visivel": False}, "Cota.simbolo": {"visivel": False}, "Cota.texto": {"visivel": False},

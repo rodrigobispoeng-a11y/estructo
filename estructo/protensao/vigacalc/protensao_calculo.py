@@ -924,6 +924,40 @@ def _elu(sp: SecaoProt, fck: float, par: Parametros, md: float, y_cabo: float, P
     return as_, hi2 / d <= conc.xd_lim + 1e-9
 
 
+def _elu_dupla(sp: SecaoProt, fck: float, par: Parametros, md: float, y_cabo: float, P_ap: float,
+               sigma_pinf: float, dsp: float) -> tuple[float, float, bool]:
+    """Como ``_elu``, com armadura dupla quando a linha neutra passa do limite de ductilidade
+    (14.6.4.3 e 17.2.4.1, o mesmo das vigas comuns em ``vigas.flexao.dimensionar``): x = x_lim e o
+    excedente ΔM vai para o binário As′ × As com braço d − d′. Devolve (As tracionada, As′
+    comprimida, dútil); dútil só fica falso se a armadura comprimida cair fora da zona comprimida.
+    D-1702 (OBRA-9 R02, VPROT201/204): antes a protendida recusava o ELU e pedia mais cordoalhas,
+    que estouravam o ato."""
+    as_, dutil = _elu(sp, fck, par, md, y_cabo, P_ap, sigma_pinf, dsp)
+    if dutil:
+        return as_, 0.0, True
+    positivo = md > 0
+    conc = fx.concreto(fck)
+    a = fx.aco(par.fyk)
+    fpyd = par.fpyk / 1.15
+    np_ = P_ap * min(sigma_pinf + dsp, fpyd) / 10.0                     # kN
+    h = sp.h
+    d = h - par.dl
+    dp = (h - y_cabo) if positivo else y_cabo
+    m = abs(md) * 100.0                                                # kN·cm
+    x = conc.xd_lim * d
+    b = fx.bloco(x, sp.sec, positivo, conc)
+    m_lim = b.rc * (d - b.z_c) - np_ * (d - dp)                        # momentos na passiva tracionada
+    eps_c = conc.eps_cu * (x - par.dl) / x
+    if eps_c <= 0:
+        return as_, 0.0, False
+    sigma_c = a.tensao(eps_c)
+    braco = d - par.dl
+    dm = max(m - m_lim, 0.0)
+    as_comp = dm / (sigma_c * braco)
+    as_tr = max(0.0, (b.rc - np_ + as_comp * sigma_c) / a.fyd)
+    return as_tr, as_comp, True
+
+
 @dataclass
 class Cortante:
     """Cortante no ELU com a protensão (17.4): VSd das cargas com a componente da protensão
@@ -1134,15 +1168,16 @@ def _completar_elu(res: Dimensionamento, fck: float) -> Dimensionamento:
     md_max = np.where(abs(md_max) < tol, 0.0, md_max)
     md_min = np.where(abs(md_min) < tol, 0.0, md_min)
     as_i, as_s, dutil = np.zeros(len(xs)), np.zeros(len(xs)), True
+    comp_i, comp_s = np.zeros(len(xs)), np.zeros(len(xs))             # As′ da armadura dupla (D-1702)
     memo: dict = {}
     for i in range(len(xs)):
-        for md, alvo in ((md_max[i], as_i), (md_min[i], as_s)):
+        for md, alvo, oposta in ((md_max[i], as_i, comp_s), (md_min[i], as_s, comp_i)):
             if (md > 0) if alvo is as_i else (md < 0):
                 chave = (round(float(md), 3), round(float(ys[i]), 2))
                 if chave not in memo:
-                    memo[chave] = _elu(sp, fck, par, md, ys[i], n * par.ap, sigma_pinf, dsp)
-                a, du = memo[chave]
-                alvo[i], dutil = a, dutil and du
+                    memo[chave] = _elu_dupla(sp, fck, par, md, ys[i], n * par.ap, sigma_pinf, dsp)
+                a, a_c, du = memo[chave]
+                alvo[i], oposta[i], dutil = a, a_c, dutil and du
     # armadura passiva mínima com ativa não aderente: ρs ≥ ρmin − 0,5·ρp ≥ 0,5·ρmin
     # (NBR 6118, Tabela 19.1 de lajes, estendida às vigas — hipótese, docs/protensao/DUVIDAS)
     rho_min = pm.rho_min_tabela(fck)
@@ -1151,14 +1186,17 @@ def _completar_elu(res: Dimensionamento, fck: float) -> Dimensionamento:
     # armadura do ato (17.2.4.3.2), somada à envoltória da passiva
     si, s_, _, _ = res.tensoes["ato"]
     a_ato_i, a_ato_s = armadura_ato(sp, si, s_, par.sigma_s_ato)
-    as_inf = np.maximum(np.maximum(as_i, np.where(md_max > 0, as_min, 0.0)), a_ato_i)
-    as_sup = np.maximum(np.maximum(as_s, np.where(md_min < 0, as_min, 0.0)), a_ato_s)
+    as_inf = np.maximum(np.maximum(np.maximum(as_i, np.where(md_max > 0, as_min, 0.0)), a_ato_i), comp_i)
+    as_sup = np.maximum(np.maximum(np.maximum(as_s, np.where(md_min < 0, as_min, 0.0)), a_ato_s), comp_s)
     as_max = pm.PADRAO.rho_max * sp.area
     ok_elu = dutil and float(np.max(as_inf + as_sup)) <= as_max
     if not dutil:
         res.avisos.append("ELU: a linha neutra passa do limite de ductilidade (x/d) em alguma "
-                          "seção; aumente as cordoalhas, a seção ou use armadura de "
-                          "compressão.")
+                          "seção e nem a armadura dupla resolve: aumente a seção.")
+    elif float(np.max(comp_i + comp_s)) > 0:
+        res.avisos.append("ELU: a linha neutra passaria do limite de ductilidade (x/d); adotada "
+                          f"armadura dupla (As′ até {float(np.max(comp_i + comp_s)):.2f} cm² na face "
+                          "comprimida, já somada à passiva).")
     res.as_inf, res.as_sup, res.as_min = as_inf, as_sup, as_min
     res.as_elu_inf, res.as_elu_sup, res.md = as_i, as_s, (md_max, md_min)
     res.delta_sigma_p, res.ok_elu = dsp, ok_elu

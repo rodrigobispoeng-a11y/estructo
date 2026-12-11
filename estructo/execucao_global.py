@@ -326,7 +326,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == BLOCOS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo dos blocos sobre estacas")
                 try:
-                    r.blocos = pb.processar(projeto, edificio, portico=portico)
+                    r.blocos = pb.processar(projeto, edificio, portico=portico, pilares=r.pilares)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BROCAS:
@@ -589,6 +589,13 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True):
     return externo
 
 
+def _textos_das_lajes_no_global(projeto, edificio) -> bool:
+    """PG.34: o critério `lajes_textos_otimizados_no_global` (padrão: não, o arranjo fino fica para o detalhamento)."""
+    from estructo import criterios as cr
+    return bool(cr.valor_efetivo("lajes_textos_otimizados_no_global", getattr(projeto, "criterios", ()) or (),
+                                 edificio.norma, edificio=edificio.id).valor)
+
+
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, processos: int = 1) -> None:
     """Passo de detalhamento: os documentos dos tipos dos grupos escolhidos, com o que o global calculou. Um tipo que
     falha vira aviso e não para os outros (como o Detalhar elementos)."""
@@ -603,6 +610,10 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
 
     with ExitStack() as pilha:
         pilha.enter_context(am.tracionadas_guardadas())   # PG.25: tração nas barras uma vez por lance, em paralelo
+        if "lajes" in tipos and not _textos_das_lajes_no_global(projeto, edificio):
+            # PG.34 (Eng. Rodrigo, 11/12/2026): plantas de lajes sem o arranjo fino dos textos; o engenheiro otimiza
+            # depois as que quiser («Otimizar textos das lajes»)
+            pilha.enter_context(ld.textos_rapidos())
         ex = None
         if processos > 1 and "lajes" in tipos and any(p.lajes and p.id in grelhas for p in edificio.pavimentos):
             # PG.27: as plantas de lajes de cada pavimento começam já, nos processos de trabalho, enquanto os outros

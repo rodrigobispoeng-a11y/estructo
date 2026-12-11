@@ -2027,8 +2027,10 @@ class _Gerador:
         V210 de 14 cm com as faces no alinhamento das faces do pilar) o FOR0004M.GRE tem a barra 617 parando na face
         (nó 657), o RIGID 618 levando a d/2 dentro (nó 693) e ali a mola G11; com a viga, a linha ia por barra
         plastificada ao nó do centro e a laje levava ao pilar 13 kN em vez de 5. Contradiz a hipótese da D-91 (o toco
-        até o nó G7 da viga, «a conferir»); por isso o critério `grelha_laje_no_pilar_antes_da_viga` nasce desligado
-        (0, a viga ganha, como antes) até a conferência em mais pilares (D-1972)."""
+        até o nó G7 da viga, «a conferir»). D-1937 (VI.10b3o): o .GRE do TQS V26 confirma a regra na OBRA-2 (Cobertura:
+        34 dos 37 apoios novos têm a mola de laje do TQS ao lado, RIGID da face ao nó restrito, como as barras 3139 e
+        3140 do P19) e na OBRA-1 (Superior: 13 de 15); o critério `grelha_laje_no_pilar_antes_da_viga` passou a 1 por
+        padrão (0 volta à viga, D-91)."""
         if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
             return False
         for _pilar, poli, _c in self.pilares:

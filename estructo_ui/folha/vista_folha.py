@@ -223,6 +223,7 @@ class VistaFolha(VistaDesenho2D):
         return (0.0, 0.0, p.largura, p.altura)
 
     # --- desenho ----------------------------------------------------------------------------------------------------
+    @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def redesenhar(self) -> None:
         self._guias = []
         self._caixa = None
@@ -1352,6 +1353,7 @@ class AbaFolha(QWidget):
         self._atualizar()
         return ok
 
+    @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def _atualizar(self) -> None:
         self.propriedades.atualizar()
         vista = self.vista
@@ -1702,6 +1704,7 @@ class PainelPropriedadesFolha(QWidget):
     def abrir_verificacao(self, endereco: str) -> None:
         abrir_relatorio_do_elemento(self, endereco)
 
+    @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def atualizar(self) -> None:
         from estructo.desenho.propriedades_folha import propriedades_da_folha
         from estructo_ui.inspector import GrupoRecolhivel

@@ -183,3 +183,38 @@ def test_dentro_poligono_igual_ao_de_antes():
     for p in pontos:
         for borda in (True, False):
             assert hp.dentro_poligono(p, pol, borda) == antes(p, pol, borda), p
+
+
+def test_montagem_sem_choque_entre_pecas(colocacao):
+    """D-783: no trecho de 0 a 5 m do C12 o 3D apontava 44 C1 arranque × viga de coroamento e 12 C1 tirante ×
+    armadura da longarina; com a montagem (estribos e barras afastados o mínimo, até 50 mm) não sobra nenhum C1
+    entre peças. Só os arranques (acima de Z = −0,10) e as barras da viga, das longarinas e dos tirantes entram."""
+    perto = [x for x in colocacao.barras if not x.id.startswith("E") or max(p[2] for p in x.pontos) > -0.10]
+    perto += [x for x in colocacao.barras if x.id.startswith("E") and x.marca == 2]       # longitudinais inteiras
+    perto = list({x.id: x for x in perto}.values())
+    entre = [o for o in oc.interpenetracoes(perto, colocacao.contatos)
+             if len({i.split(":")[0][:2] if ":" in i else i[:2] for i in o.ids}) > 1]
+    assert entre == []
+
+
+def test_cobrimento_da_estaca_dentro_da_longarina(colocacao):
+    """D-783: a barra da estaca dentro da longarina (que entra 10 cm na estaca, D-780) vale com o cobrimento da estaca
+    (45 mm), não com o da longarina (60 mm): os 6 C3 falsos de 53 mm somem."""
+    e1 = [x for x in colocacao.barras if x.id.startswith("E1:N2#")]
+    assert all(x.cobrimento_aceito == pytest.approx(0.045) for x in e1)
+    hl = [h for h in colocacao.hospedeiros if h.id.startswith("L")]
+    assert [o for o in oc.cobrimentos(e1, hl + [h for h in colocacao.hospedeiros if h.id.startswith("E1:")])
+            if o.severidade == "grave" and o.ids[1].startswith("L")] == []
+
+
+def test_montagem_igual_em_qualquer_janela(docs, colocacao):
+    """O ajuste é feito na peça inteira, antes do recorte: o estribo da viga em X ≈ 2,5 m sai no mesmo lugar nas
+    janelas que começam em 0 e em 1,8 m."""
+    from estructo.colisao import colocacao as co
+    c2 = co.do_documento(next(d for d in docs if d.nome.endswith("ESTACAS")), inicio=1.8)
+
+    def estribos(c):
+        return {x.id: x.pontos for x in c.barras if x.id.startswith(("VC:", "L1:")) and x.papel == "estribo"
+                and 1.9 < x.pontos[0][0] < 4.9}
+    a, b = estribos(colocacao), estribos(c2)
+    assert a and a == b

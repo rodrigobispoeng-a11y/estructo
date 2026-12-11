@@ -279,7 +279,9 @@ def bitola_do_arranque(pilares, ids) -> float | None:
         if escolha is None:
             return None
         arr = escolha.arranjo
-        phi = max(float(arr.bitola_mm), float(arr.bitola_canto_mm or 0.0))
+        # o arranjo circular (U.10b2l) não tem barras de canto (OBRA-9, 11/12/2026: o pilar circular sobre sapata
+        # parava as sapatas da obra inteira)
+        phi = max(float(arr.bitola_mm), float(getattr(arr, "bitola_canto_mm", None) or 0.0))
         maior = phi if maior is None else max(maior, phi)
     return maior
 

@@ -953,6 +953,20 @@ def test_pronto_sozinho_espera_o_pre_teste_dos_outros_para_ir_em_lote(lote):
     assert not _tipos(api, "disparar") and not _tipos(api, "atualizar")
 
 
+def test_trava_solta_logo_esta_fila_monta_o_lote(lote):
+    class Api(ApiFalsa):
+        recusas = 2
+
+        def travar(self, ramo, validade_s):
+            if self.recusas:
+                self.recusas -= 1
+                return False
+            return super().travar(ramo, validade_s)
+    api = Api([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1})
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#2@b"
+
+
 def test_outra_fila_montando_o_lote_esta_para(lote):
     api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1})
     api.trava_ocupada = True

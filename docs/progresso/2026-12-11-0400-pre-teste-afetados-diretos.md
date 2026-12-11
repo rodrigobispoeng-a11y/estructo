@@ -9,6 +9,7 @@ merges da main, os testes a até 1, 2, 3 e 4 importações do que mudou foram (m
 O que mudou: o pré-teste chama `afetados.py --profundidade 2` (o teste importa o módulo mudado, ou um módulo que o
 importa). Mudança em configuração de teste/CI continua rodando tudo; o lote continua com a suíte inteira, e um lote
 vermelho já roda só os arquivos que falharam em cada membro.
+A fila que acha a trava ocupada tenta de novo por ~3 min antes de parar (o #1317 ficou fora de um lote assim).
 `tests/test_fila_ci.py`: 1 teste novo.
 
 Pendência: medir o pré-teste (relógio e minutos de runner) e a taxa de lotes vermelhos depois.

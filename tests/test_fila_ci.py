@@ -967,3 +967,23 @@ def test_empilhado_cujo_pr_de_baixo_ja_mesclou_vai_para_a_main_e_entra_no_lote(l
     _avancar(api)
     assert _tipos(api, "mudar_base") == [("mudar_base", 2, "main")]
     assert _tipos(api, "disparar")[0][2]["lote"] == "#2@b,#3@c"
+
+
+def test_testes_afetados_ate_duas_importacoes_do_que_mudou(tmp_path):
+    """11/12/2026: no pré-teste, só testes a até 2 importações do que mudou (base -> meio -> topo; test_meio importa o
+    meio, a 2 da base; test_topo importa o topo, a 3). Sem limite, entram todos, como antes."""
+    afetados = _carregar("afetados")
+    (tmp_path / "estructo").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "estructo" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "estructo" / "base.py").write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "estructo" / "meio.py").write_text("from estructo.base import X\n", encoding="utf-8")
+    (tmp_path / "estructo" / "topo.py").write_text("from estructo.meio import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_base.py").write_text("from estructo.base import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_meio.py").write_text("from estructo.meio import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_topo.py").write_text("from estructo.topo import X\n", encoding="utf-8")
+    todos = ["tests/test_base.py", "tests/test_meio.py", "tests/test_topo.py"]
+    assert afetados.escolher(["estructo/base.py"], tmp_path) == todos
+    assert afetados.escolher(["estructo/base.py"], tmp_path, profundidade=2) == todos[:2]
+    assert afetados.escolher(["estructo/base.py"], tmp_path, profundidade=1) == todos[:1]
+    assert afetados.escolher(["tests/test_topo.py"], tmp_path, profundidade=2) == ["tests/test_topo.py"]

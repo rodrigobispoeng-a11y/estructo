@@ -167,6 +167,10 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
     if h_solo is not None and not (_finito(h_solo) and h_solo >= 0.0):
         p.append(Problema(ERRO, f"{base}.altura_solo", f"{nome}: altura de solo sobre o bloco deve ser zero ou "
                                                         "positiva."))
+    mola = getattr(bloco, "mola_vertical", None)
+    if mola is not None and not (_finito(mola) and mola > 0.0):
+        p.append(Problema(ERRO, f"{base}.mola_vertical", f"{nome}: mola vertical do bloco no pórtico deve ser positiva "
+                                                          "(vazio = bases pelos critérios)."))
     for campo, rotulo in (("fck", "fck"), ("fyk", "fyk"), ("cobrimento", "cobrimento")):
         valor = getattr(bloco, campo)
         if valor is not None and not _positivo(valor):

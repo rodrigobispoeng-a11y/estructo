@@ -122,17 +122,109 @@ class _Linhas(dict):
         super().__setitem__(chave, valor)
 
 
-def _linhas(projeto: Projeto) -> dict[str, dict[tuple, tuple]]:
+def _linhas(projeto: Projeto, memo_textos: dict | None = None) -> dict[str, dict[tuple, tuple]]:
     """{tabela: {chave: valores}}; os valores não incluem a chave. Falha (ValueError) antes de gravar
-    qualquer coisa se algum número não for finito ou se um ID se repetir."""
-    bruto = asdict(projeto)
+    qualquer coisa se algum número não for finito ou se um ID se repetir.
+
+    IU.F37 (11/12/2026, Ctrl+S de obra grande): os documentos de desenho são a maior parte do arquivo (OBRA-7: 62 de
+    76 MB de texto, quase todo na linha do edifício) e quase nunca mudam entre dois salvamentos. `memo_textos`
+    guarda o texto de cada documento pela identidade e pela revisão ({id(doc): (doc, revisão, texto)}): todo comando
+    que cria ou altera um documento lhe dá uma revisão nova (`revisoes.marcar_revisao`, H.4; o desfazer devolve a
+    antiga com o conteúdo antigo), então editar um detalhe refaz só o texto dele. A linha do edifício sai com uma
+    marca no lugar de cada documento, trocada pelo texto guardado (o texto é compacto: sem recuo a acertar). O
+    coletor de ciclos fica parado na montagem. Resultado igual byte a byte ao caminho sem memo."""
+    import gc
+    ligado = gc.isenabled()
+    gc.disable()
+    try:
+        return _linhas_montadas(projeto, memo_textos)
+    finally:
+        if ligado:
+            gc.enable()
+
+
+_MARCA_DOCUMENTO = "\x00estructo-documento:{}\x00"
+_MARCA_NO_TEXTO = '"\\u0000estructo-documento:{}\\u0000"'      # a marca como sai no JSON, com as aspas
+
+
+def _sem_documentos(projeto: Projeto) -> tuple[Any, list]:
+    """Cópia rasa do projeto com uma marca no lugar de cada documento, e os documentos na ordem das marcas."""
+    import copy
+    esqueleto = copy.copy(projeto)
+    esqueleto.edificios = []
+    documentos = []
+    for e in projeto.edificios:
+        sem_docs = copy.copy(e)
+        sem_docs.documentos = [_MARCA_DOCUMENTO.format(len(documentos) + k) for k in range(len(e.documentos))]
+        documentos += e.documentos
+        esqueleto.edificios.append(sem_docs)
+    return esqueleto, documentos
+
+
+def texto_do_documento(d, memo_textos: dict) -> str:
+    """O texto de um documento na linha do edifício, guardado em `memo_textos` enquanto ele for o mesmo objeto com a
+    mesma revisão (IU.F37)."""
+    guardado = memo_textos.get(id(d))
+    if guardado is None or guardado[0] is not d or guardado[1] != d.revisao:
+        guardado = memo_textos[id(d)] = (d, d.revisao, _texto(asdict(d)))
+    return guardado[2]
+
+
+def aquecer_textos(projeto: Projeto, memo_textos: dict, limite_s: float = 0.015) -> bool:
+    """IU.F37: prepara aos poucos o texto dos documentos que ainda não estão em `memo_textos` (a tela chama com a
+    interface parada, depois de abrir a obra ou de o processamento refazer os desenhos), para o Ctrl+S seguinte já
+    achar tudo pronto. Prepara pelo menos um documento e para quando passa de `limite_s`; devolve True quando não sobra
+    documento por preparar. Mesmo texto do salvar: só adianta o trabalho."""
+    import time
+    fim = time.perf_counter() + limite_s
+    feito = False
+    for e in projeto.edificios:
+        for d in e.documentos:
+            guardado = memo_textos.get(id(d))
+            if guardado is not None and guardado[0] is d and guardado[1] == d.revisao:
+                continue
+            if feito and time.perf_counter() > fim:
+                return False
+            texto_do_documento(d, memo_textos)
+            feito = True
+    return True
+
+
+def _texto_do_edificio(e: dict, documentos: list, memo_textos: dict) -> str | None:
+    """A linha do edifício com o texto guardado de cada documento no lugar da marca (None: a marca aparece também num
+    texto do projeto, e quem chama segue pelo caminho inteiro)."""
+    marcas = e["documentos"]
+    texto = _texto(e)
+    partes, inicio = [], 0
+    for marca in marcas:
+        n = int(marca[len("\x00estructo-documento:"):-1])
+        procurada = _MARCA_NO_TEXTO.format(n)
+        k = texto.find(procurada, inicio)
+        if k < 0 or texto.count(procurada) != 1:
+            return None
+        partes += [texto[inicio:k], texto_do_documento(documentos[n], memo_textos)]
+        inicio = k + len(procurada)
+    partes.append(texto[inicio:])
+    return "".join(partes)
+
+
+def _linhas_montadas(projeto: Projeto, memo_textos: dict | None) -> dict[str, dict[tuple, tuple]]:
+    documentos: list = []
+    if memo_textos is not None:
+        esqueleto, documentos = _sem_documentos(projeto)
+        bruto = asdict(esqueleto)
+    else:
+        bruto = asdict(projeto)
     edificios = bruto.pop("edificios")
     linhas: dict[str, dict[tuple, tuple]] = {t: _Linhas(t) for t in ("projeto", "edificios", "pavimentos", "objetos")}
     linhas["projeto"][(projeto.id,)] = (_texto(bruto),)
     for i, e in enumerate(edificios):
         eid = e["id"]
         pavimentos, pilares = e.pop("pavimentos"), e.pop("pilares")
-        linhas["edificios"][(eid,)] = (i, _texto(e))
+        texto = _texto(e) if memo_textos is None else _texto_do_edificio(e, documentos, memo_textos)
+        if texto is None:                                    # marca repetida num texto do projeto: caminho inteiro
+            return _linhas_montadas(projeto, None)
+        linhas["edificios"][(eid,)] = (i, texto)
         for k, pl in enumerate(pilares):
             linhas["objetos"][(eid, pl["id"])] = ("Pilar", None, k, pl["revisao"], _texto(pl))
         for k, p in enumerate(pavimentos):
@@ -369,12 +461,14 @@ def _trocar_atomicamente(destino: Path, escrever: Callable[[Path], None]) -> Pat
     return destino
 
 
-def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[tuple] = ()) -> None:
+def _novo_banco(caminho: Path, projeto: Projeto | None, linhas: dict, diferencas: list[tuple] = (),
+                manifesto: dict[str, str] | None = None) -> None:
     con = sqlite3.connect(caminho)
     try:
         with con:
             _criar_esquema(con)
-            con.executemany("INSERT INTO manifesto VALUES (?, ?)", _manifesto(projeto).items())
+            con.executemany("INSERT INTO manifesto VALUES (?, ?)",
+                            (manifesto if manifesto is not None else _manifesto(projeto)).items())
             _escrever_linhas(con, linhas)
             con.executemany("INSERT INTO diferencas (revisao, edificio_id, descricao, dados) VALUES (?, ?, ?, ?)",
                             diferencas)
@@ -386,10 +480,19 @@ def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[
         con.close()
 
 
-def salvar(projeto: Projeto, caminho: str | os.PathLike) -> Path:
-    """Grava o projeto inteiro de forma atômica."""
-    linhas = _linhas(projeto)                      # falha aqui não toca o disco
-    return _trocar_atomicamente(Path(caminho), lambda tmp: _novo_banco(tmp, projeto, linhas))
+def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_textos: dict | None = None) -> Path:
+    """Grava o projeto inteiro de forma atômica. `memo_textos`: o texto guardado de cada documento (IU.F37, `_linhas`)."""
+    return preparar_gravacao(projeto, memo_textos)(caminho)
+
+
+def preparar_gravacao(projeto: Projeto, memo_textos: dict | None = None) -> Callable[[str | os.PathLike], Path]:
+    """IU.F43 (11/12/2026): o texto do projeto inteiro (as linhas e o manifesto), tirado agora; devolve `gravar(caminho)`,
+    que só escreve no disco e não lê mais o projeto (pode rodar noutra linha enquanto o usuário edita). O arquivo é o
+    mesmo de `salvar` no mesmo instante, byte a byte."""
+    linhas = _linhas(projeto, memo_textos)         # falha aqui não toca o disco
+    manifesto = _manifesto(projeto)
+    return lambda caminho: _trocar_atomicamente(Path(caminho),
+                                                lambda tmp: _novo_banco(tmp, None, linhas, manifesto=manifesto))
 
 
 # --- arquivo de trabalho (gravação incremental e recuperação) -------------------------------------

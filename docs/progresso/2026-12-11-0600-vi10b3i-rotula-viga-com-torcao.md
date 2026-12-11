@@ -1,4 +1,4 @@
-# 11/12/2026 — VI.10b3i: ponta de viga sobre viga com torção própria fica contínua (D-1930)
+## 11/12/2026 — VI.10b3i: ponta de viga sobre viga com torção própria fica contínua (D-1930)
 
 - Achado da VT.2b (fissuração com a armadura do TQS, OBRA-2): 6 seções acima de 0,3 mm por momento frequente maior que
   o característico do TQS. V17 e V38 batem com o pórtico ELS do próprio TQS (PORTELS); a V138 tinha o ELU dobrado.

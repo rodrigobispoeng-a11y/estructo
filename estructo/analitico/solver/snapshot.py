@@ -575,6 +575,42 @@ def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
     return lados
 
 
+def _chave_p1(b, no: str, sentido: float, a: tuple, c: tuple, lados_p1: dict) -> tuple:
+    """S.13d2/D-1550: a chave da ligação P1 de uma ponta de barra (nó do pilar, viga, ocorrência[, lado])."""
+    org = b.origem[0] if b.origem else None
+    chave = (no, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+    if chave in lados_p1:
+        fisico = a if sentido > 0 else c
+        chave = chave + (min(range(len(lados_p1[chave])), key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
+    return chave
+
+
+def _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) -> set:
+    """D-1938: chaves das ligações P1 divididas pelas duas barras da mesma viga, dos dois lados do pilar (sentidos
+    opostos ao longo do eixo): a viga atravessa o pilar. Viga que termina no pilar (uma ponta só) fica fora."""
+    sentidos: dict = {}
+    for b in barras:
+        li = b.mola_i.comprimento if b.mola_i is not None else 0.0
+        lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
+        if not li and not lj:
+            continue
+        oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
+        oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
+        pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
+        a = tuple(pi[k] + oi[k] for k in range(3))
+        c = tuple(pj[k] + oj[k] for k in range(3))
+        L = math.dist(a, c)
+        if L <= 0.0:
+            continue
+        tx = tuple((c[k] - a[k]) / L for k in range(3))
+        for no, lm, sentido in ((b.no_i, li, 1.0), (b.no_j, lj, -1.0)):
+            if lm:
+                chave = _chave_p1(b, no, sentido, a, c, lados_p1)
+                sentidos.setdefault(chave, []).append(tuple(sentido * x for x in tx))
+    return {ch for ch, ts in sentidos.items()
+            if any(sum(u[k] * v[k] for k in range(3)) < -0.99 for u in ts for v in ts)}
+
+
 def _nos_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
     """A2 (revisão do código, 10/12/2026; lição do VI.10b5, D-1226): os nós na ordem da geometria, não na do id. O id
     do nó de apoio da grelha leva o id do pilar e da viga (UUID, muda a cada importação), e a ordem dos nós decide a
@@ -660,6 +696,12 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     # (padrão 1; 0 volta ao trecho ao longo da viga da D-997). Sem o parâmetro no snapshot: ao longo (snapshots antigos)
     perpendicular_p1 = any(x.chave == "portico_p1_perpendicular" and float(x.valor) >= 0.5 for x in snap.parametros)
     lados_p1 = _lados_das_ligacoes(barras, pontos, indice, offsets)
+    # VI.10b3o2 (D-1938): viga contínua pelo pilar (as duas barras da mesma viga dividem a ligação) com a P1
+    # perpendicular: o braço AO LONGO da viga fica do lado da viga, como no .POR do TQS; critério
+    # `portico_p1_braco_viga_continua` (padrão 1; 0 = braço inteiro do lado do pilar, D-1550)
+    braco_continua = perpendicular_p1 and any(x.chave == "portico_p1_braco_viga_continua" and float(x.valor) >= 0.5
+                                              for x in snap.parametros)
+    continuas_p1 = _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) if braco_continua else set()
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
@@ -737,6 +779,13 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                     # VI.10b3n (D-1935): o nó da viga sai `lm` m para o lado, na horizontal; a viga volta ao ponto
                     # da ligação pelo offset rígido (barras 508/509 do P19 no .POR da OBRA-2)
                     desvio = tuple(lm * n_p1[k] for k in range(3))
+                    if chave in continuas_p1:
+                        # D-1938 (barra 396 do P9 da OBRA-2: nó 363 da viga na projeção do centro do pilar, barras
+                        # 395/397 com offsets −0,085/+0,085): na viga contínua o nó da viga fica na projeção do
+                        # centro do pilar no eixo dela; o braço ao longo da viga é offset de cada barra e gira com o
+                        # nó da viga, não com o pilar. Só a parte do braço fora do eixo da viga fica do lado do pilar
+                        ao_longo = sum(braco[k] * t[k] for k in range(3))
+                        braco = tuple(braco[k] - ao_longo * t[k] for k in range(3))
                     props = _propriedades_ligacao_p1_perpendicular(mola, base, iy, n_p1)
                 else:
                     # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e

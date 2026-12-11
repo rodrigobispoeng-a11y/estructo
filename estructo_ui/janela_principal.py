@@ -356,7 +356,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         registrar_fontes(getattr(self.preferencias, "pasta_fontes_shx", ""))
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
-        self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        self.temporizador_recuperacao.timeout.connect(lambda: self.salvar_recuperacao(segundo_plano=True))
         self.temporizador_salvamento = QTimer(self)          # J.23: salvamento automático incremental
         self.temporizador_salvamento.setObjectName("temporizadorSalvamento")
         self.temporizador_salvamento.timeout.connect(self.salvar_automatico)
@@ -5052,20 +5052,69 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         seguro = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in nome).strip() or "sem-nome"
         return Path(self.preferencias.pasta_recuperacao_efetiva()) / f"{seguro}.recuperacao{arquivo_provisorio.EXTENSAO}"
 
-    def salvar_recuperacao(self, forcar: bool = False) -> Path | None:
-        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
+    def salvar_recuperacao(self, forcar: bool = False, segundo_plano: bool = False) -> Path | None:
+        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário.
+
+        IU.F35 (11/12/2026, OBRA-7 ~10 s na linha da interface a cada 5 min): os documentos de desenho vão do texto
+        guardado (`memo_textos_documentos`), «incompleto» vem da validação do último comando (`Historico.problemas`)
+        e, com `segundo_plano` (o temporizador), o arquivo é gravado noutra linha e a cópia espera o botão do mouse
+        ser solto (não para um arrasto no meio). O arquivo é o mesmo, byte a byte."""
         if not self.ha_alteracoes() or not self.preferencias.recuperacao or (self.calculo_em_curso() and not forcar):
             return None
+        if segundo_plano:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                QTimer.singleShot(2000, self, lambda: self.salvar_recuperacao(segundo_plano=True))
+                return None
         destino = self.caminho_recuperacao()
+        self._esperar_gravacao_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            arquivo_provisorio.salvar(self.projeto, destino, memo_documentos=self.memo_documentos())
+            memo = self.memo_documentos()
+            problemas = (self.historico.problemas(memo)
+                         if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
+                         else None)
+            incompleto = None if problemas is None else any(p.severidade == ERRO for p in problemas)
+            partes = arquivo_provisorio.para_partes(self.projeto, memo, self.memo_textos_documentos(), incompleto)
+            if segundo_plano:
+                import threading
+                self._gravacao_recuperacao = threading.Thread(
+                    target=self._gravar_recuperacao, args=(partes, destino), name="copia-de-recuperacao")
+                self._gravacao_recuperacao.start()
+            else:
+                arquivo_provisorio.gravar_texto(partes, destino)
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
         self.gravar_origem_da_copia(destino)       # 28/11/2026: de que arquivo veio (abrir a cópia volta a ele)
         self.statusBar().showMessage(f"Cópia de recuperação: {destino}", 4000)
         return destino
+
+    def _gravar_recuperacao(self, partes: list[str], destino: Path) -> None:
+        """IU.F35: fora da linha da interface (só disco; o texto já está pronto). A falha aparece na próxima cópia."""
+        try:
+            arquivo_provisorio.gravar_texto(partes, destino)
+        except OSError as erro:
+            self._erro_gravacao_recuperacao = erro
+
+    def _esperar_gravacao_recuperacao(self) -> None:
+        """IU.F35: a gravação da cópia em segundo plano termina antes de outra cópia ou de apagá-la (salvar)."""
+        gravacao = getattr(self, "_gravacao_recuperacao", None)
+        if gravacao is not None:
+            gravacao.join()
+            self._gravacao_recuperacao = None
+        erro = getattr(self, "_erro_gravacao_recuperacao", None)
+        if erro is not None:
+            self._erro_gravacao_recuperacao = None
+            self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
+
+    def memo_textos_documentos(self) -> dict:
+        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação, guardado com a mesma
+        regra do `memo_documentos` (renovado quando um comando mexe em documento)."""
+        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
+        if getattr(self, "_chave_memo_textos", None) != chave:
+            self._chave_memo_textos, self._memo_textos = chave, {}
+        return self._memo_textos
 
     def arquivos_de_recuperacao(self) -> list[Path]:
         pasta = Path(self.preferencias.pasta_recuperacao_efetiva())
@@ -5079,6 +5128,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Cópias de recuperação encontradas: {len(copias)}", 10000)
 
     def _apagar_recuperacao(self) -> None:
+        self._esperar_gravacao_recuperacao()
         try:
             copia = self.caminho_recuperacao()
             copia.unlink(missing_ok=True)

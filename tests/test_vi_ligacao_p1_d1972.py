@@ -1,8 +1,8 @@
 """D-1972 (11/12/2026, OBRA-9, P101 do Superior e P26 do Térreo; superelemento FOR000nMSE.GRE do TQS V22 em Modelo VI).
 
 1. Grelha: a linha de laje que só encontraria o eixo da viga DENTRO de um pilar apoia no pilar (G11), na face em que
-   entra nele, e não no nó da viga (critério `grelha_laje_no_pilar_antes_da_viga`, desligado por padrão: contradiz a
-   hipótese da D-91, ainda a conferir em mais pilares; os testes o ligam).
+   entra nele, e não no nó da viga (critério `grelha_laje_no_pilar_antes_da_viga`; contradiz a hipótese da D-91 e
+   nasceu desligado; ligado por padrão desde a D-1937, conferido no .GRE do TQS V26 das OBRA-1 e OBRA-2).
 2. Modelo VI: o apoio G11 não vira elo rígido. A face vai por elo rígido ao nó do meio (d/2 dentro) e dali ao nó do
    pilar por uma barra de 0,10 m PERPENDICULAR à barra de laje, com torção G·J/L = k_n (o k_n da mola G11) e flexão
    vertical E·I = k_n·0,10/140 (critério `portico_vi_laje_pilar_p1`, também desligado por padrão até o P26 da OBRA-9
@@ -49,8 +49,9 @@ def _caso(regra=1.0, ligacao=1.0):
         piso.vigas.append(el.Viga(nome, b=b, h=0.50, pontos=pts))
     piso.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)], espessura=0.12))
     proj = Projeto(edificios=[ed])
-    proj.criterios = [Criterio("grelha_laje_no_pilar_antes_da_viga", regra, "edifício", ed.id),
-                      Criterio("portico_vi_laje_pilar_p1", ligacao, "edifício", ed.id)]
+    proj.criterios = [Criterio("portico_vi_laje_pilar_p1", ligacao, "edifício", ed.id)]
+    if regra is not None:                                        # None: o padrão do catálogo (D-1937)
+        proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", regra, "edifício", ed.id))
     return proj, ed, piso
 
 
@@ -78,6 +79,13 @@ def test_linha_para_na_face_do_pilar_com_a_mola_g11():
     assert k[("UZ", "UZ")] == pytest.approx(K_Z, rel=1e-4)
     # a mola vai à face com o braço r = d/2 = 0,09 (K3d5): RX da face = k_n + kz·r²
     assert k[("RX", "RX")] == pytest.approx(K_N + K_Z * 0.09 ** 2, rel=1e-3)
+
+
+def test_por_padrao_a_linha_para_na_face_do_pilar_d1937():
+    """D-1937: sem o critério no projeto vale o padrão do catálogo (1): a ponta da linha x = 3,15 é a face y = 0,10."""
+    g, nos = _grelha(None)
+    pontas = [min((a, c), key=lambda n: n.y) for a, c in _linha(g, nos, 3.15)]
+    assert min(n.y for n in pontas) == pytest.approx(0.10, abs=1e-5)
 
 
 def test_sem_o_criterio_a_linha_vai_ao_no_da_viga_dentro_do_pilar():

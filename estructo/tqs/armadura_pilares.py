@@ -142,6 +142,17 @@ def _espacamento(dados: dict, y0: float, y1: float) -> float | None:
     return max(dentro)[1] if dentro else None
 
 
+def _distintos(pontos, tol: float = 0.01) -> list:
+    """Os vértices sem as repetições seguidas (o polígono fechado do TQS repete o primeiro ou um vértice)."""
+    out = []
+    for p in pontos:
+        if not out or abs(p[0] - out[-1][0]) > tol or abs(p[1] - out[-1][1]) > tol:
+            out.append(p)
+    if len(out) > 1 and abs(out[0][0] - out[-1][0]) <= tol and abs(out[0][1] - out[-1][1]) <= tol:
+        out.pop()
+    return out
+
+
 def _vao(pontos) -> tuple[float, float]:
     xs, ys = [p[0] for p in pontos], [p[1] for p in pontos]
     return max(xs) - min(xs), max(ys) - min(ys)
@@ -337,20 +348,30 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 sobe = sobe if 1 <= sobe < c else 0
         else:
             pts = f.get("poligono") or []
-            if len(pts) not in (2, 4) or arranque:
+            if la.forma == "circular" and not arranque and len(_distintos(pts)) >= 6:
+                # OBRA-9 P23 (11/12/2026, D-1986): no pilar circular o TQS desenha o estribo como um polígono de 10
+                # lados; é o estribo circular do lance, com o diâmetro externo D − 2c do Estructo (hipótese: o
+                # polígono do desenho só representa o círculo; sem o cobrimento no desenho, o vão do polígono)
+                cob = dados.get("cobrimento")
+                diam = la.b * 100.0 - 2.0 * cob if cob else max(_vao(pts))
+                tipo, medidas = "estribo", (round(diam, 1),)
+                c = ap._comprimento_estribo_circular_cm(diam / 100.0, phi, aco_f)
+                esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
+            elif len(pts) not in (2, 4) or arranque:
                 avisos.append(f"N{n}: ferro poligonal do TQS fora do lance ou com {len(pts)} vértices; não importado")
                 continue
-            w, h = _vao(pts)
-            if len(pts) == 4:
-                tipo = "estribo"
-                largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
-                medidas = (round(largura, 1), round(altura, 1))
-                c = ap._comprimento_estribo_cm(largura / 100.0, altura / 100.0, phi, aco_f)
             else:
-                tipo = "grampo"
-                medidas = (round(max(w, h), 1),)
-                c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
-            esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
+                w, h = _vao(pts)
+                if len(pts) == 4:
+                    tipo = "estribo"
+                    largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
+                    medidas = (round(largura, 1), round(altura, 1))
+                    c = ap._comprimento_estribo_cm(largura / 100.0, altura / 100.0, phi, aco_f)
+                else:
+                    tipo = "grampo"
+                    medidas = (round(max(w, h), 1),)
+                    c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
+                esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
                                   "qtds": [], "y": y, "j": j, "sobe": sobe})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):

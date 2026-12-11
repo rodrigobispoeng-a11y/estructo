@@ -2443,13 +2443,12 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                      if conta(f, gf, sem_moveis) == 0]
         if not op_livres:
             return False
-        bloq = []
-        for i, g in enumerate(moveis):
-            if g is f:
-                continue
-            n = int(np.count_nonzero(interacoes(op_livres, [(None, geo[id(g)])])))
-            if n:
-                bloq.append((-n, i, g))
+        # PG.26 (11/12/2026): todos os outros ferros numa matriz só (uma coluna por ferro); antes, uma `interacoes`
+        # por ferro juntava de novo as opções de `f` a cada um. Pesos positivos: a contagem de não nulos é a mesma
+        outros = [(i, g) for i, g in enumerate(moveis) if g is not f]
+        cruzados = np.count_nonzero(interacoes(op_livres, [(None, geo[id(g)]) for _i, g in outros]), axis=0) \
+            if outros else ()
+        bloq = [(-int(n), i, g) for (i, g), n in zip(outros, cruzados, strict=True) if n]
         bloq = [g for _n, _i, g in sorted(bloq, key=lambda b: (b[0], b[1]))]
         mudou = False
         for g in bloq[:BLOQUEADORES_TEXTO_LINHA]:
@@ -2860,10 +2859,23 @@ def _cortes_matriz(segs, caixas):
     # a reta do segmento, dy·x − dx·y + k, nos quatro cantos: o mínimo e o máximo saem dos extremos de cada termo
     dx, dy = qx - px, qy - py
     k = dx * py - dy * px
+    if ok.size > _CORTES_DENSO:
+        # PG.26 (11/12/2026): na matriz grande (todas as opções de um ferro × as de outro) só uns 3 % dos pares têm
+        # as caixas se tocando; a reta só é testada neles, com as mesmas operações na mesma ordem (mesmo resultado)
+        i, j = np.nonzero(ok)
+        dxi, dyi, ki = dx[i, 0], dy[i, 0], k[i, 0]
+        ax0, ax1, by0, by1 = dyi * x0[j], dyi * x1[j], dxi * y0[j], dxi * y1[j]
+        lo = np.minimum(ax0, ax1) - np.maximum(by0, by1) + ki
+        hi = np.maximum(ax0, ax1) - np.minimum(by0, by1) + ki
+        ok[i, j] = (lo <= 0) & (hi >= 0)
+        return ok
     ax0, ax1, by0, by1 = dy * x0, dy * x1, dx * y0, dx * y1
     lo = np.minimum(ax0, ax1) - np.maximum(by0, by1) + k
     hi = np.maximum(ax0, ax1) - np.minimum(by0, by1) + k
     return ok & (lo <= 0) & (hi >= 0)
+
+
+_CORTES_DENSO = 4096       # PG.26: acima disso, `_cortes_matriz` testa a reta só nos pares com as caixas se tocando
 
 
 def _toques_matriz(a, b):

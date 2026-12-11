@@ -231,6 +231,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_p1_comprimento", "Pórtico: comprimento do trecho flexível na ponta da viga (P1), em m",
                       "Pórtico espacial", 0.10, 0.01, 1.0, "comprimento",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
+    # D-1972 (OBRA-9, superelemento do TQS V22 em Modelo VI): o apoio G11 da laje no pilar entra no pórtico como a
+    # ligação P1 perpendicular de 0,10 m do TQS (torção = mola G11, flexão vertical fraca), não como elo rígido
+    # D-1973 (OBRA-9, V201 no P1 do Superior, .POR do TQS V22): no pilar em que a viga contínua muda de altura, o
+    # trecho rígido dos dois lados sai da maior altura
+    DefinicaoCriterio("portico_trecho_rigido_h_maior",
+                      "Pórtico: trecho rígido no pilar em que a viga muda de altura pela maior altura dos dois lados, como "
+                      "o TQS (1 sim; 0 a do próprio trecho)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .POR do TQS V22, D-1973)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_laje_pilar_p1",
+                      "Pórtico (Modelo VI): apoio G11 da laje no pilar pela ligação P1 de 0,10 m do TQS (1 sim; 0 elo "
+                      "rígido)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no superelemento do TQS V22, D-1972; desligado até o P26 da OBRA-9 "
+                      "conferir)", ("escritório", "edifício"),
+                      _GLOBAL),
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -448,6 +462,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "como o TQS (1 sim; 0 segue o G11 por face)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (medido no .GRE do TQS V26, D-1931)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1972 (OBRA-9, P101 do Superior, .GRE do TQS V22): a linha de laje que chega à face do pilar e só cruzaria o eixo
+    # da viga dentro do pilar apoia no pilar (G11), não na viga
+    DefinicaoCriterio("grelha_laje_no_pilar_antes_da_viga",
+                      "Grelha: linha de laje que chega à face do pilar e só cruza o eixo da viga dentro dele apoia no "
+                      "pilar (G11), como o TQS V22 no P101 da OBRA-9 (1 sim; 0 vai à viga, hipótese da D-91)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V22, D-1972; desligado até conferir mais pilares)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
                       "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "
@@ -703,6 +725,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
     "portico_mola_base_rotacao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
+    "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
+    "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
     "portico_j_pilar_poligonal": ("Análise", "Pilares"),
@@ -738,6 +762,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_pilar_sem_viga_no_centroide": ("Análise", "Lajes", "Pilares"),
     "grelha_linha_atravessa_pilar_no_centroide": ("Análise", "Lajes", "Pilares"),
+    "grelha_laje_no_pilar_antes_da_viga": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),

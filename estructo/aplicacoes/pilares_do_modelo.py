@@ -581,6 +581,11 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    from estructo.lajes import hiperestatico as hp
+    try:                                   # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
+        snap = hp.portico_com_hiperestatico(projeto, edificio, snap)
+    except Exception as erro:              # noqa: BLE001 (RPU que não calcula: o pórtico segue sem o caso, avisado)
+        avisos.append(f"{quem} sem o hiperestático de protensão ({str(erro)[:120]})")
     falha = None
     try:
         snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
@@ -596,6 +601,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
+    if any(c.id == hp.CASO for c in snap.casos):      # VI.10b3d: γp 1,2 e, repetidas, 0,9 no ELU (11.7.1)
+        combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.transferido = transferido
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
@@ -749,13 +756,15 @@ def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
     limite = dp.limite_do_projeto(projeto, edificio)
     # PG.23 (10/12/2026): pilares, sapatas e blocos do mesmo global pedem a mesma 2ª ordem do mesmo pórtico (OBRA-4: ~40 s
     # cada); a última conta fica guardada pela identidade das entradas e pelos parâmetros que ela lê
-    chave = (modo, limite)
+    from estructo.analitico import estabilidade as es
+    favt = es.favt_do_projeto(projeto, edificio, snap, resultados)        # D-1711: FAVt como o TQS (critério)
+    chave = (modo, limite, favt is None, es.fracoes_do_projeto(projeto, edificio))
     ult = _SEGUNDA_ORDEM[0]
     if ult is not None and ult[0] is snap and ult[1] is resultados and ult[2] == tuple(map(id, combs)) and \
             ult[3] == chave and ult[4] is combs:
         mapa, res, av = ult[5]
         return dict(mapa), dict(res), list(av)
-    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo)
+    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
     _SEGUNDA_ORDEM[0] = (snap, resultados, tuple(map(id, combs)), chave, combs, (dict(mapa), dict(res), list(av)))
     return mapa, res, av
 

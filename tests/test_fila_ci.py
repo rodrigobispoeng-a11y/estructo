@@ -1038,3 +1038,13 @@ def test_topo_que_nao_contem_os_de_baixo_nao_entra_nem_fecha_ninguem(lote):
     api = ApiFalsa([_pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(1, "a")], atras={s: 1 for s in "abc"})
     _avancar(api, lote_verde=[(3, "c")])
     assert not _tipos(api, "mesclar") and not _tipos(api, "fechar")
+
+
+def test_pre_teste_so_em_pr_com_base_na_main():
+    """11/12/2026: empilhado não roda pré-teste (vai no lote com o de baixo); a pilha VI.5 da OBRA-9 ocupou 12 dos 20 jobs
+    hospedados com 6 pré-testes juntos e as partes do lote esperaram 16 min. A fila-pr continua rodando no empilhado."""
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    pre = texto.split("\n  pre-teste:\n", 1)[1].split("runs-on", 1)[0]
+    fila_pr = texto.split("\n  fila-pr:\n", 1)[1].split("runs-on", 1)[0]
+    assert "github.event.pull_request.base.ref == 'main'" in pre
+    assert "base.ref" not in fila_pr

@@ -548,7 +548,15 @@ def _caixas_dos_furos(q: Prisma, memo: dict):
 def _dentro_varios(pontos: list, q: Prisma, memo: dict) -> list[bool]:
     """`_dentro(ponto, q)` de cada ponto, com os furos de q triados pela caixa em matriz: o ponto fora da caixa (com
     2·TOL de folga) de um furo dá FORA nele sem percorrer as arestas, a mesma resposta de `pg.ponto_no_poligono`
-    (fluidez, 11/12/2026: a laje nervurada de 1.400 cubetas percorria todos os furos para cada lado do vizinho)."""
+    (fluidez, 11/12/2026: a laje nervurada de 1.400 cubetas percorria todos os furos para cada lado do vizinho).
+    ADR-0017: com o núcleo compilado, q vira uma `Regiao` (lida uma vez, guardada em `memo`) e a conta inteira roda lá,
+    com a mesma resposta."""
+    if _rs is not None:
+        chave = ("regiao", id(q))
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not q:
+            guardado = memo[chave] = (q, _rs.Regiao(q.contorno, q.furos))
+        return guardado[1].dentro_lote(pontos)
     saida = [pg.ponto_no_poligono(pt, q.contorno) == pg.DENTRO for pt in pontos]
     caixas = _caixas_dos_furos(q, memo)
     quais = [k for k, ok in enumerate(saida) if ok]

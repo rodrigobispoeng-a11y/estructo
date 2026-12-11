@@ -611,7 +611,12 @@ class ComandosModelador:
         if j.projeto is not None and not j.pode_descartar_alteracoes():
             return False
         projeto = Projeto(obra=Obra(nome=nome), perfil_unidades=j.preferencias.perfil_unidades)
-        adicionar_edificio(projeto, edificio, date.today().strftime("%d/%m/%Y"))
+        # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE); o
+        # `adicionar_edificio` só copia do escritório o que o edifício ainda não tem
+        from estructo.tqs.edificio_pasta import criterios_do_tqs
+        hoje = date.today().strftime("%d/%m/%Y")
+        projeto.criterios.extend(criterios_do_tqs(lido, edificio, hoje))
+        adicionar_edificio(projeto, edificio, hoje)
         j.definir_projeto(projeto)
         j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
         j.atualizar_estado_do_projeto()

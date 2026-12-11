@@ -101,6 +101,26 @@ def cargas_do_diagrama(x, v, a: float, b: float, tipo: str, apoios=()) -> tuple[
     return distr, pont
 
 
+def cargas_na_ponta(x, v, m, a: float, b: float, tipo: str, livre_ini: bool, livre_fim: bool) -> list[ef.Pontual]:
+    """D-1700 (OBRA-9 R02, VPROT203: a V215 pendurada na ponta do balanço): na ponta livre o diagrama da grelha já
+    começa (ou acaba) com o cortante da carga concentrada ali (a viga que se apoia na ponta), e o salto de 0 a V
+    fica fora das estações. A carga é P = −V no início e P = V no fim (equilíbrio do elemento da ponta), no ponto em
+    que o momento se anula: s = s_ponta − M/V (M = 0 sob a carga na ponta livre), limitado à ponta do modelo (a, b)
+    e à primeira (última) estação. Carga para baixo positiva, tf (÷ 10)."""
+    saida = []
+    if len(x) < 2:
+        return saida
+    for livre, i, lado in ((livre_ini, 0, -1), (livre_fim, len(x) - 1, 1)):
+        if not livre or abs(float(v[i])) <= 1e-6:
+            continue
+        xi, vi, mi = float(x[i]), float(v[i]), float(m[i]) if m is not None else 0.0
+        s = xi - mi / vi
+        s = min(max(s, a), xi) if lado < 0 else min(max(s, xi), b)
+        p = -vi if lado < 0 else vi
+        saida.append(ef.Pontual(s - a, p / KN_TF, tipo))
+    return saida
+
+
 def modelo_da_viga(entrada, esf_natureza: EsforcoViga) -> tuple[ef.Modelo, float]:
     """Modelo do VigaCalc e o s do primeiro nó. Fatia 1 (biapoiada) e fatia 2 (23/11/2026: contínua e balanços): um
     tramo entre os centros de apoios vizinhos; o balanço vai do centro do apoio extremo à ponta livre (extremidade
@@ -120,7 +140,7 @@ def modelo_da_viga(entrada, esf_natureza: EsforcoViga) -> tuple[ef.Modelo, float
         tipo = ef.G if d.nome == "G" else ef.Q
         dd, pp = cargas_do_diagrama(d.x, d.v, a, b, tipo, [(ap.s0, ap.s1) for ap in apoios])
         distr += dd
-        pont += pp
+        pont += pp + cargas_na_ponta(d.x, d.v, d.m, a, b, tipo, livre_ini, livre_fim)
     tramos = [ef.Tramo(x1 - x0) for x0, x1 in zip(nos, nos[1:])]
     ext = (ef.LIVRE if livre_ini else ef.SIMPLES, ef.LIVRE if livre_fim else ef.SIMPLES)
     return ef.Modelo(tramos, ext, pont, distr), a
@@ -170,7 +190,7 @@ def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Param
     psi1, psi2 = PSI_DO_USO.get(getattr(edificio, "uso", ""), (0.4, 0.3))
     nivel = nivel_padrao(caa) if v("nivel") == "Pela CAA" else int(v("nivel"))
     num = {k: float(v(k)) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade", "encunhamento",
-                                     "mu", "frac_g_ato", "comp_servico")}
+                                     "mu", "frac_g_ato", "comp_servico", "raio_minimo")}
     return ParametrosEstructo(ativa=ATIVA_DO_CRITERIO[v("ativa")], nivel=nivel, psi1=psi1, psi2=psi2,
                               frac_fptk=float(v("frac_fptk")), **num)
 
@@ -190,8 +210,31 @@ def reto_do_eixo(entrada, reto_da_face: float = 0.50) -> tuple[float, float]:
 
 
 # ---------------------------------------------------------------------------------------------- dimensionamento
+def mesa_da_protendida(proc, projeto, edificio, viga, entrada) -> tuple[float, float] | None:
+    """D-1701 (OBRA-9 R02, VPROT203: o TQS calcula a protendida em T, «B COLAB.S» 2,98 m e capa de 4 cm no VGESFS,
+    a mesma mesa da grelha do Estructo): (abas, hf) em m da mesa colaborante da grelha (VT.1, D-1630; 14.6.2.2) para a
+    seção ÚNICA do VigaCalc: a menor soma das abas e a menor hf dos vãos entre apoios (`VigaEntrada.mesa_vao`, a favor
+    da segurança); balanços não entram. None: critério `vigas_secao_t` desligado, sem mesa ou um vão retangular."""
+    from estructo.vigas import processamento as pv
+    if proc is None or not pv.secao_t_ligada(projeto, edificio, viga):
+        return None
+    mesas = pv.mesas_da_viga(getattr(proc, "snapshot", None), viga.id, entrada.inclinacao)
+    if not mesas:
+        return None
+    com = replace(entrada, mesas=mesas)
+    vaos = [v for v in com.vaos if not v.balanco] or list(com.vaos)
+    lidas = [com.mesa_vao(v) for v in vaos]
+    if not lidas or any(x is None for x in lidas):
+        return None
+    abas, hf = min(x[0] for x in lidas), min(x[1] for x in lidas)
+    if abas <= 1e-9 or not 0.0 < hf < float(entrada.h):
+        return None
+    return abas, hf
+
+
 def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
-                parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None) -> ProtensaoDaViga:
+                parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None,
+                mesa: tuple[float, float] | None = None, secao: fx.Secao | None = None) -> ProtensaoDaViga:
     """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
     Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
     eixo."""
@@ -202,7 +245,12 @@ def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
         par = parametros_da_viga(edificio, viga, projeto, pavimento)
         par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
     b, h = entrada.b * 100.0, entrada.h * 100.0
-    sec = fx.secao(b, h)
+    if secao is not None:                       # o recálculo dos Diagramas: a mesma seção do processamento
+        sec = secao
+    elif mesa is not None:                      # D-1701: seção T com a mesa da grelha (`mesa_da_protendida`)
+        sec = fx.secao(b, h, b + mesa[0] * 100.0, mesa[1] * 100.0)
+    else:
+        sec = fx.secao(b, h)
     fck = float(edificio.fck_protendido(pavimento))
     try:
         r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes))
@@ -320,7 +368,8 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
                                          eixo=vp.entrada.eixo)
             vp.protensao = dimensionar(vp.entrada, esf_n, edificio, pav, v,
                                        edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
-                                       projeto=projeto)
+                                       projeto=projeto,
+                                       mesa=mesa_da_protendida(proc, projeto, edificio, v, vp.entrada))
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)
             vp.dimensionamento = dimensionamento_da_passiva(vp.entrada, vp.esforco, vp.protensao, par)

@@ -904,6 +904,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.vista_principal.fechar()
         for janela in list(self.janelas_3d):
             janela.close()
+        self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------

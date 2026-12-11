@@ -35,6 +35,9 @@ from ezdxf.math import Matrix44
 TITULO_CABO = re.compile(r"^\s*(C\d+[A-Z]?(?:\s*-\s*C\d+[A-Z]?)*)\s*\((\d+)\s*X\)\s*$", re.I)
 SECAO = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)\s*$")
 CORDOALHAS = re.compile(r"^\s*(\d+)\s*%%c\s*(\d+(?:[.,]\d+)?)\s*$", re.I)
+# D-1760 (OBRA-14, 10/12/2026): «ESC H 1:75» e «ESC V 1:50» na elevação dos cabos (um texto ou dois)
+ESCALA_H = re.compile(r"ESC\w*\.?\s*H\w*\.?\s*[:=]?\s*1\s*[:/]\s*(\d+(?:[.,]\d+)?)", re.I)
+ESCALA_V = re.compile(r"ESC\w*\.?\s*V\w*\.?\s*[:=]?\s*1\s*[:/]\s*(\d+(?:[.,]\d+)?)", re.I)
 
 
 # Papel de cada camada do PRO####E: números do TQS e nomes do padrão do escritório (D33), como
@@ -199,6 +202,32 @@ class CaboTQS:
         return p[-1][1]
 
 
+def _exagero_vertical(msp, y_tit: float | None = None) -> float:
+    """D-1760: quanto o desenho do cabo está esticado na vertical: ESC H / ESC V (1:75 na horizontal e 1:50 na
+    vertical = 1,5; a elevação do Térreo do OBRA-14). Lê o texto de escala mais perto acima do título do cabo (ou o
+    primeiro do desenho); sem escala escrita, ou com as duas iguais, 1."""
+    achados = []
+    for e in _textos(msp):
+        t = e.dxf.text
+        mh, mv = ESCALA_H.search(t), ESCALA_V.search(t)
+        if mh or mv:
+            achados.append((e.dxf.insert.y, e.dxf.insert.x, mh and _num(mh.group(1)), mv and _num(mv.group(1))))
+    if not achados:
+        return 1.0
+    # H e V em textos separados na mesma linha: junta pela altura
+    linhas: dict[float, list] = {}
+    for y, x, h, v in achados:
+        par = linhas.setdefault(round(y, 0), [None, None])
+        par[0] = par[0] or h
+        par[1] = par[1] or v
+    pares = sorted(((y, h, v) for y, (h, v) in linhas.items() if h and v), reverse=True)
+    if not pares:
+        return 1.0
+    acima = [p for p in pares if y_tit is not None and p[0] >= y_tit]
+    _y, h, v = min(acima) if acima else pares[0]
+    return h / v if v > 0 else 1.0
+
+
 def ler_cabos(caminho: str | Path, camadas: dict | None = None) -> list[CaboTQS]:
     """Lê todos os cabos de um PRO####E.DXF, na ordem em que aparecem (de cima para baixo).
     ``camadas``: papel → camada escolhida na tela (ver ``PAPEIS_CABO``); o que faltar é
@@ -253,10 +282,13 @@ def ler_cabos(caminho: str | Path, camadas: dict | None = None) -> list[CaboTQS]
         difs = sorted(round(b[0] - a[0], -1) for a, b in zip(est_txt, est_txt[1:])
                       if b[0] - a[0] > 5)
         passo = max(difs, key=difs.count) if difs else 100.0
+        # D-1760: ordenadas desenhadas × k quando a escala vertical é exagerada (ESC H 1:75, ESC V 1:50 → k = 1,5);
+        # os textos das ordenadas já estão em cm reais
+        k = _exagero_vertical(msp, y_tit)
         # referência do fundo da viga: a ordenada da primeira estação (na ponta inicial)
-        y_fundo = perfil[0][1] - est_txt[0][1]
+        y_fundo = perfil[0][1] - est_txt[0][1] * k
 
-        contorno = [[(x - x0, y - y_fundo) for x, y in _pontos(p)]
+        contorno = [[(x - x0, (y - y_fundo) / k) for x, y in _pontos(p)]
                     for p in polis if p.dxf.layer.upper() in cam["contorno"] and dentro(meio(p))]
         # o topo da viga é a linha horizontal longa mais alta do contorno: os pilares podem subir
         # acima dela (exportação com as camadas do escritório), mas são estreitos
@@ -264,7 +296,7 @@ def ler_cabos(caminho: str | Path, camadas: dict | None = None) -> list[CaboTQS]
                   if abs(a[1] - b[1]) < 0.01 and abs(a[0] - b[0]) >= 100.0]
         altura = round(max(longas) if longas else max(y for c in contorno for _, y in c), 1)
 
-        prf = [(x - x0, y - y_fundo) for x, y in perfil]
+        prf = [(x - x0, (y - y_fundo) / k) for x, y in perfil]
         estacoes = []
         for xt, o in est_txt:
             xe = xt + 5.0 - x0

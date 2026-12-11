@@ -44,6 +44,72 @@ def _mesmo_perfil(a, b, tol: float = 0.1) -> bool:
             and all(abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol for p, q in zip(a.perfil, b.perfil)))
 
 
+# D-1760 (OBRA-14, 10/12/2026): emparelhamento pela RPU do editor de lajes protendidas lançada sobre a viga
+TOL_RPU_EIXO = 0.05             # m, além da meia largura da viga: o meio do eixo da RPU dentro da viga
+TOL_RPU_COMPRIMENTO = 0.30      # m, entre o cabo do PRO####E e a RPU (OBRA-14: até 0,1 m)
+TOL_RPU_PERFIL = 2.0            # cm, maior diferença de ordenada entre o cabo do PRO####E e o perfil da RPU
+                                # (OBRA-14: até 0,75 cm nos cabos certos, 3 cm ou mais nos trocados)
+
+
+def _dist_ponto_poligonal(p, pts) -> float:
+    melhor = math.inf
+    for a, b in pairwise(pts):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+        melhor = min(melhor, math.dist(p, (a[0] + t * dx, a[1] + t * dy)))
+    return melhor
+
+
+def rpu_da_viga(viga, rpus):
+    """A RPU lançada ao longo da viga: os pontos a 25, 50 e 75 % do eixo da RPU dentro da faixa da viga (meia largura
+    mais `TOL_RPU_EIXO`) e o comprimento da RPU perto do eixo da viga. None se nenhuma (ou mais de uma) serve."""
+    from estructo.modelo.protensao_lajes import comprimento
+    from estructo.tqs.importar_rpus import _ponto_no_eixo
+    pts = [tuple(p) for p in viga.pontos]
+    if len(pts) < 2:
+        return None
+    alvo, meia = _comprimento_do_eixo(viga), float(viga.b) / 2 + TOL_RPU_EIXO
+    achadas = [r for r in rpus if len(r.pontos) >= 2
+               and abs(comprimento(r) - alvo) <= TOL_COMPRIMENTO + float(viga.b)
+               and all(_dist_ponto_poligonal(_ponto_no_eixo(r.pontos, f), pts) <= meia for f in (0.25, 0.5, 0.75))]
+    return achadas[0] if len(achadas) == 1 else None
+
+
+def _z(perfil, x: float) -> float:
+    if x <= perfil[0][0]:
+        return perfil[0][1]
+    for a, b in pairwise(perfil):
+        if a[0] <= x <= b[0]:
+            return a[1] if b[0] == a[0] else a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+    return perfil[-1][1]
+
+
+def diferenca_de_perfil(cabo, rpu) -> float:
+    """Maior diferença de ordenada (cm) entre o cabo médio do PRO####E e o perfil da RPU, em 41 pontos à mesma fração
+    do comprimento de cada um, no sentido que dá a menor diferença (o TQS pode desenhar o cabo invertido)."""
+    pc = [(float(x), float(z)) for x, z in cabo.perfil]
+    pr = [(float(p[0]), float(p[1])) for p in rpu.perfil]
+    if len(pc) < 2 or len(pr) < 2:
+        return math.inf
+    lc, lr = pc[-1][0] - pc[0][0], pr[-1][0] - pr[0][0]
+    fr = [i / 40 for i in range(41)]
+    direto = max(abs(_z(pc, pc[0][0] + f * lc) - _z(pr, pr[0][0] + f * lr)) for f in fr)
+    inverso = max(abs(_z(pc, pc[0][0] + f * lc) - _z(pr, pr[-1][0] - f * lr)) for f in fr)
+    return min(direto, inverso)
+
+
+def cabo_da_rpu(rpu, livres):
+    """O cabo do PRO####E da RPU: mesmo número de cabos, comprimento a `TOL_RPU_COMPRIMENTO` e perfil a
+    `TOL_RPU_PERFIL`; o de menor diferença de perfil. None se nenhum serve."""
+    from estructo.modelo.protensao_lajes import comprimento
+    serve = [(diferenca_de_perfil(c, rpu), c) for c in livres
+             if int(c.quantidade) == int(rpu.numero_cabos)
+             and abs(c.comprimento / 100.0 - comprimento(rpu)) <= TOL_RPU_COMPRIMENTO]
+    serve = [(d, c) for d, c in serve if d <= TOL_RPU_PERFIL]
+    return min(serve, key=lambda t: t[0])[1] if serve else None
+
+
 def dados_do_cabo(cabo, linha, tabela, arquivo: str) -> dict:
     return {"arquivo": arquivo, "aco": tabela.aco, "tipo": tabela.tipo,
             "cabo": {"nome": cabo.nome, "quantidade": int(cabo.quantidade),
@@ -114,7 +180,30 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
         if temp is not None:
             e = e.with_suffix(".DWG")             # o nome gravado na viga é o do arquivo do TQS
         livres = list(cabos)
+        # D-1760: primeiro as vigas com RPU do editor de lajes protendidas por cima, pelo cabo igual ao da RPU; a viga
+        # com RPU sem cabo igual no PRO fica com o cabo calculado (o PRO é anterior à RPU) e não entra no
+        # emparelhamento por comprimento e altura, que troca cabos entre vigas de mesmo vão
+        rpus = list(getattr(pav, "rpus", None) or [])
+        escolhas: dict[str, object] = {}
+        sem_cabo: set[str] = set()
         for v in sorted(protendidas, key=lambda x: x.nome):
+            r = rpu_da_viga(v, rpus) if rpus else None
+            if r is None:
+                continue
+            c = cabo_da_rpu(r, livres)
+            if c is None:
+                sem_cabo.add(v.id)
+                avisos.append(f"{pav.nome} {v.nome}: {r.nome} com {r.numero_cabos} cabo(s) sem cabo igual no {e.name} "
+                              "(fica o cabo calculado; regerar a elevação dos cabos no TQS)")
+                continue
+            livres.remove(c)
+            escolhas[v.id] = c
+        for v in sorted(protendidas, key=lambda x: x.nome):
+            if v.id in sem_cabo:
+                continue
+            if v.id in escolhas:
+                _gravar(v, escolhas[v.id], tabela, e, avisos, pav, ptqs)
+                continue
             b = v.b
             # a altura do cabo do TQS é a maior da viga (V902 'VP102' da OBRA-3: 26/50 nos três primeiros trechos e
             # 26/30 nos outros; a elevação do TQS traz h = 50)
@@ -137,12 +226,16 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
                                          not any(abs(x.altura / 100.0 - h) <= TOL_ALTURA for h in alturas),
                                          abs(_comprimento_do_cabo(x) - alvo)))
             livres.remove(c)
-            linha = None
-            if tabela is not None:
-                try:
-                    linha = tabela.cabo(c.nome)
-                except (KeyError, ValueError):
-                    linha = None
-            v.protensao_tqs = dados_do_cabo(c, linha, tabela or ptqs.TabelaProtensao("", "", []), e.name)
-            avisos.append(f"{pav.nome} {v.nome}: cabo {c.nome} ({c.quantidade}X) do TQS ({e.name})")
+            _gravar(v, c, tabela, e, avisos, pav, ptqs)
     return avisos
+
+
+def _gravar(v, c, tabela, e: Path, avisos: list[str], pav, ptqs) -> None:
+    linha = None
+    if tabela is not None:
+        try:
+            linha = tabela.cabo(c.nome)
+        except (KeyError, ValueError):
+            linha = None
+    v.protensao_tqs = dados_do_cabo(c, linha, tabela or ptqs.TabelaProtensao("", "", []), e.name)
+    avisos.append(f"{pav.nome} {v.nome}: cabo {c.nome} ({c.quantidade}X) do TQS ({e.name})")

@@ -52,7 +52,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia", "portico_mesa_capa_fina_vi_retangular",
+                  "portico_mesa_meia_distancia", "portico_mesa_capa_fina_vi_retangular", "portico_mesa_desnivel_qualquer",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -1474,7 +1474,11 @@ class _Gerador:
                 hf_laje = capa
                 vao_nervuras = self.vao_entre_nervuras(rl, d)
             desnivel = abs(r.dfs - rl.rebaixo)
-            if desnivel >= hf_laje - pg.TOL:
+            # D-2047 (OBRA-10 e OBRA-9, FOR0001.POR do TQS V22 em Modelo VI): qualquer desnível entre o topo da viga e o
+            # da laje tira a mesa desse lado (platibandas 10 × 45 com o topo 12 cm acima da maciça de 15: 223 barras
+            # retangulares no .POR; V201 da OBRA-9 ao lado da maciça rebaixada 15 cm); 0 = só desnível ≥ espessura
+            limite = pg.TOL if self.p("portico_mesa_desnivel_qualquer") >= 0.5 else hf_laje - pg.TOL
+            if desnivel >= limite:
                 self.aviso("K2-MESA-DESNIVEL", f"{v.nome}: laje {laje.nome} não encosta na viga (desnível do topo ≥ "
                            f"{'capa' if rl.tipo != 'Maciça' else 'espessura'}); sem mesa desse lado", v.id)
                 lados.append(None)

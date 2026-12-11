@@ -71,7 +71,9 @@ def test_desnivel_maior_que_a_capa_fica_sem_mesa():
 
 
 def test_desnivel_menor_que_a_capa_mantem_a_mesa():
+    # regra da S.3c; a D-2047 (padrão) tira a mesa com qualquer desnível: conferida no test_mesa_desnivel_d2047
     proj, ed, v1 = _caso()
+    proj.criterios.append(Criterio("portico_mesa_desnivel_qualquer", 0.0, "edifício", ed.id))
     ed.pavimentos[1].lajes[0].rebaixo = 0.03
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)

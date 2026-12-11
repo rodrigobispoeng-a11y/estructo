@@ -382,6 +382,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 3.0, 0.0, 50.0, "adimensional",
                       "critério de modelo (hipótese D-1960, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # D-1966 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 a viga com a mesma laje dos dois lados (viga dentro da
+    # laje) sai retangular em todos os pisos; 0 dá mesa a ela como às outras
+    DefinicaoCriterio("portico_mesa_mesma_laje_retangular",
+                      "Pórtico: viga com a mesma laje dos dois lados sem mesa colaborante (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1966, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # D-1965 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 a mesa da viga ao lado da nervurada é limitada a metade do
+    # vão livre entre as nervuras paralelas a ela (NBR 6118, 14.6.2.2, b1 ≤ 0,5·b2); 0 volta a só 0,1·a e a vizinha
+    DefinicaoCriterio("portico_mesa_nervura_meio_vazio",
+                      "Pórtico: mesa da viga ao lado de nervurada até metade do vão livre entre as nervuras (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1965, NBR 6118 14.6.2.2 como o TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # D-1964 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 o bloco com dois ou mais pilares é UM apoio, no centro do
+    # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
+    DefinicaoCriterio("portico_bloco_no_unico",
+                      "Pórtico: bloco com vários pilares com um apoio só no centro, ligado aos pilares por trechos "
+                      "rígidos (1 sim, 0 um apoio por pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1964, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
     DefinicaoCriterio("portico_mola_da_laje",
@@ -783,6 +805,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
     "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
+    "portico_bloco_no_unico": ("Análise", "Pilares", "Fundações"),
+    "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),

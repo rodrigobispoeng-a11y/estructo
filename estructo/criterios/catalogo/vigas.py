@@ -309,6 +309,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(ℓ0t, α0t = 2); calibração do detalhamento contra o TQS (D-1829)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.11 (D-2002): bitola dos grampos de suspensão
+    DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
+                      "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "
+                      "sempre",
+                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.6 (a mesma As,susp = Rd/fywd, somada à da cortante); exemplos do escritório com "
+                      "ø10 (D-405); calibração do detalhamento (D-2002)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.6 (D-1826, D-1827): porta-estribos e bitolas finas das barras longitudinais
     DefinicaoCriterio("vigas_bitola_porta_estribos",
                       "Vigas: bitola dos porta-estribos (mm; sobe à do estribo mais grosso da viga)",

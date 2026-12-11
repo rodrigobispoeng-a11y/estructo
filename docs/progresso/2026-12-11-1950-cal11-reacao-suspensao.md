@@ -12,5 +12,6 @@
   grampos de suspensão que faltavam.
 - Testes: `tests/test_reacao_viga_apoiada_ponta_cal11.py` (biapoiada q = 10 kN/m, L = 4 m: 20 kN nas pontas; salto
   interno 40 kN; maior combinação; ponta levantada = 0).
-- Fila: cargas de 0–1 kN levam 1 grampo cada (conferir se os estribos do trecho cobrem a suspensão, como o TQS,
+- D-2002 (PR seguinte): grampos da bitola de menor peso (OBRA-3 1 450,0 → 1 429,4; OBRA-2 3 283,8 → 3 256,3).
+- Fila: (o TQS toma o maior entre cortante e suspensão, K66; a NBR manda somar,
   decisão); trechos de estribos cortados na carga (o TQS corta ~h + 10 cm; sem ganho de aço onde a mínima governa).

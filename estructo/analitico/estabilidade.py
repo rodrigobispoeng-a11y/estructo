@@ -406,37 +406,14 @@ def relatorio_combinacoes(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Re
     fracoes = {**FRACOES_PADRAO, **(fracoes or {})}
     if not gama_q > 0.0:
         raise ValueError("FAVt: γf das ações variáveis tem de ser positivo")
-    ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
-    outras = dp.horizontais(snap, [k.id for k in snap.casos]) - ventos
-    todas = [c for c in casos_verticais(snap) if c in resultados]
-    verticais = set(todas)
     cache: dict[str, tuple] = {}
     linhas = []
     grupos: dict[tuple, int] = {}
     for c in combs:
-        if c.finalidade != cb.ELU or any(n in outras and f for n, f in c.parcelas):
+        f = favt_da_combinacao(snap, resultados, c, gama_q, fracoes, cache)
+        if f is None:
             continue
-        vs = [(n, f) for n, f in c.parcelas if n in ventos and f > 0.0]
-        if len(vs) != 1:
-            continue
-        caso, fv = vs[0]
-        psi = fv / gama_q
-        vert = [n for n, f in c.parcelas if n in verticais and f > 0.0 and n in resultados]
-        if caso not in cache:
-            cache[caso] = gama_z_do_caso(snap, resultados, caso, todas)      # o mesmo do relatório por caso
-        _g0, gz_caso, av_caso = cache[caso]
-        cargas = cm.CombinacaoAnalise(f"FAVt {c.nome}", cb.ELU, tuple((n, 1.0) for n in vert) + ((caso, psi),))
-        fr = tuple((n, _fracao(snap, n, fracoes)) for n in vert)
-        desl = replace(cargas, parcelas=fr + ((caso, psi),))
-        gk = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
-        avisos = list(av_caso)
-        favt = None
-        if gz_caso is not None and gk.m1 > dp.M1_MINIMO:
-            r = GAMA_F_SOBRE_GAMA_F3 * gk.delta_m / gk.m1
-            if r < 1.0:
-                favt = max(gz_caso, 1.0 / (1.0 - r))
-            else:
-                avisos.append("S11-FAVT-INSTAVEL: (γf/γf3)·M2/M1 ≥ 1 com o deslocamento das verticais")
+        caso, psi, fv, vert, fr, gk, gz_caso, favt, avisos = f
         gd = (gamas or {}).get(c.nome) or dp.gama_z(snap, resultados, c)
         avisos += [a for a in gd.avisos if a not in avisos]
         forcas = [x.forca for x in snap.cargas_nodais if x.caso == caso]
@@ -457,6 +434,65 @@ def relatorio_combinacoes(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Re
         elif _pior(ln.gama_z) > _pior(linhas[i].gama_z):
             linhas[i] = ln
     return linhas
+
+
+def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c, gama_q: float,
+                       fracoes: dict[str, float] | None = None, cache: dict | None = None):
+    """O FAVt da combinação de ELU com UM caso de vento e nenhuma outra ação horizontal (S.11c2, D-370), ou None (outra
+    combinação). Devolve (caso de vento, ψ, fator do vento, verticais, frações, γz característico com as frações,
+    γz do caso simples, FAVt ou None, avisos). Como o PORALF do TQS: cargas verticais × 1 e o vento × ψ; o deslocamento
+    das verticais entra pelas frações (`favt_deslocamento_*`); FAVt = máx(γz do caso simples; 1/(1 − (γf/γf3)·M2/M1)),
+    o que deixa de fora o deslocamento das verticais quando ele alivia. `cache`: {caso: γz do caso} entre chamadas."""
+    fracoes = {**FRACOES_PADRAO, **(fracoes or {})}
+    if c.finalidade != cb.ELU:
+        return None
+    cache = {} if cache is None else cache
+    if "" not in cache:                     # os conjuntos de casos do snapshot, uma vez por cache
+        ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
+        outras = dp.horizontais(snap, [k.id for k in snap.casos]) - ventos
+        cache[""] = (ventos, outras, [x for x in casos_verticais(snap) if x in resultados])
+    ventos, outras, todas = cache[""]
+    if any(n in outras and f for n, f in c.parcelas):
+        return None
+    vs = [(n, f) for n, f in c.parcelas if n in ventos and f > 0.0]
+    if len(vs) != 1:
+        return None
+    verticais = set(todas)
+    caso, fv = vs[0]
+    psi = fv / gama_q
+    vert = [n for n, f in c.parcelas if n in verticais and f > 0.0 and n in resultados]
+    if caso not in cache:
+        cache[caso] = gama_z_do_caso(snap, resultados, caso, todas)      # o mesmo do relatório por caso
+    _g0, gz_caso, av_caso = cache[caso]
+    cargas = cm.CombinacaoAnalise(f"FAVt {c.nome}", cb.ELU, tuple((n, 1.0) for n in vert) + ((caso, psi),))
+    fr = tuple((n, _fracao(snap, n, fracoes)) for n in vert)
+    desl = replace(cargas, parcelas=fr + ((caso, psi),))
+    gk = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
+    avisos = list(av_caso)
+    favt = None
+    if gz_caso is not None and gk.m1 > dp.M1_MINIMO:
+        r = GAMA_F_SOBRE_GAMA_F3 * gk.delta_m / gk.m1
+        if r < 1.0:
+            favt = max(gz_caso, 1.0 / (1.0 - r))
+        else:
+            avisos.append("S11-FAVT-INSTAVEL: (γf/γf3)·M2/M1 ≥ 1 com o deslocamento das verticais")
+    return caso, psi, fv, vert, fr, gk, gz_caso, favt, avisos
+
+
+def favt_do_projeto(projeto, edificio, snap, resultados):
+    """D-1711: a função {combinação → FAVt} que a 2ª ordem global do dimensionamento usa (`desaprumo.segunda_ordem_global`,
+    parâmetro `favt`), com o γf das variáveis e as frações dos critérios; None com o critério `gama_z_favt` desligado."""
+    from estructo import criterios as cr
+    if cr.valor_efetivo("gama_z_favt", projeto.criterios, edificio.norma, edificio=edificio.id).valor < 0.5:
+        return None
+    coef, _psi = cm.coeficientes_do_projeto(projeto, edificio)
+    fracoes = fracoes_do_projeto(projeto, edificio)
+    cache: dict = {}
+
+    def favt(c):
+        f = favt_da_combinacao(snap, resultados, c, coef.gama_q, fracoes, cache)
+        return None if f is None else (f[7], tuple(f[8]))
+    return favt
 
 
 def _pior(gz: float | None) -> float:
@@ -525,7 +561,8 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))
     avisos += list(av)
     limite = float(dp.limite_do_projeto(projeto, edificio))
-    gamas, _mapa = dp.segunda_ordem_global(snap, resultados, combs, limite)
+    gamas, _mapa = dp.segunda_ordem_global(snap, resultados, combs, limite,
+                                           favt=favt_do_projeto(projeto, edificio, snap, resultados))   # D-1711
     linhas = relatorio(projeto, edificio, snap, resultados)
     alfas = {ln.caso: ln.alfa for ln in linhas if ln.alfa is not None}
     comb = relatorio_combinacoes(snap, resultados, combs, coef.gama_q, fracoes_do_projeto(projeto, edificio), limite,

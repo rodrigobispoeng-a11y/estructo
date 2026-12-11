@@ -1,4 +1,4 @@
-"""D-1675 (11/12/2026, thread «Igualar as reações da Park View ao TQS»): carga pontual sobre pilar entra uma vez só no
+"""D-1675 (11/12/2026, thread «Igualar as reações da OBRA-4 ao TQS»): carga pontual sobre pilar entra uma vez só no
 pórtico.
 
 A OBRA-4 (06-TIPO, 13 repetições) tem 19 cargas pontuais permanentes do LDF sobre pilares de laje nervurada sem viga.

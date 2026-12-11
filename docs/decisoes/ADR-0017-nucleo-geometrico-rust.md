@@ -44,6 +44,7 @@ que as chamam (marcar emendas, recortar encontros, a malha) ficam em Python e co
 | Obra | Trecho | Python | Núcleo | Impressão digital |
 |---|---|---|---|---|
 | OBRA-7 | `marcar_emendas` (abrir o projeto) | 4,6 s | 1,8 s | igual (e igual à main) |
+| OBRA-7 | `marcar_emendas` em matriz da main (fluidez, 11/12 20h UTC), com a `Regiao` em `_dentro_varios` | 1,4 s | 1,25 s | igual |
 | OBRA-7 | recorte dos encontros inteiro | 15,6 s | 12,7 s | igual |
 | OBRA-3 | Dimensionar sapatas (`sapatas.processamento.processar`) | 140–168 s | 66 s | igual |
 | OBRA-3 | Dimensionar sapatas, com a memória dos recortes do PG.40 (#1428) | 32–44 s | 26–29 s | igual |

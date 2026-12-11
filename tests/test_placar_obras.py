@@ -144,7 +144,7 @@ def test_faixas_do_q3f_e_piso():
     assert pl.diferenca_relativa(105.0, 100.0, 100.0) == pytest.approx(0.05)
     p = pl.PlacarGrandeza("Esforços", 0.05, [3, 2, 4, 1])
     assert (p.n, p.dentro_meta, p.fora_meta) == (10, 5, 5)
-    assert pl.PlacarGrandeza("Aço por elemento", 0.10, [3, 2, 4, 1]).dentro_meta == 9
+    assert pl.PlacarGrandeza("Aço necessário", 0.10, [3, 2, 4, 1]).dentro_meta == 9
     assert pl.PlacarGrandeza("γz", 0.01, [3, 2, 4, 1]).dentro_meta == 3
 
 
@@ -152,13 +152,17 @@ def test_calcular_placar_por_grandeza():
     c = ComparacaoViga("V1")
     c.linhas = [Linha("V1", 1, "Reações", "R esq.", "kN", 100.0, 100.5, situacao=OK),       # 0,5 %
                 Linha("V1", 1, "Reações", "R dir.", "kN", 80.0, 86.0, situacao=FORA),       # 7,5 %
-                Linha("V1", 1, "Flexão", "As", "cm²", 2.0, 2.5, situacao=FORA),            # fora do placar
+                Linha("V1", 1, "Flexão", "As vão (+)", "cm²", 10.0, 10.8, situacao=FORA),  # D-1883: 8 %
+                Linha("V1", 1, "Cisalhamento", "Asw calc. (cis. + torção)", "cm²/m", 4.0, 4.0, situacao=OK),  # 0 %
+                Linha("V1", 1, "Cisalhamento", "Asw mín.", "cm²/m", 2.0, 3.0, situacao=FORA),  # fora do placar
                 Linha("V1", 1, "Reações", "R x", "kN", 10.0, None, situacao="sem par")]     # sem valor
     a = ComparacaoViga("P1")
-    a.linhas = [Linha("P1", None, "Peso de aço", "Peso total", "kgf", 50.0, 54.0, situacao=FORA)]  # 8 %
+    # D-1883: o peso detalhado não entra no placar (detalhamento entregue tem edição à mão)
+    a.linhas = [Linha("P1", None, "Peso de aço", "Peso total", "kgf", 50.0, 80.0, situacao=FORA)]
     placar, fora = pl.calcular({"Vigas": [c], "Aço por elemento": [a]})
     d = {p.grandeza: p for p in placar}
     assert d["Reações"].faixas == [1, 0, 1, 0] and d["Reações"].dentro_meta == 1
-    assert d["Aço por elemento"].faixas == [0, 0, 1, 0] and d["Aço por elemento"].dentro_meta == 1
+    # As vão: |10,8 − 10| / 10 = 8 % (faixa 5–10 %, dentro da meta de 10 %); Asw calc.: 0 %
+    assert d["Aço necessário"].faixas == [1, 0, 1, 0] and d["Aço necessário"].dentro_meta == 2
     assert d["Esforços"].n == 0
     assert [(f.elemento, round(f.diferenca, 3)) for f in fora] == [("V1", 0.075)]

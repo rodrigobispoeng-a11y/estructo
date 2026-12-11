@@ -90,6 +90,13 @@ class ParametrosViga:
     # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (7 cm no edifício); aqui 0,
     # desligado, para os cálculos avulsos e os oráculos à mão
     s_minimo_estribo: float = 0.0
+    # CAL.4 (D-1821, calibração do detalhamento contra o TQS, 11/12/2026): o vão se divide em até `estribo_trechos`
+    # trechos iguais de pelo menos `estribo_trecho_minimo` (m), cada um com os estribos da maior cortante dele (17.4.2,
+    # o ESTRIB.LST do CAD/Vigas do TQS: V107 da OBRA-2 com ø6,3 c/12 no 1º quarto e c/18 no resto); trechos vizinhos
+    # iguais se juntam. A torção, a ação local, o desnível, as dobradas e a mudança de seção ficam com o vão inteiro.
+    # Critérios `vigas_estribo_trechos` e `vigas_estribo_trecho_minimo`; aqui 0, um trecho por vão
+    estribo_trechos: int = 0
+    estribo_trecho_minimo: float = 1.0
 
     @property
     def d_linha(self) -> float:
@@ -485,6 +492,9 @@ class TrechoCortante:
     acao_local: al.ResultadoAcaoLocal | None = None
     # FR.4c2 (procedimento França 9504, D-1167): o negativo da laje na viga de desnível, num ramo do estribo
     desnivel: al.ResultadoAcaoLocal | None = None
+    # CAL.4 (D-1821): ((s0, s1, vsd, estribos), ...) dos trechos do vão com estribos diferentes, cada um com a maior
+    # cortante dele; vazio = os `estribos` (os da maior cortante do vão) valem no vão todo
+    faixas: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -694,6 +704,31 @@ def ligacao_mesa_alma(r: fx.ResultadoFlexao, aba: float, vsd: float, fywk: float
     return ct.ligacao_mesa_alma(vsd, r.md, fc, fc_aba, aba, sec.bf, sec.hf, not blk.na_alma, r.conc, fywk, crit)
 
 
+def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float, h: float, tor) -> tuple:
+    """CAL.4 (D-1821): o vão entre as faces em n = mín(`estribo_trechos`, ⌊ℓ/`estribo_trecho_minimo`⌋) trechos iguais;
+    cada um com os estribos da maior |Vsd| dentro dele (17.4.2.2 com a cortante da seção; a torção do vão, a favor da
+    segurança); trechos vizinhos com o mesmo estribo se juntam. () quando fica um só."""
+    vao = v.s1 - v.s0
+    n = min(par.estribo_trechos, int(vao / par.estribo_trecho_minimo + 1e-9)) if par.estribo_trecho_minimo > 0 else 0
+    if n <= 1:
+        return ()
+    d_cm = (h - par.d_linha) * CM
+    faixas = []
+    for k in range(n):
+        a, b = v.s0 + vao * k / n, v.s0 + vao * (k + 1) / n
+        vsd = max(abs(extremo(env.x, env.v_max, a, b, maior=True)[1]),
+                  abs(extremo(env.x, env.v_min, a, b, maior=False)[1]))
+        cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, par.crit)
+        est = _estribos(cort, tor, par, v.indice, [])
+        chave = (est.phi, est.ramos, est.s)
+        if faixas and (faixas[-1][3].phi, faixas[-1][3].ramos, faixas[-1][3].s) == chave:
+            a0, _b, v0, e0 = faixas[-1]
+            faixas[-1] = (a0, b, max(v0, vsd), e0 if v0 >= vsd else est)
+        else:
+            faixas.append((a, b, vsd, est))
+    return tuple(faixas) if len(faixas) > 1 else ()
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
@@ -782,8 +817,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                                               entrada.desnivel_laje_minima)[0] if local or desn
                       else _estribos(cs, ts, par, v.indice, avisos))
                 subs.append((s0, s1, bs, hs, es))
+        faixas = ()
+        if par.estribo_trechos > 1 and not subs and dob is None and local is None and desn is None:
+            faixas = _faixas_de_estribos(v, env, par, conc, bw, h, tor)
         cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs),
-                                     local, desn))
+                                     local, desn, faixas))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)

@@ -185,6 +185,12 @@ class ParametrosArmacao:
     # da D-1735 estendido aos porta-estribos; V101 N1 do TQS, 2 ø10 corridas). Critério `vigas_juntar_porta_estribos`;
     # aqui desligado
     juntar_porta_estribos: bool = False
+    # CAL.4 (D-1739, calibração do detalhamento contra o TQS, 11/12/2026): o positivo «cortado» cujo trecho (aℓ + ℓb além
+    # do ponto em que passa a ser necessário) já chega às duas pontas do positivo que vai aos apoios deixa de ser
+    # cortado: todas as barras vão aos apoios numa posição só, ancoradas com a As,ef de todas (V107 da OBRA-2: 2 ø25
+    # com gancho + 2 ø25 retas do mesmo tamanho; o TQS leva as 5 ø20 aos apoios). Critério
+    # `vigas_juntar_positivo_cortado`; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    juntar_positivo_cortado: bool = False
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -1592,6 +1598,18 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             if t is None:                             # essa capacidade já cobre o vão: todas vão aos apoios
                 n_corr = nb
         boa = fbd_boa(phi_v, False, hv)
+        if t is not None and par.juntar_positivo_cortado:
+            # CAL.4 (D-1739): o cortado que já chega às duas pontas das que vão aos apoios vai aos apoios com elas
+            l_b, a_lk = lb(phi_v, False, hv), a_l[v.indice]
+            ext_e, ext_d = vao_do_lado(v.apoio_esq, False) is None, vao_do_lado(v.apoio_dir, True) is None
+            pe = ini if ext_e else v.apoio_esq.s1 - 10 * phi_v / 1000.0
+            pd = fim if ext_d else v.apoio_dir.s0 + 10 * phi_v / 1000.0
+            if t[0] - a_lk - l_b <= pe + 1e-6 and t[1] + a_lk + l_b >= pd - 1e-6:
+                comprimentos.append((f"{nb - n_corr} Ø{_b(phi_v)} inferior, vão {v.indice}",
+                                     "até os apoios, com as outras (D-1739)",
+                                     f"o corte (Md > {_n(cap)} kN·m de {_n(t[0], 3)} a {_n(t[1], 3)} m, + aℓ + ℓb) "
+                                     "chega às pontas das que vão aos apoios"))
+                n_corr, t = nb, None
         tr = cortantes[v.indice]
         as_rst = tr.a_l * CM / tr.cortante.d * tr.vsd / aco.fyd       # 18.3.2.4.1: Rst = (aℓ/d)·Vd
         ganchos, pontas = [], []
@@ -1965,6 +1983,12 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         else:
             s0, s1 = v.s0, v.s1
         subs = getattr(cortantes[v.indice], "subtrechos", ())
+        faixas = getattr(cortantes[v.indice], "faixas", ())
+        if faixas and not subs:
+            # CAL.4 (D-1821): um trecho de estribos por faixa de cortante do vão; as pontas ficam com as do vão
+            for k, (a, b, _vsd, es) in enumerate(faixas):
+                pedacos.append((v, s0 if k == 0 else a, s1 if k == len(faixas) - 1 else b, es, None))
+            continue
         if not subs:
             pedacos.append((v, s0, s1, cortantes[v.indice].estribos, None))
             continue

@@ -9,14 +9,14 @@ Rodrigo em 14/11/2026: 1 %, 5 % e 10 %) e quantas ficam dentro da META da grande
 | Equilíbrio | Equilíbrio · Equilíbrio (ΣFZ das reações por caso) | 1 % |
 | Reações | Vigas · Reações; Fundações · Cargas (carga do pilar no bloco) | 5 % |
 | Esforços | Vigas · Esforços; Pilares · Esforços verticais; Pórtico (VTN) · Esforços verticais (VTN) | 5 % |
-| Aço necessário | Vigas · Flexão (As calculada); Vigas · Cisalhamento, só «Asw calc.» | 10 % |
+| Aço necessário | Vigas · Flexão (As calculada); Vigas · Cisalhamento, só «Asw calc.»; Pilares · Aço necessário (ASnec da LISPIL) | 10 % |
 | γz | Estabilidade · γz (casos simples de vento) | 1 % |
 
 As metas são as da D-1880 (decidida pelo Eng. Rodrigo em 11/12/2026); as faixas são as do Q.3f e não mudam.
 D-1883 (Eng. Rodrigo, 11/12/2026): o aço do placar é o NECESSÁRIO calculado pelo TQS nas listagens, nunca o detalhado
 (o detalhamento entregue tem edição à mão: pilares com aço crescente de baixo para cima na prumada etc.); vale para
 lajes, vigas, pilares, sapatas e blocos. O peso detalhado (Aço por elemento · Peso de aço) fica só nas tolerâncias v1.
-Por enquanto só as vigas têm o As calculado dos dois lados; pilares, lajes, sapatas e blocos entram quando o
+Por enquanto vigas e pilares têm o As necessário dos dois lados; lajes, sapatas e blocos entram quando o
 relatório tiver o As necessário do Estructo ao lado do do TQS.
 
 Diferença relativa de uma linha (D-1881, hipótese): |E − T| / max(|T|, 5 % do maior |T| da mesma grandeza na obra).
@@ -43,6 +43,7 @@ _MAPA = {("Equilíbrio", "Equilíbrio"): "Equilíbrio",
          ("Pilares", "Esforços verticais"): "Esforços",
          ("Pórtico (VTN)", "Esforços verticais (VTN)"): "Esforços",
          ("Vigas", "Flexão"): "Aço necessário",                     # D-1883: As calculada (RELGER)
+         ("Pilares", "Aço necessário"): "Aço necessário",            # D-1883: ASnec da LISPIL
          ("Estabilidade", "γz"): "γz"}
 # D-1883: no grupo Cisalhamento só a armadura calculada entra (Vsd é esforço; Asw mín. e estribo adotado não)
 _MAPA_LINHA = {("Vigas", "Cisalhamento", "Asw calc. (cis. + torção)"): "Aço necessário"}

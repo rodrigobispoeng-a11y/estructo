@@ -31,7 +31,8 @@ from dataclasses import dataclass
 
 from estructo.tqs import normalizar_nome
 from estructo.tqs import resultados_pilares as rp
-from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR, ComparacaoViga, Hipotese, Linha, avaliar, limite
+from estructo.tqs.comparar_vigas import (FORA, INFO, OK, SEM_PAR, TOL_AS, ComparacaoViga, Hipotese, Linha, avaliar,
+                                        limite)
 from estructo.unidades import KN_POR_TF
 
 TOL_SECAO_CM = 0.1                    # item 1: 1 mm
@@ -285,6 +286,15 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
         if li is not None and li.as_nec_cm2 is not None:
             lin(k, "Dimensionamento", "ASnec (TQS, bitola escolhida)", "cm²", li.as_nec_cm2, None, INFO,
                 "informativo: o TQS dimensiona por verificação")
+        # D-1883 (Eng. Rodrigo, 11/12/2026): o aço do placar é o NECESSÁRIO do TQS (LISPIL: ASnec da bitola escolhida;
+        # sem ASnec, no pilar-parede, o AS das Nb barras dimensionadas), nunca o da SELEC/detalhamento, que tem edição
+        # à mão (aço crescente de cima para baixo na prumada). Estructo: o As do arranjo dimensionado.
+        nec_t = (li.as_nec_cm2 if li is not None and li.as_nec_cm2 is not None
+                 else li.bitolas[0][1] if li is not None and li.bitolas else None)
+        if nec_t is not None and e is not None and e.as_cm2 is not None:
+            lin(k, "Aço necessário", "As necessária (TQS LISPIL) × As dimensionada (Estructo)", "cm²", nec_t,
+                e.as_cm2, avaliar(e.as_cm2, nec_t, TOL_AS, 0.0),
+                f"item 13 (±{limite(nec_t, TOL_AS, 0.0):.2f} cm²)".replace(".", ","))
         est_t, est_e = _estribo_tqs(s), (e.estribo if e is not None else "")
         if est_t or est_e:
             sit = OK if est_t and est_e and est_t == est_e else (FORA if est_t and est_e else INFO)

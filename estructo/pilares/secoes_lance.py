@@ -46,7 +46,52 @@ from estructo.pilares.esbeltez import (
     momento_minimo,
 )
 from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao
-from estructo.pilares.pilar_padrao import ForaDoDominio
+from estructo.pilares.pilar_padrao import LAMBDA_MAX_APROXIMADOS, ForaDoDominio
+
+FLUENCIA_PHI_PADRAO = 2.5      # D-1842: φ(t∞, t0) da Tabela 8.1 (C20 a C45, U = 55 %, 2Ac/u = 20 cm, t0 = 30 dias)
+
+
+# D-1842 (desempenho): barra de 8 elementos, 5 passos de carga e tolerância 1e-8 no método geral dos lances esbeltos do
+# modelo (o padrão do método, 16 elementos, 10 passos e 1e-10, levava ~15 s por barra e ~80 combinações por arranjo)
+MALHA_LANCE_ESBELTO = {"n_elementos": 8, "passos": 5, "tol": 1e-8}
+
+
+def esbelto(lance) -> bool:
+    """D-1842: alguma direção do lance com λ > 90 (λ = ℓe/i com a seção bruta, 15.8.2)."""
+    try:
+        a, ixx, iyy, _hy, _hx = _propriedades(lance.secao)
+        return max(lance.le_x / math.sqrt(ixx / a), lance.le_y / math.sqrt(iyy / a)) > LAMBDA_MAX_APROXIMADOS
+    except (AttributeError, ValueError, ZeroDivisionError):
+        return False
+
+
+def metodo_geral_do_lance_esbelto(lance, esforcos, rotacao: float, *, gama_f3: float, m1d_min_coef, n_pontos_envoltoria,
+                                  verificar: bool, fluencia_phi: float, minimo_so_envoltoria: bool = False):
+    """D-1842 (C5, 11/12/2026): lance retangular com λ > 90 numa direção. O pilar-padrão da 15.8.3.3 (κ e curvatura
+    aproximada) só vale até 90 e a 15.8.3.3.5 (oblíqua) também; o TQS Pilar faz esses lances pelo método geral
+    (PILAR\\PMETOGEL.PIL da OBRA-3 R02: P9, P13, P14–P17, P19–P22, P24, P26, P33, P39). Aqui, o método geral do lance
+    (`lance_metodo_geral`, 15.8.3.2) com:
+    - a barra biapoiada de comprimento ℓe = máx(ℓe,x; ℓe,y) com os M1 do topo e da base do lance (D-302). Com o ℓe por
+      direção (D-1841) o ℓe passa do lance porque o pilar atravessa níveis que não o travam naquela direção (não é
+      balanço: os dois extremos da barra são travados);
+    - a fluência (15.8.4, obrigatória acima de 90) pelo ecc somado à excentricidade de 1ª ordem na direção esbelta e a
+      2ª ordem como efeito imediato, como pede a 15.8.4 (`fluencia_phi` = φ do critério `pilares_coeficiente_fluencia`;
+      Nsg e Msg pela D-229). O diagrama alongado de φef (EN 1992) derrubava o P21 da OBRA-3 em qualquer arranjo;
+    - as combinações de maior N primeiro: a que não acha equilíbrio recusa o arranjo sem fazer as outras (desempenho;
+      as seções e a escolha não mudam); malha `MALHA_LANCE_ESBELTO`;
+    - com `minimo_so_envoltoria` (D-1081, padrão, como o TQS) o M1d,mín só na envoltória mínima.
+    Acima de 140 recusa (γn1 da 15.8.1 ainda não entra no método geral do lance)."""
+    from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
+    nmax: dict[str, float] = {}
+    for e in esforcos:
+        nmax[e.combinacao] = max(nmax.get(e.combinacao, -math.inf), e.N)
+    ordem = sorted(esforcos, key=lambda e: -nmax[e.combinacao])
+    return analisar_lance_metodo_geral(lance, ordem, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
+                                       fluencia_phi=fluencia_phi,
+                                       n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
+                                       le_entre_travamentos=True, minimo_so_envoltoria=minimo_so_envoltoria,
+                                       **MALHA_LANCE_ESBELTO)
+
 
 TOPO, BASE, INTERMEDIARIA, MAXIMO_1A_ORDEM, ENVOLTORIA_MINIMA = (
     "topo", "base", "intermediaria", "max_1a_ordem", "envoltoria_minima")
@@ -233,7 +278,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
                                 n_pontos_envoltoria: int = 24, envoltoria_circunscrita: bool = False,
                                 verificar: bool = True, circular: bool = False,
-                                minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False):
+                                minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False,
+                                fluencia_phi: float = FLUENCIA_PHI_PADRAO):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -257,7 +303,13 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     (sem o piso do M1d,mín) e o mínimo fica só na envoltória mínima (11.3.3.4.3 e 15.3.2), como o TQS.
     `intermediaria_alfa_b` (D-1760, critério `pilares_intermediaria_alfa_b`): a seção intermediária leva αb·M1d,A + M2
     de cada direção, sem o «≥ M1d,A» (ver o cabeçalho do módulo), como o TQS.
+    `fluencia_phi` (D-1842, critério `pilares_coeficiente_fluencia`): seção retangular com λ > 90 em alguma direção vai
+    inteira pelo método geral do lance (`metodo_geral_do_lance_esbelto`), como o TQS Pilar («MÉTODO GERAL» no LISPESP).
     Devolve (secoes, ResultadoLance | None)."""
+    if not circular and esbelto(lance):
+        return metodo_geral_do_lance_esbelto(lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
+                                             n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
+                                             fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria)
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
     secao = lance.secao

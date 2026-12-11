@@ -255,8 +255,10 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     if not cat:
         raise SemArranjo("nenhum arranjo cabe na seção")
     secoes = None
-    if metodo != METODO_NM1R:                    # Md,tot não depende da armadura
-        _, la0 = com(cat[0])
+    _, la0 = com(cat[0])
+    # Md,tot não depende da armadura, salvo pelo N-M-1/r ou pelo método geral do lance com λ > 90 (D-1842)
+    from estructo.pilares.secoes_lance import esbelto
+    if metodo != METODO_NM1R and not esbelto(la0):
         secoes = _secoes_gama_n(la0, esforcos, rotacao, metodo, gama_n, kw_lance)
     nd = max((s.n for s in secoes), default=0.0) if secoes is not None else None
     recusados = []

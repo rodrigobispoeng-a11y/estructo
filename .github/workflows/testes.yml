@@ -194,7 +194,7 @@ jobs:
   # suíte em cada PR e desligava o fila-pr (28/11/2026).
   # Pré-teste (30/11/2026, Eng. Rodrigo: «reduzir a incidência de falhas» e «pipeline contínuo de PRs»): com o CI
   # hospedado, o PR `pronto` roda no Linux do GitHub, com a main atual trazida para a cópia, só os testes afetados por
-  # ele (tools/ci/afetados.py), em 4 partes. Vermelho, a fila não o põe no lote (não derruba os outros PRs) e a frente
+  # ele (tools/ci/afetados.py), em 2 partes. Vermelho, a fila não o põe no lote (não derruba os outros PRs) e a frente
   # vê a falha no próprio PR. Mudança na configuração do CI ou dos testes = suíte do PR inteira.
   pre-teste:
     if: >-
@@ -203,17 +203,20 @@ jobs:
       && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
       && contains(github.event.pull_request.labels.*.name, 'pronto') && (github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito')
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # 2 partes (11/12/2026): com 4, os pré-testes (quase sempre a suíte inteira: ~1190 de ~1250 arquivos) ocupavam a
+    # maior parte dos 20 jobs hospedados e as partes do lote começavam até 24 min atrasadas. 60 min: cada parte roda
+    # ~metade da suíte
+    timeout-minutes: 60
     strategy:
       fail-fast: true
       matrix:
-        parte: [1, 2, 3, 4]
+        parte: [1, 2]
     env:
       QT_QPA_PLATFORM: offscreen
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-      CI_PARTE: ${{ matrix.parte }}/4
+      CI_PARTE: ${{ matrix.parte }}/2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -225,7 +228,7 @@ jobs:
           git fetch -q origin main
           git merge -q --no-edit origin/main || { echo "::error::o PR tem conflito com a main"; exit 1; }
       - name: testes afetados
-        run: python3 tools/ci/afetados.py --base origin/main --saida afetados.txt && cat afetados.txt | head -50
+        run: python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
       - name: bibliotecas do Qt e do OpenGL
         run: |
           sudo apt-get update -qq

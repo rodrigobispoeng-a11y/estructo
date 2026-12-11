@@ -211,6 +211,11 @@ class DesenhoPlantaMixin:
         figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
         if getattr(self, "locacao_conjunta", False):
             figuras += self._figuras_das_outras_fundacoes()
+        if getattr(self, "forma_sem_locacao", False):      # D-1691: na folha de fôrmas, sem o que vai na locação
+            from estructo.desenho import locacao_estacas as le
+            pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+            if pav is not None:
+                figuras = le.figuras_da_forma(self.edificio, pav, figuras)
         # o título levado pelo grip na escala da vista (gravado em 1:50, vale N/50; fila CD de 05/12/2026)
         figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
         return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)
@@ -842,7 +847,11 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cubeta")
             itens.append(linhas)
-        if f.tipo == "Bloco" and f.faces and self.modo_plotagem:
+        if (f.tipo == "Bloco" and f.faces and self.modo_plotagem
+                and self.parte("Bloco", "contorno").estilo_linha != "Tracejada"):
+            # D-1741 (Eng. Rodrigo, 10/12/2026 23h21 UTC): na planta de locação das estacas o bloco sai tracejado e
+            # SEM hachura: com o contorno do bloco tracejado no estilo (`locacao_estacas.ESTILO_FOLHA`), sem as faces
+            # cinza da D-1621 e sem o contorno cheio traçado por cima delas
             itens += self._faces_da_sapata(f, item)
         if f.tipo == "Bloco" and f.arestas:            # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
             caminho = QPainterPath()
@@ -932,7 +941,10 @@ class DesenhoPlantaMixin:
             abaixo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
             abaixo.setData(1, "secao_abaixo")
             itens.append(abaixo)
-        if f.hachura_clara and self.hachuras_ligadas:
+        protendida_visivel = f.protendida and self.hachuras_ligadas and self.parte_visivel("Viga", "protendida")
+        # D-1748 (Eng. Rodrigo, 11/12/2026: «no caso da viga protendida com desnível: deixe apenas a hachura da
+        # protendida, sem o cinza do desnível»)
+        if f.hachura_clara and self.hachuras_ligadas and not (f.tipo == "Viga" and protendida_visivel):
             # padrão do Qt em pixels de tela: o espaçamento não muda com o zoom (como no TQS)
             # pilar com variação de seção: só a parte da seção de cima fora da de baixo; o trecho da de baixo que morre
             # aqui fica cinza sólido, como o pilar que morre (pedido de 11/11/2026 09h07), sem a hachura inclinada

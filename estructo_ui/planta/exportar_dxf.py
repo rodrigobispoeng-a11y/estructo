@@ -202,23 +202,14 @@ class _Leitor:
         return "Desenho", papel or "linha", papel or "linha", "texto"
 
     def _nasce_sobre_cinza(self, ident: str) -> bool:
-        """O pilar `ident` nasce sobre um pilar que morre ou sobre uma viga com desnível (o cinza da fôrma)?"""
+        """O pilar `ident` nasce? D-1748 (Eng. Rodrigo, 11/12/2026: «pilar que nasce sempre fica com hachura
+        branca»): todo pilar que nasce leva a hachura sólida branca, que tapa o que está por baixo (o cinza do pilar
+        que morre e do desnível, a hachura da protendida, os EPS); antes só sobre pilar que morre ou viga com desnível
+        (10/12/2026, OBRA-3 R02)."""
         if ident not in self._sobre_cinza:
             f = self.figuras.get(ident)
-            sim = False
-            if f is not None and f.tipo == "Pilar" and f.situacao == "nasce" and f.contornos:
-                c = _caixa(f)
-                for g in self.figuras.values():
-                    if g is f or not g.contornos:
-                        continue
-                    cinza = (g.tipo == "Pilar" and g.situacao == "morre") or (
-                        g.tipo == "Viga" and g.desnivel is not None and abs(g.desnivel) > 1e-6)
-                    if cinza:
-                        o = _caixa(g)
-                        if o[0] < c[2] - 1e-6 and c[0] < o[2] - 1e-6 and o[1] < c[3] - 1e-6 and c[1] < o[3] - 1e-6:
-                            sim = True
-                            break
-            self._sobre_cinza[ident] = sim
+            self._sobre_cinza[ident] = bool(f is not None and f.tipo == "Pilar" and f.situacao == "nasce"
+                                            and f.contornos)
         return self._sobre_cinza[ident]
 
     def tracos_das_cotas(self, ids) -> list[pd.Traco]:

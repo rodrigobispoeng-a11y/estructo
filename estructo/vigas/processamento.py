@@ -135,6 +135,11 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")),
                                 # D-1732: porta-estribos ancorados entram no MRd da face (calibração CAL.1)
                                 porta_na_capacidade=bool(v("vigas_porta_estribos_na_capacidade")),
+                                # D-1735: negativo longo escalonado (calibração CAL.2)
+                                negativo_escalonado=bool(v("vigas_negativo_escalonado")),
+                                # D-1736/D-1737: porta-estribo ancorado no lugar do reforço da ponta; junto da principal
+                                porta_como_reforco=bool(v("vigas_porta_estribos_como_reforco")),
+                                juntar_porta_estribos=bool(v("vigas_juntar_porta_estribos")),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),

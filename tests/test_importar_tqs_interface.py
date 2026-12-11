@@ -93,3 +93,29 @@ def test_cancelar_nao_muda_o_projeto(janela_planta):  # noqa: F811
     janela.comandos_modelador.pedir_importacao_tqs = lambda fck: None
     assert not janela.comandos_modelador.importar_tqs()
     assert len(janela.projeto.edificios) == n
+
+
+def test_resumo_grande_cabe_na_tela_com_filtro(qtbot):
+    """11/12/2026 (Rodrigo: a janela do resumo da importação «fica muito grande na tela»): com 160 linhas a janela
+    não passa de 70 % da altura disponível, o valor quebra em linhas (sem «…») e o filtro esconde o que não casa."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from estructo_ui.janelas import consultas as cs
+    linhas = [("Terreo (pavimento)", "12 vigas, 8 lajes")] + [
+        (f"Aviso {k}", f"Fundacao: sapata S{k} com a base fora do terreno informado; adotada a cota do TQS e " * 2)
+        for k in range(1, 160)]
+    j = cs.JanelaResultadoConsulta("Importar obra do TQS: X", linhas)
+    qtbot.addWidget(j)
+    disponivel = QApplication.primaryScreen().availableGeometry()
+    assert j.height() <= cs.FRACAO_ALTURA_TELA * disponivel.height() + 1
+    assert j.width() == min(cs.LARGURA_MAXIMA, int(0.9 * disponivel.width()))
+    assert j.tabela.wordWrap() and j.tabela.textElideMode() == Qt.TextElideMode.ElideNone
+    assert not j.filtro.isHidden()
+    j.filtro.setText("sapata S12 com")
+    visiveis = [k for k in range(j.tabela.rowCount()) if not j.tabela.isRowHidden(k)]
+    assert [j.tabela.item(k, 0).text() for k in visiveis] == ["Aviso 12"]
+    j.filtro.clear()
+    assert not any(j.tabela.isRowHidden(k) for k in range(j.tabela.rowCount()))
+    curta = cs.JanelaResultadoConsulta("Área e CG", [("Área", "1,00 m²")])
+    qtbot.addWidget(curta)
+    assert curta.filtro.isHidden() and curta.width() == cs.LARGURA_PADRAO

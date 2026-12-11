@@ -577,6 +577,20 @@ def viga_protendida(viga) -> bool:
     return getattr(viga, "protensao", PROTENSAO_VIGA[0]) in PROTENSAO_VIGA[1:] or bool(getattr(viga, "protendida", False))
 
 
+def protendida_detalhada_como_armada(viga) -> bool:
+    """D-1542 (OBRA-2, 10/12/2026, hipótese): a viga «PROTENDIDA» no TQS com o desenho de armadura do TQS
+    (`armadura_tqs`) e sem cabos do TQS (`protensao_tqs`, sem PRO####E.DXF) foi detalhada pelo TQS como concreto
+    armado: a entrega a põe na folha das vigas comuns, sem cabos (V123 da Cobertura, folha 020). O detalhe sai como
+    o das vigas comuns, com a armadura do TQS; a marca de protendida do modelo fica (ponte sem perda)."""
+    return (viga_protendida(viga) and bool(getattr(viga, "armadura_tqs", None))
+            and not getattr(viga, "protensao_tqs", None))
+
+
+def viga_protendida_no_detalhe(viga) -> bool:
+    """A viga sai com o detalhe das protendidas (passiva do VigaCalc + cabos, folha «Vigas protendidas»)."""
+    return viga_protendida(viga) and not protendida_detalhada_como_armada(viga)
+
+
 def viga_faixa_protendida(viga) -> bool:
     return getattr(viga, "protensao", PROTENSAO_VIGA[0]) == PROTENSAO_VIGA[2]
 

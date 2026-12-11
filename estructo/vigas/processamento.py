@@ -324,7 +324,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     (cancelamento) interrompe o processamento. `portico`: o pórtico resolvido (`portico_resolvido`); com ele e o
     critério `vigas_esforcos` no pórtico (D-379), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    escolhidas = [v for v in pav.vigas if not el.viga_protendida(v) and (vigas is None or v.id in vigas)]
+    escolhidas = [v for v in pav.vigas if not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
     feitos = 0
 
@@ -341,6 +341,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         vp = VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico, figuras)
+        if el.protendida_detalhada_como_armada(v):
+            vp.avisos.append("protendida no TQS sem cabos do TQS: detalhada como concreto armado, com a armadura "
+                             "do TQS (D-1542)")
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
     if servico and not flechas_ligadas(projeto, edificio):
@@ -365,7 +368,7 @@ def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, o
     figuras = None
     for v in pav.vigas:
         vp = proc.vigas.get(v.id)
-        if vp is None or el.viga_protendida(v):
+        if vp is None or el.viga_protendida_no_detalhe(v):
             continue
         if figuras is None:
             figuras = en.figuras_ativas(edificio, pav.id)                          # PG.23: uma vez por planta

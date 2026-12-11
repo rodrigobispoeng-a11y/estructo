@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import logging
 import math
-
-from dataclasses import dataclass
 from collections import OrderedDict
+from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 
 from estructo.geometria import poligonos as pg
-from estructo.geometria.triangulacao import triangular, triangular_aneis  # noqa: F401 (triangular: reexportado)
+from estructo.geometria.triangulacao import (  # noqa: F401 (triangular: reexportado)
+    triangular,
+    triangular_aneis,
+    triangular_tela,
+)
 
 ANGULO_QUINA = 20.0           # graus: mudança de direção a partir da qual o vértice é dobra (aresta vertical)
 COS_ANGULO_QUINA = math.cos(math.radians(ANGULO_QUINA))
@@ -103,7 +106,9 @@ def _convexa(anel, i: int) -> bool:
     return (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1) > 0
 
 
-@lru_cache(maxsize=20000)
+# I1b (fluidez, 11/12/2026): 20 mil não cabia a OBRA-7 (25,7 mil prismas na vista): percorrida em ordem, a memória
+# LRU menor que a lista perdia todas, e cada comando refazia as malhas do edifício inteiro
+@lru_cache(maxsize=1 << 17)
 def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Pontos, triângulos e arestas de um prisma, com índices locais (a partir de 0). Guardada por prisma: refazer
     um lote com um elemento mudado só triangula esse (latência do G05A, J.7). Os arrays não são alterados depois.
@@ -114,7 +119,7 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
                 np.asarray(p.arestas, dtype=np.int64).reshape(-1, 2))
     aneis = _aneis(p)
     # 07/12/2026 (OBRA-2): contorno com auto-interseção abaixo de 1 µm sai pelos trapézios em vez de derrubar a vista
-    planta, tampa = triangular_aneis(aneis[0], aneis[1:])
+    planta, tampa = triangular_tela(aneis[0], aneis[1:])     # I1b: só malha de tela (ver triangular_tela)
     n = len(planta)
     xy = np.asarray(planta, dtype=np.float64)
     v = np.empty((2 * n, 3))

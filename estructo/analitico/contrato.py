@@ -141,6 +141,8 @@ class BarraAnalitica:
     # deformável da viga (fator de fixidez de Monforton e Wu). Vazio: ponta contínua. Fora do hash quando vazio.
     fixidez_i: tuple[float, ...] = ()
     fixidez_j: tuple[float, ...] = ()
+    # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz
+    inercia_faixas: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -457,6 +459,8 @@ def _sem_fixidez(d) -> None:
 
 def _ajustar(nome: str, d) -> None:
     if nome == "barras":                          # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        if d.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
+            d.pop("inercia_faixas", None)
         for m in (d.get("mola_i"), d.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
@@ -498,6 +502,8 @@ def _pedaco(nome: str, valor) -> str:
     dados = _canonico_direto(valor)
     if nome == "barras":
         for b in dados or ():                     # D-188: ligação sem o fator de torção, o mesmo texto de antes
+            if b.get("inercia_faixas") is None:   # D-2080: barra sem faixas, o mesmo texto de antes
+                b.pop("inercia_faixas", None)
             for m in (b.get("mola_i"), b.get("mola_j")):
                 if isinstance(m, dict) and not m.get("fator_torcao"):
                     m.pop("fator_torcao", None)
@@ -544,6 +550,8 @@ def _texto_canonico_direto(snapshot) -> str:
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
+            b.pop("inercia_faixas", None)
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
@@ -566,6 +574,8 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
+            b.pop("inercia_faixas", None)
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)

@@ -2091,8 +2091,12 @@ class _Gerador:
         como a D-1070, na laje maciça (e na nervurada com o pilar no capitel, D-1072): no Mod-Padrão do TQS V22 a
         nervurada de 0,25 que atravessa um pilar de 0,40 tem uma mola G11 em cada face (D-186).
         A linha que a faixa de uma viga corta dentro do pilar não o atravessa (P29, y = 11,55: G11 no nó 1668 do TQS).
-        Saída: 5 cm além da face oposta, laje desta planta (fora de furo e abertura) e fora da faixa das vigas."""
+        Saída: 5 cm além da face oposta, laje desta planta (fora de furo e abertura) e fora da faixa das vigas.
+        Só no pilar com viga desta planta (os dois casos medidos): o pilar sem viga segue a D-1070 no meio da laje e o
+        G11 na borda (pilar de borda de laje lisa atravessado pela linha paralela à borda: não medido)."""
         if self.p("grelha_linha_atravessa_pilar_no_centroide") < 0.5:
+            return False
+        if not self._viga_no_pilar(pilar, poli):    # sem viga: D-1070 (no meio da laje) ou G11 (borda, não medido)
             return False
         if self.leitura.get(pilar.id, pilar).vinculo != "Conforme critérios":
             return False

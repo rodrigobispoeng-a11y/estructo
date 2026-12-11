@@ -10,4 +10,4 @@
 - Testes: `tests/test_parte_positivos_cal9_d2000.py` (barras à mão: 4/2 ø10 em vãos de 4 m → 2 ø10 C=839 + 2 ø10
   C=420; 2 520 → 2 518 cm; 4/2/4 com e sem 12 m; bitola, quantidade igual, 12 m, só porta-estribo, emenda, fundo);
   `tests/test_suspensao_viga_sem_armacao.py`.
-- Pendências: ok visual da V802; 30φ do TQS nos apoios internos (decisão); estribos cortados nas cargas concentradas.
+- Ok visual do Eng. Rodrigo em 11/12/2026 17h12 UTC («Aprovar como está»). Fila: 30φ do TQS nos apoios internos (decisão); estribos cortados nas cargas concentradas.

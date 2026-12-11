@@ -78,6 +78,10 @@ class VigaLDF:
     inercia_secoes: list[dict | None] = field(default_factory=list)
     extras: str = ""
     ficticia: bool = False                                              # T.1b: «FIC» no eixo
+    # D-1671 (OBRA-4, vigas VR da rampa): «PSUP» antes dos apoios e «PLA a b» no fim do eixo, da definição da viga
+    # inclinada no Modelador (hipótese: posição do eixo de definição e plano); guardados como texto, não usados: a
+    # inclinação vem do DFS de cada nó (T.1b). Vazio na viga comum
+    inclinada: str = ""
 
 
 @dataclass
@@ -449,6 +453,15 @@ class _Leitor:
         fic = re.match(rf"\s*FIC((?:\s+{NUMERO}){{2}})(?=\s)", texto)
         if fic:
             texto = texto[fic.end():]
+        inclinada = []
+        pos = re.match(r"\s*(P[A-Z]{3})(?=\s)", texto)      # D-1671: «PSUP» antes do primeiro apoio
+        if pos:
+            inclinada.append(pos.group(1))
+            texto = texto[pos.end():]
+        pla = re.search(r"\s+PLA\s+(\d+)\s+(\d+)\s*$", texto)  # D-1671: «PLA a b» no fim
+        if pla:
+            inclinada += [pla.group(1), pla.group(2)]
+            texto = texto[:pla.start()]
         for m in _APOIO_VIGA.finditer(texto):
             suf = m.group(2)
             tipo = "N" if suf in ("N", "B") else next((k for k in ("RV", "AV", "CV", "RP", "PF") if suf.startswith(k)), "P")
@@ -462,7 +475,8 @@ class _Leitor:
                                     vinculo=grupos[0] if grupos else (), vinculos=grupos))
         if _APOIO_VIGA.sub("", texto).strip() or len(apoios) < 2:
             raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
-        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic)), self.p.vigas)
+        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic), inclinada=" ".join(inclinada)),
+                       self.p.vigas)
 
     def pilar(self, n, nome, titulo, resto):
         no = self.no(n, int(resto[0]))

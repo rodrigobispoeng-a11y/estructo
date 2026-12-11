@@ -11,6 +11,7 @@ Laje nervurada de 25 cm (fôrma 21 + capa 4): mesa de 0,50 × 0,04.
 import pytest
 
 from estructo.analitico import portico
+from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura
 
@@ -24,6 +25,9 @@ def _caso(tipo="Nervurada", capa=0.04):
     laje = el.Laje("L1", tipo=tipo, contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)], espessura=0.21 + capa,
                    nervura=el.NervuraLaje(FORMA, capa, 0.0, 0.0))
     ed.pavimentos[1].lajes.append(laje)
+    # D-1557: no pórtico a mesa da capa passou a ser opção (o pórtico do TQS deixa a viga retangular); a grelha segue
+    # com ela pelo `grelha_mesa_capa_nervurada`. Estes oráculos conferem a mesa da capa, com o critério ligado
+    proj.criterios.append(Criterio("portico_mesa_capa_nervurada", 1.0, "edifício", ed.id))
     return proj, ed, v1
 
 
@@ -77,4 +81,18 @@ def test_sem_capa_fica_sem_mesa_com_aviso():
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert _secao(s, bv).forma != "T"
+    assert "K2-MESA-TIPO" in {d.codigo for d in s.diagnosticos}
+
+
+def test_d1557_portico_sem_mesa_ao_lado_da_nervurada_por_padrao():
+    """D-1557 (FOR0001.POR do TQS V26 da OBRA-9 em Modelo IV × VIGAS/RELGER.LST): toda viga com a capa como espessura
+    da mesa (Esp.LS 0,04) sai retangular no pórtico (V211 30/40: I2 = 0,4·0,30·0,40³/12 = 6,4e-4, seção 42); com o
+    critério padrão, a viga deste caso fica retangular, com o aviso K2-MESA-TIPO."""
+    proj, ed, v1 = _caso()
+    proj.criterios = [c for c in proj.criterios if c.chave != "portico_mesa_capa_nervurada"]
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    sec = _secao(s, bv)
+    assert sec.forma != "T"
+    assert sec.iy == pytest.approx(0.15 * 0.5 ** 3 / 12, rel=1e-12)
     assert "K2-MESA-TIPO" in {d.codigo for d in s.diagnosticos}

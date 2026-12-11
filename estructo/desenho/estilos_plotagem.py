@@ -41,12 +41,16 @@ PADROES: dict[str, dict[str, dict]] = {
         "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
         "Pilar.dimensao": {"visivel": False},
     },
-    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002): a folha da planta de locação das estacas, como a entrega do escritório:
-    # os pilares (seção, título e dimensão) e as estacas em linha cheia, sem os blocos, as vigas e os títulos das lajes
-    # (`locacao_estacas`; o estilo «Locação de estacas» de 21/11/2026 continua como estava para a tela)
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002): a folha da planta de locação das estacas: as estacas em linha cheia, sem
+    # as vigas e os títulos das lajes. Pedidos das 17h21–17h22 UTC (D-1603): «elimine os pilares na planta de locação
+    # de estacas»; «mantenha o contorno do bloco em linha tracejada; mantenha a identificação do bloco, altura e cotas
+    # de arrasamento» (título e o rótulo HF/CA do bloco, sem a hachura). O estilo «Locação de estacas» de 21/11/2026
+    # continua como estava para a tela
     "Locação das estacas na folha": {
-        "Bloco.contorno": {"visivel": False}, "Bloco.preenchimento": {"visivel": False},
-        "Bloco.titulo": {"visivel": False}, "Bloco.dimensao": {"visivel": False},
+        "Pilar.contorno": {"visivel": False}, "Pilar.preenchimento": {"visivel": False},
+        "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
+        "Pilar.centro": {"visivel": False}, "Pilar.titulo": {"visivel": False}, "Pilar.dimensao": {"visivel": False},
+        "Bloco.contorno": {"estilo_linha": "Tracejada"}, "Bloco.preenchimento": {"visivel": False},
         "Bloco.estacas": {"estilo_linha": "Contínua"},
         "Viga.face": {"visivel": False}, "Viga.oculta": {"visivel": False}, "Viga.preenchimento": {"visivel": False},
         "Viga.eixo": {"visivel": False}, "Viga.no": {"visivel": False}, "Viga.apoio": {"visivel": False},

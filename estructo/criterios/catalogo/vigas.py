@@ -284,6 +284,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 18.3.2.3.1 e 18.3.2.4; calibração do detalhamento contra o TQS (D-1739)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.7 (D-1828): positivos iguais de vãos vizinhos corridos pelos apoios internos
+    DefinicaoCriterio("vigas_juntar_positivos_apoios",
+                      "Vigas: positivos que vão aos apoios em vãos vizinhos, de mesma quantidade e bitola, correm numa "
+                      "barra só pelos apoios internos (mesmo fundo e largura dos dois lados, até 12 m)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 c (10φ além da face é o mínimo; continuar é a favor); calibração do "
+                      "detalhamento contra o TQS (D-1828)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.6 (D-1826, D-1827): porta-estribos e bitolas finas das barras longitudinais
     DefinicaoCriterio("vigas_bitola_porta_estribos",
                       "Vigas: bitola dos porta-estribos (mm; sobe à do estribo mais grosso da viga)",

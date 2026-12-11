@@ -75,8 +75,10 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     from estructo.tqs import comparar_cargas as cc
     from estructo.tqs import comparar_fundacoes as cf
     from estructo.tqs import comparar_pilares as cp
+    from estructo.tqs import comparar_estabilidade as ce
     from estructo.tqs import comparar_vigas as cv
     from estructo.tqs import obra_real as ob
+    from estructo.tqs import portico_rsx as pr
     areas: dict[str, list] = {a: [] for a in ob.AREAS}
     avisos: list[str] = []
     try:
@@ -90,6 +92,18 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     if r.pilares is not None and r.pilares.portico is not None:
         if somas is not None:
             areas["Equilíbrio"] = cc.comparar(somas, cc.somas_do_estructo(r.pilares.portico))
+        # placar (11/12): pilares contra o caso «- VTN» do FOR*.RSX e γz dos casos simples de vento (PORALF)
+        try:
+            nomes = {p.id: p.nome for p in edificio.pilares}
+            dims = {p.id: max((max(la.b, la.h) for la in p.lances), default=0.0) for p in edificio.pilares}
+            comps, av = pr.comparar_pasta(pasta, pr.lances_xy(r.pilares.portico, nomes, dims))
+            areas["Pórtico (VTN)"] = comps
+            avisos += av
+        except (ValueError, OSError) as ex:
+            avisos.append(f"Pórtico (VTN): {ex}")
+        gz_tqs = ce.ler_pasta(pasta)
+        if gz_tqs:
+            areas["Estabilidade"] = ce.comparar(gz_tqs, ce.gamas_do_estructo(r.pilares.portico))
     else:
         avisos.append("Equilíbrio e pilares: o pórtico do Estructo não foi resolvido")
     for planta in cv.plantas_com_resultados(pasta):
@@ -116,10 +130,13 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
         except ValueError as ex:
             avisos.append(f"Pilares: {ex}")
     if r.blocos is not None and cf.tem_resultados_de_fundacoes(pasta):
-        blocos, cargas, av = cf.ler_fundacoes(pasta)
-        comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
-        areas["Fundações"] = comps
-        avisos += [f"Fundações: {a}" for a in av + mais]
+        try:   # PORLID.TXT ilegível (OBRA-1, placar 11/12) vira aviso e não derruba a rodada inteira
+            blocos, cargas, av = cf.ler_fundacoes(pasta)
+            comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
+            areas["Fundações"] = comps
+            avisos += [f"Fundações: {a}" for a in av + mais]
+        except ValueError as ex:
+            avisos.append(f"Fundações: {ex}")
     elif any(getattr(p, "sapatas", None) for p in edificio.pavimentos):
         avisos.append("Fundações: obra em sapatas; a comparação de sapatas com o TQS ainda não existe (carga no pé "
                       "dos pilares entra pelo N do lance 1 dos pilares)")

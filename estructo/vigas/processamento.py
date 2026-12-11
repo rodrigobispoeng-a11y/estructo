@@ -147,12 +147,23 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 juntar_porta_estribos=bool(v("vigas_juntar_porta_estribos")),
                                 # D-1739: positivo cortado do tamanho do que vai aos apoios (calibração CAL.4)
                                 juntar_positivo_cortado=bool(v("vigas_juntar_positivo_cortado")),
+                                # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
+                                phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
+                                porta_ao_menos_estribo=True,
+                                comparar_sem_finas=bool(v("vigas_bitolas_finas_so_se_economizam")),
+                                max_barras_finas=int(round(float(v("vigas_bitolas_finas_max_barras")))),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),
                                 dispensa_asw_banzo_furo=float(v("vigas_furo_dispensa_asw_banzo")),
                                 suspensao_quatro_ramos_bw=float(v("vigas_furo_suspensao_quatro_ramos_bw")) * 100.0,
                                 ancoragem_furo_50phi=bool(v("vigas_furo_ancoragem_50phi")))
+
+
+def _bitola_comercial(phi: float) -> float:
+    """A bitola da NBR 7480 mais próxima de `phi` (mm), para um valor digitado nos critérios (D-1826)."""
+    from estructo.vigas import parametros as vpm
+    return min(vpm.BITOLAS_MM, key=lambda b: (abs(b - phi), b))
 
 
 class _SemCobrimento:

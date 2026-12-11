@@ -1,0 +1,143 @@
+"""Placar geral Estructo × TQS (VI.10, pedido do Eng. Rodrigo em 10/12/2026): as faixas do Q.3f por grandeza. Sem Qt.
+
+O relatório de cada obra (`obra_real`) julga cada linha pelas tolerâncias v1 (`docs/validacao/TOLERANCIAS.md`, dentro
+ou fora). O placar soma, por grandeza, quantas linhas caem em cada faixa de diferença do Q.3f (aprovadas pelo Eng.
+Rodrigo em 14/11/2026: 1 %, 5 % e 10 %) e quantas ficam dentro da META da grandeza:
+
+| Grandeza | O que entra (área · grupo do relatório) | Meta |
+|---|---|---|
+| Equilíbrio | Equilíbrio · Equilíbrio (ΣFZ das reações por caso) | 1 % |
+| Reações | Vigas · Reações; Fundações · Cargas (carga do pilar no bloco) | 5 % |
+| Esforços | Vigas · Esforços; Pilares · Esforços verticais; Pórtico (VTN) · Esforços verticais (VTN) | 5 % |
+| Aço por elemento | Aço por elemento · Peso de aço (peso total do elemento) | 10 % |
+| γz | Estabilidade · γz (casos simples de vento) | 1 % |
+
+As metas são a proposta D-1880 (a decidir pelo Eng. Rodrigo); as faixas são as do Q.3f e não mudam.
+
+Diferença relativa de uma linha (D-1881, hipótese): |E − T| / max(|T|, 5 % do maior |T| da mesma grandeza na obra).
+O piso de 5 % é o mesmo que já ordena as divergências (`obra_real.PISO_ORDEM`): sem ele, um momento de 0,2 kN·m num
+ponto de inflexão caía na faixa > 10 % com qualquer diferença de arredondamento (TOLERANCIAS v1, seção 1, piso físico).
+Linhas sem par, informativas e sem valor numérico dos dois lados não entram.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+FAIXAS = (0.01, 0.05, 0.10)                                   # Q.3f, 14/11/2026
+ROTULOS = ("≤ 1 %", "1–5 %", "5–10 %", "> 10 %")
+PISO = 0.05                                                   # D-1881
+
+# D-1880 (proposta): meta de cada grandeza, uma das faixas do Q.3f
+METAS = {"Equilíbrio": 0.01, "Reações": 0.05, "Esforços": 0.05, "Aço por elemento": 0.10, "γz": 0.01}
+GRANDEZAS = tuple(METAS)
+
+_MAPA = {("Equilíbrio", "Equilíbrio"): "Equilíbrio",
+         ("Vigas", "Reações"): "Reações",
+         ("Fundações", "Cargas"): "Reações",
+         ("Vigas", "Esforços"): "Esforços",
+         ("Pilares", "Esforços verticais"): "Esforços",
+         ("Pórtico (VTN)", "Esforços verticais (VTN)"): "Esforços",
+         ("Aço por elemento", "Peso de aço"): "Aço por elemento",
+         ("Estabilidade", "γz"): "γz"}
+
+
+def grandeza(area: str, grupo: str) -> str | None:
+    """A grandeza do placar de uma linha do relatório, ou None (fica só nas tolerâncias v1)."""
+    return _MAPA.get((area, grupo))
+
+
+def faixa(diferenca_relativa: float) -> int:
+    """Índice da faixa do Q.3f (0: ≤ 1 %, 1: 1–5 %, 2: 5–10 %, 3: > 10 %)."""
+    for k, lim in enumerate(FAIXAS):
+        if diferenca_relativa <= lim + 1e-12:
+            return k
+    return len(FAIXAS)
+
+
+def diferenca_relativa(estructo: float, tqs: float, maior: float) -> float:
+    """D-1881: |E − T| / max(|T|, PISO·maior); 0 quando os dois são nulos."""
+    base = max(abs(tqs), PISO * abs(maior))
+    d = abs(estructo - tqs)
+    if base <= 1e-12:
+        return 0.0 if d <= 1e-12 else float("inf")
+    return d / base
+
+
+@dataclass
+class PlacarGrandeza:
+    grandeza: str
+    meta: float
+    faixas: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
+
+    @property
+    def n(self) -> int:
+        return sum(self.faixas)
+
+    @property
+    def dentro_meta(self) -> int:
+        return sum(q for k, q in enumerate(self.faixas) if k == 0 or FAIXAS[k - 1] < self.meta - 1e-12)
+
+    @property
+    def fora_meta(self) -> int:
+        return self.n - self.dentro_meta
+
+    @property
+    def fracao(self) -> float | None:
+        return self.dentro_meta / self.n if self.n else None
+
+
+@dataclass(frozen=True)
+class ForaDaMeta:
+    grandeza: str
+    area: str
+    elemento: str
+    vao: int | None
+    linha: str                     # «grupo: grandeza (unidade)»
+    tqs: float
+    estructo: float
+    diferenca: float               # relativa (D-1881)
+
+
+def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
+    """O placar de uma obra a partir das comparações por área (as mesmas de `obra_real.consolidar`)."""
+    linhas = []
+    maiores: dict[tuple[str, str, str], float] = {}
+    for area, comps in areas.items():
+        for comp in comps:
+            for ln in comp.linhas:
+                g = grandeza(area, ln.grupo)
+                if g is None or ln.tqs is None or ln.estructo is None or ln.situacao not in ("dentro", "fora"):
+                    continue
+                k = (area, ln.grupo, ln.grandeza)
+                maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
+                linhas.append((g, area, comp.nome, ln, k))
+    placar = {g: PlacarGrandeza(g, METAS[g]) for g in GRANDEZAS}
+    fora = []
+    for g, area, nome, ln, k in linhas:
+        dr = diferenca_relativa(ln.estructo, ln.tqs, maiores[k])
+        f = faixa(dr)
+        placar[g].faixas[f] += 1
+        if dr > METAS[g] + 1e-12:
+            fora.append(ForaDaMeta(g, area, nome, ln.vao, f"{ln.grupo}: {ln.grandeza} ({ln.unidade})".replace(" ()", ""),
+                                   float(ln.tqs), float(ln.estructo), dr))
+    fora.sort(key=lambda x: (GRANDEZAS.index(x.grandeza), -x.diferenca))
+    return list(placar.values()), fora
+
+
+def _pct(x: float | None, casas: int = 0) -> str:
+    return "—" if x is None else f"{100 * x:.{casas}f} %".replace(".", ",")
+
+
+def tabela_md(placar: list[PlacarGrandeza]) -> list[str]:
+    """Linhas Markdown da tabela do placar de uma obra."""
+    out = ["| Grandeza | Meta | " + " | ".join(ROTULOS) + " | Comparadas | Dentro da meta |",
+           "|---|---:|" + "---:|" * len(ROTULOS) + "---:|---:|"]
+    for p in placar:
+        out.append(f"| {p.grandeza} | {_pct(p.meta)} | " + " | ".join(str(q) for q in p.faixas) +
+                   f" | {p.n} | {p.dentro_meta} ({_pct(p.fracao)}) |" if p.n else
+                   f"| {p.grandeza} | {_pct(p.meta)} | " + " | ".join("—" for _ in ROTULOS) + " | 0 | não se aplica |")
+    return out
+
+
+def de_dict(d: dict) -> PlacarGrandeza:
+    return PlacarGrandeza(d["grandeza"], d["meta"], list(d["faixas"]))

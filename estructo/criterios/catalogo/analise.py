@@ -238,6 +238,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "nervurada ou treliçada, com a espessura da capa (1 sim; 0 sem mesa dos dois lados, como o TQS)",
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_mesa_laje_com_desnivel", "Pórtico: mesa colaborante da laje que encosta na viga com o "
+                      "topo fora do topo dela (desnível menor que a espessura; 1 sim, no topo da viga; 0 sem mesa desse "
+                      "lado, como o TQS)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.10b3h, D-1856; RELGER.LST do TQS, BCs = 0)", ("escritório", "edifício"),
+                      _GLOBAL),
     DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11); largura pelo item 14.6.2.2",
@@ -645,6 +650,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
     "portico_secao_t": ("Análise", "Vigas"),
     "portico_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_laje_com_desnivel": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),

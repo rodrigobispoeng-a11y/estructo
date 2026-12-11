@@ -224,7 +224,9 @@ def test_pilar_inclinado_do_ldf_e_importado_com_base_e_topo(tmp_path):
     pa = next(p for p in montado.pilares if p.nome == "PA")
     assert pa.inclinado and (pa.x, pa.y) == (pytest.approx(0.0), pytest.approx(0.0))
     assert (pa.topo_dx, pa.topo_dy) == (pytest.approx(0.30), pytest.approx(0.0))
-    assert not any("PA" in a and "eixo" in a for a in avisos), avisos
+    # o aviso que importa é o do eixo do pilar inclinado; o da D-1857 (VC1 em (0; 0) a 20 cm da face do topo do PA, em
+    # 20–40 cm, ligada por trecho rígido como o TQS) é da viga e é esperado neste LDF sintético
+    assert not any("PA" in a and "eixo" in a and "D-1857" not in a for a in avisos), avisos
 
 
 def test_pilar_inclinado_que_volta_igual_nao_muda_nem_avisa(tmp_path):

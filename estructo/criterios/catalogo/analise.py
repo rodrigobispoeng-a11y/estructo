@@ -383,6 +383,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: divisor da inércia à torção laminar dos pilares com torção aproximada (L106)",
                       "Pórtico espacial", 2.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (padrão do escritório no TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
+    # D-2080 (11/12/2026, .POR/.RSX do TQS V26 de uma obra real em Modelo VI): nas verticais, o pilar-parede com
+    # torção aproximada tem a rigidez à flexão do feixe de faixas com a área × MULAXI (`pilares.inercia_faixas`)
+    DefinicaoCriterio("portico_parede_inercia_faixas",
+                      "Pórtico: pilar-parede com torção aproximada com a inércia das faixas (área × MULAXI) nas "
+                      "cargas verticais (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (como o TQS, D-2080)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_faixa_comprimento_max",
                       "Pórtico: comprimento máximo da faixa do pilar-parede na torção laminar (L103), em m",
                       "Pórtico espacial", 1.0, 0.05, 10.0, "comprimento",
@@ -850,6 +857,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "portico_torcao_laminar_divisor": ("Análise", "Pilares"),
+    "portico_parede_inercia_faixas": ("Análise", "Pilares"),
     "portico_faixa_comprimento_max": ("Análise", "Pilares"),
     "portico_faixa_larguras_max": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),

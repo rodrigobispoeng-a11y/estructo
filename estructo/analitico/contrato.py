@@ -136,6 +136,11 @@ class BarraAnalitica:
     trabalho: str
     origem: tuple[OrigemAnalitica, ...]
     largura_tributaria: float | None = None      # m, só nas barras de laje da grelha (seção 7)
+    # D-2010 (VI.10d8h, OBRA-4, FOR0001.POR/.RSX do TQS V26): engaste parcial na ponta da viga («ARE/ARD ENG f» do
+    # LDF), (f, L): mola de giro na flexão vertical K = f/(1 − f)·3·E·I/L, com I a da barra no conjunto e L o vão
+    # deformável da viga (fator de fixidez de Monforton e Wu). Vazio: ponta contínua. Fora do hash quando vazio.
+    fixidez_i: tuple[float, ...] = ()
+    fixidez_j: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -442,11 +447,20 @@ def _congelado(item) -> bool:
     return params is not None and params.frozen
 
 
+def _sem_fixidez(d) -> None:
+    """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
+    if isinstance(d, dict):
+        for k in ("fixidez_i", "fixidez_j"):
+            if not d.get(k, True):
+                d.pop(k, None)
+
+
 def _ajustar(nome: str, d) -> None:
     if nome == "barras":                          # D-188: ligação sem o fator de torção, o mesmo texto de antes
         for m in (d.get("mola_i"), d.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
+        _sem_fixidez(d)
     elif nome == "casos":                         # D-469: caso sem tipo nem ψ próprios, o mesmo texto de antes
         if not d.get("tipo"):
             d.pop("tipo", None)
@@ -487,6 +501,7 @@ def _pedaco(nome: str, valor) -> str:
             for m in (b.get("mola_i"), b.get("mola_j")):
                 if isinstance(m, dict) and not m.get("fator_torcao"):
                     m.pop("fator_torcao", None)
+            _sem_fixidez(b)
     elif nome == "casos":
         for c in dados or ():                     # D-469: caso sem tipo nem ψ próprios, o mesmo texto de antes
             if not c.get("tipo"):
@@ -532,6 +547,7 @@ def _texto_canonico_direto(snapshot) -> str:
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
+        _sem_fixidez(b)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)
@@ -553,6 +569,7 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
+        _sem_fixidez(b)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)

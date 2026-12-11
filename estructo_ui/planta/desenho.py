@@ -940,10 +940,10 @@ class DesenhoPlantaMixin:
         caneta.setCosmetic(True)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
         com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
-        uniao = pl.uniao_das_faces(self.figuras) if com_x else None     # uma vez para todos (fluidez, 11/12/2026)
-        for contorno in com_x:
+        # a união das faces uma vez para todos (fluidez, 11/12/2026); MS.2: o X guardado pelo valor
+        for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras):
             caminho = QPainterPath()
-            for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras, uniao)):
+            for a, b in diagonais:
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
             item = QGraphicsPathItem(caminho)

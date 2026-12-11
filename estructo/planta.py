@@ -1974,6 +1974,25 @@ def _caixas_tocam(a, b) -> bool:
     return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
 
 
+# MS.2 (11/12/2026): folga da triagem dos encontros de eixos pela caixa. `ponto_de_encontro` e `_no_eixo` só acham
+# ponto a até 1e-3 de um eixo (o cruzamento cai dentro dos dois trechos): eixos com as caixas mais longe que isso não
+# se encontram, e a conta deles pode ficar de fora sem mudar a resposta
+FOLGA_ENCONTRO = 1e-3 + 1e-6
+
+
+@functools.lru_cache(maxsize=8192)
+def _caixa_do_eixo_guardada(eixo: tuple) -> tuple[float, float, float, float]:
+    return _caixa_eixo(eixo, FOLGA_ENCONTRO)
+
+
+def _eixos_perto(viga: Figura, vigas: Sequence[Figura]) -> list[Figura]:
+    """As vigas de `vigas` (na mesma ordem) cujo eixo pode tocar o da `viga` (caixas com `FOLGA_ENCONTRO`)."""
+    if len(viga.eixo) < 2:
+        return list(vigas)
+    cx = _caixa_do_eixo_guardada(tuple(viga.eixo))
+    return [o for o in vigas if len(o.eixo) < 2 or _caixas_tocam(cx, _caixa_do_eixo_guardada(tuple(o.eixo)))]
+
+
 def encontros_de_vigas(vigas: Sequence[Figura], pilares: Sequence[Figura]) -> list[tuple[Ponto, str, str, str]]:
     """Encontros de vigas sem pilar no pavimento ativo (J.2c, resposta à D-30): (ponto, id_a, id_b, "L"/"T"/"X")."""
     ativas = [f for f in vigas if f.camada == "ativo" and f.tipo == "Viga" and len(f.eixo) >= 2]
@@ -2033,7 +2052,7 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
         if not any(math.dist(q, p) <= 0.05 for p in pontas_no_pilar) and not any(
                 math.dist(q, x[1]) <= 1e-6 for x in saida):
             saida.append(("pilar", q, 0.0))
-    for outra in vigas:
+    for outra in _eixos_perto(viga, vigas):            # MS.2: as longe não se encontram com esta
         if outra.elemento_id == viga.elemento_id or len(outra.eixo) < 2 or len(viga.eixo) < 2:
             continue
         if outra.elemento_id in meus:                                   # escolha: esta apoia na outra
@@ -2065,14 +2084,15 @@ def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Fig
     cx = _caixa_eixo(viga.eixo, 1e-3)
     pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
                                          for c in (f.contornos[0], f.contorno_abaixo) if c)]
+    perto = _eixos_perto(viga, vigas)                  # MS.2: as longe não tocam as pontas nem o eixo desta
     for p in (viga.eixo[0], viga.eixo[-1]):
         if _no_pilar(p, pilares) or any(math.dist(p, x[1]) <= 0.10 for x in viga.apoios):
             continue
         if any(o.elemento_id != viga.elemento_id and len(o.eixo) > 1 and _no_eixo(p, o.eixo, 1e-3) is not None
-               for o in vigas):
+               for o in perto):
             continue
         saida.append(("livre", p))
-    for outra in vigas:
+    for outra in perto:
         if (outra.elemento_id <= viga.elemento_id or len(outra.eixo) < 2
                 or outra.elemento_id in meus or viga.elemento_id in escolhidos.get(outra.elemento_id, set())):
             continue
@@ -2577,6 +2597,25 @@ def uniao_das_faces(figuras: Sequence[Figura]):
 
 FALHOU_UNIAO = object()
 _CALCULAR = object()
+_MEMO_X_DOS_VAZIOS: dict = {}       # MS.2: (vazios, faces) → diagonais, dos últimos desenhos (desfazer e refazer)
+
+
+def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence[Figura]) -> list:
+    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`, com a união das faces feita uma vez),
+    guardado pelo valor dos vazios e das faces que o decidem (MS.2, 11/12/2026: ~30 ms por redesenho na OBRA-7; volta
+    igual no desfazer e no refazer)."""
+    if not contornos:
+        return []
+    faces = tuple(f.contornos for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"))
+    chave = (tuple(tuple(c) for c in contornos), faces)
+    achado = _MEMO_X_DOS_VAZIOS.get(chave)
+    if achado is None:
+        uniao = uniao_das_faces(figuras)
+        achado = tuple(tuple(diagonais_do_vazio(vazio_nas_faces(c, figuras, uniao))) for c in contornos)
+        if len(_MEMO_X_DOS_VAZIOS) >= 4:
+            _MEMO_X_DOS_VAZIOS.pop(next(iter(_MEMO_X_DOS_VAZIOS)))
+        _MEMO_X_DOS_VAZIOS[chave] = achado
+    return [list(x) for x in achado]
 
 
 def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:

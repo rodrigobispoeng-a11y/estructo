@@ -215,3 +215,21 @@ def test_cubetas_guardadas_seguem_a_laje(obra):
     depois = pl.figuras_das_cubetas(ed, pav.id)
     assert len(depois) == len(antes) - 1
     assert depois == [f for lj in pav.lajes if lj.nervura is not None for f in pl._figuras_das_cubetas_da_laje(lj)]
+
+
+def test_apoios_e_marcas_iguais_sem_triagem(obra, monkeypatch):
+    """Apoios e marcas das vigas com a triagem dos eixos pela caixa = a conta com todas as vigas (o caminho de antes),
+    em todos os pavimentos do edifício-modelo; e o caso no limite da tolerância de 1 mm."""
+    def figuras_de_todos():
+        return [pl.figuras_da_planta(ed, pav.id, "Nenhum") for ed in obra.edificios for pav in ed.pavimentos]
+    com_triagem = figuras_de_todos()
+    monkeypatch.setattr(pl, "_eixos_perto", lambda viga, vigas: list(vigas))
+    assert figuras_de_todos() == com_triagem
+    for folga in (0.0009, 0.0011, 0.002):
+        a = pl.Figura("A", "Viga", "A", (), eixo=((0.0, 0.0), (5.0, 0.0)))
+        b = pl.Figura("B", "Viga", "B", (), eixo=((2.0, folga), (2.0, 4.0)))
+        monkeypatch.undo()
+        triado = (pl.apoios_da_viga(b, [a, b], []), pl.marcas_de_apoio(a, [a, b], []), pl.marcas_de_apoio(b, [a, b], []))
+        monkeypatch.setattr(pl, "_eixos_perto", lambda viga, vigas: list(vigas))
+        assert triado == (pl.apoios_da_viga(b, [a, b], []), pl.marcas_de_apoio(a, [a, b], []),
+                          pl.marcas_de_apoio(b, [a, b], []))

@@ -13,6 +13,6 @@
 - Teste: `tests/test_positivos_apoios_cal7_d1828.py` (dois vãos de 5 m: uma barra de −0,075 a 10,075 m; 2 × 6,5 m
   passa de 12 m e não junta; três vãos de 4 m juntam 1–2 e deixam o 3; fundo diferente não junta; porta-estribo do vão
   sem positivo entra na cadeia).
-- Pendências: ok visual (capturas V12, V208 da OBRA-2 e V24, V29 da OBRA-3). Fila: no apoio onde a cadeia parte (12 m),
+- Ok visual do Eng. Rodrigo em 11/12/2026 14h18 UTC («Aprovar como está»). Fila: no apoio onde a cadeia parte (12 m),
   o TQS sobrepõe as duas barras e o Estructo põe um reforço curto (V29 P9); juntar parte das barras quando a
   quantidade difere entre vãos.

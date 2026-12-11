@@ -44,6 +44,11 @@ class OpcoesPilar:
     selecao_bitolas_lances: str = "Por lance"
     porcentagem_lances: float = 10.0     # %
     mesma_distribuicao_lances: bool = True   # D-419
+    # D-2063: a regra do lance de cima pula o lance recusado. Padrão da classe False (testes do U.10b2n); o dos
+    # critérios é True
+    regra_atravessa_recusado: bool = False
+    # D-2064: aço crescente de cima para baixo na prumada (a regra também compara a área); desligado por padrão
+    aco_crescente_prumada: bool = False
     uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
     circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
     envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
@@ -72,7 +77,8 @@ class OpcoesPilar:
         """`uniformizacao.CriterioLances` destas opções."""
         from estructo.pilares.uniformizacao import CriterioLances
         return CriterioLances(self.selecao_bitolas_lances, self.porcentagem_lances, self.lance_superior_nao_excede,
-                              self.mesma_distribuicao_lances)
+                              self.mesma_distribuicao_lances, self.regra_atravessa_recusado,
+                              self.aco_crescente_prumada)
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
@@ -131,6 +137,8 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         selecao_bitolas_lances=v("pilares_selecao_bitolas_lances"),
         porcentagem_lances=v("pilares_porcentagem_admissivel_lances"),
         mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"),
+        regra_atravessa_recusado=bool(v("pilares_regra_atravessa_recusado")),
+        aco_crescente_prumada=bool(v("pilares_aco_crescente_prumada")),
         uniformizar_lances=v("pilares_uniformizar_lances"),
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",

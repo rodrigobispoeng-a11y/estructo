@@ -153,6 +153,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 emendar_positivos_apoio=bool(v("vigas_emendar_positivos_apoio")),
                                 # D-2000: parte dos positivos corrida pelo apoio quando a quantidade muda (CAL.9)
                                 juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
+                                # D-2001: ponta das barras de baixo nos apoios internos sem continuidade (CAL.10)
+                                positivo_apoio_interno=str(v("vigas_positivo_apoio_interno")),
                                 # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
                                 phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
                                 porta_ao_menos_estribo=True,
@@ -652,15 +654,25 @@ def _sem_torcao(esforco: EsforcoViga) -> EsforcoViga:
     return replace(esforco, diagramas=tuple(replace(d, t=()) for d in esforco.diagramas))
 
 
-def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:
+def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: float | None = None,
+                      s1: float | None = None) -> tuple[float, str]:
     """(Rd em kN, combinação) no apoio em s: a maior reação para cima entre as combinações ELU, pelo equilíbrio do
-    trecho infinitesimal sobre o apoio, R = V(s⁺) − V(s⁻) (o mesmo de `vigas.diagramas.DiagramasViga.reacoes`)."""
-    from estructo.vigas.esforcos import ELU
+    trecho sobre o apoio, como `vigas.diagramas.DiagramasViga.reacoes`: com o apoio [s0, s1], a soma dos saltos do
+    cortante dentro dele (`esforcos.reacao_dentro_do_apoio`); senão R = V(s⁺) − V(s⁻), com V = 0 FORA da viga.
+
+    CAL.11 (11/12/2026): sem o V = 0 fora da viga, na ponta do diagrama a leitura repetia o valor da ponta dos dois
+    lados e a reação da viga que TERMINA na outra dava zero: a suspensão (18.3.6) sumia em 50 das 53 vigas apoiadas da
+    OBRA-3 R02 (só ficava a das vigas que atravessam a outra)."""
+    from estructo.vigas.esforcos import ELU, reacao_dentro_do_apoio
     melhor = (0.0, "")
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = d.valor("v", s + eps, "dir") - d.valor("v", s - eps, "esq")
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1) if s0 is not None and s1 is not None else None
+        if r is None:
+            dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
+            esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0
+            r = dir_ - esq
         if r > melhor[0]:
             melhor = (r, d.nome)
     return melhor
@@ -691,7 +703,7 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
             recebe = por_nome.get(ap.nome) if ap.tipo == en.VIGA else None
             if recebe is None or recebe is vp:
                 continue
-            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro)
+            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro, s0=ap.s0, s1=ap.s1)
             s, _ang = en.posicao_no_eixo(recebe.entrada.eixo, ponto_do_eixo(vp.entrada.eixo, ap.centro))
             saida.setdefault(recebe.viga_id, []).append(am.CargaIndireta(vp.nome, s, rd, vp.entrada.b, vp.entrada.h))
     return saida

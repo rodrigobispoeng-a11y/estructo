@@ -21,13 +21,19 @@ from dataclasses import dataclass, field
 FORMAS = "formas"
 CATEGORIAS = (                                  # (chave, rótulo); as armaduras pela pasta da árvore
     (FORMAS, "Fôrmas"), ("fundacoes", "Armaduras de fundações"), ("pilares", "Armaduras de pilares"),
-    ("vigas", "Armaduras de vigas"), ("lajes", "Armaduras de lajes"), ("escadas", "Armaduras de escadas"),
+    ("vigas", "Armaduras de vigas"), ("lajes", "Armaduras de lajes"),
+    # GD.1 (Eng. Rodrigo, 11/12/2026: «só protensão» como etapa própria): a planta e a elevação dos cabos das lajes
+    # protendidas e as vigas protendidas (passiva e cabos); saem das etapas Lajes e Vigas
+    ("protensao", "Protensão (cabos e vigas protendidas)"),
+    ("escadas", "Armaduras de escadas"),
     ("contencoes", "Armaduras de contenções"),
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
     ("cortes", "Cortes do edifício"),                  # EO.2 (07/12/2026): os cortes do edifício (`cortes_edificio`)
 )
 PERSPECTIVAS = "perspectivas"
 CORTES = "cortes"
+PROTENSAO = "protensao"
+PASTAS_DA_PROTENSAO = ("lajes", "vigas")       # GD.1: as pastas da árvore de onde saem os detalhes da protensão
 VAZIO_MINIMO_MM = 40.0          # vazio da coluna do carimbo que recebe detalhes ampliados (28/11/2026)
 ROTULOS = dict(CATEGORIAS)
 
@@ -62,6 +68,31 @@ def conteudo_do_documento(doc, categoria: str) -> str:
     return CONTEUDO_DA_PASTA[categoria]
 
 
+def e_protensao(doc) -> bool:
+    """GD.1 (11/12/2026): o detalhe é da etapa Protensão (planta ou elevação dos cabos das lajes, viga protendida)."""
+    from estructo.protensao.desenho import CHAVE_APLICACAO
+    aplic = getattr(doc, "aplicacao", None)
+    return isinstance(aplic, dict) and (aplic.get("tipo") in APLICACOES_PROTENDIDAS or CHAVE_APLICACAO in aplic)
+
+
+def _da_categoria(doc, categoria: str, pasta: str) -> bool:
+    """O detalhe da `pasta` da árvore entra na `categoria` do Gerar detalhamento? A protensão sai das lajes e das vigas
+    (GD.1) e vira etapa própria; o resto, pela pasta."""
+    if categoria == PROTENSAO:
+        return pasta in PASTAS_DA_PROTENSAO and e_protensao(doc)
+    if pasta != categoria:
+        return False
+    return not (categoria in PASTAS_DA_PROTENSAO and e_protensao(doc))
+
+
+def _conteudo(doc, categoria: str) -> str:
+    """O conteúdo da folha do detalhe na `categoria` do Gerar detalhamento (a Protensão pela pasta do detalhe)."""
+    if categoria == PROTENSAO:
+        from estructo.desenho import arvore_detalhes as ad
+        return conteudo_do_documento(doc, ad.pasta_efetiva(doc))
+    return conteudo_do_documento(doc, categoria)
+
+
 def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora."""
     from estructo.desenho import arvore_detalhes as ad
@@ -71,9 +102,10 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     com_vista = {v.documento_id for v in edificio.vistas_folha}
     grupos: dict[str, list] = {}
     for d in edificio.documentos:
-        if ad.pasta_efetiva(d) != categoria or d.id in com_vista or tj.fora_do_projeto(d):
+        pasta = ad.pasta_efetiva(d)
+        if not _da_categoria(d, categoria, pasta) or d.id in com_vista or tj.fora_do_projeto(d):
             continue
-        pav = "" if categoria in ad.PASTAS_DO_EDIFICIO or d.pavimento_id not in ids else d.pavimento_id
+        pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or d.pavimento_id not in ids else d.pavimento_id
         if pavimentos is not None and pav and pav not in pavimentos:
             continue
         grupos.setdefault(pav, []).append(d)
@@ -167,9 +199,9 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             if not livres:
                 passo(ROTULOS[categoria])
             # 07/12/2026 (sequência das folhas): as lajes protendidas (cabos em planta e elevação) em folha própria
-            grupos = [(pav, conteudo, [d for d in docs if conteudo_do_documento(d, categoria) == conteudo])
+            grupos = [(pav, conteudo, [d for d in docs if _conteudo(d, categoria) == conteudo])
                       for pav, docs in livres.items()
-                      for conteudo in dict.fromkeys(conteudo_do_documento(d, categoria) for d in docs)]
+                      for conteudo in dict.fromkeys(_conteudo(d, categoria) for d in docs)]
             for i_pav, (pav, conteudo, docs_pav) in enumerate(grupos):
                 # a categoria conta como um passo; com vários pavimentos, um por pavimento
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)

@@ -60,6 +60,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "tarja_nao_liberado", "camada_nao_liberado",
            # EO.3 (07/12/2026): planta de fôrmas no nível da entrega do escritório
            "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas",
+           "arquitetura_formas",  # GD.1 (11/12/2026)
            "formato_cresce_planta"}   # 10/12/2026 (D-1493)
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}

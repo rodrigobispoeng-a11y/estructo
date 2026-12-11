@@ -70,11 +70,28 @@ Ponto = tuple[float, float]
 
 
 # --- 1. o momento isostático ao longo da RPU ----------------------------------------------------------------
-def momento_isostatico(ev) -> tuple[list[float], list[float]]:
+def momento_isostatico(ev, rpu=None) -> tuple[list[float], list[float]]:
     """(s em m, m1 em kN·m/m) nas estações da elevação: m1 = p·e com p = n·P∞/b (kN/m) e e do CG local (positiva
-    acima). Variação de altura: e medida do CG de cada trecho, então o salto P·ΔCG já está em m1."""
+    acima). Variação de altura: e medida do CG de cada trecho, então o salto P·ΔCG já está em m1.
+    VI.10b3e (D-1664): RPU importada do TQS sem mudança (`protensao_lajes.forca_do_tqs`): P∞(x) ponto a ponto, a força
+    que o EAGLPRO gravou no RPU-DAT, como o «ENGAST» do TQS (OBRA-3: My = P∞(x)·e(x) nas barras da V901)."""
     p = ev.p_por_metro
-    return [float(s) for s in ev.estacoes], [p * ev.excentricidade(s) for s in ev.estacoes]
+    estacoes = [float(s) for s in ev.estacoes]
+    from estructo.modelo import protensao_lajes as pl
+    tqs = pl.forca_do_tqs(rpu) if rpu is not None else None
+    if tqs is not None and len(tqs.get("x") or ()) >= 2 and len(tqs.get("pinf") or ()) == len(tqs["x"]):
+        n_b = ev.n_adotado / ev.largura
+        return estacoes, [n_b * _interpolar_dentro(tqs["x"], tqs["pinf"], s) * ev.excentricidade(s) for s in estacoes]
+    return estacoes, [p * ev.excentricidade(s) for s in estacoes]
+
+
+def _interpolar_dentro(xs, ys, x: float) -> float:
+    """Interpolação linear com as pontas repetidas fora do intervalo."""
+    if x <= xs[0]:
+        return float(ys[0])
+    if x >= xs[-1]:
+        return float(ys[-1])
+    return _interpolar(list(xs), list(ys), x)
 
 
 @dataclass
@@ -107,7 +124,7 @@ def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> Resu
         except Exception as erro:          # noqa: BLE001 (RPU sem laje no corte etc.: aviso, as outras seguem)
             res.avisos.append(f"{rpu.nome}: hiperestático não calculado ({erro})")
             continue
-        s, m1 = momento_isostatico(ev)
+        s, m1 = momento_isostatico(ev, rpu)
         # D-1231 (decisão do Eng. Rodrigo, 06/12/2026): P·e inteiro por padrão; o fator igualaria o ≈ 0,636 do TQS
         fator = float(central.get("fator_hiperestatico", 1.0))
         m1 = [v * fator for v in m1]

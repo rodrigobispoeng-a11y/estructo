@@ -282,3 +282,16 @@ def test_hachura_solida_atras_das_listras():
     dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
     assert [e.dxf.layer for e in dxf.modelspace() if e.dxftype() == "HATCH"] == \
         ["VIGA-PROTENDIDA", "VIGA-PROTENDIDA_LISTRAS"]
+
+
+def test_eps_sobre_a_hachura_de_desnivel_d1746():
+    """D-1746 (Eng. Rodrigo, 11/12/2026, Cobertura da OBRA-2: «Quero ver os EPS sobre a hachura»). Oráculo: no
+    modelspace, a hachura do desnível da laje antes do INSERT do EPS, e o INSERT antes da linha da viga."""
+    q = ((0.0, 0.0), (0.4, 0.0), (0.4, 1.0), (0.0, 1.0))
+    laje = ((0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0))
+    tracos = [pd.Traco("Cubeta", "enchimento_trelicada", "linha", (q,), True, elemento_id="L1#cubeta:0"),
+              pd.Traco("Laje", "desnivel_negativo", "hachura", (laje,)),
+              pd.Traco("Viga", "contorno", "linha", (((0.0, 0.0), (2.0, 0.0)),))]
+    dxf, _ = pd.gravar(tracos, _cfg(), escala=50.0)
+    tipos = [e.dxftype() for e in dxf.modelspace()]
+    assert tipos.index("HATCH") < tipos.index("INSERT") < tipos.index("LINE")

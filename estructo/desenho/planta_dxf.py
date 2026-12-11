@@ -284,7 +284,7 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     # (Eng. Rodrigo, 09/12/2026, folha 010 da OBRA-3 R02): a referência da arquitetura («Vizinho») sempre por baixo
     # de tudo e as cotas sempre por cima de todas as camadas
     # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02): as peças (EPS das treliçadas, cubetas) logo acima da
-    # arquitetura e abaixo das linhas das vigas, dos pilares e das cotas
+    # arquitetura e abaixo das linhas das vigas, dos pilares e das cotas; D-1746: e acima das hachuras da estrutura
     def pecas():
         for nome_bloco, layer, ponto, rotacao in insercoes:
             msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
@@ -293,7 +293,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             rel.blocos[nome_bloco] += 1
         insercoes.clear()
     for t in sorted(tracos, key=_ordem_de_desenho):
-        if insercoes and _ordem_de_desenho(t)[0] > 0:
+        # D-1746 (Eng. Rodrigo, 11/12/2026, Cobertura da OBRA-2: «Quero ver os EPS sobre a hachura»): as peças vão
+        # acima das hachuras da estrutura (desnível das lajes) e abaixo das linhas
+        if insercoes and _ordem_de_desenho(t) >= (1, ORDEM_DOS_TIPOS["linha"], 0):
             pecas()
         nome = layer_da(t.objeto, t.parte)
         atrib = {"layer": nome}

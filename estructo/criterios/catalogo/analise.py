@@ -222,6 +222,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: trecho deformável a partir da face − 0,3·h também no pilar retangular (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1968, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-1969 (OBRA-4, FOR0001.POR do TQS V26): viga inclinada em relação aos lados do pilar retangular: Capo e Lapo
+    # da mola P1 pelas cordas do pilar no eixo real da viga (regra D-375). 1 = como o TQS; 0 = cordas pelo centro (D-795).
+    DefinicaoCriterio("portico_p1_inclinada_corda_eixo",
+                      "Pórtico: mola P1 da viga inclinada pelas cordas no eixo da viga (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1969, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2010 (OBRA-4, FOR0001.POR/.RSX do TQS V26): engaste parcial «ARE/ARD ENG f» do TQS na ponta da viga como mola
+    # de giro K = f/(1 − f)·3·E·I/L no pórtico. 1 = como o TQS; 0 = ponta contínua (regra antiga, D-1264).
+    DefinicaoCriterio("portico_engaste_parcial",
+                      "Pórtico: engaste parcial da ponta da viga como mola de giro (1 sim, 0 ponta contínua)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2010, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2011 (OBRA-4, FOR0001.POR do TQS V26): a viga inclinada (rampa, DFS no fim) fica no pórtico na cota real, com
+    # nó no pilar que ela cruza. 1 = como o TQS; 0 = na cota da planta como as vigas com DFS (D-1555).
+    DefinicaoCriterio("portico_rampa_cota_real",
+                      "Pórtico: viga inclinada (rampa) na cota real, com nó nos pilares (1 sim, 0 na cota da planta)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2011, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
                       "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (P3)", ("escritório", "edifício"), _GLOBAL),
@@ -813,6 +831,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_lepmol": ("Análise",),
     "portico_p1_lance_inteiro": ("Análise",),
     "portico_trecho_rigido_face_retangular": ("Análise",),
+    "portico_p1_inclinada_corda_eixo": ("Análise",),
+    "portico_engaste_parcial": ("Análise", "Vigas"),
+    "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),

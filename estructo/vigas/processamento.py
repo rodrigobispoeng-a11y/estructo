@@ -108,7 +108,10 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
                   estribo_trechos=int(round(float(valor("vigas_estribo_trechos")))),             # CAL.4 (D-1821)
-                  estribo_trecho_minimo=float(valor("vigas_estribo_trecho_minimo")))
+                  estribo_trecho_minimo=float(valor("vigas_estribo_trecho_minimo")),
+                  torcao_minima_unica=bool(valor("vigas_torcao_minima_unica")),                  # CAL.5 (D-1822)
+                  torcao_por_trecho=bool(valor("vigas_torcao_por_trecho")),                      # CAL.5 (D-1823)
+                  estribo_trecho_economia=int(round(float(valor("vigas_estribo_trecho_economia")))))  # CAL.5 (D-1824)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par

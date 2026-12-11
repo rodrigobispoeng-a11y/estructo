@@ -244,3 +244,104 @@ def test_fundacao_com_pilar_nascendo_nao_vira_apoio():
     e, avisos = _importar(com_pilar)
     assert not any(p.nome == "P8" for p in e.pilares)
     assert not any("viga apoiada direto na fundação" in a for a in avisos)
+
+
+# VI.10d9e (D-1780): a reação do apoio na planta entra no bloco sob a viga (OBRA-4 BE2–BE4). V3 de 4,00 m entre os
+# eixos de dois blocos de uma estaca iguais (P8 e P9, sem pilar), 20 × 50: por simetria e equilíbrio, cada bloco recebe
+# metade do peso da viga: R = 0,20 · 0,50 · 25 kN/m³ · 4,00 m / 2 = 5,0 kN (característica) e 1,4 · 5,0 = 7,0 kN (ELU).
+CIMA_DOIS_BLOCOS = f"""GEOMETRIA
+ 1 0.0, 0.0
+ 2 400.0, 0.0
+ 3 400.0, 300.0
+ 4 0.0, 300.0
+  V1 EIXO 1P1 2P2
+  V3 EIXO 4P8 3P9
+  P1 1 MOR
+  P2 2 MOR
+  P8 'B8' 4 FUNDACAO SVENTO
+  P9 'B9' 3 FUNDACAO SVENTO
+FIM
+DIMENSOES
+  V1 S1 20.0/50.0
+  V3 S1 20.0/50.0
+  P1 R 30.000/30.000 BASE 15.000000,15.000000
+  P2 R 30.000/30.000 BASE 15.000000,15.000000
+  P8 R 70.000/70.000 BASE 35.000000,35.000000 -
+         {BLOCO}
+  P9 R 70.000/70.000 BASE 35.000000,35.000000 -
+         {BLOCO}
+FIM
+"""
+
+
+def test_bloco_sob_a_viga_tem_o_apoio_como_pilar_com_a_secao_do_ficticio():
+    """O bloco lista o apoio na planta; a carga entra pela seção do pilar fictício do TQS (Xpil × Ypil = 50 × 25 cm,
+    números 3 e 4 depois de FUNDACAO), centrada no apoio."""
+    from estructo.modelo.blocos import para_contrato
+    e, _ = _importar(CIMA_DOIS_BLOCOS)
+    cima = e.pavimentos[1]
+    por_nome = {p.nome: p for p in e.pilares}
+    b8 = next(b for b in cima.blocos if b.nome == "B8")
+    assert b8.pilares == [por_nome["P8"].id]
+    (pil,) = para_contrato(e, cima.id, b8).pilares
+    xs = [x for x, _ in pil.contorno()]
+    ys = [y for _, y in pil.contorno()]
+    assert (max(xs) - min(xs), max(ys) - min(ys)) == pytest.approx((0.50, 0.25))
+    assert (pil.x, pil.y) == pytest.approx((0.0, 0.0), abs=1e-9)          # centro do apoio = centro do bloco
+    assert not [p for p in validar(Projeto(obra=Obra("IP1"), edificios=[e])) if p.severidade == ERRO]
+
+
+def test_reacao_do_apoio_chega_ao_bloco_e_ele_e_dimensionado():
+    from estructo.fundacoes.blocos import processamento as pr
+    from estructo.fundacoes.blocos import uma_estaca as ue
+    from estructo.modelo.blocos import para_contrato
+    e, _ = _importar(CIMA_DOIS_BLOCOS)
+    cima = e.pavimentos[1]
+    proj = Projeto(obra=Obra("IP1"), edificios=[e])
+    r = pr.processar(proj, e)
+    for nome in ("B8", "B9"):
+        (item,) = [x for x in r.blocos.values() if x.nome == nome]
+        assert item.combinacoes, r.avisos
+        car = [sum(f.N for f in c.carregamento.esforcos.values()) for c in item.combinacoes
+               if c.finalidade == "característica"]
+        elu = [sum(f.N for f in c.carregamento.esforcos.values()) for c in item.combinacoes if c.finalidade == "ELU"]
+        assert max(car) == pytest.approx(5.0, abs=0.01)
+        assert max(elu) == pytest.approx(7.0, abs=0.01)
+        assert item.armacao is not None and not item.erro_armacao
+        # D-1780: o momento do apoio (o nó travado nos giros X e Y, viga engastada) fica com a viga; o bloco de uma
+        # estaca recebe só a normal
+        assert all(f.Mx == 0.0 and f.My == 0.0 for c in item.combinacoes for f in c.carregamento.esforcos.values())
+        assert any("D-1780" in a for a in item.avisos)
+    # fendilhamento de Mörsch (D-250) com a seção do fictício: T = 0,25 · Nd · (1 − a/b), b = 0,70 m
+    b8 = next(b for b in cima.blocos if b.nome == "B8")
+    f = ue.fendilhamento(para_contrato(e, cima.id, b8), 7.0)
+    assert f.tx == pytest.approx(0.25 * 7.0 * (1 - 0.50 / 0.70))
+    assert f.ty == pytest.approx(0.25 * 7.0 * (1 - 0.25 / 0.70))
+
+
+def test_ida_deixa_o_bloco_sob_a_viga_de_fora_como_antes():
+    """O apoio na planta não vai ao TQS (D-1370); o bloco sob ele segue fora da ida, sem «RP» de pilar inexistente."""
+    e, _ = _importar(CIMA_DOIS_BLOCOS)
+    pac = ida.pacote(e, Projeto(obra=Obra("IP1"), edificios=[e]))
+    assert [p["nome"] for p in pac["pilares"]] == ["P1", "P2"]
+    assert any("bloco B8: sem pilar ou sem estacas" in a for a in pac["avisos"])
+
+
+def test_bloco_girado_fora_dos_15_graus_fica_alinhado_no_sistema_local():
+    """D-1781 (OBRA-4 BE2 a 118,409°): o giro do bloco é o ANG do TQS, que alinha o contorno com o x local, não o 0°
+    do empate; o contorno local fica um quadrado de lados paralelos a x e y (o detalhe aceita)."""
+    import math
+    from estructo.modelo.blocos import para_contrato
+    girado = CIMA_DOIS_BLOCOS.replace("  P8 R 70.000/70.000 BASE", "  P8 R 70.000/70.000 ANG 118.409 BASE", 1)
+    e, _ = _importar(girado)
+    cima = e.pavimentos[1]
+    b8 = next(b for b in cima.blocos if b.nome == "B8")
+    assert math.degrees(b8.angulo) == pytest.approx(118.409, abs=1e-6)
+    xs = sorted({round(x, 6) for x, _ in b8.contorno})
+    ys = sorted({round(y, 6) for _, y in b8.contorno})
+    assert xs == pytest.approx([-0.35, 0.35]) and ys == pytest.approx([-0.35, 0.35])
+    # o fictício 50 × 25 nos eixos do apoio (118,409°, os do bloco): 50 em x local e 25 em y local, como o TQS
+    (pil,) = para_contrato(e, cima.id, b8).pilares
+    xs = [x for x, _ in pil.contorno()]
+    ys = [y for _, y in pil.contorno()]
+    assert (max(xs) - min(xs), max(ys) - min(ys)) == pytest.approx((0.50, 0.25))

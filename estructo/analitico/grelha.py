@@ -560,6 +560,21 @@ class _Gerador:
                 self.pilares.remove(item)
                 self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: nasce sobre o {baixo.nome}; a planta apoia só no "
                            f"{baixo.nome} (hipótese, D-793)", pilar.id)
+        # D-1844 (OBRA-3 R02, Cobertura: o P801 inclinado chega no ponto do P108, como no TQS, barras 478 e 480 do
+        # FOR0001.POR no mesmo par de nós): o inclinado que chega sobreposto a outro pilar se apoia na planta pelo nó
+        # dele (o pórtico junta os nós pela posição); com os dois, o segundo apoio no mesmo ponto ficava sem barra
+        # (K3-NO-SOLTO) e a grelha não montava
+        from estructo.modelo.pilar_inclinado import eh_inclinado
+        for item in [x for x in self.pilares if x[0].id not in nascem_aqui and eh_inclinado(self.leitura.get(x[0].id, x[0]))]:
+            pilar, poli, _c = item
+            outro = next((p for p, pb, _ in self.pilares if p.id != pilar.id and p.id not in nascem_aqui
+                          and not eh_inclinado(self.leitura.get(p.id, p))
+                          and (pg.ponto_no_poligono(pg.centroide(poli), pb) == pg.DENTRO
+                               or pg.ponto_no_poligono(pg.centroide(pb), poli) == pg.DENTRO)), None)
+            if outro is not None:
+                self.pilares.remove(item)
+                self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: inclinado chega sobre o {outro.nome}; a planta apoia só "
+                           f"no {outro.nome} (D-1844)", pilar.id)
 
     def _ler_pilares(self, nascem_aqui: set[str]) -> None:
         for pilar in sorted(self.ed.pilares, key=ordem_estavel):
@@ -599,7 +614,10 @@ class _Gerador:
                 self.erro("K3-SECAO", f"{pilar.nome}: seção {p.forma} ainda sem contorno no gerador (MODELO-ANALITICO "
                           "11)", pilar.id)
                 continue
-            poli = list(contorno_do_pilar(p, lance))
+            # D-1844: o lance que chega à planta apoia nela pelo corte do TOPO (no inclinado, o ponto da planta; antes
+            # o pé do lance, e o P801 da OBRA-3 apoiava a V316 da Cobertura 1 m antes do ponto dele)
+            chegando = not self.nivel and chega is not None and ref == (self.pav.id, self.k)
+            poli = list(contorno_do_pilar(p, lance, topo=chegando))
             if p.vinculo == "Articulado independente":
                 self.aviso("K3-APOIO-INDEPENDENTE", f"{pilar.nome}: articulado independente com a laje apoiada só em Z "
                            "na face do pilar (hipótese, D-185)", pilar.id)

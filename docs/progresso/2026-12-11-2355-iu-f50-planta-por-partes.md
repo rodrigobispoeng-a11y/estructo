@@ -1,4 +1,4 @@
-## 11/12/2026 — IU.F48 planta redesenhada só no que mudou (MS.2)
+## 11/12/2026 — IU.F50 planta redesenhada só no que mudou (MS.2)
 
 - Segunda fatia do pedido do Eng. Rodrigo (11/12/2026): modelador sem travamentos nem atrasos, meta de 100 ms por
   comando na OBRA-7. Empilhada no #1434 (IU.F47, MS.1). Ordem decidida por ele: cortar contas repetidas antes.

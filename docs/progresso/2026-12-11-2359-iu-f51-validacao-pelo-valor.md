@@ -1,4 +1,4 @@
-## 11/12/2026 — IU.F49 validação só do que mudou (MS.3)
+## 11/12/2026 — IU.F51 validação só do que mudou (MS.3)
 
 - Terceira fatia do pedido do Eng. Rodrigo (11/12/2026): modelador sem travamentos nem atrasos. Empilhada no #1443
   (MS.2). Ordem decidida por ele: cortar contas repetidas antes de portar laços (Rust).

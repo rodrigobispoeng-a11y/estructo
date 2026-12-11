@@ -1,6 +1,6 @@
 # ADR-0017 — Núcleo geométrico compilado em Rust (piloto PG.R1)
 
-Estado: Proposto em 11/12/2026, aguarda o aceite do Eng. Rodrigo | Data: 11/12/2026
+Estado: Aprovado pelo Eng. Rodrigo em 11/12/2026 14h04 Cuiabá (cartão: «Aceitar o ADR-0017») | Data: 11/12/2026
 
 ## Contexto
 

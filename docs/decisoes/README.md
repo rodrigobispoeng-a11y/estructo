@@ -41,4 +41,4 @@ Aprovado em 13/11/2026: ADR-0012 elemento de casca plana (muro integrado S.7, es
 
 Aprovado em 28/11/2026: ADR-0014 leitura dos IFC das outras disciplinas na vista 3D da compatibilização (IfcOpenShell).
 
-Proposto em 11/12/2026: ADR-0017 núcleo geométrico compilado em Rust (PG.R1), aguarda o aceite.
+Aprovado em 11/12/2026: ADR-0017 núcleo geométrico compilado em Rust (PG.R1).

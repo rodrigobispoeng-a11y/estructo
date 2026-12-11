@@ -195,7 +195,10 @@ class TelaInicialMixin:
                 if origem[0] == "edificio":
                     # IU.F42 (11/12/2026): a cena sai montada aqui (lê o modelo e a vista aberta) e o desenho vai
                     # para outra linha; a OBRA-7 parava a tela ~0,7 s a cada salvar com mudança
-                    pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    pronta = next((v for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    if pronta is not None:
+                        pronta.em_dia()              # a do Início pode ter diferenças guardadas (escondida)
+                        pronta = pronta.cena
                     desenho = mm.preparar_3d(e, escuro, cena_pronta=pronta)
                     if desenho is not None:
                         self._desenho_3d = _Desenho3D(origem, self.projeto, desenho)
@@ -764,6 +767,33 @@ class TelaInicialMixin:
         self.statusBar().showMessage(f"Detalhar elementos: {res.resumo()}", 15000)
         self.atualizar_pasta()
         self.redesenhar_folhas()
+        return res
+
+    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None):
+        """PG.34 (Eng. Rodrigo, 11/12/2026: «a otimização desses textos ocorre ao gerar o detalhamento (botão de
+        emissão)», «ou se o usuário ajustar manualmente»): as plantas de lajes que o processamento global gerou sem o
+        arranjo fino dos textos refeitas com ele, sem perguntar, num comando de domínio (um desfazer). Chamado pelo
+        «Gerar detalhamento» (`pavimentos`) e pelo «Emitir» (`documento_ids`); a planta editada à mão fica como está.
+        Devolve o `detalhar.Resultado` (None sem plantas rápidas)."""
+        from estructo.aplicacoes import detalhar as dtl
+        if self.projeto is None or not self.projeto.edificios:
+            return None
+        e = edificio or self._edificio_de_trabalho() or self.projeto.edificios[0]
+        from estructo.desenho import verificacao as vf
+        plantas = [d for d in dtl.plantas_de_lajes_rapidas(e) if d.verificacao == vf.GERADA
+                   and (pavimentos is None or d.pavimento_id in pavimentos)
+                   and (documento_ids is None or d.id in documento_ids)]
+        if not plantas:
+            return None
+        ids = {d.id for d in plantas}
+        from estructo_ui.janelas import em_segundo_plano
+        res = em_segundo_plano.executar(
+            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso),
+            "Otimizando os textos das lajes…", self, titulo="Otimizar textos das lajes", com_aviso=True)
+        if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
+            return None
+        self.statusBar().showMessage(f"Textos das lajes otimizados: {len(res.refeitos)} planta(s)", 10000)
+        self.atualizar_pasta()
         return res
 
     def confirmar_detalhar(self, texto: str) -> bool:

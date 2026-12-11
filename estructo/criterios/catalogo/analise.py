@@ -149,6 +149,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "de lado, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
                       "critério de modelo (D-1811, .RSX do TQS V22 em Modelo VI; D-1528, .POR do TQS V26 em Modelo IV)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-1812 (11/12/2026): no FOR0001.POR do TQS V22 da OBRA-9 (P22 34/40 → 34/19) as vigas da planta em que o pilar
+    # muda de seção ligam ao topo do lance de BAIXO, com a seção dele (a da fôrma da planta) no trecho rígido e na P1.
+    # 1 = como o TQS; 0 = a seção e o nó da base do lance de cima (regra antiga).
+    DefinicaoCriterio("portico_secao_do_lance_de_baixo", "Pórtico: na mudança de seção, vigas apoiam na seção do lance "
+                      "de baixo (1 sim, 0 lance de cima)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1812, .POR do TQS V22)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -645,6 +651,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vigas_com_dfs": ("Análise", "Vigas"),
     "portico_viga_no_plano_do_piso": ("Análise", "Vigas", "Pilares"),
     "portico_p1_eixo_fora": ("Análise", "Vigas", "Pilares"),
+    "portico_secao_do_lance_de_baixo": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),

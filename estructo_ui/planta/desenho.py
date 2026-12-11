@@ -937,7 +937,10 @@ class DesenhoPlantaMixin:
             abaixo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
             abaixo.setData(1, "secao_abaixo")
             itens.append(abaixo)
-        if f.hachura_clara and self.hachuras_ligadas:
+        protendida_visivel = f.protendida and self.hachuras_ligadas and self.parte_visivel("Viga", "protendida")
+        # D-1748 (Eng. Rodrigo, 11/12/2026: «no caso da viga protendida com desnível: deixe apenas a hachura da
+        # protendida, sem o cinza do desnível»)
+        if f.hachura_clara and self.hachuras_ligadas and not (f.tipo == "Viga" and protendida_visivel):
             # padrão do Qt em pixels de tela: o espaçamento não muda com o zoom (como no TQS)
             # pilar com variação de seção: só a parte da seção de cima fora da de baixo; o trecho da de baixo que morre
             # aqui fica cinza sólido, como o pilar que morre (pedido de 11/11/2026 09h07), sem a hachura inclinada

@@ -50,6 +50,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "18.4.2.1 e NBR 7480 (D-228)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)),
+    # D-2060 (11/12/2026, OBRA-7 × TQS): a maior bitola com área até esta porcentagem acima do arranjo de menor peso,
+    # como o TQS Pilar (LISPIL); menos barras e montagem mais simples, com no máximo essa folga de aço
+    DefinicaoCriterio("pilares_folga_bitola_maior",
+                      "Pilares: bitola maior aceita com até esta porcentagem de área acima do arranjo de menor peso "
+                      "(%; 0 = só o menor peso)", "Pilares: armadura longitudinal", 10.0, 0.0, 50.0, "adimensional",
+                      "critério de detalhamento (D-2060, como o TQS Pilar)", _TODOS, ("dimensionamento de pilares",)),
     # U.10b2b: cantos com bitola maior que as intermediárias (0 = todas as barras com a mesma bitola)
     DefinicaoCriterio("pilares_bitolas_mistas_saltos",
                       "Pilares: bitolas mistas no arranjo: cantos até n bitolas da lista acima das intermediárias "
@@ -339,6 +345,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura transversal", (5.0, 6.3, 8.0, 10.0), 0.0, 0.0, "adimensional",
                       "18.4.3 e NBR 7480 (U.10c2)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(5.0, 6.3, 8.0, 10.0, 12.5)),
+    # D-2062 (Eng. Rodrigo, cartão de 11/12/2026): estribo mínimo pela maior bitola longitudinal, a tabela do critério
+    # do TQS Pilar do escritório; a 18.4.3 (φt ≥ φℓ/4) vale por cima
+    DefinicaoCriterio("pilares_estribo_por_bitola",
+                      "Pilares: estribo mínimo pela bitola longitudinal", "Pilares: armadura transversal",
+                      "Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)", 0.0, 0.0, "adimensional",
+                      "18.4.3 e critério do escritório (TQS Pilar; D-2062)", _TODOS, ("dimensionamento de pilares",),
+                      tipo="escolha", opcoes=("Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)",
+                                              "Só a norma (φℓ/4, menor consumo)")),
     DefinicaoCriterio("pilares_passo_espacamento_estribos",
                       "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
                       "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
@@ -357,6 +371,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
     "pilares_bitolas_mistas_saltos": ("Pilares",),
+    "pilares_folga_bitola_maior": ("Pilares",),
+    "pilares_estribo_por_bitola": ("Pilares",),
     "pilares_lance_superior_nao_excede": ("Pilares",),
     "pilares_mesma_distribuicao_lances": ("Pilares",),
     "pilares_uniformizar_lances": ("Pilares",),

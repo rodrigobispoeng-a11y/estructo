@@ -1810,13 +1810,16 @@ def _resolver_choques_finais(objetos, mm) -> None:
         caixas = [_caixa_do_texto(t, mm) for t in ts]
         caixas = [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas]
         chama = [" N" in t.texto or "C/" in t.texto or "C=" in t.texto for t in ts]
-        # as mesmas listas em arrays para a conta vetorizada (P.12d6f: o custo ia por pares em Python puro)
+        # as mesmas listas em arrays para a conta vetorizada (P.12d6f: o custo ia por pares em Python puro);
+        # PG.32: a representação vai junto ([4]) para quem precisa dela no mesmo estado do ferro
         return (segs, caixas, chama, (np.array([[p[0], p[1], q[0], q[1]] for p, q in segs]).reshape(-1, 4),
-                                      np.array(caixas).reshape(-1, 4), np.array(chama, dtype=bool)))
+                                      np.array(caixas).reshape(-1, 4), np.array(chama, dtype=bool)), rep)
 
-    def chamada_cruzada_pela_faixa(g) -> int:
-        """A linha da faixa do próprio ferro cruzando a chamada dele (a largura «(L)» fica de fora: vai junto dela)."""
-        rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+    def chamada_cruzada_pela_faixa(g, rep=None) -> int:
+        """A linha da faixa do próprio ferro cruzando a chamada dele (a largura «(L)» fica de fora: vai junto dela).
+        `rep` (PG.32): a representação do ferro no estado atual, já feita (a mesma conta)."""
+        if rep is None:
+            rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
         lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
                for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
         cham = [_caixa_do_texto(t, mm) for t in rep.textos if t.texto and (" N" in t.texto or "C/" in t.texto
@@ -1843,10 +1846,13 @@ def _resolver_choques_finais(objetos, mm) -> None:
         return ((a[:, 0:1] + folga < b[:, 2] - fo) & (b[:, 0] + fo < a[:, 2:3] - folga)
                 & (a[:, 1:2] + folga < b[:, 3] - fo) & (b[:, 1] + fo < a[:, 3:4] - folga))
 
-    def custo(f, gf=None):
+    def custo(f, gf=None, rep=None):
         """(textos encostados, custo total) do ferro contra os outros e os textos da fôrma (vetorizado: as mesmas
-        contas que iam por pares)."""
-        gf = gf or geometria(f)
+        contas que iam por pares). PG.32: `rep`, a representação do ferro no estado atual (a de `gf` quando ela acabou
+        de ser feita); sem ela, refeita como antes."""
+        if gf is None:
+            gf = geometria(f)
+            rep = gf[4]
         caixas = gf[1]
         segs_a, caixas_a, chama_a = gf[3]
         outros = [geo[id(g)][3] for g in ferros if g is not f]
@@ -1863,7 +1869,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
         total = int((_cortes_matriz(o_segs, caixas_a) * pesos).sum())
         total += int((_cortes_matriz(segs_a, o_caixas) * np.where(o_chama, PESO_TEXTO_SOBRE_TEXTO, 1)).sum())
         total += int(_cortes_matriz(fixos_segs_a, caixas_a).sum()) + int(_cortes_matriz(segs_a, fixos_caixas_a).sum())
-        total += PESO_FAIXA_NA_CHAMADA * chamada_cruzada_pela_faixa(f)
+        total += PESO_FAIXA_NA_CHAMADA * chamada_cruzada_pela_faixa(f, rep)
         total += 50 * fora_do_livre(f, caixas)
         # encostar (a menos da folga) pesa 20; passar por cima do outro texto, mais 20
         return tt, total + PESO_TEXTO_SOBRE_TEXTO * (tt + real)
@@ -1974,12 +1980,13 @@ def _resolver_choques_finais(objetos, mm) -> None:
                     repor(f, base)
                     try:
                         aplicar(f)
-                        t_, c = custo(f)
+                        gf = geometria(f)             # PG.32: uma representação para o custo e os parceiros
+                        t_, c = custo(f, gf, gf[4])
                     except Exception as erro:     # noqa: BLE001 — opção que o desenho não aceita
                         _recusada("opção de texto (choques)", erro)
                         continue
                     # não encosta em quem ainda não encostava (a troca de um choque por outro não vale)
-                    if c < melhor[0] and t_ <= tt0 and parceiros(f) <= com_quem:
+                    if c < melhor[0] and t_ <= tt0 and parceiros(f, gf) <= com_quem:
                         melhor = (c, guardar(f))
                 repor(f, melhor[1] if melhor[1] is not None else base)
                 if melhor[1] is not None:
@@ -2018,13 +2025,13 @@ def _resolver_choques_finais(objetos, mm) -> None:
                 except Exception as erro:         # noqa: BLE001
                     _recusada("opção de texto (vizinhos)", erro)
                     continue
-                fixo = custo(f, gf)[0] - sum(
+                fixo = custo(f, gf, gf[4])[0] - sum(
                     1 for g in ferros if g is not f for c in caixas for o in geo[id(g)][1] if _caixas_se_tocam(c, o))
                 if fixo or fora_do_livre(f, caixas):
                     continue              # encosta num título da fôrma ou nele mesmo, ou sai do vão: não adianta
                 vizinhos = [g for g in ferros if g is not f
                             and any(_caixas_se_tocam(c, o) for c in caixas for o in geo[id(g)][1])]
-                tentativas.append((custo(f, gf)[1], guardar(f), vizinhos))
+                tentativas.append((custo(f, gf, gf[4])[1], guardar(f), vizinhos))
         tentativas.sort(key=lambda t: t[0])
         for _c, est, vizinhos in tentativas[:TENTATIVAS_EMPURRAR]:
             repor(f, est)

@@ -1209,13 +1209,14 @@ class _Gerador:
             if r.mesa == "Fixa" and r.mesa_largura:
                 b = max(0.0, r.mesa_largura - r.b) / len(com)
             else:
-                # D-1558: o TQS V26 não aplica o 0,5·b2 da viga vizinha (OBRA-9 R02, WELINGTON, RAQUEL, OBRA-3: a mesa do
-                # .POR chega a 0,1·a mesmo com a vizinha a menos de 2·0,1·a, e até passa da distância livre); o
-                # critério `portico_mesa_meia_distancia` = 0 faz como ele (sem limite pela vizinha), 1 segue a NBR
-                if vizinha:
-                    limite = 0.5 * distancia if self.p("portico_mesa_meia_distancia") >= 0.5 else math.inf
+                # D-1558: o TQS V26 não limita a mesa pela geometria da laje (OBRA-9 R02, WELINGTON, RAQUEL, OBRA-3: a
+                # mesa do .POR é 0,1·a mesmo com a viga vizinha a menos de 2·0,1·a ou o bordo livre a menos de 0,1·a,
+                # e passa até da distância livre); o critério `portico_mesa_meia_distancia` = 0 faz como ele (só
+                # 0,1·a), 1 segue a NBR (0,5·b2 pela vizinha, b4 pelo bordo livre)
+                if self.p("portico_mesa_meia_distancia") < 0.5:
+                    limite = math.inf
                 else:
-                    limite = distancia
+                    limite = 0.5 * distancia if vizinha else distancia
                 b = limite if r.mesa == "Máxima" else min(0.1 * a, limite)
             if b > pg.TOL and not 0 < hf < r.h:
                 self.aviso("K2-MESA-ESPESSURA", f"{v.nome}: laje ao lado com espessura ≥ altura da viga; sem mesa "

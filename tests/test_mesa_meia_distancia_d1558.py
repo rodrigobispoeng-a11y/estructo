@@ -1,6 +1,6 @@
 """D-1558 (11/12/2026): o TQS V26 não limita a mesa colaborante pela metade da distância livre até a viga vizinha
-(NBR 6118:2023, item 14.6.2.2, b1 ≤ 0,5·b2). Critério `portico_mesa_meia_distancia`: 1 (padrão) segue a NBR; 0 faz
-como o TQS, só com b1 ≤ 0,1·a (e o bordo livre, b3 ≤ b4, mantido).
+(NBR 6118:2023, item 14.6.2.2, b1 ≤ 0,5·b2) nem pelo bordo livre (b3 ≤ b4). Critério `portico_mesa_meia_distancia`:
+1 (padrão) segue a NBR; 0 faz como o TQS, só com 0,1·a.
 
 Conta à mão (mesmo arranjo do `test_mesa_limitada_pela_viga_vizinha`): vigas 15 × 50 de 12 m em y = 0 e y = 2, entre
 pilares nas pontas (a = ℓ = 12, sem continuidade), laje de 10 cm entre elas.
@@ -10,8 +10,8 @@ pilares nas pontas (a = ℓ = 12, sem continuidade), laje de 10 cm entre elas.
 - Seção da V1 com a aba de 1,20 × 0,10 do lado da laje: alma 0,15·0,50 = 0,075 m² (centro a 0,25 do topo); aba
   1,20·0,10 = 0,12 m² (centro a 0,05); A = 0,195; zc = (0,075·0,25 + 0,12·0,05)/0,195 = 0,024750/0,195;
   Iy = 0,15·0,5³/12 + 0,075·(0,25 − zc)² + 1,20·0,10³/12 + 0,12·(zc − 0,05)².
-Bordo livre (sem vizinha) não muda: viga sozinha com laje de 0,60 até o bordo livre, b3 = min(0,1·12; 0,60 − 0,075)
-= 0,525 nos dois valores do critério.
+Bordo livre: viga sozinha com laje de 0,60 até o bordo livre, b4 = 0,60 − 0,075 = 0,525. NBR: b3 = min(1,20; 0,525)
+= 0,525. Como o TQS: 1,20 (WELINGTON V301 0,546 com o bordo a 0,50; RAQUEL V302 0,530 com o bordo a 0,42).
 """
 import pytest
 
@@ -64,7 +64,7 @@ def test_como_o_tqs_sem_limite_pela_vizinha():
     assert {p.chave: p.valor for p in s.parametros}["portico_mesa_meia_distancia"] == 0.0
 
 
-@pytest.mark.parametrize("meia", [None, 0.0])
-def test_bordo_livre_nao_muda(meia):
+@pytest.mark.parametrize("meia, b3", [(None, 0.525), (0.0, 1.20)])
+def test_bordo_livre(meia, b3):
     _s, sec = _caso(meia, com_vizinha=False)
-    assert _abas(sec) == pytest.approx([0.0, 0.525])
+    assert _abas(sec) == pytest.approx([0.0, b3])

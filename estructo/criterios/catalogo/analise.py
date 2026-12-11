@@ -252,6 +252,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: apoio único do bloco com vários pilares com a mola vertical do bloco (1 sim, 0 Z preso)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2013, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2014 (OBRA-4, FOR0001.POR do TQS V26): a segunda faixa de laje do pilar solto espera o pilar solto mais perto
+    # (P20 ao P14 e ao P21, como o TQS). 1 = espera; 0 = a regra da D-1050.
+    DefinicaoCriterio("portico_faixa_segunda_adiada",
+                      "Pórtico: segunda faixa de laje do pilar solto espera o pilar solto mais perto (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2014, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
                       "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (P3)", ("escritório", "edifício"), _GLOBAL),
@@ -836,6 +842,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_bloco_mola_ela": ("Análise", "Fundações"),
+    "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),

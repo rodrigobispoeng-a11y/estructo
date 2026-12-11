@@ -27,6 +27,8 @@ from test_escada_k9b1 import _com_escada
 from test_escada_k9b2 import _caso as caso_k9b2
 from test_escada_k9b2 import _da_escada
 
+pytestmark = pytest.mark.usefixtures("escada_em_projecao")   # D-1676: oráculos na projeção horizontal
+
 
 @pytest.mark.parametrize("tipo, volume", [("Lisa", 0.483159045), ("Plissada", 0.3822),
                                           ("Espinha de peixe", 0.596506030), ("Balanço", 0.420106030)])

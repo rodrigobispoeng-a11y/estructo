@@ -1,0 +1,88 @@
+"""OBRA-14 (10/12/2026, D-1760): vigas protendidas lançadas no editor de lajes protendidas do TQS (uma RPU ao longo
+de cada viga). (1) O PRO####E.DXF pode vir com escala vertical exagerada (ESC H 1:75, ESC V 1:50): as ordenadas e a
+altura voltam à escala real. (2) Com a RPU sob a viga, o cabo do PRO####E é o de mesmo número de cabos e mesmo perfil
+da RPU; comprimento e altura sozinhos trocam cabos entre vigas de mesmo vão.
+
+Oráculos à mão: viga de 1000 cm × h 30, cabo médio a 20 cm nas pontas e 5 cm no meio; no desenho 1:75 × 1:50 as
+alturas ficam × 75/50 = 1,5 (30 → 45, 20 → 30, 5 → 7,5)."""
+from types import SimpleNamespace as NS
+
+import ezdxf
+
+from estructo.modelo.elementos import Viga
+from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme
+from estructo.protensao.vigacalc import protensao_tqs as ptqs
+from estructo.tqs import cabos_vigas as cv
+
+
+def _pro_e(caminho, k: float, escala: str | None):
+    doc = ezdxf.new("R2000")
+    msp = doc.modelspace()
+    y0 = -100.0                                    # fundo da viga no desenho
+    if escala:
+        msp.add_text(escala, dxfattribs={"layer": "8", "insert": (0.0, 60.0)})
+    msp.add_text("C1 (2X)", dxfattribs={"layer": "9", "insert": (400.0, 40.0)})
+    msp.add_lwpolyline([(0.0, y0), (1000.0, y0), (1000.0, y0 + 30 * k), (0.0, y0 + 30 * k)], close=True,
+                       dxfattribs={"layer": "4"})
+    msp.add_lwpolyline([(0.0, y0 + 20 * k), (500.0, y0 + 5 * k), (1000.0, y0 + 20 * k)], dxfattribs={"layer": "6"})
+    for x, o in ((0.0, 20), (500.0, 5), (1000.0, 20)):
+        msp.add_text(str(o), dxfattribs={"layer": "2", "insert": (x - 5.0, y0 - 10.0)})
+    doc.saveas(caminho)
+
+
+def test_escala_vertical_exagerada_volta_a_real(tmp_path):
+    _pro_e(tmp_path / "PRO0004E.DXF", 1.5, "ESC H 1:75  ESC V 1:50")
+    (c,) = ptqs.ler_cabos(tmp_path / "PRO0004E.DXF")
+    assert c.altura == 30.0
+    assert [round(z, 2) for _x, z in c.perfil] == [20.0, 5.0, 20.0]
+    assert max(y for anel in c.contorno for _x, y in anel) == 30.0
+
+
+def test_escalas_iguais_nao_mudam_nada(tmp_path):
+    _pro_e(tmp_path / "PRO0004E.DXF", 1.0, "ESC H 1:50  ESC V 1:50")
+    (c,) = ptqs.ler_cabos(tmp_path / "PRO0004E.DXF")
+    assert c.altura == 30.0 and [round(z, 2) for _x, z in c.perfil] == [20.0, 5.0, 20.0]
+    _pro_e(tmp_path / "PRO0005E.DXF", 1.0, None)
+    (c,) = ptqs.ler_cabos(tmp_path / "PRO0005E.DXF")
+    assert c.altura == 30.0
+
+
+def _cabo(nome, qtd, comprimento, z_meio):
+    perfil = [(0.0, 20.0), (comprimento / 2, z_meio), (comprimento, 20.0)]
+    contorno = [[(0.0, 0.0), (comprimento, 0.0), (comprimento, 30.0), (0.0, 30.0)]]
+    return ptqs.CaboTQS(nome, qtd, perfil, [(0.0, 20.0)], 30.0, contorno, "P", "A", "LONGITUDINAIS")
+
+
+def _rpu(y, n, z_meio, comprimento=18.81):
+    L = comprimento * 100
+    return RegiaoProtensaoUniforme(pontos=[(0.0, y), (comprimento, y)], largura=0.5, numero_cabos=n,
+                                   perfil=[(0.0, 20.0, 0.0), (L / 2, z_meio, 0.0), (L, 20.0, 0.0)])
+
+
+def test_cabo_pela_rpu_sob_a_viga(tmp_path, monkeypatch):
+    # OBRA-14, Cobertura: V806 (RPU 2 cabos, mínimo 6) e V807 (RPU 3 cabos, mínimo 11), mesmo vão; o PRO traz o cabo
+    # da V807 antes. Por comprimento e altura a V806 levaria o C15-C16-C17 (errado).
+    (tmp_path / "PRO0005E.DXF").write_text("")
+    cabos = [_cabo("C15-C16-C17", 3, 1881.0, 11.0), _cabo("C13-C14", 2, 1881.0, 6.0)]
+    monkeypatch.setattr(ptqs, "ler_cabos", lambda _c: cabos)
+    v806 = Viga("V806", b=0.5, h=0.30, pontos=[(0.0, -3.31), (18.81, -3.31)], protensao="Viga faixa protendida")
+    v807 = Viga("V807", b=0.5, h=0.30, pontos=[(0.0, -8.88), (18.81, -8.88)], protensao="Viga faixa protendida")
+    pav = NS(id="c", nome="Cobertura", vigas=[v806, v807],
+             rpus=[_rpu(-8.88, 3, 11.0), _rpu(-3.31, 2, 6.0)])
+    cv.importar_cabos_das_vigas(NS(pavimentos=[pav]), {"c": tmp_path})
+    assert v806.protensao_tqs["cabo"]["nome"] == "C13-C14"
+    assert v807.protensao_tqs["cabo"]["nome"] == "C15-C16-C17"
+
+
+def test_rpu_sem_cabo_igual_no_pro_nao_pega_outro(tmp_path, monkeypatch):
+    # V820: RPU de 3 cabos sem cabo de 3 no PRO (DXF anterior à RPU): fica o cabo calculado, com aviso; o cabo de 2
+    # não vai para ela só por ter o mesmo vão
+    (tmp_path / "PRO0005E.DXF").write_text("")
+    monkeypatch.setattr(ptqs, "ler_cabos", lambda _c: [_cabo("C1-C2", 2, 2060.0, 6.0)])
+    v = Viga("V820", b=0.6, h=0.30, pontos=[(42.94, 0.0), (42.94, 20.60)], protensao="Viga faixa protendida")
+    rpu = RegiaoProtensaoUniforme(pontos=[(42.94, 0.0), (42.94, 20.60)], largura=0.6, numero_cabos=3,
+                                  perfil=[(0.0, 20.0, 0.0), (1030.0, 6.0, 0.0), (2060.0, 20.0, 0.0)])
+    pav = NS(id="c", nome="Cobertura", vigas=[v], rpus=[rpu])
+    avisos = cv.importar_cabos_das_vigas(NS(pavimentos=[pav]), {"c": tmp_path})
+    assert v.protensao_tqs == {}
+    assert any("V820" in a and "RPU" in a and "regerar" in a.lower() for a in avisos)

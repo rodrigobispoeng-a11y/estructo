@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import math
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -386,9 +387,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
-        from estructo.estilo3d import EstiloVisualizacao as _Estilo
-        from estructo_ui.vista3d.widget import Vista3D as _Vista3D
-        _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
+        # outra janela ou projeto anterior não passa o estilo. I10 (fluidez, 11/12/2026): só se a vista 3D já foi
+        # importada; senão ela nasce com o estilo padrão e o VTK (5–13 s na partida do notebook) fica para depois
+        _widget3d = sys.modules.get("estructo_ui.vista3d.widget")
+        if _widget3d is not None:
+            from estructo.estilo3d import EstiloVisualizacao as _Estilo
+            _widget3d.Vista3D.estilo_projeto = _Estilo()
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.abrirEmModeloVista.connect(self.abrir_editor_no_modelo)   # clique na prévia da planta

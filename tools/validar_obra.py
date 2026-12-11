@@ -137,9 +137,15 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
             avisos += [f"Fundações: {a}" for a in av + mais]
         except ValueError as ex:
             avisos.append(f"Fundações: {ex}")
-    elif any(getattr(p, "sapatas", None) for p in edificio.pavimentos):
-        avisos.append("Fundações: obra em sapatas; a comparação de sapatas com o TQS ainda não existe (carga no pé "
-                      "dos pilares entra pelo N do lance 1 dos pilares)")
+    # D-1884: sapatas pelo aço necessário (As,det da DIMSAP × área requerida do Estructo); a carga no pé dos pilares
+    # entra pelo N do lance 1 dos pilares
+    sap_tqs = cf.ler_sapatas(pasta)
+    if sap_tqs and getattr(r, "sapatas", None) is not None:
+        comps, mais = cf.comparar_sapatas(sap_tqs, cf.sapatas_do_estructo(r.sapatas))
+        areas["Fundações"] += comps
+        avisos += [f"Sapatas: {a}" for a in mais]
+    elif sap_tqs:
+        avisos.append("Sapatas: a DIMSAP do TQS tem sapatas e o Estructo não processou nenhuma")
     return areas, avisos, estab
 
 

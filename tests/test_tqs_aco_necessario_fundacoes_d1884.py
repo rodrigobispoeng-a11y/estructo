@@ -1,0 +1,134 @@
+"""D-1884 (placar VI.10e): blocos e sapatas comparados pelo aço NECESSÁRIO calculado do TQS (regra do Eng. Rodrigo,
+11/12/2026: nunca o detalhado), contra o As calculado do Estructo, antes do detalhe.
+
+Listagens sintéticas no formato das do TQS V22.13.2 (BLOCO.LST e DIMSAP.LST), sem o cabeçalho do licenciado.
+
+Oráculos à mão:
+- leitura: os números escritos nas listagens abaixo (DIMSAP: o As necessário é a coluna As,det da tabela
+  «Armaduras Calculadas», a 9ª; a sapata «S5/S6» repetida vale para os dois nomes);
+- Estructo, blocos: faixas x em y = −0,6 (14,0 cm²) e y = +0,6 (15,0 cm²), malha uniforme x 20,0 cm², distribuição x
+  3,0 cm² → maior linha x = 15,0; total x = max(14 + 15, 20, 3) = 29,0; em y uma faixa de 8,0 e distribuição 2,0 →
+  linha 8,0, total 8,0;
+- tolerância (TOLERANCIAS v1, item 13, sem piso de grupo): |E − T| ≤ 0,05 + 0,03·|T| cm²:
+  Prin.X 15,2 (c) × a maior linha 15,0 → limite 0,05 + 0,456 = 0,506, |Δ| = 0,2 dentro;
+  Prin.Y 6,0 (d) × o total 8,0 → limite 0,05 + 0,18 = 0,23, |Δ| = 2,0 fora;
+  sapata S5 X: T = 7,3, E = 7,0 → limite 0,05 + 0,219 = 0,269, |Δ| = 0,3 fora; Y: T = 5,2, E = 5,3 → limite
+  0,05 + 0,156 = 0,206, |Δ| = 0,1 dentro.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace as NS
+
+from estructo.fundacoes.blocos.armacao import Faixa, Necessidades
+from estructo.tqs import comparar_fundacoes as cf
+from estructo.tqs import placar
+from estructo.tqs import resultados_fundacoes as rf
+from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR
+
+DIMSAP = """\
+ Sapata: S1                           Número     =    1   Repetições:   1
+
+ VERIFICAÇÕES:
+ Armaduras Calculadas [tf.m, cm2]:
+   *** AVISO: Sapata considerada "Quadrada" (diferença de dimensões):  0.0 <=  9.0 cm
+              Armaduras igualadas pela maior.
+   rho(%): 0.150
+   Sentido       Msd     Mdmin   As,calc   As,calc,corr   Area,sec   As,min,rho   As,min,crit   As,det
+         X      1.18      5.84      3.90           3.90     3000.0         4.50          1.50      4.4
+         Y      0.91      5.84      4.10           4.10     2945.0         4.42          1.50      4.4
+
+ Armaduras Detalhadas [cm2, cm]:
+   Sentido    As,det  As,det/m     nf    bit    esp   Observação
+         X       4.4       5.5      7   10.0   12.0
+         Y       4.4       5.5      7   10.0   12.0
+---------------------------------------------------------------------------------------
+
+ Sapata: S5/S6                        Número     =    5   Repetições:   2
+
+ VERIFICAÇÕES:
+ Armaduras Calculadas [tf.m, cm2]:
+   rho(%): 0.150
+   Sentido       Msd     Mdmin   As,calc   As,calc,corr   Area,sec   As,min,rho   As,min,crit   As,det
+         X      5.50      9.41      6.70           6.70     4850.0         7.28          1.50      7.3
+         Y      5.53      7.14      4.80           4.80     3470.0         5.21          1.50      5.2
+
+ Armaduras Detalhadas [cm2, cm]:
+   Sentido    As,det  As,det/m     nf    bit    esp   Observação
+         X       9.9       5.6     11   10.0   12.0
+         Y       9.9       5.5      8   10.0   12.0
+"""
+
+BLOCO = """\
+BLOCO:    7 - B7                                                Retang. (   1x)
+| Estacas=  4  fi  =  60.0 | FN=   306.9 | TensLimP=  204.0 |                  |
+| Prin.X:   15.2 =   5 {20.0 C/   8.6(c) Prin.Y:    6.0 =   8 {10.0 C/  12.0(d)|
+| Susp.X:   25.1 =  24 {12.5 C/  10.0(d) Susp.Y:   25.1 =  24 {12.5 C/  10.0(d)|
+
+BLOCO:    8 - B8                                                Retang. (   1x)
+| Estacas=  1  fi  =  40.0 | FN=    13.3 | TensLimP=  343.1 | dmin   =   15.8  |
+| Prin.X:    1.1 =   3 {10.0 C/  25.0(d) Prin.Y:    1.1 =   3 {10.0 C/  25.0(d)|
+"""
+
+
+def test_le_as_necessario_da_dimsap():
+    s = rf.ler_dimsap(DIMSAP)
+    assert set(s) == {"S1", "S5", "S6"}
+    assert s["S5"] is s["S6"] and s["S5"].nomes == ("S5", "S6")
+    x = s["S1"].aco["X"]
+    assert (x.msd_tfm, x.as_calc, x.as_calc_corr, x.as_min_rho, x.as_min_crit, x.as_necessaria) == \
+        (1.18, 3.90, 3.90, 4.50, 1.50, 4.4)
+    # a tabela detalhada (9,9) não entra: o necessário é o As,det da tabela calculada
+    assert s["S5"].aco["X"].as_necessaria == 7.3 and s["S5"].aco["Y"].as_necessaria == 5.2
+
+
+def test_aco_necessario_do_estructo_por_direcao():
+    nec = Necessidades(as_dist_x=3.0, as_dist_y=2.0, as_uniforme_x=20.0,
+                       faixas=(Faixa("x", -0.6, 14.0), Faixa("x", 0.6, 15.0), Faixa("y", 0.0, 8.0)))
+    a = cf.aco_necessario(nec)
+    assert a["as_linha"] == {"x": 15.0, "y": 8.0}
+    assert a["as_total"] == {"x": 29.0, "y": 8.0}
+
+
+def _linhas(comp, grupo):
+    return {ln.grandeza: ln for ln in comp.linhas if ln.grupo == grupo}
+
+
+def test_bloco_concentrada_pela_linha_e_distribuida_pelo_total():
+    t = rf.ler_bloco_lst(BLOCO)["B7"]
+    e = cf.BlocoEstructo("B7", estacas=4, as_linha={"x": 15.0, "y": 8.0}, as_total={"x": 29.0, "y": 8.0})
+    lin = _linhas(cf.comparar_bloco(t, None, e, 0.0), "Aço necessário")
+    px = lin["Principal X (uma linha, concentrada)"]
+    py = lin["Principal Y (total, distribuída)"]
+    assert (px.tqs, px.estructo, px.situacao) == (15.2, 15.0, OK)
+    assert (py.tqs, py.estructo, py.situacao) == (6.0, 8.0, FORA)
+    assert placar.grandeza("Fundações", "Aço necessário") == "Aço necessário"
+
+
+def test_bloco_de_uma_estaca_e_sem_par_ficam_fora_do_placar():
+    t = rf.ler_bloco_lst(BLOCO)["B8"]
+    e = cf.BlocoEstructo("B8", estacas=1, as_linha={"x": 0.0, "y": 0.0}, as_total={"x": 0.0, "y": 0.0})
+    assert {ln.situacao for ln in _linhas(cf.comparar_bloco(t, None, e, 0.0), "Aço necessário").values()} == {INFO}
+    sem = _linhas(cf.comparar_bloco(rf.ler_bloco_lst(BLOCO)["B7"], None, None, 0.0), "Aço necessário")
+    assert {ln.situacao for ln in sem.values()} == {SEM_PAR}
+
+
+def _sapata(nome, x, y):
+    env = {"envoltoria": {"exigido": {"inferior_x": {"req": x}, "inferior_y": {"req": y},
+                                      "superior_x": {"req": 99.0}}}}
+    return NS(nome=nome, ok=True, erro=None, resultado=NS(motor=env))
+
+
+def test_sapatas_pela_area_requerida_da_malha_inferior():
+    proc = NS(sapatas={"a": _sapata("S5", 7.0, 5.3), "b": _sapata("S9", 1.0, 1.0)})
+    est = cf.sapatas_do_estructo(proc)
+    assert est["S5"] == {"situacao": "atende", "X": 7.0, "Y": 5.3}
+    comps, avisos = cf.comparar_sapatas(rf.ler_dimsap(DIMSAP), est)
+    por_nome = {c.nome: c for c in comps}
+    assert set(por_nome) == {"S1", "S5", "S6"} and avisos == ["Sapatas só no Estructo: S9"]
+    lin = _linhas(por_nome["S5"], "Aço necessário")
+    ax, ay = lin["As X (barras paralelas a X)"], lin["As Y (barras paralelas a Y)"]
+    assert (ax.tqs, ax.estructo, ax.situacao) == (7.3, 7.0, FORA)
+    assert (ay.tqs, ay.estructo, ay.situacao) == (5.2, 5.3, OK)
+    # S1 e S6 sem par no Estructo: não entram no placar
+    assert {ln.situacao for ln in _linhas(por_nome["S1"], "Aço necessário").values()} == {SEM_PAR}
+    assert placar.grandeza("Fundações", "Aço necessário") == "Aço necessário"

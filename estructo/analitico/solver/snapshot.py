@@ -197,6 +197,9 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     for c in snap.cargas_nodais:                          # S.7d
         if c.caso == caso and c.no not in nos:
             erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
+    # PG.28 (11/12/2026): as barras com carga numa conta só (antes, cada elo rígido varria todas as cargas: 26 % do
+    # pórtico da OBRA-7); a mesma pergunta, o mesmo erro
+    com_carga = {c.barra_id for c in snap.cargas}
     vistos: set[str] = set()
     for v in snap.vinculos:
         if v.no in vistos or v.no not in nos:
@@ -207,7 +210,7 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
             return b.origem[0].elemento_id if b.origem else ""
         if b.tipo == "elo_rigido":
             if any(b.liberacoes_i) or any(b.liberacoes_j) or b.offset_i or b.offset_j \
-                    or any(c.barra_id == b.id for c in snap.cargas):
+                    or b.id in com_carga:
                 erros.append(_erro("S2-ELO", f"barra {b.id}: {CAPACIDADES['elo_com_liberacao_offset_ou_carga'][1]}",
                                    elemento()))
             continue

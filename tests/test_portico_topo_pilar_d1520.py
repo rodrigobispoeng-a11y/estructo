@@ -18,7 +18,7 @@ import pytest
 from test_importar_ldf import BASE, FATOR, TOPO_DESNIVEL
 
 from estructo.analitico import portico
-from estructo.modelo import Projeto
+from estructo.modelo import Criterio, Projeto
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
 
@@ -34,7 +34,8 @@ def _edificio():
 
 def _topos(e):
     """{nome do pilar: cota do nó mais alto das barras do pilar} no pórtico gerado."""
-    snap = portico.gerar(Projeto(edificios=[e]), e)
+    # D-1662: o braço rígido vertical da ligação (h/2) só existe com o eixo da viga no centroide
+    snap = portico.gerar(Projeto(edificios=[e], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", e.id)]), e)
     assert not snap.erros
     nomes = {p.id: p.nome for p in e.pilares}
     z = {n.id: n.z for n in snap.nos}

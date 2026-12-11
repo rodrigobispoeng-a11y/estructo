@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
@@ -75,7 +75,7 @@ def _caso_portico(dfs_trecho):
     """V1 20/50 de (0; 0) a (9; 0) sobre P1, P2, P3 (x = 0, 5, 9); trecho 2 (5 → 9) com 20/30 e o DFS dado."""
     ed = Edificio("D798", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                      Pavimento("Térreo", 3.0, 3.0, "Tipo")])
-    proj = Projeto(edificios=[ed])
+    proj = Projeto(edificios=[ed], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id)])  # D-1662: centroide
     fund, ter = ed.pavimentos
     for i, x in enumerate((0.0, 5.0, 9.0), start=1):
         _pilar(ed, f"P{i}", x, 0.0, fund, fund)

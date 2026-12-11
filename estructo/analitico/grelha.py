@@ -69,7 +69,8 @@ TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
-              "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",
+              "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
+              "grelha_comprimento_plastificado_pilar",
               "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
@@ -2041,18 +2042,22 @@ class _Gerador:
         if melhor is not None:
             _dt, corte, m = melhor
             return corte, self.apoio_muro(m, p0[0] + corte * d[0], p0[1] + corte * d[1]), "muro"
-        no = self.apoio_no_pilar(laje, q, origem_no)
+        no = self.apoio_no_pilar(laje, q, origem_no, d)
         if no is not None:
             return t, no, "pilar"
         return t, self.no(q[0], q[1], origem_no), "livre"
 
-    def apoio_no_pilar(self, laje, q, origem_no) -> str | None:
+    def apoio_no_pilar(self, laje, q, origem_no, d=None) -> str | None:
         """Nó de apoio G11 da laje no ponto q da face (ou do contorno) de um pilar; None se q não está num pilar. Com o
-        G11 desligado (D-94), o nó comum da laje na face, que `dentro_do_pilar` liga ao centroide."""
+        G11 desligado (D-94), o nó comum da laje na face, que `dentro_do_pilar` liga ao centroide. `d`: direção da linha
+        da malha (D-1931, a linha que atravessa o pilar também vai ao centroide)."""
         for pilar, poli, c in self.pilares:
             if _distancia_poligono(q, poli) <= 1e-6:
                 _vigas, indep, _molas = self.modo_apoio(pilar)
                 if indep and self._regra_do_centroide(laje, poli) and self.no_centroide_sem_viga(pilar, poli):
+                    indep = False
+                if indep and d is not None and self._regra_do_centroide(laje, poli) and \
+                        self.linha_atravessa_pilar(pilar, poli, q, d):
                     indep = False
                 if not indep:
                     no = self.no(q[0], q[1], origem_no)
@@ -2072,6 +2077,58 @@ class _Gerador:
                     redmol_z=g_z))
                 return no
         return None
+
+    def linha_atravessa_pilar(self, pilar, poli, q, d) -> bool:
+        """D-1931 (VI.10b3j, hipótese medida): a linha da malha que chega à face do pilar em q ATRAVESSA o pilar e sai
+        na face oposta para laje desta planta. No .GRE do TQS V26 o G11 só age na barra que termina no pilar; a linha
+        que o atravessa para nas duas faces e chega por barras rígidas a um nó no centroide (Z preso, giros do pilar
+        inteiro), também no pilar com viga: OBRA-2, Cobertura, P29 40 × 50 com a VPROT101 passando dentro dele (linha
+        x = 14,35, nós 1667 e 1694 ligados ao 1693 «E E R», FOR0004M.GRE); OBRA-11, Superior, P7 35 × 80 com a
+        VPROT102 (linha x = 0, nós 1616 e 1617 ligados ao 1583 «E E R», FOR0004M.GRE). Com o G11 por face, a laje
+        apoiada no pilar por molas de divisor 4 em Z não segura a viga que passa a 18 cm dela, e a viga recebe a carga
+        que no TQS a laje leva ao pilar (VPROT101: Estructo ~800 kN × TQS ~600 kN). É a regra da D-1070 estendida ao
+        pilar com viga; só no vínculo «Conforme critérios», com o critério `grelha_linha_atravessa_pilar_no_centroide` e,
+        como a D-1070, na laje maciça (e na nervurada com o pilar no capitel, D-1072): no Mod-Padrão do TQS V22 a
+        nervurada de 0,25 que atravessa um pilar de 0,40 tem uma mola G11 em cada face (D-186).
+        A linha que a faixa de uma viga corta dentro do pilar não o atravessa (P29, y = 11,55: G11 no nó 1668 do TQS).
+        Saída: 5 cm além da face oposta, laje desta planta (fora de furo e abertura) e fora da faixa das vigas.
+        Só no pilar com viga desta planta (os dois casos medidos): o pilar sem viga segue a D-1070 no meio da laje e o
+        G11 na borda (pilar de borda de laje lisa atravessado pela linha paralela à borda: não medido)."""
+        if self.p("grelha_linha_atravessa_pilar_no_centroide") < 0.5:
+            return False
+        if not self._viga_no_pilar(pilar, poli):    # sem viga: D-1070 (no meio da laje) ou G11 (borda, não medido)
+            return False
+        if self.leitura.get(pilar.id, pilar).vinculo != "Conforme critérios":
+            return False
+        n = math.hypot(d[0], d[1])
+        if n <= pg.TOL:
+            return False
+        u = (d[0] / n, d[1] / n)
+        corda = None
+        for t0, t1 in _dentro(q, u, poli, borda=False):
+            if t1 - t0 > pg.TOL and (abs(t0) <= 1e-6 or abs(t1) <= 1e-6):
+                corda = t1 if abs(t0) <= 1e-6 else t0
+                break
+        if corda is None:
+            return False                  # a linha só encosta no canto ou corre sobre a face
+        lado = 1.0 if corda > 0 else -1.0
+        t_a, t_b = sorted((0.0, corda))
+        for _v, _r, _e, fx in self.faixas:          # viga dentro do pilar cortando a linha (P29 × y = 11,55): G11
+            for f in fx:
+                if any(min(t1, t_b) - max(t0, t_a) > pg.TOL for t0, t1 in _dentro(q, u, f, borda=False)):
+                    return False
+        fora = (q[0] + (corda + lado * 0.05) * u[0], q[1] + (corda + lado * 0.05) * u[1])
+        if pg.ponto_no_poligono(fora, poli) != pg.FORA:
+            return False
+        lajes, aberturas = self._regioes_de_laje()
+        if any(pg.ponto_no_poligono(fora, v) != pg.FORA for v in aberturas):
+            return False
+        if not any(pg.ponto_no_poligono(fora, c) != pg.FORA and all(pg.ponto_no_poligono(fora, f) == pg.FORA for f in fs)
+                   for c, fs in lajes):
+            return False
+        folga = self.p("grelha_folga_laje_viga")
+        return not any(pg.distancia_ponto_segmento(fora, a, b) <= r.b / 2 + folga + pg.TOL
+                       for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL)
 
     def no_centroide_sem_viga(self, pilar, poli) -> bool:
         """D-1070 (R4 da ponte, .GRE do Piso 1 do EST-TESTE-VALIDACAO no TQS V26): o pilar no meio da laje lisa, sem
@@ -2112,11 +2169,8 @@ class _Gerador:
         return any(len(cap) >= 3 and pg.ponto_no_poligono(c, [tuple(map(float, q)) for q in cap]) == pg.DENTRO
                    for cap in n.capiteis)
 
-    def _cercado_de_laje(self, poli) -> bool:
-        """O pilar está no meio da laje: logo fora do meio de cada face (5 cm) há laje desta planta, fora de furo e de
-        abertura. É o caso medido (as linhas atravessam o pilar e o TQS as liga ao centroide por barras rígidas); na
-        borda livre, onde a linha termina no pilar, o G11 do TQS dá apoio próprio à barra (resposta da ponte de
-        30/11/2026, LAJEPLAN L23), e o G11 continua."""
+    def _regioes_de_laje(self):
+        """(lajes desta planta e nível como (contorno, furos), aberturas), guardadas na primeira chamada."""
         regioes = self.__dict__.get("_regioes_laje")
         if regioes is None:
             aberturas = [[tuple(map(float, q)) for q in pt.ler(a, self.pav.id, self.k).contorno]
@@ -2130,7 +2184,14 @@ class _Gerador:
                 regioes.append(([tuple(map(float, q)) for q in r.contorno], furos))
             regioes = (regioes, [a for a in aberturas if len(a) >= 3])
             self._regioes_laje = regioes
-        lajes, aberturas = regioes
+        return regioes
+
+    def _cercado_de_laje(self, poli) -> bool:
+        """O pilar está no meio da laje: logo fora do meio de cada face (5 cm) há laje desta planta, fora de furo e de
+        abertura. É o caso medido (as linhas atravessam o pilar e o TQS as liga ao centroide por barras rígidas); na
+        borda livre, onde a linha termina no pilar, o G11 do TQS dá apoio próprio à barra (resposta da ponte de
+        30/11/2026, LAJEPLAN L23), e o G11 continua."""
+        lajes, aberturas = self._regioes_de_laje()
         sentido = 1.0 if pg.area_assinada(poli) > 0 else -1.0
         for a, b in zip(poli, poli[1:] + poli[:1]):
             L = math.dist(a, b)

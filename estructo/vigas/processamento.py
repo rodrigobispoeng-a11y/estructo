@@ -106,7 +106,9 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                   torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")),              # VI.10b8 (D-1229)
                   torcao_pontos_leitura=int(round(float(valor("vigas_torcao_pontos_leitura")))),  # VI.10b9b (D-1281)
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
-                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")))                       # CAL.1 (D-1731)
+                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
+                  estribo_trechos=int(round(float(valor("vigas_estribo_trechos")))),             # CAL.4 (D-1821)
+                  estribo_trecho_minimo=float(valor("vigas_estribo_trecho_minimo")))
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par
@@ -140,6 +142,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 # D-1736/D-1737: porta-estribo ancorado no lugar do reforço da ponta; junto da principal
                                 porta_como_reforco=bool(v("vigas_porta_estribos_como_reforco")),
                                 juntar_porta_estribos=bool(v("vigas_juntar_porta_estribos")),
+                                # D-1739: positivo cortado do tamanho do que vai aos apoios (calibração CAL.4)
+                                juntar_positivo_cortado=bool(v("vigas_juntar_positivo_cortado")),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),

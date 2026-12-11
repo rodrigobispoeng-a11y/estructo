@@ -16,12 +16,12 @@ Contraprova: a viga que dobra dentro do pilar segue apoiada no vértice (sem con
 import pytest
 
 from estructo.analitico import portico
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from test_portico_viga_cobre_pilar_d1525 import _pilar, _topo_do_pilar
 
 
-def _gerar(pontos):
+def _gerar(pontos, **crit):
     """As pontas (x, y) das barras da VA que chegam ao nó do topo do P2, no começo do trecho deformável."""
     ed = Edificio("D-1932", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
@@ -32,7 +32,9 @@ def _gerar(pontos):
     for lc in p2.lances:
         lc.b, lc.h = 0.40, 0.40
     piso.vigas.append(el.Viga("VA", b=0.30, h=0.70, pontos=pontos))
-    snap = portico.gerar(Projeto(edificios=[ed]), ed)
+    proj = Projeto(edificios=[ed])
+    proj.criterios = [Criterio(k, float(v), "edifício", ed.id) for k, v in crit.items()]
+    snap = portico.gerar(proj, ed)
     topo = _topo_do_pilar(snap, p2)
     offs = {o.id: o for o in snap.offsets}
     pontas = []
@@ -55,6 +57,8 @@ def test_viga_reta_com_vertice_dentro_do_pilar_apoia_no_centro():
 
 
 def test_viga_que_dobra_dentro_do_pilar_segue_no_vertice():
-    pontas = _gerar([(0.0, 0.0), (2.87, 0.0), (3.1, 3.0)])
+    # a contraprova é da regra da travessia: sem a D-2043 (o trecho deformável até a face menos 0,3·h leva a ponta
+    # desenhada a 7 cm da face para dentro do pilar)
+    pontas = _gerar([(0.0, 0.0), (2.87, 0.0), (3.1, 3.0)], portico_trecho_rigido_ponta_dentro_retangular=0)
     assert pontas
     assert any(x == pytest.approx(2.87, abs=1e-9) for x, _y in pontas)

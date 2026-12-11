@@ -124,10 +124,33 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
               cena_pronta=None) -> QImage | None:
     """A vista 3D isométrica do edifício inteiro, no estilo do projeto, fora da tela. `cena_pronta`: a cena de uma
     vista 3D aberta do mesmo edifício, cujos prismas já recortados servem sem refazer a conta (fluidez, 11/12/2026)."""
+    desenho = preparar_3d(edificio, escuro, largura, altura, cena_pronta)
+    return desenho() if desenho is not None else None
+
+
+class _RetratoDoEdificio:
+    """IU.F38: o que a cena da miniatura ainda lê do edifício depois de montada (id e pavimentos, para os estados de
+    `Cena3D.estados_pavimentos`), copiado na linha da interface: o desenho, noutra linha, não toca no modelo, que o
+    usuário pode estar editando."""
+    __slots__ = ("id", "pavimentos")
+
+    def __init__(self, edificio) -> None:
+        from types import SimpleNamespace
+        self.id = edificio.id
+        self.pavimentos = tuple(SimpleNamespace(id=p.id, cota=p.cota) for p in edificio.pavimentos)
+
+
+def preparar_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: int = ALTURA,
+                cena_pronta=None):
+    """IU.F38 (11/12/2026): a parte de `imagem_3d` que lê o modelo ou a cena aberta, na linha da interface (OBRA-7:
+    ~20 ms com a cena pronta). Devolve `desenho()` → QImage, que não lê mais nada do modelo nem da cena aberta e pode
+    rodar noutra linha (`DesenhoEmSegundoPlano`); None sem o VTK. O desenho é o mesmo de antes, pixel a pixel: a
+    única troca é a ordem das contas do VTK, que agora saem dentro do `Update` do filtro de imagem (o VTK solta o
+    GIL ali e a tela segue respondendo); antes o `Render` e o `ResetCameraClippingRange` seguravam a linha da
+    interface ~0,7 s logo depois de salvar a OBRA-7."""
     try:
         import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
-        from vtkmodules.util.numpy_support import vtk_to_numpy
-        from vtkmodules.vtkRenderingCore import vtkRenderWindow, vtkWindowToImageFilter
+        from vtkmodules.vtkRenderingCore import vtkRenderWindow
     except ImportError:
         return None
     from estructo.cena3d import Cena3D
@@ -135,7 +158,7 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
     from estructo_ui.vista3d.renderer_vtk import COR_FUNDO, RendererVTK
     from estructo_ui.vista3d.widget import Vista3D, _rgb
 
-    janela = vtkRenderWindow()
+    janela = vtkRenderWindow()          # só o objeto: o contexto do OpenGL nasce no primeiro desenho, na linha dele
     janela.SetOffScreenRendering(1)
     janela.SetMultiSamples(0)
     janela.SetSize(largura, altura)
@@ -151,15 +174,35 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
         else:
             cena.carregar(edificio)
         cena.definir_modo("edificio", None)
+        cena.edificio = _RetratoDoEdificio(edificio)
+    except BaseException:
+        janela.Finalize()
+        raise
+    return lambda: _desenhar_3d(janela, r, cena)
+
+
+def _desenhar_3d(janela, r, cena) -> QImage | None:
+    """IU.F38: o desenho da cena já montada, em qualquer linha (sem Qt além do QImage, que é reentrante)."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+    try:
         cena.vista_padrao("iso")
         r.atualizar()
         r.ren.GetActiveCamera().Zoom(1.12)            # a miniatura é pequena: o edifício ocupa o quadro
+        # as malhas (arestas, silhuetas dos curvos) ficam prontas por `Update`, com o GIL solto; o
+        # `ResetCameraClippingRange` só mede as caixas delas
+        atores = r.ren.GetActors()
+        atores.InitTraversal()
+        for _ in range(atores.GetNumberOfItems()):
+            mapeador = atores.GetNextActor().GetMapper()
+            algoritmo = mapeador.GetInputAlgorithm() if mapeador is not None else None
+            if algoritmo is not None:
+                algoritmo.Update()
         r.ren.ResetCameraClippingRange()
-        janela.Render()
         f = vtkWindowToImageFilter()
         f.SetInput(janela)
         f.ReadFrontBufferOff()
-        f.Update()
+        f.Update()                                    # o desenho (Render) sai aqui, com o GIL solto
         dados = f.GetOutput()
         w, h, _ = dados.GetDimensions()
         arr = vtk_to_numpy(dados.GetPointData().GetScalars()).reshape(h, w, -1)[::-1].copy()

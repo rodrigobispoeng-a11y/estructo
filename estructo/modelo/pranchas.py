@@ -233,6 +233,11 @@ class CriteriosPranchas:
     # (Eng. Rodrigo, 10/12/2026, folha 023: «faltou os cortes rebatidos»): o preenchimento da seção rebatida na planta
     # de fôrmas, medido na entrega 021 (#CCCCCC)
     cor_corte_rebatido_planta_pdf: str = "#CCCCCC"
+    # D-1744 (Eng. Rodrigo, 10/12/2026 00h42 UTC de 11/12, Cobertura da OBRA-2: «adicione transparência na hachura de
+    # desnível (50%) cor 9 do autocad»): a hachura de desnível (laje e viga) na planta de fôrmas, clareada como a da
+    # viga protendida (ACI 9 = #C0C0C0)
+    cor_desnivel_planta_pdf: str = "#C0C0C0"
+    transparencia_desnivel_planta_pdf: int = 50         # %: 0 = cor cheia, 100 = some
     # pedido do Eng. Rodrigo (25/11/2026, Documentação › Folhas › «Nomenclatura das folhas»): por conteúdo da folha
     # («Armação de vigas»...), o nome padrão das folhas novas (modelo com {planta}; vazio = o nome de sempre) e os
     # formatos em ordem de preferência («A1», ou «A0, A1»: o primeiro em que o desenho cabe; vazio = `formato`)
@@ -315,12 +320,14 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf", "cor_enchimentos_pdf",
                   "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf", "cor_protendida_planta_pdf",
                   "cor_listras_protendida_planta_pdf", "cor_pilar_morre_planta_pdf",
-                  "cor_corte_rebatido_planta_pdf"):
+                  "cor_corte_rebatido_planta_pdf", "cor_desnivel_planta_pdf"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
-    t = c.transparencia_protendida_planta_pdf
-    if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 100:
-        erros.append(("transparencia_protendida_planta_pdf", "transparência da viga protendida deve ser de 0 a 100 %."))
+    for campo, nome in (("transparencia_protendida_planta_pdf", "da viga protendida"),
+                        ("transparencia_desnivel_planta_pdf", "do desnível")):
+        t = getattr(c, campo)
+        if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 100:
+            erros.append((campo, f"transparência {nome} deve ser de 0 a 100 %."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
                   "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado",

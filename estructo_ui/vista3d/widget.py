@@ -2522,6 +2522,8 @@ class Vista3D(QWidget):
         self.renderer.atualizar()
         if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
                 and not self._relogio_malhas.isActive()):
+            # MS.4: a conta noutra linha começa depois que o comando termina na tela (`_iniciar_segundo_plano`)
+            QTimer.singleShot(0, self._iniciar_segundo_plano)
             self._relogio_malhas.start()
         if not self._quadro_pendente:
             self._quadro_pendente = True
@@ -2552,14 +2554,23 @@ class Vista3D(QWidget):
         import shiboken6
         if not shiboken6.isValid(self) or self.fechada:
             return
+        self._iniciar_segundo_plano()
         if self.cena.concluir_recorte():
             self.renderer.atualizar()
+            self.renderer.iniciar_malhas()
             self.desenhar()
         if self.renderer.colher_malhas():
             self.desenhar()
         if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
                 and not self._relogio_malhas.isActive()):
             self._relogio_malhas.start()
+
+    def _iniciar_segundo_plano(self) -> None:
+        import shiboken6
+        if not shiboken6.isValid(self) or self.fechada:
+            return
+        self.cena.iniciar_recorte()
+        self.renderer.iniciar_malhas()
 
     def _concluir_recorte(self) -> None:
         """MS.4b: o recorte da cena que ainda está noutra linha entra agora (captura, quadro completo)."""

@@ -800,14 +800,21 @@ class RendererVTK:
     def _malha_noutra_linha(self, lote: Lote, prismas: list) -> bool:
         if not self.malhas_em_segundo_plano or lote.solido is None or not prismas or malha_guardada(prismas):
             return False
-        if RendererVTK._executor_malhas is None:
-            from concurrent.futures import ThreadPoolExecutor
-            RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d")
-        prismas = tuple(prismas)
-        self._malhas_pendentes[lote.chave] = (lote, prismas, RendererVTK._executor_malhas.submit(malha_de_prismas,
-                                                                                                    prismas))
+        self._malhas_pendentes[lote.chave] = (lote, tuple(prismas), None)     # começa em `iniciar_malhas`
         lote.sujo = False
         return True
+
+    def iniciar_malhas(self) -> None:
+        """Começa noutra linha as malhas pendentes (a vista chama depois que o comando termina na tela: a outra linha
+        disputa o interpretador com ela)."""
+        for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
+            if futuro is not None:
+                continue
+            if RendererVTK._executor_malhas is None:
+                from concurrent.futures import ThreadPoolExecutor
+                RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d")
+            self._malhas_pendentes[chave] = (lote, prismas, RendererVTK._executor_malhas.submit(malha_de_prismas,
+                                                                                                  prismas))
 
     def malhas_pendentes(self) -> bool:
         return bool(self._malhas_pendentes)
@@ -820,13 +827,14 @@ class RendererVTK:
             self.antes_de_colher()
         feitos = 0
         for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
-            if not esperar and not futuro.done():
+            if not esperar and (futuro is None or not futuro.done()):
                 continue
             del self._malhas_pendentes[chave]
-            try:
-                futuro.result()
-            except Exception:                 # noqa: BLE001 (o `_montar` refaz aqui e registra a falha da peça)
-                pass
+            if futuro is not None:
+                try:
+                    futuro.result()
+                except Exception:             # noqa: BLE001 (o `_montar` refaz aqui e registra a falha da peça)
+                    pass
             if self.lotes.get(chave) is not lote or lote.sujo:
                 continue
             self._montar(lote, self._cor_do_tipo(chave[1]), prismas=list(prismas))

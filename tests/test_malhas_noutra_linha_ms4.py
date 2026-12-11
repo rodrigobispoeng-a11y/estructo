@@ -82,6 +82,8 @@ def _rodar(segundo_plano, passos):
         cena.aplicar(dif)
         assert cena.recorte_pendente() == segundo_plano
         r.atualizar()
+        cena.iniciar_recorte()                    # como a vista, depois do comando
+        r.iniciar_malhas()
     r.colher_malhas(esperar=True)
     assert not r.malhas_pendentes() and not cena.recorte_pendente()
     m = _malhas(r)
@@ -106,6 +108,7 @@ def test_malha_noutra_linha_igual_a_montar_na_hora():
     cena.aplicar(dif)
     atores = {k: lote.solido for k, lote in r.lotes.items()}
     r.atualizar()
+    r.iniciar_malhas()
     assert r.malhas_pendentes()
     assert {k: lote.solido for k, lote in r.lotes.items()} == atores    # o lote antigo fica até a malha chegar
     r.colher_malhas(esperar=True)
@@ -131,8 +134,26 @@ def test_quem_le_os_exibidos_espera_o_recorte():
     cm.aplicar(e, dif)
     cena.aplicar(dif)
     assert cena.recorte_pendente()
+    cena.iniciar_recorte()
     lidos = dict(cena.exibidos)                    # espera o recorte e aplica
     assert not cena.recorte_pendente()
     de_novo = Cena3D()
     de_novo.carregar(e)
     assert lidos == de_novo.exibidos
+
+
+def test_recorte_que_nao_comecou_e_feito_na_hora():
+    _esquecer()
+    e = _edificio()
+    cena = Cena3D()
+    cena.recorte_em_segundo_plano = True
+    cena.carregar(e)
+    for i in (0, 4):
+        dif = cm.mover(e, [e.pilares[i].id], 0.0, 0.06)
+        cm.aplicar(e, dif)
+        cena.aplicar(dif)
+    assert not cena.concluir_recorte()             # sem `iniciar_recorte`, nada chega sozinho
+    assert cena.concluir_recorte(esperar=True)
+    de_novo = Cena3D()
+    de_novo.carregar(e)
+    assert cena.exibidos == de_novo.exibidos

@@ -5,7 +5,7 @@ Romans, como nos exemplos do escritório). É um QGraphicsSimpleTextItem: quem m
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QFontMetricsF, QPainterPath, QPen
+from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsSimpleTextItem
 
 from estructo.desenho.fonte_romans import NOME_NA_TELA, largura_do_texto, tracos_do_texto
@@ -31,13 +31,23 @@ class TextoCad(QGraphicsSimpleTextItem):
         _cap, base, alt = self._medidas()
         return base + (len(self.text().split("\n") or [""]) - 1) * alt
 
+    _caixa_guardada: tuple | None = None
+
     def boundingRect(self) -> QRectF:
-        if not self._romans():
-            return super().boundingRect()
-        cap, _base, alt = self._medidas()
-        linhas = self.text().split("\n") or [""]
-        largura = max(largura_do_texto(l, cap) for l in linhas)
-        return QRectF(0.0, 0.0, largura, alt * len(linhas))
+        # MS.4 (11/12/2026, modelador sem travar): o Qt pede a caixa várias vezes por item (índice da cena, pintura,
+        # tirar da cena); a conta da largura pelos traços (~60 µs) fica guardada no item pelo texto e pela fonte
+        texto, fonte = self.text(), self.font()
+        guardada = self._caixa_guardada
+        if guardada is not None and guardada[0] == texto and guardada[1] == fonte:
+            return QRectF(guardada[2])
+        if fonte.family() != NOME_NA_TELA:
+            caixa = super().boundingRect()
+        else:
+            cap, _base, alt = self._medidas()
+            linhas = texto.split("\n") or [""]
+            caixa = QRectF(0.0, 0.0, max(largura_do_texto(l, cap) for l in linhas), alt * len(linhas))
+        self._caixa_guardada = (texto, QFont(fonte), QRectF(caixa))
+        return caixa
 
     def shape(self) -> QPainterPath:
         if not self._romans():

@@ -352,35 +352,48 @@ class Cena3D:
         return self._recorte is not None
 
     def _descartar_recorte(self) -> None:
-        if self._recorte is not None:
+        if self._recorte is not None and self._recorte[0] is not None:
             self._recorte[0].cancel()
         self._recorte, self._pendentes = None, set()
 
     def _recortar_noutra_linha(self, elementos: set[str]) -> None:
-        """Recorta os `elementos` (com os pendentes de edições anteriores que ainda não chegaram) noutra linha; o
-        recorte é função só dos prismas, que são imutáveis."""
+        """Guarda os `elementos` para recortar (com os pendentes de edições anteriores que ainda não chegaram); a conta
+        começa em `iniciar_recorte`, que a vista chama depois que o comando termina na tela (a outra linha disputa o
+        interpretador com a tela: começar no meio do comando atrasava a planta)."""
+        if self._recorte is not None and self._recorte[0] is not None:
+            self._recorte[0].cancel()            # o que ainda não começou não precisa rodar: o novo cobre os dois
+        self._pendentes |= set(elementos)
+        self._recorte = (None, frozenset(self._pendentes))
+
+    def iniciar_recorte(self) -> None:
+        """Começa noutra linha o recorte pendente; ele é função só dos prismas, que são imutáveis."""
+        if self._recorte is None or self._recorte[0] is not None:
+            return
         if Cena3D._executor_recorte is None:
             from concurrent.futures import ThreadPoolExecutor
             Cena3D._executor_recorte = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recorte-3d")
-        if self._recorte is not None:
-            self._recorte[0].cancel()            # o que ainda não começou não precisa rodar: o novo cobre os dois
-        self._pendentes |= set(elementos)
-        somente = frozenset(self._pendentes)
-        futuro = Cena3D._executor_recorte.submit(recortar_encontros, tuple(self.prismas()), somente)
-        self._recorte = (futuro, somente)
+        somente = self._recorte[1]
+        self._recorte = (Cena3D._executor_recorte.submit(recortar_encontros, tuple(self.prismas()), somente), somente)
 
     def concluir_recorte(self, esperar: bool = False) -> bool:
-        """Aplica o recorte que chegou da outra linha (esperando por ele, com `esperar`); devolve se aplicou. O renderer
-        recebe os prismas que mudaram, como na edição feita na hora."""
+        """Aplica o recorte que chegou da outra linha (esperando por ele, com `esperar`; o que não começou é feito
+        aqui); devolve se aplicou. O renderer recebe os prismas que mudaram, como na edição feita na hora."""
         if self._recorte is None:
             return False
         futuro, somente = self._recorte
-        if not esperar and not futuro.done():
+        if futuro is None:
+            if not esperar:
+                return False
+            recortados = None
+        elif not esperar and not futuro.done():
             return False
+        else:
+            try:
+                recortados = futuro.result()
+            except Exception:                 # noqa: BLE001 (refeito aqui, na hora, e a falha sobe como antes)
+                recortados = None
         self._recorte, self._pendentes = None, set()
-        try:
-            recortados = futuro.result()
-        except Exception:                     # noqa: BLE001 (refeito aqui, na hora, e a falha sobe como antes)
+        if recortados is None:
             recortados = recortar_encontros(self.prismas(), somente)
         self._aplicar_recorte(recortados, somente)
         return True

@@ -8,4 +8,4 @@
   TQS 2 644,5); nenhum aviso novo.
 - Testes: `tests/test_positivo_apoio_interno_cal10_d2001.py` (oráculos à mão da CAL.8: ℓ0t 30 cm só gravidade, 45 cm com
   +22 kN·m, 30φ 6,775/6,225 m; apoio em viga; barra corrida; porta-estribos; 12 m).
-- Pendente: decisão do Eng. Rodrigo no cartão (D-2001). Fila: estribos cortados nas cargas concentradas; grampos V107.
+- Decidido pelo Eng. Rodrigo em 11/12/2026 17h33 UTC: emenda da norma (padrão). Fila: estribos cortados nas cargas concentradas; grampos V107.

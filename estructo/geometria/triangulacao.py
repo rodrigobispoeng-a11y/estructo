@@ -524,6 +524,28 @@ def triangular_tela(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] 
     base = _aberto(contorno) + [q for f in furos for q in _aberto(f)]
     if len(base) < _TELA_A_PARTIR and not furos:
         return triangular_aneis(contorno, furos)
+    if len(base) < _GUARDAR_A_PARTIR:
+        return _tela(contorno, furos, base)
+    # IU.F46 (11/12/2026): guardada pelos bits dos anéis, como `triangular`: a laje com cubetas que a escada alcança
+    # é triangulada pela malha da vista e por cada cortador do recorte 3D (`recorte_malha._pecas_do_prisma`)
+    chave = (tuple((float(x).hex(), float(y).hex()) for x, y in contorno),
+             tuple(tuple((float(x).hex(), float(y).hex()) for x, y in f) for f in furos))
+    guardada = _GUARDADAS_TELA.get(chave)
+    if guardada is None:
+        guardada = _tela(contorno, furos, base)
+        _GUARDADAS_TELA[chave] = guardada
+        if len(_GUARDADAS_TELA) > _GUARDADAS_MAX:
+            _GUARDADAS_TELA.popitem(last=False)
+    else:
+        _GUARDADAS_TELA.move_to_end(chave)
+    return list(guardada[0]), list(guardada[1])
+
+
+_GUARDADAS_TELA: OrderedDict = OrderedDict()
+
+
+def _tela(contorno, furos, base: list[Ponto]) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """O Delaunay conferido do GEOS ou, se recusado, o caminho de sempre (`triangular_aneis`)."""
     try:
         tris = _delaunay(contorno, furos, base)
     except Exception:                                   # noqa: BLE001 (GEOS recusou: o caminho de sempre)

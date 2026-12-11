@@ -330,7 +330,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # ligados só entre si, fora do grupo maior do piso) também ganham as barras de diafragma; 0 volta à regra antiga
     DefinicaoCriterio("portico_faixa_ilha_max_pilares",
                       "Pórtico: ilha de vigas com até este número de pilares também ganha faixas da laje (0 desliga)",
-                      "Pórtico espacial", 3.0, 0.0, 50.0, "pilares",
+                      "Pórtico espacial", 3.0, 0.0, 50.0, "adimensional",
                       "critério de modelo (hipótese D-1960, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na

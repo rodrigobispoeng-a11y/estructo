@@ -695,18 +695,77 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
     `esforcos_de_pilares`."""
     segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     bases = {}
+    em_bloco: dict[str, str] = {}
     for v in snap.vinculos:
         o = v.origem[0] if v.origem else None
         if o is not None and o.motivo == "base_pilar":
             bases[o.elemento_id] = v.no
+        for o in v.origem:
+            if o.motivo == "base_pilar_bloco":
+                em_bloco[o.elemento_id] = v.no
+    barras_bloco = _barras_da_base(snap, em_bloco)
+    eixos = next(iter(resultados.values())).eixos if resultados else {}
     saida = {}
     for r_ in resultados.values():
         _confere(snap, r_)
     for c in combs:
-        r = combinar(resultados, segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c).reacoes
+        rc = combinar(resultados, segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c)
+        r = dict(rc.reacoes)
+        for p in em_bloco:
+            r[("pilar", p)] = _forca_da_base(snap, rc, eixos, barras_bloco.get(p, ()), em_bloco[p])
+        todos = {**bases, **{p: ("pilar", p) for p in em_bloco}}
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
-                         for p, no in sorted(bases.items())}
+                         for p, no in sorted(todos.items())}
     return saida
+
+
+def _barras_da_base(snap, em_bloco: dict[str, str]) -> dict[str, list]:
+    """D-1858: pilar → as barras do primeiro lance dele que saem do nó do bloco de vários pilares (uma, ou uma por
+    lâmina no pilar-parede discretizado)."""
+    saida: dict[str, list] = {}
+    if not em_bloco:
+        return saida
+    nos = set(em_bloco.values())
+    for b in snap.barras:
+        if b.tipo == "elo_rigido" or (b.no_i not in nos and b.no_j not in nos):
+            continue
+        for o in b.origem:
+            if o.motivo == "lance_pilar" and em_bloco.get(o.elemento_id) in (b.no_i, b.no_j):
+                saida.setdefault(o.elemento_id, []).append(b)
+                break
+    return saida
+
+
+def _forca_da_base(snap, rc, eixos, barras, no_bloco: str) -> tuple[float, ...]:
+    """D-1858: a força que o nó do bloco faz no pilar (eixos globais, kN e kN·m), como a reação de um apoio próprio:
+    as forças de ponta das barras do pilar nesse nó (`esforcos`: as do nó na barra, eixos locais) levadas aos eixos
+    globais, com os momentos no centro da seção (média das pontas deformáveis pelas áreas; uma barra: a própria ponta),
+    M_c = M + (p − c) × F (estática do corpo rígido, Beer e Johnston, *Mecânica vetorial*, 3.3)."""
+    if not barras:
+        return (0.0,) * 6
+    offsets = _indice(snap)["offsets"]
+    areas = {s.id: s.area for s in snap.secoes}
+    pontas = []
+    for b in barras:
+        lado = 0 if b.no_i == no_bloco else 6
+        no, off = (b.no_i, b.offset_i) if lado == 0 else (b.no_j, b.offset_j)
+        n = snap.no(no)
+        o = offsets[off].vetor if off else (0.0, 0.0, 0.0)
+        f = rc.esforcos[b.id][lado:lado + 6]
+        ex, ey, ez = eixos[b.id]
+        F = tuple(f[0] * ex[k] + f[1] * ey[k] + f[2] * ez[k] for k in range(3))
+        M = tuple(f[3] * ex[k] + f[4] * ey[k] + f[5] * ez[k] for k in range(3))
+        pontas.append(((n.x + o[0], n.y + o[1], n.z + o[2]), F, M, float(areas.get(b.secao_id, 1.0)) or 1.0))
+    a_tot = sum(a for *_r, a in pontas)
+    c = tuple(sum(p[k] * a for p, _F, _M, a in pontas) / a_tot for k in range(3))
+    tot = [0.0] * 6
+    for p, F, M, _a in pontas:
+        d = (p[0] - c[0], p[1] - c[1], p[2] - c[2])
+        cruz = (d[1] * F[2] - d[2] * F[1], d[2] * F[0] - d[0] * F[2], d[0] * F[1] - d[1] * F[0])
+        for k in range(3):
+            tot[k] += F[k]
+            tot[3 + k] += M[k] + cruz[k]
+    return tuple(tot)
 
 
 __all__ = ["pares_do_projeto", "CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",

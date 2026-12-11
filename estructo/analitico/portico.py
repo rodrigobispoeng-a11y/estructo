@@ -114,6 +114,9 @@ class _Gerador:
         # que chegam neles, geradas sem o DFS no pórtico, como o TQS: {(pilar_id, pav_id, ocorrência)}, {(viga_id, pav_id, ocorrência)}
         self._topo_na_planta: set[tuple] = set()
         self._vigas_sem_dfs: set[tuple[str, str, int]] = set()
+        # D-1858: nó do bloco de vários pilares com mola, por (bloco, ocorrência, z) → nó; pilar → bloco
+        self._nos_de_bloco: dict[tuple[str, int, float], str] = {}
+        self._bloco_do_pilar: dict[str, object] | None = None
 
     def p(self, chave: str):
         return self.par[chave].valor
@@ -311,7 +314,21 @@ class _Gerador:
                 if ultimo:
                     z1 -= self.rebaixo_do_topo(pilar, p, (inst.pavimento_id, inst.indice))
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
-                no_nivel = self.no(*em(z0), z0, pav.id, inst.indice, origem_no)
+                d_base = None              # D-1858: do nó do bloco de vários pilares ao eixo do pilar
+                bloco = self.bloco_com_mola(pilar) if primeiro else None
+                dfs_bloco = float(getattr(bloco, "desnivel_topo", 0.0) or 0.0) if bloco is not None else 0.0
+                if dfs_bloco > ajuste_base + pg.TOL:
+                    # D-1859 (OBRA-8, FOR0001.POR: bloco 0014 com «DFS 130», nó 7 em −1,90 e os nós dos P8 e P9 na
+                    # planta, em −0,60, ligados pelas barras 102 e 104): o nó do bloco fica no topo dele e o pilar
+                    # desce até lá, como a altura da fundação (D-51)
+                    ajuste_base = dfs_bloco
+                no_bloco = self.no_do_bloco(pilar, z0 - ajuste_base, pav.id, inst.indice) if primeiro else None
+                if no_bloco is not None:
+                    xb, yb, _zb = self.xyz(no_bloco)
+                    xe, ye = em(z0 - ajuste_base)
+                    d_base = (xe - xb, ye - yb, 0.0)
+                no_nivel = (no_bloco if no_bloco is not None and ajuste_base <= pg.TOL
+                            else self.no(*em(z0), z0, pav.id, inst.indice, origem_no))
                 if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U", "Em T")):
                     secao = self.secao_poligonal(poligono, p.angulo)        # K.2e3: o L e o U pelo contorno
                 elif pilar.forma == "Circular":
@@ -345,12 +362,17 @@ class _Gerador:
                     secao = laminar
                     mods_barra = tuple((c, (fa_, fy, fz, 1.0)) for c, (fa_, fy, fz, _fj) in mods)
 
-                def barra_pilar(ni, nj, s0, s1):
+                def barra_pilar(ni, nj, s0, s1, d_i=None):
+                    """`d_i`: do nó i ao eixo do pilar (VI.10b3h3, D-1858: nó do bloco de vários pilares), m."""
                     o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
                                            inst.indice, 1, "lance_pilar")
+                    d_i = d_i or (0.0, 0.0, 0.0)
                     if not laminas:
-                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods_barra,
-                                   trabalho=p.trabalho)
+                        ponto_i = self.xyz(ni)
+                        off_bloco = self.offset(ni, d_i, "eixo_pilar", tuple(a + b for a, b in zip(ponto_i, d_i)),
+                                                "pilar_no_bloco")
+                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], off_i=off_bloco,
+                                   modificadores=mods_barra, trabalho=p.trabalho)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
@@ -363,19 +385,22 @@ class _Gerador:
                         e1 = ((lam.u1 - lam.u0) / lam.comprimento, (lam.v1 - lam.v0) / lam.comprimento)
                         e1 = (e1[0] * c - e1[1] * s_, e1[0] * s_ + e1[1] * c)
                         ponto_i, ponto_j = self.xyz(ni), self.xyz(nj)
+                        di = tuple(a + b for a, b in zip(d, d_i))
                         self.barra("portico", ni, nj, (-e1[1], e1[0], 0.0),
                                    self.secao_retangular(lam.comprimento, lam.espessura), mat,
                                    [o, ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", None, inst.indice, 1,
                                                           f"lamina:{lam.id}")],
-                                   off_i=self.offset(ni, d, "eixo_pilar", tuple(a + b for a, b in zip(ponto_i, d)),
+                                   off_i=self.offset(ni, di, "eixo_pilar", tuple(a + b for a, b in zip(ponto_i, di)),
                                                      "lamina_pilar"),
                                    off_j=self.offset(nj, d, "eixo_pilar", tuple(a + b for a, b in zip(ponto_j, d)),
                                                      "lamina_pilar"),
                                    modificadores=mods, trabalho=p.trabalho)
                 if primeiro:
                     if ajuste_base > pg.TOL:
-                        base = self.no(*em(z0 - ajuste_base), z0 - ajuste_base, pav.id, inst.indice, origem_no)
-                        barra_pilar(base, no_nivel, 0.0, ajuste_base)
+                        base = no_bloco or self.no(*em(z0 - ajuste_base), z0 - ajuste_base, pav.id, inst.indice,
+                                                   origem_no)
+                        barra_pilar(base, no_nivel, 0.0, ajuste_base, d_base)
+                        d_base = None
                     else:
                         base = no_nivel
                     self.base_pilar[pilar.id] = base
@@ -407,7 +432,8 @@ class _Gerador:
                         meio = self.no(*em(z_aux), z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
                         if meio != de:
-                            barra_pilar(de, meio, s_de, s_meio)
+                            barra_pilar(de, meio, s_de, s_meio, d_base)
+                            d_base = None
                         de, s_de = meio, s_meio
                         self._nos_pilar_escada[(pilar.id, ct.arred(z_aux))] = meio
                         continue
@@ -418,11 +444,12 @@ class _Gerador:
                         meio = self.no(*em(z_aux), z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
                         if meio != de:
-                            barra_pilar(de, meio, s_de, s_meio)
+                            barra_pilar(de, meio, s_de, s_meio, d_base)
+                            d_base = None
                         de, s_de = meio, s_meio
                         self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, poligono))
                 if de != topo:
-                    barra_pilar(de, topo, s_de, comprimento)
+                    barra_pilar(de, topo, s_de, comprimento, d_base)
                 anterior_topo = topo
                 if ultimo:                # o nível em que o pilar morre (o do topo do último lance)
                     self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, topo, corte_em(z1)))
@@ -619,8 +646,77 @@ class _Gerador:
             self.erro("U11D-LAMINAS", f"{pilar.nome}: {exc}", pilar.id)
             return []
 
+    def bloco_com_mola(self, pilar):
+        """D-1858: o `BlocoEstacas` da planta de nascimento com `mola_vertical` e dois ou mais pilares, entre eles este
+        (que nasce no solo ou em «Pilar, sapata, bloco…», como a importação do TQS deixa, e não é inclinado); None nos
+        outros casos."""
+        if self._bloco_do_pilar is None:
+            self._bloco_do_pilar = {}
+            for pav in self.ed.pavimentos:
+                for b in getattr(pav, "blocos", ()):
+                    ids = b.pilares if isinstance(b.pilares, list) else []
+                    if getattr(b, "mola_vertical", None) and len(ids) > 1:
+                        for i in ids:
+                            q = self.pilares_por_id.get(i)
+                            if q is not None and q.nasce_pavimento_id == pav.id:
+                                self._bloco_do_pilar.setdefault(i, b)
+        if pilar.nasce_em not in (APOIOS_PILAR[0], APOIOS_PILAR[3]) or pi.eh_inclinado(pilar) \
+                or getattr(pilar, "apoio_na_planta", False):
+            return None
+        return self._bloco_do_pilar.get(pilar.id)
+
+    def no_do_bloco(self, pilar, z, planta_id, ocorrencia) -> str | None:
+        """VI.10b3h3 (D-1858, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS): o bloco 0013 (P5 e P6, «ELA TZ 331626») é o
+        nó 5 no centro do contorno, na cota da base dos pilares, com a mola vertical 331600 tf/m e os giros X e Y
+        presos («EEERRR»); as barras 99 (P5) e 100 (P6) saem dele com o offset rígido até o eixo de cada pilar
+        (1,13 m no P6). Nenhum outro nó do bloco tem vínculo. Aqui: o mesmo nó, com a `mola_vertical` do bloco e os
+        outros graus pelos critérios, e o primeiro lance de cada pilar com o offset (elo rígido como em McGuire,
+        Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4). A ação de cada pilar na fundação sai da
+        ponta da barra dele (`combinacoes.acoes_na_fundacao`). None: pilar fora de bloco com mola de vários pilares."""
+        b = self.bloco_com_mola(pilar)
+        if b is None:
+            return None
+        from estructo.modelo import blocos as mb
+        poli = mb.contorno_na_planta(b)
+        if len(poli) < 3:
+            return None
+        chave = (b.id, ocorrencia, ct.arred(z))
+        if chave not in self._nos_de_bloco:
+            cx, cy = pg.centroide(poli)
+            origem = ct.OrigemAnalitica(b.id, b.revisao, "no", None, ocorrencia, 1, "bloco_com_mola")
+            no = self.no(cx, cy, z, planta_id, ocorrencia, origem)
+            self._nos_de_bloco[chave] = no
+            nomes = sorted(q.nome for i in b.pilares if (q := self.pilares_por_id.get(i)) is not None)
+            self.aviso("K2-BLOCO-MOLA", f"{b.nome}: um nó só no centro do bloco com a mola vertical de "
+                       f"{b.mola_vertical:.0f} kN/m, ligado aos pilares {', '.join(nomes)} por trecho rígido (como o "
+                       "TQS, D-1858)", b.id)
+        return self._nos_de_bloco[chave]
+
     def vinculo_da_base(self, pilar, no, ocorrencia) -> None:
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, ocorrencia, 1, "base_pilar"),)
+        b = self.bloco_com_mola(pilar) if no in self._nos_de_bloco.values() else None
+        if b is not None:
+            # D-1858: um vínculo só no nó do bloco (mola vertical do bloco; os outros graus pelos critérios); a origem
+            # «base_pilar_bloco» de cada pilar diz que a ação dele vem da ponta da barra, não da reação do nó
+            for i, v in enumerate(self.vinculos):
+                if v.no == no:
+                    if all(o.elemento_id != pilar.id for o in v.origem):
+                        self.vinculos[i] = replace(v, origem=(*v.origem, ct.OrigemAnalitica(
+                            pilar.id, pilar.revisao, "apoio", None, ocorrencia, 1, "base_pilar_bloco")))
+                    return
+            mh = self.p("portico_mola_base_horizontal")
+            mz = self.p("portico_mola_base_torcao")
+            mr = self.p("portico_mola_base_rotacao")
+            mv = float(b.mola_vertical)
+            giro = mr == 0.0
+            restricoes = (mh == 0.0, mh == 0.0, False, giro, giro, mz == 0.0)
+            molas = tuple((g, k) for g, k in (("RX", mr), ("RY", mr), ("RZ", mz), ("UX", mh), ("UY", mh), ("UZ", mv))
+                          if k != 0.0)
+            origens = (ct.OrigemAnalitica(b.id, b.revisao, "apoio", None, ocorrencia, 1, "base_bloco"),
+                       ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, ocorrencia, 1, "base_pilar_bloco"))
+            self.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, restricoes, tuple(sorted(molas)),
+                                            "kN/m e kN·m/rad (50 000 tf/m × 10, D-18)", False, origens))
+            return
         if pilar.nasce_em == "Viga":
             return                        # o nó da base é da viga de transição (D-20); conferido depois das vigas
         if pilar.nasce_em == "Laje":

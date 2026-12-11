@@ -775,6 +775,10 @@ class BlocoEstacas:
     # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): {"inferior" | "superior":
     # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
     armadura_editor: dict[str, Any] = field(default_factory=dict)
+    # VI.10b3h3 (D-1858): mola vertical do bloco no pórtico, kN/m («ELA TZ» do TQS) quando ele tem dois ou mais pilares:
+    # um nó só no centro do bloco com a mola, ligado aos pilares por trecho rígido; None = cada base pelos critérios.
+    # Com um pilar a mola fica no pilar (`Pilar.mola_base_vertical`, D-1854)
+    mola_vertical: float | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

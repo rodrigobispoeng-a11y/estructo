@@ -806,7 +806,11 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if len(pts) < 3:
             continue
         centro = pg.centroide(pts)
-        laje = next((lj for lj in pav.lajes if pg.ponto_no_poligono(centro, lj.contorno) != pg.FORA), None)
+        # D-2051: o «buraco fictício» (laje dentro de laje) recorta a laje de fora, nunca a laje de dentro, que fica
+        # toda dentro do buraco
+        laje = next((lj for lj in pav.lajes if pg.ponto_no_poligono(centro, lj.contorno) != pg.FORA
+                     and not all(pg.ponto_no_poligono(tuple(map(float, q)), pts) != pg.FORA for q in lj.contorno)),
+                    None)
         if laje is None:
             avisos.append(f"{pt.nome}: furo do TQS em ({centro[0]:.2f}; {centro[1]:.2f}) m fora das lajes; não "
                           "importado")

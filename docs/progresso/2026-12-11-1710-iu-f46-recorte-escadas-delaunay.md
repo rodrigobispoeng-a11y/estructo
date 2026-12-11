@@ -1,6 +1,6 @@
 ## 11/12/2026 — IU.F46: recorte 3D das escadas com a planta da laje pelo Delaunay do GEOS
 
-Sobra do IU.F38 (fila de fluidez, item b). AGUARDA VALIDAÇÃO: cartão ao Eng. Rodrigo (não é bit a bit).
+Sobra do IU.F38 (fila de fluidez, item b). Não é bit a bit: APROVADO pelo Eng. Rodrigo no cartão de 11/12/2026 17h00 UTC («Trocar pelo Delaunay do GEOS»).
 
 - `recorte_malha._pecas_do_prisma` triangulava pelo corte de orelhas (Python) as lajes com cubetas que as escadas
   alcançam: 7,2 s ao abrir o 3D da OBRA-7 (41 cortadores, 19 lajes distintas). Agora usa `triangular_tela` (Delaunay

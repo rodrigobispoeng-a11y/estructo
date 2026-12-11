@@ -58,7 +58,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_mola_ela", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -573,8 +573,16 @@ class _Gerador:
                     self.elo(v.no, centro, [(p.id, p.revisao, oc)], "base_bloco")
                 origens = tuple(ct.OrigemAnalitica(p.id, p.revisao, "apoio", None, v.origem[0].ocorrencia, 1,
                                                    "base_bloco") for p, v in zip(membros, vinculos))
-                trocas[por_pilar[membros[0].id][0]] = replace(vinculos[0], id=ct.id_curto("V", centro), no=centro,
-                                                              origem=origens)
+                apoio = replace(vinculos[0], id=ct.id_curto("V", centro), no=centro, origem=origens)
+                kz = getattr(bloco, "mola_vertical", None)
+                if kz and self.p("portico_bloco_mola_ela") >= 0.5:
+                    # D-2013 (VI.10d8i, FOR0001.POR do TQS V26 da OBRA-4: nó 5 do bloco 0013 com UZ = o «ELA TZ»): o
+                    # apoio único do bloco tem a mola vertical do bloco no lugar do Z preso
+                    r = list(apoio.restricoes)
+                    r[2] = False
+                    molas = tuple(sorted([(g, k) for g, k in apoio.molas if g != "UZ"] + [("UZ", float(kz))]))
+                    apoio = replace(apoio, restricoes=tuple(r), molas=molas)
+                trocas[por_pilar[membros[0].id][0]] = apoio
                 for p in membros[1:]:
                     trocas[por_pilar[p.id][0]] = None
                 self.aviso("D1964-BLOCO", f"bloco {bloco.nome}: um apoio só no centro para "

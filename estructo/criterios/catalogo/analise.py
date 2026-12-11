@@ -246,6 +246,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico (Modelo IV): viga sem laje com a inércia lateral da alma inteira (1 sim, 0 com o redutor)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2012, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2013 (OBRA-4, FOR0001.POR do TQS V26): o apoio único do bloco com vários pilares (D-1964) tem a mola vertical
+    # «ELA TZ» do bloco. 1 = como o TQS; 0 = Z preso (regra antiga).
+    DefinicaoCriterio("portico_bloco_mola_ela",
+                      "Pórtico: apoio único do bloco com vários pilares com a mola vertical do bloco (1 sim, 0 Z preso)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2013, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
                       "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (P3)", ("escritório", "edifício"), _GLOBAL),
@@ -829,6 +835,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_engaste_parcial": ("Análise", "Vigas"),
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
+    "portico_bloco_mola_ela": ("Análise", "Fundações"),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),

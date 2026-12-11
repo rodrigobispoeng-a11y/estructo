@@ -20,6 +20,7 @@ import math
 from dataclasses import replace
 from typing import Iterable
 
+import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
@@ -438,12 +439,45 @@ def _dentro(ponto, q: Prisma) -> bool:
     return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
 
 
+_FOLGA_CAIXA = 1e-5     # `_contido` aceita até 2·tol (2 µm) fora do segmento: a caixa com 10 µm não perde nenhum
+
+
+def _lados(q: Prisma, memo: dict) -> tuple:
+    """Os lados dos anéis de q (na ordem de `_aneis_da_malha`) e as caixas deles em vetor, uma vez por prisma
+    (11/12/2026: a laje de 1.644 cubetas refazia os anéis inteiros para cada lado do vizinho)."""
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    lados = [(an[j], an[(j + 1) % len(an)]) for an in _aneis_da_malha(q) for j in range(len(an))]
+    if lados:
+        arr = np.asarray([(c[0], c[1], d[0], d[1]) for c, d in lados], dtype=np.float64)
+        caixas = (np.minimum(arr[:, 0], arr[:, 2]) - _FOLGA_CAIXA, np.maximum(arr[:, 0], arr[:, 2]) + _FOLGA_CAIXA,
+                  np.minimum(arr[:, 1], arr[:, 3]) - _FOLGA_CAIXA, np.maximum(arr[:, 1], arr[:, 3]) + _FOLGA_CAIXA)
+    else:
+        caixas = None
+    memo[id(q)] = (q, (lados, caixas))
+    return lados, caixas
+
+
+def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
+    """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
+    lados, caixas = lados_e_caixas
+    if not lados:
+        return False
+    x0, x1, y0, y1 = caixas
+    xa, xb = min(a[0], b[0]), max(a[0], b[0])
+    ya, yb = min(a[1], b[1]), max(a[1], b[1])
+    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
+    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
+
+
 def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     """Sem linhas fantasmas (pedido do Eng. Rodrigo de 27/11/2026): onde um prisma termina e outro do MESMO elemento
     começa na mesma cota, com o lado sobre um lado do outro e o sólido do mesmo lado (emenda de lances do pilar,
     trechos empilhados), a face lateral continua plana e a aresta do anel some da vista. Entre elementos diferentes a
     linha fica (o Trimble desenha o contorno de cada objeto)."""
     grupos: dict[str, list[Prisma]] = {}
+    memo_lados: dict[int, tuple] = {}
     for lista in saida.values():
         for p in lista:
             if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
@@ -470,10 +504,9 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
                     dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
                     for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
                         for q in vizinhos:
-                            if not _dentro(dentro, q):
-                                continue
-                            if any(_contido(a, b, an[j], an[(j + 1) % len(an)])
-                                   for an in _aneis_da_malha(q) for j in range(len(an))):
+                            # 11/12/2026: o lado sobre um lado de q primeiro (pelos lados de q perto dele) e só então
+                            # o ponto dentro de q, que percorre todos os furos; as duas condições são as de sempre
+                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q):
                                 marcas.add((ia, i, cota))
                                 break
             if marcas:

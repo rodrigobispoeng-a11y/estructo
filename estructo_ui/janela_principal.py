@@ -1669,7 +1669,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
             try:
-                malhas = ler_ifc(caminho, geo)
+                from estructo_ui.janelas import em_segundo_plano          # fluidez (11/12/2026): fora da linha da tela
+                malhas = em_segundo_plano.executar(lambda c=caminho: ler_ifc(c, geo), "Lendo o modelo IFC…", self,
+                                                   titulo="Ler IFC")
             except ErroLeituraIFC:
                 falhas.append(m.nome or m.caminho)
                 continue

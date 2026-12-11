@@ -370,6 +370,10 @@ class Pilar:
     topo_dy: float = 0.0
     # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
     estiramento: tuple[float, float, float] | None = None
+    # D-1843 (OBRA-3 P801, VI.10b4c): eixo do inclinado quebrado por lance, como o TQS (uma seção por planta, cada uma
+    # no seu ponto): os `LancePilar.dx_topo`/`dy_topo` mandam e o eixo é a poligonal entre eles; False = a reta da base
+    # ao topo (D-576)
+    eixo_por_lance: bool = False
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]

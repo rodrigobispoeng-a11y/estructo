@@ -31,7 +31,7 @@ e o aviso diz por quê.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.avisos import ERRO
 from estructo.desenho.montagem import chave_natural
@@ -128,7 +128,8 @@ def tipos_dos_casos(snap) -> dict:
     return {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
 
 
-def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tuple | None = None) -> list:
+def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tuple | None = None,
+                         sem_momento: frozenset = frozenset()) -> list:
     """`blocos.cargas.Combinacao` do bloco do modelo para as combinações ELU e características da análise
     (`CombinacaoAnalise`, com `parcelas` = [(caso, fator)]) e as ações na fundação {combinação: {pilar: Esforcos}}.
     Os esforços vão ao sistema local do bloco (rotação θ do bloco); a ação horizontal (vento ou desaprumo) marca a
@@ -143,6 +144,8 @@ def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tu
         if c.finalidade not in (finalidades or (cb.ELU, cb.CARACTERISTICA)):
             continue
         esf = {p: para_local(e, float(bloco.angulo)) for p, e in (acoes.get(c.nome) or {}).items() if p in ids}
+        for p in sem_momento & set(esf):
+            esf[p] = replace(esf[p], Mx=0.0, My=0.0)        # D-1780: só N e as forças horizontais
         if not esf:
             continue
         perm = [f for n, f in c.parcelas if tipos.get(n) in (cb.PERMANENTE, cb.MISTO)]
@@ -424,10 +427,19 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
     tipos = tipos_dos_casos(snap)
     crit_proj = getattr(projeto, "criterios", ()) or ()
     nomes = {p.id: p.nome for p in edificio.pilares}
+    apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
     blocos = {}
     for pav in edificio.pavimentos:
         for b in getattr(pav, "blocos", []) or []:
-            item = BlocoProcessado(b.id, b.nome, pav.id, combinacoes_do_bloco(b, uteis, acoes, tipos))
+            # D-1780 (OBRA-4 BE2–BE4): o apoio na planta da viga apoiada direto no bloco de uma estaca (D-1674) passa
+            # ao bloco só N e as forças horizontais. O momento do nó travado é o da continuidade da viga de equilíbrio,
+            # que fica com ela; a estaca única não o absorve (o TQS: «Momento(s) não considerado(s)», BLOCO.LST)
+            sem_momento = frozenset(i for i in b.pilares if i in apoios) if len(b.estacas) == 1 else frozenset()
+            item = BlocoProcessado(b.id, b.nome, pav.id, combinacoes_do_bloco(b, uteis, acoes, tipos,
+                                                                              sem_momento=sem_momento))
+            if sem_momento:
+                item.avisos.append("viga apoiada direto no bloco de uma estaca: o momento do apoio fica com a viga de "
+                                   "equilíbrio; o bloco recebe só a normal e as forças horizontais (D-1780)")
             blocos[b.id] = item
             if not item.combinacoes:
                 avisos.append(f"{b.nome}: nenhum pilar com base neste bloco no pórtico")
@@ -441,7 +453,8 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
                 item.erro_armacao = f"modelo: {erro}"
                 continue
             item.combinacoes = [_renomear(c, nomes) for c in item.combinacoes]
-            item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",))]
+            item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",),
+                                                                                  sem_momento)]
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
             if getattr(b, "altura_automatica", False):
                 contrato = _subir_altura(item, contrato, crit, ck)

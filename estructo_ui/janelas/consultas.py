@@ -2,8 +2,16 @@
 Inércia por pontos) e a Visibilidade e filtros da vista de trabalho."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QGroupBox, QHeaderView, QLabel,
-                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+                               QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+
+# 11/12/2026 (Eng. Rodrigo, resumo da importação do TQS com 157 avisos «muito grande na tela»): a janela cresce com as
+# linhas só até uma fração da tela; o resto rola. Texto longo quebra em linhas (sem «…»), e com muitas linhas aparece
+# um filtro.
+FRACAO_ALTURA_TELA = 0.7
+LARGURA_PADRAO, LARGURA_MAXIMA = 520, 900
+LINHAS_PARA_FILTRO = 15
 
 from estructo.vistas import ELEMENTOS_VISIVEIS
 
@@ -22,15 +30,28 @@ class JanelaResultadoConsulta(QDialog):
         self.setWindowTitle(titulo)
         self.linhas = list(linhas)
         coluna = QVBoxLayout(self)
+        self.filtro = QLineEdit()
+        self.filtro.setObjectName("filtroConsulta")
+        self.filtro.setPlaceholderText("Filtrar (ex.: sapata, Terreo, empuxo)")
+        self.filtro.setClearButtonEnabled(True)
+        self.filtro.textChanged.connect(self._filtrar)
+        self.filtro.setVisible(len(self.linhas) > LINHAS_PARA_FILTRO)
+        coluna.addWidget(self.filtro)
         self.tabela = QTableWidget(len(self.linhas), 2)
         self.tabela.setHorizontalHeaderLabels(["Grandeza", "Valor"])
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela.setWordWrap(True)
+        self.tabela.setTextElideMode(Qt.TextElideMode.ElideNone)
         for k, (rotulo, valor) in enumerate(self.linhas):
             self.tabela.setItem(k, 0, QTableWidgetItem(rotulo))
-            self.tabela.setItem(k, 1, QTableWidgetItem(valor))
-        self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.tabela.horizontalHeader().setStretchLastSection(True)
+            item = QTableWidgetItem(valor)
+            item.setToolTip(valor)
+            self.tabela.setItem(k, 1, item)
+        cabecalho = self.tabela.horizontalHeader()
+        cabecalho.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        cabecalho.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabela.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         coluna.addWidget(self.tabela)
         if nota:
             rotulo = QLabel(nota)
@@ -43,7 +64,20 @@ class JanelaResultadoConsulta(QDialog):
         botoes.addButton(copiar, QDialogButtonBox.ButtonRole.ActionRole)
         botoes.rejected.connect(self.reject)
         coluna.addWidget(botoes)
-        self.resize(520, 120 + 30 * len(self.linhas))
+        longo = max((len(b) for _a, b in self.linhas), default=0) > 60
+        largura = LARGURA_MAXIMA if longo else LARGURA_PADRAO
+        altura = 120 + 30 * len(self.linhas)
+        tela = (pai.screen() if pai is not None else None) or QApplication.primaryScreen()
+        if tela is not None:
+            disponivel = tela.availableGeometry()
+            altura = min(altura, int(FRACAO_ALTURA_TELA * disponivel.height()))
+            largura = min(largura, int(0.9 * disponivel.width()))
+        self.resize(largura, altura)
+
+    def _filtrar(self, texto: str) -> None:
+        alvo = texto.strip().casefold()
+        for k, (rotulo, valor) in enumerate(self.linhas):
+            self.tabela.setRowHidden(k, bool(alvo) and alvo not in f"{rotulo} {valor}".casefold())
 
     def texto(self) -> str:
         return "\n".join(f"{a}\t{b}" for a, b in self.linhas)

@@ -89,6 +89,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-1711 (11/12/2026, decisão do Eng. Rodrigo): a 2ª ordem global do dimensionamento nas combinações com um caso de
+    # vento pelo FAVt, como o TQS (mínimo = γz do caso simples; deslocamento das verticais pelas frações acima)
+    DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
+                      "(1 sim, 0 γz da combinação de cálculo)", "Análise global", 1.0, 0.0, 1.0, "adimensional",
+                      "15.7.2 (D-1711)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11e (ADR-0015): quando usar o P-Δ em dois passos, no relatório e no dimensionamento (no lugar do 0,95·γz)
     DefinicaoCriterio("p_delta_aplicar", "Estabilidade: P-Δ em dois passos (RM2M1 e 2ª ordem global dos pilares) nas combinações de ELU",
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
@@ -233,10 +238,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # K.2b: seção T (P11, POR_INERVG = 0, considera) e diafragma pelas vigas (P16, "inércia lateral fixa = 10", lido como
     # multiplicador até o CT-C; DUVIDAS D-18 e D-53)
     # S.3c3 (D-1056, 30/11/2026): mesa da viga ao lado de nervurada ou treliçada com a espessura da capa, como o TQS V26
-    DefinicaoCriterio("portico_mesa_capa_nervurada", "Pórtico e grelha: mesa colaborante da viga ao lado de laje "
-                      "nervurada ou treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
-                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (S.3c3, D-1056)", ("escritório", "edifício"), _GLOBAL),
+    # D-1557 (11/12/2026): no pórtico do TQS V26 em Modelo IV (OBRA-9) a viga ao lado de nervurada ou treliçada fica
+    # retangular, dos dois lados; 1 volta à mesa com a espessura da capa (S.3c3, D-1056)
+    DefinicaoCriterio("portico_mesa_capa_nervurada", "Pórtico: mesa colaborante da viga ao lado de laje "
+                      "nervurada ou treliçada, com a espessura da capa (1 sim; 0 sem mesa dos dois lados, como o TQS)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11); largura pelo item 14.6.2.2",
@@ -420,6 +427,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _GRELHA),
     # K.3d7a: inércia T das vigas na grelha (TQS: a seção da barra de viga do .GRE tem a inércia da seção T e a torção
     # da alma); mesa pela regra do pórtico, item 14.6.2.2 (D-53), com o critério próprio da grelha
+    DefinicaoCriterio("grelha_mesa_capa_nervurada", "Grelha: mesa colaborante da viga ao lado de laje nervurada ou "
+                      "treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("grelha_secao_t", "Grelha: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (inércia T das vigas na grelha); largura pelo item 14.6.2.2",
@@ -608,6 +619,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
@@ -671,6 +683,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
+    "grelha_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
     "grelha_espacamento_trelicada": ("Análise", "Lajes"),

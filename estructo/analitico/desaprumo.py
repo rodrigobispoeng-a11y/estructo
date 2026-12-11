@@ -416,20 +416,31 @@ def limite_do_projeto(projeto, edificio) -> float:
 
 
 def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
-                         limite_nos_fixos: float = 1.1, pavimentos: int | None = None):
+                         limite_nos_fixos: float = 1.1, pavimentos: int | None = None, favt=None):
     """γz de cada combinação de ELU com horizontal e o dicionário {nome: (combinação majorada, γz)} que
     `combinacoes.esforcos_de_pilares` usa.
     - γz até 1,3: a combinação majorada (`majorada`) e o γz.
     - Resultante horizontal nula ou momento de tombamento quase nulo (S6-GAMA-Z-SEM-HORIZONTAL, S6-GAMA-Z-M1): sem
       tombamento a 2ª ordem global é desprezável; sai a própria combinação com γz = 1 (fator 1).
     - γz acima de 1,3 ou instável (ΔM ≥ M1): (None, γz ou None). O processo simplificado do 15.7.2 não vale, e
-      `esforcos_de_pilares` recusa (pedido da frente de pilares: nada sai de 1ª ordem sem aviso)."""
+      `esforcos_de_pilares` recusa (pedido da frente de pilares: nada sai de 1ª ordem sem aviso).
+    `favt` (D-1711, critério `gama_z_favt`, `estabilidade.favt_do_projeto`): função {combinação → (FAVt ou None,
+    avisos)}, ou None quando a combinação não é de um caso de vento só. Nessas, o valor que decide o 0,95·γz e o limite
+    de 1,3 é o FAVt, como o TQS (MultH = 0,95·FAVt; o γz do caso simples de vento é o mínimo); ΔM e M1 continuam os da
+    combinação de cálculo, para a explicação."""
     gamas, mapa = [], {}
     hor_todos = horizontais(snap, [k.id for k in snap.casos])
     for c in combs:
         if c.finalidade != cb.ELU or not any(n in hor_todos for n, _f in c.parcelas):
             continue
         g = gama_z(snap, resultados, c, pavimentos)
+        f = favt(c) if favt is not None else None
+        if f is not None:
+            valor, av = f
+            texto = ("instável" if valor is None else f"{valor:.4f}")
+            g = replace(g, valor=valor, avisos=g.avisos + tuple(av) + (
+                f"S11-FAVT: 2ª ordem global pelo FAVt = {texto} (γz da combinação de cálculo "
+                f"{'não aplicável' if g.valor is None else f'{g.valor:.4f}'}; D-1711, como o TQS)",))
         gamas.append(g)
         if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
             mapa[c.nome] = (c, 1.0)

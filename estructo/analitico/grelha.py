@@ -70,7 +70,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",
-              "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
+              "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
@@ -134,6 +134,12 @@ def _lances_na_planta(prismas: list, pilar) -> list:
     topo = max(pr.z1 for pr in prismas)
     return [dataclasses.replace(pr, z1=pr.z1 + desn) if abs(pr.z1 - topo) <= pg.TOL else pr for pr in prismas]
 
+
+
+def _apoio_elastico_na_planta(p) -> bool:
+    """IP.1 (D-1370): apoio na planta com as molas digitadas (vínculo elástico); o de vínculo dos critérios é a viga
+    apoiada direto na fundação (VI.10d9c, D-1674), que na grelha é apoio como um pilar."""
+    return getattr(p, "apoio_na_planta", False) and str(getattr(p, "vinculo", "")).startswith("Elástico")
 
 class _Gerador:
     def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int = 0) -> None:
@@ -265,6 +271,12 @@ class _Gerador:
         pilar medido no CT-D1 (Σ = 1/L do lance de baixo, com a seção de baixo): o apoio fica menos rígido, o que
         aumenta o momento positivo dos vãos e a flecha (lado da segurança para o dimensionamento das vigas e lajes);
         aviso K3-MOLA-SECAO-VARIA na Central."""
+        if getattr(pilar, "apoio_na_planta", False) and not self.nivel:
+            # VI.10d9c (D-1674, hipótese): a fundação sob a viga, sem pilar, é como um pilar que nasce no solo nesta
+            # planta (T.1b3, D-794 item 4): lance fictício do pé-direito da planta abaixo; na mais baixa, o de 1,0 m
+            # (S.3c-3, D-183)
+            baixo = [i.cota for i in self.ed.instancias() if i.cota < self.z - pg.TOL]
+            return (self.z - max(baixo)) if baixo else self.p("grelha_lance_fundacao"), None
         abaixo = acima = None
         base = topo = None
         prismas = _lances_na_planta(solidos.solidos_do_pilar(self.ed, pilar), pilar)
@@ -504,7 +516,7 @@ class _Gerador:
         (e a laje na face)."""
         p = self.leitura.get(pilar.id, pilar)
         modo = p.vinculo
-        if getattr(p, "apoio_na_planta", False):     # IP.1 (D-1370): vigas e lajes num nó, só as molas digitadas
+        if _apoio_elastico_na_planta(p):            # IP.1 (D-1370): vigas e lajes num nó, só as molas digitadas
             return False, False, (p.mola_translacao, p.mola_rotacao)
         if modo == "Conforme critérios":
             return self.independente, self.g11, None
@@ -522,7 +534,7 @@ class _Gerador:
         """G7 nas vigas e G11 nas lajes pela fórmula (D-183, D-186): "Conforme critérios" e, pela D-185, o elástico
         independente e a laje do elástico contínuo."""
         p = self.leitura.get(pilar.id, pilar)
-        if getattr(p, "apoio_na_planta", False):     # IP.1 (D-1370): sem lance, sem G7 nem G11
+        if _apoio_elastico_na_planta(p):            # IP.1 (D-1370): sem lance, sem G7 nem G11
             return False
         return p.vinculo in ("Conforme critérios", "Elástico independente", "Elástico contínuo")
 
@@ -605,12 +617,18 @@ class _Gerador:
         contínuo do pilar sem lance, com a seção da planta e as molas digitadas (sem G7 nem G11)."""
         p = pt.ler(pilar, self.pav.id, self.k)
         lance = p.lance(self.pav.id)
-        if lance is None or p.mola_translacao is None or p.mola_rotacao is None:
+        elastico = _apoio_elastico_na_planta(p)
+        if lance is None or (elastico and (p.mola_translacao is None or p.mola_rotacao is None)):
             self.erro("K3-APOIO-PLANTA", f"{pilar.nome}: apoio na planta sem seção ou sem molas", pilar.id)
             return
         poli = list(contorno_do_pilar(p, lance))
-        self.aviso("K3-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), molas "
-                   f"Z {p.mola_translacao:g} kN/m e giros {p.mola_rotacao:g} kN·m/rad (D-1370)", pilar.id)
+        if elastico:
+            self.aviso("K3-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), molas "
+                       f"Z {p.mola_translacao:g} kN/m e giros {p.mola_rotacao:g} kN·m/rad (D-1370)", pilar.id)
+        else:
+            # VI.10d9c (D-1674): viga apoiada direto na fundação do TQS: apoio como um pilar, G7 dos critérios
+            self.aviso("K3-APOIO-PLANTA", f"{pilar.nome}: viga apoiada direto na fundação (sem pilar), apoio da grelha "
+                       "como um pilar nascendo no solo nesta planta (D-1674)", pilar.id)
         self.leitura[pilar.id] = p
         self.pilares.append((pilar, poli, pg.centroide(poli)))
 
@@ -2457,8 +2475,12 @@ class _Gerador:
         a mesma mesa nos dois modelos. O pórtico é gerado com a mesa ligada (o critério da grelha é `grelha_secao_t`,
         independente do `portico_secao_t`). Viga → [(s0, s1, seção)] pelo eixo analítico, o mesmo dos dois geradores."""
         from estructo.modelo import Criterio
-        criterios = [c for c in self.projeto.criterios if c.chave != "portico_secao_t"]
+        # D-1557: a grelha do TQS põe a mesa da capa na viga ao lado de nervurada ou treliçada (D-1056), o pórtico não;
+        # a mesa da grelha segue o critério dela, `grelha_mesa_capa_nervurada`
+        criterios = [c for c in self.projeto.criterios if c.chave not in ("portico_secao_t", "portico_mesa_capa_nervurada")]
         criterios.append(Criterio("portico_secao_t", 1.0, "edifício", self.ed.id))
+        criterios.append(Criterio("portico_mesa_capa_nervurada", self.p("grelha_mesa_capa_nervurada"), "edifício",
+                                  self.ed.id))
         snap = _portico_das_mesas(replace(self.projeto, criterios=criterios), self.ed)
         secoes = {x.id: x for x in snap.secoes}
         ids = {v.id for v, _r, _e in self.vigas}

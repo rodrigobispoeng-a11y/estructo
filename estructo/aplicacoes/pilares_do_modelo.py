@@ -756,13 +756,15 @@ def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
     limite = dp.limite_do_projeto(projeto, edificio)
     # PG.23 (10/12/2026): pilares, sapatas e blocos do mesmo global pedem a mesma 2ª ordem do mesmo pórtico (OBRA-4: ~40 s
     # cada); a última conta fica guardada pela identidade das entradas e pelos parâmetros que ela lê
-    chave = (modo, limite)
+    from estructo.analitico import estabilidade as es
+    favt = es.favt_do_projeto(projeto, edificio, snap, resultados)        # D-1711: FAVt como o TQS (critério)
+    chave = (modo, limite, favt is None, es.fracoes_do_projeto(projeto, edificio))
     ult = _SEGUNDA_ORDEM[0]
     if ult is not None and ult[0] is snap and ult[1] is resultados and ult[2] == tuple(map(id, combs)) and \
             ult[3] == chave and ult[4] is combs:
         mapa, res, av = ult[5]
         return dict(mapa), dict(res), list(av)
-    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo)
+    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
     _SEGUNDA_ORDEM[0] = (snap, resultados, tuple(map(id, combs)), chave, combs, (dict(mapa), dict(res), list(av)))
     return mapa, res, av
 

@@ -70,7 +70,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",
-              "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
+              "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
@@ -2457,8 +2457,12 @@ class _Gerador:
         a mesma mesa nos dois modelos. O pórtico é gerado com a mesa ligada (o critério da grelha é `grelha_secao_t`,
         independente do `portico_secao_t`). Viga → [(s0, s1, seção)] pelo eixo analítico, o mesmo dos dois geradores."""
         from estructo.modelo import Criterio
-        criterios = [c for c in self.projeto.criterios if c.chave != "portico_secao_t"]
+        # D-1557: a grelha do TQS põe a mesa da capa na viga ao lado de nervurada ou treliçada (D-1056), o pórtico não;
+        # a mesa da grelha segue o critério dela, `grelha_mesa_capa_nervurada`
+        criterios = [c for c in self.projeto.criterios if c.chave not in ("portico_secao_t", "portico_mesa_capa_nervurada")]
         criterios.append(Criterio("portico_secao_t", 1.0, "edifício", self.ed.id))
+        criterios.append(Criterio("portico_mesa_capa_nervurada", self.p("grelha_mesa_capa_nervurada"), "edifício",
+                                  self.ed.id))
         snap = _portico_das_mesas(replace(self.projeto, criterios=criterios), self.ed)
         secoes = {x.id: x for x in snap.secoes}
         ids = {v.id for v, _r, _e in self.vigas}

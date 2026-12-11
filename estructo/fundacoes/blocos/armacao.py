@@ -323,8 +323,12 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
     for c in res.combinacoes:
         if c.complementares.suspensao_exigida:
             avisos.add("armadura de suspensão exigida (22.7.4.1.3): quantidade pendente da D-241, não detalhada")
-        dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x)
-        dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y)
+        ax, ay = tirantes_dos_arranques(c.trelica)              # D-2072: somados à distribuição da combinação
+        dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x + ax)
+        dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y + ay)
+        if ax or ay:
+            avisos.add("tirantes diagonais da base dos arranques levados pela malha inferior, decompostos em x e y "
+                       "(D-2072)")
         face = max(face, 1e4 * c.complementares.pele.as_face)
         for t in tirantes_superiores(c.trelica, getattr(res, "bloco", None)):
             k = (t.direcao,)
@@ -467,6 +471,37 @@ def em_grade(bloco: Bloco) -> bool:
     return len(pts) == len(xs) * len(ys)
 
 
+def _do_arranque_diagonal(nos, b) -> bool:
+    """D-2072: tirante com uma ponta na base de um arranque (Q.5d3), em qualquer direção: a base fica sob o pilar, onde
+    não há estaca nem faixa (a linha dele daria uma faixa de largura nula)."""
+    return "arranque" in (nos[b.barra.i].tipo, nos[b.barra.j].tipo)
+
+
+def tirantes_dos_arranques(trelica) -> tuple[float, float]:
+    """D-2072 (OBRA-7, 11/12/2026): (As em x, As em y), cm², da malha inferior que leva os tirantes da base dos arranques
+    tracionados (Q.5d3) até as estacas e entre si (Q.9c4). A base do arranque fica sob o pilar, no meio da malha inferior; cada
+    tirante T de direção (dx, dy) é decomposto nas direções das barras, T·|dx|/L em x e T·|dy|/L em y (HIPÓTESE
+    CONSERVADORA: |cos α| + |sen α| ≥ 1). Num corte perpendicular a x passam, do mesmo lado, os tirantes que vão para
+    +x ou os que vão para −x: As em x = o maior das duas somas (idem em y). Vai à malha de distribuição da direção, que
+    cobre o bloco todo (antes o detalhe recusava «tirante fora das direções x e y», D-249)."""
+    nos = trelica.modelo.nos
+    lados = {"+x": 0.0, "-x": 0.0, "+y": 0.0, "-y": 0.0}
+    for b in trelica.barras:
+        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS or not _do_arranque_diagonal(nos, b):
+            continue
+        a, c = nos[b.barra.i], nos[b.barra.j]
+        if a.tipo != "arranque":
+            a, c = c, a
+        dx, dy = c.xyz[0] - a.xyz[0], c.xyz[1] - a.xyz[1]
+        L = math.hypot(dx, dy)
+        if L < 1e-9:
+            continue
+        area = 1e4 * b.as_nec
+        lados["+x" if dx > 0 else "-x"] += area * abs(dx) / L
+        lados["+y" if dy > 0 else "-y"] += area * abs(dy) / L
+    return max(lados["+x"], lados["-x"]), max(lados["+y"], lados["-y"])
+
+
 def linhas_tirantes(trelica) -> dict[tuple[str, float], float]:
     """Tirantes inferiores tracionados de uma solução da treliça (B3, As = T/fyd), agrupados por linha: ("x", y) para
     os paralelos a x, ("y", x) para os paralelos a y, ("diagonal", 0) para os demais; vale a maior área (cm²) da
@@ -474,7 +509,7 @@ def linhas_tirantes(trelica) -> dict[tuple[str, float], float]:
     nos = trelica.modelo.nos
     linhas: dict[tuple[str, float], float] = {}
     for b in trelica.barras:
-        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS or _do_arranque_diagonal(nos, b):
             continue
         (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
         if abs(yi - yj) < 1e-6:

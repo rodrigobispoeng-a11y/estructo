@@ -197,6 +197,9 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     for c in snap.cargas_nodais:                          # S.7d
         if c.caso == caso and c.no not in nos:
             erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
+    # PG.28 (11/12/2026): as barras com carga numa conta só (antes, cada elo rígido varria todas as cargas: 26 % do
+    # pórtico da OBRA-7); a mesma pergunta, o mesmo erro
+    com_carga = {c.barra_id for c in snap.cargas}
     vistos: set[str] = set()
     for v in snap.vinculos:
         if v.no in vistos or v.no not in nos:
@@ -207,7 +210,7 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
             return b.origem[0].elemento_id if b.origem else ""
         if b.tipo == "elo_rigido":
             if any(b.liberacoes_i) or any(b.liberacoes_j) or b.offset_i or b.offset_j \
-                    or any(c.barra_id == b.id for c in snap.cargas):
+                    or b.id in com_carga:
                 erros.append(_erro("S2-ELO", f"barra {b.id}: {CAPACIDADES['elo_com_liberacao_offset_ou_carga'][1]}",
                                    elemento()))
             continue
@@ -620,6 +623,9 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
     ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
+    # D-1970: vigas diferentes alinhadas dos dois lados do pilar, no mesmo ponto, dividem a ligação P1 (como a viga
+    # contínua da D-997); critério `portico_p1_vigas_alinhadas`, já resolvido pelo modelo no snapshot
+    alinhadas_p1 = any(x.chave == "portico_p1_vigas_alinhadas" and float(x.valor) >= 0.5 for x in snap.parametros)
     lados_p1 = _lados_das_ligacoes(barras, pontos, indice, offsets)
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
@@ -673,6 +679,14 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 fisico = a if sentido > 0 else c
                 chave = chave + (min(range(len(lados_p1[chave])),
                                      key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
+            if chave not in ligacoes_p1 and alinhadas_p1:
+                # D-1970: outra viga alinhada, do outro lado do mesmo pilar, já criou a ligação no mesmo ponto
+                t = tuple(sentido * x for x in tx)
+                for ch, (_k, _l, t0, braco0) in ligacoes_p1.items():
+                    if (ch[0] == no and math.dist(braco0, tuple(o)) <= 1e-3
+                            and sum(t0[k] * t[k] for k in range(3)) < -0.9999):
+                        chave = ch
+                        break
             if chave not in ligacoes_p1:
                 # do nó do pilar para dentro da barra que cria a ligação (a outra barra da mesma viga, do outro lado do
                 # apoio, liga no mesmo nó da viga pelo offset recontado)

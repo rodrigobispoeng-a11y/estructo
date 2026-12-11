@@ -5859,6 +5859,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._barras_contexto.append((barra, origem))
         origem.destroyed.connect(barra.deleteLater)
         self._atualizar_linha_contexto()
+        # 11/12/2026 (Eng. Rodrigo: «os botões de alterar os pavimentos só aparecem se eu clicar no Início e voltar»):
+        # a janela da planta refeita pelo modelo de vista (ou criada antes de a aba entrar) ainda não está dentro do
+        # editor da guia atual nesse instante; a barra ficava escondida até a troca de guia. Confere de novo na volta
+        # seguinte do laço de eventos, quando a janela já está no lugar.
+        QTimer.singleShot(0, self._atualizar_linha_contexto)
 
     def _atualizar_linha_contexto(self) -> None:
         """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""

@@ -129,7 +129,7 @@ def tipos_dos_casos(snap) -> dict:
 
 
 def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tuple | None = None,
-                         sem_momento: frozenset = frozenset()) -> list:
+                         sem_momento: frozenset = frozenset(), so_normal: frozenset = frozenset()) -> list:
     """`blocos.cargas.Combinacao` do bloco do modelo para as combinações ELU e características da análise
     (`CombinacaoAnalise`, com `parcelas` = [(caso, fator)]) e as ações na fundação {combinação: {pilar: Esforcos}}.
     Os esforços vão ao sistema local do bloco (rotação θ do bloco); a ação horizontal (vento ou desaprumo) marca a
@@ -146,6 +146,8 @@ def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tu
         esf = {p: para_local(e, float(bloco.angulo)) for p, e in (acoes.get(c.nome) or {}).items() if p in ids}
         for p in sem_momento & set(esf):
             esf[p] = replace(esf[p], Mx=0.0, My=0.0)        # D-1780: só N e as forças horizontais
+        for p in so_normal & set(esf):
+            esf[p] = replace(esf[p], Vx=0.0, Vy=0.0, Mx=0.0, My=0.0, T=0.0)     # D-1861: só N
         if not esf:
             continue
         perm = [f for n, f in c.parcelas if tipos.get(n) in (cb.PERMANENTE, cb.MISTO)]
@@ -154,6 +156,19 @@ def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tu
         car = Carregamento(c.nome, esf, True, max(perm) if perm else 1.0)
         saida.append(cb.Combinacao(c.nome, c.finalidade, parcelas, car, horizontal))
     return saida
+
+
+def _momento_maximo(bloco, combs, acoes: dict, pilares: frozenset) -> float:
+    """Maior |M| (kN·m, resultante de Mx e My) dos `pilares` do bloco nas combinações de ELU (D-1861, para o aviso)."""
+    from estructo.fundacoes.blocos import cargas as cb
+    m = 0.0
+    for c in combs:
+        if c.finalidade != cb.ELU:
+            continue
+        for p, e in (acoes.get(c.nome) or {}).items():
+            if p in pilares:
+                m = max(m, math.hypot(e.Mx, e.My))
+    return m
 
 
 def _armar(item: BlocoProcessado, contrato, crit) -> None:
@@ -434,18 +449,34 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
             # D-1780 (OBRA-4 BE2–BE4): o apoio na planta da viga apoiada direto no bloco de uma estaca (D-1674) passa
             # ao bloco só N e as forças horizontais. O momento do nó travado é o da continuidade da viga de equilíbrio,
             # que fica com ela; a estaca única não o absorve (o TQS: «Momento(s) não considerado(s)», BLOCO.LST)
-            sem_momento = frozenset(i for i in b.pilares if i in apoios) if len(b.estacas) == 1 else frozenset()
+            crit = parametros(crit_proj, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
+                              elemento=b.id)
+            uma = len(b.estacas) == 1
+            sem_momento = frozenset(i for i in b.pilares if i in apoios) if uma else frozenset()
+            # D-1861 (OBRA-4 BE1, P901 «NAS AP8901» sobre uma estaca ø40): com o momento não absorvido indo às vigas
+            # de travamento (D-210, critério `blocos_momento_nao_absorvido`), o pilar sobre UMA estaca passa ao bloco
+            # só N e as forças horizontais, como o apoio da D-1780 e como o TQS («Momento(s) não considerado(s)»,
+            # BLOCO.LST do BE1). Antes o momento saía da treliça (D-210) mas ficava nas barras de arranque do pilar
+            # (Q.5d3): tirante sem comprimento para ancorar dentro do bloco (BLO-06 «inf») ou arranque tracionado sem
+            # as barras do pilar. Com «recusar» o momento continua e o bloco é recusado (D-210)
+            com_pilar = frozenset(b.pilares) - sem_momento if uma and crit.momento_nao_absorvido == "travamento" \
+                else frozenset()
             item = BlocoProcessado(b.id, b.nome, pav.id, combinacoes_do_bloco(b, uteis, acoes, tipos,
-                                                                              sem_momento=sem_momento))
+                                                                              sem_momento=sem_momento,
+                                                                              so_normal=com_pilar))
             if sem_momento:
                 item.avisos.append("viga apoiada direto no bloco de uma estaca: o momento do apoio fica com a viga de "
                                    "equilíbrio; o bloco recebe só a normal e as forças horizontais (D-1780)")
+            if com_pilar and item.combinacoes:
+                m = _momento_maximo(b, uteis, acoes, com_pilar)
+                if m > 1e-6:
+                    item.avisos.append(f"bloco de uma estaca: o momento e as forças horizontais do pilar na base (até "
+                                       f"{m / 9.80665:.1f} tf·m) vão às vigas de travamento, fora do bloco (D-210); o "
+                                       "bloco recebe só a normal, como o TQS (D-1861)")
             blocos[b.id] = item
             if not item.combinacoes:
                 avisos.append(f"{b.nome}: nenhum pilar com base neste bloco no pórtico")
                 continue
-            crit = parametros(crit_proj, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
-                              elemento=b.id)
             try:
                 # Q.4d (D-700): o solo sobre o topo anda com o peso próprio (γ do critério × altura do modelo)
                 contrato = com_nomes_dos_pilares(edificio, para_contrato(edificio, pav.id, b, crit.gama_solo))
@@ -454,7 +485,7 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
                 continue
             item.combinacoes = [_renomear(c, nomes) for c in item.combinacoes]
             item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",),
-                                                                                  sem_momento)]
+                                                                                  sem_momento, com_pilar)]
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
             if getattr(b, "altura_automatica", False):
                 contrato = _subir_altura(item, contrato, crit, ck)

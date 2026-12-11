@@ -74,6 +74,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                                                    "dimensionamento de sapatas"),
                       tipo="escolha", opcoes=("Entre as faces das vigas e pilares (TQS)",
                                               "Contorno da laje (eixos das vigas)")),
+    # VI.10d9f (D-1676, OBRA-4): o TQS aplica as cargas lançadas do lance de escada (e o peso próprio da laje) na
+    # área inclinada (GREFOR.LST: carga lançada = q × área / cos α, 1,10 a 1,29 vezes a projeção)
+    DefinicaoCriterio("cargas_area_escada", "Cargas lançadas no lance de escada: área em que se aplicam", "Cargas",
+                      "Área inclinada do lance (TQS)", 0.0, 0.0, "adimensional",
+                      "TQS: GREFOR.LST, carga lançada no lance = q × área inclinada (D-1676; a favor da segurança)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
+                                                   "dimensionamento de vigas", "dimensionamento de pilares",
+                                                   "dimensionamento de sapatas"),
+                      tipo="escolha", opcoes=("Área inclinada do lance (TQS)", "Projeção horizontal")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

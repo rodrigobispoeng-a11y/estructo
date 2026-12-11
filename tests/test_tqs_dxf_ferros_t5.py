@@ -336,14 +336,14 @@ def test_viga_fica_como_desenho_ao_promover():
         rd.promover(e, v.id)
 
 
-# --- interface: TQS › Promover a ferros -------------------------------------------------------------------------------
+# --- interface: TQS › Desenho em ferros -------------------------------------------------------------------------------
 
 
 def test_botao_promover_a_ferros(janela, tmp_path):  # noqa: F811
     from estructo.modelo import Obra, Projeto
     from estructo_ui.ribbon import ABAS
     itens = {i.id: i.rotulo for a in ABAS if a.nome == "TQS" for g in a.grupos for i in g.itens}
-    assert itens.get("bim.promover_tqs") == "Promover a ferros"
+    assert itens.get("bim.promover_tqs") == "Desenho em ferros"
     e, _pav, s1, _a = _com_reserva(tmp_path)
     janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[e]))
     janela.consultas = []

@@ -49,8 +49,11 @@ def test_vi_viga_no_plano_do_piso_sem_offset_vertical():
 
 
 def test_iv_viga_continua_no_centroide():
+    """Desde a D-1662 o Modelo IV também usa o plano do piso por padrão; o centroide fica no critério
+    `portico_viga_no_plano_do_piso` = 0, que este teste confere."""
     proj, ed, piso, _cob, _p3 = _caso()
     proj.criterios.append(Criterio("portico_secao_t", 0.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     offs = [o for o in _offsets_das_vigas(s, piso) if o.motivo == "ligacao_viga_pilar"]
     assert offs

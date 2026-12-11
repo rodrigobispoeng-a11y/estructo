@@ -105,7 +105,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")),  # FR.6a (D-1241)
                   torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")),              # VI.10b8 (D-1229)
                   torcao_pontos_leitura=int(round(float(valor("vigas_torcao_pontos_leitura")))),  # VI.10b9b (D-1281)
-                  torcao_faixa_media=float(valor("vigas_torcao_faixa_media")))                 # VI.10b9c (D-1282)
+                  torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
+                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")))                       # CAL.1 (D-1731)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par
@@ -132,6 +133,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                                 if str(v("vigas_bitola_flexao_modo")).startswith("Menor") else ()),
                                 max_barras_flexao=int(round(float(v("vigas_flexao_max_barras")))),
                                 folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")),
+                                # D-1732: porta-estribos ancorados entram no MRd da face (calibração CAL.1)
+                                porta_na_capacidade=bool(v("vigas_porta_estribos_na_capacidade")),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),

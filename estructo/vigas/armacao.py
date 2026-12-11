@@ -161,6 +161,11 @@ class ParametrosArmacao:
     bitolas_flexao: tuple[float, ...] = ()
     max_barras_flexao: int = 0
     folga_bitola_flexao: float = 0.10
+    # D-1732 (calibração do detalhamento, 10/12/2026): os porta-estribos entram no MRd da face onde já estão ancorados
+    # (a ℓb das duas pontas, 9.4.2.4), como as barras de flexão; antes só ocupavam lugar no arranjo e o reforço repetia
+    # as mesmas barras ao lado deles (V101 da OBRA-2: 2 ø10 porta + 2 ø10 de reforço; o TQS, 2 ø10). Critério
+    # `vigas_porta_estribos_na_capacidade`; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    porta_na_capacidade: bool = False
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -1015,9 +1020,29 @@ def _camadas_de(posicoes: list[dt.Barra], phi: float, h: float) -> list[fx.Camad
     return [fx.Camada(k * a1, h - p) for p, k in por.items()]
 
 
-def outros_na_face(barras: list[BarraViga], face: str, x: float) -> tuple[int, float]:
-    """(k, maior φ) das barras da face que passam em x e não entram no MRd: As′ e porta-estribos (V.6c3b)."""
-    aqui = [b for b in barras if b.face == face and b.papel in (COMPRIMIDA, PORTA) and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+def _fracao_porta(b: BarraViga, x: float, lb_porta) -> float:
+    """D-1732: fração da força de escoamento que o porta-estribo desenvolve em x (0 a 1): a tensão cresce ao longo da
+    ancoragem a partir da ponta, σs/fyd = dist/ℓb (9.4.2.4 e 9.4.2.5, ℓb,nec = ℓb·As,calc/As,ef), e nada antes de
+    ℓb,mín = máx(0,3·ℓb; 10φ; 100 mm). 0 sem o critério ou fora do porta-estribo."""
+    if lb_porta is None or b.papel != PORTA or not b.s0 - 1e-6 <= x <= b.s1 + 1e-6:
+        return 0.0
+    lb_m = lb_porta(b.phi, b.face)
+    dist = min(x - b.s0, b.s1 - x)
+    if lb_m <= 0.0 or dist < max(0.3 * lb_m, 10 * b.phi / 1000.0, 0.10) - 1e-9:
+        return 0.0
+    return min(1.0, dist / lb_m)
+
+
+def _porta_ancorado(b: BarraViga, x: float, lb_porta) -> bool:
+    """D-1732: o porta-estribo entra no MRd em x (fração > 0, `_fracao_porta`)."""
+    return _fracao_porta(b, x, lb_porta) > 0.0
+
+
+def outros_na_face(barras: list[BarraViga], face: str, x: float, lb_porta=None) -> tuple[int, float]:
+    """(k, maior φ) das barras da face que passam em x e não entram no MRd: As′ e porta-estribos (V.6c3b), menos os
+    porta-estribos ancorados que já contam no MRd (D-1732, `lb_porta`)."""
+    aqui = [b for b in barras if b.face == face and b.papel in (COMPRIMIDA, PORTA) and b.s0 - 1e-6 <= x <= b.s1 + 1e-6
+            and not _porta_ancorado(b, x, lb_porta)]
     return sum(b.qtd for b in aqui), max((b.phi for b in aqui), default=0.0)
 
 
@@ -1026,14 +1051,17 @@ def _n_barras(barras: list[BarraViga], face: str, x: float) -> int:
     return sum(b.qtd for b in barras if b.face == face and b.mrd_barra > 0 and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)
 
 
-def _n_equivalente(barras: list[BarraViga], face: str, x: float, phi_long: float) -> float:
+def _n_equivalente(barras: list[BarraViga], face: str, x: float, phi_long: float, lb_porta=None) -> float:
     """Barras principais da face em x contadas como barras φ `phi_long` de mesma área (D-726): a `capacidade` é a de n
     barras φ `phi_long`, e a barra de outra bitola (a imposta, ou a menor da troca nos vértices, D-412) entra pela
     área dela, Σ qtd·A(φ) / A(φ_long). Só com barras φ `phi_long` é o n inteiro de `_n_barras`."""
-    aqui = [b for b in barras if b.face == face and b.mrd_barra > 0 and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
-    if all(abs(b.phi - phi_long) < 1e-9 for b in aqui):
+    aqui = [b for b in barras if b.face == face and ((b.mrd_barra > 0 and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)
+                                                      or _porta_ancorado(b, x, lb_porta))]   # D-1732
+    def qtd(b) -> float:                             # D-1732: o porta-estribo pela fração ancorada
+        return b.qtd * _fracao_porta(b, x, lb_porta) if b.papel == PORTA else b.qtd
+    if all(abs(b.phi - phi_long) < 1e-9 for b in aqui) and all(b.papel != PORTA for b in aqui):
         return sum(b.qtd for b in aqui)
-    return sum(b.qtd * pm.area_barra(b.phi) for b in aqui) / pm.area_barra(phi_long)
+    return sum(qtd(b) * pm.area_barra(b.phi) for b in aqui) / pm.area_barra(phi_long)
 
 
 def _cap_equivalente(cap_fn, face: str, n: float, outros, x: float | None = None) -> float | None:
@@ -1051,6 +1079,17 @@ def _cap_equivalente(cap_fn, face: str, n: float, outros, x: float | None = None
     return c0 if c1 is None else c0 + (n - lo) * (c1 - c0)
 
 
+def _lb_porta(res: ResultadoViga):
+    """D-1732: ℓb (m, 9.4.2.4) do porta-estribo pela face: embaixo em boa aderência; em cima, pela posição (9.3.1)."""
+    pv = res.parametros
+    h, c = res.entrada.h * CM, pv.cobrimento * CM
+
+    def lb_m(phi: float, face: str) -> float:
+        y = h - c - phi / 20.0 if face == SUPERIOR else c + phi / 20.0
+        return lb_cm(pv.fck, phi, pv.fyk, boa_aderencia(y, h), pv.crit) / CM
+    return lb_m
+
+
 def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list:
     """Trechos onde o MRd das barras que passam ali (`capacidade`) não cobre a envoltória decalada do V.5
     (18.3.2.3.1; o «degrau» do TQS), nas duas faces, dentro das pontas das barras: (face, a, b, x, m, cap), com
@@ -1058,6 +1097,7 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
     as barras que passam ali não cabem na seção)."""
     dec = res.decalada
     cap_fn = capacidade(res, par)
+    lb_porta = _lb_porta(res) if par.porta_na_capacidade else None          # D-1732
     ini = res.entrada.s_inicio + res.parametros.cobrimento
     fim = res.entrada.s_fim - res.parametros.cobrimento
     saida = []
@@ -1067,8 +1107,8 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
             if not ini - 1e-9 <= x <= fim + 1e-9:     # no cobrimento da ponta não há barra (ela termina no gancho)
                 continue
             m = sinal * y
-            cap = (_cap_equivalente(cap_fn, face, _n_equivalente(barras, face, x, res.parametros.phi_long),
-                                    outros_na_face(barras, face, x), x) if m > TOL else 0.0)
+            cap = (_cap_equivalente(cap_fn, face, _n_equivalente(barras, face, x, res.parametros.phi_long, lb_porta),
+                                    outros_na_face(barras, face, x, lb_porta), x) if m > TOL else 0.0)
             pts.append((x, m, cap, m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)))
         i = 0
         while i < len(pts):
@@ -1549,40 +1589,52 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     cap_fn = capacidade(res, par)
     impostas = {**automaticas, **dict(par.bitolas_impostas)}       # D-1030: o reforço segue a φ escolhida da seção
 
-    def phi_do_reforco(face: str, x: float) -> float:
+    def phi_do_reforco(face: str, x: float) -> float | None:
         """D-726 (decisão do Eng. Rodrigo, 28/11/2026: seguir a bitola imposta): o reforço usa a φ imposta da seção do
         trecho; embaixo, a do vão que contém x; em cima, a do negativo do vão ou, sem ela, a do apoio mais perto.
-        Sem imposição, a φ do cálculo."""
+        Sem imposição, None (D-1730: a bitola de menor área entre as `bitolas_flexao`, como a seção)."""
         if not impostas:
-            return phi
+            return None
         v = next((v for v in vaos if v.s0 - 1e-6 <= x <= v.s1 + 1e-6), None)
         if face == INFERIOR:
             if v is None:                             # sobre o apoio: o vão mais perto (D-1030)
                 v = min(vaos, key=lambda w: min(abs(x - w.s0), abs(x - w.s1)), default=None)
-            return impostas.get(f"Vão {v.indice}", phi) if v is not None else phi
+            return impostas.get(f"Vão {v.indice}") if v is not None else None
         if v is not None and f"Vão {v.indice} (negativo)" in impostas:
             return impostas[f"Vão {v.indice} (negativo)"]
         ap = min(apoios, key=lambda a: 0.0 if a.s0 <= x <= a.s1 else min(abs(x - a.s0), abs(x - a.s1)), default=None)
-        return impostas.get(f"Apoio {ap.nome}", phi) if ap is not None else phi
+        return impostas.get(f"Apoio {ap.nome}") if ap is not None else None
 
     for _ in range(12):                               # no máximo 12 grupos de reforço
         novas = False
         for face, a, b, xp, mp, _ in descobertos(barras, res, par):
             topo = face == SUPERIOR
-            n_ex = _n_equivalente(barras, face, xp, phi)
-            phi_r = phi_do_reforco(face, xp)
-            por_barra = pm.area_barra(phi_r) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
-            outros = outros_na_face(barras, face, xp)
-            k = mr = None
-            for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
-                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_barra, outros, xp)
-                if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
-                    break
-                if mr_kk >= mp * (1 + 1e-9):
-                    k, mr = kk, mr_kk
-                    break
-            if k is None:
+            lb_porta = _lb_porta(res) if par.porta_na_capacidade else None      # D-1732
+            n_ex = _n_equivalente(barras, face, xp, phi, lb_porta)
+            phi_fixa = phi_do_reforco(face, xp)
+            # D-1730 (calibração do detalhamento, 10/12/2026): sem φ imposta ou escolhida na seção, o reforço escolhe
+            # entre as `bitolas_flexao` a de menor área que cobre o momento (a regra da D-1030 para as seções); antes
+            # ficava a `phi_long` (16 mm), que punha 2 ø16 onde 2 ø10 bastavam (positivo de balanço, OBRA-2)
+            if phi_fixa is not None:
+                cands = [phi_fixa]
+            else:
+                cands = [x for x in sorted(par.bitolas_flexao) if any(abs(x - y) < 1e-9 for y in par.bitolas)] or [phi]
+            outros = outros_na_face(barras, face, xp, lb_porta)
+            opcoes = []
+            for phi_c in cands:
+                por_c = pm.area_barra(phi_c) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
+                for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
+                    mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_c, outros, xp)
+                    if mr_kk is None:                 # não cabem mais barras: fica o aviso de cobertura
+                        break
+                    if mr_kk >= mp * (1 + 1e-9):
+                        opcoes.append((round(kk * pm.area_barra(phi_c), 6), -phi_c, kk, mr_kk, phi_c, por_c))
+                        break
+            if not opcoes:
                 continue
+            menor = min(opcoes)[0]
+            perto = [o for o in opcoes if o[0] <= menor * (1.0 + par.folga_bitola_flexao) + 1e-9]
+            _a, _p, k, mr, phi_r, por_barra = min(perto, key=lambda o: (o[2], o[0]))   # menos barras na folga (D-1030)
             l_b = lb(phi_r, topo)
             pa, pb = a - l_b, b + l_b
             ganchos = [0.0, 0.0]

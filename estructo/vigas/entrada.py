@@ -129,7 +129,7 @@ class VigaEntrada:
     # FR.4c2 (procedimento França 9504, D-1167): ((s em m, m_d em kN·m/m), ...) do negativo da laje junto da viga de
     # desnível entre duas lajes (`vigas.desnivel_laje`); vazio = viga sem desnível de laje
     desnivel_laje: tuple = ()
-    desnivel_laje_minima: bool = True          # critério `vigas_desnivel_laje_minima` (D-1167)
+    desnivel_laje_minima: bool = False         # critério `vigas_desnivel_laje_minima` (D-1167, D-1733)
     # OBRA-3 R02 (cartão do Eng. Rodrigo, 09/12/2026): ((nome, título do TQS), ...) dos apoios, das vigas apoiadas e
     # dos pilares que nascem com título próprio no TQS ('PB4' do P904): o detalhe mostra o título (`rotulo`)
     rotulos: tuple = ()

@@ -91,16 +91,17 @@ def test_pecas_do_cortador_so_quando_lidas(monkeypatch):
     contorno, furos = _laje_com_cubetas(4, 4)
     laje = _prisma("l", "Laje", contorno, furos, 2.88, 3.0)
     chamadas = []
-    original = recorte_malha.triangular
-    # só a planta da laje (a única com furos; a malha do lance também passa por `triangular`)
-    monkeypatch.setattr(recorte_malha, "triangular", lambda *a: (chamadas.append(1) if a[1] else None) or original(*a))
+    original = recorte_malha.triangular_tela
+    # só a planta da laje (a única com furos); IU.F46: a planta do cortador sai por `triangular_tela`
+    monkeypatch.setattr(recorte_malha, "triangular_tela",
+                        lambda *a: (chamadas.append(1) if a[1] else None) or original(*a))
     c = recorte_malha._cortador_do_prisma(laje)
     assert not chamadas and len(c.faces) > 2
     pecas = c.pecas
     assert len(chamadas) == 1 and c.pecas is pecas
     a = recorte_malha._anel(laje.contorno, True)
     fs = [recorte_malha._anel(f, False) for f in laje.furos]
-    planta, tris = triangulacao.triangular(a, fs)
+    planta, tris = triangulacao.triangular_tela(a, fs)
     assert len(pecas) == len(tris)
     # lance longe da laje (em planta, na mesma cota): o recorte não lê as peças dela
     chamadas.clear()

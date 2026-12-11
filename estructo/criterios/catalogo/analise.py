@@ -326,6 +326,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1050, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # D-1960 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 os pilares de uma ilha de vigas (grupo de 1 a 3 pilares
+    # ligados só entre si, fora do grupo maior do piso) também ganham as barras de diafragma; 0 volta à regra antiga
+    DefinicaoCriterio("portico_faixa_ilha_max_pilares",
+                      "Pórtico: ilha de vigas com até este número de pilares também ganha faixas da laje (0 desliga)",
+                      "Pórtico espacial", 3.0, 0.0, 50.0, "pilares",
+                      "critério de modelo (hipótese D-1960, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
     DefinicaoCriterio("portico_mola_da_laje",
@@ -712,6 +719,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
+    "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),

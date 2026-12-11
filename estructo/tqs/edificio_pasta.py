@@ -29,7 +29,7 @@ from pathlib import Path
 
 from estructo.modelo import TIPOS_PAVIMENTO
 from estructo.tqs import texto_de_bytes
-from estructo.tqs.criterios_pasta import FckPasta, ler_fck
+from estructo.tqs.criterios_pasta import CriteriosModeloPasta, FckPasta, ler_criterios_modelo, ler_fck
 
 TOL = 1e-3      # m
 
@@ -100,6 +100,8 @@ class EdificioPasta:
     armaduras: bool = True
     # T.10o: fck do edifício pelos critérios em texto da raiz (CRITESC/GRELHANL/CRESCRIT, SELEC, FUNDAC); sem a API
     fck: FckPasta | None = None
+    # C3 (D-1660): critérios do modelo da ligação viga–pilar (CRITPOR/CRITGRE), que `criterios_do_tqs` leva ao projeto
+    criterios_modelo: CriteriosModeloPasta | None = None
 
 
 def _normal(texto: str) -> str:
@@ -232,7 +234,26 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     if ed.fck.vigas_lajes is not None:
         ed.avisos.append(f"fck de vigas e lajes C{ed.fck.vigas_lajes:g} lido do {ed.fck.origem_vigas_lajes}")
     ed.avisos += ed.fck.avisos
+    ed.criterios_modelo = ler_criterios_modelo(raiz)
+    ed.avisos += ed.criterios_modelo.avisos
+    from estructo.criterios import POR_CHAVE
+    fora = [f"{POR_CHAVE[k].rotulo} = {v:g} ({arq})" for k, (v, arq) in ed.criterios_modelo.valores.items()
+            if abs(v - float(POR_CHAVE[k].padrao)) > 1e-9]
+    if fora:
+        ed.avisos.append("critérios do modelo do TQS diferentes do padrão do Estructo, usados na obra importada: "
+                         + "; ".join(fora))
     return ed
+
+
+def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
+    """C3 (D-1660): as sobrescritas de escopo «edifício» com os critérios do modelo lidos da pasta do TQS
+    (`ler_criterios_modelo`), para a obra importada calcular com a mesma ligação viga–pilar que o TQS usou. Quem cria o
+    projeto as põe em `projeto.criterios` antes de `adicionar_edificio` (que só copia do escritório o que o edifício
+    ainda não tem)."""
+    from estructo.modelo import Criterio
+    lidos = ed.criterios_modelo or CriteriosModeloPasta()
+    return [Criterio(chave, valor, "edifício", edificio.id, f"TQS: {arquivo}", data)
+            for chave, (valor, arquivo) in lidos.valores.items()]
 
 
 def _fck_das_plantas(ed: EdificioPasta, edificio, aplicar: bool) -> list[str]:
@@ -412,6 +433,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # D-1499 (10/12/2026): painel sem laje sem X na fôrma editada do escritório = piso sobre o solo (sem X)
+    from estructo.tqs.pisos_solo import importar_pisos_sobre_solo
+    avisos += importar_pisos_sobre_solo(edificio, pastas)
     # D-1602 (10/12/2026): a sigla do pavimento pela prancha de fôrmas da entrega na pasta da planta
     from estructo.tqs.siglas_pavimentos import importar_siglas
     avisos += importar_siglas(edificio, pastas)

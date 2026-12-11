@@ -2453,6 +2453,16 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 
 
+def vazios_com_x(figuras: Sequence[Figura], pisos_sobre_solo: Sequence[Ponto] = ()) -> list[tuple[Ponto, ...]]:
+    """Os `vazios` que levam o X na planta: tira o painel que contém um ponto de `Pavimento.pisos_sobre_solo` (D-1499,
+    10/12/2026: piso sobre o solo não é abertura; a fôrma do escritório só tem X na rampa, nos poços e nos shafts). O
+    painel continua em `vazios` (o clique nele ainda lança a laje)."""
+    todos = vazios(figuras)
+    if not pisos_sobre_solo:
+        return todos
+    return [c for c in todos if not any(_dentro(q, c) for q in pisos_sobre_solo)]
+
+
 def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Os vazios na folha de fôrmas: os da tela (`vazios`), menos no pavimento sem nenhuma laje (só baldrames, piso sobre
     o solo), que não leva X (D-1473, 10/12/2026: a entrega do escritório não marca os painéis do Térreo como vazios)."""

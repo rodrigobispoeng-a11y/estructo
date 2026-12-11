@@ -207,6 +207,14 @@ def test_cobrimento_da_estaca_dentro_da_longarina(colocacao):
             if o.severidade == "grave" and o.ids[1].startswith("L")] == []
 
 
+def test_pe_da_estaca_sem_c3(colocacao):
+    """CA3D.7 (D-784): no C12 as 15 longitudinais da E1 acusavam 44,5 < 45 mm no pé (ponta inclinada no cone); a
+    ponta recua r·tg α e nenhuma longitudinal de estaca fica com C3."""
+    n2 = [x for x in colocacao.barras if x.marca == 2 and x.id[:1] == "E" and not x.so_choque]
+    assert n2
+    assert [o for o in oc.cobrimentos(n2, colocacao.hospedeiros) if o.classe == "C3"] == []
+
+
 def test_montagem_igual_em_qualquer_janela(docs, colocacao):
     """O ajuste é feito na peça inteira, antes do recorte: o estribo da viga em X ≈ 2,5 m sai no mesmo lugar nas
     janelas que começam em 0 e em 1,8 m."""

@@ -506,6 +506,15 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             My -= parcela_nao[pid][1]
             T -= parcela_nao[pid][2]
         arr_p = (arranques or {}).get(pid)
+        if arr_p is not None and carga.nome not in arr_p.forcas and getattr(arr_p, "secao", None) is not None:
+            # D-2070: as forças do arranque pelos esforços desta combinação (os que a treliça usa), na seção do pilar
+            from estructo.pilares.contrato import SemEquilibrioNaBase
+            try:
+                arr_p = arr_p.com_esforcos(carga.nome, e.N, Mx, My)
+            except SemEquilibrioNaBase as erro:
+                avisos.append(f"pilar {pid}: a seção dimensionada não equilibra os esforços do bloco em {carga.nome} "
+                              f"({erro}); tensão linear provisória")
+                arr_p = None
         if arr_p is not None and carga.nome not in arr_p.forcas:
             avisos.append(f"pilar {pid}: o arranque não tem a combinação {carga.nome}; tensão linear provisória")
             arr_p = None

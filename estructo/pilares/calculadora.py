@@ -204,7 +204,7 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     """Seção retangular: arranjo pelo pilar-padrão (`arranjos.menor_arranjo`) com o método de `d`."""
     from dataclasses import replace
 
-    from estructo.pilares.arranjos import menor_arranjo
+    from estructo.pilares.arranjos import menor_arranjo, preferir_bitola_maior
     from estructo.pilares.dimensoes import verificar_dimensoes
     from estructo.pilares.transversal import (
         altura_util,
@@ -220,9 +220,11 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None, anterior=None):
-        escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
-                                torcao=torcao, gama_n=g, aceita=d.restricao, aceita_secao=d.restricao_secao,
-                                anterior=anterior, **o.kw_arranjo())
+        escolha = preferir_bitola_maior(
+            lambda ac: menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
+                                     torcao=torcao, gama_n=g, aceita=ac, aceita_secao=d.restricao_secao,
+                                     anterior=anterior, **o.kw_arranjo()),
+            o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
@@ -284,6 +286,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
         menor_arranjo_poligonal,
         menor_espessura,
     )
+    from estructo.pilares.arranjos import preferir_bitola_maior
     from estructo.pilares.dimensoes import verificar_dimensoes
     from estructo.pilares.transversal import (
         estribo_18_4_3,
@@ -304,10 +307,13 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
-        escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
-                                          estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
-                                          fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
-                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao)
+        escolha = preferir_bitola_maior(
+            lambda ac: menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
+                                               estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
+                                               fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
+                                               m1d_min_coef=o.m1d_min_coef, aceita=ac,
+                                               aceita_secao=d.restricao_secao),
+            o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo
@@ -359,6 +365,7 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
         catalogo_circular,
         menor_arranjo_poligonal,
     )
+    from estructo.pilares.arranjos import preferir_bitola_maior
     from estructo.pilares.dimensoes import verificar_dimensoes
     from estructo.pilares.transversal import (
         altura_util,
@@ -378,13 +385,14 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
 
     def arranjo_e_estribo(phi_t, bitolas_t):
         cat = catalogo_circular(diam, bitolas=o.bitolas, cobrimento=d.cobrimento, estribo_mm=phi_t)
-        escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
-                                          estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
-                                          fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat, circular=True,
-                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao,
-                                          pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d,
-                                                         "altera_mb_tqs": o.altera_mb_tqs}
-                                                        if o.circular_curvatura else None))
+        escolha = preferir_bitola_maior(
+            lambda ac: menor_arranjo_poligonal(
+                lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento, estribo_mm=phi_t,
+                emenda_traspasse=o.emenda_traspasse, fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat,
+                circular=True, m1d_min_coef=o.m1d_min_coef, aceita=ac, aceita_secao=d.restricao_secao,
+                pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs}
+                              if o.circular_curvatura else None)),
+            o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo

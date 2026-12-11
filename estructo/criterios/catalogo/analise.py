@@ -104,6 +104,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade: matriz geométrica consistente no P-Δ (1 sim, como o TQS; 0 só a «corda» N/L)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-1053, ADR-0015)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-1961 (Eng. Rodrigo, cartão 11/12/2026): 15.3.1, análise não linear com as ações × γf/γf3 e os efeitos × γf3;
+    # no P-Δ em dois passos só a rigidez geométrica muda: KG com N/γf3. Padrão 1,1 (γf3 da 15.3.1, como o TQS);
+    # 1,0 volta ao N de cálculo cheio (γf = 1,4 na KG)
+    DefinicaoCriterio("p_delta_gama_f3",
+                      "Estabilidade: γf3 que divide a força normal na rigidez geométrica do P-Δ (1,1 como a 15.3.1 e o TQS; 1,0 N cheio)",
+                      "Análise global", 1.1, 1.0, 1.2, "adimensional", "15.3.1 (D-1961)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
     DefinicaoCriterio("els_fator_modulo",
@@ -161,10 +168,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-1816 (11/12/2026): no pórtico do TQS V22 em Modelo VI (OBRA-9 e OBRA-10, .RSX) a viga flete no plano com a
     # inércia da alma retangular, h·bw³/12, integral: o «10» do campo da seção no .POR (P16) não vale, o diafragma é a
     # laje no pórtico. No Modelo IV (OBRA-2) o mesmo campo dá 10 m⁴ fixos às vigas com laje. 0 = P16 como
-    # multiplicador da inércia da seção (regra antiga); 1 = alma; 2 = pelo modelo (VI → 1, IV → 0), o padrão.
+    # multiplicador da inércia da seção (regra antiga); 1 = alma; 2 = pelo modelo (VI → 1, IV → 3), o padrão;
+    # 3 = o valor do P16 como inércia fixa em m⁴ das vigas com laje (D-1936, VI.10b3n: OBRA-2 em Modelo IV, FOR0001.POR
+    # do TQS V26, 117 barras de viga da Cobertura com Iz = 10 m⁴ e as do Térreo, sem laje, com 0 = a da seção; com o
+    # multiplicador, o bloco leste da Cobertura distorcia no plano, resíduo 0,16 × 0,003 mm do corpo rígido do TQS).
     DefinicaoCriterio("portico_inercia_lateral_vigas", "Pórtico: inércia lateral das vigas (0 seção × diafragma P16, "
-                      "1 alma retangular h·bw³/12, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
-                      "critério de modelo (D-1816, .RSX do TQS V22 em Modelo VI)", ("escritório", "edifício"), _GLOBAL),
+                      "1 alma retangular h·bw³/12, 2 pelo modelo, 3 P16 em m⁴ fixos)", "Pórtico espacial", 2.0, 0.0,
+                      3.0, "adimensional",
+                      "critério de modelo (D-1816, .RSX do TQS V22 em Modelo VI; D-1936, .POR do TQS V26 em Modelo IV)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-1935 (VI.10b3n, OBRA-2 em Modelo IV, FOR0001.POR/.RSX do TQS V26 caso VTN): a ligação P1 do TQS é um trecho
+    # horizontal PERPENDICULAR à viga (material RIGID, seção do tipo 7) e a rotação vertical da viga passa pela torção
+    # dele; o cortante da viga não o flete. Ao longo da viga (D-997) o cortante girava o nó da viga sempre para o lado
+    # da barra que cria a ligação e dava momento espúrio nos pilares: deriva da Cobertura sob verticais leste uy 0,06 ×
+    # TQS 0,52 mm (perpendicular 0,52). 0 = ao longo da viga (D-997); 1 = perpendicular, o padrão.
+    DefinicaoCriterio("portico_p1_perpendicular", "Pórtico: ligação P1 perpendicular à viga, pela torção (0 ao longo da "
+                      "viga, 1 perpendicular como o TQS)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1935, .POR/.RSX do TQS V26 em Modelo IV)", ("escritório", "edifício"),
+                      _GLOBAL),
     # D-1812 (11/12/2026): no FOR0001.POR do TQS V22 da OBRA-9 (P22 34/40 → 34/19) as vigas da planta em que o pilar
     # muda de seção ligam ao topo do lance de BAIXO, com a seção dele (a da fôrma da planta) no trecho rígido e na P1.
     # 1 = como o TQS; 0 = a seção e o nó da base do lance de cima (regra antiga).
@@ -277,6 +298,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "favor da segurança)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.13c, D-1055; D-995 com 0)", ("escritório", "edifício"), _GRELHA),
+    # VI.10b3l (D-1934, 11/12/2026): a grelha que vai ao pórtico leva a carga do pilar que nasce em viga (pela
+    # descida), como a «carga estimada nas vigas de transição» do TQS (FOR0004M.GRE da Cobertura da OBRA-2, P107)
+    DefinicaoCriterio("grelha_transferencia_pilar_nascendo_viga", "Grelha da transferência ao pórtico: carregar a viga "
+                      "com o pilar que nasce nela (1, como o TQS; a carga do pilar não sobe ao pórtico pela laje, só "
+                      "muda o quanto a laje leva a cada viga) ou não (0)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.10b3l, D-1934)", ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
                       "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga); com `portico_vtn`, também a área "
                       "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
@@ -339,6 +367,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: pilar sem viga no piso preso no plano por faixas da laje (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1050, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # D-1960 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 os pilares de uma ilha de vigas (grupo de 1 a 3 pilares
+    # ligados só entre si, fora do grupo maior do piso) também ganham as barras de diafragma; 0 volta à regra antiga
+    DefinicaoCriterio("portico_faixa_ilha_max_pilares",
+                      "Pórtico: ilha de vigas com até este número de pilares também ganha faixas da laje (0 desliga)",
+                      "Pórtico espacial", 3.0, 0.0, 50.0, "adimensional",
+                      "critério de modelo (hipótese D-1960, como o Modelo IV do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
@@ -697,6 +732,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
+    "p_delta_gama_f3": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
@@ -705,6 +741,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_eixo_fora": ("Análise", "Vigas", "Pilares"),
     "portico_p1_vigas_alinhadas": ("Análise", "Vigas", "Pilares"),
     "portico_inercia_lateral_vigas": ("Análise", "Vigas"),
+    "portico_p1_perpendicular": ("Análise", "Vigas", "Pilares"),
     "portico_secao_do_lance_de_baixo": ("Análise", "Vigas", "Pilares"),
     "portico_tirante_articulado": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),
@@ -715,6 +752,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
+    "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),
@@ -736,6 +774,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
+    "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),

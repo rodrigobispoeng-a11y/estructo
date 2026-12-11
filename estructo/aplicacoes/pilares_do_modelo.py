@@ -608,6 +608,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
         saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
         saida.vtn = _vtn(snap, resultados)
+    from estructo.analitico.solver import nucleo
+    nucleo.soltar_memorias_grandes()        # PG.29: as matrizes do pórtico não ficam presas depois dele
     return saida
 
 

@@ -337,12 +337,20 @@ def portico_enrijecido(snap: ct.AnalysisSnapshot, transicao, fator: float,
     return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
 
 
+# D-1848 (VI.10b4g, OBRA-3 R02): o caso «Hiperestático de protensão» não é resolvido de novo no pórtico enrijecido. No
+# FOR0001.RSX do TQS há um só caso de hiperestático (caso 5), que as combinações do modelo com o MULETR (11/12) e as do
+# VTN (16/17) usam igual; ele coincide com o pórtico SEM o enrijecimento (topo do lance 13,95 m do P3: TQS 2,67 tf·m,
+# elástico 2,69, enrijecido 0,51). Os nomes são os de `estructo.lajes.hiperestatico.CASO` e `CASO_ATO` (o mesmo
+# hiperestático com a força em t = 0), sem importar as lajes aqui.
+CASOS_SEM_ENRIJECER = frozenset({"Hiperestático de protensão", "Hiperestático de protensão no ato"})
+
+
 def resolver_enrijecido(snap: ct.AnalysisSnapshot, resultados: dict, enrijecido: ct.AnalysisSnapshot,
                         resolver_caso, conjunto: str = "ELU_vertical") -> dict:
-    """Os casos do pórtico enrijecido: os do `conjunto` resolvidos de novo; os outros (horizontais) são os mesmos do
-    pórtico normal (as barras só mudam no conjunto vertical), com o hash do enrijecido para a superposição."""
+    """Os casos do pórtico enrijecido: os do `conjunto` resolvidos de novo; os outros (horizontais) e o hiperestático
+    de protensão (D-1848, como o TQS) são os mesmos do pórtico normal, com o hash do enrijecido para a superposição."""
     saida = {}
-    verticais = {c.id for c in snap.casos if c.conjunto_id == conjunto}
+    verticais = {c.id for c in snap.casos if c.conjunto_id == conjunto} - CASOS_SEM_ENRIJECER
     for caso, r in resultados.items():
         saida[caso] = resolver_caso(enrijecido, caso) if caso in verticais else replace(r, hash_snapshot=enrijecido.hash)
     return saida

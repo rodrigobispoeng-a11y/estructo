@@ -230,6 +230,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
     if protendida:                     # viga protendida (pedido do Eng. Rodrigo, 23/11/2026): ferramentas de cabos
         abas += (AbaRibbon("Protensão", (
             historico,
+            # pedido do Eng. Rodrigo (11/12/2026): gera na hora a elevação, o detalhe e o 3D dos cabos desta viga
+            GrupoRibbon("Gerar", (g("prot_gerar_cabos", "Gerar elevação e detalhamento dos cabos",
+                                    "gerar_cabos_detalhe"),)),
             GrupoRibbon("Cabo médio", (g("prot_elevacao", "Elevação do cabo", "prot_elevacao"),
                                        g("prot_trecho", "Trecho reto", "prot_trecho"),
                                        g("prot_restaurar_cabo", "Restaurar cabo", "restaurar"))),
@@ -352,6 +355,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
                  "prot_secoes_eixos": lambda: self.pedir_protensao({"tipo": "secoes_eixos"}),
+                 "prot_gerar_cabos": self.gerar_cabos_da_viga,
                  "prot_diagramas": self.diagramas_da_protendida,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
@@ -1696,7 +1700,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         from estructo.protensao import editor as ped
         info = ped.info_do_documento(self.vista.doc)
         if info is None:
-            erro = (self.vista.doc.aplicacao or {}).get("protensao", {}).get("erro")
+            prot = (self.vista.doc.aplicacao or {}).get("protensao", {})
+            if prot.get("cabos_gerados") is False:          # tarja «CABOS NÃO GERADOS» (11/12/2026)
+                raise cd.ComandoRecusado("Cabos não gerados: use «Gerar elevação e detalhamento dos cabos»")
+            erro = prot.get("erro")
             raise cd.ComandoRecusado(f"Cabos sem detalhe: {erro}" if erro else "O detalhe não tem cabos")
         try:
             acao = ped.acao(ferramenta, pontos, info)
@@ -1708,6 +1715,22 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.protensao_pedido = acao
         self.pedir_ao_modelo()
         return True
+
+    def gerar_cabos_da_viga(self, preservar: bool | None = None) -> bool:
+        """«Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): pergunta se preserva as
+        edições manuais dos cabos (`protensao.gerar_cabos.PERGUNTA`); quem abriu o editor refaz o detalhe desta viga
+        (passiva, elevação e detalhe dos cabos) pelo cálculo de agora e, com o detalhe novo, abre a armadura e os cabos
+        em 3D («Ferros em 3D»)."""
+        from estructo.protensao import gerar_cabos as gc
+        if preservar is None:
+            r = QMessageBox.question(self, gc.TITULO, gc.PERGUNTA, QMessageBox.StandardButton.Yes
+                                     | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.Yes)
+            if r == QMessageBox.StandardButton.Cancel:
+                return False
+            preservar = r == QMessageBox.StandardButton.Yes
+        self.abrir_3d_depois = True
+        return self.pedir_protensao({"tipo": "gerar_cabos", "preservar": bool(preservar)})
 
     def diagramas_da_protendida(self) -> bool:
         """«Diagramas» da aba Protensão: a tela «Diagramas da viga» com a elevação dos cabos (quem abriu o editor)."""

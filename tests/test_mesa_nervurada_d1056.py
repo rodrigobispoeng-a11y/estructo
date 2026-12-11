@@ -28,6 +28,9 @@ def _caso(tipo="Nervurada", capa=0.04):
     # D-1557: no pórtico a mesa da capa passou a ser opção (o pórtico do TQS deixa a viga retangular); a grelha segue
     # com ela pelo `grelha_mesa_capa_nervurada`. Estes oráculos conferem a mesa da capa, com o critério ligado
     proj.criterios.append(Criterio("portico_mesa_capa_nervurada", 1.0, "edifício", ed.id))
+    # D-1965: estes oráculos são da regra da capa (b3 = 0,1·a, sem o limite de metade do vazio entre as nervuras,
+    # conferido à parte no test_mesa_nervura_meio_vazio_d1965)
+    proj.criterios.append(Criterio("portico_mesa_nervura_meio_vazio", 0.0, "edifício", ed.id))
     return proj, ed, v1
 
 

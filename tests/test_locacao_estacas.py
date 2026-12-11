@@ -64,11 +64,17 @@ def test_numeros_e_cotas_das_estacas():
     assert all(t.orientacao == "horizontal" for t in tracos if t.tipo == "cota")
 
 
-def test_estilo_da_folha_sem_blocos_nem_vigas():
+def test_estilo_da_folha_com_blocos_tracejados_sem_pilares_nem_vigas():
     estilo = es.PADROES[le.ESTILO_FOLHA]
-    assert estilo["Bloco.contorno"] == {"visivel": False}
+    # D-1603 (17h22 UTC): contorno do bloco tracejado, título e rótulo (HF, CA) visíveis, sem a hachura
+    assert estilo["Bloco.contorno"] == {"estilo_linha": "Tracejada"}
+    assert estilo["Bloco.preenchimento"] == {"visivel": False}
+    assert "Bloco.titulo" not in estilo and "Bloco.dimensao" not in estilo
     assert estilo["Viga.face"] == {"visivel": False}
-    assert "Pilar.contorno" not in estilo and "Pilar.dimensao" not in estilo     # os pilares como na entrega
+    # D-1603 (Eng. Rodrigo, 10/12/2026 17h21 UTC, «elimine os pilares na planta de locação de estacas»): substitui
+    # a regra das 04h26 (pilares como na entrega)
+    assert all(estilo[f"Pilar.{p}"] == {"visivel": False} for p in
+               ("contorno", "preenchimento", "hachura_continua", "morre", "centro", "titulo", "dimensao"))
     assert es.validar({"estilos": {}, "por_categoria": {"Fundação": le.ESTILO_FOLHA}}) == []
 
 
@@ -181,7 +187,19 @@ def test_locacao_das_estacas_so_com_cotas_de_fora_sem_vigas_e_lajes():
     viga = pd.Traco("Viga", "face", "linha", (((0, 4), (10, 4)),))
     laje = pd.Traco("Laje", "contorno", "linha", (((0, 4), (10, 4)),))
     saida = le.so_o_da_locacao([pilar, fora_h, fora_v, dentro, viga, laje])
-    assert saida == [pilar, fora_h, fora_v]
+    assert saida == [fora_h, fora_v]                    # D-1603: o pilar também sai (só delimita as cotas internas)
+
+
+def test_locacao_das_estacas_sem_pilares_d1603():
+    """D-1603: com o pilar escondido pelo estilo, o retângulo das cotas internas vem das estacas (linhas do bloco), e o
+    título do pilar que chegue por outro estilo sai. Oráculo à mão: estacas de (0,0) a (10,8); a cota com a linha em
+    y = 3 fica dentro e sai, a de y = 9,5 fica."""
+    from estructo.desenho import planta_dxf as pd
+    estacas = pd.Traco("Bloco", "estacas", "linha", (((0, 0), (10, 0), (10, 8), (0, 8)),), fechada=True)
+    titulo = pd.Traco("Pilar", "titulo", "texto", (((5, 4),),), texto="P1")
+    fora_h = pd.Traco("Cota", "linha", "cota", (((0, 0), (5, 0), (2, 9.5)),), orientacao="horizontal")
+    dentro = pd.Traco("Cota", "linha", "cota", (((2, 3), (6, 3), (4, 3.5)),))
+    assert le.so_o_da_locacao([estacas, titulo, fora_h, dentro]) == [estacas, fora_h]
 
 
 def test_numeracao_pelo_pavimento_de_baixo_primeiro():
@@ -282,3 +300,36 @@ def test_planta_que_nao_cabe_nem_no_maior_fica_no_menor_formato_da_escala_reduzi
                   and docs[v.documento_id].tipo == plf.TIPO_PLANTA)
     assert escala == 75
     assert gf.SEQUENCIA_FORMATOS_PLANTA.index(folha.formato) < gf.SEQUENCIA_FORMATOS_PLANTA.index("A0-EXT3")
+
+
+def test_cota_de_arrasamento_do_bloco_d1603():
+    """D-1603: «CA=<arrasamento>m/<ponta>m» no rótulo do bloco. Oráculo à mão (o BE1 da entrega da OBRA-7): planta em
+    −3,62, topo sem desnível, HF 0,80, embutimento 0,10 → CA = −3,62 − 0,80 + 0,10 = −4,32; estaca de 20 m → ponta
+    −24,32. Com comprimentos diferentes, só o arrasamento."""
+    from estructo import planta as pl
+    fund = Pavimento("Fundação", -3.62, 3.0, "Fundação")
+    b = el.BlocoEstacas("BE1", origem=(0.0, 0.0), contorno=[(-0.85, -0.35), (0.85, -0.35), (0.85, 0.35), (-0.85, 0.35)],
+                        altura=0.80, embutimento=0.10,
+                        estacas=[ct.Estaca("E1", -0.5, 0.0, 0.40, comprimento=20.0),
+                                 ct.Estaca("E2", 0.5, 0.0, 0.40, comprimento=20.0)])
+    assert pl.cota_de_arrasamento(b, fund) == "CA=-4.32m/-24.32m"
+    figura = next(iter(pl._figuras_blocos(Pavimento("Fundação", -3.62, 3.0, "Fundação", blocos=[b]), "ativo")))
+    assert figura.dimensao_superior.splitlines()[-1] == "CA=-4.32m/-24.32m"
+    b.estacas = [b.estacas[0], ct.Estaca("E2", 0.5, 0.0, 0.40, comprimento=25.0)]
+    assert pl.cota_de_arrasamento(b, fund) == "CA=-4.32m"
+
+
+def test_contorno_do_bloco_tracejado_no_dxf_d1603():
+    """D-1603: no arquivo, o contorno do bloco da planta das estacas vai numa layer própria com o traço da face oculta
+    (ESTILO_TQS_0001); a configuração do edifício não muda."""
+    from estructo.desenho import config_dwg as cd
+    from estructo.desenho import planta_dxf as pd
+    cfg = cd.padrao()
+    loc = le.config_da_locacao(cfg)
+    assert cfg.partes["Bloco"]["contorno"].tipo_linha != "DASHED"
+    assert loc.partes["Bloco"]["contorno"].tipo_linha == "DASHED"
+    bloco = pd.Traco("Bloco", "contorno", "linha", (((0, 0), (1.7, 0), (1.7, 0.7), (0, 0.7)),), fechada=True)
+    dxf, _rel = pd.gravar([bloco], loc)
+    camada = loc.partes["Bloco"]["contorno"].layer
+    assert camada.endswith("-TRACEJADO")
+    assert dxf.layers.get(camada).dxf.linetype == pd.LINHA_VIGA_OCULTA

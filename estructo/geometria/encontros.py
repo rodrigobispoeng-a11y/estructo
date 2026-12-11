@@ -80,15 +80,35 @@ def _vizinhos(prismas, alterados) -> set[str]:
         return saida
     uniao = (min(c[0][0] for c in caixas), min(c[0][1] for c in caixas),     # J.7: descarta antes o que está longe
              max(c[0][2] for c in caixas), max(c[0][3] for c in caixas))
+    perto = []
     for p in prismas:
         if p.elemento_id in saida:
             continue
-        cp = _caixa(p)
-        if not _caixas_tocam(uniao, cp):
-            continue
-        if any(_caixas_tocam(c, cp) and z0 <= p.z1 + TOL_Z and p.z0 <= z1 + TOL_Z for c, z0, z1, _ in caixas):
-            saida.add(p.elemento_id)
+        cp = _caixa_guardada(p)
+        if _caixas_tocam(uniao, cp):
+            perto.append((p, cp))
+    if not perto:
+        return saida
+    # fluidez (11/12/2026): as mesmas comparações do laço de antes (caixas em planta e faixa de cotas), em vetor
+    cx = np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float)
+    px = np.array([(*cp, p.z0, p.z1) for p, cp in perto], dtype=float)
+    for k in range(0, len(px), 4096):
+        b = px[k:k + 4096, None, :]
+        toca = ((cx[None, :, 0] < b[..., 2]) & (b[..., 0] < cx[None, :, 2]) & (cx[None, :, 1] < b[..., 3])
+                & (b[..., 1] < cx[None, :, 3]) & (cx[None, :, 4] <= b[..., 5] + TOL_Z)
+                & (b[..., 4] <= cx[None, :, 5] + TOL_Z)).any(axis=1)
+        for i in np.flatnonzero(toca):
+            saida.add(perto[k + i][0].elemento_id)
     return saida
+
+
+def _caixa_guardada(p: Prisma) -> tuple[float, float, float, float]:
+    """`_caixa(p)` guardada no próprio prisma (imutável): sem refazer o hash do contorno a cada comando."""
+    caixa = p.__dict__.get("_caixa_planta")
+    if caixa is None:
+        caixa = _caixa(p)
+        object.__setattr__(p, "_caixa_planta", caixa)
+    return caixa
 
 
 def ganha(q: Prisma, p: Prisma) -> bool:

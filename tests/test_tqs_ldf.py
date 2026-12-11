@@ -232,6 +232,20 @@ def test_apoio_articulado_apo_no_vertice():
     assert not any("APO" in a for a in planta.avisos)
 
 
+def test_viga_inclinada_psup_pla_no_eixo():
+    """D-1671 (OBRA-4, vigas da rampa: «V8001 'VR1' EIXO PSUP 165AV146 DFS 0.00 234N DFS 22.75 170AV138 DFS 45.00
+    PLA 3 1»; texto inventado no mesmo formato). «PSUP» antes dos apoios e «PLA a b» no fim são da definição da viga
+    inclinada no Modelador; a inclinação vem do DFS de cada nó (T.1b). Antes o eixo era «ilegível» e a viga saía."""
+    texto = ("GEOMETRIA\n 1 0.0, 0.0\n 2 300.0, 0.0\n 3 600.0, 0.0\n"
+             "  V9 'VR9' EIXO PSUP   1P1   DFS 0.00   2N      DFS 22.75 -\n"
+             "           3P3   DFS 45.00 PLA 3 1\nFIM\n")
+    v = ler_ldf(texto, FATOR).vigas[0]
+    assert v.titulo == "VR9"
+    assert [(a.no, a.tipo) for a in v.nos] == [(1, "P"), (2, "N"), (3, "P")]
+    assert [a.dfs for a in v.nos] == pytest.approx([0.0, 0.2275, 0.45])
+    assert v.inclinada == "PSUP 3 1"
+
+
 def test_vinculacao_are_ard_no_eixo_da_viga():
     """VI.10d3b (OBRA-4, 01-TÉRREO, D-1264): «ARE ENG 0.50» / «ARD ENG 0.50» depois do apoio no EIXO da viga (texto
     inventado no mesmo formato). Antes o eixo era «ilegível» e a viga saía da importação; a viga que apoiava nela ficava

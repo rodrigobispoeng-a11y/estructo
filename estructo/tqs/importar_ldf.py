@@ -546,6 +546,14 @@ def _escada(laje, planta: PlantaLDF):
     if len(vs) < 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
         return "contorno sem quatro vértices com DFS"
     dfs = sorted({round(v.dfs, 6) for v in vs})
+    if len(dfs) > 2:
+        # D-1672 (OBRA-4, L8004 do 03-TIPO_01: DFS 342, 342, 342, 248,47, 171, 171): vértice de nível intermediário
+        # é um ponto no lado do lance (o TQS marca onde o lado cruza a borda de outra laje); o pé e o topo são os
+        # vértices dos níveis extremos, e os intermediários saem do contorno do lance
+        vs = [v for v in vs if round(v.dfs, 6) in (dfs[0], dfs[-1])]
+        dfs = [dfs[0], dfs[-1]]
+        if len(vs) < 4:
+            return "o pé e o topo não têm dois vértices cada"
     if len(dfs) != 2:
         return "os cantos não estão em dois níveis"
     if len(vs) > 4:
@@ -642,7 +650,14 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     usados: set[int] = set()
     for laje in planta.lajes:
-        if laje.escada:
+        rampa = laje.escada and "LANCE" not in laje.opcoes
+        if rampa:
+            # VI.10d9b (D-1673, OBRA-4 L8005 'R5' e L8002 'R2'): «INC» sem «LANCE» é rampa. O TQS a põe na grelha como
+            # laje plana em projeção (GREFOR.LST: área entre faces e PP = área × h × γ, sem 1/cos α), apoiada nas
+            # vigas do contorno (as inclinadas, D-1671); o PAX -1 dela não é um nível auxiliar
+            avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) importada como laje plana na grelha, no nível "
+                          "da planta, como o TQS (D-1673)")
+        elif laje.escada:
             escada = _escada(laje, planta)
             if isinstance(escada, str):
                 avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada: {escada}")
@@ -655,7 +670,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
             pav.escadas.append(escada)
             continue
-        nivel = _pax(laje.extras)
+        nivel = 0 if rampa else _pax(laje.extras)
         if nivel < 0:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
@@ -912,6 +927,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
     _apoios_na_planta(e, plantas, avisos)
+    _fundacoes_sob_viga(e, plantas, avisos)
     _blocos(e, plantas, avisos)
     _sapatas(e, plantas, avisos)
     _empuxos(e, plantas, avisos)
@@ -1290,6 +1306,38 @@ def _apoios_na_planta(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) 
             avisos.append(f"{pt.nome}: {nome}: fundação fictícia do TQS com apoio elástico (Z {cml[2]:g} kN/m na grelha, "
                           f"{ela['TZ']:g} kN/m no pórtico); importada como apoio na planta, sem lance, sem detalhe "
                           "(D-1370)")
+
+
+def _fundacoes_sob_viga(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """VI.10d9c (D-1674, OBRA-4 LAZER: vigas de equilíbrio V801–V803 com «221P8902» no eixo, P8902 'BE2' FUNDACAO sem
+    pilar nenhum nascendo nela): no TQS a viga apoia direto na fundação. Na grelha o «pilar» da fundação é apoio como os
+    outros (GREFOR.LST: «Viga 801 apoio pilar 8902», Leqv/Lapo/Capo 0,70 = a seção 70 × 70 dele); no pórtico, um nó na
+    cota da planta com restrição (.POR: «403EERRRE», Z e giros X e Y travados) e nenhuma barra de pilar. Vira `Pilar`
+    com `apoio_na_planta` e o vínculo dos critérios (não elástico): a seção do LDF, sem lance, sem detalhe."""
+    nomes_fora = {p.nome for pt in plantas for p in pt.planta.pilares if not p.fundacao}
+    ja = {p.nome for p in e.pilares}
+    for pt in plantas:
+        pav = next(x for x in e.pavimentos if x.nome == pt.nome)
+        nascem = {p.apoio for p in pt.planta.pilares if p.apoio}
+        apoiam = {a.ref for v in pt.planta.vigas for a in v.nos if a.tipo == "P"}
+        for p in pt.planta.pilares:
+            if (not p.fundacao or not _numeros_fundacao(p.extras) or p.nome in ja or p.nome in nomes_fora or p.nome in nascem or p.nome not in apoiam
+                    or re.search(r"(?<!\S)RP\S", p.extras or "") or _apoio_elastico(p.extras) is not None
+                    or p.forma not in ("R", "C")):
+                continue
+            nome = p.titulo or p.nome
+            cx, cy = _centro(pt.planta.contorno_pilar(p))
+            lance = _secao(p, (cx, cy))
+            lance.pavimento_id = pav.id
+            pil = Pilar(p.nome, x=cx, y=cy, angulo=math.radians(p.angulo) if p.forma == "R" else 0.0,
+                        forma="Retangular" if p.forma == "R" else "Circular", insercao="Centro",
+                        nasce_em=el.APOIOS_PILAR[0], nasce_pavimento_id=pav.id, morre_pavimento_id=pav.id,
+                        lances=[lance], detalhar=False, ficticio=True, apoio_na_planta=True,
+                        titulo_tqs=p.titulo if p.titulo and p.titulo != p.nome else "")
+            e.pilares.append(pil)
+            ja.add(p.nome)
+            avisos.append(f"{pt.nome}: {nome}: viga apoiada direto na fundação, sem pilar; importada como apoio na "
+                          "planta com o vínculo dos critérios, sem lance, sem detalhe, como o TQS (D-1674)")
 
 
 def _desnivel_da_viga_no_ponto(pav, v, q) -> float | None:

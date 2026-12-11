@@ -494,7 +494,9 @@ class _Gerador:
             # IP.2c (D-1372): no Modelo VI do TQS a laje segura o apoio (mola de 0,01 tf/m); no Modelo IV, sem a laje no
             # pórtico, ele descia centenas de metros. UZ, RX e RY passam à rigidez da grelha no nó do apoio (com a mola
             # do CML junto); UX, UY e RZ ficam os do ELA
-            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id)
+            # VI.10d9c (D-1674): a fundação sob a viga (vínculo dos critérios, não elástico) apoia no solo: sem a laje
+            elastico = str(getattr(p, "vinculo", "")).startswith("Elástico")
+            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id) if elastico else None
             if molas is not None and self.vinculos and self.vinculos[-1].no == no:
                 v = self.vinculos[-1]
                 novas = dict(v.molas)
@@ -506,8 +508,12 @@ class _Gerador:
                            pilar.id)
             self.base_pilar[pilar.id] = no
             self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, no, poligono))
-        self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
-                   "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
+        if str(getattr(pilar, "vinculo", "")).startswith("Elástico"):
+            self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
+                       "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
+        else:
+            self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: viga apoiada direto na fundação, nó na cota da planta com o "
+                       "vínculo da base dos critérios, sem barra de pilar, como no pórtico do TQS (D-1674)", pilar.id)
 
     def molas_da_laje(self, pavimento_id: str, ocorrencia: int, ponto, apoio: str | None = None, raio: float = 0.0):
         """IP.2c (D-1372): (kz, krx, kry) que a laje da planta dá ao ponto (`mola_laje`), ou None com o critério

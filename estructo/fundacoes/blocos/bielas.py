@@ -244,7 +244,8 @@ def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
                             f"({xr:.3f}; {yr:.3f}); os esforços do bloco e os da base do pilar não conferem")
     c0, c1, c2, _, _ = _sigma_linear(poli, Nc, -Sy, Sx)
     comp = poli if abs(c1) + abs(c2) < 1e-12 else recortar(poli, -c1, -c2, c0)
-    regioes = [s_ for s_ in dividir_secao(comp)] if len(comp) >= 3 and integrais(comp).a > 1e-12 else []
+    regioes = ([s_ for s_ in dividir_secao(comp, secao=poli)] if len(comp) >= 3 and integrais(comp).a > 1e-12
+               else [])                                          # D-1890
     base = [pt for pt in (_resultante(s_, c0, c1, c2) for s_ in regioes) if pt[0] > 1e-9]
     zona = getattr(arr, "zonas", {}).get(comb)
     # Q.5d4 (D-244 decidida): zona comprimida do ELU do pilar; seção vazada (furos) fica na hipótese da D-244 até o
@@ -505,6 +506,15 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             My -= parcela_nao[pid][1]
             T -= parcela_nao[pid][2]
         arr_p = (arranques or {}).get(pid)
+        if arr_p is not None and carga.nome not in arr_p.forcas and getattr(arr_p, "secao", None) is not None:
+            # D-2070: as forças do arranque pelos esforços desta combinação (os que a treliça usa), na seção do pilar
+            from estructo.pilares.contrato import SemEquilibrioNaBase
+            try:
+                arr_p = arr_p.com_esforcos(carga.nome, e.N, Mx, My)
+            except SemEquilibrioNaBase as erro:
+                avisos.append(f"pilar {pid}: a seção dimensionada não equilibra os esforços do bloco em {carga.nome} "
+                              f"({erro}); tensão linear provisória")
+                arr_p = None
         if arr_p is not None and carga.nome not in arr_p.forcas:
             avisos.append(f"pilar {pid}: o arranque não tem a combinação {carga.nome}; tensão linear provisória")
             arr_p = None
@@ -718,7 +728,8 @@ def _partes_lineares(poli, N, Mx, My) -> list:
     else:
         comp = recortar(poli, -c1, -c2, c0)               # c0 + c1·x + c2·y ≥ 0
         trac = recortar(poli, c1, c2, -c0)
-    regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12 for s in dividir_secao(p_)]
+    regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12
+               for s in dividir_secao(p_, secao=poli)]          # D-1890: parede pela seção inteira
     partes = [_resultante(s_, c0, c1, c2) for s_ in regioes]
     return [pt for pt in partes if abs(pt[0]) > 1e-9]
 

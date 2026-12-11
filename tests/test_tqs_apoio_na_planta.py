@@ -220,8 +220,9 @@ def test_viga_apoiada_direto_na_fundacao_vira_apoio_na_planta_rigido():
 
 
 def test_fundacao_sob_viga_e_apoio_da_grelha_e_do_portico():
-    """Grelha: o apoio do P8 com as molas G7 do critério (como um pilar), sem erro. Pórtico: nó na cota da planta com o
-    vínculo da base dos critérios, sem barra de pilar e sem a mola da laje (IP.2c só no elástico); a V3 descarrega nele."""
+    """Grelha: o apoio do P8 com as molas G7 do critério (como um pilar), sem erro. Pórtico: vínculo da base dos
+    critérios, sem barra de pilar e sem a mola da laje (IP.2c só no elástico); a V3 descarrega no nó da planta, ligado
+    ao apoio 0,10 m abaixo só pelo trecho P1 do TQS (D-1862, `test_portico_p1_apoio_d1862.py`)."""
     e, _ = _importar(CIMA_BLOCO)
     cima = e.pavimentos[1]
     proj = Projeto(obra=Obra("IP1"), edificios=[e])
@@ -231,10 +232,11 @@ def test_fundacao_sob_viga_e_apoio_da_grelha_e_do_portico():
     assert [x for x in g.vinculos if any(o.elemento_id == p8.id for o in x.origem)]
     snap = portico.gerar(proj, e)
     assert not [d for d in snap.diagnosticos if d.gravidade == "erro"], snap.diagnosticos
-    assert not [b for b in snap.barras if b.origem and b.origem[0].elemento_id == p8.id]
+    barras = [b for b in snap.barras if b.origem and b.origem[0].elemento_id == p8.id]
+    assert [b.origem[0].motivo for b in barras] == ["ligacao_apoio"]
     (vp8,) = [x for x in snap.vinculos if any(o.elemento_id == p8.id for o in x.origem)]
     no = snap.no(vp8.no)
-    assert (no.x, no.y, no.z) == pytest.approx((0.0, 3.0, 3.0))
+    assert (no.x, no.y, no.z) == pytest.approx((0.0, 3.0, 2.9))
     assert vp8.restricoes[2] and vp8.restricoes[3] and vp8.restricoes[4]     # Z e giros X e Y travados, como o TQS
 
 

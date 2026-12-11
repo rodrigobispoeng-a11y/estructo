@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import math
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -356,10 +357,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         registrar_fontes(getattr(self.preferencias, "pasta_fontes_shx", ""))
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
-        self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        self.temporizador_recuperacao.timeout.connect(lambda: self.salvar_recuperacao(segundo_plano=True))
+        # IU.F37 (11/12/2026): com a interface parada, o texto de cada documento de desenho vai sendo preparado para o
+        # Ctrl+S (`arquivo.aquecer_textos`, ~15 ms por vez): depois de abrir a obra ou de refazer os desenhos, o salvar
+        # seguinte já acha tudo pronto
+        self.temporizador_textos = QTimer(self)
+        self.temporizador_textos.setObjectName("temporizadorTextos")
+        self.temporizador_textos.setInterval(self.INTERVALO_TEXTOS_PRONTOS_MS)
+        self.temporizador_textos.timeout.connect(self._preparar_textos_do_salvar)
+        self.temporizador_textos.start()
         self.temporizador_salvamento = QTimer(self)          # J.23: salvamento automático incremental
         self.temporizador_salvamento.setObjectName("temporizadorSalvamento")
-        self.temporizador_salvamento.timeout.connect(self.salvar_automatico)
+        self.temporizador_salvamento.timeout.connect(lambda: self.salvar_automatico(segundo_plano=True))   # IU.F43
         # Ctrl+Z/Ctrl+Y só no contexto do modelador (pedido de 09/11/2026, MOD-21): a pilha do
         # modelo guarda as ações sobre os elementos. Seções, materiais, critérios, dados do
         # edifício e as demais janelas de configuração aplicam pela pilha de configurações, que
@@ -378,9 +387,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
-        from estructo.estilo3d import EstiloVisualizacao as _Estilo
-        from estructo_ui.vista3d.widget import Vista3D as _Vista3D
-        _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
+        # outra janela ou projeto anterior não passa o estilo. I10 (fluidez, 11/12/2026): só se a vista 3D já foi
+        # importada; senão ela nasce com o estilo padrão e o VTK (5–13 s na partida do notebook) fica para depois
+        _widget3d = sys.modules.get("estructo_ui.vista3d.widget")
+        if _widget3d is not None:
+            from estructo.estilo3d import EstiloVisualizacao as _Estilo
+            _widget3d.Vista3D.estilo_projeto = _Estilo()
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.abrirEmModeloVista.connect(self.abrir_editor_no_modelo)   # clique na prévia da planta
@@ -876,6 +888,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.dock_ia.raise_()
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        self.esperar_salvamento_automatico()    # IU.F43: o salvamento automático em curso termina antes de perguntar
         if not self.pode_descartar_alteracoes():
             evento.ignore()
             return
@@ -892,6 +905,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.vista_principal.fechar()
         for janela in list(self.janelas_3d):
             janela.close()
+        self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
@@ -1669,7 +1683,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
             try:
-                malhas = ler_ifc(caminho, geo)
+                from estructo_ui.janelas import em_segundo_plano          # fluidez (11/12/2026): fora da linha da tela
+                malhas = em_segundo_plano.executar(lambda c=caminho: ler_ifc(c, geo), "Lendo o modelo IFC…", self,
+                                                   titulo="Ler IFC")
             except ErroLeituraIFC:
                 falhas.append(m.nome or m.caminho)
                 continue
@@ -4381,8 +4397,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo import consistencia_planta as cp
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
-        with cp.memorizado(memo):
-            problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+        # IU.F33 (11/12/2026): a validação do último comando, guardada no histórico, se ainda vale (o projeto não
+        # mudou por fora); senão valida como antes. OBRA-7: uma validação inteira a menos depois de cada comando
+        problemas = (self.historico.problemas(self.memo_documentos())
+                     if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
+                     else None)
+        if problemas is None:
+            with cp.memorizado(memo):
+                problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
@@ -5008,14 +5030,30 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if self.preferencias.salvamento_automatico:
             self.temporizador_salvamento.start(self.preferencias.intervalo_salvamento * 60_000)
 
-    def salvar_automatico(self) -> Path | None:
+    def salvar_automatico(self, segundo_plano: bool = False) -> Path | None:
         """J.23 (pedido de 11/11/2026 22h32): grava o projeto alterado no próprio arquivo, guardando antes o arquivo
         anterior como versão numerada (Obra.0001.estr…). Projeto sem arquivo fica com a cópia de recuperação; com um
-        comando em curso (lançando, movendo), espera o próximo intervalo. Devolve a versão guardada, se houve."""
+        comando em curso (lançando, movendo), espera o próximo intervalo. Devolve a versão guardada, se houve.
+
+        IU.F43 (11/12/2026): com `segundo_plano` (o temporizador), nada disso para a tela (OBRA-7: 0,85 s a cada
+        intervalo): o texto do projeto sai noutra linha e só vale se nenhum comando mudou o modelo enquanto isso; a
+        versão anterior e o arquivo novo são gravados noutra linha (`_SalvamentoAutomatico`). Devolve None (o
+        resultado vai à barra de estado quando termina)."""
         from estructo_ui import versoes as ver
         if (self.projeto is None or self.caminho_projeto is None or not self.ha_alteracoes()
                 or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando
-                or any(p.comando is not None for p in self._plantas()) or self.calculo_em_curso()):
+                or any(p.comando is not None for p in self._plantas()) or self.calculo_em_curso()
+                or getattr(self, "_salvamento_automatico", None) is not None):
+            return None
+        if segundo_plano:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:    # um arrasto no meio: logo depois
+                QTimer.singleShot(2000, self, lambda: self.salvar_automatico(segundo_plano=True))
+                return None
+            self._salvamento_automatico = _SalvamentoAutomatico(
+                self.projeto, self.caminho_projeto, self.memo_textos_documentos("estr"), self._marca_do_modelo(),
+                self.preferencias.versoes_salvamento)
+            self._acompanhar_salvamento_automatico()
             return None
         try:
             versao = ver.guardar_versao(self.caminho_projeto, self.preferencias.versoes_salvamento)
@@ -5027,6 +5065,62 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"Salvo automaticamente: {self.caminho_projeto}"
                                      + (f" (anterior em {Path(versao).name})" if versao else ""), 5000)
         return versao
+
+    INTERVALO_SALVAMENTO_MS = 30        # IU.F43: de quanto em quanto a tela olha o salvamento automático em curso
+    NOVA_TENTATIVA_SALVAMENTO_MS = 10_000   # IU.F43: o modelo mudou durante o texto: tenta de novo daqui a pouco
+
+    def _marca_do_modelo(self) -> tuple:
+        """IU.F43: muda a cada comando de domínio (revisão do projeto), desfazer/refazer (pilhas), configuração e
+        alteração fora das pilhas: igual antes e depois = o modelo não mudou (toda alteração passa pelos comandos)."""
+        return (id(self.projeto), getattr(self.projeto, "revisao", None), id(self.historico),
+                tuple((id(p), p.index(), p.count()) for p in self._pilhas_do_modelo()),
+                self.pilha_configuracoes.index(), self.pilha_configuracoes.count(), self._alteracoes_fora_das_pilhas)
+
+    def _acompanhar_salvamento_automatico(self) -> None:
+        """IU.F43: a linha da interface olha o salvamento em curso: texto pronto e modelo igual → grava (noutra linha);
+        gravado → marca salvo como o Ctrl+S; modelo mudou ou falhou → tenta de novo depois, sem gravar nada."""
+        s = getattr(self, "_salvamento_automatico", None)
+        if s is None:
+            return
+        if s.linha.is_alive():
+            QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_salvamento_automatico)
+            return
+        self._concluir_fase_salvamento(s)
+        if getattr(self, "_salvamento_automatico", None) is s:
+            QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_salvamento_automatico)
+
+    def _concluir_fase_salvamento(self, s) -> None:
+        """IU.F43: uma fase do salvamento automático terminou (a linha dela já acabou)."""
+        s.linha.join()
+        mudou = self._marca_do_modelo() != s.marca or self.calculo_em_curso()
+        if s.fase == "texto":
+            if s.erro is not None or mudou:
+                self._salvamento_automatico = None
+                if s.erro is not None:
+                    self.statusBar().showMessage(f"Salvamento automático falhou: {s.caminho} ({s.erro})", 10000)
+                elif self.preferencias.salvamento_automatico:
+                    QTimer.singleShot(self.NOVA_TENTATIVA_SALVAMENTO_MS, self,
+                                      lambda: self.salvar_automatico(segundo_plano=True))
+                return
+            s.memo_textos.update(s.memo_lido)     # textos lidos num retrato válido: servem ao próximo salvar
+            s.gravar_no_disco()
+            return
+        self._salvamento_automatico = None
+        if s.erro is not None:
+            self.statusBar().showMessage(f"Salvamento automático falhou: {s.caminho} ({s.erro})", 10000)
+            return
+        if mudou or s.caminho != self.caminho_projeto:
+            # gravou o retrato do início: o que mudou depois fica para o próximo salvamento (nada marcado como salvo)
+            return
+        self._depois_de_salvar(s.caminho, silencioso=True)
+        self.statusBar().showMessage(f"Salvo automaticamente: {self.caminho_projeto}"
+                                     + (f" (anterior em {Path(s.versao).name})" if s.versao else ""), 5000)
+
+    def esperar_salvamento_automatico(self) -> None:
+        """IU.F43: Ctrl+S, abrir outro projeto ou fechar a janela: o salvamento automático em curso termina antes."""
+        while (s := getattr(self, "_salvamento_automatico", None)) is not None:
+            s.linha.join()
+            self._concluir_fase_salvamento(s)
 
     def calculo_em_curso(self) -> bool:
         """Estabilidade (28/11/2026): uma janela modal aberta (processamento global, «Calculando», qualquer diálogo)
@@ -5044,20 +5138,93 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         seguro = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in nome).strip() or "sem-nome"
         return Path(self.preferencias.pasta_recuperacao_efetiva()) / f"{seguro}.recuperacao{arquivo_provisorio.EXTENSAO}"
 
-    def salvar_recuperacao(self, forcar: bool = False) -> Path | None:
-        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
+    def salvar_recuperacao(self, forcar: bool = False, segundo_plano: bool = False) -> Path | None:
+        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário.
+
+        IU.F35 (11/12/2026, OBRA-7 ~10 s na linha da interface a cada 5 min): os documentos de desenho vão do texto
+        guardado (`memo_textos_documentos`), «incompleto» vem da validação do último comando (`Historico.problemas`)
+        e, com `segundo_plano` (o temporizador), o arquivo é gravado noutra linha e a cópia espera o botão do mouse
+        ser solto (não para um arrasto no meio). O arquivo é o mesmo, byte a byte."""
         if not self.ha_alteracoes() or not self.preferencias.recuperacao or (self.calculo_em_curso() and not forcar):
             return None
+        if segundo_plano:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                QTimer.singleShot(2000, self, lambda: self.salvar_recuperacao(segundo_plano=True))
+                return None
         destino = self.caminho_recuperacao()
+        self._esperar_gravacao_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            arquivo_provisorio.salvar(self.projeto, destino, memo_documentos=self.memo_documentos())
+            partes = arquivo_provisorio.para_partes(self.projeto, self.memo_documentos(), self.memo_textos_documentos(),
+                                                    self.incompleto_conhecido())
+            if segundo_plano:
+                import threading
+                self._gravacao_recuperacao = threading.Thread(
+                    target=self._gravar_recuperacao, args=(partes, destino), name="copia-de-recuperacao")
+                self._gravacao_recuperacao.start()
+            else:
+                arquivo_provisorio.gravar_texto(partes, destino)
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
         self.gravar_origem_da_copia(destino)       # 28/11/2026: de que arquivo veio (abrir a cópia volta a ele)
         self.statusBar().showMessage(f"Cópia de recuperação: {destino}", 4000)
         return destino
+
+    def _gravar_recuperacao(self, partes: list[str], destino: Path) -> None:
+        """IU.F35: fora da linha da interface (só disco; o texto já está pronto). A falha aparece na próxima cópia."""
+        try:
+            arquivo_provisorio.gravar_texto(partes, destino)
+        except OSError as erro:
+            self._erro_gravacao_recuperacao = erro
+
+    def _esperar_gravacao_recuperacao(self) -> None:
+        """IU.F35: a gravação da cópia em segundo plano termina antes de outra cópia ou de apagá-la (salvar)."""
+        gravacao = getattr(self, "_gravacao_recuperacao", None)
+        if gravacao is not None:
+            gravacao.join()
+            self._gravacao_recuperacao = None
+        erro = getattr(self, "_erro_gravacao_recuperacao", None)
+        if erro is not None:
+            self._erro_gravacao_recuperacao = None
+            self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
+
+    def memo_textos_documentos(self, formato: str = "recuperacao") -> dict:
+        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação. IU.F37: `formato`
+        "estr" guarda o texto compacto do arquivo `.estr` (Ctrl+S), noutro dicionário. Cada texto vale enquanto o
+        documento for o mesmo objeto com a mesma revisão (todo comando que o cria ou altera lhe dá revisão nova): um
+        comando num detalhe refaz só o texto dele. O dicionário é novo a cada projeto ou histórico."""
+        chave = (id(self.projeto), id(self.historico))
+        if getattr(self, "_chave_memo_textos", None) != chave:
+            self._chave_memo_textos, self._memos_textos = chave, {}
+        return self._memos_textos.setdefault(formato, {})
+
+    INTERVALO_TEXTOS_PRONTOS_MS = 1000      # IU.F37: tudo pronto, confere de vez em quando
+    INTERVALO_TEXTOS_PREPARANDO_MS = 30     # IU.F37: preparando, 15 ms de trabalho a cada 30 ms com a tela parada
+
+    def _preparar_textos_do_salvar(self) -> None:
+        """IU.F37: um pouco do texto do Ctrl+S (`arquivo.aquecer_textos`), só com a interface parada (nenhum botão do
+        mouse apertado, nenhum cálculo ou gravação noutra linha, nenhuma janela modal). O resultado é o mesmo texto
+        que o salvar faria; só adianta o trabalho."""
+        if (self.projeto is None or self.calculo_em_curso()
+                or getattr(self, "_salvamento_automatico", None) is not None):     # IU.F43: a outra linha lê o projeto
+            return
+        from PySide6.QtWidgets import QApplication
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
+        pronto = arquivo_projeto.aquecer_textos(self.projeto, self.memo_textos_documentos("estr"))
+        intervalo = self.INTERVALO_TEXTOS_PRONTOS_MS if pronto else self.INTERVALO_TEXTOS_PREPARANDO_MS
+        if self.temporizador_textos.interval() != intervalo:
+            self.temporizador_textos.setInterval(intervalo)
+
+    def incompleto_conhecido(self) -> bool | None:
+        """IU.F35/IU.F37: «incompleto» pela validação do último comando (`Historico.problemas`), sem validar o projeto
+        de novo; None quando o histórico não é deste projeto (quem chama valida)."""
+        if getattr(self, "historico", None) is None or self.historico.projeto is not self.projeto:
+            return None
+        problemas = self.historico.problemas(self.memo_documentos())
+        return None if problemas is None else any(p.severidade == ERRO for p in problemas)
 
     def arquivos_de_recuperacao(self) -> list[Path]:
         pasta = Path(self.preferencias.pasta_recuperacao_efetiva())
@@ -5071,6 +5238,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Cópias de recuperação encontradas: {len(copias)}", 10000)
 
     def _apagar_recuperacao(self) -> None:
+        self._esperar_gravacao_recuperacao()
         try:
             copia = self.caminho_recuperacao()
             copia.unlink(missing_ok=True)
@@ -5859,6 +6027,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._barras_contexto.append((barra, origem))
         origem.destroyed.connect(barra.deleteLater)
         self._atualizar_linha_contexto()
+        # 11/12/2026 (Eng. Rodrigo: «os botões de alterar os pavimentos só aparecem se eu clicar no Início e voltar»):
+        # a janela da planta refeita pelo modelo de vista (ou criada antes de a aba entrar) ainda não está dentro do
+        # editor da guia atual nesse instante; a barra ficava escondida até a troca de guia. Confere de novo na volta
+        # seguinte do laço de eventos, quando a janela já está no lugar.
+        QTimer.singleShot(0, self._atualizar_linha_contexto)
 
     def _atualizar_linha_contexto(self) -> None:
         """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""
@@ -6403,3 +6576,49 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
 
 __all__ = ["JanelaPrincipal", "ABAS"]
+
+
+class _SalvamentoAutomatico:
+    """IU.F43 (11/12/2026): o salvamento automático noutra linha (`threading`, sem Qt), em duas fases. «texto»: o texto
+    do projeto inteiro (`arquivo.preparar_gravacao`), lido enquanto a tela segue; a janela só aceita o resultado se a
+    marca do modelo não mudou (nenhum comando no meio: a leitura é um retrato). «disco»: a versão anterior guardada
+    (`versoes.guardar_versao`) e o arquivo novo, de forma atômica, sem ler o modelo. A coleta de lixo só roda na linha
+    da interface (`coleta_lixo.instalar`), como na cópia de recuperação (IU.F35)."""
+
+    def __init__(self, projeto, caminho, memo_textos: dict, marca: tuple, versoes: int) -> None:
+        self.caminho, self.marca, self.quantas_versoes = caminho, marca, versoes
+        # a leitura usa uma cópia dos textos guardados: um texto lido no meio de um comando (descartado pela marca)
+        # nunca entra no guardado da tela, que vale pelo objeto e pela revisão (IU.F37)
+        self.memo_textos, self.memo_lido = memo_textos, dict(memo_textos)
+        self.fase = "texto"
+        self.erro: BaseException | None = None
+        self.versao = None
+        self._gravar = None
+        self.linha = self._iniciar(lambda: self._texto(projeto, self.memo_lido))
+
+    @staticmethod
+    def _iniciar(funcao):
+        import threading
+        linha = threading.Thread(target=funcao, name="salvamento-automatico")
+        linha.start()
+        return linha
+
+    def _texto(self, projeto, memo_textos) -> None:
+        try:
+            self._gravar = arquivo_projeto.preparar_gravacao(projeto, memo_textos)
+        except Exception as erro:            # noqa: BLE001  leitura no meio de uma mudança, número inválido: a tela decide
+            self.erro = erro
+
+    def gravar_no_disco(self) -> None:
+        self.fase = "disco"
+        self.linha = self._iniciar(self._disco)
+
+    def _disco(self) -> None:
+        from estructo_ui import versoes as ver
+        try:
+            self.versao = ver.guardar_versao(self.caminho, self.quantas_versoes)
+            self._gravar(self.caminho)
+        except (OSError, ValueError) as erro:
+            self.erro = erro
+        finally:
+            self._gravar = None

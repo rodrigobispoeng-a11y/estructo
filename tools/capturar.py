@@ -1120,6 +1120,38 @@ def criar(nome: str):
         tela.vista.desenhar()
         tela._editor_lp8 = editor
         return tela
+    if nome == "modelo_3d_cortina":                    # CA3D: a cortina atirantada do caso C12 na Estrutura 3D do modelo
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import detalhar as _dtl
+        from estructo.aplicacoes import impossivel_dimensionar as _imp
+        from estructo.modelo import comandos as _cm
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from test_cortina_p6h8 import _caso_com_lajes
+        _proj, ed, _c = _caso_com_lajes()
+        if os.environ.get("ESTRUCTO_CA3D_CALCULO", "1") == "1":      # «0»: sem detalhamento (estaca com o toco)
+            _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)   # recusada (ID.2): o pé vem igual
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        janela.definir_projeto(_proj)
+        propria = janela.abrir_vista3d_em_janela()
+        propria.resize(1500, 950)
+        vista = propria.vista
+        orientar = os.environ.get("ESTRUCTO_3D_ORIENTAR")           # «1,0,0»: olhar do lado +X (lateral, como o corte)
+        if orientar:
+            vista.orientar(tuple(float(v) for v in orientar.split(",")))
+        else:
+            vista.vista_padrao(os.environ.get("ESTRUCTO_3D_VISTA", "iso"))
+            vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            vista.cena.camera = _rep(vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            vista.renderer.definir_camera(vista.cena.camera)
+        vista.desenhar()
+        janela.hide()
+        return propria
     if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -1128,9 +1160,16 @@ def criar(nome: str):
         from estructo.colisao import colocacao as _co
         from estructo.modelo import comandos as _cm
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from estructo.aplicacoes import impossivel_dimensionar as _imp
         from test_cortina_p6h8 import _caso_com_lajes
         _proj, ed, _c = _caso_com_lajes()
-        _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        # o C12 não atende no ELU (arrancamento da linha 2) e sairia «IMPOSSÍVEL DIMENSIONAR» (ID.2), sem as barras:
+        # a captura mostra o detalhe armado, sem o crivo da recusa (CA3D, 11/12/2026)
+        _recusa, _imp.recusa_cortina = _imp.recusa_cortina, (lambda res: None)
+        try:
+            _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        finally:
+            _imp.recusa_cortina = _recusa
         parte = os.environ.get("ESTRUCTO_3D_DOC", "ESTACAS")
         doc = next(d for d in ed.documentos if parte in d.nome)
         c = _co.do_documento(doc, inicio=float(os.environ.get("ESTRUCTO_3D_INICIO", "0")))

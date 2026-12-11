@@ -58,12 +58,19 @@ def caso():
     # D-188 (29/11/2026): o arranjo 6 φ12,5 que `test_verificar_secao_pilar` e `test_grampo_editor_pilar` tomam como
     # dado (oráculos à mão sobre essas barras) sai do pórtico com a ligação P1 só à flexão; o caso fixa esse pórtico
     proj.criterios.append(Criterio("portico_p1_fator_torcao", 0.0, "edifício", ed.id))
+    # D-1662 (11/12/2026): idem com o eixo da viga no centroide (com o eixo no plano do piso, padrão desde a VI.10b3b, o
+    # topo do pilar engasta mais e o arranjo passa a 8 barras)
+    proj.criterios.append(Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id))
     # D-1080 (05/12/2026): o padrão passou à rigidez κ aproximada (15.8.3.3.3, como o TQS); os oráculos à mão deste
     # caso (e dos testes que tomam o arranjo dele como dado) são pela curvatura aproximada, então o caso fixa a curvatura
     proj.criterios.append(Criterio("pilares_segunda_ordem_metodo", "Curvatura aproximada (15.8.3.3.2)", "edifício", ed.id))
     # D-1081: e com o M1d,mín também na seção intermediária (o arranjo e as barras tracionadas que os testes tomam
     # como dado saíram assim)
     proj.criterios.append(Criterio("pilares_minimo_so_envoltoria", False, "edifício", ed.id))
+    # D-1935 (11/12/2026): a ligação P1 perpendicular à viga (padrão, como o TQS) sai para um lado da viga e deixa
+    # ~10⁻⁵ kN·m fora do plano neste pórtico plano; os testes daqui conferem a simetria exata, então o caso fixa a
+    # ligação ao longo da viga (a perpendicular tem o seu teste, test_portico_p1_perpendicular_d1935)
+    proj.criterios.append(Criterio("portico_p1_perpendicular", 0.0, "edifício", ed.id))
     return proj, ed
 
 

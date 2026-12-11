@@ -59,7 +59,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
-                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
+                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_apoio_no_centro_do_pilar", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -795,6 +795,8 @@ class _Gerador:
         for pilar, no, poli in pilares:
             fora = False
             dentro = [acum[i] for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
+            if dentro and self.apoio_no_centro_do_pilar():
+                dentro = _vertices_alinhados_no_centro(eixo, acum, poli, dentro)
             if not dentro:
                 c = pg.centroide(poli)
                 for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
@@ -1387,6 +1389,11 @@ class _Gerador:
         if modo == 2:
             return getattr(self.ed, "modelo_estrutural", "IV") == "VI"
         return modo == 1
+
+    def apoio_no_centro_do_pilar(self) -> bool:
+        """D-1818: o vértice do eixo da viga que cai dentro do pilar sem mudar a direção (mudança de seção) dá lugar à
+        projeção do centro do pilar? Critério `portico_apoio_no_centro_do_pilar` (1 sim, 0 o vértice, regra antiga)."""
+        return self.p("portico_apoio_no_centro_do_pilar") >= 0.5
 
     def p1_eixo_fora(self) -> bool:
         """D-1811: a viga com o eixo fora da seção do pilar ganha a mola P1 (de lado)? Critério `portico_p1_eixo_fora`:
@@ -2158,6 +2165,39 @@ def _eixo_analitico(pontos, b, alinhamento, excentricidade) -> list[tuple[float,
             saida.append((pts[k][0] + soma[0] * fator, pts[k][1] + soma[1] * fator))
     saida.append((pts[-1][0] + normais[-1][0] * d, pts[-1][1] + normais[-1][1] * d))
     return saida
+
+
+def _vertices_alinhados_no_centro(eixo, acum, poli, dentro, tol_graus: float = 1.0) -> list[float]:
+    """D-1818 (OBRA-9, FOR0001.POR do TQS V22, P1 explícita 418 da V207 no P104 e outras 20): a viga que muda de seção
+    dentro do pilar tem um vértice do eixo ali, sem mudar a direção. O TQS põe o nó da viga na projeção do centro do
+    pilar (nó 383 nas coordenadas do nó 306 do pilar), sem trecho rígido; aqui a estação ficava no vértice (8 cm do
+    centro no P104) e o trecho rígido e a P1 saíam dele. Só quando TODOS os vértices dentro são pontos internos do eixo
+    com a mesma direção dos dois lados (até `tol_graus`) e a projeção do centro cai dentro do polígono; canto de viga
+    (direção muda) e ponta continuam como antes."""
+    idx = [i for i, s in enumerate(acum) if any(abs(s - d) <= 1e-12 for d in dentro)]
+    if not idx:
+        return dentro
+    for i in idx:
+        if i == 0 or i == len(eixo) - 1:
+            return dentro
+        a, v, b = eixo[i - 1], eixo[i], eixo[i + 1]
+        u1, u2 = (v[0] - a[0], v[1] - a[1]), (b[0] - v[0], b[1] - v[1])
+        n1, n2 = math.hypot(*u1), math.hypot(*u2)
+        if n1 <= pg.TOL or n2 <= pg.TOL:
+            return dentro
+        sen = abs(u1[0] * u2[1] - u1[1] * u2[0]) / (n1 * n2)
+        cos = (u1[0] * u2[0] + u1[1] * u2[1]) / (n1 * n2)
+        if cos <= 0.0 or sen > math.sin(math.radians(tol_graus)):
+            return dentro
+    c = pg.centroide(poli)
+    i0, i1 = idx[0] - 1, idx[-1] + 1
+    a, b = eixo[i0], eixo[i1]
+    t = _projecao(c, a, b)
+    q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+    if pg.ponto_no_poligono(q, poli) == pg.FORA:
+        return dentro
+    # abscissa de q no eixo (o trecho i0..i1 é reto)
+    return [acum[i0] + math.dist(a, q)]
 
 
 def _acumulados(eixo) -> list[float]:

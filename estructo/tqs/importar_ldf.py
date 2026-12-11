@@ -944,6 +944,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _apoios_das_escadas(e, plantas, avisos)
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
+    _molas_das_fundacoes(e, plantas, avisos)
     _apoios_na_planta(e, plantas, avisos)
     _fundacoes_sob_viga(e, plantas, avisos)
     _blocos(e, plantas, avisos)
@@ -1279,6 +1280,46 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             pil.nasce_em = solo
             avisos.append(f"{pil.nome}: nasce em {pt0.nome} sem apoio embaixo (pilar, viga ou laje); importado como "
                           "vinculado no solo")
+
+
+# VI.10b3g (D-1854, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS): o bloco com «ELA TZ k» nas dimensões («P8003 R 390/240 …
+# EMCONTSOL ELA TZ 331626.000 FUNDACAO …», tf/m) é, no pórtico do TQS, um nó com a mola vertical k e os giros travados
+# (RESTRICOES «3EEERRE … 331600.0»), no centro do pilar quando o bloco tem um pilar só; os outros graus ficam com os
+# critérios. Antes o Estructo travava o Z e o baldrame que apoia no bloco (V23, D-1853) não recalcava com ele
+_GRAUS_ELA = {"TZ": "mola_base_vertical", "TX": "mola_base_horizontal", "TY": "mola_base_horizontal",
+              "RX": "mola_base_rotacao", "RY": "mola_base_rotacao", "RZ": "mola_base_torcao"}
+
+
+def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """D-1854: a mola elástica do bloco ou sapata do TQS («ELA g k», sem «APO») vai à base do pilar que nasce nele,
+    quando é o único; com dois ou mais pilares o TQS faz um nó só do bloco ligado aos pilares por trechos rígidos, que o
+    Estructo não monta: a base fica com os critérios e o aviso (hipótese D-1854)."""
+    por_nome = {p.nome: p for p in e.pilares}
+    for pt in plantas:
+        fundacoes = {p.nome: p for p in pt.planta.pilares if p.fundacao}
+        filhos: dict[str, list[str]] = {}
+        for p in pt.planta.pilares:
+            if not p.fundacao and p.apoio in fundacoes and p.nome in por_nome:
+                filhos.setdefault(p.apoio, []).append(p.nome)
+        for nome_f, nomes in filhos.items():
+            f = fundacoes[nome_f]
+            if _APO.search(f.extras or ""):
+                continue                                  # IP.1 (D-1370): apoio elástico próprio
+            ela = {g: float(v) * KN_POR_TF for g, v in _ELA.findall(f.extras or "")}
+            if not ela:
+                continue
+            if len(nomes) > 1:
+                avisos.append(f"{pt.nome}: fundação {f.titulo or nome_f} com mola elástica e {len(nomes)} pilares "
+                              f"({', '.join(nomes)}); as bases ficam com os critérios (nó rígido do bloco do TQS não "
+                              "montado, D-1854)")
+                continue
+            pil = por_nome[nomes[0]]
+            for g, k in ela.items():
+                campo = _GRAUS_ELA[g]
+                atual = getattr(pil, campo)
+                setattr(pil, campo, k if atual is None else min(atual, k))
+            avisos.append(f"{pt.nome}: {pil.nome}: base com a mola da fundação {f.titulo or nome_f} do TQS ("
+                          + ", ".join(f"{g} {k:g}" for g, k in ela.items()) + " kN/m ou kN·m/rad; D-1854)")
 
 
 # IP.1 (D-1370, LDF das obras da comparação de emissão, 07/12/2026): o «pilar» de fundação sem os dados do bloco, com

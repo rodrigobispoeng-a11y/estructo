@@ -104,6 +104,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade: matriz geométrica consistente no P-Δ (1 sim, como o TQS; 0 só a «corda» N/L)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-1053, ADR-0015)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-1961 (Eng. Rodrigo, cartão 11/12/2026): 15.3.1, análise não linear com as ações × γf/γf3 e os efeitos × γf3;
+    # no P-Δ em dois passos só a rigidez geométrica muda: KG com N/γf3. Padrão 1,1 (γf3 da 15.3.1, como o TQS);
+    # 1,0 volta ao N de cálculo cheio (γf = 1,4 na KG)
+    DefinicaoCriterio("p_delta_gama_f3",
+                      "Estabilidade: γf3 que divide a força normal na rigidez geométrica do P-Δ (1,1 como a 15.3.1 e o TQS; 1,0 N cheio)",
+                      "Análise global", 1.1, 1.0, 1.2, "adimensional", "15.3.1 (D-1961)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
     DefinicaoCriterio("els_fator_modulo",
@@ -711,6 +718,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
+    "p_delta_gama_f3": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),

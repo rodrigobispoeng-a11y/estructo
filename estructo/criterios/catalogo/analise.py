@@ -262,9 +262,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (medido no .POR do TQS V22, D-1973)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_vi_laje_pilar_p1",
                       "Pórtico (Modelo VI): apoio G11 da laje no pilar pela ligação P1 de 0,10 m do TQS (1 sim; 0 elo "
-                      "rígido)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (medido no superelemento do TQS V22, D-1972; desligado até o P26 da OBRA-9 "
-                      "conferir)", ("escritório", "edifício"),
+                      "rígido)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no superelemento do TQS V22, D-1972; ligado por padrão pelo Eng. "
+                      "Rodrigo em 11/12/2026, D-1975)", ("escritório", "edifício"),
                       _GLOBAL),
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",

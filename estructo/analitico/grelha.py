@@ -2894,6 +2894,19 @@ def _estacao_na_largura(eixo, acum, b, poli, c) -> float | None:
     return melhor[1] if acum[0] + alcance < melhor[1] < acum[-1] - alcance else None
 
 
+def _longe_da_reta(p0, d, poli) -> bool:
+    """PG.29 (11/12/2026): todos os vértices do polígono do mesmo lado da reta p0 + t·d, com folga: nenhum lado corta
+    a reta nem corre sobre ela, e o `_dentro` daria a lista vazia (o obstáculo não tira nada da linha). A folga
+    (1e-6 ou 1e-8 do maior afastamento) passa longe das tolerâncias de `_corte_reta` (1e-9 no parâmetro do lado, 1e-12
+    no paralelo) e de `_dentro` (1e-9 no vértice sobre a reta)."""
+    lados = [(q[0] - p0[0]) * d[1] - (q[1] - p0[1]) * d[0] for q in poli]
+    if not lados:
+        return True
+    menor, maior = min(lados), max(lados)
+    folga = max(1e-6, 1e-8 * max(abs(menor), abs(maior)))
+    return menor > folga or maior < -folga
+
+
 def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
     """Trechos [t0, t1] da reta p0 + t·d dentro do polígono (com a borda, se `borda`), opcionalmente limitados."""
     ts = []
@@ -2929,6 +2942,8 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     contorno, obstaculos = regiao
     trechos = _dentro(p0, d, contorno, borda=True)
     for poli in obstaculos:
+        if _longe_da_reta(p0, d, poli):
+            continue
         for c0, c1 in _dentro(p0, d, poli, borda=any(poli is p for p in colados)):
             novos = []
             for t0, t1 in trechos:

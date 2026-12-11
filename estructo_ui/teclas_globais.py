@@ -98,8 +98,25 @@ class FiltroEsc(QObject):
         # (testes) cuida do seu Esc
         if isinstance(janela, (QDialog, QDockWidget, type(self.principal))):
             return False
+        vistas = _vistas_3d(janela)
+        if vistas:
+            # Eng. Rodrigo, 11/12/2026: «dentro do visualizador 3D, clicar em Esc não fecha o 3D. Fechar deve ser a
+            # partir da janela». Os comandos do 3D (medir, marcar, caixa livre, volumetria) têm Esc próprio, que chega
+            # antes deste filtro; aqui o Esc só solta a seleção e volta ao Selecionar, e a janela fica aberta.
+            for vista in vistas:
+                if vista.cena.selecao:
+                    vista.selecionar(())
+            return True
         janela.close()
         return True
+
+
+def _vistas_3d(janela: QWidget) -> list:
+    """As vistas 3D da janela (janela 3D única, ferros em 3D, modelo analítico, 3D destacado do navegador)."""
+    from estructo_ui.vista3d.widget import Vista3D
+    if isinstance(janela, Vista3D):
+        return [janela]
+    return janela.findChildren(Vista3D)
 
 
 # IU.F21 (06/12/2026, rodada da vigia): o `FiltroEsc` instalado de vez na aplicação recebe em Python TODO evento de

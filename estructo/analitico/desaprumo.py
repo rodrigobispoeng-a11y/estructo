@@ -430,22 +430,23 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
     combinação de cálculo, para a explicação."""
     gamas, mapa = [], {}
     hor_todos = horizontais(snap, [k.id for k in snap.casos])
-    for c in combs:
-        if c.finalidade != cb.ELU or not any(n in hor_todos for n, _f in c.parcelas):
-            continue
-        g = gama_z(snap, resultados, c, pavimentos)
-        f = favt(c) if favt is not None else None
-        if f is not None:
-            valor, av = f
-            texto = ("instável" if valor is None else f"{valor:.4f}")
-            g = replace(g, valor=valor, avisos=g.avisos + tuple(av) + (
-                f"S11-FAVT: 2ª ordem global pelo FAVt = {texto} (γz da combinação de cálculo "
-                f"{'não aplicável' if g.valor is None else f'{g.valor:.4f}'}; D-1711, como o TQS)",))
-        gamas.append(g)
-        if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
-            mapa[c.nome] = (c, 1.0)
-        else:
-            mapa[c.nome] = (majorada(snap, c, g, limite_nos_fixos), g.valor)
+    with cm.deslocamentos_guardados():      # PG.31: deslocamento de cada caso uma vez para todas as combinações
+        for c in combs:
+            if c.finalidade != cb.ELU or not any(n in hor_todos for n, _f in c.parcelas):
+                continue
+            g = gama_z(snap, resultados, c, pavimentos)
+            f = favt(c) if favt is not None else None
+            if f is not None:
+                valor, av = f
+                texto = ("instável" if valor is None else f"{valor:.4f}")
+                g = replace(g, valor=valor, avisos=g.avisos + tuple(av) + (
+                    f"S11-FAVT: 2ª ordem global pelo FAVt = {texto} (γz da combinação de cálculo "
+                    f"{'não aplicável' if g.valor is None else f'{g.valor:.4f}'}; D-1711, como o TQS)",))
+            gamas.append(g)
+            if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
+                mapa[c.nome] = (c, 1.0)
+            else:
+                mapa[c.nome] = (majorada(snap, c, g, limite_nos_fixos), g.valor)
     return gamas, mapa
 
 

@@ -40,3 +40,15 @@ def test_camada_do_desnivel_com_50_por_cento_no_dxf():
     doc, _rel = pd.gravar([tr])
     camadas = [c for c in doc.layers if "DESNIVEL" in c.dxf.name.upper()]
     assert camadas and all(abs(c.transparency - 0.5) < 0.01 for c in camadas)     # o DXF guarda em 1/255
+
+
+def test_transparencia_da_camada_vai_da_vista_a_folha():
+    from ezdxf.addons.importer import Importer
+    origem, folha = ezdxf.new(), ezdxf.new()
+    origem.layers.add("LAJE-DESNIVEL_NEGATIVO", color=9).transparency = 0.5
+    origem.modelspace().add_line((0, 0), (1, 0), dxfattribs={"layer": "LAJE-DESNIVEL_NEGATIVO"})
+    imp = Importer(origem, folha)
+    imp.import_entities(origem.modelspace(), target_layout=folha.blocks.new("VISTA"))
+    imp.finalize()
+    sf._transparencias_das_camadas(origem, folha)
+    assert abs(folha.layers.get("LAJE-DESNIVEL_NEGATIVO").transparency - 0.5) < 0.01

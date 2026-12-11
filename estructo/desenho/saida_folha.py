@@ -363,6 +363,13 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
     return True
 
 
+def _transparencias_das_camadas(origem, dxf) -> None:
+    """D-1744: o Importer não leva a transparência da camada (XDATA); a da vista vai à folha."""
+    for camada in origem.layers:
+        if camada.transparency > 0 and camada.dxf.name in dxf.layers:
+            dxf.layers.get(camada.dxf.name).transparency = camada.transparency
+
+
 def penas_das_camadas(dxf) -> dict[str, tuple[str, float]]:
     """DT.1: camada marcada como detalhe típico no padrão de fôrmas → (cor #RRGGBB, espessura em mm) da pena da cor
     dela no esquema de plotagem padrão (a mesma conversão nível → pena da planta de fôrmas no Ctrl+P)."""
@@ -462,6 +469,7 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=
     imp = Importer(origem, dxf)
     imp.import_entities(origem.modelspace(), target_layout=bloco)
     imp.finalize()
+    _transparencias_das_camadas(origem, dxf)
     from estructo.desenho import chamada_detalhe as ch
     if ch.e_ampliado(doc):                       # 04/12/2026: o recorte do original não vem com o Importer
         ch.recortes_importados(origem.modelspace(), bloco)

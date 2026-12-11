@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
@@ -99,7 +99,9 @@ def _z_das_barras(proj, ed, v):
 
 
 def test_portico_barra_no_centroide_abaixo_do_topo_do_trecho():
+    """Com o critério `portico_vigas_com_dfs` = 1 (desde a D-1555 o padrão é a barra na planta, como o TQS)."""
     proj, ed, _t, v = _caso_portico(0.20)
+    proj.criterios.append(Criterio("portico_vigas_com_dfs", 1.0, "edifício", ed.id))
     z = _z_das_barras(proj, ed, v)
     assert z[(0.0, 5.0)] == {round(3.0 - 0.25, 6)}
     assert z[(5.0, 9.0)] == {round(3.0 - 0.20 - 0.15, 6)}

@@ -94,6 +94,8 @@ ROTULOS = {
     "cor_protendida_planta_pdf": "Cor do fundo da viga protendida na planta de fôrmas (PDF)",
     "cor_listras_protendida_planta_pdf": "Cor das listras da viga protendida na planta de fôrmas (PDF)",
     "transparencia_protendida_planta_pdf": "Transparência da hachura da viga protendida (%)",
+    "cor_desnivel_planta_pdf": "Cor da hachura de desnível na planta de fôrmas (PDF)",
+    "transparencia_desnivel_planta_pdf": "Transparência da hachura de desnível (%)",
     "cor_arquitetura_planta_pdf": "Cor da arquitetura ao fundo na planta de fôrmas (PDF)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
@@ -151,6 +153,7 @@ GRUPOS = (
                                                   "cor_pilar_morre_planta_pdf", "cor_corte_rebatido_planta_pdf")),
     ("Vigas protendidas: hachura na planta de fôrmas", ("cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf",
                                                          "transparencia_protendida_planta_pdf")),
+    ("Desnível: hachura na planta de fôrmas", ("cor_desnivel_planta_pdf", "transparencia_desnivel_planta_pdf")),
     ("Cortes do edifício", ("camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista",
                             "cor_corte_vista", "espessura_corte_vista")),
 )

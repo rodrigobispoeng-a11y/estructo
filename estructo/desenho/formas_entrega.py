@@ -108,14 +108,27 @@ def destino_do_encarte(edificio, pavimento):
         return None
     i = estruturais.index(pavimento)
     abaixo = [p for p in estruturais[:i] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
-    return abaixo[-1] if abaixo else None
+    if abaixo:
+        return abaixo[-1]
+    # D-1691 (OBRA-9, 010 da entrega): o pequeno sem pavimento grande embaixo (o Subsolo de vigas sobre as sapatas)
+    # vai na folha do de cima
+    acima = [p for p in estruturais[i + 1:] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
+    return acima[0] if acima else None
 
 
-def nome_do_encarte(pavimento) -> str:
+def encarte_embaixo(edificio, pavimento) -> bool:
+    """D-1691: o pavimento vai encartado na folha de um pavimento mais alto (o Subsolo na do Térreo, OBRA-9 010)."""
+    destino = destino_do_encarte(edificio, pavimento)
+    return destino is not None and destino.cota > pavimento.cota
+
+
+def nome_do_encarte(pavimento, edificio=None) -> str:
     """O nome do pavimento encartado, no título dele e no assunto da folha: «COB. HALL» (OBRA-3 R02, 012 da entrega:
     «COB. HALL ENTRADA» no título e «PAV. SUPERIOR / COB. HALL» no assunto). Hipótese D-1336: o pavimento pequeno
     encartado é a cobertura de um bloco baixo (hall, guarita); o «ENTRADA» é da arquitetura e não sai do modelo."""
     nome = nome_curto(pavimento)
+    if edificio is not None and encarte_embaixo(edificio, pavimento):
+        return f"PAV. {nome}"       # D-1691: OBRA-9 010, «PAV. TÉRREO / PAV. SUBSOLO»; não é cobertura de bloco baixo
     return nome if nome.startswith(("COB", "ÁTICO", "ATICO")) else f"COB. {nome}"
 
 
@@ -124,6 +137,8 @@ def linhas_do_titulo(edificio, pavimento, escala: float, locacao: str = "") -> l
     instancias = edificio.instancias_de(pavimento.id) if hasattr(edificio, "instancias_de") else []
     cota = instancias[0].cota if instancias else pavimento.cota
     encartado = hasattr(edificio, "pavimentos") and destino_do_encarte(edificio, pavimento) is not None
+    # D-1691: o encartado embaixo leva o título inteiro («PLANTA DE FÔRMAS DO PAVIMENTO SUBSOLO», OBRA-9 010)
+    encartado = encartado and not encarte_embaixo(edificio, pavimento)
     textos = (nome_do_encarte(pavimento) if encartado else _primeira_linha(edificio, pavimento, locacao), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
     return list(zip(textos, ALTURAS_TITULO_MM))
 

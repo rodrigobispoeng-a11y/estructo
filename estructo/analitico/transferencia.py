@@ -40,6 +40,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
+from estructo.analitico.cargas import PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.normas import materiais_6118 as m6118
@@ -661,6 +662,20 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 forca[no_id] = (_soma(acc[0], f), _soma(acc[1], m))
                 o = b.origem[0]
                 origem_no[no_id].add((o.elemento_id, o.elemento_revisao))
+        for cc in (g.cargas_concentradas if r is not None else ()):
+            # D-1675: a carga pontual sobre pilar que o pórtico já recebe no lance (D-461) não sobe de novo pela ponta
+            # da barra de laje em que a grelha a pôs: sai da força do nó (com o momento do braço rígido, se houver)
+            b = barras.get(cc.barra_id)
+            if (cc.caso != caso or b is None or b.tipo != "grelha_laje" or not cc.origem
+                    or cc.origem[0].papel != PAPEL_NO_PILAR):
+                continue
+            _a, _d = _trecho(g, b, offsets)
+            no_id, off = ((b.no_i, b.offset_i) if cc.posicao <= math.dist(_a, _d) / 2 else (b.no_j, b.offset_j))
+            if destino(no_id) is None:            # a grelha só marca a ponta no apoio; nó solto não se desconta
+                continue
+            m = cc.momento if not off else _soma(cc.momento, _vetorial(offsets[off], cc.forca))
+            acc = forca[no_id]
+            forca[no_id] = (_soma(acc[0], _vezes(cc.forca, -1.0)), _soma(acc[1], _vezes(m, -1.0)))
         cargas_viga = []
         for cb in g.cargas:
             if cb.caso != caso:

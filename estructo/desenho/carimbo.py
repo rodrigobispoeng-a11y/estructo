@@ -267,7 +267,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         # «PAV. SUPERIOR / COB. HALL»; OBRA-3 R02 (09/12/2026): com os nomes curtos, como a entrega, e a terceira linha
         # «QUANTITATIVOS/DET. TÍPICO» das plantas de fôrmas do escritório
         from estructo.desenho.formas_entrega import nome_curto, nome_do_encarte
-        linhas[0] = " / ".join([f"PAV. {nome_curto(pavimento)}"] + [nome_do_encarte(p) for p in encartados])
+        linhas[0] = " / ".join([f"PAV. {nome_curto(pavimento)}"] + [nome_do_encarte(p, edificio) for p in encartados])
         if getattr(c, "modelo_carimbo", "") == "Escritório" and len(linhas) == 2:
             linhas.append(TERCEIRA_LINHA_FORMAS)
     elif (getattr(c, "modelo_carimbo", "") == "Escritório" and folha.conteudo == "Formas" and pavimento is not None

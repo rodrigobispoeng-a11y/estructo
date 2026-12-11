@@ -494,7 +494,9 @@ class _Gerador:
             # IP.2c (D-1372): no Modelo VI do TQS a laje segura o apoio (mola de 0,01 tf/m); no Modelo IV, sem a laje no
             # pórtico, ele descia centenas de metros. UZ, RX e RY passam à rigidez da grelha no nó do apoio (com a mola
             # do CML junto); UX, UY e RZ ficam os do ELA
-            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id)
+            # VI.10d9c (D-1674): a fundação sob a viga (vínculo dos critérios, não elástico) apoia no solo: sem a laje
+            elastico = str(getattr(p, "vinculo", "")).startswith("Elástico")
+            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id) if elastico else None
             if molas is not None and self.vinculos and self.vinculos[-1].no == no:
                 v = self.vinculos[-1]
                 novas = dict(v.molas)
@@ -506,8 +508,12 @@ class _Gerador:
                            pilar.id)
             self.base_pilar[pilar.id] = no
             self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, no, poligono))
-        self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
-                   "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
+        if str(getattr(pilar, "vinculo", "")).startswith("Elástico"):
+            self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: apoio elástico na planta (fundação fictícia do TQS), sem barra "
+                       "de pilar, como no pórtico do TQS (D-1370)", pilar.id)
+        else:
+            self.aviso("K2-APOIO-PLANTA", f"{pilar.nome}: viga apoiada direto na fundação, nó na cota da planta com o "
+                       "vínculo da base dos critérios, sem barra de pilar, como no pórtico do TQS (D-1674)", pilar.id)
 
     def molas_da_laje(self, pavimento_id: str, ocorrencia: int, ponto, apoio: str | None = None, raio: float = 0.0):
         """IP.2c (D-1372): (kz, krx, kry) que a laje da planta dá ao ponto (`mola_laje`), ou None com o critério
@@ -726,10 +732,6 @@ class _Gerador:
                         t = _projecao(c, a, b)
                         dentro.append(acum[i] + t * math.dist(a, b))
                         break
-            if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
-                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
-                    if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
-                        dentro.append(s)
             if not dentro:
                 # D-1523 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o P205 nasce na V211 (30/40) com o centro 8 cm fora do
                 # eixo dela; o eixo passa 1 cm fora da seção 14/30 e o pilar ficava solto, preso só por faixas da laje
@@ -775,6 +777,13 @@ class _Gerador:
                         self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
                                    f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
                                    "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
+            # D-1556 (OBRA-9, FOR0001.POR do TQS V26, barras 301/303): a ponta encostada vem depois da D-1523/D-1525. A V211
+            # começa no canto com a V207, a 12 cm da face do P26, e passa por ele com o eixo 2,8 cm fora: o TQS liga na
+            # projeção do centro e deixa o canto como nó próprio; a ponta encostada ligava pelo canto (braço de 32 cm)
+            if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
+                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
+                    if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
+                        dentro.append(s)
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora))
@@ -920,6 +929,16 @@ class _Gerador:
         fundidas: list[_Estacao] = []
         for e in lista:                                    # pilar engole o que cai dentro dele; iguais se juntam
             ult = fundidas[-1] if fundidas else None
+            # D-1556: a estação de eixo fora (D-1523/D-1525) é um ponto, a projeção do centro; o vértice do eixo a menos de
+            # JUNTAR_ESTACOES dela cai nela (V211 da OBRA-9: vértice a 0,3 mm da projeção do centro do P26 dava uma barra
+            # de 0,3 mm e o pórtico em mecanismo no Modelo IV)
+            if ult is not None and ult.tipo == "pilar" and ult.eixo_fora and e.tipo == "vertice" \
+                    and e.s0 - ult.s1 <= JUNTAR_ESTACOES:
+                continue
+            if ult is not None and ult.tipo == "vertice" and e.tipo == "pilar" and e.eixo_fora \
+                    and e.s0 - ult.s1 <= JUNTAR_ESTACOES and not ult.encontros:
+                fundidas[-1] = e
+                continue
             if ult is not None and ult.tipo == "pilar" and e.s0 <= ult.s1 + pg.TOL:
                 if e.tipo == "pilar" and e.pilar_id != ult.pilar_id:
                     fundidas.append(e)
@@ -1147,7 +1166,14 @@ class _Gerador:
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
                 capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
                 if self.p("portico_mesa_capa_nervurada") < 0.5:
-                    capa = 0.0
+                    # D-1557 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): o TQS usa uma espessura
+                    # de mesa por vão (Esp.LS, a menor dos dois lados) e, quando ela é a capa de uma treliçada ou
+                    # nervurada (0,04), a viga fica RETANGULAR no pórtico, mesmo com maciça do outro lado (V211 com a
+                    # L208 maciça e a L207 treliçada: seção 42, I2 = 0,4·b·h³/12). Todas as vigas com Esp.LS 0,04 saem
+                    # retangulares; as com Esp.LS ≥ 0,08 (maciças) saem em T
+                    self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado; sem mesa colaborante dos "
+                               "dois lados no pórtico, como o TQS (D-1557)", v.id)
+                    return [(0.0, 0.0), (0.0, 0.0)]
                 if capa <= pg.TOL:
                     self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado sem capa (ou "
                                "critério `portico_mesa_capa_nervurada` desligado); sem mesa colaborante desse lado", v.id)
@@ -1174,6 +1200,9 @@ class _Gerador:
             distancia = max(0.0, fim - r.b / 2)
             lados.append((distancia, vizinha, hf_laje))
         com = [x for x in lados if x is not None]
+        # D-1557: uma espessura de mesa por vão, a menor dos lados com laje (Esp.LS do RELGER.LST do TQS)
+        hf_vao = min((x[2] for x in com), default=0.0)
+        lados = [None if x is None else (x[0], x[1], hf_vao) for x in lados]
         saida = []
         for x in lados:
             if x is None:

@@ -18,7 +18,7 @@ from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPAC
 from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
-from estructo_ui.vista3d.malha import malha_de_prismas, parede_curva
+from estructo_ui.vista3d.malha import malha_de_prismas, malha_guardada, parede_curva
 
 COR_FUNDO = (0.933, 0.933, 0.933)          # 27/11/2026: #EEEEEE, o fundo padrão do Trimble Connect
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
@@ -217,6 +217,7 @@ class RendererVTK:
         if render_window is not None:
             render_window.AddRenderer(self.ren)
         self.lotes: dict[tuple[str, str], Lote] = {}
+        self._malhas_pendentes: dict = {}         # MS.4: chave do lote -> (lote, prismas, futuro da malha)
         self.local: dict[str, tuple[str, str]] = {}      # prisma_id → chave do lote
         self.estados: dict[str, str] = {}
         self.selecao: frozenset[str] = frozenset()
@@ -770,18 +771,69 @@ class RendererVTK:
                 return lote.pecas[k] if peca and k < len(lote.pecas) else lote.elementos[k]
         return None
 
+    # MS.4 (11/12/2026, modelador sem travar): a vista na tela liga; a malha nova de um lote (triangular as plantas
+    # que mudaram, 0,8–0,9 s ao mover um pilar da OBRA-7) sai noutra linha e o lote antigo fica na tela até ela chegar
+    # (`colher_malhas`); a malha que já está pronta na memória monta na hora, como antes
+    malhas_em_segundo_plano = False
+    _executor_malhas = None
+
     def atualizar(self) -> int:
-        """Refaz os lotes marcados pela diferença; devolve quantos foram refeitos."""
+        """Refaz os lotes marcados pela diferença; devolve quantos foram refeitos (os que esperam a malha noutra
+        linha, `malhas_em_segundo_plano`, contam quando ela chega, em `colher_malhas`)."""
         refeitos = 0
         for chave in [k for k, lote in self.lotes.items() if lote.sujo]:
             lote = self.lotes[chave]
+            self._malhas_pendentes.pop(chave, None)
             if not lote.prismas:
                 self._tirar(lote)
                 del self.lotes[chave]
             else:
-                self._montar(lote, self._cor_do_tipo(chave[1]))
+                prismas = self._desenhados(lote)
+                if self._malha_noutra_linha(lote, prismas):
+                    continue
+                self._montar(lote, self._cor_do_tipo(chave[1]), prismas=prismas)
                 self._aplicar_estado(lote)
             refeitos += 1
+        return self._depois_dos_lotes(refeitos)
+
+    def _malha_noutra_linha(self, lote: Lote, prismas: list) -> bool:
+        if not self.malhas_em_segundo_plano or lote.solido is None or not prismas or malha_guardada(prismas):
+            return False
+        if RendererVTK._executor_malhas is None:
+            from concurrent.futures import ThreadPoolExecutor
+            RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d")
+        prismas = tuple(prismas)
+        self._malhas_pendentes[lote.chave] = (lote, prismas, RendererVTK._executor_malhas.submit(malha_de_prismas,
+                                                                                                    prismas))
+        lote.sujo = False
+        return True
+
+    def malhas_pendentes(self) -> bool:
+        return bool(self._malhas_pendentes)
+
+    def colher_malhas(self, esperar: bool = False) -> int:
+        """Monta os lotes cujas malhas ficaram prontas noutra linha (todas, esperando, com `esperar`: captura e quem
+        precisa do quadro completo); devolve quantos montou. Lote que mudou de novo ou saiu enquanto isso fica para o
+        próximo `atualizar`."""
+        feitos = 0
+        for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
+            if not esperar and not futuro.done():
+                continue
+            del self._malhas_pendentes[chave]
+            try:
+                futuro.result()
+            except Exception:                 # noqa: BLE001 (o `_montar` refaz aqui e registra a falha da peça)
+                pass
+            if self.lotes.get(chave) is not lote or lote.sujo:
+                continue
+            self._montar(lote, self._cor_do_tipo(chave[1]), prismas=list(prismas))
+            self._aplicar_estado(lote)
+            feitos += 1
+        if feitos:
+            self._depois_dos_lotes(feitos)
+        return feitos
+
+    def _depois_dos_lotes(self, refeitos: int) -> int:
         if self._transparente_sujo:
             self._montar_transparente()
             self._transparente_sujo = False

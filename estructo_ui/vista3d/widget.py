@@ -404,6 +404,13 @@ class Vista3D(QWidget):
         self.janela = janela
         self.renderer = RendererVTK(janela, ssao=self.na_tela)
         self.renderer.antes_de_escolher = self._descarregar_quadro
+        # MS.4 (11/12/2026, modelador sem travar): na tela, a malha nova de um lote sai noutra linha (o lote antigo
+        # fica até ela chegar); fora da tela (testes, capturas) tudo como antes, na hora
+        self.renderer.malhas_em_segundo_plano = self.na_tela
+        self._relogio_malhas = QTimer(self)
+        self._relogio_malhas.setSingleShot(True)
+        self._relogio_malhas.setInterval(15)
+        self._relogio_malhas.timeout.connect(self._colher_malhas)
         self.cena = Cena3D(self.renderer)
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
@@ -2511,6 +2518,8 @@ class Vista3D(QWidget):
             return
         self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
+        if self.renderer.malhas_pendentes() and not self._relogio_malhas.isActive():
+            self._relogio_malhas.start()
         if not self._quadro_pendente:
             self._quadro_pendente = True
             QTimer.singleShot(0, self._desenhar_quadro_pendente)
@@ -2532,17 +2541,30 @@ class Vista3D(QWidget):
         import shiboken6
         if not shiboken6.isValid(self) or not self._quadro_pendente:
             return
-        self.desenhar_agora()
+        self.desenhar_agora(completo=False)
+
+    def _colher_malhas(self) -> None:
+        """MS.4: monta os lotes cujas malhas chegaram da outra linha e pede o quadro; volta enquanto faltar alguma."""
+        import shiboken6
+        if not shiboken6.isValid(self) or self.fechada:
+            return
+        if self.renderer.colher_malhas():
+            self.desenhar()
+        if self.renderer.malhas_pendentes() and not self._relogio_malhas.isActive():
+            self._relogio_malhas.start()
 
     def _descarregar_quadro(self) -> None:
         if self._quadro_pendente and not self.fechada:
             self.desenhar_agora()
 
-    def desenhar_agora(self) -> None:
-        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste."""
+    def desenhar_agora(self, completo: bool = True) -> None:
+        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste. `completo` (quem chama de
+        fora): espera as malhas que estão sendo feitas noutra linha (MS.4), para o quadro mostrar o modelo atual."""
         self._quadro_pendente = False
         self._rotular_corte()
         if not self.fechada:
+            if completo:
+                self.renderer.colher_malhas(esperar=True)
             self.renderer.desenhar()
             if getattr(self.renderer, "nervuras_pendentes", False):
                 self._pedir_nervuras(15)         # malhas que não couberam no prazo do quadro saem no próximo

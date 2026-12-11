@@ -1,0 +1,108 @@
+"""MS.4 (11/12/2026, modelador sem travar): a vista 3D na tela monta a malha nova de um lote noutra linha.
+
+Oráculo: o mesmo renderer montando tudo na hora (o caminho de antes, que continua o dos testes e das capturas fora da
+tela). Depois de colher as malhas, cada lote tem os mesmos pontos e triângulos; enquanto a malha não chega, o lote
+antigo fica na tela (o ator não some) e o lote que mudou de novo antes de chegar não monta a malha velha."""
+import numpy as np
+import pytest
+
+from estructo.cena3d import Cena3D
+from estructo.geometria import malha3d, triangulacao
+from estructo.modelo import comandos as cm
+
+from test_cena3d_edicao_igual_abrir_iuf36 import _edificio
+
+pytest.importorskip("vtkmodules")
+
+
+def _renderer(segundo_plano):
+    from estructo_ui.vista3d.renderer_vtk import RendererVTK      # registra a fábrica do OpenGL antes da janela
+    from vtkmodules.vtkRenderingCore import vtkRenderWindow
+    janela = vtkRenderWindow()
+    janela.SetOffScreenRendering(1)
+    janela.SetSize(160, 100)
+    r = RendererVTK(janela, ssao=False)
+    r.malhas_em_segundo_plano = segundo_plano
+    return r, janela
+
+
+def _esquecer():
+    with malha3d._TRAVA_MALHAS:
+        malha3d._MALHAS.clear()
+    triangulacao._GUARDADAS.clear()
+    triangulacao._GUARDADAS_TELA.clear()
+
+
+def _malhas(r):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    saida = {}
+    for chave, lote in r.lotes.items():
+        if lote.solido is None:
+            continue
+        poly = lote.solido.GetMapper().GetInput()
+        saida[chave] = (vtk_to_numpy(poly.GetPoints().GetData()).copy(),
+                        vtk_to_numpy(poly.GetPolys().GetConnectivityArray()).copy())
+    return saida
+
+
+def _iguais(a, b):
+    assert len(a) == len(b)
+    for (pa, ta), (pb, tb) in zip(a, b):
+        assert pa == pb
+        assert np.array_equal(ta[0], tb[0]) and np.array_equal(ta[1], tb[1]), pa
+
+
+def _rodar(segundo_plano, passos):
+    """Carrega o edifício e aplica os passos (índice do pilar, dx, dy; None = colher esperando) num renderer; devolve
+    as malhas por (pavimento pela ordem, tipo)."""
+    _esquecer()
+    e = _edificio()
+    ordem = {p.id: i for i, p in enumerate(e.pavimentos)}
+    r, janela = _renderer(segundo_plano)
+    cena = Cena3D(r)
+    cena.carregar(e)
+    r.atualizar()
+    r.colher_malhas(esperar=True)
+    for passo in passos:
+        if passo is None:
+            r.colher_malhas(esperar=True)
+            continue
+        i, dx, dy = passo
+        dif = cm.mover(e, [e.pilares[i].id], dx, dy)
+        cm.aplicar(e, dif)
+        cena.aplicar(dif)
+        r.atualizar()
+    r.colher_malhas(esperar=True)
+    assert not r.malhas_pendentes()
+    m = _malhas(r)
+    janela.Finalize()
+    return sorted(((ordem[k[0]], k[1]), v) for k, v in m.items())
+
+
+def test_malha_noutra_linha_igual_a_montar_na_hora():
+    _esquecer()
+    e = _edificio()
+    r, janela = _renderer(True)
+    cena = Cena3D(r)
+    cena.carregar(e)
+    r.atualizar()
+    assert not r.malhas_pendentes()                # lote ainda sem ator (abrir a vista): monta na hora
+    antes = _malhas(r)
+    dif = cm.mover(e, [e.pilares[2].id], 0.05, 0.02)
+    cm.aplicar(e, dif)
+    cena.aplicar(dif)
+    atores = {k: lote.solido for k, lote in r.lotes.items()}
+    r.atualizar()
+    assert r.malhas_pendentes()
+    assert {k: lote.solido for k, lote in r.lotes.items()} == atores    # o lote antigo fica até a malha chegar
+    r.colher_malhas(esperar=True)
+    depois = _malhas(r)
+    assert any(not np.array_equal(antes[k][0], depois[k][0]) for k in antes)
+    janela.Finalize()
+    passos = [(2, 0.05, 0.02), None, (0, -0.03, 0.04), None]
+    _iguais(_rodar(True, passos), _rodar(False, passos))
+
+
+def test_lote_que_mudou_de_novo_nao_monta_a_malha_velha():
+    passos = [(0, 0.05, 0.0), (0, 0.07, 0.0), (3, 0.0, 0.1), None, (4, -0.1, 0.0)]   # comandos antes de a malha chegar
+    _iguais(_rodar(True, passos), _rodar(False, passos))

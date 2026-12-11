@@ -1699,6 +1699,9 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
         by = max(q[1] for q in local) - min(q[1] for q in local)
         textos_d = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
         estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(textos_d)}" if textos_d else f"NE={len(bloco.estacas)}"
+        arrasamento = cota_de_arrasamento(bloco, pavimento)
+        if arrasamento:
+            estacas += "\n" + arrasamento
         saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
                             titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
                             dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
@@ -1709,6 +1712,22 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
                             # concreto, como a plataforma da sapata
                             faces=((contorno, "clara"),)))
     return saida
+
+
+def cota_de_arrasamento(bloco, pavimento) -> str:
+    """10/12/2026 (Eng. Rodrigo, 17h22 UTC; D-1603): «CA=-4.32m/-24.32m» do bloco, como a entrega do escritório (OBRA-7,
+    planta dos blocos): a cota de arrasamento (cabeça das estacas) = cota da planta − desnível do topo − altura do bloco
+    + embutimento das estacas, e depois da barra a da ponta (arrasamento − comprimento da estaca), quando as estacas do
+    bloco têm um comprimento só. Oráculo da entrega: BE1 na planta −3,62, HF 0,80, embutimento 0,10, estaca 20 m →
+    −4,32 / −24,32. "" sem estacas."""
+    if not getattr(bloco, "estacas", None):
+        return ""
+    ca = float(pavimento.cota) - float(bloco.desnivel_topo) - float(bloco.altura) + float(bloco.embutimento or 0.0)
+    texto = f"CA={ca:.2f}m"
+    comprimentos = {round(float(e.comprimento), 3) for e in bloco.estacas if getattr(e, "comprimento", None)}
+    if len(comprimentos) == 1 and all(getattr(e, "comprimento", None) for e in bloco.estacas):
+        texto += f"/{ca - comprimentos.pop():.2f}m"
+    return texto
 
 
 LUZ_SAPATA = (-1.0, 1.0)      # 21/11/2026: luz de cima e da esquerda; a face voltada para ela fica clara
@@ -2451,6 +2470,16 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Bordo") and len(f.eixo) > 1]
     lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje" and f.contornos]
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
+
+
+def vazios_com_x(figuras: Sequence[Figura], pisos_sobre_solo: Sequence[Ponto] = ()) -> list[tuple[Ponto, ...]]:
+    """Os `vazios` que levam o X na planta: tira o painel que contém um ponto de `Pavimento.pisos_sobre_solo` (D-1499,
+    10/12/2026: piso sobre o solo não é abertura; a fôrma do escritório só tem X na rampa, nos poços e nos shafts). O
+    painel continua em `vazios` (o clique nele ainda lança a laje)."""
+    todos = vazios(figuras)
+    if not pisos_sobre_solo:
+        return todos
+    return [c for c in todos if not any(_dentro(q, c) for q in pisos_sobre_solo)]
 
 
 def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:

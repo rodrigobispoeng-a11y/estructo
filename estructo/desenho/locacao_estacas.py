@@ -1,8 +1,8 @@
 """Planta de locação das estacas (Eng. Rodrigo, 10/12/2026, OBRA-7). Sem Qt.
 
 Regra geral do Eng. Rodrigo: obra em bloco sobre estacas sai com DUAS plantas de locação, como a entrega real do
-escritório (OBRA-7 002 e 003): uma das estacas (pilares e estacas numeradas, com as cotas de locação de cada estaca,
-sem os blocos nem as vigas) e outra dos blocos e pilares (a planta de fôrmas do pavimento Fundação de sempre).
+escritório (OBRA-7 002 e 003): uma das estacas (estacas numeradas, com as cotas de locação de cada estaca, sem os
+blocos, as vigas e, desde 10/12/2026 17h21 UTC, os pilares, D-1603) e outra dos blocos e pilares (a planta de fôrmas do pavimento Fundação de sempre).
 
 Este módulo dá o que a planta das estacas tem além da planta de fôrmas no estilo `ESTILO_FOLHA`: o número de cada estaca
 («E1», «E2»…, `numeros_das_estacas`) e as cotas de locação das estacas de cada bloco (`tracos_das_estacas`).
@@ -26,6 +26,9 @@ FOLGA_NUMERO_MM = 1.0                  # do círculo da estaca à linha de cima 
 AFASTAMENTO_COTA_MM = 6.0              # da estaca mais baixa (ou mais à esquerda) à linha da cadeia
 ENTRE_COTAS_MM = 5.0                   # da cadeia à linha da total
 TOL = 1e-4                             # m: centros na mesma linha
+# o que a planta das estacas não leva: vigas, lajes e, desde 10/12/2026 17h21 UTC (D-1603), os pilares (seção, título,
+# dimensão); o estilo `ESTILO_FOLHA` já os esconde, e aqui sai o que vier de outro estilo ou de um traço sem parte
+FORA_DA_LOCACAO = ("Viga", "Laje", "Pilar")
 
 
 def _chave_natural(nome: str):
@@ -226,11 +229,25 @@ def locacao_do_documento(edificio, documento_id: str) -> str:
     return ""
 
 
+def config_da_locacao(cfg):
+    """D-1603 (Eng. Rodrigo, 10/12/2026 17h22 UTC: «mantenha o contorno do bloco em linha tracejada»): a configuração
+    do DXF da planta das estacas com o contorno do bloco numa layer própria («<layer>-TRACEJADO») de linha tracejada
+    (o tracejado da face oculta, `planta_dxf.LINHA_VIGA_OCULTA`). O estilo de plotagem só muda a tela; no arquivo, o
+    tipo de linha vem da layer. A configuração recebida não muda."""
+    from estructo.desenho import config_dwg as cd
+    saida = cd.ConfigDwg({o: {p: cd.LayerDwg(c.layer, c.cor, c.tipo_linha, c.espessura_mm, c.nivel_tqs)
+                              for p, c in partes.items()} for o, partes in cfg.partes.items()})
+    atual = saida.partes.setdefault("Bloco", {}).get("contorno") or cd.LayerDwg(cd.nome_padrao("Bloco", "contorno"))
+    saida.partes["Bloco"]["contorno"] = cd.LayerDwg(f"{atual.layer}-TRACEJADO", atual.cor, "DASHED",
+                                                     atual.espessura_mm, 0)
+    return saida
+
+
 def so_o_da_locacao(tracos: list) -> list:
-    """10/12/2026 (OBRA-7 002, D-1495): a planta de locação das estacas da entrega leva só os eixos com as cadeias
-    de cota de fora do prédio, os pilares e as estacas; tira as vigas e lajes (de qualquer nível de fundação) e as
-    cotas internas da planta de fôrmas (as que ficam dentro do retângulo dos pilares e blocos). As cotas de cada
-    estaca (`tracos_das_estacas`) entram depois."""
+    """10/12/2026 (OBRA-7 002, D-1495): a planta de locação das estacas leva só os eixos com as cadeias de cota de
+    fora do prédio e as estacas (os pilares saem desde as 17h21 UTC, D-1603); tira as vigas, lajes e pilares (de
+    qualquer nível de fundação) e as cotas internas da planta de fôrmas (as que ficam dentro do retângulo dos pilares e
+    blocos, estacas incluídas). As cotas de cada estaca (`tracos_das_estacas`) entram depois."""
     xs, ys = [], []
     for t in tracos:
         if t.objeto in ("Pilar", "Bloco") and t.tipo == "linha":
@@ -239,7 +256,7 @@ def so_o_da_locacao(tracos: list) -> list:
                     xs.append(x)
                     ys.append(y)
     if not xs:
-        return [t for t in tracos if t.objeto not in ("Viga", "Laje")]
+        return [t for t in tracos if t.objeto not in FORA_DA_LOCACAO]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
 
     def de_fora(t) -> bool:
@@ -247,7 +264,7 @@ def so_o_da_locacao(tracos: list) -> list:
         horizontal = t.orientacao == "horizontal" or (
             t.orientacao != "vertical" and abs(p2[0] - p1[0]) >= abs(p2[1] - p1[1]))
         return not (y0 <= linha[1] <= y1) if horizontal else not (x0 <= linha[0] <= x1)
-    return [t for t in tracos if t.objeto not in ("Viga", "Laje") and not (t.tipo == "cota" and not de_fora(t))]
+    return [t for t in tracos if t.objeto not in FORA_DA_LOCACAO and not (t.tipo == "cota" and not de_fora(t))]
 
 
 # ---------------------------------------------------------------- tabela «FUNDAÇÃO» (OBRA-7 002, D-1497)

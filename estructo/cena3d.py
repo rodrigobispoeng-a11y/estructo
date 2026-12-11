@@ -311,6 +311,7 @@ class Cena3D:
         # com os sólidos simplificados do ADR-0006, que valem para caixa, enquadrar e seleção
         self._exibidos: dict[str, Prisma] = {}
         self._recorte = None                                # MS.4: (futuro, elementos) do recorte noutra linha
+        self._carga = None                                  # MS.4: [futuro, diferenças que chegaram] da montagem
         self._pendentes: set[str] = set()
         self.selecao: frozenset[str] = frozenset()
         self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
@@ -339,7 +340,7 @@ class Cena3D:
 
     @property
     def exibidos(self) -> dict[str, Prisma]:
-        if self._recorte is not None:
+        if self._recorte is not None or self._carga is not None:
             self.concluir_recorte(esperar=True)
         return self._exibidos
 
@@ -349,7 +350,16 @@ class Cena3D:
         self._exibidos = valor
 
     def recorte_pendente(self) -> bool:
-        return self._recorte is not None
+        return self._recorte is not None or self._carga is not None
+
+    def carga_pendente(self) -> bool:
+        """A cena está sendo montada noutra linha (`carregar` com `recorte_em_segundo_plano`): sem prismas até chegar."""
+        return self._carga is not None
+
+    def _descartar_carga(self) -> None:
+        if self._carga is not None and self._carga[0] is not None:
+            self._carga[0].cancel()
+        self._carga = None
 
     def _descartar_recorte(self) -> None:
         if self._recorte is not None and self._recorte[0] is not None:
@@ -365,19 +375,31 @@ class Cena3D:
         self._pendentes |= set(elementos)
         self._recorte = (None, frozenset(self._pendentes))
 
-    def iniciar_recorte(self) -> None:
-        """Começa noutra linha o recorte pendente; ele é função só dos prismas, que são imutáveis."""
-        if self._recorte is None or self._recorte[0] is not None:
-            return
+    @staticmethod
+    def _executor():
         if Cena3D._executor_recorte is None:
             from concurrent.futures import ThreadPoolExecutor
             Cena3D._executor_recorte = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recorte-3d")
+        return Cena3D._executor_recorte
+
+    def iniciar_recorte(self) -> None:
+        """Começa noutra linha a montagem ou o recorte pendente; o recorte é função só dos prismas, que são
+        imutáveis."""
+        if self._carga is not None:
+            if self._carga[0] is None:
+                self._carga[0] = Cena3D._executor().submit(_montar_cena, self.edificio)
+            return
+        if self._recorte is None or self._recorte[0] is not None:
+            return
+        Cena3D._executor()
         somente = self._recorte[1]
         self._recorte = (Cena3D._executor_recorte.submit(recortar_encontros, tuple(self.prismas()), somente), somente)
 
     def concluir_recorte(self, esperar: bool = False) -> bool:
         """Aplica o recorte que chegou da outra linha (esperando por ele, com `esperar`; o que não começou é feito
         aqui); devolve se aplicou. O renderer recebe os prismas que mudaram, como na edição feita na hora."""
+        if self._carga is not None:
+            return self._concluir_carga(esperar)
         if self._recorte is None:
             return False
         futuro, somente = self._recorte
@@ -398,10 +420,35 @@ class Cena3D:
         self._aplicar_recorte(recortados, somente)
         return True
 
+    def _concluir_carga(self, esperar: bool) -> bool:
+        futuro, difs = self._carga
+        if not esperar and (futuro is None or not futuro.done()):
+            return False
+        resultado = None
+        if futuro is not None:
+            try:
+                resultado = futuro.result()
+            except Exception:                 # noqa: BLE001 (o edifício mudou no meio da leitura: refeito aqui)
+                resultado = None
+        self._carga = None
+        self.por_elemento, recortados = resultado if resultado is not None else _montar_cena(self.edificio)
+        self._aplicar_recorte(recortados, None)
+        self._limpar_selecao_inexistente()
+        self.renderer.definir_estados(self.estados_pavimentos())
+        self._avisar_visibilidade()
+        for diferenca in difs:               # as edições feitas enquanto a cena era montada, na ordem
+            self.aplicar(diferenca)
+        if esperar and self._recorte is not None:
+            self.concluir_recorte(esperar=True)
+        return True
+
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
-        """Monta a cena inteira (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
+        """Monta a cena inteira (abrir projeto, trocar de edifício, mudar plantas ou cotas). Com
+        `recorte_em_segundo_plano` (a vista na tela, MS.4), os sólidos e o recorte saem noutra linha (`iniciar_recorte`,
+        `concluir_recorte`); as diferenças que chegam antes são aplicadas depois, na ordem."""
         self._descartar_recorte()
+        self._descartar_carga()
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.exibidos = {}
@@ -413,6 +460,11 @@ class Cena3D:
                 self.renderer.definir_cores({})
             self.ocultos_grupos = frozenset()
         self.edificio = edificio
+        if self.recorte_em_segundo_plano:
+            self.por_elemento = {}
+            self._carga = [None, []]
+            self.renderer.definir_estados(self.estados_pavimentos())
+            return
         self.por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
         self._atualizar_exibidos()
         self._limpar_selecao_inexistente()
@@ -423,6 +475,7 @@ class Cena3D:
         """Fluidez (11/12/2026): a montagem que outra cena do mesmo edifício já tem (a vista 3D aberta, com as edições
         aplicadas), sem recortar os encontros de novo; a miniatura do Início depois de salvar levava 15 s no OBRA-7."""
         self._descartar_recorte()
+        self._descartar_carga()
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.edificio = outra.edificio
@@ -438,6 +491,7 @@ class Cena3D:
         """P.4e2: cena sem edifício, só com os sólidos dados (armaduras e colisões do editor de armaduras). Recarregar
         mantém ocultar, isolar e cor dos IDs que continuam; a seleção perde só os que saíram."""
         self._descartar_recorte()
+        self._descartar_carga()
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.exibidos = {}
@@ -462,6 +516,9 @@ class Cena3D:
             raise RuntimeError("cena sem edifício: chame carregar antes")
         if diferenca.edificio_id and diferenca.edificio_id != self.edificio.id:
             raise ValueError("diferença de outro edifício: chame carregar com o edifício certo")
+        if self._carga is not None:              # MS.4: a cena ainda está sendo montada; entra quando ela chegar
+            self._carga[1].append(diferenca)
+            return set()
         afetados: set[str] = set()
         for entrada in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados):
             afetados.add(entrada.id)
@@ -902,6 +959,12 @@ class Cena3D:
         self.camera = Camera(alvo, tuple(alvo[i] + direcao[i] for i in range(3)), cima, ortogonal,
                              c.campo_visao, c.escala_ortogonal)
         return self.enquadrar()
+
+
+def _montar_cena(edificio) -> tuple[dict, dict]:
+    """Os sólidos do edifício por elemento e o recorte dos encontros (a montagem de `Cena3D.carregar`)."""
+    por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
+    return por_elemento, recortar_encontros([p for lista in por_elemento.values() for p in lista])
 
 
 def preparar(edificio) -> None:

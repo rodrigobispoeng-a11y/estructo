@@ -2383,6 +2383,8 @@ class Vista3D(QWidget):
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
+        self._enquadrar_apos_carga = enquadrar and self.cena.carga_pendente()     # MS.4: a cena chega depois
+        self._vista_apos_carga = None
         if modo is not None:
             self.modo.blockSignals(True)
             self.modo.setCurrentIndex(list(MODOS).index(modo))
@@ -2443,6 +2445,8 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def vista_padrao(self, nome: str) -> None:
+        if self.cena.carga_pendente():            # MS.4: enquadra quando a cena chegar da outra linha
+            self._vista_apos_carga = nome
         self.cena.camera = self.renderer.camera()
         cam = self.cena.vista_padrao(nome)
         self.ortogonal.blockSignals(True)
@@ -2555,14 +2559,19 @@ class Vista3D(QWidget):
         if not shiboken6.isValid(self) or self.fechada:
             return
         self._iniciar_segundo_plano()
+        carga = self.cena.carga_pendente()
         if self.cena.concluir_recorte():
             self.renderer.atualizar()
             self.renderer.iniciar_malhas()
+            if carga:
+                self._depois_da_carga()
             self.desenhar()
         if self.renderer.colher_malhas():
             self.desenhar()
         if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
                 and not self._relogio_malhas.isActive()):
+            # muitas malhas a caminho (abrir o 3D): um quadro a cada 0,1 s, não um por lote
+            self._relogio_malhas.setInterval(100 if self.renderer.malhas_pendentes() > 4 else 15)
             self._relogio_malhas.start()
 
     def _iniciar_segundo_plano(self) -> None:
@@ -2574,8 +2583,21 @@ class Vista3D(QWidget):
 
     def _concluir_recorte(self) -> None:
         """MS.4b: o recorte da cena que ainda está noutra linha entra agora (captura, quadro completo)."""
+        carga = self.cena.carga_pendente()
         if self.cena.concluir_recorte(esperar=True):
             self.renderer.atualizar()
+            if carga:
+                self._depois_da_carga()
+
+    def _depois_da_carga(self) -> None:
+        """A cena montada noutra linha chegou: o enquadramento pedido no `carregar` e quem acompanha o modelo."""
+        vista = getattr(self, "_vista_apos_carga", None) or ("iso" if getattr(self, "_enquadrar_apos_carga", False)
+                                                               else None)
+        self._vista_apos_carga, self._enquadrar_apos_carga = None, False
+        if vista is not None:
+            self.vista_padrao(vista)
+        self._refazer_contorno_plano()
+        self.modeloRecarregado.emit()
 
     def _descarregar_quadro(self) -> None:
         if self._quadro_pendente and not self.fechada:

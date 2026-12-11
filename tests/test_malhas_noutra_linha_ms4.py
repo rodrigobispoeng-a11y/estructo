@@ -101,7 +101,10 @@ def test_malha_noutra_linha_igual_a_montar_na_hora():
     cena = Cena3D(r)                               # só as malhas noutra linha; o recorte na hora
     cena.carregar(e)
     r.atualizar()
-    assert not r.malhas_pendentes()                # lote ainda sem ator (abrir a vista): monta na hora
+    assert r.malhas_pendentes()                    # abrir a vista: as malhas também saem noutra linha
+    r.iniciar_malhas()
+    r.colher_malhas(esperar=True)
+    assert not r.malhas_pendentes()
     antes = _malhas(r)
     dif = cm.mover(e, [e.pilares[2].id], 0.05, 0.02)
     cm.aplicar(e, dif)
@@ -157,3 +160,23 @@ def test_recorte_que_nao_comecou_e_feito_na_hora():
     de_novo = Cena3D()
     de_novo.carregar(e)
     assert cena.exibidos == de_novo.exibidos
+
+
+def test_montar_a_cena_noutra_linha_e_aplicar_as_edicoes_que_chegaram():
+    _esquecer()
+    e = _edificio()
+    cena = Cena3D()
+    cena.recorte_em_segundo_plano = True
+    cena.carregar(e)
+    assert cena.carga_pendente() and not cena.por_elemento
+    cena.iniciar_recorte()
+    for i in (1, 3):                               # edições antes de a cena chegar
+        dif = cm.mover(e, [e.pilares[i].id], 0.03, -0.02)
+        cm.aplicar(e, dif)
+        assert cena.aplicar(dif) == set()
+    lidos = dict(cena.exibidos)                    # espera a montagem e as edições
+    assert not cena.recorte_pendente()
+    de_novo = Cena3D()
+    de_novo.carregar(e)
+    assert lidos == de_novo.exibidos
+    assert list(cena.por_elemento) == list(de_novo.por_elemento)

@@ -198,6 +198,12 @@ class TelaInicialMixin:
                     pronta = next((v for v in self._vistas_3d() if v.cena.edificio is e), None)
                     if pronta is not None:
                         pronta.em_dia()              # a do Início pode ter diferenças guardadas (escondida)
+                        if pronta.cena.recorte_pendente() or pronta.renderer.malhas_pendentes():
+                            # MS.4 (11/12/2026): a vista ainda monta a cena ou as malhas noutra linha; a miniatura
+                            # espera a vez (pegar agora seguraria a tela até a conta acabar)
+                            pedidas.insert(0, origem)
+                            self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)
+                            return
                         pronta = pronta.cena
                     desenho = mm.preparar_3d(e, escuro, cena_pronta=pronta)
                     if desenho is not None:

@@ -798,7 +798,7 @@ class RendererVTK:
         return self._depois_dos_lotes(refeitos)
 
     def _malha_noutra_linha(self, lote: Lote, prismas: list) -> bool:
-        if not self.malhas_em_segundo_plano or lote.solido is None or not prismas or malha_guardada(prismas):
+        if not self.malhas_em_segundo_plano or not prismas or malha_guardada(prismas):
             return False
         self._malhas_pendentes[lote.chave] = (lote, tuple(prismas), None)     # começa em `iniciar_malhas`
         lote.sujo = False
@@ -816,8 +816,8 @@ class RendererVTK:
             self._malhas_pendentes[chave] = (lote, prismas, RendererVTK._executor_malhas.submit(malha_de_prismas,
                                                                                                   prismas))
 
-    def malhas_pendentes(self) -> bool:
-        return bool(self._malhas_pendentes)
+    def malhas_pendentes(self) -> int:
+        return len(self._malhas_pendentes)
 
     def colher_malhas(self, esperar: bool = False) -> int:
         """Monta os lotes cujas malhas ficaram prontas noutra linha (todas, esperando, com `esperar`: captura e quem

@@ -417,6 +417,7 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
     if not cortadores:
         return
     caixas = {q.id: _caixa_3d(q) for q in cortadores}
+    memo_cortadores: dict = {}                          # IU.F48: cada cortador feito uma vez na passada
     for lista in saida.values():
         for k, p in enumerate(lista):
             aceitos = CORTADORES_3D.get(p.tipo)
@@ -427,7 +428,7 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
                      and all(caixas[q.id][i] < cp[i + 3] - TOL_Z and cp[i] < caixas[q.id][i + 3] - TOL_Z
                              for i in range(3))]
             if perto:
-                novo = recortar_solido(p, perto)
+                novo = recortar_solido(p, perto, memo_cortadores)
                 if novo is not None:
                     lista[k] = novo
     for chave in list(saida):

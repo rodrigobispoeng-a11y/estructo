@@ -11,7 +11,7 @@ pilares nas pontas (a = ℓ = 12, sem continuidade), laje de 10 cm entre elas.
   1,20·0,10 = 0,12 m² (centro a 0,05); A = 0,195; zc = (0,075·0,25 + 0,12·0,05)/0,195 = 0,024750/0,195;
   Iy = 0,15·0,5³/12 + 0,075·(0,25 − zc)² + 1,20·0,10³/12 + 0,12·(zc − 0,05)².
 Bordo livre: viga sozinha com laje de 0,60 até o bordo livre, b4 = 0,60 − 0,075 = 0,525. NBR: b3 = min(1,20; 0,525)
-= 0,525. Como o TQS: 1,20 (WELINGTON V301 0,546 com o bordo a 0,50; RAQUEL V302 0,530 com o bordo a 0,42).
+= 0,525. Como o TQS: 1,20 (OBRA-13 V301 0,546 com o bordo a 0,50; OBRA-11 V302 0,530 com o bordo a 0,42).
 """
 import pytest
 

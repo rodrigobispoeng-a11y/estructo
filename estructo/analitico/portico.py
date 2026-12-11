@@ -1209,7 +1209,7 @@ class _Gerador:
             if r.mesa == "Fixa" and r.mesa_largura:
                 b = max(0.0, r.mesa_largura - r.b) / len(com)
             else:
-                # D-1558: o TQS V26 não limita a mesa pela geometria da laje (OBRA-9 R02, WELINGTON, RAQUEL, OBRA-3: a
+                # D-1558: o TQS V26 não limita a mesa pela geometria da laje (OBRA-9 R02, OBRA-13, OBRA-11, OBRA-3: a
                 # mesa do .POR é 0,1·a mesmo com a viga vizinha a menos de 2·0,1·a ou o bordo livre a menos de 0,1·a,
                 # e passa até da distância livre); o critério `portico_mesa_meia_distancia` = 0 faz como ele (só
                 # 0,1·a), 1 segue a NBR (0,5·b2 pela vizinha, b4 pelo bordo livre)

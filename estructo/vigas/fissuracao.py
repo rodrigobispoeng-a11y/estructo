@@ -131,6 +131,21 @@ def bitolas_tracionadas(arm: am.ArmacaoViga, face: str, x: float, phi_long: floa
     return (phi_long,) * am._n_barras(arm.barras, face, x)
 
 
+PONTA_TQS = 0.03     # m: folga, na ponta da viga, entre a barra do TQS e o cobrimento do Estructo (VT.2c)
+
+
+def _alem_da_ponta(arm: am.ArmacaoViga, face: str, x: float) -> bool:
+    """VT.2c (D-1791): x fica antes da primeira ou depois da última barra longitudinal da face, a menos de `PONTA_TQS`.
+    O TQS termina as barras com o cobrimento dele na ponta da viga (OBRA-2 V17, V38, V42: 1 a 3 cm antes do cobrimento
+    do Estructo, pela geometria de cada um); ali não há seção de concreto armado a verificar. Mais longe que isso, a
+    falta de barra continua com o aviso."""
+    da_face = [b for b in arm.barras if b.face == face and b.papel == am.PRINCIPAL]
+    if not da_face:
+        return False
+    ini, fim = min(b.s0 for b in da_face), max(b.s1 for b in da_face)
+    return ini - PONTA_TQS - 1e-9 <= x < ini or fim < x <= fim + PONTA_TQS + 1e-9
+
+
 def armadura_de_bitolas(phis: tuple[float, ...], posicoes: list, h: float) -> els.Armadura:
     """Estádio II de barras de bitolas diferentes (VT.2b, D-1790), `posicoes` = as do arranjo com a MAIOR bitola
     (`armacao.arranjo_misto`). HIPÓTESE CONSERVADORA: as barras mais grossas nas posições mais perto da linha neutra
@@ -238,6 +253,8 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                 positivo = m > 0
                 phis = bitolas_tracionadas(arm, face, x, phi)
                 n = len(phis)
+                if not phis and importada and _alem_da_ponta(arm, face, x):
+                    continue                     # VT.2c: entre a ponta da barra do TQS e o cobrimento, não há barra
                 phi_x = max(phis, default=phi)
                 sec = secao(x, positivo)
                 mr = els.momento_fissuracao(sec, positivo, 0.7 * conc.fctm) / CM

@@ -57,7 +57,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1183,6 +1183,22 @@ class _Gerador:
         sem_dfs = ((v.id, pav.id, inst.indice) in self._vigas_sem_dfs
                    or self.p("portico_vigas_com_dfs") < 0.5) and not self._nivel                 # D-1521, D-1555
         z = self._cota - (0.0 if sem_dfs else r.dfs) - r.h / 2   # nós da viga no meio da alma; barra no centroide
+        rampa = self.eh_rampa(r)
+        if rampa:
+            # D-2011: a rampa na cota real (`cotas_das_rampas`); no pilar, o nó dele na cota da rampa
+            for k, e in enumerate(fundidas):
+                if e.tipo != "pilar":
+                    continue
+                zr = self._z_rampa.get((e.pilar_id, v.id, inst.indice))
+                no_r = self._nos_pilar_escada.get((e.pilar_id, zr)) if zr is not None else None
+                if no_r is None:
+                    self.aviso("K2-RAMPA-PILAR", f"{v.nome} no {e.pilar_nome}: o pilar não passa na cota da rampa; a "
+                               "viga liga ao nó dele na planta (D-2011)", v.id)
+                else:
+                    fundidas[k] = replace(e, pilar_no=no_r)
+
+        def z_no(s_e):
+            return self._cota - self.dfs_da_rampa(r, eixo, s_e) - r.h / 2 if rampa else z
         origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, inst.indice, 1, "viga")
         nos = []
         for e in fundidas:
@@ -1190,7 +1206,7 @@ class _Gerador:
                 nos.append(e.pilar_no)
             else:
                 x, y = _ponto_em(eixo, e.s0)
-                nos.append(self.no(x, y, z, pav.id, inst.indice, origem_no))
+                nos.append(self.no(x, y, z_no(e.s0), pav.id, inst.indice, origem_no))
                 if e.muro_apoio:                            # S.7e2: viga sobre o muro não integrado
                     m, k = e.muro_apoio[0]
                     self.apoio_muro_isolado(nos[-1], m, k, ct.OrigemAnalitica(v.id, v.revisao, "apoio", None, k, 1,
@@ -1227,6 +1243,10 @@ class _Gerador:
             if getattr(self.ed, "modelo_estrutural", "IV") == "VI" or self.p("portico_viga_no_plano_do_piso") >= 0.5:
                 zc = 0.0
             z_barra = self._cota - (0.0 if sem_dfs else rk.dfs) - zc
+            z_bi = z_bj = z_barra
+            if rampa:                                   # D-2011: a barra inclinada, de ponta a ponta na cota real
+                z_bi = self._cota - self.dfs_da_rampa(r, eixo, sa) - zc
+                z_bj = self._cota - self.dfs_da_rampa(r, eixo, sb) - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
@@ -1247,15 +1267,15 @@ class _Gerador:
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
             if ea.tipo == "pilar":
-                ini, off_i = self.ligacao(ea, eixo, self.h_do_apoio(r, rk, sa, -1), z_barra, sa, +1, sb)
-            elif abs(z_barra - z) > pg.TOL:
-                off_i = self.offset(nos[k], (0.0, 0.0, z_barra - z), "altura_viga",
-                                    (*_ponto_em(eixo, sa), z_barra), "centroide_secao_t")
+                ini, off_i = self.ligacao(ea, eixo, self.h_do_apoio(r, rk, sa, -1), z_bi, sa, +1, sb)
+            elif abs(z_bi - z_no(ea.s0)) > pg.TOL:
+                off_i = self.offset(nos[k], (0.0, 0.0, z_bi - z_no(ea.s0)), "altura_viga",
+                                    (*_ponto_em(eixo, sa), z_bi), "centroide_secao_t")
             if eb.tipo == "pilar":
-                fim, off_j = self.ligacao(eb, eixo, self.h_do_apoio(r, rk, sb, +1), z_barra, sb, -1, sa)
-            elif abs(z_barra - z) > pg.TOL:
-                off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
-                                    (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
+                fim, off_j = self.ligacao(eb, eixo, self.h_do_apoio(r, rk, sb, +1), z_bj, sb, -1, sa)
+            elif abs(z_bj - z_no(eb.s0)) > pg.TOL:
+                off_j = self.offset(nos[k + 1], (0.0, 0.0, z_bj - z_no(eb.s0)), "altura_viga",
+                                    (*_ponto_em(eixo, sb), z_bj), "centroide_secao_t")
             # D-1528 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV): a viga com o eixo fora da seção do pilar (D-1523/
             # D-1525) chega ao nó do pilar só pelo offset rígido, sem o trecho flexível P1 (V211 no P12 e no P26, V207
             # no P26: barras 301/303/304/305/283/284 sem P1; a V205, com o eixo dentro do P12, tem a P1 273)
@@ -2210,6 +2230,56 @@ class _Gerador:
                         self._cotas_escada[pid].append(ct.arred(z))
         return saida
 
+    def dfs_da_rampa(self, r, eixo, s_eixo: float) -> float:
+        """D-2011: desnível do topo (m, positivo para baixo) da viga inclinada no ponto `s_eixo` do eixo analítico,
+        linear de `dfs` no início a `dfs_fim` no fim (`Viga.dfs_fim`, rampa VR do TQS)."""
+        total = pg.comprimento(eixo)
+        t = min(max(s_eixo / total, 0.0), 1.0) if total > pg.TOL else 0.0
+        return float(r.dfs) + (float(r.dfs_fim) - float(r.dfs)) * t
+
+    def eh_rampa(self, r) -> bool:
+        return (getattr(r, "dfs_fim", None) is not None and self.p("portico_rampa_cota_real") >= 0.5
+                and not _nivel(r))
+
+    def cotas_das_rampas(self) -> dict:
+        """D-2011 (VI.10d8h, OBRA-4, FOR0001.POR do TQS V26): a viga inclinada (rampa, `dfs_fim`) fica no pórtico na
+        cota real, de `dfs` a `dfs_fim` (V8003/V8004 da OBRA-4: barras 1155–1169 de 6,43 a 4,72 m), e o pilar que ela
+        cruza ganha nó na cota da rampa no centro dele (nós 865 a 5,04 e 869 a 5,64), como a viga da escada em balanço
+        (S.8a). As outras vigas com DFS seguem na cota da planta (D-1555). Guarda a cota em `_cotas_escada` (que cria o
+        nó no lance) e devolve {(pilar, viga, ocorrência): cota do nó}."""
+        saida: dict = {}
+        if self.p("portico_rampa_cota_real") < 0.5:
+            return saida
+        for pav in self.ed.pavimentos:
+            for inst in self.ed.instancias_de(pav.id):
+                for v in sorted(pav.vigas, key=ordem_estavel):
+                    r = pt.ler(v, pav.id, inst.indice)
+                    if not self.eh_rampa(r) or len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
+                        continue
+                    eixo = _eixo_analitico(r.pontos, r.b, r.alinhamento, r.excentricidade)
+                    acum = _acumulados(eixo)
+                    for pilar in sorted(self.ed.pilares, key=ordem_estavel):
+                        lances = getattr(pilar, "lances", ()) or ()
+                        raio = max([math.hypot(getattr(lc, "b", 0.0) or 0.0, getattr(lc, "h", 0.0) or 0.0) / 2
+                                    for lc in lances] + [0.0])
+                        if raio <= 0.0:
+                            continue
+                        c = (float(pilar.x), float(pilar.y))
+                        perto = None
+                        for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                            if math.dist(a, b) <= pg.TOL:
+                                continue
+                            d = pg.distancia_ponto_segmento(c, a, b)
+                            if d <= raio and (perto is None or d < perto[0]):
+                                perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                        if perto is None:
+                            continue
+                        z = ct.arred(inst.cota - self.dfs_da_rampa(r, eixo, perto[1]))
+                        saida[(pilar.id, v.id, inst.indice)] = z
+                        if z not in self._cotas_escada[pilar.id]:
+                            self._cotas_escada[pilar.id].append(z)
+        return saida
+
     def escadas_em_balanco(self) -> None:
         """S.8a: a viga inclinada da escada em balanço como barras do pórtico entre os pilares. Os nós ficam nos vértices
         do eixo, no topo da seção (`VigaInclinada.vertices`); cada barra desce até o centroide por offset vertical de
@@ -2329,6 +2399,7 @@ class _Gerador:
         self._topos_isolados: list = []       # S.7e2: (pav, inst, muro não integrado, [(x, y, z) do topo])
         self._muros_com_apoio: set = set()
         self._vigas_escada = self.vigas_de_escada()
+        self._z_rampa = self.cotas_das_rampas()          # D-2011: depois da escada, que cria `_cotas_escada`
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()
         self.pilares_sobre_pilares()      # D-1420: depois de todos os topos existirem

@@ -152,3 +152,45 @@ def test_pedido_parado_na_fila_nao_segura_os_seguintes(qtbot):
     _espera_miniatura(qtbot, j, mm.chave_pavimento(e.id, pav.id))
     assert j._miniaturas_pedidas == []
     j.close()
+
+
+def test_3d_do_edificio_pela_vista_aberta_igual_e_sem_recortar(qtbot, monkeypatch):
+    """Fluidez (11/12/2026): com uma vista 3D aberta do mesmo edifício, a miniatura usa os prismas já recortados dela
+    (`Cena3D.carregar_como`): a mesma imagem, sem `recortar_encontros` (15 s no OBRA-7 depois de salvar)."""
+    from unittest.mock import MagicMock
+
+    from estructo import cena3d
+    _p, e = _modelo()
+    aberta = cena3d.Cena3D(MagicMock())
+    aberta.carregar(e)
+    antes = mm.imagem_3d(e)
+    contas = []
+    original = cena3d.recortar_encontros
+    monkeypatch.setattr(cena3d, "recortar_encontros", lambda *a, **k: (contas.append(1), original(*a, **k))[1])
+    pronta = mm.imagem_3d(e, cena_pronta=aberta)
+    assert contas == []
+    assert pronta == antes
+    _q, outro = _modelo()
+    mm.imagem_3d(outro, cena_pronta=aberta)            # outro edifício: faz a conta como antes
+    assert contas
+
+
+def test_planta_empresta_as_figuras_da_planta_aberta_e_sai_igual(qtbot, monkeypatch):
+    """Fluidez (11/12/2026): a miniatura do pavimento usa as figuras da planta aberta do mesmo pavimento (mesma
+    configuração): a mesma imagem, sem `figuras_da_planta`; outra configuração (vizinhos) faz a conta."""
+    from estructo import planta as pl
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    antes = mm.imagem_planta(ed, tipo.id)
+    contas = []
+    original = pl.figuras_da_planta
+    monkeypatch.setattr(pl, "figuras_da_planta", lambda *a, **k: (contas.append(1), original(*a, **k))[1])
+    pronta = mm.imagem_planta(ed, tipo.id, plantas_abertas=[planta])
+    assert contas == []
+    assert pronta == antes
+    assert mm.imagem_planta(ed, tipo.id, plantas_abertas=janela._plantas_abertas()) == antes
+    planta.vizinhos = "Nenhum" if planta.vizinhos != "Nenhum" else "Abaixo"
+    mm.imagem_planta(ed, tipo.id, plantas_abertas=[planta])
+    assert contas
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

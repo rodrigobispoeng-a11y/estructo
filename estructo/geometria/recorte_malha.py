@@ -25,6 +25,7 @@ Método (Botsch et al., «Polygon Mesh Processing», 2010, cap. 1, recorte por s
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -104,9 +105,82 @@ def _dobra(anel, i: int) -> float:
 
 
 # --- cortadores ----------------------------------------------------------------------------------------------------
+_CORTADORES: OrderedDict = OrderedDict()     # 11/12/2026: o mesmo prisma (pelo valor) dá o mesmo cortador
+_CORTADORES_MAX = 256
+
+
 def cortador_do_prisma(p) -> Cortador:
     """Prisma reto de contorno qualquer (com furos): peças = triângulos da planta extrudados; faces = fundo, topo
-    (com os furos) e um retângulo por lado dos anéis."""
+    (com os furos) e um retângulo por lado dos anéis.
+
+    11/12/2026 (abrir o OBRA-7): o cortador fica guardado pelo valor do prisma (contorno, furos, z0, z1), as únicas
+    coisas que ele lê; o recorte das escadas pedia o da mesma laje de 914 cubetas para cada lance. Quem recebe não
+    altera o cortador (peças e faces só são lidas)."""
+    chave = (_bits(p.contorno), tuple(_bits(f) for f in p.furos), repr(p.z0), repr(p.z1))
+    guardado = _CORTADORES.get(chave)
+    if guardado is not None:
+        _CORTADORES.move_to_end(chave)
+        return guardado
+    c = _cortador_do_prisma(p)
+    _CORTADORES[chave] = c
+    if len(_CORTADORES) > _CORTADORES_MAX:
+        _CORTADORES.popitem(last=False)
+    return c
+
+
+def _bits(anel) -> tuple:
+    """O anel pelos bits de cada número (0.0 e -0.0 não se confundem): a chave do cortador guardado."""
+    return tuple((float(x).hex(), float(y).hex()) for x, y in anel)
+
+
+_FOLGA_PECA = 1e-7      # m: além da caixa exata da peça com a tolerância (erro de arredondamento ~1e-14 m)
+
+
+def _caixa_da_peca(planos: np.ndarray) -> tuple | None:
+    """Caixa da região {x: a·x + d ≤ TOL} de uma peça de prisma (fundo, topo e três lados verticais), com a folga
+    `_FOLGA_PECA`; None se a peça não tem essa forma (a caixa fica sem uso e a peça é sempre testada). Os lados com a
+    tolerância são as retas afastadas de TOL para fora; os cantos do triângulo afastado (pontudos num triângulo
+    estreito) são as interseções delas duas a duas."""
+    if len(planos) != 5:
+        return None
+    fundo, topo, lados = planos[0], planos[1], planos[2:]
+    if tuple(fundo[:3]) != (0.0, 0.0, -1.0) or tuple(topo[:3]) != (0.0, 0.0, 1.0) or np.any(lados[:, 2] != 0.0):
+        return None
+    xs, ys = [], []
+    for k in range(3):
+        a1, b1, _c1, d1 = lados[k]
+        a2, b2, _c2, d2 = lados[(k + 1) % 3]
+        det = a1 * b2 - a2 * b1
+        if abs(det) < 1e-9:
+            return None
+        r1, r2 = TOL - d1, TOL - d2                        # a·x + b·y = TOL − d
+        xs.append((r1 * b2 - r2 * b1) / det)
+        ys.append((a1 * r2 - a2 * r1) / det)
+    z0, z1 = fundo[3] - TOL, -topo[3] + TOL                # −z + z0 ≤ TOL; z − z1 ≤ TOL
+    f = _FOLGA_PECA
+    return (min(xs) - f, min(ys) - f, z0 - f, max(xs) + f, max(ys) + f, z1 + f)
+
+
+def _pecas_perto(c: Cortador, caixa_t: tuple) -> list:
+    """As peças de `c` que podem cortar o triângulo de caixa `caixa_t`, na ordem de `c.pecas` (11/12/2026: a laje de
+    914 cubetas tem 5,5 mil peças e cada triângulo do lance de escada era recortado por todas). Uma peça cuja caixa
+    com a tolerância não toca a do triângulo não tem ponto em comum com ele: `_recortar_poligono` daria menos de 3
+    pontos e a peça não entraria; ela só deixa de ser contada. Peça sem caixa (`_caixa_da_peca` None) entra sempre."""
+    caixas = c.__dict__.get("_caixas_pecas")
+    if caixas is None:
+        lista = [_caixa_da_peca(pl) for pl in c.pecas]
+        infinita = (-np.inf, -np.inf, -np.inf, np.inf, np.inf, np.inf)
+        caixas = np.asarray([cx if cx is not None else infinita for cx in lista], dtype=np.float64).reshape(-1, 6)
+        c.__dict__["_caixas_pecas"] = caixas
+    if len(caixas) < 16:
+        return c.pecas
+    perto = np.ones(len(caixas), dtype=bool)
+    for i in range(3):
+        perto &= (caixas[:, i] <= caixa_t[i + 3]) & (caixa_t[i] <= caixas[:, i + 3])
+    return [c.pecas[j] for j in np.flatnonzero(perto).tolist()]
+
+
+def _cortador_do_prisma(p) -> Cortador:
     contorno = _anel(p.contorno, True)
     furos = [_anel(f, False) for f in p.furos]
     planta, tris = triangular(contorno, furos)
@@ -361,7 +435,7 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
         dentro = []
         for c in cortadores:
             if _toca(caixa_t, c.caixa):
-                for planos in c.pecas:
+                for planos in _pecas_perto(c, caixa_t):
                     parte = _recortar_poligono(p3, planos)
                     if len(parte) >= 3:
                         dentro.append(parte)

@@ -192,3 +192,34 @@ def test_viga_de_transicao_pela_envoltoria_dos_dois_porticos():
     proj.criterios.append(Criterio("portico_transicao_multiplicador", 1.0, "edifício", ed.id))
     so = pv.esforco_do_portico(ed, piso.id, va.id, pm.portico_resolvido(proj, ed, "teste"), eixo=eixo)
     assert not any(d.nome.endswith("(transição enrijecida)") for d in so.diagramas)
+
+
+# --- D-1848 (VI.10b4g): o hiperestático de protensão não se resolve de novo no pórtico enrijecido ---------------------
+def test_hiperestatico_de_protensao_fica_o_do_portico_elastico():
+    """Oráculo (OBRA-3 R02, TQS V26, FOR0001.RSX): o TQS tem UM caso de hiperestático (caso 5), usado igual nas
+    combinações do modelo com MULETR (casos 11/12) e nas do VTN (16/17); ele coincide com o pórtico sem o enrijecimento
+    (P3, topo do lance a 13,95 m: TQS 2,67 tf·m; elástico 2,69; enrijecido 0,51). Logo, no enrijecido, só as cargas
+    verticais (PP, permanente, variável) são resolvidas de novo; o hiperestático e os horizontais vêm do elástico."""
+    from dataclasses import dataclass
+    from types import SimpleNamespace as NS
+
+    from estructo.lajes import hiperestatico as hp
+
+    @dataclass(frozen=True)
+    class Res:
+        hash_snapshot: str
+        nome: str
+    assert {hp.CASO, hp.CASO_ATO} == pn.CASOS_SEM_ENRIJECER
+    casos = [NS(id=i, conjunto_id=c) for i, c in (("PP", "ELU_vertical"), ("Variável", "ELU_vertical"),
+                                                  (hp.CASO, "ELU_vertical"), ("Desaprumo 0°", "ELU_horizontal"))]
+    snap, enr = NS(casos=casos), NS(hash="enr")
+    resultados = {c.id: Res("elastico", c.id) for c in casos}
+    resolvidos = []
+
+    def resolver(s, caso):
+        resolvidos.append(caso)
+        return Res(s.hash, caso)
+
+    saida = pn.resolver_enrijecido(snap, resultados, enr, resolver)
+    assert resolvidos == ["PP", "Variável"]
+    assert saida[hp.CASO].nome == hp.CASO and all(r.hash_snapshot == "enr" for r in saida.values())

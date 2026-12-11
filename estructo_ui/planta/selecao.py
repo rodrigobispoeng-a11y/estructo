@@ -34,8 +34,9 @@ class SelecaoGripsMixin:
     def selecionar(self, ids) -> frozenset[str]:
         if frozenset(ids) != self.selecao:
             self.largar_grip_pendente()                 # outra seleção (árvore, 3D, painel): o grip pendente cai
+        antes = self.selecao
         self.selecao = frozenset(ids)
-        self._estilo_selecao()
+        self._estilo_selecao(somente=antes ^ self.selecao)     # I11: só o que entrou ou saiu da seleção
         self._mostrar_grip()
         return self.selecao
 

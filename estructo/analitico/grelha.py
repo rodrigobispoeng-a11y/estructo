@@ -2027,8 +2027,10 @@ class _Gerador:
         V210 de 14 cm com as faces no alinhamento das faces do pilar) o FOR0004M.GRE tem a barra 617 parando na face
         (nó 657), o RIGID 618 levando a d/2 dentro (nó 693) e ali a mola G11; com a viga, a linha ia por barra
         plastificada ao nó do centro e a laje levava ao pilar 13 kN em vez de 5. Contradiz a hipótese da D-91 (o toco
-        até o nó G7 da viga, «a conferir»); por isso o critério `grelha_laje_no_pilar_antes_da_viga` nasce desligado
-        (0, a viga ganha, como antes) até a conferência em mais pilares (D-1972)."""
+        até o nó G7 da viga, «a conferir»). D-1937 (VI.10b3o): o .GRE do TQS V26 confirma a regra na OBRA-2 (Cobertura:
+        34 dos 37 apoios novos têm a mola de laje do TQS ao lado, RIGID da face ao nó restrito, como as barras 3139 e
+        3140 do P19) e na OBRA-1 (Superior: 13 de 15); o critério `grelha_laje_no_pilar_antes_da_viga` passou a 1 por
+        padrão (0 volta à viga, D-91)."""
         if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
             return False
         for _pilar, poli, _c in self.pilares:
@@ -2750,8 +2752,13 @@ class _Gerador:
                             na_borda.append((t, ident))
                     if not any(i in ativos for _t, i in na_borda):
                         continue
-                    vertices = [(0.0, self.no(a[0], a[1], origem[0])), (1.0, self.no(c[0], c[1], origem[0]))]
-                    cadeia = sorted(set(na_borda) | set(vertices))
+                    # D-2050 (OBRA-7, L8008 da 05-GARAGEM): o vértice que cai num nó já existente (o apoio do P540
+                    # na viga, nó próprio do G7) usa esse nó; nós coincidentes na borda viram um só elo da cadeia
+                    vertices = [(t, self.no(q[0], q[1], origem[0])) for t, q in ((0.0, a), (1.0, c))
+                                if not any(math.dist(q, self.nos[i]["xyz"][:2]) <= tol for _t, i in na_borda)]
+                    apoiados = {v.no for v in self.vinculos.values()}
+                    cadeia = _cadeia_sem_coincidentes(sorted(set(na_borda) | set(vertices)),
+                                                      lambda i: self.nos[i]["xyz"][:2], apoiados, ativos, tol)
                     for (_t0, i), (_t1, j) in zip(cadeia, cadeia[1:]):
                         if i != j:
                             self.barra("grelha_laje", i, j, modelo.secao_id, modelo.material_id, origem, fj,
@@ -2850,7 +2857,6 @@ class _Gerador:
                           + ("…" if len(lista) > 8 else ""), min(elementos))
 
     def gerar(self) -> ct.AnalysisSnapshot:
-        from estructo.modelo import revisoes
         self._nascendo: list = []
         self.ler_pilares()
         self.ler_vigas()
@@ -2890,7 +2896,7 @@ class _Gerador:
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         snap = ct.AnalysisSnapshot(
-            ct.VERSAO_ESQUEMA, self.projeto.revisao, revisoes.calcular_hash(self.projeto, self.ed), "IV_grelha",
+            ct.VERSAO_ESQUEMA, self.projeto.revisao, hash_do_modelo(self.projeto, self.ed), "IV_grelha",
             GERADOR, tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
             tuple(sorted(self.barras, key=self._ordem_barra)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
             (ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav))),), (),
@@ -3164,6 +3170,27 @@ def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
     return saida
 
 
+def _cadeia_sem_coincidentes(cadeia, xyz, apoiados, ativos, tol) -> list[tuple[float, str]]:
+    """D-2050: a cadeia de nós de uma borda (`ligar_pelas_bordas`, [(t, nó)] em ordem de t) sem nós na mesma posição
+    (a menos de `tol`, m). A barra entre dois nós coincidentes teria comprimento zero (na OBRA-7 a carga da laje
+    dividia por zero e a planta inteira saía do pórtico, D-2050). De cada grupo de coincidentes fica um nó: o que tem
+    vínculo (a borda chega ao apoio), senão o do trecho solto (`ativos`), senão o de menor id (ordem fixa, D-1226)."""
+    saida: list[tuple[float, str]] = []
+    grupo: list[tuple[float, str]] = []
+
+    def fechar():
+        if grupo:
+            saida.append(min(grupo, key=lambda ti: (ti[1] not in apoiados, ti[1] not in ativos, ti[1])))
+    for t, i in cadeia:
+        if grupo and math.dist(xyz(grupo[0][1]), xyz(i)) <= tol:
+            grupo.append((t, i))
+            continue
+        fechar()
+        grupo = [(t, i)]
+    fechar()
+    return saida
+
+
 def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     """Trechos da reta dentro da laje (com o contorno), fora dos furos, aberturas, vigas e pilares (só o interior; dos
     obstáculos em `colados`, também a borda: K.3d5b, a linha sobre a face do pilar sem viga para nele, D-1070)."""
@@ -3312,6 +3339,25 @@ def mesas_guardadas():
 def _chave_criterios(projeto) -> tuple:
     # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
     return tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios)
+
+
+def hash_do_modelo(projeto, edificio) -> str:
+    """`revisoes.calcular_hash(projeto, edificio)`, guardado dentro de `mesas_guardadas()` (PG.36, 11/12/2026): o
+    global gerava a grelha de cada pavimento e cada variante do pórtico das mesas refazendo o hash do edifício inteiro
+    (1,1 s por chamada na OBRA-7; 70 % do `gerar` da grelha na OBRA-4). Dentro do bloco o edifício não muda (a mesma
+    hipótese do pórtico das mesas e das grelhas guardadas, acima); a chave leva a identidade do edifício, todos os
+    campos de cada critério (o id entra no hash) e a norma, que podem mudar entre as chamadas."""
+    from dataclasses import astuple
+
+    from estructo.modelo import revisoes
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return revisoes.calcular_hash(projeto, edificio)
+    chave = ("hash", id(edificio), repr([astuple(c) for c in projeto.criterios]), repr(projeto.norma))
+    item = guardados.get(chave)
+    if item is None or item[0] is not edificio:
+        item = guardados[chave] = (edificio, revisoes.calcular_hash(projeto, edificio))
+    return item[1]
 
 
 def _portico_das_mesas(projeto, edificio):

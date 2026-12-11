@@ -9,6 +9,7 @@ As decisões D19 a D24 citadas são as do app (seção 6 do PLANEJAMENTO.md do F
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.concreto import ancoragem as anc
@@ -101,10 +102,28 @@ def _faixas(sec: fx.Secao, positivo: bool) -> list[tuple[float, float, float]]:
     return [(0.0, sec.h - sec.hf, sec.bw), (sec.h - sec.hf, sec.h, sec.bf)]
 
 
+_ESTADIO2: dict = {}
+
+
 def estadio2(sec: fx.Secao, positivo: bool, ae: float, as_t: float, d: float,
              as_c: float = 0.0, dc: float = 0.0) -> Estadio2:
     """Linha neutra e inércia da seção fissurada (concreto à tração desprezado, materiais
-    elásticos, aço homogeneizado por αe; As′ entra com αe, como no Bastos)."""
+    elásticos, aço homogeneizado por αe; As′ entra com αe, como no Bastos). PG.41 (11/12/2026): a fissuração da viga
+    pede a mesma seção com a mesma armadura em centenas de pontos; o resultado fica guardado pelo valor dos
+    argumentos (com o tipo e o sinal do zero de cada um), a mesma conta."""
+    valores = (sec.bw, sec.h, sec.bf, sec.hf, positivo, ae, as_t, d, as_c, dc)
+    chave = valores + tuple([(i, type(v)) for i, v in enumerate(valores)
+                             if type(v) is not float or (v == 0.0 and math.copysign(1.0, v) < 0.0)])
+    r = _ESTADIO2.get(chave)
+    if r is None:
+        if len(_ESTADIO2) >= 50_000:
+            _ESTADIO2.clear()
+        r = _ESTADIO2[chave] = _estadio2(sec, positivo, ae, as_t, d, as_c, dc)
+    return r
+
+
+def _estadio2(sec: fx.Secao, positivo: bool, ae: float, as_t: float, d: float,
+              as_c: float = 0.0, dc: float = 0.0) -> Estadio2:
     faixas = _faixas(sec, positivo)
 
     def comprimidas(x: float) -> list[tuple[float, float, float]]:

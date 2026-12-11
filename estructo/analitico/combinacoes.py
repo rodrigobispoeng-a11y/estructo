@@ -561,24 +561,31 @@ def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c:
 
 
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
-                        est: Estacao, memo: dict | None = None) -> tuple[float, ...]:
+                        est: Estacao, memo: dict | None = None, conferida: bool = False) -> tuple[float, ...]:
     """`memo` (IU.F17, 05/12/2026): dict de quem chama para todas as combinações das mesmas estações; o esforço de
     cada caso na estação é calculado uma vez e serve a todas as combinações que têm o caso (antes, refeito em cada
-    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit."""
-    _conferir_superposicao(resultados, c)          # mesmas recusas da superposição, sem somar a grelha
-    total = [0.0] * 6
-    for caso, f in c.parcelas:
-        if memo is None:
+    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit. `conferida` (PG.41): quem chama já
+    conferiu a superposição da combinação (`conferir`), que não depende da estação."""
+    if not conferida:
+        _conferir_superposicao(resultados, c)      # mesmas recusas da superposição, sem somar a grelha
+    t0 = t1 = t2 = t3 = t4 = t5 = 0.0
+    if memo is None:
+        for caso, f in c.parcelas:
             v = esforcos_na_estacao(snap, resultados[caso], est)
-        else:
-            res = resultados[caso]
-            chave = (id(res), est.barra, est.x.hex() if isinstance(est.x, float) else est.x, est.lado)
-            guardado = memo.get(chave)
-            if guardado is None or guardado[0] is not res:
-                guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
-            v = guardado[1]
-        total = [t + f * x for t, x in zip(total, v)]
-    return tuple(total)
+            t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+        return (t0, t1, t2, t3, t4, t5)
+    x = est.x.hex() if isinstance(est.x, float) else est.x
+    barra, lado = est.barra, est.lado
+    for caso, f in c.parcelas:
+        res = resultados[caso]
+        chave = (id(res), barra, x, lado)
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not res:
+            guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
+        v = guardado[1]
+        # PG.41: a mesma soma parcela a parcela da lista de antes ([t + f·x ...]), sem montar listas
+        t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
+    return (t0, t1, t2, t3, t4, t5)
 
 
 def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Estacao]) -> list[EnvoltoriaEstacao]:
@@ -743,18 +750,65 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
     `esforcos_de_pilares`."""
     segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     bases = {}
+    bloco = {}                                   # D-1964: pilar → nó da base ligado ao apoio único do bloco
     for v in snap.vinculos:
         o = v.origem[0] if v.origem else None
         if o is not None and o.motivo == "base_pilar":
             bases[o.elemento_id] = v.no
+    ids_apoio = {v.no for v in snap.vinculos}
+    for b in snap.barras:
+        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == "base_bloco":
+            base = b.no_j if b.no_i in ids_apoio else b.no_i
+            bloco[b.origem[0].elemento_id] = base
+    for v in snap.vinculos:
+        for o in v.origem:
+            # o pilar com a base no centro do bloco não tem trecho rígido: o nó dele é o do apoio
+            if o.motivo == "base_bloco" and o.elemento_id not in bloco:
+                bloco[o.elemento_id] = v.no
     saida = {}
+    eixos = {}
     for r_ in resultados.values():
         _confere(snap, r_)
+        eixos.update(r_.eixos)
     for c in combs:
-        r = combinar(resultados, segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c).reacoes
+        cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
+        comb = combinar(resultados, cc)
+        r = dict(comb.reacoes)
+        for no in bloco.values():
+            r[no] = _forca_do_elo(snap, comb, eixos, no, cc)
+        todas = {**bases, **bloco}
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
-                         for p, no in sorted(bases.items())}
+                         for p, no in sorted(todas.items())}
     return saida
+
+
+def _forca_do_elo(snap, comb: ResultadoCombinado, eixos_barras: dict, no: str, c: CombinacaoAnalise) -> tuple[float, ...]:
+    """D-1964: força (global, no nó) que o trecho rígido até o apoio único do bloco aplica no nó da base do pilar, pelo
+    equilíbrio do nó: F = Σ(força da ponta de cada barra sobre o nó, trocada de sinal) − cargas nodais, com o momento da
+    ponta deslocada pelo offset levado ao nó (M + o × F; Beer e Johnston, *Vector Mechanics for Engineers*, 3.17). É o
+    que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`)."""
+    nd = snap.no(no)
+    f = [0.0] * 6
+    for b in snap.barras:
+        if b.tipo == "elo_rigido" or no not in (b.no_i, b.no_j) or b.id not in comb.esforcos:
+            continue
+        lado = "i" if b.no_i == no else "j"
+        e = comb.esforcos[b.id][0:6] if lado == "i" else comb.esforcos[b.id][6:12]
+        eixos = eixos_barras[b.id]
+        fg, mg = _global(e[0:3], eixos), _global(e[3:6], eixos)
+        pt_ = _ponta(snap, b, lado)
+        o = (pt_[0] - nd.x, pt_[1] - nd.y, pt_[2] - nd.z)
+        m = (mg[0] + o[1] * fg[2] - o[2] * fg[1], mg[1] + o[2] * fg[0] - o[0] * fg[2], mg[2] + o[0] * fg[1] - o[1] * fg[0])
+        for k in range(3):
+            f[k] += fg[k]
+            f[3 + k] += m[k]
+    fatores = dict(c.parcelas)
+    for q in snap.cargas_nodais:
+        if q.no == no and q.caso in fatores:
+            for k in range(3):
+                f[k] -= fatores[q.caso] * q.forca[k]
+                f[3 + k] -= fatores[q.caso] * q.momento[k]
+    return tuple(f)
 
 
 __all__ = ["pares_do_projeto", "CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",

@@ -228,7 +228,7 @@ jobs:
           git fetch -q origin main
           git merge -q --no-edit origin/main || { echo "::error::o PR tem conflito com a main"; exit 1; }
       - name: testes afetados
-        run: python3 tools/ci/afetados.py --base origin/main --saida afetados.txt && cat afetados.txt | head -50
+        run: python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
       - name: bibliotecas do Qt e do OpenGL
         run: |
           sudo apt-get update -qq

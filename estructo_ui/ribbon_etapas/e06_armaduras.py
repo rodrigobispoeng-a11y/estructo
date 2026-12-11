@@ -10,7 +10,11 @@ ETAPA = Etapa(6, "Armaduras", "armaduras", (
                                # P.15a: os detalhes de todos os elementos do edifício pelas aplicações
                                _g("armaduras.detalhar", "Detalhar elementos", "detalhar",
                                   palavras=("gerar detalhes", "detalhamento", "pilares", "blocos", "sapatas",
-                                            "escadas")))),
+                                            "escadas")),
+                               # PG.34: as plantas de lajes do processamento global com o arranjo fino dos textos
+                               _g("armaduras.otimizar_textos_lajes", "Otimizar textos das lajes",
+                                  "otimizar_textos_lajes", palavras=("textos", "sobreposição", "lajes", "chamadas",
+                                                                      "arranjo")))),
         # P.6a3b: aplicações da família no editor gráfico
         GrupoRibbon("Aplicações", (_g("armaduras.sapata", "Sapata", "sapata",
                                       palavras=("SapataCalc", "fundação", "malha", "detalhamento")),

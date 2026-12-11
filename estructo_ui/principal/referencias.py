@@ -429,6 +429,8 @@ class ReferenciasExternasMixin:
                 "A fôrma de " + ", ".join(d.nome for d in alterados) + " mudou depois da importação do TQS, e a "
                 "armadura importada foi desenhada para a fôrma antiga (detalhe marcado ⚠). Emitir assim mesmo?"):
             return None                     # T.9 (R15): confirmação antes de emitir
+        if pela_janela and not self._otimizar_lajes_antes_de_emitir(e, folha_ids):
+            return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
@@ -448,6 +450,33 @@ class ReferenciasExternasMixin:
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
+
+    def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
+        """PG.34: as plantas de lajes das folhas escolhidas que saíram do processamento global com o arranjo rápido
+        dos textos: Sim otimiza antes de emitir, Não emite assim, Cancelar desiste (False)."""
+        from estructo.aplicacoes import laje_desenho as ld
+        docs = {d.id: d for d in edificio.documentos}
+        ids = []
+        for v in edificio.vistas_folha:
+            d = docs.get(v.documento_id)
+            if v.folha_id in folha_ids and d is not None and ld.tem_textos_rapidos(d) and d.id not in ids:
+                ids.append(d.id)
+        if not ids:
+            return True
+        resposta = self.perguntar_otimizar_na_emissao(", ".join(docs[i].nome for i in ids))
+        if resposta is None:
+            return False
+        if resposta:
+            self.otimizar_textos_lajes(documento_ids=ids)
+        return True
+
+    def perguntar_otimizar_na_emissao(self, nomes: str):
+        """PG.34 (gancho dos testes): True = otimizar, False = emitir assim, None = cancelar."""
+        B = QMessageBox.StandardButton
+        r = QMessageBox.question(self, "Emitir", f"Os textos de {nomes} estão no arranjo rápido do processamento "
+                                 "global (pode haver texto sobreposto). Otimizar antes de emitir?",
+                                 B.Yes | B.No | B.Cancel, B.Yes)
+        return {B.Yes: True, B.No: False}.get(r)
 
     def executar_janela_emitir(self, janela) -> bool:
         """Gancho dos testes."""

@@ -3630,8 +3630,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _posicionar_chamadas_das_regioes(objetos, escala)
     _posicionar_faixas_dos_tocos(objetos, mm, [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
                                  + [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3])
-    _resolver_choques_finais(objetos, mm)
-    _afastar_textos_das_linhas(objetos, mm)
+    if not _TEXTOS_RAPIDOS:
+        _resolver_choques_finais(objetos, mm)
+        _afastar_textos_das_linhas(objetos, mm)
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"
@@ -3664,6 +3665,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
                      "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao,
                      "papeis": papeis}
+    if _TEXTOS_RAPIDOS:
+        doc.aplicacao[TEXTOS_RAPIDOS] = True
     return doc
 
 
@@ -3713,7 +3716,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
         if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
             continue
         futuro = encomendas.get((edificio.id, pav.id))
-        if futuro is not None and grelhas is not None and grelhas.get(pav.id) is futuro.proc:
+        if futuro is not None and grelhas is not None and grelhas.get(pav.id) is futuro.proc \
+                and getattr(futuro, "rapidos", False) == _TEXTOS_RAPIDOS:
             res, d, a = futuro.result()               # PG.27: feito num processo de trabalho, a mesma conta
             if res is not None and calculadas is not None:
                 calculadas[pav.id] = res
@@ -3737,14 +3741,46 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
     return docs, avisos
 
+# PG.34 (Eng. Rodrigo, 11/12/2026: «podemos admitir uma certa sobreposição de textos no processamento global e
+# adicionar um segundo processamento na fase de detalhamento e emissão», só nas lajes): no processamento global as
+# plantas de lajes saem sem os dois arranjos finos dos textos (`_resolver_choques_finais` e `_afastar_textos_das_linhas`,
+# ~90 % do desenho delas), marcadas com `TEXTOS_RAPIDOS` na aplicação; «Otimizar textos das lajes» (`detalhar.
+# otimizar_textos_lajes`) refaz as escolhidas com o arranjo completo, o mesmo desenho de sempre.
+TEXTOS_RAPIDOS = "textos_rapidos"
+_TEXTOS_RAPIDOS = False
+
+
+@contextmanager
+def textos_rapidos(ativo: bool = True):
+    """Enquanto dura o bloco, as plantas de lajes saem sem o arranjo fino dos textos (PG.34)."""
+    global _TEXTOS_RAPIDOS
+    anterior, _TEXTOS_RAPIDOS = _TEXTOS_RAPIDOS, bool(ativo)
+    try:
+        yield
+    finally:
+        _TEXTOS_RAPIDOS = anterior
+
+
+def tem_textos_rapidos(doc) -> bool:
+    """A planta de lajes saiu sem o arranjo fino dos textos (PG.34): falta «Otimizar textos das lajes»."""
+    a = getattr(doc, "aplicacao", None)
+    return isinstance(a, dict) and a.get("tipo") == TIPO and bool(a.get(TEXTOS_RAPIDOS))
+
+
 # PG.27 (11/12/2026): no processamento global com processos, as plantas de cada pavimento já resolvido saem em paralelo
 # (`encomendar`, chamado no começo do passo de detalhamento); `documentos` pega a planta pronta no lugar dela, na
 # ordem dos pavimentos. É a mesma conta de `documentos`, pavimento a pavimento, num processo de trabalho.
 _ENCOMENDAS: dict | None = None
 
 
-def _pavimento_no_processo(edificio_id: str, pav_id: str, proc) -> tuple:
-    """(processamento das lajes ou None, documentos, avisos) do pavimento: o corpo de `documentos` para ele."""
+def _pavimento_no_processo(edificio_id: str, pav_id: str, proc, rapidos: bool = False) -> tuple:
+    """(processamento das lajes ou None, documentos, avisos) do pavimento: o corpo de `documentos` para ele.
+    `rapidos` (PG.34): o modo dos textos de quem encomendou."""
+    with textos_rapidos(rapidos):
+        return _pavimento_no_processo_(edificio_id, pav_id, proc)
+
+
+def _pavimento_no_processo_(edificio_id: str, pav_id: str, proc) -> tuple:
     from estructo.lajes import processamento as lpr
     from estructo.vigas import processamento as vpr
     projeto = vpr._PROJETO_DO_PROCESSO
@@ -3769,8 +3805,9 @@ def encomendar(edificio, grelhas: dict, executor) -> dict:
     pavs = [p for p in edificio.pavimentos if p.lajes and grelhas.get(p.id) is not None]
     saida = {}
     for pav in sorted(pavs, key=lambda p: -len(p.lajes)):
-        futuro = executor.submit(_pavimento_no_processo, edificio.id, pav.id, grelhas[pav.id])
+        futuro = executor.submit(_pavimento_no_processo, edificio.id, pav.id, grelhas[pav.id], _TEXTOS_RAPIDOS)
         futuro.proc = grelhas[pav.id]          # a encomenda vale só para esta grelha
+        futuro.rapidos = _TEXTOS_RAPIDOS       # e para este modo dos textos (PG.34)
         saida[(edificio.id, pav.id)] = futuro
     return saida
 

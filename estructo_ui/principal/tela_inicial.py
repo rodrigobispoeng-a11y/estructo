@@ -701,6 +701,67 @@ class TelaInicialMixin:
         self.redesenhar_folhas()
         return res
 
+    def perguntar_plantas_otimizar(self, plantas) -> list | None:
+        """PG.34: quais plantas de lajes rápidas otimizar (todas marcadas); None = cancelou."""
+        from PySide6.QtWidgets import QDialogButtonBox
+        caixa = QDialog(self)
+        caixa.setWindowTitle("Otimizar textos das lajes")
+        coluna = QVBoxLayout(caixa)
+        coluna.addWidget(QLabel("Plantas de lajes geradas pelo processamento global com o arranjo rápido dos textos. "
+                                "As marcadas são refeitas com o arranjo completo (pode levar alguns minutos)."))
+        marcas = []
+        for d in plantas:
+            m = QCheckBox(d.nome)
+            m.setChecked(True)
+            coluna.addWidget(m)
+            marcas.append((d, m))
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(caixa.accept)
+        botoes.rejected.connect(caixa.reject)
+        coluna.addWidget(botoes)
+        if not caixa.exec():
+            return None
+        return [d.id for d, m in marcas if m.isChecked()]
+
+    def otimizar_textos_lajes(self, documento_ids=None):
+        """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes que o processamento global gerou sem o arranjo fino
+        dos textos refeitas com ele, num comando de domínio (um desfazer). Devolve o `detalhar.Resultado` (None sem
+        projeto, sem plantas rápidas ou cancelado)."""
+        from estructo.aplicacoes import detalhar as dtl
+        if self.projeto is None or not self.projeto.edificios:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        e = self._edificio_de_trabalho() or self.projeto.edificios[0]
+        plantas = dtl.plantas_de_lajes_rapidas(e)
+        if not plantas:
+            self.statusBar().showMessage("Otimizar textos das lajes: todas as plantas de lajes já estão otimizadas",
+                                         6000)
+            return None
+        if documento_ids is None:
+            documento_ids = self.perguntar_plantas_otimizar(plantas)
+            if not documento_ids:
+                return None
+        from estructo_ui.janelas import em_segundo_plano
+        res = em_segundo_plano.executar(
+            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, set(documento_ids), aviso=aviso),
+            "Otimizando os textos das lajes…", self, titulo="Otimizar textos das lajes", com_aviso=True)
+        if res.refeitos_emitidos:                 # como no Detalhar elementos (D-391)
+            nomes = ", ".join(res.refeitos_emitidos.values())
+            if not self.confirmar_detalhar(f"{nomes} já está(ão) em folha emitida. Otimizar assim mesmo? A folha "
+                                           "passa a «Atualizar detalhamento»."):
+                from estructo.modelo import comandos as cm
+                d = res.diferenca
+                res.diferenca = cm.Diferenca(d.descricao, d.edificio_id, alterados=tuple(
+                    x for x in d.alterados if x.id not in res.refeitos_emitidos))
+                res.refeitos = [n for n in res.refeitos if n not in res.refeitos_emitidos.values()]
+        if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
+            return None
+        self.statusBar().showMessage(f"Otimizar textos das lajes: {len(res.refeitos)} planta(s) otimizada(s)"
+                                     + (f"; {'; '.join(res.avisos)}" if res.avisos else ""), 15000)
+        self.atualizar_pasta()
+        self.redesenhar_folhas()
+        return res
+
     def confirmar_detalhar(self, texto: str) -> bool:
         return QMessageBox.question(self, "Detalhar elementos", texto) == QMessageBox.StandardButton.Yes
 

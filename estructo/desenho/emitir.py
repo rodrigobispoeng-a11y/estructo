@@ -69,6 +69,19 @@ def pasta_da_emissao(pasta, data: str):
     return alvo
 
 
+def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
+    """PG.34: os nomes das plantas de lajes da folha que saíram do processamento global sem o arranjo fino dos
+    textos (a emissão avisa)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    docs = {d.id: d for d in edificio.documentos}
+    nomes = []
+    for v in edificio.vistas_folha:
+        d = docs.get(v.documento_id)
+        if v.folha_id == folha_id and d is not None and ld.tem_textos_rapidos(d) and d.nome not in nomes:
+            nomes.append(d.nome)
+    return nomes
+
+
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
            criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
            aviso=None) -> ResultadoEmissao:
@@ -126,6 +139,10 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             if alterados:                                # T.9 (R15): a tela confirma antes; aqui fica o aviso
                 resultado.avisos.append(f"{f.titulo}: armadura importada do TQS com a fôrma alterada depois da "
                                         "importação: " + ", ".join(d.nome for d in alterados) + ".")
+            rapidas = plantas_de_lajes_rapidas_na_folha(edificio, f.id)
+            if rapidas:                                  # PG.34: avisa, não trava
+                resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); use "
+                                        "«Otimizar textos das lajes» antes de emitir.")
         gravou = False
         if planta:
             gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)

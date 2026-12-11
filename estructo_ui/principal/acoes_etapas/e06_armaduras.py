@@ -9,6 +9,7 @@ ACOES = (
     ("armaduras.muro", "abrir_muro"),  # P.6c5a
     ("armaduras.escada", "abrir_escada"),  # P.6g3
     ("armaduras.detalhar", "detalhar_elementos"),  # P.15a
+    ("armaduras.otimizar_textos_lajes", "otimizar_textos_lajes"),  # PG.34
     ("detalhamento.armaduras", "abrir_armaduras_da_selecao"),  # pedido de 23/11/2026
     ("armaduras.sapata", "abrir_sapata"),  # P.6a3b
     ("armaduras.alavanca", "abrir_alavanca"),  # P.6a4d2c

@@ -954,13 +954,17 @@ def _titulo_das_sapatas(edificio, conteudo: str, titulo: str, escritorio: bool, 
     escritório; o nome padrão dos critérios (quando preenchido) e os outros tipos de fundação ficam como estão."""
     from estructo.modelo import emissao as em
     padrao = em.TITULOS_ESCRITORIO.get(conteudo, "")
-    if (not escritorio or conteudo != "Armação de fundações" or getattr(edificio, "fundacao", "") != "Sapatas"
+    # D-1544 (OBRA-2, 10/12/2026): só em blocos sobre estacas, «Armadura dos blocos» (entrega 003–005)
+    novo = TITULOS_POR_FUNDACAO.get(getattr(edificio, "fundacao", ""))
+    if (not escritorio or conteudo != "Armação de fundações" or novo is None
             or em.nome_padrao(conteudo, escritorio, criterios) != padrao or not titulo.startswith(padrao)):
         return titulo
-    return TITULO_SAPATAS + titulo[len(padrao):]
+    return novo + titulo[len(padrao):]
 
 
 TITULO_SAPATAS = "Armadura das sapatas"
+TITULO_BLOCOS = "Armadura dos blocos"
+TITULOS_POR_FUNDACAO = {"Sapatas": TITULO_SAPATAS, "Blocos sobre estacas": TITULO_BLOCOS}
 
 
 def _zona_ao_lado(edificio, folha, planta_doc, c):

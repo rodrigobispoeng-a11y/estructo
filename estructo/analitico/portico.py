@@ -58,7 +58,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_mola_ela", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_mola_ela", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -946,6 +946,12 @@ class _Gerador:
         if self.p("portico_largura_fora_de_pilar_cruzado") >= 0.5:
             cruzados = [(_p.id, poli) for _p, _n, poli in pilares if cruza(poli)]
 
+        dentro_nao_encosta = self.p("portico_ponta_dentro_nao_encosta") >= 0.5
+
+        def dentro_de_outro(q, pilar_id):
+            return dentro_nao_encosta and any(
+                _p.id != pilar_id and pg.ponto_no_poligono(q, poli) != pg.FORA for _p, _n, poli in pilares)
+
         def em_pilar_cruzado(s, pilar_id):
             q = _ponto_em(eixo, s)
             return next((p for p, poli in cruzados if p != pilar_id and pg.ponto_no_poligono(q, poli) != pg.FORA), None)
@@ -1015,6 +1021,14 @@ class _Gerador:
             if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
                 for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
+                        # D-2016 (VI.10d8k, FOR0001.POR do TQS V26 da OBRA-4, barras 1399/1400): a V253 termina dentro
+                        # do P964 (19/30), a 3 cm da face do P962; o TQS liga a ponta só ao P964 (P1 da barra 1400) e
+                        # o P962 fica com a V254. Ponta dentro da seção de outro pilar não encosta neste
+                        if dentro_de_outro(q, pilar.id):
+                            self.aviso("K2-PONTA-DENTRO", f"{viga.nome}: ponta dentro de outro pilar, a "
+                                       f"{_distancia_poligono(q, poli) * 100:.0f} cm do {pilar.nome}; sem ligação a "
+                                       "ele (como o TQS, D-2016)", pilar.id)
+                            continue
                         dentro.append(s)
             if dentro:
                 trechos = _trechos_dentro(eixo, sorted(dentro), poli)

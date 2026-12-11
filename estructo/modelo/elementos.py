@@ -2698,6 +2698,15 @@ def validar_relacoes(edificio, base: str) -> list:
         if par is None or par[0] is not poligono:
             par = memo_poligonos[id(poligono)] = (poligono, pg.problemas_poligono(poligono))
         return par[1]
+    memo_validos: dict[int, tuple] = {}
+
+    def validos(pontos) -> bool:
+        """MS.3 (11/12/2026): `_pontos_validos` uma vez por lista nesta conferência (o contorno da laje, com milhares
+        de pontos na nervurada, era conferido de novo para cada abertura dela); guardada junto, como em `problemas_de`."""
+        par = memo_validos.get(id(pontos))
+        if par is None or par[0] is not pontos:
+            par = memo_validos[id(pontos)] = (pontos, _pontos_validos(pontos))
+        return par[1]
     for k, pav in enumerate(edificio.pavimentos):
         bp = f"{base}.pavimentos[{k}]"
         vigas = {v.id: v for v in pav.vigas}
@@ -2729,27 +2738,50 @@ def validar_relacoes(edificio, base: str) -> list:
                 if ident not in vigas and ident not in bordos:
                     p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno inexistente nesta planta "
                                                 f"({ident or 'vazio'})."))
-        for j, abertura in enumerate(pav.aberturas):
-            ba = f"{bp}.aberturas[{j}].laje_id"
-            laje = lajes.get(abertura.laje_id)
-            if laje is None:
-                p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
-                                            f"({abertura.laje_id or 'vazio'})."))
-            elif (_pontos_validos(abertura.contorno) and _pontos_validos(laje.contorno)
-                  and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
-                if not pg.contido_estritamente(abertura.contorno, laje.contorno):
-                    p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
-                elif any(_pontos_validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
-                         for f in laje.furos):
-                    p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
-                else:
-                    for outra in pav.aberturas[:j]:
-                        if (outra.laje_id == laje.id and _pontos_validos(outra.contorno)
-                                and not problemas_de(outra.contorno)
-                                and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
-                            p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
-                            break
+        if pav.aberturas:
+            p += _relacoes_das_aberturas(edificio, pav, bp, lajes, validos, problemas_de)
     p += _consistencia_geometrica(edificio, base)
+    return p
+
+
+# MS.3 (11/12/2026, modelador sem travar): as aberturas de cada planta (dentro da laje, sem furo nem outra abertura por
+# cima; par a par) guardadas pelo valor do que a conferência lê (as lajes e as aberturas da planta, `assinaturas`) e
+# pelo caminho (os dois últimos valores de cada planta, `MemoPeloValor`).
+_MEMO_ABERTURAS = None
+
+
+def _relacoes_das_aberturas(edificio, pav, bp: str, lajes: dict, validos, problemas_de) -> list:
+    global _MEMO_ABERTURAS
+    from estructo.modelo.assinaturas import MemoPeloValor, assinaturas
+    if _MEMO_ABERTURAS is None:
+        _MEMO_ABERTURAS = MemoPeloValor()
+    chave = (assinaturas(pav.lajes), assinaturas(pav.aberturas), bp)
+    achou, guardado = _MEMO_ABERTURAS.achar(pav.id, chave)
+    if achou:
+        return guardado
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    for j, abertura in enumerate(pav.aberturas):
+        ba = f"{bp}.aberturas[{j}].laje_id"
+        laje = lajes.get(abertura.laje_id)
+        if laje is None:
+            p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
+                                        f"({abertura.laje_id or 'vazio'})."))
+        elif (validos(abertura.contorno) and validos(laje.contorno)
+              and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
+            if not pg.contido_estritamente(abertura.contorno, laje.contorno):
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
+            elif any(validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
+                     for f in laje.furos):
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
+            else:
+                for outra in pav.aberturas[:j]:
+                    if (outra.laje_id == laje.id and validos(outra.contorno)
+                            and not problemas_de(outra.contorno)
+                            and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
+                        p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
+                        break
+    _MEMO_ABERTURAS.guardar(pav.id, chave, p)
     return p
 
 

@@ -15,6 +15,7 @@ from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QPainterPathStroker
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsScene
 from estructo import planta as pl
 from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR
 from estructo_ui.comandos_modelador import COMANDOS_PONTO_MODELADOR
@@ -398,6 +399,21 @@ class _ItemTraco(QGraphicsPathItem):
         tracador = QPainterPathStroker()
         tracador.setWidth(1e-4)
         return tracador.createStroke(self.path())
+
+
+class CenaPlanta(QGraphicsScene):
+    """Cena da planta que anota, em `gravados`, os itens de cima postos por `addItem` (MS.2, 11/12/2026): o redesenho
+    por partes sabe quais itens são de cada figura e tira os que não ficam (o `clear` do Qt tirava tudo)."""
+
+    def __init__(self, pai=None) -> None:
+        super().__init__(pai)
+        self.gravados: list | None = None
+
+    def addItem(self, item) -> None:  # noqa: N802 (nome do Qt)
+        super().addItem(item)
+        gravados = self.gravados
+        if gravados is not None:
+            gravados.append(item)
 
 
 class _ItemFigura(QGraphicsPathItem):

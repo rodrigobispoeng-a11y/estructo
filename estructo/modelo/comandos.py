@@ -2210,7 +2210,7 @@ def _erros(projeto, documentos: bool = True) -> Counter:
 
 # I4 (11/12/2026, desempenho): validação mais lenta que isto vale guardar para o comando seguinte (o retrato do modelo
 # custa de 20 a 80 ms; no projeto pequeno, validar de novo sai mais barato que conferir o retrato)
-VALIDACAO_QUE_VALE_GUARDAR_S = 0.10
+VALIDACAO_QUE_VALE_GUARDAR_S = 0.03
 
 
 _LEITORES: dict[type, Callable[[Any], tuple]] = {}

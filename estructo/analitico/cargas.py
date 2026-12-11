@@ -1829,6 +1829,13 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
         origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
         for barra_id, fracao in partes:
             _a, _b, comp = geo.trecho(barra_id)
+            if comp <= 1e-9:
+                # barra de comprimento nulo (lasca da malha): a fração dela é nula e não há o que distribuir; dividir
+                # por zero derrubava a grelha inteira (OBRA-7, L8008 numa grelha de cima, D-1605)
+                if fracao > 1e-12:
+                    diag.append(ct.Diagnostico("aviso", "K4-BARRA-NULA", f"{nome}: barra {barra_id} de comprimento "
+                                               f"nulo com fração {fracao:g} de {caso}; carga fora do balanço", elemento.id))
+                continue
             q = total * fracao / comp
             saida.append(ct.CargaBarra(ct.id_curto("C", caso, barra_id, elemento.id, ocorrencia), caso, barra_id,
                                        (0.0, 0.0, -q), origem))

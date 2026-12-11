@@ -2752,10 +2752,14 @@ class _Gerador:
                             na_borda.append((t, ident))
                     if not any(i in ativos for _t, i in na_borda):
                         continue
-                    vertices = [(0.0, self.no(a[0], a[1], origem[0])), (1.0, self.no(c[0], c[1], origem[0]))]
+                    # D-1605 (OBRA-7 L8008 na 05-GARAGEM): no vértice já pode haver um nó de apoio (pilar no canto,
+                    # nó separado pela marca do apoio); a cadeia usa esse nó em vez de criar outro no mesmo ponto, que
+                    # dava barra de comprimento nulo (K6-BARRA-CURTA e divisão por zero na carga da laje)
+                    vertices = [(tv, next((i for t, i in na_borda if abs(t - tv) * comp <= tol), None)
+                                 or self.no(q[0], q[1], origem[0])) for tv, q in ((0.0, a), (1.0, c))]
                     cadeia = sorted(set(na_borda) | set(vertices))
                     for (_t0, i), (_t1, j) in zip(cadeia, cadeia[1:]):
-                        if i != j:
+                        if i != j and math.dist(self.nos[i]["xyz"], self.nos[j]["xyz"]) > tol:
                             self.barra("grelha_laje", i, j, modelo.secao_id, modelo.material_id, origem, fj,
                                        largura=modelo.largura_tributaria)
                             novas += 1

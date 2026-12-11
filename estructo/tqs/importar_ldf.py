@@ -1195,6 +1195,11 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 # VI.10d9e (D-1780, OBRA-4 BE2–BE4): a viga apoiada direto no bloco (`_fundacoes_sob_viga`, D-1674)
                 # descarrega no nó do apoio na planta; a reação dele é a ação no bloco, como o pilar que nasce nele
                 pilares = [sob_viga.id]
+            # VI.10b3h3 (D-1858): «ELA TZ k» no bloco de dois ou mais pilares = um nó só do bloco com a mola, como o
+            # pórtico do TQS (`_molas_das_fundacoes`)
+            ela_tz = {g: float(v) for g, v in _ELA.findall(p.extras or "")}.get("TZ")
+            mola_bloco = (ela_tz * KN_POR_TF if ela_tz and ela_tz > 0 and len(pilares) > 1
+                          and not _APO.search(p.extras or "") else None)
             dados_tqs = {**_dados_tqs(nums), "ang": float(angulo_tqs), **_ident_tqs(p)}
             if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY:
                 # PB.8c (OBRA-1 B11/B18: SX 100,17, SY 86,60): o SY do formato 1 volta ao TQS como estava, enquanto o
@@ -1206,7 +1211,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 estacas=[Estaca(f"E{i}", x, y, d, comprimento=comp) for i, (x, y) in enumerate(pts, 1)],
                 pilares=pilares,
                 arranjo=arr.nome, espacamento_d=round(fator, 4), folga_borda=round(folga - d / 2, 4),
-                dados_tqs=dados_tqs))
+                dados_tqs=dados_tqs, mola_vertical=mola_bloco))
 
 
 def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
@@ -1359,15 +1364,20 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
 # VI.10b3g (D-1854, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS): o bloco com «ELA TZ k» nas dimensões («P8003 R 390/240 …
 # EMCONTSOL ELA TZ 331626.000 FUNDACAO …», tf/m) é, no pórtico do TQS, um nó com a mola vertical k e os giros travados
 # (RESTRICOES «3EEERRE … 331600.0»), no centro do pilar quando o bloco tem um pilar só; os outros graus ficam com os
-# critérios. Antes o Estructo travava o Z e o baldrame que apoia no bloco (V23, D-1853) não recalcava com ele
+# critérios. Antes o Estructo travava o Z e o baldrame que apoia no bloco (V23, D-1853) não recalcava com ele.
+# VI.10b3h3 (D-1858): o bloco com dois ou mais pilares é, no FOR0001.POR, um nó só no centro do bloco (nó 5 do 0013 com
+# o P5 e o P6, «EEERRR … 331600.0»), de onde saem as barras dos pilares com o offset rígido até o eixo de cada um
+# (barras 99 e 100); a mola TZ vai ao bloco (`BlocoEstacas.mola_vertical`, `_blocos`) e daí ao apoio único (D-1964)
 _GRAUS_ELA = {"TZ": "mola_base_vertical", "TX": "mola_base_horizontal", "TY": "mola_base_horizontal",
               "RX": "mola_base_rotacao", "RY": "mola_base_rotacao", "RZ": "mola_base_torcao"}
 
 
 def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
     """D-1854: a mola elástica do bloco ou sapata do TQS («ELA g k», sem «APO») vai à base do pilar que nasce nele,
-    quando é o único; com dois ou mais pilares o TQS faz um nó só do bloco ligado aos pilares por trechos rígidos, que o
-    Estructo não monta: a base fica com os critérios e o aviso (hipótese D-1854)."""
+    quando é o único. Com dois ou mais pilares o TQS faz um nó só do bloco ligado aos pilares por trechos rígidos: no
+    bloco, a mola TZ vai ao `BlocoEstacas.mola_vertical` (D-1858, em `_blocos`) e ao apoio único do bloco no pórtico
+    (D-1964); os outros graus
+    e a sapata de vários pilares ficam com os critérios e o aviso (hipótese D-1854)."""
     por_nome = {p.nome: p for p in e.pilares}
     for pt in plantas:
         fundacoes = {p.nome: p for p in pt.planta.pilares if p.fundacao}
@@ -1383,6 +1393,15 @@ def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             if not ela:
                 continue
             if len(nomes) > 1:
+                nums = _numeros_fundacao(f.extras)
+                bloco = bool(nums) and nums[0] != _F_TIPO_SAPATA
+                if bloco and "TZ" in ela:
+                    outros = {g: k for g, k in ela.items() if g != "TZ"}
+                    avisos.append(f"{pt.nome}: fundação {f.titulo or nome_f} com mola vertical do TQS (TZ {ela['TZ']:g} "
+                                  f"kN/m) e {len(nomes)} pilares ({', '.join(nomes)}): a mola vai ao apoio único do bloco "
+                                  "no pórtico (como o TQS, D-1858 e D-1964)"
+                                  + (f"; {', '.join(outros)} ficam com os critérios (D-1854)" if outros else ""))
+                    continue
                 avisos.append(f"{pt.nome}: fundação {f.titulo or nome_f} com mola elástica e {len(nomes)} pilares "
                               f"({', '.join(nomes)}); as bases ficam com os critérios (nó rígido do bloco do TQS não "
                               "montado, D-1854)")

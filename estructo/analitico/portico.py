@@ -583,8 +583,17 @@ class _Gerador:
                     self.elo(v.no, centro, [(p.id, p.revisao, oc)], "base_bloco")
                 origens = tuple(ct.OrigemAnalitica(p.id, p.revisao, "apoio", None, v.origem[0].ocorrencia, 1,
                                                    "base_bloco") for p, v in zip(membros, vinculos))
-                trocas[por_pilar[membros[0].id][0]] = replace(vinculos[0], id=ct.id_curto("V", centro), no=centro,
-                                                              origem=origens)
+                novo = replace(vinculos[0], id=ct.id_curto("V", centro), no=centro, origem=origens)
+                k_bloco = getattr(bloco, "mola_vertical", None)
+                if k_bloco:
+                    # D-1858 (VI.10b3h3, OBRA-8 FOR0001.POR: nó 5 do bloco 0013, «EEERRR», UZ = 331 600 tf/m = o
+                    # «ELA TZ 331626» do LDF do bloco): a mola vertical do bloco inteiro vai ao apoio único; os outros
+                    # graus ficam os do vínculo da base (critérios)
+                    r = list(novo.restricoes)
+                    r[2] = False
+                    novo = replace(novo, restricoes=tuple(r), molas=tuple(sorted(
+                        [(g, k) for g, k in novo.molas if g != "UZ"] + [("UZ", float(k_bloco))])))
+                trocas[por_pilar[membros[0].id][0]] = novo
                 for p in membros[1:]:
                     trocas[por_pilar[p.id][0]] = None
                 self.aviso("D1964-BLOCO", f"bloco {bloco.nome}: um apoio só no centro para "

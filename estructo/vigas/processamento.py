@@ -147,6 +147,10 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 juntar_porta_estribos=bool(v("vigas_juntar_porta_estribos")),
                                 # D-1739: positivo cortado do tamanho do que vai aos apoios (calibração CAL.4)
                                 juntar_positivo_cortado=bool(v("vigas_juntar_positivo_cortado")),
+                                # D-1828: positivos iguais corridos pelos apoios internos (calibração CAL.7)
+                                juntar_positivos_apoios=bool(v("vigas_juntar_positivos_apoios")),
+                                # D-1829: emenda sobre o apoio onde a cadeia parte por 12 m (calibração CAL.8)
+                                emendar_positivos_apoio=bool(v("vigas_emendar_positivos_apoio")),
                                 # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
                                 phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
                                 porta_ao_menos_estribo=True,

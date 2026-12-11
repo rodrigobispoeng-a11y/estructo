@@ -1,4 +1,4 @@
-"""D-1663 (VI.10b3e, OBRA-2): ponta de viga apoiada em viga que tem divisor de torção próprio menor que o dos critérios.
+"""D-1930 (VI.10b3i, OBRA-2): ponta de viga apoiada em viga que tem divisor de torção próprio menor que o dos critérios.
 
 A rótula do giro em torno do y local na ponta apoiada em viga (D-51) faz o papel da torção desprezível da viga que
 recebe: o TQS não põe rótula, liga a ponta e divide a inércia à torção da viga por 100 (FOR0001.POR da OBRA-2: campo
@@ -52,7 +52,7 @@ def test_viga_que_recebe_com_torcao_dos_criterios_mantem_a_rotula():
     assert lib == (False, False, False, False, True, False)
 
 
-def test_viga_que_recebe_com_tor_proprio_menor_fica_continua_d1663():
+def test_viga_que_recebe_com_tor_proprio_menor_fica_continua_d1930():
     """Oráculo: V1 com «TOR» 0,01 (a VPROT101 da OBRA-2): a ponta da VB fica sem liberação nenhuma, e a torção da V1
     entra com J × 100 (fator 1/0,01 nos três conjuntos de rigidez)."""
     lib, s, v1 = _caso(0.01)

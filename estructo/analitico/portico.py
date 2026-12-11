@@ -878,7 +878,7 @@ class _Gerador:
         avisadas = set()
         div_padrao = self.p("portico_divisor_torcao_vigas")
         for v, outra, s, ponto, apoiada, rot in pendentes:
-            # D-1663 (VI.10b3e, OBRA-2): a rótula da ponta apoiada em viga faz o papel da torção desprezível da viga que
+            # D-1930 (VI.10b3i, OBRA-2): a rótula da ponta apoiada em viga faz o papel da torção desprezível da viga que
             # recebe (o TQS não põe rótula: liga a ponta e divide a inércia à torção por 100). Quando a viga que recebe
             # tem divisor próprio menor que o dos critérios («TOR» do TQS; VPROT101 com 0,01, J × 100 no FOR0001.POR),
             # o projetista quis a torção dela: a ponta fica contínua. Com a rótula, a V124 deixava de ser engastada na

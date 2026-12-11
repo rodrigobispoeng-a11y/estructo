@@ -1246,6 +1246,43 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
                              f"s = {_n(pecas[0].s0, 3)} a {_n(pecas[0].s1, 3)} m; pontas {b.qtd} Ø{_b(phi_f)}",
                              f"|Md| decalado > {_n(cap)} kN·m (MRd de {b.qtd} Ø{_b(phi_f)}) de {_n(xa, 3)} a "
                              f"{_n(xb, 3)} m; pontas com traspasse ℓ0t = {_n(l0 * CM, 0)} cm (9.5.2.2.1, D-1735)"))
+    _juntar_longos(barras, comprimentos, res, par)
+
+
+def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoViga | None = None,
+                   par: ParametrosArmacao | None = None) -> None:
+    """D-1735 (pedido do Eng. Rodrigo, 11/12/2026, V315 da OBRA-3: 2 ø10 de cada lado do P6 sobrepostos): negativos
+    longos de cima com a mesma quantidade e bitola que se sobrepõem viram uma barra só, da ponta mais à esquerda à mais à
+    direita. Na sobreposição ficam metade das barras: com `res`, só junta se a conferência (`descobertos`) não achar
+    trecho de cima sem cobertura fora dos que já havia. MRd por barra: o menor dos dois."""
+    def faltas() -> list:
+        return [] if res is None else [(a, b_) for f, a, b_, *_ in descobertos(barras, res, par) if f == SUPERIOR]
+    antes = faltas()
+    recusados: set = set()
+    while True:
+        longos = [b for b in barras if b.face == SUPERIOR and b.papel == PRINCIPAL and b.descricao.endswith("(longo)")]
+        par_ = next(((a, b) for i, a in enumerate(longos) for b in longos[i + 1:]
+                     if a.qtd == b.qtd and abs(a.phi - b.phi) < 1e-9 and a.s0 <= b.s1 + 1e-6 and b.s0 <= a.s1 + 1e-6
+                     and (id(a), id(b)) not in recusados), None)
+        if par_ is None:
+            return
+        a, b = par_
+        esq, dir_ = (a, b) if a.s0 <= b.s0 else (b, a)
+        fim_ = a if a.s1 >= b.s1 else b
+        base = esq.descricao[: -len("(longo)")].rstrip()
+        junta = replace(esq, s0=esq.s0, s1=fim_.s1, gancho_d=fim_.gancho_d, mrd_barra=min(a.mrd_barra, b.mrd_barra),
+                        descricao=f"{base} + {dir_.descricao}")
+        k = barras.index(esq)
+        barras[k] = junta
+        barras.remove(dir_)
+        if any(not any(a0 - 1e-6 <= x0 and x1 <= b0 + 1e-6 for a0, b0 in antes) for x0, x1 in faltas()):
+            barras.remove(junta)                      # a sobreposição era necessária: desfaz
+            barras.insert(k, esq)
+            barras.insert(barras.index(esq) + 1, dir_)
+            recusados.add((id(a), id(b)))
+            continue
+        comprimentos.append((f"{junta.qtd} Ø{_b(junta.phi)} superior (juntas)", f"s = {_n(junta.s0, 3)} a "
+                             f"{_n(junta.s1, 3)} m", "barras iguais sobrepostas numa só (D-1735)"))
 
 
 def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> ArmacaoViga:

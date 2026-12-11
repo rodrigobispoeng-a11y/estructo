@@ -113,3 +113,20 @@ def test_cobertura_continua_e_massa_cai():
 def test_criterio_ligado_no_catalogo():
     from estructo import criterios as cr
     assert cr.valor_efetivo("vigas_negativo_escalonado", (), "NBR 6118:2023").valor is True
+
+
+def test_pontas_iguais_sobrepostas_viram_uma_barra():
+    """Pedido do Eng. Rodrigo (11/12/2026, V315 da OBRA-3 no P6): 2 ø10 de cada lado da barra grossa, sobrepostos,
+    viram uma barra só de 2 ø10, da ponta mais à esquerda à mais à direita; a grossa e as de outra bitola ficam."""
+    def b(qtd, phi, s0, s1, desc, ge=0.0, gd=0.0):
+        return am.BarraViga(am.SUPERIOR, qtd, phi, s0, s1, ge, gd, desc, 10.0, am.PRINCIPAL)
+    barras = [b(2, 16.0, 5.0, 6.9, "negativo de P6 (longo)"),
+              b(2, 10.0, 3.0, 6.1, "negativo de P6, ponta esquerda (longo)", ge=12.0),
+              b(2, 10.0, 5.8, 8.2, "negativo de P6, ponta direita (longo)", gd=15.0),
+              b(2, 10.0, 9.0, 11.0, "negativo de P4 (longo)"),           # não encosta: fica
+              b(3, 10.0, 4.0, 5.0, "negativo de P5 (longo)")]            # outra quantidade: fica
+    am._juntar_longos(barras, [])
+    dez2 = sorted((x.s0, x.s1, x.gancho_e, x.gancho_d) for x in barras if (x.qtd, x.phi) == (2, 10.0))
+    assert dez2 == [(3.0, 8.2, 12.0, 15.0), (9.0, 11.0, 0.0, 0.0)]
+    assert len(barras) == 4
+    assert all(x.descricao.endswith("(longo)") for x in barras)

@@ -59,7 +59,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
-                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_secao_do_lance_de_baixo",
+                  "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -1127,6 +1127,11 @@ class _Gerador:
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
+            # D-1816 (OBRA-9 e OBRA-10, .RSX do TQS V22 em Modelo VI): a inércia lateral (em torno do eixo vertical) de
+            # toda barra de viga é a da alma retangular, h·bw³/12, sem a redução de 15.7.3 e sem o P16 (o «10» do .POR
+            # não vale: a laje no pórtico faz o diafragma); medida pela flexão no plano de 199 barras, razão 1,000
+            if self.inercia_lateral_da_alma():
+                fiz = (rk.h * rk.b ** 3 / 12.0) / self.secoes[secao].iz
             # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
             # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 da OBRA-3 tem FLE 0,5
             ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
@@ -1374,6 +1379,14 @@ class _Gerador:
         """IP.1 (D-1370, .POR do TQS: a barra da viga chega direto ao nó do apoio, sem o trecho flexível P1): o nó é
         de um apoio elástico na planta (pilar sem lance, sem Σ(1/Lᵢ) para a fórmula)."""
         return getattr(self.pilares_por_id.get(est.pilar_id), "apoio_na_planta", False)
+
+    def inercia_lateral_da_alma(self) -> bool:
+        """D-1816: a inércia lateral das vigas é a da alma retangular (h·bw³/12, sem redução nem P16)? Critério
+        `portico_inercia_lateral_vigas`: 0 não (P16 multiplica a da seção), 1 sim, 2 pelo modelo (VI sim, IV não)."""
+        modo = round(self.p("portico_inercia_lateral_vigas"))
+        if modo == 2:
+            return getattr(self.ed, "modelo_estrutural", "IV") == "VI"
+        return modo == 1
 
     def p1_eixo_fora(self) -> bool:
         """D-1811: a viga com o eixo fora da seção do pilar ganha a mola P1 (de lado)? Critério `portico_p1_eixo_fora`:

@@ -132,13 +132,16 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             formatos_folha = []
         else:
             formatos_folha = formatos
+        montada = None              # EM.7 (11/12/2026): a folha montada uma vez para o DXF e o PDF
         for formato in formatos_folha:
             caminho = pasta / nome_do_arquivo(projeto, edificio, alvo, formato, criterios)
             try:
+                if montada is None:
+                    montada = sf.dxf_da_folha(projeto, edificio, alvo, criterios)
                 if formato == "dxf":
-                    sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios)
+                    sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios, montada=montada)
                 else:
-                    sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios)
+                    sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios, montada=montada)
             except (OSError, ValueError) as erro:
                 resultado.avisos.append(f"{f.titulo} ({formato.upper()}): {erro}")
                 continue

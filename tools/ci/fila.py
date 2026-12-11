@@ -76,6 +76,7 @@ RAMO_LOTE = "fila/lote"
 RAMO_LOTE_EMPILHADO = "fila/lote2"
 RAMO_TRAVA = "fila/trava"   # 10/12/2026: uma fila por vez monta lote
 TRAVA_VALIDADE_S = 600       # trava mais velha (fila que morreu no meio) é tomada
+TRAVA_TENTATIVAS = 8         # 8 × 15 s: espera a outra fila soltar a trava
 SOBRE = " sobre "          # título do lote empilhado: «fila lote <membros> sobre <membros do lote de baixo>»
 PREFIXO_FALHAS = "fila falhas "
 RAMO_FALHAS = "fila/falhas-"
@@ -770,11 +771,20 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
         # uma fila por vez monta lote (10/12/2026): duas filas de PRs quase juntas (23h28 UTC) moveram o fila/lote2 ao
         # mesmo tempo e dispararam dois lotes empilhados com o #1274 nos dois; o título de um podia não bater com a
         # árvore testada. Quem não pega a trava para: a outra fila lê a mesma fila inteira.
-        try:
-            travou = api.travar(RAMO_TRAVA, TRAVA_VALIDADE_S)
-        except ErroApi as e:
-            log(f"trava da fila indisponível ({e}); segue sem ela")
-            travou = None
+        # quem não pega a trava espera um pouco e tenta de novo (11/12/2026): parando na hora, o #1317 ficou fora do
+        # lote quando a outra fila o tinha visto ainda no pré-teste
+        travou = None
+        for tentativa in range(TRAVA_TENTATIVAS):
+            try:
+                travou = api.travar(RAMO_TRAVA, TRAVA_VALIDADE_S)
+            except ErroApi as e:
+                log(f"trava da fila indisponível ({e}); segue sem ela")
+                travou = None
+                break
+            if travou:
+                break
+            if tentativa + 1 < TRAVA_TENTATIVAS:
+                time.sleep(15 * pausa)
         if travou is False:
             log("outra fila está montando o lote agora; esta para aqui")
             return log

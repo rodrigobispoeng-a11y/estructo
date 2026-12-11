@@ -1,0 +1,113 @@
+"""D-1710 (OBRA-7): o vento do edifício lido dos critérios de carregamento do pórtico do TQS (ESPACIAL/CARRPOR.DAT, texto).
+
+Sem a API do TQS (`tools/tqs_ponte/ler_do_tqs.py`, que traz o vento pelo `volta`), a importação de uma pasta do TQS
+deixava o edifício sem vento (V0 = 0): o pórtico ficava só com o desaprumo, a regra de 30 % (D-376) não via o vento e o
+γz das combinações de desaprumo parava os pilares (OBRA-7: 1,29 a 1,37 contra 1,12 a 1,16 do vento no PORALF).
+
+O CARRPOR.DAT é um arquivo de texto com um valor por linha e o rótulo depois de «//». O caso de vento é o bloco com
+«(0)Car (1)Ven ...» = 1; depois de «Versão do caso vento» vêm V0 (m/s), S1, Rugosidade (categoria 1 a 5 da NBR 6123),
+S3 e Classe (0, 1 e 2 = A, B e C, conferido na OBRA-7: Classe 2 no CARRPOR e «CL=C» no PORFOR.LST da mesma rodada), e,
+por caso, Coeficiente de arrasto, Ângulo (graus), (1)Definir cota, Cota de vento e, nas versões de 2020 em diante, o
+valor da excentricidade; no fim, «(1) Aplicar excentricidade».
+
+Hipóteses (D-1710): a excentricidade vale em porcentagem da dimensão perpendicular ao vento, como a do Estructo, e só
+quando «Aplicar excentricidade» = 1 (com 0 o Estructo fica sem excentricidade, como o TQS); a cota de vento só com
+«Definir cota» = 1. Sem a API, o vento do CARRPOR vale; com a API (`volta`), o da API substitui este.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+CATEGORIAS = ("I", "II", "III", "IV", "V")
+CLASSES = ("A", "B", "C")
+
+
+def _pares(texto: str) -> list[tuple[str, str]]:
+    """(valor, rótulo) de cada linha; o rótulo vem depois de «//» (vazio se não há)."""
+    out = []
+    for linha in texto.splitlines():
+        valor, _sep, rotulo = linha.partition("//")
+        out.append((valor.strip(), rotulo.strip().lower()))
+    return out
+
+
+def _num(v: str) -> float:
+    return float(v.replace(",", "."))
+
+
+def ler_vento(conteudo: bytes | str) -> dict | None:
+    """O vento do CARRPOR.DAT no formato do `volta` ({v0, s1, s3, categoria, classe, casos: [{angulo (graus), ca,
+    cota_inicial, excentricidades}]}), ou None sem caso de vento com V0."""
+    texto = conteudo.decode("latin-1") if isinstance(conteudo, bytes) else conteudo
+    pares = _pares(texto)
+    i = next((k for k, (_v, r) in enumerate(pares) if r.startswith("versão do caso vento")
+              or r.startswith("versao do caso vento")), None)
+    if i is None:
+        return None
+    n = None
+    for v, r in reversed(pares[:i]):                       # «Número de casos» do bloco de vento
+        if r.startswith("número de casos") or r.startswith("numero de casos"):
+            n = int(_num(v))
+            break
+    seq = pares[i + 1:]
+    try:
+        v0, s1, rug, s3, classe = (_num(seq[k][0]) for k in range(5))
+    except (IndexError, ValueError):
+        return None
+    if not v0 > 0.0:
+        return None
+    casos, aplicar, k = [], False, 5
+    while k < len(seq) and (n is None or len(casos) < n):
+        v, r = seq[k]
+        if r.startswith("coeficiente de arrasto"):
+            caso = {"ca": _num(v), "angulo": None, "cota_inicial": None, "excentricidade": 0.0}
+            definir = False
+            k += 1
+            while k < len(seq) and not seq[k][1].startswith("coeficiente de arrasto"):
+                v2, r2 = seq[k]
+                if r2.startswith("ângulo") or r2.startswith("angulo"):
+                    caso["angulo"] = _num(v2)
+                elif "definir cota" in r2:
+                    definir = _num(v2) == 1
+                elif r2.startswith("cota de vento"):
+                    caso["cota_inicial"] = _num(v2) if definir else None
+                elif "valor da excentricidade" in r2:
+                    caso["excentricidade"] = _num(v2)
+                else:
+                    break
+                k += 1
+            casos.append(caso)
+            continue
+        k += 1
+    if k < len(seq) and "aplicar excentricidade" in seq[k][1]:
+        aplicar = _num(seq[k][0]) == 1
+    casos = [c for c in casos if c["angulo"] is not None]
+    if not casos:
+        return None
+    for c in casos:
+        e = abs(c.pop("excentricidade"))
+        # D-1710 (hipótese): com «Aplicar excentricidade», +e e −e (o Estructo considera os dois sinais, D-367)
+        c["excentricidades"] = [[-1, -1, -1, e], [-1, -1, -1, -e]] if aplicar and e > 0.0 else []
+    return {"v0": v0, "s1": s1, "s3": s3,
+            "categoria": CATEGORIAS[int(rug) - 1] if 1 <= int(rug) <= 5 else None,
+            "classe": CLASSES[int(classe)] if 0 <= int(classe) <= 2 else None,
+            "casos": casos}
+
+
+def vento_do_carrpor(pasta, edificio) -> list[str]:
+    """Aplica o vento do ESPACIAL/CARRPOR.DAT ao edifício (como o `volta` faz com o da API) e devolve os avisos."""
+    arq = Path(pasta) / "ESPACIAL" / "CARRPOR.DAT"
+    if not arq.is_file():
+        return []
+    dados = ler_vento(arq.read_bytes())
+    if dados is None:
+        return ["vento: o CARRPOR.DAT do TQS não tem caso de vento com V0; o vento do Estructo fica como estava"]
+    from estructo.tqs.volta import _vento
+    avisos: list[str] = []
+    _vento(edificio, dados, avisos)
+    v = edificio.vento
+    v.origem_v0 = "lido do ESPACIAL/CARRPOR.DAT do TQS"
+    angulos = ", ".join(f"{c['angulo']:g}° (Ca {c['ca']:g})" for c in dados["casos"])
+    return [f"vento lido do ESPACIAL/CARRPOR.DAT do TQS (D-1710): V0 {v.v0:g} m/s, S1 {v.s1:g}, categoria "
+            f"{v.categoria}, classe {v.classe}, S3 {v.s3:g}, casos {angulos}, excentricidade {v.excentricidade:g} %",
+            *avisos]

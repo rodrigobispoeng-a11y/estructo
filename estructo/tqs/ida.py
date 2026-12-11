@@ -372,7 +372,7 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
             s = som.Somatorio(pav.id, 1)
-            som._escadas(pav, pav.id, 1, gama, s, edificio)
+            som._escadas(pav, pav.id, 1, gama, s, edificio, som.escada_na_area_inclinada(projeto, edificio))
             for parc in s.parcelas:
                 caso = {"PP": "G", "Permanente": "G", "Variável": "Q"}.get(parc.caso) or nome_caso.get(parc.caso, "G")
                 t = totais.setdefault(parc.elemento_id, {})
@@ -749,7 +749,12 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
                       **_ficticio_tqs(s, len(nomes) > 1, _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
+    apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
     for b in getattr(pav, "blocos", ()) or ():
+        if apoios & set(b.pilares):
+            # VI.10d9e (D-1780): o apoio na planta (viga direto no bloco, D-1674) não vai como pilar; fica fora, como ele
+            from dataclasses import replace as _replace
+            b = _replace(b, pilares=[i for i in b.pilares if i not in apoios])
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
             continue

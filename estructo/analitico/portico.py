@@ -51,12 +51,13 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
-                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_meia_distancia",
+                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
+                  "portico_mesa_meia_distancia",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -851,9 +852,12 @@ class _Gerador:
                     if perto is not None:
                         dentro.append(perto[1])
                         fora = True
-                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga cobre "
-                                   f"{(viga.b / 2 - perto[0]) * 100:.0f} cm da seção do {pilar.nome} (eixo fora dela); "
-                                   "apoiada nele por trecho rígido (como o TQS, D-1525)", pilar.id)
+                        cobre = viga.b / 2 - perto[0]
+                        quanto = (f"cobre {cobre * 100:.0f} cm da seção" if cobre >= 0.005
+                                  else "encosta na face")                                    # D-1845
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
+                                   "(eixo fora dela); apoiada nele por trecho rígido (como o TQS, D-1525/D-1845)",
+                                   pilar.id)
             # D-1556 (OBRA-9, FOR0001.POR do TQS V26, barras 301/303): a ponta encostada vem depois da D-1523/D-1525. A V211
             # começa no canto com a V207, a 12 cm da face do P26, e passa por ele com o eixo 2,8 cm fora: o TQS liga na
             # projeção do centro e deixa o canto como nó próprio; a ponta encostada ligava pelo canto (braço de 32 cm)
@@ -1323,7 +1327,11 @@ class _Gerador:
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
                 capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
-                if self.p("portico_mesa_capa_nervurada") < 0.5:
+                # D-1962 (OBRA-4, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): a regra do TQS é pela
+                # espessura da mesa, não pelo tipo da laje: as vigas da torre ao lado da nervurada PavPlus (capa 0,10,
+                # Esp.LS 0,10) saem em T no pórtico com hf = 0,10 e I2 = 0,4·I(T) em 20 seções. Capa abaixo do limite
+                # (a de 0,04 das treliçadas da OBRA-9, D-1557) deixa a viga retangular dos dois lados
+                if self.p("portico_mesa_capa_nervurada") < 0.5 and capa < self.p("portico_mesa_capa_minima") - pg.TOL:
                     # D-1557 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): o TQS usa uma espessura
                     # de mesa por vão (Esp.LS, a menor dos dois lados) e, quando ela é a capa de uma treliçada ou
                     # nervurada (0,04), a viga fica RETANGULAR no pórtico, mesmo com maciça do outro lado (V211 com a
@@ -1589,6 +1597,8 @@ class _Gerador:
                 por_no[n] |= {o.elemento_id for o in c.origem}
         rot = (False,) * 6
         mods = tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in ("ELS", "ELU_horizontal", "ELU_vertical"))
+        ilha_max = int(round(self.p("portico_faixa_ilha_max_pilares")))
+        raiz = self._grupos_sem_pilares() if ilha_max > 0 else None
         for inst in self.instancias:
             pav = pavs[inst.pavimento_id]
             lajes = []
@@ -1612,12 +1622,13 @@ class _Gerador:
                 return None
 
             nivel = self.pilares_no_nivel.get((pav.id, inst.indice), [])
+            ilha = self._pilares_em_ilha(nivel, por_no, raiz, ilha_max, apoiados) if raiz else set()
             soltos, presos = [], []
             for pilar, no, poligono in nivel:
                 if no in apoiados or no not in self.nos:
                     continue
                 nasce_aqui = (getattr(pilar, "nasce_em", "") == "Laje" and self.base_pilar.get(pilar.id) == no)
-                if por_no[no] - {pilar.id} and not nasce_aqui:
+                if por_no[no] - {pilar.id} and not nasce_aqui and no not in ilha:
                     presos.append(no)
                     continue
                 pontos = [self.xyz(no)[:2]] + [tuple(map(float, q)) for q in (poligono or ())]
@@ -1635,18 +1646,26 @@ class _Gerador:
                 x0 = self.xyz(no)
                 cands = []
                 for m in presos:
+                    if no in ilha and raiz(m) == raiz(no):
+                        continue                          # D-1960: a ilha se prende fora dela
                     xm = self.xyz(m)
                     # caminho pela laje: 9 pontos internos do segmento, todos em laje (fora de furo e abertura); a seção
                     # usa a laje do meio
                     pontos = [(x0[0] + (xm[0] - x0[0]) * k / 10, x0[1] + (xm[1] - x0[1]) * k / 10) for k in range(1, 10)]
                     achados = [na_laje(q) for q in pontos]
                     achou = achados[4] if all(achados) else None
+                    if achou is None and no in ilha:
+                        # D-1960: a barra de diafragma do TQS liga a ilha ao corpo do piso também por cima de um
+                        # vazio (escada, poço): o piso em volta é o mesmo diafragma; a seção é a da laje do pilar
+                        achou = na_laje(x0[:2]) or next((a for a in achados if a), None)
                     d = math.hypot(xm[0] - x0[0], xm[1] - x0[1])
                     if achou and d > pg.TOL:
                         cands.append((round(d, 6), xm[1], xm[0], m, achou))
                 cands.sort(key=lambda c: c[:3])
                 escolhidos = cands[:1]
-                if cands:
+                if no in ilha:
+                    escolhidos = cands[:2]                # D-1960: os dois mais perto fora da ilha, como o TQS
+                elif cands:
                     xa = self.xyz(cands[0][3])
                     u = ((xa[0] - x0[0]) / cands[0][0], (xa[1] - x0[1]) / cands[0][0])
                     for c in cands[1:]:
@@ -1670,8 +1689,49 @@ class _Gerador:
                     self.barra("portico", a, b, (0.0, 0.0, 1.0), secao, self.material(self.ed.fck_do_pavimento(pav)),
                                [origem], lib_i=rot, lib_j=rot, modificadores=mods)
                 presos.append(no)
+                if no in ilha:
+                    self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} numa ilha de vigas sem ligação ao resto do "
+                               f"piso, preso no plano por {len(escolhidos)} faixa(s) da laje (hipótese D-1960, como o "
+                               "TQS)", pilar.id)
+                    continue
                 self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
                            f"{len(escolhidos)} faixa(s) da laje (hipótese D-1050, como o TQS)", pilar.id)
+
+    def _grupos_sem_pilares(self):
+        """D-1960: raiz de cada nó no grafo das barras e cascas que não são lance de pilar (vigas, elos, trechos, muros):
+        dois pilares no mesmo grupo estão ligados por elementos do piso."""
+        pilares = {p.id for p in self.ed.pilares}
+        pai: dict[str, str] = {}
+
+        def raiz(n):
+            pai.setdefault(n, n)
+            while pai[n] != n:
+                pai[n] = pai[pai[n]]
+                n = pai[n]
+            return n
+        for b in self.barras:
+            if b.origem and all(o.elemento_id in pilares for o in b.origem):
+                continue                                  # lance de pilar: liga pisos, não o plano
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+        for c in self.cascas:
+            for k in range(1, len(c.nos)):
+                pai[raiz(c.nos[0])] = raiz(c.nos[k])
+        return raiz
+
+    def _pilares_em_ilha(self, nivel, por_no, raiz, ilha_max, apoiados) -> set[str]:
+        """D-1960 (hipótese, lida no .POR do TQS V26 da OBRA-4): no piso, os pilares com viga se agrupam pelos elementos
+        do piso que os ligam; o grupo com mais pilares é o corpo do piso e fica como está; grupo menor com até
+        `ilha_max` pilares é uma ilha (vigas ligadas só entre si) e os pilares dele ganham faixas da laje como o pilar
+        sem viga. Grupos maiores que o limite não se ligam entre si (no TQS, o piso de 12,55 m da OBRA-4)."""
+        grupos: dict[str, list[str]] = defaultdict(list)
+        for pilar, no, _pol in nivel:
+            if no in apoiados or no not in self.nos or not (por_no[no] - {pilar.id}):
+                continue
+            grupos[raiz(no)].append(no)
+        if len(grupos) < 2:
+            return set()
+        corpo = max(grupos, key=lambda r: (len(grupos[r]), [-c for c in min(self.xyz(n) for n in grupos[r])]))
+        return {n for r, nos in grupos.items() if r != corpo and len(nos) <= ilha_max for n in nos}
 
     def diafragmas(self) -> None:
         """Q3 (a), D-61: por ocorrência de planta com laje, nó mestre no centroide das lajes (na cota da planta) e os nós
@@ -2297,9 +2357,14 @@ def _ponto_em(eixo, s) -> tuple[float, float]:
     return eixo[-1]
 
 
-# D-1525: quanto a largura da viga tem de entrar na seção do pilar para a viga se apoiar nele (hipótese: 1 cm, para não
-# ligar a viga que só encosta na face)
-_SOBREPOSICAO_MINIMA = 0.01
+# D-1525: quanto a largura da viga tem de entrar na seção do pilar para a viga se apoiar nele. Era 1 cm (hipótese, para
+# não ligar a viga que só encosta na face). D-1845 (VI.10b4e, OBRA-3 R02, 02-SUPERIOR.LDF e FOR0001.POR do TQS V26): a
+# V118 (19/55, eixo em x = 2,0276) passa encostada na face do P23 (30/30, centro em x = 1,7826: face em 1,9326 = face
+# da viga), sobreposição 0; o LDF lista o P23 entre os apoios da V118 («52P23») e o .POR liga as barras 282/284 da V118
+# ao nó 184 do P23. Sem o apoio, o balanço da V118 até o P109 (que nasce nela) descia 1,2 mm (TQS 0,18) e o P109
+# pendurava carga no P21 pelas vigas curtas do Hall e da Cobertura. Agora basta encostar (folga de 1 mm para o
+# arredondamento das coordenadas). A ponta encostada continua com a regra da face (D-1433)
+_SOBREPOSICAO_MINIMA = -0.001
 
 
 def _distancia_poligono(p, poli) -> float:

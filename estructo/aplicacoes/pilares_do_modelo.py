@@ -608,6 +608,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
         saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
         saida.vtn = _vtn(snap, resultados)
+    from estructo.analitico.solver import nucleo
+    nucleo.soltar_memorias_grandes()        # PG.29: as matrizes do pórtico não ficam presas depois dele
     return saida
 
 
@@ -674,16 +676,19 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
 
 
 def esforcos_da_transicao(edificio, enrijecido, combs, mapa, avisos: list) -> list:
-    """D-996: os esforços de ELU, no pórtico com a viga de transição enrijecida, dos pilares que nascem em viga (os que
-    ganham carga nesse modelo; os vizinhos ganham no elástico). Entram na envoltória do dimensionamento com o nome da
-    combinação marcado. Combinação de 2ª ordem que não se monta no enrijecido (casos do P-Δ só do elástico) fica fora,
-    com aviso."""
+    """D-996: os esforços de ELU de todos os pilares no pórtico com a viga de transição enrijecida. Entram na envoltória
+    do dimensionamento com o nome da combinação marcado. Combinação de 2ª ordem que não se monta no enrijecido (casos do
+    P-Δ só do elástico) fica fora, com aviso.
+    D-1846 (VI.10b4e, OBRA-3 R02, PILAR/0021/PARTEPL.LST do TQS V22 sobre o pórtico V26): o TQS-Pilar dimensiona TODOS os
+    pilares pelos casos principais (11/12 = PP+PERM+HIPER+ACID, com a transição × MULETR) e pelos VTN (16/17). Era só
+    para os que nascem em viga («os vizinhos ganham no elástico»), mas o vizinho também ganha no enrijecido: o P21, a
+    0,97 m do P109 que nasce na V118, leva 10,4 tf no enrijecido (TQS 10,4) e 7,3 no elástico."""
     from dataclasses import replace as _replace
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos.cargas import ELU
     if enrijecido is None:
         return []
-    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+    alvo = {p.id for p in edificio.pilares}                     # D-1846: todos, como o TQS-Pilar
     if not alvo:
         return []
     s2, r2 = enrijecido

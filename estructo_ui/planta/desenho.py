@@ -174,6 +174,9 @@ class DesenhoPlantaMixin:
             # o desenho das cargas não
             cargas = any(getattr(e.antes, nome, None) != getattr(e.depois, nome, None)
                          for e in diferenca.alterados for nome in ("cargas", "cargas_lineares"))
+            if entradas and all(e.tipo in self.TIPOS_SO_ANOTACAO for e in entradas) and self._so_desenhos_cabem():
+                self._redesenhar_so_desenhos()
+                return
             if entradas and not cargas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
                 figuras = self._figuras_do_pavimento()
                 if figuras == self.figuras:
@@ -181,6 +184,64 @@ class DesenhoPlantaMixin:
                 self.redesenhar(figuras)          # as figuras já calculadas (sem a conta de novo)
                 return
         self.redesenhar()
+
+    # 11/12/2026 (fluidez, título automático): a diferença só de anotações (títulos, textos, cotas) não muda as
+    # figuras da planta (nenhuma conta delas lê `pavimento.desenhos`): refaz só os desenhos, no mesmo lugar da pilha
+    TIPOS_SO_ANOTACAO = frozenset({"DesenhoPlanta", "GrupoTitulosPlanta"})
+
+    def _so_desenhos_cabem(self) -> bool:
+        """O caminho curto vale com a planta já desenhada do jeito comum (sem a folha arranjada nem isolamento)."""
+        return (getattr(self, "_marca_desenhos", None) is not None and self._marca_desenhos.scene() is self.cena
+                and not (self.modo_plotagem and getattr(self, "arranjar_fundacao", False))
+                and not self.ids_ocultos and self.ids_isolados is None)
+
+    def _redesenhar_so_desenhos(self) -> None:
+        """Tira da cena os itens dos desenhos e dos furos de viga (os dois vão em `itens_desenho`) e os desenha de
+        novo logo antes da marca que `_redesenhar_cena` deixa depois deles: a ordem de empilhamento entre itens de
+        mesmo Z (cargas, eixos) fica a da planta inteira. O resto do fim de `_redesenhar_cena` (seleção, referências,
+        estilo da seleção, grip e marcador) é refeito como lá."""
+        self._esquema_conferido = False
+        externas = self._cores_fixas
+        if externas is None:
+            self._cores_fixas = self._cores_do_esquema()
+        try:
+            # `itens_desenho` também guarda as cargas, a volumetria e os eixos (desenhados depois da marca): esses ficam
+            chaves = self._chaves_desenhos
+            resto = {k: v for k, v in self.itens_desenho.items() if k not in chaves}
+            for grupo in ({k: v for k, v in self.itens_desenho.items() if k in chaves},
+                          getattr(self, "itens_referencia_bloqueada", {})):
+                for itens in grupo.values():
+                    for item in itens:
+                        if item.parentItem() is None and item.scene() is self.cena:
+                            self.cena.removeItem(item)
+            self._arrasto_rotulo = None
+            self._arrasto_vertice = None
+            self._grip_pendente = None
+            self.grips_vertice = []
+            self._desenhar_desenhos()
+            self._desenhar_furos_viga()
+            self._chaves_desenhos = frozenset(self.itens_desenho)
+            # na ordem em que foram desenhados (sem `cena.items()`: no PySide, o conjunto dos invólucros criados por ele
+            # apagava, ao sair, itens da planta feitos em Python sem referência guardada)
+            novos = [i for grupo in (self.itens_desenho, getattr(self, "itens_referencia_bloqueada", {}))
+                     for itens in grupo.values() for i in itens if i.parentItem() is None]
+            for item in novos:
+                item.stackBefore(self._marca_desenhos)
+            for k, v in resto.items():
+                self.itens_desenho.setdefault(k, v)
+            existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
+                          | self.ids_dos_cortes()
+                          | {d.id for d in self._desenhos_do_pavimento()}
+                          | {o.id for o in self._volumetria_do_pavimento()}
+                          | {x.id for x in self._eixos_visiveis()}
+                          | self.ids_das_cargas())
+            self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
+            self.referencias = self._referencias_com_linhas()
+            self._estilo_selecao()
+            self._mostrar_grip()
+            self._atualizar_marcador()
+        finally:
+            self._cores_fixas = externas
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         if pavimento_id != self.pavimento_ativo:
@@ -308,6 +369,13 @@ class DesenhoPlantaMixin:
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
         self._desenhar_furos_viga()
+        # a marca (invisível, fora da caixa do desenho) separa os desenhos do que vem depois, para o caminho curto
+        # `_redesenhar_so_desenhos` repor os desenhos no mesmo lugar da pilha
+        self._chaves_desenhos = frozenset(self.itens_desenho)
+        self._marca_desenhos = QGraphicsRectItem()
+        self._marca_desenhos.setVisible(False)
+        self._marca_desenhos.setData(1, "marca")
+        self.cena.addItem(self._marca_desenhos)
         self._desenhar_cargas()
         self._desenhar_volumetria()
         if self.visivel_no_modelo("Eixo"):
@@ -657,9 +725,10 @@ class DesenhoPlantaMixin:
         caneta.setCosmetic(True)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
         com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
+        uniao = pl.uniao_das_faces(self.figuras) if com_x else None     # uma vez para todos (fluidez, 11/12/2026)
         for contorno in com_x:
             caminho = QPainterPath()
-            for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras)):
+            for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras, uniao)):
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
             item = QGraphicsPathItem(caminho)

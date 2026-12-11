@@ -2187,10 +2187,12 @@ def _erros(projeto, documentos: bool = True) -> Counter:
     mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1). `documentos`: ver
     `mexe_em_documento`."""
     from estructo.modelo import ERRO, validar
-    erros = [p for p in validar(projeto, documentos)
-             if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
+    marcas: list = []
+    problemas = validar(projeto, documentos, marcas_documentos=marcas)
+    erros = [p for p in problemas if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
+    contagem.problemas, contagem.marcas = problemas, marcas    # I4: a lista inteira, para a tela (`Historico.problemas`)
     return contagem
 
 
@@ -2218,7 +2220,7 @@ def _leitor(classe: type) -> Callable[[Any], tuple]:
     return leitor
 
 
-def _retrato(projeto) -> list:
+def _retrato(projeto, documentos: bool = True) -> list:
     """I4 (11/12/2026): o estado do projeto, para saber se ele mudou desde a última validação, sem copiar nada: os
     valores de cada campo do projeto, dos edifícios, dos pavimentos e de cada objeto guardado nas listas deles (os
     próprios objetos, com referência, para o endereço não ser reaproveitado), e uma cópia rasa de cada lista que é valor
@@ -2226,8 +2228,12 @@ def _retrato(projeto) -> list:
     comando e a validação dele só confere que é inteiro ≥ 0, o que `marcar_revisao` sempre grava.
     Dois retratos iguais (`==`, que compara primeiro a identidade, em C) = mesmo modelo para a validação, desde que nada
     tenha mudado por dentro de um objeto de terceiro nível sem passar pelo `Historico` nem pelo
-    `Projeto.registrar_alteracao` (regra do projeto: toda alteração do modelo passa pelos comandos de domínio)."""
+    `Projeto.registrar_alteracao` (regra do projeto: toda alteração do modelo passa pelos comandos de domínio).
+    `documentos=False`: sem os objetos de dentro de cada documento de desenho (82 mil no Botanique), para a validação
+    sem a conferência interna dos documentos, que não os lê."""
+    from estructo.desenho.documento import DocumentoDesenho
     saida: list = []
+    rasos = () if documentos else (DocumentoDesenho,)
     ponha = saida.append
     leitores = _LEITORES
 
@@ -2239,7 +2245,7 @@ def _retrato(projeto) -> list:
             tipo = type(v)
             if tipo is list:
                 ponha(tuple(v))
-                if fundo:
+                if fundo and not isinstance(obj, rasos):
                     for item in v:
                         if hasattr(type(item), "__dataclass_fields__"):
                             campos(item, fundo - 1)
@@ -2392,7 +2398,8 @@ class Historico:
             dif = completa
             t0 = time.perf_counter()
             depois = _erros(self.projeto, docs)
-            retrato = _retrato(self.projeto) if time.perf_counter() - t0 > VALIDACAO_QUE_VALE_GUARDAR_S else None
+            retrato = (_retrato(self.projeto, docs) if time.perf_counter() - t0 > VALIDACAO_QUE_VALE_GUARDAR_S
+                       else None)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
             _restaurar(edificio, instantaneo)
@@ -2435,6 +2442,22 @@ class Historico:
         self._invalidar(dif)
         return dif
 
+    def problemas(self, memo_documentos: dict | None = None) -> list | None:
+        """I4 (11/12/2026): a lista completa de `validar(projeto, True, memo_documentos)` do estado atual, tirada da
+        validação do último comando, se ela ainda vale (mesmas condições de `_erros_guardados`); senão None e quem
+        chama valida. Os problemas dos documentos entram no mesmo lugar (`modelo.com_documentos`). Para a tela não
+        validar o projeto de novo logo depois de cada comando."""
+        guardado = self._validacao
+        if guardado is None:
+            return None
+        docs, erros, retrato, revisao, mudancas = guardado
+        if revisao != self.projeto.revisao or mudancas != self._mudancas or _retrato(self.projeto, docs) != retrato:
+            return None
+        if docs:
+            return list(erros.problemas)
+        from estructo.modelo import com_documentos
+        return com_documentos(erros.problemas, erros.marcas, memo_documentos)
+
     def _erros_guardados(self, documentos: bool) -> Counter | None:
         """I4 (11/12/2026, item I4 do ranking de desempenho): os erros guardados do último comando, se ainda valem:
         mesma conferência dos documentos, nenhuma mudança pelo histórico nem pelo `registrar_alteracao` e o mesmo
@@ -2446,7 +2469,7 @@ class Historico:
         docs, erros, retrato, revisao, mudancas = guardado
         if docs != documentos or revisao != self.projeto.revisao or mudancas != self._mudancas:
             return None
-        return erros if _retrato(self.projeto) == retrato else None
+        return erros if _retrato(self.projeto, docs) == retrato else None
 
     def _invalidar(self, dif: Diferenca) -> None:
         if self._simulando:

@@ -32,7 +32,7 @@ def _contornos_dos_pilares(edificio, pav):
 
 class ContornosDosPilares:
     """I4 (11/12/2026, desempenho): os contornos de `_contornos_dos_pilares` guardados à medida que saem, para várias
-    cargas do mesmo pavimento (a validação refazia os 143 pilares do Botanique para cada carga pontual). Percorrer de
+    cargas do mesmo pavimento (a validação refazia os 143 pilares do OBRA-7 para cada carga pontual). Percorrer de
     novo devolve os mesmos itens, na mesma ordem, e um erro no meio sobe de novo no mesmo ponto: o mesmo de chamar o
     gerador a cada vez."""
 

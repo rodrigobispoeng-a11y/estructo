@@ -789,7 +789,7 @@ class Projeto:
 
 class _Contagem:
     """I4 (11/12/2026, desempenho): `count` de uma lista de nomes por dicionário (a lista inteira era percorrida para
-    cada elemento: 0,1 s por validação no Botanique). Mesmo resultado de `list.count` (igualdade, com a identidade
+    cada elemento: 0,1 s por validação no OBRA-7). Mesmo resultado de `list.count` (igualdade, com a identidade
     antes); com algum nome que não serve de chave (arquivo editado à mão), volta à lista."""
     __slots__ = ("_contagem", "_lista")
 

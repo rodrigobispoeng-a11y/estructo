@@ -12,10 +12,10 @@ O que mudou:
 - `Historico.problemas(memo_documentos)`: a lista completa do estado atual, tirada da validação do último comando,
   quando ela ainda vale; None manda a tela validar. Para `atualizar_estado_do_projeto` (thread da interface).
 - `_retrato(projeto, documentos=False)` não desce nos objetos de dentro dos documentos quando a validação guardada não
-  os conferiu (0,08 → 0,02 s no Botanique).
+  os conferiu (0,08 → 0,02 s no OBRA-7).
 
-Medido (nuvem, Botanique): `validar(projeto, False)` 1,48 → 0,39 s; mover pilar/viga ~1,0 → ~0,46 s; os 33 comandos
-107 s (main) → 21 s; ED-TREL 83 → 19 s.
+Medido (nuvem, OBRA-7): `validar(projeto, False)` 1,48 → 0,39 s; mover pilar/viga ~1,0 → ~0,46 s; os 33 comandos
+107 s (main) → 21 s; obra treliçada 83 → 19 s.
 
 Igualdade: `validar` com e sem documentos, `posicao_das_rpus` e `com_documentos(validar(sem), marcas) == validar(com)`
-nas 10 obras da nuvem; as sequências de comandos com recusas iguais à main no Botanique, OBRA-1 e ED-TREL.
+nas 10 obras da nuvem; as sequências de comandos com recusas iguais à main na OBRA-7, na OBRA-1 e numa obra treliçada do material privado.

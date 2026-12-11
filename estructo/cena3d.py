@@ -399,13 +399,17 @@ class Cena3D:
                         afetados.add(obj.laje_id)
         antigos = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         for ident in afetados:
-            self.por_elemento.pop(ident, None)
             # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
             # uma criação o elemento já não existe e sai; no de uma remoção, volta)
             novos = (solidos_do_elemento(self.edificio, ident)
                      or solidos_volumetria_do_elemento(self.edificio, ident))     # N.2: objeto de volumetria
             if novos:
+                # fluidez (11/12/2026): o elemento alterado fica no lugar dele na ordem dos prismas (antes saía e
+                # voltava no fim); a ordem dos cortadores decide a ordem dos furos do recorte, e a edição tem de dar
+                # os mesmos prismas que abrir o projeto de novo
                 self.por_elemento[ident] = novos
+            else:
+                self.por_elemento.pop(ident, None)
         novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
         self._atualizar_exibidos(vizinhos(self.prismas(), antigos + novos_prismas))

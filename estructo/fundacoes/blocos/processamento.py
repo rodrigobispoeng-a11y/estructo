@@ -432,8 +432,11 @@ def comparar_ancoragem(env, resultado, contrato, arm) -> list:
     return saida
 
 
-def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
-    """Dimensionamento › Fundações › Dimensionar (blocos): o pórtico do edifício e o cálculo de todos os blocos."""
+def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlocos:
+    """Dimensionamento › Fundações › Dimensionar (blocos): o pórtico do edifício e o cálculo de todos os blocos.
+    `pilares`: o processamento dos pilares (`pilares.processamento.ProcessamentoPilares`), que dá a armadura dos
+    arranques (Q.5d3, D-2070); sem ele, o arranque tracionado fica com a força provisória e o bloco não detalha."""
+    from estructo.fundacoes.blocos import arranque as arq
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.blocos import calculo as ck
@@ -509,9 +512,11 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
             item.combinacoes = [_renomear(c, nomes) for c in item.combinacoes]
             item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",),
                                                                                   sem_momento, com_pilar | sem_momento)]
-            item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
+            arranques, av_arr = arq.do_processamento(edificio, pilares, pav.id, b, contrato, crit.gama_n)
+            item.avisos += av_arr
+            item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit, arranques=arranques)
             if getattr(b, "altura_automatica", False):
-                contrato = _subir_altura(item, contrato, crit, ck)
+                contrato = _subir_altura(item, contrato, crit, ck, arranques)
             if item.resultado.erro_reacoes is None and crit.usa_flexivel(contrato):
                 calcular_flexivel(item, contrato, crit)
             if item.resultado.erro_reacoes is None and (
@@ -531,7 +536,7 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
 PASSO_ALTURA = 0.05          # m; D-428 (Eng. Rodrigo, 21/11/2026): a altura automática sobe de 5 em 5 cm
 
 
-def _subir_altura(item: BlocoProcessado, contrato, crit, ck):
+def _subir_altura(item: BlocoProcessado, contrato, crit, ck, arranques=None):
     """D-428 (aprovada pelo Eng. Rodrigo em 21/11/2026): a altura automática (D-247) usa só a carga centrada; com o
     momento do pórtico a treliça pode não fechar (BLO-04, tg θ < mínima). No bloco com a altura automática ligada, a
     altura sobe de 5 em 5 cm até a treliça fechar, no máximo até o dobro da inicial; sem fechar, fica a recusa."""
@@ -540,7 +545,7 @@ def _subir_altura(item: BlocoProcessado, contrato, crit, ck):
     atual, res = contrato, item.resultado
     while "BLO-04" in item._codigos(ERRO) and atual.altura + PASSO_ALTURA <= 2 * h0 + 1e-9:
         atual = replace(atual, altura=round(atual.altura + PASSO_ALTURA, 4))
-        item.resultado = ck.calcular_bloco(atual, item.combinacoes, crit)
+        item.resultado = ck.calcular_bloco(atual, item.combinacoes, crit, arranques=arranques)
     if "BLO-04" in item._codigos(ERRO):
         item.resultado = res                    # não fechou nem no dobro: fica a recusa com a altura do modelo
         return contrato

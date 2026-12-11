@@ -541,6 +541,33 @@ def _eixos_locais(b, a, c):
     return e
 
 
+def _fixidez_valida(fx) -> bool:
+    return len(fx) >= 2 and 0.0 < fx[0] < 1.0 and fx[1] > 0.0
+
+
+def _mola_da_fixidez(fx, e: float, iy: float) -> float:
+    """D-2010 (VI.10d8h, OBRA-4, FOR0001.POR/.RSX do TQS V26): engaste parcial na ponta (`fixidez_i`/`fixidez_j` =
+    (f, L)) como mola de giro na flexão vertical K = f/(1 − f)·3·E·Iy/L, o fator de fixidez de Monforton e Wu
+    (r = 1/(1 + 3EI/(K·L)), *Matrix analysis of semi-rigidly connected frames*, J. Struct. Div. ASCE 89 (ST6), 1963;
+    também McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., seção 13.3). Medido na V312 da OBRA-4 no
+    P9 («ARE ENG 0.50», vão 4,10 m): K = 3·E·I/L = 2 824 tf·m/rad (giro da seção × giro do nó no .RSX). 0 = sem mola."""
+    fx = tuple(fx or ())
+    if not _fixidez_valida(fx):
+        return 0.0
+    return fx[0] / (1.0 - fx[0]) * 3.0 * e * iy / fx[1]
+
+
+def _com_fixidez(b, pontos, ponta_i, ponta_j, a, c, iy, pont, engaste, engaste_j, base) -> list:
+    """O elemento do trecho deformável da barra `b` entre (nó, offset) das pontas, com a mola de giro do engaste
+    parcial (D-2010, `_mola_da_fixidez`) condensada dentro do elemento (`nucleo.Elemento.mola_giro`)."""
+    mola = (_mola_da_fixidez(getattr(b, "fixidez_i", ()), base["e"], iy),
+            _mola_da_fixidez(getattr(b, "fixidez_j", ()), base["e"], iy))
+    extra = {"mola_giro": mola} if any(mola) else {}
+    return [nu.Elemento(ponta_i[0], ponta_j[0], iy=iy, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
+                        offset_i=ponta_i[1], offset_j=ponta_j[1], pontuais=pont, engaste=engaste,
+                        engaste_j=engaste_j, **extra, **base)]
+
+
 def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     """VI.10b5 (achado C9, D-1226): chave de ordem da barra pela geometria (pontas do trecho, em ordem); o id só separa
     barras sobrepostas. Ver `_montar`."""
@@ -742,12 +769,11 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         if not li and not lj:
-            partes[b.id] = (len(elementos), len(elementos))
-            elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], iy=iy, lib_i=tuple(b.liberacoes_i),
-                                         lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
-                                         pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
-                                                                                          0.0, math.inf),
-                                         engaste=engaste, engaste_j=engaste_j, **base))
+            els = _com_fixidez(b, pontos, (indice[b.no_i], tuple(oi)), (indice[b.no_j], tuple(oj)), a, c, iy,
+                               tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf),
+                               engaste, engaste_j, base)
+            partes[b.id] = (len(elementos), len(elementos) + len(els) - 1)
+            elementos.extend(els)
             continue
         # S.13d2 (D-997, decisão do Eng. Rodrigo em 29/11/2026; .POR do TQS V26 lido no S.11b e rodada FRONTEIRA): a
         # ligação P1 é UMA barra de `comprimento` m entre o nó do pilar e um nó próprio da viga, ao longo do eixo da viga,
@@ -811,12 +837,11 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 elementos.append(nu.Elemento(indice[no], k_viga, offset_i=braco, **props))
             k_viga, desvio0, t, braco = ligacoes_p1[chave]
             pontas.append((k_viga, tuple(o[k] - braco[k] - desvio0[k] for k in range(3))))
-        partes[b.id] = (len(elementos), len(elementos))
-        elementos.append(nu.Elemento(pontas[0][0], pontas[1][0], iy=iy, lib_i=tuple(b.liberacoes_i),
-                                     lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],
-                                     pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0,
-                                                                                      math.inf),
-                                     engaste=engaste, engaste_j=engaste_j, **base))
+        els = _com_fixidez(b, pontos, pontas[0], pontas[1], a, c, iy,
+                           tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf),
+                           engaste, engaste_j, base)
+        partes[b.id] = (len(elementos), len(elementos) + len(els) - 1)
+        elementos.extend(els)
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]

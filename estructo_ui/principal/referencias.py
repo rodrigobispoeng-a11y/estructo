@@ -507,6 +507,8 @@ class ReferenciasExternasMixin:
             return None
         self.janela_gerar = None
         from estructo_ui.janelas.andamento_passos import andamento
+        if "protensao" in janela.categorias() and not self._etapa_protensao(e, janela.pavimentos()):
+            return None
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
                          planta=lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala,
@@ -571,6 +573,27 @@ class ReferenciasExternasMixin:
             if not plf.mesmo_desenho(doc, dxf) and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
                 trocados += 1
         return trocados
+
+    def _etapa_protensao(self, edificio, pavimentos) -> bool:
+        """GD.2 (Eng. Rodrigo, 11/12/2026): etapa Protensão do Gerar detalhamento: os cabos das lajes pelas RPUs e as
+        vigas protendidas com os cabos (`desenho.etapas_detalhamento.protensao`), com as grelhas do último global
+        desta sessão; um desfazer. Os avisos (D-1990: RPU depois do global) vão à barra de estado e à lista do
+        Processamento. Falso se o comando foi recusado."""
+        from estructo.desenho import etapas_detalhamento as ed
+        from estructo_ui.janelas.andamento_passos import andamento
+        guardado = getattr(self, "resultado_global", None)
+        grelhas = dict(getattr(guardado[1], "vigas", {}) or {}) if guardado and guardado[0] == edificio.id else None
+        assinaturas = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
+        with andamento(self, "Gerar detalhamento", "Gerando os cabos de protensão…") as a:
+            r = ed.protensao(self.projeto, edificio, pavimentos, grelhas,
+                             aviso=lambda t: a.avisar(texto=t), assinaturas_do_global=assinaturas)
+        for t in r.avisos:
+            lista = getattr(self, "lista_processamento", None)
+            if lista is not None:
+                lista.addItem(t)
+        if r.avisos:
+            self.statusBar().showMessage(r.avisos[0], 15000)
+        return r.diferenca.vazia or self._executar_dominio(r.diferenca)
 
     def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None, locacao: str = ""):
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da

@@ -64,6 +64,10 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
+        from estructo import processamento as prc
+        self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
+                                   e.id: prc.assinaturas(e, self.projeto.criterios)}
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 

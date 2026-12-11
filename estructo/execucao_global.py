@@ -48,7 +48,9 @@ DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pila
             "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS)}
 ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
-DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao", "cabos_lajes"), "pilares": ("pilares",),
+# GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
+# detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
+DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
                      "fundacoes": ("sapatas", "blocos", "brocas", "muros", "cortinas", "piscinas"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
@@ -599,10 +601,14 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
     from contextlib import ExitStack
 
     from estructo.aplicacoes import laje_desenho as ld
+    from estructo.aplicacoes import vigas_do_modelo as vm
     from estructo.pilares import armacao_modelo as am
 
     with ExitStack() as pilha:
         pilha.enter_context(am.tracionadas_guardadas())   # PG.25: tração nas barras uma vez por lance, em paralelo
+        # GD.2: a viga protendida sai do global só com a passiva e a tarja «CABOS NÃO GERADOS»; os cabos, no «Gerar
+        # detalhamento» (etapa Protensão)
+        pilha.enter_context(vm.sem_cabos())
         ex = None
         if processos > 1 and "lajes" in tipos and any(p.lajes and p.id in grelhas for p in edificio.pavimentos):
             # PG.27: as plantas de lajes de cada pavimento começam já, nos processos de trabalho, enquanto os outros

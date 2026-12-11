@@ -301,7 +301,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")
             elif passo == DETALHAR:
-                _detalhar(projeto, edificio, grupos, r, avisar, checar)
+                _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif PORTICO in r.erros:
                 r.erros[passo] = f"pórtico não resolvido ({r.erros[PORTICO]})"
             elif passo == PILARES:
@@ -589,24 +589,28 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True):
     return externo
 
 
-def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> None:
+def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, processos: int = 1) -> None:
     """Passo de detalhamento: os documentos dos tipos dos grupos escolhidos, com o que o global calculou. Um tipo que
     falha vira aviso e não para os outros (como o Detalhar elementos)."""
     from estructo.aplicacoes import detalhar as dt
     tipos = tipos_a_detalhar(grupos)
     docs, avisos = [], []
     grelhas = dict(r.vigas)
+    from estructo.pilares import armacao_modelo as am
 
-    for k, tipo in enumerate(tipos):
-        checar()
-        avisar(DETALHAR, k, len(tipos), f"Detalhando: {dt.ROTULOS[tipo]}")
-        try:
-            d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
-                            grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
-        except Exception as erro:                    # noqa: BLE001 (um tipo que falha não derruba os outros)
-            avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
-            continue
-        docs += d
-        avisos += a
+    with am.tracionadas_guardadas():                 # PG.25: tração nas barras uma vez por lance, em paralelo
+        for k, tipo in enumerate(tipos):
+            checar()
+            avisar(DETALHAR, k, len(tipos), f"Detalhando: {dt.ROTULOS[tipo]}")
+            try:
+                if tipo == "pilares" and getattr(r.pilares, "resultados", None):
+                    am.guardar_tracionadas(list(r.pilares.resultados.values()), processos)
+                d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
+                                grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
+            except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
+                avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
+                continue
+            docs += d
+            avisos += a
     r.detalhes, r.tipos_detalhados, r.avisos_detalhes = docs, tipos, avisos
     avisar(DETALHAR, len(tipos), len(tipos), f"{len(docs)} detalhe(s) gerado(s)")

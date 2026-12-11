@@ -77,6 +77,10 @@ class RegiaoProtensaoUniforme:
     editada: bool = False
     descricao: str = ""
     revisao: int = 0
+    # VI.10b3e (D-1664): a força que o TQS (EAGLPRO) gravou na RPU importada: {"p": P∞ por cabo do painel (kN),
+    # "x": [m], "pinf": [P∞(x) por cabo, kN], "assinatura": da geometria e dos cabos}; vale só enquanto a assinatura
+    # confere (`forca_do_tqs`); vazio = a força pelos critérios (D-1271)
+    forca_tqs: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -94,6 +98,23 @@ class RegiaoTransferenciaEsforcos:
 
 
 # --- geometria ---------------------------------------------------------------------------------
+def assinatura_da_forca(rpu: RegiaoProtensaoUniforme) -> str:
+    """VI.10b3e: resumo do que muda a força ao longo do cabo (eixo, largura, perfil, ancoragem e cordoalhas)."""
+    import hashlib
+    import json
+    dados = [rpu.pontos, rpu.largura, rpu.perfil, rpu.ancoragem, rpu.cordoalhas_por_cabo, rpu.bitola, rpu.numero_cabos]
+    return hashlib.sha256(json.dumps(dados, default=str).encode()).hexdigest()[:16]
+
+
+def forca_do_tqs(rpu: RegiaoProtensaoUniforme) -> dict | None:
+    """VI.10b3e (D-1664): a força gravada pelo TQS na importação, se a RPU não mudou desde então (eixo, largura,
+    perfil, ancoragem, cordoalhas ou cabos); senão None e a força volta aos critérios."""
+    f = getattr(rpu, "forca_tqs", None) or {}
+    if not f or f.get("assinatura") != assinatura_da_forca(rpu):
+        return None
+    return f
+
+
 def comprimento(rpu: RegiaoProtensaoUniforme) -> float:
     """Comprimento da RPU ao longo da linha de referência (m)."""
     return pg.comprimento(rpu.pontos) if len(rpu.pontos) >= 2 else 0.0

@@ -358,6 +358,24 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     return saida
 
 
+def _com_hiperestatico(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
+    """VI.10b3d (D-1663): com o caso «Hiperestático de protensão» no pórtico (`hiperestatico.portico_com_hiperestatico`),
+    a grelha do nível principal de cada pavimento com RPU leva o caso, e a ação das lajes chega ao pórtico como a das
+    outras cargas (o «FORCAS»/«CARREG» do caso 5 no FOR0001.POR do TQS)."""
+    from estructo.lajes import hiperestatico as hp
+    if not any(c.id == hp.CASO for c in portico.casos):
+        return grelhas
+    pavs = {p.id: p for p in edificio.pavimentos if getattr(p, "rpus", None)}
+    saida = []
+    for g in grelhas:
+        if isinstance(g, tuple) or _parametro(g, "nivel_auxiliar", 0):
+            saida.append(g)
+            continue
+        pav, _k = _parametro(g, "planta")
+        saida.append(hp.grelha_da_transferencia(projeto, edificio, g, pavs[pav]) if pav in pavs else g)
+    return saida
+
+
 def _rigidez_acoplada(portico: ct.AnalysisSnapshot, v) -> list | None:
     """IP.2i (D-1377): a rigidez 3 × 3 (UZ, RX, RY) da mola acoplada da laje no vínculo (k = E × coef, D-183, com o
     fator de módulo do material, D-261), ou None se o vínculo não a tem."""
@@ -459,6 +477,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
         from estructo.analitico import modelo_vi
         return modelo_vi.transferir_vi(projeto, edificio, portico, grelhas, agregado=agregado, metodo=metodo,
                                        isolar=isolar)
+    grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)

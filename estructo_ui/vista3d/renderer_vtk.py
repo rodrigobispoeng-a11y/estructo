@@ -776,6 +776,7 @@ class RendererVTK:
     # (`colher_malhas`); a malha que já está pronta na memória monta na hora, como antes
     malhas_em_segundo_plano = False
     _executor_malhas = None
+    antes_de_colher = None        # quem tem trabalho pendente para o renderer (o recorte da cena, MS.4b) põe aqui
 
     def atualizar(self) -> int:
         """Refaz os lotes marcados pela diferença; devolve quantos foram refeitos (os que esperam a malha noutra
@@ -815,6 +816,8 @@ class RendererVTK:
         """Monta os lotes cujas malhas ficaram prontas noutra linha (todas, esperando, com `esperar`: captura e quem
         precisa do quadro completo); devolve quantos montou. Lote que mudou de novo ou saiu enquanto isso fica para o
         próximo `atualizar`."""
+        if esperar and self.antes_de_colher is not None:
+            self.antes_de_colher()
         feitos = 0
         for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
             if not esperar and not futuro.done():

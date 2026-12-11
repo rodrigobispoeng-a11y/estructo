@@ -309,7 +309,9 @@ class Cena3D:
         self.por_elemento: dict[str, list[Prisma]] = {}
         # VIS-09: o que o renderer desenha, com os encontros recortados (pilar > viga > laje); `por_elemento` segue
         # com os sólidos simplificados do ADR-0006, que valem para caixa, enquadrar e seleção
-        self.exibidos: dict[str, Prisma] = {}
+        self._exibidos: dict[str, Prisma] = {}
+        self._recorte = None                                # MS.4: (futuro, elementos) do recorte noutra linha
+        self._pendentes: set[str] = set()
         self.selecao: frozenset[str] = frozenset()
         self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
         self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
@@ -329,9 +331,64 @@ class Cena3D:
         self.cores_grupos: dict[str, Cor] = {}
         self.ocultos_grupos: frozenset[str] = frozenset()
 
+    # MS.4 (11/12/2026, modelador sem travar): a vista 3D na tela liga; o recorte dos encontros de uma edição (0,3–0,5 s
+    # ao mover um pilar da OBRA-7) sai noutra linha e os prismas exibidos antes ficam até ele chegar
+    # (`concluir_recorte`, chamado pela vista). Quem lê `exibidos` espera o recorte pendente: lê sempre o estado atual
+    recorte_em_segundo_plano = False
+    _executor_recorte = None
+
+    @property
+    def exibidos(self) -> dict[str, Prisma]:
+        if self._recorte is not None:
+            self.concluir_recorte(esperar=True)
+        return self._exibidos
+
+    @exibidos.setter
+    def exibidos(self, valor: dict[str, Prisma]) -> None:
+        self._descartar_recorte()
+        self._exibidos = valor
+
+    def recorte_pendente(self) -> bool:
+        return self._recorte is not None
+
+    def _descartar_recorte(self) -> None:
+        if self._recorte is not None:
+            self._recorte[0].cancel()
+        self._recorte, self._pendentes = None, set()
+
+    def _recortar_noutra_linha(self, elementos: set[str]) -> None:
+        """Recorta os `elementos` (com os pendentes de edições anteriores que ainda não chegaram) noutra linha; o
+        recorte é função só dos prismas, que são imutáveis."""
+        if Cena3D._executor_recorte is None:
+            from concurrent.futures import ThreadPoolExecutor
+            Cena3D._executor_recorte = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recorte-3d")
+        if self._recorte is not None:
+            self._recorte[0].cancel()            # o que ainda não começou não precisa rodar: o novo cobre os dois
+        self._pendentes |= set(elementos)
+        somente = frozenset(self._pendentes)
+        futuro = Cena3D._executor_recorte.submit(recortar_encontros, tuple(self.prismas()), somente)
+        self._recorte = (futuro, somente)
+
+    def concluir_recorte(self, esperar: bool = False) -> bool:
+        """Aplica o recorte que chegou da outra linha (esperando por ele, com `esperar`); devolve se aplicou. O renderer
+        recebe os prismas que mudaram, como na edição feita na hora."""
+        if self._recorte is None:
+            return False
+        futuro, somente = self._recorte
+        if not esperar and not futuro.done():
+            return False
+        self._recorte, self._pendentes = None, set()
+        try:
+            recortados = futuro.result()
+        except Exception:                     # noqa: BLE001 (refeito aqui, na hora, e a falha sobe como antes)
+            recortados = recortar_encontros(self.prismas(), somente)
+        self._aplicar_recorte(recortados, somente)
+        return True
+
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
         """Monta a cena inteira (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
+        self._descartar_recorte()
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.exibidos = {}
@@ -352,6 +409,7 @@ class Cena3D:
     def carregar_como(self, outra: "Cena3D") -> None:
         """Fluidez (11/12/2026): a montagem que outra cena do mesmo edifício já tem (a vista 3D aberta, com as edições
         aplicadas), sem recortar os encontros de novo; a miniatura do Início depois de salvar levava 15 s no OBRA-7."""
+        self._descartar_recorte()
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.edificio = outra.edificio
@@ -366,6 +424,7 @@ class Cena3D:
     def carregar_solidos(self, solidos: Iterable[Prisma]) -> None:
         """P.4e2: cena sem edifício, só com os sólidos dados (armaduras e colisões do editor de armaduras). Recarregar
         mantém ocultar, isolar e cor dos IDs que continuam; a seleção perde só os que saíram."""
+        self._descartar_recorte()
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.exibidos = {}
@@ -412,7 +471,11 @@ class Cena3D:
                 self.por_elemento.pop(ident, None)
         novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
-        self._atualizar_exibidos(vizinhos(self.prismas(), antigos + novos_prismas))
+        refazer = vizinhos(self.prismas(), antigos + novos_prismas)
+        if self.recorte_em_segundo_plano:
+            self._recortar_noutra_linha(refazer)
+        else:
+            self._atualizar_exibidos(refazer)
         self._limpar_selecao_inexistente()
         isolamento_saiu = self.isolados is not None and not any(self.existe(i) for i in self.isolados)
         if isolamento_saiu:
@@ -426,28 +489,32 @@ class Cena3D:
         """Recorta os encontros (VIS-09) e manda ao renderer só os prismas que mudaram. Com `elementos`, refaz só
         esses (edição); os exibidos dos outros ficam. Uma viga toda dentro de um pilar fica sem prisma exibido (o
         realce dela no 3D não aparece; caso raro)."""
-        recortados = recortar_encontros(self.prismas(), elementos)
+        self._descartar_recorte()
+        self._aplicar_recorte(recortar_encontros(self.prismas(), elementos), elementos)
+
+    def _aplicar_recorte(self, recortados: dict[str, list[Prisma]], elementos) -> None:
+        exibidos = self._exibidos
         if elementos is None:
             novos = {p.id: p for lista in recortados.values() for p in lista}
-            for pid, p in self.exibidos.items():
+            for pid, p in exibidos.items():
                 if novos.get(pid) != p:
                     self.renderer.remover(pid)
             for pid, p in novos.items():
-                if self.exibidos.get(pid) != p:
+                if exibidos.get(pid) != p:
                     self.renderer.adicionar(p)
-            self.exibidos = novos
+            self._exibidos = novos
             return
         # edição (J.7): só os prismas dos elementos refeitos são comparados; os outros ficam como estão
         refeitos = {p.id: p for lista in recortados.values() for p in lista}
-        antigos = [pid for pid, p in self.exibidos.items() if p.elemento_id in elementos]
-        mudados = [pid for pid in antigos if refeitos.get(pid) != self.exibidos[pid]]
+        antigos = [pid for pid, p in exibidos.items() if p.elemento_id in elementos]
+        mudados = [pid for pid in antigos if refeitos.get(pid) != exibidos[pid]]
         for pid in mudados:                       # como no caso geral: primeiro saem, depois entram
             self.renderer.remover(pid)
-            del self.exibidos[pid]
+            del exibidos[pid]
         for pid, p in refeitos.items():
-            if self.exibidos.get(pid) != p:
+            if exibidos.get(pid) != p:
                 self.renderer.adicionar(p)
-                self.exibidos[pid] = p
+                exibidos[pid] = p
 
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]

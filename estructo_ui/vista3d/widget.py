@@ -407,11 +407,13 @@ class Vista3D(QWidget):
         # MS.4 (11/12/2026, modelador sem travar): na tela, a malha nova de um lote sai noutra linha (o lote antigo
         # fica até ela chegar); fora da tela (testes, capturas) tudo como antes, na hora
         self.renderer.malhas_em_segundo_plano = self.na_tela
+        self.renderer.antes_de_colher = self._concluir_recorte
         self._relogio_malhas = QTimer(self)
         self._relogio_malhas.setSingleShot(True)
         self._relogio_malhas.setInterval(15)
         self._relogio_malhas.timeout.connect(self._colher_malhas)
         self.cena = Cena3D(self.renderer)
+        self.cena.recorte_em_segundo_plano = self.na_tela      # MS.4b: o recorte da edição também sai noutra linha
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
@@ -2518,7 +2520,8 @@ class Vista3D(QWidget):
             return
         self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
-        if self.renderer.malhas_pendentes() and not self._relogio_malhas.isActive():
+        if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+                and not self._relogio_malhas.isActive()):
             self._relogio_malhas.start()
         if not self._quadro_pendente:
             self._quadro_pendente = True
@@ -2544,14 +2547,24 @@ class Vista3D(QWidget):
         self.desenhar_agora(completo=False)
 
     def _colher_malhas(self) -> None:
-        """MS.4: monta os lotes cujas malhas chegaram da outra linha e pede o quadro; volta enquanto faltar alguma."""
+        """MS.4: aplica o recorte e monta os lotes cujas malhas chegaram da outra linha e pede o quadro; volta enquanto
+        faltar algum."""
         import shiboken6
         if not shiboken6.isValid(self) or self.fechada:
             return
+        if self.cena.concluir_recorte():
+            self.renderer.atualizar()
+            self.desenhar()
         if self.renderer.colher_malhas():
             self.desenhar()
-        if self.renderer.malhas_pendentes() and not self._relogio_malhas.isActive():
+        if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+                and not self._relogio_malhas.isActive()):
             self._relogio_malhas.start()
+
+    def _concluir_recorte(self) -> None:
+        """MS.4b: o recorte da cena que ainda está noutra linha entra agora (captura, quadro completo)."""
+        if self.cena.concluir_recorte(esperar=True):
+            self.renderer.atualizar()
 
     def _descarregar_quadro(self) -> None:
         if self._quadro_pendente and not self.fechada:

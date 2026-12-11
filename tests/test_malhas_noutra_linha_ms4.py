@@ -46,6 +46,9 @@ def _malhas(r):
 
 
 def _iguais(a, b):
+    if isinstance(a, tuple):                      # (malhas, exibidos) de `_rodar`
+        assert a[1] == b[1]
+        a, b = a[0], b[0]
     assert len(a) == len(b)
     for (pa, ta), (pb, tb) in zip(a, b):
         assert pa == pb
@@ -60,6 +63,12 @@ def _rodar(segundo_plano, passos):
     ordem = {p.id: i for i, p in enumerate(e.pavimentos)}
     r, janela = _renderer(segundo_plano)
     cena = Cena3D(r)
+    cena.recorte_em_segundo_plano = segundo_plano            # MS.4b: o recorte da edição também
+
+    def concluir():
+        if cena.concluir_recorte(esperar=True):
+            r.atualizar()
+    r.antes_de_colher = concluir
     cena.carregar(e)
     r.atualizar()
     r.colher_malhas(esperar=True)
@@ -71,19 +80,23 @@ def _rodar(segundo_plano, passos):
         dif = cm.mover(e, [e.pilares[i].id], dx, dy)
         cm.aplicar(e, dif)
         cena.aplicar(dif)
+        assert cena.recorte_pendente() == segundo_plano
         r.atualizar()
     r.colher_malhas(esperar=True)
-    assert not r.malhas_pendentes()
+    assert not r.malhas_pendentes() and not cena.recorte_pendente()
     m = _malhas(r)
     janela.Finalize()
-    return sorted(((ordem[k[0]], k[1]), v) for k, v in m.items())
+    nomes = {p.id: p.nome for p in e.pilares}
+    exibidos = sorted((nomes.get(p.elemento_id, p.tipo), p.tipo, p.contorno, p.furos, p.z0, p.z1)
+                      for p in cena.exibidos.values())
+    return sorted(((ordem[k[0]], k[1]), v) for k, v in m.items()), exibidos
 
 
 def test_malha_noutra_linha_igual_a_montar_na_hora():
     _esquecer()
     e = _edificio()
     r, janela = _renderer(True)
-    cena = Cena3D(r)
+    cena = Cena3D(r)                               # só as malhas noutra linha; o recorte na hora
     cena.carregar(e)
     r.atualizar()
     assert not r.malhas_pendentes()                # lote ainda sem ator (abrir a vista): monta na hora
@@ -106,3 +119,20 @@ def test_malha_noutra_linha_igual_a_montar_na_hora():
 def test_lote_que_mudou_de_novo_nao_monta_a_malha_velha():
     passos = [(0, 0.05, 0.0), (0, 0.07, 0.0), (3, 0.0, 0.1), None, (4, -0.1, 0.0)]   # comandos antes de a malha chegar
     _iguais(_rodar(True, passos), _rodar(False, passos))
+
+
+def test_quem_le_os_exibidos_espera_o_recorte():
+    _esquecer()
+    e = _edificio()
+    cena = Cena3D()
+    cena.recorte_em_segundo_plano = True
+    cena.carregar(e)
+    dif = cm.mover(e, [e.pilares[1].id], 0.04, 0.0)
+    cm.aplicar(e, dif)
+    cena.aplicar(dif)
+    assert cena.recorte_pendente()
+    lidos = dict(cena.exibidos)                    # espera o recorte e aplica
+    assert not cena.recorte_pendente()
+    de_novo = Cena3D()
+    de_novo.carregar(e)
+    assert lidos == de_novo.exibidos

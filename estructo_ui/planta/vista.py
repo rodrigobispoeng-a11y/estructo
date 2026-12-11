@@ -26,7 +26,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QPainterPath, QPen
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
-                               QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
+                               QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl

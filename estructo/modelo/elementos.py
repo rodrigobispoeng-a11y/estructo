@@ -770,6 +770,9 @@ class BlocoEstacas:
     # Q.4d (D-700): altura de solo sobre o topo do bloco, m; None = o desnível do topo abaixo da planta (o terreno na
     # cota da planta da fundação)
     altura_solo: float | None = None
+    # D-2013 (VI.10d8i): mola vertical do bloco com dois ou mais pilares, kN/m («ELA TZ k» da FUNDACAO do TQS); o pórtico
+    # a põe no apoio único do bloco (D-1964). None = os critérios. Bloco de um pilar: vai à base dele (D-1854)
+    mola_vertical: float | None = None
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""

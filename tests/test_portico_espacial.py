@@ -99,6 +99,7 @@ def test_secoes_eixos_locais_e_modificadores():
     dividida por 100 como o TQS desde 30/11/2026, D-1052, decisão do Eng. Rodrigo); viga (1; 0,4; 0,4; 1/100)
     nos dois ELU e (1; 1; 1; 1/100) no ELS."""
     proj, ed, p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("portico_inercia_lateral_sem_laje_alma", 0.0, "edifício", ed.id))   # D-2012 à parte
     s = portico.gerar(proj, ed)
     secoes = {x.id: x for x in s.secoes}
     (bp,), (bv,) = s.barras_de(p1.id), s.barras_de(v1.id)
@@ -131,6 +132,7 @@ def test_divisor_de_flexao_da_viga_no_portico():
     V901 100/30 da OBRA-3 tem FLE 0,5: com ela, o N do P105 no pórtico enrijecido passa de 2,52 a 3,69 tf contra
     3,77 tf do CARPIL.LST do TQS (caso 1)."""
     proj, ed, _p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("portico_inercia_lateral_sem_laje_alma", 0.0, "edifício", ed.id))   # D-2012 à parte
     v1.divisor_flexao = 0.5
     mods = dict(portico.gerar(proj, ed).barras_de(v1.id)[0].modificadores)
     assert mods["ELU_vertical"] == pytest.approx((1.0, 0.8, 0.4, 0.01))
@@ -323,6 +325,7 @@ def test_apoio_declarado_sem_encontro_e_viga_solta_sao_erro():
 
 def test_criterio_por_pavimento_chega_na_barra():
     proj, ed, _p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("portico_inercia_lateral_sem_laje_alma", 0.0, "edifício", ed.id))   # D-2012 à parte
     proj.criterios.append(Criterio("inercia_vigas", 0.7, "pavimento", ed.pavimentos[1].id))
     s = portico.gerar(proj, ed)
     assert dict(s.barras_de(v1.id)[0].modificadores)["ELU_horizontal"][1:3] == pytest.approx((0.7, 0.7))

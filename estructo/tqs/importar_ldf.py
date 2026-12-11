@@ -1003,10 +1003,11 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _apoios_das_escadas(e, plantas, avisos)
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
-    _molas_das_fundacoes(e, plantas, avisos)
+    molas_blocos = _molas_das_fundacoes(e, plantas, avisos)
     _apoios_na_planta(e, plantas, avisos)
     _fundacoes_sob_viga(e, plantas, avisos)
     _blocos(e, plantas, avisos)
+    _molas_dos_blocos(e, molas_blocos, avisos)
     _sapatas(e, plantas, avisos)
     _empuxos(e, plantas, avisos)
     return e, avisos
@@ -1364,11 +1365,13 @@ _GRAUS_ELA = {"TZ": "mola_base_vertical", "TX": "mola_base_horizontal", "TY": "m
               "RX": "mola_base_rotacao", "RY": "mola_base_rotacao", "RZ": "mola_base_torcao"}
 
 
-def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> list:
     """D-1854: a mola elástica do bloco ou sapata do TQS («ELA g k», sem «APO») vai à base do pilar que nasce nele,
-    quando é o único; com dois ou mais pilares o TQS faz um nó só do bloco ligado aos pilares por trechos rígidos, que o
-    Estructo não monta: a base fica com os critérios e o aviso (hipótese D-1854)."""
+    quando é o único; com dois ou mais pilares o TQS faz um nó só do bloco ligado aos pilares por trechos rígidos: as
+    bases ficam com os critérios, e a mola vertical volta em [(ids dos pilares, TZ kN/m, nome)] para o bloco
+    (`_molas_dos_blocos`, D-2013), que o pórtico põe no apoio único (D-1964)."""
     por_nome = {p.nome: p for p in e.pilares}
+    pendentes: list = []
     for pt in plantas:
         fundacoes = {p.nome: p for p in pt.planta.pilares if p.fundacao}
         filhos: dict[str, list[str]] = {}
@@ -1384,8 +1387,10 @@ def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                 continue
             if len(nomes) > 1:
                 avisos.append(f"{pt.nome}: fundação {f.titulo or nome_f} com mola elástica e {len(nomes)} pilares "
-                              f"({', '.join(nomes)}); as bases ficam com os critérios (nó rígido do bloco do TQS não "
-                              "montado, D-1854)")
+                              f"({', '.join(nomes)}); as bases ficam com os critérios (D-1854) e a mola vertical vai ao "
+                              "apoio único do bloco no pórtico (D-1964, D-2013)")
+                if "TZ" in ela:
+                    pendentes.append(({por_nome[n].id for n in nomes}, ela["TZ"], f.titulo or nome_f))
                 continue
             pil = por_nome[nomes[0]]
             for g, k in ela.items():
@@ -1394,6 +1399,20 @@ def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                 setattr(pil, campo, k if atual is None else min(atual, k))
             avisos.append(f"{pt.nome}: {pil.nome}: base com a mola da fundação {f.titulo or nome_f} do TQS ("
                           + ", ".join(f"{g} {k:g}" for g, k in ela.items()) + " kN/m ou kN·m/rad; D-1854)")
+    return pendentes
+
+
+def _molas_dos_blocos(e: Edificio, pendentes: list, avisos: list[str]) -> None:
+    """D-2013 (VI.10d8i, OBRA-4 00-TOPO-FUND, FOR0001.POR do TQS V26: os blocos 0013, 0014, B13 e 0016, de dois pilares,
+    são um nó só com UZ = o «ELA TZ» do bloco): a mola vertical vai ao `BlocoEstacas` com os mesmos pilares."""
+    blocos = [b for pav in e.pavimentos for b in (getattr(pav, "blocos", ()) or ())]
+    for ids, tz, nome in pendentes:
+        alvo = [b for b in blocos if ids <= set(b.pilares)]
+        if len(alvo) != 1:
+            avisos.append(f"fundação {nome}: mola elástica sem um bloco só com os pilares dela; fica com os critérios "
+                          "(D-2013)")
+            continue
+        alvo[0].mola_vertical = tz
 
 
 # IP.1 (D-1370, LDF das obras da comparação de emissão, 07/12/2026): o «pilar» de fundação sem os dados do bloco, com

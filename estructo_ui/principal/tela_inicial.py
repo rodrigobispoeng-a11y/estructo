@@ -195,7 +195,10 @@ class TelaInicialMixin:
                 if origem[0] == "edificio":
                     # IU.F42 (11/12/2026): a cena sai montada aqui (lê o modelo e a vista aberta) e o desenho vai
                     # para outra linha; a OBRA-7 parava a tela ~0,7 s a cada salvar com mudança
-                    pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    pronta = next((v for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    if pronta is not None:
+                        pronta.em_dia()              # a do Início pode ter diferenças guardadas (escondida)
+                        pronta = pronta.cena
                     desenho = mm.preparar_3d(e, escuro, cena_pronta=pronta)
                     if desenho is not None:
                         self._desenho_3d = _Desenho3D(origem, self.projeto, desenho)

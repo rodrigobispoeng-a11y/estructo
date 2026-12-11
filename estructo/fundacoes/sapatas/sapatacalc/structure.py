@@ -1087,7 +1087,18 @@ def _estribos_cortante(campo, cargas, pilares, p, eixo, lado, VSd, bw, ds, rho1,
 
 def _d_contorno(forma, p, r, cover, phi_mm):
     """d da sapata trapezoidal no contorno afastado r das faces do pilar: o menor dos quatro
-    pontos sobre os eixos do pilar (a favor da segurança)."""
+    pontos sobre os eixos do pilar (a favor da segurança). PG.40: guardado pelo valor (a busca da punção pede os
+    mesmos contornos em cada combinação)."""
+    chave = ("d_contorno",) + forma._chave() + fm.chave_pontos(((p.x, p.y, p.bx, p.by, r, cover, phi_mm),))
+    v = dz._RECORTES.get(chave)
+    if v is None:
+        if len(dz._RECORTES) >= dz._RECORTES_MAX:
+            dz._RECORTES.clear()
+        v = dz._RECORTES[chave] = _d_contorno_(forma, p, r, cover, phi_mm)
+    return v
+
+
+def _d_contorno_(forma, p, r, cover, phi_mm):
     pts = [(p.x+p.bx/2+r, p.y), (p.x-p.bx/2-r, p.y), (p.x, p.y+p.by/2+r), (p.x, p.y-p.by/2-r)]
     pts = [(min(max(x, -forma.B/2), forma.B/2), min(max(y, -forma.L/2), forma.L/2)) for x, y in pts]
     t = min(float(forma.espessura(x, y)) for x, y in pts)

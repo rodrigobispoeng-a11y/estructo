@@ -377,6 +377,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
     avisos += modelo_do_porfor(ed.pasta, edificio)              # VI.2b (ADR-0016)
+    from estructo.tqs.carrpor import vento_do_carrpor
+    avisos += vento_do_carrpor(ed.pasta, edificio)              # D-1710: o vento do TQS sem a API (a API substitui)
     # T.10f (OBRA-1): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
     numeros = {}

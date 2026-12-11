@@ -296,6 +296,8 @@ def _construir(classe, dados, caminho: str):
 def _pontos(lista, caminho: str) -> list:
     if not isinstance(lista, list):
         raise DocumentoInvalido(f"{caminho}: esperada lista de pontos")
+    if all(type(p) is list for p in lista):          # I9 (11/12/2026): o caso do arquivo (JSON), sem o teste por ponto
+        return list(map(tuple, lista))
     return [tuple(p) if isinstance(p, list) else p for p in lista]
 
 

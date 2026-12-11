@@ -40,6 +40,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
+from estructo.analitico.cargas import PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.normas import materiais_6118 as m6118
@@ -357,6 +358,24 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     return saida
 
 
+def _com_hiperestatico(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
+    """VI.10b3d (D-1663): com o caso «Hiperestático de protensão» no pórtico (`hiperestatico.portico_com_hiperestatico`),
+    a grelha do nível principal de cada pavimento com RPU leva o caso, e a ação das lajes chega ao pórtico como a das
+    outras cargas (o «FORCAS»/«CARREG» do caso 5 no FOR0001.POR do TQS)."""
+    from estructo.lajes import hiperestatico as hp
+    if not any(c.id == hp.CASO for c in portico.casos):
+        return grelhas
+    pavs = {p.id: p for p in edificio.pavimentos if getattr(p, "rpus", None)}
+    saida = []
+    for g in grelhas:
+        if isinstance(g, tuple) or _parametro(g, "nivel_auxiliar", 0):
+            saida.append(g)
+            continue
+        pav, _k = _parametro(g, "planta")
+        saida.append(hp.grelha_da_transferencia(projeto, edificio, g, pavs[pav]) if pav in pavs else g)
+    return saida
+
+
 def _rigidez_acoplada(portico: ct.AnalysisSnapshot, v) -> list | None:
     """IP.2i (D-1377): a rigidez 3 × 3 (UZ, RX, RY) da mola acoplada da laje no vínculo (k = E × coef, D-183, com o
     fator de módulo do material, D-261), ou None se o vínculo não a tem."""
@@ -458,6 +477,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
         from estructo.analitico import modelo_vi
         return modelo_vi.transferir_vi(projeto, edificio, portico, grelhas, agregado=agregado, metodo=metodo,
                                        isolar=isolar)
+    grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
@@ -642,6 +662,20 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 forca[no_id] = (_soma(acc[0], f), _soma(acc[1], m))
                 o = b.origem[0]
                 origem_no[no_id].add((o.elemento_id, o.elemento_revisao))
+        for cc in (g.cargas_concentradas if r is not None else ()):
+            # D-1675: a carga pontual sobre pilar que o pórtico já recebe no lance (D-461) não sobe de novo pela ponta
+            # da barra de laje em que a grelha a pôs: sai da força do nó (com o momento do braço rígido, se houver)
+            b = barras.get(cc.barra_id)
+            if (cc.caso != caso or b is None or b.tipo != "grelha_laje" or not cc.origem
+                    or cc.origem[0].papel != PAPEL_NO_PILAR):
+                continue
+            _a, _d = _trecho(g, b, offsets)
+            no_id, off = ((b.no_i, b.offset_i) if cc.posicao <= math.dist(_a, _d) / 2 else (b.no_j, b.offset_j))
+            if destino(no_id) is None:            # a grelha só marca a ponta no apoio; nó solto não se desconta
+                continue
+            m = cc.momento if not off else _soma(cc.momento, _vetorial(offsets[off], cc.forca))
+            acc = forca[no_id]
+            forca[no_id] = (_soma(acc[0], _vezes(cc.forca, -1.0)), _soma(acc[1], _vezes(m, -1.0)))
         cargas_viga = []
         for cb in g.cargas:
             if cb.caso != caso:

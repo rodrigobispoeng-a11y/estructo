@@ -10,10 +10,14 @@ Antes, o lado sem balanço entrava com c = 0: d = min(d, 1,5·c) = 0 e a malha e
 from test_fatia_pilar_2 import caso
 
 from estructo.fundacoes.sapatas import processamento as ps
+from estructo.modelo import Criterio
 
 
 def _processar():
     proj, ed = caso()
+    # D-1662: a sapata foi dimensionada com os momentos do pórtico com a viga no centroide (base do pilar 4,6 kN·m;
+    # com o eixo no plano do piso, 6,9 e o solo não passa); o teste confere a S1 e a ancoragem, não o pórtico
+    proj.criterios.insert(0, Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id))
     for pav in ed.pavimentos[1:]:
         for v in pav.vigas:
             v.cargas[0].valor = 15.0

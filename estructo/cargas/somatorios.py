@@ -406,8 +406,8 @@ def _lista_dos_vazios(r, obstaculos: list) -> list[tuple[list[tuple[float, float
 def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
     """S.5: volume dos blocos de enchimento da treliçada com centro dentro do contorno (fora dos furos) e quantos são;
     None sem blocos (cai na maciça). Cada bloco é um prisma de seção trapezoidal (só a largura varia com a altura):
-    V = h · (A_inferior + A_superior) / 2, exato. O bloco que invade a planta de viga ou pilar não é descontado (o
-    recorte dos encontros já tirou esse volume), com aviso, como na nervurada."""
+    V = h · (A_inferior + A_superior) / 2, exato. O bloco que entra na planta de viga ou pilar é descontado só na parte
+    fora dela, pela fração da pegada (D-1815; o recorte dos encontros já tirou o volume sob a viga), com aviso."""
     from estructo.modelo import enchimentos as en
     n = getattr(r, "nervura", None)
     if n is None or not n.vazios or n.forma.tipo != "unidirecional" or en.validar_forma(n.forma):
@@ -419,19 +419,35 @@ def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | 
     if len(dentro) < len(n.vazios):
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} bloco(s) com o centro fora do contorno da laje; não "
                         "descontados")
-    volume, contados = 0.0, 0
+    volume, contados, parciais = 0.0, 0, 0
     for c in dentro:
         inf = en.contorno_da_cubeta(n.forma, n.angulo, c, "inferior")
         sup = en.contorno_da_cubeta(n.forma, n.angulo, c, "superior")
         pegada = en.contorno_da_cubeta(n.forma, n.angulo, c, "pegada")
         encolhida = [(x - 1e-3 * math.copysign(1, x - c.centro[0]), y - 1e-3 * math.copysign(1, y - c.centro[1]))
                      for x, y in pegada]
-        if any(pg.se_sobrepoem(encolhida, o) for o in obstaculos):
-            continue
-        volume += n.forma.altura * (abs(pg.area(inf)) + abs(pg.area(sup))) / 2
+        invadidos = [o for o in obstaculos if pg.se_sobrepoem(encolhida, o)]
+        fora = 1.0
+        if invadidos:
+            # D-1815 (OBRA-9, superelemento da laje do TQS V22, FOR0005MSE.GRE): o bloco encostado na viga que entra
+            # alguns centímetros na planta dela (L302/L303 da Cobertura: 1,7 cm sob a V301 e a V304) é descontado na
+            # parte fora da viga ou do pilar, pela fração da pegada que fica fora (o recorte dos encontros já tirou o
+            # volume sob a viga). Antes o bloco inteiro ficava sem desconto: a L302 pesava 2,68 kN/m² × 1,82 do TQS
+            from shapely.geometry import Polygon
+            from shapely.ops import unary_union
+            base = Polygon(pegada)
+            comum = base.intersection(unary_union([Polygon(o).buffer(0) for o in invadidos])).area
+            fora = max(0.0, 1.0 - comum / base.area) if base.area > 0.0 else 0.0
+            if fora <= 1e-9:
+                continue
+            parciais += 1
+        volume += fora * n.forma.altura * (abs(pg.area(inf)) + abs(pg.area(sup))) / 2
         contados += 1
     if contados < len(dentro):
         s.avisos.append(f"{r.nome}: {len(dentro) - contados} bloco(s) sobre viga ou pilar; não descontados")
+    if parciais:
+        s.avisos.append(f"{r.nome}: {parciais} bloco(s) entram na planta de viga ou pilar; descontada só a parte fora "
+                        "(D-1815)")
     return volume, contados
 
 

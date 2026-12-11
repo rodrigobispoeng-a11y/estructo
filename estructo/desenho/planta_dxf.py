@@ -43,6 +43,10 @@ def _ordem_de_desenho(t) -> tuple[int, int, int]:
     (objeto «Cota» ou traço «cota») por último. Entre as hachuras, as sólidas atrás das de linhas (09/12/2026: as
     listras laranja da viga protendida sobre o fundo amarelo)."""
     listras = int(t.tipo == "hachura" and t.padrao != "SOLID")
+    if t.parte == PARTE_FUNDO_NASCE or (t.objeto, t.parte) == ("Corte", "secao"):
+        # D-1748: o branco do pilar que nasce e a seção do corte rebatido por cima de todas as hachuras (listras da
+        # protendida incluídas; 11/12/2026 01h59 UTC: «resquício de hachura da protendida sobre o corte rebatido»)
+        listras = 2
     if t.objeto == "Vizinho":
         return (0, ORDEM_DOS_TIPOS[t.tipo], listras)
     if t.objeto == "Cota" or t.tipo == "cota":
@@ -52,6 +56,9 @@ def _ordem_de_desenho(t) -> tuple[int, int, int]:
 DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
 OBJETOS_EM_BLOCO = ("Cubeta",)                             # P.7l2: cubetas e EPS vão como BLOCK + INSERT (TQS)
+# D-1747 (Eng. Rodrigo, 11/12/2026: «os EPS em laje com hachura: deixe a linha com uma cor um pouco mais escura»): o EPS
+# sobre a hachura de desnível vai numa camada própria (a do EPS com este sufixo), na cor 8 (a do EPS é a 9)
+SUFIXO_EPS_SOBRE_HACHURA, COR_EPS_SOBRE_HACHURA = "_SOBRE_HACHURA", 8
 TOL_BLOCO = 1e-5                                           # m: peças com a mesma geometria a menos disso dividem o bloco
 PADROES_HACHURA = ("SOLID", "ANSI31", "ANSI37")
 # Eng. Rodrigo, 10/12/2026: hachura sólida branca do pilar que nasce sobre pilar que morre ou viga com desnível (cor
@@ -247,12 +254,16 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 tipo = LINHA_EIXO_PRINCIPAL
                 if tipo not in dxf.linetypes:
                     dxf.linetypes.add(tipo, pattern=list(PADRAO_EIXO_PRINCIPAL), description="____ __ __ ____ __ __")
-            elif (objeto, parte) == ("Viga", "oculta") and tipo == "DASHED":
+            elif (objeto, parte) in (("Viga", "oculta"), ("Bloco", "contorno")) and tipo == "DASHED":
+                # D-1603: o bloco tracejado da planta das estacas com o mesmo traço (o DASHED do ezdxf saía cheio)
                 tipo = LINHA_VIGA_OCULTA
                 if tipo not in dxf.linetypes:
                     dxf.linetypes.add(tipo, pattern=list(PADRAO_VIGA_OCULTA), description="__ __ __")
             camada = dxf.layers.add(c.layer, color=c.cor if 1 <= c.cor <= 255 else 7, linetype=tipo)
             camada.dxf.lineweight = round(cd.lineweight(c.espessura_mm) * 100)
+            if str(parte).startswith("desnivel"):
+                # D-1744 (Eng. Rodrigo, 11/12/2026): a hachura de desnível com 50 % de transparência também no CAD
+                camada.transparency = 0.5
         layers[chave] = c.layer
         return c.layer
 
@@ -284,7 +295,7 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     # (Eng. Rodrigo, 09/12/2026, folha 010 da OBRA-3 R02): a referência da arquitetura («Vizinho») sempre por baixo
     # de tudo e as cotas sempre por cima de todas as camadas
     # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02): as peças (EPS das treliçadas, cubetas) logo acima da
-    # arquitetura e abaixo das linhas das vigas, dos pilares e das cotas
+    # arquitetura e abaixo das linhas das vigas, dos pilares e das cotas; D-1746: e acima das hachuras da estrutura
     def pecas():
         for nome_bloco, layer, ponto, rotacao in insercoes:
             msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
@@ -293,7 +304,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             rel.blocos[nome_bloco] += 1
         insercoes.clear()
     for t in sorted(tracos, key=_ordem_de_desenho):
-        if insercoes and _ordem_de_desenho(t)[0] > 0:
+        # D-1746 (Eng. Rodrigo, 11/12/2026, Cobertura da OBRA-2: «Quero ver os EPS sobre a hachura»): as peças vão
+        # acima das hachuras da estrutura (desnível das lajes) e abaixo das linhas
+        if insercoes and _ordem_de_desenho(t) >= (1, ORDEM_DOS_TIPOS["linha"], 0):
             pecas()
         nome = layer_da(t.objeto, t.parte)
         atrib = {"layer": nome}
@@ -379,6 +392,30 @@ def _girar(p, c: float, s_: float):
     return (p[0] * c - p[1] * s_, p[0] * s_ + p[1] * c)
 
 
+def _dentro(p, anel) -> bool:
+    """Ponto no polígono (raio para a direita)."""
+    x, y = p
+    dentro = False
+    for (x0, y0), (x1, y1) in zip(anel, anel[1:] + anel[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            dentro = not dentro
+    return dentro
+
+
+def _sobre_hachura(p, regioes) -> bool:
+    """D-1747: o ponto cai numa hachura de desnível da laje (dentro do anel de fora e fora dos furos)."""
+    return any(_dentro(p, list(aneis[0])) and not any(_dentro(p, list(a)) for a in aneis[1:]) for aneis in regioes)
+
+
+def _layer_sobre_hachura(dxf, layer: str) -> str:
+    nome = f"{layer}{SUFIXO_EPS_SOBRE_HACHURA}"
+    if nome not in dxf.layers:
+        base = dxf.layers.get(layer)
+        nova = dxf.layers.add(nome, color=COR_EPS_SOBRE_HACHURA, linetype=base.dxf.linetype)
+        nova.dxf.lineweight = base.dxf.lineweight
+    return nome
+
+
 def _separar_blocos(dxf, tracos, layer_da, pt, rel):
     """P.7l2: as linhas de cada cubeta (objeto em `OBJETOS_EM_BLOCO`, agrupadas pelo `elemento_id`) viram um bloco
     na origem e uma inserção (como as cubetas da planta de fôrmas do TQS, INSERT de um bloco por tamanho). Origem do
@@ -392,6 +429,8 @@ def _separar_blocos(dxf, tracos, layer_da, pt, rel):
             grupos.setdefault(t.elemento_id, []).append(t)
         else:
             resto.append(t)
+    regioes = [t.pontos for t in resto if t.objeto == "Laje" and t.tipo == "hachura"
+               and str(t.parte).startswith("desnivel") and t.pontos and len(t.pontos[0]) >= 3]
     assinaturas: dict[tuple, str] = {}
     insercoes = []
     for ident, grupo in grupos.items():
@@ -411,8 +450,9 @@ def _separar_blocos(dxf, tracos, layer_da, pt, rel):
             q = _girar((p[0] - centro[0], p[1] - centro[1]), c, s_)
             return (round(q[0] / TOL_BLOCO) * TOL_BLOCO, round(q[1] / TOL_BLOCO) * TOL_BLOCO)
 
+        escura = bool(regioes) and _sobre_hachura(centro, regioes)
         pecas = tuple(sorted((t.parte, t.fechada, tuple(tuple(local(p) for p in a) for a in t.pontos)) for t in grupo))
-        nome = assinaturas.get(pecas)
+        nome = assinaturas.get((pecas, escura))
         if nome is None:
             parte_pegada = next(t.parte for t in grupo if t.fechada)
             largura, altura = (max(xs) - min(xs)) * 100, (max(ys) - min(ys)) * 100
@@ -425,15 +465,19 @@ def _separar_blocos(dxf, tracos, layer_da, pt, rel):
             bloco = dxf.blocks.new(nome)
             for parte, fechada, aneis in pecas:
                 layer = layer_da(grupo[0].objeto, parte)
+                if escura:
+                    layer = _layer_sobre_hachura(dxf, layer)
                 for anel in aneis:
                     pts = [pt(q) for q in anel]
                     if len(pts) == 2 and not fechada:
                         bloco.add_line(pts[0], pts[1], dxfattribs={"layer": layer})
                     else:
                         bloco.add_lwpolyline(pts, close=fechada, dxfattribs={"layer": layer})
-            assinaturas[pecas] = nome
+            assinaturas[(pecas, escura)] = nome
         parte_pegada = next(t.parte for t in grupo if t.fechada)
-        insercoes.append((nome, layer_da(grupo[0].objeto, parte_pegada), pt(centro), math.degrees(ang)))
+        layer = layer_da(grupo[0].objeto, parte_pegada)
+        insercoes.append((nome, _layer_sobre_hachura(dxf, layer) if escura else layer, pt(centro),
+                          math.degrees(ang)))
     return resto, insercoes
 
 

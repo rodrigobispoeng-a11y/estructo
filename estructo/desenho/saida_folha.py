@@ -363,6 +363,13 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
     return True
 
 
+def _transparencias_das_camadas(origem, dxf) -> None:
+    """D-1744: o Importer não leva a transparência da camada (XDATA); a da vista vai à folha."""
+    for camada in origem.layers:
+        if camada.transparency > 0 and camada.dxf.name in dxf.layers:
+            dxf.layers.get(camada.dxf.name).transparency = camada.transparency
+
+
 def penas_das_camadas(dxf) -> dict[str, tuple[str, float]]:
     """DT.1: camada marcada como detalhe típico no padrão de fôrmas → (cor #RRGGBB, espessura em mm) da pena da cor
     dela no esquema de plotagem padrão (a mesma conversão nível → pena da planta de fôrmas no Ctrl+P)."""
@@ -462,6 +469,7 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=
     imp = Importer(origem, dxf)
     imp.import_entities(origem.modelspace(), target_layout=bloco)
     imp.finalize()
+    _transparencias_das_camadas(origem, dxf)
     from estructo.desenho import chamada_detalhe as ch
     if ch.e_ampliado(doc):                       # 04/12/2026: o recorte do original não vem com o Importer
         ch.recortes_importados(origem.modelspace(), bloco)
@@ -731,6 +739,7 @@ class _FundoReportLab(BackendInterface):
         self.espessura_corte_secao = 0.381
         self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFF6CC", "#FFA040"
         self.transparencia_protendida_planta = 20    # D-1742b (CriteriosPranchas)
+        self.cor_desnivel_planta, self.transparencia_desnivel_planta = "#C0C0C0", 50     # D-1744
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
@@ -776,6 +785,9 @@ class _FundoReportLab(BackendInterface):
             # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
             # 012; Eng. Rodrigo, 09/12/2026)
             self._cor_propria = self.cor_enchimentos_planta
+            if camada.endswith("_SOBRE_HACHURA"):
+                # D-1747 (Eng. Rodrigo, 11/12/2026): o EPS sobre a hachura de desnível um pouco mais escuro
+                self._cor_propria = COR_EPS_SOBRE_HACHURA_PDF
         if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
                 and entity.dxf.get("solid_fill", 0):
             # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
@@ -795,6 +807,10 @@ class _FundoReportLab(BackendInterface):
             # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
             cor = self.cor_protendida_planta if camada == "VIGA-PROTENDIDA" else self.cor_listras_protendida_planta
             self._cor_propria = clarear(cor, self.transparencia_protendida_planta)
+        if self.cinzas and "-DESNIVEL_" in camada and entity.dxftype() == "HATCH":
+            # D-1744 (Eng. Rodrigo, 11/12/2026: «adicione transparência na hachura de desnível (50%) cor 9»): a
+            # hachura de desnível da laje e da viga na cor 9, clareada pela transparência
+            self._cor_propria = clarear(self.cor_desnivel_planta, self.transparencia_desnivel_planta)
         if self.cinzas and "COTA" in camada:
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
@@ -920,6 +936,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 # (07/12/2026 21h Rodrigo: o pavimento vizinho e a arquitetura em cinza-claro; as cotas na cor 12, como no TQS; os
 # eixos principais em azul, como a camada EIXOS do TQS, cor 170)
 COR_FUNDO_PLANTA_PDF = "#DCC9A6"      # areia (critério cor_arquitetura_planta_pdf; era cinza #CCCCCC até 09/12/2026)
+COR_EPS_SOBRE_HACHURA_PDF = "#A0A0A0"      # D-1747: o EPS sobre a hachura de desnível (o EPS solto é #C0C0C0)
 COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
 COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
 ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,381 mm)
@@ -1020,6 +1037,8 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
     fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf
     fundo.transparencia_protendida_planta = cr.transparencia_protendida_planta_pdf
+    fundo.cor_desnivel_planta = cr.cor_desnivel_planta_pdf
+    fundo.transparencia_desnivel_planta = cr.transparencia_desnivel_planta_pdf
     fundo.camada_nao_liberado = cr.camada_nao_liberado
     fundo.penas_camadas = penas_das_camadas(dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)

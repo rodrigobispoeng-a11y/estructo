@@ -290,7 +290,7 @@ def test_passiva_segue_os_criterios_de_bitola_das_vigas(monkeypatch):
     pp.processar_protendidas(proj, ed, proc)
     assert proc.vigas[v.id].erro is None
     assert usados == [pr.parametros_armacao(proj, ed, v)]
-    assert usados[0].bitolas_flexao == (10.0, 12.5, 16.0, 20.0, 25.0) and usados[0].max_barras_flexao == 4
+    assert usados[0].bitolas_flexao == (8.0, 10.0, 12.5, 16.0, 20.0, 25.0) and usados[0].max_barras_flexao == 4
 
 
 def test_corte_das_ancoragens_na_escala_do_corte_da_secao():

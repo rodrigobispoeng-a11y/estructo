@@ -156,6 +156,12 @@ def _abaixo_dos_detalhes(edificio, folha, x0: float, x1: float, criterios=None) 
 
 def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
+    from estructo.desenho import folha as fl
+    with fl.memoria():          # E1 (11/12/2026): a caixa de cada documento uma vez (`folha.memoria`)
+        return _desenho(edificio, folha, criterios)
+
+
+def _desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     c = criterios
     blocos, r = relacao(edificio, folha.id, c), resumo(edificio, folha.id, c)
     cabos = linhas_protensao(edificio, folha.id)
@@ -164,8 +170,9 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     limite, p = _limite_direito(folha, c)
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
-    if _com_coluna_de_notas(folha, c):
-        y = min(y, _abaixo_dos_detalhes(edificio, folha, x, limite, c) - FOLGA_MM)
+    # (10/12/2026, OBRA-7 002: também sem a coluna de notas; o detalhe das estacas posto no alto, ao lado das
+    # notas de fôrmas, ficava por baixo da relação)
+    y = min(y, _abaixo_dos_detalhes(edificio, folha, x, limite, c) - FOLGA_MM)
     from estructo.desenho import tabela_aco as ta
     tabela = [(b.titulo, b.linhas) for b in blocos]
     piso = _piso(folha, p, c)
@@ -193,6 +200,15 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
             t = ptab.desenho(cabos, (cx[0] - ta.SEPARACAO_RESUMO_MM - (ct[2] - ct[0]), y), 1000.0)
         d.linhas += t.linhas
         d.textos += t.textos
+    if not coluna_de_notas:
+        # 10/12/2026 (OBRA-7 002): sem a coluna de notas, a relação que desceria para fora da moldura (abaixo dos
+        # detalhes das estacas) vai ao primeiro lugar livre entre os objetos dos desenhos
+        cx = caixa(d)
+        fundo = (piso if piso is not None else p.moldura[1] + FOLGA_MM)
+        if cx is not None and cx[1] < fundo - 1e-9:
+            lugar = _lugar_entre_os_objetos(edificio, folha, p, c, cx[2] - cx[0], cx[3] - cx[1], fundo, limite)
+            if lugar is not None:
+                d = _deslocar(d, lugar[0] - cx[0], lugar[1] - cx[3])
     if coluna_de_notas:
         cx = caixa(d)
         if cx is not None and cx[1] < piso - 1e-9:

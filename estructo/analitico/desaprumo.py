@@ -255,21 +255,32 @@ def _deslocamento(u_no, o):
     return (ux + ry * o[2] - rz * o[1], uy + rz * o[0] - rx * o[2], uz + rx * o[1] - ry * o[0])
 
 
+def _geometria_gz(snap) -> tuple[dict, dict]:
+    """({id: barra}, {id: pontas}) do γz guardados no snapshot (fora dos campos, como o índice dos nós): só geometria,
+    os mesmos de cada chamada (PG.35)."""
+    g = snap.__dict__.get("_geometria_gz")
+    if g is None:
+        object.__setattr__(snap, "_offsets_gz", {o.id: o.vetor for o in snap.offsets})
+        g = ({b.id: b for b in snap.barras}, {})
+        object.__setattr__(snap, "_geometria_gz", g)
+    return g
+
+
 def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c: cm.CombinacaoAnalise,
            pavimentos: int | None = None, deslocamentos: cm.CombinacaoAnalise | None = None) -> GamaZ:
     """γz da combinação de ELU (ver o cabeçalho). `deslocamentos`: outra combinação dos casos só para os deslocamentos
     do ΔM (as cargas seguem os fatores de `c`); é o FAVt do relatório de estabilidade (S.11c2,
     `estabilidade.favt`). Sem ela, cargas e deslocamentos são os de `c`."""
     cu = deslocamentos if deslocamentos is not None else c
-    rc = cm.combinar(resultados, cu)
-    barras = {b.id: b for b in snap.barras}
-    offs = {o.id: o.vetor for o in snap.offsets}
-    pontas: dict = {}
+    # PG.35 (11/12/2026): só os deslocamentos dos nós pedidos, na ordem da soma de `combinar` (antes, a grelha inteira
+    # somada a cada combinação: deslocamentos, reações, esforços e cascas), e as pontas das barras guardadas no snapshot
+    desl_no, avisos_comb = cm.deslocamentos_nodais(resultados, cu)
+    barras, pontas = _geometria_gz(snap)
 
     def pontas_de(bid):          # PG.15: as mesmas pontas de `_pontas`, uma vez por barra
         r = pontas.get(bid)
         if r is None:
-            r = pontas[bid] = _pontas(snap, barras[bid], offs)
+            r = pontas[bid] = _pontas(snap, barras[bid], snap.__dict__["_offsets_gz"])
         return r
     fatores = dict(c.parcelas)
     z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
@@ -290,7 +301,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         hx += f * v[0] * comp
         hy += f * v[1] * comp
     h = math.hypot(hx, hy)
-    avisos = list(rc.avisos)
+    avisos = list(avisos_comb)
     if pavimentos is not None and pavimentos < 4:
         avisos.append("S6-GAMA-Z-PAVIMENTOS: γz é para estruturas de pelo menos 4 andares (15.5.3)")
     if h < 1e-12:
@@ -301,6 +312,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     eixos_de = next(iter(resultados.values())).eixos
     lineares: set[str] = set()
 
+    em = cm.deslocador(snap, resultados, cu)
     ja: dict = {}             # PG.15: (barra, x, lado) → o mesmo valor do S.4b (cada caso de carga da barra repete os
     #                           pontos de Gauss); a barra que passa a linear não consulta mais, como na conta direta
 
@@ -312,10 +324,12 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
             if r is not None:
                 return r
             try:
-                loc = cm.deslocamento_combinado(snap, resultados, cu, cm.Estacao(bid, x, lado))
+                loc = em(bid, x, lado)
                 e = eixos_de[bid]
-                g = [sum(loc[k] * e[k][j] for k in range(3)) for j in range(2)]
-                r = ja[chave] = g[0] * d[0] + g[1] * d[1]
+                # a mesma `sum` (compensada no Python 3.12+) dos mesmos 3 termos, numa lista (PG.35)
+                g0 = sum([loc[0] * e[0][0], loc[1] * e[1][0], loc[2] * e[2][0]])
+                g1 = sum([loc[0] * e[0][1], loc[1] * e[1][1], loc[2] * e[2][1]])
+                r = ja[chave] = g0 * d[0] + g1 * d[1]
                 return r
             except ValueError:
                 lineares.add(bid)
@@ -335,8 +349,8 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         r = da_barra.get(bid)
         if r is None:            # PG.15: pontas, comprimento e deslocamentos das pontas, uma vez por barra (mesmos valores)
             (pi, ni, oi), (pj, nj, oj) = pontas_de(bid)
-            r = da_barra[bid] = (pi, pj, math.dist(pi, pj), _deslocamento(rc.deslocamentos[ni], oi),
-                                 _deslocamento(rc.deslocamentos[nj], oj))
+            r = da_barra[bid] = (pi, pj, math.dist(pi, pj), _deslocamento(desl_no(ni), oi),
+                                 _deslocamento(desl_no(nj), oj))
         pi, pj, L, ui, uj = r
         a, b = trecho if trecho else (0.0, L)
         horiz = v[0] * d[0] + v[1] * d[1]
@@ -360,7 +374,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         n = snap.no(no)
         m1 += f * (v[0] * d[0] + v[1] * d[1]) * (n.z - z0)
         if v[2]:
-            u = rc.deslocamentos[no]
+            u = desl_no(no)
             dm += f * -v[2] * (u[0] * d[0] + u[1] * d[1])
     if lineares:
         avisos.append(f"S6-GAMA-Z-LINEAR: {len(lineares)} barra(s) com o deslocamento linear entre as pontas no ΔM "
@@ -416,25 +430,37 @@ def limite_do_projeto(projeto, edificio) -> float:
 
 
 def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
-                         limite_nos_fixos: float = 1.1, pavimentos: int | None = None):
+                         limite_nos_fixos: float = 1.1, pavimentos: int | None = None, favt=None):
     """γz de cada combinação de ELU com horizontal e o dicionário {nome: (combinação majorada, γz)} que
     `combinacoes.esforcos_de_pilares` usa.
     - γz até 1,3: a combinação majorada (`majorada`) e o γz.
     - Resultante horizontal nula ou momento de tombamento quase nulo (S6-GAMA-Z-SEM-HORIZONTAL, S6-GAMA-Z-M1): sem
       tombamento a 2ª ordem global é desprezável; sai a própria combinação com γz = 1 (fator 1).
     - γz acima de 1,3 ou instável (ΔM ≥ M1): (None, γz ou None). O processo simplificado do 15.7.2 não vale, e
-      `esforcos_de_pilares` recusa (pedido da frente de pilares: nada sai de 1ª ordem sem aviso)."""
+      `esforcos_de_pilares` recusa (pedido da frente de pilares: nada sai de 1ª ordem sem aviso).
+    `favt` (D-1711, critério `gama_z_favt`, `estabilidade.favt_do_projeto`): função {combinação → (FAVt ou None,
+    avisos)}, ou None quando a combinação não é de um caso de vento só. Nessas, o valor que decide o 0,95·γz e o limite
+    de 1,3 é o FAVt, como o TQS (MultH = 0,95·FAVt; o γz do caso simples de vento é o mínimo); ΔM e M1 continuam os da
+    combinação de cálculo, para a explicação."""
     gamas, mapa = [], {}
     hor_todos = horizontais(snap, [k.id for k in snap.casos])
-    for c in combs:
-        if c.finalidade != cb.ELU or not any(n in hor_todos for n, _f in c.parcelas):
-            continue
-        g = gama_z(snap, resultados, c, pavimentos)
-        gamas.append(g)
-        if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
-            mapa[c.nome] = (c, 1.0)
-        else:
-            mapa[c.nome] = (majorada(snap, c, g, limite_nos_fixos), g.valor)
+    with cm.deslocamentos_guardados():      # PG.31: deslocamento de cada caso uma vez para todas as combinações
+        for c in combs:
+            if c.finalidade != cb.ELU or not any(n in hor_todos for n, _f in c.parcelas):
+                continue
+            g = gama_z(snap, resultados, c, pavimentos)
+            f = favt(c) if favt is not None else None
+            if f is not None:
+                valor, av = f
+                texto = ("instável" if valor is None else f"{valor:.4f}")
+                g = replace(g, valor=valor, avisos=g.avisos + tuple(av) + (
+                    f"S11-FAVT: 2ª ordem global pelo FAVt = {texto} (γz da combinação de cálculo "
+                    f"{'não aplicável' if g.valor is None else f'{g.valor:.4f}'}; D-1711, como o TQS)",))
+            gamas.append(g)
+            if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
+                mapa[c.nome] = (c, 1.0)
+            else:
+                mapa[c.nome] = (majorada(snap, c, g, limite_nos_fixos), g.valor)
     return gamas, mapa
 
 

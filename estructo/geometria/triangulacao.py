@@ -21,7 +21,11 @@ nervuras atravessam por 0,5 µm (auto-interseção): o corte de orelhas recusava
 """
 from __future__ import annotations
 
+import math
+from collections import OrderedDict
 from typing import Sequence
+
+import numpy as np
 
 from estructo.geometria import poligonos as pg
 
@@ -55,23 +59,40 @@ def _no_meio(p: Ponto, a: Ponto, b: Ponto) -> bool:
 
 
 def _ponte(anel: list[int], furo: list[int], pts: list[Ponto],
-           arestas: list[tuple[int, int]]) -> tuple[list[int], tuple[int, int]]:
+           arestas: list[tuple[int, int]], xy: np.ndarray | None = None,
+           arestas_np: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[list[int], tuple[int, int]]:
     """Liga o furo ao anel pelo par (vértice do furo, vértice do anel) mais curto que enxerga sem cruzar arestas e
     que entra no polígono pelo lado de dentro do canto do anel.
 
     Otimização (04/12/2026, travamento ao abrir o projeto: 3,8 s de 4,2 s da malha 3D estavam aqui): os pares são
     testados do mais curto para o mais longo (empate: a ordem da varredura furo × anel) e o primeiro que passa é o
     escolhido. É o mesmo par que a varredura completa guardava (o menor `d` válido; no empate, o primeiro visto), com
-    as mesmas contas, só sem testar os pares mais longos. O teste barato do canto vem antes dos de cruzamento."""
-    candidatos = []
-    for i in furo:
-        a = pts[i]
-        for pos, j in enumerate(anel):
-            b = pts[j]
-            candidatos.append(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2, len(candidatos), i, pos, j))
-    candidatos.sort()
+    as mesmas contas, só sem testar os pares mais longos. O teste barato do canto vem antes dos de cruzamento.
+
+    11/12/2026 (laje do OBRA-7 com 914 cubetas: 16 s só nas pontes): com `xy` (os pontos em numpy) e `arestas_np`,
+    as distâncias, os cruzamentos e o «vértice no meio» são contados em vetor, com as mesmas operações de ponto
+    flutuante, uma a uma (subtração, produto, soma; sem `**`, que no Python chama o `pow` da biblioteca C e pode
+    diferir do produto no último bit). A ordem dos pares sai da distância em vetor; perto do par escolhido, onde o
+    último bit poderia trocar a ordem, os pares são reordenados pela conta exata do Python (`_par_exato`). O par
+    escolhido e a ligação saem bit a bit iguais aos do laço."""
+    if xy is None:
+        xy = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    if arestas_np is None:
+        arr = np.asarray(arestas, dtype=np.int64).reshape(-1, 2)
+        arestas_np = (arr[:, 0], arr[:, 1])
     n_anel = len(anel)
-    for d, _ordem, i, pos, j in candidatos:
+    fi = np.asarray(furo, dtype=np.int64)
+    ai = np.asarray(anel, dtype=np.int64)
+    dx = xy[fi, 0][:, None] - xy[ai, 0][None, :]
+    dy = xy[fi, 1][:, None] - xy[ai, 1][None, :]
+    aprox = (dx * dx + dy * dy).ravel()       # par (furo k, anel pos) na posição k * n_anel + pos, a ordem da varredura
+    eu, ev = arestas_np
+    cx, cy = xy[eu, 0], xy[eu, 1]
+    dxa, dya = xy[ev, 0], xy[ev, 1]
+    mx, my = xy[:, 0], xy[:, 1]
+
+    def passa(i: int, pos: int) -> bool:
+        j = anel[pos]
         a, b = pts[i], pts[j]
         ant, prox = pts[anel[pos - 1]], pts[anel[(pos + 1) % n_anel]]
         # o segmento sai de b para dentro do polígono: entre as arestas b→prox e b→ant (canto convexo ou côncavo)
@@ -80,15 +101,73 @@ def _ponte(anel: list[int], furo: list[int], pts: list[Ponto],
         else:                                   # canto côncavo: basta não estar na fatia externa
             dentro = not (_cruz(b, prox, a) < -EPS and _cruz(ant, b, a) < -EPS)
         if not dentro:
-            continue
-        if any(_cruzam_propriamente(a, b, pts[u], pts[v]) for u, v in arestas):
-            continue
-        if any(_no_meio(pts[m], a, b) for m in range(len(pts)) if m not in (i, j)):
-            continue                            # a ponte não pode passar por cima de outro vértice
-        k = furo.index(i)
-        volta = furo[k:] + furo[:k] + [i]
-        return anel[:pos + 1] + volta + anel[pos:], (i, anel[pos])
-    raise ValueError("furo sem ponte visível até o contorno")
+            return False
+        # _cruzam_propriamente(a, b, c, d) para todas as arestas cd, nas mesmas contas de `_cruz`
+        d1 = (dxa - cx) * (a[1] - cy) - (dya - cy) * (a[0] - cx)
+        d2 = (dxa - cx) * (b[1] - cy) - (dya - cy) * (b[0] - cx)
+        bax, bay = b[0] - a[0], b[1] - a[1]
+        d3 = bax * (cy - a[1]) - bay * (cx - a[0])
+        d4 = bax * (dya - a[1]) - bay * (dxa - a[0])
+        if np.any((((d1 > EPS) & (d2 < -EPS)) | ((d1 < -EPS) & (d2 > EPS)))
+                  & (((d3 > EPS) & (d4 < -EPS)) | ((d3 < -EPS) & (d4 > EPS)))):
+            return False
+        # _no_meio(pts[m], a, b) para todo m fora de (i, j): a ponte não pode passar por cima de outro vértice
+        cr = bax * (my - a[1]) - bay * (mx - a[0])
+        t = (mx - a[0]) * bax + (my - a[1]) * bay
+        limite = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 - EPS
+        sobre = (np.abs(cr) <= EPS) & (EPS < t) & (t < limite)
+        sobre[i] = sobre[j] = False
+        return not bool(np.any(sobre))
+
+    escolhido = None
+    for idx in _em_ordem(aprox):
+        k, pos = divmod(idx, n_anel)
+        if passa(furo[k], pos):
+            escolhido = idx
+            break
+    if escolhido is None:
+        raise ValueError("furo sem ponte visível até o contorno")
+    # perto do escolhido, a ordem exata do laço: (d do Python, ordem da varredura); os pares mais curtos que a janela
+    # já foram recusados acima, e um par que no Python vem antes do escolhido tem a distância em vetor dentro dela
+    alvo = aprox[escolhido]
+    janela = np.nonzero(np.abs(aprox - alvo) <= 1e-12 * abs(alvo) + 1e-300)[0]
+    if len(janela) > 1:
+        exatos = sorted((_par_exato(pts, furo[int(w) // n_anel], anel[int(w) % n_anel]), int(w)) for w in janela)
+        for _d, w in exatos:
+            if w == escolhido or passa(furo[w // n_anel], w % n_anel):
+                escolhido = w
+                break
+    k, pos = divmod(escolhido, n_anel)
+    i = furo[k]
+    volta = furo[k:] + furo[:k] + [i]
+    return anel[:pos + 1] + volta + anel[pos:], (i, anel[pos])
+
+
+def _em_ordem(valores: np.ndarray, lote: int = 64):
+    """Os índices de `valores` em ordem crescente (empate: o índice menor), em lotes: só os primeiros são ordenados
+    (o primeiro par que passa costuma estar entre os mais curtos). Mesma ordem de `argsort(kind="stable")`."""
+    total = len(valores)
+    if total <= 4 * lote:
+        yield from np.argsort(valores, kind="stable").tolist()
+        return
+    acima = -np.inf
+    restantes = valores
+    while True:
+        resto = restantes[restantes > acima] if acima > -np.inf else restantes[~np.isnan(restantes)]
+        if not len(resto):
+            yield from np.flatnonzero(np.isnan(valores)).tolist()     # NaN por último, como no argsort
+            return
+        k = min(lote, len(resto)) - 1
+        limite = np.partition(resto, k)[k]
+        sel = np.flatnonzero((valores > acima) & (valores <= limite))
+        yield from sel[np.argsort(valores[sel], kind="stable")].tolist()
+        acima = limite
+        lote *= 4
+
+
+def _par_exato(pts: list[Ponto], i: int, j: int) -> float:
+    a, b = pts[i], pts[j]
+    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
 
 
 def _aberto(anel: Sequence[Ponto]) -> list[Ponto]:
@@ -99,7 +178,31 @@ def _aberto(anel: Sequence[Ponto]) -> list[Ponto]:
     return pts
 
 
+_GUARDADAS: OrderedDict = OrderedDict()
+_GUARDADAS_MAX = 64
+_GUARDAR_A_PARTIR = 200       # vértices: só os polígonos grandes (as lajes com cubetas) ficam guardados
+
+
 def triangular(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """`_triangular` guardada pelos bits dos anéis (11/12/2026: a mesma laje com 914 cubetas era triangulada pela
+    malha da vista e por cada cortador do recorte das escadas). Devolve listas novas (quem recebe pode mexer)."""
+    tamanho = len(contorno) + sum(len(f) for f in furos)
+    if tamanho < _GUARDAR_A_PARTIR:
+        return _triangular(contorno, furos)
+    chave = (tuple((float(x).hex(), float(y).hex()) for x, y in contorno),
+             tuple(tuple((float(x).hex(), float(y).hex()) for x, y in f) for f in furos))
+    guardada = _GUARDADAS.get(chave)
+    if guardada is None:
+        guardada = _triangular(contorno, furos)
+        _GUARDADAS[chave] = guardada
+        if len(_GUARDADAS) > _GUARDADAS_MAX:
+            _GUARDADAS.popitem(last=False)
+    else:
+        _GUARDADAS.move_to_end(chave)
+    return list(guardada[0]), list(guardada[1])
+
+
+def _triangular(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
     """Devolve (pontos, triângulos). `pontos` = contorno + furos, cada um na ordem recebida
     (sem o ponto final repetido de um anel fechado); os triângulos saem
     anti-horários. Supõe contorno simples e furos disjuntos dentro dele (a validação da laje garante, H.1)."""
@@ -122,45 +225,188 @@ def triangular(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ())
         aneis_furos.append(idx)
         arestas += [(idx[k], idx[(k + 1) % len(idx)]) for k in range(len(idx))]
     # furos da direita para a esquerda (a ordem de Eberly; aqui só deixa as pontes curtas)
+    xy = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    if aneis_furos:
+        arr = np.asarray(arestas, dtype=np.int64).reshape(-1, 2)
+        eu, ev = arr[:, 0], arr[:, 1]
     for idx in sorted(aneis_furos, key=lambda ix: -max(pts[i][0] for i in ix)):
-        anel, ponte = _ponte(anel, idx, pts, arestas)
+        anel, ponte = _ponte(anel, idx, pts, arestas, xy, (eu, ev))
         arestas.append(ponte)                   # a ponte seguinte não pode cruzar esta
-    return pts, _cortar_orelhas(anel, pts)
+        eu, ev = np.append(eu, ponte[0]), np.append(ev, ponte[1])
+    return pts, _cortar_orelhas(anel, pts, xy)
 
 
-def _cortar_orelhas(anel: list[int], pts: list[Ponto]) -> list[tuple[int, int, int]]:
+_EPS_FOLGA = 1e-9      # tolerância do `_dentro_do_triangulo` (1e-12) com folga para o arredondamento das contas
+_COORD_MAX = 1e5       # m: acima disso o arredondamento passa da folga e a grade não é usada
+
+
+def _folga_do_triangulo(a: Ponto, b: Ponto, c: Ponto) -> tuple[float, float] | None:
+    """Quanto um ponto que `_dentro_do_triangulo` aceita pode ficar fora da caixa do triângulo abc (anti-horário).
+    Com e1, e2, e3 os três produtos do teste (todos ≥ −EPS), a soma deles é 2A = `_cruz(a, b, c)` para qualquer
+    ponto e o ponto é a média dos vértices com pesos e/2A (coordenadas baricêntricas), cada peso ≥ −EPS/2A; então
+    x ≤ xmax + 2·(EPS/2A)·largura (e o mesmo para baixo e em y). Usa `_EPS_FOLGA` no lugar de EPS e soma 1e-9 m."""
+    dois_a = _cruz(a, b, c)
+    if not dois_a > 0 or max(abs(a[0]), abs(a[1]), abs(b[0]), abs(b[1]), abs(c[0]), abs(c[1])) > _COORD_MAX:
+        return None
+    eps = _EPS_FOLGA / dois_a
+    largura = max(a[0], b[0], c[0]) - min(a[0], b[0], c[0])
+    altura = max(a[1], b[1], c[1]) - min(a[1], b[1], c[1])
+    return 2 * eps * largura + 1e-9, 2 * eps * altura + 1e-9
+
+
+class _Grade:
+    """Nós do corte de orelhas numa grade fixa (os nós não se movem; o cortado só deixa de valer): a busca dos nós
+    perto da caixa de um triângulo. `perto` devolve None quando a caixa cobre boa parte da grade (aí a conta vai em
+    todos os nós)."""
+
+    def __init__(self, nx: np.ndarray, ny: np.ndarray) -> None:
+        self.n = len(nx)
+        self.ok = self.n >= 64 and bool(np.all(np.isfinite(nx)) and np.all(np.isfinite(ny)))
+        if not self.ok:
+            return
+        self.x0, self.y0 = float(nx.min()), float(ny.min())
+        lx, ly = float(nx.max()) - self.x0, float(ny.max()) - self.y0
+        lado = max(math.sqrt(max(lx * ly, 1e-18) / self.n) * 2.0, max(lx, ly) / 2048.0, 1e-9)
+        self.lado = lado
+        self.cols = int(lx / lado) + 1
+        self.lins = int(ly / lado) + 1
+        cx = np.minimum((nx - self.x0) // lado, self.cols - 1).astype(np.int64)
+        cy = np.minimum((ny - self.y0) // lado, self.lins - 1).astype(np.int64)
+        chave = cy * self.cols + cx
+        ordem = np.argsort(chave, kind="stable")
+        self.ordem = ordem
+        self.chaves = chave[ordem]
+
+    def perto(self, a: Ponto, b: Ponto, c: Ponto) -> np.ndarray | None:
+        if not self.ok:
+            return None
+        folga = _folga_do_triangulo(a, b, c)
+        if folga is None:
+            return None
+        fx, fy = folga
+        xa, xb = min(a[0], b[0], c[0]) - fx, max(a[0], b[0], c[0]) + fx
+        ya, yb = min(a[1], b[1], c[1]) - fy, max(a[1], b[1], c[1]) + fy
+        c0 = max(0, int((xa - self.x0) // self.lado))
+        c1 = min(self.cols - 1, int((xb - self.x0) // self.lado))
+        l0 = max(0, int((ya - self.y0) // self.lado))
+        l1 = min(self.lins - 1, int((yb - self.y0) // self.lado))
+        if c1 < c0 or l1 < l0:
+            return np.zeros(0, dtype=np.int64)
+        if (c1 - c0 + 1) * (l1 - l0 + 1) * 8 > self.cols * self.lins:
+            return None
+        partes = []
+        for lin in range(l0, l1 + 1):
+            i0 = np.searchsorted(self.chaves, lin * self.cols + c0, side="left")
+            i1 = np.searchsorted(self.chaves, lin * self.cols + c1, side="right")
+            if i1 > i0:
+                partes.append(self.ordem[i0:i1])
+        return np.concatenate(partes) if partes else np.zeros(0, dtype=np.int64)
+
+
+def _cortar_orelhas(anel: list[int], pts: list[Ponto], xy: np.ndarray | None = None) -> list[tuple[int, int, int]]:
+    """Corta, a cada volta, a primeira orelha da lista (da posição 0 em diante).
+
+    Otimização (11/12/2026, abrir obra grande: a laje do OBRA-7 com 914 cubetas levava 13 s aqui), com o mesmo
+    resultado bit a bit:
+    - o canto de cada vértice fica guardado com os vizinhos e o motivo de não ser orelha (côncavo, ou um vértice que
+      está dentro dele); o mesmo canto com o mesmo vértice ainda na lista dá a mesma resposta sem refazer a conta;
+    - depois de um corte na posição k, as posições antes de k − 1 continuam não sendo orelha (mesmos vizinhos, mesmo
+      vértice dentro), salvo as que tinham dentro o vértice cortado e a 0, se o corte mexeu no vizinho dela; a volta
+      seguinte começa na menor dessas posições, em vez da 0;
+    - «algum vértice dentro do triângulo» é contado em vetor (numpy), com as mesmas contas de `_dentro_do_triangulo`
+      e as mesmas exclusões (os três vértices, pelo índice e pela coordenada)."""
     tri: list[tuple[int, int, int]] = []
     lista = list(anel)
+    if xy is None:
+        xy = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    # com furos, a ponte repete vértices na lista: o canto guardado é o de cada ocorrência (nó), não o do vértice
+    nos = list(range(len(lista)))
+    ni = np.asarray(lista, dtype=np.int64)            # vértice de cada nó (fixo; o nó cortado sai de `vivo`)
+    nx, ny = xy[ni, 0].copy(), xy[ni, 1].copy()
+    vivo = np.ones(len(lista), dtype=bool)
+    vivos = set(nos)
+    memo: dict[int, tuple[int, int, int]] = {}   # nó → (nó anterior, nó seguinte, nó bloqueador); -1 = côncavo/plano
+    bloqueia: dict[int, set[int]] = {}           # nó bloqueador → nós cujo canto ele bloqueia
+    grade = _Grade(nx, ny)
+    inicio = 0
     guarda = 0
-    while len(lista) > 3:
-        n = len(lista)
-        cortou = False
-        for k in range(n):
-            ia, ib, ic = lista[k - 1], lista[k], lista[(k + 1) % n]
-            a, b, c = pts[ia], pts[ib], pts[ic]
-            if _cruz(a, b, c) <= EPS:
-                continue                        # canto côncavo ou plano: não é orelha
-            orelha = True
-            for m in lista:
+
+    def bloqueador(ia: int, ib: int, ic: int, a: Ponto, b: Ponto, c: Ponto) -> int:
+        """Um nó da lista dentro do triângulo abc (ou na borda), fora dos três vértices; -2 se nenhum. Só os nós da
+        grade perto da caixa do triângulo (`_folga_do_triangulo`) entram na conta; a conta é a de sempre. Lista curta:
+        o laço em Python, como antes (o vetor só compensa com muitos nós)."""
+        if len(lista) <= 48:
+            for no, m in zip(nos, lista):
                 if m in (ia, ib, ic):
                     continue
                 p = pts[m]
                 if p in (a, b, c):
                     continue
                 if _dentro_do_triangulo(p, a, b, c):
-                    orelha = False
-                    break
-            if orelha:
-                tri.append((ia, ib, ic))
-                del lista[k]
-                cortou = True
-                break
+                    return no
+            return -2
+        cand = grade.perto(a, b, c)
+        if cand is None:
+            cand = np.flatnonzero(vivo)
+        else:
+            cand = cand[vivo[cand]]
+        if not len(cand):
+            return -2
+        px, py, pi = nx[cand], ny[cand], ni[cand]
+        e1 = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])
+        e2 = (c[0] - b[0]) * (py - b[1]) - (c[1] - b[1]) * (px - b[0])
+        e3 = (a[0] - c[0]) * (py - c[1]) - (a[1] - c[1]) * (px - c[0])
+        dentro = (e1 >= -EPS) & (e2 >= -EPS) & (e3 >= -EPS)
+        dentro &= (pi != ia) & (pi != ib) & (pi != ic)
+        for q in (a, b, c):
+            dentro &= ~((px == q[0]) & (py == q[1]))
+        achados = np.flatnonzero(dentro)
+        return int(cand[achados[0]]) if len(achados) else -2
+
+    def tirar(k: int) -> None:
+        no = nos[k]
+        del lista[k], nos[k]
+        vivo[no] = False
+        vivos.discard(no)
+        memo.pop(no, None)
+
+    while len(lista) > 3:
+        n = len(lista)
+        cortou = False
+        for k in range(min(inicio, n - 1), n):
+            na, nb, nc = nos[k - 1], nos[k], nos[(k + 1) % n]
+            guardado = memo.get(nb)
+            if guardado is not None and guardado[0] == na and guardado[1] == nc and \
+                    (guardado[2] < 0 or guardado[2] in vivos):
+                continue                        # o mesmo canto, ainda côncavo ou com o mesmo nó dentro
+            ia, ib, ic = lista[k - 1], lista[k], lista[(k + 1) % n]
+            a, b, c = pts[ia], pts[ib], pts[ic]
+            if _cruz(a, b, c) <= EPS:
+                memo[nb] = (na, nc, -1)
+                continue                        # canto côncavo ou plano: não é orelha
+            m = bloqueador(ia, ib, ic, a, b, c)
+            if m >= 0:
+                memo[nb] = (na, nc, m)
+                bloqueia.setdefault(m, set()).add(nb)
+                continue
+            tri.append((ia, ib, ic))
+            tirar(k)
+            voltar = [k - 1 if k >= 1 else 0]
+            if k == 0 or k == n - 1:
+                voltar.append(0)                # o vizinho da posição 0 mudou (a lista é circular)
+            for v in bloqueia.pop(nb, ()):
+                if v in vivos and memo.get(v, (0, 0, -1))[2] == nb:
+                    voltar.append(nos.index(v))
+            inicio = max(0, min(voltar))
+            cortou = True
+            break
         if not cortou:
             # sobraram só cantos planos (vértices colineares): remove um deles e segue
             for k in range(len(lista)):
                 a, b, c = pts[lista[k - 1]], pts[lista[k]], pts[lista[(k + 1) % len(lista)]]
                 if abs(_cruz(a, b, c)) <= EPS:
-                    del lista[k]
+                    tirar(k)
+                    inicio = 0
                     cortou = True
                     break
         guarda += 1
@@ -257,3 +503,98 @@ def triangular_aneis(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]]
         return pts, tris
     n = len(base)
     return base + pts, [(a + n, b + n, c + n) for a, b, c in tris]
+
+
+_TELA_A_PARTIR = 32       # vértices: polígono sem furo e menor que isso fica no corte de orelhas (rápido)
+
+
+def triangular_tela(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()
+                    ) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """Triangulação só para a malha de TELA (vista 3D, viewer): o mesmo contrato de `triangular_aneis` (pontos
+    começando por `contorno + furo 1 + …`, abertos, na ordem recebida; triângulos anti-horários), mas o polígono
+    grande sai pela triangulação de Delaunay com restrições do GEOS (`shapely.constrained_delaunay_triangles`;
+    Shewchuk, «Delaunay refinement algorithms for triangular mesh generation», Comput. Geom. 22, 2002, sem pontos
+    novos), em C.
+
+    I1b (fluidez, 11/12/2026): o corte de orelhas em Python levava 25 s ao abrir a OBRA-7 e 10 s a cada pilar movido
+    (as lajes vizinhas com cubetas são refeitas). A superfície é a mesma (mesma região, mesmos vértices, mesma área);
+    mudam só as diagonais internas da tampa, que a tela não desenha (as arestas vêm dos anéis). O recorte 3D
+    (`recorte_malha`), que dá volumes, continua no corte de orelhas. Conferência: a soma das áreas tem de dar a área
+    da região e todo vértice tem de ser um dos anéis; senão sai `triangular_aneis`, como antes."""
+    base = _aberto(contorno) + [q for f in furos for q in _aberto(f)]
+    if len(base) < _TELA_A_PARTIR and not furos:
+        return triangular_aneis(contorno, furos)
+    if len(base) < _GUARDAR_A_PARTIR:
+        return _tela(contorno, furos, base)
+    # IU.F46 (11/12/2026): guardada pelos bits dos anéis, como `triangular`: a laje com cubetas que a escada alcança
+    # é triangulada pela malha da vista e por cada cortador do recorte 3D (`recorte_malha._pecas_do_prisma`)
+    chave = (tuple((float(x).hex(), float(y).hex()) for x, y in contorno),
+             tuple(tuple((float(x).hex(), float(y).hex()) for x, y in f) for f in furos))
+    guardada = _GUARDADAS_TELA.get(chave)
+    if guardada is None:
+        guardada = _tela(contorno, furos, base)
+        _GUARDADAS_TELA[chave] = guardada
+        if len(_GUARDADAS_TELA) > _GUARDADAS_MAX:
+            _GUARDADAS_TELA.popitem(last=False)
+    else:
+        _GUARDADAS_TELA.move_to_end(chave)
+    return list(guardada[0]), list(guardada[1])
+
+
+_GUARDADAS_TELA: OrderedDict = OrderedDict()
+
+
+def _tela(contorno, furos, base: list[Ponto]) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """O Delaunay conferido do GEOS ou, se recusado, o caminho de sempre (`triangular_aneis`)."""
+    try:
+        tris = _delaunay(contorno, furos, base)
+    except Exception:                                   # noqa: BLE001 (GEOS recusou: o caminho de sempre)
+        tris = None
+    if tris is None:
+        return triangular_aneis(contorno, furos)
+    return base, tris
+
+
+def _delaunay(contorno, furos, base: list[Ponto]) -> list[tuple[int, int, int]] | None:
+    import shapely
+    externo = _aberto(contorno)
+    internos = [_aberto(f) for f in furos]
+    if len(externo) < 3 or any(len(f) < 3 for f in internos):
+        return None
+    poligono = shapely.Polygon(externo, internos)
+    tris = _delaunay_conferido(poligono, externo, internos, base)
+    if tris is None and not poligono.is_valid:
+        # cubeta encostada no contorno ou noutra cubeta (anel que toca anel): a região pelos anéis unidos; um ponto
+        # de cruzamento novo não é vértice dos anéis e a conferência devolve ao caminho de sempre
+        tris = _delaunay_conferido(shapely.make_valid(poligono, method="structure"), externo, internos, base)
+    return tris
+
+
+def _delaunay_conferido(poligono, externo, internos, base) -> list[tuple[int, int, int]] | None:
+    """Triângulos do GEOS em índices de `base`, anti-horários; None se algum vértice não é dos anéis ou se a soma
+    das áreas não dá a da região (o GEOS recebe também o polígono inválido: a conferência decide)."""
+    import shapely
+    try:
+        geo = shapely.constrained_delaunay_triangles(poligono)
+    except Exception:                                   # noqa: BLE001
+        return None
+    coords = shapely.get_coordinates(shapely.get_parts(geo))
+    if len(coords) == 0 or len(coords) % 4:
+        return None
+    tri = coords.reshape(-1, 4, 2)[:, :3, :]
+    indice: dict[Ponto, int] = {}
+    for k, q in enumerate(base):
+        indice.setdefault(q, k)
+    try:
+        ids = np.asarray([indice[(x, y)] for x, y in tri.reshape(-1, 2).tolist()], dtype=np.int64).reshape(-1, 3)
+    except KeyError:
+        return None                                      # ponto que não é vértice dos anéis
+    a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+    cruz = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    ids = np.where((cruz < 0)[:, None], ids[:, [0, 2, 1]], ids)
+    manter = np.abs(cruz) > 0
+    ids, cruz = ids[manter], cruz[manter]
+    alvo = abs(pg.area_assinada(externo)) - sum(abs(pg.area_assinada(f)) for f in internos)
+    if abs(float(np.abs(cruz).sum()) / 2 - alvo) > 1e-9 * abs(alvo) + 1e-12:
+        return None
+    return [tuple(t) for t in ids.tolist()]

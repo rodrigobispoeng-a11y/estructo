@@ -1,6 +1,7 @@
 """Pedidos do Eng. Rodrigo de 21/11/2026 23h (Cuiabá):
 
-- bloco em planta: título, dimensão em planta, HF (altura), NE (número de estacas) e Ø (diâmetro da estaca);
+- bloco em planta: título, dimensão em planta, HF (altura), NE (número de estacas) e Ø (diâmetro da estaca) (e, desde
+  10/12/2026, a cota de arrasamento CA, D-1603);
 - na plotagem, traço dos títulos 0,3 mm e das dimensões 0,2 mm (tela e DXF);
 - o DXF fiel à plotagem: cubetas com os cantos arredondados também no arquivo.
 
@@ -25,7 +26,10 @@ def test_rotulo_do_bloco():
     ed, fund, b = _bloco()
     (f,) = [x for x in pl.figuras_da_planta(ed, fund.id) if x.tipo == "Bloco"]
     assert f.titulo == "B1" and f.dimensao == "230/230"
-    assert f.dimensao_superior == f"HF={round(b.altura * 100)}\nNE=4 Ø=50"
+    # D-1603 (Eng. Rodrigo, 10/12/2026): e a cota de arrasamento embaixo. À mão: planta 0,00 − HF 0,90 + embutimento
+    # 0,05 = −0,85; estacas sem comprimento → sem a cota da ponta
+    assert b.altura == pytest.approx(0.90) and b.embutimento == pytest.approx(0.05)
+    assert f.dimensao_superior == f"HF={round(b.altura * 100)}\nNE=4 Ø=50\nCA=-0.85m"
     assert f.posicao_rotulo == pytest.approx((6.15, 3.15))        # canto superior direito, por fora
 
 
@@ -201,3 +205,25 @@ def test_planta_da_folha_leva_o_arranjo_do_ctrl_p_sem_gravar(qtbot):
     assert ed.pilares[0].deslocamento_titulo_nascimento is None
     (resto,) = v.arranjo_na_fundacao().values()      # já arranjado na cena: o Ctrl+P não teria o que mover
     assert resto == pytest.approx((0.0, 0.0), abs=1e-9)
+
+
+def test_bloco_tracejado_sem_hachura_d1741(qtbot, monkeypatch):
+    """D-1741 (Eng. Rodrigo, 10/12/2026 23h21 UTC: «na planta de locação de estacas, o bloco sai tracejado e sem
+    hachura»): no estilo com o contorno do bloco tracejado (o da folha da locação das estacas, D-1603) as faces cinza da
+    D-1621 e o contorno cheio traçado por cima delas não entram; na planta de fôrmas de sempre continuam."""
+    from estructo.desenho import estilos_plotagem as es
+    from estructo_ui.planta.vista import VistaPlanta
+    monkeypatch.setitem(es.PADROES, "Teste D-1741", {"Bloco.contorno": {"estilo_linha": "Tracejada"},
+                                                     "Bloco.preenchimento": {"visivel": False}})
+
+    def papeis(estilo):
+        ed, fund, _b = _bloco()
+        v = VistaPlanta()
+        qtbot.addWidget(v)
+        if estilo:
+            v.estilo_plotagem_escolhido = estilo
+        v.carregar(ed, fund.id)
+        v.definir_estado_plotagem("formas")
+        return {i.data(1) for i in v.cena.items()}
+    assert {"face_sapata", "borda_por_cima"} <= papeis(None)
+    assert not {"face_sapata", "borda_por_cima"} & papeis("Teste D-1741")

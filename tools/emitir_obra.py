@@ -53,7 +53,9 @@ def importar(pasta_tqs: str, rotulo: str, obra: str | None = None):
     edificio, avisos = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}")
     if fck_p:
         edificio.fck_pilares = fck_p
-    projeto = Projeto(obra=obra_do_arquivo(obra, rotulo, edificio.nome), edificios=[edificio])
+    # C3 (D-1660): os critérios da ligação viga–pilar do TQS (CRITPOR/CRITGRE), como na importação pela tela
+    projeto = Projeto(obra=obra_do_arquivo(obra, rotulo, edificio.nome), edificios=[edificio],
+                      criterios=ep.criterios_do_tqs(lido, edificio))
     return projeto, edificio, list(avisos)
 
 

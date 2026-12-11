@@ -429,6 +429,8 @@ class ReferenciasExternasMixin:
                 "A fôrma de " + ", ".join(d.nome for d in alterados) + " mudou depois da importação do TQS, e a "
                 "armadura importada foi desenhada para a fôrma antiga (detalhe marcado ⚠). Emitir assim mesmo?"):
             return None                     # T.9 (R15): confirmação antes de emitir
+        if pela_janela and not self._otimizar_lajes_antes_de_emitir(e, folha_ids):
+            return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
@@ -448,6 +450,17 @@ class ReferenciasExternasMixin:
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
+
+    def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
+        """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento
+        global com o arranjo rápido dos textos são otimizadas antes de emitir, sem perguntar."""
+        from estructo.aplicacoes import laje_desenho as ld
+        docs = {d.id: d for d in edificio.documentos}
+        ids = {v.documento_id for v in edificio.vistas_folha if v.folha_id in folha_ids
+               and v.documento_id in docs and ld.tem_textos_rapidos(docs[v.documento_id])}
+        if ids:
+            self.otimizar_textos_lajes(edificio, documento_ids=ids)
+        return True
 
     def executar_janela_emitir(self, janela) -> bool:
         """Gancho dos testes."""
@@ -506,10 +519,15 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
+        if "lajes" in janela.categorias():
+            # PG.34: as plantas de lajes do processamento global (arranjo rápido dos textos) ganham o arranjo completo
+            # antes de ir para as folhas
+            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos())
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                         planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
+                         planta=lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala,
+                                                                                                 locacao),
                          corte=lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala), aviso=a.avisar)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
@@ -543,43 +561,58 @@ class ReferenciasExternasMixin:
     def refazer_plantas_das_folhas(self, edificio, folha_ids) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
         pelo modelo atual (o desenho guardado pode ser de antes da última alteração); só o que mudou entra no
-        desfazer. Devolve quantos foram trocados."""
+        desfazer. Devolve quantos foram trocados. E3 (11/12/2026): as trocas vão juntas numa ação só (uma validação,
+        um redesenho das folhas abertas; antes, uma ação por desenho: 2 × 20 s na planta de fôrmas da OBRA-7)."""
         from estructo.desenho import planta_folha as plf
+        from estructo.modelo import comandos as cm
         docs = {d.id: d for d in edificio.documentos}
-        trocados = 0
+        difs = []
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
             doc = docs.get(v.documento_id)
             if doc is not None and doc.tipo == plf.TIPO_NOTAS:
                 # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
                 from estructo.desenho import template_escritorio as te
                 dxf = te.notas(edificio, v.escala)
-                if dxf is not None and not plf.mesmo_desenho(doc, dxf) \
-                        and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
-                    trocados += 1
+                if dxf is not None and not plf.mesmo_desenho(doc, dxf):
+                    difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
                 continue
             if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
                 continue
             try:
-                dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala)[0] if plf.e_planta(doc)
+                folha = next((f for f in edificio.folhas if f.id == v.folha_id), None)
+                dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala,
+                                              getattr(folha, "locacao", ""))[0] if plf.e_planta(doc)
                        else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
-            if not plf.mesmo_desenho(doc, dxf) and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
-                trocados += 1
-        return trocados
+            if not plf.mesmo_desenho(doc, dxf):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
+        if not difs:
+            return 0
+        dif = difs[0] if len(difs) == 1 else cm.Diferenca(
+            "Refazer plantas e cortes das folhas", edificio.id,
+            alterados=tuple(a for d in difs for a in d.alterados))
+        return len(difs) if self._executar_dominio(dif) else 0
 
-    def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None):
+    def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None, locacao: str = ""):
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da
         emissão) e o N da escala 1:N. Sem `escala`, a da vista da planta; com ela, a planta é feita nessa escala
-        (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50)."""
+        (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50). `locacao` "estacas"
+        (10/12/2026, OBRA-7 002): a planta de locação das estacas (estilo próprio, número e cotas das estacas)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
+        from estructo.desenho import locacao_estacas as le
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
         # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
         vista.eixos_de_um_lado = True
+        vista.locacao = locacao
+        vista.locacao_conjunta = True       # D-1494: a planta de locação leva as outras fundações (só a da Fundação)
+        vista.forma_sem_locacao = not locacao   # D-1691: a fôrma do pavimento com sapatas e vigas leva só as vigas
+        if locacao == le.LOCACAO_ESTACAS:
+            vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
         vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
         try:
             if escala:

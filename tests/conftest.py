@@ -376,6 +376,15 @@ def area_de_carga_nos_eixos(monkeypatch):
 
 
 @pytest.fixture
+def escada_em_projecao(monkeypatch):
+    """D-1676: os oráculos à mão escritos antes da regra do TQS tomam as cargas lançadas do lance de escada na projeção
+    horizontal (critério `cargas_area_escada` = «Projeção horizontal»). Os módulos com esses oráculos usam esta fixture
+    (`pytestmark`), sem mudar o oráculo; a área inclinada tem o próprio teste (test_escada_area_inclinada_d1676)."""
+    from estructo.cargas import somatorios as som
+    monkeypatch.setattr(som, "escada_na_area_inclinada", lambda projeto, edificio: False)
+
+
+@pytest.fixture
 def vigas_pela_grelha(monkeypatch):
     """D-379: os oráculos e as geometrias de armadura escritos antes da troca tomam os esforços das vigas da grelha do
     pavimento (critério `vigas_esforcos` = «Grelha do pavimento»). Os módulos com eles usam esta fixture (`pytestmark`);
@@ -415,7 +424,7 @@ def vigas_sem_mesa_na_nervurada(monkeypatch):
 
     def valor_efetivo(chave, *args, **kwargs):
         v = original(chave, *args, **kwargs)
-        if chave == "portico_mesa_capa_nervurada" and v.escopo == "padrão":
+        if chave in ("portico_mesa_capa_nervurada", "grelha_mesa_capa_nervurada") and v.escopo == "padrão":
             return dataclasses.replace(v, valor=0.0)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

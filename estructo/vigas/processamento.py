@@ -105,7 +105,13 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")),  # FR.6a (D-1241)
                   torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")),              # VI.10b8 (D-1229)
                   torcao_pontos_leitura=int(round(float(valor("vigas_torcao_pontos_leitura")))),  # VI.10b9b (D-1281)
-                  torcao_faixa_media=float(valor("vigas_torcao_faixa_media")))                 # VI.10b9c (D-1282)
+                  torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
+                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
+                  estribo_trechos=int(round(float(valor("vigas_estribo_trechos")))),             # CAL.4 (D-1821)
+                  estribo_trecho_minimo=float(valor("vigas_estribo_trecho_minimo")),
+                  torcao_minima_unica=bool(valor("vigas_torcao_minima_unica")),                  # CAL.5 (D-1822)
+                  torcao_por_trecho=bool(valor("vigas_torcao_por_trecho")),                      # CAL.5 (D-1823)
+                  estribo_trecho_economia=int(round(float(valor("vigas_estribo_trecho_economia")))))  # CAL.5 (D-1824)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par
@@ -132,12 +138,40 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                                 if str(v("vigas_bitola_flexao_modo")).startswith("Menor") else ()),
                                 max_barras_flexao=int(round(float(v("vigas_flexao_max_barras")))),
                                 folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")),
+                                # D-1732: porta-estribos ancorados entram no MRd da face (calibração CAL.1)
+                                porta_na_capacidade=bool(v("vigas_porta_estribos_na_capacidade")),
+                                # D-1735: negativo longo escalonado (calibração CAL.2)
+                                negativo_escalonado=bool(v("vigas_negativo_escalonado")),
+                                # D-1736/D-1737: porta-estribo ancorado no lugar do reforço da ponta; junto da principal
+                                porta_como_reforco=bool(v("vigas_porta_estribos_como_reforco")),
+                                juntar_porta_estribos=bool(v("vigas_juntar_porta_estribos")),
+                                # D-1739: positivo cortado do tamanho do que vai aos apoios (calibração CAL.4)
+                                juntar_positivo_cortado=bool(v("vigas_juntar_positivo_cortado")),
+                                # D-1828: positivos iguais corridos pelos apoios internos (calibração CAL.7)
+                                juntar_positivos_apoios=bool(v("vigas_juntar_positivos_apoios")),
+                                # D-1829: emenda sobre o apoio onde a cadeia parte por 12 m (calibração CAL.8)
+                                emendar_positivos_apoio=bool(v("vigas_emendar_positivos_apoio")),
+                                # D-2000: parte dos positivos corrida pelo apoio quando a quantidade muda (CAL.9)
+                                juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
+                                # D-2001: ponta das barras de baixo nos apoios internos sem continuidade (CAL.10)
+                                positivo_apoio_interno=str(v("vigas_positivo_apoio_interno")),
+                                # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
+                                phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
+                                porta_ao_menos_estribo=True,
+                                comparar_sem_finas=bool(v("vigas_bitolas_finas_so_se_economizam")),
+                                max_barras_finas=int(round(float(v("vigas_bitolas_finas_max_barras")))),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),
                                 dispensa_asw_banzo_furo=float(v("vigas_furo_dispensa_asw_banzo")),
                                 suspensao_quatro_ramos_bw=float(v("vigas_furo_suspensao_quatro_ramos_bw")) * 100.0,
                                 ancoragem_furo_50phi=bool(v("vigas_furo_ancoragem_50phi")))
+
+
+def _bitola_comercial(phi: float) -> float:
+    """A bitola da NBR 7480 mais próxima de `phi` (mm), para um valor digitado nos critérios (D-1826)."""
+    from estructo.vigas import parametros as vpm
+    return min(vpm.BITOLAS_MM, key=lambda b: (abs(b - phi), b))
 
 
 class _SemCobrimento:
@@ -157,7 +191,9 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
         s = grelha_carregada(projeto, edificio, pav_id, k, normais)
         if s.erros:
             raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
-        return s, cm.resolver_casos(s)
+        # PG.39 (P4 do ranking): os casos da grelha de cima pelo `grelha.resolvido` (no global, os já resolvidos da
+        # transferência e da própria planta; fora dele, a mesma `resolver_snapshot` de `cm.resolver_casos`)
+        return s, {c.id: grelha.resolvido(s, c.id) for c in s.casos}
     return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima, normais)
 
 
@@ -167,10 +203,14 @@ def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool
     return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
 
 
-def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None) -> ProcessamentoGrelha:
+def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
+                    hiperestatico: bool = True) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
     carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
-    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido."""
+    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido.
+    `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). Aqui só
+    entram as RPUs com o «Calcular hiperestático» (LP.4); o cálculo do processamento (`hiperestatico.pavimento_efetivo`)
+    vai ao pórtico."""
     normais = None
     if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         from estructo.analitico import pilares_nascendo as pn
@@ -183,10 +223,11 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     # LP.4: hiperestático de protensão das lajes (só nesta grelha; a da transferência ao pórtico fica sem ele, D-1159)
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
-    if pav is not None and getattr(pav, "rpus", None):
+    if hiperestatico and pav is not None and getattr(pav, "rpus", None):
         from estructo.lajes import hiperestatico as hp
         com = hp.com_hiperestatico(snap, pav)
         if com is not snap:
+            grelha.herdar_resolvidos(snap, com)
             snap = com
             combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, pav))
         avisos = [*avisos, *hp.avisos(pav)]
@@ -215,16 +256,21 @@ def esforcos_do_portico(projeto, edificio) -> bool:
     return modo_dos_esforcos(projeto, edificio) != ESFORCOS_GRELHA
 
 
-def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None) -> EsforcoViga:
+def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None, segunda_ordem=None) -> EsforcoViga:
     """D-379: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
     resultados, combinações, avisos), lidas como as da grelha (`leitura.esforco_do_solver`, V.1c). Pavimento repetido
     (tipo): os diagramas de TODAS as ocorrências entram no mesmo esforço, com o número da ocorrência no nome, e o
     dimensionamento toma a envoltória delas (hipótese D-379, a favor da segurança: o TQS dimensiona a viga do tipo
-    uma vez para todos os pisos)."""
+    uma vez para todos os pisos).
+    `segunda_ordem` (VI.10b3f, D-1850): {combinação: `segunda_ordem.FatorViga`}; os horizontais de cada combinação de
+    ELU × 0,95·γz (15.7.2), nos três pórticos (principal, enrijecido e VTN), como a transferência do TQS."""
     snap, resultados, combs, _avisos = portico
     # o pórtico só entra no ELU das vigas (a flecha e o serviço ficam na grelha): com vento ou desaprumo, as combinações
     # de serviço somariam casos de ELU_vertical e ELU_horizontal, que só se superpõem no ELU (Modelo IV, CAR2)
     combs = [c for c in combs if c.finalidade == cb.ELU]
+    if segunda_ordem:
+        from estructo.vigas import segunda_ordem as so
+        combs = so.majorar(snap, combs, segunda_ordem)
     ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
     esforcos = [lt.esforco_do_solver(snap, resultados, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                 for k in ocorrencias]
@@ -249,6 +295,10 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)") for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
+    if segunda_ordem:
+        from estructo.vigas import segunda_ordem as so
+        extra = so.avisos(segunda_ordem)
+        esforcos = [replace(e, avisos=e.avisos + tuple(a for a in extra if a not in e.avisos)) for e in esforcos]
     if len(esforcos) == 1:
         return esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")
@@ -359,7 +409,9 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
-                pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo)
+                from estructo.vigas import segunda_ordem as so          # VI.10b3f (D-1850): 0,95·γz, 15.7.2
+                pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo,
+                                                  segunda_ordem=so.do_projeto(projeto, edificio, portico))
             except lt.ErroLeitura as erro:        # D-379: sem a viga no pórtico, fica a grelha, com aviso
                 vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
         if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:
@@ -402,7 +454,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         return
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
-        _fissuracao(projeto, edificio, v, vp)
+        _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
 
 
 def secao_t_ligada(projeto, edificio, viga) -> bool:
@@ -530,15 +582,39 @@ def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> No
                          "estribo (procedimento França 9504, D-1167)".replace(".", ","))
 
 
-def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
+def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> EsforcoViga:
+    """VT.2 (D-1681): o esforço da abertura de fissuras. Com os esforços pelo pórtico (D-379, o padrão), o ELU vem do
+    pórtico e o serviço fica na grelha do pavimento (o pórtico só leva as combinações de ELU, ver
+    `esforco_do_portico`): os diagramas ELS-FREQ da grelha entram junto dos do pórtico, como a flecha (D-287). Antes,
+    sem ELS-FREQ, a abertura de fissuras não era verificada em nenhuma viga do edifício. Sem grelha ou com o serviço
+    já no esforço, fica o esforço da viga."""
+    from estructo.vigas.esforcos import ELS_FREQ
+    esforco = vp.esforco
+    if esforco is None or esforco.do_tipo(ELS_FREQ) or getattr(proc, "snapshot", None) is None:
+        return esforco
+    try:
+        grelha = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, viga_id,
+                                      ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    except (lt.ErroLeitura, ValueError, KeyError):
+        return esforco
+    if vp.entrada.inclinacao:                     # rampa: abscissas da grelha em verdadeira grandeza (D-417)
+        grelha = esf.em_verdadeira_grandeza(grelha, 1.0 / math.cos(vp.entrada.inclinacao))
+    freq = grelha.do_tipo(ELS_FREQ)
+    if not freq:
+        return esforco
+    return replace(esforco, diagramas=tuple(esforco.diagramas) + tuple(freq))
+
+
+def _fissuracao(projeto, edificio, viga, vp: VigaProcessada, esforco: EsforcoViga | None = None) -> None:
     """Passo 6 (ELS, D-287): abertura de fissuras de 17.3.3.2 com o momento da combinação frequente e as barras da
     armação (`fissuracao.verificar_fissuracao`, testada em test_vigas_v4b2_fissuracao.py); wk,lim da Tabela 13.4 pela
-    CAA do projeto. Conta por seção, sem grelha: vai junto do ELU (serve também ao processamento global)."""
+    CAA do projeto. Conta por seção, sem grelha: vai junto do ELU (serve também ao processamento global). `esforco`:
+    o de serviço (`esforco_de_servico`); sem ele, o da viga."""
     from estructo.vigas import els
     from estructo.vigas import fissuracao as fs
     caa = getattr(edificio, "caa_projeto", "II")
     try:
-        vp.fissuracao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, vp.esforco,
+        vp.fissuracao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, esforco or vp.esforco,
                                                 fs.ParametrosServico(caa=caa if caa in els.CAA else "II"),
                                                 parametros_armacao(projeto, edificio, viga))
     except (ValueError, KeyError, ZeroDivisionError) as erro:      # ELS que não fecha não desfaz o ELU
@@ -632,6 +708,8 @@ def _suspensoes(proc: ProcessamentoGrelha) -> None:
         if getattr(vp.armacao, "origem", "") == "TQS":
             vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
                              + ", ".join(c.nome for c in cargas_) + ")")
+            continue
+        if vp.armacao is None:                        # viga recusada (sem armação): nunca derruba o edifício
             continue
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)

@@ -471,6 +471,26 @@ def test_lance_sem_dfs_fica_fora():
     assert any("LE: escada (LANCE/INC) não importada: contorno sem quatro vértices com DFS" in a for a in avisos)
 
 
+def test_rampa_inc_sem_lance_vira_laje_da_grelha():
+    """VI.10d9b (D-1673): laje «INC» sem «LANCE» é rampa (OBRA-4 L8005 'R5', PAX -1, DFS 262 → 0). O TQS a põe na grelha
+    como laje plana em projeção (GREFOR.LST da OBRA-4: área 81,76 m² entre faces, PP 40,88 tf = 81,76 × 0,20 × 2,5, sem
+    1/cos α). Aqui: a laje entra no nível da planta (não no PAX -1), contorno em planta 1,75 × 1,00, espessura 12 cm, com
+    a carga ADI e um aviso; nenhuma escada."""
+    rampa = ESCADA.replace("LE 'E1' GRE LANCE 25.00 17.50 8 AREA", "LE 'R1' GRE AREA").replace(
+        "LE 12.000", "LE 12.000 PAX -1 LARM 1 1")
+    plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(rampa, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    pav = e.pavimentos[0]
+    assert not pav.escadas
+    (laje,) = pav.lajes
+    assert laje.nome == "LE" and laje.espessura == pytest.approx(0.12)
+    assert laje.nivel_auxiliar == 0 and laje.rebaixo == pytest.approx(0.0)
+    assert [c for q in sorted(laje.contorno) for c in q] == pytest.approx([0.0, 0.0, 0.0, 1.0, 1.75, 0.0, 1.75, 1.0])
+    assert [(c.natureza, round(c.valor, 6)) for c in laje.cargas] == [("Permanente", 0.980665)]
+    assert any("LE: rampa (INC sem LANCE) importada como laje plana na grelha" in a for a in avisos)
+    assert not any("LE: escada" in a or "PAX -1" in a for a in avisos)
+
+
 def test_ponta_livre_do_balanco_b_da_v26():
     """T.4g: o LDF do TQS V26 marca a ponta livre do balanço com «B» (EST-ENC-T: «V4 EIXO 10B 3AV1 … 11 B», com a
     continuação «-» na linha de baixo). Lida como «N» (sem apoio): VX com 3 nós, ponta livre, pilar PA e ponta livre."""
@@ -581,6 +601,34 @@ def test_buraco_do_ldf_vira_furo_na_laje():
     assert any("fora das lajes" in a for a in avisos)
 
 
+def test_buraco_pelos_nos_da_geometria_vira_furo_na_laje():
+    """D-2051 (OBRA-7, 08-TIPO-03: «Buracos ficticios - laje dentro de laje», «BURACO 5; 54; 55; 6; 5; NVD -1», o poço
+    dentro do pilar em U): o buraco dado pelos números dos nós vira o mesmo furo que o dado por coordenadas. Oráculo
+    (manual): nós 9 (0,50; 1,00), 10 (1,50; 1,00), 11 (1,50; 3,00) e 12 (0,50; 3,00) → retângulo de x 0,5–1,5 m e
+    y 1–3 m, centro (1,00; 2,00), dentro da LT1 (x 0–2,5)."""
+    texto = TOPO.replace(" 8 0.0, 200.0\n", " 8 0.0, 200.0\n 9 50.0, 100.0\n 10 150.0, 100.0\n 11 150.0, 300.0\n"
+                         " 12 50.0, 300.0\n", 1)
+    texto = texto.replace("CAPITEL", "  BURACO      9;    10;    11;    12;     9;  NVD -1\nCAPITEL", 1)
+    planta = ler_ldf(texto, FATOR)
+    assert not planta.avisos
+    assert [tuple(round(v, 6) for v in q) for q in planta.buracos[0]] == [(0.5, 1.0), (1.5, 1.0), (1.5, 3.0),
+                                                                           (0.5, 3.0)]
+    e, _avisos = edificio_de_ldf("T", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, planta)], 25.0)
+    pav = _pav(e, "Topo")
+    (f1,) = pav.aberturas
+    assert f1.laje_id == next(lj for lj in pav.lajes if lj.nome == "LT1").id
+
+
+def test_buraco_ficticio_recorta_a_laje_de_fora_e_nao_a_de_dentro():
+    """D-2051: «laje dentro de laje» — o buraco com o contorno da laje de dentro recorta a de fora. Oráculo: buraco nos
+    nós 1, 5, 8 (o triângulo da LT4, que também está dentro da LT1): o furo vai para a LT1, não para a LT4."""
+    texto = TOPO.replace("CAPITEL", "  BURACO      1;     5;     8;     1;  NVD -1\nCAPITEL", 1)
+    e, _avisos = edificio_de_ldf("T", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR))], 25.0)
+    pav = _pav(e, "Topo")
+    (f1,) = pav.aberturas
+    assert f1.laje_id == next(lj for lj in pav.lajes if lj.nome == "LT1").id
+
+
 def test_parede_girada_90_entre_lances_troca_b_e_h():
     """VI.10d3c (OBRA-4 P20, D-1265, texto inventado no mesmo formato): parede «R 25/100 ANG 90» nas plantas de baixo
     e «R 100/19» sem ângulo em cima. Nos dois casos os 100 cm estão ao longo de x (TQS: b em x, h em y, ANG gira).
@@ -641,3 +689,22 @@ def test_viga_protendida_do_tqs_marcada():
     e, _avisos = edificio_de_ldf("Teste", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
                                            PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))], 25.0)
     assert {v.nome: v.protensao for p in e.pavimentos for v in p.vigas}["VD1"] == "Viga protendida"
+
+
+def test_dsc_1_vira_inercia_a_torcao_aproximada_d1553():
+    """D-1553: «DSC 1» (inércia à torção laminar do TQS, com as faixas em «LAMINAS») → «Inércia à torção aproximada»;
+    sem a palavra, o pilar fica «Não»."""
+    lam = ("     LAMINAS 1 2\n          0.0,0.0; 19.0,0.0; 19.0,60.0; 0.0,60.0; 0.0,0.0;\n"
+           "          0.0,60.0; 19.0,60.0; 19.0,120.0; 0.0,120.0; 0.0,60.0;\n")
+    n0 = _ldf("  PG 3 NAS\n  PH 1 NAS\n", "  PG R 19.0/120.0 BASE 9.5,60.0 DSC 1\n" + lam
+              + "  PH R 19.0/120.0 BASE 9.5,60.0\n")
+    n1 = _ldf("  PG 3 MOR\n  PH 1 MOR\n", "  PG R 19.0/120.0 BASE 9.5,60.0 DSC 1\n" + lam
+              + "  PH R 19.0/120.0 BASE 9.5,60.0\n")
+    e, _avisos = edificio_de_ldf("T", _plantas(n0, n1), 25.0)
+    por_nome = {p.nome: p for p in e.pilares}
+    assert por_nome["PG"].pilar_parede == "Inércia à torção aproximada"
+    assert por_nome["PH"].pilar_parede == "Não"
+    (lc,) = por_nome["PG"].lances
+    assert [len(r) for r in lc.faixas_torcao] == [4, 4]            # fechamento repetido fora
+    assert lc.faixas_torcao[1][2] == pytest.approx((0.19, 1.20))     # relativas ao 1.º vértice
+    assert por_nome["PH"].lances[0].faixas_torcao is None

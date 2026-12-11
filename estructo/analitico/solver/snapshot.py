@@ -197,6 +197,9 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     for c in snap.cargas_nodais:                          # S.7d
         if c.caso == caso and c.no not in nos:
             erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
+    # PG.28 (11/12/2026): as barras com carga numa conta só (antes, cada elo rígido varria todas as cargas: 26 % do
+    # pórtico da OBRA-7); a mesma pergunta, o mesmo erro
+    com_carga = {c.barra_id for c in snap.cargas}
     vistos: set[str] = set()
     for v in snap.vinculos:
         if v.no in vistos or v.no not in nos:
@@ -207,7 +210,7 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
             return b.origem[0].elemento_id if b.origem else ""
         if b.tipo == "elo_rigido":
             if any(b.liberacoes_i) or any(b.liberacoes_j) or b.offset_i or b.offset_j \
-                    or any(c.barra_id == b.id for c in snap.cargas):
+                    or b.id in com_carga:
                 erros.append(_erro("S2-ELO", f"barra {b.id}: {CAPACIDADES['elo_com_liberacao_offset_ou_carga'][1]}",
                                    elemento()))
             continue
@@ -327,6 +330,36 @@ def _propriedades_ligacao_p1(mola: ct.MolaLigacao, base: dict) -> dict:
     if mola.fator_torcao > 0.0:
         iy = mola.fator_torcao * mola.inercia * base["g"] / base["e"]
     return dict(base, iy=iy, q=(0.0, 0.0, 0.0))
+
+
+# VI.10b3n (D-1935): flexão e axial da ligação P1 perpendicular = × a inércia vertical / área da viga (no TQS, o material
+# RIGID tem E × 10 e I = 1,2·10⁻⁵ m⁴, no .POR da OBRA-2); num trecho de 0,10 m isso já é rígido (com × 10, o pórtico
+# simétrico do teste da fatia de pilar ganhava 10⁻⁴ kN·m fora do plano; com × 100, 10⁻⁵), e × 1000 sobre a inércia
+# lateral de 10 m⁴ deu pivô quase nulo na OBRA-2
+RIGIDEZ_P1_PERPENDICULAR = 100.0
+
+
+def _propriedades_ligacao_p1_perpendicular(mola: ct.MolaLigacao, base: dict, iy_viga: float, n: tuple) -> dict:
+    """VI.10b3n (D-1935; FOR0001.POR/.RSX do TQS V26, OBRA-2 Modelo IV): a ligação P1 do TQS é um trecho de
+    `comprimento` m PERPENDICULAR à viga, na horizontal (barras 508 do P19 e 542 do P23, material RIGID, seção do tipo
+    7), e a rotação vertical da viga passa pela TORÇÃO dele. A mesma rigidez da `_propriedades_ligacao_p1`
+    (k = E·I_ef/L) entra como G·J/L, J = I_ef·E/G; flexão, corte e axial do trecho são rígidos. Ao longo da viga
+    (D-997), o cortante da viga (a reação no pilar) também fletia o trecho P1: giro extra R·L²/(2·E·I_ef) do nó da viga
+    sempre para o lado da barra que cria a ligação, momento espúrio nos pilares e deriva sob cargas verticais (Cobertura
+    da OBRA-2: leste uy 0,06 × TQS 0,52 mm). O trecho sai para o lado e a viga volta ao ponto da ligação pelo offset
+    rígido: a reação não ganha excentricidade."""
+    ief = _propriedades_ligacao_p1(mola, base)["iy"]
+    rigida = RIGIDEZ_P1_PERPENDICULAR * max(iy_viga, ief)
+    return dict(base, a=RIGIDEZ_P1_PERPENDICULAR * max(base["a"], 1e-3), iy=rigida, iz=rigida,
+                jt=ief * base["e"] / base["g"], v_ref=(0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0),
+                q=(0.0, 0.0, 0.0))
+
+
+def _perpendicular_horizontal(t: tuple) -> tuple[float, float, float] | None:
+    """Direção horizontal perpendicular ao eixo t da viga (t × z, normalizado); None se a viga é vertical."""
+    n = (t[1], -t[0], 0.0)
+    m = math.hypot(n[0], n[1])
+    return None if m < 1e-9 else (n[0] / m, n[1] / m, 0.0)
 
 
 def _trecho_p1(m: ct.MolaLigacao) -> bool:
@@ -508,6 +541,33 @@ def _eixos_locais(b, a, c):
     return e
 
 
+def _fixidez_valida(fx) -> bool:
+    return len(fx) >= 2 and 0.0 < fx[0] < 1.0 and fx[1] > 0.0
+
+
+def _mola_da_fixidez(fx, e: float, iy: float) -> float:
+    """D-2010 (VI.10d8h, OBRA-4, FOR0001.POR/.RSX do TQS V26): engaste parcial na ponta (`fixidez_i`/`fixidez_j` =
+    (f, L)) como mola de giro na flexão vertical K = f/(1 − f)·3·E·Iy/L, o fator de fixidez de Monforton e Wu
+    (r = 1/(1 + 3EI/(K·L)), *Matrix analysis of semi-rigidly connected frames*, J. Struct. Div. ASCE 89 (ST6), 1963;
+    também McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., seção 13.3). Medido na V312 da OBRA-4 no
+    P9 («ARE ENG 0.50», vão 4,10 m): K = 3·E·I/L = 2 824 tf·m/rad (giro da seção × giro do nó no .RSX). 0 = sem mola."""
+    fx = tuple(fx or ())
+    if not _fixidez_valida(fx):
+        return 0.0
+    return fx[0] / (1.0 - fx[0]) * 3.0 * e * iy / fx[1]
+
+
+def _com_fixidez(b, pontos, ponta_i, ponta_j, a, c, iy, pont, engaste, engaste_j, base) -> list:
+    """O elemento do trecho deformável da barra `b` entre (nó, offset) das pontas, com a mola de giro do engaste
+    parcial (D-2010, `_mola_da_fixidez`) condensada dentro do elemento (`nucleo.Elemento.mola_giro`)."""
+    mola = (_mola_da_fixidez(getattr(b, "fixidez_i", ()), base["e"], iy),
+            _mola_da_fixidez(getattr(b, "fixidez_j", ()), base["e"], iy))
+    extra = {"mola_giro": mola} if any(mola) else {}
+    return [nu.Elemento(ponta_i[0], ponta_j[0], iy=iy, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
+                        offset_i=ponta_i[1], offset_j=ponta_j[1], pontuais=pont, engaste=engaste,
+                        engaste_j=engaste_j, **extra, **base)]
+
+
 def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     """VI.10b5 (achado C9, D-1226): chave de ordem da barra pela geometria (pontas do trecho, em ordem); o id só separa
     barras sobrepostas. Ver `_montar`."""
@@ -540,6 +600,42 @@ def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
             if all(math.dist(fisico, q) > 1e-6 for q in pts):
                 pts.append(fisico)
     return lados
+
+
+def _chave_p1(b, no: str, sentido: float, a: tuple, c: tuple, lados_p1: dict) -> tuple:
+    """S.13d2/D-1550: a chave da ligação P1 de uma ponta de barra (nó do pilar, viga, ocorrência[, lado])."""
+    org = b.origem[0] if b.origem else None
+    chave = (no, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+    if chave in lados_p1:
+        fisico = a if sentido > 0 else c
+        chave = chave + (min(range(len(lados_p1[chave])), key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
+    return chave
+
+
+def _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) -> set:
+    """D-1938: chaves das ligações P1 divididas pelas duas barras da mesma viga, dos dois lados do pilar (sentidos
+    opostos ao longo do eixo): a viga atravessa o pilar. Viga que termina no pilar (uma ponta só) fica fora."""
+    sentidos: dict = {}
+    for b in barras:
+        li = b.mola_i.comprimento if b.mola_i is not None else 0.0
+        lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
+        if not li and not lj:
+            continue
+        oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
+        oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
+        pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
+        a = tuple(pi[k] + oi[k] for k in range(3))
+        c = tuple(pj[k] + oj[k] for k in range(3))
+        L = math.dist(a, c)
+        if L <= 0.0:
+            continue
+        tx = tuple((c[k] - a[k]) / L for k in range(3))
+        for no, lm, sentido in ((b.no_i, li, 1.0), (b.no_j, lj, -1.0)):
+            if lm:
+                chave = _chave_p1(b, no, sentido, a, c, lados_p1)
+                sentidos.setdefault(chave, []).append(tuple(sentido * x for x in tx))
+    return {ch for ch, ts in sentidos.items()
+            if any(sum(u[k] * v[k] for k in range(3)) < -0.99 for u in ts for v in ts)}
 
 
 def _nos_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
@@ -620,7 +716,19 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
     ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
+    # D-1970: vigas diferentes alinhadas dos dois lados do pilar, no mesmo ponto, dividem a ligação P1 (como a viga
+    # contínua da D-997); critério `portico_p1_vigas_alinhadas`, já resolvido pelo modelo no snapshot
+    alinhadas_p1 = any(x.chave == "portico_p1_vigas_alinhadas" and float(x.valor) >= 0.5 for x in snap.parametros)
+    # VI.10b3n (D-1935): ligação P1 perpendicular à viga, pela torção, como o TQS; critério `portico_p1_perpendicular`
+    # (padrão 1; 0 volta ao trecho ao longo da viga da D-997). Sem o parâmetro no snapshot: ao longo (snapshots antigos)
+    perpendicular_p1 = any(x.chave == "portico_p1_perpendicular" and float(x.valor) >= 0.5 for x in snap.parametros)
     lados_p1 = _lados_das_ligacoes(barras, pontos, indice, offsets)
+    # VI.10b3o2 (D-1938): viga contínua pelo pilar (as duas barras da mesma viga dividem a ligação) com a P1
+    # perpendicular: o braço AO LONGO da viga fica do lado da viga, como no .POR do TQS; critério
+    # `portico_p1_braco_viga_continua` (padrão 1; 0 = braço inteiro do lado do pilar, D-1550)
+    braco_continua = perpendicular_p1 and any(x.chave == "portico_p1_braco_viga_continua" and float(x.valor) >= 0.5
+                                              for x in snap.parametros)
+    continuas_p1 = _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1) if braco_continua else set()
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
@@ -647,12 +755,11 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         if not li and not lj:
-            partes[b.id] = (len(elementos), len(elementos))
-            elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], iy=iy, lib_i=tuple(b.liberacoes_i),
-                                         lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
-                                         pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
-                                                                                          0.0, math.inf),
-                                         engaste=engaste, engaste_j=engaste_j, **base))
+            els = _com_fixidez(b, pontos, (indice[b.no_i], tuple(oi)), (indice[b.no_j], tuple(oj)), a, c, iy,
+                               tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf),
+                               engaste, engaste_j, base)
+            partes[b.id] = (len(elementos), len(elementos) + len(els) - 1)
+            elementos.extend(els)
             continue
         # S.13d2 (D-997, decisão do Eng. Rodrigo em 29/11/2026; .POR do TQS V26 lido no S.11b e rodada FRONTEIRA): a
         # ligação P1 é UMA barra de `comprimento` m entre o nó do pilar e um nó próprio da viga, ao longo do eixo da viga,
@@ -673,6 +780,14 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 fisico = a if sentido > 0 else c
                 chave = chave + (min(range(len(lados_p1[chave])),
                                      key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
+            if chave not in ligacoes_p1 and alinhadas_p1:
+                # D-1970: outra viga alinhada, do outro lado do mesmo pilar, já criou a ligação no mesmo ponto
+                t = tuple(sentido * x for x in tx)
+                for ch, (_k, _l, t0, braco0) in ligacoes_p1.items():
+                    if (ch[0] == no and math.dist(braco0, tuple(o)) <= 1e-3
+                            and sum(t0[k] * t[k] for k in range(3)) < -0.9999):
+                        chave = ch
+                        break
             if chave not in ligacoes_p1:
                 # do nó do pilar para dentro da barra que cria a ligação (a outra barra da mesma viga, do outro lado do
                 # apoio, liga no mesmo nó da viga pelo offset recontado)
@@ -685,20 +800,34 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 p = pontos[indice[no]]
                 braco = tuple(o)
                 k_viga = len(pontos)
-                pontos.append(tuple(p[k] + braco[k] + lm * t[k] for k in range(3)))
-                ligacoes_p1[chave] = (k_viga, lm, t, braco)
-                # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e torção
-                # da ligação são as da viga (×10 nelas mudou o N do P7 da FRONTEIRA em menos de 0,1 tf)
-                elementos.append(nu.Elemento(indice[no], k_viga, offset_i=braco,
-                                             **_propriedades_ligacao_p1(mola, base)))
-            k_viga, lm0, t, braco = ligacoes_p1[chave]
-            pontas.append((k_viga, tuple(o[k] - braco[k] - lm0 * t[k] for k in range(3))))
-        partes[b.id] = (len(elementos), len(elementos))
-        elementos.append(nu.Elemento(pontas[0][0], pontas[1][0], iy=iy, lib_i=tuple(b.liberacoes_i),
-                                     lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],
-                                     pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0,
-                                                                                      math.inf),
-                                     engaste=engaste, engaste_j=engaste_j, **base))
+                n_p1 = _perpendicular_horizontal(t) if perpendicular_p1 else None
+                if n_p1 is not None:
+                    # VI.10b3n (D-1935): o nó da viga sai `lm` m para o lado, na horizontal; a viga volta ao ponto
+                    # da ligação pelo offset rígido (barras 508/509 do P19 no .POR da OBRA-2)
+                    desvio = tuple(lm * n_p1[k] for k in range(3))
+                    if chave in continuas_p1:
+                        # D-1938 (barra 396 do P9 da OBRA-2: nó 363 da viga na projeção do centro do pilar, barras
+                        # 395/397 com offsets −0,085/+0,085): na viga contínua o nó da viga fica na projeção do
+                        # centro do pilar no eixo dela; o braço ao longo da viga é offset de cada barra e gira com o
+                        # nó da viga, não com o pilar. Só a parte do braço fora do eixo da viga fica do lado do pilar
+                        ao_longo = sum(braco[k] * t[k] for k in range(3))
+                        braco = tuple(braco[k] - ao_longo * t[k] for k in range(3))
+                    props = _propriedades_ligacao_p1_perpendicular(mola, base, iy, n_p1)
+                else:
+                    # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e
+                    # torção da ligação são as da viga (×10 nelas mudou o N do P7 da FRONTEIRA em menos de 0,1 tf)
+                    desvio = tuple(lm * t[k] for k in range(3))
+                    props = _propriedades_ligacao_p1(mola, base)
+                pontos.append(tuple(p[k] + braco[k] + desvio[k] for k in range(3)))
+                ligacoes_p1[chave] = (k_viga, desvio, t, braco)
+                elementos.append(nu.Elemento(indice[no], k_viga, offset_i=braco, **props))
+            k_viga, desvio0, t, braco = ligacoes_p1[chave]
+            pontas.append((k_viga, tuple(o[k] - braco[k] - desvio0[k] for k in range(3))))
+        els = _com_fixidez(b, pontos, pontas[0], pontas[1], a, c, iy,
+                           tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf),
+                           engaste, engaste_j, base)
+        partes[b.id] = (len(elementos), len(elementos) + len(els) - 1)
+        elementos.extend(els)
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]

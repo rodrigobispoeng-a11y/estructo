@@ -410,6 +410,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: títulos de vigas e pilares nas plantas de armação", "Lajes: detalhamento", True, 0.0, 0.0,
                       "adimensional", "pedido do Eng. Rodrigo (21/11/2026)", _TODOS, ("detalhamento de armaduras",),
                       tipo="sim/não"),
+    # PG.34 (Eng. Rodrigo, 11/12/2026): no processamento global, as plantas de lajes podem sair com alguma sobreposição de
+    # textos; o arranjo fino (~90 % do desenho delas) fica para «Otimizar textos das lajes», no detalhamento
+    DefinicaoCriterio("lajes_textos_otimizados_no_global",
+                      "Lajes: arranjo completo dos textos no processamento global", "Lajes: detalhamento", False, 0.0,
+                      0.0, "adimensional", "pedido do Eng. Rodrigo (11/12/2026, PG.34)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("lajes_escala_planta",
                       "Lajes: escala das plantas de armação (1:N)", "Lajes: detalhamento", "1:50", 0.0, 0.0,
                       "adimensional", "exemplo L_3_14 do TQS (D-440)", _TODOS, ("detalhamento de armaduras",),
@@ -724,6 +730,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "fina; ponta contínua ancora acima do CG; Não = só a projeção", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_hiperestatico_portico",
+                      "Lajes protendidas: hiperestático de protensão calculado no processamento e levado ao pórtico",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "VI.10b3d (D-1663, OBRA-3): como o TQS, o processamento calcula o hiperestático das RPUs sem o "
+                      "«Calcular hiperestático» e o pórtico recebe o caso «Hiperestático de protensão» (P·e nas vigas "
+                      "sob a RPU e a ação das lajes pela grelha) com γp 1,2/0,9 nas combinações de ELU; Não = só na "
+                      "grelha e só depois do «Calcular hiperestático» (LP.4)", _TODOS,
+                      ("análise global (esforços)", "dimensionamento de lajes"), tipo="escolha",
+                      opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -754,7 +769,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
         "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas",
-        "baixo_no_pico", "conferir_apoios")},
+        "baixo_no_pico", "conferir_apoios", "hiperestatico_portico")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",
@@ -767,7 +782,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_volvente_cortina_extensao", "lajes_casa_maquinas_malha_dupla",
                                "lajes_desnivel_negativo_separado", "lajes_desnivel_negativo_minimo",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima", "lajes_phi5_espacamento_minimo",
-                               "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
+                               "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_textos_otimizados_no_global", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
                                "lajes_trelicada_detalhe_tela_folha", "lajes_trelicada_parede_sobre_laje",

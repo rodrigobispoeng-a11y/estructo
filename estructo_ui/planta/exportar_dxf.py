@@ -202,23 +202,14 @@ class _Leitor:
         return "Desenho", papel or "linha", papel or "linha", "texto"
 
     def _nasce_sobre_cinza(self, ident: str) -> bool:
-        """O pilar `ident` nasce sobre um pilar que morre ou sobre uma viga com desnível (o cinza da fôrma)?"""
+        """O pilar `ident` nasce? D-1748 (Eng. Rodrigo, 11/12/2026: «pilar que nasce sempre fica com hachura
+        branca»): todo pilar que nasce leva a hachura sólida branca, que tapa o que está por baixo (o cinza do pilar
+        que morre e do desnível, a hachura da protendida, os EPS); antes só sobre pilar que morre ou viga com desnível
+        (10/12/2026, OBRA-3 R02)."""
         if ident not in self._sobre_cinza:
             f = self.figuras.get(ident)
-            sim = False
-            if f is not None and f.tipo == "Pilar" and f.situacao == "nasce" and f.contornos:
-                c = _caixa(f)
-                for g in self.figuras.values():
-                    if g is f or not g.contornos:
-                        continue
-                    cinza = (g.tipo == "Pilar" and g.situacao == "morre") or (
-                        g.tipo == "Viga" and g.desnivel is not None and abs(g.desnivel) > 1e-6)
-                    if cinza:
-                        o = _caixa(g)
-                        if o[0] < c[2] - 1e-6 and c[0] < o[2] - 1e-6 and o[1] < c[3] - 1e-6 and c[1] < o[3] - 1e-6:
-                            sim = True
-                            break
-            self._sobre_cinza[ident] = sim
+            self._sobre_cinza[ident] = bool(f is not None and f.tipo == "Pilar" and f.situacao == "nasce"
+                                            and f.contornos)
         return self._sobre_cinza[ident]
 
     def tracos_das_cotas(self, ids) -> list[pd.Traco]:
@@ -381,6 +372,11 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
     tracos = arquitetura_ao_fundo(vista, tracos, ambientes)
     tracos = so_o_encarte(vista, tracos)
+    if getattr(vista, "locacao", ""):
+        # 10/12/2026 (OBRA-7 002): a planta de locação das estacas leva o número e as cotas de cada estaca
+        from estructo.desenho import locacao_estacas as le
+        tracos = le.so_o_da_locacao(tracos) + tracos_das_estacas(vista)
+        config = le.config_da_locacao(config)          # D-1603: o contorno do bloco tracejado no arquivo
     tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
 
@@ -404,6 +400,14 @@ def so_o_encarte(vista, tracos) -> list:
     return fe.so_o_encarte(edificio, pav, tracos) if pav is not None else tracos
 
 
+def tracos_das_estacas(vista) -> list:
+    """10/12/2026: o número («E5») e as cotas de locação das estacas dos blocos do pavimento (`locacao_estacas`)."""
+    from estructo.desenho import locacao_estacas as le
+    edificio, pav_id = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
+    return le.tracos_das_estacas(edificio, pav, vista.escala_vista) if pav is not None else []
+
+
 def tracos_do_titulo(vista, tracos) -> list:
     """EO.3 (07/12/2026): «PLANTA DE FÔRMAS DO PAVIMENTO … / NÍVEL / ESCALA» no canto superior esquerdo do desenho,
     como nas folhas de fôrmas do escritório (`formas_entrega.tracos_do_titulo`)."""
@@ -412,7 +416,7 @@ def tracos_do_titulo(vista, tracos) -> list:
     pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
     if pav is None:
         return []
-    return fe.tracos_do_titulo(edificio, pav, tracos, vista.escala_vista)
+    return fe.tracos_do_titulo(edificio, pav, tracos, vista.escala_vista, getattr(vista, "locacao", ""))
 
 
 def tracos_dos_quantitativos(vista, tracos) -> list:

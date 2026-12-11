@@ -11,8 +11,9 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   para a Central);
 - esforços passados dos eixos globais para os da seção, girada de θ = ângulo do pilar + giro da L
   (`para_eixos_da_secao`; vetor força e vetor momento giram juntos; N e T não mudam);
-- comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ nas duas direções com β = o maior dos
-  coeficientes de flambagem do pilar. HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
+- comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ com β = o maior dos coeficientes de
+  flambagem do pilar e ℓ por direção da seção (D-1841, critério `pilares_le_por_direcao`: o nível só trava a direção
+  em que tem viga ou laje, `travamento_pilar.comprimentos_por_direcao`, nunca menor que o lance). HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
   é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
 - pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
 - fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
@@ -130,7 +131,10 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     lance = pilar.lance(planta)
     if lance is None:
         raise ValueError(f"{pilar.nome}: sem lance na planta {planta}")
-    forma, b, h, esp_x, esp_y, giro = geometria_do_lance(pilar, lance)
+    # D-2061: o polígono do TQS que é retângulo, L, U ou T vai como a forma do modelo (só na geometria; o pilar fica)
+    from estructo.pilares.poligono_equivalente import equivalente
+    geo_pilar, geo_lance = equivalente(pilar, lance)
+    forma, b, h, esp_x, esp_y, giro = geometria_do_lance(geo_pilar, geo_lance)
     es = [e for e in esforcos if e.estado_limite == "ELU"]
     if not es:
         raise ValueError(f"{pilar.nome}: lance sem esforços de ELU")
@@ -145,20 +149,28 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     if pav is None:
         raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
     fck = pilar.fck or edificio.fck_do_pavimento(pav, pilares=True)
-    esp_x2, h2 = aba_da_direita(pilar, lance)
+    esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
+    # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
+    l_x = l_y = comprimento
+    if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
+        from estructo.modelo.travamento_pilar import comprimentos_por_direcao
+        ls = comprimentos_por_direcao(edificio, pilar, lance_id, geo_pilar.angulo + math.radians(giro), cota_base)
+        if ls is not None:
+            l_y, l_x = max(ls[0], comprimento), max(ls[1], comprimento)   # ℓe,x (Mx) desloca ao longo de y da seção
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
                    comprimento=comprimento,
-                   le_x=beta * (comprimento + acrescimo), le_y=beta * (comprimento + acrescimo), fck=fck,
+                   le_x=beta * (l_x + acrescimo), le_y=beta * (l_y + acrescimo), fck=fck,
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
                    estribo_mm=None, metodo=metodo, opcoes=opcoes, restricao=restricao)
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
-    rotacao = math.degrees(pilar.angulo) + giro
+    rotacao = math.degrees(geo_pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
-    localizados = efeitos_localizados(pilar, lance, comprimento)
+    localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
     demandas = ()
     if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
-        demandas = demandas_das_faixas(pilar, lance, es, localizados, secao.concreto.fcd, comprimento, d.opcoes)
-        d = replace(d, restricao_secao=filtro_das_faixas(pilar, lance, demandas, secao.concreto, giro))
+        demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
+                                       d.opcoes)
+        d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
     r = dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
     return replace(r, localizados=localizados, faixas=demandas)
 

@@ -333,12 +333,17 @@ class LancePilar:
     dy: float = 0.0
     dx_topo: float = 0.0
     dy_topo: float = 0.0
+    # D-1553: faixas da torção laminar do TQS («LAMINAS» do LDF, um retângulo por faixa, m, referência qualquer: só a
+    # forma entra no J). Importadas do TQS; sem elas, o pórtico divide as lâminas do Estructo (`pilares.torcao_laminar`)
+    faixas_torcao: list[list[tuple[float, float]]] | None = None
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
             self.poligono = [(float(u), float(v)) for u, v in self.poligono]
         if self.abas is not None:
             self.abas = [(float(c), float(e)) for c, e in self.abas]
+        if self.faixas_torcao is not None:
+            self.faixas_torcao = [[(float(u), float(v)) for u, v in r] for r in self.faixas_torcao]
 
 
 @dataclass
@@ -365,6 +370,10 @@ class Pilar:
     topo_dy: float = 0.0
     # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
     estiramento: tuple[float, float, float] | None = None
+    # D-1843 (OBRA-3 P801, VI.10b4c): eixo do inclinado quebrado por lance, como o TQS (uma seção por planta, cada uma
+    # no seu ponto): os `LancePilar.dx_topo`/`dy_topo` mandam e o eixo é a poligonal entre eles; False = a reta da base
+    # ao topo (D-576)
+    eixo_por_lance: bool = False
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]
@@ -475,6 +484,11 @@ class Viga:
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
     engaste_inicio: bool = False
     engaste_fim: bool = False
+    # D-2010 (VI.10d8h, OBRA-4): engaste parcial do TQS nas pontas («ARE ENG f» na ponta inicial, «ARD ENG f» na final,
+    # no eixo do LDF): fator de fixidez f (0 = ponta contínua, sem mola). O pórtico põe a mola de giro
+    # K = f/(1 − f)·3·E·I/L na ponta da barra (`contrato.BarraAnalitica.fixidez_i`); a grelha ainda não
+    fixidez_inicio: float = 0.0
+    fixidez_fim: float = 0.0
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]
@@ -534,6 +548,10 @@ class Viga:
     # OBRA-3 R02 (09/12/2026, D-1339): o cabo e a linha da tabela de protensão do TQS (`tqs.cabos_vigas`, dos
     # PRO####E/T.DXF da planta); vazio = o cabo calculado pelo Estructo
     protensao_tqs: dict[str, Any] = field(default_factory=dict)
+    # «Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): False = os cabos ainda não foram
+    # gerados; o detalhe da viga protendida sai só com a passiva e a tarja «CABOS NÃO GERADOS». O botão do editor e o
+    # «Gerar detalhamento» (`protensao.gerar_cabos`) põem True
+    cabos_gerados: bool = True
     # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
     # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
@@ -2038,8 +2056,10 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: apoio na planta nasce e morre na mesma planta."))
         if [lc.pavimento_id for lc in pilar.lances] != [pilar.nasce_pavimento_id]:
             p.append(Problema(ERRO, f"{base}.lances", f"{nome}: apoio na planta tem uma seção, a da própria planta."))
-        if not pilar.vinculo.startswith("Elástico"):
-            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico."))
+        # VI.10d9c (D-1674): ou o vínculo dos critérios (viga apoiada direto na fundação do TQS, sem pilar)
+        if not (pilar.vinculo.startswith("Elástico") or pilar.vinculo == "Conforme critérios"):
+            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico ou o dos "
+                                                         "critérios."))
     elif pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
@@ -2230,6 +2250,26 @@ def trecho_em(trechos: list[tuple[float, float, float, float]], s: float) -> tup
     return b, h, d
 
 
+def inercia_do_trecho(viga, s: float) -> dict | None:
+    """D-2040: a inércia própria («INE» do TQS, D-1622) do trecho geométrico da viga que contém a abscissa s (m, ao
+    longo do eixo, como `trechos_ao_longo`): o dict de `secoes_trecho[i]["inercia"]` (divisores e mesa, em cm como no
+    TQS), ou None quando o trecho usa a inércia da viga inteira."""
+    import math
+    por_trecho = {t["trecho"]: t.get("inercia") for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    if not any(por_trecho.values()):
+        return None
+    pontos = list(getattr(viga, "pontos", []) or [])
+    s0 = 0.0
+    for i in range(max(len(pontos) - 1, 1)):
+        s1 = s0 + (math.dist(pontos[i], pontos[i + 1]) if i + 1 < len(pontos) else math.inf)
+        if s < s1 - 1e-9 or i == len(pontos) - 2:
+            ine = por_trecho.get(i)
+            return dict(ine) if isinstance(ine, dict) else None
+        s0 = s1
+    return None
+
+
 def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
     """D-411: [(s de início, b, h), ...] ao longo do eixo da viga (m), em ordem, um por mudança de seção; o primeiro
     começa em s = 0. Sem `secoes_trecho`, [(0, b, h)]."""
@@ -2374,6 +2414,7 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
     if not isinstance(lista, list):
         return [Problema(ERRO, f"{base}.cargas_lineares", f"{nome}: cargas lineares inválidas.")]
     contorno = laje.contorno if _pontos_validos(laje.contorno) and len(laje.contorno) >= 3 else None
+    furos = caixas = None                 # I4: os furos válidos e as caixas deles, uma vez por laje
     for i, c in enumerate(lista):
         bc = f"{base}.cargas_lineares[{i}]"
         if not isinstance(c, CargaLinearLaje):
@@ -2396,21 +2437,26 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
             continue
         if contorno is None:
             continue                      # laje sem contorno: a validação do contorno já acusa
-        if not _linha_sobre_a_laje(c.pontos, contorno, [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]):
+        if furos is None:
+            furos = [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]
+            caixas = [pg.caixa_do_poligono(f) for f in furos]
+        if not _linha_sobre_a_laje(c.pontos, contorno, furos, caixas=caixas):
             p.append(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1} sai da laje ou passa por um furo."))
     return p
 
 
-def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32) -> bool:
+def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None) -> bool:
     """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
-    fora do interior dos furos."""
+    fora do interior dos furos. I4 (11/12/2026): o furo cuja `pg.caixa_do_poligono` não tem o ponto fica de fora sem a
+    conta (ela daria FORA), o que pesa na laje com mil cubetas; `caixas` (uma por furo) poupa refazê-las."""
+    furos = list(zip(furos, caixas if caixas is not None else [pg.caixa_do_poligono(f) for f in furos]))
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
         for k in range(divisoes + 1):
             t = k / divisoes
             q = (xa + t * (xb - xa), ya + t * (yb - ya))
             if pg.ponto_no_poligono(q, contorno) == pg.FORA:
                 return False
-            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f in furos):
+            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f, cx in furos if not pg.fora_da_caixa(q, cx)):
                 return False
     return True
 
@@ -2643,6 +2689,15 @@ def validar_relacoes(edificio, base: str) -> list:
     if malformado or any(not isinstance(i, str) for i, _ in pares):
         return p
     pilares = {pl.id: pl for pl in edificio.pilares}
+    # I4 (11/12/2026): `problemas_poligono` uma vez por polígono nesta conferência (o contorno da laje era refeito para
+    # cada abertura dela); a chave é o objeto da lista, guardado junto para o endereço não ser reaproveitado
+    memo_poligonos: dict[int, tuple] = {}
+
+    def problemas_de(poligono):
+        par = memo_poligonos.get(id(poligono))
+        if par is None or par[0] is not poligono:
+            par = memo_poligonos[id(poligono)] = (poligono, pg.problemas_poligono(poligono))
+        return par[1]
     for k, pav in enumerate(edificio.pavimentos):
         bp = f"{base}.pavimentos[{k}]"
         vigas = {v.id: v for v in pav.vigas}
@@ -2681,16 +2736,16 @@ def validar_relacoes(edificio, base: str) -> list:
                 p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
                                             f"({abertura.laje_id or 'vazio'})."))
             elif (_pontos_validos(abertura.contorno) and _pontos_validos(laje.contorno)
-                  and not pg.problemas_poligono(abertura.contorno) and not pg.problemas_poligono(laje.contorno)):
+                  and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
                 if not pg.contido_estritamente(abertura.contorno, laje.contorno):
                     p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
-                elif any(_pontos_validos(f) and not pg.problemas_poligono(f) and pg.se_sobrepoem(abertura.contorno, f)
+                elif any(_pontos_validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
                          for f in laje.furos):
                     p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
                 else:
                     for outra in pav.aberturas[:j]:
                         if (outra.laje_id == laje.id and _pontos_validos(outra.contorno)
-                                and not pg.problemas_poligono(outra.contorno)
+                                and not problemas_de(outra.contorno)
                                 and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
                             p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
                             break

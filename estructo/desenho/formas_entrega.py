@@ -44,10 +44,13 @@ def texto_do_nivel(cota: float) -> str:
     return f"{nivel(cota)}m"
 
 
-def _primeira_linha(edificio, pavimento) -> str:
+def _primeira_linha(edificio, pavimento, locacao: str = "") -> str:
     from estructo.modelo.emissao import TIPO_FUNDACAO
     if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO:
         return f"PLANTA DE FÔRMAS DO PAVIMENTO {nome_curto(pavimento)}"
+    if locacao:
+        # 10/12/2026 (OBRA-7 002): a folha da locação das estacas
+        return "PLANTA DE LOCAÇÃO DAS ESTACAS"
     # a planta da Fundação é a de locação (sequência das folhas, 07/12/2026); o que ela loca, pelo que tem
     if getattr(pavimento, "sapatas", None):
         return "PLANTA DE LOCAÇÃO DE SAPATAS E PILARES"
@@ -105,23 +108,38 @@ def destino_do_encarte(edificio, pavimento):
         return None
     i = estruturais.index(pavimento)
     abaixo = [p for p in estruturais[:i] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
-    return abaixo[-1] if abaixo else None
+    if abaixo:
+        return abaixo[-1]
+    # D-1691 (OBRA-9, 010 da entrega): o pequeno sem pavimento grande embaixo (o Subsolo de vigas sobre as sapatas)
+    # vai na folha do de cima
+    acima = [p for p in estruturais[i + 1:] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
+    return acima[0] if acima else None
 
 
-def nome_do_encarte(pavimento) -> str:
+def encarte_embaixo(edificio, pavimento) -> bool:
+    """D-1691: o pavimento vai encartado na folha de um pavimento mais alto (o Subsolo na do Térreo, OBRA-9 010)."""
+    destino = destino_do_encarte(edificio, pavimento)
+    return destino is not None and destino.cota > pavimento.cota
+
+
+def nome_do_encarte(pavimento, edificio=None) -> str:
     """O nome do pavimento encartado, no título dele e no assunto da folha: «COB. HALL» (OBRA-3 R02, 012 da entrega:
     «COB. HALL ENTRADA» no título e «PAV. SUPERIOR / COB. HALL» no assunto). Hipótese D-1336: o pavimento pequeno
     encartado é a cobertura de um bloco baixo (hall, guarita); o «ENTRADA» é da arquitetura e não sai do modelo."""
     nome = nome_curto(pavimento)
+    if edificio is not None and encarte_embaixo(edificio, pavimento):
+        return f"PAV. {nome}"       # D-1691: OBRA-9 010, «PAV. TÉRREO / PAV. SUBSOLO»; não é cobertura de bloco baixo
     return nome if nome.startswith(("COB", "ÁTICO", "ATICO")) else f"COB. {nome}"
 
 
-def linhas_do_titulo(edificio, pavimento, escala: float) -> list[tuple[str, float]]:
+def linhas_do_titulo(edificio, pavimento, escala: float, locacao: str = "") -> list[tuple[str, float]]:
     """[(texto, altura em mm de papel)] das três linhas do título, de cima para baixo."""
     instancias = edificio.instancias_de(pavimento.id) if hasattr(edificio, "instancias_de") else []
     cota = instancias[0].cota if instancias else pavimento.cota
     encartado = hasattr(edificio, "pavimentos") and destino_do_encarte(edificio, pavimento) is not None
-    textos = (nome_do_encarte(pavimento) if encartado else _primeira_linha(edificio, pavimento), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
+    # D-1691: o encartado embaixo leva o título inteiro («PLANTA DE FÔRMAS DO PAVIMENTO SUBSOLO», OBRA-9 010)
+    encartado = encartado and not encarte_embaixo(edificio, pavimento)
+    textos = (nome_do_encarte(pavimento) if encartado else _primeira_linha(edificio, pavimento, locacao), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
     return list(zip(textos, ALTURAS_TITULO_MM))
 
 
@@ -137,7 +155,7 @@ def titulo_embaixo(pavimento) -> bool:
     return getattr(pavimento, "tipo", "") == TIPO_FUNDACAO
 
 
-def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
+def tracos_do_titulo(edificio, pavimento, tracos, escala: float, locacao: str = "") -> list:
     """Os traços do título (m do modelo) no canto superior esquerdo do desenho `tracos` (a planta como a tela a
     desenha), na escala 1:`escala`: a primeira linha alinhada com a borda esquerda do desenho e a última a
     `AFASTAMENTO_TITULO_MM` acima do alto dele (na planta de locação, embaixo: a primeira a essa distância abaixo). Sem desenho ou com título próprio, nada."""
@@ -149,7 +167,7 @@ def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
     if not xs:
         return []
     k = escala / 1000.0                                  # m do modelo por mm de papel
-    linhas = linhas_do_titulo(edificio, pavimento, escala)
+    linhas = linhas_do_titulo(edificio, pavimento, escala, locacao)
     if titulo_embaixo(pavimento):
         # a planta de locação da entrega (002) tem o título embaixo, à esquerda: a planta com os eixos ocupa a
         # altura toda da folha em 1:50

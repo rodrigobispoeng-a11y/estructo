@@ -354,6 +354,7 @@ def test_bordo_livre_colado_na_abertura():
     laje: [0; 1,5] e [2,5; 4] (as pontas nas faces da V3 e da V4 vão até o eixo delas, regra do K.3; antes do K.3c saía
     também uma barra sobre o vazio, de 1,5 a 2,5)."""
     proj, ed, cob, laje = _caso(vigas=("V2", "V3", "V4"), plastifica=False)
+    proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", 0.0, "edifício", ed.id))   # D-91 (D-1937)
     cob.aberturas.append(el.Abertura("A1", laje_id=laje.id, contorno=[(1.5, 0.0), (2.5, 0.0), (2.5, 1.0), (1.5, 1.0)]))
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -365,6 +366,7 @@ def test_bordo_livre_colado_na_face_de_viga_que_termina_antes():
     x = 0 corre colada nela até y = 1,5 (sem laje dos lados) e depois tem laje à direita até a face da V2 (y = 2,4),
     prolongada até o eixo dela (regra do K.3): cobertura [1,5; 2,5]."""
     proj, ed, cob, _laje = _caso(vigas=("V1", "V2", "V4"), plastifica=False)
+    proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", 0.0, "edifício", ed.id))   # D-91 (D-1937)
     cob.vigas.append(el.Viga("V3", b=0.20, h=0.50, pontos=[(0.1, 0.0), (0.1, 1.5)]))
     s = _gerar(proj, ed, cob)
     assert _cobertura(s, "y", 0.0) == [(1.5, 2.5)]
@@ -415,6 +417,8 @@ def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
     proj, ed, cob, _laje = _caso(espacamento=None)
     # D-1070: no meio da laje e sem viga o padrão é o nó no centroide (test_grelha_pilar_na_laje); aqui, o G11 por face
     proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
+    # D-1931: a linha que atravessa o pilar também iria ao centroide; aqui, o G11 por face (D-186)
+    proj.criterios.append(Criterio("grelha_linha_atravessa_pilar_no_centroide", 0.0, "edifício", ed.id))
     _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     p5 = ed.pilares[-1]
     s = _gerar(proj, ed, cob)
@@ -479,6 +483,7 @@ def test_viga_excentrica_ainda_apoia_no_pilar():
     """Revisão do K.3: V1 com excentricidade de 0,30 m (eixo analítico em y = 0,3, fora dos pilares de 20 cm): a linha
     desenhada chega aos pilares, então a viga apoia neles (8 vínculos, como no caso base)."""
     proj, ed, cob, _laje = _caso()
+    proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", 0.0, "edifício", ed.id))   # D-91 (D-1937)
     next(v for v in cob.vigas if v.nome == "V1").excentricidade = 0.30
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -599,6 +604,7 @@ def test_toco_g12_termina_no_no_da_mola_g7():
     termina no nó com vínculo G7 da V4 no P5 (apoio_viga_grelha, mola de regra, UZ preso). Com o pilar mais largo que
     a viga a linha para antes, na face do pilar (apoio G11), e não há toco."""
     proj, ed, cob, _laje = _caso()
+    proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", 0.0, "edifício", ed.id))   # D-91 (D-1937)
     fund = ed.pavimentos[0]
     p5 = _pilar(ed, "P5", 4.0, 1.0, fund, fund)
     s = _gerar(proj, ed, cob)
@@ -624,6 +630,7 @@ def test_malha_na_face_de_pilar_com_viga_nao_cria_g11():
     malha de 0,3 m (linhas x = 3,9 e y = 0,9). O cruzamento (3,9; 0,9) é o nó da face do toco G12 da linha y = 0,9 e
     também nó da linha x = 3,9: um nó só, comum, sem G11 (o pilar já tem a mola G7 da V4)."""
     proj, ed, cob, _laje = _caso(espacamento=0.3)
+    proj.criterios.append(Criterio("grelha_laje_no_pilar_antes_da_viga", 0.0, "edifício", ed.id))   # D-91 (D-1937)
     fund = ed.pavimentos[0]
     p5 = _pilar(ed, "P5", 4.0, 0.9, fund, fund)
     s = _gerar(proj, ed, cob)

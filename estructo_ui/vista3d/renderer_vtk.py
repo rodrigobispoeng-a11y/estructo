@@ -877,7 +877,7 @@ class RendererVTK:
                 continue
             nv.malha(t)
             prontos.append(t)
-        chave = tuple((t.ident, t.k) for t in prontos)
+        chave = tuple((t.ident, t.k, t.aneis) for t in prontos)
         if chave == self._nervuras_mostradas and not self._nervuras_sujas:
             return False
         self._nervuras_sujas = False

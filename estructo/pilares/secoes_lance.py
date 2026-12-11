@@ -13,7 +13,12 @@ Seções de cada combinação (D-226):
 - intermediária: os Md,tot das duas direções juntos (15.8.3.3.5), cada um com o sinal do M1d,A da sua direção.
   Direção com a 2ª ordem dispensada (λ < λ1): entra o M1d,A com o mínimo (HIPÓTESE CONSERVADORA: o maior momento
   de 1ª ordem do lance, junto com o Md,tot da outra direção). Verificada com o N do topo e com o N da base (o pior
-  governa), porque a 2ª ordem é calculada com o maior N mas a resistência pode cair com o menor;
+  governa), porque a 2ª ordem é calculada com o maior N mas a resistência pode cair com o menor.
+  Com `intermediaria_alfa_b` (D-1760, critério `pilares_intermediaria_alfa_b`, padrão como o TQS Pilar): cada direção
+  leva αb·M1d,A + M2 (15.8.2 e 15.8.3.3.2/15.8.3.3.3), sem o «≥ M1d,A»; na direção dispensada, αb·M1d,A. O «≥ M1d,A»
+  da 15.8.3.3.2 fica coberto pelas seções de topo e base, que levam os momentos reais de cada extremo. Sem isso, a
+  seção intermediária junta o maior Mx de um extremo com o maior My do outro (LISPESP do TQS, P3 da OBRA-3: seção M
+  com 0,4·M_A nas duas direções, 206 e 213 tf·cm, com 515 e 533 nos extremos);
 - máximo de 1ª ordem: com carga no lance (momento no vão fora da reta entre os extremos), M1,vão + M2 na direção
   dela, com M2 = Md,tot − M1d,A (αb = 1 com carga transversal, 15.8.2 b, só nessa direção); na outra direção, o
   Md,tot dela (HIPÓTESE CONSERVADORA: o máximo da outra direção no mesmo ponto);
@@ -41,7 +46,52 @@ from estructo.pilares.esbeltez import (
     momento_minimo,
 )
 from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao
-from estructo.pilares.pilar_padrao import ForaDoDominio
+from estructo.pilares.pilar_padrao import LAMBDA_MAX_APROXIMADOS, ForaDoDominio
+
+FLUENCIA_PHI_PADRAO = 2.5      # D-1842: φ(t∞, t0) da Tabela 8.1 (C20 a C45, U = 55 %, 2Ac/u = 20 cm, t0 = 30 dias)
+
+
+# D-1842 (desempenho): barra de 8 elementos, 5 passos de carga e tolerância 1e-8 no método geral dos lances esbeltos do
+# modelo (o padrão do método, 16 elementos, 10 passos e 1e-10, levava ~15 s por barra e ~80 combinações por arranjo)
+MALHA_LANCE_ESBELTO = {"n_elementos": 8, "passos": 5, "tol": 1e-8}
+
+
+def esbelto(lance) -> bool:
+    """D-1842: alguma direção do lance com λ > 90 (λ = ℓe/i com a seção bruta, 15.8.2)."""
+    try:
+        a, ixx, iyy, _hy, _hx = _propriedades(lance.secao)
+        return max(lance.le_x / math.sqrt(ixx / a), lance.le_y / math.sqrt(iyy / a)) > LAMBDA_MAX_APROXIMADOS
+    except (AttributeError, ValueError, ZeroDivisionError):
+        return False
+
+
+def metodo_geral_do_lance_esbelto(lance, esforcos, rotacao: float, *, gama_f3: float, m1d_min_coef, n_pontos_envoltoria,
+                                  verificar: bool, fluencia_phi: float, minimo_so_envoltoria: bool = False):
+    """D-1842 (C5, 11/12/2026): lance retangular com λ > 90 numa direção. O pilar-padrão da 15.8.3.3 (κ e curvatura
+    aproximada) só vale até 90 e a 15.8.3.3.5 (oblíqua) também; o TQS Pilar faz esses lances pelo método geral
+    (PILAR\\PMETOGEL.PIL da OBRA-3 R02: P9, P13, P14–P17, P19–P22, P24, P26, P33, P39). Aqui, o método geral do lance
+    (`lance_metodo_geral`, 15.8.3.2) com:
+    - a barra biapoiada de comprimento ℓe = máx(ℓe,x; ℓe,y) com os M1 do topo e da base do lance (D-302). Com o ℓe por
+      direção (D-1841) o ℓe passa do lance porque o pilar atravessa níveis que não o travam naquela direção (não é
+      balanço: os dois extremos da barra são travados);
+    - a fluência (15.8.4, obrigatória acima de 90) pelo ecc somado à excentricidade de 1ª ordem na direção esbelta e a
+      2ª ordem como efeito imediato, como pede a 15.8.4 (`fluencia_phi` = φ do critério `pilares_coeficiente_fluencia`;
+      Nsg e Msg pela D-229). O diagrama alongado de φef (EN 1992) derrubava o P21 da OBRA-3 em qualquer arranjo;
+    - as combinações de maior N primeiro: a que não acha equilíbrio recusa o arranjo sem fazer as outras (desempenho;
+      as seções e a escolha não mudam); malha `MALHA_LANCE_ESBELTO`;
+    - com `minimo_so_envoltoria` (D-1081, padrão, como o TQS) o M1d,mín só na envoltória mínima.
+    Acima de 140 recusa (γn1 da 15.8.1 ainda não entra no método geral do lance)."""
+    from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
+    nmax: dict[str, float] = {}
+    for e in esforcos:
+        nmax[e.combinacao] = max(nmax.get(e.combinacao, -math.inf), e.N)
+    ordem = sorted(esforcos, key=lambda e: -nmax[e.combinacao])
+    return analisar_lance_metodo_geral(lance, ordem, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
+                                       fluencia_phi=fluencia_phi,
+                                       n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
+                                       le_entre_travamentos=True, minimo_so_envoltoria=minimo_so_envoltoria,
+                                       **MALHA_LANCE_ESBELTO)
+
 
 TOPO, BASE, INTERMEDIARIA, MAXIMO_1A_ORDEM, ENVOLTORIA_MINIMA = (
     "topo", "base", "intermediaria", "max_1a_ordem", "envoltoria_minima")
@@ -65,6 +115,12 @@ class DirecaoLance:
     esbeltez: EsbeltezDirecao | None = field(default=None, compare=False, repr=False)
     nd: float = field(default=0.0, compare=False, repr=False)
     h: float = field(default=0.0, compare=False, repr=False)
+    # D-1760: momento da seção intermediária (αb·M1d,A + M2, sem o «≥ M1d,A»); None = o `md_tot` (comportamento antigo)
+    md_meio: float | None = None
+
+    def no_meio(self) -> float:
+        """|M| da seção intermediária: `md_meio` quando calculado (D-1760), senão o `md_tot`."""
+        return self.md_tot if self.md_meio is None else self.md_meio
 
     def sinal(self) -> float:
         """Sinal do M1d,A (o do extremo de maior valor absoluto); positivo sem momento."""
@@ -105,13 +161,17 @@ def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x
     sx, sy = dir_x.sinal(), dir_y.sinal()
     ns = [(n_topo, "N do topo")] + ([(n_base, "N da base")] if n_base != n_topo else [])
     for n, rot in ns:
-        out.append(SecaoLance(combinacao, INTERMEDIARIA, n, sx * dir_x.md_tot, sy * dir_y.md_tot,
-                              f"Md,tot das duas direções juntos (15.8.3.3.5), {rot}", (dir_x, dir_y)))
+        meio = dir_x.md_meio is not None or dir_y.md_meio is not None
+        out.append(SecaoLance(combinacao, INTERMEDIARIA, n, sx * dir_x.no_meio(), sy * dir_y.no_meio(),
+                              ("αb·M1d,A + M2 das duas direções juntos (15.8.3.3.5; D-1760)" if meio else
+                               "Md,tot das duas direções juntos (15.8.3.3.5)") + f", {rot}", (dir_x, dir_y)))
     if dir_x.m_vao is not None or dir_y.m_vao is not None:
         def no_vao(d: DirecaoLance, s: float) -> float:
+            # D-1760: com o `md_meio`, a outra direção leva o mesmo αb·M1d,A + M2 da seção intermediária e o M2 da
+            # direção carregada (αb = 1) sai inteiro, sem o «≥ M1d,A» a escondê-lo
             if d.m_vao is None:
-                return s * d.md_tot
-            return d.m_vao + math.copysign(max(0.0, d.md_tot - d.m1d_a), d.m_vao if d.m_vao != 0.0 else s)
+                return s * d.no_meio()
+            return d.m_vao + math.copysign(max(0.0, d.no_meio() - d.m1d_a), d.m_vao if d.m_vao != 0.0 else s)
         for n, rot in ns:
             out.append(SecaoLance(combinacao, MAXIMO_1A_ORDEM, n, no_vao(dir_x, sx), no_vao(dir_y, sy),
                                   f"máximo de 1ª ordem no vão + M2 (D-226), {rot}", (dir_x, dir_y)))
@@ -218,7 +278,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
                                 n_pontos_envoltoria: int = 24, envoltoria_circunscrita: bool = False,
                                 verificar: bool = True, circular: bool = False,
-                                minimo_so_envoltoria: bool = False):
+                                minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False,
+                                fluencia_phi: float = FLUENCIA_PHI_PADRAO):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -240,7 +301,15 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     da envoltória mínima (`secoes_envoltoria_minima`).
     `minimo_so_envoltoria` (D-1081, critério `pilares_minimo_so_envoltoria`): a seção intermediária leva os M1d,A reais
     (sem o piso do M1d,mín) e o mínimo fica só na envoltória mínima (11.3.3.4.3 e 15.3.2), como o TQS.
+    `intermediaria_alfa_b` (D-1760, critério `pilares_intermediaria_alfa_b`): a seção intermediária leva αb·M1d,A + M2
+    de cada direção, sem o «≥ M1d,A» (ver o cabeçalho do módulo), como o TQS.
+    `fluencia_phi` (D-1842, critério `pilares_coeficiente_fluencia`): seção retangular com λ > 90 em alguma direção vai
+    inteira pelo método geral do lance (`metodo_geral_do_lance_esbelto`), como o TQS Pilar («MÉTODO GERAL» no LISPESP).
     Devolve (secoes, ResultadoLance | None)."""
+    if not circular and esbelto(lance):
+        return metodo_geral_do_lance_esbelto(lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
+                                             n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
+                                             fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria)
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
     secao = lance.secao
@@ -294,17 +363,23 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
             # duas direções juntos); ele fica coberto pela envoltória mínima (11.3.3.4.3 e 15.3.2: duas flexões
             # compostas normais isoladas), como o TQS Pilar V26
             m1d_a = max(abs(m_t), abs(m_b)) if minimo_so_envoltoria else esb.m1d_a
+            md_meio = None
             if esb.dispensa:
                 md, md_min = m1d_a, esb.m1d_min
+                if intermediaria_alfa_b:          # D-1760: 1ª ordem equivalente da 15.8.2 (αb·M1d,A)
+                    md_meio = esb.alfa_b * m1d_a
             else:
                 dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=m1d_a, m_topo=m_t,
                                   m_base=m_b)
                 md = md_tot_direcao(metodo, dp, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta, gama_f3=gama_f3)
+                if intermediaria_alfa_b:          # D-1760: αb·M1d,A + M2, o «≥ M1d,A» fica no topo e na base
+                    md_meio = md_tot_direcao(metodo, dp, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta,
+                                             gama_f3=gama_f3, piso_m1d_a=False)
                 dmin = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=1.0, m1d_a=momento_minimo(nd, h, m1d_min_coef),
                                     m_topo=esb.m1d_min, m_base=esb.m1d_min)
                 md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,
                                         gama_f3=gama_f3)
-            dirs.append(DirecaoLance(m_t, m_b, m1d_a, md, m_v, esbeltez=esb, nd=nd, h=h))
+            dirs.append(DirecaoLance(m_t, m_b, m1d_a, md, m_v, esbeltez=esb, nd=nd, h=h, md_meio=md_meio))
             minimos.append(md_min)
         secoes.extend(secoes_da_combinacao(comb, n_topo=n_t, n_base=n_b, dir_x=dirs[0], dir_y=dirs[1]))
         if nd > 0.0:                             # momentos com o maior N; verificada com o N do topo e o da base

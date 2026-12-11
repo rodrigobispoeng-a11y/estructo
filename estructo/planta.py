@@ -1284,7 +1284,24 @@ def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto
 FOLGA_MINIMA_TITULO_LAJE = 0.15   # m: centróide mais perto da borda que isto conta como fora da laje
 
 
+_TITULOS_LAJE: dict = {}          # fluidez (11/12/2026): a conta é pura e a planta a repete a cada comando
+
+
 def ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
+    """O ponto de `_ponto_do_titulo_da_laje`, guardado pelo valor exato do contorno (bits dos floats: −0,0 ≠ 0,0)."""
+    try:
+        chave = (tuple((float(q[0]).hex(), float(q[1]).hex()) for q in contorno), divisoes)
+    except (TypeError, ValueError, IndexError):
+        return _ponto_do_titulo_da_laje(contorno, divisoes)
+    ponto = _TITULOS_LAJE.get(chave)
+    if ponto is None:
+        if len(_TITULOS_LAJE) >= 20000:
+            _TITULOS_LAJE.clear()
+        ponto = _TITULOS_LAJE[chave] = _ponto_do_titulo_da_laje(contorno, divisoes)
+    return ponto
+
+
+def _ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
     """Onde vai o título da laje (m): o centróide do contorno; se ele cai fora da laje (contorno em «L» ou «U»), o
     ponto da laje mais longe das bordas (polo de inacessibilidade), achado por malha e refinado em volta do melhor.
     OBRA-3 R02 folha 023 (10/12/2026): o centróide da L314 (em «U») caía junto do P18 e o título saía sobre o pilar;
@@ -1699,6 +1716,9 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
         by = max(q[1] for q in local) - min(q[1] for q in local)
         textos_d = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
         estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(textos_d)}" if textos_d else f"NE={len(bloco.estacas)}"
+        arrasamento = cota_de_arrasamento(bloco, pavimento)
+        if arrasamento:
+            estacas += "\n" + arrasamento
         saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
                             titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
                             dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
@@ -1709,6 +1729,22 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
                             # concreto, como a plataforma da sapata
                             faces=((contorno, "clara"),)))
     return saida
+
+
+def cota_de_arrasamento(bloco, pavimento) -> str:
+    """10/12/2026 (Eng. Rodrigo, 17h22 UTC; D-1603): «CA=-4.32m/-24.32m» do bloco, como a entrega do escritório (OBRA-7,
+    planta dos blocos): a cota de arrasamento (cabeça das estacas) = cota da planta − desnível do topo − altura do bloco
+    + embutimento das estacas, e depois da barra a da ponta (arrasamento − comprimento da estaca), quando as estacas do
+    bloco têm um comprimento só. Oráculo da entrega: BE1 na planta −3,62, HF 0,80, embutimento 0,10, estaca 20 m →
+    −4,32 / −24,32. "" sem estacas."""
+    if not getattr(bloco, "estacas", None):
+        return ""
+    ca = float(pavimento.cota) - float(bloco.desnivel_topo) - float(bloco.altura) + float(bloco.embutimento or 0.0)
+    texto = f"CA={ca:.2f}m"
+    comprimentos = {round(float(e.comprimento), 3) for e in bloco.estacas if getattr(e, "comprimento", None)}
+    if len(comprimentos) == 1 and all(getattr(e, "comprimento", None) for e in bloco.estacas):
+        texto += f"/{ca - comprimentos.pop():.2f}m"
+    return texto
 
 
 LUZ_SAPATA = (-1.0, 1.0)      # 21/11/2026: luz de cima e da esquerda; a face voltada para ela fica clara
@@ -2453,6 +2489,16 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 
 
+def vazios_com_x(figuras: Sequence[Figura], pisos_sobre_solo: Sequence[Ponto] = ()) -> list[tuple[Ponto, ...]]:
+    """Os `vazios` que levam o X na planta: tira o painel que contém um ponto de `Pavimento.pisos_sobre_solo` (D-1499,
+    10/12/2026: piso sobre o solo não é abertura; a fôrma do escritório só tem X na rampa, nos poços e nos shafts). O
+    painel continua em `vazios` (o clique nele ainda lança a laje)."""
+    todos = vazios(figuras)
+    if not pisos_sobre_solo:
+        return todos
+    return [c for c in todos if not any(_dentro(q, c) for q in pisos_sobre_solo)]
+
+
 def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Os vazios na folha de fôrmas: os da tela (`vazios`), menos no pavimento sem nenhuma laje (só baldrames, piso sobre
     o solo), que não leva X (D-1473, 10/12/2026: a entrega do escritório não marca os painéis do Térreo como vazios)."""
@@ -2464,18 +2510,16 @@ def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
 FRESTA_VAZIO = 0.02          # m: tiras mais finas que 2 × isto não contam como vão livre (vazio_nas_faces)
 
 
-def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tuple[Ponto, ...]:
-    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
-    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
-    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
-    sobra; sem sobra (ou sem shapely), o contorno como veio."""
+def uniao_das_faces(figuras: Sequence[Figura]):
+    """A união (shapely) das faces dos elementos ativos que o X do vazio não atravessa (vigas, pilares, lajes e bordos),
+    calculada uma vez para todos os vazios da planta (`vazio_nas_faces(..., uniao=)`); None sem nenhuma face e
+    `FALHOU_UNIAO` se a geometria não monta (o X fica no painel, como antes)."""
     try:
         from shapely.geometry import Polygon
         from shapely.ops import unary_union
     except ImportError:          # pragma: no cover
-        return tuple(contorno)
+        return FALHOU_UNIAO
     try:
-        livre = Polygon(contorno)
         solidos = []
         for f in figuras:
             if f.camada != "ativo" or f.tipo not in ("Viga", "Pilar", "Laje", "Bordo"):
@@ -2484,8 +2528,30 @@ def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tup
                 if len(anel) >= 3:
                     pol = Polygon(anel)
                     solidos.append(pol if pol.is_valid else pol.buffer(0))
-        if solidos:
-            livre = livre.difference(unary_union(solidos))
+        return unary_union(solidos) if solidos else None
+    except Exception:            # noqa: BLE001 (geometria inválida: o X fica no painel)
+        return FALHOU_UNIAO
+
+
+FALHOU_UNIAO = object()
+_CALCULAR = object()
+
+
+def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:
+    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
+    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
+    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
+    sobra; sem sobra (ou sem shapely), o contorno como veio. `uniao`: a de `uniao_das_faces(figuras)` já calculada
+    (11/12/2026, fluidez: a planta com muitos vazios refazia a mesma união para cada um)."""
+    if uniao is _CALCULAR:
+        uniao = uniao_das_faces(figuras)
+    if uniao is FALHOU_UNIAO:
+        return tuple(contorno)
+    from shapely.geometry import Polygon
+    try:
+        livre = Polygon(contorno)
+        if uniao is not None:
+            livre = livre.difference(uniao)
         # as frestas entre as faces (vigas que não se tocam, eixos fora da face) deixam tiras finas: uma abertura
         # morfológica (encolhe e cresce `FRESTA_VAZIO`, cantos vivos) tira as tiras e os bicos
         livre = livre.buffer(-FRESTA_VAZIO, join_style=2).buffer(FRESTA_VAZIO, join_style=2)

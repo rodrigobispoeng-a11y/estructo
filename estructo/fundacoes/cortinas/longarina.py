@@ -139,6 +139,8 @@ def armaduras(trecho, segmento) -> list[ArmaduraLongarina]:
             continue
         sec = TI.secao_longarina(lin, segmento)
         b, h, c = float(sec["b"]), float(sec["h"]), float(sec["c"])
+        # CA3D.3 (D-782, decisão do Eng. Rodrigo de 11/12/2026): o estribo não cruza a espiral da estaca
+        c = max(c, cobrimento_junto_da_espiral(getattr(trecho, "armadura", None)))
         Pd = max(abs(x) for x in Rds) * float(lin["s_t"])
         ef = TI.esforcos_longarina(Pd, float(lin["s_t"]), s_est, n_vaos)
         d = b - c - FOLGA_D

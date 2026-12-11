@@ -35,6 +35,10 @@ def _montar(*criterios):
     fund = ed.pavimentos[0]
     p5 = _pilar(ed, "P5", *CENTRO, fund, fund, b=0.50, h=0.50)
     cob.vigas.append(el.Viga("V5", b=0.20, h=0.50, pontos=[(2.25, 0.0), (2.25, 2.5)]))
+    # oráculos da D-91 do lado leste (as linhas y = 1,05 e 1,40 que chegam pela face x = 2,30 vão ao nó da V5): com a
+    # laje no pilar antes da viga (D-1937, padrão 1) elas param na face leste com G11 próprio (2 apoios a mais)
+    if not any(chave == "grelha_laje_no_pilar_antes_da_viga" for chave, _v in criterios):
+        criterios += (("grelha_laje_no_pilar_antes_da_viga", 0.0),)
     proj.criterios += [Criterio(chave, valor, "edifício", ed.id) for chave, valor in criterios]
     return proj, ed, cob, laje, p5
 

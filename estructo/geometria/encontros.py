@@ -24,7 +24,10 @@ import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
 from estructo.geometria.solidos import Prisma, _anti_horario
+
+_rs = _modulo_nucleo()
 
 ESCALA = 1_000_000                     # m → µm (o Clipper trabalha com inteiros)
 TOL_Z = 1e-6                           # m: cotas iguais
@@ -456,7 +459,16 @@ def _contido(a, b, c, d, tol: float = 1e-6) -> bool:
     return True
 
 
-def _dentro(ponto, q: Prisma) -> bool:
+def _dentro(ponto, q: Prisma, memo: dict | None = None) -> bool:
+    """O ponto DENTRO do contorno de q e FORA de todos os furos. ADR-0017 (11/12/2026): com `memo` e o núcleo
+    compilado, q vira uma `Regiao` lida uma vez e a conta roda lá (igual bit a bit; I3 do ranking: 4,9 milhões de
+    chamadas por comando em `marcar_emendas`)."""
+    if memo is not None and _rs is not None:
+        guardado = memo.get(id(q))
+        if guardado is None or guardado[0] is not q:
+            guardado = (q, _rs.Regiao(q.contorno, q.furos))
+            memo[id(q)] = guardado
+        return guardado[1].dentro(ponto[0], ponto[1])
     if pg.ponto_no_poligono(ponto, q.contorno) != pg.DENTRO:
         return False
     return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
@@ -501,6 +513,7 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     linha fica (o Trimble desenha o contorno de cada objeto)."""
     grupos: dict[str, list[Prisma]] = {}
     memo_lados: dict[int, tuple] = {}
+    memo_regioes: dict[int, tuple] = {}
     for lista in saida.values():
         for p in lista:
             if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
@@ -529,7 +542,7 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
                         for q in vizinhos:
                             # 11/12/2026: o lado sobre um lado de q primeiro (pelos lados de q perto dele) e só então
                             # o ponto dentro de q, que percorre todos os furos; as duas condições são as de sempre
-                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q):
+                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q, memo_regioes):
                                 marcas.add((ia, i, cota))
                                 break
             if marcas:

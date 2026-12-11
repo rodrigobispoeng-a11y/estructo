@@ -20,6 +20,9 @@ import numpy as np
 from .geometry import moments, clip_positive, outline, distance_segment, intersects, contains, edges
 from . import rules
 from .forma import PesoUniforme
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
+
+_rs = _modulo_nucleo()
 
 EPS = 1e-9
 ATENDE, NAO_ATENDE, NAO_VERIFICADO, NAO_APLICAVEL = ('Atende', 'Não atende', 'Não verificado',
@@ -231,9 +234,19 @@ def _momentos(poly):
     return moments(poly) if len(poly) >= 3 else (0.,)*6
 
 
+def _momentos_convexo(poly, convex):
+    """`_momentos(_clip_convex(poly, convex))`. ADR-0017 (11/12/2026): o laço inteiro no núcleo compilado quando ele
+    existe (igual bit a bit; F1 da 3ª rodada do ranking de desempenho: 25 % do global sem pilares estava aqui)."""
+    if _rs is not None:
+        r, numpy = _rs.momentos_recorte_convexo(poly, convex)
+        # mesmo tipo da referência: com uma coordenada numpy.float64 no recorte, os momentos saem numpy.float64
+        return tuple(np.float64(v) for v in r) if numpy else r
+    return _momentos(_clip_convex(poly, convex))
+
+
 def _peso_poligono(peso, base, convexo):
     if isinstance(peso, PesoUniforme):
-        return peso.g*_momentos(_clip_convex(base, convexo))[0]
+        return peso.g*_momentos_convexo(base, convexo)[0]
     return peso.poligono(convexo)
 
 
@@ -266,7 +279,7 @@ class CampoRigido:
     def poligono(self, convexo):
         """∫(q−g) dA dentro do polígono convexo (anti-horário), limitado à base."""
         base = [(-self.B/2, -self.L/2), (self.B/2, -self.L/2), (self.B/2, self.L/2), (-self.B/2, self.L/2)]
-        A, Sx, Sy, *_ = _momentos(_clip_convex(self.ativo, convexo))
+        A, Sx, Sy, *_ = _momentos_convexo(self.ativo, convexo)
         return self.a*A+self.b*Sx+self.c*Sy-_peso_poligono(self.peso, base, convexo)
 
     def pressao(self, x, y):

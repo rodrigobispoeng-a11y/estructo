@@ -7,4 +7,8 @@
 - `validar_obra`: sapatas comparadas quando a pasta tem DIMSAP; `placar`: «Fundações · Aço necessário» entra na
   grandeza «Aço necessário».
 - Teste com oráculo à mão: `tests/test_tqs_aco_necessario_fundacoes_d1884.py`.
-- Pendente: lajes (nenhuma listagem de texto do TQS com o As calculado), cartão ao Eng. Rodrigo.
+
+- Lajes (decisão do Eng. Rodrigo 11/12, cartão «As/m nos pontos críticos»: o consumo de aço das lajes do TQS não é
+  realista): `tqs/comparar_lajes.py` compara o As/m calculado no pico de cada laje maciça (CSV das faixas FAP/FAN
+  extraído no notebook) com o maior As necessário das camadas do Estructo; nervuradas informativas (unidade não
+  conferida). `validar_obra --lajes-tqs <csv>`; área «Lajes» no relatório e no placar.

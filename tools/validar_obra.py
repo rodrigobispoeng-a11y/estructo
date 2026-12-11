@@ -10,7 +10,9 @@ Faz o caminho que o Eng. Rodrigo faria no programa:
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/validar_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-1] [--sem-aco]
-       [--processos N]
+       [--processos N] [--lajes-tqs lajes-As-calculado.csv]
+`--lajes-tqs` (D-1884): o As/m calculado das lajes do TQS (máximo por laje, sinal e direção, CSV extraído das faixas
+FAP/FAN no notebook); as plantas dele são dimensionadas no Estructo e comparadas no pico de cada laje.
 Grava em <saída>: relatorio.md, relatorio.json e historico/<data-hora>.json (a evolução usa o último do histórico).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
@@ -149,7 +151,30 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     return areas, avisos, estab
 
 
-def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0) -> dict:
+def comparar_lajes(projeto, edificio, r, csv_lajes: str) -> tuple[list, list[str]]:
+    """D-1884: as plantas do CSV do TQS dimensionadas no Estructo sobre a grelha já resolvida e comparadas laje a laje
+    pelo As/m calculado no pico."""
+    from estructo.lajes import processamento as pl
+    from estructo.tqs import comparar_lajes as cl
+    linhas = cl.ler_csv(Path(csv_lajes).read_text(encoding="utf-8-sig"))
+    comps, avisos = [], []
+    for planta in dict.fromkeys(t.planta for t in linhas):
+        pav = _pavimento(edificio, planta)
+        grelha = r.vigas.get(pav.id) if pav is not None else None
+        est = None
+        if grelha is None:
+            avisos.append(f"Lajes {planta}: sem a grelha do pavimento no Estructo")
+        else:
+            try:
+                est = cl.lajes_do_estructo(pl.processar_pavimento(projeto, edificio, pav.id, proc=grelha))
+            except Exception as erro:                # noqa: BLE001 (uma planta não derruba a rodada)
+                avisos.append(f"Lajes {planta}: dimensionamento não feito ({erro})")
+        comps += cl.comparar_planta(planta, [t for t in linhas if t.planta == planta], est)
+    return comps, avisos
+
+
+def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
+            lajes_tqs: str = "") -> dict:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
@@ -191,6 +216,10 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     _log("comparando")
     t = time.perf_counter()
     areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
+    if lajes_tqs:
+        _log("lajes (As/m calculado no pico, D-1884)")
+        areas["Lajes"], av = comparar_lajes(projeto, edificio, r, lajes_tqs)
+        avisos += av
     tempos["comparar"] = time.perf_counter() - t
     if aco:
         _log("aço por elemento (detalhe do TQS × armação do Estructo)")
@@ -226,8 +255,9 @@ def main(argv=None) -> int:
     ap.add_argument("--rotulo", default="")
     ap.add_argument("--sem-aco", action="store_true")
     ap.add_argument("--processos", type=int, default=0)
+    ap.add_argument("--lajes-tqs", default="")
     a = ap.parse_args(argv)
-    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos)
+    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs)
     print(json.dumps(n, ensure_ascii=False, indent=1))
     return 0
 

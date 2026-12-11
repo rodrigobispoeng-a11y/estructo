@@ -132,3 +132,39 @@ def test_sapatas_pela_area_requerida_da_malha_inferior():
     # S1 e S6 sem par no Estructo: não entram no placar
     assert {ln.situacao for ln in _linhas(por_nome["S1"], "Aço necessário").values()} == {SEM_PAR}
     assert placar.grandeza("Fundações", "Aço necessário") == "Aço necessário"
+
+
+# --- lajes (D-1884, decisão do Eng. Rodrigo em 11/12/2026: As/m calculado no pico, sem o consumo) ---------------------
+# Oráculo à mão: L102 maciça, TQS +X 8,708 × Estructo max(7,9; 8,6) = 8,6 cm²/m → limite 0,05 + 0,03·8,708 = 0,311,
+# |Δ| = 0,108 dentro; −X 6,171 × 5,2 → limite 0,235, |Δ| = 0,971 fora; L101 nervurada fica informativa; L103 sem laje
+# no Estructo, sem par.
+LAJES_CSV = """\
+planta;laje;sinal;dir;As_cm2_m;tipo;intereixo;As_gravado;unid_gravado;Mk;b;d;gama;x_meio;y_meio;angulo;comprimento;largura
+02-COBERTURA;L101;+;X;2.372;nervura_T;49.0;1.1621;cm2/nervura;7.3424;9.0;18.594;1.4;1782.5;1959.7;0.0;658.3;695.0
+02-COBERTURA;L102;+;X;8.708;macica;;8.7078;cm2/m;3.0655;100.0;12.375;1.4;1329.4;1058.1;0.0;248.0;158.8
+02-COBERTURA;L102;-;X;6.171;macica;;6.171;cm2/m;-2.2544;100.0;12.5;1.4;1329.4;1120.0;0.0;248.0;35.0
+02-COBERTURA;L103;+;Y;3.000;macica;;3.0;cm2/m;1.0;100.0;8.0;1.4;0;0;90.0;100.0;50.0
+"""
+
+
+def _camada(face, direcao, as_calc, as_min):
+    return NS(face=face, direcao=direcao, as_necessaria=max(as_calc, as_min))
+
+
+def test_lajes_pelo_as_por_metro_no_pico():
+    from estructo.tqs import comparar_lajes as cl
+    t = cl.ler_csv(LAJES_CSV)
+    assert len(t) == 4 and t[1] == cl.AsLajeTQS("02-COBERTURA", "L102", "+", "X", 8.708, "macica", 3.0655)
+    dim = NS(camadas=[_camada("inferior", "x", 7.9, 1.5), _camada("inferior", "x", 8.6, 1.5),
+                      _camada("superior", "x", 4.0, 5.2), _camada("inferior", "y", 2.0, 2.5)])
+    proc = NS(lajes={"a": NS(nome="L102", dimensionamento=dim), "b": NS(nome="L101", dimensionamento=dim),
+                     "c": NS(nome="L104", dimensionamento=None)})
+    est = cl.lajes_do_estructo(proc)
+    assert est["L102"] == {("+", "X"): 8.6, ("-", "X"): 5.2, ("+", "Y"): 2.5} and "L104" not in est
+    comps = {c.nome: c for c in cl.comparar_planta("02-COBERTURA", t, est)}
+    l102 = _linhas(comps["02-COBERTURA · L102"], "Aço necessário")
+    assert l102["As/m positivo X (pico da laje)"].situacao == OK
+    assert l102["As/m negativo X (pico da laje)"].situacao == FORA
+    assert {ln.situacao for ln in comps["02-COBERTURA · L101"].linhas} == {INFO}
+    assert {ln.situacao for ln in comps["02-COBERTURA · L103"].linhas} == {SEM_PAR}
+    assert placar.grandeza("Lajes", "Aço necessário") == "Aço necessário"

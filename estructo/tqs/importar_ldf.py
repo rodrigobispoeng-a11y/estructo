@@ -1388,7 +1388,8 @@ def _apoios_em_pilar_fora_do_eixo(e: Edificio, plantas: list[PlantaTQS], avisos:
         for v in pt.planta.vigas:
             for a in v.nos:
                 pil, p_ldf, q = por_nome.get(a.ref), ldf_pil.get(a.ref), pt.planta.nos.get(a.no)
-                if a.tipo != "P" or pil is None or p_ldf is None or q is None or pil.apoio_na_planta:
+                if (a.tipo != "P" or pil is None or p_ldf is None or q is None or pil.apoio_na_planta
+                        or pil.inclinado):          # inclinado: a seção na planta não é a do LDF da base
                     continue
                 if pg.ponto_no_poligono(q, pt.planta.contorno_pilar(p_ldf)) != pg.FORA:
                     continue                              # o eixo passa pela seção: a geometria já liga

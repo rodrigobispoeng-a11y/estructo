@@ -1659,11 +1659,13 @@ class TelaInicialMixin:
         return resposta == QMessageBox.StandardButton.Yes
 
     def redesenhar_folhas(self) -> None:
+        from estructo.desenho import folha as fl
         from estructo_ui.folha.vista_folha import AbaFolha
-        for i in range(1, self.abas_centrais.count()):
-            aba = self.abas_centrais.widget(i)
-            if isinstance(aba, AbaFolha):
-                aba.vista.redesenhar()
+        with fl.memoria():      # E2 (11/12/2026): as folhas abertas dividem as caixas dos documentos
+            for i in range(1, self.abas_centrais.count()):
+                aba = self.abas_centrais.widget(i)
+                if isinstance(aba, AbaFolha):
+                    aba.vista.redesenhar()
 
     def fechar_editor(self, indice: int) -> None:
         from estructo_ui.folha.vista_folha import AbaFolha

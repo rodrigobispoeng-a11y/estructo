@@ -869,6 +869,14 @@ def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:
                           f"({total:.3f} ≠ {parcelas:.3f} {unidade})")
 
 
+def _altura_pelos_dfs(laje) -> float | None:
+    """Desnível entre o canto mais baixo e o mais alto do lance (m), pelos DFS dos vértices; None se falta algum."""
+    dfs = [v.dfs for v in laje.vertices]
+    if len(dfs) < 3 or any(d is None for d in dfs) or max(dfs) - min(dfs) <= 0:
+        return None
+    return round(max(dfs) - min(dfs), 4)
+
+
 def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
     """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
     sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
@@ -876,7 +884,13 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
     from estructo.modelo import NivelAuxiliar
     usados = sorted({x.nivel_auxiliar for x in (*pav.vigas, *pav.lajes) if x.nivel_auxiliar > 0})
     lances = [lj for lj in pt.planta.lajes if lj.degraus]
-    alturas = {round(lj.degraus[1] * lj.degraus[2], 4) for lj in lances}
+    # VI.10b11 (D-1770, OBRA-8 04-TIPO_02, L8007/L8008 `LANCE 28 17 10` com DFS 0/153/306): a altura do lance é a
+    # diferença entre os DFS dos cantos (o desnível real, como o espelho real do T.1b, D-523); o nominal espelho × n
+    # (10 × 17 = 1,70 m) deixava o patamar 17 cm abaixo das pontas dos lances (o pórtico do TQS tem os nós do patamar
+    # a 1,53 m abaixo de cada piso). Sem DFS em todos os cantos, o nominal (D-112)
+    alturas_dfs = {lj.nome: _altura_pelos_dfs(lj) for lj in lances}
+    alturas = {alturas_dfs[lj.nome] if alturas_dfs[lj.nome] is not None else round(lj.degraus[1] * lj.degraus[2], 4)
+               for lj in lances}
     for n in usados:
         desnivel = pt.niveis_auxiliares.get(n)
         if desnivel is None and len(usados) == 1 and len(alturas) == 1:
@@ -884,9 +898,13 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
             desnivel = alturas.pop()
             _piso, espelho, k = lances[0].degraus
             nomes = ", ".join(lj.nome for lj in lances)
-            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
-                          f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do edifício "
-                          "do TQS)")
+            if all(alturas_dfs[lj.nome] is not None for lj in lances):
+                avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelo desnível dos lances {nomes} "
+                              f"(DFS dos cantos): {desnivel:.3f} m (hipótese, confira nos dados do edifício do TQS)")
+            else:
+                avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
+                              f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do "
+                              "edifício do TQS)")
         if desnivel is None and baixo is not None:
             desnivel = baixo.altura / 2
             avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) não informado; adotada a meia altura "

@@ -30,8 +30,43 @@ def _contornos_dos_pilares(edificio, pav):
             continue
 
 
-def onde_cai(edificio, pav, ponto) -> tuple[str, str, str]:
-    """(tipo, id, motivo): tipo em PERMITIDOS quando pode; senão "" e o motivo do bloqueio."""
+class ContornosDosPilares:
+    """I4 (11/12/2026, desempenho): os contornos de `_contornos_dos_pilares` guardados à medida que saem, para várias
+    cargas do mesmo pavimento (a validação refazia os 143 pilares do Botanique para cada carga pontual). Percorrer de
+    novo devolve os mesmos itens, na mesma ordem, e um erro no meio sobe de novo no mesmo ponto: o mesmo de chamar o
+    gerador a cada vez."""
+
+    def __init__(self, edificio, pav) -> None:
+        self._gerador = _contornos_dos_pilares(edificio, pav)
+        self._itens: list = []
+        self._erro: BaseException | None = None
+        self._fim = False
+
+    def __iter__(self):
+        i = 0
+        while True:
+            if i < len(self._itens):
+                yield self._itens[i]
+                i += 1
+                continue
+            if self._erro is not None:
+                raise self._erro
+            if self._fim:
+                return
+            try:
+                item = next(self._gerador)
+            except StopIteration:
+                self._fim = True
+                return
+            except Exception as erro:  # noqa: BLE001 (guardado e repetido no mesmo ponto)
+                self._erro = erro
+                raise
+            self._itens.append(item)
+
+
+def onde_cai(edificio, pav, ponto, contornos=None) -> tuple[str, str, str]:
+    """(tipo, id, motivo): tipo em PERMITIDOS quando pode; senão "" e o motivo do bloqueio. `contornos`: um
+    `ContornosDosPilares` do mesmo pavimento, para várias chamadas seguidas (I4)."""
     from estructo.modelo import blocos as bl
     from estructo.modelo import sapatas as sp
     ponto = (float(ponto[0]), float(ponto[1]))
@@ -42,7 +77,7 @@ def onde_cai(edificio, pav, ponto) -> tuple[str, str, str]:
         for furo in laje.furos or ():
             if _dentro(ponto, furo):
                 return "", laje.id, f"sobre um furo (vazio) da laje {laje.nome}"
-    for pilar, contorno in _contornos_dos_pilares(edificio, pav):
+    for pilar, contorno in (contornos if contornos is not None else _contornos_dos_pilares(edificio, pav)):
         if len(contorno) >= 3 and pg.ponto_no_poligono(ponto, contorno) != pg.FORA:
             return "Pilar", pilar.id, ""
     for viga in pav.vigas:

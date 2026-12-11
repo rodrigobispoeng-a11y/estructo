@@ -768,6 +768,10 @@ class _Gerador:
         self._nivel_faixas = [(v.id, r, eixos[v.id]) for v, r in vigas if v.id in eixos]
         estacoes = {v.id: self.estacoes_nos_pilares(eixos[v.id], r, pilares) for v, r in vigas if v.id in eixos}
         if nivel == 0:
+            for v, r in vigas:
+                if v.id in eixos:
+                    estacoes[v.id] += self.estacoes_nas_fundacoes(eixos[v.id], r, pav, pilares, estacoes[v.id])
+        if nivel == 0:
             # D-1521 (FOR0001.POR do TQS: os nós das vigas ficam na cota da planta, com ou sem DFS): a viga que chega a
             # um pilar com o topo mantido na planta (D-1520) vai ao pórtico sem o DFS, com os nós no meio da alma como
             # uma viga da planta; com o DFS, ligava ao topo por um braço rígido de até DFS + h/2 (OBRA-13 Ático,
@@ -853,6 +857,45 @@ class _Gerador:
             if dentro:
                 for s0, s1 in _trechos_dentro(eixo, sorted(dentro), poli):
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora))
+        return saida
+
+    def estacoes_nas_fundacoes(self, eixo, viga, pav, pilares, ja) -> list[_Estacao]:
+        """VI.10b3g (D-1853, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS, barra 66): o baldrame V23 começa na borda do bloco B3
+        («40P8003» no LDF), 2,3 m longe do P3 que nasce nele; o TQS liga a ponta da viga ao nó da base do P3 por trecho
+        rígido (offset 1,80; 1,05). Aqui a ponta ficava solta e a torre da escada, sobre o baldrame, pendurada.
+        A ponta da viga que cai no contorno de um bloco ou sapata da planta (até meia largura da viga) sem estação num
+        pilar dele ganha a estação do pilar do elemento mais perto, ligada ao nó da base por trecho rígido, sem P1
+        (elo rígido como em McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4)."""
+        from estructo.modelo import blocos as mb, sapatas as ms
+        if not pilares:
+            return []
+        com_estacao = {e.pilar_id for e in ja if e.tipo == "pilar"}
+        por_id = {}
+        for pilar, no, poli in pilares:
+            por_id.setdefault(pilar.id, (pilar, no, poli))
+        saida: list[_Estacao] = []
+        total = pg.comprimento(eixo)
+        usados: set[tuple[str, float]] = set()
+        for elementos, contorno in ((getattr(pav, "blocos", ()), mb.contorno_na_planta),
+                                    (getattr(pav, "sapatas", ()), ms.contorno_na_planta)):
+            for f in elementos:
+                ids = [i for i in (f.pilares if isinstance(f.pilares, list) else []) if i in por_id]
+                if not ids or any(i in com_estacao for i in ids):
+                    continue
+                poli_f = contorno(f)
+                if len(poli_f) < 3:
+                    continue
+                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
+                    if pg.ponto_no_poligono(q, poli_f) == pg.FORA and _distancia_poligono(q, poli_f) > viga.b / 2 + 1e-3:
+                        continue
+                    pilar, no, poli = min((por_id[i] for i in ids), key=lambda t: math.dist(q, pg.centroide(t[2])))
+                    if (pilar.id, s) in usados:
+                        continue
+                    usados.add((pilar.id, s))
+                    saida.append(_Estacao(s, s, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=True))
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: ponta sobre a fundação do {pilar.nome}, longe da "
+                               f"seção dele ({math.dist(q, pg.centroide(poli)):.2f} m); ligada à base por trecho rígido "
+                               "(como o TQS, D-1853)", pilar.id)
         return saida
 
     def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:

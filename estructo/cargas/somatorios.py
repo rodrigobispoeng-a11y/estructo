@@ -95,6 +95,16 @@ def area_entre_faces(projeto, edificio) -> bool:
     return v.valor != AREA_CONTORNO
 
 
+# VI.10d9f (D-1676, OBRA-4 × TQS): as cargas lançadas no lance de escada valem na área inclinada (projeção / cos α),
+# como o GREFOR.LST do TQS (carga lançada do lance = q × área / cos α); critério `cargas_area_escada`
+ESCADA_INCLINADA, ESCADA_PROJECAO = "Área inclinada do lance (TQS)", "Projeção horizontal"
+
+
+def escada_na_area_inclinada(projeto, edificio) -> bool:
+    v = cr.valor_efetivo("cargas_area_escada", projeto.criterios, edificio.norma, edificio=edificio.id)
+    return v.valor != ESCADA_PROJECAO
+
+
 def area_de_carga(laje, cortadores, area_contorno: float) -> float:
     """D-378: m² da laje para as cargas distribuídas: o prisma da laje (contorno menos furos e aberturas) menos, em planta,
     a união das vigas e dos lances de pilar cuja faixa de cotas cruza a da laje (pilar > viga > laje, como no recorte
@@ -203,7 +213,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                 s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome,
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
-    _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio)
+    _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio, escada_na_area_inclinada(projeto, edificio))
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
             v = c.parcela(natureza)
@@ -313,10 +323,12 @@ def _coberturas(edificio, pav, s: Somatorio) -> None:
                                       "cobertura"))
 
 
-def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio, edificio=None) -> None:
+def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio, edificio=None,
+             inclinada: bool = False) -> None:
     """K.9b1 (D-115): peso próprio do lance, γ · (h / cos α + e / 2) por m² em projeção horizontal
-    (`modelo.escadas.volume`), e as cargas lançadas na área em projeção. Sem recorte dos encontros: a escada encosta nas
-    vigas de apoio, não as atravessa."""
+    (`modelo.escadas.volume`), e as cargas lançadas na área em projeção ou, com `inclinada` (D-1676, como o TQS), na
+    área inclinada, projeção × 1 / cos α (tg α = espelho / piso). O peso próprio fica o volume real nos dois casos.
+    Sem recorte dos encontros: a escada encosta nas vigas de apoio, não as atravessa."""
     from estructo.modelo import escadas as esc
     for escada in sorted(getattr(pav, "escadas", ()), key=ordem_estavel):
         r = pt.ler(escada, pavimento_id, ocorrencia)
@@ -330,9 +342,12 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
             continue
         s.parcelas.append(Parcela("PP", escada.id, r.nome, "peso próprio do lance (laje inclinada h/cos α e degraus e/2)",
                                   gama, v, gama * v))
+        onde = "em projeção horizontal"
+        if inclinada:
+            area, onde = area * esc.um_sobre_cos(r), "na área inclinada, D-1676"
         for c in _validas(r):
             s.parcelas.append(Parcela(_caso(edificio, c), escada.id, r.nome,
-                                      f"{descricao_da_carga(c)} (em projeção horizontal)", c.valor, area,
+                                      f"{descricao_da_carga(c)} ({onde})", c.valor, area,
                                       c.valor * area))
 
 

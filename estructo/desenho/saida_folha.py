@@ -731,6 +731,7 @@ class _FundoReportLab(BackendInterface):
         self.espessura_corte_secao = 0.381
         self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
         self.transparencia_protendida_planta = 60
+        self.cor_desnivel_planta, self.transparencia_desnivel_planta = "#C0C0C0", 50     # D-1744
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
@@ -795,6 +796,10 @@ class _FundoReportLab(BackendInterface):
             # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
             cor = self.cor_protendida_planta if camada == "VIGA-PROTENDIDA" else self.cor_listras_protendida_planta
             self._cor_propria = clarear(cor, self.transparencia_protendida_planta)
+        if self.cinzas and "-DESNIVEL_" in camada and entity.dxftype() == "HATCH":
+            # D-1744 (Eng. Rodrigo, 11/12/2026: «adicione transparência na hachura de desnível (50%) cor 9»): a
+            # hachura de desnível da laje e da viga na cor 9, clareada pela transparência
+            self._cor_propria = clarear(self.cor_desnivel_planta, self.transparencia_desnivel_planta)
         if self.cinzas and "COTA" in camada:
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
@@ -1020,6 +1025,8 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
     fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf
     fundo.transparencia_protendida_planta = cr.transparencia_protendida_planta_pdf
+    fundo.cor_desnivel_planta = cr.cor_desnivel_planta_pdf
+    fundo.transparencia_desnivel_planta = cr.transparencia_desnivel_planta_pdf
     fundo.camada_nao_liberado = cr.camada_nao_liberado
     fundo.penas_camadas = penas_das_camadas(dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)

@@ -888,6 +888,15 @@ class _Gerador:
                             apoiada = (forma == "T" and ponta_de == v.id) or (
                                 forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
+                        # VI.10b3l (D-1933, como a D-1930 do pórtico): a rótula da D-51 faz o papel da torção desprezível
+                        # da viga que recebe (o TQS liga a ponta e divide J por 100). Viga que recebe com divisor de
+                        # torção próprio menor que o dos critérios («TOR» do TQS) segura o giro: a ponta fica contínua.
+                        # FOR0004M.GRE da Cobertura da OBRA-2: a V123 chega à VPROT101 (V801, «TOR 0,01») com M 1,6
+                        # tf·m na ponta (barra 4027); com a rótula ela girava solta e se pendurava na quina da L102
+                        # (barra de laje x = 14,35 com 20 kN × 1 kN no TQS)
+                        ro = dados[outra.id][1]
+                        if getattr(ro, "divisor_torcao", None) and ro.divisor_torcao < self.p("grelha_divisor_torcao_vigas"):
+                            engastada = True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         nos.append((v, s, eixo))
                     self.pares_elo.append(nos)

@@ -357,6 +357,17 @@ def cortador_de(p) -> Cortador | None:
     return cortador_da_malha(p) if getattr(p, "vertices", ()) else cortador_do_prisma(p)
 
 
+def _cortador_guardado(q, memo: dict | None) -> Cortador | None:
+    if memo is None:
+        return cortador_de(q)
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    c = cortador_de(q)
+    memo[id(q)] = (q, c)
+    return c
+
+
 # --- recorte --------------------------------------------------------------------------------------------------------
 def _int(poligono) -> list[tuple[int, int]]:
     return [(round(x * ESCALA), round(y * ESCALA)) for x, y in poligono]
@@ -669,13 +680,18 @@ def _fora(a: np.ndarray, b: np.ndarray, cortadores: list) -> list[tuple[float, f
     return saida
 
 
-def recortar_solido(p, cortadores: list):
+def recortar_solido(p, cortadores: list, memo: dict | None = None):
     """O sólido `p` menos os cortadores (prismas ou malhas convexas), como `SolidoMalha` com o volume da malha
-    recortada; o próprio `p` se nenhum cortador o toca."""
+    recortada; o próprio `p` se nenhum cortador o toca.
+
+    `memo` (IU.F48, 11/12/2026): os cortadores já feitos, por prisma (o mesmo objeto), para quem recorta vários
+    sólidos pelos mesmos cortadores numa passada (`encontros._recortar_em_3d`: na OBRA-7, 15 lajes de cubetas
+    cortam 38 lances e cada lance refazia o cortador e a chave da triangulação da laje inteira). O cortador não muda
+    depois de feito (as peças e as caixas delas são guardadas nele): o recorte é o mesmo."""
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo.muros import volume_da_malha
     malha = malha_do_solido(p)
-    r = subtrair(*malha, [cortador_de(q) for q in cortadores])
+    r = subtrair(*malha, [_cortador_guardado(q, memo) for q in cortadores])
     if r is None:
         return p
     malha = r

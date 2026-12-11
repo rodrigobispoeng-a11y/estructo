@@ -59,6 +59,6 @@ def test_viga_reta_com_vertice_dentro_do_pilar_apoia_no_centro():
 def test_viga_que_dobra_dentro_do_pilar_segue_no_vertice():
     # a contraprova é da regra da travessia: sem a D-2043 (o trecho deformável até a face menos 0,3·h leva a ponta
     # desenhada a 7 cm da face para dentro do pilar)
-    pontas = _gerar([(0.0, 0.0), (2.87, 0.0), (3.1, 3.0)], portico_trecho_rigido_face_retangular=0)
+    pontas = _gerar([(0.0, 0.0), (2.87, 0.0), (3.1, 3.0)], portico_trecho_rigido_ponta_dentro_retangular=0)
     assert pontas
     assert any(x == pytest.approx(2.87, abs=1e-9) for x, _y in pontas)

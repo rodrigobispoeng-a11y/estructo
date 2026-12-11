@@ -130,10 +130,13 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
         except ValueError as ex:
             avisos.append(f"Pilares: {ex}")
     if r.blocos is not None and cf.tem_resultados_de_fundacoes(pasta):
-        blocos, cargas, av = cf.ler_fundacoes(pasta)
-        comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
-        areas["Fundações"] = comps
-        avisos += [f"Fundações: {a}" for a in av + mais]
+        try:   # PORLID.TXT ilegível (OBRA-1, placar 11/12) vira aviso e não derruba a rodada inteira
+            blocos, cargas, av = cf.ler_fundacoes(pasta)
+            comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
+            areas["Fundações"] = comps
+            avisos += [f"Fundações: {a}" for a in av + mais]
+        except ValueError as ex:
+            avisos.append(f"Fundações: {ex}")
     elif any(getattr(p, "sapatas", None) for p in edificio.pavimentos):
         avisos.append("Fundações: obra em sapatas; a comparação de sapatas com o TQS ainda não existe (carga no pé "
                       "dos pilares entra pelo N do lance 1 dos pilares)")

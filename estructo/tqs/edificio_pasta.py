@@ -684,6 +684,14 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
             continue
+        # D-1743: a parte da planta que o desenhista moveu no desenho do TQS volta às lajes do modelo
+        from estructo.tqs.armadura_lajes import ajustar_partes_movidas
+        avisos += [f"{p.nome}: {a}" for a in ajustar_partes_movidas(
+            dados, [(lj.nome, list(lj.contorno)) for lj in getattr(pav, "lajes", [])],
+            sorted({round(float(v.b) * 50.0, 1) for v in getattr(pav, "vigas", []) if getattr(v, "b", None)}))]
+        for d in dados.values():
+            d.pop("titulos", None)
+            d.pop("vertices", None)
         avisos += _tirar_bitolas_sem_solucao(p.nome, dados)
         if dados:
             # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)

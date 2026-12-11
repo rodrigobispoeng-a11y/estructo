@@ -222,6 +222,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: trecho deformável a partir da face − 0,3·h também no pilar retangular (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1968, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-1969 (OBRA-4, FOR0001.POR do TQS V26): viga inclinada em relação aos lados do pilar retangular: Capo e Lapo
+    # da mola P1 pelas cordas do pilar no eixo real da viga (regra D-375). 1 = como o TQS; 0 = cordas pelo centro (D-795).
+    DefinicaoCriterio("portico_p1_inclinada_corda_eixo",
+                      "Pórtico: mola P1 da viga inclinada pelas cordas no eixo da viga (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1969, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2010 (OBRA-4, FOR0001.POR/.RSX do TQS V26): engaste parcial «ARE/ARD ENG f» do TQS na ponta da viga como mola
+    # de giro K = f/(1 − f)·3·E·I/L no pórtico. 1 = como o TQS; 0 = ponta contínua (regra antiga, D-1264).
+    DefinicaoCriterio("portico_engaste_parcial",
+                      "Pórtico: engaste parcial da ponta da viga como mola de giro (1 sim, 0 ponta contínua)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2010, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2011 (OBRA-4, FOR0001.POR do TQS V26): a viga inclinada (rampa, DFS no fim) fica no pórtico na cota real, com
+    # nó no pilar que ela cruza. 1 = como o TQS; 0 = na cota da planta como as vigas com DFS (D-1555).
+    DefinicaoCriterio("portico_rampa_cota_real",
+                      "Pórtico: viga inclinada (rampa) na cota real, com nó nos pilares (1 sim, 0 na cota da planta)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2011, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
                       "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (P3)", ("escritório", "edifício"), _GLOBAL),
@@ -405,6 +423,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: divisor da inércia à torção laminar dos pilares com torção aproximada (L106)",
                       "Pórtico espacial", 2.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (padrão do escritório no TQS, D-1553)", ("escritório", "edifício"), _GLOBAL),
+    # D-2080 (11/12/2026, .POR/.RSX do TQS V26 de uma obra real em Modelo VI): nas verticais, o pilar-parede com
+    # torção aproximada tem a rigidez à flexão do feixe de faixas com a área × MULAXI (`pilares.inercia_faixas`)
+    DefinicaoCriterio("portico_parede_inercia_faixas",
+                      "Pórtico: pilar-parede com torção aproximada com a inércia das faixas (área × MULAXI) nas "
+                      "cargas verticais (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (como o TQS, D-2080)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_faixa_comprimento_max",
                       "Pórtico: comprimento máximo da faixa do pilar-parede na torção laminar (L103), em m",
                       "Pórtico espacial", 1.0, 0.05, 10.0, "comprimento",
@@ -832,6 +857,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_lepmol": ("Análise",),
     "portico_p1_lance_inteiro": ("Análise",),
     "portico_trecho_rigido_face_retangular": ("Análise",),
+    "portico_p1_inclinada_corda_eixo": ("Análise",),
+    "portico_engaste_parcial": ("Análise", "Vigas"),
+    "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
@@ -878,6 +906,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "portico_torcao_laminar_divisor": ("Análise", "Pilares"),
+    "portico_parede_inercia_faixas": ("Análise", "Pilares"),
     "portico_faixa_comprimento_max": ("Análise", "Pilares"),
     "portico_faixa_larguras_max": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),

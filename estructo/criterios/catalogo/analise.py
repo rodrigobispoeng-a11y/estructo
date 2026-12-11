@@ -149,14 +149,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "de lado, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
                       "critério de modelo (D-1811, .RSX do TQS V22 em Modelo VI; D-1528, .POR do TQS V26 em Modelo IV)",
                       ("escritório", "edifício"), _GLOBAL),
-    # D-1817 (11/12/2026, OBRA-9): duas vigas DIFERENTES alinhadas, uma de cada lado do pilar e no mesmo ponto (V7 e V8
+    # D-1970 (11/12/2026, OBRA-9): duas vigas DIFERENTES alinhadas, uma de cada lado do pilar e no mesmo ponto (V7 e V8
     # no P12 do Térreo). No Modelo VI do TQS V22 (FOR0001.POR/.RSX, caso VTN) há UMA barra P1 (nó próprio da V7 → pilar)
     # e a ponta da V8 gira junto com o nó da V7 (Δθ 0,19 mrad nas duas; momento na P1 = o desbalanceado, 1,4 kN·m):
     # como a viga contínua da D-997. 0 = uma ligação por viga; 1 = vigas alinhadas dividem a ligação; 2 = pelo modelo
     # estrutural do edifício (VI → 1, IV → 0, sem medida no IV), o padrão.
     DefinicaoCriterio("portico_p1_vigas_alinhadas", "Pórtico: vigas alinhadas dos dois lados do pilar dividem a "
                       "ligação P1 (0 não, 1 sim, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
-                      "critério de modelo (D-1817, .POR/.RSX do TQS V22 em Modelo VI)", ("escritório", "edifício"),
+                      "critério de modelo (D-1970, .POR/.RSX do TQS V22 em Modelo VI)", ("escritório", "edifício"),
                       _GLOBAL),
     # D-1816 (11/12/2026): no pórtico do TQS V22 em Modelo VI (OBRA-9 e OBRA-10, .RSX) a viga flete no plano com a
     # inércia da alma retangular, h·bw³/12, integral: o «10» do campo da seção no .POR (P16) não vale, o diafragma é a

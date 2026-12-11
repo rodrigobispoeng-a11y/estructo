@@ -1,5 +1,5 @@
-"""D-1817 (11/12/2026, OBRA-9): duas vigas DIFERENTES alinhadas, uma de cada lado do pilar e no mesmo ponto, dividem a
-ligação P1, como a viga contínua da D-997. D-1818: o nó de laje do Modelo VI acha a barra da viga pela cota do EIXO
+"""D-1970 (11/12/2026, OBRA-9): duas vigas DIFERENTES alinhadas, uma de cada lado do pilar e no mesmo ponto, dividem a
+ligação P1, como a viga contínua da D-997. D-1971: o nó de laje do Modelo VI acha a barra da viga pela cota do EIXO
 (com o offset), não pela do nó analítico.
 
 Medida no TQS (pórtico V22 da OBRA-9 original em Modelo VI, ESPACIAL/FOR0001.POR e .RSX, caso 6 «Todas permanentes e
@@ -150,7 +150,7 @@ def test_criterio_resolvido_pelo_modelo_no_snapshot(modelo, modo, esperado):
 # --- nó de laje na barra da viga pela cota do eixo -------------------------------------------------------------------
 
 def test_no_de_laje_acha_a_barra_pela_cota_do_eixo():
-    """D-1818, OBRA-9, P102 do Superior: o pilar acaba em 3,83 e a V205 (eixo em 4,08) liga a ele por offset (0; −0,08; 0,25);
+    """D-1971, OBRA-9, P102 do Superior: o pilar acaba em 3,83 e a V205 (eixo em 4,08) liga a ele por offset (0; −0,08; 0,25);
     a outra ponta da barra da esquerda está num nó de 3,88 (offset 0,20) e a da direita num nó de 4,08. Com a cota do nó
     analítico, o nó de laje em x = 0,19 do vão da esquerda (no eixo, 4,08) ficava com a barra da direita (Δz 0) e
     t < 0, e virava elo rígido ao nó do pilar a 0,29 m (fora da seção). Geometria (à mão): o ponto está no eixo da barra

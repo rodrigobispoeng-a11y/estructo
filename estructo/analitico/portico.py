@@ -63,7 +63,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
-    # D-1817: o solver lê a regra já resolvida (2 = pelo modelo: VI sim, IV não)
+    # D-1970: o solver lê a regra já resolvida (2 = pelo modelo: VI sim, IV não)
     alinhadas = saida["portico_p1_vigas_alinhadas"]
     if round(alinhadas.valor) == 2:
         vi = getattr(edificio, "modelo_estrutural", "IV") == "VI"

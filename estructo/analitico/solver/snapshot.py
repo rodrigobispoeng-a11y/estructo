@@ -623,7 +623,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
     ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
-    # D-1817: vigas diferentes alinhadas dos dois lados do pilar, no mesmo ponto, dividem a ligação P1 (como a viga
+    # D-1970: vigas diferentes alinhadas dos dois lados do pilar, no mesmo ponto, dividem a ligação P1 (como a viga
     # contínua da D-997); critério `portico_p1_vigas_alinhadas`, já resolvido pelo modelo no snapshot
     alinhadas_p1 = any(x.chave == "portico_p1_vigas_alinhadas" and float(x.valor) >= 0.5 for x in snap.parametros)
     lados_p1 = _lados_das_ligacoes(barras, pontos, indice, offsets)
@@ -680,7 +680,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                 chave = chave + (min(range(len(lados_p1[chave])),
                                      key=lambda k: math.dist(fisico, lados_p1[chave][k])),)
             if chave not in ligacoes_p1 and alinhadas_p1:
-                # D-1817: outra viga alinhada, do outro lado do mesmo pilar, já criou a ligação no mesmo ponto
+                # D-1970: outra viga alinhada, do outro lado do mesmo pilar, já criou a ligação no mesmo ponto
                 t = tuple(sentido * x for x in tx)
                 for ch, (_k, _l, t0, braco0) in ligacoes_p1.items():
                     if (ch[0] == no and math.dist(braco0, tuple(o)) <= 1e-3

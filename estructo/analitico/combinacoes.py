@@ -43,6 +43,7 @@ TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": c
 ESTADO_PILAR = {cb.ELU: "ELU", cb.CARACTERISTICA: "CARACTERISTICO", cb.FREQUENTE: "ELS-FREQ",
                 cb.QUASE_PERMANENTE: "ELS-QP"}
 COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")
+PROTENSAO = "protensão"          # VI.10b3d: tipo do caso do hiperestático (`lajes.hiperestatico.TIPO`)
 MODELO_IV = {"ELU_vertical", "ELU_horizontal"}   # conjuntos do pórtico que a combinação de ELU soma (D-191)
 TOL_X = 1e-9                    # m: mesma tolerância da checagem de capacidades (posição até L + 1e-9)
 
@@ -163,8 +164,10 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
         p = getattr(proprios.get(c), "psi", None)
         return tuple(p) if p is not None else psi_variavel
     excepcionais = [c for c in casos if tipos[c] == EXCEPCIONAL]
+    # VI.10b3d: o hiperestático de protensão não é ação do gerador; quem monta o caso soma-o depois com γp
+    # (`lajes.hiperestatico.combinacoes_com_hiperestatico`, NBR 6118:2023, 11.7.1)
     entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c), direcao=_direcao_do_nome(c)) for c in casos
-               if tipos[c] != EXCEPCIONAL]
+               if tipos[c] not in (EXCEPCIONAL, PROTENSAO)]
     geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
     saida += _excepcionais(entrada, excepcionais, coef, excepcional)

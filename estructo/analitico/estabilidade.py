@@ -467,7 +467,12 @@ def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resul
     cargas = cm.CombinacaoAnalise(f"FAVt {c.nome}", cb.ELU, tuple((n, 1.0) for n in vert) + ((caso, psi),))
     fr = tuple((n, _fracao(snap, n, fracoes)) for n in vert)
     desl = replace(cargas, parcelas=fr + ((caso, psi),))
-    gk = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
+    # o FAVt só depende do caso, do ψ, das verticais e das frações (γg favorável ou desfavorável dão o mesmo): uma conta
+    chave = (caso, round(psi, 9), tuple(vert), fr)
+    gk = cache.get(chave)
+    if gk is None:
+        gk = cache[chave] = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
+    gk = replace(gk, combinacao=cargas.nome)
     avisos = list(av_caso)
     favt = None
     if gz_caso is not None and gk.m1 > dp.M1_MINIMO:

@@ -16,9 +16,10 @@ Diagnóstico (rodadas do `testes.yml` de 10/12, 17h–23h30 UTC):
 O que mudou (`tools/ci/fila.py`):
 - empilhados entram na fila logo depois do PR de baixo, vão no mesmo lote (ou por cima do lote dele) e são mesclados
   depois dele, com a base mudada para a main; nunca um a um;
+- empilhado cujo PR de baixo já mesclou (lote ou um a um) tem a base mudada para a main e entra no lote;
 - pronto sozinho espera o pré-teste dos outros para ir em lote;
 - trava `fila/trava` (10 min): uma fila por vez monta lote, e segura a trava até o lote disparado aparecer na API.
-- `tests/test_fila_ci.py`: 8 testes novos.
+- `tests/test_fila_ci.py`: 9 testes novos.
 
 Pendências: o pré-teste (4 partes por PR) disputa os 20 jobs hospedados com o lote (partes 7 e 8 do lote das 23h15
 começaram 13 min depois); avaliar pré-teste em 2 partes.

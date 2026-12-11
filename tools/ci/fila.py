@@ -202,6 +202,12 @@ class Api:
                 return False
             raise
 
+    def ramo_mesclado(self, ramo: str) -> bool:
+        """Algum PR deste ramo já foi mesclado (o ramo não é apagado ao mesclar)."""
+        owner = self.repo.split("/")[0]
+        return any(p.get("merged_at") for p in
+                   self._req("GET", f"/pulls?state=closed&head={owner}:{ramo}&per_page=10"))
+
     def mudar_base(self, numero: int, base: str) -> None:
         self._req("PATCH", f"/pulls/{numero}", {"base": base})
 
@@ -295,6 +301,23 @@ def na_fila(prs: list[dict]) -> list[dict]:
             raiz = cadeia[0]
             chaves[p["number"]] = (ROTULO_PRIORIDADE not in _rotulos(raiz), raiz["number"], len(cadeia), p["number"])
     return sorted((p for p in elegiveis if p["number"] in chaves), key=lambda p: chaves[p["number"]])
+
+
+def _soltar_orfaos(api: Api, prs: list[dict], log: Relatorio) -> list[dict]:
+    """Empilhado `pronto` cujo PR de baixo já foi mesclado (por lote ou um a um): base passa para a main. Sem isso ele
+    sumia da fila (10/12/2026: #1262 e #1267 ficaram de fora depois que #1208 e #1266 mesclaram)."""
+    abertos = {p["head"]["ref"] for p in prs}
+    for pr in prs:
+        if (empilhado(pr) and ROTULO_PRONTO in _rotulos(pr) and not pr.get("draft") and not _de_fork(pr)
+                and pr["base"]["ref"] not in abertos):
+            try:
+                if api.ramo_mesclado(pr["base"]["ref"]):
+                    api.mudar_base(pr["number"], "main")
+                    pr["base"]["ref"] = "main"
+                    log(f"#{pr['number']}: o PR de baixo já entrou; base mudada para a main")
+            except ErroApi as e:
+                log(f"#{pr['number']}: base não mudada ({e})")
+    return prs
 
 
 def empilhado(pr: dict) -> bool:
@@ -693,7 +716,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             lote_base: list[tuple[int, str]] | None = None) -> Relatorio:
     """Anda a fila um passo: mescla o que pode e completa a vez (main trazida + CI disparado) até N PRs."""
     log = log or Relatorio()
-    fila = na_fila(api.prs_abertos())
+    fila = na_fila(_soltar_orfaos(api, api.prs_abertos(), log))
     if not fila:
         log("fila vazia")
         return log

@@ -124,6 +124,11 @@ class ApiFalsa:
     def destravar(self, ramo):
         self.acoes.append(("destravar", ramo))
 
+    mesclados = ()
+
+    def ramo_mesclado(self, ramo):
+        return ramo in self.mesclados
+
     def mudar_base(self, n, base):
         self.acoes.append(("mudar_base", n, base))
         self.prs[n]["base"]["ref"] = base
@@ -953,3 +958,12 @@ def test_outra_fila_montando_o_lote_esta_para(lote):
     api.trava_ocupada = True
     _avancar(api)
     assert not _tipos(api, "disparar") and not _tipos(api, "juntar") and not _tipos(api, "atualizar")
+
+
+def test_empilhado_cujo_pr_de_baixo_ja_mesclou_vai_para_a_main_e_entra_no_lote(lote):
+    api = ApiFalsa([_pr(2, "b", base="ramo-1"), _pr(3, "c"), _pr(4, "d", base="ramo-velho")],
+                   atras={s: 1 for s in "bcd"})
+    api.mesclados = ("ramo-1",)                                     # o ramo-velho não foi mesclado: fica como está
+    _avancar(api)
+    assert _tipos(api, "mudar_base") == [("mudar_base", 2, "main")]
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#2@b,#3@c"

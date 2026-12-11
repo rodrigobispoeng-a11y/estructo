@@ -357,7 +357,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
         self.temporizador_recuperacao.timeout.connect(lambda: self.salvar_recuperacao(segundo_plano=True))
-        # IU.F36 (11/12/2026): com a interface parada, o texto de cada documento de desenho vai sendo preparado para o
+        # IU.F37 (11/12/2026): com a interface parada, o texto de cada documento de desenho vai sendo preparado para o
         # Ctrl+S (`arquivo.aquecer_textos`, ~15 ms por vez): depois de abrir a obra ou de refazer os desenhos, o salvar
         # seguinte já acha tudo pronto
         self.temporizador_textos = QTimer(self)
@@ -5113,7 +5113,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
 
     def memo_textos_documentos(self, formato: str = "recuperacao") -> dict:
-        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação. IU.F36: `formato`
+        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação. IU.F37: `formato`
         "estr" guarda o texto compacto do arquivo `.estr` (Ctrl+S), noutro dicionário. Cada texto vale enquanto o
         documento for o mesmo objeto com a mesma revisão (todo comando que o cria ou altera lhe dá revisão nova): um
         comando num detalhe refaz só o texto dele. O dicionário é novo a cada projeto ou histórico."""
@@ -5122,11 +5122,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self._chave_memo_textos, self._memos_textos = chave, {}
         return self._memos_textos.setdefault(formato, {})
 
-    INTERVALO_TEXTOS_PRONTOS_MS = 1000      # IU.F36: tudo pronto, confere de vez em quando
-    INTERVALO_TEXTOS_PREPARANDO_MS = 30     # IU.F36: preparando, 15 ms de trabalho a cada 30 ms com a tela parada
+    INTERVALO_TEXTOS_PRONTOS_MS = 1000      # IU.F37: tudo pronto, confere de vez em quando
+    INTERVALO_TEXTOS_PREPARANDO_MS = 30     # IU.F37: preparando, 15 ms de trabalho a cada 30 ms com a tela parada
 
     def _preparar_textos_do_salvar(self) -> None:
-        """IU.F36: um pouco do texto do Ctrl+S (`arquivo.aquecer_textos`), só com a interface parada (nenhum botão do
+        """IU.F37: um pouco do texto do Ctrl+S (`arquivo.aquecer_textos`), só com a interface parada (nenhum botão do
         mouse apertado, nenhum cálculo ou gravação noutra linha, nenhuma janela modal). O resultado é o mesmo texto
         que o salvar faria; só adianta o trabalho."""
         if self.projeto is None or self.calculo_em_curso():
@@ -5140,7 +5140,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.temporizador_textos.setInterval(intervalo)
 
     def incompleto_conhecido(self) -> bool | None:
-        """IU.F35/IU.F36: «incompleto» pela validação do último comando (`Historico.problemas`), sem validar o projeto
+        """IU.F35/IU.F37: «incompleto» pela validação do último comando (`Historico.problemas`), sem validar o projeto
         de novo; None quando o histórico não é deste projeto (quem chama valida)."""
         if getattr(self, "historico", None) is None or self.historico.projeto is not self.projeto:
             return None

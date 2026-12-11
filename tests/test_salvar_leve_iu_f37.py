@@ -1,4 +1,4 @@
-"""IU.F36 (11/12/2026, «tudo quase instantâneo»): o Ctrl+S de uma obra grande refazia o texto de todos os documentos de
+"""IU.F37 (11/12/2026, «tudo quase instantâneo»): o Ctrl+S de uma obra grande refazia o texto de todos os documentos de
 desenho (OBRA-7: 62 de 76 MB de texto, `asdict` + JSON de tudo a cada salvar, 3,5 s). Agora o texto de cada documento
 fica guardado entre salvamentos, com a regra da cópia de recuperação (IU.F35) e do `memo_documentos`.
 

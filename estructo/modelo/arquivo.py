@@ -102,7 +102,7 @@ def _linhas(projeto: Projeto, memo_textos: dict | None = None) -> dict[str, dict
     """{tabela: {chave: valores}}; os valores não incluem a chave. Falha (ValueError) antes de gravar
     qualquer coisa se algum número não for finito ou se um ID se repetir.
 
-    IU.F36 (11/12/2026, Ctrl+S de obra grande): os documentos de desenho são a maior parte do arquivo (OBRA-7: 62 de
+    IU.F37 (11/12/2026, Ctrl+S de obra grande): os documentos de desenho são a maior parte do arquivo (OBRA-7: 62 de
     76 MB de texto, quase todo na linha do edifício) e quase nunca mudam entre dois salvamentos. `memo_textos`
     guarda o texto de cada documento pela identidade e pela revisão ({id(doc): (doc, revisão, texto)}): todo comando
     que cria ou altera um documento lhe dá uma revisão nova (`revisoes.marcar_revisao`, H.4; o desfazer devolve a
@@ -139,7 +139,7 @@ def _sem_documentos(projeto: Projeto) -> tuple[Any, list]:
 
 def texto_do_documento(d, memo_textos: dict) -> str:
     """O texto de um documento na linha do edifício, guardado em `memo_textos` enquanto ele for o mesmo objeto com a
-    mesma revisão (IU.F36)."""
+    mesma revisão (IU.F37)."""
     guardado = memo_textos.get(id(d))
     if guardado is None or guardado[0] is not d or guardado[1] != d.revisao:
         guardado = memo_textos[id(d)] = (d, d.revisao, _texto(asdict(d)))
@@ -147,7 +147,7 @@ def texto_do_documento(d, memo_textos: dict) -> str:
 
 
 def aquecer_textos(projeto: Projeto, memo_textos: dict, limite_s: float = 0.015) -> bool:
-    """IU.F36: prepara aos poucos o texto dos documentos que ainda não estão em `memo_textos` (a tela chama com a
+    """IU.F37: prepara aos poucos o texto dos documentos que ainda não estão em `memo_textos` (a tela chama com a
     interface parada, depois de abrir a obra ou de o processamento refazer os desenhos), para o Ctrl+S seguinte já
     achar tudo pronto. Prepara pelo menos um documento e para quando passa de `limite_s`; devolve True quando não sobra
     documento por preparar. Mesmo texto do salvar: só adianta o trabalho."""
@@ -450,7 +450,7 @@ def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[
 
 
 def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_textos: dict | None = None) -> Path:
-    """Grava o projeto inteiro de forma atômica. `memo_textos`: o texto guardado de cada documento (IU.F36, `_linhas`)."""
+    """Grava o projeto inteiro de forma atômica. `memo_textos`: o texto guardado de cada documento (IU.F37, `_linhas`)."""
     linhas = _linhas(projeto, memo_textos)         # falha aqui não toca o disco
     return _trocar_atomicamente(Path(caminho), lambda tmp: _novo_banco(tmp, projeto, linhas))
 

@@ -136,7 +136,7 @@ class TelaInicialMixin:
         """Projeto salvo: refaz o 3D de todos os edifícios (é a miniatura dos Recentes do Início, 05/12/2026) e as
         plantas que o projeto já tem (as dos pavimentos abertos alguma vez).
 
-        IU.F36 (11/12/2026): Ctrl+S de novo sem nada mudado desde o último (mesma revisão do projeto, mesma posição das
+        IU.F37 (11/12/2026): Ctrl+S de novo sem nada mudado desde o último (mesma revisão do projeto, mesma posição das
         pilhas de desfazer, mesmo fundo) não refaz: o 3D da OBRA-7 custava ~1 s de tela parada logo depois de salvar."""
         from estructo_ui.principal.miniaturas_modelo import chave_pavimento
         projeto = self.projeto

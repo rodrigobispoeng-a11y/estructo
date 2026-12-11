@@ -803,7 +803,7 @@ class ProcessamentoMixin:
             if not caminho.endswith(arquivo_projeto.EXTENSAO):
                 caminho += arquivo_projeto.EXTENSAO
         try:
-            # IU.F36 (11/12/2026): o texto de cada documento de desenho vem guardado do salvar anterior (renovado
+            # IU.F37 (11/12/2026): o texto de cada documento de desenho vem guardado do salvar anterior (renovado
             # quando um comando mexe em documento); OBRA-7 3,5 → 0,8 s, o arquivo é o mesmo byte a byte
             memo_textos = self.memo_textos_documentos("estr")
             if silencioso:                     # salvamento automático: sem janela no meio do trabalho
@@ -836,7 +836,7 @@ class ProcessamentoMixin:
             pilha.setClean()
         self.pilha_configuracoes.setClean()
         self._alteracoes_fora_das_pilhas = False
-        incompleto = self.incompleto_conhecido()      # IU.F36: a validação do último comando, sem validar de novo
+        incompleto = self.incompleto_conhecido()      # IU.F37: a validação do último comando, sem validar de novo
         if incompleto is None:
             incompleto = self.projeto.incompleto(self.memo_documentos())
         situacao = " (incompleto)" if incompleto else ""

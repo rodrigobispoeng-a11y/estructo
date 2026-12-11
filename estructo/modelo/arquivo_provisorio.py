@@ -336,7 +336,7 @@ def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_text
 
     IU.F35 (11/12/2026, cópia de recuperação mais leve): os documentos de desenho são a maior parte do projeto de uma
     obra grande (OBRA-7: 37 de 53 MB) e quase nunca mudam entre duas cópias. `memo_textos` guarda o JSON de cada
-    documento pela identidade e pela revisão ({id(doc): (doc, recuo, revisão, texto)}; IU.F36: todo comando que cria
+    documento pela identidade e pela revisão ({id(doc): (doc, recuo, revisão, texto)}; IU.F37: todo comando que cria
     ou altera um documento lhe dá uma revisão nova, `revisoes.marcar_revisao`, então só o documento editado é refeito).
     O resto do projeto vai
     para o JSON com cada documento trocado por uma marca, e a marca vira o texto guardado com o recuo da linha onde ela

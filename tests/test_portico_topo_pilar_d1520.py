@@ -32,10 +32,14 @@ def _edificio():
     return e
 
 
-def _topos(e):
-    """{nome do pilar: cota do nó mais alto das barras do pilar} no pórtico gerado."""
+def _topos(e, com_dfs=False):
+    """{nome do pilar: cota do nó mais alto das barras do pilar} no pórtico gerado. `com_dfs`: critério
+    `portico_vigas_com_dfs` = 1 (regra anterior à D-1555, a barra da viga desce o DFS)."""
     # D-1662: o braço rígido vertical da ligação (h/2) só existe com o eixo da viga no centroide
-    snap = portico.gerar(Projeto(edificios=[e], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", e.id)]), e)
+    proj = Projeto(edificios=[e], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", e.id)])
+    if com_dfs:
+        proj.criterios.append(Criterio("portico_vigas_com_dfs", 1.0, "edifício", e.id))
+    snap = portico.gerar(proj, e)
     assert not snap.erros
     nomes = {p.id: p.nome for p in e.pilares}
     z = {n.id: n.z for n in snap.nos}
@@ -92,12 +96,13 @@ def test_vigas_que_chegam_ao_topo_na_planta_vao_sem_o_dfs():
 
 
 def test_vigas_com_dfs_sem_pilar_na_planta_continuam_com_o_dfs():
-    """Contraprova: com o rebaixo próprio (PA 0,25 e PB 0,10, diferentes do topo pelas vigas) nenhum pilar fica com o
+    """Contraprova da D-1521 com o critério `portico_vigas_com_dfs` = 1 (desde a D-1555 o padrão é a viga na planta,
+    como o TQS): com o rebaixo próprio (PA 0,25 e PB 0,10, diferentes do topo pelas vigas) nenhum pilar fica com o
     topo na planta e as vigas seguem com o DFS (VD2 a 3,00 − 0,30 − 0,20 = 2,50)."""
     e = _edificio()
     for p in e.pilares:
         p.desnivel_topo = 0.25 if p.nome == "PA" else 0.10
-    _topo, snap = _topos(e)
+    _topo, snap = _topos(e, com_dfs=True)
     vd2 = next(v.id for pav in e.pavimentos for v in pav.vigas if v.nome == "VD2")
     zs = [n.z for n in snap.nos if n.origem and n.origem[0].elemento_id == vd2]
     assert zs and all(z == pytest.approx(COTA_TOPO - 0.50) for z in zs)

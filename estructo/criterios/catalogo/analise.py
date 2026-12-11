@@ -123,6 +123,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_base_na_altura_fundacao", "Pórtico: base do pilar desce a altura da fundação (1 sim, 0 não)",
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1552, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-1555 (10/12/2026): no .POR do TQS V26 as barras de viga ficam na cota da planta com ou sem DFS (OBRA-9, V205 com
+    # DFS −10 cm no P12). 0 = como o TQS; 1 = a barra desce o DFS (regra antiga; a D-1521 tira o DFS só da viga que chega
+    # ao pilar com o topo na planta)
+    DefinicaoCriterio("portico_vigas_com_dfs", "Pórtico: barra da viga desce o DFS (1 sim, 0 não)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1555, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     # D-1662 (10/12/2026, VI.10b3b): no .POR do TQS V26 em Modelo IV (OBRA-2, OBRA-3) as vigas ficam com os nós na cota
     # do piso, sem offset vertical, como no Modelo VI (D-1560). 1 = como o TQS; 0 = eixo no centroide da seção (regra
     # antiga). No Modelo VI vale sempre o plano do piso.
@@ -608,6 +614,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
+    "portico_vigas_com_dfs": ("Análise", "Vigas"),
     "portico_viga_no_plano_do_piso": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),

@@ -134,3 +134,19 @@ def test_segunda_dobra_na_ponta_do_negativo():
     assert ferro.comprimento_cm == 300
     assert [tuple(round(v, 4) for v in p) for p in ferro.pontos] == [(0.0, 0.0), (2.678, 0.0), (2.678, -0.12),
                                                                     (2.878, -0.12)]
+
+
+def test_bitola_sem_solucao_do_tqs_sai_da_armacao_d1690(tmp_path):
+    """D-1690 (OBRA-9, Superior): o TQS desenha ø50 c/5 nas posições de laje sem solução (N99, N100 do ARN). A posição
+    sai da armação importada com aviso, as outras ficam; antes a ø50 derrubava as plantas de lajes do pavimento."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.tqs.edificio_pasta import armaduras_das_lajes
+    (tmp_path / "ARN0004.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 5, 1, 10.0, reto=200.0, dobras=(8.0, 8.0), esp=15.0, linhas=((-400.0, 50.0),)),
+        _ferro(2, 0, 5, 1, 50.0, reto=334.0, esp=5.0, linhas=((-300.0, 50.0),))]))
+    ed = SimpleNamespace(plantas=[SimpleNamespace(nome="Superior", ldf=tmp_path / "SUPERIOR.LDF")])
+    edificio = Edificio(nome="x", pavimentos=[Pavimento(nome="Superior")])
+    avisos = armaduras_das_lajes(ed, edificio)
+    ferros = edificio.pavimentos[0].armadura_lajes_tqs[al.SUPERIOR]["ferros"]
+    assert [f["n"] for f in ferros] == [1]
+    assert any("N2 ø50" in a and "não achou solução" in a for a in avisos)

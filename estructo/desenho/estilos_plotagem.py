@@ -41,6 +41,25 @@ PADROES: dict[str, dict[str, dict]] = {
         "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
         "Pilar.dimensao": {"visivel": False},
     },
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002): a folha da planta de locação das estacas: as estacas em linha cheia, sem
+    # as vigas e os títulos das lajes. Pedidos das 17h21–17h22 UTC (D-1603): «elimine os pilares na planta de locação
+    # de estacas»; «mantenha o contorno do bloco em linha tracejada; mantenha a identificação do bloco, altura e cotas
+    # de arrasamento» (título e o rótulo HF/CA do bloco, sem a hachura). O estilo «Locação de estacas» de 21/11/2026
+    # continua como estava para a tela
+    "Locação das estacas na folha": {
+        "Pilar.contorno": {"visivel": False}, "Pilar.preenchimento": {"visivel": False},
+        "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
+        "Pilar.centro": {"visivel": False}, "Pilar.titulo": {"visivel": False}, "Pilar.dimensao": {"visivel": False},
+        "Bloco.contorno": {"estilo_linha": "Tracejada"}, "Bloco.preenchimento": {"visivel": False},
+        "Bloco.estacas": {"estilo_linha": "Contínua"},
+        "Viga.face": {"visivel": False}, "Viga.oculta": {"visivel": False}, "Viga.preenchimento": {"visivel": False},
+        "Viga.eixo": {"visivel": False}, "Viga.no": {"visivel": False}, "Viga.apoio": {"visivel": False},
+        "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
+        "Viga.desnivel_negativo": {"visivel": False}, "Viga.desnivel_positivo": {"visivel": False},
+        "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False}, "Laje.direcao": {"visivel": False},
+        "Cubeta.contorno": {"visivel": False}, "Cubeta.interno": {"visivel": False},
+        "Cubeta.enchimento": {"visivel": False}, "Cubeta.enchimento_trelicada": {"visivel": False},
+    },
     # D-455: corte: a planta como nas fôrmas, sem cotas e sem eixos (o corte rebatido é o assunto)
     "Corte": {
         "Cota.linha": {"visivel": False}, "Cota.simbolo": {"visivel": False}, "Cota.texto": {"visivel": False},

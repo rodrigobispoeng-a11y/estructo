@@ -247,7 +247,8 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 tipo = LINHA_EIXO_PRINCIPAL
                 if tipo not in dxf.linetypes:
                     dxf.linetypes.add(tipo, pattern=list(PADRAO_EIXO_PRINCIPAL), description="____ __ __ ____ __ __")
-            elif (objeto, parte) == ("Viga", "oculta") and tipo == "DASHED":
+            elif (objeto, parte) in (("Viga", "oculta"), ("Bloco", "contorno")) and tipo == "DASHED":
+                # D-1603: o bloco tracejado da planta das estacas com o mesmo traço (o DASHED do ezdxf saía cheio)
                 tipo = LINHA_VIGA_OCULTA
                 if tipo not in dxf.linetypes:
                     dxf.linetypes.add(tipo, pattern=list(PADRAO_VIGA_OCULTA), description="__ __ __")

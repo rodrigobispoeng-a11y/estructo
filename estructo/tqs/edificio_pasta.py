@@ -433,6 +433,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # D-1499 (10/12/2026): painel sem laje sem X na fôrma editada do escritório = piso sobre o solo (sem X)
+    from estructo.tqs.pisos_solo import importar_pisos_sobre_solo
+    avisos += importar_pisos_sobre_solo(edificio, pastas)
     # D-1602 (10/12/2026): a sigla do pavimento pela prancha de fôrmas da entrega na pasta da planta
     from estructo.tqs.siglas_pavimentos import importar_siglas
     avisos += importar_siglas(edificio, pastas)
@@ -495,7 +498,8 @@ def tipo_de_fundacao(edificio) -> str:
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_vigas import bitolas_fora_da_norma, criar_furos, ler_viga, mapa_de_vigas
+    from estructo.tqs.armadura_vigas import (bitolas_fora_da_norma, criar_furos, desenho_pelo_numero, ler_viga,
+                                             mapa_de_vigas)
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -506,6 +510,9 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
         if pav is None or not mapa:
             continue
+        for v in pav.vigas:                     # D-1692: a viga fora do NOMVIG.DAT pelo número do desenho
+            if v.nome not in mapa and (arq := desenho_pelo_numero(pasta, mapa, v.nome)) is not None:
+                mapa[v.nome] = arq
         lidas = 0
         for v in pav.vigas:
             arq = mapa.get(v.nome)
@@ -640,6 +647,26 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
             + (f"; sem tabela: {', '.join(sem)}" if sem else "")]
 
 
+def _tirar_bitolas_sem_solucao(planta: str, dados: dict) -> list[str]:
+    """D-1690 (OBRA-9 Superior, 10/12/2026): o TQS desenha ø50 nas posições de laje sem solução, como nas vigas
+    (`armadura_vigas.bitolas_fora_da_norma`). A posição sai da armação importada, com aviso; o resto da planta fica.
+    Antes, a barra ø50 derrubava as plantas de lajes do pavimento inteiro («ø 50.0 não é bitola nominal»)."""
+    from estructo.desenho import ferros as fe
+    nominais = {b for bs in fe.BITOLAS.values() for b in bs}
+    avisos = []
+    for d in dados.values():
+        fora = [f for f in d.get("ferros", ()) if float(f["phi"]) not in nominais]
+        if not fora:
+            continue
+        d["ferros"] = [f for f in d["ferros"] if f not in fora]
+        texto = ", ".join(f"N{f.get('n_tqs', f['n'])} ø{float(f['phi']):g}" for f in fora)
+        aviso = (f"{planta}: {texto} de {', '.join(d.get('arquivos', ()))} fora da armação importada: não é bitola "
+                 "nominal (NBR 7480); o TQS desenha ø50 onde não achou solução")
+        d.setdefault("avisos", []).append(aviso)
+        avisos.append(aviso)
+    return avisos
+
+
 def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N3c: grava em cada planta importada a armação das lajes dos desenhos ARP/ARN do TQS da pasta da planta. Só
     lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
@@ -655,6 +682,7 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
             continue
+        avisos += _tirar_bitolas_sem_solucao(p.nome, dados)
         if dados:
             # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)
             # vão com a positiva, para a folha das treliçadas sair com o detalhamento dele

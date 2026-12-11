@@ -105,7 +105,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")),  # FR.6a (D-1241)
                   torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")),              # VI.10b8 (D-1229)
                   torcao_pontos_leitura=int(round(float(valor("vigas_torcao_pontos_leitura")))),  # VI.10b9b (D-1281)
-                  torcao_faixa_media=float(valor("vigas_torcao_faixa_media")))                 # VI.10b9c (D-1282)
+                  torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
+                  s_minimo_estribo=float(valor("vigas_estribo_s_minimo")))                       # CAL.1 (D-1731)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par
@@ -132,6 +133,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                                 if str(v("vigas_bitola_flexao_modo")).startswith("Menor") else ()),
                                 max_barras_flexao=int(round(float(v("vigas_flexao_max_barras")))),
                                 folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")),
+                                # D-1732: porta-estribos ancorados entram no MRd da face (calibração CAL.1)
+                                porta_na_capacidade=bool(v("vigas_porta_estribos_na_capacidade")),
                                 # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
                                 estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
                                 estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),
@@ -402,7 +405,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         return
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
-        _fissuracao(projeto, edificio, v, vp)
+        _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
 
 
 def secao_t_ligada(projeto, edificio, viga) -> bool:
@@ -530,15 +533,39 @@ def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> No
                          "estribo (procedimento França 9504, D-1167)".replace(".", ","))
 
 
-def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
+def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> EsforcoViga:
+    """VT.2 (D-1681): o esforço da abertura de fissuras. Com os esforços pelo pórtico (D-379, o padrão), o ELU vem do
+    pórtico e o serviço fica na grelha do pavimento (o pórtico só leva as combinações de ELU, ver
+    `esforco_do_portico`): os diagramas ELS-FREQ da grelha entram junto dos do pórtico, como a flecha (D-287). Antes,
+    sem ELS-FREQ, a abertura de fissuras não era verificada em nenhuma viga do edifício. Sem grelha ou com o serviço
+    já no esforço, fica o esforço da viga."""
+    from estructo.vigas.esforcos import ELS_FREQ
+    esforco = vp.esforco
+    if esforco is None or esforco.do_tipo(ELS_FREQ) or getattr(proc, "snapshot", None) is None:
+        return esforco
+    try:
+        grelha = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, viga_id,
+                                      ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    except (lt.ErroLeitura, ValueError, KeyError):
+        return esforco
+    if vp.entrada.inclinacao:                     # rampa: abscissas da grelha em verdadeira grandeza (D-417)
+        grelha = esf.em_verdadeira_grandeza(grelha, 1.0 / math.cos(vp.entrada.inclinacao))
+    freq = grelha.do_tipo(ELS_FREQ)
+    if not freq:
+        return esforco
+    return replace(esforco, diagramas=tuple(esforco.diagramas) + tuple(freq))
+
+
+def _fissuracao(projeto, edificio, viga, vp: VigaProcessada, esforco: EsforcoViga | None = None) -> None:
     """Passo 6 (ELS, D-287): abertura de fissuras de 17.3.3.2 com o momento da combinação frequente e as barras da
     armação (`fissuracao.verificar_fissuracao`, testada em test_vigas_v4b2_fissuracao.py); wk,lim da Tabela 13.4 pela
-    CAA do projeto. Conta por seção, sem grelha: vai junto do ELU (serve também ao processamento global)."""
+    CAA do projeto. Conta por seção, sem grelha: vai junto do ELU (serve também ao processamento global). `esforco`:
+    o de serviço (`esforco_de_servico`); sem ele, o da viga."""
     from estructo.vigas import els
     from estructo.vigas import fissuracao as fs
     caa = getattr(edificio, "caa_projeto", "II")
     try:
-        vp.fissuracao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, vp.esforco,
+        vp.fissuracao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, esforco or vp.esforco,
                                                 fs.ParametrosServico(caa=caa if caa in els.CAA else "II"),
                                                 parametros_armacao(projeto, edificio, viga))
     except (ValueError, KeyError, ZeroDivisionError) as erro:      # ELS que não fecha não desfaz o ELU

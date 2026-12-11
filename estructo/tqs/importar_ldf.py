@@ -1048,22 +1048,35 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             candidatos = [math.radians(15.0 * k) for k in range(24)]
 
             def posicao(lado):
-                melhor = None
+                """O arranjo, o espaçamento (fator do catálogo) e o giro de maior folga; com a DisF do LDF, o de
+                maior folga entre os que fecham com ela (D-1604)."""
+                melhor = fecha = None
                 for arr in ar.CATALOGO[n]:
-                    pts = arr.coordenadas(d, lado / d)
-                    for a in candidatos:
-                        c, s = math.cos(a), math.sin(a)
-                        rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
-                        folga = min(_dentro(local, x, y) for x, y in rod)
-                        if melhor is None or folga > melhor[0] + 1e-6:
-                            melhor = (folga, arr, pts, a)
-                return melhor
+                    fatores = [lado / d]
+                    if arr.tipo == ar.QUINCONCIO:
+                        # D-1604 (OBRA-7 B1, 10/12/2026): no quadrado com estaca central o TQS dá o espaçamento entre
+                        # as estacas de canto (SX 212, SY 106 = metade, DisF 49 no 310 × 310: cantos a ±106); o
+                        # catálogo usa o do centro ao canto (cantos a ±lado/√2). Vale o que fecha com a DisF
+                        fatores.append(lado / (math.sqrt(2.0) * d))
+                    for fator in fatores:
+                        pts = arr.coordenadas(d, fator)
+                        for a in candidatos:
+                            c, s = math.cos(a), math.sin(a)
+                            rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
+                            folga = min(_dentro(local, x, y) for x, y in rod)
+                            atual = (folga, arr, pts, a, fator)
+                            if melhor is None or folga > melhor[0] + 1e-6:
+                                melhor = atual
+                            if disf > 0 and abs(folga - disf) <= TOL_DISF and (
+                                    fecha is None or folga > fecha[0] + 1e-6):
+                                fecha = atual
+                return fecha or melhor
             sx, melhor = lados[0], posicao(lados[0])
             if len(lados) > 1 and disf > 0 and abs(melhor[0] - disf) > TOL_DISF:
                 outro = posicao(lados[1])
                 if abs(outro[0] - disf) <= TOL_DISF:     # o SY não fecha com a DisF e o SX fecha: vale o SX
                     sx, melhor = lados[1], outro
-            folga, arr, pts, a = melhor
+            folga, arr, pts, a, fator = melhor
             # sistema local do bloco no do arranjo (as 2 estacas ao longo do x local, como o lançamento do Estructo):
             # o contorno do TQS girado de −a; as estacas nas coordenadas do catálogo
             c, s = math.cos(a), math.sin(a)
@@ -1082,7 +1095,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 desnivel_topo=p.dfs or 0.0, embutimento=round(emb, 4),
                 estacas=[Estaca(f"E{i}", x, y, d, comprimento=comp) for i, (x, y) in enumerate(pts, 1)],
                 pilares=pilares,
-                arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4),
+                arranjo=arr.nome, espacamento_d=round(fator, 4), folga_borda=round(folga - d / 2, 4),
                 dados_tqs=dados_tqs))
 
 

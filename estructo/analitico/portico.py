@@ -1006,9 +1006,9 @@ class _Gerador:
             # D-1528 (OBRA-9, FOR0001.POR do TQS V26 em Modelo IV): a viga com o eixo fora da seção do pilar (D-1523/
             # D-1525) chega ao nó do pilar só pelo offset rígido, sem o trecho flexível P1 (V211 no P12 e no P26, V207
             # no P26: barras 301/303/304/305/283/284 sem P1; a V205, com o eixo dentro do P12, tem a P1 273)
-            mola_i = self.mola_p1(ea, eixo, rk, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) \
+            mola_i = self.mola_p1(ea, eixo, rk, sa, mat) if flex and ea.tipo == "pilar" and not self.transicao(ea) \
                 and not self.no_apoio_na_planta(ea) and not ea.eixo_fora else None
-            mola_j = self.mola_p1(eb, eixo, rk, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) \
+            mola_j = self.mola_p1(eb, eixo, rk, sb, mat) if flex and eb.tipo == "pilar" and not self.transicao(eb) \
                 and not self.no_apoio_na_planta(eb) and not eb.eixo_fora else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
@@ -1215,7 +1215,7 @@ class _Gerador:
         de um apoio elástico na planta (pilar sem lance, sem Σ(1/Lᵢ) para a fórmula)."""
         return getattr(self.pilares_por_id.get(est.pilar_id), "apoio_na_planta", False)
 
-    def mola_p1(self, est, eixo, viga, s) -> ct.MolaLigacao:
+    def mola_p1(self, est, eixo, viga, s, material_viga: str | None = None) -> ct.MolaLigacao:
         """S.3f (P1; CT-D1, rodadas D1-0 e D1-1 no TQS V26.8.42, campos da barra de ponta no .POR; D-183, D-188): a
         ligação viga–pilar flexibilizada é um trecho de 0,10 m na ponta da viga com a inércia à flexão vertical
             I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico),
@@ -1250,6 +1250,8 @@ class _Gerador:
         # U.11d: as barras das lâminas de um trecho têm os mesmos nós; o lance conta uma vez
         lances = [math.dist(self.xyz(a), self.xyz(b)) for a, b in {(b.no_i, b.no_j) for b in self.barras
                   if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}]
+        lances_mat = {b.material_id for b in self.barras
+                      if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}
         soma = sum(1.0 / L for L in lances if L > pg.TOL)
         if soma <= 0.0:
             return sem
@@ -1272,8 +1274,22 @@ class _Gerador:
                        est.pilar_id)
         leqv = min(lepmov * viga.b, lapo)
         inercia = self.p("portico_p1_fator_inercia") * leqv * capo ** 3 / 12.0 * soma / redmol / self.p("portico_fator_modulo")
+        # C3 (D-1661, .POR do TQS V22 da OBRA-3, pilares C30 e vigas C40): a mola é a rigidez do PILAR equivalente; o
+        # trecho de 0,10 m fica com o material da viga, então a inércia leva Ecs(pilar)/Ecs(viga). As 232 ligações da
+        # OBRA-3 saem do .POR com 0,842 = Ecs(C30)/Ecs(C40) (NBR 6118:2023 8.2.8) da fórmula; na OBRA-2 (tudo C30), 1
+        inercia *= self.razao_modulos(lances_mat, material_viga)
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
+
+    def razao_modulos(self, materiais_pilar, material_viga) -> float:
+        """D-1661: Ecs do pilar / Ecs do material da viga (NBR 6118:2023 8.2.8; o αE do agregado e o fator do pórtico
+        são os mesmos nos dois e se cancelam). Lances do pilar com fck diferentes: o menor (o mais flexível, a favor do
+        momento positivo da viga); sem material conhecido, 1."""
+        from estructo.normas import materiais_6118 as m6118
+        fcks = [self.materiais[m].fck for m in materiais_pilar if m in self.materiais]
+        if not fcks or material_viga not in self.materiais:
+            return 1.0
+        return m6118.modulo_secante(min(fcks)) / m6118.modulo_secante(self.materiais[material_viga].fck)
 
     def ligacao(self, est, eixo, viga, z, s_apoio, sentido, s_vizinho):
         """Offset da ponta da barra no pilar: do nó do pilar ao começo do trecho deformável (seção 5)."""

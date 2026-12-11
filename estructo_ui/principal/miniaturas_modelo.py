@@ -129,7 +129,7 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
 
 
 class _RetratoDoEdificio:
-    """IU.F38: o que a cena da miniatura ainda lê do edifício depois de montada (id e pavimentos, para os estados de
+    """IU.F42: o que a cena da miniatura ainda lê do edifício depois de montada (id e pavimentos, para os estados de
     `Cena3D.estados_pavimentos`), copiado na linha da interface: o desenho, noutra linha, não toca no modelo, que o
     usuário pode estar editando."""
     __slots__ = ("id", "pavimentos")
@@ -142,7 +142,7 @@ class _RetratoDoEdificio:
 
 def preparar_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: int = ALTURA,
                 cena_pronta=None):
-    """IU.F38 (11/12/2026): a parte de `imagem_3d` que lê o modelo ou a cena aberta, na linha da interface (OBRA-7:
+    """IU.F42 (11/12/2026): a parte de `imagem_3d` que lê o modelo ou a cena aberta, na linha da interface (OBRA-7:
     ~20 ms com a cena pronta). Devolve `desenho()` → QImage, que não lê mais nada do modelo nem da cena aberta e pode
     rodar noutra linha (`DesenhoEmSegundoPlano`); None sem o VTK. O desenho é o mesmo de antes, pixel a pixel: a
     única troca é a ordem das contas do VTK, que agora saem dentro do `Update` do filtro de imagem (o VTK solta o
@@ -182,7 +182,7 @@ def preparar_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: 
 
 
 def _desenhar_3d(janela, r, cena) -> QImage | None:
-    """IU.F38: o desenho da cena já montada, em qualquer linha (sem Qt além do QImage, que é reentrante)."""
+    """IU.F42: o desenho da cena já montada, em qualquer linha (sem Qt além do QImage, que é reentrante)."""
     from vtkmodules.util.numpy_support import vtk_to_numpy
     from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
     try:

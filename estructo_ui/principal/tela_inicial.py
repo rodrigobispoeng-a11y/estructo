@@ -166,11 +166,11 @@ class TelaInicialMixin:
                 saida.extend(v for v in plantas.values() if shiboken6.isValid(v))
         return saida
 
-    INTERVALO_DESENHO_3D_MS = 30     # IU.F38: de quanto em quanto a linha da interface olha se o 3D ficou pronto
+    INTERVALO_DESENHO_3D_MS = 30     # IU.F42: de quanto em quanto a linha da interface olha se o 3D ficou pronto
 
     def _desenhar_miniatura_pedida(self) -> None:
         from estructo_ui.principal import miniaturas_modelo as mm
-        desenhando = getattr(self, "_desenho_3d", None) is not None    # IU.F38: um 3D sendo desenhado noutra linha
+        desenhando = getattr(self, "_desenho_3d", None) is not None    # IU.F42: um 3D sendo desenhado noutra linha
         if desenhando and not self._desenho_3d.linha.is_alive():
             self._concluir_desenho_3d()
             desenhando = False
@@ -193,7 +193,7 @@ class TelaInicialMixin:
             escuro = self.vista_principal.fundo_escuro
             try:
                 if origem[0] == "edificio":
-                    # IU.F38 (11/12/2026): a cena sai montada aqui (lê o modelo e a vista aberta) e o desenho vai
+                    # IU.F42 (11/12/2026): a cena sai montada aqui (lê o modelo e a vista aberta) e o desenho vai
                     # para outra linha; a OBRA-7 parava a tela ~0,7 s a cada salvar com mudança
                     pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
                     desenho = mm.preparar_3d(e, escuro, cena_pronta=pronta)
@@ -221,7 +221,7 @@ class TelaInicialMixin:
                 self.vista_principal.mostrar(alvo)
 
     def _concluir_desenho_3d(self) -> None:
-        """IU.F38: o 3D desenhado noutra linha volta para a guarda, se o projeto ainda é o mesmo."""
+        """IU.F42: o 3D desenhado noutra linha volta para a guarda, se o projeto ainda é o mesmo."""
         d, self._desenho_3d = self._desenho_3d, None
         d.linha.join()
         if d.erro is not None:
@@ -230,7 +230,7 @@ class TelaInicialMixin:
             self._guardar_miniatura(d.origem, d.imagem)
 
     def esperar_miniatura_3d(self) -> None:
-        """IU.F38: fechar a janela espera o 3D em curso (o VTK fecha a janela dele na própria linha)."""
+        """IU.F42: fechar a janela espera o 3D em curso (o VTK fecha a janela dele na própria linha)."""
         d = getattr(self, "_desenho_3d", None)
         if d is not None:
             self._desenho_3d = None
@@ -1852,7 +1852,7 @@ class TelaInicialMixin:
 
 
 class _Desenho3D:
-    """IU.F38 (11/12/2026): a miniatura 3D de um edifício desenhada numa linha própria (`threading`, sem Qt além do
+    """IU.F42 (11/12/2026): a miniatura 3D de um edifício desenhada numa linha própria (`threading`, sem Qt além do
     QImage, que é reentrante). A cena já vem montada da linha da interface (`miniaturas_modelo.preparar_3d`): a linha
     não lê o modelo. A coleta de lixo só roda na linha da interface (`coleta_lixo.instalar`, no app.py e no conftest),
     como na gravação da cópia de recuperação (IU.F35): nenhum objeto do Qt é destruído nesta linha."""

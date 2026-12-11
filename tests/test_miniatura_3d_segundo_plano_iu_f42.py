@@ -1,4 +1,4 @@
-"""IU.F38 (11/12/2026, fluidez do salvar): a miniatura 3D dos Recentes, refeita depois de salvar uma mudança, era
+"""IU.F42 (11/12/2026, fluidez do salvar): a miniatura 3D dos Recentes, refeita depois de salvar uma mudança, era
 desenhada na linha da interface (OBRA-7: ~0,7 s de tela parada a cada Ctrl+S com mudança). Agora a cena é montada na
 linha da interface (`miniaturas_modelo.preparar_3d`, que lê o modelo e a vista 3D aberta) e o desenho do VTK sai noutra
 linha, sem ler o modelo. Teste de tela, sem cálculo; oráculos: a imagem igual pixel a pixel à de `imagem_3d` feita

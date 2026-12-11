@@ -1,4 +1,4 @@
-## 11/12/2026 — IU.F38 Miniatura 3D dos Recentes fora da linha da interface
+## 11/12/2026 — IU.F42 Miniatura 3D dos Recentes fora da linha da interface
 
 - Pedido do Eng. Rodrigo: tudo quase instantâneo em obras grandes. Depois de salvar uma mudança na OBRA-7, a miniatura
   3D dos Recentes parava a tela 0,5–0,7 s (nuvem, xvfb): montagem dos lotes em Python, `Render`,

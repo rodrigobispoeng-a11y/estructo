@@ -370,6 +370,10 @@ class Pilar:
     topo_dy: float = 0.0
     # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
     estiramento: tuple[float, float, float] | None = None
+    # D-1843 (OBRA-3 P801, VI.10b4c): eixo do inclinado quebrado por lance, como o TQS (uma seção por planta, cada uma
+    # no seu ponto): os `LancePilar.dx_topo`/`dy_topo` mandam e o eixo é a poligonal entre eles; False = a reta da base
+    # ao topo (D-576)
+    eixo_por_lance: bool = False
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]
@@ -2381,6 +2385,7 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
     if not isinstance(lista, list):
         return [Problema(ERRO, f"{base}.cargas_lineares", f"{nome}: cargas lineares inválidas.")]
     contorno = laje.contorno if _pontos_validos(laje.contorno) and len(laje.contorno) >= 3 else None
+    furos = caixas = None                 # I4: os furos válidos e as caixas deles, uma vez por laje
     for i, c in enumerate(lista):
         bc = f"{base}.cargas_lineares[{i}]"
         if not isinstance(c, CargaLinearLaje):
@@ -2403,21 +2408,26 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
             continue
         if contorno is None:
             continue                      # laje sem contorno: a validação do contorno já acusa
-        if not _linha_sobre_a_laje(c.pontos, contorno, [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]):
+        if furos is None:
+            furos = [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]
+            caixas = [pg.caixa_do_poligono(f) for f in furos]
+        if not _linha_sobre_a_laje(c.pontos, contorno, furos, caixas=caixas):
             p.append(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1} sai da laje ou passa por um furo."))
     return p
 
 
-def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32) -> bool:
+def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None) -> bool:
     """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
-    fora do interior dos furos."""
+    fora do interior dos furos. I4 (11/12/2026): o furo cuja `pg.caixa_do_poligono` não tem o ponto fica de fora sem a
+    conta (ela daria FORA), o que pesa na laje com mil cubetas; `caixas` (uma por furo) poupa refazê-las."""
+    furos = list(zip(furos, caixas if caixas is not None else [pg.caixa_do_poligono(f) for f in furos]))
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
         for k in range(divisoes + 1):
             t = k / divisoes
             q = (xa + t * (xb - xa), ya + t * (yb - ya))
             if pg.ponto_no_poligono(q, contorno) == pg.FORA:
                 return False
-            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f in furos):
+            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f, cx in furos if not pg.fora_da_caixa(q, cx)):
                 return False
     return True
 
@@ -2650,6 +2660,15 @@ def validar_relacoes(edificio, base: str) -> list:
     if malformado or any(not isinstance(i, str) for i, _ in pares):
         return p
     pilares = {pl.id: pl for pl in edificio.pilares}
+    # I4 (11/12/2026): `problemas_poligono` uma vez por polígono nesta conferência (o contorno da laje era refeito para
+    # cada abertura dela); a chave é o objeto da lista, guardado junto para o endereço não ser reaproveitado
+    memo_poligonos: dict[int, tuple] = {}
+
+    def problemas_de(poligono):
+        par = memo_poligonos.get(id(poligono))
+        if par is None or par[0] is not poligono:
+            par = memo_poligonos[id(poligono)] = (poligono, pg.problemas_poligono(poligono))
+        return par[1]
     for k, pav in enumerate(edificio.pavimentos):
         bp = f"{base}.pavimentos[{k}]"
         vigas = {v.id: v for v in pav.vigas}
@@ -2688,16 +2707,16 @@ def validar_relacoes(edificio, base: str) -> list:
                 p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
                                             f"({abertura.laje_id or 'vazio'})."))
             elif (_pontos_validos(abertura.contorno) and _pontos_validos(laje.contorno)
-                  and not pg.problemas_poligono(abertura.contorno) and not pg.problemas_poligono(laje.contorno)):
+                  and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
                 if not pg.contido_estritamente(abertura.contorno, laje.contorno):
                     p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
-                elif any(_pontos_validos(f) and not pg.problemas_poligono(f) and pg.se_sobrepoem(abertura.contorno, f)
+                elif any(_pontos_validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
                          for f in laje.furos):
                     p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
                 else:
                     for outra in pav.aberturas[:j]:
                         if (outra.laje_id == laje.id and _pontos_validos(outra.contorno)
-                                and not pg.problemas_poligono(outra.contorno)
+                                and not problemas_de(outra.contorno)
                                 and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
                             p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
                             break

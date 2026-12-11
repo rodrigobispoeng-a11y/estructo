@@ -16,6 +16,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Tipo: VGESFS = pórtico, grelha só nas flechas (D-379, D-373 «manter como o TQS»)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="escolha",
                       opcoes=("Pórtico espacial", "Envoltória da grelha e do pórtico", "Grelha do pavimento")),
+    # VI.10b3f (D-1850, 11/12/2026): no ELU das vigas pelo pórtico, as ações horizontais da combinação × 0,95·γz (FAVt nas
+    # combinações com um caso de vento), como a transferência do TQS (VGESFS/TEV da OBRA-8: «Carregamentos multiplicados
+    # por GAMAZ» = MultH do PORALF = 0,95·FAVt, também acima de 1,3, com aviso)
+    DefinicaoCriterio("vigas_segunda_ordem_global", "Vigas: ações horizontais do ELU pelo pórtico × 0,95·γz (2ª ordem "
+                      "global, FAVt como o TQS; 1 sim, 0 só 1ª ordem)", "Vigas: dimensionamento", 1.0, 0.0, 1.0,
+                      "adimensional", "NBR 6118:2023 15.7.2; TQS: «aplica GAMAZ na transferência» (D-1850)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -362,6 +369,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_estribos_no_gabarito": ("Vigas",),
+    "vigas_segunda_ordem_global": ("Vigas", "Análise"),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",

@@ -922,6 +922,16 @@ class _Gerador:
         fundidas: list[_Estacao] = []
         for e in lista:                                    # pilar engole o que cai dentro dele; iguais se juntam
             ult = fundidas[-1] if fundidas else None
+            # D-1556: a estação de eixo fora (D-1523/D-1525) é um ponto, a projeção do centro; o vértice do eixo a menos de
+            # JUNTAR_ESTACOES dela cai nela (V211 da OBRA-9: vértice a 0,3 mm da projeção do centro do P26 dava uma barra
+            # de 0,3 mm e o pórtico em mecanismo no Modelo IV)
+            if ult is not None and ult.tipo == "pilar" and ult.eixo_fora and e.tipo == "vertice" \
+                    and e.s0 - ult.s1 <= JUNTAR_ESTACOES:
+                continue
+            if ult is not None and ult.tipo == "vertice" and e.tipo == "pilar" and e.eixo_fora \
+                    and e.s0 - ult.s1 <= JUNTAR_ESTACOES and not ult.encontros:
+                fundidas[-1] = e
+                continue
             if ult is not None and ult.tipo == "pilar" and e.s0 <= ult.s1 + pg.TOL:
                 if e.tipo == "pilar" and e.pilar_id != ult.pilar_id:
                     fundidas.append(e)

@@ -37,3 +37,28 @@ def test_viga_que_passa_liga_na_projecao_do_centro_e_nao_na_ponta():
         assert o.vetor[0] == pytest.approx(0.0, abs=1e-9)
         assert o.vetor[1] == pytest.approx(-0.20, abs=1e-9)
     assert [n for n in snap.nos if math.hypot(n.x - 2.95, n.y) < 1e-6 and n.z > 2.0]
+
+
+def test_vertice_colado_na_projecao_do_centro_nao_vira_barra_curta():
+    """D-1556: a V211 da OBRA-9 tem um vértice a 0,3 mm da projeção do centro do P26; a barra de 0,3 mm entre os dois
+    deixava o pórtico em mecanismo no Modelo IV. O vértice a menos de JUNTAR_ESTACOES (5 cm) cai na estação do pilar."""
+    ed = Edificio("D-1556b", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
+    fund, piso = ed.pavimentos
+    _pilar(ed, "P2", 6.0, 0.0, fund, fund)
+    _pilar(ed, "P1", 0.0, 0.0, fund, fund)
+    p3 = _pilar(ed, "P3", 3.0, 0.20, fund, fund)
+    piso.vigas.append(el.Viga("VA", b=0.30, h=0.50, pontos=[(0.0, 0.0), (2.9997, 0.0), (6.0, 0.0)]))
+    snap = portico.gerar(Projeto(edificios=[ed]), ed)
+    nos = {n.id: n for n in snap.nos}
+    offs = {o.id: o for o in snap.offsets}
+    for b in snap.barras:
+        if b.tipo != "portico" or not b.origem or b.origem[0].motivo != "trecho_viga":
+            continue
+        a = [nos[b.no_i].x + (offs[b.offset_i].vetor[0] if b.offset_i else 0.0),
+             nos[b.no_i].y + (offs[b.offset_i].vetor[1] if b.offset_i else 0.0)]
+        c = [nos[b.no_j].x + (offs[b.offset_j].vetor[0] if b.offset_j else 0.0),
+             nos[b.no_j].y + (offs[b.offset_j].vetor[1] if b.offset_j else 0.0)]
+        assert math.dist(a, c) > 0.01
+    topo = _topo_do_pilar(snap, p3)
+    assert [o for o in snap.offsets if o.no_analitico == topo.id and o.motivo == "ligacao_viga_pilar"]

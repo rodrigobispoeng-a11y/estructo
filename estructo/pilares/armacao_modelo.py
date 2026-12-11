@@ -81,7 +81,7 @@ def _tracionadas_do_lote(lote: list) -> list[bool]:
     return [_barras_tracionadas(r) for r in lote]
 
 
-def guardar_tracionadas(resultados, processos: int, minimo_secoes: int = 20000) -> int:
+def guardar_tracionadas(resultados, processos: int, minimo_secoes: int = 20000, executor=None) -> int:
     """PG.25: dentro de `tracionadas_guardadas()`, faz `barras_tracionadas` de todos os `resultados` (valores de
     `ProcessamentoPilares.resultados`) em `processos` processos de trabalho e guarda as respostas. É a mesma função,
     só em paralelo: o detalhe sai igual. Com 1 processo, sem memo ativo ou com menos de `minimo_secoes` seções a
@@ -96,6 +96,10 @@ def guardar_tracionadas(resultados, processos: int, minimo_secoes: int = 20000) 
         return 0
     # os lances com mais seções primeiro, um lance por tarefa (os todo comprimidos verificam todas as seções)
     pend.sort(key=lambda r: -len(r.escolha.resultado.verificadas))
+    if executor is not None:                 # PG.27: os processos do detalhamento, que já existem
+        for r, (t,) in zip(pend, executor.map(_tracionadas_do_lote, [[r] for r in pend]), strict=True):
+            memo[id(r)] = (r, t)
+        return len(pend)
     from concurrent.futures import ProcessPoolExecutor
     from estructo.processos_trabalho import limitar_fios_de_algebra, preparar_processo_de_trabalho
     limitar_fios_de_algebra()

@@ -710,7 +710,11 @@ def solidos_da_cortina(edificio, cortina, pavimento_id: str) -> list[Prisma]:
     b centrada no eixo, `cortinas.contorno_da_viga`, do topo na cota da planta − dfs até topo − h) e as estacas
     (`cortinas.estacas_em_planta`, cilindro de mesma área como as do bloco, D-81) da face de baixo da viga até o fundo
     da escavação (topo − H) mais um toco de `COMPRIMENTO_ESTACA_VISTA`: a ficha só sai do dimensionamento (P.6h2), e até
-    lá o comprimento abaixo da escavação é só de vista (hipótese D-458). Na secante as primárias têm o Ø delas."""
+    lá o comprimento abaixo da escavação é só de vista (hipótese D-458). Na secante as primárias têm o Ø delas.
+    CA3D (Eng. Rodrigo, 11/12/2026, «Concreto completo, sem solo»): a estaca vai até o pé calculado quando a cortina
+    está detalhada (o toco só sem cálculo) e a atirantada leva as longarinas, os tirantes (barra, perfuração e bainha
+    no livre, bulbo) e as cabeças (`geometria.cortina_3d`)."""
+    from estructo.geometria import cortina_3d as c3
     from estructo.modelo import cortinas as ct
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
@@ -722,16 +726,22 @@ def solidos_da_cortina(edificio, cortina, pavimento_id: str) -> list[Prisma]:
             ponta = topo - float(r.altura_escavacao) - COMPRIMENTO_ESTACA_VISTA
             contorno = _anti_horario(ct.contorno_da_viga(r))
             estacas = ct.estacas_em_planta(r)
+            pontas = c3.pontas_das_estacas(edificio, r, topo, ponta)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
-        if not ponta < fundo_viga:
+        if not min(pontas, default=ponta) < fundo_viga:
             continue
         base = f"{cortina.id}:{pavimento_id}:{inst.indice}"
         saida.append(Prisma(f"{base}:viga", cortina.id, "Cortina", pavimento_id, inst.indice, contorno, (),
                             fundo_viga, topo))
         for k, e in enumerate(estacas):
             saida.append(Prisma(f"{base}:estaca{k + 1}", cortina.id, "Estaca", pavimento_id, inst.indice,
-                                circulo_pilar(e["x"], e["y"], float(e["diametro"])), (), ponta, fundo_viga))
+                                circulo_pilar(e["x"], e["y"], float(e["diametro"])), (),
+                                pontas[k] if k < len(pontas) else ponta, fundo_viga))
+        try:
+            saida += c3.solidos_atirantados(cortina, r, pavimento_id, inst.indice, topo)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError, KeyError):
+            pass                                 # linha de tirantes inválida: a validação do modelo já avisa
     return saida
 
 

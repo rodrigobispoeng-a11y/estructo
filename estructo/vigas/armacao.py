@@ -191,6 +191,29 @@ class ParametrosArmacao:
     # com gancho + 2 ø25 retas do mesmo tamanho; o TQS leva as 5 ø20 aos apoios). Critério
     # `vigas_juntar_positivo_cortado`; aqui desligado, para os cálculos avulsos e os oráculos à mão
     juntar_positivo_cortado: bool = False
+    # CAL.6 (D-1826, calibração do detalhamento contra o TQS, 11/12/2026): o porta-estribo nunca é mais fino que o
+    # estribo mais grosso da viga (o canto do estribo dobra em volta dele; HIPÓTESE construtiva). Critério ligado no
+    # processamento; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    porta_ao_menos_estribo: bool = False
+    # CAL.6 (D-1827): com bitolas finas (abaixo de `PHI_FINA`) nas `bitolas_flexao` ou no porta-estribo, a viga também é
+    # armada sem elas (bitolas de flexão a partir de ø10 e porta-estribo ø10, o detalhamento até a CAL.5) e fica a de
+    # menor peso; no empate, a de menos posições. A escolha por seção (D-1030) olha só a seção: uma ø8 num apoio ao lado
+    # de uma ø10 no outro impede juntar as barras de cima numa só (V14, V117 da OBRA-3) e pode custar mais que a
+    # economia da bitola. Critério `vigas_bitolas_finas_so_se_economizam`; aqui desligado
+    comparar_sem_finas: bool = False
+    # CAL.6 (D-1825): as bitolas finas (abaixo de `PHI_FINA`) só em grupos de até `max_barras_finas` barras numa seção,
+    # reforço ou ponta escalonada; acima disso, a bitola de ø10 para cima (RELGER.LST das OBRA-2 e OBRA-3: o TQS só
+    # usa 2 ø8 e 2 ø6,3, nunca 3 ou 4; 4 ø8 em duas camadas numa viga de 14 cm, no lugar de 2 ø12,5, não é o detalhe
+    # do escritório). Critério `vigas_bitolas_finas_max_barras`; aqui 0, sem limite
+    max_barras_finas: int = 0
+
+    def fina_demais(self, phi: float, n: int) -> bool:
+        """D-1825: n barras de φ fina passam do limite `max_barras_finas`."""
+        return bool(self.max_barras_finas) and phi < PHI_FINA - 1e-9 and n > self.max_barras_finas
+
+
+# bitola (mm) a partir da qual as barras longitudinais eram escolhidas até a CAL.5 (D-1030, porta-estribos do VigaCalc)
+PHI_FINA = 10.0
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -1212,7 +1235,7 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             continue
         base = b.descricao[: -len("(longo)")].rstrip()
         opcoes = []
-        for phi_f in (x for x in finas if x < b.phi - 1e-9):
+        for phi_f in (x for x in finas if x < b.phi - 1e-9 and not par.fina_demais(x, b.qtd)):     # D-1825
             # MRd de n barras φf: o do arranjo real e o que a conferência (`descobertos`, D-726) enxerga, o menor
             cap = mrd_n(b.qtd, phi_f)
             cap_c = _cap_equivalente(cap_fn, SUPERIOR, b.qtd * pm.area_barra(phi_f) / pm.area_barra(pv.phi_long),
@@ -1394,8 +1417,39 @@ def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoVi
                              f"{_n(junta.s1, 3)} m", "barras iguais sobrepostas numa só (D-1735)"))
 
 
+def massa_kg(arm: ArmacaoViga) -> float:
+    """Peso de aço (kg) das posições da armação: Σ quantidade × comprimento × massa linear (NBR 7480)."""
+    return sum(p.quantidade * p.grupos * p.comprimento_cm / 100.0 * ferros.massa_linear(p.bitola_mm)
+               for p in arm.posicoes())
+
+
 def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> ArmacaoViga:
-    """Barras longitudinais, ancoragens, estribos e posições da viga (ver o cabeçalho)."""
+    """Barras longitudinais, ancoragens, estribos e posições da viga (ver o cabeçalho). Com `porta_ao_menos_estribo`
+    (CAL.6, D-1826) o porta-estribo sobe à bitola do estribo mais grosso; com `comparar_sem_finas` (D-1827) a viga é
+    armada também sem as bitolas abaixo de `PHI_FINA` e fica a armação de menor peso (empate: menos posições)."""
+    if par.porta_ao_menos_estribo and res.cortante:
+        phi_est = max(t.estribos.phi for t in res.cortante)
+        if phi_est > par.phi_porta + 1e-9:
+            par = replace(par, phi_porta=phi_est)
+    arm = _armar_viga(res, par)
+    finas = [x for x in par.bitolas_flexao if x < PHI_FINA - 1e-9]
+    if not par.comparar_sem_finas or (not finas and par.phi_porta >= PHI_FINA - 1e-9):
+        return arm
+    grossas = tuple(x for x in par.bitolas_flexao if x >= PHI_FINA - 1e-9)
+    try:
+        alt = _armar_viga(res, replace(par, bitolas_flexao=grossas, phi_porta=max(par.phi_porta, PHI_FINA)))
+    except (fx.ErroEntrada, dt.ErroDetalhamento):
+        return arm
+    # peso a 0,1 kg (o arredondamento dos comprimentos não troca a armação); no empate, menos posições
+    if (round(massa_kg(alt), 1), len(alt.posicoes())) < (round(massa_kg(arm), 1), len(arm.posicoes())):
+        alt.comprimentos.append(("Bitolas", "sem as finas (abaixo de ø10)",
+                                 f"{_n(massa_kg(alt), 1)} kg × {_n(massa_kg(arm), 1)} kg com elas (D-1827)"))
+        return alt
+    return arm
+
+
+def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
+    """Barras longitudinais, ancoragens, estribos e posições da viga com as bitolas de `par`."""
     ent, pv, crit = res.entrada, res.parametros, res.parametros.crit
     if pv.fyk not in ACO_TABELA:
         raise fx.ErroEntrada(f"Aço da armadura longitudinal com fyk = {pv.fyk:g} MPa: use CA-50 ou CA-60.")
@@ -1508,6 +1562,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                 except dt.ErroDetalhamento:
                     continue
                 if vertices and not (arr.por_camada and arr.por_camada[0] >= ramos):
+                    continue
+                if par.fina_demais(phi_, nb):                     # D-1825
                     continue
                 if not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9):
                     continue                          # não resiste nem com o dobro das barras
@@ -1912,6 +1968,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             for phi_c in cands:
                 por_c = pm.area_barra(phi_c) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
                 for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
+                    if par.fina_demais(phi_c, kk):                                    # D-1825
+                        break
                     mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_c, outros, xp)
                     if mr_kk is None:                 # não cabem mais barras: fica o aviso de cobertura
                         break

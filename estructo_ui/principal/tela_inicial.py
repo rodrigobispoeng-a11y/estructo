@@ -1218,6 +1218,14 @@ class TelaInicialMixin:
             janela.accept()
             return feito
         janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        if getattr(janela, "abrir_3d_depois", False):     # «Gerar elevação e detalhamento dos cabos» (11/12/2026)
+            janela.abrir_3d_depois = False
+            if feito and hasattr(janela, "abrir_3d"):
+                antiga = getattr(janela, "janela_3d", None)
+                if antiga is not None:                    # o 3D aberto é o do detalhe de antes
+                    antiga.close()
+                    janela.janela_3d = None
+                janela.abrir_3d()
         if feito and pilha.index() > topo:
             def desfazer_no_modelo():
                 # a ação do modelo volta, o detalhe gravado antes dela entra no editor e o histórico das edições
@@ -1475,6 +1483,8 @@ class TelaInicialMixin:
         if pav is None:
             return False
         viga = next(v for v in pav.vigas if v.id == viga_id)
+        if acao.get("tipo") == "gerar_cabos":
+            return self.gerar_cabos_da_viga(edificio, viga, doc, bool(acao.get("preservar", True)))
         vp = None
         if acao.get("tipo") not in ("cabo", "restaurar_cabo", "restaurar_detalhe"):
             try:                  # o detalhe dos cabos de agora (o cabo pode ter sido editado depois do cache)
@@ -1494,6 +1504,20 @@ class TelaInicialMixin:
             return False
         if not self._executar_dominio(cm.alterar(edificio, viga.id, **campos)):
             return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
+
+    def gerar_cabos_da_viga(self, edificio, viga, doc, preservar: bool) -> bool:
+        """«Gerar elevação e detalhamento dos cabos» do editor da viga protendida (pedido do Eng. Rodrigo, 11/12/2026):
+        sem preservar, os ajustes do detalhe e as edições do cabo voltam ao padrão (`gerar_cabos.campos_da_viga`,
+        comando `alterar`) e a edição à mão do detalhe não é reaplicada; o detalhe (passiva, elevação e detalhe dos
+        cabos e o 3D) se refaz pelo cálculo de agora. Preservando, a edição à mão é reaplicada (`aplicar_no_editor`)."""
+        from estructo.modelo import comandos as cm
+        from estructo.protensao import gerar_cabos as gc
+        campos = gc.campos_da_viga(viga, preservar)
+        if campos and not self._executar_dominio(cm.alterar(edificio, viga.id, **campos)):
+            return False
+        if not preservar:
+            self._reaplicar = None
         return self.refazer_detalhe_pelo_calculo(doc.id)
 
     def gravar_cabo_da_viga(self, edificio, viga, edicoes) -> bool:

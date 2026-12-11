@@ -29,9 +29,9 @@ def test_texto_igual_ao_antigo_com_documentos_guardados():
     memo = {}
     assert ap.para_texto(projeto, memo_textos=memo) == _antigo(projeto)
     assert len(memo) == len(ed.documentos) + 2
-    guardados = {k: v[2] for k, v in memo.items()}
+    guardados = {k: v[3] for k, v in memo.items()}
     assert ap.para_texto(projeto, memo_textos=memo) == _antigo(projeto)        # 2ª vez: do texto guardado
-    assert {k: v[2] for k, v in memo.items()} == guardados
+    assert {k: v[3] for k, v in memo.items()} == guardados
     # documento novo no lugar de outro (objeto novo): refeito na hora
     outro.documentos[1] = _doc("A3")
     assert ap.para_texto(projeto, memo_textos=memo) == _antigo(projeto)

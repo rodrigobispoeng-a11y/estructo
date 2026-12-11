@@ -57,7 +57,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1255,6 +1256,12 @@ class _Gerador:
             # não vale: a laje no pórtico faz o diafragma); medida pela flexão no plano de 199 barras, razão 1,000
             modo_lateral = self.modo_inercia_lateral()
             if modo_lateral == 1:
+                fiz = (rk.h * rk.b ** 3 / 12.0) / self.secoes[secao].iz
+            elif modo_lateral == 3 and not com_laje and not mestre and self.p("portico_inercia_lateral_sem_laje_alma") >= 0.5:
+                # D-2012 (VI.10d8i, FOR0001.POR/.RSX do TQS V26 da OBRA-4 em Modelo IV): a viga SEM laje tem I3 = 0 na
+                # seção do .POR (a com laje tem o «10»), e o TQS usa a alma retangular h·bw³/12 sem a redução de
+                # 15.7.3 (a mesma da D-1816): com 0,4 da alma, as pontas livres da cobertura do pódio (12,55 m) andavam
+                # 1,15–1,43 × o TQS; com a alma inteira 0,97–0,99
                 fiz = (rk.h * rk.b ** 3 / 12.0) / self.secoes[secao].iz
             elif modo_lateral == 3 and fiz is not None:
                 # D-1936 (VI.10b3n, FOR0001.POR do TQS V26 da OBRA-2 em Modelo IV): o «10» da seção é a inércia lateral

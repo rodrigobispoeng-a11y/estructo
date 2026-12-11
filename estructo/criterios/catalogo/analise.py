@@ -140,6 +140,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_viga_no_plano_do_piso", "Pórtico: eixo da viga no plano do piso (1 sim, 0 centroide)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1662, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-1811 (11/12/2026, OBRA-9): viga com o eixo fora da seção do pilar (D-1523/D-1525). No Modelo VI do TQS (V22
+    # original, FOR0001.POR/.RSX, caso VTN) a ponta da V211 no P12 gira 2,98 mrad e o pilar 0,10: há mola P1, com o lado
+    # do pilar PERPENDICULAR à viga como Capo (o ramo rígido vai do centro ao eixo, de lado). No Modelo IV do TQS V26
+    # (reconstrução, D-1528) a ligação é só o trecho rígido. 0 = só o trecho rígido; 1 = P1 de lado; 2 = pelo modelo
+    # estrutural do edifício (VI → 1, IV → 0), o padrão.
+    DefinicaoCriterio("portico_p1_eixo_fora", "Pórtico: ligação da viga com o eixo fora do pilar (0 rígida, 1 mola P1 "
+                      "de lado, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (D-1811, .RSX do TQS V22 em Modelo VI; D-1528, .POR do TQS V26 em Modelo IV)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -635,6 +644,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
     "portico_vigas_com_dfs": ("Análise", "Vigas"),
     "portico_viga_no_plano_do_piso": ("Análise", "Vigas", "Pilares"),
+    "portico_p1_eixo_fora": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),

@@ -3129,6 +3129,18 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
         guardados[("resolvido", id(snap), caso, ())] = (snap, r)
 
 
+def herdar_resolvidos(de, para) -> None:
+    """VI.10b3d: os casos já resolvidos da grelha `de` valem para `para`, a mesma grelha com um caso a mais (o
+    hiperestático de protensão, `lajes.hiperestatico`): os outros casos não mudam (mesma rigidez e mesmas cargas)."""
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return
+    for c in de.casos:
+        item = guardados.get(("resolvido", id(de), c.id, ()))
+        if item is not None and item[0] is de:
+            guardados[("resolvido", id(para), c.id, ())] = (para, item[1])
+
+
 def grelhas_da_transferencia(edificio) -> list[tuple[str, int, int]]:
     """(planta, ocorrência, nível) das grelhas que a transferência ao pórtico gera, na ordem dela."""
     out = []

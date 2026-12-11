@@ -259,6 +259,28 @@ def _offset(oi, oj) -> np.ndarray:
 # elementos, embora sejam os mesmos em todos os casos. As contas de cada parte são as mesmas de antes, na mesma ordem.
 _MEMORIA_GEOMETRIA: dict = {}
 MEMORIA_GEOMETRIA_MAX = 20000
+# PG.29 (11/12/2026): o pórtico da OBRA-7 tem 96 mil barras; com o limite fixo de 20 mil, a memória da geometria e da
+# rigidez recomeçava no meio de cada solução e nenhuma das ~13 soluções do pórtico (casos, VTN, enrijecido) achava
+# nada guardado (16 s de montagem cada). O limite acompanha o maior problema montado: uma vez e meia os elementos dele.
+_MAIOR_PROBLEMA = 0
+
+
+def _limite(base: int) -> int:
+    return max(base, _MAIOR_PROBLEMA + _MAIOR_PROBLEMA // 2)
+
+
+def soltar_memorias_grandes() -> None:
+    """PG.29: depois do pórtico (`pilares_do_modelo.portico_resolvido`), as memórias voltam ao limite fixo: as matrizes
+    das ~100 mil barras e as fatorações do pórtico (~1 GB e mais na OBRA-7) não ficam presas no processo principal
+    (e nos processos de trabalho, que nascem dele) durante os pilares e as fundações. Só memória: nada muda nas contas."""
+    global _MAIOR_PROBLEMA
+    _MAIOR_PROBLEMA = 0
+    for memo, base in ((_MEMORIA_GEOMETRIA, MEMORIA_GEOMETRIA_MAX), (_MEMORIA_RIGIDEZ, MEMORIA_RIGIDEZ_MAX),
+                       (_MEMORIA_ELEMENTOS, MEMORIA_ELEMENTOS_MAX)):
+        if len(memo) > base:
+            memo.clear()
+    with _TRAVA_FATORES:
+        _MEMORIA_FATORES.clear()
 
 
 def _geometria(el: Elemento, nos):
@@ -282,7 +304,7 @@ def _geometria(el: Elemento, nos):
     for m in (rot, t, linhas, colunas):
         m.setflags(write=False)
     g = (L, rot, t, gl, linhas, colunas)
-    if len(_MEMORIA_GEOMETRIA) >= MEMORIA_GEOMETRIA_MAX:
+    if len(_MEMORIA_GEOMETRIA) >= _limite(MEMORIA_GEOMETRIA_MAX):
         _MEMORIA_GEOMETRIA.clear()
     _MEMORIA_GEOMETRIA[chave] = g
     return g
@@ -442,7 +464,7 @@ def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
     rg = _MEMORIA_RIGIDEZ.get(chave)
     if rg is None:
         rg = _Rigidez(el, nos)
-        if len(_MEMORIA_RIGIDEZ) >= MEMORIA_RIGIDEZ_MAX:
+        if len(_MEMORIA_RIGIDEZ) >= _limite(MEMORIA_RIGIDEZ_MAX):
             _MEMORIA_RIGIDEZ.clear()
         _MEMORIA_RIGIDEZ[chave] = rg
     return rg
@@ -466,6 +488,8 @@ def _dados_do_elemento(el: Elemento, nos) -> _Dados:
 def _montar(p: Problema):
     """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
     n = len(p.nos)
+    global _MAIOR_PROBLEMA
+    _MAIOR_PROBLEMA = max(_MAIOR_PROBLEMA, len(p.elementos))
     dados = [_dados_do_elemento(el, p.nos) for el in p.elementos]
     linhas, colunas, valores = [], [], []
     F = np.zeros(6 * n)

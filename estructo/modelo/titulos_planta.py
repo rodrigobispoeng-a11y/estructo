@@ -173,13 +173,22 @@ def instancias_faltantes(edificio, pavimento) -> list[el.DesenhoPlanta]:
 def caixa_das_plantas(edificio) -> tuple[float, float, float, float] | None:
     """(xmin, ymin, xmax, ymax) de todos os elementos de todas as plantas (m), para o título automático ficar fora de
     todas na mesma posição."""
-    from estructo.planta import figuras_da_planta
-    xs, ys = [], []
+    from estructo import planta as pl
+    # fluidez (11/12/2026): as figuras dos vizinhos (lajes e vigas esmaecidas, contornos iguais em qualquer camada que
+    # não a ativa) entravam uma vez por planta vizinha; o mínimo e o máximo não dependem da ordem nem da repetição,
+    # então cada pavimento vizinho entra uma vez (OBRA-7: metade da conta do título automático)
+    figuras, vizinhos = [], {}
     for pav in edificio.pavimentos:
-        for f in figuras_da_planta(edificio, pav.id):
-            for anel in f.contornos:
-                xs += [q[0] for q in anel]
-                ys += [q[1] for q in anel]
+        figuras += pl.figuras_da_planta(edificio, pav.id, "Nenhum")
+        for camada, viz in pl.vizinhos_do_pavimento(edificio, pav.id):
+            vizinhos.setdefault(id(viz), (camada, viz))
+    for camada, viz in vizinhos.values():
+        figuras += pl._figuras_lajes(viz, camada) + pl._figuras_vigas(viz, camada)
+    xs, ys = [], []
+    for f in figuras:
+        for anel in f.contornos:
+            xs += [q[0] for q in anel]
+            ys += [q[1] for q in anel]
     if not xs:
         return None
     return min(xs), min(ys), max(xs), max(ys)

@@ -1669,7 +1669,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
             try:
-                malhas = ler_ifc(caminho, geo)
+                from estructo_ui.janelas import em_segundo_plano          # fluidez (11/12/2026): fora da linha da tela
+                malhas = em_segundo_plano.executar(lambda c=caminho: ler_ifc(c, geo), "Lendo o modelo IFC…", self,
+                                                   titulo="Ler IFC")
             except ErroLeituraIFC:
                 falhas.append(m.nome or m.caminho)
                 continue
@@ -4381,8 +4383,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo import consistencia_planta as cp
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
-        with cp.memorizado(memo):
-            problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+        # IU.F33 (11/12/2026): a validação do último comando, guardada no histórico, se ainda vale (o projeto não
+        # mudou por fora); senão valida como antes. OBRA-7: uma validação inteira a menos depois de cada comando
+        problemas = (self.historico.problemas(self.memo_documentos())
+                     if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
+                     else None)
+        if problemas is None:
+            with cp.memorizado(memo):
+                problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
@@ -5859,6 +5867,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._barras_contexto.append((barra, origem))
         origem.destroyed.connect(barra.deleteLater)
         self._atualizar_linha_contexto()
+        # 11/12/2026 (Eng. Rodrigo: «os botões de alterar os pavimentos só aparecem se eu clicar no Início e voltar»):
+        # a janela da planta refeita pelo modelo de vista (ou criada antes de a aba entrar) ainda não está dentro do
+        # editor da guia atual nesse instante; a barra ficava escondida até a troca de guia. Confere de novo na volta
+        # seguinte do laço de eventos, quando a janela já está no lugar.
+        QTimer.singleShot(0, self._atualizar_linha_contexto)
 
     def _atualizar_linha_contexto(self) -> None:
         """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""

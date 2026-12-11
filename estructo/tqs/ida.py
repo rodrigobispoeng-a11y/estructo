@@ -134,25 +134,10 @@ def _transicao_tqs(v, transicao: set[str]) -> int | None:
 
 
 def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
-    """D-1624: ids das vigas da planta em que um pilar tirante morre («topo») ou nasce («base»), com o eixo a até meia
-    largura do centro dele. A do topo «recebe» o tirante no TQS («3RP201» na V301 da OBRA-9) e a obra de origem a
-    enrijecia inteira; a da base fica pendurada e não era enrijecida (rodada EST-OBRA9-R3F). Hipótese: o centro do
-    topo é o da base (tirante vertical)."""
-    from estructo.analitico.pilares_nascendo import _distancia_ao_eixo, centro_da_base
-    saida: set[str] = set()
-    for pilar in edificio.pilares:
-        if getattr(pilar, "trabalho", "") != "Só tração (tirante)":
-            continue
-        c = centro_da_base(edificio, pilar)
-        alvo = pilar.morre_pavimento_id if ponta == "topo" else pilar.nasce_pavimento_id
-        pav = next((p for p in edificio.pavimentos if p.id == alvo), None)
-        if c is None or pav is None:
-            continue
-        for v in pav.vigas:
-            pontos = [tuple(map(float, q)) for q in v.pontos]
-            if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(v.b) / 2 + 1e-3:
-                saida.add(v.id)
-    return saida
+    """D-1624: as vigas em que um pilar tirante morre («topo») ou nasce («base»); ver
+    `pilares_nascendo.vigas_dos_tirantes` (D-1847: também os de tração e compressão)."""
+    from estructo.analitico.pilares_nascendo import vigas_dos_tirantes
+    return vigas_dos_tirantes(edificio, ponta)
 
 
 def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
@@ -372,7 +357,7 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
             s = som.Somatorio(pav.id, 1)
-            som._escadas(pav, pav.id, 1, gama, s, edificio)
+            som._escadas(pav, pav.id, 1, gama, s, edificio, som.escada_na_area_inclinada(projeto, edificio))
             for parc in s.parcelas:
                 caso = {"PP": "G", "Permanente": "G", "Variável": "Q"}.get(parc.caso) or nome_caso.get(parc.caso, "G")
                 t = totais.setdefault(parc.elemento_id, {})

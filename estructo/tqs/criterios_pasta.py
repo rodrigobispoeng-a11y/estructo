@@ -218,4 +218,48 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
             r.avisos.append(f"{arquivo}: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
             continue
         r.valores[chave] = (v, arquivo)
+    _ler_lajeplan(raiz, r)
     return r
+
+
+# D-1974 (11/12/2026): critérios da malha das lajes do edifício do TQS no LAJEPLAN.DAT da raiz (mesmo formato: valor nas
+# primeiras colunas e a descrição depois). A OBRA-9 tem malha de 40 cm (linhas 30/31; as linhas 18/19 com a mesma
+# descrição ficam em 0 nas obras e no padrão do TQS: vale a última ocorrência positiva), distância mínima ao contorno de
+# 10 cm (linha 15) e «(0) nao plastifica (1) plastifica extremos das barras» = 0 (linha 8): no superelemento do TQS V22
+# (Superior e Térreo da OBRA-9) a barra de laje que chega à face do pilar pelo G11 não tem a ponta de 0,01 m com I/40,
+# que o EST-CT-D4-P2 (linha 8 = 1, TQS V26) tem (D-1083). Em cm no arquivo; aqui em m.
+# (descrição sem acento e em minúsculas, chave do critério, fator do arquivo para o Estructo)
+LAJEPLAN = (
+    ("espacamento vertical de malha", "grelha_espacamento_macica", 0.01),
+    ("distancia minima de barra a contorno (cm)", "grelha_distancia_contorno", 0.01),
+    ("(0) nao plastifica (1) plastifica extremos das barras", "grelha_ponta_plastificada_pilar_g11", 1.0),
+)
+_HORIZONTAL = "espacamento horizontal de malha"
+
+
+def _ler_lajeplan(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    linhas = [_valor_e_descricao(x) for x in _linhas(_filho(raiz, "LAJEPLAN.DAT"))]
+    if not linhas:
+        return
+    def ultimo(desc):
+        achados = [v for v, d in linhas if d == desc and v is not None and v > 0.0]
+        return achados[-1] if achados else None
+    for trecho, chave, fator in LAJEPLAN:
+        if trecho.startswith("(0)"):
+            achados = [v for v, d in linhas if d == trecho and v is not None]
+            v = achados[-1] if len(achados) == 1 else None
+        else:
+            v = ultimo(trecho)
+        if v is None:
+            continue
+        if chave == "grelha_espacamento_macica":
+            h = ultimo(_HORIZONTAL)
+            if h is not None and abs(h - v) > 1e-9:
+                r.avisos.append(f"LAJEPLAN.DAT: malha {_txt(v)} × {_txt(h)} cm; o Estructo usa uma só, a menor")
+                v = min(v, h)
+        v = round(v * fator, 6)
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"LAJEPLAN.DAT: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
+            continue
+        r.valores[chave] = (v, "LAJEPLAN.DAT")

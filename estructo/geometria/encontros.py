@@ -20,6 +20,7 @@ import math
 from dataclasses import replace
 from typing import Iterable
 
+import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
@@ -30,6 +31,7 @@ TOL_Z = 1e-6                           # m: cotas iguais
 TOL_PONTA = 1e-4                       # m: pontas de dois trechos da mesma viga no mesmo nó (T.10)
 AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
 PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
+TIPOS_TIRANTE = ("Tirante", "BulboTirante", "PerfuracaoTirante", "BainhaTirante", "CabecaTirante")   # = cortina_3d
 
 
 def _int(poligono) -> list[tuple[int, int]]:
@@ -79,21 +81,43 @@ def _vizinhos(prismas, alterados) -> set[str]:
         return saida
     uniao = (min(c[0][0] for c in caixas), min(c[0][1] for c in caixas),     # J.7: descarta antes o que está longe
              max(c[0][2] for c in caixas), max(c[0][3] for c in caixas))
+    perto = []
     for p in prismas:
         if p.elemento_id in saida:
             continue
-        cp = _caixa(p)
-        if not _caixas_tocam(uniao, cp):
-            continue
-        if any(_caixas_tocam(c, cp) and z0 <= p.z1 + TOL_Z and p.z0 <= z1 + TOL_Z for c, z0, z1, _ in caixas):
-            saida.add(p.elemento_id)
+        cp = _caixa_guardada(p)
+        if _caixas_tocam(uniao, cp):
+            perto.append((p, cp))
+    if not perto:
+        return saida
+    # fluidez (11/12/2026): as mesmas comparações do laço de antes (caixas em planta e faixa de cotas), em vetor
+    cx = np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float)
+    px = np.array([(*cp, p.z0, p.z1) for p, cp in perto], dtype=float)
+    for k in range(0, len(px), 4096):
+        b = px[k:k + 4096, None, :]
+        toca = ((cx[None, :, 0] < b[..., 2]) & (b[..., 0] < cx[None, :, 2]) & (cx[None, :, 1] < b[..., 3])
+                & (b[..., 1] < cx[None, :, 3]) & (cx[None, :, 4] <= b[..., 5] + TOL_Z)
+                & (b[..., 4] <= cx[None, :, 5] + TOL_Z)).any(axis=1)
+        for i in np.flatnonzero(toca):
+            saida.add(perto[k + i][0].elemento_id)
     return saida
+
+
+def _caixa_guardada(p: Prisma) -> tuple[float, float, float, float]:
+    """`_caixa(p)` guardada no próprio prisma (imutável): sem refazer o hash do contorno a cada comando."""
+    caixa = p.__dict__.get("_caixa_planta")
+    if caixa is None:
+        caixa = _caixa(p)
+        object.__setattr__(p, "_caixa_planta", caixa)
+    return caixa
 
 
 def ganha(q: Prisma, p: Prisma) -> bool:
     """`q` recorta `p`: prioridade maior (ou viga que contém a outra) e faixa de cotas de `q` contendo a de `p`."""
     # N.2: volumetria não recorta nem é recortada; P.6c1: o muro (malha varrida) também não, por enquanto
     if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo) or "Muro" in (q.tipo, p.tipo):
+        return False
+    if q.tipo in TIPOS_TIRANTE or p.tipo in TIPOS_TIRANTE:   # CA3D: malhas inclinadas do tirante (cortina_3d)
         return False
     if not (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z):
         return False
@@ -438,12 +462,45 @@ def _dentro(ponto, q: Prisma) -> bool:
     return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
 
 
+_FOLGA_CAIXA = 1e-5     # `_contido` aceita até 2·tol (2 µm) fora do segmento: a caixa com 10 µm não perde nenhum
+
+
+def _lados(q: Prisma, memo: dict) -> tuple:
+    """Os lados dos anéis de q (na ordem de `_aneis_da_malha`) e as caixas deles em vetor, uma vez por prisma
+    (11/12/2026: a laje de 1.644 cubetas refazia os anéis inteiros para cada lado do vizinho)."""
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    lados = [(an[j], an[(j + 1) % len(an)]) for an in _aneis_da_malha(q) for j in range(len(an))]
+    if lados:
+        arr = np.asarray([(c[0], c[1], d[0], d[1]) for c, d in lados], dtype=np.float64)
+        caixas = (np.minimum(arr[:, 0], arr[:, 2]) - _FOLGA_CAIXA, np.maximum(arr[:, 0], arr[:, 2]) + _FOLGA_CAIXA,
+                  np.minimum(arr[:, 1], arr[:, 3]) - _FOLGA_CAIXA, np.maximum(arr[:, 1], arr[:, 3]) + _FOLGA_CAIXA)
+    else:
+        caixas = None
+    memo[id(q)] = (q, (lados, caixas))
+    return lados, caixas
+
+
+def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
+    """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
+    lados, caixas = lados_e_caixas
+    if not lados:
+        return False
+    x0, x1, y0, y1 = caixas
+    xa, xb = min(a[0], b[0]), max(a[0], b[0])
+    ya, yb = min(a[1], b[1]), max(a[1], b[1])
+    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
+    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
+
+
 def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     """Sem linhas fantasmas (pedido do Eng. Rodrigo de 27/11/2026): onde um prisma termina e outro do MESMO elemento
     começa na mesma cota, com o lado sobre um lado do outro e o sólido do mesmo lado (emenda de lances do pilar,
     trechos empilhados), a face lateral continua plana e a aresta do anel some da vista. Entre elementos diferentes a
     linha fica (o Trimble desenha o contorno de cada objeto)."""
     grupos: dict[str, list[Prisma]] = {}
+    memo_lados: dict[int, tuple] = {}
     for lista in saida.values():
         for p in lista:
             if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
@@ -470,10 +527,9 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
                     dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
                     for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
                         for q in vizinhos:
-                            if not _dentro(dentro, q):
-                                continue
-                            if any(_contido(a, b, an[j], an[(j + 1) % len(an)])
-                                   for an in _aneis_da_malha(q) for j in range(len(an))):
+                            # 11/12/2026: o lado sobre um lado de q primeiro (pelos lados de q perto dele) e só então
+                            # o ponto dentro de q, que percorre todos os furos; as duas condições são as de sempre
+                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q):
                                 marcas.add((ia, i, cota))
                                 break
             if marcas:

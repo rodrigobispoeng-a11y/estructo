@@ -142,7 +142,7 @@ def _ordem(p: Prisma) -> tuple:
 
 def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
     """Polígonos externos com os furos de cada um, a partir da árvore do Clipper."""
-    saida = []
+    externos: list = []          # (contorno, [furos]) em inteiros do Clipper
     pilha = list(arvore.Childs)
     while pilha:
         no = pilha.pop()
@@ -150,9 +150,23 @@ def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
             continue
         furos = []
         for filho in no.Childs:          # furos do externo; ilhas dentro dos furos voltam à pilha
-            furos.append(_real(filho.Contour))
+            furos.append(filho.Contour)
             pilha.extend(filho.Childs)
-        saida.append((_real(no.Contour), tuple(furos)))
+        externos.append((no.Contour, furos))
+    aneis = [a for c, f in externos for a in (c, *f)]
+    if sum(map(len, aneis)) < 64:
+        return [(_real(c), tuple(_real(x) for x in f)) for c, f in externos]
+    # fluidez (11/12/2026): os anéis todos em metros de uma vez (a laje nervurada tem 1.400 furos); a divisão em
+    # float64 do numpy dá o mesmo número que `x / ESCALA` do Python (inteiro exato em float64, divisão arredondada)
+    pontos = (np.asarray([v for a in aneis for v in a], dtype=np.float64) / ESCALA).tolist()
+    reais, k = [], 0
+    for a in aneis:
+        reais.append(tuple(map(tuple, pontos[k:k + len(a)])))
+        k += len(a)
+    saida, k = [], 0
+    for c, f in externos:
+        saida.append((reais[k], tuple(reais[k + 1:k + 1 + len(f)])))
+        k += 1 + len(f)
     return saida
 
 
@@ -494,13 +508,91 @@ def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
     return any(_contido(a, b, *lados[j]) for j in perto.tolist())
 
 
+_BLOCO_LADOS = 1 << 22      # elementos da matriz lados de p × lados de q montada de uma vez
+
+
+def _caixas_dos_furos(q: Prisma, memo: dict):
+    """Caixas dos furos de q com a folga de 2·TOL de `pg.ponto_no_poligono` (xmin, xmax, ymin, ymax), em vetor, uma
+    vez por prisma."""
+    guardado = memo.get(("furos", id(q)))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    folga = 2.0 * pg.TOL
+    caixas = None
+    if q.furos:
+        x0, x1, y0, y1 = [], [], [], []
+        for f in q.furos:
+            xs = [v[0] for v in f]
+            ys = [v[1] for v in f]
+            x0.append(min(xs) - folga if xs else math.inf)
+            x1.append(max(xs) + folga if xs else -math.inf)
+            y0.append(min(ys) - folga if ys else math.inf)
+            y1.append(max(ys) + folga if ys else -math.inf)
+        caixas = (np.asarray(x0), np.asarray(x1), np.asarray(y0), np.asarray(y1))
+    memo[("furos", id(q))] = (q, caixas)
+    return caixas
+
+
+def _dentro_varios(pontos: list, q: Prisma, memo: dict) -> list[bool]:
+    """`_dentro(ponto, q)` de cada ponto, com os furos de q triados pela caixa em matriz: o ponto fora da caixa (com
+    2·TOL de folga) de um furo dá FORA nele sem percorrer as arestas, a mesma resposta de `pg.ponto_no_poligono`
+    (fluidez, 11/12/2026: a laje nervurada de 1.400 cubetas percorria todos os furos para cada lado do vizinho)."""
+    saida = [pg.ponto_no_poligono(pt, q.contorno) == pg.DENTRO for pt in pontos]
+    caixas = _caixas_dos_furos(q, memo)
+    quais = [k for k, ok in enumerate(saida) if ok]
+    if caixas is None or not quais:
+        return saida
+    x0, x1, y0, y1 = caixas
+    xy = np.asarray([pontos[k] for k in quais], dtype=np.float64)
+    x, y = xy[:, 0:1], xy[:, 1:2]
+    passo = max(1, _BLOCO_LADOS // len(x0))
+    for k0 in range(0, len(quais), passo):
+        sl = slice(k0, k0 + passo)
+        linhas, colunas = np.nonzero((x0 <= x[sl]) & (x[sl] <= x1) & (y0 <= y[sl]) & (y[sl] <= y1))
+        for i, j in zip(linhas.tolist(), colunas.tolist()):
+            k = quais[k0 + i]
+            if saida[k] and pg.ponto_no_poligono(pontos[k], q.furos[j]) != pg.FORA:
+                saida[k] = False
+    return saida
+
+
+def _lados_sobre(lados_p: list, caixas_p: tuple, q: Prisma, memo: dict) -> list[int]:
+    """Índices dos lados (a, b) de `lados_p` que estão sobre um lado de q: `_sobre_um_lado` de cada lado de p de uma
+    vez, com a triagem pelas caixas em matriz (as mesmas comparações) e `_contido` só nos pares que passam."""
+    lados_q, caixas_q = _lados(q, memo)
+    if not lados_q:
+        return []
+    qx0, qx1, qy0, qy1 = caixas_q
+    xa, xb, ya, yb = caixas_p
+    passo = max(1, _BLOCO_LADOS // len(lados_q))
+    saida = []
+    for k in range(0, len(lados_p), passo):
+        sl = slice(k, k + passo)
+        m = ((qx0[None, :] <= xa[sl, None]) & (xb[sl, None] <= qx1[None, :])
+             & (qy0[None, :] <= ya[sl, None]) & (yb[sl, None] <= qy1[None, :]))
+        linhas, colunas = np.nonzero(m)
+        if not len(linhas):
+            continue
+        cortes = np.flatnonzero(np.diff(linhas)) + 1
+        for ls, cs in zip(np.split(linhas, cortes), np.split(colunas, cortes)):
+            i = k + int(ls[0])
+            a, b = lados_p[i][2], lados_p[i][3]
+            if any(_contido(a, b, *lados_q[j]) for j in cs.tolist()):
+                saida.append(i)
+    return saida
+
+
 def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     """Sem linhas fantasmas (pedido do Eng. Rodrigo de 27/11/2026): onde um prisma termina e outro do MESMO elemento
     começa na mesma cota, com o lado sobre um lado do outro e o sólido do mesmo lado (emenda de lances do pilar,
     trechos empilhados), a face lateral continua plana e a aresta do anel some da vista. Entre elementos diferentes a
-    linha fica (o Trimble desenha o contorno de cada objeto)."""
+    linha fica (o Trimble desenha o contorno de cada objeto).
+
+    Na edição (`recortar_encontros` com `somente`), `saida` só tem os elementos refeitos, e só eles são marcados.
+    Fluidez (11/12/2026): os lados de p contra os de cada vizinho q em matriz e os furos de q triados pela caixa; as
+    condições são as de sempre (lado sobre um lado de q e o ponto 1 mm para dentro do sólido dentro de q)."""
     grupos: dict[str, list[Prisma]] = {}
-    memo_lados: dict[int, tuple] = {}
+    memo_lados: dict = {}
     for lista in saida.values():
         for p in lista:
             if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
@@ -514,7 +606,7 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
             abaixo = [q for q in outros if q is not p and abs(q.z1 - p.z0) <= TOL_Z]
             if not acima and not abaixo:
                 continue
-            marcas = set()
+            lados_p = []          # (ia, i, a, b, ponto 1 mm para dentro do sólido, à esquerda do lado, no meio dele)
             for ia, anel in enumerate(_aneis_da_malha(p)):
                 m = len(anel)
                 for i in range(m):
@@ -522,16 +614,24 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
                     comp = math.dist(a, b)
                     if comp < 1e-9:
                         continue
-                    # ponto 1 mm para dentro do sólido (à esquerda do lado), no meio dele
                     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
                     dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
-                    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
-                        for q in vizinhos:
-                            # 11/12/2026: o lado sobre um lado de q primeiro (pelos lados de q perto dele) e só então
-                            # o ponto dentro de q, que percorre todos os furos; as duas condições são as de sempre
-                            if _sobre_um_lado(a, b, _lados(q, memo_lados)) and _dentro(dentro, q):
-                                marcas.add((ia, i, cota))
-                                break
+                    lados_p.append((ia, i, a, b, dentro))
+            if not lados_p:
+                continue
+            arr = np.asarray([(a[0], a[1], b[0], b[1]) for _, _, a, b, _ in lados_p], dtype=np.float64)
+            caixas_p = (np.minimum(arr[:, 0], arr[:, 2]), np.maximum(arr[:, 0], arr[:, 2]),
+                        np.minimum(arr[:, 1], arr[:, 3]), np.maximum(arr[:, 1], arr[:, 3]))
+            marcas = set()
+            for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
+                for q in vizinhos:
+                    sobre = [i for i in _lados_sobre(lados_p, caixas_p, q, memo_lados)
+                             if (lados_p[i][0], lados_p[i][1], cota) not in marcas]
+                    if not sobre:
+                        continue
+                    for i, ok in zip(sobre, _dentro_varios([lados_p[i][4] for i in sobre], q, memo_lados)):
+                        if ok:
+                            marcas.add((lados_p[i][0], lados_p[i][1], cota))
             if marcas:
                 lista[k] = replace(p, emendas=frozenset(marcas))
 

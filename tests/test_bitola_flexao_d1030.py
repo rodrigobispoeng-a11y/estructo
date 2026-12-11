@@ -95,7 +95,7 @@ def test_criterios_da_central_ligam_a_escolha():
     proj, ed, _ter, v = caso(q=20.0)
     proj.criterios = []
     par = pr.parametros_armacao(proj, ed, v)
-    assert par.bitolas_flexao == (10.0, 12.5, 16.0, 20.0, 25.0)
+    assert par.bitolas_flexao == (8.0, 10.0, 12.5, 16.0, 20.0, 25.0)          # ø8 desde a CAL.6 (D-1825)
     assert par.max_barras_flexao == 4 and par.folga_bitola_flexao == pytest.approx(0.10)
     assert cr.POR_CHAVE["vigas_bitola_flexao_modo"].opcoes == ("Menor área por seção (TQS)", "Ø16 em todas")
 

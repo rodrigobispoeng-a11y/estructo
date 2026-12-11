@@ -151,6 +151,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 juntar_positivos_apoios=bool(v("vigas_juntar_positivos_apoios")),
                                 # D-1829: emenda sobre o apoio onde a cadeia parte por 12 m (calibração CAL.8)
                                 emendar_positivos_apoio=bool(v("vigas_emendar_positivos_apoio")),
+                                # D-2000: parte dos positivos corrida pelo apoio quando a quantidade muda (CAL.9)
+                                juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
                                 # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
                                 phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
                                 porta_ao_menos_estribo=True,
@@ -187,7 +189,9 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
         s = grelha_carregada(projeto, edificio, pav_id, k, normais)
         if s.erros:
             raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
-        return s, cm.resolver_casos(s)
+        # PG.39 (P4 do ranking): os casos da grelha de cima pelo `grelha.resolvido` (no global, os já resolvidos da
+        # transferência e da própria planta; fora dele, a mesma `resolver_snapshot` de `cm.resolver_casos`)
+        return s, {c.id: grelha.resolvido(s, c.id) for c in s.casos}
     return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima, normais)
 
 
@@ -702,6 +706,8 @@ def _suspensoes(proc: ProcessamentoGrelha) -> None:
         if getattr(vp.armacao, "origem", "") == "TQS":
             vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
                              + ", ".join(c.nome for c in cargas_) + ")")
+            continue
+        if vp.armacao is None:                        # viga recusada (sem armação): nunca derruba o edifício
             continue
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)

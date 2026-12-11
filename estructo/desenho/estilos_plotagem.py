@@ -134,11 +134,30 @@ def todos(dados) -> dict[str, dict[str, dict]]:
     return saida
 
 
+def _do_usuario(dados) -> dict:
+    return dados["estilos"] if isinstance(dados, dict) and isinstance(dados.get("estilos"), dict) else {}
+
+
+def existe(dados, nome) -> bool:
+    """`nome in todos(dados)`, sem copiar os estilos (E3, 11/12/2026)."""
+    return nome in _do_usuario(dados) or nome in PADROES
+
+
+def estilo(dados, nome) -> dict:
+    """`todos(dados).get(nome, {})` só para LER (sem copiar: a planta pedia os estilos a cada parte desenhada, 29 mil
+    cópias numa planta de fôrmas da OBRA-7). Quem for alterar o estilo usa `todos`. O do usuário vence o do programa
+    de mesmo nome, como no `update` de `todos`."""
+    usuario = _do_usuario(dados)
+    if nome in usuario:
+        return usuario[nome]
+    return PADROES.get(nome, {})
+
+
 def da_categoria(dados, categoria: str) -> str:
     """Nome do estilo da categoria do pavimento (a planta de fôrmas se a tabela não disser outro)."""
     por = dados.get("por_categoria", {}) if isinstance(dados, dict) else {}
     nome = por.get(categoria, FORMAS) if isinstance(por, dict) else FORMAS
-    return nome if nome in todos(dados) else FORMAS
+    return nome if existe(dados, nome) else FORMAS
 
 
 def aplicar(propriedades: ep.Propriedades, estilo: dict, objeto: str, parte: str) -> ep.Propriedades:

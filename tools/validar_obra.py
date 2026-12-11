@@ -123,8 +123,8 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     if r.pilares is not None:
         try:
             selec, lispil, carpil, av = cp.ler_pilares(pasta)
-            comps, mais = cp.comparar_edificio(selec, lispil, carpil, cp.lances_do_estructo(r.pilares),
-                                               versao_estructo=versao)
+            est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio))   # D-1882
+            comps, mais = cp.comparar_edificio(selec, lispil, carpil, est, versao_estructo=versao)
             areas["Pilares"] = comps
             avisos += [f"Pilares: {a}" for a in av + mais]
         except ValueError as ex:

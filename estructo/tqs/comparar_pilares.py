@@ -31,7 +31,8 @@ from dataclasses import dataclass
 
 from estructo.tqs import normalizar_nome
 from estructo.tqs import resultados_pilares as rp
-from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR, ComparacaoViga, Hipotese, Linha, avaliar, limite
+from estructo.tqs.comparar_vigas import (FORA, INFO, OK, SEM_PAR, TOL_AS, ComparacaoViga, Hipotese, Linha, avaliar,
+                                        limite)
 from estructo.unidades import KN_POR_TF
 
 TOL_SECAO_CM = 0.1                    # item 1: 1 mm
@@ -105,14 +106,39 @@ class LanceEstructo:
     situacao: str = ""
     m_maior: float | None = None     # kN·m, verticais característicos, maior |M| das pontas (um dos eixos)
     m_menor: float | None = None     # kN·m, o do outro eixo
+    piso: int | None = None          # VI.10e (D-1882): nº do piso do edifício no topo do lance, como o L.n do TQS
+
+
+def piso_do_topo(cota_topo: float, cotas_pisos: list[float], tol: float = 0.05) -> int | None:
+    """VI.10e (D-1882): o TQS numera o lance pelo piso do edifício a que ele chega (L.1 = o primeiro piso acima da
+    fundação, que é o piso 0), e não pela ordem dos lances do pilar (o P12 da OBRA-7 começa no L.3). `cotas_pisos`: as
+    cotas de todos os pisos do edifício (plantas e repetições), em qualquer ordem; None se o topo não cai num piso."""
+    cotas = sorted(set(round(c, 3) for c in cotas_pisos))
+    unicas: list[float] = []
+    for c in cotas:
+        if not unicas or c - unicas[-1] > 0.01:
+            unicas.append(c)
+    for i, c in enumerate(unicas):
+        if abs(c - cota_topo) <= tol:
+            return i
+    return None
+
+
+def cotas_dos_pisos(edificio) -> list[float]:
+    """m: a cota de cada ocorrência de cada planta do edifício (`niveis.cota_da_planta`)."""
+    from estructo.modelo import niveis
+    return [niveis.cota_da_planta(edificio, p.id, i) for p in edificio.pavimentos
+            for i in range(1, niveis.repeticoes(p) + 1)]
 
 
 def _txt(x: float) -> str:
     return f"{x:g}".replace(".", ",")
 
 
-def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None) -> dict[str, list[LanceEstructo]]:
-    """{nome do pilar: [LanceEstructo de baixo para cima]} do `ProcessamentoPilares`."""
+def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None,
+                       cotas_pisos: list[float] | None = None) -> dict[str, list[LanceEstructo]]:
+    """{nome do pilar: [LanceEstructo de baixo para cima]} do `ProcessamentoPilares`. Com `cotas_pisos`
+    (`cotas_dos_pisos(edificio)`), cada lance ganha o piso do topo e a comparação pareia pelo piso (D-1882)."""
     normais = normais if normais is not None else (normais_verticais(proc.portico) if proc.portico else {})
     saida = {}
     for p in proc.pilares.values():
@@ -134,9 +160,12 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                           situacao="atende" if r.ok else "não atende")
             else:
                 kw = dict(ok=False, situacao=f"erro: {la.erro}")
+            piso = (piso_do_topo(float(la.cota_topo), cotas_pisos) if cotas_pisos
+                    and getattr(la, "cota_topo", None) is not None else None)
             lances.append(LanceEstructo(k, la.nivel, la.b * 100, la.h * 100,
                                         n.n_topo if n else None, n.n_base if n else None,
-                                        m_maior=n.m_maior if n else None, m_menor=n.m_menor if n else None, **kw))
+                                        m_maior=n.m_maior if n else None, m_menor=n.m_menor if n else None,
+                                        piso=piso, **kw))
         saida[p.nome] = lances
     return saida
 
@@ -164,20 +193,42 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
     car = {c.piso: c for c in carpil}
     n_tqs = max([*sel, *lis, *car], default=0)
     est = est or []
+    # D-1882: pelo piso quando todos os lances do Estructo têm o piso do topo (o L.n do TQS é o nº do piso); senão,
+    # pela ordem, de baixo para cima (como antes)
+    por_piso = bool(est) and all(e.piso is not None for e in est) and len({e.piso for e in est}) == len(est)
+    if por_piso:
+        par = {e.piso: e for e in est}
+        chaves = sorted(set(par) | {*sel, *lis, *car})
+    else:
+        par = {k: e for k, e in enumerate(est, start=1)}
+        chaves = list(range(1, max(n_tqs, len(est)) + 1))
     if not est:
         comp.avisos.append(f"{nome}: sem par no processamento do Estructo")
-    elif len(est) != n_tqs:
+    elif not por_piso and len(est) != n_tqs:
         comp.avisos.append(f"{nome}: {n_tqs} lance(s) no TQS e {len(est)} no Estructo; pareados de baixo para cima")
+    elif por_piso and set(par) != {*sel, *lis, *car}:
+        so_t = sorted({*sel, *lis, *car} - set(par))
+        so_e = sorted(set(par) - {*sel, *lis, *car})
+        comp.avisos.append(f"{nome}: pareado pelo piso; " + "; ".join(
+            x for x in (f"só no TQS L.{', L.'.join(map(str, so_t))}" if so_t else "",
+                        f"só no Estructo piso {', '.join(map(str, so_e))}" if so_e else "") if x))
     arred = ARRED_N_TF * fator_tf_kn
 
     def lin(k, grupo, grandeza, un, t, e, situacao=INFO, criterio="", txt_t="", txt_e=""):
         comp.linhas.append(Linha(nome, k, grupo, grandeza, un, t, e, txt_t, txt_e, situacao, criterio))
 
-    for k in range(1, max(n_tqs, len(est)) + 1):
+    for k in chaves:
         s, li, c = sel.get(k), lis.get(k), car.get(k)
-        e = est[k - 1] if k <= len(est) else None
+        e = par.get(k)
         if s is None and li is None and c is None:
             lin(k, "Geometria", "Lance", "", None, None, SEM_PAR, "só no Estructo", txt_e=e.nivel if e else "")
+            if e is not None:      # D-1882: o lance sem par no TQS guarda os dados do Estructo
+                for rot, v in (("N topo (G + Q)", e.n_topo), ("N pé (G + Q)", e.n_base)):
+                    if v is not None:
+                        lin(k, "Esforços verticais", rot, "kN", None, v, SEM_PAR, "só no Estructo")
+                if e.armadura or e.situacao:
+                    lin(k, "Dimensionamento", "Armadura longitudinal", "", None, None, SEM_PAR, "só no Estructo",
+                        "", e.armadura or e.situacao)
             continue
         # seção: menor e maior dimensão
         bt = (s.b_cm, s.h_cm) if s is not None and s.b_cm is not None else (li.b_cm, li.h_cm) if li else (None, None)
@@ -235,6 +286,15 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
         if li is not None and li.as_nec_cm2 is not None:
             lin(k, "Dimensionamento", "ASnec (TQS, bitola escolhida)", "cm²", li.as_nec_cm2, None, INFO,
                 "informativo: o TQS dimensiona por verificação")
+        # D-1883 (Eng. Rodrigo, 11/12/2026): o aço do placar é o NECESSÁRIO calculado pelo TQS, nunca o da SELEC/
+        # detalhamento, que tem edição à mão (aço crescente de cima para baixo na prumada). TQS: o AS das Nb barras
+        # DIMENSIONADAS da LISPIL (bitola escolhida; o ASnec, menor e contínuo, segue informativo); Estructo: o As do
+        # arranjo dimensionado. Os dois são arranjos dimensionados por verificação, antes do detalhamento.
+        nec_t = li.bitolas[0][1] if li is not None and li.bitolas else None
+        if nec_t is not None and e is not None and e.as_cm2 is not None:
+            lin(k, "Aço necessário", "As dimensionada (TQS LISPIL, Nb) × As dimensionada (Estructo)", "cm²", nec_t,
+                e.as_cm2, avaliar(e.as_cm2, nec_t, TOL_AS, 0.0),
+                f"item 13 (±{limite(nec_t, TOL_AS, 0.0):.2f} cm²)".replace(".", ","))
         est_t, est_e = _estribo_tqs(s), (e.estribo if e is not None else "")
         if est_t or est_e:
             sit = OK if est_t and est_e and est_t == est_e else (FORA if est_t and est_e else INFO)
@@ -329,4 +389,5 @@ def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[st
 
 
 __all__ = ["CASOS_VERTICAIS", "LanceEstructo", "NormalLance", "comparar_edificio", "comparar_pilar",
-           "combinacao_verticais", "hipoteses", "lances_do_estructo", "ler_pilares", "normais_verticais"]
+           "combinacao_verticais", "cotas_dos_pisos", "hipoteses", "lances_do_estructo", "ler_pilares", "normais_verticais",
+           "piso_do_topo"]

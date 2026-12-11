@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 import re
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from estructo import criterios as cr
@@ -277,8 +278,11 @@ def _indice(snap: ct.AnalysisSnapshot) -> dict:
         concentradas: dict = {}
         for c in snap.cargas_concentradas:
             concentradas.setdefault((c.barra_id, c.caso), []).append(c)
+        secoes: dict = {}
+        for x in snap.secoes:                     # PG.31: o primeiro com o id, como a busca linear
+            secoes.setdefault(x.id, x)
         idx = {"barras": barras, "offsets": {o.id: o for o in snap.offsets}, "cargas": cargas,
-               "concentradas": concentradas}
+               "concentradas": concentradas, "secoes": secoes, "nos": None}
         object.__setattr__(snap, "_indice_combinacoes", idx)
     return idx
 
@@ -485,8 +489,16 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     if b.tipo == "elo_rigido" or (b.mola_i is not None and b.mola_i.comprimento) or \
             (b.mola_j is not None and b.mola_j.comprimento):
         raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com trecho P1 ou elo rígido")
-    secao = next(x for x in snap.secoes if x.id == b.secao_id)
-    if ss._com_iyz(secao) and not ss._flexao_restrita(b, {n.id: n for n in snap.nos}):
+    # PG.31 (11/12/2026): a seção e os nós pelo índice do snapshot (antes, a busca linear nas seções e o dicionário de
+    # todos os nós a cada estação: 57 % da 2ª ordem global dos pilares da OBRA-7); os mesmos objetos
+    idx = _indice(snap)
+    secao = idx["secoes"].get(b.secao_id)
+    if secao is None:
+        secao = next(x for x in snap.secoes if x.id == b.secao_id)
+    if ss._com_iyz(secao):
+        if idx["nos"] is None:
+            idx["nos"] = {n.id: n for n in snap.nos}      # o último com o id, como o dicionário de antes
+    if ss._com_iyz(secao) and not ss._flexao_restrita(b, idx["nos"]):
         raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com Iyz (eixos principais)")
     eixos = resultado.eixos[b.id]
     L = _comprimento(snap, b)
@@ -505,13 +517,46 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     return (u, v, w)
 
 
+# PG.31 (11/12/2026): dentro de `deslocamentos_guardados()` (a 2ª ordem global, γz e FAVt de cada combinação de ELU),
+# o deslocamento de cada caso em cada estação é feito uma vez e reaproveitado pelas outras combinações (antes, cada
+# combinação refazia os de todos os casos dela). O mesmo valor: a mesma função dos mesmos objetos. A chave leva o sinal
+# do zero do x; a memória vale só dentro do bloco e some com ele (não segura snapshots vivos depois).
+_DESLOCAMENTOS: dict | None = None
+
+
+@contextmanager
+def deslocamentos_guardados():
+    global _DESLOCAMENTOS
+    if _DESLOCAMENTOS is not None:              # bloco dentro de outro: vale o de fora
+        yield
+        return
+    _DESLOCAMENTOS = {}
+    try:
+        yield
+    finally:
+        _DESLOCAMENTOS = None
+
+
+def _deslocamento_do_caso(snap, r, est: Estacao):
+    memo = _DESLOCAMENTOS
+    if memo is None:
+        return deslocamento_na_estacao(snap, r, est)
+    chave = (id(snap), id(r), est.barra, est.x, math.copysign(1.0, est.x), est.lado)
+    g = memo.get(chave)
+    if g is not None and g[0] is snap and g[1] is r:
+        return g[2]
+    v = deslocamento_na_estacao(snap, r, est)
+    memo[chave] = (snap, r, v)
+    return v
+
+
 def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
                            est: Estacao) -> tuple[float, float, float]:
     """Superposição linear dos deslocamentos dos casos na estação, com as mesmas recusas de `combinar`."""
     _conferir_superposicao(resultados, c)
     total = [0.0, 0.0, 0.0]
     for caso, f in c.parcelas:
-        total = [t + f * x for t, x in zip(total, deslocamento_na_estacao(snap, resultados[caso], est))]
+        total = [t + f * x for t, x in zip(total, _deslocamento_do_caso(snap, resultados[caso], est))]
     return tuple(total)
 
 

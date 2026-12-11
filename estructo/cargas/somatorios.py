@@ -365,10 +365,20 @@ def _livres(r, obstaculos: list) -> list:
     base sem invadir viga ou pilar."""
     n = r.nervura
     contorno = [tuple(q) for q in r.contorno]
-    return [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
-            and all(pg.ponto_no_poligono(tuple(c.centro), [tuple(q) for q in f]) == pg.FORA
-                    for f in r.furos if len(f) >= 3)
-            and not any(pg.se_sobrepoem(_base_do_vazio(n, c), o) for o in obstaculos)]
+    # PG.28 (11/12/2026): a base de cada vazio uma vez só (antes, refeita para cada obstáculo); a mesma pergunta
+    furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+    livres = []
+    for c in n.vazios:
+        centro = tuple(c.centro)
+        if pg.ponto_no_poligono(centro, contorno) != pg.DENTRO \
+                or not all(pg.ponto_no_poligono(centro, f) == pg.FORA for f in furos):
+            continue
+        if obstaculos:
+            base = _base_do_vazio(n, c)
+            if any(pg.se_sobrepoem(base, o) for o in obstaculos):
+                continue
+        livres.append(c)
+    return livres
 
 
 def _lista_dos_vazios(r, obstaculos: list) -> list[tuple[list[tuple[float, float]], float]]:

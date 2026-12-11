@@ -11,5 +11,5 @@
   nenhum aviso novo. O TQS leva cada barra ~30φ além da face (traspasse 60φ − largura); fica na D-1829.
 - Teste: `tests/test_emenda_positivos_cal8_d1829.py` (2 × 6,5 m: só gravidade ℓ0t,mín 28,25 → 30 cm, de 6,35 a 6,65 m;
   com +22 kN·m constante, ℓb,nec = 47,08·22/47,61 → ℓ0t 45 cm e sem reforço; emenda que não cabe em 12 m não muda nada).
-- Pendências: ok visual do Eng. Rodrigo; fila: 30φ do TQS nos apoios internos sem continuidade (decisão), juntar parte
+- Ok visual do Eng. Rodrigo em 11/12/2026 14h45 UTC («Aprovar como está»). Fila: 30φ do TQS nos apoios internos sem continuidade (decisão), juntar parte
   das barras quando a quantidade difere entre vãos, estribos cortados nas cargas concentradas, grampos da V107.

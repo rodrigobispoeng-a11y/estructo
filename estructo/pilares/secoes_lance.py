@@ -74,20 +74,20 @@ def metodo_geral_do_lance_esbelto(lance, esforcos, rotacao: float, *, gama_f3: f
     - a barra biapoiada de comprimento ℓe = máx(ℓe,x; ℓe,y) com os M1 do topo e da base do lance (D-302). Com o ℓe por
       direção (D-1841) o ℓe passa do lance porque o pilar atravessa níveis que não o travam naquela direção (não é
       balanço: os dois extremos da barra são travados);
-    - a fluência (15.8.4 obrigatória acima de 90) pelo diagrama alongado de φef = φ·Msg/Msd, com Msg/Msd = 1/γf = 1/1,4
-      pela hipótese da D-229 (`fluencia_phi` = φ do critério `pilares_coeficiente_fluencia`);
+    - a fluência (15.8.4, obrigatória acima de 90) pelo ecc somado à excentricidade de 1ª ordem na direção esbelta e a
+      2ª ordem como efeito imediato, como pede a 15.8.4 (`fluencia_phi` = φ do critério `pilares_coeficiente_fluencia`;
+      Nsg e Msg pela D-229). O diagrama alongado de φef (EN 1992) derrubava o P21 da OBRA-3 em qualquer arranjo;
     - as combinações de maior N primeiro: a que não acha equilíbrio recusa o arranjo sem fazer as outras (desempenho;
       as seções e a escolha não mudam); malha `MALHA_LANCE_ESBELTO`;
     - com `minimo_so_envoltoria` (D-1081, padrão, como o TQS) o M1d,mín só na envoltória mínima.
     Acima de 140 recusa (γn1 da 15.8.1 ainda não entra no método geral do lance)."""
-    from estructo.pilares.fluencia import GAMA_F_QUASE_PERMANENTE
     from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
     nmax: dict[str, float] = {}
     for e in esforcos:
         nmax[e.combinacao] = max(nmax.get(e.combinacao, -math.inf), e.N)
     ordem = sorted(esforcos, key=lambda e: -nmax[e.combinacao])
     return analisar_lance_metodo_geral(lance, ordem, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
-                                       fluencia_ef=fluencia_phi / GAMA_F_QUASE_PERMANENTE,
+                                       fluencia_phi=fluencia_phi,
                                        n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
                                        le_entre_travamentos=True, minimo_so_envoltoria=minimo_so_envoltoria,
                                        **MALHA_LANCE_ESBELTO)

@@ -151,7 +151,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     l_x = l_y = comprimento
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
         from estructo.modelo.travamento_pilar import comprimentos_por_direcao
-        ls = comprimentos_por_direcao(edificio, pilar, lance_id, pilar.angulo + math.radians(giro))
+        ls = comprimentos_por_direcao(edificio, pilar, lance_id, pilar.angulo + math.radians(giro), cota_base)
         if ls is not None:
             l_y, l_x = max(ls[0], comprimento), max(ls[1], comprimento)   # ℓe,x (Mx) desloca ao longo de y da seção
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,

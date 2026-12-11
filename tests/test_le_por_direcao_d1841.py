@@ -1,4 +1,4 @@
-"""C5 (11/12/2026, D-1841 e D-1842): ℓe por direção da seção e lance com λ > 90 pelo N-M-1/r com fluência, como o TQS
+"""C5 (11/12/2026, D-1841 e D-1842): ℓe por direção da seção e lance com λ > 90 pelo método geral com fluência, como o TQS
 Pilar (OBRA-3 R02: P9 e P13 com λ = 138,9 nos três lances; P20 com a viga 88 cm acima do Superior).
 
 Oráculo, à mão (NBR 6118:2023, 15.6, 15.8.2 e 15.8.4; Tabela 8.1):
@@ -13,7 +13,8 @@ Oráculo, à mão (NBR 6118:2023, 15.6, 15.8.2 e 15.8.4; Tabela 8.1):
 - Caso P20: no Superior a viga e a laje estão 0,88 m acima (dfs = rebaixo = −0,88). Lance do Superior: ℓ = (4,45 + 0,88
   − 0,25) − (1,00 − 0,25) = 4,33 m (TQS 1,255 × 3,45 = 4,33). Lance da Cobertura: entre eixos (7,70 − 0,08) − (5,33 −
   0,25) = 2,54 m < 3,25 m do lance: fica 3,25 m (HIPÓTESE CONSERVADORA da D-1841, o ℓ por direção nunca reduz o ℓe).
-- 15.8.4: ecc = (Msg/Nsg + ea)·(e^(φ·Nsg/(Ne − Nsg)) − 1), Ne = 10·Eci·Ic/ℓe² (conta feita no teste, passo a passo).
+- Planta sem nenhuma viga nem laje (ainda não lançada): trava no próprio nível, ℓ de piso a piso como antes.
+- 15.8.4 (fluência, λ > 90): φef = φ·Msg/Md (conta feita no teste, passo a passo).
 """
 from __future__ import annotations
 
@@ -117,7 +118,7 @@ def test_dimensionamento_usa_o_le_por_direcao(monkeypatch):
 
 def test_lance_esbelto_vai_pelo_metodo_geral_d1842(monkeypatch):
     """D-1842: λ > 90 numa direção (P9: 7,62·√12/0,19 = 138,9) → o lance inteiro vai ao método geral do lance, com
-    φef = φ/1,4 = 2,5/1,4 = 1,786 (D-229), ℓe entre travamentos (não é balanço) e as combinações de maior N primeiro;
+    o φ do critério (2,5), ℓe entre travamentos (não é balanço) e as combinações de maior N primeiro;
     λ ≤ 90 segue pelo pilar-padrão."""
     from test_vi2_pilares_livros import _secao
 
@@ -139,7 +140,7 @@ def test_lance_esbelto_vai_pelo_metodo_geral_d1842(monkeypatch):
     es = [EsforcoPilar("p", "L2", est, z, c, "ELU", "Estructo", N=n, Mx=1.0, My=2.0)
           for c, n in (("C1", 100.0), ("C2", 170.0)) for est, z in (("base", 1.00), ("topo", 4.45))]
     analisar_lance_pilar_padrao(esbelto_, es, 0.0, metodo="kappa_iterativo", fluencia_phi=2.5)
-    assert vistos["fluencia_ef"] == pytest.approx(2.5 / 1.4)
+    assert vistos["fluencia_phi"] == pytest.approx(2.5)
     assert vistos["le_entre_travamentos"] is True
     assert vistos["combs"][:2] == ["C2", "C2"]
     vistos.clear()
@@ -164,3 +165,57 @@ def test_metodo_geral_aceita_le_entre_travamentos():
     secoes, _r = analisar_lance_metodo_geral(la, es, 0.0, fluencia_ef=1.0, verificar=False, le_entre_travamentos=True,
                                              n_elementos=8)
     assert secoes
+
+
+def test_fluencia_phi_ef_pelo_momento_permanente_d1842(monkeypatch):
+    """D-1842: φef = φ·Msg/Md por barra (EC2 5.8.4(2), forma do TQS-Pilar). Oráculo à mão, P9 19 × 40, ℓe,y = 7,62
+    (λ = 138,9 só no lado de 19, momentos My) e ℓe,x = 3,45 (λ = 29,9, sem fluência):
+    - barra da combinação (M1 real, mínimo só na envoltória): Msg = My/1,4 → φef = 2,5/1,4 = 1,7857;
+    - barra da envoltória mínima em y: Md = M1d,mín,y = 170·(0,015 + 0,03·0,19) = 3,519 kN·m, Msg = 2,0/1,4
+      → φef = 2,5·(2,0/1,4)/3,519 = 1,0149;
+    - barra da envoltória mínima em x (direção sem fluência, λ = 29,9, e My = 0): φef = 2,5/1,4."""
+    from test_vi2_pilares_livros import _secao
+
+    import estructo.pilares.metodo_geral_obliquo as mgo
+    from estructo.pilares.contrato import EsforcoPilar, LancePilar
+    from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
+    pos = [(x, y) for x in (-0.06, 0.06) for y in (-0.16, 0.0, 0.16)]
+    sec = _secao(0.19, 0.40, 30.0, pos, 6 * math.pi * 0.0125 ** 2 / 4.0)
+    la = LancePilar("L2", 3.45, 1.00, 3.45, 7.62, sec)
+    vistos = []
+
+    class Lei:
+        def __init__(self, secao, n, gama_f3=1.1, fluencia_ef=0.0):
+            self.n, self.fluencia_ef = n, fluencia_ef
+
+    class Res:
+        x = (0.0, 0.5, 1.0)
+        mx = (0.0, 0.0, 0.0)
+        my = (0.0, 0.0, 0.0)
+
+    def barra(lei, **kw):
+        vistos.append((round(lei.fluencia_ef, 4), kw["mx_base"], kw["my_base"]))
+        return Res()
+    monkeypatch.setattr(mgo, "LeiSecao2D", Lei)
+    monkeypatch.setattr(mgo, "analisar_barra_obliqua", barra)
+    es = [EsforcoPilar("p", "L2", est, z, "C1", "ELU", "Estructo", N=170.0, Mx=0.0, My=2.0)
+          for est, z in (("base", 1.00), ("topo", 4.45))]
+    analisar_lance_metodo_geral(la, es, 0.0, fluencia_phi=2.5, verificar=False, le_entre_travamentos=True,
+                                minimo_so_envoltoria=True)
+    mmin_y = 170.0 * (0.015 + 0.03 * 0.19)
+    phi = {(round(mx, 3), round(my, 3)): f for f, mx, my in vistos}
+    assert phi[(0.0, 2.0)] == pytest.approx(2.5 / 1.4, abs=1e-4)
+    assert phi[(0.0, round(mmin_y, 3))] == pytest.approx(2.5 * (2.0 / 1.4) / mmin_y, abs=1e-4)
+    assert phi[(round(170.0 * (0.015 + 0.03 * 0.40), 3), 0.0)] == pytest.approx(2.5 / 1.4, abs=1e-4)
+
+
+def test_planta_vazia_trava_no_proprio_nivel():
+    """Modelo só de pilares (nenhuma viga nem laje em nenhum nível): ℓ de piso a piso nas duas direções, como antes."""
+    e, p, (_f, ter, sup, cob) = _edificio(laje_cobertura=False)
+    for pv in (ter, sup, cob):
+        pv.vigas.clear()
+    assert tp.comprimentos_por_direcao(e, p, sup.id, 0.0) == (pytest.approx(3.45), pytest.approx(3.45))
+    assert tp.eixos_de_travamento(e, p, sup.id, 1, 0.0) == [pytest.approx(4.45)]
+    # sem travamento nenhum a D-1360 junta os trechos num lance contínuo com o id do de cima; os esforços dizem qual
+    # dos dois o dimensionamento usa (lance sozinho da Cobertura, base 4,45: 3,25 m)
+    assert tp.comprimentos_por_direcao(e, p, cob.id, 0.0, cota_base=4.45) == (pytest.approx(3.25), pytest.approx(3.25))

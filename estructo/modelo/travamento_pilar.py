@@ -141,7 +141,8 @@ def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao
     """Cotas (m) dos eixos dos elementos da planta que travam o pilar no nível da ocorrência, na direção `direcao`
     (rad, global; o deslocamento do pilar ao longo dela): vigas encostadas no contorno com o trecho a até 45° da
     direção (eixo = cota − dfs − h/2; dfs positivo para baixo) e lajes encostadas (eixo = cota − rebaixo − e/2).
-    Vazio = o nível não trava nessa direção."""
+    Vazio = o nível não trava nessa direção. Planta sem nenhuma viga nem laje (ainda não lançada, como nos modelos só
+    de pilares) trava no próprio nível, como hoje (D-1841)."""
     from estructo.geometria.solidos import faixas_da_polilinha
     from estructo.modelo import pavimento_tipo as pt
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
@@ -150,6 +151,8 @@ def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao
         return []
     cota = next((i.cota for i in edificio.instancias() if i.pavimento_id == pavimento_id and i.indice == indice),
                 pav.cota)
+    if not getattr(pav, "vigas", None) and not getattr(pav, "lajes", None):
+        return [cota]
     ux, uy = math.cos(direcao), math.sin(direcao)
     eixos = []
     for v in getattr(pav, "vigas", []):
@@ -172,7 +175,8 @@ def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao
     return eixos
 
 
-def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float) -> tuple[float, float] | None:
+def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float,
+                             cota_base: float | None = None) -> tuple[float, float] | None:
     """(ℓ ao longo do eixo x da seção, ℓ ao longo do eixo y), em m, do lance `lance_id` (id dos `EsforcoPilar`, com
     os lances contínuos da D-1360), com a seção girada de `angulo_secao` (rad) em relação aos eixos globais.
 
@@ -182,21 +186,22 @@ def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float
     distância dos eixos dos elementos de travamento (15.6: ℓ é a distância entre os eixos dos elementos que vinculam
     o pilar; o mais baixo embaixo e o mais alto em cima) e o comprimento do lance de piso a piso usado até aqui
     (HIPÓTESE CONSERVADORA, D-1841: o ℓ por direção só aumenta o ℓe, nunca o reduz). None = sem como
-    achar o lance (fica o comprimento do lance)."""
+    achar o lance (fica o comprimento do lance). `cota_base` (a dos esforços): escolhe entre o lance contínuo da D-1360
+    e o trecho sozinho, que têm o mesmo id, pelo que os esforços usaram."""
     from estructo.modelo.elementos import trechos_do_pilar
     trechos = trechos_do_pilar(edificio, pilar)
     if not trechos:
         return None
-    alvo = None
+    candidatos = []
     for unir in (True, False):
         k = 0
         for g in grupos_de_trechos(edificio, pilar, unir):
             if chave_do_trecho(edificio, pilar, g[-1]) == lance_id:
-                alvo = (k, k + len(g) - 1)
+                candidatos.append(((k, k + len(g) - 1), g[0].z0))
                 break
             k += len(g)
-        if alvo:
-            break
+    alvo = next((c for c, z0 in candidatos if cota_base is None or abs(z0 - cota_base) <= 1e-3),
+                candidatos[0][0] if candidatos else None)
     if alvo is None:
         return None
     a0, b0 = alvo

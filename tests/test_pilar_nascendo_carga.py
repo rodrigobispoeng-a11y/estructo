@@ -103,6 +103,29 @@ def test_viga_de_transicao_pela_geometria_e_nunca():
     assert pn.vigas_de_transicao(ed) == {(va.id, 1), (vb.id, None)}
 
 
+@pytest.mark.parametrize("trabalho", ["Tração e compressão", "Só tração (tirante)"])
+def test_pilar_tracionado_que_nasce_em_viga_pendura_a_viga_de_baixo(trabalho):
+    """D-1847 (VI.10b4f) e D-1624. Oráculo: o LDF e o FOR0001.RSX do TQS V26 da OBRA-3 R02 (conferidos à mão, números só na
+    pasta privada). O P108 é «NAS TRACAO» no Superior e «MOR TRACAO» na Cobertura; a V114 do Superior lista o P108 sem
+    o «R» de «recebe» («40P108») e a V316 da Cobertura com ele («3RP108»). No RSX, o caso 1 (transição × MULETR) dá na
+    V114 os mesmos momentos do caso 7 (VTN, inércia normal) e na V316 três vezes os do VTN: só a de cima é transição.
+    Aqui: o P3 tracionado nasce na VA do Piso 1 e morre na VB da Cobertura → a transição é a VB inteira, não a VA."""
+    proj, ed, piso, cob, p3, va, vb = _caso()
+    p3.trabalho = trabalho
+    assert pn.vigas_de_transicao(ed) == {(vb.id, None)}
+    assert pn.vigas_dos_tirantes(ed, "base") == {va.id}
+    vb.transicao = "Nunca"                       # a escolha da viga continua valendo
+    assert pn.vigas_de_transicao(ed) == set()
+    va.transicao = "Sempre"
+    assert pn.vigas_de_transicao(ed) == {(va.id, None)}
+
+
+def test_pilar_comprimido_que_nasce_em_viga_continua_com_a_transicao_embaixo():
+    proj, ed, piso, cob, p3, va, vb = _caso()
+    p3.trabalho = "Compressão"
+    assert pn.vigas_de_transicao(ed) == {(va.id, 1)}
+
+
 def test_portico_enrijecido_multiplica_so_a_viga_de_transicao():
     """MULETR = 10 (padrão, como o TQS V26): Iy e Iz das barras da VA × 10 só no conjunto das cargas verticais; os
     casos horizontais e as outras barras não mudam. Mais rígida, a VA desce menos sob o P3 e ele leva mais carga."""

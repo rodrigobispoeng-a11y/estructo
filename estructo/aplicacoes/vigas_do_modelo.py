@@ -80,7 +80,13 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                 plantas.append((pav, feitas))
             continue
         feitas = []
+        from estructo.modelo import elementos as el
         for vp in sorted(proc.vigas.values(), key=lambda x: chave_natural(x.nome)):
+            v_mod = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)), None)
+            if v_mod is not None and el.protendida_fora_da_emissao(v_mod, pav):
+                avisos.append(f"{pav.nome} {vp.nome}: protendida sem desenho e sem cabos do TQS, fora das folhas "
+                              "(D-1547)")
+                continue
             if not vp.ok:
                 v_tqs = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)
                               and getattr(v, "armadura_tqs", None)), None)

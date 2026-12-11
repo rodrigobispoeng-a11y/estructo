@@ -577,6 +577,17 @@ def viga_protendida(viga) -> bool:
     return getattr(viga, "protensao", PROTENSAO_VIGA[0]) in PROTENSAO_VIGA[1:] or bool(getattr(viga, "protendida", False))
 
 
+def protendida_fora_da_emissao(viga, pavimento) -> bool:
+    """D-1547 (decisão do Eng. Rodrigo, 10/12/2026, cartão da OBRA-2: «Tirar da emissão»): a viga protendida de uma
+    planta importada do TQS (outras vigas da planta com o desenho de armadura do TQS) que não tem desenho nem cabos do
+    TQS não entra nas folhas; a entrega real não a traz (OBRA-2 VPROT101/VPROT102). Vale também para a VP201 da
+    OBRA-3. Projeto do Estructo (sem desenho do TQS na planta) não muda."""
+    if (not viga_protendida(viga) or getattr(viga, "armadura_tqs", None)
+            or getattr(viga, "protensao_tqs", None)):
+        return False
+    return any(getattr(v, "armadura_tqs", None) for v in getattr(pavimento, "vigas", []) if v is not viga)
+
+
 def viga_faixa_protendida(viga) -> bool:
     return getattr(viga, "protensao", PROTENSAO_VIGA[0]) == PROTENSAO_VIGA[2]
 

@@ -31,15 +31,22 @@ def test_cor_do_pdf_clareada_pela_transparencia():
     assert clarear("#FFD400", 60) == "#FFEE99"
     assert clarear("#FF8000", 60) == "#FFCC99"
     assert clarear("#123456", 0) == "#123456" and clarear("#123456", 100) == "#FFFFFF"
-    c = CriteriosPranchas()
-    assert (c.cor_protendida_planta_pdf, c.cor_listras_protendida_planta_pdf,
-            c.transparencia_protendida_planta_pdf) == ("#FFD400", "#FF8000", 84)
 
 
 def test_mais_60_por_cento_de_transparencia_d1742():
     # D-1742 (Eng. Rodrigo, 10/12/2026 23h22 UTC: «adicione 60% de transparência»): mais 60 % sobre os 60 % de
     # antes. À mão: sobra 0,4 × 0,4 = 0,16 da cor → 84 %; #FFD400 → (255, 0,16·212 + 214,2 = 248,1 → 248,
     # 214,2 → 214) = #FFF8D6; #FF8000 → (255, 0,16·128 + 214,2 = 234,7 → 235, 214) = #FFEBD6
-    assert CriteriosPranchas().transparencia_protendida_planta_pdf == 84
     assert clarear("#FFD400", 84) == "#FFF8D6"
     assert clarear("#FF8000", 84) == "#FFEBD6"
+
+
+def test_menos_transparencia_com_o_mesmo_tom_d1742b():
+    # D-1742b (Eng. Rodrigo, 11/12/2026 01h16 UTC: «diminua a transparência e troque o amarelo para ficar equivalente a
+    # esse amarelo com transparência»): 20 %. À mão: cor = (alvo − 0,2·255)/0,8; #FFF8D6 → (255, (248 − 51)/0,8 =
+    # 246,25 → 246 = F6, (214 − 51)/0,8 = 203,75 → 204 = CC) = #FFF6CC; #FFEBD6 → (255, 184/0,8 = 230 = E6, CC) = #FFE6CC.
+    # Volta: 0,8·246 + 51 = 247,8 → 248; 0,8·204 + 51 = 214,2 → 214; 0,8·230 + 51 = 235
+    c = CriteriosPranchas()
+    assert (c.cor_protendida_planta_pdf, c.cor_listras_protendida_planta_pdf,
+            c.transparencia_protendida_planta_pdf) == ("#FFF6CC", "#FFE6CC", 20)
+    assert clarear("#FFF6CC", 20) == "#FFF8D6" and clarear("#FFE6CC", 20) == "#FFEBD6"

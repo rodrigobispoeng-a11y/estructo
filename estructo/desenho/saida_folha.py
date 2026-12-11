@@ -729,8 +729,8 @@ class _FundoReportLab(BackendInterface):
         self.cor_pilar_morre_planta = "#727272"
         self.cor_corte_rebatido_planta = "#CCCCCC"
         self.espessura_corte_secao = 0.381
-        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
-        self.transparencia_protendida_planta = 84    # D-1742 (CriteriosPranchas)
+        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFF6CC", "#FFE6CC"
+        self.transparencia_protendida_planta = 20    # D-1742b (CriteriosPranchas)
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None

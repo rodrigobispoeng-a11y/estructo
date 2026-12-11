@@ -1062,6 +1062,17 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             # simétrico), para a planta do detalhe não girar (o bloco de 1 estaca a 270° girava 90° na prancha)
             angulo_tqs = p.angulo if p.forma != "G" or len(nums) <= _F_ANG else nums[_F_ANG]
             candidatos = [math.radians(15.0 * k) for k in range(24)]
+            lado_a, lado_b = max(zip(local, local[1:] + local[:1]), key=lambda ab: math.dist(*ab))
+            alinhado = math.atan2(lado_b[1] - lado_a[1], lado_b[0] - lado_a[0]) % (math.pi / 2)
+            ang = math.radians(float(angulo_tqs)) % (2 * math.pi)
+            if abs((ang - alinhado + math.pi / 4) % (math.pi / 2) - math.pi / 4) < 1e-6:
+                alinhado = ang            # o ANG do TQS, quando alinha: o x local é o do bloco no TQS (Xpil em x)
+            if min(abs(alinhado - c) for c in candidatos + [2 * math.pi]) > 1e-6:
+                # VI.10d9e (D-1781, OBRA-4 BE2 a 118,4° e BE4 a 95,8°, uma estaca): o contorno fora dos múltiplos de 15°
+                # ficava girado no sistema local (no empate de folga vence o 1º giro, 0°) e o detalhe recusava o bloco
+                # (D-249). O giro que alinha o contorno com o x local (o ANG do TQS, se alinha; senão o do maior lado)
+                # vem primeiro e vence o empate
+                candidatos.insert(0, alinhado)
 
             def posicao(lado):
                 """O arranjo, o espaçamento (fator do catálogo) e o giro de maior folga; com a DisF do LDF, o de
@@ -1101,6 +1112,11 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
             pilares = [por_nome[q.nome].id for q in pt.planta.pilares
                        if q.apoio == p.nome and q.nome in por_nome]
+            sob_viga = por_nome.get(p.nome)
+            if not pilares and sob_viga is not None and getattr(sob_viga, "apoio_na_planta", False):
+                # VI.10d9e (D-1780, OBRA-4 BE2–BE4): a viga apoiada direto no bloco (`_fundacoes_sob_viga`, D-1674)
+                # descarrega no nó do apoio na planta; a reação dele é a ação no bloco, como o pilar que nasce nele
+                pilares = [sob_viga.id]
             dados_tqs = {**_dados_tqs(nums), "ang": float(angulo_tqs), **_ident_tqs(p)}
             if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY:
                 # PB.8c (OBRA-1 B11/B18: SX 100,17, SY 86,60): o SY do formato 1 volta ao TQS como estava, enquanto o

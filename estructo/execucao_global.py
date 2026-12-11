@@ -326,7 +326,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == BLOCOS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo dos blocos sobre estacas")
                 try:
-                    r.blocos = pb.processar(projeto, edificio, portico=portico)
+                    r.blocos = pb.processar(projeto, edificio, portico=portico, pilares=r.pilares)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BROCAS:

@@ -401,3 +401,33 @@ def _secoes_gama_n(lance, esforcos, rotacao, metodo, gama_n, kw_lance):
     gtxt = f"{g:.3f}".replace(".", ",")
     return _majorar(ss, g) + tuple(replace(s, porque=f"{s.porque}; entrada × γn = {gtxt} (13.2.3, D-300)")
                                    for s in sb)
+
+
+def preferir_bitola_maior(buscar, folga: float, bitolas, aceita=None) -> Escolha:
+    """D-2060 (11/12/2026, OBRA-7): entre os arranjos que passam, a MAIOR bitola cuja área fica até `folga` (fração)
+    acima da do arranjo de menor peso; com a mesma bitola, o mais leve. É a escolha que o TQS Pilar faz em cada lance
+    (LISPIL da OBRA-7, P12: ø16 30 barras = 60,3 cm² no lugar de ø12,5 46 = 56,5, +7 %; ø12,5 44 = 54,0 no lugar de
+    ø10 68 = 53,4, recusando ø16 60,3, +13 %; folga de 10 %): menos barras, mais grossas, montagem mais simples, com
+    no máximo `folga` de aço a mais. `folga` 0 = só o menor peso (U.10b1).
+
+    `buscar(aceita)` é a busca do lance (`menor_arranjo` ou `menor_arranjo_poligonal` com os argumentos já fixados)
+    com o filtro de arranjos dado; `aceita` é o filtro de fora (uniformização entre lances, alojamento), que continua
+    valendo. As buscas repetidas reaproveitam as contas já feitas (PG.22): os arranjos filtrados nem são avaliados."""
+    esc0 = buscar(aceita)
+    if folga <= 0.0:
+        return esc0
+    a0 = esc0.arranjo
+    limite = a0.area * (1.0 + folga) + 1e-12
+    for phi in sorted((float(b) for b in bitolas if b > a0.bitola_max_mm + 1e-9), reverse=True):
+        def filtro(arr, phi=phi):
+            if abs(arr.bitola_max_mm - phi) > 1e-9 or arr.area > limite:
+                return f"D-2060: só φ{phi:g} com área até +{folga * 100:g} %"
+            return aceita(arr) if aceita is not None else None
+        try:
+            e = buscar(filtro)
+        except SemArranjo:
+            continue
+        nota = (f"passa, mas fica a bitola maior φ{phi:g} com {e.arranjo.area / a0.area * 100 - 100:.1f} % de área a "
+                f"mais (até {folga * 100:g} %, D-2060)").replace(".", ",")
+        return replace(e, recusados=esc0.recusados + ((a0, nota),))
+    return esc0

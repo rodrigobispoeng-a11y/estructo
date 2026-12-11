@@ -23,7 +23,9 @@ Pré-seleção = o arranjo de menor peso de cada lance (`calculadora.dimensionar
 filtro de arranjos (`DadosPilar.restricao`), de modo que toda a verificação do lance (2ª ordem, detalhamento, torção,
 estribos) vale para o arranjo final. Lance não dimensionado (exceção) quebra a cadeia: os vizinhos não se comparam
 através dele. Exceção (D-2063, critério `pilares_regra_atravessa_recusado`): na regra do lance de cima, o lance é
-comparado com o lance dimensionado mais próximo acima, pulando os recusados (OBRA-7: um lance do meio recusado pelo
+comparado com o lance dimensionado mais próximo acima, pulando os recusados. Com o critério
+`pilares_aco_crescente_prumada` (D-2064, desligado por padrão), a regra também pede área não menor que a do lance de
+cima: aço, número de barras e bitola crescentes de cima para baixo, como as pranchas do escritório (OBRA-7: um lance do meio recusado pelo
 traspasse da 17.3.5.3.2 deixava os de baixo sem a regra, com menos aço que os de cima).
 """
 from __future__ import annotations
@@ -47,6 +49,7 @@ class CriterioLances:
     superior_nao_excede: bool = True   # regra do Eng. Rodrigo (15/11/2026)
     mesma_distribuicao: bool = True    # D-419 (19/11/2026)
     atravessa_recusado: bool = False   # D-2063: a regra do lance de cima pula o lance recusado
+    crescente: bool = False            # D-2064: na regra, a área do lance também não diminui para baixo
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -124,7 +127,7 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
     # --- regra do Eng. Rodrigo: de cima para baixo, por último ------------------------------------------------------
     for i in range(1, len(chaves)):
         crit = criterio_de(chaves[i])
-        if not crit.superior_nao_excede:
+        if not (crit.superior_nao_excede or crit.crescente):
             continue
         cima, atual = final[i - 1], final[i]
         if crit.atravessa_recusado and not _ok(cima):        # D-2063: o dimensionado mais próximo acima
@@ -133,12 +136,14 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
             continue
         s = _arr(cima)
 
-        def regra(x, s=s):
+        def regra(x, s=s, crescente=crit.crescente):
             if x.bitola_max_mm < s.bitola_max_mm or x.bitola_min_mm < s.bitola_min_mm:   # bitolas mistas também
                 return (f"uniformização entre lances: φ{_fmt(x.bitola_min_mm)}–{_fmt(x.bitola_max_mm)} menor que "
                         f"φ{_fmt(s.bitola_min_mm)}–{_fmt(s.bitola_max_mm)} do lance de cima")
             if x.n_barras < s.n_barras:
                 return f"uniformização entre lances: {x.n_barras} barras < {s.n_barras} do lance de cima"
+            if crescente and x.area < s.area - 1e-12:
+                return "uniformização entre lances: área menor que a do lance de cima (aço crescente na prumada, D-2064)"
             return None
         if regra(_arr(atual)) is None:
             continue

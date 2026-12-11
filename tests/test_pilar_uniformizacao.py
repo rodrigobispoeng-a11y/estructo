@@ -384,3 +384,47 @@ def test_criterio_d2063_padrao_ligado():
     assert OpcoesPilar().criterio_lances().atravessa_recusado is False
     o = opcoes_dos_criterios()
     assert o.regra_atravessa_recusado is True and o.criterio_lances().atravessa_recusado is True
+
+
+def test_aco_crescente_na_prumada_d2064():
+    """D-2064 (ligado mesmo sem a regra D-228): T2 8,0 → 4 φ 16 (8,04); T1 4,0 → 6 φ 10 (4,71). Crescente: o de baixo
+    precisa de φ ≥ 16, n ≥ 4 e área ≥ 8,04 → 4 φ 16. Desligado (e sem a regra) fica 6 φ 10."""
+    as_nec = {"T2": 8.0, "T1": 4.0}
+    com = un.CriterioLances(porcentagem=0.0, superior_nao_excede=False, crescente=True)
+    assert _rodar(as_nec, com) == {"T2": (4, 16.0), "T1": (4, 16.0)}
+    sem = un.CriterioLances(porcentagem=0.0, superior_nao_excede=False)
+    assert _rodar(as_nec, sem) == {"T2": (4, 16.0), "T1": (6, 10.0)}
+
+
+def test_aco_crescente_area_com_bitolas_mistas_d2064():
+    """Cima: 4 φ 16 nos cantos + 2 φ 10 (8,04 + 1,57 = 9,61 cm²). Baixo: arranjo fictício com as mesmas bitolas e
+    barras e 9,00 cm². A regra D-228 (φmín, φmáx e n) aceita o de 9,00; com o crescente a área precisa ser ≥ 9,61 e
+    fica o de 9,61."""
+    @dataclass(frozen=True)
+    class Mista:
+        n_barras: int
+        bitola_min_mm: float
+        bitola_max_mm: float
+        area: float
+
+        def descricao(self):
+            return "mista"
+    cima = Res(Esc(Mista(6, 10.0, 16.0, 9.61e-4)))
+    leve = Mista(6, 10.0, 16.0, 9.0e-4)               # mesmas bitolas e barras, área menor
+    pesado = Mista(6, 10.0, 16.0, 9.61e-4)
+
+    def redim(k, aceita=None):
+        for a in (leve, pesado):
+            if aceita is None or aceita(a) is None:
+                return Res(Esc(a))
+        return ValueError("sem arranjo")
+    lances = [("T2", cima), ("T1", Res(Esc(leve)))]
+    c = un.CriterioLances(porcentagem=0.0, mesma_distribuicao=False)
+    assert un.uniformizar(lances, lambda _k: c, redim)["T1"].escolha.arranjo == leve
+    cc = un.CriterioLances(porcentagem=0.0, mesma_distribuicao=False, crescente=True)
+    assert un.uniformizar(lances, lambda _k: cc, redim)["T1"].escolha.arranjo == pesado
+
+
+def test_criterio_d2064_padrao_desligado():
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+    assert opcoes_dos_criterios().criterio_lances().crescente is False

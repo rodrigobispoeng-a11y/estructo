@@ -59,7 +59,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_mola_ela", "portico_faixa_segunda_adiada", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_bloco_mola_ela", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -928,8 +928,8 @@ class _Gerador:
         saida: list[_Estacao] = []
         total = pg.comprimento(eixo)
         acum = _acumulados(eixo)
-        for pilar, no, poli in pilares:
-            fora = False
+
+        def cruza(poli):
             dentro = [acum[i] for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
             if not dentro:
                 c = pg.centroide(poli)
@@ -938,6 +938,22 @@ class _Gerador:
                         t = _projecao(c, a, b)
                         dentro.append(acum[i] + t * math.dist(a, b))
                         break
+            return dentro
+
+        # D-2015 (VI.10d8j, FOR0001.POR do TQS V26 da OBRA-4): trechos do eixo dentro da seção de um pilar que a viga
+        # cruza (o bloco P8924, 170/70, na V31): ali a viga é o trecho rígido do pilar cruzado, e o pilar ao lado cujo
+        # centro cai na largura (P924, D-1523) não liga a ela (barras 91/92: a V31 vai de face a face do bloco)
+        cruzados = []
+        if self.p("portico_largura_fora_de_pilar_cruzado") >= 0.5:
+            cruzados = [(_p.id, poli) for _p, _n, poli in pilares if cruza(poli)]
+
+        def em_pilar_cruzado(s, pilar_id):
+            q = _ponto_em(eixo, s)
+            return next((p for p, poli in cruzados if p != pilar_id and pg.ponto_no_poligono(q, poli) != pg.FORA), None)
+
+        for pilar, no, poli in pilares:
+            fora = False
+            dentro = cruza(poli)
             if not dentro:
                 # D-1523 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o P205 nasce na V211 (30/40) com o centro 8 cm fora do
                 # eixo dela; o eixo passa 1 cm fora da seção 14/30 e o pilar ficava solto, preso só por faixas da laje
@@ -953,6 +969,10 @@ class _Gerador:
                     d = pg.distancia_ponto_segmento(c, a, b)
                     if d <= viga.b / 2 + 1e-3 and (perto is None or d < perto[0]):
                         perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                if perto is not None and em_pilar_cruzado(perto[1], pilar.id):
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o centro do {pilar.nome} cai na largura da viga, "
+                               "mas no trecho dela dentro de outro pilar; sem ligação (como o TQS, D-2015)", pilar.id)
+                    continue
                 if perto is not None:
                     dentro.append(perto[1])
                     fora = True
@@ -977,6 +997,10 @@ class _Gerador:
                         d = min(pg.distancia_ponto_segmento(q, a, b) for q in poli)
                         if d <= viga.b / 2 - _SOBREPOSICAO_MINIMA and (perto is None or d < perto[0]):
                             perto = (d, acum[i] + t * math.dist(a, b))
+                    if perto is not None and em_pilar_cruzado(perto[1], pilar.id):
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga entra no {pilar.nome}, mas "
+                                   "no trecho dela dentro de outro pilar; sem ligação (como o TQS, D-2015)", pilar.id)
+                        continue
                     if perto is not None:
                         dentro.append(perto[1])
                         fora = True

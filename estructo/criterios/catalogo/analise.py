@@ -258,6 +258,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: segunda faixa de laje do pilar solto espera o pilar solto mais perto (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2014, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2015 (OBRA-4, FOR0001.POR do TQS V26): o pilar cujo centro cai na largura da viga (D-1523/D-1525), mas no
+    # trecho dela dentro de outro pilar que ela cruza, não liga à viga. 1 = como o TQS; 0 = liga (regra antiga).
+    DefinicaoCriterio("portico_largura_fora_de_pilar_cruzado",
+                      "Pórtico: pilar na largura da viga, no trecho dela dentro de outro pilar, sem ligação (1 sim, 0 liga)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2015, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
                       "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (P3)", ("escritório", "edifício"), _GLOBAL),
@@ -874,6 +880,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_bloco_mola_ela": ("Análise", "Fundações"),
     "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
+    "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),

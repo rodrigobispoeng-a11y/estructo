@@ -792,6 +792,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (K.3d5n, D-1082: regra medida no .GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_nervurada_celulas_tqs",
+                      "Grelha: na nervurada bidirecional, linha no centro de toda célula sem fôrma (retângulo "
+                      "intereixo − nervura, sem torção) e as nervuras com a T, como o TQS (1 = sim; 0 = retângulo "
+                      "maciço nas nervuras, padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1941: .GRE do TQS V26 de obra real, seções TG23/TG25)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_no_g7_da_viga",
                       "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "
                       "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = sim, "
@@ -967,6 +974,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
     "grelha_capitel_malha_tqs": ("Análise", "Lajes"),
     "grelha_laje_no_g7_da_viga": ("Análise", "Lajes"),
+    "grelha_nervurada_celulas_tqs": ("Análise", "Lajes"),
     "grelha_largura_faixa_malha": ("Análise", "Lajes"),
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),

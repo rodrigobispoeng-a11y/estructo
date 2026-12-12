@@ -543,7 +543,7 @@ impl SecaoNucleo {
     }
 
     /// `integracao._resultantes_geo` no plano inclinado (`_resultantes_inclinado`); None no plano uniforme.
-    fn resultantes(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
+    pub(crate) fn resultantes(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
         let g = self.hipot.par(phi_y, phi_x);
         if !(g * self.escala >= 1e-13) {
             return None;

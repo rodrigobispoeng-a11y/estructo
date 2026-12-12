@@ -108,3 +108,8 @@ Regras novas, além das do PG.R1:
    dos gufuncs, `cblas_ddot`, conferidos em `nucleo.lacos_barra`) e a curvatura sem plano inicial
    (`LeiNucleo.curvatura_fria`, partida (1e-4, 0, 0) calculada pelo Python). Nó fora da cobertura: `lei.curvatura` em
    Python chamada pelo núcleo, resposta guardada na memória da lei.
+10. G1c, 2ª parte (12/12/2026): a verificação ELU da seção (`elu.aproveitamentos_em_ordem`: limites de N, varredura
+    da curva Mx-My com a porta do brentq, direção pelo Newton, aproveitamento) no núcleo (`EluNucleo`, guardado com os
+    dados fixos da integração, memória própria das ruínas, dos t e das faixas). `math.remainder` portado do CPython;
+    atan2/cos/sin da biblioteca C, como o CPython. Plano uniforme e faixa com extremo ±0 perguntados ao Python; a busca
+    de reserva (brentq do SciPy) e os erros do Brent voltam ao Python.

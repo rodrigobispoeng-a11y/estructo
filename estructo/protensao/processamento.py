@@ -376,7 +376,10 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): a passiva segue os critérios de detalhamento das vigas de
             # concreto armado (bitola de flexão por seção, barras por face, folga para menos barras); antes saía com os
             # padrões da armação (Ø16 em 4 camadas de 2 barras no apoio da VP201, onde Ø20 dá menos camadas)
-            vp.armacao = am.armar_viga(vp.dimensionamento, pv.parametros_armacao(projeto, edificio, v))
+            # D-2003 (CAL.12): na protendida a força do tirante no apoio extremo vai ao cabo ancorado na placa da ponta
+            # (fretagem na mesma zona, D-536); os grampos horizontais da passiva ficam só onde o gancho não cabe (D-409)
+            vp.armacao = am.armar_viga(vp.dimensionamento, replace(pv.parametros_armacao(projeto, edificio, v),
+                                                                   ancoragem_reta_no_apoio=False))
         except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue

@@ -437,7 +437,6 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
     `pilares`: o processamento dos pilares (`pilares.processamento.ProcessamentoPilares`), que dá a armadura dos
     arranques (Q.5d3, D-2070); sem ele, o arranque tracionado fica com a força provisória e o bloco não detalha."""
     from estructo.fundacoes.blocos import arranque as arq
-    from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.blocos import calculo as ck
     from estructo.fundacoes.blocos import fissuracao as fs
@@ -451,16 +450,11 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
     freq = [c for c in combs if c.finalidade == "frequente"]
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
     avisos += av
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis + freq, mapa)
-    vtn = getattr(portico, "vtn", None)
-    if vtn is not None:
-        # S.11e3g2 (D-1054): a envoltória com o VTN (área dos pilares × MULAXI nas verticais), como o TQS
-        cv, mv, fora = pm.combinacoes_do_vtn(vtn, uteis + freq, mapa)
-        acoes.update(cm.acoes_na_fundacao(vtn[0], vtn[1], cv, mv))
-        uteis = uteis + [c for c in cv if c.finalidade != "frequente"]
-        freq = freq + [c for c in cv if c.finalidade == "frequente"]
-        if fora:
-            avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
+    # S.11e3g2 (D-1054) e D-2022: a envoltória com o VTN (área dos pilares × MULAXI nas verticais) e com a transição
+    # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS
+    todas, acoes = pm.acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis + freq, mapa, avisos)
+    uteis = [c for c in todas if c.finalidade != "frequente"]
+    freq = [c for c in todas if c.finalidade == "frequente"]
     wk_lim = fs.wk_limite(getattr(edificio, "caa_projeto", None))
     tipos = tipos_dos_casos(snap)
     crit_proj = getattr(projeto, "criterios", ()) or ()

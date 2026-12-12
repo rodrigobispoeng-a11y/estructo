@@ -269,6 +269,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pilares_coeficiente_fluencia",
                       "Pilares: coeficiente de fluência φ para λ > 90", "Pilares: 2ª ordem local", 2.5, 0.0, 6.0,
                       "adimensional", "15.8.4 e Tabela 8.1 (D-1842)", _TODOS, ("dimensionamento de pilares",)),
+    # D-2021 (C5, P16 da OBRA-3): no método geral do lance esbelto, a direção com λ ≤ 35 dispensa a 2ª ordem (15.8.2) e
+    # a barra fica com o ℓe da outra direção, como o TQS Pilar; desligado, o ℓe = máx(ℓe,x; ℓe,y) da D-302
+    DefinicaoCriterio("pilares_le_direcao_esbelta",
+                      "Pilares: método geral com o ℓe da direção esbelta quando a outra dispensa a 2ª ordem",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.8.2 e 15.8.3.2 (D-2021)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2021/D-223: pico do diagrama da 2ª ordem do método geral = 1,10·ηc·fcd (Figura 15.1, como o TQS Pilar);
+    # desligado, 1,10·0,85·ηc·fcd (hipótese conservadora antiga da D-223)
+    DefinicaoCriterio("pilares_segunda_ordem_1_10_fcd",
+                      "Pilares: diagrama da 2ª ordem do método geral com pico 1,10·fcd (Figura 15.1)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.3.1 e Figura 15.1 (D-223, D-2021)",
+                      _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_unir_lances_sem_travamento",
                       "Pilares: um lance só onde o pilar atravessa um nível sem viga nem laje que o trave",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
@@ -415,6 +427,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_unir_lances_sem_travamento": ("Pilares",),
     "pilares_le_por_direcao": ("Pilares",),
     "pilares_coeficiente_fluencia": ("Pilares",),
+    "pilares_le_direcao_esbelta": ("Pilares",),
+    "pilares_segunda_ordem_1_10_fcd": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
     "pilares_estribo_parede": ("Pilares",),
     "pilares_grampos": ("Pilares",),

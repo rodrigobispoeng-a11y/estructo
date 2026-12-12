@@ -53,7 +53,7 @@ def do_processamento(edificio, pilares, pavimento_id: str, bloco, contrato, gama
     Antes o global não passava o resultado dos pilares aos blocos e todo arranque tracionado saía «sem a armadura do
     pilar dimensionada», mesmo com os pilares calculados no mesmo processamento.
 
-    Seção: a armada do lance do pilar na planta do bloco (sem ela, o mais baixo), `Escolha.secao` (eixos da
+    Seção: a armada do lance mais baixo do pilar, `Escolha.secao` (eixos da
     calculadora, centroide na origem, `pilares.dimensionamento`), com o centroide no ponto de referência do
     `PilarNoBloco` (o centroide da seção, D-216) e girada do ângulo do pilar mais o giro da calculadora menos o ângulo
     do bloco. As forças saem por combinação, dos esforços que a treliça usa (`ArranquePilar.com_esforcos`). Fica de
@@ -71,8 +71,7 @@ def do_processamento(edificio, pilares, pavimento_id: str, bloco, contrato, gama
         lances = [la for la in pp.lances if getattr(getattr(la.resultado, "escolha", None), "secao", None) is not None]
         if not lances:
             continue
-        no_bloco_ = [la for la in lances if la.lance_id.partition("#")[0] == pavimento_id]
-        la = min(no_bloco_ or lances, key=lambda la: la.cota_base)
+        la = min(lances, key=lambda la: la.cota_base)    # o lance mais baixo (guardado na planta do topo dele, D-590)
         lance = pilar.lance(la.lance_id.partition("#")[0]) or (pilar.lances[0] if pilar.lances else None)
         if lance is None:
             continue

@@ -16,6 +16,9 @@ on:
       - "estructo/fundacoes/sapatas/sapatacalc/geometry.py"
       - "estructo/fundacoes/sapatas/sapatacalc/design.py"
       - "tests/test_nucleo_rust.py"
+      - "estructo/concreto/secao/integracao.py"
+      - "estructo/concreto/secao/materiais.py"
+      - "tests/test_nucleo_secao.py"
       - ".github/workflows/nucleo-rust.yml"
   pull_request:
     paths:
@@ -27,6 +30,9 @@ on:
       - "estructo/fundacoes/sapatas/sapatacalc/geometry.py"
       - "estructo/fundacoes/sapatas/sapatacalc/design.py"
       - "tests/test_nucleo_rust.py"
+      - "estructo/concreto/secao/integracao.py"
+      - "estructo/concreto/secao/materiais.py"
+      - "tests/test_nucleo_secao.py"
       - ".github/workflows/nucleo-rust.yml"
   workflow_dispatch:
 
@@ -66,7 +72,7 @@ jobs:
         shell: bash
         run: python -m pip install --force-reinstall dist-nucleo/estructo_nucleo-*.whl
       - name: núcleo × referência em Python (bit a bit)
-        run: python -m pytest -p no:cacheprovider tests/test_nucleo_rust.py tests/test_encontros.py tests/test_recorte_malha.py tests/sapatacalc
+        run: python -m pytest -p no:cacheprovider tests/test_nucleo_rust.py tests/test_nucleo_secao.py tests/test_integracao_rapida.py tests/test_encontros.py tests/test_recorte_malha.py tests/sapatacalc
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:

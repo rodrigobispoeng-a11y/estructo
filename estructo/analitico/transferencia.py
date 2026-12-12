@@ -533,7 +533,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         for m in membros:
             if m in apoio:
                 o = apoio[m].origem[0]
-                tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado"}.get(o.motivo, "pilar")
+                tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado",
+                        grelha.MOTIVO_BASE_ELASTICA: "solo"}.get(o.motivo, "pilar")
                 return (tipo, o.elemento_id)
         if da_viga.get(no_id):
             return ("viga", min(da_viga[no_id], key=chave_barra), no_id)
@@ -550,6 +551,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
 
     def aplicar(caso, alvo, x, f, m, ident, origem):
         """Carga (f, m) no ponto x da grelha levada ao pórtico; devolve (F, M) aplicados (momento sobre a origem)."""
+        if alvo[0] == "solo":                                 # BE.1 (D-2090): a mola da base elástica leva ao solo
+            return f, _soma(m, _vetorial(x, f))
         if alvo[0] == "muro_isolado":                         # S.7e2: carga do cálculo isolado do muro
             nos_muros.append(esm.CargaNoMuro(ct.id_curto("M", MOTIVO, caso, pav, k, nivel, ident), alvo[1], k, caso,
                                              tuple(ct.arred(v) for v in x), tuple(ct.arred(v) for v in f),

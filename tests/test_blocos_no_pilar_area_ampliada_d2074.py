@@ -56,3 +56,15 @@ def test_tensao_na_area_ampliada_a_mao():
 def test_criterio_padrao_e_a_area_ampliada():
     assert parametros().no_pilar == vn.NO_PILAR[0]
     assert parametros().ancoragem()["no_pilar"] == vn.NO_PILAR[0]
+
+
+def test_pilar_em_l_usa_o_quadrado_de_mesma_area():
+    """Pilar em L de 0,6 × 0,6 com abas de 0,2 (A = 0,6·0,2 + 0,4·0,2 = 0,20 m²): a e b = √0,20 = 0,4472 m, não a caixa
+    de 0,6 × 0,6 (que ampliaria a área). Retângulo 0,2 × 0,6 girado 30°: lados próprios 0,2 e 0,6."""
+    em_l = ((0, 0), (0.6, 0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6))
+    a, b, la, lb = vn._lados_pilar(PilarNoBloco("P", 0, 0, em_l), 2.0, 3.0)
+    assert (a, b, la, lb) == pytest.approx((0.447214, 0.447214, 2.0, 2.0), rel=1e-5)
+    a, b, la, lb = vn._lados_pilar(PilarNoBloco("P", 0, 0, retangulo(0.2, 0.6), rotacao=30.0), 2.0, 3.0)
+    assert (a, b, la, lb) == pytest.approx((0.2, 0.6, 2.0, 2.0))
+    a, b, la, lb = vn._lados_pilar(PilarNoBloco("P", 0, 0, retangulo(0.2, 0.6), rotacao=90.0), 2.0, 3.0)
+    assert (a, b, la, lb) == pytest.approx((0.6, 0.2, 2.0, 3.0))

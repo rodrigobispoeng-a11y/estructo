@@ -196,9 +196,13 @@ jobs:
   # hospedado, o PR `pronto` roda no Linux do GitHub, com a main atual trazida para a cópia, só os testes afetados por
   # ele (tools/ci/afetados.py), em 2 partes. Vermelho, a fila não o põe no lote (não derruba os outros PRs) e a frente
   # vê a falha no próprio PR. Mudança na configuração do CI ou dos testes = suíte do PR inteira.
+  # Só PR com base na main (11/12/2026): o empilhado vai no lote junto com o de baixo e não precisa de pré-teste
+  # próprio; às 20h58 uma pilha de 6 PRs refez 6 pré-testes juntos (12 dos 20 jobs hospedados) e as partes do lote
+  # esperaram 16 min por um runner. Falha do empilhado aparece no lote, e as falhas do lote acham o culpado.
   pre-teste:
     if: >-
       vars.CI_HOSPEDADO == '1' && github.event_name == 'pull_request'
+      && github.event.pull_request.base.ref == 'main'
       && github.event.pull_request.head.repo.full_name == github.repository
       && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
       && contains(github.event.pull_request.labels.*.name, 'pronto') && (github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito')

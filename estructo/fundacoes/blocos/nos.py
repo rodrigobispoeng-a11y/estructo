@@ -88,13 +88,31 @@ def _caixa(pontos) -> tuple[float, float]:
     return max(xs) - min(xs), max(ys) - min(ys)
 
 
+def _lados_pilar(pilar, lx: float, ly: float) -> tuple[float, float, float, float]:
+    """(a, b, La, Lb) da área ampliada: lados do pilar e do bloco nas mesmas direções. Retângulo nos eixos do bloco:
+    os lados; retângulo girado: os lados próprios contra o menor lado do bloco; outra forma (L, U, circular): quadrado
+    de mesma área, √A (hipótese conservadora da D-2074, como a D-710: a caixa envolvente ampliaria a área)."""
+    from estructo.fundacoes.blocos.complementares import lados_retangulo
+    lados = lados_retangulo(list(pilar.poligono))
+    if lados is not None and abs(math.remainder(pilar.rotacao, 90.0)) < 1e-6:
+        a, b = _caixa(pilar.contorno())
+        return a, b, lx, ly
+    menor = min(lx, ly)
+    if lados is not None:
+        return lados[0], lados[1], menor, menor
+    pts = pilar.poligono
+    area = abs(sum(pts[k][0] * pts[(k + 1) % len(pts)][1] - pts[(k + 1) % len(pts)][0] * pts[k][1]
+                   for k in range(len(pts)))) / 2
+    return math.sqrt(area), math.sqrt(area), menor, menor
+
+
 def tensoes_area_ampliada(res: ResultadoBT, bloco: Bloco) -> dict[str, float]:
     """D-2074 (Eng. Rodrigo, 12/12/2026, como o TQS em «Verificação da compressão na área ampliada [método Fusco]»):
     tensão da biela junto a cada pilar, kPa, σ = ΣV/(Ac,amp·sen²θ).
     - ΣV, ΣF: componentes vertical e total das bielas comprimidas que chegam aos nós do pilar (forças de cálculo, já
       com o γn do bloco); sen θ = ΣV/ΣF (ângulo médio pesado pela força);
-    - Ac,amp = min(a + 2x; 0,85·Lx)·min(b + 2x; 0,85·Ly), com a, b o retângulo que envolve o pilar e Lx, Ly o do
-      bloco, e x de (a + 2x)(b + 2x)·0,20·fcd = ΣV, x ≤ 0,5·h (Fusco, Técnica de armar, 2ª ed., cap. 11, Fig. 11.2-a,
+    - Ac,amp = min(a + 2x; 0,85·La)·min(b + 2x; 0,85·Lb), com a, b os lados do pilar (`_lados_pilar`: pilar não
+      retangular pelo quadrado de mesma área) e La, Lb os do bloco, e x de (a + 2x)(b + 2x)·0,20·fcd = ΣV, x ≤ 0,5·h (Fusco, Técnica de armar, 2ª ed., cap. 11, Fig. 11.2-a,
       na leitura do TQS: `fusco.x_tqs_b`, D-703);
     - limite: fcd1 do nó CCC (NBR 6118:2023, 22.3.2), como o «TensLimP» do TQS.
     Oráculo do TQS (OBRA-7, B5): Ac,amp 13 598 cm², θ 48,2°, 110,4 kgf/cm² ≤ 204."""
@@ -120,9 +138,9 @@ def tensoes_area_ampliada(res: ResultadoBT, bloco: Bloco) -> dict[str, float]:
     for dono, (V, F) in soma.items():
         if V <= TOL or dono not in pilares:
             continue
-        a, b = _caixa(pilares[dono].contorno())
+        a, b, la, lb = _lados_pilar(pilares[dono], lx, ly)
         x = min(fu.x_tqs_b(a, b, V, bloco.fck, gama_n=1.0), fu.X_MAX_H_TQS * bloco.altura)
-        area = min(a + 2 * x, fu.FATOR_L_TQS * lx) * min(b + 2 * x, fu.FATOR_L_TQS * ly)
+        area = min(a + 2 * x, fu.FATOR_L_TQS * la) * min(b + 2 * x, fu.FATOR_L_TQS * lb)
         s = V / F
         saida[dono] = V / (area * s * s) if area > 0 else math.inf
     return saida

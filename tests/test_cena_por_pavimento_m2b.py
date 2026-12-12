@@ -49,6 +49,20 @@ def _conferir(qtbot, vista, passo):
         assert sorted(getattr(vista, nome)) == sorted(getattr(inteira, nome)), (passo, nome)
     assert vista.selecao == inteira.selecao, passo
     assert all(i.scene() is vista.cena for itens in vista.itens.values() for i in itens), passo
+    # todo o estado que o desenho deixa na vista e que a cena guardada leva (revisor, 12/12/2026)
+    from estructo_ui.planta.cenas import ESTADO_DA_CENA
+    for nome in ESTADO_DA_CENA:
+        meu, dele = getattr(vista, nome, None), getattr(inteira, nome, None)
+        if nome in ("_partes", "_marca_desenhos", "_estilo_pintado", "_faces_apoios", "_desenhos_mantidos"):
+            continue                                    # identidades da vista, memória preguiçosa, contas do MS.2
+        if isinstance(meu, dict):
+            assert sorted(map(str, meu)) == sorted(map(str, dele)), (passo, nome)
+        elif isinstance(meu, (list, tuple, set, frozenset)) and dele is not None:
+            assert len(meu) == len(dele), (passo, nome)
+        else:
+            assert meu == dele, (passo, nome)
+    assert vista._caixa_total() == pytest.approx(inteira._caixa_total()), passo
+    assert vista.cena.sceneRect() == inteira.cena.sceneRect(), passo
 
 
 def _pavimentos(ed):
@@ -152,3 +166,49 @@ def test_vista_sem_guarda_e_outro_edificio(qtbot, obra):
     assert guarda._cenas_guardadas
     guarda.carregar(None)
     assert guarda._cenas_guardadas is None
+
+
+def test_corte_completo_leva_a_caixa_dos_cortes(qtbot):
+    """A caixa dos cortes do pavimento inteiro (desenhados abaixo da planta) volta com a cena: o enquadrar a usa."""
+    import dataclasses
+    from estructo.modelo import arquivo
+    if not EXEMPLO.exists():
+        pytest.skip("edifício-modelo ausente")
+    ed = arquivo.abrir(str(EXEMPLO)).edificios[0]
+    tipo = next(p for p in ed.pavimentos if p.cortes)
+    tipo.cortes[0] = dataclasses.replace(tipo.cortes[0], tipo="completo")
+    outro = next(p for p in ed.pavimentos if p is not tipo and p.vigas)
+    vista = _vista(qtbot, ed, tipo.id)
+    assert vista.caixa_cortes is not None
+    # o lugar do corte completo abaixo da planta já depende do desenho anterior (a planta desenhada do zero o põe noutro
+    # x): o oráculo aqui é a própria tela antes de sair do pavimento
+    na_tela, caixa = _retrato(vista), vista._caixa_total()
+    vista.definir_pavimento(outro.id)
+    assert vista.caixa_cortes is None
+    vista.definir_pavimento(tipo.id)
+    assert vista.ultima_troca == "rapida"
+    assert _retrato(vista) == na_tela
+    assert vista._caixa_total() == pytest.approx(caixa)
+
+
+def test_troca_com_isolamento_larga_a_cena_que_nao_fica(qtbot, obra):
+    """Com isolamento a cena atual não é guardada: ao ir para um pavimento com cena guardada, ela é largada (nada
+    fica solto na vista) e os itens fixos passam para a cena que entra."""
+    from PySide6.QtWidgets import QGraphicsScene
+    ed = obra.edificios[0]
+    a, b, c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    vista.definir_pavimento(b.id)
+    vista.definir_pavimento(c.id)
+    alvo = next(f for f in vista.figuras if f.camada == "ativo")
+    vista.definir_isolamento(ocultos=frozenset([alvo.elemento_id]))
+    velha = vista.cena
+    vista.definir_pavimento(a.id)
+    assert vista.cena is not velha
+    assert not any(g["cena"] is velha for g in vista._cenas_guardadas.values())
+    assert velha.items() == []
+    assert vista.grip.scene() is vista.cena and vista.caixa_selecao.scene() is vista.cena
+    soltas = [x for x in vista.findChildren(QGraphicsScene) if x is not vista.cena
+              and not any(g["cena"] is x for g in vista._cenas_guardadas.values()) and x is not velha]
+    assert soltas == []
+    _conferir(qtbot, vista, "A depois do isolamento")

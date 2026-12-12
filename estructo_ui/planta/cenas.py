@@ -31,7 +31,7 @@ ESTADO_DA_CENA = (
     "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_corte", "itens_desenho",
     "itens_referencia_bloqueada", "itens_marcadores", "_arestas_laje", "_chaves_desenhos", "_desenhos_mantidos",
     "_estilo_pintado", "_faces_apoios", "_lajes_circulo_ao_lado", "_lajes_com_carga", "_marca_desenhos", "_partes",
-    "_pilares_na_fundacao", "_secoes_postas",
+    "_pilares_na_fundacao", "_secoes_postas", "caixa_cortes",
 )
 
 
@@ -129,6 +129,14 @@ class CenasGuardadasMixin:
             self.ultima_troca = "inteira"
             self._redesenhar_sem_invalidar()
             return
+        if not guardou:
+            # a cena atual não fica guardada (isolamento, ocultos, plotagem): os itens fixos saem dela e ela é largada
+            for item in self._itens_fixos():
+                if item.scene() is self.cena:
+                    self.cena.removeItem(item)
+            antiga = self.cena
+            antiga.clear()
+            antiga.deleteLater()
         self._trocar_cena(guardada["cena"])
         for nome, valor in guardada["estado"].items():
             setattr(self, nome, valor)

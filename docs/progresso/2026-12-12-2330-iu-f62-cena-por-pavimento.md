@@ -48,6 +48,14 @@ com o mouse andando. «Quadro» = tempo síncrono da troca + um `repaint` da pla
   andando sem parar, ~0,3 s).
 - Memória: 1.663 → 1.913 MB com as 13 cenas guardadas (+250 MB; estimativa do orçamento 254 MB).
 
+## Revisão
+
+Revisor independente: reprovado na 1ª rodada com 2 correções, feitas: `caixa_cortes` entrou no estado guardado (o
+enquadrar cortava o corte completo na volta) e a cena atual que não fica guardada (isolamento, ocultos, plotagem) é
+largada com os itens fixos tirados dela. O teste passou a comparar todo o estado guardado, a caixa total e a da cena, e
+ganhou os casos do corte completo e do isolamento. Nota: o lugar do corte completo abaixo da planta já depende do
+desenho anterior (a planta desenhada do zero o põe noutro x); na volta a cena fica como estava na tela.
+
 ## Pendências
 
 - 1ª visita continua 100–600 ms (recriar os itens): pré-aquecer pavimentos com a tela parada e interrompível (regra 4

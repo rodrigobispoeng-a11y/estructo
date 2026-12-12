@@ -35,8 +35,8 @@ from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import (APOIOS_PILAR, inercia_do_trecho, recebe_no_x, plantas_do_pilar, trecho_em,
-                                       trechos_ao_longo, trechos_do_pilar)
+from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
+                                       plantas_do_pilar, trecho_em, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 
 GERADOR = "estructo.portico 1 (K.2)"
@@ -57,7 +57,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
+                  "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
@@ -1324,13 +1324,35 @@ class _Gerador:
         def z_no(s_e):
             return self._cota - self.dfs_da_rampa(r, eixo, s_e) - r.h / 2 if rampa else z
         origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, inst.indice, 1, "viga")
+        desvios = self.desvios_da_viga(v, r, eixo, fundidas)
+        acum_e = _acumulados(eixo)
+        normais = _normais(eixo)
+
+        def segmento(s0, s1):
+            m = (s0 + s1) / 2
+            return min(range(len(eixo) - 1), key=lambda i: 0.0 if acum_e[i] <= m <= acum_e[i + 1]
+                       else min(abs(m - acum_e[i]), abs(m - acum_e[i + 1])))
+
+        def deslocado(x, y, i):
+            if desvios is None or abs(desvios[i]) <= pg.TOL:
+                return x, y
+            return x + normais[i][0] * desvios[i], y + normais[i][1] * desvios[i]
+
         nos = []
-        for e in fundidas:
+        segundos: dict[int, str] = {}     # D-2052: no vértice do degrau, o nó do trecho de depois
+        for k_e, e in enumerate(fundidas):
             if e.tipo == "pilar":
                 nos.append(e.pilar_no)
             else:
                 x, y = _ponto_em(eixo, e.s0)
-                nos.append(self.no(x, y, z_no(e.s0), pav.id, inst.indice, origem_no))
+                ia = segmento(fundidas[k_e - 1].s1, e.s0) if k_e > 0 else segmento(e.s0, e.s0)
+                ib = segmento(e.s0, fundidas[k_e + 1].s0) if k_e < len(fundidas) - 1 else ia
+                if k_e == 0:
+                    ia = ib
+                nos.append(self.no(*deslocado(x, y, ia), z_no(e.s0), pav.id, inst.indice, origem_no))
+                if desvios is not None and abs(desvios[ia] - desvios[ib]) > pg.TOL:
+                    segundos[k_e] = self.no(*deslocado(x, y, ib), z_no(e.s0), pav.id, inst.indice, origem_no)
+                    self.elo(nos[-1], segundos[k_e], [(v.id, v.revisao, inst.indice)], "degrau_excentricidade")
                 if e.muro_apoio:                            # S.7e2: viga sobre o muro não integrado
                     m, k = e.muro_apoio[0]
                     self.apoio_muro_isolado(nos[-1], m, k, ct.OrigemAnalitica(v.id, v.revisao, "apoio", None, k, 1,
@@ -1345,9 +1367,16 @@ class _Gerador:
         fj = 1.0 / divisor
         flex = self.p("portico_flexibilizar_ligacoes") >= 0.5
         criadas = []                       # D-2010: (índice em self.barras, ini, fim, estação a, estação b)
+        eixo_viga = eixo
         for k in range(len(fundidas) - 1):
             ea, eb = fundidas[k], fundidas[k + 1]
             sa, sb = ea.s1, eb.s0
+            eixo = eixo_viga
+            if desvios is not None:
+                # D-2052: o eixo da barra é o do trecho dela (o eixo inteiro transladado; as abscissas não mudam)
+                i_seg = segmento(sa, sb)
+                dx, dy = deslocado(0.0, 0.0, i_seg)
+                eixo = [(px + dx, py + dy) for px, py in eixo_viga]
             # D-1932: na viga que atravessa o pilar em linha reta, o apoio fica na projeção do centro do pilar
             if ea.tipo == "pilar" and ea.centro is not None:
                 sa = ea.centro
@@ -1400,7 +1429,7 @@ class _Gerador:
             if ea.tipo == "pilar":
                 ini, off_i = self.ligacao(ea, eixo, self.h_do_apoio(r, rk, sa, -1), z_bi, sa, +1, sb)
             elif abs(z_bi - z_no(ea.s0)) > pg.TOL:
-                off_i = self.offset(nos[k], (0.0, 0.0, z_bi - z_no(ea.s0)), "altura_viga",
+                off_i = self.offset(segundos.get(k, nos[k]), (0.0, 0.0, z_bi - z_no(ea.s0)), "altura_viga",
                                     (*_ponto_em(eixo, sa), z_bi), "centroide_secao_t")
             if eb.tipo == "pilar":
                 fim, off_j = self.ligacao(eb, eixo, self.h_do_apoio(r, rk, sb, +1), z_bj, sb, -1, sa)
@@ -1435,16 +1464,46 @@ class _Gerador:
             lib_i = ROTULA_Y if any(rot for _o, _p, rot in ea.encontros) else LIVRE
             lib_j = ROTULA_Y if any(rot for _o, _p, rot in eb.encontros) else LIVRE
             n_antes = len(self.barras)
-            self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
+            self.barra("portico", segundos.get(k, nos[k]), nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
                        [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), inst.indice, 1,
                                            "trecho_viga")],
                        lib_i=lib_i, lib_j=lib_j, mola_i=mola_i, mola_j=mola_j, off_i=off_i, off_j=off_j, modificadores=mods,
                        trabalho=rk.trabalho)
             if len(self.barras) > n_antes:
                 criadas.append((n_antes, ini, fim, ea, eb))
+        eixo = eixo_viga
         self.engaste_parcial(v, criadas)
         if r.trabalho != "Viga":
             self.aviso("K2-TRABALHO", f"{v.nome}: \"{r.trabalho}\" entra como barra comum no solver linear (G09)", v.id)
+
+    def desvios_da_viga(self, v, r, eixo, fundidas) -> list[float] | None:
+        """D-2052 (VI.10f4, OBRA-7, FOR0001.POR do TQS V26): o trecho da viga com excentricidade própria («EXC» do
+        trecho) fica com o eixo deslocado também no pórtico, com um elo rígido no degrau: a V614 dos pisos tipo tem as
+        barras do trecho 35/80 em x = 25,760 (nós 7130–7132 no 13º piso, no eixo do P6) e as do resto em x = 25,835, com
+        o degrau em y = 20,902 (nós 7132 → 7133). Sem ele, a carga trocava entre o P1 e o P6 (≈ 3–4 tf por piso tipo).
+        Só quando os degraus caem em vértices retos e o trecho deslocado não tem encontro com outra viga nem muro (o
+        nó seria de outra viga); senão aviso e o eixo de antes. Critério `portico_excentricidade_trechos`."""
+        if self.p("portico_excentricidade_trechos") < 0.5:
+            return None
+        desvios = _desvios_dos_trechos(r, eixo)
+        if desvios is None:
+            return None
+        normais = _normais(eixo)
+        degraus = [k for k in range(1, len(desvios)) if abs(desvios[k - 1] - desvios[k]) > pg.TOL]
+        if any(abs(normais[k - 1][0] * normais[k][0] + normais[k - 1][1] * normais[k][1] - 1.0) > 1e-6 for k in degraus):
+            self.aviso("K2-DEGRAU-VIGA", f"{v.nome}: trechos com excentricidades diferentes num vértice com mudança de "
+                       "direção; eixo sem o degrau (D-2052)", v.id)
+            return None
+        acum = _acumulados(eixo)
+        for e in fundidas:
+            if e.tipo == "pilar" or (e.tipo in ("vertice", "ponta") and not e.encontros and not e.muro_nos
+                                     and not e.muro_apoio):
+                continue
+            if any(abs(desvios[i]) > pg.TOL for i in range(len(desvios)) if acum[i] - pg.TOL <= e.s0 <= acum[i + 1] + pg.TOL):
+                self.aviso("K2-DEGRAU-VIGA", f"{v.nome}: encontro com outra viga ou muro no trecho com excentricidade "
+                           "própria; eixo sem o degrau (D-2052)", v.id)
+                return None
+        return desvios
 
     def engaste_parcial(self, v, criadas) -> None:
         """D-2010 (VI.10d8h, OBRA-4, FOR0001.POR/.RSX do TQS V26): o engaste parcial do TQS na ponta da viga («ARE/ARD
@@ -2533,7 +2592,7 @@ class _Gerador:
                                     "centroide_viga_escada")
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, desce), "altura_viga", (b[0], b[1], b[2] + desce),
                                     "centroide_viga_escada")
-                self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
+                self.barra("portico", segundos.get(k, nos[k]), nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
                            [ct.OrigemAnalitica(e.id, e.revisao, "barra", (ct.arred(s), ct.arred(s + real)), inst.indice,
                                                1, "trecho_escada")],
                            off_i=off_i, off_j=off_j, modificadores=mods)
@@ -2701,6 +2760,32 @@ def _deslocamento_lateral(b: float, alinhamento: str, excentricidade: float) -> 
     if alinhamento == "Face inferior":
         return b / 2 + excentricidade
     return excentricidade
+
+
+def _desvios_dos_trechos(r, eixo) -> list[float] | None:
+    """D-2052 (VI.10f4): deslocamento lateral (m, positivo à esquerda) do eixo de cada trecho da viga em relação ao eixo
+    analítico da viga inteira, pelo «EXC» e pela largura do trecho (`secoes_trecho`); None quando nenhum trecho se
+    desloca ou o eixo analítico não tem um segmento por trecho desenhado."""
+    pts = [tuple(map(float, q)) for q in r.pontos]
+    pts = [q for k, q in enumerate(pts) if k == 0 or math.dist(q, pts[k - 1]) > pg.TOL]
+    if len(pts) != len(eixo) or len(pts) < 3:
+        return None
+    exc0 = float(getattr(r, "excentricidade", 0.0) or 0.0)
+    base = _deslocamento_lateral(r.b, r.alinhamento, exc0)
+    larguras = {t["trecho"]: float(t["b"]) for t in getattr(r, "secoes_trecho", None) or []
+                if isinstance(t, dict) and "trecho" in t and "b" in t}
+    desvios = [_deslocamento_lateral(larguras.get(i, r.b), r.alinhamento, excentricidade_do_trecho(r, i)) - base
+               for i in range(len(pts) - 1)]
+    return desvios if any(abs(d) > pg.TOL for d in desvios) else None
+
+
+def _normais(eixo) -> list[tuple[float, float]]:
+    """Normal à esquerda (unitária) de cada segmento do eixo."""
+    saida = []
+    for a, c in zip(eixo, eixo[1:]):
+        L = math.dist(a, c)
+        saida.append((-(c[1] - a[1]) / L, (c[0] - a[0]) / L))
+    return saida
 
 
 def _eixo_analitico(pontos, b, alinhamento, excentricidade) -> list[tuple[float, float]]:

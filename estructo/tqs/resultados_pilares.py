@@ -144,6 +144,7 @@ class LanceLispil:
     combinacao: int | None = None
     observacao: str = ""             # «EFEITOS LOCALIZADOS: ESF PÓRTICO ESPACIAL», «LANCE NAO DIMENSIONADO»...
     criterios: CriteriosLance | None = None
+    as_nec_asfocs: dict[float, float] = field(default_factory=dict)   # D-1885: {bitola: As nec.} da ASFOCS, cm²
 
     @property
     def dimensionado(self) -> bool:
@@ -231,6 +232,39 @@ def ler_lispil(texto: str) -> dict[str, list[LanceLispil]]:
                 atual.bitolas.append(bt)
     for ls in saida.values():
         ls.sort(key=lambda la: la.numero)
+    return saida
+
+
+# --- ASFOCS.LST --------------------------------------------------------------------------------------------------------
+# D-1885: `PILAR\\NNNN\\ASFOCS.LST` (TQS-Pilar, «Relat. de Dimensionamento de pilares»): por pilar e lance, cada bitola
+# tentada com o As efetivo do arranjo e o «As nec.», o aço NECESSÁRIO calculado (contínuo); a bitola pode vir em mais
+# de uma linha (alternativas de arranjo) e uma linha pode trazer observação à direita («* Bit 25.0 > 1/8 ...»).
+_ASF_PILAR = re.compile(r"^\s*Pilar:\s*(\S+)")
+_ASF_LANCE = re.compile(r"^\s+(?:\d+\s+)?(\d+)\s+(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*$")
+_ASF_BITOLA = re.compile(r"^\s{20,}(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)(?:\s|$)")
+
+
+def ler_asfocs(texto: str) -> dict[str, dict[int, dict[float, float]]]:
+    """{pilar: {lance: {bitola (mm): As nec. (cm²)}}}; a bitola em mais de uma linha fica com o menor As nec."""
+    saida: dict[str, dict[int, dict[float, float]]] = {}
+    lances = None
+    atual: dict[float, float] | None = None
+    for linha in texto.splitlines():
+        m = _ASF_PILAR.match(linha)
+        if m:
+            lances = saida.setdefault(m.group(1), {})
+            atual = None
+            continue
+        if lances is None:
+            continue
+        m = _ASF_LANCE.match(linha)
+        if m:
+            atual = lances.setdefault(int(m.group(1)), {})
+            continue
+        m = _ASF_BITOLA.match(linha)
+        if m and atual is not None:
+            bit, nec = float(m.group(1)), float(m.group(3))
+            atual[bit] = min(nec, atual.get(bit, nec))
     return saida
 
 
@@ -336,9 +370,36 @@ def arquivo(pasta, *partes: str) -> Path | None:
     return atual
 
 
+def arquivos_dos_pilares(pasta, nome: str) -> list[Path]:
+    """D-1885: a listagem `nome` na PILAR (a do último processamento) e nas subpastas numeradas de cada pilar
+    (`PILAR\\0001`...), onde o TQS guarda a de cada pilar; a da raiz primeiro."""
+    pil = arquivo(pasta, "PILAR")
+    if pil is None or not pil.is_dir():
+        return []
+    saida = [q for q in (_filho(pil, nome),) if q is not None and q.is_file()]
+    for sub in sorted(q for q in pil.iterdir() if q.is_dir() and q.name.isdigit()):
+        q = _filho(sub, nome)
+        if q is not None and q.is_file():
+            saida.append(q)
+    return saida
+
+
 def tem_resultados_de_pilares(pasta) -> bool:
     return bool(pasta) and arquivo(pasta, "PILAR", "SELEC.LST") is not None
 
 
-__all__ = ["BarraCarpil", "CriteriosLance", "LanceLispil", "LanceSelec", "PisoCarpil", "arquivo", "ler_carpil",
-           "ler_lispil", "ler_selec", "ler_texto", "tem_resultados_de_pilares"]
+__all__ = [
+    "BarraCarpil",
+    "CriteriosLance",
+    "LanceLispil",
+    "LanceSelec",
+    "PisoCarpil",
+    "arquivo",
+    "arquivos_dos_pilares",
+    "ler_asfocs",
+    "ler_carpil",
+    "ler_lispil",
+    "ler_selec",
+    "ler_texto",
+    "tem_resultados_de_pilares",
+]

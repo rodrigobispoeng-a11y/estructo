@@ -33,22 +33,46 @@ def _secoes(edificio, pav) -> dict[str, tuple]:
     """Seções dos pilares que sobem do nível da planta (D-590: o lance da planta de cima, ou o da própria entre as
     repetições dela). D-1843: no nível da planta, o corte da BASE desse lance (no inclinado, o pé; antes o topo, e o
     P801 da OBRA-3, «NAS AP16», ficava 3,4 m longe do P16 e caía na viga)."""
+    guardado = _guardado("_secoes", edificio, pav)
+    if guardado is not None:
+        return dict(guardado)
     from estructo.modelo.elementos import lances_no_nivel
     saida = {}
     for p in edificio.pilares:
         sobe = lances_no_nivel(edificio, p, pav.id)[1]
         _guardar(saida, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None, topo=False)
-    return saida
+    _guardar_no_memo("_secoes", edificio, pav, saida)
+    return dict(saida)
+
+
+def _guardado(nome: str, edificio, pav):
+    """MS.3: dentro de `memorizado` (modelo parado), as seções de uma planta saem uma vez; as regras as pediam de novo
+    para cada pilar que nasce nela (`_centro_da_secao`), 110 vezes por validação no OBRA-7."""
+    if _MEMO is None:
+        return None
+    par = _MEMO.get((nome, id(edificio), id(pav)))
+    if par is not None and par[0] is edificio and par[1] is pav:
+        return par[2]
+    return None
+
+
+def _guardar_no_memo(nome: str, edificio, pav, valor) -> None:
+    if _MEMO is not None:
+        _MEMO[(nome, id(edificio), id(pav))] = (edificio, pav, valor)
 
 
 def _secoes_do_lance(edificio, pav) -> dict[str, tuple]:
     """Seções dos lances guardados na planta: os que chegam ao nível dela, de baixo (D-590)."""
+    guardado = _guardado("_secoes_do_lance", edificio, pav)
+    if guardado is not None:
+        return dict(guardado)
     from estructo.modelo.elementos import plantas_do_pilar
     saida = {}
     for p in edificio.pilares:
         if pav.id in {x.id for x in plantas_do_pilar(edificio, p)}:
             _guardar(saida, p, p.lance(pav.id))
-    return saida
+    _guardar_no_memo("_secoes_do_lance", edificio, pav, saida)
+    return dict(saida)
 
 
 def _guardar(saida: dict, p, lance, topo: bool = True) -> None:
@@ -516,52 +540,114 @@ def _meio_da_escada(e) -> tuple[float, float]:
     return ((pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2)
 
 
+# MS.3 (11/12/2026, modelador sem travar): as ocorrências de cada planta guardadas entre comandos pelo valor do que as
+# regras dela leem (`_chave_da_planta`); um comando refaz só as plantas cujos valores mudaram. Lugar: pav.id; os dois
+# últimos valores de cada planta (o desfazer acha a conta pronta).
+def _memo_pelo_valor():
+    from estructo.modelo.assinaturas import MemoPeloValor
+    return MemoPeloValor()
+
+
+_MEMO_PLANTAS = _memo_pelo_valor()
+
+
+def _indices_por_cota(edificio) -> dict:
+    return {p.id: k for k, p in enumerate(sorted(edificio.pavimentos, key=lambda p: p.cota))}
+
+
+def _pilares_da_planta(edificio, pav, indices: dict) -> list:
+    """Os pilares que as regras da planta podem ler: os que nascem, passam ou morrem nela, com folga de uma planta para
+    cada lado (pela cota); todos, se a planta tem nível auxiliar ou elemento num nível auxiliar (K.9a3: o nível pega o
+    lance de outra ocorrência) ou se o nascer/morrer do pilar não está numa planta."""
+    k = indices.get(pav.id)
+    if k is None or pav.niveis_auxiliares or any(_nivel(x) for x in (*pav.vigas, *pav.lajes)):
+        return list(edificio.pilares)
+    saida = []
+    for p in edificio.pilares:
+        i, j = indices.get(p.nasce_pavimento_id), indices.get(p.morre_pavimento_id)
+        if i is None or j is None or i > j or i - 1 <= k <= j + 1:
+            saida.append(p)
+    return saida
+
+
+def _chave_da_planta(edificio, pav, indices: dict) -> tuple:
+    """Tudo o que as regras C-01 a C-08 e C-12 da planta leem (as C-09 a C-11 das escadas são refeitas sempre: leem
+    elementos de qualquer planta): o modelo estrutural, os campos simples de todas as plantas (cotas, pés-direitos e
+    repetições fazem as ocorrências e os lances), os elementos da planta e os pilares dela (`assinaturas`)."""
+    from estructo.modelo.assinaturas import assinaturas, escalares
+    return (getattr(edificio, "modelo_estrutural", "IV"), tuple(map(escalares, edificio.pavimentos)),
+            assinaturas(pav.vigas), assinaturas(pav.lajes), assinaturas(pav.aberturas),
+            assinaturas(getattr(pav, "blocos", ())), assinaturas(getattr(pav, "sapatas", ())),
+            assinaturas(getattr(pav, "muros", ())), assinaturas(pav.niveis_auxiliares),
+            assinaturas(_pilares_da_planta(edificio, pav, indices)))
+
+
+def chave_da_planta(edificio, pav) -> tuple:
+    """`_chave_da_planta` uma vez por planta dentro de `memorizado` (a validação de um comando pede para a consistência,
+    as cargas pontuais e as RPUs da mesma planta)."""
+    if _MEMO is None:
+        return _chave_da_planta(edificio, pav, _indices_por_cota(edificio))
+    guardado = _MEMO.get(("chave_da_planta", id(pav)))
+    if guardado is not None and guardado[0] is pav and guardado[1] is edificio:
+        return guardado[2]
+    chave = _chave_da_planta(edificio, pav, _indices(edificio))
+    _MEMO[("chave_da_planta", id(pav))] = (pav, edificio, chave)
+    return chave
+
+
+def _indices(edificio) -> dict:
+    if _MEMO is None:
+        return _indices_por_cota(edificio)
+    guardado = _MEMO.get(("indices", id(edificio)))
+    if guardado is None or guardado[0] is not edificio:
+        guardado = _MEMO[("indices", id(edificio))] = (edificio, _indices_por_cota(edificio))
+    return guardado[1]
+
+
+# MS.3: as regras que só leem as vigas, as lajes e as aberturas da planta (C-02, C-06, C-08), guardadas por esses
+# valores: mover ou lançar um pilar não as refaz. Lugar: pav.id; resultado: (sobrepostas, quase, títulos).
+_MEMO_SO_PLANTA = _memo_pelo_valor()
+
+
+def _regras_so_da_planta(pav) -> tuple:
+    from estructo.modelo.assinaturas import assinaturas
+    chave = (assinaturas(pav.vigas), assinaturas(pav.lajes), assinaturas(pav.aberturas))
+    achou, regras = _MEMO_SO_PLANTA.achar(pav.id, chave)
+    if not achou:
+        regras = (vigas_sobrepostas(pav), nos_quase_coincidentes(pav), titulos_sobre_vazio(pav))
+        _MEMO_SO_PLANTA.guardar(pav.id, chave, regras)
+    return regras
+
+
+def _ids_sem_repeticao(edificio) -> bool:
+    ids = [x.id for x in edificio.pilares]
+    for pav in edificio.pavimentos:
+        ids += [x.id for x in pav.vigas]
+        ids += [x.id for x in pav.lajes]
+    return len(ids) == len(set(ids))
+
+
 def _ocorrencias(edificio) -> list[Marcador]:
     saida: list[Marcador] = []
     nomes = {x.id: x.nome for x in edificio.pilares}
+    # os textos usam o nome pelo ID; com ID repetido entre plantas o nome dependeria das plantas de antes: sem memória
+    memo = _MEMO_PLANTAS if _ids_sem_repeticao(edificio) else None
     for pav in edificio.pavimentos:
-        vigas = {v.id: v for v in pav.vigas}
-        lajes = {lj.id: lj for lj in pav.lajes}
         nomes.update({x.id: x.nome for x in (*pav.vigas, *pav.lajes)})
         try:
-            secoes = _secoes(edificio, pav)
-            encostados = pilares_encostados(edificio, pav)
-            sobrepostas = vigas_sobrepostas(pav)
-            soltas = vigas_soltas(edificio, pav)
-            sem_apoio = lajes_sem_apoio(edificio, pav)
-            pilares_soltos = pilares_sem_apoio(edificio, pav)
-            quase = nos_quase_coincidentes(pav)
-            titulos_vazios = titulos_sobre_vazio(pav)
             escadas_mal = escadas_mal_apoiadas(edificio, pav)
         except (TypeError, ValueError, ZeroDivisionError):
             continue                                   # geometria inválida: as regras de forma já acusam
-
-        def m(codigo, sev, texto, ponto, *ids):
-            saida.append(Marcador(codigo, sev, texto, pav.id, (float(ponto[0]), float(ponto[1])), ids))
-        for a, b in encostados:
-            ca, cb = pg.centroide(list(secoes[a])), pg.centroide(list(secoes[b]))
-            m("C-01", ERRO_C, f"C-01: {nomes[a]} encosta em {nomes[b]} ou se sobrepõe a ele na planta {pav.nome}.",
-              ((ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2), a, b)
-        for a, b in sobrepostas:
-            m("C-02", ERRO_C, f"C-02: {nomes[a]} e {nomes[b]} estão sobre o mesmo alinhamento na planta {pav.nome}.",
-              _meio_comum(vigas[a], vigas[b]), a, b)
-        for lj in sem_apoio:
-            m("C-03", ERRO_C, f"C-03: {nomes[lj]} sem apoio em viga ou pilar na planta {pav.nome}.",
-              pg.centroide([tuple(q) for q in lajes[lj].contorno]), lj)
-        for v in soltas:
-            m("C-04", ERRO_C, f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome} "
-              "(erro grave: a viga fica lançada, mas o processamento não roda).", _meio_da_viga(vigas[v]), v)
-        for p in pilares_soltos:
-            pilar = next(x for x in edificio.pilares if x.id == p)
-            centro = pg.centroide(list(secoes[p])) if p in secoes else (pilar.x, pilar.y)
-            m("C-05", ERRO_C, f"C-05: {nomes[p]} sem apoio: nasce em \"{pilar.nasce_em.lower()}\" na planta "
-              f"{pav.nome}, mas não há o apoio embaixo dele (erro grave: o processamento não roda).", centro, p)
-        for a, b, ponto in quase:
-            m("C-06", AVISO_C, f"C-06: {nomes[a]} e {nomes[b]} têm nós quase coincidentes (menos de "
-              f"{TOL_QUASE * 100:.0f} cm) na planta {pav.nome}: junte os pontos ou afaste-os.", ponto, a, b)
-        for lj, ponto in titulos_vazios:
-            m("C-08", ERRO_C, f"C-08: o título da {nomes[lj]} está sobre uma abertura ou um furo na planta {pav.nome}: "
-              "o título é o ponto que faz a laje existir; leve-o para dentro da laje.", ponto, lj)
+        chave = chave_da_planta(edificio, pav) if memo is not None else None
+        achou, parte = memo.achar(pav.id, chave) if memo is not None else (False, None)
+        if not achou:
+            parte = _ocorrencias_da_planta(edificio, pav, nomes)
+            if memo is not None:
+                memo.guardar(pav.id, chave, parte)
+        if parte is None:
+            continue
+        antes, depois = parte
+        saida.extend(antes)
         escadas = {x.id: x for x in pav.escadas}
         for codigo, ide in escadas_mal:
             esc = escadas[ide]
@@ -571,20 +657,71 @@ def _ocorrencias(edificio) -> list[Marcador]:
                              "(início) a outro (fim)",
                      "C-11": f"C-11: a escada {esc.nome} nasce em laje, o que só vale no modelo VI (o edifício está no "
                              f"modelo {edificio.modelo_estrutural})"}[codigo]
-            m(codigo, ERRO_C, f"{texto} na planta {pav.nome} (erro grave: a escada fica lançada, mas o processamento "
-              "não roda).", _meio_da_escada(esc), ide)
-        if getattr(edificio, "modelo_estrutural", "IV") != "VI":
-            # VI.4 (ADR-0016): o TQS não aceita pilar nascendo em laje no modelo IV (exige o VI, lajes no pórtico); VI.4b
-            # (Eng. Rodrigo, 10/12/2026): erro grave, bloqueia o processamento, como o TQS
-            for pilar in edificio.pilares:
-                if pilar.nasce_pavimento_id == pav.id and pilar.nasce_em == "Laje":
-                    centro = pg.centroide(list(secoes[pilar.id])) if pilar.id in secoes else (pilar.x, pilar.y)
-                    m("C-12", ERRO_C, f"C-12: {pilar.nome} nasce em laje na planta {pav.nome} com o edifício no modelo "
-                      f"{edificio.modelo_estrutural}: pilar nascendo em laje só no modelo VI (lajes no pórtico), como o "
-                      "TQS. Troque o modelo estrutural para VI (erro grave: o pilar fica lançado, mas o processamento "
-                      "não roda).", centro, pilar.id)
-        for lj in pav.lajes:
-            if lj.sem_contorno:
-                m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",
-                  tuple(lj.ponto_titulo), lj.id)
+            saida.append(Marcador(codigo, ERRO_C, f"{texto} na planta {pav.nome} (erro grave: a escada fica lançada, "
+                                  "mas o processamento não roda).", pav.id, _ponto(_meio_da_escada(esc)), (ide,)))
+        saida.extend(depois)
     return saida
+
+
+def _ponto(ponto) -> tuple[float, float]:
+    return (float(ponto[0]), float(ponto[1]))
+
+
+def _ocorrencias_da_planta(edificio, pav, nomes: dict) -> tuple[list, list] | None:
+    """As ocorrências da planta antes das escadas (C-01 a C-06 e C-08) e depois delas (C-12 e C-07); None se a
+    geometria é inválida (as regras de forma já acusam)."""
+    vigas = {v.id: v for v in pav.vigas}
+    lajes = {lj.id: lj for lj in pav.lajes}
+    try:
+        secoes = _secoes(edificio, pav)
+        encostados = pilares_encostados(edificio, pav)
+        sobrepostas, quase, titulos_vazios = _regras_so_da_planta(pav)
+        soltas = vigas_soltas(edificio, pav)
+        sem_apoio = lajes_sem_apoio(edificio, pav)
+        pilares_soltos = pilares_sem_apoio(edificio, pav)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    antes: list[Marcador] = []
+    depois: list[Marcador] = []
+
+    def m(lista, codigo, sev, texto, ponto, *ids):
+        lista.append(Marcador(codigo, sev, texto, pav.id, _ponto(ponto), ids))
+    for a, b in encostados:
+        ca, cb = pg.centroide(list(secoes[a])), pg.centroide(list(secoes[b]))
+        m(antes, "C-01", ERRO_C, f"C-01: {nomes[a]} encosta em {nomes[b]} ou se sobrepõe a ele na planta {pav.nome}.",
+          ((ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2), a, b)
+    for a, b in sobrepostas:
+        m(antes, "C-02", ERRO_C, f"C-02: {nomes[a]} e {nomes[b]} estão sobre o mesmo alinhamento na planta {pav.nome}.",
+          _meio_comum(vigas[a], vigas[b]), a, b)
+    for lj in sem_apoio:
+        m(antes, "C-03", ERRO_C, f"C-03: {nomes[lj]} sem apoio em viga ou pilar na planta {pav.nome}.",
+          pg.centroide([tuple(q) for q in lajes[lj].contorno]), lj)
+    for v in soltas:
+        m(antes, "C-04", ERRO_C, f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome} "
+          "(erro grave: a viga fica lançada, mas o processamento não roda).", _meio_da_viga(vigas[v]), v)
+    for p in pilares_soltos:
+        pilar = next(x for x in edificio.pilares if x.id == p)
+        centro = pg.centroide(list(secoes[p])) if p in secoes else (pilar.x, pilar.y)
+        m(antes, "C-05", ERRO_C, f"C-05: {nomes[p]} sem apoio: nasce em \"{pilar.nasce_em.lower()}\" na planta "
+          f"{pav.nome}, mas não há o apoio embaixo dele (erro grave: o processamento não roda).", centro, p)
+    for a, b, ponto in quase:
+        m(antes, "C-06", AVISO_C, f"C-06: {nomes[a]} e {nomes[b]} têm nós quase coincidentes (menos de "
+          f"{TOL_QUASE * 100:.0f} cm) na planta {pav.nome}: junte os pontos ou afaste-os.", ponto, a, b)
+    for lj, ponto in titulos_vazios:
+        m(antes, "C-08", ERRO_C, f"C-08: o título da {nomes[lj]} está sobre uma abertura ou um furo na planta "
+          f"{pav.nome}: o título é o ponto que faz a laje existir; leve-o para dentro da laje.", ponto, lj)
+    if getattr(edificio, "modelo_estrutural", "IV") != "VI":
+        # VI.4 (ADR-0016): o TQS não aceita pilar nascendo em laje no modelo IV (exige o VI, lajes no pórtico); VI.4b
+        # (Eng. Rodrigo, 10/12/2026): erro grave, bloqueia o processamento, como o TQS
+        for pilar in edificio.pilares:
+            if pilar.nasce_pavimento_id == pav.id and pilar.nasce_em == "Laje":
+                centro = pg.centroide(list(secoes[pilar.id])) if pilar.id in secoes else (pilar.x, pilar.y)
+                m(depois, "C-12", ERRO_C, f"C-12: {pilar.nome} nasce em laje na planta {pav.nome} com o edifício no "
+                  f"modelo {edificio.modelo_estrutural}: pilar nascendo em laje só no modelo VI (lajes no pórtico), "
+                  "como o TQS. Troque o modelo estrutural para VI (erro grave: o pilar fica lançado, mas o "
+                  "processamento não roda).", centro, pilar.id)
+    for lj in pav.lajes:
+        if lj.sem_contorno:
+            m(depois, "C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",
+              tuple(lj.ponto_titulo), lj.id)
+    return antes, depois

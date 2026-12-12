@@ -269,14 +269,18 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         k = cat.index(anterior.arranjo)
         pular = cat[:k]
         recusados = [(a, m) for a, m in anterior.recusados if a in pular]
-    def avaliar(arr, previa=None, aproveitamentos=None):
+    def avaliar(arr, previa=None, aproveitamentos=None, secoes_guardadas=None):
         """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento, aproveitamentos)
         do arranjo, sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22). VI.10d7: com
         `previa` (a do filtro das faixas), ("faixa", motivo) quando ela recusa o arranjo antes da verificação das seções;
         esse resultado depende do filtro e não é guardado. `aproveitamentos`: os de uma avaliação anterior que passou,
-        com os mesmos argumentos (na ordem das seções dos grupos): entram no lugar da verificação das seções."""
+        com os mesmos argumentos (na ordem das seções dos grupos): entram no lugar da verificação das seções.
+        `secoes_guardadas` (PG.37): (seções, Nd) da avaliação anterior que passou, com os mesmos argumentos, no lugar
+        de refazer a 2ª ordem que depende da armadura (o método geral do lance esbelto)."""
         sec, la = com(arr)
-        if secoes is None or metodo == METODO_NM1R:
+        if secoes_guardadas is not None:
+            ss, nd_arr = secoes_guardadas
+        elif secoes is None or metodo == METODO_NM1R:
             try:
                 ss = _secoes_gama_n(la, esforcos, rotacao, metodo, gama_n, kw_lance)
             except ForaDoDominio as erro:        # o N-M-1/r recusa esta armadura
@@ -311,7 +315,8 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
             razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
             if razao is not None:
                 return "recusa", razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")
-        return "passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det), tuple(memo[id(x)] for x in ordem)
+        return ("passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det), tuple(memo[id(x)] for x in ordem),
+                (ss, nd_arr))
 
     # PG.22 (29/11/2026): o motivo de cada arranjo já recusado com os mesmos argumentos fica guardado no processo; os
     # lances refeitos pela uniformização entre lances (mesma chamada, só com outro filtro `aceita`) não refazem a
@@ -330,14 +335,16 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
             res = ("recusa", g)
         else:
             # VI.10d7: o que passou guarda só os aproveitamentos das seções (números); a seção, o resultado e o
-            # detalhamento são refeitos com objetos novos, sem a verificação das seções (a parte cara)
-            res = avaliar(arr, previa, g)
+            # detalhamento são refeitos com objetos novos, sem a verificação das seções (a parte cara). PG.37: no
+            # lance cujas seções dependem da armadura (método geral do lance esbelto), guarda também as seções
+            res = avaliar(arr, previa, *g) if g is not None else avaliar(arr, previa)
             if guardados is not None and res[0] in ("recusa", "passa"):
-                guardados[arr] = res[1] if res[0] == "recusa" else res[4]
+                guardados[arr] = res[1] if res[0] == "recusa" else (
+                    res[4], res[5] if secoes is None and metodo != METODO_NM1R else None)
         if res[0] in ("recusa", "faixa"):
             recusados.append((arr, res[1]))
             continue
-        _, sec, resultado, det, _u = res
+        _, sec, resultado, det, _u, _ss = res
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
@@ -401,3 +408,33 @@ def _secoes_gama_n(lance, esforcos, rotacao, metodo, gama_n, kw_lance):
     gtxt = f"{g:.3f}".replace(".", ",")
     return _majorar(ss, g) + tuple(replace(s, porque=f"{s.porque}; entrada × γn = {gtxt} (13.2.3, D-300)")
                                    for s in sb)
+
+
+def preferir_bitola_maior(buscar, folga: float, bitolas, aceita=None) -> Escolha:
+    """D-2060 (11/12/2026, OBRA-7): entre os arranjos que passam, a MAIOR bitola cuja área fica até `folga` (fração)
+    acima da do arranjo de menor peso; com a mesma bitola, o mais leve. É a escolha que o TQS Pilar faz em cada lance
+    (LISPIL da OBRA-7, P12: ø16 30 barras = 60,3 cm² no lugar de ø12,5 46 = 56,5, +7 %; ø12,5 44 = 54,0 no lugar de
+    ø10 68 = 53,4, recusando ø16 60,3, +13 %; folga de 10 %): menos barras, mais grossas, montagem mais simples, com
+    no máximo `folga` de aço a mais. `folga` 0 = só o menor peso (U.10b1).
+
+    `buscar(aceita)` é a busca do lance (`menor_arranjo` ou `menor_arranjo_poligonal` com os argumentos já fixados)
+    com o filtro de arranjos dado; `aceita` é o filtro de fora (uniformização entre lances, alojamento), que continua
+    valendo. As buscas repetidas reaproveitam as contas já feitas (PG.22): os arranjos filtrados nem são avaliados."""
+    esc0 = buscar(aceita)
+    if folga <= 0.0:
+        return esc0
+    a0 = esc0.arranjo
+    limite = a0.area * (1.0 + folga) + 1e-12
+    for phi in sorted((float(b) for b in bitolas if b > a0.bitola_max_mm + 1e-9), reverse=True):
+        def filtro(arr, phi=phi):
+            if abs(arr.bitola_max_mm - phi) > 1e-9 or arr.area > limite:
+                return f"D-2060: só φ{phi:g} com área até +{folga * 100:g} %"
+            return aceita(arr) if aceita is not None else None
+        try:
+            e = buscar(filtro)
+        except SemArranjo:
+            continue
+        nota = (f"passa, mas fica a bitola maior φ{phi:g} com {e.arranjo.area / a0.area * 100 - 100:.1f} % de área a "
+                f"mais (até {folga * 100:g} %, D-2060)").replace(".", ",")
+        return replace(e, recusados=esc0.recusados + ((a0, nota),))
+    return esc0

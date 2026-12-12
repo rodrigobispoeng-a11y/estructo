@@ -291,6 +291,54 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 18.3.2.3.1 e 18.3.2.4; calibração do detalhamento contra o TQS (D-1739)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.7 (D-1828): positivos iguais de vãos vizinhos corridos pelos apoios internos
+    DefinicaoCriterio("vigas_juntar_positivos_apoios",
+                      "Vigas: positivos que vão aos apoios em vãos vizinhos, de mesma quantidade e bitola, correm numa "
+                      "barra só pelos apoios internos (mesmo fundo e largura dos dois lados, até 12 m)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 c (10φ além da face é o mínimo; continuar é a favor); calibração do "
+                      "detalhamento contra o TQS (D-1828)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.8 (D-1829): emenda dos positivos corridos sobre o apoio onde a barra passaria de 12 m
+    DefinicaoCriterio("vigas_emendar_positivos_apoio",
+                      "Vigas: onde os positivos corridos pelos apoios param por passar de 12 m, as duas barras se "
+                      "emendam por traspasse sobre o apoio (no lugar de parar 10φ além de cada face)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 (último parágrafo: contínuas ou emendadas sobre o apoio) e 9.5.2.2.1 "
+                      "(ℓ0t, α0t = 2); calibração do detalhamento contra o TQS (D-1829)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.9 (D-2000): parte dos positivos corrida pelo apoio quando a quantidade muda entre os vãos
+    DefinicaoCriterio("vigas_juntar_parte_positivos",
+                      "Vigas: vãos vizinhos com positivos que vão aos apoios da mesma bitola e quantidades diferentes "
+                      "correm a menor quantidade numa barra só pelo apoio interno; as que sobram param como antes",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4 c (10φ além da face é o mínimo; continuar é a favor); calibração do "
+                      "detalhamento contra o TQS (D-2000)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.10 (D-2001): ponta das barras de baixo nos apoios internos onde nenhuma atravessa
+    DefinicaoCriterio("vigas_positivo_apoio_interno",
+                      "Vigas: ponta das barras de baixo nos apoios internos onde nenhuma barra atravessa o apoio",
+                      "Vigas: dimensionamento", "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)", 0.0, 0.0,
+                      "adimensional",
+                      "NBR 6118 18.3.2.4.1, último parágrafo (10φ só sem possibilidade de momento positivo no apoio, "
+                      "por vento ou recalque; senão contínuas ou emendadas sobre o apoio) e 9.5.2.2.1 (ℓ0t, α0t = 2); "
+                      "o TQS leva 30φ além da face; calibração do detalhamento (D-2001)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="escolha",
+                      opcoes=("10φ além da face (18.3.2.4.1)", "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)",
+                              "30φ além da face (como o TQS)")),
+    # CAL.11 (D-2002): bitola dos grampos de suspensão
+    DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
+                      "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "
+                      "sempre",
+                      "Vigas: detalhamento", False, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.6 (a mesma As,susp = Rd/fywd, somada à da cortante); exemplos do escritório com "
+                      "ø10 (D-405); calibração do detalhamento (D-2002)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.6 (D-1826, D-1827): porta-estribos e bitolas finas das barras longitudinais
     DefinicaoCriterio("vigas_bitola_porta_estribos",
                       "Vigas: bitola dos porta-estribos (mm; sobe à do estribo mais grosso da viga)",

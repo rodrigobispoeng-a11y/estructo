@@ -20,7 +20,7 @@ import math
 import time
 from collections import Counter
 from operator import attrgetter
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, is_dataclass
 from dataclasses import replace as dataclasses_replace
 from typing import Any, Callable, Iterable
 
@@ -110,6 +110,16 @@ class Diferenca:
         return [f.name for f in fields(entrada.antes) if f.name != "revisao"     # contagem, não conteúdo (H.4)
                 and getattr(entrada.antes, f.name) != getattr(entrada.depois, f.name)]
 
+    @property
+    def sem_mudanca(self) -> bool:
+        """Só alterações em que nenhum campo muda (fora a `revisao`): o grip solto no mesmo ponto, mover de 0. Executar
+        não muda nada e custaria validar e refazer as vistas (11/12/2026, modelador sem travar)."""
+        if self.criados or self.apagados or not self.alterados:
+            return False
+        return all(type(e.antes) is type(e.depois) and is_dataclass(e.antes) and all(
+            getattr(e.antes, f.name) == getattr(e.depois, f.name) for f in fields(e.antes) if f.name != "revisao")
+            for e in self.alterados)
+
     def inversa(self) -> "Diferenca":
         return Diferenca(f"Desfazer {self.descricao}".strip(), self.edificio_id, criados=self.apagados,
                          alterados=tuple(Entrada(e.id, e.tipo, e.pavimento_id, antes=e.depois, depois=e.antes)
@@ -151,6 +161,8 @@ def _copiar_campos(destino: Any, origem: Any) -> None:
 def aplicar(edificio, dif: Diferenca) -> None:
     """Aplica a diferença: apaga (do maior índice para o menor), altera e cria (do menor para o
     maior), para que os índices guardados valham na ida e na volta."""
+    from estructo.desenho.folha import esquecer
+    esquecer()                  # E1 (11/12/2026): o que uma `folha.memoria()` aberta guardou não vale mais
     for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         k = next(k for k, x in enumerate(lista) if x.id == e.id)
@@ -2198,7 +2210,7 @@ def _erros(projeto, documentos: bool = True) -> Counter:
 
 # I4 (11/12/2026, desempenho): validação mais lenta que isto vale guardar para o comando seguinte (o retrato do modelo
 # custa de 20 a 80 ms; no projeto pequeno, validar de novo sai mais barato que conferir o retrato)
-VALIDACAO_QUE_VALE_GUARDAR_S = 0.10
+VALIDACAO_QUE_VALE_GUARDAR_S = 0.03
 
 
 _LEITORES: dict[type, Callable[[Any], tuple]] = {}
@@ -2397,7 +2409,10 @@ class Historico:
                                           if f.name != "revisao"}
             dif = completa
             t0 = time.perf_counter()
-            depois = _erros(self.projeto, docs)
+            from estructo.modelo import consistencia_planta as cp
+            memo_consistencia: dict = {}
+            with cp.memorizado(memo_consistencia):     # a tela reaproveita nos marcadores (`consistencia_do_ultimo`)
+                depois = _erros(self.projeto, docs)
             retrato = (_retrato(self.projeto, docs) if time.perf_counter() - t0 > VALIDACAO_QUE_VALE_GUARDAR_S
                        else None)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
@@ -2439,8 +2454,18 @@ class Historico:
         self._origens[id(dif)] = origem
         if retrato is not None:
             self._validacao = (docs, depois, retrato, self.projeto.revisao, self._mudancas)
+        # 11/12/2026 (modelador sem travar): a consistência da planta feita na validação do «depois» vale para os
+        # marcadores da tela enquanto nada mais mudar (a tela confere `_mudancas`); antes ela era feita duas vezes
+        self.consistencia_do_ultimo = (self._mudancas, memo_consistencia) if dif is completa else None
         self._invalidar(dif)
         return dif
+
+    def memo_consistencia(self) -> dict:
+        """A consistência guardada pelo último `executar`, se o modelo não mudou depois; senão um memo vazio."""
+        guardado = getattr(self, "consistencia_do_ultimo", None)
+        if guardado is None or guardado[0] != self._mudancas:
+            return {}
+        return guardado[1]
 
     def problemas(self, memo_documentos: dict | None = None) -> list | None:
         """I4 (11/12/2026): a lista completa de `validar(projeto, True, memo_documentos)` do estado atual, tirada da
@@ -2457,6 +2482,14 @@ class Historico:
             return list(erros.problemas)
         from estructo.modelo import com_documentos
         return com_documentos(erros.problemas, erros.marcas, memo_documentos)
+
+    def validar_agora(self) -> None:
+        """Valida o estado atual (sem a conferência interna dos documentos, como os comandos comuns) e guarda, como o
+        `executar` guarda o «depois»: a tela pega a lista pelo `problemas` e o próximo comando usa como «antes». Depois
+        de desfazer ou refazer (que não validam), a tela validava e o comando seguinte validava o mesmo estado de novo
+        (11/12/2026, modelador sem travar)."""
+        depois = _erros(self.projeto, False)
+        self._validacao = (False, depois, _retrato(self.projeto, False), self.projeto.revisao, self._mudancas)
 
     def _erros_guardados(self, documentos: bool) -> Counter | None:
         """I4 (11/12/2026, item I4 do ranking de desempenho): os erros guardados do último comando, se ainda valem:

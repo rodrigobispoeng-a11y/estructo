@@ -24,3 +24,6 @@ build/
 *.orig
 *.rej
 *.whl
+
+# núcleo compilado em Rust (ADR-0017): saída do cargo
+nucleo/target/

@@ -1007,6 +1007,24 @@ class _Gerador:
                 for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
                         dentro.append(s)
+            if not dentro and pilar.id in (getattr(viga, "apoios", None) or ()):
+                # D-1857 (OBRA-8 LAZER, V110 × P948, FOR0001.POR barra 603 → nó 450): apoio no pilar declarado (LDF
+                # «P<n>» ou escolha do usuário) com o eixo fora da seção e longe dela: liga na projeção do centro pelo
+                # trecho rígido da D-1523, como o TQS
+                c = pg.centroide(poli)
+                perto = None
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    if math.dist(a, b) <= pg.TOL:
+                        continue
+                    d = pg.distancia_ponto_segmento(c, a, b)
+                    if perto is None or d < perto[0]:
+                        perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                if perto is not None:
+                    dentro.append(perto[1])
+                    fora = True
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: apoio declarado no {pilar.nome} com o eixo a "
+                               f"{perto[0] * 100:.0f} cm do centro dele, fora da seção; ligados por trecho rígido "
+                               "(como o TQS, D-1857)", pilar.id)
             if dentro:
                 trechos = _trechos_dentro(eixo, sorted(dentro), poli)
                 centro = _centro_na_travessia(eixo, acum, poli, self.p("portico_apoio_ponta_no_centro") >= 0.5) \

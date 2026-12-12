@@ -355,7 +355,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "As,ef; ℓb,mín), como o TQS, no lugar do ℓb,nec da norma (o gancho reduz também o ℓb,mín)",
                       "Vigas: detalhamento", False, 0.0, 0.0, "adimensional",
                       "critério K4 = 1 do TQS (lbeg = 0,7·lbe, mínimos em lbe); a NBR 6118 9.4.2.5 manda ℓb,nec ≥ "
-                      "ℓb,mín sem redução; calibração do detalhamento (D-2111)",
+                      "ℓb,mín sem o α do gancho; calibração do detalhamento (D-2111)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
     # CAL.11 (D-2002): bitola dos grampos de suspensão

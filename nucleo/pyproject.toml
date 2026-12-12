@@ -1,0 +1,14 @@
+[build-system]
+# maturin: MIT OR Apache-2.0
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "estructo-nucleo"
+version = "0.1.0"
+requires-python = ">=3.13"
+description = "Primitivas geométricas compiladas do Estructo (ADR-0017)"
+
+[tool.maturin]
+module-name = "estructo_nucleo"
+features = ["pyo3/extension-module"]

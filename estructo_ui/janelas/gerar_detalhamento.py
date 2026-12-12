@@ -21,15 +21,19 @@ class JanelaGerarDetalhamento(QDialog):
         self.setWindowTitle(f"Gerar detalhamento — {edificio.nome}")
         self.resize(560, 420)
         coluna = QVBoxLayout(self)
-        aviso = QLabel("Escolha o que vai para as folhas. Os detalhes que ainda não estão em folha entram na folha do "
-                       "mesmo tipo e pavimento ainda não emitida, ou numa folha nova com o nome e o formato da "
-                       "Nomenclatura das folhas; o que não couber vai para as folhas de continuação. O desenho tirado "
-                       "da folha de propósito (fora do projeto) não entra.")
+        # GD.1 (Eng. Rodrigo, 11/12/2026): as etapas do detalhamento, uma, várias ou todas
+        aviso = QLabel("Escolha as etapas: uma, várias ou todas. Cada etapa faz o acabamento dos desenhos que saíram "
+                       "do processamento global (refino dos textos; o detalhe editado à mão não é refeito) e monta as "
+                       "folhas: os detalhes que ainda não estão em folha entram na folha do mesmo tipo e pavimento "
+                       "ainda não emitida, ou numa folha nova com o nome e o formato da Nomenclatura das folhas; o que "
+                       "não couber vai para as folhas de continuação. O desenho tirado da folha de propósito (fora do "
+                       "projeto) não entra. Fôrmas: a arquitetura ligada como referência externa sai ao fundo "
+                       "(Critérios das pranchas).")
         aviso.setWordWrap(True)
         pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         linha = QHBoxLayout()
-        caixa = QGroupBox("O que gerar")
+        caixa = QGroupBox("Etapas")
         lista = QVBoxLayout(caixa)
         self.caixas: dict[str, QCheckBox] = {}
         for chave, rotulo in CATEGORIAS:
@@ -96,7 +100,7 @@ class JanelaGerarDetalhamento(QDialog):
     def _atualizar(self) -> None:
         ok = bool(self.categorias())
         self.barra.botao_aplicar.setEnabled(ok)
-        self.barra.motivo.setText("" if ok else "Escolha ao menos um item.")
+        self.barra.motivo.setText("" if ok else "Escolha ao menos uma etapa.")
 
 
 def _botoes_todos(pai: QWidget, prefixo: str, acao) -> QHBoxLayout:

@@ -133,3 +133,34 @@ def test_com_documentos_reconstroi_a_lista_completa():
     sem = validar(proj, False, marcas_documentos=marcas)
     assert len(marcas) == 2
     assert com_documentos(sem, marcas) == validar(proj)
+
+
+def test_desfazer_e_refazer_acham_a_validacao_da_acao(ctx):
+    """MS.5 (11/12/2026, modelador sem travar): desfazer (refazer) em ordem volta ao estado de antes (depois) da ação,
+    já validado no `executar`; a lista guardada é a mesma de validar o estado de novo e o comando seguinte não valida
+    o «antes»."""
+    proj, e, h, chamadas = ctx
+    h.executar(cmd.alterar(e, _viga(e, "V1").id, b=0.20))
+    h.executar(cmd.alterar(e, _viga(e, "V1").id, b=0.24))
+    chamadas.clear()
+    h.desfazer()
+    guardada = h.problemas()
+    assert guardada is not None and not chamadas
+    assert [(p.severidade, p.caminho, p.mensagem) for p in guardada] == [
+        (p.severidade, p.caminho, p.mensagem) for p in validar(proj, False)]
+    h.refazer()
+    guardada = h.problemas()
+    assert guardada is not None and not chamadas
+    assert [(p.severidade, p.caminho, p.mensagem) for p in guardada] == [
+        (p.severidade, p.caminho, p.mensagem) for p in validar(proj, False)]
+    h.executar(cmd.alterar(e, _viga(e, "V1").id, b=0.26))
+    assert len(chamadas) == 1                       # o «antes» veio do refazer
+
+
+def test_desfazer_depois_de_mudanca_por_fora_valida_de_novo(ctx):
+    proj, e, h, chamadas = ctx
+    h.executar(cmd.alterar(e, _viga(e, "V1").id, b=0.20))
+    h.executar(cmd.alterar(e, _viga(e, "V1").id, b=0.24))
+    _viga(e, "V2").nome = "V9"                       # por fora do histórico: o retrato não confere
+    h.desfazer()
+    assert h.problemas() is None

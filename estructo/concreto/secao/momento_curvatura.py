@@ -98,7 +98,10 @@ def _excesso(secao: SecaoConcreto, p: PlanoDeformacao) -> float:
     c = secao.concreto
     v = secao.extremos()
     ec = float(np.max(p.em(v[:, 0], v[:, 1])))
-    es = min((float(p.em(b.x, b.y)) for b in secao.barras), default=0.0)
+    # PG.43 (11/12/2026): ε em cada barra com a conta de `p.em` em escalares (e0 + φx·y + φy·x, a mesma ordem e o mesmo
+    # valor do numpy em 0-d), sem uma chamada ao numpy por barra (6 % dos pilares da OBRA-3 estavam aqui)
+    e0, fx, fy = float(p.e0), float(p.phi_x), float(p.phi_y)
+    es = min((e0 + fx * float(b.y) + fy * float(b.x) for b in secao.barras), default=0.0)
     k = math.hypot(p.phi_x, p.phi_y)
     if k > 0.0:
         z = (v[:, 0] * p.phi_y + v[:, 1] * p.phi_x) / k

@@ -26,11 +26,16 @@ import os as _os
 if _os.path.isfile("../biblioteca-padrao/detalhes-tipicos-padrao.estructo-detalhes.json"):
     dados += [("../biblioteca-padrao/detalhes-tipicos-padrao.estructo-detalhes.json", "biblioteca-padrao")]
 
+# Núcleo compilado em Rust (ADR-0017): vai junto quando construir.ps1 o compilou; sem ele, o Python de referência
+import importlib.util as _iu
+_nucleo = ["estructo_nucleo"] if _iu.find_spec("estructo_nucleo") else []
+
 a = Analysis(
     ["../app.py"],
     pathex=[".."],
     datas=dados,
-    hiddenimports=collect_submodules("estructo") + collect_submodules("estructo_ui") + collect_submodules("vtkmodules"),
+    hiddenimports=collect_submodules("estructo") + collect_submodules("estructo_ui") + collect_submodules("vtkmodules")
+    + _nucleo,
     excludes=["tkinter", "pytest", "hypothesis", "pytestqt"],
     noarchive=False,
 )

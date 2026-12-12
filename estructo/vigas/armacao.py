@@ -119,6 +119,14 @@ class ParametrosArmacao:
     # de apoio de alavanca e da redução por compressão no pilar, K135)
     grampo_negativo: bool = True
     phi_grampo_ancoragem: float = 10.0
+    # CAL.12 (D-2003, 11/12/2026): no apoio extremo o trecho RETO das barras de baixo dentro do apoio (t − c) tem de
+    # alcançar o ℓb,nec com gancho (18.3.2.4.1, ancoragem «a partir da face do apoio»; 9.4.2.5, α = 0,7: o gancho reduz
+    # o ℓb,nec, não o completa). Onde t − c < ℓb,nec, a parte (ℓb,nec − t + c)/ℓb,nec da força Rst vai a grampos
+    # horizontais (D-409) e as barras ficam com o gancho mínimo; é o caso 3 do critério K4 = 1 do TQS (docs.tqs.com.br
+    # id 3572 e 1338999943: barras com gancho de 13φ «complementadas por grampos» quando R ≤ be < ℓb,nec com gancho).
+    # Até a CAL.11 a perna vertical do gancho completava o ℓb,nec (VigaCalc). Critério `vigas_ancoragem_reta_no_apoio`;
+    # aqui desligado, para os cálculos avulsos e os oráculos à mão
+    ancoragem_reta_no_apoio: bool = False
     # estribos de 4 ou 6 ramos: uma barra em cada vértice (construtivo; pedido do Eng. Rodrigo, 18/11/2026, D-412):
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
@@ -1909,6 +1917,17 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                     ganchos.append(0.0)
                     grampos_anc.append(_grampo_ancoragem(apoio, direita, as_rst, ini, fim, bwv, hv, c, phit, pv, par,
                                                          comprimentos))
+                    continue
+                if a.ok and par.grampo_ancoragem and par.ancoragem_reta_no_apoio and a.disponivel < a.lb_nec - 1e-6:
+                    # D-2003: o trecho reto no apoio não alcança o ℓb,nec com gancho; o resto da força vai aos grampos
+                    # e as barras ficam com o gancho mínimo (9.4.2.3)
+                    falta = (a.lb_nec - a.disponivel) / a.lb_nec
+                    grampos_anc.append(_grampo_ancoragem(
+                        apoio, direita, as_rst * falta, ini, fim, bwv, hv, c, phit, pv, par, comprimentos,
+                        motivo=f"trecho reto no apoio t − c = {_n(a.disponivel, 1)} cm < ℓb,nec = {_n(a.lb_nec, 1)} cm "
+                               f"(18.3.2.4.1, D-2003); parte da força nos grampos: ({_n(a.lb_nec, 1)} − "
+                               f"{_n(a.disponivel, 1)})/{_n(a.lb_nec, 1)} = {_n(falta, 3)} de As,rst"))
+                    ganchos.append(min(perna_minima(phi_v, pv.fyk), hv - 2 * c))
                     continue
                 ganchos.append(min(a.perna, hv - 2 * c))
                 if not a.ok:

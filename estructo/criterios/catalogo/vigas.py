@@ -330,6 +330,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       tipo="escolha",
                       opcoes=("10φ além da face (18.3.2.4.1)", "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)",
                               "30φ além da face (como o TQS)")),
+    # CAL.12 (D-2003): ancoragem das barras de baixo no apoio extremo pelo trecho reto, o resto em grampos
+    DefinicaoCriterio("vigas_ancoragem_reta_no_apoio",
+                      "Vigas: no apoio extremo, o trecho reto das barras de baixo dentro do apoio alcança o ℓb,nec com "
+                      "gancho; o que faltar vai a grampos horizontais (no lugar de a perna do gancho completar o ℓb,nec)",
+                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4.1 (ancoragem a partir da face do apoio) e 9.4.2.5 (α = 0,7 com gancho); "
+                      "critério K4 = 1 do TQS (caso 3: barras com gancho complementadas por grampos); calibração do "
+                      "detalhamento (D-2003, hipótese conservadora)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.11 (D-2002): bitola dos grampos de suspensão
     DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
                       "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "

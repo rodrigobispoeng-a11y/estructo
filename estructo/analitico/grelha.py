@@ -85,7 +85,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
-              "grelha_capitel_malha_tqs", "grelha_laje_no_g7_da_viga",
+              "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
               "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste",
@@ -1019,6 +1019,9 @@ class _Gerador:
                           if self._nerv["espacamento"] > 0.0 else []
                           for d, v, k in (("y", xs, 0), ("x", ys, 1))}
                 malha = {d for d in ("y", "x") if d not in self._nerv["intereixo"]}
+                if self._nerv.get("bases") and not self._nerv.get("trelicada") and \
+                        self.p("grelha_nervurada_celulas_tqs") >= 0.5:
+                    self.nervuras_largas(linhas, xs, ys)
             if self._nerv is not None and (self._nerv.get("fileiras") or (
                     self._nerv.get("bases") and self.p("grelha_nervurada_faixa_borda") >= 0.5)):
                 self._laje_atual = laje
@@ -1055,9 +1058,11 @@ class _Gerador:
                     elif lim is None:
                         limites[(d_tr, c)] = None          # a faixa inteira: sem limite na linha
             self._macico = None
-            if self._nerv is not None and self._nerv.get("bases") and not self._nerv.get("trelicada") and \
-                    self._nerv.get("capiteis") and self.p("grelha_capitel_malha_tqs") >= 0.5:
-                self._macico = self.malha_do_capitel(contorno, vazios)
+            celulas_tqs = self._nerv is not None and self._nerv.get("bases") and not self._nerv.get("trelicada") \
+                and self.p("grelha_nervurada_celulas_tqs") >= 0.5
+            if self._nerv is not None and self._nerv.get("bases") and not self._nerv.get("trelicada") and (
+                    celulas_tqs or (self._nerv.get("capiteis") and self.p("grelha_capitel_malha_tqs") >= 0.5)):
+                self._macico = self.malha_do_capitel(contorno, vazios, todas=celulas_tqs)
                 for (d_f, c_f) in self._macico["fixas"]:
                     if not any(abs(c_f - x) < 1e-6 for x in linhas[d_f]):
                         linhas[d_f] = sorted(linhas[d_f] + [c_f])
@@ -1356,6 +1361,11 @@ class _Gerador:
                 # laje inteira até a outra face (é a única linha da direção); o resto fica nas vigotas
                 largura = bt
             macico = self.secao_no_macico(r, m, direcao, c) if getattr(self, "_macico", None) else None
+            bl = self.larga(direcao, c) if self._nerv is not None else None
+            if bl is not None:                            # D-1941: nervura larga, retângulo b × h (seções 29/30)
+                sec_l = self.secao(bl, r.espessura)
+                self.__dict__.setdefault("_secoes_centro", set()).add(sec_l)
+                macico = (sec_l, 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, None)
             rigidez = None
             if macico is not None:
                 secao, fj_barra, fi_barra, b_macico = macico
@@ -1418,7 +1428,7 @@ class _Gerador:
                 self.prolongar_vigota(laje, r, no_face, direcao, c, largura, secao, fj_barra, fi_barra, fj)
 
     # --- K.3d5n: malha do capitel da nervurada como o TQS ----------------------------------------------------------
-    def malha_do_capitel(self, contorno, furos) -> dict:
+    def malha_do_capitel(self, contorno, furos, todas: bool = False) -> dict:
         """K.3d5n (D-1082, critério `grelha_capitel_malha_tqs`): malha da grelha no capitel da nervurada bidirecional
         como o .GRE do TQS V26 (Piso 2 do EST-CT-D4-ROTEIRO, capitéis de 2,20, 1,60 e 2,20 deslocado, e do
         EST-CT-D4-P2, capitéis de 2,40). Medido:
@@ -1467,8 +1477,12 @@ class _Gerador:
                                            for d in ("y", "x")}})
         cheias = [(x0, x1, y0, y1) for x0, x1, y0, y1 in nv["bases"]]
         celulas = set()
-        for cx_ in caixas:
-            (x0, x1), (y0, y1) = cx_["caixa"]["y"], cx_["caixa"]["x"]
+        if todas:            # D-1941: toda célula sem fôrma da laje, não só as em volta do capitel
+            xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+            regioes = [((min(xs), max(xs)), (min(ys), max(ys)))]
+        else:
+            regioes = [(cx_["caixa"]["y"], cx_["caixa"]["x"]) for cx_ in caixas]
+        for (x0, x1), (y0, y1) in regioes:
             for cx in no_reticulado(x0 - e["y"], x1 + e["y"] + tol, o["y"] + e["y"] / 2, e["y"]):
                 for cy in no_reticulado(y0 - e["x"], y1 + e["x"] + tol, o["x"] + e["x"] / 2, e["x"]):
                     if any(a < cx < b and c < cy < d for a, b, c, d in cheias):
@@ -1476,12 +1490,21 @@ class _Gerador:
                     if pg.ponto_no_poligono((cx, cy), contorno) == pg.FORA or \
                             any(pg.ponto_no_poligono((cx, cy), f) != pg.FORA for f in furos):
                         continue
+                    if todas and any(abs(c0 - t) < b / 2 for dd, t in (("y", cx), ("x", cy))
+                                     for c0, b in nv.get("largas", {}).get(dd, {}).items()):
+                        continue                          # D-1941: célula da nervura larga
                     celulas.add((cx, cy))
         fixas = {}
         for d, k, kk in (("y", 0, 1), ("x", 1, 0)):
             outra = "x" if d == "y" else "y"
-            for c in sorted({cel[k] for cel in celulas}):
-                ao_longo = sorted(cel[kk] for cel in celulas if abs(cel[k] - c) < 1e-6)
+            # D-1941: a célula da faixa maciça de borda (fileira de ponta sem fôrma) não dá linha ao longo da faixa
+            # (a linha da faixa de borda faz esse papel), só a que a atravessa até o contorno: x = 28,186 do .GRE da
+            # OBRA-8 vai de 37,674 a 38,837 pela faixa de baixo, y = 50,704 de 36,447 a 37,198 pela da direita
+            lo_f, hi_f = nv.get("fileiras_com_forma", {}).get(d, (-math.inf, math.inf)) if todas else \
+                (-math.inf, math.inf)
+            uteis = [cel for cel in celulas if lo_f < cel[k] < hi_f]
+            for c in sorted({cel[k] for cel in uteis}):
+                ao_longo = sorted(cel[kk] for cel in uteis if abs(cel[k] - c) < 1e-6)
                 corridas = []
                 for t in ao_longo:
                     if corridas and t - corridas[-1][1] < e[outra] * 1.5:
@@ -1489,7 +1512,70 @@ class _Gerador:
                     else:
                         corridas.append([t, t])
                 fixas[(d, c)] = [(round(a - e[outra] / 2, 9), round(b + e[outra] / 2, 9)) for a, b in corridas]
-        return {"caixas": caixas, "fixas": fixas, "celulas": celulas}
+                if todas:
+                    # D-1941: a corrida que não acaba numa fôrma segue, como o .GRE do TQS: pela célula fora da laje, no
+                    # furo, na viga ou na faixa de borda até a face (x = 22,695 da OBRA-8 vai à face do P8) ou até a
+                    # primeira fôrma adiante; na célula da nervura larga, até o eixo dela (y = 42,164 começa em 30,930)
+                    def adiante(t0, passo):
+                        for n_ in range(1, 400):
+                            t = t0 + n_ * passo
+                            q = (c, t) if d == "y" else (t, c)
+                            if any(a_ < q[0] < b_ and c_ < q[1] < d_ for a_, b_, c_, d_ in cheias):
+                                return t - passo / 2 if n_ > 1 else None
+                            larga = next((c0 for c0, b in nv.get("largas", {}).get(outra, {}).items()
+                                          if abs(c0 - t) < b / 2), None)
+                            if larga is not None:
+                                return larga
+                            if (round(q[0], 6), round(q[1], 6)) in cel6 or not (lim[0] - e[outra] < t < lim[1] + e[outra]):
+                                break
+                        return -math.inf if passo < 0 else math.inf
+                    lim = (min(ys), max(ys)) if d == "y" else (min(xs), max(xs))
+                    cel6 = {(round(a_, 6), round(b_, 6)) for a_, b_ in celulas}
+                    fx = fixas[(d, c)]
+                    saida = []
+                    for (a, b), (lo, hi) in zip(corridas, fx):
+                        a2, b2 = adiante(a, -e[outra]), adiante(b, e[outra])
+                        saida.append((lo if a2 is None else min(lo, a2), hi if b2 is None else max(hi, b2)))
+                    # duas corridas que se encontram no meio (furo, pilar) dividem o vão
+                    for i in range(len(saida) - 1):
+                        if saida[i][1] > saida[i + 1][0]:
+                            meio = (fx[i][1] + fx[i + 1][0]) / 2
+                            saida[i], saida[i + 1] = (saida[i][0], meio), (meio, saida[i + 1][1])
+                    fixas[(d, c)] = saida
+        return {"caixas": caixas, "fixas": fixas, "celulas": celulas, "todas": todas}
+
+    def nervuras_largas(self, linhas, xs, ys) -> None:
+        """D-1941 (.GRE do TQS V26 da OBRA-8, 06-TIPO, L501): na nervurada bidirecional, a fileira de fôrmas que não tem
+        nenhuma fôrma na laje (as faixas maciças dos alinhamentos de pilares, x = 18,425/19,035, 25,745 e 30,625/31,235)
+        não tem nervuras nas bordas nem linhas nos centros: as nervuras dos dois lados se juntam numa só, no meio do vão
+        entre as fileiras com fôrma, com a largura de face a face das fôrmas (m·intereixo + bw: 0,75 com uma fileira
+        vazia, seção 30; 1,36 com duas, seção 29), retângulo na altura toda. As fileiras vazias da ponta (entre o
+        contorno e a primeira fileira com fôrma) seguem com a faixa maciça de borda."""
+        nv = self._nerv
+        nv["largas"] = {}
+        for d, k, v in (("y", 0, xs), ("x", 1, ys)):
+            e, o = nv["intereixo"][d], nv["origem"][d]
+            bw = nv["secoes"][d].bw_medio
+            ocupadas = sorted({round((((b[2 * k] + b[2 * k + 1]) / 2) - o - e / 2) / e) for b in nv["bases"]})
+            nv["largas"][d] = {}
+            # fileiras de ponta sem fôrma: faixa maciça de borda (sem linha de centro de célula)
+            nv.setdefault("fileiras_com_forma", {})[d] = (o + e / 2 + ocupadas[0] * e - e / 2,
+                                                          o + e / 2 + ocupadas[-1] * e + e / 2)
+            for i0, i1 in zip(ocupadas, ocupadas[1:]):
+                m = i1 - i0 - 1                               # fileiras vazias entre as duas com fôrma
+                if m < 1:
+                    continue
+                c0, c1 = o + e / 2 + i0 * e, o + e / 2 + i1 * e
+                fora = [c for c in linhas[d] if c0 + 1e-6 < c < c1 - 1e-6]
+                linhas[d] = [c for c in linhas[d] if c not in fora]
+                meio = round((c0 + c1) / 2, 9)
+                linhas[d] = sorted(linhas[d] + [meio])
+                nv["largas"][d][meio] = m * e + bw
+
+    def larga(self, direcao, c) -> float | None:
+        """D-1941: largura da nervura larga da linha `c` (`nervuras_largas`); None nas outras."""
+        larg = (self._nerv or {}).get("largas", {}).get(direcao, {})
+        return next((b for c0, b in larg.items() if abs(c0 - c) < 1e-6), None)
 
     def secao_no_macico(self, r, m, direcao, c):
         """K.3d5n (D-1082): seção, fator de torção, fator de flexão e largura (None = a tributária) da barra de laje no
@@ -1512,7 +1598,12 @@ class _Gerador:
         lados = ((m[0] - e / 2, m[1]), (m[0] + e / 2, m[1])) if direcao == "y" else \
             ((m[0], m[1] - e / 2), (m[0], m[1] + e / 2))
         if (direcao, c) in mac["fixas"]:                  # centro de fôrma fora do capitel: retângulo sem torção
-            return self.secao(e - s.bw_medio, r.espessura), 0.0, 1.0, None
+            # D-1941: na regra de todas as células (TG23 do TQS, Ix = It/100) a torção é a das nervuras
+            fj = 1.0 / self.p("grelha_divisor_torcao_nervuras") if mac.get("todas") else 0.0
+            sec = self.secao(e - s.bw_medio, r.espessura)
+            if mac.get("todas"):
+                self.__dict__.setdefault("_secoes_centro", set()).add(sec)
+            return sec, fj, 1.0, None
         # nervura entre células sem fôrma: segue com a T da nervura do intereixo, como fora do maciço
         def na_celula(p):
             return any(abs(p[0] - a) < e and abs(p[1] - b) < e and abs(p[0] - a) <= e / 2 + 1e-6 and
@@ -1726,6 +1817,10 @@ class _Gerador:
                         return True
             return False
         nervura = ao_lado_de_vazio(m)
+        if not nervura and self.p("grelha_nervurada_celulas_tqs") >= 0.5 and nv.get("largas") is not None:
+            # D-1941: com as células sem fôrma na malha (linhas dos centros), a nervura segue com a T em toda a laje,
+            # também no maciço, na faixa larga e até a face (seção 25 do .GRE do TQS V26 em todo o 06-TIPO da OBRA-8)
+            nervura = True
         if not nervura and self.p("grelha_nervura_ate_a_face") >= 0.5:
             # D-1087 (06/12/2026, A2 do CT-D4): no .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26) a nervura que atravessa a
             # faixa maciça de borda até a face da viga ou do pilar tem a seção T da nervura (seção 5, I = 5,954E-4),
@@ -2303,7 +2398,7 @@ class _Gerador:
                     no = self.no(q[0], q[1], origem_no)
                     self._face_pilar[no] = (pilar, c)
                     return no
-                g7 = self.g7_junto_da_linha(pilar, q, d)
+                g7 = self.g7_junto_da_linha(pilar, q, d, self.espessura_da_laje(laje))
                 if g7 is not None:
                     return self.laje_no_g7(laje, q, origem_no, g7)
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
@@ -2321,7 +2416,7 @@ class _Gerador:
                 return no
         return None
 
-    def g7_junto_da_linha(self, pilar, q, d) -> str | None:
+    def g7_junto_da_linha(self, pilar, q, d, h: float | None = None) -> str | None:
         """D-1940 (VI.10b3h4, medida no .GRE do TQS V26 da OBRA-8, 06-TIPO): a linha da malha que chega à face do pilar
         a até `grelha_distancia_contorno` (5 cm) do eixo paralelo de uma viga que se apoia nele não ganha G11 próprio: o
         nó da face vai por barra rígida ao nó do apoio G7 dessa viga (P9: nó 629 da face, y = 49,179, RIGID 1151 ao nó
@@ -2342,8 +2437,17 @@ class _Gerador:
         poli = poli_do(self.pilares, pilar)
         lado_laje = [r for r in ((q[0] + 0.05 * u[0], q[1] + 0.05 * u[1]), (q[0] - 0.05 * u[0], q[1] - 0.05 * u[1]))
                      if pg.ponto_no_poligono(r, poli) == pg.FORA]
+        # D-1941: o nó G7 tem de ficar, ao longo da linha, a até d = `grelha_g11_fator_espessura` · h da face (o
+        # comprimento do pilar fictício do G11; no P9 da OBRA-8, 0,195 ≤ 0,30). A linha do centro da célula y = 51,314
+        # chega à alma do P8 a 3 cm do eixo da V219, cujo G7 fica na ponta da aba, 0,80 m adiante: no .GRE ela tem
+        # mola própria (nó 439)
+        alcance = math.inf
+        if h is not None and h > pg.TOL:
+            alcance = self.p("grelha_g11_fator_espessura") * h
         melhor = None
         for no, p, t, eixo, b in getattr(self, "_g7_pilar", {}).get(pilar.id, ()):
+            if abs((p[0] - q[0]) * u[0] + (p[1] - q[1]) * u[1]) > alcance + 1e-6:
+                continue                                # G7 além do pilar fictício do G11
             nt = math.hypot(t[0], t[1])
             if nt <= pg.TOL or abs(u[0] * t[1] - u[1] * t[0]) / nt > 1e-3:
                 continue                                # só a viga paralela à linha
@@ -2354,6 +2458,16 @@ class _Gerador:
             if 1e-3 < dist <= self.dmin + 1e-6 and (melhor is None or dist < melhor[0]):
                 melhor = (dist, no)
         return melhor[1] if melhor else None
+
+    def espessura_da_laje(self, laje) -> float | None:
+        """Espessura (m) da laje na planta desta grelha, guardada por laje."""
+        cache = self.__dict__.setdefault("_espessuras", {})
+        if laje.id not in cache:
+            try:
+                cache[laje.id] = float(pt.ler(laje, self.pav.id, self.k).espessura)
+            except Exception:                         # noqa: BLE001 (sem a leitura, sem limite)
+                cache[laje.id] = None
+        return cache[laje.id]
 
     def laje_no_g7(self, laje, q, origem_no, g7) -> str:
         """D-1940: nó da laje na face do pilar ligado por elo rígido ao nó G7 da viga (`g7_junto_da_linha`)."""
@@ -2676,6 +2790,10 @@ class _Gerador:
         # no TQS, b = 0,05; aqui saía a largura tributária, 0,26, k_n 83)
         espac = self.p("grelha_espacamento_macica")
         dims = dict(self.secoes[barra.secao_id].dimensoes) if barra.secao_id in self.secoes else {}
+        if barra.secao_id in getattr(self, "_secoes_centro", ()) and "b" in dims:
+            # D-1941: a linha do centro da célula sem fôrma dá ao G11 a largura dela (TG23, b = 0,47: KZ 36 720 tf/m
+            # nos nós 551/731/438 do .GRE da OBRA-8 = E·0,47·0,30/3,06/4); o espaçamento da maciça não vale aqui
+            return dims["b"]
         sem_nervura = min(dims["b"], espac) if "b" in dims and "bw" not in dims else barra.largura_tributaria or 0.0
         if barra.id in self._largura_malha:
             # D-1085: o b da seção da barra da malha (o espaçamento; kz = E·0,35·0,18/3/4 = 14091 tf/m no P2 do Piso 3

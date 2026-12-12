@@ -642,6 +642,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-2101)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2102 (OBRA-3, Cobertura, P19, e OBRA-13, Superior, P11, .GRE do TQS V22): a linha da treliçada também
+    # atravessa o pilar saindo no sentido decrescente da coordenada
+    DefinicaoCriterio("grelha_vigota_atravessa_pilar_decrescente",
+                      "Grelha: a linha da treliçada atravessa o pilar também quando sai dele no sentido decrescente "
+                      "da coordenada, como o TQS (1 sim; 0 só no crescente, como a D-1976)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V22 da OBRA-3 e da OBRA-13, D-2102)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
                       "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "
                       "com barras rígidas dentro do pilar (0 = sem ponta)",
@@ -791,6 +799,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (K.3d5k, D-1078: barras rígidas da viga sobre o pilar-parede no .GRE do TQS; "
                       "NBR 6118, 14.6.2.1, nós de dimensões finitas); ligado por padrão desde a K.3d5k2",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2052 (VI.10f4, 12/12/2026): o trecho da viga com excentricidade própria («EXC» do trecho no TQS) tem o eixo
+    # deslocado na grelha, com barra rígida no degrau, como o .GRE do TQS V26 (OBRA-7 08-TIPO-03, V614)
+    DefinicaoCriterio("grelha_excentricidade_trechos",
+                      "Grelha: eixo deslocado no trecho da viga com excentricidade própria, com barra rígida no degrau "
+                      "(1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2052: FOR0014M.GRE do TQS V26, V614 da OBRA-7 com o trecho de 35 cm no eixo "
+                      "do P6 e barras RIGID no degrau; sem o degrau a carga trocava entre o P1 e o P6)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trecho_rigido_fracao_h",
                       "Grelha: o trecho rígido da viga vai até a face do pilar menos esta fração da altura da viga",
                       "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
@@ -844,10 +861,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_nervurada_celulas_tqs",
                       "Grelha: na nervurada bidirecional, linha no centro de toda célula sem fôrma (retângulo "
-                      "intereixo − nervura, sem torção) e as nervuras com a T, como o TQS (1 = sim; 0 = retângulo "
-                      "maciço nas nervuras, padrão)",
+                      "intereixo − nervura, sem torção) e as nervuras com a T, e a linha que cai dentro da largura de "
+                      "uma viga paralela corre por dentro dela, como o TQS (1 = sim; 0 = retângulo maciço nas "
+                      "nervuras, padrão)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (D-1941: .GRE do TQS V26 de obra real, seções TG23/TG25)",
+                      "critério de modelo (D-1941, D-2121: .GRE do TQS V26 de obra real, seções TG23/TG25)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_no_g7_da_viga",
                       "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "
@@ -1013,6 +1031,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_laje_no_pilar_antes_da_viga": ("Análise", "Lajes", "Pilares"),
     "grelha_vigota_atravessa_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_travamento_solto_no_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
@@ -1048,6 +1067,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
+    "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),

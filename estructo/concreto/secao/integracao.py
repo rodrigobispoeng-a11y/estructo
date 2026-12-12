@@ -358,7 +358,12 @@ def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, fl
 def _resultantes_geo(secao: SecaoConcreto, plano: PlanoDeformacao, geo) -> tuple[float, float, float]:
     """`resultantes` com os dados da `_geometria` já em mãos (M5b, 10/12/2026: o ELU chama esta conta milhões de vezes
     e a chave da `_geometria` custava tanto quanto a busca). Mesma conta, bit a bit."""
-    if float(np.hypot(plano.phi_y, plano.phi_x)) * geo[0] >= 1e-13:
+    rs = _secao_nucleo(secao, geo)
+    if rs is not None:                         # PG.R3: o plano inclinado no núcleo (mesma conta, mesmo valor)
+        r = rs.resultantes(plano.e0, plano.phi_x, plano.phi_y)
+        if r is not None:
+            return r
+    elif float(np.hypot(plano.phi_y, plano.phi_x)) * geo[0] >= 1e-13:
         return _resultantes_inclinado(secao, plano, geo)
     conc = secao.concreto
     i_sig = _integrais_concreto(secao, plano, _Funcao(conc.tensao, float(conc.n).is_integer()), conc.quebras(), grau=1)
@@ -451,8 +456,13 @@ def resultantes_varios(secao: SecaoConcreto, planos) -> list[tuple[float, float,
     sem lado paralelo à linha neutra vão numa conta só, vetorizada no eixo dos planos, com as mesmas reduções por plano
     (valor igual ao de `resultantes`, bit a bit); os outros, um a um."""
     planos = list(planos)
-    out: list = [None] * len(planos)
     geo = _geometria(secao)
+    rs = _secao_nucleo(secao, geo)
+    if rs is not None:                         # PG.R3: os planos que o Python faria juntos, no núcleo
+        out = rs.resultantes_varios([float(p.e0) for p in planos], [float(p.phi_x) for p in planos],
+                                    [float(p.phi_y) for p in planos])
+        return [r if r is not None else _resultantes_geo(secao, planos[k], geo) for k, r in enumerate(out)]
+    out: list = [None] * len(planos)
     escala, lados, barras = geo[:3]
     e0 = np.array([p.e0 for p in planos], dtype=float)
     fx = np.array([p.phi_x for p in planos], dtype=float)

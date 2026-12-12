@@ -340,6 +340,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "detalhamento (D-2003, hipótese conservadora)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.13 (D-2110): força a ancorar no apoio extremo com a cortante do próprio apoio
+    DefinicaoCriterio("vigas_ancoragem_cortante_do_apoio",
+                      "Vigas: no apoio extremo, a força a ancorar Rst = (aℓ/d)·Vd usa a cortante daquele apoio (no "
+                      "lugar da maior cortante do vão)",
+                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4.1 (Vd é a força cortante no apoio); o TQS ancora Asapo[+] = Vd do apoio/fyd "
+                      "(RELGER.LST); calibração do detalhamento (D-2110)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.13 (D-2111): trecho reto da D-2003 com o mínimo reduzido pelo gancho, como o TQS (fora da norma)
+    DefinicaoCriterio("vigas_ancoragem_minimo_como_tqs",
+                      "Vigas: no apoio extremo, o trecho reto das barras de baixo é comparado com 0,7·máx(ℓb·As,calc/"
+                      "As,ef; ℓb,mín), como o TQS, no lugar do ℓb,nec da norma (o gancho reduz também o ℓb,mín)",
+                      "Vigas: detalhamento", False, 0.0, 0.0, "adimensional",
+                      "critério K4 = 1 do TQS (lbeg = 0,7·lbe, mínimos em lbe); a NBR 6118 9.4.2.5 manda ℓb,nec ≥ "
+                      "ℓb,mín sem redução; calibração do detalhamento (D-2111)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.11 (D-2002): bitola dos grampos de suspensão
     DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
                       "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "

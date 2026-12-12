@@ -717,6 +717,9 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     nivel_auxiliar=nivel)
         if laje.nervura:
             nova.nervura = _nervura(laje, nova.contorno, planta, usados)
+        if laje.base_elastica:            # BE.1 (D-2090): laje sobre base elástica (BEL), molas por nó da malha
+            nova.base_elastica = laje.base_elastica[0]
+            nova.base_elastica_horizontal = list(laje.base_elastica[1:])
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, laje.nome, caso, "ADI"):
                 nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
@@ -1004,6 +1007,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
     _molas_das_fundacoes(e, plantas, avisos)
+    _apoios_em_pilar_fora_do_eixo(e, plantas, avisos)
     _apoios_na_planta(e, plantas, avisos)
     _fundacoes_sob_viga(e, plantas, avisos)
     _blocos(e, plantas, avisos)
@@ -1414,6 +1418,38 @@ def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             avisos.append(f"{pt.nome}: {pil.nome}: base com a mola da fundação {f.titulo or nome_f} do TQS ("
                           + ", ".join(f"{g} {k:g}" for g, k in ela.items()) + " kN/m ou kN·m/rad; D-1854)")
 
+
+
+def _apoios_em_pilar_fora_do_eixo(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """D-1857 (VI.10b3h, OBRA-8 02-01_PAV-LAZER, «V110 EIXO 22AV151 206P948 204RV159»): o TQS apoia a viga no pilar
+    declarado no eixo («P<n>») mesmo com o eixo fora da seção dele (V110 14/40 em y 61,67; P948 19/50 de 61,77 a 62,27:
+    3 cm entre as faces). No FOR0001.POR a barra 603 da V110 chega ao nó 450 do P948. Aqui a ponta ficava solta e a V159,
+    apoiada nela, descia 10 mm (TQS 1,6). O pilar declarado no LDF cujo nó fica fora da seção vai aos `apoios` do pedaço
+    da viga que passa pelo nó; o pórtico liga por trecho rígido quando a geometria não liga (`estacoes_nos_pilares`)."""
+    por_nome = {p.nome: p for p in e.pilares}
+    for pt in plantas:
+        pav = next((x for x in e.pavimentos if x.nome == pt.nome), None)
+        if pav is None:
+            continue
+        ldf_pil = {p.nome: p for p in pt.planta.pilares}
+        for v in pt.planta.vigas:
+            for a in v.nos:
+                pil, p_ldf, q = por_nome.get(a.ref), ldf_pil.get(a.ref), pt.planta.nos.get(a.no)
+                if (a.tipo != "P" or pil is None or p_ldf is None or q is None or pil.apoio_na_planta
+                        or pil.inclinado):          # inclinado: a seção na planta não é a do LDF da base
+                    continue
+                if pg.ponto_no_poligono(q, pt.planta.contorno_pilar(p_ldf)) != pg.FORA:
+                    continue                              # o eixo passa pela seção: a geometria já liga
+                if not el.pilar_alcanca(e, pil, pav):
+                    continue
+                for nova in pav.vigas:
+                    if (nova.nome == v.nome and pil.id not in nova.apoios
+                            and any(pg.distancia_ponto_segmento(q, p0, p1) <= 5e-3
+                                    for p0, p1 in zip(nova.pontos, nova.pontos[1:]))):
+                        nova.apoios.append(pil.id)
+                        avisos.append(f"{pt.nome} {v.nome}: apoio no {pil.nome} declarado no LDF com o eixo fora da "
+                                      "seção; ligados por trecho rígido no pórtico, como o TQS (D-1857)")
+                        break
 
 # IP.1 (D-1370, LDF das obras da comparação de emissão, 07/12/2026): o «pilar» de fundação sem os dados do bloco, com
 # o apoio elástico na linha de dimensões: «APO 'EC' CML rx ry tz ELA RX v ELA RY v ELA RZ v ELA TX v ELA TY v ELA TZ v»

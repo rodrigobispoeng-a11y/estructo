@@ -157,6 +157,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
                                 # D-2001: ponta das barras de baixo nos apoios internos sem continuidade (CAL.10)
                                 positivo_apoio_interno=str(v("vigas_positivo_apoio_interno")),
+                                # D-2003: trecho reto no apoio extremo até o ℓb,nec, o resto em grampos (CAL.12)
+                                ancoragem_reta_no_apoio=bool(v("vigas_ancoragem_reta_no_apoio")),
                                 # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
                                 phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
                                 porta_ao_menos_estribo=True,

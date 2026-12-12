@@ -901,10 +901,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_no_g7_da_viga",
                       "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "
-                      "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = sim, "
-                      "como o TQS; 0 = G11 próprio)",
-                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (D-1940: .GRE do TQS V26 de obra real, RIGID da face ao nó da viga)",
+                      "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = só na "
+                      "nervurada, como o TQS; 2 = também na maciça; 0 = G11 próprio)",
+                      "Modelo de grelha", 1.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (D-1940, D-2032: .GRE do TQS V26 de obra real; nervurada vai ao nó da viga, "
+                      "maciça fica com a mola própria)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga

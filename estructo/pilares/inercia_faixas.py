@@ -64,9 +64,9 @@ def _angulo(m) -> float:
     return 0.5 * math.atan2(2.0 * uv, uu - vv)
 
 
-def fatores(faixas: list[Faixa], iy: float, iz: float, iyz: float = 0.0) -> tuple[float, float, float, float] | None:
-    """(ty, oy, tz, oz): I_vert,y = (fA·ty + f·oy)·iy e I_vert,z = (fA·tz + f·oz)·iz, com iy = ∫z² e iz = ∫y² da seção
-    da barra (eixos locais do pórtico). None com menos de 2 faixas ou quando o feixe não reproduz a seção (2 %)."""
+def _alinhados(faixas: list[Faixa], iy: float, iz: float, iyz: float):
+    """(Σ A·d², Σ Iₖ) do feixe nos eixos locais da barra (u ↔ y local, v ↔ z local), alinhados à seção pelos eixos
+    principais; None com menos de 2 faixas ou quando o feixe não reproduz a seção (2 %)."""
     if len(faixas) < 2 or iy <= 0.0 or iz <= 0.0:
         return None
     td, to = tensores(faixas)
@@ -85,8 +85,32 @@ def fatores(faixas: list[Faixa], iy: float, iz: float, iyz: float = 0.0) -> tupl
     erro, teta, espelho = melhor
     if erro > TOL_ALINHAMENTO:
         return None
-    gd, go = _girar(td, teta, espelho), _girar(to, teta, espelho)
+    return _girar(td, teta, espelho), _girar(to, teta, espelho)
+
+
+def fatores(faixas: list[Faixa], iy: float, iz: float, iyz: float = 0.0) -> tuple[float, float, float, float] | None:
+    """(ty, oy, tz, oz): I_vert,y = (fA·ty + f·oy)·iy e I_vert,z = (fA·tz + f·oz)·iz, com iy = ∫z² e iz = ∫y² da seção
+    da barra (eixos locais do pórtico). None com menos de 2 faixas ou quando o feixe não reproduz a seção (2 %)."""
+    r = _alinhados(faixas, iy, iz, iyz)
+    if r is None:
+        return None
+    gd, go = r
     return gd[1] / iy, go[1] / iy, gd[0] / iz, go[0] / iz
 
 
-__all__ = ["fatores", "tensores"]
+def fatores_produto(faixas: list[Faixa], iy: float, iz: float, iyz: float) -> tuple[float, float] | None:
+    """(tyz, oyz): o produto de inércia do feixe nas verticais, I_vert,yz = (fA·tyz + f·oyz)·iyz, para a seção com
+    Iyz ≠ 0 (pilar-parede em L, U ou poligonal assimétrico). O feixe é um tensor: com fA ≠ f os fatores de Iy, Iz e
+    Iyz diferem entre si e o tensor inteiro tem de ir ao pórtico, senão os eixos principais saem errados (I_vert =
+    fA·Σ A·d·dᵀ + f·Σ Iₖ, eixo paralelo em forma tensorial: Pilkey, *Analysis and Design of Elastic Beams*, 2002,
+    seção 1.3). None sem Iyz, com menos de 2 faixas ou com o feixe diferente da seção."""
+    if iyz == 0.0:
+        return None
+    r = _alinhados(faixas, iy, iz, iyz)
+    if r is None:
+        return None
+    gd, go = r
+    return gd[2] / iyz, go[2] / iyz
+
+
+__all__ = ["fatores", "fatores_produto", "tensores"]

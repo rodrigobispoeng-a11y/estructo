@@ -22,6 +22,7 @@ nervuras atravessam por 0,5 µm (auto-interseção): o corte de orelhas recusava
 from __future__ import annotations
 
 import math
+import threading
 from collections import OrderedDict
 from typing import Sequence
 
@@ -181,6 +182,23 @@ def _aberto(anel: Sequence[Ponto]) -> list[Ponto]:
 _GUARDADAS: OrderedDict = OrderedDict()
 _GUARDADAS_MAX = 64
 _GUARDAR_A_PARTIR = 200       # vértices: só os polígonos grandes (as lajes com cubetas) ficam guardados
+# MS.4 (11/12/2026): a vista 3D na tela triangula noutra linha (`RendererVTK.malhas_em_segundo_plano`); a memória é
+# lida e gravada pelas duas, então cada consulta e gravação passa pela trava (a conta fica fora dela)
+_TRAVA = threading.Lock()
+
+
+def _guardada(memo: OrderedDict, chave, fazer):
+    with _TRAVA:
+        guardada = memo.get(chave)
+        if guardada is not None:
+            memo.move_to_end(chave)
+    if guardada is None:
+        guardada = fazer()
+        with _TRAVA:
+            memo[chave] = guardada
+            if len(memo) > _GUARDADAS_MAX:
+                memo.popitem(last=False)
+    return list(guardada[0]), list(guardada[1])
 
 
 def triangular(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
@@ -191,15 +209,7 @@ def triangular(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ())
         return _triangular(contorno, furos)
     chave = (tuple((float(x).hex(), float(y).hex()) for x, y in contorno),
              tuple(tuple((float(x).hex(), float(y).hex()) for x, y in f) for f in furos))
-    guardada = _GUARDADAS.get(chave)
-    if guardada is None:
-        guardada = _triangular(contorno, furos)
-        _GUARDADAS[chave] = guardada
-        if len(_GUARDADAS) > _GUARDADAS_MAX:
-            _GUARDADAS.popitem(last=False)
-    else:
-        _GUARDADAS.move_to_end(chave)
-    return list(guardada[0]), list(guardada[1])
+    return _guardada(_GUARDADAS, chave, lambda: _triangular(contorno, furos))
 
 
 def _triangular(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
@@ -524,6 +534,20 @@ def triangular_tela(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] 
     base = _aberto(contorno) + [q for f in furos for q in _aberto(f)]
     if len(base) < _TELA_A_PARTIR and not furos:
         return triangular_aneis(contorno, furos)
+    if len(base) < _GUARDAR_A_PARTIR:
+        return _tela(contorno, furos, base)
+    # IU.F46 (11/12/2026): guardada pelos bits dos anéis, como `triangular`: a laje com cubetas que a escada alcança
+    # é triangulada pela malha da vista e por cada cortador do recorte 3D (`recorte_malha._pecas_do_prisma`)
+    chave = (tuple((float(x).hex(), float(y).hex()) for x, y in contorno),
+             tuple(tuple((float(x).hex(), float(y).hex()) for x, y in f) for f in furos))
+    return _guardada(_GUARDADAS_TELA, chave, lambda: _tela(contorno, furos, base))
+
+
+_GUARDADAS_TELA: OrderedDict = OrderedDict()
+
+
+def _tela(contorno, furos, base: list[Ponto]) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """O Delaunay conferido do GEOS ou, se recusado, o caminho de sempre (`triangular_aneis`)."""
     try:
         tris = _delaunay(contorno, furos, base)
     except Exception:                                   # noqa: BLE001 (GEOS recusou: o caminho de sempre)

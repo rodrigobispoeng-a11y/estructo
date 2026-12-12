@@ -379,6 +379,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.grupo_desfazer = QUndoGroup(self)
         self._pilhas_modelo: dict = {}
         self.pilha_configuracoes = QUndoStack(self)
+        self._indice_configuracoes = 0     # índice da pilha visto por último (`_so_configuracao_sem_3d`)
         self._ocorrencias_no_painel: dict[str, int] = {}   # J.9: ocorrência escolhida no painel, por planta
         self.pilha_configuracoes.setUndoLimit(50)   # só marca alterado/limpo; não guarda além disso
         self._alteracoes_fora_das_pilhas = False
@@ -3849,6 +3850,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             diferenca = ajustar_lajes(edificio, diferenca)
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
+        if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
+            return True
         try:
             self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
                                                     self._chave_desfazer()))
@@ -3898,7 +3901,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
-        self._memo_consistencia = {}       # J.7: a consistência deste comando, para os marcadores e a validação
+        # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
+        # já fez, se o modelo não mudou depois)
+        historico = getattr(self, "historico", None)
+        self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.aplicar_diferenca(diferenca)
         for janela in self.janelas_3d:
@@ -4152,6 +4158,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _recarregar_3d(self, _indice: int = 0) -> None:
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
+        if self._so_configuracao_sem_3d(_indice):
+            return
         self._aplicar_estilo_planta()
         import json
         for planta in self._plantas():                 # J.14c: esquema de plotagem desfeito ou refeito
@@ -4175,6 +4183,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if isinstance(aba, EditorEmConstrucao):
                 aba.recarregar_3d()
         self._atualizar_marcadores()
+
+    def _so_configuracao_sem_3d(self, indice) -> bool:
+        """11/12/2026 (modelador sem travar): os comandos de configuração que andaram desde a última vez (executar,
+        desfazer ou refazer) não mudam nada do que a planta e o 3D mostram (`muda_vistas = False`, como a seção que o
+        lançamento põe no catálogo): nada a remontar. Remontar o 3D da OBRA-7 levava 13 s no primeiro pilar lançado."""
+        pilha = getattr(self, "pilha_configuracoes", None)
+        anterior = getattr(self, "_indice_configuracoes", None)
+        if pilha is None or not isinstance(indice, int):
+            return False
+        self._indice_configuracoes = indice
+        if anterior is None or anterior == indice or max(anterior, indice) > pilha.count():
+            return False
+        comandos = [pilha.command(k) for k in range(min(anterior, indice), max(anterior, indice))]
+        return all(c is not None and getattr(c, "muda_vistas", True) is False for c in comandos)
 
     def _fonte_3d(self):
         """Edifício e pavimento ativo da janela 3D do modelador."""
@@ -4404,7 +4426,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                      else None)
         if problemas is None:
             with cp.memorizado(memo):
-                problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+                if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto:
+                    self.historico.validar_agora()        # guardada: o próximo comando não valida de novo
+                    problemas = self.historico.problemas(self.memo_documentos())
+                if problemas is None:
+                    problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)

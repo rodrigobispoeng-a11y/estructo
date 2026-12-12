@@ -651,8 +651,9 @@ def test_medicao_3d_captura_j21(vista, monkeypatch):
 
 
 def test_vista_escondida_nao_refaz_lotes_e_desenha_ao_aparecer(qtbot):
-    """J.7 (latência do G05A): vista na tela atrás de outra aba (a Estrutura 3D com o modelador aberto) recebe a
-    diferença na cena, mas não refaz lotes nem desenha; ao aparecer, sai tudo em dia."""
+    """J.7 (latência do G05A): vista na tela atrás de outra aba (a Estrutura 3D com o modelador aberto) não refaz lotes
+    nem desenha; ao aparecer, sai tudo em dia. MS.1 (11/12/2026): a diferença também fica guardada (nem o recorte da
+    cena é refeito escondida) e é aplicada ao aparecer, ou antes, por quem pede a cena (`em_dia`)."""
     v = Vista3D()
     qtbot.addWidget(v)
     e = _edificio()
@@ -664,12 +665,13 @@ def test_vista_escondida_nao_refaz_lotes_e_desenha_ao_aparecer(qtbot):
     dif = cm.criar(e, Viga("V2", b=0.14, h=0.4, pontos=[(0.0, 1.0), (4.0, 1.0)]), pavimento_id=tipo.id)
     cm.aplicar(e, dif)
     v.aplicar(dif)
-    assert any(p.elemento_id == dif.criados[0].id for p in v.cena.prismas())        # a cena está em dia
-    assert any(lote.sujo for lote in v.renderer.lotes.values())                    # o desenho espera
+    assert v._difs_escondida == [dif]                                              # guardada, nada refeito
     assert not v._quadro_pendente
     v.show()
     qtbot.waitExposed(v)
     assert not v.escondida()
+    assert v._difs_escondida == []
+    assert any(p.elemento_id == dif.criados[0].id for p in v.cena.prismas())        # a cena está em dia
     assert not any(lote.sujo for lote in v.renderer.lotes.values())
     v.na_tela = False
     v.fechar()

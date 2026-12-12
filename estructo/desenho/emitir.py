@@ -69,6 +69,19 @@ def pasta_da_emissao(pasta, data: str):
     return alvo
 
 
+def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
+    """PG.34: os nomes das plantas de lajes da folha que saíram do processamento global sem o arranjo fino dos
+    textos (a emissão avisa)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    docs = {d.id: d for d in edificio.documentos}
+    nomes = []
+    for v in edificio.vistas_folha:
+        d = docs.get(v.documento_id)
+        if v.folha_id == folha_id and d is not None and ld.tem_textos_rapidos(d) and d.nome not in nomes:
+            nomes.append(d.nome)
+    return nomes
+
+
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
            criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
            aviso=None) -> ResultadoEmissao:
@@ -126,19 +139,26 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             if alterados:                                # T.9 (R15): a tela confirma antes; aqui fica o aviso
                 resultado.avisos.append(f"{f.titulo}: armadura importada do TQS com a fôrma alterada depois da "
                                         "importação: " + ", ".join(d.nome for d in alterados) + ".")
+            rapidas = plantas_de_lajes_rapidas_na_folha(edificio, f.id)
+            if rapidas:                                  # PG.34: avisa, não trava
+                resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); a tela "
+                                        "otimiza antes de emitir (ou otimizar_textos_lajes).")
         gravou = False
         if planta:
             gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)
             formatos_folha = []
         else:
             formatos_folha = formatos
+        montada = None              # EM.7 (11/12/2026): a folha montada uma vez para o DXF e o PDF
         for formato in formatos_folha:
             caminho = pasta / nome_do_arquivo(projeto, edificio, alvo, formato, criterios)
             try:
+                if montada is None:
+                    montada = sf.dxf_da_folha(projeto, edificio, alvo, criterios)
                 if formato == "dxf":
-                    sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios)
+                    sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios, montada=montada)
                 else:
-                    sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios)
+                    sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios, montada=montada)
             except (OSError, ValueError) as erro:
                 resultado.avisos.append(f"{f.titulo} ({formato.upper()}): {erro}")
                 continue

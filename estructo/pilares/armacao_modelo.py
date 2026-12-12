@@ -201,7 +201,8 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
     `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
     lances_de_armacao(edificio, pilar, resultados, esforcos)
     cotas = _cotas(esforcos, pilar.id)
-    if pilar.forma in ("Circular", "Em L", "Em U", "Em T"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
+    from estructo.pilares.poligono_equivalente import forma_do_pilar
+    if forma_do_pilar(pilar) in ("Circular", "Em L", "Em U", "Em T"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
         return [(0, 0)] * len(_chaves(pilar, resultados, cotas))
     return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
             for k in _chaves(pilar, resultados, cotas)]
@@ -222,10 +223,13 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
-    if pilar.forma not in ("Retangular", "Circular", "Em L", "Em U", "Em T"):
+    # D-2061: o «Poligonal» do TQS que é retângulo, L, U ou T arma como essa forma
+    from estructo.pilares.poligono_equivalente import equivalente, forma_do_pilar
+    forma = forma_do_pilar(pilar)
+    if forma not in ("Retangular", "Circular", "Em L", "Em U", "Em T"):
         raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e3)")
-    circular = pilar.forma == "Circular"
-    poligonal = pilar.forma in ("Em L", "Em U", "Em T")
+    circular = forma == "Circular"
+    poligonal = forma in ("Em L", "Em U", "Em T")
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []
@@ -245,13 +249,13 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem estribo adotado")
         planta, _, n = lance_id.partition("#")
         ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
-        lance = ocorrencia.lance(planta)
+        geo_pilar, lance = equivalente(ocorrencia, ocorrencia.lance(planta))
         base, topo = cotas[lance_id]
         nivel = _nivel(edificio, topo, lance_id)
         numeros = numeros_do_lance(edificio, base, topo)
         base, topo = esticar(base), esticar(topo)
         if poligonal:
-            out.append((replace(_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
+            out.append((replace(_lance_poligonal(geo_pilar, lance, r, nivel, base, topo, t,
                                                  cobrimento_do_pilar(edificio, ocorrencia)), numeros=numeros),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
@@ -262,7 +266,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),
                                  forma="circular" if circular else "retangular", bitola_canto_mm=canto,
-                                 origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h),
+                                 origem=(0.0, 0.0) if circular else origem_do_lance(geo_pilar, lance.b, h),
                                  numeros=numeros, **_grampos_do_editor(pilar, lance_id)),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}

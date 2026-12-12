@@ -1416,6 +1416,24 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     return res.diferenca
 
 
+@registrar("otimizar_textos_lajes", MODELAGEM,
+           "PG.34: otimizar os textos das lajes (na tela, automático no «Gerar detalhamento» e no «Emitir»): as plantas de lajes que o processamento global gerou sem o arranjo fino "
+           "dos textos (alguma sobreposição aceita para ganhar tempo) refeitas com o arranjo completo; sem "
+           "documento_ids, todas. Planta editada à mão não é refeita; planta em folha emitida não é refeita pela IA "
+           "(D-871).", desfaz=True)
+def otimizar_textos_lajes(edificio, documento_ids: list[str] | None = None):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.modelo.comandos import ComandoRecusado
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("otimizar_textos_lajes precisa do projeto da sessão")
+    from estructo.modelo import comandos as cm
+    res = dt.otimizar_textos_lajes(projeto, edificio, set(documento_ids) if documento_ids else None)
+    d = res.diferenca                               # D-871: a IA não refaz detalhe de folha emitida (fica como está)
+    return cm.Diferenca(d.descricao, d.edificio_id,
+                        alterados=tuple(e for e in d.alterados if e.id not in res.refeitos_emitidos))
+
+
 @registrar("manter_armadura_tqs", MODELAGEM,
            "T.9: confirma que a armadura importada do TQS dos detalhes vale na fôrma nova (a fôrma mudou depois da "
            "importação): grava a fôrma de agora e tira a marca de desatualizado; o próximo detalhar_elementos põe a "

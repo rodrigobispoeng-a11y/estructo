@@ -55,9 +55,43 @@ def com_gama_n(carga, gama_n: float):
                    fator_solo=None if carga.fator_solo is None else carga.fator_solo * gama_n)
 
 
+def _trelica(bloco, carga, reac, arranques, crit, solucao):
+    """A treliça B3 da combinação. D-2073 (OBRA-7, BE27): se a topologia automática é mecanismo ou não tem solução só
+    com bielas comprimidas, uma segunda tentativa liga cada nó do pilar também à estaca mais próxima quase sob ele
+    (`bielas.montar(..., diretas=True)`); os blocos que já resolviam não mudam. D-2078: se ainda não fecha e há força
+    horizontal não absorvida pelas estacas, ela vai às vigas de travamento (terceira tentativa)."""
+    try:
+        return bt.resolver(bt.montar(bloco, carga, reac, arranques=arranques, **crit.trelica(bloco)), bloco, solucao)
+    except ForaDoDominio as erro:
+        if "mecanismo" not in str(erro) and "sem solução" not in str(erro):
+            raise
+        try:
+            return bt.resolver(bt.montar(bloco, carga, reac, arranques=arranques, diretas=True, **crit.trelica(bloco)),
+                               bloco, solucao)
+        except ForaDoDominio:
+            pass
+        # D-2078 (OBRA-7, BE49/BE59: 2 estacas em linha com Mx grande): a força horizontal que as estacas verticais não
+        # absorvem ia às cabeças das estacas e criava, com a do topo, um binário que as estacas em linha não equilibram.
+        # Terceira tentativa: ela vai às vigas de travamento no topo do bloco, com o momento (D-210), fora da treliça
+        if not any(abs(f) > 1e-9 for f in reac.nao_absorvido_forca[:2]):
+            raise erro from None
+        sem_v = replace(carga, esforcos={p: replace(e, Vx=0.0, Vy=0.0) for p, e in carga.esforcos.items()})
+        try:
+            res = bt.resolver(bt.montar(bloco, sem_v, crit.reacoes()(bloco, sem_v), arranques=arranques, diretas=True,
+                                        **crit.trelica(bloco)), bloco, solucao)
+        except ForaDoDominio:
+            raise erro from None
+        fx, fy = reac.nao_absorvido_forca[:2]
+        aviso = (f"força horizontal não absorvida (Fx = {fx:.1f}, Fy = {fy:.1f} kN) levada às vigas de travamento no "
+                 "topo do bloco, fora da treliça (D-2078)")
+        return replace(res, modelo=replace(res.modelo, avisos=tuple(res.modelo.avisos) + (aviso,)),
+                       avisos=tuple(res.avisos) + (aviso,))
+
+
 def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
-                   solucao: str | None = None) -> ResultadoBloco:
-    """`criterios`: `blocos.criterios.ParametrosBlocos` (valores efetivos); sem eles, os do catálogo."""
+                   solucao: str | None = None, arranques: dict | None = None) -> ResultadoBloco:
+    """`criterios`: `blocos.criterios.ParametrosBlocos` (valores efetivos); sem eles, os do catálogo. `arranques`: id
+    do pilar no contrato → `ArranquePilar` no sistema do bloco (Q.5d3; no global, `arranque.do_processamento`)."""
     from estructo.fundacoes.blocos.criterios import parametros
     crit = parametros() if criterios is None else criterios
     solucao = crit.solucao_trelica if solucao is None else solucao
@@ -88,7 +122,7 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
         fend = tuple(fd.conferir(bloco, fd.calcular(bloco, so_pilares), pele.as_face)) if pele is not None else ()
         try:
             reac = crit.reacoes()(bloco, so_pilares)
-            res = bt.resolver(bt.montar(bloco, so_pilares, reac, **crit.trelica(bloco)), bloco, solucao)
+            res = _trelica(bloco, so_pilares, reac, arranques, crit, solucao)
         except (ForaDoDominio, ValueError, RuntimeError) as erro:
             saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}", comparacao=quadro,
                                              fendilhamento=fend))

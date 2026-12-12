@@ -818,6 +818,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             res.novos.append(obj.nome)
             continue
         mudou_forma = forma_mudou(edificio, atual)
+        if not mudou_forma and not forcar and _otimizada_fica(atual, novo):
+            res.iguais.append(atual.nome)         # PG.34: a planta de lajes otimizada não volta ao arranjo rápido
+            continue
         refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and not mesmo_desenho(atual, novo)
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
@@ -995,6 +998,85 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> 
     return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
                         alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
                                               depois=depois),))
+
+
+def _sem_marca_rapida(doc):
+    """Cópia rasa do documento sem a marca de textos rápidos na aplicação (PG.34)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    outro = copy.copy(doc)
+    outro.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != ld.TEXTOS_RAPIDOS}
+    return outro
+
+
+def _otimizada_fica(atual, novo) -> bool:
+    """PG.34: a planta de lajes já otimizada (sem a marca de textos rápidos) diante da nova do processamento global
+    (com a marca) e do mesmo cálculo fica como está: só os textos mudariam, para pior."""
+    from estructo.aplicacoes import laje_desenho as ld
+    if not (ld.tem_textos_rapidos(novo) and not ld.tem_textos_rapidos(atual) and _da_aplicacao(atual)
+            and atual.aplicacao.get("tipo") == ld.TIPO and atual.multiplicador == novo.multiplicador):
+        return False
+    return _calculo_pela_ordem(atual) == _calculo_pela_ordem(_sem_marca_rapida(novo))
+
+
+def _calculo_pela_ordem(doc) -> dict:
+    """Os dados da aplicação (`_aplicacao_sem_objetos`) com os dicionários indexados pelos ids dos objetos (papéis e
+    distribuição 3D das lajes, que cada geração sorteia de novo) indexados pela posição do objeto no documento."""
+    ordem = {o.id: k for k, o in enumerate(doc.objetos)}
+    a = _aplicacao_sem_objetos(doc)
+    return {k: ({ordem[i]: x for i, x in v.items()} if isinstance(v, dict) and v and all(i in ordem for i in v)
+                else v) for k, v in a.items()}
+
+
+def plantas_de_lajes_rapidas(edificio) -> list:
+    """As plantas de lajes do edifício que saíram do processamento global sem o arranjo fino dos textos (PG.34)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    return [d for d in edificio.documentos if ld.tem_textos_rapidos(d)]
+
+
+def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None) -> Resultado:
+    """«Otimizar textos das lajes» (PG.34, Eng. Rodrigo, 11/12/2026): as plantas de lajes escolhidas (todas as que
+    saíram rápidas, sem `documento_ids`) refeitas pelo cálculo com o arranjo fino dos textos, o desenho de sempre;
+    um pavimento por vez, as duas faces juntas. A planta editada à mão não é refeita (a edição se perderia): fica
+    como está, com aviso. `aviso(feitos, total, texto)`: andamento."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.tqs.forma_importada import forma_mudou
+    alvo = [d for d in edificio.documentos if ld.tem_textos_rapidos(d)
+            and (documento_ids is None or d.id in documento_ids)]
+    res = Resultado(cm.Diferenca(), avisos=[])
+    por_pav: dict = {}
+    for d in alvo:
+        if d.verificacao != vf.GERADA:
+            res.avisos.append(f"{d.nome}: editada à mão; não otimizada (use «Refazer pelo cálculo» antes)")
+            continue
+        if forma_mudou(edificio, d):
+            res.forma_tqs_alterada[d.id] = d.nome      # T.9: como no Detalhar elementos, fica como está
+            continue
+        por_pav.setdefault(d.pavimento_id, []).append(d)
+    alterados = []
+    for k, (pav_id, docs_pav) in enumerate(por_pav.items()):
+        if aviso is not None:
+            aviso(k, len(por_pav), f"Otimizando os textos: {docs_pav[0].nome.split(' - ')[0]}")
+        with ld.textos_rapidos(False):
+            novos, avisos = gerar(projeto, edificio, ("lajes",), pavimentos=frozenset({pav_id}))
+        res.avisos += avisos
+        por_chave = {chave(n): n for n in novos}
+        for d in docs_pav:
+            novo = por_chave.get(chave(d))
+            if novo is None:
+                res.sem_elemento.append(d.nome)
+                continue
+            depois = copy.deepcopy(d)
+            for c in CAMPOS_DO_DESENHO:
+                setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+            depois.desatualizado = False
+            alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+            res.refeitos.append(d.nome)
+            if vf.folhas_emitidas_com(edificio, d.id):
+                res.refeitos_emitidos[d.id] = d.nome
+    if aviso is not None:
+        aviso(len(por_pav), len(por_pav), "Textos otimizados")
+    res.diferenca = cm.Diferenca("Otimizar textos das lajes", edificio.id, alterados=tuple(alterados))
+    return res
 
 
 def _da_aplicacao(doc) -> bool:

@@ -28,7 +28,7 @@ def test_quatro_estacas_a_mao(solucao):
     b = bloco_quatro()
     res = bt.calcular(b, Carregamento("C", {"P1": Esforcos(N=2000)}, com_peso_proprio=False), solucao=solucao,
                       beta=1.0, d_linha=0.1, tg_min=1.0)
-    v = vn.verificar(res, b)
+    v = vn.verificar(res, b, no_pilar="quarto do pilar")      # a verificação por quarto do pilar (D-2074: opção)
     s2 = 1.087857 ** 2 / (1 + 1.087857 ** 2)
     fcd = 25 / 1.4 * 1000
     p = v.no("P1.1")
@@ -42,7 +42,8 @@ def test_quatro_estacas_a_mao(solucao):
     anc = [c for c in v.ancoragens if c.no == "E2"]
     assert len(anc) == 2 and all(c.lb_disp == pytest.approx(0.65) for c in anc)
     assert all(c.taxa == pytest.approx(0.7534 / 0.65, abs=1e-3) for c in anc)
-    assert all(c.taxa == pytest.approx(0.7 * 0.7534 / 0.65, abs=1e-3) for c in vn.verificar(res, b, alfa=0.7).ancoragens)
+    assert all(c.taxa == pytest.approx(0.7 * 0.7534 / 0.65, abs=1e-3)
+               for c in vn.verificar(res, b, alfa=0.7, no_pilar="quarto do pilar").ancoragens)
     assert any("D-240" in a for a in v.avisos)
 
 

@@ -37,11 +37,12 @@ class LeiElastica2D:
 class LeiSecao2D:
     """Curvaturas (φx, φy) da seção armada em N = n para (Mx, My), pelo equilíbrio do plano de deformação."""
 
-    def __init__(self, secao, n: float, gama_f3: float = 1.1, fluencia_ef: float = 0.0):
+    def __init__(self, secao, n: float, gama_f3: float = 1.1, fluencia_ef: float = 0.0, *, pico_1_10_fcd: bool = False):
         from estructo.concreto.secao.materiais import DIAGRAMA_SEGUNDA_ORDEM
 
+        # D-2021: `pico_1_10_fcd` = pico do diagrama da 2ª ordem em 1,10·ηc·fcd (Figura 15.1) em vez do da D-223
         self.seg = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_SEGUNDA_ORDEM,
-                                                   fluencia=fluencia_ef))
+                                                   fluencia=fluencia_ef, pico_1_10_fcd=pico_1_10_fcd))
         self.n = n
         self.gama_f3 = gama_f3
         from estructo.concreto.secao.equilibrio import _rigidez_inicial

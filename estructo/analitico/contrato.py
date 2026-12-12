@@ -141,8 +141,9 @@ class BarraAnalitica:
     # deformável da viga (fator de fixidez de Monforton e Wu). Vazio: ponta contínua. Fora do hash quando vazio.
     fixidez_i: tuple[float, ...] = ()
     fixidez_j: tuple[float, ...] = ()
-    # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz
-    inercia_faixas: tuple[float, float, float, float] | None = None
+    # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
+    # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
+    inercia_faixas: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)

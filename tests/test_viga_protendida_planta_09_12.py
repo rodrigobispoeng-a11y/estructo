@@ -48,5 +48,13 @@ def test_menos_transparencia_com_o_mesmo_tom_d1742b():
     # Volta: 0,8·246 + 51 = 247,8 → 248; 0,8·204 + 51 = 214,2 → 214; 0,8·230 + 51 = 235
     c = CriteriosPranchas()
     assert (c.cor_protendida_planta_pdf, c.cor_listras_protendida_planta_pdf,
-            c.transparencia_protendida_planta_pdf) == ("#FFF6CC", "#FFE6CC", 20)
+            c.transparencia_protendida_planta_pdf)[::2] == ("#FFF6CC", 20)
     assert clarear("#FFF6CC", 20) == "#FFF8D6" and clarear("#FFE6CC", 20) == "#FFEBD6"
+
+
+def test_listras_mais_evidentes_d1800():
+    # D-1800 (Eng. Rodrigo, 11/12/2026 02h42 UTC: «deixe mais evidente as linhas inclinadas na hachura de vigas
+    # protendidas»): listras #FFA040. À mão, a 20 %: (255, 0,8·160 + 51 = 179 = B3, 0,8·64 + 51 = 102,2 → 102 = 66)
+    c = CriteriosPranchas()
+    assert c.cor_listras_protendida_planta_pdf == "#FFA040"
+    assert clarear("#FFA040", 20) == "#FFB366"

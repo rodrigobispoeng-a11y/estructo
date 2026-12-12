@@ -41,6 +41,28 @@ class ContornosDosPilares:
         self._itens: list = []
         self._erro: BaseException | None = None
         self._fim = False
+        self._pav = pav
+        self._vazios: list | None = None
+
+    def vazios(self) -> list:
+        """MS.4 (11/12/2026, modelador sem travar): as aberturas e os furos das lajes do pavimento, na ordem de
+        `onde_cai`, com a caixa de cada um, uma vez para todas as cargas (a laje nervurada tem centenas de furos). O
+        ponto fora da caixa não está DENTRO do contorno: a mesma resposta de `_dentro` sem percorrer os lados."""
+        if self._vazios is None:
+            saida = []
+            for a in getattr(self._pav, "aberturas", ()):
+                saida.append((a.id, f"sobre a abertura {a.nome}", a.contorno))
+            for laje in self._pav.lajes:
+                for furo in laje.furos or ():
+                    saida.append((laje.id, f"sobre um furo (vazio) da laje {laje.nome}", furo))
+            self._vazios = []
+            for ident, motivo, contorno in saida:
+                pts = [tuple(map(float, q)) for q in contorno or ()]
+                if len(pts) < 3:
+                    continue
+                xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+                self._vazios.append((min(xs), min(ys), max(xs), max(ys), ident, motivo, pts))
+        return self._vazios
 
     def __iter__(self):
         i = 0
@@ -70,13 +92,19 @@ def onde_cai(edificio, pav, ponto, contornos=None) -> tuple[str, str, str]:
     from estructo.modelo import blocos as bl
     from estructo.modelo import sapatas as sp
     ponto = (float(ponto[0]), float(ponto[1]))
-    for a in getattr(pav, "aberturas", ()):
-        if _dentro(ponto, a.contorno):
-            return "", a.id, f"sobre a abertura {a.nome}"
-    for laje in pav.lajes:
-        for furo in laje.furos or ():
-            if _dentro(ponto, furo):
-                return "", laje.id, f"sobre um furo (vazio) da laje {laje.nome}"
+    if isinstance(contornos, ContornosDosPilares) and contornos._pav is pav:
+        x, y = ponto
+        for x0, y0, x1, y1, ident, motivo, pts in contornos.vazios():
+            if x0 <= x <= x1 and y0 <= y <= y1 and pg.ponto_no_poligono(ponto, pts) == pg.DENTRO:
+                return "", ident, motivo
+    else:
+        for a in getattr(pav, "aberturas", ()):
+            if _dentro(ponto, a.contorno):
+                return "", a.id, f"sobre a abertura {a.nome}"
+        for laje in pav.lajes:
+            for furo in laje.furos or ():
+                if _dentro(ponto, furo):
+                    return "", laje.id, f"sobre um furo (vazio) da laje {laje.nome}"
     for pilar, contorno in (contornos if contornos is not None else _contornos_dos_pilares(edificio, pav)):
         if len(contorno) >= 3 and pg.ponto_no_poligono(ponto, contorno) != pg.FORA:
             return "Pilar", pilar.id, ""

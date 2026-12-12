@@ -45,6 +45,7 @@ class ParametrosBlocos:
     gama_n: float = 1.2                 # D-704: γn sobre os esforços do dimensionamento do bloco (padrão do TQS)
     braco: str = "TQS"                  # D-706: "TQS" (z = d − x/2 do MBT) ou "β·d" (D-202)
     mult_malha: float = 1.25            # D-705: multiplicador da malha uniforme vinda da treliça (padrão do TQS)
+    no_pilar: str = "área ampliada (Fusco, TQS)"   # D-2074: nó do pilar na área ampliada ou por quarto do pilar
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -99,7 +100,7 @@ class ParametrosBlocos:
 
     def ancoragem(self) -> dict:
         """Argumentos de `nos.verificar` (bitola do tirante, mm)."""
-        return dict(phi_tirante=self.phi_tirante)
+        return dict(phi_tirante=self.phi_tirante, no_pilar=self.no_pilar)
 
 
 _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "blocos_folga_borda",
@@ -115,7 +116,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "altura_min": "blocos_altura_min", "flexivel": "blocos_flexivel",
            "estacas_comprimento": "estacas_comprimento", "gama_solo": "blocos_gama_solo",
            "secao_pilar_b1": "blocos_secao_pilar_b1", "taxa_pilar_fusco": "blocos_taxa_pilar_fusco",
-           "gama_n": "blocos_gama_n", "mult_malha": "blocos_mult_malha", "braco": "blocos_braco_bielas"}
+           "gama_n": "blocos_gama_n", "mult_malha": "blocos_mult_malha", "braco": "blocos_braco_bielas",
+           "no_pilar": "blocos_no_pilar"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

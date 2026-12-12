@@ -208,13 +208,14 @@ def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool
 
 
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
-                    hiperestatico: bool = True) -> ProcessamentoGrelha:
+                    hiperestatico: bool = True, automatico: bool = True) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
     carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
     `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido.
-    `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). Aqui só
-    entram as RPUs com o «Calcular hiperestático» (LP.4); o cálculo do processamento (`hiperestatico.pavimento_efetivo`)
-    vai ao pórtico."""
+    `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). As RPUs sem
+    o «Calcular hiperestático» (LP.4) entram com o cálculo do processamento (`hiperestatico.pavimento_efetivo`), o
+    mesmo do pórtico (D-2103, critério `lajes_prot_hiperestatico_grelha`); `automatico` False, só as calculadas (o
+    editor de lajes protendidas, em que o «Calcular hiperestático» parte da grelha sem o caso, como o EAGLPRO)."""
     normais = None
     if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         from estructo.analitico import pilares_nascendo as pn
@@ -229,6 +230,11 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if hiperestatico and pav is not None and getattr(pav, "rpus", None):
         from estructo.lajes import hiperestatico as hp
+        if automatico and hp.na_grelha(projeto, edificio, pav):
+            # D-2103: as RPUs sem o «Calcular hiperestático» com o do processamento, como o caso HIPER do .GRE do TQS
+            base = ProcessamentoGrelha(pavimento_id, snap, {c.id: grelha.resolvido(snap, c.id) for c in snap.casos},
+                                       list(combs), avisos=list(avisos))
+            pav = hp.pavimento_efetivo(projeto, edificio, pav, base=lambda: base, ligado=True)
         com = hp.com_hiperestatico(snap, pav)
         if com is not snap:
             grelha.herdar_resolvidos(snap, com)

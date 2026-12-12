@@ -9,7 +9,7 @@ Rodrigo em 14/11/2026: 1 %, 5 % e 10 %) e quantas ficam dentro da META da grande
 | Equilíbrio | Equilíbrio · Equilíbrio (ΣFZ das reações por caso) | 1 % |
 | Reações | Vigas · Reações; Fundações · Cargas (carga do pilar no bloco) | 5 % |
 | Esforços | Vigas · Esforços; Pilares · Esforços verticais; Pórtico (VTN) · Esforços verticais (VTN) | 5 % |
-| Aço necessário | Vigas · Flexão (As calculada); Vigas · Cisalhamento, só «Asw calc.»; Pilares · Aço necessário (AS das Nb barras dimensionadas da LISPIL); Fundações · Aço necessário (blocos: Prin.X/Y calculado da BLOCO.LST; sapatas: As,det calculado da DIMSAP); Lajes · Aço necessário (As/m calculado no pico de cada laje maciça, faixas FAP/FAN do TQS) | 10 % |
+| Aço necessário | Vigas · Flexão (As calculada); Vigas · Cisalhamento, só «Asw calc.»; Pilares · Aço necessário (As nec. da ASFOCS por lance e bitola; sem ela, o ASnec da LISPIL); Fundações · Aço necessário (blocos: Prin.X/Y calculado da BLOCO.LST; sapatas: As,det calculado da DIMSAP); Lajes · Aço necessário (As/m calculado no pico de cada laje maciça, faixas FAP/FAN do TQS) | 10 % |
 | γz | Estabilidade · γz (casos simples de vento) | 1 % |
 
 As metas são as da D-1880 (decidida pelo Eng. Rodrigo em 11/12/2026); as faixas são as do Q.3f e não mudam.
@@ -44,7 +44,7 @@ _MAPA = {("Equilíbrio", "Equilíbrio"): "Equilíbrio",
          ("Pilares", "Esforços verticais"): "Esforços",
          ("Pórtico (VTN)", "Esforços verticais (VTN)"): "Esforços",
          ("Vigas", "Flexão"): "Aço necessário",                     # D-1883: As calculada (RELGER)
-         ("Pilares", "Aço necessário"): "Aço necessário",            # D-1883: AS das Nb da LISPIL
+         ("Pilares", "Aço necessário"): "Aço necessário",            # D-1885: As nec. da ASFOCS (ou ASnec LISPIL)
          ("Fundações", "Aço necessário"): "Aço necessário",          # D-1884: Prin. (BLOCO.LST), As,det (DIMSAP)
          ("Lajes", "Aço necessário"): "Aço necessário",              # D-1884: As/m calculado no pico (FAP/FAN)
          ("Estabilidade", "γz"): "γz"}

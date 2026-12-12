@@ -107,6 +107,36 @@ class LanceEstructo:
     m_maior: float | None = None     # kN·m, verticais característicos, maior |M| das pontas (um dos eixos)
     m_menor: float | None = None     # kN·m, o do outro eixo
     piso: int | None = None          # VI.10e (D-1882): nº do piso do edifício no topo do lance, como o L.n do TQS
+    # D-1885: o esforço de cálculo da seção governante (kN, kN·m) e a esbeltez por direção (x, y), para ler lado a lado
+    # com a LISPIL (FNd, Mxd, Myd, λ)
+    nd_gov: float | None = None
+    mxd_gov: float | None = None
+    myd_gov: float | None = None
+    le_m: tuple[float, float] | None = None
+    lam: tuple[float, float] | None = None
+
+
+def _esforco_e_esbeltez(res) -> dict:
+    """D-1885: Nd, Mxd e Myd da seção governante e, por direção (x, y), o ℓe e o maior λ das seções com 2ª ordem."""
+    kw = {}
+    try:
+        g = res.governante().secao
+        kw.update(nd_gov=float(g.n), mxd_gov=float(g.mx), myd_gov=float(g.my))
+    except (ValueError, AttributeError):
+        pass
+    le, lam = [None, None], [None, None]
+    for v in getattr(res, "verificadas", ()):
+        for i, d in enumerate(getattr(v.secao, "direcoes", ())[:2]):
+            eb = d.esbeltez
+            if eb is None:
+                continue
+            le[i] = float(eb.le)
+            lam[i] = max(float(eb.lam), lam[i] or 0.0)
+    if None not in le:
+        kw["le_m"] = (le[0], le[1])
+    if None not in lam:
+        kw["lam"] = (lam[0], lam[1])
+    return kw
 
 
 def piso_do_topo(cota_topo: float, cotas_pisos: list[float], tol: float = 0.05) -> int | None:
@@ -158,6 +188,7 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                                    else ""),
                           nd_max=float(max(v.secao.n for v in vs)) if vs else None, ok=bool(r.ok),
                           situacao="atende" if r.ok else "não atende")
+                kw.update(_esforco_e_esbeltez(r.escolha.resultado))
             else:
                 kw = dict(ok=False, situacao=f"erro: {la.erro}")
             piso = (piso_do_topo(float(la.cota_topo), cotas_pisos) if cotas_pisos
@@ -180,6 +211,44 @@ def _estribo_tqs(s: rp.LanceSelec | None) -> str:
     if s is None or s.estribo_mm is None:
         return ""
     return f"ø{_txt(s.estribo_mm)} c/{_txt(s.s_cm)}"
+
+
+def _as_nec_asfocs(li) -> float | None:
+    """D-1885: o As nec. da ASFOCS da bitola escolhida pelo TQS (a 1ª da LISPIL); sem ela, o menor do lance."""
+    tab = getattr(li, "as_nec_asfocs", None) if li is not None else None
+    if not tab:
+        return None
+    if li.bitolas:
+        for bit, nec in tab.items():
+            if abs(bit - li.bitolas[0][0]) < 1e-6:
+                return nec
+    return min(tab.values())
+
+
+def _esforcos_de_calculo(lin, k, li, e, fator_tf_kn: float) -> None:
+    """D-1885: Nd, Md (pelo valor, maior com maior, como o D-655) e λ (o maior das direções), lado a lado com a
+    LISPIL, e o ℓe do Estructo; informativos (a LISPIL dá o esforço que PEDIU a armadura, nota A, não o maior)."""
+    nd_t = li.nd_tf * fator_tf_kn if li is not None and li.nd_tf is not None else None
+    nd_e = e.nd_gov if e is not None else None
+    if nd_t is not None or nd_e is not None:
+        lin(k, "Esforços de cálculo", "Nd da seção que dimensiona", "kN", nd_t, nd_e, INFO,
+            "informativo: LISPIL FNd (nota A) × seção governante do Estructo")
+    mt = (sorted((abs(li.mxd_tfcm), abs(li.myd_tfcm)), reverse=True)
+          if li is not None and li.mxd_tfcm is not None and li.myd_tfcm is not None else None)
+    me = (sorted((abs(e.mxd_gov), abs(e.myd_gov)), reverse=True)
+          if e is not None and e.mxd_gov is not None and e.myd_gov is not None else None)
+    for i, rot in enumerate(("Md, eixo de maior momento", "Md, eixo de menor momento")):
+        t = mt[i] * fator_tf_kn / 100.0 if mt else None
+        v = me[i] if me else None
+        if t is not None or v is not None:
+            lin(k, "Esforços de cálculo", rot, "kN·m", t, v, INFO, "informativo, pareado pelo valor")
+    lam_e = max(e.lam) if e is not None and e.lam else None
+    lam_t = li.lambda_ if li is not None else None
+    if lam_t is not None or lam_e is not None:
+        lin(k, "Esforços de cálculo", "λ (maior)", "", lam_t, lam_e, INFO, "informativo")
+    if e is not None and e.le_m:
+        lin(k, "Esforços de cálculo", "ℓe x / ℓe y (Estructo)", "m", None, None, INFO, "informativo",
+            "", f"{e.le_m[0]:.2f} / {e.le_m[1]:.2f}".replace(".", ","))
 
 
 def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceLispil], carpil: list[rp.PisoCarpil],
@@ -290,11 +359,28 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
         # detalhamento, que tem edição à mão (aço crescente de cima para baixo na prumada). TQS: o AS das Nb barras
         # DIMENSIONADAS da LISPIL (bitola escolhida; o ASnec, menor e contínuo, segue informativo); Estructo: o As do
         # arranjo dimensionado. Os dois são arranjos dimensionados por verificação, antes do detalhamento.
-        nec_t = li.bitolas[0][1] if li is not None and li.bitolas else None
+        nec_lis = li.bitolas[0][1] if li is not None and li.bitolas else None
+        # D-1885 (coordenador, 12/12/2026): a coluna AS da LISPIL é o aço EFETIVO do arranjo; o necessário de verdade é
+        # o «As nec.» da ASFOCS, por lance e bitola (o da bitola escolhida pelo TQS; sem ela, o menor). Sem ASFOCS,
+        # fica o AS das Nb da LISPIL (D-1883), com o nome dizendo qual é.
+        # A ASFOCS não repete o lance igual ao de baixo: aí vale o ASnec da LISPIL (o mesmo número, 2 casas), que só
+        # falta no pilar-parede.
+        nec_asf = _as_nec_asfocs(li)
+        if nec_asf is None and li is not None and li.as_nec_cm2 is not None:
+            nec_asf, fonte = li.as_nec_cm2, "LISPIL ASnec"
+        else:
+            fonte = "ASFOCS"
+        if nec_lis is not None and nec_asf is not None:
+            lin(k, "Dimensionamento", "AS das Nb barras dimensionadas (TQS LISPIL)", "cm²", nec_lis, None, INFO,
+                "informativo: aço efetivo do arranjo do TQS")
+        nec_t, rot = ((nec_asf, f"As nec. (TQS {fonte}) × As dimensionada (Estructo)") if nec_asf is not None else
+                      (nec_lis, "As dimensionada (TQS LISPIL, Nb) × As dimensionada (Estructo)"))
         if nec_t is not None and e is not None and e.as_cm2 is not None:
-            lin(k, "Aço necessário", "As dimensionada (TQS LISPIL, Nb) × As dimensionada (Estructo)", "cm²", nec_t,
+            lin(k, "Aço necessário", rot, "cm²", nec_t,
                 e.as_cm2, avaliar(e.as_cm2, nec_t, TOL_AS, 0.0),
                 f"item 13 (±{limite(nec_t, TOL_AS, 0.0):.2f} cm²)".replace(".", ","))
+        if li is not None or (e is not None and e.nd_gov is not None):
+            _esforcos_de_calculo(lin, k, li, e, fator_tf_kn)
         est_t, est_e = _estribo_tqs(s), (e.estribo if e is not None else "")
         if est_t or est_e:
             sit = OK if est_t and est_e and est_t == est_e else (FORA if est_t and est_e else INFO)
@@ -363,10 +449,30 @@ def ler_pilares(pasta) -> tuple[dict, dict, dict, list[str]]:
         except (OSError, ValueError) as erro:
             avisos.append(f"{arq.name} não lido ({erro})")
             saida.append({})
-    if not saida[0] and not saida[1]:
+    # D-1885: a LISPIL da raiz da PILAR é a do último processamento (pode ter um pilar só): os pilares que faltam vêm
+    # das subpastas de cada pilar; e o As nec. de cada lance e bitola vem da ASFOCS de cada pilar
+    lispil = saida[1]
+    for arq in rp.arquivos_dos_pilares(pasta, "LISPIL.LST"):     # a da raiz já está lida: setdefault a mantém
+        try:
+            for nome, lances in rp.ler_lispil(rp.ler_texto(arq)).items():
+                lispil.setdefault(nome, lances)
+        except (OSError, ValueError) as erro:
+            avisos.append(f"{arq.parent.name}\\{arq.name} não lido ({erro})")
+    if lispil and "PILAR\\LISPIL.LST não encontrado na pasta do TQS" in avisos:
+        avisos.remove("PILAR\\LISPIL.LST não encontrado na pasta do TQS")
+    asfocs: dict[str, dict[int, dict[float, float]]] = {}
+    for arq in reversed(rp.arquivos_dos_pilares(pasta, "ASFOCS.LST")):      # a da subpasta do pilar prevalece
+        try:
+            asfocs.update(rp.ler_asfocs(rp.ler_texto(arq)))
+        except (OSError, ValueError) as erro:
+            avisos.append(f"{arq.parent.name}\\{arq.name} não lido ({erro})")
+    for nome, lances in lispil.items():
+        for la in lances:
+            la.as_nec_asfocs = dict(asfocs.get(nome, {}).get(la.numero, {}))
+    if not saida[0] and not lispil:
         raise ValueError("a pasta não tem resultados de pilares do TQS (PILAR\\SELEC.LST e LISPIL.LST): processe os "
                          "pilares no TQS")
-    return saida[0], saida[1], saida[2], avisos
+    return saida[0], lispil, saida[2], avisos
 
 
 def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[str, list[LanceEstructo]],

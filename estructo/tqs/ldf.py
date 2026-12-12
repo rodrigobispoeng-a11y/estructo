@@ -152,6 +152,7 @@ class LajeLDF:
     balanco: bool = False
     nervura: NervuraLDF | None = None
     extras: str = ""
+    base_elastica: tuple[float, float, float] | None = None    # BE.1 (D-2090): «BEL k,kx,ky», kN/m por nó da malha
 
     @property
     def grelha(self) -> bool:
@@ -621,6 +622,9 @@ class _Leitor:
         dfs = _palavra(n, texto, "DFS")
         laje.dfs = (dfs or 0.0) * CM
         laje.balanco = "BALANCO" in tokens
+        bel = re.search(rf"(?<!\S)BEL\s*({NUMERO})\s*,\s*({NUMERO})\s*,\s*({NUMERO})", texto)
+        if bel:                           # BE.1 (D-2090): laje sobre base elástica, molas em tf/m por nó da malha
+            laje.base_elastica = tuple(float(x) * self.fator for x in bel.groups())
         if tokens and tokens[0] == "NERV":
             v = {k: _palavra(n, texto, k) for k in ("CAPA", "HN", "ENCH", "LNX", "DNX", "LSX", "LNY", "DNY", "LSY")}
             faltam = [k for k, x in v.items() if x is None]

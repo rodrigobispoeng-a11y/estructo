@@ -72,9 +72,35 @@ Capturas lado a lado (Qt | placa | diferença), de longe e de perto, anexadas no
 antisserrilhado (MSAA × antisserrilhado do QPainter, meio pixel nas bordas) e hachura densa de pilar em zoom muito
 distante (linhas de 1 px a 1,5 px umas das outras ficam cheias na placa).
 
-**Falta a medida que vale**: no notebook (i7-11800H, RTX 3070) e numa Intel UHD, com `tools/medir_planta_placa.py`
-(P50/P95 de quadro inteiro, zoom, arrasto, passar o mouse, mover pilar e Ctrl+Z; capturas para comparar), e o
-ganho declarado sobre a M1a (imagem guardada), quando ela existir.
+### Notebook do escritório (i7-11800H, RTX 3070 Laptop, driver 621.47, OpenGL 4.6), 12/12/2026
+
+OBRA-7 importada da pasta do TQS no notebook (sem processar), 3 pavimentos maiores, `tools/medir_planta_placa.py`
+com vsync desligado (formato padrão com `swapInterval 0`; com vsync tudo fica preso em 16,7 ms). P50 da 4ª rodada
+(a 3ª dá o mesmo):
+
+| Medida (P50, ms) | 04-TÉRREO (6.174 itens) Qt / placa | 06-LAZER (9.008) Qt / placa | 05-GARAGEM (8.141) Qt / placa |
+|---|---|---|---|
+| Quadro inteiro | 81 / 3,7 | 103 / 4,4 | 78 / 4,3 |
+| Zoom: passo + quadro | 61 / 6,1 | 82 / 4,6 | 64 / 5,7 |
+| Arrasto: passo + quadro | 78 / 4,3 | 108 / 5,8 | 86 / 6,2 |
+| Passar o mouse, 10 movimentos com quadro | 940 / 49 | 1.711 / 59 | 1.439 / 54 |
+| Tempo da placa | — / 3,1 CPU + 0,6 GPU | — / 3,4 + 1,2 | — / 4,0 + 0,9 |
+| Mover pilar: comando | 1.239 / 1.215 | 440 / 461 | 367 / 351 |
+| Mover pilar: eventos + 1º quadro (P95) | 290 (312) / 248 (546) | 263 (285) / 213 (563) | 231 (273) / 154 (553) |
+| Ctrl+Z com quadro | 1.442 / 1.352 | 637 / 605 | 512 / 398 |
+| Trocar pavimento: comando | — | 2.584 / 2.624 | 2.027 / 2.240 |
+
+- O quadro pela placa fica **15 a 25× mais rápido** (zoom e arrasto 10 a 19×). A GPU gasta 0,6–1,2 ms; o resto é a
+  CPU (camada transitória, itens sobrepostos, chamada nativa).
+- Comandos e troca de pavimento **não mudam**: o tempo está no modelo e na planta, não no desenho. A placa refaz
+  572–1.106 itens por pilar movido (83–145 ms), porque a planta recria esses itens; o P95 do 1º quadro (≈ 0,55 s) é
+  a 1ª edição depois de selecionar, em que a planta refaz ~4 mil itens e a placa remonta em fatias (antes da correção
+  de f904a6c essa explicação região a região travava 6–25 s).
+- Capturas: 1,5–3,7 % dos pixels diferem mais que 48 de 255 (antisserrilhado e hachura densa); nada visível.
+- Intel UHD: não deu para forçar sem mudar a configuração gráfica do Windows; fica para uma rodada com o ok do
+  Eng. Rodrigo.
+- Ganho sobre a M1a: a imagem guardada da M1a deve resolver o passar o mouse e a seleção (a imagem não muda), mas zoom,
+  arrasto e toda edição redesenham a cena inteira (61–108 ms no Qt). Nesses a placa leva 4–6 ms.
 
 ## Achados (valem fora da placa)
 
@@ -103,8 +129,8 @@ Windows 11, OpenGL 3.3 perfil de compatibilidade. Notebook do escritório com RT
    caminho de reserva automático e uma chave nas configurações para desligar.
 2. A cena do Qt continua sendo a fonte da verdade da tela (seleção, clique, snap, impressão, exportação); a placa só
    desenha o que a cena tem. Nada de modelo paralelo.
-3. Antes de ligar por padrão: medida no notebook e numa Intel UHD com o medidor do PR; ganho sobre a M1a; e o M3, para
-   o comando refazer dezenas de itens, não mil.
+3. Antes de ligar por padrão: rodada numa Intel UHD; integração com a M1a (a placa pinta também a camada transitória
+   `canvas.camada`); e o M3, para o comando refazer dezenas de itens, não mil.
 4. Próximos passos do desenho: buffers por pavimento e por faixa (enviar só a faixa mudada; hoje o buffer inteiro sobe
    quando muda, 4–5 MB na OBRA-7), DPI por tela, e as vistas de detalhe (`CanvasDesenho2D` de pilares, vigas, lajes)
    pelo mesmo caminho.

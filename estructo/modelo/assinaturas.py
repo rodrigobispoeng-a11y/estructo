@@ -33,12 +33,61 @@ def leitor(classe: type) -> Callable[[Any], tuple]:
     return ler
 
 
+# MS.5b (12/12/2026, modelador sem travar): dentro de `consistencia_planta.memorizado` (uma validação, com o modelo
+# parado) a assinatura de cada objeto sai uma vez: as chaves das plantas pediam a dos mesmos pilares em cada planta
+# (7,4 mil assinaturas por validação no OBRA-7 para ~3 mil objetos). {id(obj): (obj, assinatura)}; o objeto guardado
+# impede que o endereço seja reaproveitado por outro enquanto a rodada vale.
+_RODADA: dict | None = None
+
+
 def assinatura(obj) -> tuple:
     """(classe, valores dos campos, cópias rasas das listas e dicionários dos campos)."""
+    rodada = _RODADA
+    if rodada is not None:
+        guardada = rodada.get(id(obj))
+        if guardada is not None and guardada[0] is obj:
+            return guardada[1]
     classe = type(obj)
     valores = (_LEITORES.get(classe) or leitor(classe))(obj)
-    return classe, valores, tuple([tuple(v) if type(v) is list else tuple(v.items()) for v in valores
-                                   if type(v) is list or type(v) is dict])
+    saida = classe, valores, tuple([tuple(v) if type(v) is list else tuple(v.items()) for v in valores
+                                    if type(v) is list or type(v) is dict])
+    if rodada is not None:
+        anterior = _ULTIMAS.get(id(obj))
+        if anterior is not None and anterior[0] is obj and anterior[1] == saida:
+            saida = anterior[1]
+        else:
+            if len(_ULTIMAS) >= _MAXIMO_ULTIMAS:
+                _ULTIMAS.clear()
+            _ULTIMAS[id(obj)] = (obj, saida)
+        rodada[id(obj)] = (obj, saida)
+    return saida
+
+
+# MS.5b: a assinatura igual à da rodada anterior volta como o MESMO objeto (a tupla antiga), para as memórias pelo valor
+# compararem pela identidade (`==` de tuplas confere a identidade antes, em C) em vez de campo a campo, em cada planta
+# por onde o objeto passa. A tupla devolvida é igual (`==`) à que sairia: o resultado de quem compara é o mesmo.
+_ULTIMAS: dict = {}
+_MAXIMO_ULTIMAS = 200_000
+
+
+def escalares_das_plantas(edificio) -> tuple:
+    """`escalares` de cada pavimento do edifício, numa tupla; dentro de uma rodada, a mesma tupla para todos que pedem e
+    a da rodada anterior quando os valores são os mesmos (comparações pela identidade, ver `_ULTIMAS`)."""
+    rodada = _RODADA
+    chave = ("plantas", id(edificio))
+    if rodada is not None:
+        guardada = rodada.get(chave)
+        if guardada is not None and guardada[0] is edificio:
+            return guardada[1]
+    saida = tuple(map(escalares, edificio.pavimentos))
+    if rodada is not None:
+        anterior = _ULTIMAS.get(chave)
+        if anterior is not None and anterior[0] is edificio and anterior[1] == saida:
+            saida = anterior[1]
+        else:
+            _ULTIMAS[chave] = (edificio, saida)
+        rodada[chave] = (edificio, saida)
+    return saida
 
 
 def assinaturas(objetos) -> tuple:

@@ -963,6 +963,39 @@ def _pela_planta(nome: str, e, pav, caminho: str, itens: list, funcao) -> list:
     return problemas
 
 
+def _bloco_pelo_valor(bloco, caminho: str, e, pav) -> list:
+    """MS.5b (12/12/2026, modelador sem travar): `blocos.validar_bloco` lê o bloco, o id e o nome da planta e os pilares
+    ligados a ele (achados pelo id, o último de cada id, como lá); fica guardada por esses valores (os 64 blocos do OBRA-7
+    eram conferidos a cada comando, com um dicionário dos 143 pilares por bloco)."""
+    from dataclasses import is_dataclass
+
+    from estructo.modelo.assinaturas import assinatura
+    from estructo.modelo.blocos import validar_bloco
+    pilares = getattr(bloco, "pilares", None)
+    if not is_dataclass(bloco) or not isinstance(pilares, list) or not all(isinstance(i, str) for i in pilares):
+        return validar_bloco(bloco, caminho, e, pav)
+    memo = consistencia_memo_rodada()
+    por_id = memo.get(("pilares_por_id", id(e))) if memo is not None else None
+    if por_id is None or por_id[0] is not e:
+        por_id = (e, {x.id: x for x in e.pilares})
+        if memo is not None:
+            memo[("pilares_por_id", id(e))] = por_id
+    ligados = tuple((i, assinatura(por_id[1][i]) if i in por_id[1] else None) for i in pilares)
+    lugar = ("validar_bloco", caminho)
+    chave = (assinatura(bloco), pav.id, pav.nome, ligados)
+    achou, problemas = _MEMO_ELEMENTOS.achar(lugar, chave)
+    if not achou:
+        problemas = validar_bloco(bloco, caminho, e, pav)
+        _MEMO_ELEMENTOS.guardar(lugar, chave, problemas)
+    return problemas
+
+
+def consistencia_memo_rodada() -> dict | None:
+    """O memo de `consistencia_planta.memorizado` em vigor (uma validação, com o modelo parado), ou None."""
+    from estructo.modelo import consistencia_planta as cp
+    return cp.memo_atual()
+
+
 def _problemas_das_rpus(e, pav, caminho: str) -> list[Problema]:
     from estructo.modelo.protensao_lajes import posicao_das_rpus
     indice = {r.id: j for j, r in enumerate(pav.rpus)}
@@ -971,22 +1004,92 @@ def _problemas_das_rpus(e, pav, caminho: str) -> list[Problema]:
 
 
 def _problemas_das_cargas_pontuais(e, pav, caminho: str) -> list[Problema]:
-    from estructo.cargas.posicao import ContornosDosPilares, onde_cai
+    """D-466: carga pontual fora da projeção de pilar, viga ou laje (aviso), pela mesma conta de `onde_cai`.
+    MS.5b (12/12/2026, modelador sem travar): as partes de `onde_cai` que só leem a planta (vazios antes dos pilares;
+    vigas, fundações e lajes depois) ficam guardadas pelo valor da planta e das cargas (`_cargas_sem_pilares`), e os
+    pilares saem dos contornos guardados por pilar (`contornos_pelo_valor`): mover um pilar refaz só o contorno dele."""
+    from dataclasses import is_dataclass
+
+    from estructo.cargas.posicao import contornos_pelo_valor, no_pilar
     from estructo.modelo.elementos import validar_carga_pontual
     p: list[Problema] = []
-    contornos_pilares = ContornosDosPilares(e, pav)   # I4: os pilares uma vez por pavimento
+    partes = _cargas_sem_pilares(e, pav)
+    pilares = None
     for j, carga in enumerate(pav.cargas_pontuais):     # D-461: nome repetido pode (é só o rótulo)
         bc = f"{caminho}.cargas_pontuais[{j}]"
-        p.extend(validar_carga_pontual(carga, bc))
+        p.extend(_pelo_valor(validar_carga_pontual, carga, bc) if is_dataclass(carga)
+                 else validar_carga_pontual(carga, bc))
+        parte = partes[j]
+        if parte is None:
+            continue
+        ponto, antes, depois = parte
         # D-466: lançar fora é recusado no comando; depois de mover a carga ou a estrutura, fica o aviso
-        if isinstance(getattr(carga, "pontos", None), list) and len(carga.pontos) == 1:
-            try:
-                recebe, _i, motivo = onde_cai(e, pav, carga.pontos[0], contornos_pilares)
-            except (TypeError, ValueError, IndexError):
-                recebe, motivo = "Laje", ""
-            if not recebe:
-                p.append(Problema(AVISO, f"{bc}.pontos", f"{carga.nome}: carga {motivo}."))
+        try:
+            if isinstance(ponto, Exception):
+                raise ponto
+            if isinstance(antes, Exception):
+                raise antes
+            if antes is not None:
+                recebe, motivo = antes[0], antes[2]
+            else:
+                if pilares is None:
+                    pilares = contornos_pelo_valor(e, pav)
+                if no_pilar(ponto, pilares):
+                    recebe, motivo = "Pilar", ""
+                else:
+                    if isinstance(depois, Exception):
+                        raise depois
+                    recebe, motivo = depois[0], depois[2]
+        except (TypeError, ValueError, IndexError):
+            recebe, motivo = "Laje", ""
+        if not recebe:
+            p.append(Problema(AVISO, f"{bc}.pontos", f"{carga.nome}: carga {motivo}."))
     return p
+
+
+_MEMO_CARGAS = None
+
+
+def _cargas_sem_pilares(e, pav) -> list:
+    """Por carga pontual da planta: None se ela não tem um ponto só; senão (ponto em float, resultado de
+    `posicao.sobre_vazio` ou None, resultado de `posicao.fora_dos_pilares` ou None quando não é preciso), com a falha
+    (TypeError, ValueError, IndexError) guardada no lugar do valor. Guardado pelo valor das cargas e do que essas partes
+    leem (aberturas, lajes, vigas, sapatas e blocos)."""
+    global _MEMO_CARGAS
+    from estructo.cargas.posicao import ContornosDosPilares, fora_dos_pilares, sobre_vazio
+    from estructo.modelo.assinaturas import MemoPeloValor, assinaturas
+    if _MEMO_CARGAS is None:
+        _MEMO_CARGAS = MemoPeloValor()
+    chave = (assinaturas(pav.cargas_pontuais), assinaturas(getattr(pav, "aberturas", ())), assinaturas(pav.lajes),
+             assinaturas(pav.vigas), assinaturas(getattr(pav, "sapatas", ())), assinaturas(getattr(pav, "blocos", ())))
+    achou, saida = _MEMO_CARGAS.achar(pav.id, chave)
+    if achou:
+        return saida
+    vazios = ContornosDosPilares(e, pav)       # só os vazios dela (a mesma lista de antes, uma vez para todas)
+    saida = []
+    for carga in pav.cargas_pontuais:
+        if not (isinstance(getattr(carga, "pontos", None), list) and len(carga.pontos) == 1):
+            saida.append(None)
+            continue
+        try:
+            q = carga.pontos[0]
+            ponto = (float(q[0]), float(q[1]))
+        except (TypeError, ValueError, IndexError) as erro:
+            saida.append((erro, None, None))
+            continue
+        try:
+            antes = sobre_vazio(pav, ponto, vazios)
+        except (TypeError, ValueError, IndexError) as erro:
+            antes = erro
+        depois = None
+        if antes is None:
+            try:
+                depois = fora_dos_pilares(pav, ponto)
+            except (TypeError, ValueError, IndexError) as erro:
+                depois = erro
+        saida.append((ponto, antes, depois))
+    _MEMO_CARGAS.guardar(pav.id, chave, saida)
+    return saida
 
 
 def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | None = None,
@@ -1239,7 +1342,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             pilares_em_blocos: list[str] = []
             for j, bloco in enumerate(pav.blocos):               # Q.2b
                 bb = f"{base}.pavimentos[{k}].blocos[{j}]"
-                p.extend(validar_bloco(bloco, bb, e, pav))
+                p.extend(_bloco_pelo_valor(bloco, bb, e, pav))
                 if bloco.nome and nomes_blocos.count(bloco.nome) > 1:
                     p.append(Problema(ERRO, f"{bb}.nome", f"{pav.nome}: nome de bloco repetido ({bloco.nome})."))
                 if isinstance(bloco.pilares, list):

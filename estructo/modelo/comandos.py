@@ -2213,25 +2213,6 @@ def _erros(projeto, documentos: bool = True) -> Counter:
 VALIDACAO_QUE_VALE_GUARDAR_S = 0.03
 
 
-_LEITORES: dict[type, Callable[[Any], tuple]] = {}
-
-
-def _leitor(classe: type) -> Callable[[Any], tuple]:
-    """Os valores dos campos (menos `revisao`) de um objeto da classe, numa tupla, lidos em C (`attrgetter`)."""
-    leitor = _LEITORES.get(classe)
-    if leitor is None:
-        nomes = tuple(f.name for f in fields(classe) if f.name != "revisao")
-        if len(nomes) > 1:
-            leitor = attrgetter(*nomes)
-        elif nomes:
-            um = attrgetter(nomes[0])
-            leitor = lambda obj: (um(obj),)        # noqa: E731
-        else:
-            leitor = lambda obj: ()                # noqa: E731
-        _LEITORES[classe] = leitor
-    return leitor
-
-
 def _retrato(projeto, documentos: bool = True) -> list:
     """I4 (11/12/2026): o estado do projeto, para saber se ele mudou desde a última validação, sem copiar nada: os
     valores de cada campo do projeto, dos edifícios, dos pavimentos e de cada objeto guardado nas listas deles (os
@@ -2244,25 +2225,23 @@ def _retrato(projeto, documentos: bool = True) -> list:
     `documentos=False`: sem os objetos de dentro de cada documento de desenho (82 mil no OBRA-7), para a validação
     sem a conferência interna dos documentos, que não os lê."""
     from estructo.desenho.documento import DocumentoDesenho
+    from estructo.modelo.assinaturas import assinatura
     saida: list = []
     rasos = () if documentos else (DocumentoDesenho,)
     ponha = saida.append
-    leitores = _LEITORES
 
+    # MS.5b (12/12/2026, modelador sem travar): o retrato de cada objeto é a assinatura dele (`assinaturas.assinatura`:
+    # a classe, os valores dos campos e a cópia rasa de cada lista e dicionário, o mesmo que o retrato guardava); dentro
+    # de `consistencia_planta.memorizado` a validação que vem depois reaproveita as assinaturas, sem refazê-las
     def campos(obj, fundo: int) -> None:
-        classe = type(obj)
-        valores = (leitores.get(classe) or _leitor(classe))(obj)
-        ponha(valores)
-        for v in valores:
-            tipo = type(v)
-            if tipo is list:
-                ponha(tuple(v))
-                if fundo and not isinstance(obj, rasos):
+        marca = assinatura(obj)
+        ponha(marca)
+        if fundo and not isinstance(obj, rasos):
+            for v in marca[1]:
+                if type(v) is list:
                     for item in v:
                         if hasattr(type(item), "__dataclass_fields__"):
                             campos(item, fundo - 1)
-            elif tipo is dict:
-                ponha(tuple(v.items()))
     campos(projeto, 3)        # projeto → edifícios → pavimentos e listas do edifício → elementos
     return saida
 
@@ -2414,10 +2393,15 @@ class Historico:
             t0 = time.perf_counter()
             from estructo.modelo import consistencia_planta as cp
             memo_consistencia: dict = {}
+            retrato = None
             with cp.memorizado(memo_consistencia):     # a tela reaproveita nos marcadores (`consistencia_do_ultimo`)
+                if guardados is not None:
+                    # MS.5b: a validação de antes valeu guardar (lenta): o retrato do «depois» sai antes dela, na mesma
+                    # rodada, e a validação acha as assinaturas prontas (o modelo não muda entre os dois)
+                    retrato = _retrato(self.projeto, docs)
                 depois = _erros(self.projeto, docs)
-            retrato = (_retrato(self.projeto, docs) if time.perf_counter() - t0 > VALIDACAO_QUE_VALE_GUARDAR_S
-                       else None)
+            if retrato is None and time.perf_counter() - t0 > VALIDACAO_QUE_VALE_GUARDAR_S:
+                retrato = _retrato(self.projeto, docs)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
             _restaurar(edificio, instantaneo)
@@ -2675,17 +2659,37 @@ def _instantaneo(edificio):
     `aplicar` troca valores com setattr e nunca muda um valor por dentro, então os originais
     ficam intactos e voltam como os mesmos objetos."""
     listas = [(lista, list(lista)) for lista in _containers(edificio)]
-    campos = [(obj, {f.name: getattr(obj, f.name) for f in fields(obj)})
+    leitores = _LEITORES_TODOS
+    campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))
               for _, objs in listas for obj in objs]
     return listas, campos
+
+
+# MS.5b (12/12/2026, modelador sem travar): os nomes de todos os campos da classe e um leitor deles numa tupla (em C,
+# `attrgetter`); `fields()` por objeto era 2/3 do instantâneo (30 ms por comando no OBRA-7)
+_LEITORES_TODOS: dict[type, Callable[[Any], tuple]] = {}
+
+
+def _leitor_todos(classe: type) -> Callable[[Any], tuple]:
+    nomes = tuple(f.name for f in fields(classe))
+    if len(nomes) > 1:
+        ler = attrgetter(*nomes)
+        leitor = lambda obj: (nomes, ler(obj))              # noqa: E731
+    elif nomes:
+        um = attrgetter(nomes[0])
+        leitor = lambda obj: (nomes, (um(obj),))            # noqa: E731
+    else:
+        leitor = lambda obj: (nomes, ())                    # noqa: E731
+    _LEITORES_TODOS[classe] = leitor
+    return leitor
 
 
 def _restaurar(edificio, instantaneo) -> None:
     listas, campos = instantaneo
     for lista, objs in listas:
         lista[:] = objs
-    for obj, valores in campos:
-        for nome, valor in valores.items():
+    for obj, (nomes, valores) in campos:
+        for nome, valor in zip(nomes, valores):
             setattr(obj, nome, valor)
 
 

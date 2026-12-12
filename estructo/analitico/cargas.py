@@ -254,6 +254,29 @@ def _fatores_das_nervuras_partidas_tqs(geo, r, barras, vazios) -> dict[str, floa
     return fatores
 
 
+def _grade_de_caixas(caixas: list[tuple[float, float, float, float]]):
+    """PG.42: (lado, {célula: [índices das caixas]}) de uma grade de células do tamanho da maior caixa; cada caixa
+    entra nas células que ela toca e nas vizinhas (folga)."""
+    lado = max(max((c[2] - c[0] for c in caixas), default=1.0), max((c[3] - c[1] for c in caixas), default=1.0), 1e-3)
+    grade: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for k, c in enumerate(caixas):
+        for gx in range(math.floor(c[0] / lado) - 1, math.floor(c[2] / lado) + 2):
+            for gy in range(math.floor(c[1] / lado) - 1, math.floor(c[3] / lado) + 2):
+                grade[(gx, gy)].append(k)
+    return lado, grade
+
+
+def _caixas_que_podem_tocar(grade, x0: float, y0: float, x1: float, y1: float) -> list[int]:
+    """PG.42: índices, em ordem, de todas as caixas da grade que podem se sobrepor ao retângulo (x0, y0)–(x1, y1) (um
+    superconjunto das que se sobrepõem: o teste exato fica com quem chama)."""
+    lado, celulas = grade
+    achadas = set()
+    for gx in range(math.floor(x0 / lado), math.floor(x1 / lado) + 1):
+        for gy in range(math.floor(y0 / lado), math.floor(y1 / lado) + 1):
+            achadas.update(celulas.get((gx, gy), ()))
+    return sorted(achadas)
+
+
 def _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, totais, diag):
     """K.3d5c (D-1072): na nervurada, o peso próprio vai às barras como no .GRE do TQS, cada barra com o volume da
     região dela: a laje inteira como maciça (γ·h pela área tributária corrigida, D-59) menos o peso de cada vazio
@@ -284,10 +307,17 @@ def _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, t
     for i, ((pa, pb, comp), w) in trechos.items():
         caixas[i] = (min(pa[0], pb[0]) - w, min(pa[1], pb[1]) - w, max(pa[0], pb[0]) + w, max(pa[1], pb[1]) + w)
     tirar: dict[str, float] = defaultdict(float)
+    # PG.42 (11/12/2026): grade das caixas das barras, para cada vazio testar só as barras das células que a caixa dele
+    # toca (antes, todas as barras da laje por vazio: OBRA-7, milhares de cubetas × milhares de barras). A grade só
+    # escolhe candidatas, com folga; o teste exato e a ordem (a de `trechos`) seguem os de antes.
+    itens = list(trechos.items())
+    grade = _grade_de_caixas([caixas[i] for i, _t in itens])
     for base, volume in vazios:
         xs, ys = [q[0] for q in base], [q[1] for q in base]
         cobre = {}
-        for i, ((pa, pb, comp), w) in trechos.items():
+        candidatas = _caixas_que_podem_tocar(grade, min(xs), min(ys), max(xs), max(ys))
+        for k in candidatas:
+            i, ((pa, pb, comp), w) = itens[k]
             c = caixas[i]
             if comp <= 0.0 or max(xs) <= c[0] or min(xs) >= c[2] or max(ys) <= c[1] or min(ys) >= c[3]:
                 continue

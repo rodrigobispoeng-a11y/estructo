@@ -627,6 +627,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-1976)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2101 (OBRA-9, L206 junto do P14, .GRE do TQS V22): a nervura de travamento da treliçada que chega ao pilar do
+    # canto reentrante acaba solta na face, sem o apoio G11 da laje no pilar
+    DefinicaoCriterio("grelha_travamento_solto_no_pilar",
+                      "Grelha: nervura de travamento da treliçada que chega à face do pilar do canto reentrante (do "
+                      "outro lado, dentro da viga paralela, aquém do eixo; nenhuma viga cortando dentro do pilar) "
+                      "acaba solta, como o TQS (1 sim; 0 apoia na face pelo G11)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-2101)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
                       "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "
                       "com barras rígidas dentro do pilar (0 = sem ponta)",
@@ -978,6 +987,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_linha_atravessa_pilar_no_centroide": ("Análise", "Lajes", "Pilares"),
     "grelha_laje_no_pilar_antes_da_viga": ("Análise", "Lajes", "Pilares"),
     "grelha_vigota_atravessa_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_travamento_solto_no_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),

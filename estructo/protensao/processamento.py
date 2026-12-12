@@ -355,14 +355,18 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
     from estructo.vigas import processamento as pv
     pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
     naturezas = combinacoes_por_natureza(proc.snapshot.casos)
+    from estructo.lajes import hiperestatico as hp
+    sob_rpu = hp.vigas_sob_rpu(proc.snapshot)
     for v in protendidas_do_pavimento(pav, vigas):
         if andamento is not None:
             andamento(f"{v.nome}: protensão")
+        # D-2103: a viga sob a RPU sai sem o hiperestático da grelha (o VigaCalc já tem o do próprio cabo)
+        combs = hp.sem_hiperestatico(proc.combinacoes) if v.id in sob_rpu else proc.combinacoes
         vp = pv.VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         try:
             vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
-            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
+            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, combs, v.id,
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
             esf_n = lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, v.id, ocorrencia=ocorrencia,
                                          eixo=vp.entrada.eixo)
@@ -376,7 +380,10 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): a passiva segue os critérios de detalhamento das vigas de
             # concreto armado (bitola de flexão por seção, barras por face, folga para menos barras); antes saía com os
             # padrões da armação (Ø16 em 4 camadas de 2 barras no apoio da VP201, onde Ø20 dá menos camadas)
-            vp.armacao = am.armar_viga(vp.dimensionamento, pv.parametros_armacao(projeto, edificio, v))
+            # D-2003 (CAL.12): na protendida a força do tirante no apoio extremo vai ao cabo ancorado na placa da ponta
+            # (fretagem na mesma zona, D-536); os grampos horizontais da passiva ficam só onde o gancho não cabe (D-409)
+            vp.armacao = am.armar_viga(vp.dimensionamento, replace(pv.parametros_armacao(projeto, edificio, v),
+                                                                   ancoragem_reta_no_apoio=False))
         except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue

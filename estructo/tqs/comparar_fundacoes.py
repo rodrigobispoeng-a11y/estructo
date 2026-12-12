@@ -10,6 +10,15 @@ Equivalência das grandezas:
   TQS FZ máx e mín da `ESPACIAL\\PORLID.TXT` (a envoltória que o TQS passa às fundações, sem majorar) × Estructo, a
   maior e a menor soma de N dos pilares do bloco nas combinações características. As combinações dos dois lados
   diferem quando o TQS tem vento: isso vai para as hipóteses.
+- Aço necessário (D-1883/D-1884, placar): o As principal calculado do TQS («Prin.X: 1.5 = 3 {10.0 C/ 25.0(d)}»: o 1º
+  número, cm², antes da escolha das barras) × o As calculado do Estructo (`armacao.Necessidades`, antes do detalhe).
+  Armadura «(c)» concentrada sobre as estacas: o tirante de UMA linha (Blévot dá Prin.X por lado: B1 da OBRA-4, 4
+  estacas, 29,8 cm² = 10 ø20 por lado) × a maior faixa do Estructo na direção; «(d)» distribuída na largura: o total ×
+  o maior entre a soma das faixas, a malha uniforme e a de distribuição do Estructo na direção. Bloco de 1 estaca
+  fica informativo (o TQS dá a mínima; o Estructo arma o fendilhamento, D-250).
+- Sapatas (D-1884): As,det da tabela «Armaduras Calculadas» da DIMSAP.LST (a área necessária que vai ao detalhamento,
+  cm² na largura toda, sentido X = barras paralelas a X) × a área requerida da malha inferior do Estructo
+  (`conferencia_armadura.exigencias_sapata`, maior das combinações, max(As, As,mín)).
 - Informativos: Fmx (= FEq / estacas, a estaca mais solicitada com o momento convertido em força equivalente, Blévot)
   × a maior reação de estaca do Estructo nas combinações características; as armaduras principais dos dois lados
   (métodos diferentes: bielas de Blévot no TQS, treliça do Estructo).
@@ -23,7 +32,8 @@ from dataclasses import dataclass
 from estructo.tqs import normalizar_nome
 from estructo.tqs import resultados_fundacoes as rf
 from estructo.tqs import resultados_pilares as rp
-from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR, ComparacaoViga, Hipotese, Linha, avaliar, limite
+from estructo.tqs.comparar_vigas import (FORA, INFO, OK, SEM_PAR, TOL_AS, ComparacaoViga, Hipotese, Linha, avaliar,
+                                        limite)
 from estructo.unidades import KN_POR_TF
 
 TOL_REACAO = (0.01, 0.005, 0.0)       # item 5
@@ -44,6 +54,9 @@ class BlocoEstructo:
     r_estaca_max: float | None = None             # kN, maior reação de estaca nas características
     armadura: str = ""
     situacao: str = ""
+    # D-1884: As calculado (cm²) por direção «x»/«y»: a maior faixa (tirante de uma linha) e o total na largura
+    as_linha: dict | None = None
+    as_total: dict | None = None
 
 
 def _txt(x: float) -> str:
@@ -76,9 +89,44 @@ def blocos_do_estructo(proc) -> dict[str, BlocoEstructo]:
         if b.armacao is not None:
             ps = [p for p in b.armacao.pecas if p.familia.split()[0] in FAMILIAS_PRINCIPAIS]
             kw["armadura"] = "; ".join(f"{p.familia}: {p.quantidade * p.grupos} ø{_txt(p.bitola)}" for p in ps)
+        nec = getattr(b, "necessidades", None)
+        if nec is not None:
+            kw.update(aco_necessario(nec))
         kw["situacao"] = "atende" if b.ok else (b.erro or "não atende")
         saida[b.nome] = BlocoEstructo(b.nome, **kw)
     return saida
+
+
+def aco_necessario(nec) -> dict:
+    """{"as_linha": {d: cm²}, "as_total": {d: cm²}} de uma `blocos.armacao.Necessidades` (D-1884): a maior faixa de
+    tirantes na direção (barras paralelas a d) e o total na largura (soma das faixas, malha uniforme ou de
+    distribuição, o maior)."""
+    linha, total = {}, {}
+    for d in ("x", "y"):
+        fx = [f.as_cm2 for f in nec.faixas if f.direcao == d]
+        linha[d] = max(fx, default=0.0)
+        total[d] = max(sum(fx), getattr(nec, f"as_uniforme_{d}"), getattr(nec, f"as_dist_{d}"))
+    return {"as_linha": linha, "as_total": total}
+
+
+def _aco_principal(lin, t: rf.BlocoTQS, e: BlocoEstructo | None) -> None:
+    """D-1883/D-1884: As principal calculado do TQS × do Estructo, por direção (grupo «Aço necessário»)."""
+    um = t.estacas == 1
+    for a in t.armaduras:
+        if not a.nome.startswith("Prin"):
+            continue
+        d = a.nome[-1].lower() if a.nome[-1] in "XY" else "x"
+        conc = a.distribuicao == "c"
+        rot = f"Principal {d.upper()} ({'uma linha, concentrada' if conc else 'total, distribuída'})"
+        fonte = None if e is None else (e.as_linha if conc else e.as_total)
+        ve = None if fonte is None else fonte.get(d)
+        if um or ve is None:
+            lin("Aço necessário", rot, "cm²", a.as_cm2, ve, SEM_PAR if e is None else INFO,
+                "informativo: bloco de 1 estaca (mínima no TQS, fendilhamento no Estructo)" if um else
+                "informativo: sem As calculado no Estructo")
+            continue
+        lin("Aço necessário", rot, "cm²", a.as_cm2, ve, avaliar(ve, a.as_cm2, TOL_AS, 0.0),
+            f"item 13 (±{limite(a.as_cm2, TOL_AS, 0.0):.2f} cm²)".replace(".", ","))
 
 
 def comparar_bloco(t: rf.BlocoTQS | None, carga: rf.CargaFundacao | None, e: BlocoEstructo | None, nk_max_grupo: float,
@@ -119,6 +167,7 @@ def comparar_bloco(t: rf.BlocoTQS | None, carga: rf.CargaFundacao | None, e: Blo
                 lin("Cargas", rot, "kN", t_kn, ve, avaliar(ve, t_kn, TOL_REACAO, nk_max_grupo, arred),
                     f"item 5 (±{limite(t_kn, TOL_REACAO, nk_max_grupo, arred):.2f} kN)".replace(".", ","))
     if t is not None:
+        _aco_principal(lin, t, e)
         if t.fmx_tf is not None:
             lin("Cargas", "Estaca mais solicitada (TQS: FEq/n)", "kN", t.fmx_tf * fator, e.r_estaca_max if e else None,
                 INFO, "informativo: o TQS converte o momento em força equivalente (Blévot)")
@@ -186,5 +235,74 @@ def comparar_edificio(blocos: dict, cargas: dict, estructo: dict[str, BlocoEstru
     return comps, ([f"Blocos só no Estructo: {', '.join(so)}"] if so else [])
 
 
-__all__ = ["BlocoEstructo", "blocos_do_estructo", "comparar_bloco", "comparar_edificio", "ler_fundacoes",
+# --- sapatas (D-1884) ----------------------------------------------------------------------------------------------
+def sapatas_do_estructo(proc) -> dict[str, dict]:
+    """{nome: {"X": cm², "Y": cm², "situacao": texto}} do `ProcessamentoSapatas`: a área requerida da malha inferior
+    (barras paralelas a x / a y), a maior das combinações (`motor.envoltoria`, chave «exigido»)."""
+    saida = {}
+    for s in proc.sapatas.values():
+        r = s.resultado
+        env = ((getattr(r, "motor", None) or {}).get("envoltoria") or {}) if r is not None else {}
+        exig = env.get("exigido") or {}
+        item = {"situacao": "atende" if s.ok else (s.erro or "não atende")}
+        for d in ("x", "y"):
+            v = exig.get(f"inferior_{d}")
+            if v is not None:
+                item[d.upper()] = float(v["req"])
+        saida[s.nome] = item
+    return saida
+
+
+def ler_sapatas(pasta) -> dict:
+    """{nome: SapataTQS} da FUNDAC\\DIMSAP.LST, ou {} sem a listagem."""
+    arq = rp.arquivo(pasta, "FUNDAC", "DIMSAP.LST") if pasta else None
+    return rf.ler_dimsap(rp.ler_texto(arq)) if arq is not None else {}
+
+
+def comparar_sapata(nome: str, t: rf.SapataTQS | None, e: dict | None) -> ComparacaoViga:
+    comp = ComparacaoViga(nome)
+    if e is None:
+        comp.avisos.append(f"{nome}: sem par no processamento do Estructo")
+    if t is None:
+        comp.avisos.append(f"{nome}: sem par na DIMSAP do TQS")
+        return comp
+    for sentido in ("X", "Y"):
+        a = t.aco.get(sentido)
+        if a is None:
+            continue
+        rot = f"As {sentido} (barras paralelas a {sentido})"
+        ve = None if e is None else e.get(sentido)
+        if ve is None:
+            comp.linhas.append(Linha(nome, None, "Aço necessário", rot, "cm²", a.as_necessaria, None, "", "",
+                                     SEM_PAR if e is None else INFO, "informativo: sem As calculado no Estructo"))
+        else:
+            comp.linhas.append(Linha(nome, None, "Aço necessário", rot, "cm²", a.as_necessaria, ve, "", "",
+                                     avaliar(ve, a.as_necessaria, TOL_AS, 0.0),
+                                     f"item 13 (±{limite(a.as_necessaria, TOL_AS, 0.0):.2f} cm²)".replace(".", ",")))
+        comp.linhas.append(Linha(nome, None, "Flexão", f"As,calc {sentido} (TQS, sem a mínima)", "cm²", a.as_calc_corr,
+                                 None, "", "", INFO, f"informativo: Msd {_txt(a.msd_tfm)} tf·m; As,mín "
+                                 f"{_txt(max(a.as_min_rho, a.as_min_crit))} cm²"))
+    if e is not None and e.get("situacao") not in (None, "atende"):
+        comp.avisos.append(f"{nome} (Estructo): {e['situacao']}")
+    comp.hipoteses = [
+        Hipotese("Método", "Sapata rígida (CAD/Fundações, DIMSAP)", "Motor do SapataCalc (CEB-70 / placa sobre molas)",
+                 igual=False),
+        Hipotese("Armadura mínima", "ρ sobre a seção de cálculo (Area,sec) e mínima dos critérios",
+                 "ρmín·b·h da seção (NBR 6118:2023, 17.3.5.2.1)", igual=False),
+    ]
+    return comp
+
+
+def comparar_sapatas(tqs: dict, estructo: dict[str, dict]) -> tuple[list[ComparacaoViga], list[str]]:
+    from estructo.desenho.montagem import chave_natural
+    est = {normalizar_nome(k): v for k, v in estructo.items()}
+    nomes = sorted(tqs, key=chave_natural)
+    comps = [comparar_sapata(n, tqs[n], est.get(normalizar_nome(n))) for n in nomes]
+    t = {normalizar_nome(n) for n in nomes}
+    so = sorted((k for k in estructo if normalizar_nome(k) not in t), key=chave_natural)
+    return comps, ([f"Sapatas só no Estructo: {', '.join(so)}"] if so else [])
+
+
+__all__ = ["BlocoEstructo", "aco_necessario", "comparar_sapata", "comparar_sapatas", "ler_sapatas",
+           "sapatas_do_estructo", "blocos_do_estructo", "comparar_bloco", "comparar_edificio", "ler_fundacoes",
            "tem_resultados_de_fundacoes"]

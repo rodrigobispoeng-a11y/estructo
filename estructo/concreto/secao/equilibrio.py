@@ -13,7 +13,8 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from estructo.concreto.secao.geometria import SecaoConcreto
-from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
+from estructo.concreto.secao.integracao import PlanoDeformacao, _geometria, _secao_nucleo, esforcos
+from estructo.geometria.nucleo import lacos_linalg
 
 
 @dataclass(frozen=True)
@@ -44,12 +45,36 @@ def _rigidez_inicial(secao: SecaoConcreto) -> np.ndarray:
 def _newton(secao, alvo, x, w, k_reg, tol, max_iter, tangente: bool = False):
     """Newton com busca linear. `tangente` (PG.37): devolve também a tangente da seção no x devolvido (a mesma
     `esforcos(...).tangente` que quem chama refaria nesse plano)."""
+    # PG.44 (11/12/2026): com a seção no núcleo compilado, o resíduo sai direto dele (sem o `PlanoDeformacao`, o
+    # `Esforcos` e a chave da `_geometria` a cada avaliação) e a norma é a do `np.linalg.norm` de um vetor real,
+    # sqrt(x·x), sem o despacho dele. Mesmos números, mesma ordem: igual bit a bit.
+    rs = _secao_nucleo(secao, _geometria(secao))
+
     def residuo(v):
+        if rs is not None:
+            r = rs.esforcos(v[0], v[1], v[2])
+            if r is not None:
+                return np.array(r[:3]) - alvo, np.array(r[3]).reshape(3, 3)
         r = esforcos(secao, PlanoDeformacao(*v))
         return np.array([r.n, r.mx, r.my]) - alvo, r.tangente
 
+    def _norma(x):
+        return math.sqrt(float(x.dot(x)))
+
     res, K = residuo(x)
-    norma = float(np.linalg.norm(res * w))
+    # PG.46 (12/12/2026): o laço inteiro no núcleo, com o solve e o ddot do próprio numpy (nucleo.lacos_linalg);
+    # se ele parar (plano uniforme na busca, sistema singular), o laço abaixo refaz tudo a partir do mesmo x.
+    linalg = lacos_linalg() if rs is not None else None
+    if linalg is not None:
+        r = rs.newton(alvo.tolist(), x.tolist(), res.tolist(), np.asarray(K).ravel().tolist(), w.tolist(),
+                      k_reg.ravel().tolist(), tol, max_iter, linalg[0], linalg[1])
+        if r is not None:
+            xs, ok, it, norma, ks = r
+            xs = np.array(xs)
+            if tangente:
+                return xs, ok, it, norma, np.array(ks).reshape(3, 3)
+            return xs, ok, it, norma
+    norma = _norma(res * w)
     for it in range(1, max_iter + 1):
         if norma < tol:
             return (x, True, it - 1, norma, K) if tangente else (x, True, it - 1, norma)
@@ -59,7 +84,7 @@ def _newton(secao, alvo, x, w, k_reg, tol, max_iter, tangente: bool = False):
         while True:
             x_novo = x + passo * dx
             res_novo, K_novo = residuo(x_novo)
-            norma_nova = float(np.linalg.norm(res_novo * w))
+            norma_nova = _norma(res_novo * w)
             if norma_nova < (1.0 - 1e-4 * passo) * norma or passo < 1e-6:
                 break
             passo *= 0.5

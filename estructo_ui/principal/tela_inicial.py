@@ -6,6 +6,7 @@ Métodos da `JanelaPrincipal` (item 10 da revisão de otimização, 24/11/2026),
 from __future__ import annotations
 
 import copy
+import time
 import shiboken6
 from PySide6.QtCore import QTimer
 from PySide6.QtCore import Qt
@@ -107,6 +108,7 @@ class TelaInicialMixin:
         """O 3D do edifício ou a planta do pavimento foi aberto: desenha a miniatura dele (na volta seguinte do laço
         de eventos, uma por vez, para não atrasar a abertura). `refazer`: mesmo já feita nesta sessão (salvar)."""
         self.miniaturas_modelo()
+        self._parada_desde = time.monotonic()     # M2a: abrir ou trocar de pavimento conta como uso (pode ser pelo teclado)
         if (not refazer and origem in self._miniaturas_feitas) or origem in self._miniaturas_pedidas:
             return
         self._miniaturas_pedidas.append(origem)
@@ -167,6 +169,29 @@ class TelaInicialMixin:
         return saida
 
     INTERVALO_DESENHO_3D_MS = 30     # IU.F42: de quanto em quanto a linha da interface olha se o 3D ficou pronto
+    # M2a (12/12/2026, meta do Eng. Rodrigo: trocar de pavimento abaixo de 100 ms): a miniatura da planta redesenha o
+    # pavimento inteiro fora da tela (OBRA-7: 110–1.080 ms logo depois de cada 1ª visita, com o Início escondido).
+    # Ela só é desenhada com o Início à vista ou com a máquina parada (mouse imóvel, sem botão apertado) há um tempo.
+    PARADA_PARA_PLANTA_S = 3.0
+    INTERVALO_ESPERA_PLANTA_MS = 500
+
+    def _inicio_a_vista(self) -> bool:
+        inicio = getattr(self, "inicio", None)
+        return inicio is not None and shiboken6.isValid(inicio) and inicio.isVisible()
+
+    def _plantas_podem_ser_desenhadas(self) -> bool:
+        """M2a: o Início está à vista, ou o mouse está parado e sem botão apertado há `PARADA_PARA_PLANTA_S`. O relógio
+        da parada volta a zero a cada pedido de miniatura (a troca de pavimento) e a cada movimento do mouse visto
+        aqui. Sem filtro de eventos na aplicação: ele passaria cada evento do Qt pelo Python."""
+        if self._inicio_a_vista():
+            return True
+        from PySide6.QtGui import QCursor
+        agora = time.monotonic()
+        posicao = QCursor.pos()
+        if posicao != getattr(self, "_cursor_da_parada", None) or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._cursor_da_parada, self._parada_desde = posicao, agora
+            return False
+        return agora - getattr(self, "_parada_desde", agora) >= self.PARADA_PARA_PLANTA_S
 
     def _desenhar_miniatura_pedida(self) -> None:
         from estructo_ui.principal import miniaturas_modelo as mm
@@ -176,10 +201,14 @@ class TelaInicialMixin:
             desenhando = False
         pedidas = getattr(self, "_miniaturas_pedidas", None) or []
         # com um 3D em curso, as plantas (linha da interface) seguem na ordem; os outros 3D esperam a vez
-        proxima = next((o for o in pedidas if not (desenhando and o[0] == "edificio")), None)
+        plantas_agora = self._plantas_podem_ser_desenhadas()
+        proxima = next((o for o in pedidas if not (desenhando and o[0] == "edificio")
+                        and (plantas_agora or o[0] != "pavimento")), None)
         if proxima is None:
             if desenhando:
                 self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)
+            elif pedidas:                     # M2a: só plantas esperando o Início aparecer ou a máquina parar
+                self._agendar_miniatura(self.INTERVALO_ESPERA_PLANTA_MS)
             return
         from estructo_ui.mcp_sessao import interface_ocupada
         if interface_ocupada():           # o desenho abre uma janela fora da tela e fecharia o menu ou o gesto aberto
@@ -195,7 +224,16 @@ class TelaInicialMixin:
                 if origem[0] == "edificio":
                     # IU.F42 (11/12/2026): a cena sai montada aqui (lê o modelo e a vista aberta) e o desenho vai
                     # para outra linha; a OBRA-7 parava a tela ~0,7 s a cada salvar com mudança
-                    pronta = next((v.cena for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    pronta = next((v for v in self._vistas_3d() if v.cena.edificio is e), None)
+                    if pronta is not None:
+                        pronta.em_dia()              # a do Início pode ter diferenças guardadas (escondida)
+                        if pronta.cena.recorte_pendente() or pronta.renderer.malhas_pendentes():
+                            # MS.4 (11/12/2026): a vista ainda monta a cena ou as malhas noutra linha; a miniatura
+                            # espera a vez (pegar agora seguraria a tela até a conta acabar)
+                            pedidas.insert(0, origem)
+                            self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)
+                            return
+                        pronta = pronta.cena
                     desenho = mm.preparar_3d(e, escuro, cena_pronta=pronta)
                     if desenho is not None:
                         self._desenho_3d = _Desenho3D(origem, self.projeto, desenho)
@@ -764,6 +802,33 @@ class TelaInicialMixin:
         self.statusBar().showMessage(f"Detalhar elementos: {res.resumo()}", 15000)
         self.atualizar_pasta()
         self.redesenhar_folhas()
+        return res
+
+    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None):
+        """PG.34 (Eng. Rodrigo, 11/12/2026: «a otimização desses textos ocorre ao gerar o detalhamento (botão de
+        emissão)», «ou se o usuário ajustar manualmente»): as plantas de lajes que o processamento global gerou sem o
+        arranjo fino dos textos refeitas com ele, sem perguntar, num comando de domínio (um desfazer). Chamado pelo
+        «Gerar detalhamento» (`pavimentos`) e pelo «Emitir» (`documento_ids`); a planta editada à mão fica como está.
+        Devolve o `detalhar.Resultado` (None sem plantas rápidas)."""
+        from estructo.aplicacoes import detalhar as dtl
+        if self.projeto is None or not self.projeto.edificios:
+            return None
+        e = edificio or self._edificio_de_trabalho() or self.projeto.edificios[0]
+        from estructo.desenho import verificacao as vf
+        plantas = [d for d in dtl.plantas_de_lajes_rapidas(e) if d.verificacao == vf.GERADA
+                   and (pavimentos is None or d.pavimento_id in pavimentos)
+                   and (documento_ids is None or d.id in documento_ids)]
+        if not plantas:
+            return None
+        ids = {d.id for d in plantas}
+        from estructo_ui.janelas import em_segundo_plano
+        res = em_segundo_plano.executar(
+            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso),
+            "Otimizando os textos das lajes…", self, titulo="Otimizar textos das lajes", com_aviso=True)
+        if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
+            return None
+        self.statusBar().showMessage(f"Textos das lajes otimizados: {len(res.refeitos)} planta(s)", 10000)
+        self.atualizar_pasta()
         return res
 
     def confirmar_detalhar(self, texto: str) -> bool:

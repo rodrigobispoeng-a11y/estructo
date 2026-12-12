@@ -700,6 +700,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 # não é plana, o FXEXTME (extração de fôrmas) da planta cai sem mensagem; com `flatSlab` 1 na laje de
                 # apoio processa (conferido nos dois sentidos na mesma rodada)
                 ops.append(("laje_plana", p["nome"], lj["nome"], tuple(apoiados)))
+            if lj.get("base_elastica"):
+                # BE.2 (D-2093): laje sobre base elástica, «BEL k, kx, ky» = SlabGrid.elstBase/elstBaseT?Spring (tf/m
+                # por nó; TQSModel.py 2.1.7, classe SlabGrid, CGreLaj), na laje recém-criada
+                ops.append(("laje_base_elastica", p["nome"], lj["nome"],
+                            *(float(x) for x in lj["base_elastica"][:3])))
             if lj.get("nivel_auxiliar"):
                 ops.append(("pax", p["nome"], "laje", lj["nome"], int(lj["nivel_auxiliar"])))
             for furo in lj.get("furos", ()):
@@ -939,6 +944,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
         elif tipo == "laje_plana":
             linhas.append(f"  {op[1]}: laje {op[2]} plana (nela nasce {', '.join(op[3])})")
+        elif tipo == "laje_base_elastica":
+            linhas.append(f"  {op[1]}: laje {op[2]} sobre base elástica, molas por nó Tz {op[3]:g}, Tx {op[4]:g}, "
+                          f"Ty {op[5]:g} tf/m")
         elif tipo == "pilar_cortina":
             linhas.append(f"  pilar {op[1]}: simula cortina")
         elif tipo == "pilar_fora_fundacao":
@@ -1724,6 +1732,20 @@ class Montador:
                 carga.SetMainLoad(k, gk)
                 carga.SetLiveLoad(k, qk)
 
+    def _base_elastica(self, laje, op) -> None:
+        """BE.2 (D-2093): «Laje sobre base elástica» na laje criada (`Slab.slabGrid`, classe SlabGrid do TQSModel.py
+        2.1.7: elstBase 1, molas de translação por nó em tf/m; o BEL k, kx, ky do LDF)."""
+        _, pl, nome, kz, kx, ky = op
+        try:
+            g = laje.slabGrid
+            g.elstBase = 1
+            g.elstBaseTzSpring, g.elstBaseTxSpring, g.elstBaseTySpring = kz, kx, ky
+            self.log(f"{pl}: laje {nome} sobre base elástica, molas Tz {g.elstBaseTzSpring:g}, Tx "
+                     f"{g.elstBaseTxSpring:g}, Ty {g.elstBaseTySpring:g} tf/m por nó")
+        except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"{pl}: AVISO laje {nome} sem base elástica ({erro}); marque à mão «Laje sobre base elástica» "
+                     f"com mola de {kz:g} tf/m por nó (D-2093)")
+
     def modelo(self, ops: list[tuple]) -> None:
         M = self.M
         modelo = M.Model()
@@ -1905,6 +1927,8 @@ class Montador:
                 except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
                     self.log(f"{pl}: AVISO laje {nome} sem «laje plana» ({erro}); marque à mão, senão o FXEXTME "
                              f"para (pilar {', '.join(apoiados)} nasce nela, D-1720)")
+            elif tipo == "laje_base_elastica":
+                self._base_elastica(self._lajes.get((op[1], op[2])), op)
             elif tipo == "pilar_cortina":
                 self._pilar_cortina(pilares[op[1]][0], op)
             elif tipo == "pilar_fora_fundacao":

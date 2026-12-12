@@ -152,6 +152,7 @@ class LajeLDF:
     balanco: bool = False
     nervura: NervuraLDF | None = None
     extras: str = ""
+    base_elastica: tuple[float, float, float] | None = None    # BE.1 (D-2090): «BEL k,kx,ky», kN/m por nó da malha
 
     @property
     def grelha(self) -> bool:
@@ -421,6 +422,13 @@ class _Leitor:
             return
         if tokens[0] == "BURACO":
             pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice
+            if not pts:
+                # D-2051 (OBRA-7, «Buracos ficticios - laje dentro de laje»: «BURACO 5; 54; 55; 6; 5; NVD -1»): o
+                # buraco pelos números dos nós da geometria, não por coordenadas. Era descartado (leitura tolerante) e a
+                # laje cobria o poço do núcleo do P13
+                nums = re.findall(r"(?<![\d.])(\d+)\s*;", linha.split("NVD")[0])
+                if nums and all(int(k) in self.p.nos for k in nums):
+                    pts = [self.p.nos[int(k)] for k in nums]
             if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
                 pts = pts[:-1]
             if len(pts) < 3:
@@ -614,6 +622,9 @@ class _Leitor:
         dfs = _palavra(n, texto, "DFS")
         laje.dfs = (dfs or 0.0) * CM
         laje.balanco = "BALANCO" in tokens
+        bel = re.search(rf"(?<!\S)BEL\s*({NUMERO})\s*,\s*({NUMERO})\s*,\s*({NUMERO})", texto)
+        if bel:                           # BE.1 (D-2090): laje sobre base elástica, molas em tf/m por nó da malha
+            laje.base_elastica = tuple(float(x) * self.fator for x in bel.groups())
         if tokens and tokens[0] == "NERV":
             v = {k: _palavra(n, texto, k) for k in ("CAPA", "HN", "ENCH", "LNX", "DNX", "LSX", "LNY", "DNY", "LSY")}
             faltam = [k for k, x in v.items() if x is None]

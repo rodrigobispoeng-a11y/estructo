@@ -64,6 +64,10 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
+        from estructo import processamento as prc
+        self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
+                                   e.id: prc.assinaturas(e, self.projeto.criterios)}
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 
@@ -649,6 +653,8 @@ class ProcessamentoMixin:
         self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
         self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        if self.historico is not None:
+            self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
         self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
             from estructo import avisos as av

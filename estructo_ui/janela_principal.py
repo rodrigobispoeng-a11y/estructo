@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import sqlite3
 import sys
 from datetime import date
@@ -379,6 +380,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.grupo_desfazer = QUndoGroup(self)
         self._pilhas_modelo: dict = {}
         self.pilha_configuracoes = QUndoStack(self)
+        self._indice_configuracoes = 0     # índice da pilha visto por último (`_so_configuracao_sem_3d`)
         self._ocorrencias_no_painel: dict[str, int] = {}   # J.9: ocorrência escolhida no painel, por planta
         self.pilha_configuracoes.setUndoLimit(50)   # só marca alterado/limpo; não guarda além disso
         self._alteracoes_fora_das_pilhas = False
@@ -3774,6 +3776,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pilha in self._pilhas_do_modelo():
                 pilha.clear()
             self.historico = Historico(self.projeto)
+            self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
             self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
 
     def inverter_vigas(self) -> bool:
@@ -3849,6 +3852,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             diferenca = ajustar_lajes(edificio, diferenca)
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
+        if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
+            return True
         try:
             self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
                                                     self._chave_desfazer()))
@@ -3898,7 +3903,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
-        self._memo_consistencia = {}       # J.7: a consistência deste comando, para os marcadores e a validação
+        # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
+        # já fez, se o modelo não mudou depois)
+        historico = getattr(self, "historico", None)
+        self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.aplicar_diferenca(diferenca)
         for janela in self.janelas_3d:
@@ -3912,7 +3920,55 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
             self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
+        if self._conferencia_adiada():
+            return
         self._atualizar_marcadores(self._memo_consistencia)
+
+    # MS.5d (12/12/2026, Eng. Rodrigo: conferência «como o TQS, em segundo plano»; a Central «não precisa ser
+    # instantânea»): o comando confere só os elementos dele e aparece na hora; a validação do projeto inteiro, a lista
+    # de ocorrências e os marcadores vêm logo depois, quando a tela fica parada
+    ESPERA_CONFERENCIA_MS = 250
+    # os testes antigos da janela desligam (tests/conftest.py põe ESTRUCTO_CONFERIR_NO_COMANDO=1): recusa no comando
+    CONFERIR_DEPOIS = os.environ.get("ESTRUCTO_CONFERIR_NO_COMANDO") != "1"
+
+    def _conferencia_adiada(self) -> bool:
+        """True se a validação do estado atual ficou para depois (o histórico confere depois e ainda não validou):
+        marca o temporizador, que recomeça a cada comando."""
+        historico = getattr(self, "historico", None)
+        if (historico is None or not getattr(historico, "conferir_depois", False) or historico.projeto is not self.projeto
+                or getattr(self, "_conferindo", False) or historico.problemas(self.memo_documentos()) is not None):
+            return False
+        temporizador = getattr(self, "_temporizador_conferencia", None)
+        if temporizador is None:
+            temporizador = self._temporizador_conferencia = QTimer(self)
+            temporizador.setSingleShot(True)
+            temporizador.setInterval(self.ESPERA_CONFERENCIA_MS)
+            temporizador.timeout.connect(self._conferir_agora)
+        temporizador.start()
+        return True
+
+    def _conferir_agora(self) -> None:
+        """A validação adiada (`_conferencia_adiada`): com o botão do mouse apertado (arrasto em curso), espera mais."""
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.modelo import consistencia_planta as cp
+        if not shiboken6.isValid(self) or self.projeto is None:
+            return
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._temporizador_conferencia.start()
+            return
+        historico = getattr(self, "historico", None)
+        memo: dict = {}
+        self._conferindo = True
+        try:
+            if historico is not None and historico.projeto is self.projeto:
+                with cp.memorizado(memo):
+                    historico.validar_agora()
+            self._memo_consistencia = memo
+            self.atualizar_estado_do_projeto()
+            self._atualizar_marcadores(memo)
+        finally:
+            self._conferindo = False
 
     def editar_estilos_3d(self, vista=None) -> None:
         """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no
@@ -4152,6 +4208,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _recarregar_3d(self, _indice: int = 0) -> None:
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
+        if self._so_configuracao_sem_3d(_indice):
+            return
         self._aplicar_estilo_planta()
         import json
         for planta in self._plantas():                 # J.14c: esquema de plotagem desfeito ou refeito
@@ -4175,6 +4233,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if isinstance(aba, EditorEmConstrucao):
                 aba.recarregar_3d()
         self._atualizar_marcadores()
+
+    def _so_configuracao_sem_3d(self, indice) -> bool:
+        """11/12/2026 (modelador sem travar): os comandos de configuração que andaram desde a última vez (executar,
+        desfazer ou refazer) não mudam nada do que a planta e o 3D mostram (`muda_vistas = False`, como a seção que o
+        lançamento põe no catálogo): nada a remontar. Remontar o 3D da OBRA-7 levava 13 s no primeiro pilar lançado."""
+        pilha = getattr(self, "pilha_configuracoes", None)
+        anterior = getattr(self, "_indice_configuracoes", None)
+        if pilha is None or not isinstance(indice, int):
+            return False
+        self._indice_configuracoes = indice
+        if anterior is None or anterior == indice or max(anterior, indice) > pilha.count():
+            return False
+        comandos = [pilha.command(k) for k in range(min(anterior, indice), max(anterior, indice))]
+        return all(c is not None and getattr(c, "muda_vistas", True) is False for c in comandos)
 
     def _fonte_3d(self):
         """Edifício e pavimento ativo da janela 3D do modelador."""
@@ -4379,7 +4451,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             un.definir_apresentacao()
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca')} · "
                               f"{unidade_de_apresentacao('comprimento')} · {unidade_de_apresentacao('dimensao_secao')}")
-        self.lista_ocorrencias.clear()
         ligadas = fn.ligadas(self.projeto.funcionalidades) if self.projeto else None
         if ligadas != self.ribbon.ligadas:
             self.ribbon.aplicar_funcionalidades(ligadas)
@@ -4389,6 +4460,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._atualizar_no_criterios()
         if self.projeto is None:
             from estructo_ui import recentes as rec
+            self.lista_ocorrencias.clear()
             self.pagina_recentes.mostrar(rec.ler(self.configuracoes))
             self.inicio.setCurrentWidget(self.pagina_recentes)
             self._estado("info", "Nenhum projeto aberto")
@@ -4402,9 +4474,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         problemas = (self.historico.problemas(self.memo_documentos())
                      if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
                      else None)
+        if problemas is None and self._conferencia_adiada():      # MS.5d: a lista de ocorrências vem logo depois
+            self._memo_consistencia = memo
+            return
         if problemas is None:
             with cp.memorizado(memo):
-                problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+                if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto:
+                    self.historico.validar_agora()        # guardada: o próximo comando não valida de novo
+                    problemas = self.historico.problemas(self.memo_documentos())
+                if problemas is None:
+                    problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+        self.lista_ocorrencias.clear()           # MS.5d: só quando a lista nova está pronta (sem piscar)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)

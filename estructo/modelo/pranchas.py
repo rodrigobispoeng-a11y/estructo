@@ -223,9 +223,12 @@ class CriteriosPranchas:
     cor_arquitetura_planta_pdf: str = "#DCC9A6"
     # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02: «hachura amarela com listras laranjas com transparência de
     # uns 60%» nas vigas protendidas, D-1337): o fundo e as listras na planta de fôrmas, clareados pela transparência
-    cor_protendida_planta_pdf: str = "#FFD400"
-    cor_listras_protendida_planta_pdf: str = "#FF8000"
-    transparencia_protendida_planta_pdf: int = 60       # %: 0 = cor cheia, 100 = some
+    cor_protendida_planta_pdf: str = "#FFF6CC"      # D-1742b: o amarelo claro com 20 %
+    cor_listras_protendida_planta_pdf: str = "#FFA040"      # D-1800: listras mais evidentes
+    # D-1742 (Eng. Rodrigo, 10/12/2026 23h22 UTC, VPROT102 da OBRA-2: «adicione 60% de transparência na hachura de vigas
+    # protendidas»): mais 60 % sobre os 60 % de antes, 1 − 0,4 × 0,4 = 84 %. D-1742b (11/12/2026 01h16 UTC: «diminua a
+    # transparência e troque o amarelo para ficar equivalente»): 20 % com as cores que, a 20 %, dão o mesmo tom dos 84 %
+    transparencia_protendida_planta_pdf: int = 20       # %: 0 = cor cheia, 100 = some
     # (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02: «os pilares que morrem devem receber uma hachura sólida cinza
     # escura; no estructo está sólida completamente preto»): o preenchimento do pilar que morre na planta de fôrmas,
     # medido na entrega 021 (#727272)
@@ -277,6 +280,9 @@ class CriteriosPranchas:
     cotas_internas_formas: bool = True
     tipicos_formas: bool = True
     ambientes_formas: bool = True           # EO.3 (D-1322): nome e área dos ambientes da arquitetura ao fundo
+    # GD.1 (Eng. Rodrigo, 11/12/2026): a arquitetura inserida como referência externa visível sai ao fundo da planta
+    # de fôrmas da folha (D-1322); desligado, a folha sai só com a estrutura
+    arquitetura_formas: bool = True
     # 10/12/2026 (OBRA-7, D-1493): a planta que não cabe na escala da vista sobe de formato (até o A0 estendido)
     # antes de cair de escala
     formato_cresce_planta: bool = True

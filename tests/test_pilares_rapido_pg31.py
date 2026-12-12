@@ -76,8 +76,10 @@ def test_memoria_dos_deslocamentos_por_identidade():
     with cm.deslocamentos_guardados():
         with cm.deslocamentos_guardados():           # dentro de outro: vale o de fora
             v = cm._deslocamento_do_caso(snap, r, cm.Estacao(b.id, 0.0, "dir"))
-        assert len(cm._DESLOCAMENTOS) == 1
+        def guardados():                              # PG.35: um dicionário por (snapshot, caso)
+            return sum(len(g[2]) for g in cm._DESLOCAMENTOS.values())
+        assert guardados() == 1
         assert cm._deslocamento_do_caso(snap, r, cm.Estacao(b.id, 0.0, "dir")) is v
         assert cm._deslocamento_do_caso(snap, r, cm.Estacao(b.id, -0.0, "dir")) == v
-        assert len(cm._DESLOCAMENTOS) == 2            # o sinal do zero entra na chave
+        assert guardados() == 2                       # o sinal do zero entra na chave
     assert cm._DESLOCAMENTOS is None

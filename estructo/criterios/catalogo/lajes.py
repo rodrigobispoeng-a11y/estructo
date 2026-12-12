@@ -410,6 +410,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: títulos de vigas e pilares nas plantas de armação", "Lajes: detalhamento", True, 0.0, 0.0,
                       "adimensional", "pedido do Eng. Rodrigo (21/11/2026)", _TODOS, ("detalhamento de armaduras",),
                       tipo="sim/não"),
+    # PG.34 (Eng. Rodrigo, 11/12/2026): no processamento global, as plantas de lajes podem sair com alguma sobreposição de
+    # textos; o arranjo fino (~90 % do desenho delas) fica para «Otimizar textos das lajes», no detalhamento
+    DefinicaoCriterio("lajes_textos_otimizados_no_global",
+                      "Lajes: arranjo completo dos textos no processamento global", "Lajes: detalhamento", False, 0.0,
+                      0.0, "adimensional", "pedido do Eng. Rodrigo (11/12/2026, PG.34)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("lajes_escala_planta",
                       "Lajes: escala das plantas de armação (1:N)", "Lajes: detalhamento", "1:50", 0.0, 0.0,
                       "adimensional", "exemplo L_3_14 do TQS (D-440)", _TODOS, ("detalhamento de armaduras",),
@@ -733,6 +739,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "grelha e só depois do «Calcular hiperestático» (LP.4)", _TODOS,
                       ("análise global (esforços)", "dimensionamento de lajes"), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_hiperestatico_grelha",
+                      "Lajes protendidas: hiperestático de protensão calculado no processamento também na grelha das "
+                      "lajes",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "D-2103 (OBRA-9 R02, L207): como o TQS, o caso HIPER da grelha do pavimento (.GRE) tem o P·e "
+                      "das RPUs mesmo sem o «Calcular hiperestático» (sobre as vigas protendidas, a torção das vigas "
+                      "chega às vigotas); Não = só depois do «Calcular hiperestático» (LP.4)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -776,7 +791,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_volvente_cortina_extensao", "lajes_casa_maquinas_malha_dupla",
                                "lajes_desnivel_negativo_separado", "lajes_desnivel_negativo_minimo",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima", "lajes_phi5_espacamento_minimo",
-                               "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
+                               "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_textos_otimizados_no_global", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
                                "lajes_trelicada_detalhe_tela_folha", "lajes_trelicada_parede_sobre_laje",

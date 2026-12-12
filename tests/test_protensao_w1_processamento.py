@@ -289,7 +289,9 @@ def test_passiva_segue_os_criterios_de_bitola_das_vigas(monkeypatch):
     monkeypatch.setattr(am, "armar_viga", lambda dim, par: usados.append(par) or original(dim, par))
     pp.processar_protendidas(proj, ed, proc)
     assert proc.vigas[v.id].erro is None
-    assert usados == [pr.parametros_armacao(proj, ed, v)]
+    # D-2003: a passiva da protendida fica sem os grampos do trecho reto (o cabo ancora o tirante do apoio extremo)
+    from dataclasses import replace
+    assert usados == [replace(pr.parametros_armacao(proj, ed, v), ancoragem_reta_no_apoio=False)]
     assert usados[0].bitolas_flexao == (8.0, 10.0, 12.5, 16.0, 20.0, 25.0) and usados[0].max_barras_flexao == 4
 
 

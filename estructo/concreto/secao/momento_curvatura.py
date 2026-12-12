@@ -91,21 +91,36 @@ def ponto_com_curvatura(secao: SecaoConcreto, n: float, beta: float, k: float,
     raise SemEquilibrio("Newton não convergiu")
 
 
+def _vertices(secao: SecaoConcreto) -> tuple[list, list]:
+    """(x, y) dos vértices de `secao.extremos()` em listas de float, guardados na seção (PG.45)."""
+    chave = tuple(map(id, secao.contornos))
+    g = secao.__dict__.get("_vertices_excesso")
+    if g is None or g[0] != chave:
+        v = secao.extremos()
+        g = (chave, (v[:, 0].astype(float).tolist(), v[:, 1].astype(float).tolist()))
+        secao.__dict__["_vertices_excesso"] = g
+    return g[1]
+
+
 def _excesso(secao: SecaoConcreto, p: PlanoDeformacao) -> float:
     """Maior razão aos limites de ruína da 17.2.2 menos 1 (≥ 0 quando a curvatura passou da última):
     εc,máx/εcu na borda; −εs,mín/10‰ na barra mais tracionada; ε(zC)/εc2 no ponto do pivô C, a (1 − εc2/εcu)·h
     da borda mais comprimida, medido na direção do gradiente de deformação (governa no domínio 5)."""
     c = secao.concreto
-    v = secao.extremos()
-    ec = float(np.max(p.em(v[:, 0], v[:, 1])))
+    # PG.45 (12/12/2026): tudo em escalares, com os vértices guardados na seção: cada conta é a do numpy elemento a
+    # elemento (ε = e0 + φx·y + φy·x; z = (x·φy + y·φx)/k), na mesma ordem; o máximo e o mínimo são os mesmos números.
+    # e_c fica numpy.float64 como antes (vinha do z.max() do numpy). ~9 % dos pilares da OBRA-3 com o núcleo Rust.
+    vx, vy = _vertices(secao)
+    e0, fx, fy = float(p.e0), float(p.phi_x), float(p.phi_y)
+    ec = max([e0 + fx * y + fy * x for x, y in zip(vx, vy)])
     # PG.43 (11/12/2026): ε em cada barra com a conta de `p.em` em escalares (e0 + φx·y + φy·x, a mesma ordem e o mesmo
     # valor do numpy em 0-d), sem uma chamada ao numpy por barra (6 % dos pilares da OBRA-3 estavam aqui)
-    e0, fx, fy = float(p.e0), float(p.phi_x), float(p.phi_y)
     es = min((e0 + fx * float(b.y) + fy * float(b.x) for b in secao.barras), default=0.0)
     k = math.hypot(p.phi_x, p.phi_y)
     if k > 0.0:
-        z = (v[:, 0] * p.phi_y + v[:, 1] * p.phi_x) / k
-        z_c = z.max() - (1.0 - c.eps_c2 / c.eps_cu) * (z.max() - z.min())
+        z = [(x * fy + y * fx) / k for x, y in zip(vx, vy)]
+        zmax, zmin = max(z), min(z)
+        z_c = np.float64(zmax) - (1.0 - c.eps_c2 / c.eps_cu) * (np.float64(zmax) - np.float64(zmin))
         e_c = p.e0 + k * z_c
     else:
         e_c = p.e0

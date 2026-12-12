@@ -642,6 +642,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-2101)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2102 (OBRA-3, Cobertura, P19, e OBRA-13, Superior, P11, .GRE do TQS V22): a linha da treliçada também
+    # atravessa o pilar saindo no sentido decrescente da coordenada
+    DefinicaoCriterio("grelha_vigota_atravessa_pilar_decrescente",
+                      "Grelha: a linha da treliçada atravessa o pilar também quando sai dele no sentido decrescente "
+                      "da coordenada, como o TQS (1 sim; 0 só no crescente, como a D-1976)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V22 da OBRA-3 e da OBRA-13, D-2102)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
                       "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "
                       "com barras rígidas dentro do pilar (0 = sem ponta)",
@@ -1002,6 +1010,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_laje_no_pilar_antes_da_viga": ("Análise", "Lajes", "Pilares"),
     "grelha_vigota_atravessa_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_travamento_solto_no_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),

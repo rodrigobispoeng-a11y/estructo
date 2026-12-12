@@ -59,6 +59,7 @@ SENO_QUASE_PARALELO = math.sin(math.radians(1.0))   # T.1b3 (D-796): lado até 1
 GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
 GL_GRELHA = (False, False, True, True, True, False)
+MOTIVO_BASE_ELASTICA = "apoio_base_elastica"      # BE.1 (D-2090): mola do solo sob a laje (BEL do TQS)
 LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
@@ -2711,7 +2712,10 @@ class _Gerador:
             self.aviso("K3-G11-INCLINADA", f"{pilar.nome}: barra de laje fora das direções X e Y no apoio G11; mola "
                        "sem regra conferida (D-186), o solver bloqueia", pilar.id)
             return ()
-        abaixo, acima = self.lances(pilar)
+        # BE.1 (D-2091, FOR0001M.GRE da OBRA-7): no pilar que nasce na planta mais baixa o G11 usa o mesmo lance
+        # fictício de 1,0 m do G7 (S.3c-3, D-183): b = 0,35, d = 0,60 (1,5·h, h = 0,40) dão no TQS Z = E·b·d/1,0/4 =
+        # 1,841E5 tf/m, giro na barra E·d·b³/12 = 7516 e flexão E·b·d³/12 = 22090 tf·m (Σ = 1/1,0, divisores 4)
+        abaixo, acima = self.lances(pilar, fundacao=True)
         if not abaixo:
             self.aviso("K3-G11-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta ou seção variando; mola G11 sem "
                        "fórmula (D-186)", pilar.id)
@@ -3029,6 +3033,62 @@ class _Gerador:
         return [b for b in barras if raiz(b.no_i) not in apoiados]
 
     # --- conferências ------------------------------------------------------------------------------------------------
+    def molas_base_elastica(self) -> None:
+        """BE.1 (D-2090, medido no FOR0001M.GRE da 01-TOPO-FUND1 da OBRA-7, TQS V26): laje sobre base elástica («BEL k,
+        kx, ky» na dimensão da laje do LDF; `Laje.base_elastica`). O TQS põe uma mola vertical de valor k (tf/m) em CADA
+        nó de cruzamento da malha da laje (151 nós «RRE000» com 500 tf/m, borda ou meio, sem área de influência), e
+        nenhuma nos nós de ponta (contorno, face do pilar, ponta plastificada), dentro de pilar (P507, P508 e P510 nascem
+        na laje: a malha para nas faces) nem nos que já têm apoio (G11). A carga
+        que vai ao solo pelas molas não desce às vigas nem aos pilares (GREFOR.LST: «Lajes cujo carregamento não foi
+        distribuído para as vigas»). kx e ky não entram na grelha (giro e translação no plano livres no .GRE)."""
+        com_bel = {}
+        for laje in self.pav.lajes:
+            r = pt.ler(laje, self.pav.id, self.k)
+            k = float(getattr(r, "base_elastica", 0.0) or 0.0)
+            if k > 0.0 and getattr(r, "nivel_auxiliar", 0) == self.nivel:
+                com_bel[laje.id] = (laje, k, [tuple(map(float, q)) for q in r.contorno])
+        if not com_bel:
+            return
+        grau: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        de_outro = set()
+        for b in self.barras:
+            dono = b.origem[0].elemento_id if b.origem else ""
+            if b.tipo == "grelha_laje" and dono in com_bel:
+                for n in (b.no_i, b.no_j):
+                    grau[n][dono] += 1
+            else:
+                de_outro |= {b.no_i, b.no_j}
+        polis = [poli for _p, poli, _c in self.pilares]
+        for pilar in self._nascendo:                       # nascem na laje/viga desta planta (P507, P508, P510)
+            polis += [list(pr.contorno) for pr in solidos.solidos_do_pilar(self.ed, pilar)
+                      if abs(pr.z0 - self.z) <= pg.TOL]
+        com_mola = set()
+        for no in sorted(grau):
+            if no in de_outro or ct.id_curto("V", no) in self.vinculos:
+                continue
+            dono, n = max(grau[no].items(), key=lambda x: (x[1], x[0]))
+            if n < 3:                                      # ponta de linha (contorno, face, trecho plastificado)
+                continue
+            xy = self.nos[no]["xyz"][:2]
+            if any(pg.ponto_no_poligono(xy, poli) != pg.FORA for poli in polis):
+                continue                  # dentro do pilar que nasce na laje: o TQS não tem nó de malha ali
+            laje, k, contorno = com_bel[dono]
+            if len(contorno) >= 3 and pg.ponto_no_poligono(xy, contorno) != pg.DENTRO:
+                continue                  # no contorno (o bordo livre que cai numa linha da malha): sem mola no TQS
+            origem = ct.OrigemAnalitica(laje.id, laje.revisao, "apoio", None, self.k, 1, MOTIVO_BASE_ELASTICA)
+            ident = ct.id_curto("V", no)
+            self.vinculos[ident] = ct.Vinculo(ident, no, (False,) * 6, (("UZ", k),), "kN/m", False, (origem,))
+            com_mola.add(dono)
+        for dono in sorted(com_bel):
+            laje, k, _c = com_bel[dono]
+            if dono in com_mola:
+                self.aviso("K3-BASE-ELASTICA", f"{laje.nome}: laje sobre base elástica, mola vertical de {k:g} kN/m em "
+                           "cada nó da malha, como o TQS (BEL; a carga que vai ao solo não desce às vigas; D-2090)",
+                           laje.id)
+            else:
+                self.aviso("K3-BASE-ELASTICA-SEM-NO", f"{laje.nome}: laje sobre base elástica sem nó de malha livre; "
+                           "molas não aplicadas (D-2090)", laje.id)
+
     def conferir_conectividade(self) -> None:
         pai = {n: n for n in self.nos}
 
@@ -3077,6 +3137,7 @@ class _Gerador:
         self.elos_de_encontro()
         self.ligar_pelas_bordas()
         self.tirar_lascas_soltas()
+        self.molas_base_elastica()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
         # no nível auxiliar, o pilar que só atravessa o nível (sem viga nem laje dele) não é aviso

@@ -96,6 +96,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
+              "grelha_base_elastica_faixa_nspt",
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
@@ -3098,7 +3099,11 @@ class _Gerador:
         cx = sum(q[0] for q in contorno) / len(contorno)
         cy = sum(q[1] for q in contorno) / len(contorno)
         fundo = self.z - float(getattr(r, "rebaixo", 0.0) or 0.0) - float(r.espessura)
-        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, self.p("grelha_base_elastica_prof_nspt"), correlacao)
+        prof = self.p("grelha_base_elastica_prof_nspt")
+        if self.p("grelha_base_elastica_faixa_nspt") != "Faixa fixa":     # bulbo de tensões: 2 × menor lado
+            xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+            prof = 2.0 * min(max(xs) - min(xs), max(ys) - min(ys))
+        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, prof, correlacao)
         if res is None:
             self.aviso("K3-BASE-ELASTICA-SEM-SONDAGEM", f"{laje.nome}: kv pelo NSPT pedido, mas não há sondagem com "
                        "leitura abaixo da laje; fica o k do BEL (D-2092)", laje.id)

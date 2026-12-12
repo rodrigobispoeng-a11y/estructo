@@ -106,7 +106,9 @@ def test_kv_pelo_nspt_da_sondagem_mais_proxima():
     Faixa de 2,0 m (critério padrão): leituras a 1 e 2 m, N = (4 + 6)/2 = 5 → σadm 100 kPa = 1,019716 kgf/cm² →
     tabela, entre 0,50 (1,30) e 2,00 (4,00): 1,30 + 1,8 · 0,519716 = 2,235489 kgf/cm³ = 21 922,6 kN/m³.
     O furo mais longe (N = 30) não entra."""
+    from estructo.modelo import Criterio
     proj, e = _importar()
+    proj.criterios.append(Criterio("grelha_base_elastica_faixa_nspt", "Faixa fixa", "edifício", e.id))
     pav = e.pavimentos[0]
     (laje,) = pav.lajes
     laje.base_elastica_nspt = True
@@ -145,3 +147,18 @@ def test_criterio_escolhe_bowles():
     molas, nos = _molas(pav, snap)
     k, area = _no_do_meio(molas, nos)
     assert k == pytest.approx(120.0 * 196.133 * area)
+
+
+def test_bulbo_de_tensoes_2_vezes_o_menor_lado():
+    """Padrão: bulbo de 2B, B = 1,40 (menor lado da L1) → leituras de 0,40 a 3,20 m: N = (4 + 6 + 20)/3 = 10 →
+    σadm = 150 kPa = 1,529573 kgf/cm² → tabela: 1,30 + 1,8 · 1,029573 = 3,153231 kgf/cm³."""
+    proj, e = _importar()
+    pav = e.pavimentos[0]
+    pav.lajes[0].base_elastica_nspt = True
+    pav.sondagens.append(Sondagem(nome="SP-01", x=2.0, y=3.0, nspt=[(1.0, 4), (2.0, 6), (3.0, 20), (4.0, 40)]))
+    snap = grelha.carregada(proj, e, pav.id, 1, 0)
+    assert not snap.erros, snap.erros
+    molas, nos = _molas(pav, snap)
+    k, area = _no_do_meio(molas, nos)
+    assert k == pytest.approx(3.153231 * 9806.65 * area, rel=1e-5)
+    assert any("de 0.40 a 3.20 m" in d.mensagem for d in snap.diagnosticos if d.codigo == "K3-BASE-ELASTICA-KV")

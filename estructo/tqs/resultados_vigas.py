@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 
 from estructo.tqs import texto_de_bytes
 
@@ -227,6 +228,25 @@ class Relger:
     estado: str = ""                 # «característicos» ou «de cálculo»
     vigas: dict[str, VigaRelger] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    data: date | None = None         # do cabeçalho «Projeto: ... dd/mm/aa»
+    # D-2120: preenchido por `comparar_vigas.ler_planta` quando o RELGER é mais antigo que a VGESFS (outra rodada)
+    outra_rodada: str = ""
+
+
+# Cabeçalho das listagens do TQS: «  T  Q  S   Projeto:   6   - 04-TIPO_02      11/11/26» (VGESFS, RELGER, V22–V26)
+_DATA_CAB = re.compile(r"Projeto:.*?\b(\d{2})/(\d{2})/(\d{2}|\d{4})\s*$")
+
+
+def data_da_listagem(conteudo: bytes | str) -> date | None:
+    """D-2120: a data do cabeçalho da listagem (1ª linha com «Projeto:» e a data no fim), ou None."""
+    for linha in texto_de_bytes(conteudo).split("\n")[:40]:
+        if m := _DATA_CAB.search(linha.rstrip()):
+            d, mes, a = (int(x) for x in m.groups())
+            try:
+                return date(a + 2000 if a < 100 else a, mes, d)
+            except ValueError:
+                return None
+    return None
 
 
 def _flexao(texto: str, positivo: bool) -> FlexaoTQS | None:
@@ -270,7 +290,7 @@ def ler_estrib_cobrimentos(conteudo: bytes | str) -> dict[str, CobrimentoEstrib]
 
 def ler_relger(conteudo: bytes | str) -> Relger:
     """Relatório geral de vigas: hipóteses do cabeçalho e, por viga e vão, flexão e cisalhamento."""
-    r = Relger()
+    r = Relger(data=data_da_listagem(conteudo))
     viga: VigaRelger | None = None
     vao: VaoRelger | None = None
     estado = ""

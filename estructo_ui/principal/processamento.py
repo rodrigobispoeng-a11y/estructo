@@ -653,6 +653,8 @@ class ProcessamentoMixin:
         self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
         self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        if self.historico is not None:
+            self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
         self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
             from estructo import avisos as av

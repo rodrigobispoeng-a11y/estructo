@@ -3478,41 +3478,28 @@ class _Gerador:
         (`base_elastica_nspt`: NSPT médio no bulbo abaixo da face inferior, `grelha_base_elastica_faixa_nspt`; σadm por
         `grelha_base_elastica_tensao_nspt`, N/5 ou Teixeira 1996). Tensão → kv pela correlação `grelha_base_elastica_correlacao_kv` (tabela do escritório ou Bowles).
         None = o k por nó do BEL."""
-        kv = float(getattr(r, "base_elastica_kv", 0.0) or 0.0)
-        if kv > 0.0:
-            return kv
         correlacao = self.p("grelha_base_elastica_correlacao_kv")
-        sigma = float(getattr(r, "base_elastica_tensao_admissivel", 0.0) or 0.0)
-        if sigma > 0.0:
-            kv = kv_nspt.kv_de_tensao(sigma, correlacao)
-            self._aviso_tabela(laje, sigma, correlacao)
-            self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {kv:g} kN/m³ pela tensão admissível digitada "
-                       f"{sigma:g} kPa ({correlacao}; D-2092)", laje.id)
-            return kv
-        if not getattr(r, "base_elastica_nspt", False):
-            return None
-        contorno = [tuple(map(float, q)) for q in r.contorno]
-        if len(contorno) < 3:
-            return None
-        cx = sum(q[0] for q in contorno) / len(contorno)
-        cy = sum(q[1] for q in contorno) / len(contorno)
-        fundo = self.z - float(getattr(r, "rebaixo", 0.0) or 0.0) - float(r.espessura)
-        prof = self.p("grelha_base_elastica_prof_nspt")
-        if self.p("grelha_base_elastica_faixa_nspt") != "Faixa fixa":     # bulbo de tensões: 2 × menor lado
-            xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
-            prof = 2.0 * min(max(xs) - min(xs), max(ys) - min(ys))
         regra = self.p("grelha_base_elastica_tensao_nspt")
-        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, prof, correlacao, regra=regra)
+        res = kv_nspt.kv_da_laje(self.ed, r, self.z, correlacao, self.p("grelha_base_elastica_faixa_nspt"),
+                                 self.p("grelha_base_elastica_prof_nspt"), regra)
         if res is None:
+            return None
+        if res == kv_nspt.SEM_SONDAGEM:
             self.aviso("K3-BASE-ELASTICA-SEM-SONDAGEM", f"{laje.nome}: kv pelo NSPT pedido, mas não há sondagem com "
                        "leitura abaixo da laje; fica o k do BEL (D-2092)", laje.id)
             return None
-        for texto in res.avisos:
-            self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: {texto}", laje.id)
-        self._aviso_tabela(laje, res.sigma, correlacao)
-        self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {res.kv:g} kN/m³ ({correlacao}) com σadm {regra} = "
-                   f"{res.sigma:g} kPa, N médio {res.n_medio:.1f} ({res.leituras} leituras de {res.z0:.2f} a "
-                   f"{res.z1:.2f} m) da sondagem {res.sondagem} a {res.distancia:.1f} m (D-2092)", laje.id)
+        if res.origem == "tensão":
+            self._aviso_tabela(laje, res.sigma, correlacao)
+            self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {res.kv:g} kN/m³ pela tensão admissível digitada "
+                       f"{res.sigma:g} kPa ({correlacao}; D-2092)", laje.id)
+        elif res.origem == "NSPT":
+            s = res.sondagem
+            for texto in s.avisos:
+                self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: {texto}", laje.id)
+            self._aviso_tabela(laje, s.sigma, correlacao)
+            self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {s.kv:g} kN/m³ ({correlacao}) com σadm {regra} = "
+                       f"{s.sigma:g} kPa, N médio {s.n_medio:.1f} ({s.leituras} leituras de {s.z0:.2f} a "
+                       f"{s.z1:.2f} m) da sondagem {s.sondagem} a {s.distancia:.1f} m (D-2092)", laje.id)
         return res.kv
 
     def _aviso_tabela(self, laje, sigma, correlacao) -> None:

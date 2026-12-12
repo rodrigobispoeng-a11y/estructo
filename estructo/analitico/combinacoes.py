@@ -205,7 +205,9 @@ def explicar(c: CombinacaoAnalise) -> str:
 
 
 def resolver_casos(snap: ct.AnalysisSnapshot, **kw) -> dict[str, ss.ResultadoSnapshot]:
-    return {c.id: ss.resolver_snapshot(snap, c.id, **kw) for c in snap.casos}
+    """Todos os casos do snapshot; o hiperestático de protensão sem o MULAXI (D-2023, `vtn.resolver_casos`)."""
+    from estructo.analitico import vtn as vt
+    return vt.resolver_casos(snap, lambda s, caso: ss.resolver_snapshot(s, caso, **kw))
 
 
 def _soma(dicts, fatores) -> dict:

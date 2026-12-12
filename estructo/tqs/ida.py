@@ -140,7 +140,7 @@ def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
     return vigas_dos_tirantes(edificio, ponta)
 
 
-def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None) -> dict[str, Any]:
     from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
     nome_viga = {v.id: v.nome for v in pav.vigas}
@@ -216,13 +216,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
                       **({"nervura": nervura} if nervura is not None else {}),
-                      # BE.1 (D-2090): laje sobre base elástica, BEL k, kx, ky (tf/m por nó da malha) no pacote
-                      **({"base_elastica": [_tf(getattr(laje, "base_elastica", 0.0)),
-                                            *(_tf(x) for x in getattr(laje, "base_elastica_horizontal", (0.0, 0.0)))]}
-                         if getattr(laje, "base_elastica", 0.0) else {})})
-        if getattr(laje, "base_elastica", 0.0):
-            avisos.append(f"{pav.nome}, {laje.nome}: laje sobre base elástica; o BEL vai no pacote, mas a montagem no TQS "
-                          "ainda não o grava na laje (fila BE.2, D-2090)")
+                      # BE.1/BE.2 (D-2090, D-2093): laje sobre base elástica, BEL k, kx, ky (tf/m por nó da malha)
+                      **({"base_elastica": bel} if (bel := _base_elastica(edificio, projeto, pav, laje, avisos))
+                         else {})})
     # PB.8e (D-1256, rodada 1): a API só cria carga concentrada por ponto; o TQS não a liga ao pilar «NAS COMPAT» (sai
     # CON da viga de apoio, só no caso G) e, na OBRA-2, a CON da V802 no nó do P108 derrubou o FXEXTME. Fica no Estructo
     nascem = _pilares_que_nascem_em_viga(edificio, pav)
@@ -286,6 +282,44 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+
+
+def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[float] | None:
+    """BE.2 (D-2093): «BEL k, kx, ky» da laje sobre base elástica no pacote (tf/m por nó da malha), ou None. O TQS só
+    guarda a mola por nó (`SlabGrid.elstBaseTzSpring`; a ajuda do TQS manda converter a rigidez por área em valor por
+    nó pelo espaçamento das barras da grelha de lajes). Com kv no Estructo (digitado, pela tensão admissível ou pelo
+    NSPT, BE.4/D-2092), k = kv × s², s = `grelha_espacamento_macica`: a área de influência de um nó interno da malha,
+    como a grelha do Estructo faz em cada nó (`grelha.area_de_influencia`); kx, ky vão como estão."""
+    k = float(getattr(laje, "base_elastica", 0.0) or 0.0)
+    kx, ky = (float(x) for x in (list(getattr(laje, "base_elastica_horizontal", None) or ()) + [0.0, 0.0])[:2])
+    pede_kv = (float(getattr(laje, "base_elastica_kv", 0.0) or 0.0) > 0.0
+               or float(getattr(laje, "base_elastica_tensao_admissivel", 0.0) or 0.0) > 0.0
+               or bool(getattr(laje, "base_elastica_nspt", False)))
+    if pede_kv:
+        from estructo import criterios as cr
+        from estructo.fundacoes import kv_nspt
+        from estructo.modelo import desnivel_do_nivel
+
+        def p(chave):
+            return cr.valor_efetivo(chave, projeto.criterios if projeto is not None else (), edificio.norma,
+                                    edificio=edificio.id, pavimento=pav.id).valor
+        inst = next((i for i in edificio.instancias() if i.pavimento_id == pav.id), None)
+        z = (inst.cota if inst is not None else 0.0) - desnivel_do_nivel(pav, getattr(laje, "nivel_auxiliar", 0))
+        res = kv_nspt.kv_da_laje(edificio, laje, z, p("grelha_base_elastica_correlacao_kv"),
+                                 p("grelha_base_elastica_faixa_nspt"), float(p("grelha_base_elastica_prof_nspt")),
+                                 p("grelha_base_elastica_tensao_nspt"))
+        if isinstance(res, kv_nspt.KvLaje):
+            s = float(p("grelha_espacamento_macica"))
+            k = res.kv * s * s
+            avisos.append(f"{pav.nome}, {laje.nome}: base elástica com kv {res.kv:g} kN/m³ ({res.origem}) vai ao TQS "
+                          f"como mola de {_tf(k):g} tf/m por nó (kv × {s:g}² m², malha da grelha; D-2093)")
+        elif res == kv_nspt.SEM_SONDAGEM:
+            avisos.append(f"{pav.nome}, {laje.nome}: kv pelo NSPT pedido, mas não há sondagem com leitura abaixo da "
+                          "laje" + ("; vai a mola por nó digitada (D-2093)" if k > 0.0 else
+                                    "; a laje vai ao TQS sem base elástica (D-2093)"))
+    if k <= 0.0:
+        return None
+    return [_tf(k), _tf(kx), _tf(ky)]
 
 
 def _pe_direito_pelas_cotas(plantas: list[dict], avisos: list[str]) -> None:
@@ -1421,7 +1455,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # o TQS e a montagem acham o caso pelo nome: dois casos iguais (ou um caso do usuário «G» ou «Q») se fundem
         avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
                       "renomeie no Estructo antes de enviar")
-    plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
+    plantas = [_planta(edificio, pav, nomes, avisos, projeto) for pav in edificio.pavimentos]
     _pe_direito_pelas_cotas(plantas, avisos)
     fck_vl = edificio.fck                     # PB.8e (D-1257): só o fck do edifício vai ao TQS
     if edificio.caa_projeto in ("III", "IV") and fck_vl < FCK_MINIMO_CAA_TQS:

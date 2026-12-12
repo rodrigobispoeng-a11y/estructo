@@ -111,3 +111,36 @@ def test_fora_do_nucleo_fica_no_python():
     assert it._secao_nucleo(sec, it._geometria(sec)) is None
     sec2 = replace(sec, concreto=Concreto(30.0))
     assert it._secao_nucleo(sec2, it._geometria(sec2)) is not None
+
+
+def _sem_nucleo(secao, f):
+    geo = it._geometria(secao)
+    guardado = geo[4].get("nucleo", ...)
+    geo[4]["nucleo"] = None
+    try:
+        return f()
+    finally:
+        geo[4]["nucleo"] = guardado
+
+
+def _fbits(t):
+    return tuple((type(v), np.float64(v).tobytes()) for v in t)
+
+
+@_precisa
+def test_resultantes_iguais_bit_a_bit():
+    """PG.R3: `resultantes` (plano a plano) e `resultantes_varios` (as amostras de uma direção do ELU) no núcleo."""
+    rng = random.Random(7)
+    total = 0
+    for secao in _secoes():
+        planos = list(_planos(secao, rng))
+        for plano in planos:
+            assert _fbits(it.resultantes(secao, plano)) == _fbits(_sem_nucleo(secao, lambda: it.resultantes(secao, plano)))
+            total += 1
+        for k in range(0, len(planos), 7):      # lotes de vários tamanhos, com planos uniformes e paralelos no meio
+            lote = planos[k:k + 1 + k % 9]
+            a = it.resultantes_varios(secao, lote)
+            b = _sem_nucleo(secao, lambda: it.resultantes_varios(secao, lote))
+            assert [_fbits(x) for x in a] == [_fbits(x) for x in b]
+            total += len(lote)
+    assert total > 1000

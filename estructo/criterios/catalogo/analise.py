@@ -799,6 +799,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (K.3d5n, D-1082: regra medida no .GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_laje_no_g7_da_viga",
+                      "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "
+                      "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = sim, "
+                      "como o TQS; 0 = G11 próprio)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1940: .GRE do TQS V26 de obra real, RIGID da face ao nó da viga)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
     DefinicaoCriterio("grelha_barra_maxima", "Grelha: comprimento máximo das barras de viga e de laje (0 = sem limite)",
@@ -967,6 +974,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
     "grelha_capitel_malha_tqs": ("Análise", "Lajes"),
+    "grelha_laje_no_g7_da_viga": ("Análise", "Lajes"),
     "grelha_largura_faixa_malha": ("Análise", "Lajes"),
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),

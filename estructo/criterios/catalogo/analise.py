@@ -346,6 +346,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_inercia_do_trecho", "Pórtico: divisores de inércia próprios do trecho de viga (INE do TQS)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.POR do TQS V22, OBRA-9, D-2040)", ("escritório", "edifício"), _GLOBAL),
+    # D-2052 (VI.10f4, OBRA-7, FOR0001.POR do TQS V26): o trecho de viga com «EXC» próprio fica com o eixo deslocado e um
+    # elo rígido no degrau, como na grelha (`grelha_excentricidade_trechos`). 0 = o eixo da viga inteira.
+    DefinicaoCriterio("portico_excentricidade_trechos",
+                      "Pórtico: eixo deslocado no trecho da viga com excentricidade própria, com elo rígido no degrau",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0001.POR do TQS V26, V614 da OBRA-7, D-2052)", ("escritório", "edifício"),
+                      _GLOBAL),
     # D-2041 (OBRA-9, .POR do TQS V22): a viga que TERMINA dentro do pilar (trecho reto) apoia na projeção do centro do
     # pilar, como a que o atravessa (D-1932); 0 = no vértice desenhado (antes da D-2041).
     DefinicaoCriterio("portico_apoio_ponta_no_centro", "Pórtico: ponta de viga dentro do pilar apoiada na projeção do centro",
@@ -1007,6 +1014,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
     "portico_inercia_do_trecho": ("Análise", "Vigas"),
+    "portico_excentricidade_trechos": ("Análise", "Vigas"),
     "portico_apoio_ponta_no_centro": ("Análise", "Vigas", "Pilares"),
     "portico_eixo_fora_no_cruzamento": ("Análise", "Vigas", "Pilares"),
     "portico_trecho_rigido_ponta_dentro_retangular": ("Análise", "Vigas", "Pilares"),

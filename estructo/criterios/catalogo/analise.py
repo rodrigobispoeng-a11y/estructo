@@ -761,6 +761,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
                       "critério de modelo (NBR 6118, 14.6.2.1; 0,15 m = 0,3 × 0,50 no .GRE do Piso 2 do EST-CT-D4-P2)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2100 (12/12/2026): a parede sobre a treliçada vai à vigota mais próxima, como o TQS (OBRA-9 Superior, .GRE V22)
+    DefinicaoCriterio("grelha_parede_trelicada_mais_proxima",
+                      "Grelha: carga de parede na treliçada na barra mais próxima de cada pedaço, como o TQS (1 = sim; "
+                      "0 = espalhada nas barras num raio de um passo da malha, D-111)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2100: FCZLL do .GRE do TQS V22 na vigota sob a parede; espalhar deixava "
+                      "a vigota sob a parede com menos carga e menos aço)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_carga_capitel_tqs",
                       "Grelha: cargas da nervurada repartidas como o TQS, só para validar (1 = sim)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
@@ -798,6 +806,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(1 = sim; 0 = só as nervuras, padrão até a nova rodada)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (K.3d5n, D-1082: regra medida no .GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_laje_no_g7_da_viga",
+                      "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "
+                      "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = sim, "
+                      "como o TQS; 0 = G11 próprio)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1940: .GRE do TQS V26 de obra real, RIGID da face ao nó da viga)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
@@ -966,7 +981,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
+    "grelha_parede_trelicada_mais_proxima": ("Análise", "Lajes"),
     "grelha_capitel_malha_tqs": ("Análise", "Lajes"),
+    "grelha_laje_no_g7_da_viga": ("Análise", "Lajes"),
     "grelha_largura_faixa_malha": ("Análise", "Lajes"),
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),

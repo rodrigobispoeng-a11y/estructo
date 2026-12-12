@@ -82,8 +82,11 @@ def test_pilar_que_nasce_em_planta_elevada_continua_sem_formula():
     assert any(d.codigo == "K3-G7-SEM-LANCE" for d in s.diagnosticos)
 
 
-def test_g11_na_fundacao_continua_sem_formula():
-    """Laje lisa na Fundação apoiada em pilares que nascem nela: o .GRE da Fundação não tem apoio G11; bloqueia."""
+def test_g11_na_fundacao_com_lance_ficticio_de_1_m():
+    """Laje lisa na Fundação apoiada em pilares que nascem nela. Antes (hipótese sem medida) o G11 ficava sem fórmula e
+    bloqueava; D-2091 (FOR0001M.GRE da 01-TOPO-FUND1 da OBRA-7, P509/P511: Z, RX e RY conferem) mediu o G11 do pilar
+    que nasce na planta mais baixa com o mesmo lance fictício de 1,0 m do G7. Conta à mão (D-186, Σ = 1/1,0): Z / E =
+    b·d/1,0/4, d = mín(corda 0,20; 1,5 · 0,12 = 0,18) = 0,18, b a largura da barra de laje no nó."""
     proj, ed = _edificio_com_tipo()
     fund, tipo, _cob = ed.pavimentos
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
@@ -91,8 +94,17 @@ def test_g11_na_fundacao_continua_sem_formula():
     fund.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12))
     s = grelha.gerar(proj, ed, fund.id)
     g11 = [v for v in s.vinculos if v.mola_regra and "G11" in v.mola_regra.regra]
-    assert g11 and all(not v.mola_regra.coeficientes for v in g11)
-    assert any(d.codigo == "K3-G11-SEM-LANCE" for d in s.diagnosticos)
+    assert g11 and all(v.mola_regra.coeficientes for v in g11)
+    assert not any(d.codigo == "K3-G11-SEM-LANCE" for d in s.diagnosticos)
+    secoes = {x.id: dict(x.dimensoes) for x in s.secoes}
+    larguras = {}
+    for b in s.barras:
+        if b.tipo == "grelha_laje" and "b" in secoes.get(b.secao_id, {}):
+            for x in (b.no_i, b.no_j):
+                larguras.setdefault(x, set()).add(round(secoes[b.secao_id]["b"], 6))
+    for v in g11:
+        kz = dict(((a, c), k) for a, c, k in v.mola_regra.coeficientes)[("UZ", "UZ")]
+        assert any(kz == pytest.approx(b * 0.18 / 1.0 / 4.0) for b in larguras[v.no]), (kz, larguras[v.no])
 
 
 def test_lance_ficticio_pelo_criterio():

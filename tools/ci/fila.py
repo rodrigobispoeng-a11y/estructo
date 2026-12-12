@@ -487,12 +487,32 @@ def ler_titulo_lote(titulo: str) -> tuple[list[tuple[int, str]], list[tuple[int,
     return ler_lote(membros), ler_lote(base)
 
 
+def lote_de_baixo_nao_verde(api: Api, base: list[tuple[int, str]], ignorar_id: int | None = None) -> bool:
+    """O lote de baixo (membros = `base`) caiu ou ainda roda. Lote empilhado vermelho sobre ele não diz nada dos
+    próprios membros: a árvore dele contém o de baixo (11/12/2026: o lote das 20h58 caiu pelo import sobrando do
+    #1443 e derrubou o empilhado das 21h08; #1331 e #1438 ficaram marcados vermelhos sem rodada de falhas e, empilhados,
+    nunca vão um a um: pararam até um commit novo)."""
+    if not base:
+        return False
+    alvo = set(base)
+    for status in ("completed", *STATUS_EM_CURSO):
+        for r in api.rodadas(status=status):
+            if r["id"] == ignorar_id or not _titulo(r).startswith(PREFIXO_LOTE):
+                continue
+            if set(ler_titulo_lote(_titulo(r))[0]) == alvo and r.get("conclusion") not in ("cancelled", "skipped"):
+                return r.get("conclusion") != "success"
+    return False
+
+
 def membros_vermelhos(api: Api, ignorar_id: int | None, ultimos: int = 6) -> dict[tuple[int, str], dict]:
     """Membro (PR, sha do título) -> o lote vermelho mais recente em que ele entrou, se nenhum lote concluído depois o
-    teve verde. Com lotes empilhados, o último lote concluído pode ser o de cima, verde, e esconder o de baixo."""
+    teve verde. Com lotes empilhados, o último lote concluído pode ser o de cima, verde, e esconder o de baixo. Lote
+    empilhado vermelho cujo lote de baixo também caiu não marca os membros (`lote_de_baixo_nao_verde`)."""
     concluidos = sorted((r for r in api.rodadas(status="completed") if r["id"] != ignorar_id
                          and _titulo(r).startswith(PREFIXO_LOTE) and r.get("conclusion") not in IGNORADAS),
                         key=lambda r: r["created_at"], reverse=True)[:ultimos]
+    concluidos = [r for r in concluidos if r.get("conclusion") == "success"
+                  or not lote_de_baixo_nao_verde(api, ler_titulo_lote(_titulo(r))[1], ignorar_id)]
     visto: dict[tuple[int, str], dict] = {}
     for r in concluidos:
         for m in ler_titulo_lote(_titulo(r))[0]:
@@ -682,6 +702,24 @@ def _membros_empilhados_esperando(api: Api, rodando: list[dict], ignorar_id: int
     return saida
 
 
+def pelo_topo(api: Api, membros: list[tuple[int, str]], fila: list[dict]) -> list[tuple[int, str]]:
+    """Membros de um lote verde a mesclar: de uma pilha inteira no lote, só o topo (11/12/2026). O topo contém os de
+    baixo; `_mesclar` muda a base dele para a main, mescla e fecha os de baixo. Mesclando um a um, o squash do de baixo
+    deixava o de cima em conflito com a main (o lote das 21h53: #1417, #1444, #1445 e #1453 deram 405 depois do #1412 e
+    do #1432 entrarem, com a árvore do lote verde)."""
+    por_n = {p["number"]: p for p in fila}
+    por_ref = {por_n[n]["head"]["ref"]: n for n, _ in membros if n in por_n}
+    cobertos = set()
+    for n, _ in membros:
+        if n not in por_n:
+            continue
+        baixo = por_ref.get(por_n[n]["base"]["ref"])
+        # só se o de cima contém mesmo o de baixo (de baixo que recebeu commit depois vai um a um, como antes)
+        if baixo is not None and api.contem(por_n[n]["head"]["sha"], por_n[baixo]["head"]["sha"]):
+            cobertos.add(baixo)
+    return [(n, s) for n, s in membros if n not in cobertos]
+
+
 def _mesclar_empilhados_verdes(api: Api, fila: list[dict], ignorar_id: int | None, log: Relatorio,
                                verde_agora: list[tuple[int, str]] = ()) -> tuple[list[dict], bool]:
     """Lote empilhado verde cujo lote de baixo já está todo na main: mescla os membros (mesmo commit do lote).
@@ -697,7 +735,7 @@ def _mesclar_empilhados_verdes(api: Api, fila: list[dict], ignorar_id: int | Non
             ler_titulo_lote(_titulo(b))[0] == base and b.get("conclusion") == "success" for b in concluidos)
         if not baixo_verde or {n for n, _ in base} & abertos:
             continue
-        for n, sha in membros:
+        for n, sha in pelo_topo(api, membros, fila):
             pr = next((p for p in fila if p["number"] == n), None)
             if pr and pr["head"]["sha"].startswith(sha) and _mesclar(api, pr, log, lentos=False):
                 mesclou = True
@@ -790,7 +828,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
         lote_verde = None
     if lote_verde:
         mesclados = 0
-        for n, sha in lote_verde:
+        for n, sha in pelo_topo(api, lote_verde, fila):
             pr = next((p for p in fila if p["number"] == n), None)
             if not pr or not pr["head"]["sha"].startswith(sha):
                 log(f"#{n}: mudou depois de entrar no lote (ou saiu da fila); não mescla por este lote")
@@ -840,7 +878,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             return log
         try:
             um_a_um = _passo_do_lote(api, fila, main, rodada_atual, log, lote_vermelho, falhas_do_lote, pre_vermelho,
-                                     pausa)
+                                     pausa, lote_base)
         finally:
             if travou:
                 try:
@@ -854,13 +892,17 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
 
 
 def _passo_do_lote(api: Api, fila: list[dict], main: str, rodada_atual: int | None, log: Relatorio,
-                   lote_vermelho, falhas_do_lote, pre_vermelho, pausa: float) -> set[int]:
+                   lote_vermelho, falhas_do_lote, pre_vermelho, pausa: float,
+                   lote_base: list[tuple[int, str]] | None = None) -> set[int]:
     """Passo 3 da fila (lote): devolve os PRs que seguem um a um."""
     rodando = lotes_em_curso(api, rodada_atual)
     # o lote que acabou de falhar é a própria rodada (ainda em curso quando a fila roda): vem por --lote-vermelho;
     # sem isso os mesmos commits voltavam ao lote seguinte e o lote falhava de novo (28/11/2026)
     vermelhos: dict[tuple[int, str], dict | None] = dict(membros_vermelhos(api, rodada_atual))
-    vermelhos.update({m: None for m in (lote_vermelho or [])})
+    if lote_vermelho and lote_base and lote_de_baixo_nao_verde(api, lote_base, rodada_atual):
+        log("lote empilhado vermelho com o lote de baixo vermelho ou rodando; os membros voltam ao próximo lote")
+    else:
+        vermelhos.update({m: None for m in (lote_vermelho or [])})
     # membros de lote em curso, e de lote empilhado verde à espera do de baixo, não entram em outro lote
     ocupados = [m for r in rodando for m in ler_titulo_lote(_titulo(r))[0]]
     ocupados += _membros_empilhados_esperando(api, rodando, rodada_atual)
@@ -1015,6 +1057,12 @@ def _um_a_um(api: Api, fila: list[dict], main: str, um_a_um: set[int] | None, ve
             try:
                 api.atualizar_ramo(n, sha)
             except ErroApi as e:
+                if e.status == 403:
+                    # ramo que muda .github/workflows: o token da fila não pode trazer a main (403 «without workflows
+                    # permission», #1464, 12/12/2026); antes o erro derrubava a fila e os PRs seguintes da vez nem eram
+                    # olhados (conflitos sem rótulo). A frente traz a main com push próprio.
+                    log(f"#{n}: a fila não pode trazer a main (o ramo muda um workflow); a frente traz a main")
+                    continue
                 if e.status == 422:
                     api.rotular(n, ROTULO_CONFLITO)
                     api.comentar(n, "Fila de mesclagem: a main não entra neste ramo sem conflito. Resolva o conflito "

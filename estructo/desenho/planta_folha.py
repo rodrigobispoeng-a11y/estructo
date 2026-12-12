@@ -13,6 +13,7 @@ gera o DXF (a tela) também o refaz quando a planta muda (`trocar_dxf`), por exe
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import zlib
 
@@ -234,11 +235,24 @@ def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") ->
     return doc
 
 
-def mesmo_desenho(doc, dxf) -> bool:
-    """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores)."""
-    guardado = _assinatura(dxf_do_documento(doc))      # E3 (11/12/2026): o texto guardado lido uma vez só
+@functools.lru_cache(maxsize=8)
+def _assinatura_do_texto(texto: str) -> str:
+    """`_assinatura` do DXF guardado no texto (EM.7, 11/12/2026: ler o texto da planta da OBRA-7 leva ~1 s; a
+    emissão o lia de novo a cada conferência)."""
+    return _assinatura(dxf_do_texto(texto))
+
+
+@functools.lru_cache(maxsize=8)
+def _sem_regiao_da_tabela(texto: str) -> bool:
+    return _regiao_da_tabela(dxf_do_texto(texto)) is None
+
+
+def mesmo_desenho(doc, dxf, separada=None) -> bool:
+    """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores). `separada`: o
+    `separar_tabela(dxf)` já feito por quem chama (EM.7: a emissão separa uma vez para conferir e trocar)."""
+    guardado = _assinatura_do_texto((doc.aplicacao or {})["dxf"])     # E3 (11/12/2026): lido uma vez só
     if e_planta(doc):
-        sem_tabela, _t = separar_tabela(dxf)
+        sem_tabela, _t = separada if separada is not None else separar_tabela(dxf)
         if guardado == _assinatura(sem_tabela):
             return True
     return guardado == _assinatura(dxf)
@@ -268,10 +282,12 @@ def fator_largura(doc) -> float:
         return 1.0
 
 
-def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fator: float | None = None):
+def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fator: float | None = None,
+               separada=None):
     """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
     caixa nova e, com `escala`, a escala do documento. A largura do corte (`fator_largura`) fica a do documento, a
-    não ser que `fator` diga outra (07/12/2026)."""
+    não ser que `fator` diga outra (07/12/2026). `separada`: o `separar_tabela(dxf)` já feito (EM.7); a tabela dele
+    é esticada aqui."""
     from estructo.modelo import comandos as cm
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not e_desenho_da_tela(doc):
@@ -280,7 +296,7 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
     if tabela_doc is not None:
         # 07/12/2026: a planta refeita traz a tabela de consumo; ela vai para o desenho dela, sobre o carimbo (a planta
         # de uma folha montada antes, sem o desenho da tabela, continua com ela ao lado)
-        dxf, tabela = separar_tabela(dxf)
+        dxf, tabela = separada if separada is not None else separar_tabela(dxf)
         if tabela is not None:
             dif = _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
             largura = (tabela_doc.aplicacao or {}).get("largura_mm")
@@ -288,11 +304,11 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
                 esticar_tabela(tabela, float(largura) * float(escala or tabela_doc.escala))
             extra = _trocar_dxf_simples(edificio, tabela_doc, tabela, escala, None)
             return cm.Diferenca(dif.descricao, edificio.id, alterados=dif.alterados + extra.alterados)
-    elif e_planta(doc) and _regiao_da_tabela(dxf_do_documento(doc)) is None:
+    elif e_planta(doc) and _sem_regiao_da_tabela((doc.aplicacao or {})["dxf"]):
         # 10/12/2026 (OBRA-3 R02, folha 014): a planta encartada (Cob. Hall) não tem desenho de tabela próprio (o
         # consumo dela soma na tabela do Superior) e foi montada sem a tabela; refeita ao emitir, ela voltava com a
         # tabela ao lado, a caixa crescia 7 m e a folha travava por sobreposição. Sem a tabela, como foi montada.
-        dxf, _tabela = separar_tabela(dxf)
+        dxf, _tabela = separada if separada is not None else separar_tabela(dxf)
     return _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
 
 

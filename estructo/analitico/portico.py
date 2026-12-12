@@ -59,7 +59,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
                   "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
-                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -942,8 +943,8 @@ class _Gerador:
         saida: list[_Estacao] = []
         total = pg.comprimento(eixo)
         acum = _acumulados(eixo)
-        for pilar, no, poli in pilares:
-            fora = False
+
+        def cruza(poli):
             dentro = [acum[i] for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
             if not dentro:
                 c = pg.centroide(poli)
@@ -952,6 +953,28 @@ class _Gerador:
                         t = _projecao(c, a, b)
                         dentro.append(acum[i] + t * math.dist(a, b))
                         break
+            return dentro
+
+        # D-2015 (VI.10d8j, FOR0001.POR do TQS V26 da OBRA-4): trechos do eixo dentro da seção de um pilar que a viga
+        # cruza (o bloco P8924, 170/70, na V31): ali a viga é o trecho rígido do pilar cruzado, e o pilar ao lado cujo
+        # centro cai na largura (P924, D-1523) não liga a ela (barras 91/92: a V31 vai de face a face do bloco)
+        cruzados = []
+        if self.p("portico_largura_fora_de_pilar_cruzado") >= 0.5:
+            cruzados = [(_p.id, poli) for _p, _n, poli in pilares if cruza(poli)]
+
+        dentro_nao_encosta = self.p("portico_ponta_dentro_nao_encosta") >= 0.5
+
+        def dentro_de_outro(q, pilar_id):
+            return dentro_nao_encosta and any(
+                _p.id != pilar_id and pg.ponto_no_poligono(q, poli) != pg.FORA for _p, _n, poli in pilares)
+
+        def em_pilar_cruzado(s, pilar_id):
+            q = _ponto_em(eixo, s)
+            return next((p for p, poli in cruzados if p != pilar_id and pg.ponto_no_poligono(q, poli) != pg.FORA), None)
+
+        for pilar, no, poli in pilares:
+            fora = False
+            dentro = cruza(poli)
             if not dentro:
                 # D-1523 (VI.5, OBRA-9, FOR0001.POR do TQS V22): o P205 nasce na V211 (30/40) com o centro 8 cm fora do
                 # eixo dela; o eixo passa 1 cm fora da seção 14/30 e o pilar ficava solto, preso só por faixas da laje
@@ -967,6 +990,10 @@ class _Gerador:
                     d = pg.distancia_ponto_segmento(c, a, b)
                     if d <= viga.b / 2 + 1e-3 and (perto is None or d < perto[0]):
                         perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                if perto is not None and em_pilar_cruzado(perto[1], pilar.id):
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: o centro do {pilar.nome} cai na largura da viga, "
+                               "mas no trecho dela dentro de outro pilar; sem ligação (como o TQS, D-2015)", pilar.id)
+                    continue
                 if perto is not None:
                     dentro.append(perto[1])
                     fora = True
@@ -991,6 +1018,10 @@ class _Gerador:
                         d = min(pg.distancia_ponto_segmento(q, a, b) for q in poli)
                         if d <= viga.b / 2 - _SOBREPOSICAO_MINIMA and (perto is None or d < perto[0]):
                             perto = (d, acum[i] + t * math.dist(a, b))
+                    if perto is not None and em_pilar_cruzado(perto[1], pilar.id):
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga entra no {pilar.nome}, mas "
+                                   "no trecho dela dentro de outro pilar; sem ligação (como o TQS, D-2015)", pilar.id)
+                        continue
                     if perto is not None:
                         dentro.append(perto[1])
                         fora = True
@@ -1006,6 +1037,14 @@ class _Gerador:
             if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
                 for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
+                        # D-2016 (VI.10d8k, FOR0001.POR do TQS V26 da OBRA-4, barras 1399/1400): a V253 termina dentro
+                        # do P964 (19/30), a 3 cm da face do P962; o TQS liga a ponta só ao P964 (P1 da barra 1400) e
+                        # o P962 fica com a V254. Ponta dentro da seção de outro pilar não encosta neste
+                        if dentro_de_outro(q, pilar.id):
+                            self.aviso("K2-PONTA-DENTRO", f"{viga.nome}: ponta dentro de outro pilar, a "
+                                       f"{_distancia_poligono(q, poli) * 100:.0f} cm do {pilar.nome}; sem ligação a "
+                                       "ele (como o TQS, D-2016)", pilar.id)
+                            continue
                         dentro.append(s)
             if not dentro and pilar.id in (getattr(viga, "apoios", None) or ()):
                 # D-1857 (OBRA-8 LAZER, V110 × P948, FOR0001.POR barra 603 → nó 450): apoio no pilar declarado (LDF
@@ -1340,6 +1379,12 @@ class _Gerador:
             # não vale: a laje no pórtico faz o diafragma); medida pela flexão no plano de 199 barras, razão 1,000
             modo_lateral = self.modo_inercia_lateral()
             if modo_lateral == 1:
+                fiz = (rk.h * rk.b ** 3 / 12.0) / self.secoes[secao].iz
+            elif modo_lateral == 3 and not com_laje and not mestre and self.p("portico_inercia_lateral_sem_laje_alma") >= 0.5:
+                # D-2012 (VI.10d8i, FOR0001.POR/.RSX do TQS V26 da OBRA-4 em Modelo IV): a viga SEM laje tem I3 = 0 na
+                # seção do .POR (a com laje tem o «10»), e o TQS usa a alma retangular h·bw³/12 sem a redução de
+                # 15.7.3 (a mesma da D-1816): com 0,4 da alma, as pontas livres da cobertura do pódio (12,55 m) andavam
+                # 1,15–1,43 × o TQS; com a alma inteira 0,97–0,99
                 fiz = (rk.h * rk.b ** 3 / 12.0) / self.secoes[secao].iz
             elif modo_lateral == 3 and fiz is not None:
                 # D-1936 (VI.10b3n, FOR0001.POR do TQS V26 da OBRA-2 em Modelo IV): o «10» da seção é a inércia lateral
@@ -1977,8 +2022,11 @@ class _Gerador:
             soltos.sort(key=lambda t: (self.xyz(t[1])[0], self.xyz(t[1])[1]))
             if not presos:
                 presos.append(soltos.pop(0)[1])           # planta só de laje lisa: o primeiro pilar é a semente
-            for pilar, no in soltos:
-                x0 = self.xyz(no)
+            adiar = self.p("portico_faixa_segunda_adiada") >= 0.5
+            ligados: dict[str, set[str]] = defaultdict(set)   # D-2014: faixas que chegam a cada nó (feitas ou recebidas)
+            adiados = []
+
+            def candidatos(no, x0):
                 cands = []
                 for m in presos:
                     if no in ilha and raiz(m) == raiz(no):
@@ -1997,40 +2045,75 @@ class _Gerador:
                     if achou and d > pg.TOL:
                         cands.append((round(d, 6), xm[1], xm[0], m, achou))
                 cands.sort(key=lambda c: c[:3])
+                return cands
+
+            def segunda(x0, primeira, cands, fora=()):
+                """D-1050: a mais perto numa direção a mais de 45° da primeira faixa."""
+                xa = self.xyz(primeira[3])
+                u = ((xa[0] - x0[0]) / primeira[0], (xa[1] - x0[1]) / primeira[0])
+                for c in cands:
+                    if c[3] == primeira[3] or c[3] in fora:
+                        continue
+                    xm = self.xyz(c[3])
+                    if abs(u[0] * (xm[0] - x0[0]) + u[1] * (xm[1] - x0[1])) / c[0] < math.cos(math.radians(45)):
+                        return c
+                return None
+
+            def faixa(no, c, pav=pav, inst=inst):
+                d, _y, _x, m, (laje, h) = c
+                secao = ct.id_curto("S", "faixa_laje", ct.arred(d), ct.arred(h))
+                if secao not in self.secoes:
+                    self.secoes[secao] = ct.SecaoAnalitica(secao, "Faixa de laje", d * h, 0.0, h * d ** 3 / 12.0,
+                                                           0.0, 0.0, 0.0, True, (("b", ct.arred(d)),
+                                                                                 ("h", ct.arred(h))))
+                a, b = sorted((no, m), key=lambda q: self.xyz(q))
+                origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, inst.indice, 1,
+                                            "faixa_laje_pilar_solto")
+                self.barra("portico", a, b, (0.0, 0.0, 1.0), secao, self.material(self.ed.fck_do_pavimento(pav)),
+                           [origem], lib_i=rot, lib_j=rot, modificadores=mods)
+                ligados[no].add(m)
+                ligados[m].add(no)
+
+            for k_solto, (pilar, no) in enumerate(soltos):
+                x0 = self.xyz(no)
+                cands = candidatos(no, x0)
                 escolhidos = cands[:1]
                 if no in ilha:
                     escolhidos = cands[:2]                # D-1960: os dois mais perto fora da ilha, como o TQS
                 elif cands:
-                    xa = self.xyz(cands[0][3])
-                    u = ((xa[0] - x0[0]) / cands[0][0], (xa[1] - x0[1]) / cands[0][0])
-                    for c in cands[1:]:
-                        xm = self.xyz(c[3])
-                        if abs(u[0] * (xm[0] - x0[0]) + u[1] * (xm[1] - x0[1])) / c[0] < math.cos(math.radians(45)):
-                            escolhidos.append(c)
-                            break
+                    c2 = segunda(x0, cands[0], cands[1:])
+                    if c2 is not None and adiar and any(
+                            math.hypot(self.xyz(q)[0] - x0[0], self.xyz(q)[1] - x0[1]) < c2[0] - pg.TOL
+                            for _p, q in soltos[k_solto + 1:] if q not in ilha):
+                        # D-2014: um pilar ainda solto está mais perto que a segunda faixa: a faixa dele, se vier até
+                        # aqui, é a segunda (TQS: P20 da OBRA-4 preso ao P14 e ao P21, sem a faixa de 14,7 m ao P13)
+                        adiados.append((pilar, no, cands[0]))
+                    elif c2 is not None:
+                        escolhidos.append(c2)
                 if not escolhidos:
                     self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga e sem caminho pela laje até outro "
                                "pilar; fica solto no plano do piso", pilar.id)
                     continue
-                for d, _y, _x, m, (laje, h) in escolhidos:
-                    secao = ct.id_curto("S", "faixa_laje", ct.arred(d), ct.arred(h))
-                    if secao not in self.secoes:
-                        self.secoes[secao] = ct.SecaoAnalitica(secao, "Faixa de laje", d * h, 0.0, h * d ** 3 / 12.0,
-                                                               0.0, 0.0, 0.0, True, (("b", ct.arred(d)),
-                                                                                     ("h", ct.arred(h))))
-                    a, b = sorted((no, m), key=lambda q: self.xyz(q))
-                    origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, inst.indice, 1,
-                                                "faixa_laje_pilar_solto")
-                    self.barra("portico", a, b, (0.0, 0.0, 1.0), secao, self.material(self.ed.fck_do_pavimento(pav)),
-                               [origem], lib_i=rot, lib_j=rot, modificadores=mods)
+                for c in escolhidos:
+                    faixa(no, c)
                 presos.append(no)
                 if no in ilha:
                     self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} numa ilha de vigas sem ligação ao resto do "
                                f"piso, preso no plano por {len(escolhidos)} faixa(s) da laje (hipótese D-1960, como o "
                                "TQS)", pilar.id)
                     continue
+                if adiados and adiados[-1][1] == no:
+                    continue                              # D-2014: o aviso sai no fim, com a contagem final
                 self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
                            f"{len(escolhidos)} faixa(s) da laje (hipótese D-1050, como o TQS)", pilar.id)
+            for pilar, no, primeira in adiados:          # D-2014: a segunda faixa que nenhum pilar trouxe
+                if len(ligados[no]) < 2:
+                    x0 = self.xyz(no)
+                    c2 = segunda(x0, primeira, candidatos(no, x0), fora=ligados[no])
+                    if c2 is not None:
+                        faixa(no, c2)
+                self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
+                           f"{len(ligados[no])} faixa(s) da laje (hipóteses D-1050 e D-2014, como o TQS)", pilar.id)
 
     def _grupos_sem_pilares(self):
         """D-1960: raiz de cada nó no grafo das barras e cascas que não são lance de pilar (vigas, elos, trechos, muros):

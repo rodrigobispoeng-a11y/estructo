@@ -51,6 +51,9 @@ def assinatura(obj) -> tuple:
     valores = (_LEITORES.get(classe) or leitor(classe))(obj)
     saida = classe, valores, tuple([tuple(v) if type(v) is list else tuple(v.items()) for v in valores
                                     if type(v) is list or type(v) is dict])
+    fundos = _FUNDOS.get(classe.__name__)
+    if fundos:                       # os valores dos objetos dessas listas, que a tela muda no lugar
+        saida = (*saida, tuple(tuple(map(assinatura, getattr(obj, campo, None) or ())) for campo in fundos))
     if rodada is not None:
         anterior = _ULTIMAS.get(id(obj))
         if anterior is not None and anterior[0] is obj and anterior[1] == saida:
@@ -61,6 +64,13 @@ def assinatura(obj) -> tuple:
             _ULTIMAS[id(obj)] = (obj, saida)
         rodada[id(obj)] = (obj, saida)
     return saida
+
+
+# MS.5c (12/12/2026): listas cujos objetos a tela muda no lugar, fora do `Historico` (Propriedades › seção do pilar
+# por planta: `elementos.alterar_secao` troca `b`/`h` do lance e registra a alteração do projeto). A cópia rasa da
+# lista guarda os mesmos objetos e não via a mudança (a cota paramétrica do P1 ficava com a medida antiga); a
+# assinatura desses elementos leva também a de cada objeto da lista
+_FUNDOS = {"Pilar": ("lances",)}
 
 
 # MS.5b: a assinatura igual à da rodada anterior volta como o MESMO objeto (a tupla antiga), para as memórias pelo valor

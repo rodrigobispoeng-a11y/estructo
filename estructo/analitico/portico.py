@@ -1282,6 +1282,13 @@ class _Gerador:
                     fundidas.append(e)
                 else:
                     ult.s1 = max(ult.s1, e.s1)
+                    if ult.eixo_fora:
+                        # D-2140 (OBRA-3 02-SUPERIOR, FOR0001.POR do TQS, barras 235/275/276 no nó 179 do P23): o
+                        # encontro que cai na estação de eixo fora (D-1523/D-1525/D-1857) liga no nó do pilar. A V118
+                        # passa a 32 cm do P23 e a V110 termina nela; o encontro era engolido sem passar adiante, a
+                        # ponta da V110 ficava solta e o pórtico virava mecanismo (UX e RY do nó)
+                        ult.encontros += e.encontros
+                        ult.apoio_viga = ult.apoio_viga or e.apoio_viga
                 continue
             if ult is not None and abs(e.s0 - ult.s1) <= JUNTAR_ESTACOES and e.tipo != "pilar" and \
                     (abs(e.s0 - ult.s1) <= pg.TOL or ult.tipo != "pilar"):

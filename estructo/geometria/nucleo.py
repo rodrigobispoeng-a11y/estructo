@@ -39,13 +39,13 @@ def modulo():
 _LACOS: object = ...
 
 
-def _laco_do_ufunc(ufunc, nome: bytes):
+def _laco_do_ufunc(ufunc, nome: bytes, nin: int = 2):
     import ctypes as C
 
     import numpy as np
     base = id(ufunc)
     ints = [C.c_int.from_address(base + 16 + 4 * i).value for i in range(4)]
-    if ints[:3] != [2, 1, 3]:
+    if ints[:3] != [nin, 1, nin + 1]:
         return None
     funcoes = C.c_void_p.from_address(base + 32).value
     dados = C.c_void_p.from_address(base + 40).value
@@ -54,10 +54,10 @@ def _laco_do_ufunc(ufunc, nome: bytes):
     tipos = C.c_void_p.from_address(base + 64).value
     if not (funcoes and tipos and nome_c and 0 < ntipos < 256) or C.string_at(nome_c) != nome:
         return None
-    tab = C.string_at(tipos, 3 * ntipos)
+    tab = C.string_at(tipos, (nin + 1) * ntipos)
     d = np.dtype("d").num
     for i in range(ntipos):
-        if tab[3 * i:3 * i + 3] == bytes([d, d, d]):
+        if tab[(nin + 1) * i:(nin + 1) * (i + 1)] == bytes([d] * (nin + 1)):
             f = C.c_void_p.from_address(funcoes + 8 * i).value
             dd = C.c_void_p.from_address(dados + 8 * i).value if dados else None
             return (f, dd or 0) if f else None
@@ -149,3 +149,42 @@ def lacos_linalg():
             except Exception:            # noqa: BLE001 (numpy sem OpenBLAS própria ou estrutura diferente)
                 _LINALG = None
     return _LINALG
+
+
+# --- PG.47 (12/12/2026): curvatura da lei da seção dos pilares no núcleo -----------------------------------------
+# `LeiSecao2D._curvatura` usa ainda `np.linalg.inv` (3×3) e `np.linalg.eigvalsh` (2×2, UPLO='L'): o núcleo chama os
+# laços dos gufuncs `inv` e `eigvalsh_lo` do numpy (LAPACK da OpenBLAS do numpy), conferidos antes do uso.
+_LEI: object = ...
+
+
+def _confere_lei(inv, eigh) -> bool:
+    import numpy as np
+    rng = np.random.default_rng(20261213)
+    for _ in range(3000):
+        a = rng.standard_normal((3, 3)) * 10.0 ** rng.integers(-6, 12, (3, 3))
+        r = np.asarray(_rs.inv_numpy(inv, a.ravel().tolist()), dtype=float)
+        if not np.array_equal(r.view(np.uint64), np.linalg.inv(a).ravel().view(np.uint64)):
+            return False
+        f = rng.standard_normal((2, 2)) * 10.0 ** float(rng.integers(-9, 3))
+        f = 0.5 * (f + f.T)
+        e = np.asarray(_rs.eigvalsh_numpy(eigh, f.ravel().tolist()), dtype=float)
+        if not np.array_equal(e.view(np.uint64), np.linalg.eigvalsh(f).view(np.uint64)):
+            return False
+    return True
+
+
+def lacos_lei():
+    """(solve, ddot, inv, eigvalsh) do numpy para a curvatura da lei no núcleo, ou None (fica no Python)."""
+    global _LEI
+    if _LEI is ...:
+        _LEI = None
+        base = lacos_linalg()
+        if base is not None and hasattr(_rs, "LeiNucleo"):
+            try:
+                import numpy.linalg._umath_linalg as u
+                inv, eigh = _laco_do_ufunc(u.inv, b"inv", 1), _laco_do_ufunc(u.eigvalsh_lo, b"eigvalsh_lo", 1)
+                if inv and eigh and _confere_lei(inv, eigh):
+                    _LEI = base + (inv, eigh)
+            except Exception:            # noqa: BLE001
+                _LEI = None
+    return _LEI

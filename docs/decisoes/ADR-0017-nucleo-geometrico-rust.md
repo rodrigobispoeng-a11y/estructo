@@ -98,3 +98,6 @@ Regras novas, além das do PG.R1:
    numpy) e o `cblas_ddot` dessa OpenBLAS (o que `x.dot(x)` chama; a soma dele depende do processador). A ponte
    (`nucleo.lacos_linalg`) confere as duas contra o numpy em 3.000 casos antes de usar; sem elas, o Newton fica no
    Python. Plano uniforme na busca ou sistema singular (NaN): o núcleo devolve None e o Python refaz a partir do mesmo x.
+7. PG.47 (12/12/2026): a curvatura da lei da seção do método geral (`LeiSecao2D._curvatura` com plano inicial) no
+   núcleo (`LeiNucleo`): Newton, `_excesso`, `np.linalg.inv` (3×3) e `np.linalg.eigvalsh` (2×2) pelos laços dos gufuncs
+   `inv` e `eigvalsh_lo` do numpy, conferidos pela ponte (`nucleo.lacos_lei`). Sistema singular ou NaN: a conta em Python.

@@ -720,3 +720,208 @@ pub fn ddot_numpy(ddot: usize, v: [f64; 3]) -> f64 {
     let f: CblasDdot = unsafe { std::mem::transmute(ddot) };
     0.0 + unsafe { f(3, v.as_ptr(), 1, v.as_ptr(), 1) }
 }
+
+/// Chama um laço de gufunc do numpy (`numpy.linalg._umath_linalg`) com as dimensões e os passos dados.
+fn gufunc(laco: (usize, usize), args: &mut [*mut c_char], dims: &[isize], passos: &[isize]) {
+    // SAFETY: ponteiro do laço `d->d` do gufunc conferido pela ponte contra o numpy; matrizes float64 contíguas com
+    // os passos que o numpy monta para elas.
+    unsafe {
+        let f: LacoNumpy = std::mem::transmute(laco.0);
+        f(args.as_mut_ptr(), dims.as_ptr(), passos.as_ptr(), laco.1 as *mut c_void);
+    }
+}
+
+/// `np.linalg.inv` de 3×3 (gufunc `inv`, (m,m)->(m,m)).
+fn inv3(laco: (usize, usize), a: &[f64; 9]) -> [f64; 9] {
+    let mut s = [0.0f64; 9];
+    let mut args = [a.as_ptr() as *mut c_char, s.as_mut_ptr() as *mut c_char];
+    gufunc(laco, &mut args, &[1, 3], &[72, 72, 24, 8, 24, 8]);
+    s
+}
+
+/// `np.linalg.eigvalsh` de 2×2 com UPLO='L' (gufunc `eigvalsh_lo`, (m,m)->(m)).
+fn eigvalsh2(laco: (usize, usize), a: &[f64; 4]) -> [f64; 2] {
+    let mut s = [0.0f64; 2];
+    let mut args = [a.as_ptr() as *mut c_char, s.as_mut_ptr() as *mut c_char];
+    gufunc(laco, &mut args, &[1, 2], &[32, 16, 16, 8, 8]);
+    s
+}
+
+/// `np.linalg.inv` de 3×3 pelo laço do gufunc (conferência da ponte).
+#[pyfunction]
+pub fn inv_numpy(laco: (usize, usize), a: [f64; 9]) -> [f64; 9] {
+    inv3(laco, &a)
+}
+
+/// `np.linalg.eigvalsh` de 2×2 pelo laço do gufunc (conferência da ponte).
+#[pyfunction]
+pub fn eigvalsh_numpy(laco: (usize, usize), a: [f64; 4]) -> [f64; 2] {
+    eigvalsh2(laco, &a)
+}
+
+/// `metodo_geral_obliquo.LeiSecao2D._curvatura` com plano inicial (PG.47): Newton a partir do plano vizinho,
+/// `momento_curvatura._excesso`, inversa da tangente e autovalores da flexibilidade, as mesmas contas na mesma ordem.
+#[pyclass(frozen, module = "estructo_nucleo")]
+pub struct LeiNucleo {
+    secao: Py<SecaoNucleo>,
+    alvo_n: f64,
+    gama: f64,
+    w: [f64; 3],
+    k_reg: [f64; 9],
+    vx: Vec<f64>,
+    vy: Vec<f64>,
+    bx: Vec<f64>,
+    by: Vec<f64>,
+    eps_cu: f64,
+    eps_c2: f64,
+    eps_su: f64,
+    solve: (usize, usize),
+    ddot: usize,
+    inv: (usize, usize),
+    eigh: (usize, usize),
+}
+
+impl LeiNucleo {
+    /// `_excesso(secao, plano)` (PG.45, em escalares).
+    fn excesso(&self, e0: f64, fx: f64, fy: f64) -> f64 {
+        let mut ec = f64::NEG_INFINITY;
+        let mut primeiro = true;
+        for (&x, &y) in self.vx.iter().zip(self.vy.iter()) {
+            let v = e0 + fx * y + fy * x;
+            // max() do Python: troca só quando estritamente maior
+            if primeiro || v > ec {
+                ec = v;
+                primeiro = false;
+            }
+        }
+        let mut es = 0.0f64;
+        let mut primeiro = true;
+        for (&x, &y) in self.bx.iter().zip(self.by.iter()) {
+            let v = e0 + fx * y + fy * x;
+            if primeiro || v < es {
+                es = v;
+                primeiro = false;
+            }
+        }
+        let k = crate::py_hypot(fx, fy);
+        let e_c = if k > 0.0 {
+            let (mut zmax, mut zmin) = (0.0f64, 0.0f64);
+            let mut primeiro = true;
+            for (&x, &y) in self.vx.iter().zip(self.vy.iter()) {
+                let z = (x * fy + y * fx) / k;
+                if primeiro {
+                    zmax = z;
+                    zmin = z;
+                    primeiro = false;
+                } else {
+                    if z > zmax {
+                        zmax = z;
+                    }
+                    if z < zmin {
+                        zmin = z;
+                    }
+                }
+            }
+            let z_c = zmax - (1.0 - self.eps_c2 / self.eps_cu) * (zmax - zmin);
+            e0 + k * z_c
+        } else {
+            e0
+        };
+        // max() do Python de três: fica com o primeiro maior
+        let mut m = ec / self.eps_cu;
+        let b = -es / self.eps_su;
+        if b > m {
+            m = b;
+        }
+        let c = e_c / self.eps_c2;
+        if c > m {
+            m = c;
+        }
+        m - 1.0
+    }
+}
+
+#[pymethods]
+impl LeiNucleo {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        secao: Py<SecaoNucleo>,
+        alvo_n: f64,
+        gama: f64,
+        w: [f64; 3],
+        k_reg: [f64; 9],
+        vertices: (Vec<f64>, Vec<f64>),
+        barras: (Vec<f64>, Vec<f64>),
+        limites: (f64, f64, f64),
+        solve: (usize, usize),
+        ddot: usize,
+        inv: (usize, usize),
+        eigh: (usize, usize),
+    ) -> Self {
+        LeiNucleo {
+            secao,
+            alvo_n,
+            gama,
+            w,
+            k_reg,
+            vx: vertices.0,
+            vy: vertices.1,
+            bx: barras.0,
+            by: barras.1,
+            eps_cu: limites.0,
+            eps_c2: limites.1,
+            eps_su: limites.2,
+            solve,
+            ddot,
+            inv,
+            eigh,
+        }
+    }
+
+    /// (código, plano, flexibilidade): código 0 = refazer no Python, 1 = sem equilíbrio (None), 2 = plano e
+    /// flexibilidade [[f00, f01], [f10, f11]] válidos.
+    fn curvatura(&self, mx: f64, my: f64, inicial: [f64; 3]) -> (i32, [f64; 3], [f64; 4]) {
+        let nada = (0, [0.0; 3], [0.0; 4]);
+        let g = self.gama;
+        let alvo = [self.alvo_n / g, mx / g, my / g];
+        let s = self.secao.get();
+        let (n0, mx0, my0, k0) = match s.esforcos(inicial[0], inicial[1], inicial[2]) {
+            Some(r) => r,
+            None => return nada,
+        };
+        let res0 = [n0 - alvo[0], mx0 - alvo[1], my0 - alvo[2]];
+        let r = s.newton(
+            alvo, inicial, res0, k0, self.w, self.k_reg, 1e-11, 40, self.solve, self.ddot,
+        );
+        let (x, ok, _, _, k) = match r {
+            Some(v) => v,
+            None => return nada,
+        };
+        if !ok {
+            return (1, x, [0.0; 4]);
+        }
+        if self.excesso(x[0], x[1], x[2]) > 1e-9 {
+            return (1, x, [0.0; 4]);
+        }
+        let ki = inv3(self.inv, &k);
+        if ki.iter().any(|v| v.is_nan()) {
+            return nada; // singular: o Python decide (LinAlgError → None)
+        }
+        let f = [ki[4] / g, ki[5] / g, ki[7] / g, ki[8] / g];
+        let sim = [
+            0.5 * (f[0] + f[0]),
+            0.5 * (f[1] + f[2]),
+            0.5 * (f[2] + f[1]),
+            0.5 * (f[3] + f[3]),
+        ];
+        let ev = eigvalsh2(self.eigh, &sim);
+        if ev.iter().any(|v| v.is_nan()) {
+            return nada;
+        }
+        if ev[0] <= 0.0 || ev[1] <= 0.0 {
+            return (1, x, f);
+        }
+        (2, x, f)
+    }
+}

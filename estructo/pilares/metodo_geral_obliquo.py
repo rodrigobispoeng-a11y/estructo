@@ -63,12 +63,54 @@ class LeiSecao2D:
         r = self._feitos[chave] = self._curvatura(mx, my, inicial)
         return r
 
+    def __getstate__(self):                               # a lei do núcleo não vai para outro processo
+        d = self.__dict__.copy()
+        d.pop("_nucleo", None)
+        return d
+
+    def _lei_nucleo(self):
+        """PG.47: a lei no núcleo compilado (`estructo_nucleo.LeiNucleo`), ou None (fica a conta em Python)."""
+        rn = self.__dict__.get("_nucleo", ...)
+        if rn is ...:
+            rn = None
+            from estructo.geometria import nucleo
+            lacos = nucleo.lacos_lei()
+            if lacos is not None:
+                from estructo.concreto.secao.elu import EPS_SU
+                from estructo.concreto.secao.equilibrio import _escala
+                from estructo.concreto.secao.integracao import _geometria, _secao_nucleo
+                from estructo.concreto.secao.momento_curvatura import _vertices
+                rs = _secao_nucleo(self.seg, _geometria(self.seg))
+                if rs is not None:
+                    if self._escala is None:
+                        self._escala = _escala(self.seg)
+                    fn, fm = self._escala
+                    w = np.array([1.0 / fn, 1.0 / fm, 1.0 / fm])
+                    c = self.seg.concreto
+                    rn = nucleo.modulo().LeiNucleo(
+                        rs, float(self.n), float(self.gama_f3), w.tolist(), self._k_reg.ravel().tolist(),
+                        _vertices(self.seg), ([float(b.x) for b in self.seg.barras], [float(b.y) for b in self.seg.barras]),
+                        (float(c.eps_cu), float(c.eps_c2), float(EPS_SU)), *lacos)
+            self.__dict__["_nucleo"] = rn
+        return rn
+
     def _curvatura(self, mx: float, my: float, inicial):
         from estructo.concreto.secao.equilibrio import _escala, _newton, equilibrio
         from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
         from estructo.concreto.secao.momento_curvatura import _excesso
 
         g = self.gama_f3
+        if inicial is not None:
+            # PG.47 (12/12/2026): com o núcleo, a curvatura inteira sai dele (Newton, limites, inversa e autovalores
+            # pelas mesmas rotinas do numpy); código 0 = caso que ele não cobre, segue a conta abaixo.
+            rn = self._lei_nucleo()
+            if rn is not None:
+                cod, x, f = rn.curvatura(mx, my, [inicial.e0, inicial.phi_x, inicial.phi_y])
+                if cod == 1:
+                    return None
+                if cod == 2:
+                    plano = PlanoDeformacao(*np.array(x))
+                    return np.array([plano.phi_x, plano.phi_y]), np.array(f).reshape(2, 2), plano
         alvo = np.array([self.n / g, mx / g, my / g])
         k = None
         if inicial is not None:

@@ -421,6 +421,13 @@ class _Leitor:
             return
         if tokens[0] == "BURACO":
             pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice
+            if not pts:
+                # D-2051 (OBRA-7, «Buracos ficticios - laje dentro de laje»: «BURACO 5; 54; 55; 6; 5; NVD -1»): o
+                # buraco pelos números dos nós da geometria, não por coordenadas. Era descartado (leitura tolerante) e a
+                # laje cobria o poço do núcleo do P13
+                nums = re.findall(r"(?<![\d.])(\d+)\s*;", linha.split("NVD")[0])
+                if nums and all(int(k) in self.p.nos for k in nums):
+                    pts = [self.p.nos[int(k)] for k in nums]
             if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
                 pts = pts[:-1]
             if len(pts) < 3:

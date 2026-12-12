@@ -106,6 +106,9 @@ class Elemento:
     # LP.4c: o momento na ponta j quando a curvatura livre varia LINEAR ao longo da barra (P·e linear entre os nós,
     # como o «ENGAST» do TQS: My nas pontas e o cortante Fz = −(My_i + My_j)/L); None = constante (`engaste`)
     engaste_j: tuple[float, float, float] | None = None
+    # D-2010 (VI.10d8h): mola de giro na flexão em torno do y local nas pontas (kN·m/rad; 0 = ligação rígida), em
+    # série com a barra: o giro da ponta da barra é um GL interno, condensado como as liberações
+    mola_giro: tuple[float, float] = (0.0, 0.0)
 
 
 @dataclass
@@ -343,29 +346,64 @@ def _cargas_locais(el: Elemento, L: float, rot: np.ndarray) -> np.ndarray:
 
 class _Rigidez:
     """Parte do elemento que não depende das cargas: geometria, k (com a geométrica do P-Δ), a condensação dos GL
-    liberados e a rigidez nos GL dos nós (Tᵀ·kc·T). A mesma em todos os casos de carga do conjunto (A1)."""
+    liberados e a rigidez nos GL dos nós (Tᵀ·kc·T). A mesma em todos os casos de carga do conjunto (A1).
+
+    D-2010 (engaste parcial): com `mola_giro` (Ki, Kj) o giro θy da ponta da barra vira um GL interno (índice 12 ou 13
+    da matriz estendida `kx`), ligado ao θy do nó pela mola K (k_nó,nó += K, k_int,int += K, k_nó,int −= K) e
+    condensado com os GL liberados (Monforton e Wu, J. Struct. Div. ASCE 89 (ST6), 1963; McGuire, Gallagher e Ziemian,
+    *Matrix Structural Analysis*, 2.ª ed., 13.3). `k` continua a da barra (12 × 12), para os esforços; `e` leva os 12
+    GL da barra aos índices da estendida."""
 
     def __init__(self, el: Elemento, nos) -> None:
         self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
         k = rigidez_local(el, self.L)
         if el.n_geo:
             k = k + rigidez_geometrica(el.n_geo, self.L, el.kg_consistente)
-        lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
-        self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
+        lib = list(el.lib_i) + list(el.lib_j)
         self.k = k
+        e = list(range(12))
+        molas = [(r, kr) for r, kr in zip((4, 10), tuple(el.mola_giro or (0.0, 0.0)))
+                 if kr and kr > 0.0 and not lib[r]]
+        if molas:
+            n = 12 + len(molas)
+            kx = np.zeros((n, n))
+            for extra, (r, _kr) in enumerate(molas):
+                e[r] = 12 + extra
+            kx[np.ix_(e, e)] = k
+            libx = lib + [True] * len(molas)
+            for extra, (r, kr) in enumerate(molas):
+                q = 12 + extra
+                kx[r, r] += kr
+                kx[q, q] += kr
+                kx[r, q] -= kr
+                kx[q, r] -= kr
+        else:
+            kx, libx = k, lib
+        self.e = np.array(e)
+        self.kx = kx
+        libx = np.array(libx, dtype=bool)
+        self.c, self.m = np.flatnonzero(libx), np.flatnonzero(~libx)
         if len(self.c):
-            kcc = k[np.ix_(self.c, self.c)]
+            kcc = kx[np.ix_(self.c, self.c)]
             try:
                 self.kcc_inv = np.linalg.inv(kcc)
             except np.linalg.LinAlgError as erro:
                 raise Mecanismo("liberações que deixam a barra solta") from erro
             kc = np.zeros((12, 12))
-            self.kmc = k[np.ix_(self.m, self.c)]
-            kc[np.ix_(self.m, self.m)] = k[np.ix_(self.m, self.m)] - self.kmc @ self.kcc_inv @ self.kmc.T
+            self.kmc = kx[np.ix_(self.m, self.c)]
+            kc[np.ix_(self.m, self.m)] = kx[np.ix_(self.m, self.m)] - self.kmc @ self.kcc_inv @ self.kmc.T
             self.kc = kc
         else:
             self.kc = k
         self.kg = self.t.T @ self.kc @ self.t
+
+    def estender(self, v: np.ndarray) -> np.ndarray:
+        """Vetor dos 12 GL da barra nos índices da matriz estendida (o θy da ponta com mola vai para o GL interno)."""
+        if len(self.kx) == 12:
+            return v
+        x = np.zeros(len(self.kx))
+        x[self.e] = v
+        return x
 
 
 class _Dados:
@@ -380,8 +418,9 @@ class _Dados:
         self.f = f
         if len(self.c):
             self.kcc_inv = rg.kcc_inv
+            fx = rg.estender(f)
             fc = np.zeros(12)
-            fc[self.m] = f[self.m] - rg.kmc @ self.kcc_inv @ f[self.c]
+            fc[self.m] = fx[self.m] - rg.kmc @ self.kcc_inv @ fx[self.c]
             self.fc = fc
         else:
             self.fc = f
@@ -395,12 +434,46 @@ class _Dados:
         return g
 
     def locais(self, u_nos: np.ndarray) -> np.ndarray:
-        """Deslocamentos locais das pontas, com os GL liberados recuperados da condensação."""
+        """Deslocamentos locais das pontas da barra, com os GL liberados (e o giro atrás da mola, D-2010) recuperados
+        da condensação."""
         u = self.t @ u_nos
         if len(self.c):
-            kcm = self.k[np.ix_(self.c, self.m)]
-            u[self.c] = self.kcc_inv @ (self.f[self.c] - kcm @ u[self.m])
+            rg = self.rigidez
+            ux = rg.estender(u) if len(rg.kx) == 12 else np.concatenate([u, np.zeros(len(rg.kx) - 12)])
+            kcm = rg.kx[np.ix_(self.c, self.m)]
+            ux[self.c] = self.kcc_inv @ (rg.estender(self.f)[self.c] - kcm @ ux[self.m])
+            u = ux[rg.e] if len(rg.kx) > 12 else ux
         return u
+
+
+def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
+    """Matriz de massa 12 × 12 nos GL locais das pontas do trecho deformável, já condensada nos GL liberados (Guyan,
+    com a mesma relação estática da rigidez): massa por metro |qz|/g com a matriz consistente e massas |fz|/g das cargas
+    concentradas no ponto (ver o cabeçalho). D-2010: com mola de giro, a massa da barra vai aos GL da estendida."""
+    L = d.L
+    m = np.zeros((12, 12))
+    mq = abs(float(el.q[2])) / G_PADRAO
+    if mq:
+        for s, w in zip(*_GAUSS4):
+            n = _forma(L * (s + 1) / 2, L)
+            m += mq * w * L / 2 * (n.T @ n)
+    for a, f, _mm in el.pontuais:
+        mp = abs(float(f[2])) / G_PADRAO
+        if mp:
+            n = _forma(a, L)
+            m += mp * (n.T @ n)
+    if len(d.c):
+        rg = d.rigidez
+        nx = len(rg.kx)
+        if nx > 12:
+            mx = np.zeros((nx, nx))
+            mx[np.ix_(rg.e, rg.e)] = m
+            m = mx
+        tc = np.eye(nx)
+        tc[d.c, :] = 0.0
+        tc[np.ix_(d.c, d.m)] = -d.kcc_inv @ rg.kx[np.ix_(d.c, d.m)]
+        m = (tc.T @ m @ tc)[:12, :12]
+    return m
 
 
 def _forma(a: float, L: float) -> np.ndarray:
@@ -416,30 +489,6 @@ def _forma(a: float, L: float) -> np.ndarray:
 
 
 _GAUSS4 = np.polynomial.legendre.leggauss(4)
-
-
-def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
-    """Matriz de massa 12 × 12 nos GL locais das pontas do trecho deformável, já condensada nos GL liberados (Guyan,
-    com a mesma relação estática da rigidez): massa por metro |qz|/g com a matriz consistente e massas |fz|/g das cargas
-    concentradas no ponto (ver o cabeçalho)."""
-    L = d.L
-    m = np.zeros((12, 12))
-    mq = abs(float(el.q[2])) / G_PADRAO
-    if mq:
-        for s, w in zip(*_GAUSS4):
-            n = _forma(L * (s + 1) / 2, L)
-            m += mq * w * L / 2 * (n.T @ n)
-    for a, f, _mm in el.pontuais:
-        mp = abs(float(f[2])) / G_PADRAO
-        if mp:
-            n = _forma(a, L)
-            m += mp * (n.T @ n)
-    if len(d.c):
-        tc = np.eye(12)
-        tc[d.c, :] = 0.0
-        tc[np.ix_(d.c, d.m)] = -d.kcc_inv @ d.k[np.ix_(d.c, d.m)]
-        m = tc.T @ m @ tc
-    return m
 
 
 # ES.5 (28/11/2026, otimização geral pedida pelo Eng. Rodrigo): as matrizes de cada elemento ficam guardadas pelo
@@ -458,7 +507,7 @@ MEMORIA_RIGIDEZ_MAX = 20000
 
 
 def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
-    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro,
                           el.offset_i, el.offset_j, el.n_geo, el.kg_consistente, tuple(nos[el.i]), tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
     rg = _MEMORIA_RIGIDEZ.get(chave)
@@ -471,7 +520,7 @@ def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
 
 
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
-    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro,
                           el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
                           el.engaste_j, tuple(nos[el.i]),
                           tuple(nos[el.j])),

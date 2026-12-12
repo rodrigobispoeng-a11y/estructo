@@ -82,4 +82,5 @@ acrescenta, sem mudar a v1, a distribuição de cada grandeza pelas faixas do Q.
 aprovadas pelo Eng. Rodrigo em 14/11/2026) e uma meta por grandeza: equilíbrio 1 %, reações 5 %, esforços 5 %, aço
 necessário 10 %, γz 1 % (D-1880, decidida em 11/12/2026). A diferença relativa usa o piso de 5 % do maior valor da
 grandeza na obra (D-1881). O aço do placar é o necessário calculado pelo TQS nas listagens, nunca o detalhado
-(D-1883): o detalhamento entregue tem edição à mão.
+(D-1883): o detalhamento entregue tem edição à mão. Blocos (Prin.X/Y da BLOCO.LST) e sapatas (As,det calculado da
+DIMSAP.LST) entram pelo item 13 (D-1884); lajes ficam fora enquanto o TQS não der o As calculado em texto.

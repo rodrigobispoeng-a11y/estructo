@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
@@ -106,6 +107,24 @@ def _convexa(anel, i: int) -> bool:
     return (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1) > 0
 
 
+class _Planta:
+    __slots__ = ("contorno", "furos")
+
+    def __init__(self, contorno, furos) -> None:
+        self.contorno, self.furos = contorno, furos
+
+
+@lru_cache(maxsize=1 << 16)
+def _tampa(contorno, furos) -> tuple:
+    """Anéis e triangulação da planta de um prisma, pelo valor da planta (11/12/2026, modelador sem travar: a laje de
+    900 cubetas repetida nos pavimentos tipo mudava só de cota e era triangulada de novo em cada um). Nada do que sai
+    daqui é alterado por quem recebe."""
+    aneis = _aneis(_Planta(contorno, furos))
+    # 07/12/2026 (OBRA-2): contorno com auto-interseção abaixo de 1 µm sai pelos trapézios em vez de derrubar a vista
+    planta, tampa = triangular_tela(aneis[0], aneis[1:])     # I1b: só malha de tela (ver triangular_tela)
+    return aneis, planta, tampa
+
+
 # I1b (fluidez, 11/12/2026): 20 mil não cabia a OBRA-7 (25,7 mil prismas na vista): percorrida em ordem, a memória
 # LRU menor que a lista perdia todas, e cada comando refazia as malhas do edifício inteiro
 @lru_cache(maxsize=1 << 17)
@@ -117,9 +136,7 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return (np.asarray(p.vertices, dtype=np.float64).reshape(-1, 3),
                 np.asarray(p.triangulos, dtype=np.int64).reshape(-1, 3),
                 np.asarray(p.arestas, dtype=np.int64).reshape(-1, 2))
-    aneis = _aneis(p)
-    # 07/12/2026 (OBRA-2): contorno com auto-interseção abaixo de 1 µm sai pelos trapézios em vez de derrubar a vista
-    planta, tampa = triangular_tela(aneis[0], aneis[1:])     # I1b: só malha de tela (ver triangular_tela)
+    aneis, planta, tampa = _tampa(p.contorno, p.furos)
     n = len(planta)
     xy = np.asarray(planta, dtype=np.float64)
     v = np.empty((2 * n, 3))
@@ -155,23 +172,35 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 _MALHAS: OrderedDict = OrderedDict()     # J.7: as vistas 3D abertas montam os mesmos lotes a cada comando
 _MALHAS_MAX = 64
+# MS.4 (11/12/2026, modelador sem travar): a vista na tela monta as malhas novas noutra linha (`RendererVTK`); a
+# memória é lida e gravada pelas duas
+_TRAVA_MALHAS = threading.Lock()
 
 
 def malha_de_prismas(prismas) -> Malha:
     """Malha única dos prismas. As últimas ficam guardadas pela identidade dos prismas (a entrada guarda os próprios
     prismas, então um id não é reaproveitado enquanto ela existe): cada vista 3D aberta pede a mesma (latência do
-    G05A, J.7). Quem recebe não altera os arrays (o VTK copia)."""
+    G05A, J.7). Quem recebe não altera os arrays (o VTK copia). Pode rodar fora da linha da interface (MS.4): os
+    prismas são imutáveis e as memórias de baixo (`_peca`, `_tampa`) são `lru_cache`."""
     prismas = tuple(prismas)
     chave = tuple(map(id, prismas))
-    guardada = _MALHAS.get(chave)
-    if guardada is not None:
-        _MALHAS.move_to_end(chave)
-        return guardada[1]
+    with _TRAVA_MALHAS:
+        guardada = _MALHAS.get(chave)
+        if guardada is not None:
+            _MALHAS.move_to_end(chave)
+            return guardada[1]
     m = _malha_de_prismas(prismas)
-    _MALHAS[chave] = (prismas, m)
-    if len(_MALHAS) > _MALHAS_MAX:
-        _MALHAS.popitem(last=False)
+    with _TRAVA_MALHAS:
+        _MALHAS[chave] = (prismas, m)
+        if len(_MALHAS) > _MALHAS_MAX:
+            _MALHAS.popitem(last=False)
     return m
+
+
+def malha_guardada(prismas) -> bool:
+    """A malha destes prismas (os mesmos objetos, na mesma ordem) já está pronta na memória."""
+    with _TRAVA_MALHAS:
+        return tuple(map(id, prismas)) in _MALHAS
 
 
 _LOG = logging.getLogger(__name__)

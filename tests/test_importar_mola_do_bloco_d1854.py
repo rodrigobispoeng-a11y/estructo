@@ -7,7 +7,8 @@ horizontais dos critérios; o bloco «0012» (P2 e P954) tem um nó só, ligado 
 
 Caso: o B1 do teste T.1c (R 135/60, 2 estacas) com «ELA TZ 221084.000» e o PA sozinho nele; esperado no PA
 `mola_base_vertical` = 221084 × 9,80665 kN/m (o fator tf → kN do LDF). Com o PB também no B1, as duas bases ficam com os
-critérios (None) e o aviso D-1854. Sem o ELA, nada muda."""
+critérios (None) e a mola vai ao bloco (VI.10b3h3, D-1858: o UZ do apoio único da D-1964, tests/test_portico_bloco_com_mola_d1858.py).
+Sem o ELA, nada muda."""
 import pytest
 
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
@@ -40,10 +41,10 @@ def test_bloco_com_um_pilar_passa_a_mola_vertical_a_base():
     assert any("PA" in a and "D-1854" in a for a in avisos)
 
 
-def test_bloco_com_dois_pilares_fica_com_os_criterios_e_aviso():
+def test_bloco_com_dois_pilares_deixa_as_bases_sem_mola_propria():
     pil, avisos = _edificio("ELA TZ 221084.000", dois_pilares=True)
     assert pil["PA"].mola_base_vertical is None and pil["PB"].mola_base_vertical is None
-    assert any("2 pilares" in a and "D-1854" in a for a in avisos)
+    assert any("2 pilares" in a and "D-1858" in a for a in avisos)
 
 
 def test_sem_ela_nada_muda():

@@ -662,6 +662,12 @@ class Laje:
     # da malha da grelha, kN/m, como o TQS (sem área de influência); 0 = laje comum. kx, ky (kN/m) só guardados para a ida
     base_elastica: float = 0.0
     base_elastica_horizontal: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    # BE.4 (D-2092): mola do nó = kv × área de influência do nó na malha. Ordem: kv digitado (kN/m³), tensão
+    # admissível digitada (kPa) → kv pela correlação do critério, NSPT da sondagem mais próxima (σadm de Teixeira) →
+    # kv (fundacoes/kv_nspt.py). Qualquer um substitui o k por nó do BEL; 0/False = não usa.
+    base_elastica_kv: float = 0.0
+    base_elastica_tensao_admissivel: float = 0.0     # kPa; > 0: kv pela tensão (tabela do escritório ou Bowles)
+    base_elastica_nspt: bool = False
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

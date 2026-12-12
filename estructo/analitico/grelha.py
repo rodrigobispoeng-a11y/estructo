@@ -87,6 +87,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
+              "grelha_vigota_atravessa_pilar_decrescente",
               "grelha_comprimento_plastificado_pilar",
               "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
@@ -2378,8 +2379,8 @@ class _Gerador:
         corre 1,55 m dentro da viga até a face do P2 (ponta I/200, seção 25). A vigota leva a carga também nesse trecho
         (FUZLL igual ao das outras barras). Devolve o pilar, o centroide, a saída e o fim (viga ou pilar) ao longo da
         linha, ou None. Só com o critério `grelha_vigota_atravessa_pilar` e no vínculo «Conforme critérios».
-        Hipótese medida (D-1976): só a linha que sai do pilar no sentido CRESCENTE da coordenada (os dois casos do TQS
-        sobem em y; na OBRA-10, Térreo, a do P22 que sairia em −y para na face) e dentro do contorno da própria laje
+        Hipótese medida (D-1976): a linha que sai do pilar no sentido CRESCENTE da coordenada (os dois casos do TQS
+        sobem em y; no DECRESCENTE só com a D-2102, `_atravessa_decrescente`) e dentro do contorno da própria laje
         (no Superior da OBRA-9, P20/P22, a linha sairia para outra laje e o TQS para na face)."""
         if direcao is None or self.p("grelha_vigota_atravessa_pilar") < 0.5:
             return None
@@ -2391,8 +2392,8 @@ class _Gerador:
         if n <= pg.TOL:
             return None
         u = (sentido * d[0] / n, sentido * d[1] / n)
-        if u[0] + u[1] <= 0.0:            # só no sentido crescente (OBRA-10, Térreo, P22 em −y: o TQS para na face)
-            return None
+        if u[0] + u[1] <= 0.0 and not self._atravessa_decrescente(direcao, c_linha):
+            return None                   # sentido decrescente só com a D-2102
         contorno = [tuple(map(float, v)) for v in pt.ler(laje, self.pav.id, self.k).contorno]
 
         def ponto(s_):
@@ -2437,6 +2438,17 @@ class _Gerador:
             return {"pilar": pilar, "c": c, "u": u, "saida": ponto(saida), "fim": ponto(fim[0]), "tipo": fim[1],
                     "viga": fim[2] if fim[1] == "viga" else None, "eixo": fim[3]}
         return None
+
+    def _atravessa_decrescente(self, direcao, c_linha) -> bool:
+        """D-2102 (hipótese medida; .GRE do TQS V22 da OBRA-3 R00, Cobertura, e da OBRA-13, Superior): a linha que sai
+        do pilar no sentido DECRESCENTE da coordenada também atravessa, com as outras condições da D-1976 (do outro lado,
+        na faixa de uma viga paralela, do lado de coordenada maior do eixo, dentro da própria laje). OBRA-3, P19: a
+        nervura de travamento x = 4,078 (V320 em x = 4,058) desce pelo pilar até o eixo da V323 (y = −7,769) e a vigota
+        y = −6,279 (V310 em −6,304) vai por −x até a face do P18 (x = 2,123); OBRA-13, P11: a vigota y = 9,183 vai por
+        −x até a viga em x = 5,023. O único caso que a D-1976 tinha contra (OBRA-10, Térreo, P22) é uma vigota que o TQS
+        nem lança (a primeira da L102 no TQS fica em x = 19,017, um intereixo além da 18,527 do Estructo).
+        Critério `grelha_vigota_atravessa_pilar_decrescente` (1; 0 volta a só o crescente)."""
+        return self.p("grelha_vigota_atravessa_pilar_decrescente") >= 0.5
 
     def _na_faixa_paralela(self, ponto, u, maior: bool = True) -> bool:
         """D-1976: o ponto está dentro da faixa (largura b) de uma viga paralela à direção u, do lado de coordenada

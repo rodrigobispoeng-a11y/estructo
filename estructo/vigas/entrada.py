@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Sequence
 from estructo.modelo import elementos as el
@@ -372,7 +373,43 @@ def apoios_no_eixo(eixo: Sequence[Ponto], pilares: Sequence[tuple[str, Sequence[
             continue                                   # vigas paralelas: não há apoio definido
         t = largura / seno                             # largura inteira, centrada no encontro: no T da ponta a
         saida.append(ApoioViga(nome, VIGA, s - t / 2, s + t / 2))   # face externa fica além do eixo, como no pilar
-    return sorted(saida, key=lambda a: a.s0)
+    return sorted(saida, key=chave_do_apoio)
+
+
+def _natural(nome: str) -> tuple:
+    """Chave de ordem natural do nome («P9» antes de «P10»)."""
+    return tuple((0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.findall(r"\d+|\D+", nome))
+
+
+def chave_do_apoio(a: ApoioViga) -> tuple:
+    """D-2140 (12/12/2026): ordem fixa dos apoios ao longo do eixo, pela geometria e pelo nome, nunca pela ordem de
+    chegada nem por hash: face de entrada, face de saída, pilar antes de viga e o nome em ordem natural."""
+    return (round(a.s0, 6), round(a.s1, 6), a.tipo != PILAR, _natural(a.nome), a.nome)
+
+
+TOL_COINCIDENTE = 1e-4   # m: apoios com as duas faces a menos disto ocupam o mesmo trecho do eixo (D-2140)
+
+
+def unir_coincidentes(apoios: Sequence[ApoioViga]) -> tuple[list[ApoioViga], list[str]]:
+    """D-2140 (12/12/2026, V313 da 03-COBERTURA da OBRA-3 R02 sobre o P108 e o P801 no mesmo lugar): dois apoios com
+    as mesmas faces no eixo são um apoio só. Antes, um ficava com os vãos (`vaos_da_viga` pega o primeiro) e o outro
+    sobrava sem vão vizinho, com a seção do negativo retangular (As,mín menor), e a seção mostrada dependia da ordem
+    de um conjunto (PYTHONHASHSEED). Fica o primeiro pela `chave_do_apoio` (pilar antes de viga, nome em ordem
+    natural); `continua` vale se valer para algum deles. HIPÓTESE (sem referência do TQS): a mesa e as armaduras do
+    apoio são as dos vãos vizinhos, a favor da segurança em relação à seção retangular que sobrava."""
+    saida: list[ApoioViga] = []
+    avisos: list[str] = []
+    for a in sorted(apoios, key=chave_do_apoio):
+        igual = next((k for k, b in enumerate(saida) if abs(a.s0 - b.s0) <= TOL_COINCIDENTE
+                      and abs(a.s1 - b.s1) <= TOL_COINCIDENTE), None)
+        if igual is None:
+            saida.append(a)
+            continue
+        b = saida[igual]
+        if a.continua and not b.continua:
+            saida[igual] = dataclasses.replace(b, continua=True)
+        avisos.append(f"{a.nome} no mesmo trecho do eixo que {b.nome}: um apoio só, {b.nome} (D-2140).")
+    return saida, avisos
 
 
 def vaos_da_viga(comprimento: float, apoios: Sequence[ApoioViga]) -> list[VaoViga]:
@@ -444,8 +481,8 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
         import dataclasses
         apoios = [dataclasses.replace(a, continua=True) if a.tipo == PILAR and a.nome in continuam else a
                   for a in apoios]
+    apoios, avisos = unir_coincidentes(apoios)
     vaos = vaos_da_viga(comprimento, apoios)
-    avisos = []
     for f in furos:
         if not 0.0 <= f.s <= comprimento:
             avisos.append(f"{f.nome}: fora do eixo da viga.")

@@ -32,7 +32,7 @@ from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas import furos as fur
 from estructo.vigas import torcao as tc
-from estructo.vigas.entrada import ApoioViga, VaoViga, VigaEntrada
+from estructo.vigas.entrada import ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
 from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
 
 CM = 100.0
@@ -585,7 +585,7 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
         s, m = extremo(env.x, env.m_max, a, b, maior=True)
         if m > TOL:
             secoes.append((f"Vão {v.indice}", s, m, None))
-    for a in sorted({a for a in entrada.apoios}, key=lambda a: a.s0):
+    for a in sorted(dict.fromkeys(entrada.apoios), key=chave_do_apoio):    # D-2140: ordem fixa, sem conjunto
         s, m = extremo(env.x, env.m_min, a.s0, a.s1, maior=False)
         if m < -TOL:
             secoes.append((f"Apoio {a.nome}", s, m, a))

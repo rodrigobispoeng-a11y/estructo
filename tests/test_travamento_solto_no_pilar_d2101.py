@@ -5,7 +5,7 @@ No .GRE do TQS a nervura de travamento x = 30,736 da L206 vai da V218 (y = 0,032
 reentrante da laje: a V217 nasce nele e sobe com o eixo em x = 30,756 (a linha corre 2 cm aquém do eixo, dentro da
 faixa dela, do lado de coordenada menor) e a V206 nasce nele e vai para +x com o eixo a partir de x = 30,756 (não corta
 a linha). Na R02 o P11 tem a mesma geometria e o mesmo fim solto. Onde um eixo de viga corta a linha dentro do pilar
-(LEILA P15, OBRA-3 P12, WELINGTON P9 e P902) ou não há viga paralela do outro lado (OBRA-3 P23), o TQS apoia a nervura;
+(OBRA-10 P15, OBRA-3 P12, OBRA-13 P9 e P902) ou não há viga paralela do outro lado (OBRA-3 P23), o TQS apoia a nervura;
 do lado maior da viga paralela ele atravessa o pilar (OBRA-3 P19, D-1976).
 
 Regra (critério `grelha_travamento_solto_no_pilar`, 1 por padrão): a nervura de travamento que chega à face do pilar

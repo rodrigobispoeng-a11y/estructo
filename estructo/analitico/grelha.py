@@ -2159,7 +2159,7 @@ class _Gerador:
         return t, self.no(q[0], q[1], origem_no), "livre"
 
     def travamento_solto_no_pilar(self, q, d, sentido, direcao) -> bool:
-        """D-2101 (hipótese medida; .GRE do TQS V22 da OBRA-9 R01 e R02, V22 da OBRA-3 e da LEILA e V26 da WELINGTON): a
+        """D-2101 (hipótese medida; .GRE do TQS V22 da OBRA-9 R01 e R02, V22 da OBRA-3 e da OBRA-10 e V26 da OBRA-13): a
         nervura de travamento da treliçada (VI.10b9) que chega à face do pilar em q:
         - acaba ali solta, sem apoio no pilar, quando nenhum eixo de viga corta a linha dentro do pilar e, do outro lado
           dele, ela segue na faixa de uma viga paralela do lado de coordenada MENOR do eixo (o lado em que a D-1976 não
@@ -2169,7 +2169,7 @@ class _Gerador:
           × face −6,988). O apoio G11 na face fazia dela uma viga sob as vigotas: na vigota y = 1,312, −5,8 kN·m no
           cruzamento onde o TQS tem +3,3;
         - continua apoiada (G11 na face, como antes) quando um eixo de viga corta a linha dentro do pilar: no TQS ela
-          vai por trecho rígido ao nó dessa viga (LEILA P15 e V908; OBRA-3, Cobertura, P12 e V308; WELINGTON, Cobertura,
+          vai por trecho rígido ao nó dessa viga (OBRA-10 P15 e V908; OBRA-3, Cobertura, P12 e V308; OBRA-13, Cobertura,
           P9 e V205, P902 e V206), e quando do outro lado não há viga paralela (OBRA-3, Superior, P23: trecho de 0,12 m
           da V118 ao pilar, apoiado nele);
         - do lado de coordenada maior da viga paralela, o TQS atravessa o pilar (OBRA-3, Cobertura, P19 e V320, também no

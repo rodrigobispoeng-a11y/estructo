@@ -583,7 +583,11 @@ class DesenhoPlantaMixin:
             refeitos.add(f.elemento_id)
             segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado))
         # uma figura que regrava a entrada de outra (mesmo id) não se repõe sozinha: o próximo redesenho é inteiro
-        coerente = all(len(d) == sum(len(seg[3][j]) for seg in segmentos) for j, d in enumerate(dicionarios))
+        totais = [0] * len(dicionarios)          # M3: a soma numa passada só (era uma por dicionário)
+        for seg in segmentos:
+            for j, entradas in enumerate(seg[3]):
+                totais[j] += len(entradas)
+        coerente = all(len(d) == t for d, t in zip(dicionarios, totais))
         self._partes = ({"contexto": contexto, "figuras": segmentos, "apoios": apoios, "zoom": zoom,
                          "sujos": set(), "resto": None, "avulsos": None} if coerente else None)
         return refeitos if partes is not None else None

@@ -91,6 +91,14 @@ class LeiSecao2D:
                         rs, float(self.n), float(self.gama_f3), w.tolist(), self._k_reg.ravel().tolist(),
                         _vertices(self.seg), ([float(b.x) for b in self.seg.barras], [float(b.y) for b in self.seg.barras]),
                         (float(c.eps_cu), float(c.eps_c2), float(EPS_SU)), *lacos)
+                    # G1c: o resíduo e a tangente no plano de partida do `equilibrio` sem plano inicial (1e-4, 0, 0),
+                    # como o `_newton` os calcula (núcleo, ou a referência em Python no plano uniforme)
+                    from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
+                    r0 = rs.esforcos(1e-4, 0.0, 0.0)
+                    if r0 is None:
+                        e = esforcos(self.seg, PlanoDeformacao(1e-4, 0.0, 0.0))
+                        r0 = (e.n, e.mx, e.my, np.asarray(e.tangente).ravel().tolist())
+                    rn.definir_partida([float(v) for v in r0[:3]], [float(v) for v in r0[3]])
             self.__dict__["_nucleo"] = rn
         return rn
 
@@ -266,6 +274,48 @@ class _BarraObliqua:
         return ResultadoObliquo(self.x, v, w, mx, my, fx, fy, i, (float(mx[i]), float(my[i])))
 
 
+def _curvatura_py(lei, mx, my, ini):
+    """`lei.curvatura` para o núcleo (nó que ele não cobre): None ou (ε0, φx, φy, flexibilidade 2×2 por linhas)."""
+    from estructo.concreto.secao.integracao import PlanoDeformacao
+    r = lei.curvatura(mx, my, inicial=None if ini is None else PlanoDeformacao(*ini))
+    if r is None:
+        return None
+    _, f, p = r
+    return (float(p.e0), float(p.phi_x), float(p.phi_y), float(f[0, 0]), float(f[0, 1]), float(f[1, 0]),
+            float(f[1, 1]))
+
+
+def _barra_no_nucleo(barra, passos, tol, max_iter):
+    """G1c (12/12/2026): a continuação, o Newton e o estado da barra inteiros no núcleo (`BarraNucleo`), com os laços
+    do numpy (matmul, solve, det, ddot) e a lei do núcleo; o mesmo resultado, bit a bit. None = fica no Python
+    (lei sem núcleo, ou um caso que o núcleo devolve para a referência)."""
+    nucleo_lei = getattr(barra.lei, "_lei_nucleo", None)
+    rn = nucleo_lei() if nucleo_lei is not None else None
+    if rn is None or not isinstance(barra.planos, list) or any(p is not None for p in barra.planos):
+        return None
+    from estructo.geometria import nucleo
+    lacos = nucleo.lacos_barra()
+    if lacos is None:
+        return None
+    lei = barra.lei
+    bn = nucleo.modulo().BarraNucleo(
+        rn, lambda mx, my, ini: _curvatura_py(lei, mx, my, ini), float(barra.n), barra.m1x.tolist(),
+        barra.m1y.tolist(), barra.v0.tolist(), barra.w0.tolist(), barra.a.ravel().tolist(), barra.b.ravel().tolist(),
+        lacos)
+    cod, f, v, w, mx, my, fx, fy = bn.analisar(int(passos), float(tol), int(max_iter))
+    if cod == 0:
+        return None
+    if cod == 3:
+        raise ForaDoDominio("a lei M-1/r não vale em M = 0")
+    if cod == 4:
+        raise ValueError("tangente singular na carga nula")
+    if cod == 1:
+        raise ForaDoDominio(f"sem equilíbrio estável antes da carga dada (último fator estável do caminho "
+                            f"{f:.3f}; inclui falta de convergência com o passo mínimo)")
+    mx, my = np.array(mx), np.array(my)
+    return barra.resultado(((np.array(v), np.array(w), mx, my, np.array(fx), np.array(fy), None), None, None))
+
+
 def analisar_barra_obliqua(lei, *, n: float, comprimento: float, mx_base: float, mx_topo: float, my_base: float,
                            my_topo: float, imperfeicao_v: float = 0.0, imperfeicao_w: float = 0.0,
                            n_elementos: int = 32, passos: int = 10, tol: float = 1e-10, max_iter: int = 60
@@ -280,6 +330,9 @@ def analisar_barra_obliqua(lei, *, n: float, comprimento: float, mx_base: float,
         raise ValueError("a lei M-1/r da seção foi montada para outro N")
     barra = _BarraObliqua(lei, n, comprimento, (mx_base, mx_topo), (my_base, my_topo),
                           (imperfeicao_v, imperfeicao_w), n_elementos)
+    r = _barra_no_nucleo(barra, passos, tol, max_iter)
+    if r is not None:
+        return r
     sinal0 = barra.sinal_inicial()
     z = np.zeros(2 * barra.ni)
     e_ok = None

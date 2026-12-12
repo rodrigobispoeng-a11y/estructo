@@ -103,3 +103,8 @@ Regras novas, além das do PG.R1:
    `inv` e `eigvalsh_lo` do numpy, conferidos pela ponte (`nucleo.lacos_lei`). Sistema singular ou NaN: a conta em Python.
 8. PG.48 (12/12/2026): os nós da barra do método geral (`_BarraObliqua.estado`) de uma vez no núcleo
    (`LeiNucleo.curvaturas`, com a memória da lei do PG.37 no próprio núcleo); planos dos nós numa matriz (nn, 3).
+9. G1c (12/12/2026): a barra do método geral inteira no núcleo (`BarraNucleo`: estado, jacobiano, Newton com busca
+   linear e continuação com o sinal do determinante), com os laços do numpy por ponteiro (`matmul`, `solve1` e `det`
+   dos gufuncs, `cblas_ddot`, conferidos em `nucleo.lacos_barra`) e a curvatura sem plano inicial
+   (`LeiNucleo.curvatura_fria`, partida (1e-4, 0, 0) calculada pelo Python). Nó fora da cobertura: `lei.curvatura` em
+   Python chamada pelo núcleo, resposta guardada na memória da lei.

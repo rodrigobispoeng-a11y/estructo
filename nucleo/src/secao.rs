@@ -14,7 +14,7 @@
 use pyo3::prelude::*;
 use std::collections::HashMap;
 use std::os::raw::{c_char, c_void};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 type LacoNumpy = unsafe extern "C" fn(*mut *mut c_char, *const isize, *const isize, *mut c_void);
 /// `cblas_ddot` da OpenBLAS de inteiros de 64 bits que acompanha o numpy.
@@ -782,10 +782,16 @@ pub struct LeiNucleo {
     inv: (usize, usize),
     eigh: (usize, usize),
     feitos: Mutex<HashMap<[u64; 5], Resposta>>,
+    /// G1c: (N, Mx, My) e tangente da seção no plano de partida (1e-4, 0, 0) do `equilibrio` sem plano inicial,
+    /// calculados pelo Python (plano uniforme: fica com a referência), para a curvatura «fria» no núcleo.
+    partida: OnceLock<([f64; 3], [f64; 9])>,
 }
 
+/// Chave da memória para a curvatura sem plano inicial (as três últimas posições nunca são bits de um plano real).
+const SEM_PLANO: [u64; 3] = [u64::MAX, u64::MAX - 1, u64::MAX - 2];
+
 /// (código, plano, flexibilidade) de `LeiNucleo.curvatura`.
-type Resposta = (i32, [f64; 3], [f64; 4]);
+pub(crate) type Resposta = (i32, [f64; 3], [f64; 4]);
 
 impl LeiNucleo {
     /// `_excesso(secao, plano)` (PG.45, em escalares).
@@ -883,7 +889,19 @@ impl LeiNucleo {
             inv,
             eigh,
             feitos: Mutex::new(HashMap::new()),
+            partida: OnceLock::new(),
         }
+    }
+
+    /// G1c: o resíduo (N, Mx, My) e a tangente no plano (1e-4, 0, 0), da referência em Python.
+    fn definir_partida(&self, r: [f64; 3], k: [f64; 9]) {
+        let _ = self.partida.set((r, k));
+    }
+
+    /// G1c: `LeiSecao2D._curvatura` sem plano inicial (o `equilibrio` partindo de (1e-4, 0, 0), tol 1e-11 e 60
+    /// iterações); código 0 quando o Newton não converge direto (a continuação em carga fica no Python).
+    fn curvatura_fria(&self, mx: f64, my: f64) -> (i32, [f64; 3], [f64; 4]) {
+        self.fria_cru(mx, my)
     }
 
     /// (código, plano, flexibilidade): código 0 = refazer no Python, 1 = sem equilíbrio (None), 2 = plano e
@@ -906,20 +924,39 @@ impl LeiNucleo {
         let n = mx.len();
         let (mut fx, mut fy) = (vec![0.0; n], vec![0.0; n]);
         let (mut fl, mut pl) = (vec![0.0; 4 * n], vec![0.0; 3 * n]);
+        let (c, i) = self.curvaturas_em(&mx, &my, Some(&iniciais), &mut fx, &mut fy, &mut fl, &mut pl);
+        (c, i, fx, fy, fl, pl)
+    }
+}
+
+impl LeiNucleo {
+    /// O laço de `curvaturas` (PG.48) sobre fatias já alocadas; `iniciais` None = nós sem plano (curvatura fria).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn curvaturas_em(
+        &self,
+        mx: &[f64],
+        my: &[f64],
+        iniciais: Option<&[f64]>,
+        fx: &mut [f64],
+        fy: &mut [f64],
+        fl: &mut [f64],
+        pl: &mut [f64],
+    ) -> (i32, usize) {
+        let n = mx.len();
         let mut feitos = self.feitos.lock().unwrap();
         for i in 0..n {
-            let ini = [iniciais[3 * i], iniciais[3 * i + 1], iniciais[3 * i + 2]];
-            let chave = [
-                mx[i].to_bits(),
-                my[i].to_bits(),
-                ini[0].to_bits(),
-                ini[1].to_bits(),
-                ini[2].to_bits(),
-            ];
+            let ini = iniciais.map(|v| [v[3 * i], v[3 * i + 1], v[3 * i + 2]]);
+            let chave = match ini {
+                Some(p) => [mx[i].to_bits(), my[i].to_bits(), p[0].to_bits(), p[1].to_bits(), p[2].to_bits()],
+                None => [mx[i].to_bits(), my[i].to_bits(), SEM_PLANO[0], SEM_PLANO[1], SEM_PLANO[2]],
+            };
             let r = match feitos.get(&chave) {
                 Some(r) => *r,
                 None => {
-                    let r = self.curvatura_cru(mx[i], my[i], ini);
+                    let r = match ini {
+                        Some(p) => self.curvatura_cru(mx[i], my[i], p),
+                        None => self.fria_cru(mx[i], my[i]),
+                    };
                     if r.0 != 0 {
                         feitos.insert(chave, r);
                     }
@@ -927,18 +964,45 @@ impl LeiNucleo {
                 }
             };
             if r.0 != 2 {
-                return (r.0, i, fx, fy, fl, pl);
+                return (r.0, i);
             }
             fx[i] = r.1[1];
             fy[i] = r.1[2];
             fl[4 * i..4 * i + 4].copy_from_slice(&r.2);
             pl[3 * i..3 * i + 3].copy_from_slice(&r.1);
         }
-        (2, n, fx, fy, fl, pl)
+        (2, n)
     }
-}
 
-impl LeiNucleo {
+    /// G1c: guarda na memória da lei a resposta que a referência em Python deu a um ponto que o núcleo não cobre
+    /// (a mesma função pura dos mesmos argumentos: o próximo pedido igual sai da memória).
+    pub(crate) fn guardar(&self, mx: f64, my: f64, ini: Option<[f64; 3]>, r: Resposta) {
+        let chave = match ini {
+            Some(p) => [mx.to_bits(), my.to_bits(), p[0].to_bits(), p[1].to_bits(), p[2].to_bits()],
+            None => [mx.to_bits(), my.to_bits(), SEM_PLANO[0], SEM_PLANO[1], SEM_PLANO[2]],
+        };
+        self.feitos.lock().unwrap().insert(chave, r);
+    }
+
+    fn fria_cru(&self, mx: f64, my: f64) -> Resposta {
+        let nada = (0, [0.0; 3], [0.0; 4]);
+        let (r0, k0) = match self.partida.get() {
+            Some(p) => *p,
+            None => return nada,
+        };
+        let g = self.gama;
+        let alvo = [self.alvo_n / g, mx / g, my / g];
+        let res0 = [r0[0] - alvo[0], r0[1] - alvo[1], r0[2] - alvo[2]];
+        let s = self.secao.get();
+        let r = s.newton(
+            alvo, [1e-4, 0.0, 0.0], res0, k0, self.w, self.k_reg, 1e-11, 60, self.solve, self.ddot,
+        );
+        match r {
+            Some((x, true, _, _, k)) => self.final_da_curvatura(x, k),
+            _ => nada, // sem convergência direta: continuação e região de confiança ficam no Python
+        }
+    }
+
     fn curvatura_cru(&self, mx: f64, my: f64, inicial: [f64; 3]) -> Resposta {
         let nada = (0, [0.0; 3], [0.0; 4]);
         let g = self.gama;
@@ -959,6 +1023,13 @@ impl LeiNucleo {
         if !ok {
             return (1, x, [0.0; 4]);
         }
+        self.final_da_curvatura(x, k)
+    }
+
+    /// O fim de `_curvatura`: limites de deformação, inversa da tangente e autovalores da flexibilidade.
+    fn final_da_curvatura(&self, x: [f64; 3], k: [f64; 9]) -> Resposta {
+        let nada = (0, [0.0; 3], [0.0; 4]);
+        let g = self.gama;
         if self.excesso(x[0], x[1], x[2]) > 1e-9 {
             return (1, x, [0.0; 4]);
         }

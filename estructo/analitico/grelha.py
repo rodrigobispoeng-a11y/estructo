@@ -784,7 +784,7 @@ class _Gerador:
     def zonas_nos_pilares(self) -> None:
         """Por viga, o trecho do eixo dentro de cada pilar vira um nó só (o apoio, G7)."""
         self.zonas: dict[str, list] = defaultdict(list)    # viga → [(s0, s1, nó)]
-        self.zona_pilar: dict[tuple, tuple] = {}            # (viga, pilar) → (s0, s1) da zona da viga no pilar
+        self.zona_pilar: dict[tuple, list] = {}             # (viga, pilar) → [(s0, s1)] das zonas da viga no pilar
         for v, r, eixo in self.vigas:
             total = pg.comprimento(eixo)
             acum = _acumulados(eixo)
@@ -827,26 +827,30 @@ class _Gerador:
                         faixa += [s, s]
                 if not faixa:
                     continue
-                s0, s1 = min(faixa), max(faixa)
-                origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_viga_grelha")
                 indep, _laje, molas = self.modo_apoio(pilar)
                 conforme = self.mola_calculada(pilar)
-                if indep:
-                    s = min(max(_abscissa(eixo, c), s0), s1)
-                    x, y = _ponto_em(eixo, s)
-                    no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}")
-                    regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
-                    a, b = _ponto_em(eixo, max(s - 0.01, 0.0)), _ponto_em(eixo, min(s + 0.01, total))
-                    self.__dict__.setdefault("_g7_pilar", {}).setdefault(pilar.id, []).append(
-                        (no, (x, y), (b[0] - a[0], b[1] - a[1]), eixo, float(r.b)))
-                else:
-                    s = min(max(_abscissa(eixo, c), s0), s1)
-                    no = self.no(c[0], c[1], origem, apoio=f"pilar|{pilar.id}")
-                    regra = None
-                self.vinculo(no, origem, regra, molas)
-                self.zonas[v.id].append((s0, s1, s, no))
-                self.zona_pilar[(v.id, pilar.id)] = (s0, s1)
-                self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
+                pedacos = _pedacos_da_faixa(faixa) if indep else [(min(faixa), max(faixa))]
+                for k_p, (s0, s1) in enumerate(pedacos):
+                    origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_viga_grelha")
+                    if indep:
+                        if len(pedacos) == 1:
+                            s = min(max(_abscissa(eixo, c), s0), s1)
+                        else:
+                            s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
+                        x, y = _ponto_em(eixo, s)
+                        no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}" + (f"|{k_p}" if k_p else ""))
+                        regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
+                        a, b = _ponto_em(eixo, max(s - 0.01, 0.0)), _ponto_em(eixo, min(s + 0.01, total))
+                        self.__dict__.setdefault("_g7_pilar", {}).setdefault(pilar.id, []).append(
+                            (no, (x, y), (b[0] - a[0], b[1] - a[1]), eixo, float(r.b)))
+                    else:
+                        s = min(max(_abscissa(eixo, c), s0), s1)
+                        no = self.no(c[0], c[1], origem, apoio=f"pilar|{pilar.id}")
+                        regra = None
+                    self.vinculo(no, origem, regra, molas)
+                    self.zonas[v.id].append((s0, s1, s, no))
+                    self.zona_pilar.setdefault((v.id, pilar.id), []).append((s0, s1))
+                    self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
 
     @staticmethod
     def _estacoes_pela_face(eixo, r, pela_face) -> dict:
@@ -929,8 +933,8 @@ class _Gerador:
         nós apoiados é recusado pelo solver (S2-ELO-APOIO). Fica como o encontro dentro do pilar."""
         for pilar, _poli, _c in self.pilares:
             if all((vid, pilar.id) in self.zona_pilar
-                   and self.zona_pilar[(vid, pilar.id)][0] - 1e-3 <= _abscissa(eixo, ponto)
-                   <= self.zona_pilar[(vid, pilar.id)][1] + 1e-3 for vid, eixo in vigas):
+                   and any(s0 - 1e-3 <= _abscissa(eixo, ponto) <= s1 + 1e-3 for s0, s1 in self.zona_pilar[(vid, pilar.id)])
+                   for vid, eixo in vigas):
                 return True
         return False
 
@@ -2790,6 +2794,7 @@ class _Gerador:
                            "mola sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
                 continue
             t, largura, h = achadas[0]
+            largura = self._largura_g11_faixa_macica(no, a, t, poli, largura)
             trechos = _dentro(a, t, poli, borda=sobre_a_face)
             corda = next((t1 for t0, t1 in trechos if abs(t0) <= 1e-6), 0.0)
             if corda <= pg.TOL:
@@ -2823,6 +2828,76 @@ class _Gerador:
                 self.vinculos[v.id] = replace(v, restricoes=(False,) * 6,
                                               mola_regra=replace(v.mola_regra, coeficientes=coef,
                                                                  material_id=self.material))
+
+    def _largura_g11_faixa_macica(self, no, a, t, poli, largura) -> float:
+        """D-2054 (VI.10f, OBRA-7 08-TIPO-03, alma do U do P13; FOR0014M.GRE do TQS V26): na nervurada com os vazios
+        desenhados (VNERV do LDF), a malha do TQS tem linhas nas nervuras (b = 0,15, alma) e também no meio das fileiras
+        de vazios, onde a laje é maciça (b = 0,47, a largura do vazio; a linha some dentro de cada vazio). Junto da face
+        do pilar, com maciço entre a face e o primeiro vazio (17 cm na alma do P13), as linhas do meio também chegam ao
+        pilar e ganham o seu G11: as molas da alma alternam 10 140 (b = 0,15) e 31 790 tf/m (b = 0,47), soma 2,6·10⁵
+        tf/m em 3,7 m. Aqui a malha só tem as linhas das nervuras, e o G11 delas toma a alma (D-1077): soma 7,1·10⁴ tf/m,
+        e a laje da alma ia aos pilares vizinhos (P13 −9 tf, P7 e P14 +3 a +4 tf na grelha do tipo). A linha do meio que
+        chegaria ao mesmo pilar, saindo de maciço (1 cm fora da face, fora de vazio), soma metade da largura do vazio
+        (intereixo − alma) ao b do G11 da nervura de cada lado; sem vazios desenhados ou com o vazio encostado na face,
+        nada muda (D-1077)."""
+        o = self._laje_do_no(no)
+        if o is None:
+            return largura
+        laje, r = o
+        bases = self._bases_dos_vazios(laje, r)
+        if not bases:
+            return largura
+        f = r.nervura.forma
+        e = float(f.intereixo_x if abs(t[0]) >= abs(t[1]) else f.intereixo_y)
+        if not (pg.TOL < largura < 0.9 * e):
+            return largura
+        n = (-t[1], t[0])
+        extra = 0.0
+        for lado in (1.0, -1.0):
+            m = (a[0] + lado * e / 2 * n[0], a[1] + lado * e / 2 * n[1])
+            dentro = (m[0] + 0.01 * t[0], m[1] + 0.01 * t[1])
+            fora = (m[0] - 0.01 * t[0], m[1] - 0.01 * t[1])
+            if pg.ponto_no_poligono(dentro, poli) != pg.DENTRO or pg.ponto_no_poligono(fora, poli) != pg.FORA:
+                continue
+            if pg.ponto_no_poligono(fora, [tuple(map(float, q)) for q in r.contorno]) == pg.FORA:
+                continue
+            if any(b0 <= fora[0] <= b1 and c0 <= fora[1] <= c1 for b0, b1, c0, c1 in bases):
+                continue
+            extra += (e - largura) / 2
+        return largura + extra
+
+    def _laje_do_no(self, no):
+        """(laje, leitura) da nervurada desta planta dona da barra de laje que chega ao nó; None se não há."""
+        for b in self.barras:
+            if b.tipo != "grelha_laje" or no not in (b.no_i, b.no_j) or not b.origem:
+                continue
+            lid = b.origem[0].elemento_id
+            laje = next((x for x in self.pav.lajes if x.id == lid), None)
+            if laje is None:
+                continue
+            r = pt.ler(laje, self.pav.id, self.k)
+            return (laje, r) if r.tipo == "Nervurada" else None
+        return None
+
+    def _bases_dos_vazios(self, laje, r) -> list | None:
+        """(x0, x1, y0, y1) das bases (a maior) dos vazios da nervurada bidirecional com os vazios desenhados, em
+        coordenadas da planta; None fora desse caso."""
+        from estructo.modelo import formas_nervura as fn
+        cache = self.__dict__.setdefault("_bases_vazios", {})
+        if laje.id not in cache:
+            n = getattr(r, "nervura", None)
+            bases = None
+            if (n is not None and n.vazios and getattr(n.forma, "tipo", "") == "bidirecional"
+                    and _nos_eixos(n.angulo)):
+                girada = round(n.angulo / 90.0) % 2 == 1
+                bases = []
+                for v in n.vazios:
+                    (lx, _), (ly, _) = fn.extensoes_do_vazio(n.forma, v.medida_x, v.medida_y)
+                    gx, gy = (ly, lx) if girada else (lx, ly)
+                    cx, cy = map(float, v.centro)
+                    bases.append((cx - gx / 2, cx + gx / 2, cy - gy / 2, cy + gy / 2))
+            cache[laje.id] = bases
+        return cache[laje.id]
 
     def _largura_g11(self, barra, no, saindo) -> float:
         """K.3d5i (D-1077): largura b do pilar fictício do G11. Na maciça, a largura tributária da barra (D-186). Na
@@ -3555,6 +3630,36 @@ def _faixa(a, b, largura) -> list[tuple[float, float]]:
 def _reta(direcao: str, c: float):
     """Linha da malha: x = c (barras na direção y) ou y = c (direção x), como ponto e direção."""
     return ((c, 0.0), (0.0, 1.0)) if direcao == "y" else ((0.0, c), (1.0, 0.0))
+
+
+def _pedacos_da_faixa(faixa, folga: float = 1e-3) -> list[tuple[float, float]]:
+    """D-2053 (VI.10f, OBRA-7 08-TIPO-03, V620 de P13 a P13; FOR0014M.GRE do TQS V26): os trechos do eixo da viga dentro
+    do pilar, em pares (entrada, saída) como `zonas_nos_pilares` os junta, unidos onde se tocam. A viga que fecha o U do
+    P13 tem as duas pontas nas abas e o vão inteiro fora dele; o TQS a apoia em cada aba (nós 5686 e 5459, G7 próprios).
+    Um trecho só (o caso comum): a faixa inteira, como antes."""
+    pares = sorted((min(a, b), max(a, b)) for a, b in zip(faixa[0::2], faixa[1::2]))
+    saida: list[list[float]] = []
+    for a, b in pares:
+        if saida and a <= saida[-1][1] + folga:
+            saida[-1][1] = max(saida[-1][1], b)
+        else:
+            saida.append([a, b])
+    return [(a, b) for a, b in saida]
+
+
+def _meio_da_corda(eixo, acum, poli, s) -> float:
+    """D-2053: abscissa do meio da corda do pilar na reta do trecho do eixo que contém s, sem limitar à viga (a V620 do
+    P13 termina dentro da aba e o TQS põe o apoio no meio dela: nó 5686 em y = 10,345, aba de 10,221 a 10,471)."""
+    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+        L = math.dist(a, b)
+        if L <= pg.TOL or not (acum[i] - 1e-9 <= s <= acum[i] + L + 1e-9):
+            continue
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        t = s - acum[i]
+        for t0, t1 in _dentro(a, u, poli, borda=True):
+            if t0 - 1e-6 <= t <= t1 + 1e-6:
+                return acum[i] + (t0 + t1) / 2
+    return s
 
 
 def _corte_reta(p0, d, a, b) -> float | None:

@@ -70,7 +70,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
-              "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar",
+              "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_comprimento_plastificado_pilar",
               "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
@@ -2129,10 +2129,55 @@ class _Gerador:
             self._face_pilar[no] = (alem["pilar"], alem["c"])
             self._alem_pilar[no] = alem
             return t, no, "pilar"
+        if direcao is not None and self.travamento_solto_no_pilar(q, d, sentido, direcao):
+            return t, self.no(q[0], q[1], origem_no), "livre"
         no = self.apoio_no_pilar(laje, q, origem_no, d)
         if no is not None:
             return t, no, "pilar"
         return t, self.no(q[0], q[1], origem_no), "livre"
+
+    def travamento_solto_no_pilar(self, q, d, sentido, direcao) -> bool:
+        """D-2101 (hipótese medida; .GRE do TQS V22 da OBRA-9 R01 e R02, V22 da OBRA-3 e da LEILA e V26 da WELINGTON): a
+        nervura de travamento da treliçada (VI.10b9) que chega à face do pilar em q:
+        - acaba ali solta, sem apoio no pilar, quando nenhum eixo de viga corta a linha dentro do pilar e, do outro lado
+          dele, ela segue na faixa de uma viga paralela do lado de coordenada MENOR do eixo (o lado em que a D-1976 não
+          atravessa). OBRA-9, Superior: a linha x = 30,736 da L206 (2 cm aquém do eixo da V217, que nasce no P14; a V206
+          também nasce no P14 e o eixo dela começa 2 cm além da linha) acaba em y = 1,612, solta (ponta de 0,01 m com
+          I/200 e nó sem outra barra), antes da face do P14 em 1,737; na R02, a x = 18,709 no P11, a mesma coisa (−7,113
+          × face −6,988). O apoio G11 na face fazia dela uma viga sob as vigotas: na vigota y = 1,312, −5,8 kN·m no
+          cruzamento onde o TQS tem +3,3;
+        - continua apoiada (G11 na face, como antes) quando um eixo de viga corta a linha dentro do pilar: no TQS ela
+          vai por trecho rígido ao nó dessa viga (LEILA P15 e V908; OBRA-3, Cobertura, P12 e V308; WELINGTON, Cobertura,
+          P9 e V205, P902 e V206), e quando do outro lado não há viga paralela (OBRA-3, Superior, P23: trecho de 0,12 m
+          da V118 ao pilar, apoiado nele);
+        - do lado de coordenada maior da viga paralela, o TQS atravessa o pilar (OBRA-3, Cobertura, P19 e V320, também no
+          sentido decrescente): fica com a D-1976 e, fora dela, com o G11 de antes.
+        O TQS para a linha no meio da última fileira de blocos; o Estructo, na face (a ponta solta não leva carga que
+        mude as vigotas). Critério `grelha_travamento_solto_no_pilar` (1; 0 volta ao G11)."""
+        if self.p("grelha_travamento_solto_no_pilar") < 0.5 or self.travamento(*direcao) is None:
+            return False
+        n = math.hypot(d[0], d[1])
+        if n <= pg.TOL:
+            return False
+        u = (sentido * d[0] / n, sentido * d[1] / n)
+        for _pilar, poli, _c in self.pilares:
+            if _distancia_poligono(q, poli) > 1e-6:
+                continue
+            saida = next((t1 for t0, t1 in _dentro(q, u, poli, borda=False) if abs(t0) <= 1e-6 and t1 > pg.TOL), None)
+            if saida is None:
+                return False
+            for _v, _r, eixo in self.vigas:                 # eixo de viga que corta a linha dentro do pilar
+                for a, b in zip(eixo, eixo[1:]):
+                    L = math.dist(a, b)
+                    if L <= pg.TOL or abs(u[0] * (b[1] - a[1]) - u[1] * (b[0] - a[0])) / L < SENO_MINIMO:
+                        continue
+                    s_ = _corte_reta(q, u, a, b)
+                    if s_ is not None and -pg.TOL <= s_ <= saida + pg.TOL and \
+                            pg.distancia_ponto_segmento((q[0] + s_ * u[0], q[1] + s_ * u[1]), a, b) <= 1e-6:
+                        return False
+            alem = (q[0] + (saida + 0.02) * u[0], q[1] + (saida + 0.02) * u[1])
+            return self._na_faixa_paralela(alem, u, maior=False) and not self._na_faixa_paralela(alem, u)
+        return False
 
     def no_da_laje_na_viga(self, v, eixo, x, y, origem_no) -> str:
         """Nó da viga `v` onde a linha de laje chega ao eixo dela em (x, y): a estação vira nó da viga."""
@@ -2220,12 +2265,12 @@ class _Gerador:
                     "viga": fim[2] if fim[1] == "viga" else None, "eixo": fim[3]}
         return None
 
-    def _na_faixa_paralela(self, ponto, u) -> bool:
+    def _na_faixa_paralela(self, ponto, u, maior: bool = True) -> bool:
         """D-1976: o ponto está dentro da faixa (largura b) de uma viga paralela à direção u, do lado de coordenada
         MAIOR do eixo dela (x maior na viga em y, y maior na viga em x), e fora dos pilares. O lado medido: o P13 do
         Superior (linha 2 cm além do eixo da V213) e o P10 da Cobertura (2,6 cm além) atravessam; no P14 do Superior as
-        duas linhas do lado de coordenada menor (1,2 e 2 cm aquém do eixo da V206 e da V217) param na face (G11), como a
-        D-1975 (a linha da malha do TQS nasce no eixo da viga e segue no sentido crescente)."""
+        duas linhas do lado de coordenada menor (1,2 e 2 cm aquém do eixo da V206 e da V217) param na face (G11 na
+        vigota; a nervura de travamento acaba solta, D-2101), como a D-1975 (a linha da malha do TQS nasce no eixo da viga e segue no sentido crescente)."""
         if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, poli, _c in self.pilares):
             return False
         for _v, r, eixo in self.vigas:
@@ -2237,7 +2282,8 @@ class _Gerador:
                     continue
                 k = 0 if abs(u[0]) < abs(u[1]) else 1        # a coordenada perpendicular à linha
                 t = ((ponto[0] - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1])) / (L * L)
-                if ponto[k] > a[k] + t * (b[k] - a[k]) + 1e-6:
+                eixo_k = a[k] + t * (b[k] - a[k])
+                if (ponto[k] > eixo_k + 1e-6) if maior else (ponto[k] < eixo_k - 1e-6):   # D-2101: o lado menor
                     return True
         return False
 

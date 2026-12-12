@@ -21,6 +21,12 @@ def _fundo(traco: QColor | None = PRETO):
 
     class Fundo(PyQtBackend):
         camada_ferro = "FERRO"
+        gravando: list | None = None             # EM.6: os itens do primeiro desenho de um bloco
+
+        def _add_item(self, item, entity_handle):
+            if self.gravando is not None:
+                self.gravando.append(item)
+            super()._add_item(item, entity_handle)
 
         def _colorida(self) -> bool:
             if not self.entity_stack:
@@ -73,6 +79,69 @@ def _fundo(traco: QColor | None = PRETO):
 DPI_TELA_PERSPECTIVA = 120     # G.10: a imagem da perspectiva na tela (a emissão usa a resolução do estilo)
 
 
+def _copiavel(item) -> bool:
+    from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsPolygonItem
+    return isinstance(item, (QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsLineItem))
+
+
+def _copia(item, dx: float, dy: float):
+    """O item do Qt (`_copiavel`) deslocado de (dx, dy), com a mesma caneta e o mesmo pincel."""
+    from PySide6.QtWidgets import QGraphicsLineItem
+    tipo = type(item)
+    if isinstance(item, QGraphicsLineItem):
+        novo = tipo(item.line().translated(dx, dy))
+        novo.setPen(item.pen())
+        return novo
+    novo = tipo(item.path().translated(dx, dy)) if isinstance(item, QGraphicsPathItem) else \
+        tipo(item.polygon().translated(dx, dy))
+    novo.setPen(item.pen())
+    novo.setBrush(item.brush())
+    return novo
+
+
+def _frontend_de_blocos():
+    """EM.6 (11/12/2026, planta de fôrmas da OBRA-7 com 3.445 cubetas): o frontend do ezdxf explode cada INSERT
+    (`virtual_entities` + transformação de cada vértice) e desenha de novo. Aqui o bloco é desenhado uma vez para cada
+    combinação de nome, giro, escalas e propriedades herdadas (BYBLOCK); as demais inserções iguais copiam os itens do
+    Qt deslocados. Só a translação muda entre elas: tracejado e hachura do ezdxf não dependem da posição absoluta.
+    Inserção com recorte (XCLIP), atributos, matriz (MINSERT) ou item que não se copia segue o caminho do ezdxf."""
+    from ezdxf.addons.drawing import Frontend
+    from ezdxf.entities import Insert
+
+    class FrontendDeBlocos(Frontend):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._blocos: dict = {}
+
+        def draw_composite_entity(self, entity, properties) -> None:
+            fundo = self.pipeline.backend if hasattr(self.pipeline, "backend") else None
+            if (not isinstance(entity, Insert) or entity.is_virtual or entity.mcount > 1 or entity.attribs
+                    or entity.has_extension_dict or fundo is None or not hasattr(fundo, "gravando")
+                    or fundo.gravando is not None):
+                super().draw_composite_entity(entity, properties)
+                return
+            d = entity.dxf
+            chave = (d.name, d.rotation, d.xscale, d.yscale, d.zscale, tuple(d.extrusion),
+                     tuple(sorted((k, repr(v)) for k, v in vars(properties).items())))
+            base = self._blocos.get(chave)
+            if base is None:
+                fundo.gravando = []
+                try:
+                    super().draw_composite_entity(entity, properties)
+                finally:
+                    itens, fundo.gravando = fundo.gravando, None
+                self._blocos[chave] = (d.insert, itens) if all(map(_copiavel, itens)) else False
+                return
+            if base is False:
+                super().draw_composite_entity(entity, properties)
+                return
+            p0, itens = base
+            dx, dy = d.insert.x - p0.x, d.insert.y - p0.y
+            for item in itens:
+                fundo._add_item(_copia(item, dx, dy), d.handle)
+    return FrontendDeBlocos
+
+
 def chave_do_documento(doc, criterios=None, edificio=None) -> tuple:
     """O que muda o desenho do documento na folha (o mesmo critério do cache do DXF)."""
     from estructo.desenho import chamada_detalhe as ch
@@ -95,7 +164,7 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
                        edificio=None) -> QGraphicsItemGroup | None:
     """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar.
     `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores."""
-    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing import RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
     from estructo.modelo.pranchas import CriteriosPranchas
@@ -106,8 +175,7 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
     fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR) if traco is not None else \
         Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
-    Frontend(RenderContext(dxf), fundo, config=config).draw_layout(
-        dxf.modelspace(), finalize=True)
+    _frontend_de_blocos()(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     # pedido de 25/11/2026 (seção transversal sem os ferros em corte): `items()` vem de cima para baixo; o grupo
     # empilha na ordem em que recebe, então a lista vai de baixo para cima, para a hachura cheia (a primeira do DXF)
     # ficar embaixo das barras e do estribo, como no DXF e no PDF

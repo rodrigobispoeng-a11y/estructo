@@ -474,6 +474,11 @@ def avisos(pavimento) -> list[str]:
 # TQS). O processamento global recalcula o hiperestático sozinho (levantamento do EAGLPRO, 05/12/2026); aqui o cálculo
 # do processamento vai só ao pórtico (a grelha das lajes e o editor seguem com o «Calcular hiperestático», LP.4).
 CRITERIO_PORTICO = "lajes_prot_hiperestatico_portico"
+# D-2103 (12/12/2026, OBRA-9 R02, decisão do Eng. Rodrigo «Sim, como o TQS»): a grelha das lajes também. No .GRE do
+# TQS (FOR0004M, Superior) o caso 6 «Hiperestático de protensão» tem o ENGAST das 7 RPUs sobre as vigas protendidas sem
+# o «Calcular hiperestático» do editor, e a envoltória das lajes (ENVOLT) o soma: na L207, entre as vigas x = 12,229 e
+# 15,629 (RPU 4 e 5, patamar 129,7 kN·m), a torção das vigas dá −1,72 kN·m nas vigotas.
+CRITERIO_GRELHA = "lajes_prot_hiperestatico_grelha"
 
 
 def no_portico(projeto, edificio) -> bool:
@@ -499,14 +504,22 @@ def _sem_calculo(pavimento) -> list:
         r.hiperestatico_calculado and (getattr(r, "hiperestatico", None) or {}).get("s"))]
 
 
-def pavimento_efetivo(projeto, edificio, pavimento, base=None):
+def na_grelha(projeto, edificio, pavimento) -> bool:
+    """D-2103: critério «hiperestático calculado no processamento também na grelha das lajes» (padrão Sim)."""
+    from estructo import criterios as cr
+    v = cr.valor_efetivo(CRITERIO_GRELHA, getattr(projeto, "criterios", ()) or (), getattr(edificio, "norma", ""),
+                         edificio=getattr(edificio, "id", None), pavimento=getattr(pavimento, "id", None)).valor
+    return str(v) == "Sim"
+
+
+def pavimento_efetivo(projeto, edificio, pavimento, base=None, ligado=None):
     """O pavimento com o hiperestático das RPUs que não o têm calculado (cópias; o modelo não muda), como o
     processamento global do TQS faz: a grelha sem o caso (`base()`, um `ProcessamentoGrelha`, ou
     `vigas.processamento.resolver_grelha(..., hiperestatico=False)`) dá a elevação de cada RPU e o m1 = P∞·e
     (`calcular`). Com o critério desligado, ou nada a calcular, o próprio pavimento. Guardado no contexto do
-    processamento global (`grelha._MESAS`)."""
+    processamento global (`grelha._MESAS`). `ligado` (D-2103): o critério de quem pede (padrão, o do pórtico)."""
     faltam = _sem_calculo(pavimento)
-    if not faltam or not no_portico(projeto, edificio):
+    if not faltam or not (no_portico(projeto, edificio) if ligado is None else ligado):
         return pavimento
     from estructo.analitico import grelha as gr
     guardados = getattr(gr._MESAS, "guardados", None)
@@ -518,7 +531,7 @@ def pavimento_efetivo(projeto, edificio, pavimento, base=None):
         g = vp.resolver_grelha(projeto, edificio, pavimento.id, hiperestatico=False)
     else:
         g = base()
-    # (a grelha das lajes, `resolver_grelha`, segue só com as RPUs do «Calcular hiperestático», como na LP.4)
+    # (a grelha das lajes, `resolver_grelha`, também o usa com `lajes_prot_hiperestatico_grelha`, D-2103)
     so = replace(pavimento, rpus=list(faltam))
     res = calcular(g, edificio, so, central(projeto, edificio, pavimento))
     novos = {rid: {**campos, "hiperestatico": {**campos["hiperestatico"], "automatico": True}}
@@ -582,6 +595,25 @@ def combinacoes_com_hiperestatico(combs, gama_desfavoravel: float = 1.2, gama_fa
             saida.append(replace(c, parcelas=(*c.parcelas, (CASO, 1.0))))
     k = max((i for i, c in enumerate(saida) if c.finalidade == cb.ELU), default=len(saida) - 1) + 1
     return saida[:k] + favoraveis + saida[k:]
+
+
+def sem_hiperestatico(combs) -> list:
+    """D-2103: as combinações sem o caso «Hiperestático de protensão» (e sem as repetidas com γp favorável), as de
+    antes de `combinacoes_com_hiperestatico`: as da viga protendida sob a RPU, que o VigaCalc já protende com o
+    hiperestático do próprio cabo."""
+    return [replace(c, parcelas=tuple((k, f) for k, f in c.parcelas if k != CASO)) for c in combs
+            if not c.nome.endswith(FAVORAVEL)]
+
+
+def vigas_sob_rpu(snap) -> set[str]:
+    """Os ids das vigas com o P·e de alguma RPU nas barras (`engastamentos` do caso em P∞ na grelha `snap`)."""
+    barras = {b.id: b for b in snap.barras}
+    saida = set()
+    for e in snap.engastamentos:
+        b = barras.get(e.barra_id)
+        if e.caso == CASO and b is not None and b.tipo == "grelha_viga" and b.origem:
+            saida.add(str(b.origem[0].elemento_id))
+    return saida
 
 
 def combinacoes_especiais(casos, gama_ato_desfavoravel: float = 1.0, gama_ato_favoravel: float = 0.9) -> list:

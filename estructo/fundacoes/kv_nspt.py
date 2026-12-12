@@ -4,7 +4,8 @@ elástica (radier, piso sobre o solo; «BEL» do TQS).
 No TQS a mola do nó («BEL k») é digitada pelo engenheiro: kv do solo pela sondagem × área de influência do nó da malha
 (Eng. Rodrigo, 12/12/2026). Aqui:
 
-1. tensão admissível digitada na laje ou pelo NSPT médio, Teixeira (1996): σadm = 50 + 10·N (kPa), válida para
+1. tensão admissível digitada na laje ou pelo NSPT médio no bulbo, por critério (`grelha_base_elastica_tensao_nspt`):
+   «N/5» (padrão, prática do escritório: σadm = N/5 kgf/cm²) ou Teixeira (1996): σadm = 50 + 10·N (kPa), válida para
    5 ≤ N ≤ 20 (apud Cintra, Aoki e Albiero, *Fundações diretas: projeto geotécnico*, Oficina de Textos, 2011);
 2. kv pela tensão admissível, por critério (`grelha_base_elastica_correlacao_kv`):
    - «Tabela do escritório» (padrão, D-2092 decidida 12/12/2026): a tabela de kv × tensão admissível da calculadora de
@@ -29,6 +30,7 @@ N_MIN_TEIXEIRA, N_MAX_TEIXEIRA = 5.0, 20.0
 KGF_CM2 = 98.0665                 # kPa por kgf/cm²
 KGF_CM3 = 9806.65                 # kN/m³ por kgf/cm³
 TABELA, BOWLES = "Tabela do escritório", "Bowles (120·σadm)"
+N5, TEIXEIRA = "N/5 (kgf/cm²)", "Teixeira (50 + 10·N kPa)"
 # (σadm kgf/cm², kv kgf/cm³): vértices da tabela do escritório (Morrison, 1993)
 _TABELA = ((0.0, 0.0), (0.50, 1.30), (2.00, 4.00), (4.00, 8.00))
 SIGMA_MAX_TABELA = 3.95           # última linha da tabela
@@ -54,6 +56,12 @@ def tensao_admissivel_teixeira(n: float) -> float:
     return 50.0 + 10.0 * float(n)
 
 
+def tensao_admissivel_nspt(n: float, regra: str = N5) -> float:
+    """kPa pelo NSPT médio: «N/5» = σadm = N/5 kgf/cm², a prática do escritório (Eng. Rodrigo, 12/12/2026); ou
+    Teixeira (1996)."""
+    return tensao_admissivel_teixeira(n) if regra == TEIXEIRA else float(n) / 5.0 * KGF_CM2
+
+
 def kv_por_nspt(n: float, correlacao: str = BOWLES, fs: float = FS_BOWLES) -> float:
     """kN/m³ pelo σadm de Teixeira (1996) e a correlação escolhida (padrão aqui Bowles: 40·FS·σadm)."""
     return kv_de_tensao(tensao_admissivel_teixeira(n), correlacao, fs)
@@ -62,7 +70,7 @@ def kv_por_nspt(n: float, correlacao: str = BOWLES, fs: float = FS_BOWLES) -> fl
 @dataclass
 class KvSondagem:
     kv: float                    # kN/m³
-    sigma: float                 # kPa, σadm de Teixeira
+    sigma: float                 # kPa, σadm pelo NSPT
     n_medio: float
     sondagem: str                # nome do furo
     distancia: float             # m, em planta, do furo ao ponto
@@ -84,7 +92,7 @@ def n_medio(nspt, z0: float, z1: float) -> tuple[float | None, int]:
 
 
 def kv_da_sondagem(edificio, ponto, cota_fundo: float, profundidade: float = 2.0,
-                   correlacao: str = TABELA, fs: float = FS_BOWLES) -> KvSondagem | None:
+                   correlacao: str = TABELA, fs: float = FS_BOWLES, regra: str = N5) -> KvSondagem | None:
     """kv no ponto (x, y) da planta pelo furo lançado mais próximo (D-750), com a face inferior da laje na cota
     absoluta `cota_fundo` (m). None sem sondagem no edifício ou sem leitura abaixo da laje."""
     melhor = None
@@ -103,7 +111,7 @@ def kv_da_sondagem(edificio, ponto, cota_fundo: float, profundidade: float = 2.0
     if n is None:
         return None
     avisos = []
-    if not N_MIN_TEIXEIRA <= n <= N_MAX_TEIXEIRA:
+    if regra == TEIXEIRA and not N_MIN_TEIXEIRA <= n <= N_MAX_TEIXEIRA:
         avisos.append(f"N médio {n:.1f} fora da faixa de Teixeira (5 ≤ N ≤ 20): correlação extrapolada (D-2092)")
-    sigma = tensao_admissivel_teixeira(n)
+    sigma = tensao_admissivel_nspt(n, regra)
     return KvSondagem(kv_de_tensao(sigma, correlacao, fs), sigma, n, s.nome, d, z0, z1, k, avisos)

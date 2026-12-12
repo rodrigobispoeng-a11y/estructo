@@ -109,6 +109,7 @@ def test_kv_pelo_nspt_da_sondagem_mais_proxima():
     from estructo.modelo import Criterio
     proj, e = _importar()
     proj.criterios.append(Criterio("grelha_base_elastica_faixa_nspt", "Faixa fixa", "edifício", e.id))
+    proj.criterios.append(Criterio("grelha_base_elastica_tensao_nspt", "Teixeira (50 + 10·N kPa)", "edifício", e.id))
     pav = e.pavimentos[0]
     (laje,) = pav.lajes
     laje.base_elastica_nspt = True
@@ -152,7 +153,9 @@ def test_criterio_escolhe_bowles():
 def test_bulbo_de_tensoes_2_vezes_o_menor_lado():
     """Padrão: bulbo de 2B, B = 1,40 (menor lado da L1) → leituras de 0,40 a 3,20 m: N = (4 + 6 + 20)/3 = 10 →
     σadm = 150 kPa = 1,529573 kgf/cm² → tabela: 1,30 + 1,8 · 1,029573 = 3,153231 kgf/cm³."""
+    from estructo.modelo import Criterio
     proj, e = _importar()
+    proj.criterios.append(Criterio("grelha_base_elastica_tensao_nspt", "Teixeira (50 + 10·N kPa)", "edifício", e.id))
     pav = e.pavimentos[0]
     pav.lajes[0].base_elastica_nspt = True
     pav.sondagens.append(Sondagem(nome="SP-01", x=2.0, y=3.0, nspt=[(1.0, 4), (2.0, 6), (3.0, 20), (4.0, 40)]))
@@ -162,3 +165,18 @@ def test_bulbo_de_tensoes_2_vezes_o_menor_lado():
     k, area = _no_do_meio(molas, nos)
     assert k == pytest.approx(3.153231 * 9806.65 * area, rel=1e-5)
     assert any("de 0.40 a 3.20 m" in d.mensagem for d in snap.diagnosticos if d.codigo == "K3-BASE-ELASTICA-KV")
+
+
+def test_padrao_n_sobre_5_do_escritorio():
+    """Padrão do escritório: σadm = N/5 kgf/cm². Bulbo 2 × 1,40: N = (4 + 6 + 20)/3 = 10 → 2,0 kgf/cm² → tabela
+    4,0 kgf/cm³ (o exemplo da calculadora de mola)."""
+    proj, e = _importar()
+    pav = e.pavimentos[0]
+    pav.lajes[0].base_elastica_nspt = True
+    pav.sondagens.append(Sondagem(nome="SP-01", x=2.0, y=3.0, nspt=[(1.0, 4), (2.0, 6), (3.0, 20), (4.0, 40)]))
+    snap = grelha.carregada(proj, e, pav.id, 1, 0)
+    assert not snap.erros, snap.erros
+    molas, nos = _molas(pav, snap)
+    k, area = _no_do_meio(molas, nos)
+    assert k == pytest.approx(4.0 * 9806.65 * area, rel=1e-6)
+    assert kv_nspt.tensao_admissivel_nspt(10) == pytest.approx(2.0 * 98.0665)

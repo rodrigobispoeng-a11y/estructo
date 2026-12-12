@@ -726,6 +726,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "o NSPT é tomado para o kv da sondagem", "Modelo de grelha", 2.0, 0.5, 20.0, "comprimento",
                       "critério de modelo (BE.4, D-2092: hipótese; Teixeira 1996 e Bowles 1996, seção 9-6)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_base_elastica_tensao_nspt", "Grelha: tensão admissível pelo NSPT médio da laje sobre base "
+                      "elástica", "Modelo de grelha", "N/5 (kgf/cm²)", 0.0, 0.0, "adimensional",
+                      "critério de modelo (BE.4, D-2092: N/5 do escritório; Teixeira 1996 apud Cintra et al. 2011)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA, tipo="escolha",
+                      opcoes=("N/5 (kgf/cm²)", "Teixeira (50 + 10·N kPa)")),
     DefinicaoCriterio("grelha_base_elastica_faixa_nspt", "Grelha: faixa do NSPT médio abaixo da laje sobre base "
                       "elástica", "Modelo de grelha", "Bulbo de tensões (2 × menor lado)", 0.0, 0.0, "adimensional",
                       "critério de modelo (BE.4, D-2092: bulbo de 2B; «Faixa fixa» usa grelha_base_elastica_prof_nspt)",
@@ -979,6 +984,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_correlacao_kv": ("Análise", "Lajes"),
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),
+    "grelha_base_elastica_tensao_nspt": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

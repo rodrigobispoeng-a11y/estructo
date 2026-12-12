@@ -96,7 +96,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
-              "grelha_base_elastica_faixa_nspt",
+              "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
@@ -3077,8 +3077,8 @@ class _Gerador:
     def _kv_base_elastica(self, laje, r) -> float | None:
         """BE.4 (D-2092): kv (kN/m³) da laje sobre base elástica, na ordem: digitado (`base_elastica_kv`); pela tensão
         admissível digitada (`base_elastica_tensao_admissivel`); pela sondagem mais próxima do centroide
-        (`base_elastica_nspt`: NSPT médio abaixo da face inferior, `grelha_base_elastica_prof_nspt`, σadm de Teixeira
-        1996). Tensão → kv pela correlação `grelha_base_elastica_correlacao_kv` (tabela do escritório ou Bowles).
+        (`base_elastica_nspt`: NSPT médio no bulbo abaixo da face inferior, `grelha_base_elastica_faixa_nspt`; σadm por
+        `grelha_base_elastica_tensao_nspt`, N/5 ou Teixeira 1996). Tensão → kv pela correlação `grelha_base_elastica_correlacao_kv` (tabela do escritório ou Bowles).
         None = o k por nó do BEL."""
         kv = float(getattr(r, "base_elastica_kv", 0.0) or 0.0)
         if kv > 0.0:
@@ -3103,7 +3103,8 @@ class _Gerador:
         if self.p("grelha_base_elastica_faixa_nspt") != "Faixa fixa":     # bulbo de tensões: 2 × menor lado
             xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
             prof = 2.0 * min(max(xs) - min(xs), max(ys) - min(ys))
-        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, prof, correlacao)
+        regra = self.p("grelha_base_elastica_tensao_nspt")
+        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, prof, correlacao, regra=regra)
         if res is None:
             self.aviso("K3-BASE-ELASTICA-SEM-SONDAGEM", f"{laje.nome}: kv pelo NSPT pedido, mas não há sondagem com "
                        "leitura abaixo da laje; fica o k do BEL (D-2092)", laje.id)
@@ -3111,9 +3112,9 @@ class _Gerador:
         for texto in res.avisos:
             self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: {texto}", laje.id)
         self._aviso_tabela(laje, res.sigma, correlacao)
-        self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {res.kv:g} kN/m³ ({correlacao}) com σadm = 50 + 10·N = "
+        self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {res.kv:g} kN/m³ ({correlacao}) com σadm {regra} = "
                    f"{res.sigma:g} kPa, N médio {res.n_medio:.1f} ({res.leituras} leituras de {res.z0:.2f} a "
-                   f"{res.z1:.2f} m) da sondagem {res.sondagem} a {res.distancia:.1f} m (Teixeira 1996; D-2092)", laje.id)
+                   f"{res.z1:.2f} m) da sondagem {res.sondagem} a {res.distancia:.1f} m (D-2092)", laje.id)
         return res.kv
 
     def _aviso_tabela(self, laje, sigma, correlacao) -> None:

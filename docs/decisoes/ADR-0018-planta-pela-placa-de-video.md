@@ -1,6 +1,6 @@
 # ADR-0018 — Planta do modelador desenhada pela placa de vídeo (OpenGL 3.3, cena guardada)
 
-Estado: Proposto | Data: 12/12/2026 | Item: M1c do 2º diagnóstico de desempenho (D-2130)
+Estado: Aceito em 12/12/2026 pelo Eng. Rodrigo («Aceitar, ligar só depois»: protótipo entra desligado; ligar por padrão depois dos itens 3 da escolha) | Data: 12/12/2026 | Item: M1c do 2º diagnóstico de desempenho (D-2130)
 
 ## Contexto
 

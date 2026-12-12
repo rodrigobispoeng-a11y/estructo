@@ -10,5 +10,6 @@
   gancho 15). Testes de vigas, critérios e detalhamento passando.
 - Medido OBRA-2: vigas 4 728,9 → 4 748,8 kg (TQS 5 094,4); 5 vigas passam a ter os grampos do TQS, 12 ganham grampo
   que o TQS não tem. V107 continua sem grampos (ancoragem reta suficiente com 2 ø25).
+- Medido OBRA-3 R02: 2 634,0 → 2 645,9 kg (TQS 2 689,4); V901/V902 iguais ao TQS (ø10, mesmas quantidades).
 - Capturas: /mnt/project-files/estructo/cal12/ (V144, V17, V39, V107: antes × agora × TQS).
 - Pendências: decisão do Eng. Rodrigo (D-2003) e ok visual; bitola dos grampos de ancoragem (ø10 × ø6,3 do TQS).

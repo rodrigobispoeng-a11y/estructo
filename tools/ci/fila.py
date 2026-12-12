@@ -1057,6 +1057,12 @@ def _um_a_um(api: Api, fila: list[dict], main: str, um_a_um: set[int] | None, ve
             try:
                 api.atualizar_ramo(n, sha)
             except ErroApi as e:
+                if e.status == 403:
+                    # ramo que muda .github/workflows: o token da fila não pode trazer a main (403 «without workflows
+                    # permission», #1464, 12/12/2026); antes o erro derrubava a fila e os PRs seguintes da vez nem eram
+                    # olhados (conflitos sem rótulo). A frente traz a main com push próprio.
+                    log(f"#{n}: a fila não pode trazer a main (o ramo muda um workflow); a frente traz a main")
+                    continue
                 if e.status == 422:
                     api.rotular(n, ROTULO_CONFLITO)
                     api.comentar(n, "Fila de mesclagem: a main não entra neste ramo sem conflito. Resolva o conflito "

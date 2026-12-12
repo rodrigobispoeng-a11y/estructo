@@ -87,12 +87,15 @@ class ApiFalsa:
     def atualizar_ramo(self, n, sha):
         if n in self.conflito:
             raise fila.ErroApi(422, "merge conflict")
+        if n in self.muda_workflow:
+            raise fila.ErroApi(403, "refusing to allow a GitHub App to create or update workflow")
         self.acoes.append(("atualizar", n, sha))
         novo = sha + "+main"
         self.prs[n]["head"]["sha"] = novo
         self.atras[novo] = 0
 
     recusar_disparo = ()
+    muda_workflow = ()
     falhas_por_rodada = {}
 
     def passos_que_falharam(self, run_id):
@@ -264,6 +267,16 @@ def test_conflito_com_a_main_rotula_comenta_e_passa_ao_proximo():
     _avancar(api)
     assert api.acoes[:2] == [("rotular", 10, "fila-conflito"), ("comentar", 10)]
     assert api.acoes[2:] == [("atualizar", 11, "s11"), ("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_ramo_que_muda_workflow_nao_derruba_a_fila_e_os_seguintes_seguem():
+    # 12/12/2026: o 403 do update-branch no #1464 (muda testes.yml) derrubava a fila em toda rodada e os PRs depois
+    # dele na vez nunca recebiam o rótulo de conflito
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s10": 1, "s11": 1},
+                   rodadas={"s10": [_rodada(1, "success")], "s11": [_rodada(2, "success")]}, conflito={11})
+    api.muda_workflow = {10}
+    _avancar(api)
+    assert api.acoes == [("rotular", 11, "fila-conflito"), ("comentar", 11)]
 
 
 def test_pr_sem_ci_e_em_dia_com_a_main_so_dispara_o_ci():

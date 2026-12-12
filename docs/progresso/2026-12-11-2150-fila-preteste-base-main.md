@@ -16,3 +16,8 @@ E (22h30 UTC): no lote verde das 21h53, o squash do #1412 e do #1432 deixou o #1
 cima nas pilhas) em conflito com a main (405), com a árvore do lote verde. Agora uma pilha inteira num lote verde entra
 pelo topo, que contém os de baixo; `_mesclar` muda a base dele, mescla e fecha os de baixo (`fila.pelo_topo`). De baixo
 que não está contido no de cima (commit depois) segue um a um, como antes.
+
+12/12/2026 01h55 UTC: este PR ficou fora de todo lote desde 23h («conflito com a main ou com o lote») e, no passo um a
+um, o update-branch dele devolvia 403 («without `workflows` permission», o ramo muda testes.yml) e derrubava a fila em
+toda rodada: os PRs seguintes da vez (#1419, #1421, #1427, #1433) nunca recebiam `fila-conflito`. A main foi trazida
+para o ramo com push próprio (a árvore do lote fica igual à do ramo) e o 403 agora só é registrado e a fila segue.

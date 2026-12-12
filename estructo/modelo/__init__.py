@@ -1094,6 +1094,22 @@ def _cargas_sem_pilares(e, pav) -> list:
 
 def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | None = None,
              marcas_documentos: list | None = None) -> list[Problema]:
+    passos = _validar_em_passos(projeto, documentos, memo_documentos, marcas_documentos)
+    while True:
+        try:
+            next(passos)
+        except StopIteration as fim:
+            return fim.value
+
+
+def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documentos: dict | None = None,
+                       marcas_documentos: list | None = None):
+    """M5 (12/12/2026, Eng. Rodrigo: comandos do modelador abaixo de 100 ms, conferência «como o TQS, em segundo
+    plano»): a validação de `validar` em passos pequenos. Gerador: cada `yield` é um ponto em que a tela pode atender
+    outros eventos (um elemento, uma parte da planta, uma regra do edifício); o resultado, devolvido no fim
+    (`StopIteration.value`), é a mesma lista, na mesma ordem, porque o código é o mesmo (`_validar` só esgota o gerador).
+    Quem esgota aos poucos garante que o modelo não muda entre os passos (`Historico.validar_em_passos`) e envolve cada
+    passo no mesmo `consistencia_planta.memorizado`."""
     p: list[Problema] = []
     if not projeto.obra.nome.strip():
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
@@ -1138,6 +1154,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             p.append(Problema(ERRO, f"casas_decimais.{nome}", f"Casas decimais de {nome}: inteiro de 0 a {MAX_CASAS}."))
     if not projeto.edificios:
         p.append(Problema(ERRO, "edificios", "Nenhum edifício cadastrado."))
+    yield
     for i, e in enumerate(projeto.edificios):
         base = f"edificios[{i}]"
         if not e.nome.strip():
@@ -1245,6 +1262,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             p.extend(validar_pilar(e, pilar, f"{base}.pilares[{k}]"))
             if pilar.nome and nomes_pilares.count(pilar.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
+            yield
         ids_pavimentos = {pv.id for pv in e.pavimentos}
         from estructo.desenho.esquema_plotagem import validar_sobreposicao
         from estructo.desenho.estilos_plotagem import validar as validar_estilos
@@ -1296,6 +1314,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             p.extend(_problemas_dos_documentos(e, base, memo_documentos))
         elif marcas_documentos is not None:              # I4: onde entrariam (`com_documentos`)
             marcas_documentos.append((e, len(p), base))
+        yield
         for k, v in enumerate(e.vistas_folha):
             bv = f"{base}.vistas_folha[{k}]"
             p.extend(Problema(ERRO, bv, f"{e.nome}: {m}") for m in validar_vista(v))
@@ -1306,6 +1325,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.append(Problema(ERRO, f"{bv}.documento_id",
                                   f"{e.nome}: {v.nome or 'vista'} de um documento que não existe.",
                                   chave=f"vista-sem-documento:{v.id}"))
+        yield
         for k, pav in enumerate(e.pavimentos):
             nomes_vigas = _Contagem([v.nome for v in pav.vigas])
             for j, viga in enumerate(pav.vigas):
@@ -1313,6 +1333,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.extend(_pelo_valor(validar_viga, viga, bv))
                 if viga.nome and nomes_vigas.count(viga.nome) > 1:
                     p.append(Problema(ERRO, f"{bv}.nome", f"{pav.nome}: nome de viga repetido ({viga.nome})."))
+                yield
             p += _problemas_das_referencias_de_nivel(pav, f"{base}.pavimentos[{k}]")
             nomes_lajes = _Contagem([lj.nome for lj in pav.lajes])
             for j, laje in enumerate(pav.lajes):
@@ -1320,12 +1341,14 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.extend(_pelo_valor(validar_laje, laje, bl))
                 if laje.nome and nomes_lajes.count(laje.nome) > 1:
                     p.append(Problema(ERRO, f"{bl}.nome", f"{pav.nome}: nome de laje repetido ({laje.nome})."))
+                yield
             nomes_aberturas = _Contagem([a.nome for a in pav.aberturas])
             for j, abertura in enumerate(pav.aberturas):
                 ba = f"{base}.pavimentos[{k}].aberturas[{j}]"
                 p.extend(_pelo_valor(validar_abertura, abertura, ba))
                 if abertura.nome and nomes_aberturas.count(abertura.nome) > 1:
                     p.append(Problema(ERRO, f"{ba}.nome", f"{pav.nome}: nome de abertura repetido ({abertura.nome})."))
+            yield
             from estructo.modelo.elementos import validar_escada
             from estructo.modelo.escadas import validar_apoios_escada
             from estructo.modelo.niveis import validar_niveis
@@ -1350,6 +1373,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                     if repetidos:
                         p.append(Problema(ERRO, f"{bb}.pilares", f"{bloco.nome}: pilar já ligado a outra fundação."))
                     pilares_em_blocos += [i for i in dict.fromkeys(bloco.pilares) if isinstance(i, str)]
+            yield
             # P.6i1 (combinado com Blocos): sapatas e vigas alavanca; um pilar nasce numa fundação só (blocos e sapatas)
             from estructo.modelo.sapatas import validar_sapata, validar_viga_alavanca
             nomes_sapatas = _Contagem([x.nome for x in pav.sapatas])
@@ -1403,6 +1427,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.extend(validar_sondagem(sond, bs_))
                 if sond.nome and nomes_sond.count(sond.nome) > 1:
                     p.append(Problema(ERRO, f"{bs_}.nome", f"{pav.nome}: nome de sondagem repetido ({sond.nome})."))
+            yield
             from estructo.modelo.elementos import validar_furo_viga
             vigas_da_planta = {v.id: v for v in pav.vigas}
             nomes_furos = _Contagem([f.nome for f in pav.furos_viga])
@@ -1428,15 +1453,19 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.extend(validar_cabo(cabo, f"{base}.pavimentos[{k}].cabos_laje[{j}]"))
             for j, rpu in enumerate(pav.rpus):                  # LP.1a
                 p.extend(validar_rpu(rpu, f"{base}.pavimentos[{k}].rpus[{j}]"))
+            yield
             if pav.rpus:                                         # LP.10b: erro grave (Eng. Rodrigo, 07/12/2026)
                 p.extend(_pela_planta("rpus", e, pav, f"{base}.pavimentos[{k}]", pav.rpus, _problemas_das_rpus))
             for j, rte in enumerate(pav.rtes):
                 p.extend(validar_rte(rte, f"{base}.pavimentos[{k}].rtes[{j}]"))
+            yield
             if pav.cargas_pontuais:
                 p.extend(_pela_planta("cargas_pontuais", e, pav, f"{base}.pavimentos[{k}]", pav.cargas_pontuais,
                                       _problemas_das_cargas_pontuais))
+            yield
             for j, desenho in enumerate(pav.desenhos):          # J.3h: nome repetido pode (é desenho)
                 p.extend(_pelo_valor(validar_desenho, desenho, f"{base}.pavimentos[{k}].desenhos[{j}]"))
+                yield
             from estructo.modelo.volumetria import validar_volumetria
             nomes_vol = _Contagem([o.nome for o in pav.volumetria])
             for j, obj in enumerate(pav.volumetria):            # N.1: fora da consistência estrutural
@@ -1444,14 +1473,18 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
                 p.extend(validar_volumetria(obj, bo))
                 if obj.nome and nomes_vol.count(obj.nome) > 1:
                     p.append(Problema(ERRO, f"{bo}.nome", f"{pav.nome}: nome de objeto de volumetria repetido ({obj.nome})."))
+            yield
         p.extend(validar_relacoes(e, base))
+        yield
         from estructo.modelo.casos_carga import validar_casos
         p.extend(validar_casos(e, base))                        # D-460
+        yield
         from estructo.modelo.elementos import validar_eixos
         p.extend(validar_eixos(e, base))
         from estructo.modelo.titulos_planta import validar_grupos as validar_grupos_titulos
         p.extend(validar_grupos_titulos(e, base))               # G.18
         p.extend(validar_excecoes(e, base))
+        yield
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.pe_direito)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
         for baixo, cima in zip(ordenados, ordenados[1:]):
@@ -1504,6 +1537,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
         for chave, valor in s.overrides.items():
             if not _finito(valor) or valor <= 0:
                 p.append(Problema(ERRO, f"{b}.overrides.{chave}", f"{s.nome}: valor substituto de {chave} deve ser maior que zero."))
+    yield
     from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE, ELEMENTOS, classe_minima
     ids_edificios = {e.id for e in projeto.edificios}
     ids_pavimentos = {p_.id for e in projeto.edificios for p_ in e.pavimentos}
@@ -1576,6 +1610,7 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
         p.append(Problema(ERRO, "incendio.trrf", "TRRF deve ser um número inteiro de minutos."))
     elif incendio_ligado and not projeto.incendio.origem_trrf.strip():
         p.append(Problema(AVISO, "incendio.origem_trrf", "Informe de onde vem o TRRF (NBR 14432, grupo, altura)."))
+    yield
     ids = projeto.todos_os_ids()
     repetidos = {i for i, n in Counter(ids).items() if n > 1}    # I4: contagem única (era O(n²) com list.count)
     for i in sorted(repetidos):

@@ -346,6 +346,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_inercia_do_trecho", "Pórtico: divisores de inércia próprios do trecho de viga (INE do TQS)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.POR do TQS V22, OBRA-9, D-2040)", ("escritório", "edifício"), _GLOBAL),
+    # D-2052 (VI.10f4, OBRA-7, FOR0001.POR do TQS V26): o trecho de viga com «EXC» próprio fica com o eixo deslocado e um
+    # elo rígido no degrau, como na grelha (`grelha_excentricidade_trechos`). 0 = o eixo da viga inteira.
+    DefinicaoCriterio("portico_excentricidade_trechos",
+                      "Pórtico: eixo deslocado no trecho da viga com excentricidade própria, com elo rígido no degrau",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0001.POR do TQS V26, V614 da OBRA-7, D-2052)", ("escritório", "edifício"),
+                      _GLOBAL),
     # D-2041 (OBRA-9, .POR do TQS V22): a viga que TERMINA dentro do pilar (trecho reto) apoia na projeção do centro do
     # pilar, como a que o atravessa (D-1932); 0 = no vértice desenhado (antes da D-2041).
     DefinicaoCriterio("portico_apoio_ponta_no_centro", "Pórtico: ponta de viga dentro do pilar apoiada na projeção do centro",
@@ -837,6 +844,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
                       "critério de modelo (NBR 6118, 14.6.2.1; 0,15 m = 0,3 × 0,50 no .GRE do Piso 2 do EST-CT-D4-P2)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a ponta da viga na face do pilar ou pouco dentro
+    # dele apoia na face menos a fração da altura (sem passar do centro), além do ponto desenhado (V135 no P1)
+    DefinicaoCriterio("grelha_apoio_alem_do_desenho",
+                      "Grelha: ponta da viga na face do pilar ou pouco dentro apoia na face menos 0,3·h, sem passar do "
+                      "centro (1 como o TQS, 0 apoia no ponto desenhado)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2031, .GRE do TQS V26; NBR 6118, 14.6.2.1)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2100 (12/12/2026): a parede sobre a treliçada vai à vigota mais próxima, como o TQS (OBRA-9 Superior, .GRE V22)
     DefinicaoCriterio("grelha_parede_trelicada_mais_proxima",
                       "Grelha: carga de parede na treliçada na barra mais próxima de cada pedaço, como o TQS (1 = sim; "
@@ -1010,6 +1025,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
     "portico_inercia_do_trecho": ("Análise", "Vigas"),
+    "portico_excentricidade_trechos": ("Análise", "Vigas"),
     "portico_apoio_ponta_no_centro": ("Análise", "Vigas", "Pilares"),
     "portico_eixo_fora_no_cruzamento": ("Análise", "Vigas", "Pilares"),
     "portico_trecho_rigido_ponta_dentro_retangular": ("Análise", "Vigas", "Pilares"),
@@ -1097,6 +1113,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
+    "grelha_apoio_alem_do_desenho": ("Análise", "Vigas", "Pilares"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),
     "grelha_origem_y": ("Análise", "Lajes"),

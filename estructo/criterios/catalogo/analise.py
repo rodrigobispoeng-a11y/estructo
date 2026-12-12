@@ -791,6 +791,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (K.3d5k, D-1078: barras rígidas da viga sobre o pilar-parede no .GRE do TQS; "
                       "NBR 6118, 14.6.2.1, nós de dimensões finitas); ligado por padrão desde a K.3d5k2",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2052 (VI.10f4, 12/12/2026): o trecho da viga com excentricidade própria («EXC» do trecho no TQS) tem o eixo
+    # deslocado na grelha, com barra rígida no degrau, como o .GRE do TQS V26 (OBRA-7 08-TIPO-03, V614)
+    DefinicaoCriterio("grelha_excentricidade_trechos",
+                      "Grelha: eixo deslocado no trecho da viga com excentricidade própria, com barra rígida no degrau "
+                      "(1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2052: FOR0014M.GRE do TQS V26, V614 da OBRA-7 com o trecho de 35 cm no eixo "
+                      "do P6 e barras RIGID no degrau; sem o degrau a carga trocava entre o P1 e o P6)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trecho_rigido_fracao_h",
                       "Grelha: o trecho rígido da viga vai até a face do pilar menos esta fração da altura da viga",
                       "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
@@ -1037,6 +1046,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
+    "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),

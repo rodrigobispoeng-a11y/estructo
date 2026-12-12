@@ -1,67 +1,80 @@
-"""VI.10b4l (D-2024, hipótese): o trecho curto da malha que chega à face de um pilar atrás do qual a mesma linha segue
-dentro da faixa de uma viga que sai do pilar não existe no .GRE do TQS V26.
+"""VI.10b4l (D-2024): o trecho da malha da maciça que chega à face de um pilar atrás do qual a mesma linha segue dentro
+da laje e da faixa de uma viga paralela some no .GRE do TQS V26 quando, medindo a partir do contorno da laje (eixo da
+viga de baixo), max(centro do pilar; face oposta − 0,15 m) < 1,00 m.
 
-Caso (geometria da Cobertura da OBRA-3 em volta do P109, só números de desenho): linha da malha x = 2,10; pilar P109 de
-x 1,983 a 2,123 e y -9,674 a -9,414; viga V320 de 14 cm com eixo x = 2,0533 saindo do pilar (y -9,604) para cima até
-y -5,879, faixa x 1,9833 a 2,1233. A linha x = 2,10 corre dentro da faixa (2,10 < 2,1233). Oráculo à mão:
-- trecho de y -10,353 (faixa da viga de baixo) até -9,674 (face do pilar): 0,679 m < 1 m e, logo depois da outra face do
-  pilar (y -9,414 + 1 mm), o ponto (2,10; -9,413) está dentro da faixa da V320, que corre ao longo da linha (3,725 m ao
-  longo × 0,14 m de través) → o trecho SAI (no .GRE da Cobertura não há linha x = 2,10);
-- o mesmo trecho com 1,80 m (Hall, L201: y -11,478 a -9,674) FICA (no .GRE do Hall a linha chega ao P109);
-- sem viga atrás do pilar, ou com a viga atrás cruzando a linha (faixa mais larga de través que ao longo), FICA;
-- se, depois do pilar, a linha já está fora da laje (o contorno passa dentro do pilar: obra B Superior L102 x = 0,70,
-  que o TQS tem), FICA;
-- se a linha volta a ter trecho logo depois do pilar, o pilar não é o fim dela: FICA;
-- `grelha_toco_junto_ao_pilar` = 0 desliga a regra.
+Oráculo: rodada EST-D2024-TOCO no TQS V26 (12/12/2026, 71 ilhas copiando o P109 da OBRA-3; tabela na pasta privada da
+frente). Geometria de cada ilha: linha x = 2,10; laje com o contorno no eixo da viga de baixo VB (y = 0) e no eixo da
+VA (x = 2,053); pilar de 14 cm em x (1,983 a 2,123) e hp ao longo da linha, com a face de baixo em y = f; VA de 14 cm
+saindo do centro do pilar para cima (faixa x 1,9833 a 2,1233, que contém a linha). O trecho vai da face da VB até f.
+Linhas da tabela usadas (eixo da VB → face do pilar, resultado do TQS):
+- hp 0,30: 0,84 some (eixo → centro 0,99) e 0,85 fica (1,00); com VB de 30 cm, 0,84 some e 0,86 fica;
+- hp 0,50: 0,63 some (eixo → face oposta − 0,15 = 0,98) e 0,65 fica (1,00).
+À mão: sem viga atrás, viga atrás cruzando a linha, laje que acaba dentro do pilar ou linha que volta depois do pilar:
+o trecho fica; limite 0 desliga.
 """
 from types import SimpleNamespace
 
 from estructo.analitico.grelha import _Gerador
 
-P109 = [(1.983, -9.674), (2.123, -9.674), (2.123, -9.414), (1.983, -9.414)]
-V320 = [(1.9833, -9.604), (2.1233, -9.604), (2.1233, -5.879), (1.9833, -5.879)]
-LAJE = [(1.27, -11.6), (4.49, -11.6), (4.49, -8.654), (2.053, -8.654), (2.053, -9.604), (1.27, -9.604)]  # contorno
-CURTA = [(1.27, -11.6), (4.49, -11.6), (4.49, -9.55), (1.27, -9.55)]   # a laje acaba dentro do pilar
-CRUZA = [(1.5, -9.40), (2.6, -9.40), (2.6, -9.26), (1.5, -9.26)]       # viga em x logo depois do pilar
+LAJE = [(2.053, 0.0), (4.49, 0.0), (4.49, 5.0), (2.053, 5.0)]
 
 
-def _ger(faixas, lim=1.0):
-    return SimpleNamespace(p=lambda nome: {"grelha_toco_junto_ao_pilar": lim}[nome],
-                           faixas=[(None, None, None, [f]) for f in faixas], pilares=[(None, P109, (2.053, -9.544))])
+def _pilar(f, hp):
+    return [(1.983, f), (2.123, f), (2.123, f + hp), (1.983, f + hp)]
 
 
-def _filtra(ger, trechos, contorno=LAJE):
+def _va(f, hp):
+    return [(1.9833, f + hp / 2), (2.1233, f + hp / 2), (2.1233, 5.0), (1.9833, 5.0)]
+
+
+def _filtra(f, hp, trechos=None, faixas=None, contorno=LAJE, lim=1.0, b_vb=0.14):
+    ger = SimpleNamespace(
+        p=lambda nome: {"grelha_toco_junto_ao_pilar": lim, "grelha_toco_folga_face_oposta": 0.15}[nome],
+        faixas=[(None, None, None, [x]) for x in (faixas if faixas is not None else [_va(f, hp)])],
+        pilares=[(None, _pilar(f, hp), (2.053, f + hp / 2))])
+    trechos = trechos if trechos is not None else [(b_vb / 2, f)]
     return _Gerador.sem_toco_junto_ao_pilar(ger, "y", 2.10, trechos, contorno)
 
 
-def test_toco_ate_o_pilar_com_a_viga_atras_sai():
-    assert _filtra(_ger([V320]), [(-10.353, -9.674)]) == []
+def test_pilar_de_30_vale_o_centro():
+    assert _filtra(0.84, 0.30) == []
+    assert _filtra(0.85, 0.30) == [(0.07, 0.85)]
 
 
-def test_trecho_longo_fica():
-    assert _filtra(_ger([V320]), [(-11.478, -9.674)]) == [(-11.478, -9.674)]
+def test_largura_da_viga_de_baixo_nao_muda_o_limite():
+    assert _filtra(0.84, 0.30, b_vb=0.30) == []
+    assert _filtra(0.86, 0.30, b_vb=0.30) == [(0.15, 0.86)]
 
 
-def test_sem_viga_atras_ou_com_viga_que_cruza_fica():
-    assert _filtra(_ger([]), [(-10.353, -9.674)]) == [(-10.353, -9.674)]
-    assert _filtra(_ger([CRUZA]), [(-10.353, -9.674)]) == [(-10.353, -9.674)]
-
-
-def test_laje_que_acaba_no_pilar_fica():
-    assert _filtra(_ger([V320]), [(-10.353, -9.674)], CURTA) == [(-10.353, -9.674)]
-
-
-def test_linha_que_continua_depois_do_pilar_fica():
-    trechos = [(-10.353, -9.674), (-9.414, -8.0)]
-    assert _filtra(_ger([V320]), trechos) == trechos
+def test_pilar_de_50_vale_a_face_oposta_menos_15():
+    assert _filtra(0.63, 0.50) == []
+    assert _filtra(0.65, 0.50) == [(0.07, 0.65)]
 
 
 def test_ponta_de_cima_tambem_e_toco():
-    """Espelho: trecho acima do pilar (de -9,414 a -8,80) com a viga saindo para baixo (faixa de y -11 a -9,5)."""
-    baixo = [(1.9833, -11.0), (2.1233, -11.0), (2.1233, -9.5), (1.9833, -9.5)]
-    laje = [(1.27, -11.6), (4.49, -11.6), (4.49, -8.5), (1.27, -8.5)]
-    assert _filtra(_ger([baixo]), [(-9.414, -8.80)], laje) == []
+    """Espelho: contorno em y = 5 em cima, pilar de 4,16 a 4,46, VA saindo para baixo; o trecho vai de 4,46 a 4,93."""
+    ger = SimpleNamespace(
+        p=lambda nome: {"grelha_toco_junto_ao_pilar": 1.0, "grelha_toco_folga_face_oposta": 0.15}[nome],
+        faixas=[(None, None, None, [[(1.9833, 0.0), (2.1233, 0.0), (2.1233, 4.31), (1.9833, 4.31)]])],
+        pilares=[(None, _pilar(4.16, 0.30), (2.053, 4.31))])
+    assert _Gerador.sem_toco_junto_ao_pilar(ger, "y", 2.10, [(4.46, 4.93)], LAJE) == []
 
 
-def test_criterio_zero_desliga():
-    assert _filtra(_ger([V320], lim=0.0), [(-10.353, -9.674)]) == [(-10.353, -9.674)]
+def test_sem_viga_atras_ou_com_viga_que_cruza_fica():
+    cruza = [(1.5, 1.15), (2.6, 1.15), (2.6, 1.29), (1.5, 1.29)]
+    assert _filtra(0.84, 0.30, faixas=[]) == [(0.07, 0.84)]
+    assert _filtra(0.84, 0.30, faixas=[cruza]) == [(0.07, 0.84)]
+
+
+def test_laje_que_acaba_no_pilar_fica():
+    curta = [(2.053, 0.0), (4.49, 0.0), (4.49, 1.0), (2.053, 1.0)]
+    assert _filtra(0.84, 0.30, contorno=curta) == [(0.07, 0.84)]
+
+
+def test_linha_que_continua_depois_do_pilar_fica():
+    trechos = [(0.07, 0.84), (1.14, 3.0)]
+    assert _filtra(0.84, 0.30, trechos=trechos) == trechos
+
+
+def test_limite_zero_desliga():
+    assert _filtra(0.84, 0.30, lim=0.0) == [(0.07, 0.84)]

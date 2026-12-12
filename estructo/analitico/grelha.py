@@ -1106,7 +1106,7 @@ class _Gerador:
                                                         colados), lados,
                         self.dmin if direcao in malha else 0.0, so_inclinados)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
-                    if direcao in malha:
+                    if direcao in malha and self._nerv is None:      # só a malha da maciça (nervura é física, D-2101)
                         trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
                     if self._macico and (direcao, c) in self._macico["fixas"]:     # K.3d5n (D-1082)
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]

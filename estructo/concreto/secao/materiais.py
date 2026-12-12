@@ -55,6 +55,8 @@ class Concreto:
     hipótese adotada é σpico = 1,10·0,85·ηc·fcd (D-223, aberta; leitura usual do pilar-padrão com N-M-1/r).
     HIPÓTESE CONSERVADORA: a leitura literal "pico = 1,10·fcd" daria seção mais rígida e 2ª ordem menor; a
     adotada dá menor rigidez e efeitos de 2ª ordem maiores. Pode mudar quando a D-223 for decidida.
+    `pico_1_10_fcd` (D-2021, decidida pelo Eng. Rodrigo em 12/12/2026 para o método geral do lance esbelto): pico
+    1,10·ηc·fcd, a leitura literal da Figura 15.1.
 
     Fluência no método geral (U.7b2, alternativa ao ecc da 15.8.4; D-229): `fluencia` = φef alonga o diagrama de 2ª
     ordem inteiro na direção das deformações, σ(ε) = σ0(ε/(1 + φef)) com εc2 e εcu multiplicados por (1 + φef)

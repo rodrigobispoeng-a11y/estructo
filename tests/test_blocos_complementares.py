@@ -61,7 +61,8 @@ def test_contato_pilar():
     - pilar 0,4 × 0,4 centrado: ampliação até a face k = 1,25/0,2 = 6,25 → limitado a 3,3; σ = 2000/0,16 = 12 500 kPa;
     - o mesmo pilar em x = 1,0: k = (1,25 − 1,0)/0,2 = 1,25; com My = 50: σmax = 12 500 + 50/(0,4³/6) = 17 187,5 kPa;
       limite 17 857,1·1,25 = 22 321,4 kPa; taxa 0,770;
-    - pilar 0,2 × 0,6 (lados em proporção 3 > 2): sem aumento, fator 1; σ = 2000/0,12 = 16 666,7 kPa."""
+    - pilar 0,2 × 0,6 (lados em proporção 3; D-2076, Eng. Rodrigo 12/12/2026: Ac1 homotética em todo pilar):
+      k = min(1,25/0,1; 1,25/0,3) = 4,167 → limitado a 3,3; σ = 2000/0,12 = 16 666,7 kPa."""
     fcd = 25 / 1.4 * 1000
     contorno = ((-1.25, -1.25), (1.25, -1.25), (1.25, 1.25), (-1.25, 1.25))
     est = tuple(Estaca(f"E{i}", x, y, 0.4) for i, (x, y) in enumerate(((-.75, -.75), (.75, -.75), (.75, .75), (-.75, .75))))
@@ -75,12 +76,13 @@ def test_contato_pilar():
     assert c.fator == pytest.approx(1.25) and c.sigma_max == pytest.approx(17187.5)
     assert c.limite == pytest.approx(22321.43, rel=1e-6) and c.taxa == pytest.approx(17187.5 / 22321.43, rel=1e-6)
     c = contato(0, retangulo(0.2, 0.6))
-    assert c.fator == pytest.approx(1.0) and c.sigma_max == pytest.approx(2000 / 0.12)
+    assert c.fator == pytest.approx(3.3) and c.sigma_max == pytest.approx(2000 / 0.12)
     assert c.taxa < 1.0
 
 
 def test_contato_casos_sem_aumento():
-    """Pilar 0,2 × 0,6 girado 30°: continua retângulo de lados 0,2 e 0,6 (proporção 3 > 2) → fator 1, como sem giro.
+    """Pilar 0,2 × 0,6 girado 30° (D-2076: com aumento em qualquer proporção): meias extensões 0,1·cos30 + 0,3·sen30 =
+    0,2366 e 0,1·sen30 + 0,3·cos30 = 0,3098 → k = min(1,25/0,2366; 1,25/0,3098) = 4,035 → limitado a 3,3.
     Pilar 0,4 × 0,4 em x = 2,0, fora do bloco de ±1,25: Ac1 não existe → fator 1 e aviso. Bloco em L (não convexo):
     fator 1 e aviso. Pilar 0,4 × 0,4 centrado com My = 200 (e = 0,1 > 0,4/6): seção parcialmente tracionada → aviso;
     σmax = 12 500 + 200/(0,4³/6) = 31 250 kPa."""
@@ -91,7 +93,7 @@ def test_contato_casos_sem_aumento():
         b = Bloco("B", cont, 1.1, est, (pilar,))
         return ac.contato(b, Carregamento("C", {"P1": Esforcos(N=2000, **esf)}, com_peso_proprio=False))[0]
     c = contato(PilarNoBloco("P1", 0, 0, retangulo(0.2, 0.6), rotacao=30.0))
-    assert c.fator == pytest.approx(1.0) and c.sigma_max == pytest.approx(2000 / 0.12)
+    assert c.fator == pytest.approx(3.3) and c.sigma_max == pytest.approx(2000 / 0.12)
     c = contato(PilarNoBloco("P1", 2.0, 0, retangulo(0.4, 0.4)))
     assert c.fator == pytest.approx(1.0) and any("fora do contorno" in a for a in c.avisos)
     em_l = ((-1.25, -1.25), (1.25, -1.25), (1.25, 0.0), (0.0, 0.0), (0.0, 1.25), (-1.25, 1.25))

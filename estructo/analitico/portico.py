@@ -627,7 +627,12 @@ class _Gerador:
             # pórtico, ele descia centenas de metros. UZ, RX e RY passam à rigidez da grelha no nó do apoio (com a mola
             # do CML junto); UX, UY e RZ ficam os do ELA
             # VI.10d9c (D-1674): a fundação sob a viga (vínculo dos critérios, não elástico) apoia no solo: sem a laje
-            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id) if elastico else None
+            # D-2048 (OBRA-10, FOR0001.POR do TQS V22 em Modelo VI): os 7 apoios da Cobertura (P309–P315, nós 813–819)
+            # ficam só com as molas de 0,01 tf/m do ELA; a laje já está no pórtico (`modelo_vi`) e a rigidez da grelha
+            # no nó contava a laje duas vezes (canto do P315 com 1414 kN/m: uz −4,1 × −8,7 mm do TQS, balanço da V314)
+            vi = getattr(self.ed, "modelo_estrutural", "IV") == "VI"
+            molas = self.molas_da_laje(inst.pavimento_id, inst.indice, (cx, cy), apoio=pilar.id) \
+                if elastico and not vi else None
             if molas is not None and self.vinculos and self.vinculos[-1].no == no:
                 v = self.vinculos[-1]
                 novas = dict(v.molas)
@@ -1002,6 +1007,24 @@ class _Gerador:
                 for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
                     if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
                         dentro.append(s)
+            if not dentro and pilar.id in (getattr(viga, "apoios", None) or ()):
+                # D-1857 (OBRA-8 LAZER, V110 × P948, FOR0001.POR barra 603 → nó 450): apoio no pilar declarado (LDF
+                # «P<n>» ou escolha do usuário) com o eixo fora da seção e longe dela: liga na projeção do centro pelo
+                # trecho rígido da D-1523, como o TQS
+                c = pg.centroide(poli)
+                perto = None
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    if math.dist(a, b) <= pg.TOL:
+                        continue
+                    d = pg.distancia_ponto_segmento(c, a, b)
+                    if perto is None or d < perto[0]:
+                        perto = (d, acum[i] + _projecao(c, a, b) * math.dist(a, b))
+                if perto is not None:
+                    dentro.append(perto[1])
+                    fora = True
+                    self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: apoio declarado no {pilar.nome} com o eixo a "
+                               f"{perto[0] * 100:.0f} cm do centro dele, fora da seção; ligados por trecho rígido "
+                               "(como o TQS, D-1857)", pilar.id)
             if dentro:
                 trechos = _trechos_dentro(eixo, sorted(dentro), poli)
                 centro = _centro_na_travessia(eixo, acum, poli, self.p("portico_apoio_ponta_no_centro") >= 0.5) \

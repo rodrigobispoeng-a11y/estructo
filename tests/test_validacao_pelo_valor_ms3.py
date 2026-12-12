@@ -20,6 +20,7 @@ def _esvaziar() -> None:
     modelo._MEMO_PLANTAS.esquecer()
     cp._MEMO_PLANTAS.esquecer()
     cp._MEMO_SO_PLANTA.esquecer()
+    cp._MEMO_APOIADAS = None
     el._MEMO_ABERTURAS = None
 
 

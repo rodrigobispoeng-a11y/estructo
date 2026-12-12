@@ -484,6 +484,11 @@ class Viga:
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
     engaste_inicio: bool = False
     engaste_fim: bool = False
+    # D-2010 (VI.10d8h, OBRA-4): engaste parcial do TQS nas pontas («ARE ENG f» na ponta inicial, «ARD ENG f» na final,
+    # no eixo do LDF): fator de fixidez f (0 = ponta contínua, sem mola). O pórtico põe a mola de giro
+    # K = f/(1 − f)·3·E·I/L na ponta da barra (`contrato.BarraAnalitica.fixidez_i`); a grelha ainda não
+    fixidez_inicio: float = 0.0
+    fixidez_fim: float = 0.0
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]
@@ -783,6 +788,10 @@ class BlocoEstacas:
     # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): {"inferior" | "superior":
     # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
     armadura_editor: dict[str, Any] = field(default_factory=dict)
+    # VI.10b3h3 (D-1858): mola vertical do bloco no pórtico, kN/m («ELA TZ» do TQS) quando ele tem dois ou mais pilares;
+    # vai ao apoio único do bloco (D-1964); None = a mola da base do primeiro pilar. Com um pilar a mola fica no pilar
+    # (`Pilar.mola_base_vertical`, D-1854)
+    mola_vertical: float | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -2245,6 +2254,26 @@ def trecho_em(trechos: list[tuple[float, float, float, float]], s: float) -> tup
     return b, h, d
 
 
+def inercia_do_trecho(viga, s: float) -> dict | None:
+    """D-2040: a inércia própria («INE» do TQS, D-1622) do trecho geométrico da viga que contém a abscissa s (m, ao
+    longo do eixo, como `trechos_ao_longo`): o dict de `secoes_trecho[i]["inercia"]` (divisores e mesa, em cm como no
+    TQS), ou None quando o trecho usa a inércia da viga inteira."""
+    import math
+    por_trecho = {t["trecho"]: t.get("inercia") for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    if not any(por_trecho.values()):
+        return None
+    pontos = list(getattr(viga, "pontos", []) or [])
+    s0 = 0.0
+    for i in range(max(len(pontos) - 1, 1)):
+        s1 = s0 + (math.dist(pontos[i], pontos[i + 1]) if i + 1 < len(pontos) else math.inf)
+        if s < s1 - 1e-9 or i == len(pontos) - 2:
+            ine = por_trecho.get(i)
+            return dict(ine) if isinstance(ine, dict) else None
+        s0 = s1
+    return None
+
+
 def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
     """D-411: [(s de início, b, h), ...] ao longo do eixo da viga (m), em ordem, um por mudança de seção; o primeiro
     começa em s = 0. Sem `secoes_trecho`, [(0, b, h)]."""
@@ -2673,6 +2702,15 @@ def validar_relacoes(edificio, base: str) -> list:
         if par is None or par[0] is not poligono:
             par = memo_poligonos[id(poligono)] = (poligono, pg.problemas_poligono(poligono))
         return par[1]
+    memo_validos: dict[int, tuple] = {}
+
+    def validos(pontos) -> bool:
+        """MS.3 (11/12/2026): `_pontos_validos` uma vez por lista nesta conferência (o contorno da laje, com milhares
+        de pontos na nervurada, era conferido de novo para cada abertura dela); guardada junto, como em `problemas_de`."""
+        par = memo_validos.get(id(pontos))
+        if par is None or par[0] is not pontos:
+            par = memo_validos[id(pontos)] = (pontos, _pontos_validos(pontos))
+        return par[1]
     for k, pav in enumerate(edificio.pavimentos):
         bp = f"{base}.pavimentos[{k}]"
         vigas = {v.id: v for v in pav.vigas}
@@ -2704,27 +2742,50 @@ def validar_relacoes(edificio, base: str) -> list:
                 if ident not in vigas and ident not in bordos:
                     p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno inexistente nesta planta "
                                                 f"({ident or 'vazio'})."))
-        for j, abertura in enumerate(pav.aberturas):
-            ba = f"{bp}.aberturas[{j}].laje_id"
-            laje = lajes.get(abertura.laje_id)
-            if laje is None:
-                p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
-                                            f"({abertura.laje_id or 'vazio'})."))
-            elif (_pontos_validos(abertura.contorno) and _pontos_validos(laje.contorno)
-                  and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
-                if not pg.contido_estritamente(abertura.contorno, laje.contorno):
-                    p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
-                elif any(_pontos_validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
-                         for f in laje.furos):
-                    p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
-                else:
-                    for outra in pav.aberturas[:j]:
-                        if (outra.laje_id == laje.id and _pontos_validos(outra.contorno)
-                                and not problemas_de(outra.contorno)
-                                and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
-                            p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
-                            break
+        if pav.aberturas:
+            p += _relacoes_das_aberturas(edificio, pav, bp, lajes, validos, problemas_de)
     p += _consistencia_geometrica(edificio, base)
+    return p
+
+
+# MS.3 (11/12/2026, modelador sem travar): as aberturas de cada planta (dentro da laje, sem furo nem outra abertura por
+# cima; par a par) guardadas pelo valor do que a conferência lê (as lajes e as aberturas da planta, `assinaturas`) e
+# pelo caminho (os dois últimos valores de cada planta, `MemoPeloValor`).
+_MEMO_ABERTURAS = None
+
+
+def _relacoes_das_aberturas(edificio, pav, bp: str, lajes: dict, validos, problemas_de) -> list:
+    global _MEMO_ABERTURAS
+    from estructo.modelo.assinaturas import MemoPeloValor, assinaturas
+    if _MEMO_ABERTURAS is None:
+        _MEMO_ABERTURAS = MemoPeloValor()
+    chave = (assinaturas(pav.lajes), assinaturas(pav.aberturas), bp)
+    achou, guardado = _MEMO_ABERTURAS.achar(pav.id, chave)
+    if achou:
+        return guardado
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    for j, abertura in enumerate(pav.aberturas):
+        ba = f"{bp}.aberturas[{j}].laje_id"
+        laje = lajes.get(abertura.laje_id)
+        if laje is None:
+            p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
+                                        f"({abertura.laje_id or 'vazio'})."))
+        elif (validos(abertura.contorno) and validos(laje.contorno)
+              and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
+            if not pg.contido_estritamente(abertura.contorno, laje.contorno):
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
+            elif any(validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
+                     for f in laje.furos):
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
+            else:
+                for outra in pav.aberturas[:j]:
+                    if (outra.laje_id == laje.id and validos(outra.contorno)
+                            and not problemas_de(outra.contorno)
+                            and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
+                        p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
+                        break
+    _MEMO_ABERTURAS.guardar(pav.id, chave, p)
     return p
 
 

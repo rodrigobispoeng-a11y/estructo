@@ -101,6 +101,12 @@ class ParametrosArmacao:
     # Rodrigo, 18/11/2026, D-405): tem precedência sobre as dobradas; φ dos grampos (exemplos: φ 10)
     suspensao_grampo: bool = True
     phi_grampo: float = 10.0
+    # CAL.11 (D-2002, 11/12/2026): grampos de suspensão da bitola que dá o menor peso entre `bitolas_grampo`, de φ do
+    # estribo até `phi_grampo` (n = ⌈As,susp/(2·A1)⌉ com cada uma): carga pequena com 1 grampo ø5 no lugar de 1 ø10
+    # (a mesma As,susp da 18.3.6, menos aço sobrando). Critério `vigas_suspensao_grampo_mais_leve`; aqui desligado,
+    # para os cálculos avulsos e os oráculos à mão (φ `phi_grampo` sempre)
+    grampo_mais_leve: bool = False
+    bitolas_grampo: tuple = (5.0, 6.3, 8.0, 10.0)
     # D-407: estribos abertos (U) onde podem ser (18.3.3.2: o ramo horizontal envolve a face tracionada; 18.3.4: com
     # torção, sempre fechados); desligado por padrão
     estribo_aberto: bool = False
@@ -113,6 +119,14 @@ class ParametrosArmacao:
     # de apoio de alavanca e da redução por compressão no pilar, K135)
     grampo_negativo: bool = True
     phi_grampo_ancoragem: float = 10.0
+    # CAL.12 (D-2003, 11/12/2026): no apoio extremo o trecho RETO das barras de baixo dentro do apoio (t − c) tem de
+    # alcançar o ℓb,nec com gancho (18.3.2.4.1, ancoragem «a partir da face do apoio»; 9.4.2.5, α = 0,7: o gancho reduz
+    # o ℓb,nec, não o completa). Onde t − c < ℓb,nec, a parte (ℓb,nec − t + c)/ℓb,nec da força Rst vai a grampos
+    # horizontais (D-409) e as barras ficam com o gancho mínimo; é o caso 3 do critério K4 = 1 do TQS (docs.tqs.com.br
+    # id 3572 e 1338999943: barras com gancho de 13φ «complementadas por grampos» quando R ≤ be < ℓb,nec com gancho).
+    # Até a CAL.11 a perna vertical do gancho completava o ℓb,nec (VigaCalc). Critério `vigas_ancoragem_reta_no_apoio`;
+    # aqui desligado, para os cálculos avulsos e os oráculos à mão
+    ancoragem_reta_no_apoio: bool = False
     # estribos de 4 ou 6 ramos: uma barra em cada vértice (construtivo; pedido do Eng. Rodrigo, 18/11/2026, D-412):
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
@@ -222,6 +236,14 @@ class ParametrosArmacao:
     # OBRA-3 R02, 4/2 ø10; o TQS corre 2 ø10). Só com `juntar_positivos_apoios`. Critério `vigas_juntar_parte_positivos`;
     # aqui desligado, para os cálculos avulsos e os oráculos à mão
     juntar_parte_positivos: bool = False
+    # CAL.10 (D-2001, 11/12/2026): ponta das barras de baixo nos apoios internos onde nenhuma barra atravessa o apoio
+    # (bitola, fundo ou largura diferentes dos dois lados; raiz do balanço). `POSITIVO_10PHI`: 10φ além da face
+    # (18.3.2.4.1, último parágrafo, quando não há possibilidade de momento positivo no apoio); `POSITIVO_EMENDA`: sobre
+    # pilar (vento e recalque) ou com Md > 0 da decalada no apoio, as barras dos dois lados se emendam sobre ele pelo
+    # traspasse ℓ0t da norma (o mesmo da D-1829); `POSITIVO_30PHI`: 30φ além da face em todo apoio interno (o que o TQS
+    # faz nas OBRA-2 e OBRA-3; V118 da OBRA-3 R02 no P21, 34,5 cm de sobreposição). Critério
+    # `vigas_positivo_apoio_interno`; aqui 10φ, para os cálculos avulsos e os oráculos à mão
+    positivo_apoio_interno: str = "10φ além da face (18.3.2.4.1)"
 
     def fina_demais(self, phi: float, n: int) -> bool:
         """D-1825: n barras de φ fina passam do limite `max_barras_finas`."""
@@ -284,6 +306,10 @@ def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float
 
 COMPRIMENTO_MAXIMO_CM = 1200     # pedido do Eng. Rodrigo (23/11/2026): barra comercial de 12 m, nunca mais longa
 ALFA_0T_TODAS = 2.0              # Tabela 9.4 (9.5.2.2.1): mais de 50 % das barras emendadas na mesma seção
+# CAL.10 (D-2001): opções do critério `vigas_positivo_apoio_interno`
+POSITIVO_10PHI = "10φ além da face (18.3.2.4.1)"
+POSITIVO_EMENDA = "Emenda sobre pilares e onde há Md positivo (18.3.2.4.1)"
+POSITIVO_30PHI = "30φ além da face (como o TQS)"
 
 
 def _para_cima_5(v_cm: float) -> int:
@@ -1523,6 +1549,60 @@ def _juntar_positivos(barras: list[BarraViga], vaos, por_vao: dict, ent, comprim
     return pecas, emendados
 
 
+def _pontas_positivos_apoios(barras: list[BarraViga], apoios, ini: float, fim: float, modo: str, traspasse,
+                             md_positivo, comprimentos: list, avisos: list) -> None:
+    """CAL.10 (D-2001): nos apoios internos onde nenhuma barra de baixo atravessa (nenhuma passa 60 cm além das duas
+    faces), as barras de baixo que chegam ao apoio (positivo «até os apoios», porta-estribo, raiz do balanço; não o
+    cortado nem a As′) vão além da face:
+    - `POSITIVO_30PHI`: 30φ além da face de chegada (o que o TQS faz);
+    - `POSITIVO_EMENDA`: se o apoio é pilar (vento e recalques podem dar momento positivo no apoio) ou se a decalada tem
+      Md > 0 nele, até o eixo + ℓ0t/2 (`traspasse`), de modo que as barras dos dois lados se sobreponham ℓ0t centrado no
+      eixo (18.3.2.4.1, último parágrafo: «contínuas ou emendadas sobre o apoio»; 9.5.2.2.1). Sobre viga sem Md > 0,
+      fica o 10φ; com só porta-estribos dos dois lados (nenhuma As do vão chega ao apoio), também.
+    Nunca encurta; se a barra passaria de 12 m, fica como estava, com aviso."""
+    def chega(b: BarraViga) -> bool:
+        return b.face == INFERIOR and b.papel in (PRINCIPAL, PORTA) and "cortado" not in b.descricao
+    for ap in apoios:
+        if ap.s0 <= ini + 1e-6 or ap.s1 >= fim - 1e-6:
+            continue                                  # apoio extremo
+        inf = [b for b in barras if chega(b)]
+        if any(b.s0 < ap.s0 - 0.6 and b.s1 > ap.s1 + 0.6 for b in inf):
+            continue                                  # há barra corrida pelo apoio (D-1828/D-2000)
+        esq = [b for b in inf if b.s0 < ap.s0 - 1e-6 and ap.s0 - 1e-6 <= b.s1 <= ap.s1 + 0.6]
+        dir_ = [b for b in inf if b.s1 > ap.s1 + 1e-6 and ap.s0 - 0.6 <= b.s0 <= ap.s1 + 1e-6]
+        ambos = {id(b) for b in esq} & {id(b) for b in dir_}          # já cruza o apoio (balanço curto): fica
+        esq, dir_ = [b for b in esq if id(b) not in ambos], [b for b in dir_ if id(b) not in ambos]
+        if not esq or not dir_:
+            continue
+        md = md_positivo(ap)
+        if modo == POSITIVO_EMENDA and ap.tipo != PILAR and md <= 1e-6:
+            continue                                  # sobre viga, sem momento positivo: 10φ (18.3.2.4.1)
+        if modo == POSITIVO_EMENDA and not any(b.papel == PRINCIPAL for b in esq + dir_):
+            continue                                  # só porta-estribos dos dois lados: não há As do vão a emendar
+        for lado, grupo in ((0, esq), (1, dir_)):
+            for b in grupo:
+                if modo == POSITIVO_30PHI:
+                    alvo = ap.s0 + 0.030 * b.phi if lado == 0 else ap.s1 - 0.030 * b.phi
+                    por = "30φ além da face (D-2001)"
+                else:
+                    l0, md_t = traspasse(b.phi, b.mrd_barra, b.qtd, ap)
+                    alvo = ap.centro + l0 / 2 if lado == 0 else ap.centro - l0 / 2
+                    por = (f"emenda sobre {'o pilar' if ap.tipo == PILAR else 'o apoio'}: traspasse ℓ0t = "
+                           f"{_n(l0 * CM, 0)} cm centrado no eixo (α0t = 2; Md = {_n(md_t)} kN·m; 9.5.2.2.1, "
+                           "18.3.2.4.1; D-2001)")
+                novo = replace(b, s1=round(max(b.s1, min(alvo, fim)), 4)) if lado == 0 \
+                    else replace(b, s0=round(min(b.s0, max(alvo, ini)), 4))
+                if abs(novo.s0 - b.s0) < 1e-6 and abs(novo.s1 - b.s1) < 1e-6:
+                    continue
+                if novo.comprimento > COMPRIMENTO_MAXIMO_CM:
+                    avisos.append(f"{b.qtd} Ø{_b(b.phi)} inferior em {ap.nome}: a ponta pedida passaria de "
+                                  f"{COMPRIMENTO_MAXIMO_CM} cm; ficou 10φ além da face (D-2001).")
+                    continue
+                barras[next(i for i, x in enumerate(barras) if x is b)] = novo
+                comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} inferior em {ap.nome}",
+                                     f"s = {_n(novo.s0, 3)} a {_n(novo.s1, 3)} m", por))
+
+
 def _juntar_parte_positivos(barras: list[BarraViga], vaos, pecas: list[BarraViga], emendados: set, ent,
                             comprimentos: list) -> None:
     """CAL.9 (D-2000): onde dois vãos vizinhos têm positivos «até os apoios» da mesma bitola e quantidades diferentes
@@ -1838,6 +1918,17 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                     grampos_anc.append(_grampo_ancoragem(apoio, direita, as_rst, ini, fim, bwv, hv, c, phit, pv, par,
                                                          comprimentos))
                     continue
+                if a.ok and par.grampo_ancoragem and par.ancoragem_reta_no_apoio and a.disponivel < a.lb_nec - 1e-6:
+                    # D-2003: o trecho reto no apoio não alcança o ℓb,nec com gancho; o resto da força vai aos grampos
+                    # e as barras ficam com o gancho mínimo (9.4.2.3)
+                    falta = (a.lb_nec - a.disponivel) / a.lb_nec
+                    grampos_anc.append(_grampo_ancoragem(
+                        apoio, direita, as_rst * falta, ini, fim, bwv, hv, c, phit, pv, par, comprimentos,
+                        motivo=f"trecho reto no apoio t − c = {_n(a.disponivel, 1)} cm < ℓb,nec = {_n(a.lb_nec, 1)} cm "
+                               f"(18.3.2.4.1, D-2003); parte da força nos grampos: ({_n(a.lb_nec, 1)} − "
+                               f"{_n(a.disponivel, 1)})/{_n(a.lb_nec, 1)} = {_n(falta, 3)} de As,rst"))
+                    ganchos.append(min(perna_minima(phi_v, pv.fyk), hv - 2 * c))
+                    continue
                 ganchos.append(min(a.perna, hv - 2 * c))
                 if not a.ok:
                     avisos.append(f"Ancoragem de {a.rotulo} insuficiente: ℓb,nec = {_n(a.lb_nec, 1)} cm. Aumente o "
@@ -1904,6 +1995,27 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                              emenda_no_apoio if par.emendar_positivos_apoio else None)
         if par.juntar_parte_positivos:                # CAL.9 (D-2000)
             _juntar_parte_positivos(barras, vaos, pecas, emendados, ent, comprimentos)
+
+    if par.positivo_apoio_interno in (POSITIVO_EMENDA, POSITIVO_30PHI):           # CAL.10 (D-2001)
+        def traspasse(phi_: float, mrd_barra: float, qtd: int, ap: ApoioViga) -> tuple[float, float]:
+            """(ℓ0t em m, Md em kN·m) como na D-1829: ℓ0t = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15φ; 200 mm), α0t = 2,
+            de 5 em 5 cm; ℓb,nec = ℓb·Md/MRd, Md o maior positivo da decalada no apoio e em α0t·ℓb em volta."""
+            l_b = lb(phi_, False)
+            eixo = ap.centro
+            meia = max(ALFA_0T_TODAS * l_b / 2, ap.largura / 2)
+            dec = res.decalada
+            md = max([0.0] + [m for x, m in zip(dec.x, dec.m_max) if eixo - meia - 1e-9 <= x <= eixo + meia + 1e-9])
+            mrd_t = qtd * mrd_barra
+            razao = min(1.0, md / mrd_t) if mrd_t > 0 else 1.0
+            l0_min = max(0.3 * ALFA_0T_TODAS * l_b, 15.0 * phi_ / 1000.0, 0.20)
+            return _para_cima_5(max(ALFA_0T_TODAS * l_b * razao, l0_min) * CM) / CM, md
+
+        def md_positivo(ap: ApoioViga) -> float:
+            return max([0.0] + [m for x, m in zip(res.decalada.x, res.decalada.m_max)
+                                if ap.s0 - 1e-9 <= x <= ap.s1 + 1e-9])
+
+        _pontas_positivos_apoios(barras, apoios, ini, fim, par.positivo_apoio_interno, traspasse, md_positivo,
+                                 comprimentos, avisos)
 
     # negativos de cada apoio
     # OBRA-3 R02, VP201 (Eng. Rodrigo, 09/12/2026): apoios na MESMA zona de Md < 0 (a protendida com o negativo corrido
@@ -2642,12 +2754,24 @@ def _grampos(arm: ArmacaoViga, base: EstriboViga, cg: CargaIndireta, par: Parame
     do estribo (largura externa do estribo − 2φt) e pernas até a face de cima do estribo (altura externa − φt), em cm
     inteiros para baixo, para caber. Dobra a 90° na ponta de cada perna (pedido do Eng. Rodrigo, 18/11/2026) com a
     perna mínima do gancho, 8φ + D/2 + φ (9.4.2.3, `perna_minima`)."""
-    phi = par.phi_grampo
     as_susp = cg.rd / fyd                                               # cm²
-    n = math.ceil(as_susp / (2.0 * pm.area_barra(phi)) - 1e-9)
     phi_t = base.phi / 10.0                                             # cm
-    g = GrampoViga(n, phi, s0, s1, math.floor(base.b - 2.0 * phi_t + 1e-6), math.floor(base.h - phi_t + 1e-6),
-                   cg.nome, perna_minima(phi, fyk))
+
+    def grampo(phi_: float) -> GrampoViga:
+        n_ = math.ceil(as_susp / (2.0 * pm.area_barra(phi_)) - 1e-9)
+        return GrampoViga(n_, phi_, s0, s1, math.floor(base.b - 2.0 * phi_t + 1e-6),
+                          math.floor(base.h - phi_t + 1e-6), cg.nome, perna_minima(phi_, fyk))
+    g = grampo(par.phi_grampo)
+    if par.grampo_mais_leve:
+        # D-2002: a bitola de menor peso (n·A1·C), de φ do estribo até `phi_grampo`, que deixa o espaçamento com os
+        # estribos da cortante na zona ≥ `S_MIN_PRATICO` (vibrador); no empate, menos peças
+        zona = (s1 - s0) * CM
+        opcoes = [x for x in (grampo(p_) for p_ in par.bitolas_grampo
+                              if base.phi - 1e-9 <= p_ <= par.phi_grampo + 1e-9)
+                  if zona <= 0 or 1.0 / (1.0 / base.s + x.qtd / zona) >= S_MIN_PRATICO - 1e-9]
+        if opcoes:
+            g = min(opcoes, key=lambda x: (round(x.qtd * pm.area_barra(x.phi) * x.comprimento, 6), x.qtd))
+    n, phi = g.qtd, g.phi
     arm.grampos.append(g)
     arm.comprimentos.append((f"{n} Ø{_b(phi)} grampos de suspensão de {cg.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
                              f"As,susp = Rd/fywd = {_n(cg.rd, 1)}/{_n(fyd)} = {_n(as_susp)} cm²; "

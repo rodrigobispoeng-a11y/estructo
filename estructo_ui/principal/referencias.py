@@ -429,6 +429,8 @@ class ReferenciasExternasMixin:
                 "A fôrma de " + ", ".join(d.nome for d in alterados) + " mudou depois da importação do TQS, e a "
                 "armadura importada foi desenhada para a fôrma antiga (detalhe marcado ⚠). Emitir assim mesmo?"):
             return None                     # T.9 (R15): confirmação antes de emitir
+        if pela_janela and not self._otimizar_lajes_antes_de_emitir(e, folha_ids):
+            return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
@@ -448,6 +450,17 @@ class ReferenciasExternasMixin:
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
+
+    def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
+        """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento
+        global com o arranjo rápido dos textos são otimizadas antes de emitir, sem perguntar."""
+        from estructo.aplicacoes import laje_desenho as ld
+        docs = {d.id: d for d in edificio.documentos}
+        ids = {v.documento_id for v in edificio.vistas_folha if v.folha_id in folha_ids
+               and v.documento_id in docs and ld.tem_textos_rapidos(docs[v.documento_id])}
+        if ids:
+            self.otimizar_textos_lajes(edificio, documento_ids=ids)
+        return True
 
     def executar_janela_emitir(self, janela) -> bool:
         """Gancho dos testes."""
@@ -506,7 +519,13 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
+        if "lajes" in janela.categorias():
+            # PG.34: as plantas de lajes do processamento global (arranjo rápido dos textos) ganham o arranjo completo
+            # antes de ir para as folhas
+            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos())
         from estructo_ui.janelas.andamento_passos import andamento
+        if "protensao" in janela.categorias() and not self._etapa_protensao(e, janela.pavimentos()):
+            return None
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
                          planta=lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala,
@@ -536,6 +555,14 @@ class ReferenciasExternasMixin:
                                                   f"cortes:{e.id}", lambda e=e: list(e.cortes), escrever,
                                                   list(e.cortes) + list(r.cortes)))
         partes = r.resumo or ["nada novo a pôr em folha"]
+        if gf.PERSPECTIVAS in janela.categorias():
+            # GD.4 (Eng. Rodrigo, 11/12/2026): os renders das perspectivas ficam prontos aqui, não ao abrir/emitir
+            from estructo.desenho import etapas_detalhamento as ed
+            with andamento(self, "Gerar detalhamento", "Renderizando as perspectivas…") as a:
+                n = ed.renderizar_perspectivas(e, self.projeto.criterios_pranchas,
+                                               aviso=lambda t, i, k: a.avisar(i - 1, k, t))
+            if n:
+                partes.append(f"{n} perspectiva(s) renderizada(s)")
         if r.nao_couberam:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
@@ -544,19 +571,20 @@ class ReferenciasExternasMixin:
     def refazer_plantas_das_folhas(self, edificio, folha_ids) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
         pelo modelo atual (o desenho guardado pode ser de antes da última alteração); só o que mudou entra no
-        desfazer. Devolve quantos foram trocados."""
+        desfazer. Devolve quantos foram trocados. E3 (11/12/2026): as trocas vão juntas numa ação só (uma validação,
+        um redesenho das folhas abertas; antes, uma ação por desenho: 2 × 20 s na planta de fôrmas da OBRA-7)."""
         from estructo.desenho import planta_folha as plf
+        from estructo.modelo import comandos as cm
         docs = {d.id: d for d in edificio.documentos}
-        trocados = 0
+        difs = []
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
             doc = docs.get(v.documento_id)
             if doc is not None and doc.tipo == plf.TIPO_NOTAS:
                 # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
                 from estructo.desenho import template_escritorio as te
                 dxf = te.notas(edificio, v.escala)
-                if dxf is not None and not plf.mesmo_desenho(doc, dxf) \
-                        and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
-                    trocados += 1
+                if dxf is not None and not plf.mesmo_desenho(doc, dxf):
+                    difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
                 continue
             if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
                 continue
@@ -568,9 +596,37 @@ class ReferenciasExternasMixin:
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
-            if not plf.mesmo_desenho(doc, dxf) and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
-                trocados += 1
-        return trocados
+            # EM.7 (11/12/2026): a tabela de consumo separada da planta uma vez para conferir e para trocar
+            separada = plf.separar_tabela(dxf) if plf.e_planta(doc) else None
+            if not plf.mesmo_desenho(doc, dxf, separada):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, separada=separada))
+        if not difs:
+            return 0
+        dif = difs[0] if len(difs) == 1 else cm.Diferenca(
+            "Refazer plantas e cortes das folhas", edificio.id,
+            alterados=tuple(a for d in difs for a in d.alterados))
+        return len(difs) if self._executar_dominio(dif) else 0
+
+    def _etapa_protensao(self, edificio, pavimentos) -> bool:
+        """GD.2 (Eng. Rodrigo, 11/12/2026): etapa Protensão do Gerar detalhamento: os cabos das lajes pelas RPUs e as
+        vigas protendidas com os cabos (`desenho.etapas_detalhamento.protensao`), com as grelhas do último global
+        desta sessão; um desfazer. Os avisos (D-1990: RPU depois do global) vão à barra de estado e à lista do
+        Processamento. Falso se o comando foi recusado."""
+        from estructo.desenho import etapas_detalhamento as ed
+        from estructo_ui.janelas.andamento_passos import andamento
+        guardado = getattr(self, "resultado_global", None)
+        grelhas = dict(getattr(guardado[1], "vigas", {}) or {}) if guardado and guardado[0] == edificio.id else None
+        assinaturas = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
+        with andamento(self, "Gerar detalhamento", "Gerando os cabos de protensão…") as a:
+            r = ed.protensao(self.projeto, edificio, pavimentos, grelhas,
+                             aviso=lambda t: a.avisar(texto=t), assinaturas_do_global=assinaturas)
+        for t in r.avisos:
+            lista = getattr(self, "lista_processamento", None)
+            if lista is not None:
+                lista.addItem(t)
+        if r.avisos:
+            self.statusBar().showMessage(r.avisos[0], 15000)
+        return r.diferenca.vazia or self._executar_dominio(r.diferenca)
 
     def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None, locacao: str = ""):
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da
@@ -603,8 +659,9 @@ class ReferenciasExternasMixin:
             crit = self.projeto.criterios_pranchas if self.projeto is not None else None
             titulo = bool(getattr(crit, "titulo_planta_formas", True))
             ambientes = bool(getattr(crit, "ambientes_formas", True))
+            arquitetura = bool(getattr(crit, "arquitetura_formas", True))      # GD.1 (11/12/2026)
             dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
-                                                  ambientes=ambientes)
+                                                  ambientes=ambientes, arquitetura=arquitetura)
             return dxf, vista.escala_vista
         finally:
             vista.deleteLater()

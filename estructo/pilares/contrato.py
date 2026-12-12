@@ -206,9 +206,32 @@ class ArranquePilar:
     barras: tuple[BarraArranque, ...]
     forcas: dict                   # combinação → tupla de forças por barra (kN, tração negativa), na ordem de `barras`
     zonas: dict = field(default_factory=dict)   # combinação → ZonaComprimidaBase (D-244)
+    # D-2070 (OBRA-7, 11/12/2026): arranque com a seção armada do pilar, para as forças saírem dos esforços que o bloco
+    # usa em cada combinação (`com_esforcos`), e não só das combinações da base do pilar. `secao`: a seção da
+    # calculadora (centroide na origem) com as barras na ordem de `barras`; `origem`: o centroide nos eixos em que vêm
+    # as barras; `rotacao` (graus): da seção até esses eixos; `gama_n`: o γn que o bloco aplicou aos esforços
+    secao: object = None
+    origem: tuple[float, float] = (0.0, 0.0)
+    rotacao: float = 0.0
+    gama_n: float = 1.0
 
     def tracionadas(self, combinacao: str) -> list[int]:
         return [i for i, f in enumerate(self.forcas[combinacao]) if f < 0.0]
+
+    def com_esforcos(self, combinacao: str, n: float, mx: float, my: float) -> "ArranquePilar":
+        """D-2070: o arranque com as forças e a zona comprimida da `combinacao` para os esforços (N, Mx, My) no
+        centroide, nos eixos das barras (convenção do cabeçalho), já com o γn do bloco. As forças vêm do plano de
+        equilíbrio do ELU (17.2.2) da seção para os esforços sem o γn, multiplicadas por ele: a seção dimensionada
+        resiste aos esforços sem γn, e o γn majora todas as forças internas na mesma proporção (o resto comprimido do
+        bloco fica no mesmo ponto). Recusa (`SemEquilibrioNaBase`) se a seção não equilibra esses esforços."""
+        if self.secao is None:
+            raise ValueError(f"{self.pilar}: arranque sem a seção do pilar")
+        g = self.gama_n
+        esf = EsforcoPilar(self.pilar, "base", "base", self.cota_base, combinacao, N=n / g, Mx=mx / g, My=my / g)
+        nucleo = esf.no_nucleo(self.rotacao)
+        fs = tuple(g * f for f in forcas_nas_barras(self.secao, *nucleo))
+        zona = zona_comprimida(self.secao, *nucleo, x0=self.origem[0], y0=self.origem[1], rotacao=self.rotacao)
+        return replace(self, forcas={**self.forcas, combinacao: fs}, zonas={**self.zonas, combinacao: zona})
 
 
 class SemEquilibrioNaBase(ValueError):
@@ -313,6 +336,17 @@ def zona_comprimida(secao, n: float, mx: float, my: float, *, x0: float = 0.0, y
     dc = ConcretoArranque(conc.fck, conc.gama_c, 0.85 * conc.eta_c, conc.eps_c2, conc.eps_cu, conc.n)
     return ZonaComprimidaBase((float(p.e0), float(kx), float(ky)), (x0, y0), ln, aneis(elu.contornos),
                               aneis(elu.furos), max(rc, 0.0), ponto, dc)
+
+
+def arranque_da_secao(pilar: str, cota_base: float, secao, x: float, y: float, rotacao: float,
+                      gama_n: float = 1.0) -> ArranquePilar:
+    """D-2070: arranque sem combinações, com a seção armada do pilar (eixos da calculadora, centroide na origem) com o
+    centroide em (x, y) e girada de `rotacao` graus nos eixos de chegada; as forças saem por combinação em
+    `ArranquePilar.com_esforcos`."""
+    c, s = math.cos(math.radians(rotacao)), math.sin(math.radians(rotacao))
+    barras = tuple(BarraArranque(x + c * b.x - s * b.y, y + s * b.x + c * b.y, b.bitola_mm, b.aco.fyk)
+                   for b in secao.barras)
+    return ArranquePilar(pilar, cota_base, barras, {}, {}, secao, (x, y), rotacao, gama_n)
 
 
 def arranque(pilar: PilarEntrada) -> ArranquePilar:

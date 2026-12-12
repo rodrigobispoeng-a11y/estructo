@@ -38,6 +38,7 @@ from estructo.pilares.secoes_lance import (
 
 LAMBDA_FLUENCIA = 90.0          # 15.8.4: acima disso a fluência é obrigatória
 LAMBDA_GAMA_N1 = 140.0          # 15.8.1 (Emenda 1:2026): acima disso entra o majorador γn1 (ainda não aplicado aqui)
+LAMBDA_DISPENSA = 35.0          # 15.8.2: o menor λ1 (35 ≤ λ1 ≤ 90); abaixo dele a 2ª ordem local é sempre dispensada
 LAMBDA_MAXIMO = 200.0           # 15.8.1: limite, salvo Nd < 0,10·fcd·Ac
 
 
@@ -68,7 +69,8 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
                                 m1d_min_coef: tuple[float, float] = M1D_MIN_COEF, fluencia_ef: float = 0.0,
                                 n_elementos: int = 16, n_pontos_envoltoria: int = 24, verificar: bool = True,
                                 lei=None, le_entre_travamentos: bool = False, passos: int = 10, tol: float = 1e-10,
-                                minimo_so_envoltoria: bool = False, fluencia_phi: float = 0.0):
+                                minimo_so_envoltoria: bool = False, fluencia_phi: float = 0.0,
+                                le_da_direcao_esbelta: bool = False, pico_1_10_fcd: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem pelo
     método geral. `lei(n)` (para os oráculos): lei M-1/r da barra no N dado; padrão, a `LeiSecao2D` da seção com
     γf3 e `fluencia_ef`. Devolve (secoes, ResultadoLance | None), como o `analisar_lance_pilar_padrao`.
@@ -78,13 +80,24 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
     cada combinação leva os M1 reais dos extremos e o M1d,mín fica só na envoltória mínima (duas flexões isoladas).
     `fluencia_phi` (D-1842): fluência obrigatória da 15.8.4 (λ > 90) pelo diagrama tensão-deformação do concreto
     alongado por (1 + φef), com φef = φ·Msg/Md por barra (Eurocode 2, 5.8.4(2), a forma que o TQS-Pilar usa no método
-    geral): o M1d,mín, que não é carga permanente, não aumenta a fluência."""
+    geral): o M1d,mín, que não é carga permanente, não aumenta a fluência.
+    `le_da_direcao_esbelta` (D-2021): com uma direção de λ ≤ 35 (o menor λ1 da 15.8.2, que dispensa a 2ª ordem dela em
+    qualquer combinação) e a outra acima, a barra usa o ℓe da direção esbelta em vez do máximo da D-302 (a 2ª ordem que
+    a barra ainda calcula na direção dispensada fica a favor da segurança). `pico_1_10_fcd` (D-2021, D-223): a lei da
+    seção com o pico do diagrama da 2ª ordem em 1,10·ηc·fcd (Figura 15.1), em vez de 1,10·0,85·ηc·fcd."""
     from estructo.pilares.metodo_geral_obliquo import LeiSecao2D, analisar_barra_obliqua
 
     from estructo.pilares.secoes_lance import EsbeltezExcessiva
 
     secao = lance.secao
+    bx, hy = _caixa(secao)
     le = max(lance.le_x, lance.le_y)
+    if le_da_direcao_esbelta:
+        lam_dx, lam_dy = lance.le_x * math.sqrt(12.0) / hy, lance.le_y * math.sqrt(12.0) / bx
+        if lam_dx <= LAMBDA_DISPENSA + 1e-9 < lam_dy:
+            le = lance.le_y
+        elif lam_dy <= LAMBDA_DISPENSA + 1e-9 < lam_dx:
+            le = lance.le_x
     if le > lance.comprimento + 1e-9 and not le_entre_travamentos:
         # balanço ou ℓe > ℓ: a barra biapoiada de comprimento ℓe com os M1 dos extremos não representa o lance e
         # perderia a 2ª ordem do balanço (contra a segurança); fica para o método geral com APOIO_BALANCO
@@ -93,8 +106,8 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
     lam = esbeltez_minima(secao, le)
     if lam > LAMBDA_FLUENCIA + 1e-9 and fluencia_ef <= 0.0 and fluencia_phi <= 0.0 and lei is None:
         raise ForaDoDominio(f"λ = {lam:.0f} > 90: a fluência é obrigatória (15.8.4)")
-    bx, hy = _caixa(secao)
-    fazer_lei = lei or (lambda n: LeiSecao2D(secao, n, gama_f3, fluencia_ef))
+    kw_lei = {"pico_1_10_fcd": True} if pico_1_10_fcd else {}
+    fazer_lei = lei or (lambda n: LeiSecao2D(secao, n, gama_f3, fluencia_ef, **kw_lei))
 
     lam_x, lam_y = le * math.sqrt(12.0) / hy, le * math.sqrt(12.0) / bx
 
@@ -108,7 +121,7 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
     def barra(n, mx_b, mx_t, my_b, my_t, real=None):
         if fluencia_phi > 0.0 and lei is None:
             aplic = (max(abs(mx_b), abs(mx_t)), max(abs(my_b), abs(my_t)))
-            lei_n = LeiSecao2D(secao, n, gama_f3, phi_ef(aplic, real or aplic))
+            lei_n = LeiSecao2D(secao, n, gama_f3, phi_ef(aplic, real or aplic), **kw_lei)
         else:                       # PG.37: a lei sem fluência só quando é ela que vale (antes, montada e descartada)
             lei_n = fazer_lei(n)
         return analisar_barra_obliqua(lei_n, n=n, comprimento=le, mx_base=mx_b, mx_topo=mx_t, my_base=my_b,

@@ -347,3 +347,23 @@ def test_bloco_girado_fora_dos_15_graus_fica_alinhado_no_sistema_local():
     xs = [x for x, _ in pil.contorno()]
     ys = [y for _, y in pil.contorno()]
     assert (max(xs) - min(xs), max(ys) - min(ys)) == pytest.approx((0.50, 0.25))
+
+
+def test_modelo_vi_fica_so_com_as_molas_do_ela_sem_a_rigidez_da_laje():
+    """D-2048 (FOR0001.POR do TQS V22 em Modelo VI, obra real com 7 apoios assim na cobertura): o nó do apoio fica só
+    com as 6 molas do ELA, mesmo com portico_mola_da_laje no padrão (1): a laje já está no pórtico e a rigidez da
+    grelha no nó a contaria duas vezes. Contraprova: no IV, padrão 1, a mola UZ vem da grelha (D-1372), não do ELA."""
+    k = 9.80665
+    ela = {"UX": 0.06 * k, "UY": 0.06 * k, "UZ": 0.07 * k, "RX": 0.04 * k, "RY": 0.04 * k, "RZ": 0.05 * k}
+
+    def molas(modelo):
+        e, _ = _importar()
+        e.modelo_estrutural = modelo
+        snap = portico.gerar(Projeto(obra=Obra("IP1"), edificios=[e]), e)
+        assert not [d for d in snap.diagnosticos if d.gravidade == "erro"], snap.diagnosticos
+        p9 = next(p for p in e.pilares if p.nome == "P9")
+        (v,) = [x for x in snap.vinculos if any(o.elemento_id == p9.id for o in x.origem)]
+        return dict(v.molas)
+
+    assert molas("VI") == pytest.approx(ela)
+    assert molas("IV")["UZ"] != pytest.approx(ela["UZ"])

@@ -95,3 +95,22 @@ def test_criterio_desligado_volta_ao_g11_proprio():
     (v,) = _vinculo(s, junto)
     assert v.origem[0].motivo == "apoio_laje_grelha" and v.mola_regra.regra.startswith("G11:")
     assert not [b for b in s.barras if b.tipo == "elo_rigido" and b.origem[0].motivo == "laje_no_g7_da_viga"]
+
+
+def test_g7_alem_do_pilar_ficticio_do_g11_nao_recebe_a_linha():
+    """D-1941 (OBRA-8, 06-TIPO): o nó G7 só recebe a linha se fica, ao longo dela, a até d = 1,5·h da face (o
+    comprimento do pilar fictício do G11). No .GRE a linha do centro da célula y = 51,314 chega à alma do P8 a 3 cm do
+    eixo da V219, cujo G7 está na ponta da aba, 0,80 m adiante: ela tem mola própria (nó 439). Aqui, com o P5 de
+    0,60 × 0,80 (faces x = 1,75 e 2,35), a linha y = 1,05 chega à face x = 2,35 a 2,5 cm do eixo da V5, mas o G7 dela
+    (2,05; 1,075) fica a 0,30 > 1,5 · 0,12 = 0,18 da face: G11 próprio, sem elo."""
+    proj, ed, cob, _laje = _caso(espacamento=0.35)
+    fund = ed.pavimentos[0]
+    _pilar(ed, "P5", *CENTRO, fund, fund, b=0.60, h=0.80)
+    cob.vigas.append(el.Viga("V5", b=0.20, h=0.50, pontos=[(0.0, 1.075), (2.05, 1.075)]))
+    proj.criterios += [Criterio("grelha_linha_atravessa_pilar_no_centroide", 0.0, "edifício", ed.id)]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    face = _unico(s, 2.35, 1.05)
+    (v,) = _vinculo(s, face)
+    assert v.origem[0].motivo == "apoio_laje_grelha" and v.mola_regra.regra.startswith("G11:")
+    assert not [b for b in s.barras if b.tipo == "elo_rigido" and b.origem[0].motivo == "laje_no_g7_da_viga"]

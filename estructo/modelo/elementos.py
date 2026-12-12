@@ -662,6 +662,11 @@ class Laje:
     # da malha da grelha, kN/m, como o TQS (sem área de influência); 0 = laje comum. kx, ky (kN/m) só guardados para a ida
     base_elastica: float = 0.0
     base_elastica_horizontal: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    # BE.4 (D-2092): mola do nó = kv × área de influência do nó na malha. kv digitado (kN/m³; 0 = não usa) ou, com
+    # base_elastica_nspt, pelo NSPT da sondagem mais próxima (Teixeira 1996 + Bowles 1996, fundacoes/kv_nspt.py).
+    # Qualquer um dos dois substitui o k por nó do BEL.
+    base_elastica_kv: float = 0.0
+    base_elastica_nspt: bool = False
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

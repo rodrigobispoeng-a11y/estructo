@@ -1,0 +1,81 @@
+"""BE.4 (D-2092): coeficiente de reação vertical do solo (kv, kN/m³) pelo NSPT da sondagem, para a laje sobre base
+elástica (radier, piso sobre o solo; «BEL» do TQS).
+
+No TQS a mola do nó («BEL k») é digitada pelo engenheiro: kv do solo pela sondagem × área de influência do nó da malha
+(Eng. Rodrigo, 12/12/2026). Aqui o kv sai de duas correlações já usadas no Estructo:
+
+1. tensão admissível pelo NSPT médio, Teixeira (1996): σadm = 50 + 10·N (kPa), válida para 5 ≤ N ≤ 20
+   (apud Cintra, Aoki e Albiero, *Fundações diretas: projeto geotécnico*, Oficina de Textos, 2011);
+2. kv pela tensão admissível, Bowles (*Foundation Analysis and Design*, 5.ª ed., McGraw-Hill, 1996, seção 9-6):
+   ks = 40·FS·qa (kN/m³, qa em kPa), FS = 3 → ks = 120·qa (`analitico.muro_casca.kv_de_bowles`).
+
+N médio: as leituras do furo da sondagem mais próxima entre a face inferior da laje e `profundidade` abaixo dela
+(critério `lajes_base_elastica_prof_nspt`, hipótese D-2092: 2,0 m). Sem cálculo de capacidade de carga e sem Qt.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from estructo.analitico.muro_casca import FS_BOWLES, kv_de_bowles
+
+N_MIN_TEIXEIRA, N_MAX_TEIXEIRA = 5.0, 20.0
+
+
+def tensao_admissivel_teixeira(n: float) -> float:
+    """kPa: σadm = 50 + 10·N (Teixeira, 1996, apud Cintra, Aoki e Albiero, 2011)."""
+    return 50.0 + 10.0 * float(n)
+
+
+def kv_por_nspt(n: float, fs: float = FS_BOWLES) -> float:
+    """kN/m³: kv = 40·FS·σadm(N) (Bowles, 1996, seção 9-6, com σadm de Teixeira, 1996)."""
+    return kv_de_bowles(tensao_admissivel_teixeira(n), fs)
+
+
+@dataclass
+class KvSondagem:
+    kv: float                    # kN/m³
+    n_medio: float
+    sondagem: str                # nome do furo
+    distancia: float             # m, em planta, do furo ao ponto
+    z0: float                    # m, profundidade (a partir da boca) da face inferior da laje
+    z1: float                    # m, fim da faixa de leituras
+    leituras: int
+    avisos: list[str]
+
+
+def n_medio(nspt, z0: float, z1: float) -> tuple[float | None, int]:
+    """Média das leituras (z, N) com z0 ≤ z ≤ z1 (m de profundidade); sem leitura na faixa, a primeira abaixo de z0
+    (hipótese D-2092). Leituras sem N (None) ficam de fora."""
+    validas = sorted((float(z), float(n)) for z, n in nspt if n is not None and math.isfinite(float(n)))
+    faixa = [n for z, n in validas if z0 - 1e-9 <= z <= z1 + 1e-9]
+    if faixa:
+        return sum(faixa) / len(faixa), len(faixa)
+    abaixo = [n for z, n in validas if z >= z0 - 1e-9]
+    return (abaixo[0], 1) if abaixo else (None, 0)
+
+
+def kv_da_sondagem(edificio, ponto, cota_fundo: float, profundidade: float = 2.0,
+                   fs: float = FS_BOWLES) -> KvSondagem | None:
+    """kv no ponto (x, y) da planta pelo furo lançado mais próximo (D-750), com a face inferior da laje na cota
+    absoluta `cota_fundo` (m). None sem sondagem no edifício ou sem leitura abaixo da laje."""
+    melhor = None
+    for pav in edificio.pavimentos:
+        for s in getattr(pav, "sondagens", ()) or ():
+            d = math.hypot(s.x - ponto[0], s.y - ponto[1])
+            if melhor is None or d < melhor[2] - 1e-9:
+                melhor = (s, pav, d)
+    if melhor is None:
+        return None
+    s, pav, d = melhor
+    boca = float(s.cota_boca) if s.cota_boca is not None else float(pav.cota)
+    z0 = max(0.0, boca - cota_fundo)
+    z1 = z0 + float(profundidade)
+    n, k = n_medio(s.nspt, z0, z1)
+    if n is None:
+        return None
+    avisos = []
+    if not N_MIN_TEIXEIRA <= n <= N_MAX_TEIXEIRA:
+        avisos.append(f"N médio {n:.1f} fora da faixa de Teixeira (5 ≤ N ≤ 20): correlação extrapolada (D-2092)")
+    return KvSondagem(kv_por_nspt(n, fs), n, s.nome, d, z0, z1, k, avisos)

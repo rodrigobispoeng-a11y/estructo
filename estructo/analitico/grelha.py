@@ -91,7 +91,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
-              "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
+              "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
@@ -1106,6 +1106,8 @@ class _Gerador:
                                                         colados), lados,
                         self.dmin if direcao in malha else 0.0, so_inclinados)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
+                    if direcao in malha:
+                        trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
                     if self._macico and (direcao, c) in self._macico["fixas"]:     # K.3d5n (D-1082)
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in self._macico["fixas"][(direcao, c)]
@@ -1165,6 +1167,43 @@ class _Gerador:
                 celulas.append([(mx - ex / 2, my - ey / 2), (mx + ex / 2, my - ey / 2), (mx + ex / 2, my + ey / 2),
                                 (mx - ex / 2, my + ey / 2)])
         return (regiao[0], regiao[1] + celulas) if celulas else regiao
+
+    def sem_toco_junto_ao_pilar(self, direcao, c, trechos, contorno):
+        """VI.10b4l (D-2024, hipótese): o trecho curto da linha da malha que vai do bordo (ou da viga) até a face de um
+        pilar atrás do qual a mesma linha segue dentro da laje e da faixa de uma viga que corre ao longo dela (a linha
+        passa a menos da meia largura do eixo, que é o contorno da laje) não existe no .GRE do TQS V26: OBRA-3 Cobertura L301 x = -1,05 e 6,30 (0,54 m, P101
+        e P102 com V317/V323) e L314 x = 2,10 (0,68 m, P109 com V320); obra B Superior L102 y = -2,10 (0,42 e 0,47 m,
+        P1 e P2 com V101) e L114 y = -21,00 (0,43 m, P22 com V108). Os trechos iguais de 1,47 m ou mais ficam (OBRA-3
+        Hall L201 x = 2,10, 1,80 m; obra D Superior L208 e L210; obra E Cobertura L201). O limite entre os dois
+        (`grelha_toco_junto_ao_pilar`, 1 m) é hipótese: os dados só o põem entre 0,74 e 1,47 m. 0 desliga."""
+        lim = self.p("grelha_toco_junto_ao_pilar")
+        if lim <= 0.0 or not trechos:
+            return trechos
+        p0, d = _reta(direcao, c)
+        k = 0 if direcao == "y" else 1          # coordenada constante da linha
+        faixas = [poli for _v, _r, _e, fx in self.faixas for poli in fx]
+        saida = []
+        for t0, t1 in trechos:
+            toco = False
+            if t1 - t0 < lim - pg.TOL:
+                for _pilar, poli, _c in self.pilares:
+                    lo, hi = min(q[k] for q in poli), max(q[k] for q in poli)
+                    if not lo + pg.TOL < c < hi - pg.TOL:
+                        continue
+                    a = min(_parametro(p0, d, q) for q in poli)
+                    b = max(_parametro(p0, d, q) for q in poli)
+                    for ponta, perto, longe, sentido in ((t1, a, b, 1.0), (t0, b, a, -1.0)):
+                        if abs(ponta - perto) > 1e-3:
+                            continue
+                        alem = longe + sentido * 1e-3          # logo depois da outra face do pilar
+                        q = (p0[0] + d[0] * alem, p0[1] + d[1] * alem)
+                        if pg.ponto_no_poligono(q, contorno) == pg.DENTRO and any(
+                                pg.ponto_no_poligono(q, f) == pg.DENTRO and _ao_longo(f, p0, d, k) for f in faixas) and not any(
+                                x0 - pg.TOL <= alem <= x1 + pg.TOL for x0, x1 in trechos):
+                            toco = True
+            if not toco:
+                saida.append((t0, t1))
+        return saida
 
     def trechos_do_pilar(self, direcao, c, trechos):
         """K.3d5e (D-1073): da linha da nervurada fora das nervuras (`regiao_da_linha`) fica só o trecho maciço que toca
@@ -3890,6 +3929,12 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[lis
                     novos.append((c1, t1))
             trechos = novos
     return trechos, cortados
+
+
+def _ao_longo(poli, p0, d, k) -> bool:
+    """A faixa de viga corre ao longo da reta (mais comprida nela que de través): a viga paralela, não a que cruza."""
+    ts = [_parametro(p0, d, q) for q in poli]
+    return max(ts) - min(ts) > max(q[k] for q in poli) - min(q[k] for q in poli)
 
 
 def _parametro(p0, d, q) -> float:

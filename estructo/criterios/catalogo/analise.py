@@ -878,6 +878,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "paralela de viga (0 = não, como o TQS; 1 = sim)", "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.5d, D-192: no TQS V26 a linha a 2,5 cm da face da viga fica)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.10b4l (D-2024, hipótese): trecho curto da malha até a face de um pilar atrás do qual a linha segue dentro da
+    # faixa de uma viga que sai do pilar não existe no .GRE do TQS V26 (OBRA-3 Cobertura P101/P102/P109; obra B P1/P2/P22)
+    DefinicaoCriterio("grelha_toco_junto_ao_pilar", "Grelha: comprimento abaixo do qual some o trecho de laje que chega "
+                      "ao pilar e continua dentro de uma viga (0 = não some)", "Modelo de grelha", 1.0, 0.0, 5.0,
+                      "comprimento", "critério de modelo (VI.10b4l, D-2024: como o .GRE do TQS V26; limite hipótese)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_precisao_nos", "Grelha: precisão para igualar nós (0 = só coincidentes)",
                       "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
                       "critério de modelo (precisão 2 mm, D-97)",
@@ -1043,6 +1049,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_origem_y": ("Análise", "Lajes"),
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
+    "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),

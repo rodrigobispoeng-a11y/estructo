@@ -25,6 +25,7 @@ Método (Botsch et al., «Polygon Mesh Processing», 2010, cap. 1, recorte por s
 from __future__ import annotations
 
 import math
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
@@ -32,8 +33,11 @@ import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo.geometria.triangulacao import _area_triangulos, trapezios, triangular, triangular_tela
+
+_rs = _modulo_nucleo()
 
 TOL = 1e-6                    # m: ponto a menos que isso da face de C conta como dentro
 ESCALA = 1_000_000            # m → µm no Clipper
@@ -123,6 +127,7 @@ def _dobra(anel, i: int) -> float:
 # --- cortadores ----------------------------------------------------------------------------------------------------
 _CORTADORES: OrderedDict = OrderedDict()     # 11/12/2026: o mesmo prisma (pelo valor) dá o mesmo cortador
 _CORTADORES_MAX = 256
+_TRAVA_CORTADORES = threading.Lock()   # MS.4 (11/12/2026): a vista 3D na tela recorta noutra linha
 
 
 def cortador_do_prisma(p) -> Cortador:
@@ -133,14 +138,16 @@ def cortador_do_prisma(p) -> Cortador:
     coisas que ele lê; o recorte das escadas pedia o da mesma laje de 914 cubetas para cada lance. Quem recebe não
     altera o cortador (peças e faces só são lidas)."""
     chave = (_bits(p.contorno), tuple(_bits(f) for f in p.furos), repr(p.z0), repr(p.z1))
-    guardado = _CORTADORES.get(chave)
-    if guardado is not None:
-        _CORTADORES.move_to_end(chave)
-        return guardado
+    with _TRAVA_CORTADORES:
+        guardado = _CORTADORES.get(chave)
+        if guardado is not None:
+            _CORTADORES.move_to_end(chave)
+            return guardado
     c = _cortador_do_prisma(p)
-    _CORTADORES[chave] = c
-    if len(_CORTADORES) > _CORTADORES_MAX:
-        _CORTADORES.popitem(last=False)
+    with _TRAVA_CORTADORES:
+        _CORTADORES[chave] = c
+        if len(_CORTADORES) > _CORTADORES_MAX:
+            _CORTADORES.popitem(last=False)
     return c
 
 
@@ -355,6 +362,17 @@ def cortador_da_malha(p) -> Cortador | None:
 
 def cortador_de(p) -> Cortador | None:
     return cortador_da_malha(p) if getattr(p, "vertices", ()) else cortador_do_prisma(p)
+
+
+def _cortador_guardado(q, memo: dict | None) -> Cortador | None:
+    if memo is None:
+        return cortador_de(q)
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    c = cortador_de(q)
+    memo[id(q)] = (q, c)
+    return c
 
 
 # --- recorte --------------------------------------------------------------------------------------------------------
@@ -636,16 +654,33 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
 
 
 def _fora(a: np.ndarray, b: np.ndarray, cortadores: list) -> list[tuple[float, float]]:
-    """Trechos [s0, s1] do segmento a → b fora dos cortadores."""
-    dentro = []
+    """Trechos [s0, s1] do segmento a → b fora dos cortadores.
+
+    ADR-0017 (11/12/2026): o laço das peças roda no núcleo compilado quando ele existe (igual bit a bit; 10 s de tempo
+    próprio ao abrir a OBRA-7). O produto escalar é escrito como fma(a2, z, fma(a1, y, a0·x)) + d: é o que o
+    `a @ n` do numpy fazia no OpenBLAS com FMA (conferido em 200 mil casos, nenhuma diferença), agora sem depender da
+    biblioteca nem do processador, e é a conta que o Rust repete."""
     # 11/12/2026: só as peças cuja caixa (com a tolerância) toca a do segmento; as outras não têm ponto em comum com
     # ele e não dariam trecho (ver `_pecas_perto`)
     caixa_ab = (*np.minimum(a, b), *np.maximum(a, b))
-    for planos in (pl for c in cortadores for pl in _pecas_perto(c, caixa_ab)):
+    pecas = [pl for c in cortadores for pl in _pecas_perto(c, caixa_ab)]
+    if _rs is not None:
+        return _rs.fora(a, b, pecas)
+    return _fora_referencia(a, b, pecas)
+
+
+def _fora_referencia(a, b, pecas: list) -> list[tuple[float, float]]:
+    """A referência em Python de `_fora` (depois da triagem das peças)."""
+    fma = math.fma
+    a0, a1, a2 = float(a[0]), float(a[1]), float(a[2])
+    b0, b1, b2 = float(b[0]), float(b[1]), float(b[2])
+    dentro = []
+    for planos in pecas:
         s0, s1 = 0.0, 1.0
         for x, y, z, d in planos:
-            n = np.array((x, y, z))
-            da, db = float(a @ n + d), float(b @ n + d)
+            x, y, z, d = float(x), float(y), float(z), float(d)
+            da = fma(a2, z, fma(a1, y, a0 * x)) + d
+            db = fma(b2, z, fma(b1, y, b0 * x)) + d
             if da > TOL and db > TOL:
                 s0, s1 = 1.0, 0.0
                 break
@@ -669,13 +704,18 @@ def _fora(a: np.ndarray, b: np.ndarray, cortadores: list) -> list[tuple[float, f
     return saida
 
 
-def recortar_solido(p, cortadores: list):
+def recortar_solido(p, cortadores: list, memo: dict | None = None):
     """O sólido `p` menos os cortadores (prismas ou malhas convexas), como `SolidoMalha` com o volume da malha
-    recortada; o próprio `p` se nenhum cortador o toca."""
+    recortada; o próprio `p` se nenhum cortador o toca.
+
+    `memo` (IU.F48, 11/12/2026): os cortadores já feitos, por prisma (o mesmo objeto), para quem recorta vários
+    sólidos pelos mesmos cortadores numa passada (`encontros._recortar_em_3d`: na OBRA-7, 15 lajes de cubetas
+    cortam 38 lances e cada lance refazia o cortador e a chave da triangulação da laje inteira). O cortador não muda
+    depois de feito (as peças e as caixas delas são guardadas nele): o recorte é o mesmo."""
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo.muros import volume_da_malha
     malha = malha_do_solido(p)
-    r = subtrair(*malha, [cortador_de(q) for q in cortadores])
+    r = subtrair(*malha, [_cortador_guardado(q, memo) for q in cortadores])
     if r is None:
         return p
     malha = r

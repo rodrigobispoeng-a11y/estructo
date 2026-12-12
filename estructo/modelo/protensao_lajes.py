@@ -280,9 +280,11 @@ def _poligono_valido(pontos):
     return None if g.is_empty else g
 
 
-def regiao_do_pavimento(pavimento: Any, edificio: Any = None):
+def regiao_do_pavimento(pavimento: Any, edificio: Any = None, perto=None):
     """A região em planta (shapely) onde a RPU pode ficar: lajes (contorno externo, com aberturas e furos), vigas e,
-    com o `edificio`, os pilares do pavimento; None sem lajes."""
+    com o `edificio`, os pilares do pavimento; None sem lajes. `perto` (MS.4, 11/12/2026, modelador sem travar):
+    caixas (xmin, ymin, xmax, ymax); só entram as partes cuja caixa chega a menos de 2·FOLGA_REGIAO de uma delas (a
+    região dentro dessas caixas é a mesma: a folga não leva uma parte mais longe que isso)."""
     from shapely.ops import unary_union
 
     from estructo.geometria.solidos import faixas_da_polilinha
@@ -306,6 +308,11 @@ def regiao_do_pavimento(pavimento: Any, edificio: Any = None):
             figuras = []
         partes += [g for f in figuras if f.camada == "ativo" and f.tipo == "Pilar"
                    for c in f.contornos if (g := _poligono_valido(list(c))) is not None]
+    if perto is not None:
+        m = 2.0 * FOLGA_REGIAO + 1e-6
+        caixas = [(x0 - m, y0 - m, x1 + m, y1 + m) for x0, y0, x1, y1 in perto]
+        partes = [g for g in partes for b in (g.bounds,)
+                  if any(b[0] <= c[2] and c[0] <= b[2] and b[1] <= c[3] and c[1] <= b[3] for c in caixas)]
     return unary_union(partes).buffer(FOLGA_REGIAO, join_style="mitre")
 
 
@@ -318,7 +325,7 @@ def posicao_das_rpus(pavimento: Any, edificio: Any = None) -> list[tuple[str, st
     if not rpus:
         return []
     saida: list[tuple[str, str]] = []
-    regiao = regiao_do_pavimento(pavimento, edificio)
+    regiao = regiao_do_pavimento(pavimento, edificio, perto=[g.bounds for _r, g in rpus])
     if regiao is not None:
         for r, g in rpus:
             fora = g.difference(regiao).area

@@ -44,6 +44,11 @@ class OpcoesPilar:
     selecao_bitolas_lances: str = "Por lance"
     porcentagem_lances: float = 10.0     # %
     mesma_distribuicao_lances: bool = True   # D-419
+    # D-2063: a regra do lance de cima pula o lance recusado. Padrão da classe False (testes do U.10b2n); o dos
+    # critérios é True
+    regra_atravessa_recusado: bool = False
+    # D-2064: aço crescente de cima para baixo na prumada (a regra também compara a área); desligado por padrão
+    aco_crescente_prumada: bool = False
     uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
     circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
     envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
@@ -61,6 +66,10 @@ class OpcoesPilar:
     le_por_direcao: bool = True
     # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
     fluencia_phi: float = 2.5
+    # D-2021: no método geral do lance esbelto, o ℓe da direção esbelta quando a outra tem λ ≤ 35 (15.8.2) e o pico do
+    # diagrama da 2ª ordem em 1,10·fcd (Figura 15.1). Padrão da classe False (testes do U.7/D-1842); o dos critérios, sim
+    le_direcao_esbelta: bool = False
+    segunda_ordem_1_10_fcd: bool = False
     # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
     # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
     folga_bitola_maior: float = 0.0
@@ -72,13 +81,16 @@ class OpcoesPilar:
         """`uniformizacao.CriterioLances` destas opções."""
         from estructo.pilares.uniformizacao import CriterioLances
         return CriterioLances(self.selecao_bitolas_lances, self.porcentagem_lances, self.lance_superior_nao_excede,
-                              self.mesma_distribuicao_lances)
+                              self.mesma_distribuicao_lances, self.regra_atravessa_recusado,
+                              self.aco_crescente_prumada)
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
         kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef,
               "minimo_so_envoltoria": self.minimo_so_envoltoria,
               "intermediaria_alfa_b": self.intermediaria_alfa_b, "fluencia_phi": self.fluencia_phi}
+        if self.le_direcao_esbelta or self.segunda_ordem_1_10_fcd:
+            kw["metodo_geral_tqs"] = (self.le_direcao_esbelta, self.segunda_ordem_1_10_fcd)
         if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=True)
         return kw
@@ -131,6 +143,8 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         selecao_bitolas_lances=v("pilares_selecao_bitolas_lances"),
         porcentagem_lances=v("pilares_porcentagem_admissivel_lances"),
         mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"),
+        regra_atravessa_recusado=bool(v("pilares_regra_atravessa_recusado")),
+        aco_crescente_prumada=bool(v("pilares_aco_crescente_prumada")),
         uniformizar_lances=v("pilares_uniformizar_lances"),
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
@@ -140,5 +154,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
         le_por_direcao=bool(v("pilares_le_por_direcao")),
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
+        le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
+        segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
         estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA)

@@ -35,8 +35,8 @@ from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import (APOIOS_PILAR, recebe_no_x, plantas_do_pilar, trecho_em, trechos_ao_longo,
-                                       trechos_do_pilar)
+from estructo.modelo.elementos import (APOIOS_PILAR, inercia_do_trecho, recebe_no_x, plantas_do_pilar, trecho_em,
+                                       trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 
 GERADOR = "estructo.portico 1 (K.2)"
@@ -52,17 +52,19 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia",
+                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_capa_fina_vi_retangular",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
+                  "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro",
+                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
-                  "portico_p1_braco_viga_continua"):
+                  "portico_p1_braco_viga_continua", "portico_p1_braco_excentrico_no_pilar"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     # D-1970: o solver lê a regra já resolvida (2 = pelo modelo: VI sim, IV não)
@@ -581,8 +583,17 @@ class _Gerador:
                     self.elo(v.no, centro, [(p.id, p.revisao, oc)], "base_bloco")
                 origens = tuple(ct.OrigemAnalitica(p.id, p.revisao, "apoio", None, v.origem[0].ocorrencia, 1,
                                                    "base_bloco") for p, v in zip(membros, vinculos))
-                trocas[por_pilar[membros[0].id][0]] = replace(vinculos[0], id=ct.id_curto("V", centro), no=centro,
-                                                              origem=origens)
+                novo = replace(vinculos[0], id=ct.id_curto("V", centro), no=centro, origem=origens)
+                k_bloco = getattr(bloco, "mola_vertical", None)
+                if k_bloco:
+                    # D-1858 (VI.10b3h3, OBRA-8 FOR0001.POR: nó 5 do bloco 0013, «EEERRR», UZ = 331 600 tf/m = o
+                    # «ELA TZ 331626» do LDF do bloco): a mola vertical do bloco inteiro vai ao apoio único; os outros
+                    # graus ficam os do vínculo da base (critérios)
+                    r = list(novo.restricoes)
+                    r[2] = False
+                    novo = replace(novo, restricoes=tuple(r), molas=tuple(sorted(
+                        [(g, k) for g, k in novo.molas if g != "UZ"] + [("UZ", float(k_bloco))])))
+                trocas[por_pilar[membros[0].id][0]] = novo
                 for p in membros[1:]:
                     trocas[por_pilar[p.id][0]] = None
                 self.aviso("D1964-BLOCO", f"bloco {bloco.nome}: um apoio só no centro para "
@@ -794,6 +805,14 @@ class _Gerador:
             return None
         ty, oy, tz, oz = r
         fator = tuple(ct.arred(x) for x in (ty, f * oy, tz, f * oz))
+        # D-2080b: seção com Iyz (parede em L, U ou poligonal assimétrica, P5/P8/P9 da OBRA-8): com fA ≠ f os fatores
+        # de Iy e Iz diferem e o produto de inércia do feixe também muda; vai junto (tyz, f·oyz) para o núcleo montar
+        # o tensor inteiro (I_vert,yz = (fA·tyz + f·oyz)·Iyz) e girar aos eixos principais dele. Sem isso a barra
+        # bloqueava em S2-SECAO-IYZ (modificadores diferentes em y e z com Iyz)
+        if abs(s.iyz) > 1e-9 * max(abs(s.iy), abs(s.iz)):
+            pr = inf.fatores_produto(faixas, s.iy, s.iz, s.iyz)
+            if pr is not None:
+                fator = fator + (ct.arred(pr[0]), ct.arred(f * pr[1]))
         return (fa * fator[0] + fator[1], fa * fator[2] + fator[3]), fator
 
     def laminas(self, pilar, p, lance) -> list:
@@ -985,7 +1004,8 @@ class _Gerador:
                         dentro.append(s)
             if dentro:
                 trechos = _trechos_dentro(eixo, sorted(dentro), poli)
-                centro = _centro_na_travessia(eixo, acum, poli) if len(trechos) == 1 and not fora else None
+                centro = _centro_na_travessia(eixo, acum, poli, self.p("portico_apoio_ponta_no_centro") >= 0.5) \
+                    if len(trechos) == 1 and not fora else None
                 for s0, s1 in trechos:
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora,
                                           centro=centro))
@@ -1084,10 +1104,17 @@ class _Gerador:
                 for ponto, forma, ponta_de in achados:
                     if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, _n, poli in pilares):
                         continue          # encontro dentro do pilar: as duas ligam no nó dele
-                    if self.encontro_na_ligacao_fora(ponto, ((va, eixos[a], estacoes[a]), (vb, eixos[b], estacoes[b]))):
+                    lig = self.encontro_na_ligacao_fora(ponto, ((va, eixos[a], estacoes[a]),
+                                                                 (vb, eixos[b], estacoes[b])))
+                    if lig:
                         for vid in (a, b):        # o vértice do cruzamento também some (D-1529)
                             s = _abscissa(eixos[vid], ponto)
                             estacoes[vid].append(_Estacao(s, s, "ligacao"))
+                        # D-2042 (OBRA-9, FOR0001.POR do TQS V22, barras 520/521 com offset 0,080; −0,130 no nó 291 do
+                        # P12): a viga de eixo fora liga ao pilar no ponto do cruzamento, não na projeção do centro
+                        if self.p("portico_eixo_fora_no_cruzamento") >= 0.5:
+                            e, vid = lig
+                            e.s0 = e.s1 = _abscissa(eixos[vid], ponto)
                         continue
                     for (v, r, outra) in ((va, ra, vb), (vb, rb, va)):
                         s = _abscissa(eixos[v.id], ponto)
@@ -1143,7 +1170,7 @@ class _Gerador:
             estacoes[v.id].append(est)
 
     @staticmethod
-    def encontro_na_ligacao_fora(ponto, vigas) -> bool:
+    def encontro_na_ligacao_fora(ponto, vigas):
         """D-1529 (OBRA-9, FOR0001.POR do TQS V26): a V211 (30/40) passa com o eixo 1 cm fora do P12 (14/40), ligada a
         ele pelo trecho rígido da D-1523, e a V205 cruza a V211 a 1 cm da face do pilar, em cima da faixa da V211 que
         cobre o pilar. No TQS esse cruzamento não vira nó: as duas vigas chegam ao nó do pilar (291) por offsets rígidos
@@ -1163,8 +1190,8 @@ class _Gerador:
                     continue
                 proj = [_abscissa(eixo, q) for q in e.poligono]
                 if min(proj) - pg.TOL <= _abscissa(eixo, ponto) <= max(proj) + pg.TOL:
-                    return True
-        return False
+                    return e, v.id
+        return None
 
     def barras_da_viga(self, pav, inst, v, r, eixo, estacoes, mat) -> None:
         acum = _acumulados(eixo)
@@ -1298,7 +1325,8 @@ class _Gerador:
             # PB.8b (D-1252) / EO.5a (D-1362): o divisor da inércia à flexão da viga no TQS («FLE f», `BeamInertia`)
             # vale também no pórtico: só a flexão vertical (Iy); a viga-faixa V901 100/30 da OBRA-3 tem FLE 0,5
             ffle = 1.0 / v.divisor_flexao if v.divisor_flexao else 1.0
-            mods = tuple((c, (1.0, fy * ffle, fiz if fiz is not None else fy, fj))
+            fj_k, ffle = self.divisores_do_trecho(r, (sa + sb) / 2, fj, ffle)
+            mods = tuple((c, (1.0, fy * ffle, fiz if fiz is not None else fy, fj_k))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
             if ea.tipo == "pilar":
@@ -1405,6 +1433,26 @@ class _Gerador:
         _b, h, _dfs = trecho_em(trechos, s + lado * 1e-3)
         return replace(rk, h=h) if h > rk.h else rk
 
+    def divisores_do_trecho(self, r, s, fj, ffle) -> tuple[float, float]:
+        """D-2040 (OBRA-9, .POR do TQS V22 em Modelo VI): o trecho com inércia própria («INE a b c d e» do LDF, D-1622)
+        usa os divisores dele no pórtico, como o TQS. A V216 da Superior tem «INE 0.0 5.00 0.00 1 1» só no S1 (P29–P20) e
+        nenhum «TOR» na viga: a seção 43 do .POR (19 × 60, só nesse trecho) leva o divisor 5 à torção, e o trecho
+        carrega torção de 2 a 4 kN·m ao longo do vão e 7,6 no P29 (caso VTN do FOR0001.RSX); com o divisor 100 dos
+        critérios a viga quase não torcia (0,4) e o P29 levava 9,8 contra 8,7 kN·m do TQS no topo do lance de baixo.
+        Divisor à torção só com «e» = 1 (torção própria; 2 = a da viga ou a dos critérios); à flexão só se «c» > 0
+        (0 = a da viga). A mesa máxima/fixa do trecho (a, d, INF) não entra aqui (hipótese, D-2040). Critério
+        `portico_inercia_do_trecho` (1); 0 = a viga inteira com os divisores dela (antes da D-2040)."""
+        if self.p("portico_inercia_do_trecho") < 0.5:
+            return fj, ffle
+        ine = inercia_do_trecho(r, s)
+        if not ine:
+            return fj, ffle
+        if ine.get("torcao_propria") and float(ine.get("divisor_torcao") or 0.0) > 0.0:
+            fj = 1.0 / float(ine["divisor_torcao"])
+        if float(ine.get("divisor_flexao") or 0.0) > 0.0:
+            ffle = 1.0 / float(ine["divisor_flexao"])
+        return fj, ffle
+
     def viga_no_trecho(self, v, r, sa, sb):
         """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra
         (fora de um apoio) fica com a seção do meio e avisa (hipótese: o degrau no meio do vão sem nó no pórtico).
@@ -1492,6 +1540,15 @@ class _Gerador:
             if rl.tipo != "Maciça" and getattr(self.ed, "modelo_estrutural", "IV") == "VI":
                 # D-1415: no Modelo VI a nervurada e a treliçada não dão mesa à viga, como o TQS V26 (vigas ao lado
                 # delas retangulares no FOR000xMSE.GRE da OBRA-9 e da OBRA-10); a laje já está no pórtico (ADR-0016)
+                capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
+                if (self.p("portico_mesa_capa_fina_vi_retangular") >= 0.5
+                        and capa < self.p("portico_mesa_capa_minima") - pg.TOL):
+                    # D-2046 (OBRA-9, FOR0001.POR do TQS V26 em Modelo VI): como no IV (D-1557), a capa fina de um lado
+                    # deixa a viga RETANGULAR também do lado da maciça: as 82 barras de viga entre maciça e treliçada
+                    # saem retangulares no .POR (V211 seção 40, 30×40, sem mesa), nenhuma em L
+                    self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} de capa fina ao lado; sem mesa "
+                               "colaborante dos dois lados no pórtico, como o TQS (D-2046)", v.id)
+                    return [(0.0, 0.0), (0.0, 0.0)]
                 lados.append(None)
                 continue
             if rl.tipo != "Maciça":
@@ -1519,6 +1576,15 @@ class _Gerador:
                 hf_laje = capa
                 vao_nervuras = self.vao_entre_nervuras(rl, d)
             desnivel = abs(r.dfs - rl.rebaixo)
+            if pg.TOL < desnivel < hf_laje - pg.TOL and self.p("portico_mesa_laje_com_desnivel") < 0.5:
+                # D-1856 (OBRA-8, VIGAS/RELGER.LST do TQS, 8 vigas em 3 plantas: V303/V307/V327/V330 do 04-TIPO_02
+                # com a L301–L304 maciça de 15 cm rebaixada 10 cm, V230–V233 do 03-TIPO_01 com 12 cm a 10 cm): laje que
+                # encosta na viga com o topo fora do topo dela não dá mesa no TQS (BCs = 0, Esp.LS = 0; seção retangular
+                # no .POR, I2 = 0,4·b·h³/12). Antes a mesa ia inteira no topo da viga, como se a laje fosse rente
+                self.aviso("K2-MESA-DESNIVEL", f"{v.nome}: laje {laje.nome} com o topo {desnivel * 100:.0f} cm fora do "
+                           "da viga; sem mesa desse lado, como o TQS (D-1856)", v.id)
+                lados.append(None)
+                continue
             if desnivel >= hf_laje - pg.TOL:
                 self.aviso("K2-MESA-DESNIVEL", f"{v.nome}: laje {laje.nome} não encosta na viga (desnível do topo ≥ "
                            f"{'capa' if rl.tipo != 'Maciça' else 'espessura'}); sem mesa desse lado", v.id)
@@ -1733,6 +1799,17 @@ class _Gerador:
             self.aviso("K2-P1-CORDAS", f"{viga.nome} no {est.pilar_nome}: trecho flexível P1 com Capo × Lapo = "
                        f"{capo:.3f} × {lapo:.3f} m pelas cordas do pilar no apoio (regra medida no TQS V26, D-375)",
                        est.pilar_id)
+        if circular and not de_lado and self.p("portico_p1_corda_circular") >= 0.5:
+            # D-2044 (OBRA-9, .RSX do TQS V22 em Modelo VI, caso VTN): a V16 (19/50) passa com o eixo a 14,8 cm do centro
+            # do P26 (Ø 40). Pelos giros da ponta da viga e do nó (barra 223 no Térreo, 13,0 kN·m com 0,266 mrad; barra 25
+            # no Subsolo) a mola é a de um pilar com Capo = Lapo = a corda do círculo no eixo da viga, 2·√(0,20² −
+            # 0,148²) = 0,269 (3,5 × mais flexível que com o diâmetro; a razão entre a P1 do P26 e a do P23 no mesmo
+            # pórtico bate a 1 %). Viga pelo centro: a corda é o diâmetro, nada muda
+            corda = gr.cordas_no_apoio(poli, _ponto_em(eixo, s), t)
+            if corda is not None and corda[0] < max(capo, lapo) - 1e-6:
+                capo = lapo = corda[0]
+                self.aviso("K2-P1-CORDA-CIRCULAR", f"{viga.nome} no {est.pilar_nome}: eixo fora do centro do pilar "
+                           f"circular; trecho flexível P1 com Capo = Lapo = corda {corda[0]:.3f} m (D-2044)", est.pilar_id)
         if de_lado:
             # D-1811 (OBRA-9, .RSX do TQS V22 em Modelo VI, caso VTN): a V211 (30/40) passa 1 cm fora do P12 (14 × 40,
             # 40 ao longo da viga). A ponta dela gira 2,98 mrad e o pilar 0,10; o momento que passa (18,6 kN·m) dá
@@ -1789,7 +1866,11 @@ class _Gerador:
             # (só com a viga desenhada até a face: a ponta dentro do retangular, como a viga que dobra no vértice da
             # D-1932, segue no ponto desenhado até medir no TQS)
             na_face = abs(face - s_apoio) <= pg.TOL and self.p("portico_trecho_rigido_face_retangular") >= 0.5
-            if (na_face or len(est.poligono) > 4) and (s_apoio - alvo) * sentido > pg.TOL:
+            # D-2043 (OBRA-9, FOR0001.POR do TQS V22, nó 297: a V219 14/50 começa 10 cm dentro da face do pilar 34 × 40 e
+            # a barra 645 sai com o offset 0,05 = 0,20 − 0,3·0,50): a ponta desenhada dentro do retangular, antes da face
+            # menos a fração da altura, também; critério `portico_trecho_rigido_ponta_dentro_retangular`
+            dentro = abs(face - s_apoio) > pg.TOL and self.p("portico_trecho_rigido_ponta_dentro_retangular") >= 0.5
+            if (na_face or dentro or len(est.poligono) > 4) and (s_apoio - alvo) * sentido > pg.TOL:
                 meio = face - sentido * _corda_no_poligono(eixo, est.poligono, face, -sentido) / 2
                 s = alvo if (alvo - meio) * sentido >= 0.0 else meio
                 s = s if (s - s_apoio) * sentido <= limite else s_apoio + sentido * limite
@@ -2563,7 +2644,7 @@ def _cruzamento(p0, p1, a, b):
     return None
 
 
-def _centro_na_travessia(eixo, acum, poli) -> float | None:
+def _centro_na_travessia(eixo, acum, poli, pontas: bool = False) -> float | None:
     """D-1932 (VI.10b3k, OBRA-2, FOR0001.POR do TQS V26 em Modelo IV): a VPROT101 (V801) passa reta pelo P29 com um
     vértice do eixo dentro dele, 13 cm antes do centro (o ponto onde a V122 encosta); o TQS põe o nó da viga na
     projeção do centro do pilar (nó 486, y = 11,5468 = y do P29; o vértice vira o nó 402, só da V122) e as duas barras da
@@ -2572,8 +2653,35 @@ def _centro_na_travessia(eixo, acum, poli) -> float | None:
     polígono (as pontas fora) e os vértices de dentro são seguidos e sem mudança de direção (< 1°); senão None (viga
     que termina no pilar ou dobra dentro dele: segue o vértice, sem conferência no TQS)."""
     dentro = [i for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
-    if not dentro or dentro[0] == 0 or dentro[-1] == len(eixo) - 1 or dentro != list(range(dentro[0], dentro[-1] + 1)):
+    if not dentro or dentro != list(range(dentro[0], dentro[-1] + 1)) or (dentro[0] == 0 and dentro[-1] == len(eixo) - 1):
         return None
+    if dentro[0] == 0 or dentro[-1] == len(eixo) - 1:
+        # D-2041 (OBRA-9, FOR0001.POR do TQS V22, P29 da Superior): a V207 termina dentro do P29 no canto com a V216
+        # (eixo 5,5 cm além do centro); o TQS põe a ponta dela na projeção do centro (nó 402, barra 437 de 19,200 a
+        # 19,476, P1 perpendicular 438) e a V216, com o eixo fora do centro, sai do nó do pilar com o offset dela
+        # (barra 574). A ponta que termina no pilar vai à projeção do centro quando ela fica no trecho reto de dentro
+        if not pontas:
+            return None
+        if dentro[0] == 0:
+            a, b = eixo[dentro[-1] + 1], eixo[0]
+        else:
+            a, b = eixo[dentro[0] - 1], eixo[-1]
+        ux, uy = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(ux, uy)
+        if L <= pg.TOL:
+            return None
+        idx = range(0, dentro[-1] + 1) if dentro[0] == 0 else range(dentro[0] - 1, len(eixo) - 1)
+        for i in idx:
+            p, q = eixo[i], eixo[i + 1]
+            vx, vy = q[0] - p[0], q[1] - p[1]
+            m = math.hypot(vx, vy)
+            if m > pg.TOL and abs(ux * vy - uy * vx) / (L * m) > math.sin(math.radians(1.0)):
+                return None
+        t = _projecao(pg.centroide(poli), a, b)
+        ponto = (a[0] + t * ux, a[1] + t * uy)
+        if not 0.0 <= t <= 1.0 or pg.ponto_no_poligono(ponto, poli) == pg.FORA:
+            return None
+        return (acum[dentro[-1] + 1] - t * L) if dentro[0] == 0 else (acum[dentro[0] - 1] + t * L)
     a, b = eixo[dentro[0] - 1], eixo[dentro[-1] + 1]
     ux, uy = b[0] - a[0], b[1] - a[1]
     L = math.hypot(ux, uy)

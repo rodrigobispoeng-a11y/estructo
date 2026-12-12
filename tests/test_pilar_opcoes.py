@@ -24,7 +24,10 @@ def test_padroes_iguais_aos_dos_motores():
     # D-2060/D-2062: a folga da bitola maior (10 %) e a tabela de estribos do escritório são padrão só nos critérios; a
     # classe fica com o menor peso e a 18.4.3 (calculadora direta e testes dos motores)
     assert (o.folga_bitola_maior, o.estribo_tabela) == (pytest.approx(0.10), True)
-    assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False) == OpcoesPilar()
+    # D-2021: ℓe da direção esbelta e 1,10·fcd no método geral do lance esbelto, idem (só nos critérios)
+    assert (o.le_direcao_esbelta, o.segunda_ordem_1_10_fcd) == (True, True)
+    assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False, regra_atravessa_recusado=False,
+                   le_direcao_esbelta=False, segunda_ordem_1_10_fcd=False) == OpcoesPilar()
     assert o.m1d_min_coef == (0.015, 0.03) and o.caso_d == CASO_D_MAIOR_EXTREMO and o.emenda_traspasse
     assert o.bitolas == (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
     for chave in ("pilares_m1d_min_parcela_fixa", "pilares_m1d_min_parcela_h"):
@@ -35,7 +38,9 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 58 and all("Pilares" in d.elementos for d in pilares)   # + ℓe por direção (D-1841) e φ da fluência (D-1842), + um lance sem travamento (D-1360), + pontos da envoltória mínima (PG.19), uniformizar entre lances (PG.13) e 2ª ordem do circular (PG.14), + 2 do arranque sem fundação (D-581), + estribo do pilar-parede (fatia 6), + variação de seção (fatia 5, 20/11/2026), + fim no topo (D-309), + traspasse do escritório (D-422), + mesma distribuição entre lances (D-419), + igualar pilares iguais (19/11/2026), + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356), método da 2ª ordem local (D-1080), mínimo só pela envoltória (D-1081), + acréscimo sobre sapata e traspasse no reservatório (FR.2a), + 3 da emenda alternada (FR.2b), + 2·ℓb no balanço e arranque em viga (FR.2c1), + 2 do arranque em bloco alto (FR.2c2), + dispensa do estribo mínimo como o TQS (D-1374), + seção intermediária com αb·M1d,A + M2 (D-1760)
+    # Piso, não a conta exata (11/12/2026, fila de lotes): cada PR que soma um critério de pilares mudava esta linha e dois
+    # PRs juntos no mesmo lote (#1436 e #1440) derrubavam o lote com «61 == 60». A lista do que entrou fica no catálogo.
+    assert len(pilares) >= 58 and all("Pilares" in d.elementos for d in pilares)
     # U.13e3b: engarrafamento desligado por padrão, como no motor (`armar_pilar`)
     import inspect
 

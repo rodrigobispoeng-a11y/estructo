@@ -34,7 +34,7 @@ from estructo_ui.desenho2d.anotacoes import SIMBOLO_NIVEL_MM
 from estructo_ui.desenho2d.anotacoes import TEXTO_NOTA
 from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.tema import CORES
-from estructo_ui.planta.comum import (BRANCO_PILAR_NASCE, CHAVES_DO_ESQUEMA, CINZA_FACE_SAPATA, CORES_CARGAS, COR_CONCRETO,
+from estructo_ui.planta.comum import (BRANCO_PILAR_NASCE, CenaPlanta, CHAVES_DO_ESQUEMA, CINZA_FACE_SAPATA, CORES_CARGAS, COR_CONCRETO,
     ESPESSURA_DIMENSAO_MM, ESPESSURA_TITULO_MM, FOLGA_ROTULO_PILAR_MM, FOLGA_TITULO_VIGA, MARGEM_CENA,
     NIVEL_HACHURA_CLARA, PARTES_DA_FIGURA, PASSO_CONCRETO_MM, PONTO_CONCRETO_MM, RAIO_APOIO,
     RAIO_CANTO_CUBETA, SIMBOLO_CORTE_MM, TEXTO_NIVEL_X, TRIANGULO_CONCRETO_MM, Z,
@@ -81,6 +81,21 @@ def sem_os_trechos(caminho: QPainterPath, trechos, tol: float = 1e-4) -> QPainte
 
 class DesenhoPlantaMixin:
     # --- carga e desenho -------------------------------------------------------------------------
+    # MS.2 (11/12/2026): as referências de snap da planta (~70 ms na OBRA-7) só se calculam quando alguém as consulta
+    # (snap de um comando); o redesenho só as marca como vencidas (None)
+    _referencias_valor = None
+
+    @property
+    def referencias(self):
+        valor = self._referencias_valor
+        if valor is None:
+            valor = self._referencias_valor = self._referencias_com_linhas()
+        return valor
+
+    @referencias.setter
+    def referencias(self, valor) -> None:
+        self._referencias_valor = valor
+
     @property
     def cores(self) -> dict:
         """Cores pelo fundo que de fato se pinta: no tema escuro o fundo "claro" da vista também é escuro, e as cores
@@ -151,6 +166,7 @@ class DesenhoPlantaMixin:
                 item.setDefaultTextColor(tinta)
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
+        self._redesenhar_ao_aparecer = False
         self.edificio = edificio
         if edificio is not None and (pavimento_id is None or not any(p.id == pavimento_id for p in edificio.pavimentos)):
             pavimento_id = edificio.pavimentos[0].id if edificio.pavimentos else None
@@ -167,7 +183,13 @@ class DesenhoPlantaMixin:
         """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
         J.7 (latência do G05A): se a diferença só tem elementos que a planta mostra como figuras, não há corte
         desenhado e as figuras saem iguais às desenhadas (exceção numa ocorrência que não é a da planta, por exemplo),
-        o desenho fica como está."""
+        o desenho fica como está.
+
+        11/12/2026 (modelador sem travar): escondida atrás de outra aba com a janela na tela (a planta do Início com o
+        modelador aberto), a planta só anota que mudou e se redesenha ao aparecer: é o mesmo desenho do fim."""
+        if self._escondida_na_janela():
+            self._redesenhar_ao_aparecer = True
+            return
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
@@ -185,6 +207,16 @@ class DesenhoPlantaMixin:
                 return
         self.redesenhar()
 
+    def _escondida_na_janela(self) -> bool:
+        janela = self.window()
+        return janela is not self and janela.isVisible() and not self.isVisible()
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().showEvent(evento)
+        if getattr(self, "_redesenhar_ao_aparecer", False):
+            self._redesenhar_ao_aparecer = False
+            self.redesenhar()
+
     # 11/12/2026 (fluidez, título automático): a diferença só de anotações (títulos, textos, cotas) não muda as
     # figuras da planta (nenhuma conta delas lê `pavimento.desenhos`): refaz só os desenhos, no mesmo lugar da pilha
     TIPOS_SO_ANOTACAO = frozenset({"DesenhoPlanta", "GrupoTitulosPlanta"})
@@ -201,6 +233,11 @@ class DesenhoPlantaMixin:
         mesmo Z (cargas, eixos) fica a da planta inteira. O resto do fim de `_redesenhar_cena` (seleção, referências,
         estilo da seleção, grip e marcador) é refeito como lá."""
         self._esquema_conferido = False
+        partes = getattr(self, "_partes", None)
+        if partes is not None:              # MS.2: os desenhos refeitos aqui entram como avulsos (tirados no próximo)
+            for seg in partes.get("desenhos") or ():
+                self._tirar_itens(seg[3])
+            partes["desenhos"] = None
         externas = self._cores_fixas
         if externas is None:
             self._cores_fixas = self._cores_do_esquema()
@@ -236,7 +273,7 @@ class DesenhoPlantaMixin:
                           | {x.id for x in self._eixos_visiveis()}
                           | self.ids_das_cargas())
             self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
-            self.referencias = self._referencias_com_linhas()
+            self._referencias_valor = None              # MS.2: na primeira consulta
             self._estilo_selecao()
             self._mostrar_grip()
             self._atualizar_marcador()
@@ -308,13 +345,30 @@ class DesenhoPlantaMixin:
             self._cores_fixas = externas
 
     def _redesenhar_cena(self, figuras: list | None) -> None:
-        for item in (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa, self.previa_texto,
-                     self.previa_ia, self.previa_ia_apagados, self.grip,
-                     self.grip_dim, self.caixa_selecao,
-                     self.leitura):
+        fixos = (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa,
+                 self.previa_texto, self.previa_ia, self.previa_ia_apagados, self.grip, self.grip_dim,
+                 self.caixa_selecao, self.leitura)
+        for item in fixos:
             if item.scene() is not None:
                 self.cena.removeItem(item)
-        self.cena.clear()
+        if figuras is None:
+            figuras = (self._figuras_do_pavimento() if self.edificio is not None and self.pavimento_ativo else [])
+        # MS.2 (11/12/2026, modelador sem travar): com o mesmo contexto de desenho, as figuras iguais às já desenhadas
+        # ficam na cena com os itens delas; só as que mudaram (e o que vem depois das figuras) são refeitas
+        contexto = self._contexto_das_partes()
+        partes = getattr(self, "_partes", None)
+        if partes is not None and (contexto is None or partes["contexto"] != contexto):
+            partes = None
+        cena = self.cena
+        gravar = isinstance(cena, CenaPlanta)
+        selecao_antes = self.selecao
+        if partes is None:
+            if gravar:
+                cena.gravados = None
+            self._partes = None
+            cena.clear()
+        else:
+            self._tirar_o_que_nao_fica(partes)
         self.itens = {}
         self.rotulos = {}
         self.rotulos_dim = {}
@@ -327,8 +381,6 @@ class DesenhoPlantaMixin:
         self._grip_pendente = None                      # o modelo pode ter mudado: o grip do clique-clique é largado
         self.grips_vertice = []
         self.itens_marcadores = []
-        if figuras is None:
-            figuras = (self._figuras_do_pavimento() if self.edificio is not None and self.pavimento_ativo else [])
         self.figuras = figuras
         existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
                       | self.ids_dos_cortes()
@@ -337,7 +389,7 @@ class DesenhoPlantaMixin:
                       | {x.id for x in self._eixos_visiveis()}
                       | self.ids_das_cargas())          # 23/11/2026: as cargas se escolhem como os elementos
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
-        self.referencias = self._referencias_com_linhas()
+        self._referencias_valor = None                  # MS.2: as referências de snap saem na primeira consulta
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
         fonte = self._fonte_base()
         # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
@@ -359,15 +411,41 @@ class DesenhoPlantaMixin:
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
         self._secoes_postas = []        # seções de vigas levadas para o outro lado (`_secao_da_viga_do_outro_lado`)
         self._lajes_circulo_ao_lado = set()     # lajes pequenas com o círculo do desnível ao lado do nome
-        for f in self.figuras:
-            if self.visivel_no_modelo(f.tipo):
-                self._desenhar_figura(f, fonte)
+        refeitos = self._desenhar_as_figuras(fonte, partes, contexto if gravar else None)
+        if gravar:
+            cena.gravados = resto = []
+        desenhos = self._desenhar_depois_das_figuras(fonte, partes.get("desenhos") if partes is not None else None)
+        if gravar:
+            cena.gravados = None
+        caixa = self._caixa_total()
+        self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
+                                      caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
+        for item in fixos:
+            self.cena.addItem(item)
+        self.apagar_brilho()
+        self._desenhar_previa_ia()
+        if gravar and self._partes is not None:
+            self._partes["resto"] = resto
+            self._partes["desenhos"] = desenhos
+            self._partes["avulsos"] = cena.gravados = []    # o que entra na cena até o próximo redesenho
+        if refeitos is None:
+            self._estilo_selecao()
+        else:
+            self._estilo_das_partes(refeitos, selecao_antes)
+        self._mostrar_grip()
+        self._atualizar_marcador()
+
+    def _desenhar_depois_das_figuras(self, fonte: QFont, desenhos_antigos: list | None = None) -> list | None:
+        """O que vem depois das figuras: vazios, capitéis, cortes, desenhos, furos de viga, cargas, volumetria, eixos,
+        linhas temporárias e marcadores da consistência. Tudo refeito, menos as cotas iguais às de `desenhos_antigos`
+        (MS.2, `_desenhar_desenhos`); devolve as partes dos desenhos (None sem gravação)."""
         if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
             self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
         self._desenhar_vazios()
         self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
-        self._desenhar_desenhos()
+        antes = list(self.cena.gravados) if getattr(self.cena, "gravados", None) is not None else ()
+        partes = self._desenhar_desenhos(desenhos_antigos, antes)
         self._desenhar_furos_viga()
         # a marca (invisível, fora da caixa do desenho) separa os desenhos do que vem depois, para o caminho curto
         # `_redesenhar_so_desenhos` repor os desenhos no mesmo lugar da pilha
@@ -383,27 +461,164 @@ class DesenhoPlantaMixin:
         self._desenhar_linhas_temporarias()
         self._desenhar_marcadores()
         self._aplicar_isolamento()
-        caixa = self._caixa_total()
-        self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
-                                      caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
-        self.cena.addItem(self.marcador)
-        self.cena.addItem(self.elastico)
-        self.cena.addItem(self.linha_erro)
-        self.cena.addItem(self.brilho)
-        self.apagar_brilho()
-        self.cena.addItem(self.previa)
-        self.cena.addItem(self.previa_faixa)
-        self.cena.addItem(self.previa_texto)
-        self.cena.addItem(self.previa_ia)
-        self.cena.addItem(self.previa_ia_apagados)
-        self._desenhar_previa_ia()
-        self.cena.addItem(self.grip)
-        self.cena.addItem(self.grip_dim)
-        self.cena.addItem(self.caixa_selecao)
-        self.cena.addItem(self.leitura)
-        self._estilo_selecao()
-        self._mostrar_grip()
-        self._atualizar_marcador()
+        return partes
+
+    # --- MS.2: redesenho por partes --------------------------------------------------------------------
+    # o que cada figura grava nos dicionários da vista ao ser desenhada (para repor quando a figura fica)
+    _DICIONARIOS_DA_FIGURA = ("itens", "rotulos", "rotulos_dim", "partes_rotulo", "marcas_nivel_itens")
+    # itens da figura com a caneta da parte feita no desenho (o traço depende do zoom): refeitos quando o zoom muda
+    _CANETAS_DO_ZOOM = {"eixo": ("Viga", "eixo"), "nos_viga": ("Viga", "no")}
+
+    def _contexto_das_partes(self) -> tuple | None:
+        """Tudo, fora a própria figura, que decide os itens de uma figura desenhada. None: o redesenho por partes não
+        vale (plotagem, isolamento, elementos ocultos), a planta é refeita inteira como antes."""
+        if self.modo_plotagem or self.ids_ocultos or self.ids_isolados is not None or self.edificio is None:
+            return None
+        from estructo import unidades as un
+        modelo = self.modelo_vista
+        cores = self.cores
+        self.esquema()
+        return (id(self.cena), id(self.edificio), self.pavimento_ativo, self.vizinhos, self.estado_plotagem,
+                self.escala_vista, self.hachuras_ligadas, self.fundo_pintado().name(QColor.NameFormat.HexArgb),
+                tuple(sorted((k, repr(c)) for k, c in cores.items())), self._cache_esquema[0],
+                repr(self.parametros_visualizacao), self.estilo_plotagem_escolhido,
+                None if modelo is None else repr(modelo),
+                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
+                un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
+                self._fonte_base().toString())
+
+    def _valor_da_figura(self, f: pl.Figura, apoios_iguais: bool):
+        """O que decide os itens da figura além do contexto; None: refeita sempre (a cortina lê o último cálculo)."""
+        if f.tipo == "Cortina":
+            return None
+        if f.camada != "ativo":
+            return (f, self.linhas_vizinhos.get((f.elemento_id, f.camada)))
+        if f.tipo == "Laje":
+            # a hachura do desnível da laje tira as faces de todas as vigas e pilares (`_faces_dos_apoios`)
+            hachura = f.hachura_clara and self.hachuras_ligadas
+            if hachura and not apoios_iguais:
+                return None
+            return (f, self._arestas_laje.get(f.elemento_id), f.elemento_id in self._lajes_com_carga)
+        return (f, None)
+
+    def _tirar_o_que_nao_fica(self, partes: dict) -> None:
+        """Tira da cena os itens de depois das figuras e os que entraram fora do redesenho (grips, avisos); os das
+        figuras ficam até `_desenhar_as_figuras` decidir."""
+        for grupo in (partes.get("resto") or (), partes.get("avulsos") or ()):
+            for item in grupo:
+                if item.scene() is self.cena:
+                    self.cena.removeItem(item)
+        partes["resto"] = partes["avulsos"] = None
+
+    def _desenhar_as_figuras(self, fonte: QFont, partes: dict | None, contexto) -> set | None:
+        """Desenha as figuras; com `partes` (o desenho anterior no mesmo contexto) só as que mudaram, cada uma no lugar
+        dela na pilha (antes do primeiro item da próxima figura que ficou). Devolve os ids refeitos, ou None se tudo
+        foi desenhado (o estilo da seleção passa por tudo)."""
+        cena = self.cena
+        gravar = contexto is not None
+        visiveis = [f for f in self.figuras if self.visivel_no_modelo(f.tipo)]
+        if not gravar:
+            for f in visiveis:
+                self._desenhar_figura(f, fonte)
+            return None
+        apoios = tuple(f.contornos for f in self.figuras
+                       if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos)
+        apoios_iguais = partes is not None and partes["apoios"] == apoios
+        antigos: dict = {}
+        if partes is not None:
+            for k, seg in enumerate(partes["figuras"]):
+                antigos.setdefault(seg[0], []).append((k, seg))
+        plano = []
+        ultimo = -1
+        for f in visiveis:
+            chave = (f.elemento_id, f.camada, f.tipo)
+            valor = self._valor_da_figura(f, apoios_iguais)
+            fila = antigos.get(chave)
+            k, velho = fila.pop(0) if fila else (-1, None)
+            fica = (velho is not None and valor is not None and k > ultimo and velho[1] == valor
+                    and f.elemento_id not in partes["sujos"])
+            if fica:
+                ultimo = k
+            elif velho is not None:
+                self._tirar_itens(velho[2])
+            plano.append((f, chave, valor, velho if fica else None))
+        for fila in antigos.values():
+            for _k, velho in fila:
+                self._tirar_itens(velho[2])
+        # o primeiro item da próxima figura que fica, para cada posição (as refeitas entram antes dele)
+        proximo: list = [None] * len(plano)
+        alvo = None
+        for i in range(len(plano) - 1, -1, -1):
+            proximo[i] = alvo
+            velho = plano[i][3]
+            if velho is not None and velho[2]:
+                alvo = velho[2][0]
+        zoom = getattr(self, "_escala", None)
+        zoom_mudou = partes is not None and partes.get("zoom") != zoom
+        dicionarios = [getattr(self, nome) for nome in self._DICIONARIOS_DA_FIGURA]
+        segmentos = []
+        refeitos: set = set()
+        circulo_ao_lado = self._lajes_circulo_ao_lado
+        for i, (f, chave, valor, velho) in enumerate(plano):
+            if velho is not None:
+                for d, entradas in zip(dicionarios, velho[3]):
+                    d.update(entradas)
+                if velho[4]:
+                    circulo_ao_lado.add(f.elemento_id)
+                if zoom_mudou:
+                    self._canetas_do_zoom(velho[2])
+                segmentos.append(velho)
+                continue
+            antes = [len(d) for d in dicionarios]
+            cena.gravados = itens = []
+            self._desenhar_figura(f, fonte)
+            cena.gravados = None
+            entradas = []
+            for d, n in zip(dicionarios, antes):
+                novas = list(d.items())[n:] if len(d) > n else []
+                entradas.append(dict(novas))
+            if alvo := proximo[i]:
+                for item in itens:
+                    item.stackBefore(alvo)
+            refeitos.add(f.elemento_id)
+            segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado))
+        # uma figura que regrava a entrada de outra (mesmo id) não se repõe sozinha: o próximo redesenho é inteiro
+        coerente = all(len(d) == sum(len(seg[3][j]) for seg in segmentos) for j, d in enumerate(dicionarios))
+        self._partes = ({"contexto": contexto, "figuras": segmentos, "apoios": apoios, "zoom": zoom,
+                         "sujos": set(), "resto": None, "avulsos": None} if coerente else None)
+        return refeitos if partes is not None else None
+
+    def _tirar_itens(self, itens) -> None:
+        for item in itens:
+            if item.scene() is self.cena:
+                self.cena.removeItem(item)
+
+    def _canetas_do_zoom(self, itens) -> None:
+        for item in itens:
+            parte = self._CANETAS_DO_ZOOM.get(item.data(1))
+            if parte is not None:
+                item.setPen(self.caneta_parte(*parte))
+
+    def marcar_sujo(self, ident: str) -> None:
+        """Os itens do elemento mudaram na tela fora do redesenho (arrasto do título): ele é refeito no próximo."""
+        partes = getattr(self, "_partes", None)
+        if partes is not None:
+            partes["sujos"].add(ident)
+
+    def _estilo_das_partes(self, refeitos: set, selecao_antes: frozenset) -> None:
+        """Estilo da seleção depois do redesenho por partes: só os itens refeitos e os que entraram ou saíram da
+        seleção, se as cores, o estado e o zoom são os da última pintura inteira; senão, tudo."""
+        assinatura = self._assinatura_do_estilo()
+        pintado = getattr(self, "_estilo_pintado", None)
+        if pintado is None or pintado[6:] != assinatura[6:]:
+            self._estilo_selecao()
+            return
+        somente = set(refeitos) | (selecao_antes ^ self.selecao)
+        somente |= {k for k in self.marcas_nivel_itens if (pl.marca_nivel_do_id(k) or (None,))[0] in refeitos}
+        somente |= set(getattr(self, "itens_desenho", {})) - getattr(self, "_desenhos_mantidos", set())
+        somente |= {item.data(2) for item, _c, _p in getattr(self, "itens_corte", ())}
+        self._estilo_pintado = assinatura
+        self._estilo_selecao(frozenset(somente))
 
     modelo_vista = None                               # ModeloVista da janela (None: tudo visível)
     CATEGORIA_DO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Bordo": "Lajes", "Escada": "Lajes",
@@ -725,10 +940,10 @@ class DesenhoPlantaMixin:
         caneta.setCosmetic(True)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
         com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
-        uniao = pl.uniao_das_faces(self.figuras) if com_x else None     # uma vez para todos (fluidez, 11/12/2026)
-        for contorno in com_x:
+        # a união das faces uma vez para todos (fluidez, 11/12/2026); MS.2: o X guardado pelo valor
+        for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras):
             caminho = QPainterPath()
-            for a, b in pl.diagonais_do_vazio(pl.vazio_nas_faces(contorno, self.figuras, uniao)):
+            for a, b in diagonais:
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
             item = QGraphicsPathItem(caminho)

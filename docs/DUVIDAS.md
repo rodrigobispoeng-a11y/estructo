@@ -373,6 +373,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Leitura adotada no código (U.2, hipótese conservadora): pico da parábola de 2ª ordem = 1,10·0,85·ηc·fcd
   (0,935 fcd até C40), não 1,10 fcd literal; dá rigidez menor e 2ª ordem maior. Decidir junto com a D-223.
 - Estado: Aberta.
+- (12/12/2026) No método geral do lance esbelto (λ > 90) o Eng. Rodrigo decidiu o pico literal 1,10·fcd (Figura 15.1),
+  critério `pilares_segunda_ordem_1_10_fcd`, padrão sim: ver `docs/duvidas/D-2021.md`. Os outros usos do diagrama da
+  2ª ordem (pilar-padrão N-M-1/r, barra do U.7) continuam com a hipótese antiga.
 
 ## D-222 — Flexão oblíqua no lance esbelto (aberta, 12/11/2026, U.6d)
 

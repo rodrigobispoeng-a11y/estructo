@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass, field
 from estructo.tqs import placar as pl
 from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR, ComparacaoViga, Hipotese, Linha, avaliar, limite
 
-AREAS = ("Equilíbrio", "Estabilidade", "Vigas", "Pilares", "Pórtico (VTN)", "Fundações", "Aço por elemento")
+AREAS = ("Equilíbrio", "Estabilidade", "Vigas", "Lajes", "Pilares", "Pórtico (VTN)", "Fundações", "Aço por elemento")
 
 # PLANEJAMENTO 19.2 + «critério» (PLANO-VALIDACAO-INDEPENDENTE, princípio 6)
 CATEGORIAS = ("entrada", "transformação", "carga", "solver", "extração", "dimensionamento", "detalhamento",

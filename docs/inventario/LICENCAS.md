@@ -59,4 +59,7 @@ Pendências: a licença de cada candidata é conferida de novo na versão escolh
 | Ferramenta | Versão | Licença | Uso comercial fechado | Observação |
 |---|---|---|---|---|
 | PyInstaller | 6.16.0 (`requirements-instalador.txt`) | GPL-2.0 com exceção do bootloader | Sim: a exceção permite distribuir o executável gerado sob qualquer licença | Só no build (`instalador/construir.ps1`) |
+| PyO3 (pyo3, pyo3-ffi, pyo3-macros, pyo3-build-config; com heck, libc, once_cell, portable-atomic, proc-macro2, quote, syn, target-lexicon, unicode-ident) | 0.30.1 (`nucleo/Cargo.lock`) | MIT OR Apache-2.0 (target-lexicon Apache-2.0 com exceção LLVM; unicode-ident também Unicode-3.0, só na compilação) | Sim | Núcleo compilado `estructo_nucleo` (ADR-0017), opcional: sem ele o Python de referência roda | Primitivas geométricas em Rust (ponto no polígono, recorte convexo e momentos, trecho de segmento fora das peças) |
+| maturin | 1.16.0 (`requirements-instalador.txt`) | MIT OR Apache-2.0 | Sim | Só no build (`instalador/construir.ps1` e o job «núcleo Rust» do CI) | Compila o `estructo_nucleo` (ADR-0017) |
+| Rust (compilador e biblioteca padrão) | estável (1.97 no teste) | MIT OR Apache-2.0 | Sim | Só no build | Linguagem do `estructo_nucleo` (ADR-0017) |
 | Inno Setup | 6.x (instalado no Predator) | Licença própria do Inno Setup (livre, inclusive comercial) | Sim | Compila `instalador/estructo.iss` |

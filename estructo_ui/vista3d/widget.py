@@ -404,7 +404,16 @@ class Vista3D(QWidget):
         self.janela = janela
         self.renderer = RendererVTK(janela, ssao=self.na_tela)
         self.renderer.antes_de_escolher = self._descarregar_quadro
+        # MS.4 (11/12/2026, modelador sem travar): na tela, a malha nova de um lote sai noutra linha (o lote antigo
+        # fica até ela chegar); fora da tela (testes, capturas) tudo como antes, na hora
+        self.renderer.malhas_em_segundo_plano = self.na_tela
+        self.renderer.antes_de_colher = self._concluir_recorte
+        self._relogio_malhas = QTimer(self)
+        self._relogio_malhas.setSingleShot(True)
+        self._relogio_malhas.setInterval(15)
+        self._relogio_malhas.timeout.connect(self._colher_malhas)
         self.cena = Cena3D(self.renderer)
+        self.cena.recorte_em_segundo_plano = self.na_tela      # MS.4b: o recorte da edição também sai noutra linha
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
@@ -2374,6 +2383,8 @@ class Vista3D(QWidget):
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
+        self._enquadrar_apos_carga = enquadrar and self.cena.carga_pendente()     # MS.4: a cena chega depois
+        self._vista_apos_carga = None
         if modo is not None:
             self.modo.blockSignals(True)
             self.modo.setCurrentIndex(list(MODOS).index(modo))
@@ -2434,6 +2445,8 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def vista_padrao(self, nome: str) -> None:
+        if self.cena.carga_pendente():            # MS.4: enquadra quando a cena chegar da outra linha
+            self._vista_apos_carga = nome
         self.cena.camera = self.renderer.camera()
         cam = self.cena.vista_padrao(nome)
         self.ortogonal.blockSignals(True)
@@ -2511,6 +2524,11 @@ class Vista3D(QWidget):
             return
         self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
+        if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+                and not self._relogio_malhas.isActive()):
+            # MS.4: a conta noutra linha começa depois que o comando termina na tela (`_iniciar_segundo_plano`)
+            QTimer.singleShot(0, self._iniciar_segundo_plano)
+            self._relogio_malhas.start()
         if not self._quadro_pendente:
             self._quadro_pendente = True
             QTimer.singleShot(0, self._desenhar_quadro_pendente)
@@ -2532,17 +2550,67 @@ class Vista3D(QWidget):
         import shiboken6
         if not shiboken6.isValid(self) or not self._quadro_pendente:
             return
-        self.desenhar_agora()
+        self.desenhar_agora(completo=False)
+
+    def _colher_malhas(self) -> None:
+        """MS.4: aplica o recorte e monta os lotes cujas malhas chegaram da outra linha e pede o quadro; volta enquanto
+        faltar algum."""
+        import shiboken6
+        if not shiboken6.isValid(self) or self.fechada:
+            return
+        self._iniciar_segundo_plano()
+        carga = self.cena.carga_pendente()
+        if self.cena.concluir_recorte():
+            self.renderer.atualizar()
+            self.renderer.iniciar_malhas()
+            if carga:
+                self._depois_da_carga()
+            self.desenhar()
+        if self.renderer.colher_malhas():
+            self.desenhar()
+        if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+                and not self._relogio_malhas.isActive()):
+            # muitas malhas a caminho (abrir o 3D): um quadro a cada 0,1 s, não um por lote
+            self._relogio_malhas.setInterval(100 if self.renderer.malhas_pendentes() > 4 else 15)
+            self._relogio_malhas.start()
+
+    def _iniciar_segundo_plano(self) -> None:
+        import shiboken6
+        if not shiboken6.isValid(self) or self.fechada:
+            return
+        self.cena.iniciar_recorte()
+        self.renderer.iniciar_malhas()
+
+    def _concluir_recorte(self) -> None:
+        """MS.4b: o recorte da cena que ainda está noutra linha entra agora (captura, quadro completo)."""
+        carga = self.cena.carga_pendente()
+        if self.cena.concluir_recorte(esperar=True):
+            self.renderer.atualizar()
+            if carga:
+                self._depois_da_carga()
+
+    def _depois_da_carga(self) -> None:
+        """A cena montada noutra linha chegou: o enquadramento pedido no `carregar` e quem acompanha o modelo."""
+        vista = getattr(self, "_vista_apos_carga", None) or ("iso" if getattr(self, "_enquadrar_apos_carga", False)
+                                                               else None)
+        self._vista_apos_carga, self._enquadrar_apos_carga = None, False
+        if vista is not None:
+            self.vista_padrao(vista)
+        self._refazer_contorno_plano()
+        self.modeloRecarregado.emit()
 
     def _descarregar_quadro(self) -> None:
         if self._quadro_pendente and not self.fechada:
             self.desenhar_agora()
 
-    def desenhar_agora(self) -> None:
-        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste."""
+    def desenhar_agora(self, completo: bool = True) -> None:
+        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste. `completo` (quem chama de
+        fora): espera as malhas que estão sendo feitas noutra linha (MS.4), para o quadro mostrar o modelo atual."""
         self._quadro_pendente = False
         self._rotular_corte()
         if not self.fechada:
+            if completo:
+                self.renderer.colher_malhas(esperar=True)
             self.renderer.desenhar()
             if getattr(self.renderer, "nervuras_pendentes", False):
                 self._pedir_nervuras(15)         # malhas que não couberam no prazo do quadro saem no próximo

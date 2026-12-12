@@ -3,9 +3,9 @@
 Oráculo do modelo (TQS V22, OBRA-3 R02, ESPACIAL/FLCARRPO.LST): o grupo ELU2 «Verificações de estado limite último -
 Pilares e fundações» reúne as combinações 11/12 (casos 1–5, os principais, com a viga de transição × MULETR) e 23/24
 (casos 7–10, VTN); FUNDAC/PRESAP.LST carrega as sapatas só com 11, 12, 23 e 24 (S2: N 27,02 tf na 11, 22,98 na 23).
-Não há um terceiro pórtico elástico. Com o critério `fundacoes_envoltoria_elastico_com_transicao` desligado (como o
-TQS), o elástico só fica com as combinações que o enrijecido não monta (P-Δ), como nos pilares (D-2020); ligado (padrão
-até a decisão do Eng. Rodrigo, hipótese conservadora da D-2022), o elástico inteiro continua e o enrijecido se soma.
+Não há um terceiro pórtico elástico. Com o critério `fundacoes_envoltoria_elastico_com_transicao` desligado (padrão,
+decisão do Eng. Rodrigo de 12/12/2026, «Sim, como o TQS»), o elástico só fica com as combinações que o enrijecido não
+monta (P-Δ), como nos pilares (D-2020); ligado, o elástico inteiro continua e o enrijecido se soma.
 
 Caso à mão (o mesmo de `test_pilar_nascendo_carga`): Fundação 0, Piso 1 em 3 m, Cobertura em 6 m; P1 (0; 0) e P2
 (6; 0) da fundação ao Piso 1; P4 (3; 4) da fundação à cobertura; P3 (3; 0) nasce na VA (0; 0)–(6; 0) do Piso 1 e vai
@@ -37,10 +37,6 @@ def _pilar(ed, nome, x, y, nasce, morre, **kw):
     return p
 
 
-def _como_tqs(proj, ed):
-    proj.criterios.append(Criterio("fundacoes_envoltoria_elastico_com_transicao", False, "edifício", ed.id))
-
-
 def _caso():
     ed = Edificio("Transição", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                           Pavimento("Piso 1", 3.0, 3.0, "Tipo"),
@@ -60,9 +56,7 @@ def _caso():
 @pytest.fixture(scope="module")
 def caso():
     proj, ed, p1, p2, p4 = _caso()
-    port = pm.portico_resolvido(proj, ed, "teste")
-    _como_tqs(proj, ed)
-    return proj, ed, p1, p2, p4, port
+    return proj, ed, p1, p2, p4, pm.portico_resolvido(proj, ed, "teste")
 
 
 def test_fundacao_toma_o_enrijecido_e_o_vtn_sem_o_elastico(caso):
@@ -94,7 +88,7 @@ def test_combinacao_do_p_delta_fica_no_elastico_e_criterio_devolve_o_elastico(ca
     assert [c.nome for c in todas] == ["ELU2", "ELU1" + SUF, "ELU1 (VTN)"]
     assert set(acoes) == {c.nome for c in todas}
     assert any("P-Δ" in a for a in avisos)
-    # sim (padrão da D-2022 até a decisão): o elástico inteiro também entra
+    # sim: o elástico inteiro também entra (como antes da D-2022)
     antes = list(proj.criterios)
     proj.criterios[:] = [Criterio("fundacoes_envoltoria_elastico_com_transicao", True, "edifício", ed.id)]
     try:
@@ -104,10 +98,11 @@ def test_combinacao_do_p_delta_fica_no_elastico_e_criterio_devolve_o_elastico(ca
     assert [c.nome for c in todas] == ["ELU1", "ELU2", "ELU1" + SUF, "ELU1 (VTN)"]
 
 
-def test_padrao_conservador_mantem_o_elastico_e_soma_o_enrijecido():
-    """D-2022 (padrão sim até a decisão): a envoltória só ganha combinações; nenhuma do elástico sai."""
+def test_criterio_ligado_mantem_o_elastico_e_soma_o_enrijecido():
+    """Com o critério ligado a envoltória só ganha combinações; nenhuma do elástico sai."""
     proj, ed, *_ = _caso()
     port = pm.portico_resolvido(proj, ed, "teste")
+    proj.criterios.append(Criterio("fundacoes_envoltoria_elastico_com_transicao", True, "edifício", ed.id))
     snap, res, combs, _av = port
     todas, _ = pm.acoes_das_fundacoes(proj, ed, port, snap, res, combs[:1], {}, [])
     assert [c.nome for c in todas] == [combs[0].nome, combs[0].nome + SUF, combs[0].nome + " (VTN)"]

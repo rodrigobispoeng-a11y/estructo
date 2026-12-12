@@ -163,11 +163,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       tipo="escolha", opcoes=("automático (placa na flexível)", "sempre base rígida")),
     # D-2022 (C5, fundações da OBRA-3; TQS ESPACIAL/FLCARRPO.LST, grupo ELU2 «Pilares e fundações» = casos principais com
     # a transição × MULETR e os do VTN): com a viga de transição enrijecida (D-996), sapatas e blocos tomam o enrijecido
-    # e o VTN, como os pilares (D-1846, D-2020). Sim = o pórtico elástico também entra (padrão até a decisão do Eng.
-    # Rodrigo, hipótese conservadora); não = só o que o enrijecido não monta (P-Δ), como o TQS
+    # e o VTN, como os pilares (D-1846, D-2020). Sim = o pórtico elástico também entra; não (padrão, decisão do Eng.
+    # Rodrigo em cartão de 12/12/2026, «Sim, como o TQS») = só o que o enrijecido não monta (P-Δ)
     DefinicaoCriterio("fundacoes_envoltoria_elastico_com_transicao",
                       "Fundações: com transição enrijecida, o pórtico elástico também entra na envoltória (o VTN já "
-                      "cobre a transição sem enrijecer)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "cobre a transição sem enrijecer)", "Sapatas", False, 0.0, 0.0, "adimensional",
                       "critério de modelo (TQS Fundações, grupo ELU2 do FLCARRPO.LST; D-996, D-2020, D-2022)", _B_ESC,
                       ("dimensionamento de sapatas", "dimensionamento de blocos"), tipo="sim/não"),
 )

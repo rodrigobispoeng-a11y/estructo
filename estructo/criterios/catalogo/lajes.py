@@ -739,6 +739,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "grelha e só depois do «Calcular hiperestático» (LP.4)", _TODOS,
                       ("análise global (esforços)", "dimensionamento de lajes"), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_hiperestatico_grelha",
+                      "Lajes protendidas: hiperestático de protensão calculado no processamento também na grelha das "
+                      "lajes",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "D-2103 (OBRA-9 R02, L207): como o TQS, o caso HIPER da grelha do pavimento (.GRE) tem o P·e "
+                      "das RPUs mesmo sem o «Calcular hiperestático» (sobre as vigas protendidas, a torção das vigas "
+                      "chega às vigotas); Não = só depois do «Calcular hiperestático» (LP.4)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

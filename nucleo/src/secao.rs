@@ -12,9 +12,13 @@
 //! Planos uniformes (g·escala < 1e-13), outros diagramas e outros expoentes ficam com a referência em Python.
 
 use pyo3::prelude::*;
+use std::collections::HashMap;
 use std::os::raw::{c_char, c_void};
+use std::sync::Mutex;
 
 type LacoNumpy = unsafe extern "C" fn(*mut *mut c_char, *const isize, *const isize, *mut c_void);
+/// `cblas_ddot` da OpenBLAS de inteiros de 64 bits que acompanha o numpy.
+type CblasDdot = unsafe extern "C" fn(i64, *const f64, i64, *const f64, i64) -> f64;
 
 /// Soma par a par do numpy (`pairwise_sum` de numpy/_core/src/umath/loops_utils.h.src).
 fn soma_par_a_par(a: &[f64]) -> f64 {
@@ -139,6 +143,31 @@ impl Laco {
                 self.dados as *mut c_void,
             );
         }
+    }
+
+    /// O gufunc `solve1` ((m,m),(m)->(m)) do numpy com m = 3, matriz C contígua: `np.linalg.solve(a, b)`.
+    fn resolver3(&self, a: &[f64; 9], b: &[f64; 3]) -> [f64; 3] {
+        let mut saida = [0.0f64; 3];
+        let mut args: [*mut c_char; 3] = [
+            a.as_ptr() as *mut c_char,
+            b.as_ptr() as *mut c_char,
+            saida.as_mut_ptr() as *mut c_char,
+        ];
+        // laço externo de 1 e dimensão do núcleo m = 3; passos externos e depois os do núcleo (linha, coluna de a;
+        // b; saída), os mesmos que o numpy monta para matrizes contíguas.
+        let dims: [isize; 2] = [1, 3];
+        let passos: [isize; 7] = [72, 24, 24, 24, 8, 8, 8];
+        // SAFETY: ponteiro do laço `dd->d` do gufunc conferido pela ponte contra `np.linalg.solve`.
+        unsafe {
+            let f: LacoNumpy = std::mem::transmute(self.f);
+            f(
+                args.as_mut_ptr(),
+                dims.as_ptr(),
+                passos.as_ptr(),
+                self.dados as *mut c_void,
+            );
+        }
+        saida
     }
 
     /// O laço com um par de escalares (n = 1), como `np.hypot(a, b)` em escalares.
@@ -346,7 +375,11 @@ impl SecaoNucleo {
                 wf.clear();
                 for i in 0..n {
                     let e = e0 + g * u[i];
-                    let f = if funcao == 0 { self.tensao(e) } else { self.tangente(e) };
+                    let f = if funcao == 0 {
+                        self.tensao(e)
+                    } else {
+                        self.tangente(e)
+                    };
                     wf.push(w[i] * f);
                 }
                 for pp in 0..3usize {
@@ -409,7 +442,9 @@ impl SecaoNucleo {
                 f.push(sig * gr.a[i]);
                 k.push(et * gr.a[i]);
             }
-            let prod = |a: &[f64], b: &[f64]| -> Vec<f64> { a.iter().zip(b.iter()).map(|(x, y)| x * y).collect() };
+            let prod = |a: &[f64], b: &[f64]| -> Vec<f64> {
+                a.iter().zip(b.iter()).map(|(x, y)| x * y).collect()
+            };
             nb += soma_numpy(&f);
             mxb += soma_numpy(&prod(&f, &gr.y));
             myb += soma_numpy(&prod(&f, &gr.x));
@@ -431,6 +466,82 @@ impl SecaoNucleo {
         Some((n_c + nb, mx_c + mxb, my_c + myb, kt))
     }
 
+    /// `equilibrio._newton` (PG.46) a partir do plano `x` com o resíduo `res` e a tangente `k` já avaliados nele:
+    /// Newton com busca linear, a mesma conta na mesma ordem. `solve` é o laço `dd->d` do gufunc
+    /// `numpy.linalg._umath_linalg.solve1` (o que `np.linalg.solve(Kr, -res)` chama) e `ddot` o `cblas_ddot` da
+    /// OpenBLAS do numpy (o que `x.dot(x)` chama num vetor float64 de 3 posições), ambos conferidos pela ponte.
+    /// None quando um plano da busca é uniforme (fica com a referência em Python) ou a solução do sistema sai com
+    /// NaN (tangente singular: a referência levanta o erro do numpy). Devolve (x, convergiu, iterações, norma, K).
+    #[allow(clippy::too_many_arguments)]
+    fn newton(
+        &self,
+        alvo: [f64; 3],
+        x: [f64; 3],
+        res: [f64; 3],
+        k: [f64; 9],
+        w: [f64; 3],
+        k_reg: [f64; 9],
+        tol: f64,
+        max_iter: i64,
+        solve: (usize, usize),
+        ddot: usize,
+    ) -> Option<([f64; 3], bool, i64, f64, [f64; 9])> {
+        let resolver = Laco {
+            f: solve.0,
+            dados: solve.1,
+        };
+        // SAFETY: ponteiro do cblas_ddot (inteiros de 64 bits) conferido pela ponte contra `x.dot(x)` do numpy.
+        let ddot: CblasDdot = unsafe { std::mem::transmute(ddot) };
+        let norma_de = |r: &[f64; 3]| -> f64 {
+            let v = [r[0] * w[0], r[1] * w[1], r[2] * w[2]];
+            // SAFETY: vetor float64 contíguo de 3 posições, passo 1, como o numpy chama em DOUBLE_dot.
+            let d = unsafe { ddot(3, v.as_ptr(), 1, v.as_ptr(), 1) };
+            (0.0 + d).sqrt()
+        };
+        let avaliar = |v: &[f64; 3]| -> Option<([f64; 3], [f64; 9])> {
+            let (n, mx, my, kk) = self.esforcos(v[0], v[1], v[2])?;
+            Some(([n - alvo[0], mx - alvo[1], my - alvo[2]], kk))
+        };
+        let (mut x, mut res, mut k) = (x, res, k);
+        let mut norma = norma_de(&res);
+        for it in 1..=max_iter {
+            if norma < tol {
+                return Some((x, true, it - 1, norma, k));
+            }
+            let mut kr = [0.0f64; 9];
+            for i in 0..9 {
+                kr[i] = k[i] + k_reg[i];
+            }
+            let menos = [-res[0], -res[1], -res[2]];
+            let dx = resolver.resolver3(&kr, &menos);
+            if dx.iter().any(|v| v.is_nan()) {
+                return None;
+            }
+            let mut passo = 1.0f64;
+            let (x_novo, res_novo, k_novo, norma_nova) = loop {
+                let xn = [
+                    x[0] + passo * dx[0],
+                    x[1] + passo * dx[1],
+                    x[2] + passo * dx[2],
+                ];
+                let (rn, kn) = avaliar(&xn)?;
+                let nn = norma_de(&rn);
+                if nn < (1.0 - 1e-4 * passo) * norma || passo < 1e-6 {
+                    break (xn, rn, kn, nn);
+                }
+                passo *= 0.5;
+            };
+            if passo < 1e-6 && norma_nova >= norma {
+                return Some((x, false, it, norma, k));
+            }
+            x = x_novo;
+            res = res_novo;
+            k = k_novo;
+            norma = norma_nova;
+        }
+        Some((x, norma < tol, max_iter, norma, k))
+    }
+
     /// `integracao._resultantes_geo` no plano inclinado (`_resultantes_inclinado`); None no plano uniforme.
     fn resultantes(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
         let g = self.hipot.par(phi_y, phi_x);
@@ -442,7 +553,12 @@ impl SecaoNucleo {
 
     /// `integracao.resultantes_varios`: os planos inclinados sem lado paralelo à linha neutra (os que o Python faz
     /// juntos, mesma conta por plano); None nos outros, que ficam com `resultantes` em Python.
-    fn resultantes_varios(&self, e0: Vec<f64>, fx: Vec<f64>, fy: Vec<f64>) -> Vec<Option<(f64, f64, f64)>> {
+    fn resultantes_varios(
+        &self,
+        e0: Vec<f64>,
+        fx: Vec<f64>,
+        fy: Vec<f64>,
+    ) -> Vec<Option<(f64, f64, f64)>> {
         let m = e0.len();
         let mut g = vec![0.0f64; m];
         self.hipot.vetor(&fy, &fx, &mut g);
@@ -587,4 +703,283 @@ pub fn laco_numpy(laco: (usize, usize), x: Vec<f64>, y: f64) -> Vec<f64> {
 #[pyfunction]
 pub fn soma_como_numpy(x: Vec<f64>) -> f64 {
     soma_numpy(&x)
+}
+
+/// `np.linalg.solve(a, b)` de 3×3 pelo laço do gufunc (conferência da ponte).
+#[pyfunction]
+pub fn resolver_numpy(laco: (usize, usize), a: [f64; 9], b: [f64; 3]) -> [f64; 3] {
+    Laco {
+        f: laco.0,
+        dados: laco.1,
+    }
+    .resolver3(&a, &b)
+}
+
+/// `0,0 + cblas_ddot(3, v, 1, v, 1)` (conferência da ponte).
+#[pyfunction]
+pub fn ddot_numpy(ddot: usize, v: [f64; 3]) -> f64 {
+    // SAFETY: a ponte só chama com o ponteiro do símbolo cblas_ddot da OpenBLAS do numpy.
+    let f: CblasDdot = unsafe { std::mem::transmute(ddot) };
+    0.0 + unsafe { f(3, v.as_ptr(), 1, v.as_ptr(), 1) }
+}
+
+/// Chama um laço de gufunc do numpy (`numpy.linalg._umath_linalg`) com as dimensões e os passos dados.
+fn gufunc(laco: (usize, usize), args: &mut [*mut c_char], dims: &[isize], passos: &[isize]) {
+    // SAFETY: ponteiro do laço `d->d` do gufunc conferido pela ponte contra o numpy; matrizes float64 contíguas com
+    // os passos que o numpy monta para elas.
+    unsafe {
+        let f: LacoNumpy = std::mem::transmute(laco.0);
+        f(args.as_mut_ptr(), dims.as_ptr(), passos.as_ptr(), laco.1 as *mut c_void);
+    }
+}
+
+/// `np.linalg.inv` de 3×3 (gufunc `inv`, (m,m)->(m,m)).
+fn inv3(laco: (usize, usize), a: &[f64; 9]) -> [f64; 9] {
+    let mut s = [0.0f64; 9];
+    let mut args = [a.as_ptr() as *mut c_char, s.as_mut_ptr() as *mut c_char];
+    gufunc(laco, &mut args, &[1, 3], &[72, 72, 24, 8, 24, 8]);
+    s
+}
+
+/// `np.linalg.eigvalsh` de 2×2 com UPLO='L' (gufunc `eigvalsh_lo`, (m,m)->(m)).
+fn eigvalsh2(laco: (usize, usize), a: &[f64; 4]) -> [f64; 2] {
+    let mut s = [0.0f64; 2];
+    let mut args = [a.as_ptr() as *mut c_char, s.as_mut_ptr() as *mut c_char];
+    gufunc(laco, &mut args, &[1, 2], &[32, 16, 16, 8, 8]);
+    s
+}
+
+/// `np.linalg.inv` de 3×3 pelo laço do gufunc (conferência da ponte).
+#[pyfunction]
+pub fn inv_numpy(laco: (usize, usize), a: [f64; 9]) -> [f64; 9] {
+    inv3(laco, &a)
+}
+
+/// `np.linalg.eigvalsh` de 2×2 pelo laço do gufunc (conferência da ponte).
+#[pyfunction]
+pub fn eigvalsh_numpy(laco: (usize, usize), a: [f64; 4]) -> [f64; 2] {
+    eigvalsh2(laco, &a)
+}
+
+/// `metodo_geral_obliquo.LeiSecao2D._curvatura` com plano inicial (PG.47): Newton a partir do plano vizinho,
+/// `momento_curvatura._excesso`, inversa da tangente e autovalores da flexibilidade, as mesmas contas na mesma ordem.
+#[pyclass(frozen, module = "estructo_nucleo")]
+pub struct LeiNucleo {
+    secao: Py<SecaoNucleo>,
+    alvo_n: f64,
+    gama: f64,
+    w: [f64; 3],
+    k_reg: [f64; 9],
+    vx: Vec<f64>,
+    vy: Vec<f64>,
+    bx: Vec<f64>,
+    by: Vec<f64>,
+    eps_cu: f64,
+    eps_c2: f64,
+    eps_su: f64,
+    solve: (usize, usize),
+    ddot: usize,
+    inv: (usize, usize),
+    eigh: (usize, usize),
+    feitos: Mutex<HashMap<[u64; 5], Resposta>>,
+}
+
+/// (código, plano, flexibilidade) de `LeiNucleo.curvatura`.
+type Resposta = (i32, [f64; 3], [f64; 4]);
+
+impl LeiNucleo {
+    /// `_excesso(secao, plano)` (PG.45, em escalares).
+    fn excesso(&self, e0: f64, fx: f64, fy: f64) -> f64 {
+        let mut ec = f64::NEG_INFINITY;
+        let mut primeiro = true;
+        for (&x, &y) in self.vx.iter().zip(self.vy.iter()) {
+            let v = e0 + fx * y + fy * x;
+            // max() do Python: troca só quando estritamente maior
+            if primeiro || v > ec {
+                ec = v;
+                primeiro = false;
+            }
+        }
+        let mut es = 0.0f64;
+        let mut primeiro = true;
+        for (&x, &y) in self.bx.iter().zip(self.by.iter()) {
+            let v = e0 + fx * y + fy * x;
+            if primeiro || v < es {
+                es = v;
+                primeiro = false;
+            }
+        }
+        let k = crate::py_hypot(fx, fy);
+        let e_c = if k > 0.0 {
+            let (mut zmax, mut zmin) = (0.0f64, 0.0f64);
+            let mut primeiro = true;
+            for (&x, &y) in self.vx.iter().zip(self.vy.iter()) {
+                let z = (x * fy + y * fx) / k;
+                if primeiro {
+                    zmax = z;
+                    zmin = z;
+                    primeiro = false;
+                } else {
+                    if z > zmax {
+                        zmax = z;
+                    }
+                    if z < zmin {
+                        zmin = z;
+                    }
+                }
+            }
+            let z_c = zmax - (1.0 - self.eps_c2 / self.eps_cu) * (zmax - zmin);
+            e0 + k * z_c
+        } else {
+            e0
+        };
+        // max() do Python de três: fica com o primeiro maior
+        let mut m = ec / self.eps_cu;
+        let b = -es / self.eps_su;
+        if b > m {
+            m = b;
+        }
+        let c = e_c / self.eps_c2;
+        if c > m {
+            m = c;
+        }
+        m - 1.0
+    }
+}
+
+#[pymethods]
+impl LeiNucleo {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        secao: Py<SecaoNucleo>,
+        alvo_n: f64,
+        gama: f64,
+        w: [f64; 3],
+        k_reg: [f64; 9],
+        vertices: (Vec<f64>, Vec<f64>),
+        barras: (Vec<f64>, Vec<f64>),
+        limites: (f64, f64, f64),
+        solve: (usize, usize),
+        ddot: usize,
+        inv: (usize, usize),
+        eigh: (usize, usize),
+    ) -> Self {
+        LeiNucleo {
+            secao,
+            alvo_n,
+            gama,
+            w,
+            k_reg,
+            vx: vertices.0,
+            vy: vertices.1,
+            bx: barras.0,
+            by: barras.1,
+            eps_cu: limites.0,
+            eps_c2: limites.1,
+            eps_su: limites.2,
+            solve,
+            ddot,
+            inv,
+            eigh,
+            feitos: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// (código, plano, flexibilidade): código 0 = refazer no Python, 1 = sem equilíbrio (None), 2 = plano e
+    /// flexibilidade [[f00, f01], [f10, f11]] válidos.
+    fn curvatura(&self, mx: f64, my: f64, inicial: [f64; 3]) -> (i32, [f64; 3], [f64; 4]) {
+        self.curvatura_cru(mx, my, inicial)
+    }
+
+    /// PG.48: `_BarraObliqua.estado` nos nós (o laço de `lei.curvatura` com a memória da lei, PG.37): para cada nó
+    /// i, a curvatura em (mx[i], my[i]) a partir do plano `iniciais[3i..3i+3]`. Devolve (código, índice, φx, φy,
+    /// flexibilidades 4 por nó, planos 3 por nó): código 2 = todos os nós; 1 = o nó `índice` sem equilíbrio (o
+    /// estado é None); 0 = o nó `índice` precisa da conta em Python (o laço inteiro volta para o Python).
+    #[allow(clippy::type_complexity)]
+    fn curvaturas(
+        &self,
+        mx: Vec<f64>,
+        my: Vec<f64>,
+        iniciais: Vec<f64>,
+    ) -> (i32, usize, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let n = mx.len();
+        let (mut fx, mut fy) = (vec![0.0; n], vec![0.0; n]);
+        let (mut fl, mut pl) = (vec![0.0; 4 * n], vec![0.0; 3 * n]);
+        let mut feitos = self.feitos.lock().unwrap();
+        for i in 0..n {
+            let ini = [iniciais[3 * i], iniciais[3 * i + 1], iniciais[3 * i + 2]];
+            let chave = [
+                mx[i].to_bits(),
+                my[i].to_bits(),
+                ini[0].to_bits(),
+                ini[1].to_bits(),
+                ini[2].to_bits(),
+            ];
+            let r = match feitos.get(&chave) {
+                Some(r) => *r,
+                None => {
+                    let r = self.curvatura_cru(mx[i], my[i], ini);
+                    if r.0 != 0 {
+                        feitos.insert(chave, r);
+                    }
+                    r
+                }
+            };
+            if r.0 != 2 {
+                return (r.0, i, fx, fy, fl, pl);
+            }
+            fx[i] = r.1[1];
+            fy[i] = r.1[2];
+            fl[4 * i..4 * i + 4].copy_from_slice(&r.2);
+            pl[3 * i..3 * i + 3].copy_from_slice(&r.1);
+        }
+        (2, n, fx, fy, fl, pl)
+    }
+}
+
+impl LeiNucleo {
+    fn curvatura_cru(&self, mx: f64, my: f64, inicial: [f64; 3]) -> Resposta {
+        let nada = (0, [0.0; 3], [0.0; 4]);
+        let g = self.gama;
+        let alvo = [self.alvo_n / g, mx / g, my / g];
+        let s = self.secao.get();
+        let (n0, mx0, my0, k0) = match s.esforcos(inicial[0], inicial[1], inicial[2]) {
+            Some(r) => r,
+            None => return nada,
+        };
+        let res0 = [n0 - alvo[0], mx0 - alvo[1], my0 - alvo[2]];
+        let r = s.newton(
+            alvo, inicial, res0, k0, self.w, self.k_reg, 1e-11, 40, self.solve, self.ddot,
+        );
+        let (x, ok, _, _, k) = match r {
+            Some(v) => v,
+            None => return nada,
+        };
+        if !ok {
+            return (1, x, [0.0; 4]);
+        }
+        if self.excesso(x[0], x[1], x[2]) > 1e-9 {
+            return (1, x, [0.0; 4]);
+        }
+        let ki = inv3(self.inv, &k);
+        if ki.iter().any(|v| v.is_nan()) {
+            return nada; // singular: o Python decide (LinAlgError → None)
+        }
+        let f = [ki[4] / g, ki[5] / g, ki[7] / g, ki[8] / g];
+        let sim = [
+            0.5 * (f[0] + f[0]),
+            0.5 * (f[1] + f[2]),
+            0.5 * (f[2] + f[1]),
+            0.5 * (f[3] + f[3]),
+        ];
+        let ev = eigvalsh2(self.eigh, &sim);
+        if ev.iter().any(|v| v.is_nan()) {
+            return nada;
+        }
+        if ev[0] <= 0.0 || ev[1] <= 0.0 {
+            return (1, x, f);
+        }
+        (2, x, f)
+    }
 }

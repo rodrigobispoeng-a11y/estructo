@@ -1016,6 +1016,17 @@ def test_empilhado_cujo_pr_de_baixo_ja_mesclou_vai_para_a_main_e_entra_no_lote(l
     assert _tipos(api, "disparar")[0][2]["lote"] == "#2@b,#3@c"
 
 
+def test_pre_teste_sempre_confere_nomes_de_obras_e_registros(tmp_path):
+    """12/12/2026: nome de obra em docs/duvidas e cabeçalho do diário só caíam no lote (o pré-teste não os escolhia)."""
+    afetados = _carregar("afetados")
+    (tmp_path / "tests").mkdir()
+    for nome in afetados.SEMPRE:
+        (tmp_path / nome).write_text("", encoding="utf-8")
+    assert afetados.com_os_de_sempre([], tmp_path) == list(afetados.SEMPRE)
+    assert afetados.com_os_de_sempre(["tests/test_x.py", "tests/test_registros_docs.py"], tmp_path) == [
+        "tests/test_x.py", "tests/test_registros_docs.py", "tests/test_sem_nomes_de_obras.py"]
+
+
 def test_testes_afetados_ate_duas_importacoes_do_que_mudou(tmp_path):
     """11/12/2026: no pré-teste, só testes a até 2 importações do que mudou (base -> meio -> topo; test_meio importa o
     meio, a 2 da base; test_topo importa o topo, a 3). Sem limite, entram todos, como antes."""

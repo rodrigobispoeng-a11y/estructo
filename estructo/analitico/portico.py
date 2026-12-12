@@ -2592,7 +2592,7 @@ class _Gerador:
                                     "centroide_viga_escada")
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, desce), "altura_viga", (b[0], b[1], b[2] + desce),
                                     "centroide_viga_escada")
-                self.barra("portico", segundos.get(k, nos[k]), nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
+                self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
                            [ct.OrigemAnalitica(e.id, e.revisao, "barra", (ct.arred(s), ct.arred(s + real)), inst.indice,
                                                1, "trecho_escada")],
                            off_i=off_i, off_j=off_j, modificadores=mods)

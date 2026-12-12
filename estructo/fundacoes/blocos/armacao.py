@@ -1204,7 +1204,15 @@ def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
         return armar_maior(bloco, nec, par, uniforme=True)       # D-437: fora de grade, malha uniforme
     if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) \
             and all(f.direcao in ("x", "y") for f in nec.faixas):
-        return armar_maior(bloco, nec, par)
+        try:
+            return armar_maior(bloco, nec, par)
+        except ForaDoDominio as erro:
+            # D-2077 (OBRA-7, B10/B12 com pilar-parede): a faixa de 1,2·φ da estaca (22.7.4.1.1) não comporta o aço
+            # nem em duas camadas → malha uniforme do fundo, como nos blocos fora de grade (D-437) e como o TQS
+            if "não comporta" not in str(erro):
+                raise
+            arm = armar_maior(bloco, nec, par, uniforme=True)
+            return replace(arm, avisos=tuple(arm.avisos) + (f"{erro}: armado com malha uniforme no fundo (D-2077)",))
     return armar(bloco, nec, par)
 
 

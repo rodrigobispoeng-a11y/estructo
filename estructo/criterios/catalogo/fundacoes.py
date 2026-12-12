@@ -47,6 +47,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "D-210 e D-246 (1 e 2 estacas ou estacas alinhadas: o momento vai às vigas de travamento, cada "
                       "pilar com a sua contribuição ao momento; ou recusar o bloco)", _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("travamento", "recusar")),
+    DefinicaoCriterio("blocos_no_pilar", "Blocos: tensão da biela junto ao pilar", "Blocos sobre estacas",
+                      "área ampliada (Fusco, TQS)", 0.0, 0.0, "adimensional",
+                      "D-2074 (Eng. Rodrigo, 12/12/2026): na área ampliada de Fusco como o TQS, ou em cada quarto do "
+                      "pilar com a biela mais deitada (NBR 6118:2023, 22.3.2)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("área ampliada (Fusco, TQS)", "quarto do pilar")),
     DefinicaoCriterio("blocos_folgas_3d", "Blocos: folgas do detalhe para as barras não se cruzarem (pele por fora "
                       "das malhas, camada de dentro após a dobra, superior por dentro da inferior)",
                       "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
@@ -174,6 +179,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha", "blocos_braco_bielas",
+                                   "blocos_no_pilar",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)

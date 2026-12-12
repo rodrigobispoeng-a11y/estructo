@@ -39,15 +39,16 @@ from dataclasses import replace
 from estructo import criterios as cr
 from estructo.analitico import checagem
 from estructo.analitico import contrato as ct
-from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _eixo_analitico,
-                                        _encontros_de_vigas, _ponto_em)
+from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
+                                        _eixo_analitico, _encontros_de_vigas, _ponto_em)
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
+                                       trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 
 _LOG_GRELHA = logging.getLogger(__name__)
@@ -92,6 +93,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
+              "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
@@ -3055,10 +3057,14 @@ class _Gerador:
             # protendidas com «FLE 0.01» com I = 100·b·h³/12 (V904 60/35: 0,2144 m⁴) e a V120 «FLE 0.20» com 5·b·h³/12;
             # sem isso a V904 cedia 2,1 mm na quina (TQS 0,17 mm) e a V106 se pendurava na vigota da borda da L111
             fi = 1.0 / r.divisor_flexao if getattr(r, "divisor_flexao", None) else 1.0
+            k0 = len(self.barras)
+            abscissas: dict[str, float] = {no: s_no for s_no, no, _r in pontos}
             for (sa, na, ra), (sb, nb, rb) in zip(pontos, pontos[1:]):
                 if na == nb or sb - sa <= pg.TOL:
                     continue
                 sa, na, sb, nb = self.trechos_rigidos_da_viga(v, r, eixo, sa, na, sb, nb)
+                abscissas.setdefault(na, sa)
+                abscissas.setdefault(nb, sb)
                 if mesas and v.id not in mesas and v.id not in avisadas:
                     avisadas.add(v.id)
                     self.aviso("K3-SECAO-T", f"{v.nome}: o pórtico não gerou barra para a viga; seção retangular na "
@@ -3070,6 +3076,8 @@ class _Gerador:
                          and self.zona(v.id, m) is None]
                 cortes = _divididos([sa, *mudas, sb], self.p("grelha_barra_maxima"))
                 nos_c = [na, *(self.no(*_ponto_em(eixo, s), origem_no) for s in cortes[1:-1]), nb]
+                for s_c, n_c in zip(cortes, nos_c):
+                    abscissas.setdefault(n_c, s_c)
                 for i, (s0, s1) in enumerate(zip(cortes, cortes[1:])):
                     secao = self.secao_da_viga(r, mesas.get(v.id, ()), (s0 + s1) / 2)
                     self.barra("grelha_viga", nos_c[i], nos_c[i + 1], secao, self.material,
@@ -3077,6 +3085,105 @@ class _Gerador:
                                                    "trecho_viga")], fj,
                                lib_i=ROTULA_Y if ra and i == 0 else LIVRE,
                                lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE, fi=fi)
+            if self.p("grelha_excentricidade_trechos") >= 0.5:
+                self.degraus_da_viga(v, r, eixo, k0, abscissas)
+
+    def degraus_da_viga(self, v, r, eixo, k0: int, abscissas: dict[str, float]) -> None:
+        """D-2052 (VI.10f4, OBRA-7 08-TIPO-03, FOR0014M.GRE do TQS V26): o trecho da viga com excentricidade própria
+        («EXC e» do trecho no LDF, `secoes_trecho[i]["exc"]`) fica com o eixo deslocado na grelha. A V614 (20/80 com o
+        primeiro trecho 35/80, EXC 7,5 cm) tem no TQS as barras desse trecho em x = 25,760, no eixo do P6 (nós 11194,
+        11109, 11195, 11275), as do outro em x = 25,835, e o degrau em y = 20,902 com duas barras RIGID (18 e 19,
+        11275 → 11347 → 11348). Com a torção da viga dividida, a cortante que passa pelo degrau torce a viga e a ponta do
+        P6 é puxada para baixo (GREANA01: cortante −4,30 tf no P6, a carga vai ao P1). Sem o degrau, um solver
+        independente do .GRE do próprio TQS leva 3,3 tf do P1 ao P6 (P1 31,9 → 28,6; P6 14,9 → 17,9).
+        Aqui: os nós da viga já criados (`abscissas`, nó → abscissa no eixo) andam o desvio do trecho deles; no vértice
+        entre dois trechos de desvio diferente nasce um segundo nó, as barras do trecho de depois passam a ele e um elo
+        rígido liga os dois. Só em vértice reto (trechos alinhados); nó que outra viga também usa não anda (aviso)."""
+        pts = [tuple(map(float, q)) for q in r.pontos]
+        pts = [q for k, q in enumerate(pts) if k == 0 or math.dist(q, pts[k - 1]) > pg.TOL]
+        if len(pts) != len(eixo) or len(pts) < 3:
+            return
+        base = _deslocamento_lateral(r.b, r.alinhamento, r.excentricidade)
+        secoes = {t["trecho"]: float(t["b"]) for t in getattr(r, "secoes_trecho", None) or []
+                  if isinstance(t, dict) and "trecho" in t and "b" in t}
+        desvios = []
+        for i in range(len(pts) - 1):
+            exc = excentricidade_do_trecho(r, i) - float(getattr(r, "excentricidade", 0.0) or 0.0)
+            desvios.append(_deslocamento_lateral(secoes.get(i, r.b), r.alinhamento, r.excentricidade + exc) - base)
+        if all(abs(d) <= pg.TOL for d in desvios):
+            return
+        acum = _acumulados(eixo)
+        normais = []
+        for a, c in zip(eixo, eixo[1:]):
+            L = math.dist(a, c)
+            normais.append((-(c[1] - a[1]) / L, (c[0] - a[0]) / L))
+        degraus = [k for k in range(1, len(pts) - 1) if abs(desvios[k - 1] - desvios[k]) > pg.TOL]
+        if any(abs(normais[k - 1][0] * normais[k][0] + normais[k - 1][1] * normais[k][1] - 1.0) > 1e-6 for k in degraus):
+            self.aviso("K3-DEGRAU-VIGA", f"{v.nome}: trechos com excentricidades diferentes num vértice com mudança de "
+                       "direção; eixo sem o degrau (D-2052)", v.id)
+            return
+        outras = {x.id for x, _r, _e in self.vigas} - {v.id}
+        presos = [n for n in abscissas if any(o.elemento_id in outras for o in self.nos[n]["origem"])]
+
+        def trecho(s):
+            return min(range(len(desvios)), key=lambda i: 0.0 if acum[i] - pg.TOL <= s <= acum[i + 1] + pg.TOL
+                       else min(abs(s - acum[i]), abs(s - acum[i + 1])))
+
+        def celula(n):
+            x, y, _z = self.nos[n]["xyz"]
+            return (self.nos[n]["apoio"], math.floor(x / self.precisao), math.floor(y / self.precisao))
+
+        def mover(n, d, i):
+            if self.precisao > 0.0 and n in self._grade.get(celula(n), ()):
+                self._grade[celula(n)].remove(n)
+            x, y, z = self.nos[n]["xyz"]
+            self.nos[n]["xyz"] = (ct.arred(x + normais[i][0] * d), ct.arred(y + normais[i][1] * d), z)
+            if self.precisao > 0.0:
+                self._grade[celula(n)].append(n)
+
+        novos: dict[str, str] = {}
+        origem = ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1, "degrau_excentricidade")
+        for n, s_n in sorted(abscissas.items(), key=lambda t: t[1]):
+            if n in presos:
+                if any(abs(desvios[i]) > pg.TOL for i in range(len(desvios))
+                       if acum[i] - pg.TOL <= s_n <= acum[i + 1] + pg.TOL):
+                    self.aviso("K3-DEGRAU-VIGA", f"{v.nome}: nó em comum com outra viga no trecho deslocado; o nó "
+                               "fica no eixo desenhado (D-2052)", v.id)
+                continue
+            k = next((k for k in degraus if abs(s_n - acum[k]) <= pg.TOL), None)
+            if k is None:
+                i = trecho(s_n)
+                if abs(desvios[i]) > pg.TOL:
+                    mover(n, desvios[i], i)
+                continue
+            # vértice do degrau: o nó fica com o trecho de antes; o de depois ganha nó próprio e o elo rígido
+            x, y, _z = self.nos[n]["xyz"]
+            mover(n, desvios[k - 1], k - 1)
+            xn, yn = x + normais[k][0] * desvios[k], y + normais[k][1] * desvios[k]
+            chave = (ct.arred(xn), ct.arred(yn), ct.arred(self.z), CORPO, "")
+            novo = ct.id_curto("N", *chave, "degrau", v.id)
+            self.nos[novo] = {"xyz": chave[:3], "origem": [ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1,
+                                                                             "viga")], "apoio": ""}
+            novos[n] = novo
+            if self.precisao > 0.0:
+                self._grade[celula(novo)].append(novo)
+            self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", n, novo), "elo_rigido", n, novo,
+                                                 (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
+                                                 None, None, None, None, (), "", (origem,)))
+        if not novos:
+            return
+        for j in range(k0, len(self.barras)):
+            b = self.barras[j]
+            if b.tipo != "grelha_viga" or not b.origem or b.origem[0].intervalo is None:
+                continue
+            s0, s1 = b.origem[0].intervalo
+            for n, novo in novos.items():
+                s_n = abscissas[n]
+                if b.no_i == n and s0 >= s_n - pg.TOL:
+                    b = replace(b, no_i=novo)
+                if b.no_j == n and s1 >= s_n + pg.TOL and s0 >= s_n - pg.TOL:
+                    b = replace(b, no_j=novo)
+            self.barras[j] = b
 
     def trechos_rigidos_da_viga(self, v, r, eixo, sa, na, sb, nb):
         """K.3d5k (D-1078): trecho da viga dentro do pilar rígido do nó do apoio até a face menos 0,3·h (NBR 6118,

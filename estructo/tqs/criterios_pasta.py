@@ -219,7 +219,42 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
             continue
         r.valores[chave] = (v, arquivo)
     _ler_lajeplan(raiz, r)
+    _ler_grefor(raiz, r)
     return r
+
+
+# D-2055 (VI.10f4, 12/12/2026): o redutor de mola e o multiplicador da largura equivalente que a grelha do TQS USOU estão
+# no GREFOR.LST de cada planta («... 1.00 ( REDMOL)», «... 3.00 ( LEPMOL)»). No Modelo IV eles repetem o CRITGRE.DAT; no
+# Modelo VI (laje no pórtico) o TQS troca pelos da ligação viga–pilar do pórtico (CRITPOR, REDMOL 1, LEPMOL 3 na OBRA-7,
+# contra 4 e 1 do CRITGRE): conferido em 9 pacotes (3 em Modelo VI, 6 em Modelo IV). A listagem é a verdade; o
+# CRITGRE.DAT fica só quando não há GREFOR.LST. Plantas com valores diferentes: fica o mais frequente, com aviso.
+GREFOR = (("REDMOL", "grelha_redmol"), ("LEPMOL", "grelha_lepmol"))
+_RE_GREFOR = re.compile(r"([-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s+\(\s*([A-Z]+)\s*\)\s*$")
+
+
+def _ler_grefor(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    if not raiz.is_dir():
+        return
+    achados: dict[str, dict[float, list[str]]] = {}
+    for sub in sorted(p for p in raiz.iterdir() if p.is_dir()):
+        arq = _filho(sub, "GREFOR.LST")
+        for linha in _linhas(arq):
+            m = _RE_GREFOR.search(linha.rstrip())
+            if m and m.group(2) in dict(GREFOR):
+                achados.setdefault(m.group(2), {}).setdefault(float(m.group(1)), []).append(sub.name)
+    for tag, chave in GREFOR:
+        por_valor = achados.get(tag)
+        if not por_valor:
+            continue
+        v, plantas = max(por_valor.items(), key=lambda kv: (len(kv[1]), -kv[0]))
+        if len(por_valor) > 1:
+            outros = ", ".join(f"{_txt(x)} ({len(p)})" for x, p in sorted(por_valor.items()) if x != v)
+            r.avisos.append(f"GREFOR.LST: {tag} = {_txt(v)} em {len(plantas)} plantas e {outros}; fica o mais frequente")
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"GREFOR.LST: {tag} = {_txt(v)} fora do intervalo do Estructo; fica o anterior")
+            continue
+        r.valores[chave] = (v, f"{plantas[0]}/GREFOR.LST")
 
 
 # D-1974 (11/12/2026): critérios da malha das lajes do edifício do TQS no LAJEPLAN.DAT da raiz (mesmo formato: valor nas

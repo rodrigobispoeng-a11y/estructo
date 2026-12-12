@@ -1,7 +1,7 @@
 """D-1941 (VI.10b3h5): malha da nervurada bidirecional nas células sem fôrma como o .GRE do TQS V26 (critério
 `grelha_nervurada_celulas_tqs`).
 
-Regra medida no .GRE do 06-TIPO da OBRA-8 (FOR0008M.GRE, só na pasta privada ED-TREL-EMISSAO; laje L501, fôrma 61,
+Regra medida no .GRE do 06-TIPO da OBRA-8 (FOR0008M.GRE, só na pasta privada da obra; laje L501, fôrma 61,
 cubeta 47, nervura 14, h = 0,20, 484 cubetas iguais às do Estructo), célula a célula:
 - toda célula sem fôrma entre as fileiras com fôrma tem uma linha no centro, retângulo (intereixo − bw) × h (seção TG23,
   0,47 × 0,20, Iy = 3,1E-4, torção Ix = It/100), de nervura a nervura; a corrida que não acaba numa fôrma segue pela

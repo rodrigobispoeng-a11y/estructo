@@ -95,7 +95,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
-              "grelha_base_elastica_prof_nspt",
+              "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
@@ -173,7 +173,8 @@ class _Gerador:
         self.par: dict[str, ct.Parametro] = {}
         for chave in _CRITERIOS:
             v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pavimento_id)
-            self.par[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
+            valor = v.valor if isinstance(v.valor, str) else float(v.valor)     # escolha (BE.4) fica texto
+            self.par[chave] = ct.Parametro(chave, valor, v.escopo)
         self.par["G5_origem_angulo"] = ct.Parametro("G5_origem_angulo", (0.0, 0.0, 0.0), "padrão")
         self.par["G11_divisores"] = ct.Parametro(                    # dos critérios (D-186), como o TQS
             "G11_divisores", (self.p("grelha_g11_divisor_rotacao"), self.p("grelha_g11_divisor_z")),
@@ -3073,29 +3074,47 @@ class _Gerador:
                            "molas não aplicadas (D-2090)", laje.id)
 
     def _kv_base_elastica(self, laje, r) -> float | None:
-        """BE.4 (D-2092): kv (kN/m³) da laje sobre base elástica: pela sondagem mais próxima do centroide (NSPT médio
-        abaixo da face inferior, `grelha_base_elastica_prof_nspt`; Teixeira 1996 + Bowles 1996) se
-        `base_elastica_nspt`; senão o digitado em `base_elastica_kv`; None = o k por nó do BEL."""
-        if getattr(r, "base_elastica_nspt", False):
-            contorno = [tuple(map(float, q)) for q in r.contorno]
-            if len(contorno) < 3:
-                return None
-            cx = sum(q[0] for q in contorno) / len(contorno)
-            cy = sum(q[1] for q in contorno) / len(contorno)
-            fundo = self.z - float(getattr(r, "rebaixo", 0.0) or 0.0) - float(r.espessura)
-            res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, self.p("grelha_base_elastica_prof_nspt"))
-            if res is None:
-                self.aviso("K3-BASE-ELASTICA-SEM-SONDAGEM", f"{laje.nome}: kv pelo NSPT pedido, mas não há sondagem com "
-                           "leitura abaixo da laje; usado o kv digitado ou o k do BEL (D-2092)", laje.id)
-            else:
-                for texto in res.avisos:
-                    self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: {texto}", laje.id)
-                self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = 120·(50 + 10·N) = {res.kv:g} kN/m³ com N médio "
-                           f"{res.n_medio:.1f} ({res.leituras} leituras de {res.z0:.2f} a {res.z1:.2f} m) da sondagem "
-                           f"{res.sondagem} a {res.distancia:.1f} m (Teixeira 1996, Bowles 1996; D-2092)", laje.id)
-                return res.kv
+        """BE.4 (D-2092): kv (kN/m³) da laje sobre base elástica, na ordem: digitado (`base_elastica_kv`); pela tensão
+        admissível digitada (`base_elastica_tensao_admissivel`); pela sondagem mais próxima do centroide
+        (`base_elastica_nspt`: NSPT médio abaixo da face inferior, `grelha_base_elastica_prof_nspt`, σadm de Teixeira
+        1996). Tensão → kv pela correlação `grelha_base_elastica_correlacao_kv` (tabela do escritório ou Bowles).
+        None = o k por nó do BEL."""
         kv = float(getattr(r, "base_elastica_kv", 0.0) or 0.0)
-        return kv if kv > 0.0 else None
+        if kv > 0.0:
+            return kv
+        correlacao = self.p("grelha_base_elastica_correlacao_kv")
+        sigma = float(getattr(r, "base_elastica_tensao_admissivel", 0.0) or 0.0)
+        if sigma > 0.0:
+            kv = kv_nspt.kv_de_tensao(sigma, correlacao)
+            self._aviso_tabela(laje, sigma, correlacao)
+            self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {kv:g} kN/m³ pela tensão admissível digitada "
+                       f"{sigma:g} kPa ({correlacao}; D-2092)", laje.id)
+            return kv
+        if not getattr(r, "base_elastica_nspt", False):
+            return None
+        contorno = [tuple(map(float, q)) for q in r.contorno]
+        if len(contorno) < 3:
+            return None
+        cx = sum(q[0] for q in contorno) / len(contorno)
+        cy = sum(q[1] for q in contorno) / len(contorno)
+        fundo = self.z - float(getattr(r, "rebaixo", 0.0) or 0.0) - float(r.espessura)
+        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, self.p("grelha_base_elastica_prof_nspt"), correlacao)
+        if res is None:
+            self.aviso("K3-BASE-ELASTICA-SEM-SONDAGEM", f"{laje.nome}: kv pelo NSPT pedido, mas não há sondagem com "
+                       "leitura abaixo da laje; fica o k do BEL (D-2092)", laje.id)
+            return None
+        for texto in res.avisos:
+            self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: {texto}", laje.id)
+        self._aviso_tabela(laje, res.sigma, correlacao)
+        self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {res.kv:g} kN/m³ ({correlacao}) com σadm = 50 + 10·N = "
+                   f"{res.sigma:g} kPa, N médio {res.n_medio:.1f} ({res.leituras} leituras de {res.z0:.2f} a "
+                   f"{res.z1:.2f} m) da sondagem {res.sondagem} a {res.distancia:.1f} m (Teixeira 1996; D-2092)", laje.id)
+        return res.kv
+
+    def _aviso_tabela(self, laje, sigma, correlacao) -> None:
+        if correlacao == kv_nspt.TABELA and sigma / kv_nspt.KGF_CM2 > kv_nspt.SIGMA_MAX_TABELA + 1e-9:
+            self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: tensão admissível {sigma / kv_nspt.KGF_CM2:.2f} kgf/cm² "
+                       "acima da tabela do escritório (3,95): kv extrapolado com kv = 2·σ (D-2092)", laje.id)
 
     def conferir_conectividade(self) -> None:
         pai = {n: n for n in self.nos}

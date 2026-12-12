@@ -726,6 +726,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "o NSPT é tomado para o kv da sondagem", "Modelo de grelha", 2.0, 0.5, 20.0, "comprimento",
                       "critério de modelo (BE.4, D-2092: hipótese; Teixeira 1996 e Bowles 1996, seção 9-6)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_base_elastica_correlacao_kv", "Grelha: correlação do kv da laje sobre base elástica pela "
+                      "tensão admissível", "Modelo de grelha", "Tabela do escritório", 0.0, 0.0, "adimensional",
+                      "critério de modelo (BE.4, D-2092: tabela kv × σadm do escritório, Morrison 1993; Bowles 1996 9-6)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA, tipo="escolha",
+                      opcoes=("Tabela do escritório", "Bowles (120·σadm)")),
     DefinicaoCriterio("grelha_trelicada_macico_do_buraco", "Grelha: bloco que falta no meio da treliçada vira região "
                       "maciça com barras longitudinais e transversais (1 = sim, como o TQS; 0 = só o travamento)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -967,6 +972,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
+    "grelha_base_elastica_correlacao_kv": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

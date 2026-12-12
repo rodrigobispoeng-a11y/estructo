@@ -2,6 +2,9 @@
 sondagem (Eng. Rodrigo, 12/12/2026: no TQS o engenheiro digita o «BEL k» assim, a partir da sondagem).
 
 Oráculos à mão:
+- tabela de kv × tensão admissível da calculadora de mola do escritório (enviada pelo Eng. Rodrigo em 12/12/2026,
+  atribuída a Morrison, 1993): linhas lidas da imagem, kgf/cm² → kgf/cm³; exemplo da calculadora: σadm 2 kgf/cm²,
+  kv 4 kgf/cm³, malha 40 cm → mola 4000 tf/m³ × 0,16 m² = 640 tf/m;
 - Teixeira (1996), apud Cintra, Aoki e Albiero (*Fundações diretas*, Oficina de Textos, 2011): σadm = 50 + 10·N kPa;
 - Bowles (*Foundation Analysis and Design*, 5.ª ed., 1996, seção 9-6): ks = 40·FS·qa, FS = 3 → 120·qa (kN/m³);
 - área de influência do nó interno de uma malha retangular = (metade do vão de cada lado) × (idem na outra direção),
@@ -21,6 +24,23 @@ def test_kv_por_nspt_teixeira_e_bowles():
     # N = 5: 100 kPa → 12 000 kN/m³; N = 20: 250 kPa → 30 000 kN/m³
     assert kv_nspt.kv_por_nspt(5) == pytest.approx(12000.0)
     assert kv_nspt.kv_por_nspt(20) == pytest.approx(30000.0)
+
+
+# linhas da tabela do escritório (σadm kgf/cm², kv kgf/cm³), copiadas da imagem
+LINHAS = [(0.25, 0.65), (0.30, 0.78), (0.45, 1.17), (0.55, 1.39), (0.70, 1.66), (0.95, 2.11), (1.00, 2.2),
+          (1.25, 2.65), (1.50, 3.10), (1.80, 3.64), (1.95, 3.91), (2.00, 4.0), (2.05, 4.1), (2.45, 4.9), (3.00, 6.0),
+          (3.55, 7.1), (3.95, 7.9)]
+
+
+@pytest.mark.parametrize("sigma, kv", LINHAS)
+def test_tabela_do_escritorio(sigma, kv):
+    assert kv_nspt.kv_tabela(sigma * 98.0665) / 9806.65 == pytest.approx(kv, abs=0.005)
+
+
+def test_exemplo_da_calculadora_de_mola():
+    """σadm 2 kgf/cm² → kv 4 kgf/cm³ = 4000 tf/m³; nó de 0,40 × 0,40 → 640 tf/m."""
+    kv = kv_nspt.kv_de_tensao(2.0 * 98.0665)
+    assert kv / 9.80665 * 0.40 * 0.40 == pytest.approx(640.0)
 
 
 def test_n_medio_na_faixa_abaixo_da_laje():
@@ -70,9 +90,21 @@ def test_kv_digitado_vezes_area_de_influencia():
     assert any(d.codigo == "K3-BASE-ELASTICA" and "kv 40000" in d.mensagem for d in snap.diagnosticos)
 
 
+def test_tensao_admissivel_digitada_pela_tabela():
+    proj, e = _importar()
+    pav = e.pavimentos[0]
+    pav.lajes[0].base_elastica_tensao_admissivel = 2.0 * 98.0665
+    snap = grelha.carregada(proj, e, pav.id, 1, 0)
+    assert not snap.erros, snap.erros
+    molas, nos = _molas(pav, snap)
+    k, area = _no_do_meio(molas, nos)
+    assert k == pytest.approx(4.0 * 9806.65 * area)
+
+
 def test_kv_pelo_nspt_da_sondagem_mais_proxima():
     """Planta na cota 0, laje de 40 cm: face inferior a 0,40 m da boca (furo lançado na planta, cota da boca = 0).
-    Faixa de 2,0 m (critério padrão): leituras a 1 e 2 m, N = (4 + 6)/2 = 5 → σadm 100 kPa → kv = 12 000 kN/m³.
+    Faixa de 2,0 m (critério padrão): leituras a 1 e 2 m, N = (4 + 6)/2 = 5 → σadm 100 kPa = 1,019716 kgf/cm² →
+    tabela, entre 0,50 (1,30) e 2,00 (4,00): 1,30 + 1,8 · 0,519716 = 2,235489 kgf/cm³ = 21 922,6 kN/m³.
     O furo mais longe (N = 30) não entra."""
     proj, e = _importar()
     pav = e.pavimentos[0]
@@ -84,9 +116,9 @@ def test_kv_pelo_nspt_da_sondagem_mais_proxima():
     assert not snap.erros, snap.erros
     molas, nos = _molas(pav, snap)
     k, area = _no_do_meio(molas, nos)
-    assert k == pytest.approx(12000.0 * area)
+    assert k == pytest.approx(2.235489 * 9806.65 * area, rel=1e-5)
     textos = [d.mensagem for d in snap.diagnosticos if d.codigo == "K3-BASE-ELASTICA-KV"]
-    assert textos and "SP-01" in textos[0] and "12000" in textos[0]
+    assert textos and "SP-01" in textos[0] and "Tabela do escritório" in textos[0]
     # N = 5 está na faixa de Teixeira: sem aviso de extrapolação
     assert not [d for d in snap.diagnosticos if d.codigo == "K3-BASE-ELASTICA-NSPT"]
 
@@ -99,3 +131,17 @@ def test_nspt_sem_sondagem_avisa_e_fica_com_o_bel():
     assert any(d.codigo == "K3-BASE-ELASTICA-SEM-SONDAGEM" for d in snap.diagnosticos)
     molas, _nos = _molas(pav, snap)
     assert set(round(k, 6) for k in molas.values()) == {round(500.0 * 9.80665, 6)}
+
+
+def test_criterio_escolhe_bowles():
+    """Com o critério em Bowles: σadm 2 kgf/cm² = 196,133 kPa → kv = 120 · 196,133 = 23 536 kN/m³."""
+    from estructo.modelo import Criterio
+    proj, e = _importar()
+    pav = e.pavimentos[0]
+    proj.criterios.append(Criterio("grelha_base_elastica_correlacao_kv", "Bowles (120·σadm)", "edifício", e.id))
+    pav.lajes[0].base_elastica_tensao_admissivel = 2.0 * 98.0665
+    snap = grelha.carregada(proj, e, pav.id, 1, 0)
+    assert not snap.erros, snap.erros
+    molas, nos = _molas(pav, snap)
+    k, area = _no_do_meio(molas, nos)
+    assert k == pytest.approx(120.0 * 196.133 * area)

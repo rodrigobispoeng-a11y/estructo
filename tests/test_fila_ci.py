@@ -87,12 +87,15 @@ class ApiFalsa:
     def atualizar_ramo(self, n, sha):
         if n in self.conflito:
             raise fila.ErroApi(422, "merge conflict")
+        if n in self.muda_workflow:
+            raise fila.ErroApi(403, "refusing to allow a GitHub App to create or update workflow")
         self.acoes.append(("atualizar", n, sha))
         novo = sha + "+main"
         self.prs[n]["head"]["sha"] = novo
         self.atras[novo] = 0
 
     recusar_disparo = ()
+    muda_workflow = ()
     falhas_por_rodada = {}
 
     def passos_que_falharam(self, run_id):
@@ -264,6 +267,16 @@ def test_conflito_com_a_main_rotula_comenta_e_passa_ao_proximo():
     _avancar(api)
     assert api.acoes[:2] == [("rotular", 10, "fila-conflito"), ("comentar", 10)]
     assert api.acoes[2:] == [("atualizar", 11, "s11"), ("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_ramo_que_muda_workflow_nao_derruba_a_fila_e_os_seguintes_seguem():
+    # 12/12/2026: o 403 do update-branch no #1464 (muda testes.yml) derrubava a fila em toda rodada e os PRs depois
+    # dele na vez nunca recebiam o rótulo de conflito
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s10": 1, "s11": 1},
+                   rodadas={"s10": [_rodada(1, "success")], "s11": [_rodada(2, "success")]}, conflito={11})
+    api.muda_workflow = {10}
+    _avancar(api)
+    assert api.acoes == [("rotular", 11, "fila-conflito"), ("comentar", 11)]
 
 
 def test_pr_sem_ci_e_em_dia_com_a_main_so_dispara_o_ci():
@@ -932,10 +945,22 @@ def test_empilhado_cujo_pr_de_baixo_deu_conflito_nao_entra_nem_vai_um_a_um(lote)
 
 
 def test_lote_verde_com_cadeia_muda_a_base_do_empilhado_depois_de_mesclar_o_de_baixo(lote):
+    """De baixo que não está contido no de cima (recebeu commit depois): um a um, como antes."""
     api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
     _avancar(api, lote_verde=[(1, "a"), (2, "b")])
     assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base")] == [("mesclar", 1), ("mudar_base", 2),
                                                                              ("mesclar", 2)]
+
+
+def test_lote_verde_com_pilha_inteira_mescla_pelo_topo(lote):
+    """11/12/2026: no lote das 21h53 o squash do #1412 e do #1432 deixou #1417, #1444, #1445 e #1453 em conflito com a
+    main (405), com a árvore do lote verde. Pilha inteira no lote: entra o topo, que contém os de baixo, e eles fecham."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(4, "d")],
+                   atras={s: 1 for s in "abcd"})
+    api.contidos = {("b", "a"), ("c", "b"), ("c", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b"), (3, "c"), (4, "d")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
+        ("mudar_base", 3), ("mesclar", 3), ("fechar", 2), ("fechar", 1), ("mesclar", 4)]
 
 
 def test_empilhado_nao_mescla_com_o_pr_de_baixo_aberto(lote):
@@ -1038,3 +1063,42 @@ def test_topo_que_nao_contem_os_de_baixo_nao_entra_nem_fecha_ninguem(lote):
     api = ApiFalsa([_pr(2, "b", base="ramo-1"), _pr(3, "c", base="ramo-2"), _pr(1, "a")], atras={s: 1 for s in "abc"})
     _avancar(api, lote_verde=[(3, "c")])
     assert not _tipos(api, "mesclar") and not _tipos(api, "fechar")
+
+
+def test_pre_teste_so_em_pr_com_base_na_main():
+    """11/12/2026: empilhado não roda pré-teste (vai no lote com o de baixo); a pilha VI.5 da OBRA-9 ocupou 12 dos 20 jobs
+    hospedados com 6 pré-testes juntos e as partes do lote esperaram 16 min. A fila-pr continua rodando no empilhado."""
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    pre = texto.split("\n  pre-teste:\n", 1)[1].split("runs-on", 1)[0]
+    fila_pr = texto.split("\n  fila-pr:\n", 1)[1].split("runs-on", 1)[0]
+    assert "github.event.pull_request.base.ref == 'main'" in pre
+    assert "base.ref" not in fila_pr
+
+
+# --- lote empilhado vermelho por culpa do lote de baixo (11/12/2026) ------------------------------------------------
+def test_empilhado_vermelho_com_o_de_baixo_vermelho_nao_marca_os_membros():
+    """11/12/2026: o lote das 20h58 caiu pelo #1443 e derrubou o empilhado das 21h08; #1331 e #1438 ficaram marcados
+    vermelhos sem rodada de falhas e, empilhados, nunca vão um a um. A queda do de cima não diz nada dos membros dele."""
+    baixo = _rodada(10, "failure", criada="2026-12-11T20:58:00Z", titulo="fila lote #1@a,#2@b")
+    cima = _rodada(11, "failure", criada="2026-12-11T21:08:00Z", titulo="fila lote #3@c sobre #1@a,#2@b")
+    api = ApiFalsa([], em_curso=[baixo, cima])
+    assert fila.lote_de_baixo_nao_verde(api, fila.ler_lote("#1@a,#2@b"))
+    assert set(fila.membros_vermelhos(api, None)) == {(1, "a"), (2, "b")}
+
+
+def test_empilhado_vermelho_com_o_de_baixo_verde_marca_os_membros():
+    baixo = _rodada(10, "success", criada="2026-12-11T20:58:00Z", titulo="fila lote #1@a,#2@b")
+    cima = _rodada(11, "failure", criada="2026-12-11T21:08:00Z", titulo="fila lote #3@c sobre #1@a,#2@b")
+    api = ApiFalsa([], em_curso=[baixo, cima])
+    assert not fila.lote_de_baixo_nao_verde(api, fila.ler_lote("#1@a,#2@b"))
+    assert (3, "c") in fila.membros_vermelhos(api, None)
+
+
+def test_lote_empilhado_que_acabou_de_cair_com_o_de_baixo_vermelho_nao_roda_falhas(lote):
+    baixo = _rodada(10, "failure", criada="2026-12-11T20:58:00Z", titulo="fila lote #1@a")
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #2@b sobre #1@a")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1}, em_curso=[baixo, atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#2@b"), lote_base=fila.ler_lote("#1@a"),
+             falhas_do_lote=["tests/test_x.py"])
+    assert not any(a[1] == "fila/falhas-2" for a in _tipos(api, "disparar"))
+    assert ("atualizar", 2, "b") not in api.acoes

@@ -284,6 +284,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                        default=0.0)
     arred_f = 0.0005 * f              # meia unidade da 3ª casa em tf (VGESFS)
 
+    outra = relger.outra_rodada if relger is not None else ""
+
     def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit=""):
         if t is None or e is None:
             sit = SEM_PAR if tol is not None else INFO
@@ -293,6 +295,9 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             sit = avaliar(e, t, tol, mx.get(chave, 0.0), arred)
             crit = (crit or f"TOLERÂNCIAS v1 {TOL_ITEM[tol]}") + \
                 f" · limite ±{limite(t, tol, mx.get(chave, 0.0), arred):.2f}".replace(".", ",")
+            if outra and grupo in ("Flexão", "Cisalhamento"):
+                # D-2120: o aço e o Vsd do RELGER são de outra rodada que a VGESFS; à vista, sem contar
+                sit, crit = INFO, f"{outra} · {crit}"
         c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit))
 
     for k, (vt, ve) in enumerate(zip(vaos_tqs, vaos_est), start=1):
@@ -534,6 +539,16 @@ def ler_planta(pasta, planta: str) -> tuple[dict[str, VigaEsforcosTQS], Relger |
             avisos.append(f"{planta}: RELGER.LST não lido ({erro}); sem flexão e cisalhamento do TQS")
     else:
         avisos.append(f"{planta}: sem VIGAS\\RELGER.LST; sem flexão e cisalhamento do TQS")
+    if relger is not None:
+        from estructo.tqs.resultados_vigas import data_da_listagem
+        d_vg = data_da_listagem(vg.read_bytes())
+        if relger.data is not None and d_vg is not None and relger.data < d_vg:
+            # D-2120 (hipótese): o RELGER guarda a última rodada do CAD/Vigas (D-1214); mais antigo que a VGESFS, o
+            # aço dele é de outros esforços
+            relger.outra_rodada = (f"RELGER de outra rodada do TQS ({relger.data:%d/%m/%Y} × VGESFS de "
+                                   f"{d_vg:%d/%m/%Y}, D-2120)")
+            avisos.append(f"{planta}: {relger.outra_rodada}: flexão e cisalhamento do TQS ficam informativos; "
+                          "reprocesse as vigas no TQS para comparar o aço")
     return esforcos, relger, avisos
 
 

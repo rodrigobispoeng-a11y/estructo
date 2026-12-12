@@ -93,3 +93,59 @@ def lacos_numpy():
             except Exception:            # noqa: BLE001 (estrutura do numpy diferente: a seção fica no Python)
                 _LACOS = None
     return _LACOS
+
+
+# --- PG.46 (12/12/2026): Newton do equilíbrio dos pilares no núcleo -----------------------------------------------
+# O Newton (`equilibrio._newton`) resolve o sistema 3×3 com `np.linalg.solve` e mede o resíduo com `x.dot(x)`. Para
+# dar o mesmo número, o núcleo chama as MESMAS rotinas: o laço `dd->d` do gufunc `_umath_linalg.solve1` (LAPACK
+# dgesv da OpenBLAS do numpy) e o `cblas_ddot` dessa OpenBLAS (o que o numpy chama num vetor float64 contíguo; a
+# soma dele depende do processador). As duas são conferidas contra o próprio numpy antes do uso.
+_LINALG: object = ...
+
+
+def _ddot_da_openblas():
+    import ctypes as C
+    import glob
+
+    import numpy as np
+    pasta = os.path.join(os.path.dirname(os.path.dirname(np.__file__)), "numpy.libs")
+    for arq in sorted(glob.glob(os.path.join(pasta, "*openblas64*"))):
+        try:
+            lib = C.CDLL(arq)
+        except OSError:
+            continue
+        for nome in ("scipy_cblas_ddot64_", "cblas_ddot64_"):
+            f = getattr(lib, nome, None)
+            if f is not None:
+                return C.cast(f, C.c_void_p).value
+    return None
+
+
+def _confere_linalg(solve, ddot) -> bool:
+    import numpy as np
+    rng = np.random.default_rng(20261212)
+    for _ in range(3000):
+        v = rng.standard_normal(3) * 10.0 ** rng.integers(-9, 9, 3)
+        if _rs.ddot_numpy(ddot, v.tolist()) != float(v.dot(v)):
+            return False
+        a = rng.standard_normal((3, 3)) * 10.0 ** rng.integers(-6, 12, (3, 3))
+        r = np.asarray(_rs.resolver_numpy(solve, a.ravel().tolist(), (-v).tolist()), dtype=float)
+        if not np.array_equal(r.view(np.uint64), np.linalg.solve(a, -v).view(np.uint64)):
+            return False
+    return True
+
+
+def lacos_linalg():
+    """(solve, ddot) do numpy para o Newton no núcleo, ou None (o Newton fica no Python)."""
+    global _LINALG
+    if _LINALG is ...:
+        _LINALG = None
+        if _rs is not None and hasattr(_rs, "resolver_numpy") and lacos_numpy() is not None:
+            try:
+                import numpy.linalg._umath_linalg as u
+                solve, ddot = _laco_do_ufunc(u.solve1, b"solve1"), _ddot_da_openblas()
+                if solve and ddot and _confere_linalg(solve, ddot):
+                    _LINALG = (solve, ddot)
+            except Exception:            # noqa: BLE001 (numpy sem OpenBLAS própria ou estrutura diferente)
+                _LINALG = None
+    return _LINALG

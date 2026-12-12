@@ -557,6 +557,8 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<secao::SecaoNucleo>()?;
     m.add_function(wrap_pyfunction!(secao::laco_numpy, m)?)?;
     m.add_function(wrap_pyfunction!(secao::soma_como_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::resolver_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::ddot_numpy, m)?)?;
     Ok(())
 }
 

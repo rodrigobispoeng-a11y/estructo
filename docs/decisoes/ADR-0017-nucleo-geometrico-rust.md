@@ -93,3 +93,8 @@ Regras novas, além das do PG.R1:
    Plano uniforme, estádio II, n fracionário (C55–C90) e outra lei de aço ficam no Python.
 4. Igualdade: `tests/test_nucleo_secao.py` (5 seções, 2 aços, com e sem desconto, ~900 planos, valor e tipo).
 5. PG.R3 (mesmo dia): `resultantes` e `resultantes_varios` do ELU também no núcleo, mesmas regras (soma por plano = soma par a par do bloco; `np.hypot` em vetor pelo laço do numpy).
+6. PG.46 (12/12/2026): o laço do Newton do equilíbrio (`equilibrio._newton`) inteiro no núcleo. O sistema 3×3 e a norma
+   usam as MESMAS rotinas do numpy: o laço `dd->d` do gufunc `numpy.linalg._umath_linalg.solve1` (dgesv da OpenBLAS do
+   numpy) e o `cblas_ddot` dessa OpenBLAS (o que `x.dot(x)` chama; a soma dele depende do processador). A ponte
+   (`nucleo.lacos_linalg`) confere as duas contra o numpy em 3.000 casos antes de usar; sem elas, o Newton fica no
+   Python. Plano uniforme na busca ou sistema singular (NaN): o núcleo devolve None e o Python refaz a partir do mesmo x.

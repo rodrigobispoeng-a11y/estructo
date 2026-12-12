@@ -1971,9 +1971,10 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
                     q = cp.ponta_na_face(v, fim, s, linha)
                     if q is not None:
                         faces[v.id].append(q)
-    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ())))
+    caixas = _caixas_dos_pilares(pilares) if all(f.contornos for f in pilares) else None   # MS.5c: uma vez só
+    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
              for f in vigas]
-    vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos)) for f in vigas]
+    vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in vigas]
     return saida + vigas + pilares
 
 
@@ -2045,6 +2046,19 @@ def ponto_de_encontro(a: Sequence[Ponto], b: Sequence[Ponto], tol: float = 1e-3)
 def _caixa_contorno(contorno: tuple) -> tuple[float, float, float, float]:
     xs, ys = [c[0] for c in contorno], [c[1] for c in contorno]
     return min(xs) - 1e-6, min(ys) - 1e-6, max(xs) + 1e-6, max(ys) + 1e-6
+
+
+def _caixas_dos_pilares(pilares: Sequence[Figura]) -> list:
+    """(figura, caixas de `_caixa_contorno` da seção e da de baixo) de cada pilar, na ordem (`_pilares_perto`)."""
+    return [(f, [_caixa_contorno(tuple(c)) for c in (f.contornos[0], f.contorno_abaixo) if c]) for f in pilares]
+
+
+def _pilares_perto(cx, pilares: Sequence[Figura], caixas: list | None = None) -> list[Figura]:
+    """Os pilares (na ordem) com a seção ou a de baixo na caixa `cx`; `caixas` = `_caixas_dos_pilares(pilares)` já
+    feitas (MS.5c, 12/12/2026: cada viga refazia as caixas de todos os pilares)."""
+    if caixas is None:
+        caixas = _caixas_dos_pilares(pilares)
+    return [f for f, cs in caixas if any(_caixas_tocam(cx, c) for c in cs)]
 
 
 def _dentro(p: Ponto, contorno) -> bool:
@@ -2122,7 +2136,8 @@ def _no_eixo(p: Ponto, eixo: Sequence[Ponto], tol: float) -> tuple[float, float]
 
 
 def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
-                   escolhidos: dict[str, set[str]] | None = None, faces: Sequence[Ponto] = ()) -> tuple:
+                   escolhidos: dict[str, set[str]] | None = None, faces: Sequence[Ponto] = (),
+                   caixas: list | None = None) -> tuple:
     """Onde a viga se apoia, para o símbolo da planta (exemplo do TQS do Eng. Rodrigo, 09/11/2026): triângulo no
     pilar e barra na viga que recebe. Hipótese D-30, pela geometria (os apoios por ID entram com o lançamento, J.2):
     - vértice do eixo dentro de um pilar da planta → apoio no pilar;
@@ -2136,9 +2151,7 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
     saida = []
     pontas = (viga.eixo[0], viga.eixo[-1]) if viga.eixo else ()
     if viga.eixo:            # todo ponto testado abaixo está no eixo: só os pilares perto dele contam (J.7)
-        cx = _caixa_eixo(viga.eixo, 1e-3)
-        pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
-                                             for c in (f.contornos[0], f.contorno_abaixo) if c)]
+        pilares = _pilares_perto(_caixa_eixo(viga.eixo, 1e-3), pilares, caixas)
     for p in viga.eixo:
         if _no_pilar(p, pilares):
             saida.append(("pilar", p, 0.0))
@@ -2167,7 +2180,8 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
 
 
 def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
-                    escolhidos: dict[str, set[str]] | None = None) -> tuple[tuple[str, Ponto], ...]:
+                    escolhidos: dict[str, set[str]] | None = None,
+                    caixas: list | None = None) -> tuple[tuple[str, Ponto], ...]:
     """Marcas só de desenho, fora dos apoios estruturais (J.15b, convenção do TQS, pedidos de 11/11/2026 01h45 e
     01h52): "livre" na ponta que não toca pilar, apoio nem outra viga (só o círculo); "indefinido" ("*") no encontro
     de vigas em L ou X sem escolha de quem apoia em quem, fora de pilar, uma vez por par (na viga de menor id).
@@ -2177,9 +2191,7 @@ def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Fig
     saida: list[tuple[str, Ponto]] = []
     if len(viga.eixo) < 2:
         return ()
-    cx = _caixa_eixo(viga.eixo, 1e-3)
-    pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
-                                         for c in (f.contornos[0], f.contorno_abaixo) if c)]
+    pilares = _pilares_perto(_caixa_eixo(viga.eixo, 1e-3), pilares, caixas)
     perto = _eixos_perto(viga, vigas)                  # MS.2: as longe não tocam as pontas nem o eixo desta
     for p in (viga.eixo[0], viga.eixo[-1]):
         if _no_pilar(p, pilares) or any(math.dist(p, x[1]) <= 0.10 for x in viga.apoios):

@@ -1,4 +1,4 @@
-"""D-2121 (VI.10b3h6): na nervurada com as células sem fôrma na malha (D-1941, critério `grelha_nervurada_celulas_tqs`),
+"""D-2121 e D-2122 (VI.10b3h6): na nervurada com as células sem fôrma na malha (D-1941, critério `grelha_nervurada_celulas_tqs`),
 a linha do centro da célula que cai DENTRO da largura de uma viga paralela corre por dentro da viga, como no .GRE do
 TQS V26.
 
@@ -19,6 +19,14 @@ Oráculos à mão:
   y = 2,2125) têm nó em x = 1,625 no trecho da face ao eixo: barras (1,60 → 1,625) e (1,625 → 1,70); sem o critério
   nenhuma linha tem nó em x = 1,625;
 - carga total igual (a malha só redistribui).
+
+D-2122: no mesmo .GRE essa linha ATRAVESSA o P3 (pilar-parede de 1,00 m ao longo da V325): para nas duas faces (nós
+3117, y = 55,489, e 3171, y = 56,489) e vai por RIGID (2691/2692) a um nó só no centroide do pilar (3170,
+(25,1878; 55,9894), «EEREEE»: Z preso), como a linha da maciça da D-1931; reações do caso 1: V325 no P3 −37,8 tf e o nó
+do centroide +56,0 tf. A D-1931 só olhava a maciça e recusava a linha cuja saída cai na faixa de uma viga.
+Caso: o mesmo, com o P7 (20 × 20) no meio da V5, em (1,70; 1,95). Oráculo: a linha x = 1,625 para nas faces
+y = 1,85 e 2,05 e as duas pontas vão por elo rígido ao nó (1,70; 1,95), que tem o vínculo da laje no pilar; sem o
+critério, não há esse nó.
 """
 import pytest
 
@@ -33,13 +41,15 @@ VAZIOS = ((0.975, 0.975), (1.625, 0.975), (2.925, 0.975), (0.975, 1.625))
 CONTORNO = [(0.0, 0.0), (3.9, 0.0), (3.9, 1.3), (1.7, 1.3), (1.7, 2.6), (0.0, 2.6)]
 
 
-def _caso(ligado=True):
+def _caso(ligado=True, p7=False):
     ed = Edificio("Nervurada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                           Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
     fund, cob = ed.pavimentos
     for i, (x, y) in enumerate(((0.0, 0.0), (3.9, 0.0), (3.9, 1.3), (1.7, 1.3), (1.7, 2.6), (0.0, 2.6)), start=1):
         _pilar(ed, f"P{i}", x, y, fund, fund)
+    if p7:
+        _pilar(ed, "P7", 1.7, 1.95, fund, fund)
     for i, (a, b) in enumerate(zip(CONTORNO, CONTORNO[1:] + CONTORNO[:1]), start=1):
         cob.vigas.append(el.Viga(f"V{i}", b=0.20, h=0.50, pontos=[a, b]))
     forma = FormaNervura("C65", "Teste", "bidirecional", 0.21, 0.65, 0.60, 0.56, 0.65, 0.60, 0.56)
@@ -80,3 +90,30 @@ def test_carga_total_nao_muda():
         r = vp.resolver_grelha(proj, ed, cob.id)
         totais.append(sum(v[2] for v in r.resultados["PP"].reacoes.values()))
     assert totais[1] == pytest.approx(totais[0], rel=1e-9)
+
+
+@pytest.fixture(scope="module")
+def com_p7():
+    return {ligado: _gerar(*_caso(ligado, p7=True)) for ligado in (False, True)}
+
+
+def _no_em(s, x, y):
+    return next((n.id for n in s.nos if abs(n.x - x) < 1e-6 and abs(n.y - y) < 1e-6), None)
+
+
+
+def test_linha_dentro_da_viga_atravessa_o_pilar_ate_o_centroide(com_p7):
+    s = com_p7[True]
+    assert s.erros == []
+    ns = {n.id: n for n in s.nos}
+    centro = next((v.no for v in s.vinculos if v.origem[0].motivo == "apoio_laje_grelha"
+                   and abs(ns[v.no].x - 1.70) < 1e-6 and abs(ns[v.no].y - 1.95) < 1e-6), None)
+    assert centro is not None                                     # vínculo da laje no pilar, no centroide
+    faces = {_no_em(s, 1.625, 1.85), _no_em(s, 1.625, 2.05)}
+    assert None not in faces
+    elos = {frozenset((b.no_i, b.no_j)) for b in s.barras if b.tipo == "elo_rigido"}
+    assert all(frozenset((f, centro)) in elos for f in faces)
+    assert not any(v.no in faces for v in s.vinculos)           # sem G11 nas faces
+    ns0 = {n.id: n for n in com_p7[False].nos}
+    assert not any(v.origem[0].motivo == "apoio_laje_grelha" and abs(ns0[v.no].x - 1.70) < 1e-6 and
+                   abs(ns0[v.no].y - 1.95) < 1e-6 for v in com_p7[False].vinculos)

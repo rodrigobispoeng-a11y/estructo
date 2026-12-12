@@ -236,53 +236,76 @@ def _contorno_do_pilar_na_planta(p, lance, topo: bool):
     return tuple((x + dx, y + dy) for x, y in _contorno_vertical(p, lance))
 
 
+# MS.5b (12/12/2026, modelador sem travar): a figura de cada pilar numa planta só lê o próprio pilar e os campos simples
+# das plantas (cotas, pés-direitos e repetições fazem as ocorrências e os lances, `Edificio.instancias`); fica guardada
+# por esses valores (`assinaturas`) e mover um pilar refaz só a figura dele, em cada planta por onde ele passa (a
+# validação das RPUs e a planta pediam as 143 figuras do OBRA-7 a cada comando). Lugar: (planta, pilar).
+_MEMO_FIGURA_PILAR = None
+
+
 def _figuras_pilares(edificio, pavimento) -> list[Figura]:
-    from estructo.modelo import pavimento_tipo as pt
+    global _MEMO_FIGURA_PILAR
+    from estructo.modelo.assinaturas import MemoPeloValor, assinatura, escalares_das_plantas
+    if _MEMO_FIGURA_PILAR is None:
+        _MEMO_FIGURA_PILAR = MemoPeloValor()
+    memo = _MEMO_FIGURA_PILAR
+    plantas = escalares_das_plantas(edificio)
     saida = []
     for pilar in edificio.pilares:
-        sit = situacao_do_pilar(edificio, pilar, pavimento.id)
-        if sit is None:
-            continue
-        situacao, planta, indice = sit
-        p = pt.ler(pilar, planta.id, indice)
-        lance = p.lance(planta.id)
-        if lance is None:
-            continue
-        # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
-        topo = situacao != "nasce"
-        base = _anti_horario(_contorno_do_pilar_na_planta(p, lance, topo))
-        ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
-        dimensao = _dimensao_pilar(pilar, lance)
-        abaixo, superior = (), ""
-        if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
-            de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
-            if de_cima is not None:
-                pc, lc_ = de_cima
-                outra = _anti_horario(contorno_do_pilar(pc, lc_))           # a base do de cima, no nível da planta
-                if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
-                    # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
-                    abaixo, base, p = base, outra, pc
-                    superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
-        pontos = base + abaixo
-        posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
-        if situacao == "nasce" and getattr(p, "inclinado", False) and getattr(p, "estiramento", None):
-            # D-576: o inclinado nasce sobre outro pilar (seções sobrepostas): o título vai ao lado, no alto à direita,
-            # para não cair sobre o título do pilar de baixo
-            posicao = (max(q[0] for q in pontos), max(q[1] for q in pontos))
-        desl = pilar.deslocamento_titulo
-        campo = "deslocamento_titulo"
-        if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
-            desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
-        if desl is not None:                       # título movido pelo grip (PLA-37)
-            posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
-        saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
-                            titulo=titulo_do_pilar_na_planta(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
-                            # alinhado ao rótulo da fundação (23h37): sem linha de chamada
-                            posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
-                            campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
-                            deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
-                            ponto_fixo=(ix, iy) if p.insercao != "Centro" else None))
+        lugar, chave = (pavimento.id, pilar.id), (assinatura(pilar), plantas)
+        achou, figura = memo.achar(lugar, chave)
+        if not achou:
+            figura = _figura_do_pilar(edificio, pavimento, pilar)
+            memo.guardar(lugar, chave, figura)
+        if figura is not None:
+            saida.append(figura)
     return saida
+
+
+def _figura_do_pilar(edificio, pavimento, pilar) -> Figura | None:
+    from estructo.modelo import pavimento_tipo as pt
+    sit = situacao_do_pilar(edificio, pilar, pavimento.id)
+    if sit is None:
+        return None
+    situacao, planta, indice = sit
+    p = pt.ler(pilar, planta.id, indice)
+    lance = p.lance(planta.id)
+    if lance is None:
+        return None
+    # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
+    topo = situacao != "nasce"
+    base = _anti_horario(_contorno_do_pilar_na_planta(p, lance, topo))
+    ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
+    dimensao = _dimensao_pilar(pilar, lance)
+    abaixo, superior = (), ""
+    if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
+        de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
+        if de_cima is not None:
+            pc, lc_ = de_cima
+            outra = _anti_horario(contorno_do_pilar(pc, lc_))           # a base do de cima, no nível da planta
+            if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
+                # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
+                abaixo, base, p = base, outra, pc
+                superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
+    pontos = base + abaixo
+    posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
+    if situacao == "nasce" and getattr(p, "inclinado", False) and getattr(p, "estiramento", None):
+        # D-576: o inclinado nasce sobre outro pilar (seções sobrepostas): o título vai ao lado, no alto à direita,
+        # para não cair sobre o título do pilar de baixo
+        posicao = (max(q[0] for q in pontos), max(q[1] for q in pontos))
+    desl = pilar.deslocamento_titulo
+    campo = "deslocamento_titulo"
+    if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
+        desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
+    if desl is not None:                       # título movido pelo grip (PLA-37)
+        posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
+    return Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
+                    titulo=titulo_do_pilar_na_planta(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
+                    # alinhado ao rótulo da fundação (23h37): sem linha de chamada
+                    posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
+                    campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
+                    deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
+                    ponto_fixo=(ix, iy) if p.insercao != "Centro" else None)
 
 
 def _rebaixo_total(pavimento, r) -> float:
@@ -1860,7 +1883,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
         return []
     saida: list[Figura] = []
     for camada, viz in vizinhos_do_pavimento(edificio, pavimento_id, vizinhos):
-        saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
+        saida += _figuras_lajes(viz, camada) + _figuras_vigas_pelo_valor(viz, camada)
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
@@ -1899,6 +1922,26 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
              for f in vigas]
     vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos)) for f in vigas]
     return saida + vigas + pilares
+
+
+# MS.5b (12/12/2026, modelador sem travar): as vigas da planta vizinha (esmaecidas) só leem a própria planta (id,
+# vigas, lajes e níveis auxiliares) e a camada; ficam guardadas por esses valores (`assinaturas`): mover um pilar
+# refazia também as vigas da planta de baixo (40 ms no OBRA-7). Figuras congeladas: podem ser devolvidas de novo.
+_MEMO_VIGAS_VIZINHAS = None
+
+
+def _figuras_vigas_pelo_valor(pavimento, camada: str) -> list[Figura]:
+    global _MEMO_VIGAS_VIZINHAS
+    from estructo.modelo.assinaturas import MemoPeloValor, assinaturas
+    if _MEMO_VIGAS_VIZINHAS is None:
+        _MEMO_VIGAS_VIZINHAS = MemoPeloValor()
+    chave = (pavimento.id, camada, assinaturas(pavimento.vigas), assinaturas(pavimento.lajes),
+             assinaturas(pavimento.niveis_auxiliares))
+    achou, figuras = _MEMO_VIGAS_VIZINHAS.achar((pavimento.id, camada), chave)
+    if not achou:
+        figuras = _figuras_vigas(pavimento, camada)
+        _MEMO_VIGAS_VIZINHAS.guardar((pavimento.id, camada), chave, figuras)
+    return list(figuras)
 
 
 def _receber_no_x(vigas_pav, pilares: Sequence[Figura], escolhidos: dict[str, set[str]]) -> None:

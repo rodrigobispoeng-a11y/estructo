@@ -60,10 +60,10 @@ def test_barra_inteira_igual_ao_python(monkeypatch):
         for _ in range(7):
             n = rnd.uniform(150.0, 1600.0)
             fl = rnd.choice((0.0, 1.0, 2.0))
-            kw = dict(comprimento=rnd.uniform(3.0, 8.0), mx_base=rnd.uniform(-70, 70), mx_topo=rnd.uniform(-70, 70),
-                      my_base=rnd.uniform(-30, 30), my_topo=rnd.uniform(-30, 30),
-                      imperfeicao_v=rnd.uniform(0, 0.02), imperfeicao_w=rnd.uniform(0, 0.02),
-                      n_elementos=rnd.choice((8, 16, 32)))
+            kw = {"comprimento": rnd.uniform(3.0, 8.0), "mx_base": rnd.uniform(-70, 70), "mx_topo": rnd.uniform(-70, 70),
+                      "my_base": rnd.uniform(-30, 30), "my_topo": rnd.uniform(-30, 30),
+                      "imperfeicao_v": rnd.uniform(0, 0.02), "imperfeicao_w": rnd.uniform(0, 0.02),
+                      "n_elementos": rnd.choice((8, 16, 32))}
             usadas.clear()
             a = _rodar(s, n, fl, True, **kw)
             com_nucleo = list(usadas)
@@ -96,7 +96,7 @@ def test_curvatura_sem_plano_inicial_igual_ao_python():
 
 
 def test_lacos_do_numpy_da_barra_conferidos():
-    mm, solve, det, ddot = nucleo.lacos_barra()
+    mm, solve, det, _ddot = nucleo.lacos_barra()
     rng = np.random.default_rng(3)
     a = rng.standard_normal((62, 62))
     x = rng.standard_normal(62)

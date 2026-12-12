@@ -93,7 +93,10 @@ class LeiSecao2D:
                         (float(c.eps_cu), float(c.eps_c2), float(EPS_SU)), *lacos)
                     # G1c: o resíduo e a tangente no plano de partida do `equilibrio` sem plano inicial (1e-4, 0, 0),
                     # como o `_newton` os calcula (núcleo, ou a referência em Python no plano uniforme)
-                    from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
+                    from estructo.concreto.secao.integracao import (
+                        PlanoDeformacao,
+                        esforcos,
+                    )
                     r0 = rs.esforcos(1e-4, 0.0, 0.0)
                     if r0 is None:
                         e = esforcos(self.seg, PlanoDeformacao(1e-4, 0.0, 0.0))

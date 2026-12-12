@@ -66,7 +66,8 @@ def esbelto(lance) -> bool:
 
 
 def metodo_geral_do_lance_esbelto(lance, esforcos, rotacao: float, *, gama_f3: float, m1d_min_coef, n_pontos_envoltoria,
-                                  verificar: bool, fluencia_phi: float, minimo_so_envoltoria: bool = False):
+                                  verificar: bool, fluencia_phi: float, minimo_so_envoltoria: bool = False,
+                                  metodo_geral_tqs: tuple[bool, bool] = (False, False)):
     """D-1842 (C5, 11/12/2026): lance retangular com λ > 90 numa direção. O pilar-padrão da 15.8.3.3 (κ e curvatura
     aproximada) só vale até 90 e a 15.8.3.3.5 (oblíqua) também; o TQS Pilar faz esses lances pelo método geral
     (PILAR\\PMETOGEL.PIL da OBRA-3 R02: P9, P13, P14–P17, P19–P22, P24, P26, P33, P39). Aqui, o método geral do lance
@@ -80,6 +81,8 @@ def metodo_geral_do_lance_esbelto(lance, esforcos, rotacao: float, *, gama_f3: f
     - as combinações de maior N primeiro: a que não acha equilíbrio recusa o arranjo sem fazer as outras (desempenho;
       as seções e a escolha não mudam); malha `MALHA_LANCE_ESBELTO`;
     - com `minimo_so_envoltoria` (D-1081, padrão, como o TQS) o M1d,mín só na envoltória mínima.
+    - `metodo_geral_tqs` (D-2021, critérios `pilares_le_direcao_esbelta` e `pilares_segunda_ordem_1_10_fcd`): (ℓe da
+      direção esbelta quando a outra dispensa a 2ª ordem; pico 1,10·fcd no diagrama da 2ª ordem).
     Acima de 140 recusa (γn1 da 15.8.1 ainda não entra no método geral do lance)."""
     from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
     nmax: dict[str, float] = {}
@@ -90,6 +93,7 @@ def metodo_geral_do_lance_esbelto(lance, esforcos, rotacao: float, *, gama_f3: f
                                        fluencia_phi=fluencia_phi,
                                        n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
                                        le_entre_travamentos=True, minimo_so_envoltoria=minimo_so_envoltoria,
+                                       le_da_direcao_esbelta=metodo_geral_tqs[0], pico_1_10_fcd=metodo_geral_tqs[1],
                                        **MALHA_LANCE_ESBELTO)
 
 
@@ -279,7 +283,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 n_pontos_envoltoria: int = 24, envoltoria_circunscrita: bool = False,
                                 verificar: bool = True, circular: bool = False,
                                 minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False,
-                                fluencia_phi: float = FLUENCIA_PHI_PADRAO):
+                                fluencia_phi: float = FLUENCIA_PHI_PADRAO,
+                                metodo_geral_tqs: tuple[bool, bool] = (False, False)):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -305,11 +310,13 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     de cada direção, sem o «≥ M1d,A» (ver o cabeçalho do módulo), como o TQS.
     `fluencia_phi` (D-1842, critério `pilares_coeficiente_fluencia`): seção retangular com λ > 90 em alguma direção vai
     inteira pelo método geral do lance (`metodo_geral_do_lance_esbelto`), como o TQS Pilar («MÉTODO GERAL» no LISPESP).
+    `metodo_geral_tqs` (D-2021): as duas opções do método geral desse lance (ver `metodo_geral_do_lance_esbelto`).
     Devolve (secoes, ResultadoLance | None)."""
     if not circular and esbelto(lance):
         return metodo_geral_do_lance_esbelto(lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
                                              n_pontos_envoltoria=n_pontos_envoltoria, verificar=verificar,
-                                             fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria)
+                                             fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria,
+                                             metodo_geral_tqs=metodo_geral_tqs)
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
     secao = lance.secao

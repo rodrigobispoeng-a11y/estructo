@@ -223,3 +223,33 @@ def test_hiperestatico_de_protensao_fica_o_do_portico_elastico():
     saida = pn.resolver_enrijecido(snap, resultados, enr, resolver)
     assert resolvidos == ["PP", "Variável"]
     assert saida[hp.CASO].nome == hp.CASO and all(r.hash_snapshot == "enr" for r in saida.values())
+
+
+# --- D-2020: com a transição enrijecida, o pórtico elástico pode sair da envoltória dos pilares ----------------------
+def test_sem_o_elastico_a_envoltoria_e_a_do_tqs_pilar():
+    """Oráculo (OBRA-3 R02, PILAR/0021/PARTEPL.LST do TQS-Pilar, D-1846): a envoltória dos pilares são os casos
+    principais com a transição × MULETR e os do VTN, sem um terceiro pórtico elástico. Com o critério desligado, as
+    combinações do elástico que o enrijecido também monta saem; as que ele não monta (P-Δ, só do elástico) ficam. Sem
+    transição na envoltória, nada sai."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.modelo import Criterio
+    proj, ed, _piso, _cob, _p3, _va, _vb = _caso()
+    port = pm.portico_resolvido(proj, ed, "teste")
+    combs = port[2]
+    extras = pm.esforcos_da_transicao(ed, port.enrijecido, combs, {}, [])
+    assert extras
+    # padrão (não, D-2020): sai do elástico o que o enrijecido monta
+    so = pm.combinacoes_do_elastico(proj, ed, combs, {}, extras)
+    montadas = {e.combinacao.removesuffix(" (transição enrijecida)") for e in extras}
+    assert so == [c for c in combs if c.nome not in montadas]
+    assert not any(c.nome in montadas for c in so if c.finalidade == "ELU")
+    # combinação que o enrijecido não monta (P-Δ) fica no elástico
+    parcial = [e for e in extras if e.combinacao.removesuffix(" (transição enrijecida)") != extras[0].combinacao
+               .removesuffix(" (transição enrijecida)")]
+    fica = pm.combinacoes_do_elastico(proj, ed, combs, {}, parcial)
+    assert [c.nome for c in fica if c.finalidade == "ELU"] == [extras[0].combinacao.removesuffix(" (transição enrijecida)")]
+    # sem transição na envoltória, o elástico inteiro
+    assert pm.combinacoes_do_elastico(proj, ed, combs, {}, []) == list(combs)
+    # sim: o elástico inteiro continua (anterior à D-2020)
+    proj.criterios.append(Criterio("pilares_envoltoria_elastico_com_transicao", True, "edifício", ed.id))
+    assert pm.combinacoes_do_elastico(proj, ed, combs, {}, extras) == list(combs)

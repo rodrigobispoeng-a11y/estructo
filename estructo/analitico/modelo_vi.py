@@ -592,6 +592,10 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
                 continue
             n = m.nos[mapa[v.no]]
+            if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem):
+                # BE.1 (D-2090): a mola do solo sob a laje sobre base elástica fica no nó da laje, nunca num pilar perto
+                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+                continue
             perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
             # D-1972: o apoio G11 é de um pilar (origem); o nó dele pode estar fora da cota da planta (D-1971, o topo do
             # P102 na cota do eixo da V205, 0,25 m abaixo): o nó do PRÓPRIO pilar, não o de outro pilar mais perto na cota

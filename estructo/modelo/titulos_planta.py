@@ -183,7 +183,7 @@ def caixa_das_plantas(edificio) -> tuple[float, float, float, float] | None:
         for camada, viz in pl.vizinhos_do_pavimento(edificio, pav.id):
             vizinhos.setdefault(id(viz), (camada, viz))
     for camada, viz in vizinhos.values():
-        figuras += pl._figuras_lajes(viz, camada) + pl._figuras_vigas(viz, camada)
+        figuras += pl._figuras_lajes(viz, camada) + pl._figuras_vigas_pelo_valor(viz, camada)
     xs, ys = [], []
     for f in figuras:
         for anel in f.contornos:

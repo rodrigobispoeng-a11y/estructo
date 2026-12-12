@@ -408,7 +408,8 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float
 
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
-           arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d") -> ModeloBT:
+           arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d",
+           diretas: bool = False) -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -597,6 +598,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     topos = [i for i in range(n_sup) if nos[i].forca[2] < -1e-9] + [k for k, _ in susp]
     barras: list[Barra] = []
     fora_arr = 0
+    diretos_d2073: set = set()
     for i in topos:                                            # bielas dentro da faixa de ângulos (22.3.1)
         xi = np.array(nos[i].xyz)
         cand = []
@@ -611,6 +613,15 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             ok = [j]
             avisos.append(f"nó {nos[i].id}: nenhuma estaca com a biela dentro de 0,57 ≤ tg θ ≤ 2 (22.3.1); "
                           f"ligado à mais próxima (tg θ = {tg:.2f})")
+        if diretas and nos[i].tipo == "pilar" and cand:
+            # D-2073 (OBRA-7, BE27): a estaca mais próxima do nó do pilar, quase sob ele (tg θ > 2), fica fora da
+            # faixa de ângulos e o nó só tinha bielas cruzadas até as estacas do outro lado: o momento passava com o
+            # sinal trocado e a treliça virava mecanismo. Na segunda tentativa (`diretas`), o nó recebe também a
+            # carga direta até essa estaca, como a D-247 (compressão localizada, verificada pelo `nos.verificar`)
+            h, j, tg = min(cand)
+            if j not in ok and tg > TG_MAX:
+                ok.append(j)
+                diretos_d2073.add(nos[j].id)
         barras += [Barra(i, j, "biela") for j in ok]
         for k, _ in arr:                                       # base dos arranques: bielas de todos os topos
             dv = np.array(nos[k].xyz) - xi
@@ -619,6 +630,9 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             if tg > TG_MAX + 1e-9 or tg < tg_min - 1e-9:
                 fora_arr += 1
             barras.append(Barra(i, k, "biela"))
+    if diretos_d2073:
+        avisos.append(f"estaca(s) {', '.join(sorted(diretos_d2073))} quase sob o pilar: carga direta do nó do pilar "
+                      "mais próximo (tg θ > 2) além das bielas, para a treliça não virar mecanismo (D-2073)")
     if fora_arr:
         avisos.append(f"{fora_arr} biela(s) até a base dos arranques fora de 0,57 ≤ tg θ ≤ 2 (22.3.1): a ancoragem do "
                       "arranque é verificada no Q.5f")

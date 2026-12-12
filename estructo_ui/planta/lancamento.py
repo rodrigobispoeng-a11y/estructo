@@ -206,18 +206,81 @@ class LancamentoDesenhosMixin:
         from estructo.modelo.titulos_planta import resolver_campos
         return resolver_campos(d.texto, pav, self.denominador())
 
-    def _desenhar_desenhos(self) -> None:
+    def _desenhar_desenhos(self, antigos: list | None = None, antes: list = ()) -> list | None:
+        """Desenhos do pavimento (textos, cotas, detalhes). MS.2 (11/12/2026): gravando a cena por partes
+        (`CenaPlanta.gravados`), devolve as partes de cada desenho; com `antigos` (as do desenho anterior), a cota
+        igual à desenhada (mesmo conteúdo e mesmos pontos resolvidos) fica com os itens dela, e os itens de `antes`
+        (vazios, capitéis e cortes, refeitos) vão para antes da primeira que ficou. `self._desenhos_mantidos`: os donos
+        que ficaram inteiros."""
+        from estructo.desenho import cotas as ct
         self.itens_desenho: dict[str, list] = {}
         self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção
         self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
+        self._desenhos_mantidos = set()
         cor_layer = QColor(self.cores["titulo"])
-        desenhos = self._expandir_detalhes(self._desenhos_visiveis(), cor_layer)
+        visiveis = self._desenhos_visiveis()
+        cena = self.cena
+        gravados = getattr(cena, "gravados", None)
+        # só as cotas se repõem; um detalhe típico desenha a geometria em `_expandir_detalhes` (tudo refeito)
+        por_partes = gravados is not None and not any(d.tipo == "Detalhe" for d in visiveis)
+        desenhos = self._expandir_detalhes(visiveis, cor_layer)
         mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
+        if not por_partes:
+            for d in desenhos:
+                if not d.pontos:
+                    continue
+                dono, itens = self.desenhar_anotacao(d, cor_layer, mapa)
+                self.itens_desenho.setdefault(dono, []).extend(itens)
+            return None
+        contexto = (repr(self.estilo_projeto), self.mostrar_cadeado, self.texto_pela_base, self.z_anotacao,
+                    cor_layer.name())
+        velhos: dict = {}
+        for k, seg in enumerate(antigos or ()):
+            velhos.setdefault(seg[0], []).append((k, seg))
+        plano, ultimo = [], -1
         for d in desenhos:
             if not d.pontos:
                 continue
+            valor = ((contexto, repr(d), ct.pontos_da_cota(d, mapa))
+                     if d.tipo in ct.TIPOS_COTA and not hasattr(d, "_dono") else None)
+            fila = velhos.get(d.id)
+            k, velho = fila.pop(0) if fila else (-1, None)
+            fica = velho is not None and valor is not None and k > ultimo and velho[1] == valor
+            if fica:
+                ultimo = k
+            elif velho is not None:
+                self._tirar_itens(velho[3])
+            plano.append((d, valor, velho if fica else None))
+        for fila in velhos.values():
+            for _k, velho in fila:
+                self._tirar_itens(velho[3])
+        proximo, alvo = [None] * len(plano), None
+        for i in range(len(plano) - 1, -1, -1):
+            proximo[i] = alvo
+            if plano[i][2] is not None and plano[i][2][3]:
+                alvo = plano[i][2][3][0]
+        if alvo is not None:            # o que veio antes dos desenhos fica antes da primeira cota que ficou
+            for item in antes:
+                if item.scene() is cena:
+                    item.stackBefore(alvo)
+        partes, refeitos = [], set()
+        for i, (d, valor, velho) in enumerate(plano):
+            if velho is not None:
+                self.itens_desenho.setdefault(velho[2], []).extend(velho[4])
+                partes.append(velho)
+                continue
+            cena.gravados = topo = []
             dono, itens = self.desenhar_anotacao(d, cor_layer, mapa)
+            cena.gravados = gravados
+            if proximo[i] is not None:
+                for item in topo:
+                    item.stackBefore(proximo[i])
             self.itens_desenho.setdefault(dono, []).extend(itens)
+            refeitos.add(dono)
+            partes.append((d.id, valor, dono, topo, list(itens)))
+        # as cotas que ficaram inteiras (nenhum item do dono refeito) não precisam de estilo de novo
+        self._desenhos_mantidos = {seg[2] for seg in partes if seg[2] not in refeitos} if antigos is not None else set()
+        return partes
 
     def _expandir_detalhes(self, desenhos: list, cor_layer: QColor) -> list:
         """J.20: cada detalhe típico desenha a geometria (linhas, polilinhas, círculos e arcos) aqui e devolve as

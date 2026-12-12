@@ -1,0 +1,21 @@
+[package]
+name = "estructo_nucleo"
+version = "0.1.0"
+edition = "2021"
+description = "Primitivas geométricas compiladas do Estructo (ADR-0017): iguais, bit a bit, às de Python"
+license = "LicenseRef-Proprietaria"
+publish = false
+
+[lib]
+name = "estructo_nucleo"
+crate-type = ["cdylib"]
+
+[dependencies]
+# PyO3: MIT OR Apache-2.0. Única dependência (ADR-0017: nada GPL/AGPL)
+pyo3 = { version = "0.30", features = ["extension-module"] }
+
+[profile.release]
+# sem contração em FMA nem fast-math: o Rust só usa fma onde o código pede (mul_add), como o Python
+opt-level = 3
+lto = true
+codegen-units = 1

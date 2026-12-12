@@ -79,12 +79,14 @@ def test_ponta_dentro_do_pilar_apoia_na_projecao_do_centro():
 
 
 def test_criterio_desligado_volta_ao_vertice():
-    pontas = _pontas_no_p2([(0.0, 0.0), (4.055, 0.0)], portico_apoio_ponta_no_centro=0)
+    pontas = _pontas_no_p2([(0.0, 0.0), (4.055, 0.0)], portico_apoio_ponta_no_centro=0,
+                           portico_trecho_rigido_ponta_dentro_retangular=0)
     assert pontas and pontas[0][0] == pytest.approx(4.055, abs=1e-9)
 
 
 def test_ponta_antes_do_centro_fica_no_vertice():
-    pontas = _pontas_no_p2([(0.0, 0.0), (3.95, 0.0)])
+    # só a D-2041; com a D-2043 a ponta vai à face menos 0,3·h, limitada ao meio da corda (4,00)
+    pontas = _pontas_no_p2([(0.0, 0.0), (3.95, 0.0)], portico_trecho_rigido_ponta_dentro_retangular=0)
     assert pontas and pontas[0][0] == pytest.approx(3.95, abs=1e-9)
 
 

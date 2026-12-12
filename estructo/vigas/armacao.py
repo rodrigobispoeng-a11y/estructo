@@ -101,6 +101,12 @@ class ParametrosArmacao:
     # Rodrigo, 18/11/2026, D-405): tem precedência sobre as dobradas; φ dos grampos (exemplos: φ 10)
     suspensao_grampo: bool = True
     phi_grampo: float = 10.0
+    # CAL.11 (D-2002, 11/12/2026): grampos de suspensão da bitola que dá o menor peso entre `bitolas_grampo`, de φ do
+    # estribo até `phi_grampo` (n = ⌈As,susp/(2·A1)⌉ com cada uma): carga pequena com 1 grampo ø5 no lugar de 1 ø10
+    # (a mesma As,susp da 18.3.6, menos aço sobrando). Critério `vigas_suspensao_grampo_mais_leve`; aqui desligado,
+    # para os cálculos avulsos e os oráculos à mão (φ `phi_grampo` sempre)
+    grampo_mais_leve: bool = False
+    bitolas_grampo: tuple = (5.0, 6.3, 8.0, 10.0)
     # D-407: estribos abertos (U) onde podem ser (18.3.3.2: o ramo horizontal envolve a face tracionada; 18.3.4: com
     # torção, sempre fechados); desligado por padrão
     estribo_aberto: bool = False
@@ -113,6 +119,14 @@ class ParametrosArmacao:
     # de apoio de alavanca e da redução por compressão no pilar, K135)
     grampo_negativo: bool = True
     phi_grampo_ancoragem: float = 10.0
+    # CAL.12 (D-2003, 11/12/2026): no apoio extremo o trecho RETO das barras de baixo dentro do apoio (t − c) tem de
+    # alcançar o ℓb,nec com gancho (18.3.2.4.1, ancoragem «a partir da face do apoio»; 9.4.2.5, α = 0,7: o gancho reduz
+    # o ℓb,nec, não o completa). Onde t − c < ℓb,nec, a parte (ℓb,nec − t + c)/ℓb,nec da força Rst vai a grampos
+    # horizontais (D-409) e as barras ficam com o gancho mínimo; é o caso 3 do critério K4 = 1 do TQS (docs.tqs.com.br
+    # id 3572 e 1338999943: barras com gancho de 13φ «complementadas por grampos» quando R ≤ be < ℓb,nec com gancho).
+    # Até a CAL.11 a perna vertical do gancho completava o ℓb,nec (VigaCalc). Critério `vigas_ancoragem_reta_no_apoio`;
+    # aqui desligado, para os cálculos avulsos e os oráculos à mão
+    ancoragem_reta_no_apoio: bool = False
     # estribos de 4 ou 6 ramos: uma barra em cada vértice (construtivo; pedido do Eng. Rodrigo, 18/11/2026, D-412):
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
@@ -1904,6 +1918,17 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                     grampos_anc.append(_grampo_ancoragem(apoio, direita, as_rst, ini, fim, bwv, hv, c, phit, pv, par,
                                                          comprimentos))
                     continue
+                if a.ok and par.grampo_ancoragem and par.ancoragem_reta_no_apoio and a.disponivel < a.lb_nec - 1e-6:
+                    # D-2003: o trecho reto no apoio não alcança o ℓb,nec com gancho; o resto da força vai aos grampos
+                    # e as barras ficam com o gancho mínimo (9.4.2.3)
+                    falta = (a.lb_nec - a.disponivel) / a.lb_nec
+                    grampos_anc.append(_grampo_ancoragem(
+                        apoio, direita, as_rst * falta, ini, fim, bwv, hv, c, phit, pv, par, comprimentos,
+                        motivo=f"trecho reto no apoio t − c = {_n(a.disponivel, 1)} cm < ℓb,nec = {_n(a.lb_nec, 1)} cm "
+                               f"(18.3.2.4.1, D-2003); parte da força nos grampos: ({_n(a.lb_nec, 1)} − "
+                               f"{_n(a.disponivel, 1)})/{_n(a.lb_nec, 1)} = {_n(falta, 3)} de As,rst"))
+                    ganchos.append(min(perna_minima(phi_v, pv.fyk), hv - 2 * c))
+                    continue
                 ganchos.append(min(a.perna, hv - 2 * c))
                 if not a.ok:
                     avisos.append(f"Ancoragem de {a.rotulo} insuficiente: ℓb,nec = {_n(a.lb_nec, 1)} cm. Aumente o "
@@ -2729,12 +2754,24 @@ def _grampos(arm: ArmacaoViga, base: EstriboViga, cg: CargaIndireta, par: Parame
     do estribo (largura externa do estribo − 2φt) e pernas até a face de cima do estribo (altura externa − φt), em cm
     inteiros para baixo, para caber. Dobra a 90° na ponta de cada perna (pedido do Eng. Rodrigo, 18/11/2026) com a
     perna mínima do gancho, 8φ + D/2 + φ (9.4.2.3, `perna_minima`)."""
-    phi = par.phi_grampo
     as_susp = cg.rd / fyd                                               # cm²
-    n = math.ceil(as_susp / (2.0 * pm.area_barra(phi)) - 1e-9)
     phi_t = base.phi / 10.0                                             # cm
-    g = GrampoViga(n, phi, s0, s1, math.floor(base.b - 2.0 * phi_t + 1e-6), math.floor(base.h - phi_t + 1e-6),
-                   cg.nome, perna_minima(phi, fyk))
+
+    def grampo(phi_: float) -> GrampoViga:
+        n_ = math.ceil(as_susp / (2.0 * pm.area_barra(phi_)) - 1e-9)
+        return GrampoViga(n_, phi_, s0, s1, math.floor(base.b - 2.0 * phi_t + 1e-6),
+                          math.floor(base.h - phi_t + 1e-6), cg.nome, perna_minima(phi_, fyk))
+    g = grampo(par.phi_grampo)
+    if par.grampo_mais_leve:
+        # D-2002: a bitola de menor peso (n·A1·C), de φ do estribo até `phi_grampo`, que deixa o espaçamento com os
+        # estribos da cortante na zona ≥ `S_MIN_PRATICO` (vibrador); no empate, menos peças
+        zona = (s1 - s0) * CM
+        opcoes = [x for x in (grampo(p_) for p_ in par.bitolas_grampo
+                              if base.phi - 1e-9 <= p_ <= par.phi_grampo + 1e-9)
+                  if zona <= 0 or 1.0 / (1.0 / base.s + x.qtd / zona) >= S_MIN_PRATICO - 1e-9]
+        if opcoes:
+            g = min(opcoes, key=lambda x: (round(x.qtd * pm.area_barra(x.phi) * x.comprimento, 6), x.qtd))
+    n, phi = g.qtd, g.phi
     arm.grampos.append(g)
     arm.comprimentos.append((f"{n} Ø{_b(phi)} grampos de suspensão de {cg.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
                              f"As,susp = Rd/fywd = {_n(cg.rd, 1)}/{_n(fyd)} = {_n(as_susp)} cm²; "

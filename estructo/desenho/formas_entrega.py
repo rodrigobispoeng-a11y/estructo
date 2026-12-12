@@ -360,9 +360,10 @@ def _dentro(p, caixa) -> bool:
     return caixa[0] <= p[0] <= caixa[2] and caixa[1] <= p[1] <= caixa[3]
 
 
-def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = True) -> list:
+def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = True, arquitetura: bool = True) -> list:
     """Os traços com a referência externa do pavimento em cinza e recortada, mais os textos dos ambientes. Os outros
-    traços passam iguais. Sem referência, a lista volta como veio."""
+    traços passam iguais. Sem referência, a lista volta como veio. `arquitetura` False (critério
+    `arquitetura_formas`, GD.1): a referência sai da planta."""
     from dataclasses import replace
 
     from estructo.desenho import planta_dxf as pd
@@ -370,6 +371,8 @@ def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = Tru
     refs = {d.id: d for d in rx.referencias_do_pavimento(pavimento)}
     if not refs:
         return list(tracos)
+    if not arquitetura:
+        return [t for t in tracos if t.elemento_id not in refs]
     # a caixa da estrutura: só os elementos (as cotas e os textos ficam fora, como a máscara do escritório)
     proprios = [t for t in tracos if t.elemento_id not in refs and t.objeto in OBJETOS_DA_ESTRUTURA]
     caixa = _caixa(proprios) or _caixa([t for t in tracos if t.elemento_id not in refs])

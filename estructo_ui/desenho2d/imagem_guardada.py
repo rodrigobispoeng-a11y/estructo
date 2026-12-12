@@ -24,6 +24,9 @@ onde cada item foi pintado (sem isso ele deixa de pedir a repintura dos itens qu
 em imagem a imagem guardada desliga sozinha e a camada é pintada por cima do quadro de sempre. O teste
 `tests/test_imagem_guardada_m1a.py` compara a tela com um quadro pintado do zero.
 
+Com a planta pela placa de vídeo (M1c, ADR-0018, `desenho2d/placa.py`) a imagem guardada sai: a placa redesenha
+o quadro inteiro (cena guardada na placa) e a camada transitória é pintada por cima pelo Qt no mesmo quadro.
+
 Itens que ignoram a escala (marcador do snap, leitura do cursor, texto da prévia) também vão na camada, mas a cena
 sem vista não avisa a mudança deles: são das classes `ItemCaminhoCamada`, `ItemRetanguloCamada` e
 `ItemTextoCamada`, que avisam a camada a cada `set...` (a região de antes e a de depois, em pixels). Os grips e o
@@ -242,6 +245,11 @@ class ImagemGuardada:
         return tela, round(canto.x() * dpr), round(canto.y() * dpr), dpr
 
     def paintEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if getattr(self, "_pintor_placa", None) is not None:
+            # M1c (ADR-0018): com a planta pela placa de vídeo, a placa redesenha o quadro inteiro em poucos ms e
+            # pinta a camada por cima no mesmo quadro (`PintorPlaca.pintar`); a imagem guardada fica de fora
+            super().paintEvent(evento)
+            return
         if not self.imagem_ligada:
             super().paintEvent(evento)
             self._pintar_camada_direto(evento.region())

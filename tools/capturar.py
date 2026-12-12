@@ -469,6 +469,22 @@ def criar(nome: str):
         planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_laje_base_elastica":    # BE.2 (D-2093): laje sobre base elástica no painel (σadm 2 kgf/cm²)
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        pav = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        laje = pav.lajes[0]
+        laje.base_elastica_tensao_admissivel = 2.0 * 98.0665
+        if os.environ.get("ESTRUCTO_BEL"):                  # só a mola por nó do BEL (importada do TQS)
+            laje.base_elastica_tensao_admissivel = 0.0
+            laje.base_elastica = float(os.environ["ESTRUCTO_BEL"])
+        janela.resize(1600, int(os.environ.get("ESTRUCTO_ALTURA", "1000")))
+        janela.show()
+        janela._ao_clicar_no_3d(laje.id, False)
+        planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_laje_sem_contorno":     # J.3c: V1 apagada: L1, L6 e L4 só com o título vermelho, sem geometria
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

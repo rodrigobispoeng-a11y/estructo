@@ -115,3 +115,47 @@ def kv_da_sondagem(edificio, ponto, cota_fundo: float, profundidade: float = 2.0
         avisos.append(f"N médio {n:.1f} fora da faixa de Teixeira (5 ≤ N ≤ 20): correlação extrapolada (D-2092)")
     sigma = tensao_admissivel_nspt(n, regra)
     return KvSondagem(kv_de_tensao(sigma, correlacao, fs), sigma, n, s.nome, d, z0, z1, k, avisos)
+
+
+FAIXA_FIXA = "Faixa fixa"
+SEM_SONDAGEM = "sem sondagem"
+
+
+@dataclass(frozen=True)
+class KvLaje:
+    """kv (kN/m³) de uma laje sobre base elástica e de onde veio: «digitado», «tensão» (σadm digitada) ou «NSPT»."""
+    kv: float
+    origem: str
+    sigma: float | None = None
+    sondagem: KvSondagem | None = None
+
+
+def kv_da_laje(edificio, laje, z_planta: float, correlacao: str = TABELA, faixa: str = "",
+               prof_fixa: float = 2.0, regra: str = N5) -> KvLaje | str | None:
+    """BE.4 (D-2092): kv da laje sobre base elástica, na ordem: digitado (`base_elastica_kv`); pela tensão admissível
+    digitada (`base_elastica_tensao_admissivel`); pela sondagem mais próxima do centroide (`base_elastica_nspt`: N médio
+    no bulbo de 2 × menor lado abaixo da face inferior, ou na faixa fixa `prof_fixa` se `faixa` = «Faixa fixa»).
+    `z_planta`: cota (m) do nível em que a laje está. None = a laje não pede kv (fica o k por nó do BEL);
+    SEM_SONDAGEM = pediu o NSPT e não há leitura abaixo da laje. Usada pela grelha e pela ida ao TQS (BE.2)."""
+    kv = float(getattr(laje, "base_elastica_kv", 0.0) or 0.0)
+    if kv > 0.0:
+        return KvLaje(kv, "digitado")
+    sigma = float(getattr(laje, "base_elastica_tensao_admissivel", 0.0) or 0.0)
+    if sigma > 0.0:
+        return KvLaje(kv_de_tensao(sigma, correlacao), "tensão", sigma)
+    if not getattr(laje, "base_elastica_nspt", False):
+        return None
+    contorno = [tuple(map(float, q)) for q in laje.contorno]
+    if len(contorno) < 3:
+        return None
+    cx = sum(q[0] for q in contorno) / len(contorno)
+    cy = sum(q[1] for q in contorno) / len(contorno)
+    fundo = z_planta - float(getattr(laje, "rebaixo", 0.0) or 0.0) - float(laje.espessura)
+    prof = prof_fixa
+    if faixa != FAIXA_FIXA:                                  # bulbo de tensões: 2 × menor lado
+        xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+        prof = 2.0 * min(max(xs) - min(xs), max(ys) - min(ys))
+    res = kv_da_sondagem(edificio, (cx, cy), fundo, prof, correlacao, regra=regra)
+    if res is None:
+        return SEM_SONDAGEM
+    return KvLaje(res.kv, "NSPT", res.sigma, res)

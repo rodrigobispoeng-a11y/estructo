@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.concreto.secao.geometria import SecaoConcreto
-from estructo.concreto.secao.materiais import DIAGRAMA_ESTADIO_II
+from estructo.concreto.secao.materiais import DIAGRAMA_ESTADIO_II, Aco
 
 _GL = {k: np.polynomial.legendre.leggauss(k) for k in (8, 16)}
 
@@ -289,8 +289,50 @@ def _barras_guardadas(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[flo
     return n, mx, my, K
 
 
+def _secao_nucleo(secao: SecaoConcreto, geo):
+    """PG.R2 (11/12/2026, ADR-0017): a seção no núcleo compilado (`estructo_nucleo.SecaoNucleo`), guardada com os dados
+    fixos da integração, ou None (sem o núcleo, ou diagrama/expoente que o núcleo não cobre: fica a conta em Python).
+    O núcleo repete `esforcos` operação por operação (igual bit a bit; tests/test_nucleo_secao.py)."""
+    mem = geo[4]
+    rs = mem.get("nucleo", ...)
+    if rs is ...:
+        rs = mem["nucleo"] = _montar_secao_nucleo(secao, geo)
+    return rs
+
+
+def _montar_secao_nucleo(secao: SecaoConcreto, geo):
+    from estructo.geometria import nucleo
+    lacos = nucleo.lacos_numpy()
+    if lacos is None:
+        return None
+    conc = secao.concreto
+    n = conc.n
+    if conc.diagrama == DIAGRAMA_ESTADIO_II or type(n) is not float or n != 2.0:
+        return None
+    escala, lados, barras = geo[:3]
+    barras_rs = []
+    for aco, (x, y, a) in barras.items():
+        if type(aco) is not Aco:                   # outra lei de aço: fica no Python
+            return None
+        fyd = aco.fyd
+        barras_rs.append((x.tolist(), y.tolist(), a.tolist(), float(aco.es), float(fyd),
+                          float(aco.eps_yd), float(aco.es * 1000.0)))
+    nos, pesos = _GL[8]
+    return nucleo.modulo().SecaoNucleo(
+        [(x0.tolist(), y0.tolist(), x1.tolist(), y1.tolist()) for x0, y0, x1, y1 in lados], barras_rs,
+        bool(secao.descontar_concreto_nas_barras), float(conc.eps_c2), float(conc.sigma_pico),
+        float(conc.sigma_pico * conc.n / conc.eps_c2), [float(q) for q in conc.quebras()],
+        nos.tolist(), pesos.tolist(), float(escala), lacos[0], lacos[1])
+
+
 def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
     """Esforços resistentes integrados de forma analítica (Green) mais as barras."""
+    rs = _secao_nucleo(secao, _geometria(secao))
+    if rs is not None:
+        r = rs.esforcos(plano.e0, plano.phi_x, plano.phi_y)
+        if r is not None:                          # PG.R2: o mesmo valor e o mesmo tipo da conta em Python
+            n, mx, my, k = r
+            return Esforcos(np.float64(n), np.float64(mx), np.float64(my), np.array(k).reshape(3, 3))
     conc = secao.concreto
     inteiro = float(conc.n).is_integer()
     i_sig, i_tan = _integrais_tensao_e_tangente(secao, plano, conc.quebras(), inteiro)   # PG.3: uma passada só

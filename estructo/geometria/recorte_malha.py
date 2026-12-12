@@ -39,6 +39,8 @@ from estructo.geometria.triangulacao import _area_triangulos, trapezios, triangu
 
 _rs = _modulo_nucleo()
 
+_rs = _modulo_nucleo()
+
 TOL = 1e-6                    # m: ponto a menos que isso da face de C conta como dentro
 ESCALA = 1_000_000            # m → µm no Clipper
 ANGULO_QUINA = 20.0           # graus: aresta vertical do prisma só onde o contorno dobra mais que isso (malha.py)

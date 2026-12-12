@@ -23,6 +23,7 @@ mecanismo por rótulas (com o solver). Lado inclinado: J por integração numér
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
@@ -61,7 +62,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
-                  "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
+                  "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
@@ -2140,6 +2141,9 @@ class _Gerador:
                 ligados[no].add(m)
                 ligados[m].add(no)
 
+            if self.p("portico_faixa_ordem_tqs") >= 0.5:
+                self._faixas_na_ordem_do_tqs(soltos, presos, ilha, pav, candidatos, faixa)
+                continue
             for k_solto, (pilar, no) in enumerate(soltos):
                 x0 = self.xyz(no)
                 cands = candidatos(no, x0)
@@ -2180,6 +2184,90 @@ class _Gerador:
                         faixa(no, c2)
                 self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
                            f"{len(ligados[no])} faixa(s) da laje (hipóteses D-1050 e D-2014, como o TQS)", pilar.id)
+
+    def _faixas_na_ordem_do_tqs(self, soltos, presos, ilha, pav, candidatos, faixa) -> None:
+        """D-2018 (OBRA-4, FOR0001.POR do TQS V26): ordem e escolha das barras de diafragma do pilar solto como no TQS.
+
+        - Ordem: a do nome do pilar (número natural: P14, P15, P16, P19, P20, P21, P970), a da lista do LDF.
+        - Escolha: a faixa mais perto e a seguinte mais perto que não fique do lado oposto da primeira (ângulo entre as
+          duas abaixo de `portico_faixa_angulo_oposto`, 165°); não há o mínimo de 45° da D-1050 (no .POR a segunda
+          chega a 2° e a 24° da primeira; com 180° (sem limite) o .POR difere em mais faixas).
+        - Espera: o pilar sem dois presos ao alcance, ou com um pilar ainda solto (com caminho pela laje e fora do lado
+          oposto) mais perto que a segunda faixa, passa para a rodada seguinte: a faixa desse vizinho, quando vier, é a
+          segunda (no piso de 9,49 m da OBRA-4 a ordem do .POR é P14, P15, P19, P21, P16, P20). Uma rodada sem nenhum
+          pilar preso solta a espera do primeiro da lista que tem caminho até algum preso.
+        - Pilar de ilha (D-1960): as duas mais perto fora da ilha, como antes."""
+        lim = math.cos(math.radians(self.p("portico_faixa_angulo_oposto")))
+        restantes = sorted(soltos, key=lambda t: (_chave_nome(t[0].nome), self.xyz(t[1])[0], self.xyz(t[1])[1]))
+        feitos_nos: set[str] = set()
+
+        def com_caminho(no, x0, q):
+            """O pilar ainda solto q tem caminho pela laje até o nó (o mesmo teste dos presos)."""
+            presos.append(q)
+            try:
+                return any(c[3] == q for c in candidatos(no, x0))
+            finally:
+                presos.pop()
+
+        def escolha(no, esperar=True):
+            x0 = self.xyz(no)
+            cands = candidatos(no, x0)
+            if no in ilha or not cands:
+                return cands[:2]
+            d1, _y, _x, m1, _l = cands[0]
+            xa = self.xyz(m1)
+            u = ((xa[0] - x0[0]) / d1, (xa[1] - x0[1]) / d1)
+
+            def fora_do_oposto(xm, d):
+                return (u[0] * (xm[0] - x0[0]) + u[1] * (xm[1] - x0[1])) / d >= lim
+
+            for c in cands[1:]:
+                if not fora_do_oposto(self.xyz(c[3]), c[0]):
+                    continue
+                if esperar:
+                    for _p, q in restantes:
+                        if q == no or q in feitos_nos:
+                            continue
+                        xq = self.xyz(q)
+                        dq = math.hypot(xq[0] - x0[0], xq[1] - x0[1])
+                        if pg.TOL < dq < c[0] - pg.TOL and fora_do_oposto(xq, dq) and com_caminho(no, x0, q):
+                            return cands[:1]              # espera o vizinho ainda solto
+                return [cands[0], c]
+            return cands[:1]
+
+        def prender(pilar, no, esc, feitos):
+            for c in esc:
+                faixa(no, c)
+            presos.append(no)
+            feitos_nos.add(no)
+            feitos.append((pilar, no, esc))
+
+        while restantes:
+            feitos = []
+            for pilar, no in restantes:
+                esc = escolha(no)
+                if len(esc) >= 2:
+                    prender(pilar, no, esc, feitos)
+            if not feitos:
+                for pilar, no in restantes:              # ninguém pronto: o primeiro com caminho deixa de esperar
+                    esc = escolha(no, esperar=False)
+                    if esc:
+                        prender(pilar, no, esc, feitos)
+                        break
+            if not feitos:
+                for pilar, _no in restantes:
+                    self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga e sem caminho pela laje até outro "
+                               "pilar; fica solto no plano do piso", pilar.id)
+                return
+            restantes = [t for t in restantes if t[1] not in feitos_nos]
+            for pilar, no, esc in feitos:
+                if no in ilha:
+                    self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} numa ilha de vigas sem ligação ao resto do "
+                               f"piso, preso no plano por {len(esc)} faixa(s) da laje (hipótese D-1960, como o TQS)",
+                               pilar.id)
+                else:
+                    self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
+                               f"{len(esc)} faixa(s) da laje (hipóteses D-1050 e D-2018, como o TQS)", pilar.id)
 
     def _grupos_sem_pilares(self):
         """D-1960: raiz de cada nó no grafo das barras e cascas que não são lance de pilar (vigas, elos, trechos, muros):
@@ -3079,3 +3167,8 @@ def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
         if not any(math.dist(e[0], u[0]) <= 1e-3 for u in unicos):
             unicos.append(e)
     return unicos
+
+
+def _chave_nome(nome: str):
+    """D-2018: ordem natural do nome do pilar (P2 antes de P10; P970 depois de P21)."""
+    return tuple((0, int(t)) if t.isdigit() else (1, t) for t in re.findall(r"\d+|\D+", nome or ""))

@@ -252,6 +252,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: segunda faixa de laje do pilar solto espera o pilar solto mais perto (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2014, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2018 (OBRA-4, FOR0001.POR do TQS V26): faixas de laje do pilar solto na ordem do nome do pilar, com espera do
+    # pilar que ainda não tem dois presos, e a segunda faixa a mais perto fora do lado oposto da primeira (substitui a
+    # D-2014 e o mínimo de 45° da D-1050). 1 = como o TQS; 0 = regras D-1050/D-2014.
+    DefinicaoCriterio("portico_faixa_ordem_tqs",
+                      "Pórtico: faixas de laje do pilar solto na ordem do nome, com espera, como o TQS (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2018, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_faixa_angulo_oposto",
+                      "Pórtico: ângulo (graus) a partir do qual a segunda faixa de laje fica do lado oposto da primeira",
+                      "Pórtico espacial", 165.0, 90.0, 180.0, "adimensional",
+                      "critério de modelo (D-2018, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     # D-2015 (OBRA-4, FOR0001.POR do TQS V26): o pilar cujo centro cai na largura da viga (D-1523/D-1525), mas no
     # trecho dela dentro de outro pilar que ela cruza, não liga à viga. 1 = como o TQS; 0 = liga (regra antiga).
     DefinicaoCriterio("portico_largura_fora_de_pilar_cruzado",
@@ -988,6 +999,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
+    "portico_faixa_ordem_tqs": ("Análise", "Lajes"),
+    "portico_faixa_angulo_oposto": ("Análise", "Lajes"),
     "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),
     "portico_ponta_dentro_nao_encosta": ("Análise", "Vigas", "Pilares"),
     "portico_redmol": ("Análise",),

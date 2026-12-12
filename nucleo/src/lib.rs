@@ -14,6 +14,8 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyString};
 
+mod secao;
+
 // ------------------------------------------------------------------------------------------------ math.hypot (CPython)
 
 /// 2**k exato para k em [-1074, 1023].
@@ -552,6 +554,9 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(momentos_recorte_convexo, m)?)?;
     m.add_function(wrap_pyfunction!(fora, m)?)?;
     m.add_function(wrap_pyfunction!(hypot, m)?)?;
+    m.add_class::<secao::SecaoNucleo>()?;
+    m.add_function(wrap_pyfunction!(secao::laco_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::soma_como_numpy, m)?)?;
     Ok(())
 }
 

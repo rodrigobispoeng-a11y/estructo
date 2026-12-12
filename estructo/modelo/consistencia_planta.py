@@ -37,12 +37,40 @@ def _secoes(edificio, pav) -> dict[str, tuple]:
     if guardado is not None:
         return dict(guardado)
     from estructo.modelo.elementos import lances_no_nivel
-    saida = {}
-    for p in edificio.pilares:
+
+    def secao(p) -> dict:
+        um = {}
         sobe = lances_no_nivel(edificio, p, pav.id)[1]
-        _guardar(saida, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None, topo=False)
+        _guardar(um, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None, topo=False)
+        return um
+    saida = _por_pilar("_secoes", edificio, pav, secao)
     _guardar_no_memo("_secoes", edificio, pav, saida)
     return dict(saida)
+
+
+# MS.5b (12/12/2026, modelador sem travar): a seção de cada pilar numa planta só lê o próprio pilar e os campos simples
+# das plantas (ocorrências e lances, `Edificio.instancias`); fica guardada por esses valores e mover um pilar refaz só a
+# dele em cada planta (as 13 plantas por onde o pilar do OBRA-7 passa refaziam as seções dos 143 pilares). Lugar:
+# (regra, planta, pilar); o resultado é o pedaço do dicionário daquele pilar ({id: seção} ou vazio).
+_MEMO_SECOES = None
+
+
+def _por_pilar(nome: str, edificio, pav, funcao) -> dict:
+    global _MEMO_SECOES
+    from estructo.modelo.assinaturas import MemoPeloValor, assinatura, escalares_das_plantas
+    if _MEMO_SECOES is None:
+        _MEMO_SECOES = MemoPeloValor()
+    memo = _MEMO_SECOES
+    plantas = escalares_das_plantas(edificio)
+    saida: dict = {}
+    for p in edificio.pilares:
+        lugar, chave = (nome, pav.id, p.id), (assinatura(p), plantas)
+        achou, parte = memo.achar(lugar, chave)
+        if not achou:
+            parte = funcao(p)
+            memo.guardar(lugar, chave, parte)
+        saida.update(parte)
+    return saida
 
 
 def _guardado(nome: str, edificio, pav):
@@ -67,10 +95,13 @@ def _secoes_do_lance(edificio, pav) -> dict[str, tuple]:
     if guardado is not None:
         return dict(guardado)
     from estructo.modelo.elementos import plantas_do_pilar
-    saida = {}
-    for p in edificio.pilares:
+
+    def secao(p) -> dict:
+        um = {}
         if pav.id in {x.id for x in plantas_do_pilar(edificio, p)}:
-            _guardar(saida, p, p.lance(pav.id))
+            _guardar(um, p, p.lance(pav.id))
+        return um
+    saida = _por_pilar("_secoes_do_lance", edificio, pav, secao)
     _guardar_no_memo("_secoes_do_lance", edificio, pav, saida)
     return dict(saida)
 
@@ -243,16 +274,18 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
     """Seções dos pilares que morrem na planta: o último lance chega à cota de `pav` (o pilar sustenta a planta).
     Fatia da viga (17/11/2026): a viga da última planta apoiada só nesses pilares não é solta, como na grelha."""
     from estructo.modelo.elementos import lances_no_nivel
-    saida = {}
-    for p in edificio.pilares:
+
+    def secao(p) -> dict:
+        um = {}
         if getattr(p, "apoio_na_planta", False):
             if p.nasce_pavimento_id == pav.id and p.lance(pav.id) is not None:
-                _guardar(saida, p, p.lance(pav.id))              # IP.1 (D-1370): apoio elástico na planta
-            continue
+                _guardar(um, p, p.lance(pav.id))                 # IP.1 (D-1370): apoio elástico na planta
+            return um
         chega, sobe = lances_no_nivel(edificio, p, pav.id)
         if chega is not None and sobe is None:
-            _guardar(saida, p, p.lance(pav.id), topo=True)       # D-576: o inclinado chega deslocado
-    return saida
+            _guardar(um, p, p.lance(pav.id), topo=True)          # D-576: o inclinado chega deslocado
+        return um
+    return _por_pilar("_secoes_que_chegam", edificio, pav, secao)
 
 
 def vigas_soltas(edificio, pav) -> list[str]:
@@ -266,6 +299,7 @@ def vigas_soltas(edificio, pav) -> list[str]:
     (`_apoiadas_em_vigas`); mover um pilar refaz só o (2) das vigas que não se apoiam em outra."""
     apoiadas = _apoiadas_em_vigas(pav)
     secoes_do_nivel = None
+    caixas_do_nivel: dict = {}
     soltas = []
     for v in pav.vigas:
         trechos = _trechos(v)
@@ -276,7 +310,12 @@ def vigas_soltas(edificio, pav) -> list[str]:
         if _nivel(v) not in secoes_do_nivel:
             secoes_do_nivel[_nivel(v)] = list(_secoes_no_nivel(edificio, pav, _nivel(v)).values())
         secoes = secoes_do_nivel[_nivel(v)]
-        if any(_trecho_toca_secao(a, b, s) for a, b in trechos for s in secoes):
+        if _nivel(v) not in caixas_do_nivel:
+            caixas_do_nivel[_nivel(v)] = [(s, _caixa(s)) for s in secoes]
+        # MS.5b: a seção com a caixa a mais de TOL_CONTATO da caixa do trecho não toca o trecho (nem ponto dentro, nem
+        # lado que toca, nem distância até TOL_CONTATO): fica fora sem a conta ponto a ponto
+        if any(_trecho_toca_secao(a, b, s) for a, b in trechos for caixa_ab in (_caixa((a, b)),)
+               for s, caixa in caixas_do_nivel[_nivel(v)] if not _caixas_longe(caixa_ab, caixa)):
             continue
         if any(ponta_na_face(v, fim, s, linha) is not None for fim in (0, -1)
                for linha in (secao_da_ponta(v, fim),) for s in secoes):
@@ -319,28 +358,75 @@ def _apoiadas_em_vigas(pav) -> frozenset[str]:
 def lajes_sem_apoio(edificio, pav) -> list[str]:
     """C-03. K.9a (D-112): a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela cota dele (como
     o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes."""
-    por_nivel: dict[int, tuple[list, set, list]] = {}
+    pelas_vigas = _lajes_pelas_vigas(pav)
+    por_nivel: dict[int, list] = {}
     saida = []
+    for lj, (forma, contorno, sobre_viga) in zip(pav.lajes, pelas_vigas):
+        if forma:
+            continue
+        n = _nivel(lj)
+        if n not in por_nivel:
+            secoes_n = _secoes(edificio, pav) if n == 0 else _secoes_no_nivel(edificio, pav, n)
+            por_nivel[n] = list(secoes_n.values())
+        secoes = por_nivel[n]
+        if sobre_viga is True and contorno is None:
+            continue                                   # viga do contorno (`vigas_contorno`)
+        if isinstance(contorno, Exception):
+            raise contorno
+        if any(pg.se_sobrepoem(s, contorno) for s in secoes):
+            continue
+        if isinstance(sobre_viga, Exception):
+            raise sobre_viga
+        if sobre_viga:
+            continue
+        saida.append(lj.id)
+    return saida
+
+
+_MEMO_LAJES_VIGAS = None
+
+
+def _lajes_pelas_vigas(pav) -> list:
+    """MS.5b (12/12/2026, modelador sem travar): o que o C-03 lê só das lajes e das vigas da planta, por laje, guardado
+    pelo valor delas (mover um pilar não refaz): (forma inválida, contorno em float ou None quando uma viga do contorno
+    já apoia, apoio numa viga sobre um lado). Uma falha da conta fica guardada no lugar do valor e sobe no mesmo ponto
+    em que subia (`lajes_sem_apoio` confere as seções dos pilares entre o contorno e as vigas, como antes)."""
+    global _MEMO_LAJES_VIGAS
+    from estructo.modelo.assinaturas import assinaturas
+    if _MEMO_LAJES_VIGAS is None:
+        _MEMO_LAJES_VIGAS = _memo_pelo_valor()
+    chave = (assinaturas(pav.lajes), assinaturas(pav.vigas))
+    achou, saida = _MEMO_LAJES_VIGAS.achar(pav.id, chave)
+    if achou:
+        return saida
+    saida = []
+    por_nivel: dict[int, tuple[list, set]] = {}
     for lj in pav.lajes:
         if len(lj.contorno) < 3 or pg.problemas_poligono([tuple(p) for p in lj.contorno]):
+            saida.append((True, None, None))
             continue
         n = _nivel(lj)
         if n not in por_nivel:
             mesmas = [v for v in pav.vigas if _nivel(v) == n]
-            secoes_n = _secoes(edificio, pav) if n == 0 else _secoes_no_nivel(edificio, pav, n)
-            por_nivel[n] = (mesmas, {v.id for v in mesmas}, list(secoes_n.values()))
-        vigas_n, vigas, secoes = por_nivel[n]
+            por_nivel[n] = (mesmas, {v.id for v in mesmas})
+        vigas_n, vigas = por_nivel[n]
         if set(lj.vigas_contorno) & vigas:
+            saida.append((False, None, True))
             continue
-        contorno = [tuple(map(float, p)) for p in lj.contorno]
-        if any(pg.se_sobrepoem(s, contorno) for s in secoes):
+        try:
+            contorno = [tuple(map(float, p)) for p in lj.contorno]
+        except (TypeError, ValueError) as erro:
+            saida.append((False, erro, None))
             continue
-        lados = [(contorno[k], contorno[(k + 1) % len(contorno)]) for k in range(len(contorno))]
-        # viga sobre um lado: eixo no lado ou paralelo a ele a até b/2 (laje desenhada pela face, revisão m2)
-        if any(sobreposicao_colinear(a, b, c, d, v.b / 2 + TOL_CONTATO) > TOL_CONTATO
-               for v in vigas_n for c, d in _trechos(v) for a, b in lados if math.dist(a, b) > pg.TOL):
-            continue
-        saida.append(lj.id)
+        try:
+            lados = [(contorno[k], contorno[(k + 1) % len(contorno)]) for k in range(len(contorno))]
+            # viga sobre um lado: eixo no lado ou paralelo a ele a até b/2 (laje desenhada pela face, revisão m2)
+            sobre = any(sobreposicao_colinear(a, b, c, d, v.b / 2 + TOL_CONTATO) > TOL_CONTATO
+                        for v in vigas_n for c, d in _trechos(v) for a, b in lados if math.dist(a, b) > pg.TOL)
+        except (TypeError, ValueError, ZeroDivisionError) as erro:
+            sobre = erro
+        saida.append((False, contorno, sobre))
+    _MEMO_LAJES_VIGAS.guardar(pav.id, chave, saida)
     return saida
 
 
@@ -509,11 +595,15 @@ def memorizado(memo: dict):
     G05A: os marcadores e a validação do mesmo comando pedem a mesma conta). Quem passa o `memo` garante que o
     modelo não muda enquanto ele vale."""
     global _MEMO
+    from estructo.modelo import assinaturas as asg
     antes, _MEMO = _MEMO, memo
+    rodada_antes = asg._RODADA
+    asg._RODADA = memo.setdefault(("assinaturas",), {})    # MS.5b: a mesma garantia do modelo parado
     try:
         yield memo
     finally:
         _MEMO = antes
+        asg._RODADA = rodada_antes
 
 
 def memo_atual() -> dict | None:
@@ -603,8 +693,8 @@ def _chave_da_planta(edificio, pav, indices: dict) -> tuple:
     """Tudo o que as regras C-01 a C-08 e C-12 da planta leem (as C-09 a C-11 das escadas são refeitas sempre: leem
     elementos de qualquer planta): o modelo estrutural, os campos simples de todas as plantas (cotas, pés-direitos e
     repetições fazem as ocorrências e os lances), os elementos da planta e os pilares dela (`assinaturas`)."""
-    from estructo.modelo.assinaturas import assinaturas, escalares
-    return (getattr(edificio, "modelo_estrutural", "IV"), tuple(map(escalares, edificio.pavimentos)),
+    from estructo.modelo.assinaturas import assinaturas, escalares_das_plantas
+    return (getattr(edificio, "modelo_estrutural", "IV"), escalares_das_plantas(edificio),
             assinaturas(pav.vigas), assinaturas(pav.lajes), assinaturas(pav.aberturas),
             assinaturas(getattr(pav, "blocos", ())), assinaturas(getattr(pav, "sapatas", ())),
             assinaturas(getattr(pav, "muros", ())), assinaturas(pav.niveis_auxiliares),

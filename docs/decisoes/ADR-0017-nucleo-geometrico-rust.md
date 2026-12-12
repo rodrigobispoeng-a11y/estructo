@@ -93,3 +93,13 @@ Regras novas, além das do PG.R1:
    Plano uniforme, estádio II, n fracionário (C55–C90) e outra lei de aço ficam no Python.
 4. Igualdade: `tests/test_nucleo_secao.py` (5 seções, 2 aços, com e sem desconto, ~900 planos, valor e tipo).
 5. PG.R3 (mesmo dia): `resultantes` e `resultantes_varios` do ELU também no núcleo, mesmas regras (soma por plano = soma par a par do bloco; `np.hypot` em vetor pelo laço do numpy).
+6. PG.46 (12/12/2026): o laço do Newton do equilíbrio (`equilibrio._newton`) inteiro no núcleo. O sistema 3×3 e a norma
+   usam as MESMAS rotinas do numpy: o laço `dd->d` do gufunc `numpy.linalg._umath_linalg.solve1` (dgesv da OpenBLAS do
+   numpy) e o `cblas_ddot` dessa OpenBLAS (o que `x.dot(x)` chama; a soma dele depende do processador). A ponte
+   (`nucleo.lacos_linalg`) confere as duas contra o numpy em 3.000 casos antes de usar; sem elas, o Newton fica no
+   Python. Plano uniforme na busca ou sistema singular (NaN): o núcleo devolve None e o Python refaz a partir do mesmo x.
+7. PG.47 (12/12/2026): a curvatura da lei da seção do método geral (`LeiSecao2D._curvatura` com plano inicial) no
+   núcleo (`LeiNucleo`): Newton, `_excesso`, `np.linalg.inv` (3×3) e `np.linalg.eigvalsh` (2×2) pelos laços dos gufuncs
+   `inv` e `eigvalsh_lo` do numpy, conferidos pela ponte (`nucleo.lacos_lei`). Sistema singular ou NaN: a conta em Python.
+8. PG.48 (12/12/2026): os nós da barra do método geral (`_BarraObliqua.estado`) de uma vez no núcleo
+   (`LeiNucleo.curvaturas`, com a memória da lei do PG.37 no próprio núcleo); planos dos nós numa matriz (nn, 3).

@@ -26,7 +26,10 @@ Testes com arquivos sintéticos em `tests/test_tqs_edificio_pasta.py`.
 
 ## Outros arquivos vistos no T.1b (23/11/2026)
 - `MODELPAVX.DAT` (raiz, XML): modelo de cada pavimento (`m_nompav`, `m_inclinado`, `m_edifpaxlis` com `m_dfspiso`).
-  Nos dois edifícios só traz o piso 0; não é a lista de pisos auxiliares.
+  Nos dois edifícios do T.1b só trazia o piso 0. (12/12/2026, D-2017) É a lista dos pisos auxiliares: item 0 = o piso,
+  item k = desnível do PAX k em m, positivo para baixo. Conferido na OBRA-4 (lazer: PAX 1 0,45 m = nós do .POR a 2,56 m;
+  PAX 2 1,555 m = «Cota Z» do patamar no ESCADAS.DAT; tipo 1 1,71 m; reserva 1,80 m). O arquivo guarda também plantas
+  que já não existem (nomes antigos): vale o nome da subpasta. Lido em `edificio_pasta.ler_pisos_auxiliares`.
 - `ESPACIAL/<edifício>.E3D` (binário): modelo 3D. Cada peça tem n vértices (int32 n, depois n x, n y e n z em
   float64, cm) seguida do nome (`L1`, `V5`...) e do piso (`Tipo-001`). Usado só para conferir a cota do patamar do
   Mod-Padrão (z = 160 cm no Tipo de 300 cm).

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import sqlite3
 import sys
 from datetime import date
@@ -3775,6 +3776,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pilha in self._pilhas_do_modelo():
                 pilha.clear()
             self.historico = Historico(self.projeto)
+            self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
             self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
 
     def inverter_vigas(self) -> bool:
@@ -3918,7 +3920,55 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
             self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
+        if self._conferencia_adiada():
+            return
         self._atualizar_marcadores(self._memo_consistencia)
+
+    # MS.5d (12/12/2026, Eng. Rodrigo: conferência «como o TQS, em segundo plano»; a Central «não precisa ser
+    # instantânea»): o comando confere só os elementos dele e aparece na hora; a validação do projeto inteiro, a lista
+    # de ocorrências e os marcadores vêm logo depois, quando a tela fica parada
+    ESPERA_CONFERENCIA_MS = 250
+    # os testes antigos da janela desligam (tests/conftest.py põe ESTRUCTO_CONFERIR_NO_COMANDO=1): recusa no comando
+    CONFERIR_DEPOIS = os.environ.get("ESTRUCTO_CONFERIR_NO_COMANDO") != "1"
+
+    def _conferencia_adiada(self) -> bool:
+        """True se a validação do estado atual ficou para depois (o histórico confere depois e ainda não validou):
+        marca o temporizador, que recomeça a cada comando."""
+        historico = getattr(self, "historico", None)
+        if (historico is None or not getattr(historico, "conferir_depois", False) or historico.projeto is not self.projeto
+                or getattr(self, "_conferindo", False) or historico.problemas(self.memo_documentos()) is not None):
+            return False
+        temporizador = getattr(self, "_temporizador_conferencia", None)
+        if temporizador is None:
+            temporizador = self._temporizador_conferencia = QTimer(self)
+            temporizador.setSingleShot(True)
+            temporizador.setInterval(self.ESPERA_CONFERENCIA_MS)
+            temporizador.timeout.connect(self._conferir_agora)
+        temporizador.start()
+        return True
+
+    def _conferir_agora(self) -> None:
+        """A validação adiada (`_conferencia_adiada`): com o botão do mouse apertado (arrasto em curso), espera mais."""
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.modelo import consistencia_planta as cp
+        if not shiboken6.isValid(self) or self.projeto is None:
+            return
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._temporizador_conferencia.start()
+            return
+        historico = getattr(self, "historico", None)
+        memo: dict = {}
+        self._conferindo = True
+        try:
+            if historico is not None and historico.projeto is self.projeto:
+                with cp.memorizado(memo):
+                    historico.validar_agora()
+            self._memo_consistencia = memo
+            self.atualizar_estado_do_projeto()
+            self._atualizar_marcadores(memo)
+        finally:
+            self._conferindo = False
 
     def editar_estilos_3d(self, vista=None) -> None:
         """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no
@@ -4401,7 +4451,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             un.definir_apresentacao()
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca')} · "
                               f"{unidade_de_apresentacao('comprimento')} · {unidade_de_apresentacao('dimensao_secao')}")
-        self.lista_ocorrencias.clear()
         ligadas = fn.ligadas(self.projeto.funcionalidades) if self.projeto else None
         if ligadas != self.ribbon.ligadas:
             self.ribbon.aplicar_funcionalidades(ligadas)
@@ -4411,6 +4460,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._atualizar_no_criterios()
         if self.projeto is None:
             from estructo_ui import recentes as rec
+            self.lista_ocorrencias.clear()
             self.pagina_recentes.mostrar(rec.ler(self.configuracoes))
             self.inicio.setCurrentWidget(self.pagina_recentes)
             self._estado("info", "Nenhum projeto aberto")
@@ -4424,6 +4474,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         problemas = (self.historico.problemas(self.memo_documentos())
                      if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
                      else None)
+        if problemas is None and self._conferencia_adiada():      # MS.5d: a lista de ocorrências vem logo depois
+            self._memo_consistencia = memo
+            return
         if problemas is None:
             with cp.memorizado(memo):
                 if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto:
@@ -4431,6 +4484,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     problemas = self.historico.problemas(self.memo_documentos())
                 if problemas is None:
                     problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+        self.lista_ocorrencias.clear()           # MS.5d: só quando a lista nova está pronta (sem piscar)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)

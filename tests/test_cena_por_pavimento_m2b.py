@@ -212,3 +212,18 @@ def test_troca_com_isolamento_larga_a_cena_que_nao_fica(qtbot, obra):
               and not any(g["cena"] is x for g in vista._cenas_guardadas.values()) and x is not velha]
     assert soltas == []
     _conferir(qtbot, vista, "A depois do isolamento")
+
+
+def test_memoria_preguicosa_que_nao_existia_volta_a_nao_existir(qtbot, obra):
+    """`_faces_apoios` só nasce quando uma laje com hachura a pede: a cena guardada antes disso não pode repô-la como
+    None (o desenho seguinte quebrava em `_faces_dos_apoios`, achado na medida da OBRA-7)."""
+    ed = obra.edificios[0]
+    a, _b, _c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    vista.__dict__.pop("_faces_apoios", None)
+    estado = vista._estado_do_desenho(("_faces_apoios", "figuras"))
+    assert "_faces_apoios" not in estado and "figuras" in estado
+    vista._faces_apoios = ("chave", None)
+    vista._repor_estado(estado, ("_faces_apoios", "figuras"))
+    assert "_faces_apoios" not in vars(vista)
+    vista.redesenhar()

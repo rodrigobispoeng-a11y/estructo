@@ -41,6 +41,20 @@ class CenasGuardadasMixin:
     _cenas_guardadas: OrderedDict | None = None
     ultima_troca: str | None = None     # «rapida», «por partes» ou «inteira» (medida e testes)
 
+    def _estado_do_desenho(self, nomes) -> dict:
+        """Os nomes que a vista tem (as memórias preguiçosas, como `_faces_apoios`, podem ainda não existir)."""
+        dados = vars(self)
+        return {nome: dados[nome] for nome in nomes if nome in dados}
+
+    def _repor_estado(self, estado: dict, nomes) -> None:
+        """Põe o estado guardado; o nome que não existia quando foi guardado volta a não existir (o padrão da classe)."""
+        dados = vars(self)
+        for nome in nomes:
+            if nome in estado:
+                setattr(self, nome, estado[nome])
+            elif nome in dados:
+                delattr(self, nome)
+
     def invalidar_cenas(self) -> None:
         """O modelo ou a vista mudou: nenhuma cena guardada volta sem passar pelo redesenho por partes."""
         self._geracao_cenas += 1
@@ -79,7 +93,7 @@ class CenasGuardadasMixin:
         guardada = {
             "cena": self.cena, "geracao": self._geracao_cenas, "selecao": self.selecao,
             "zoom": getattr(self, "_escala", None),
-            "estado": {nome: getattr(self, nome, None) for nome in ESTADO_DA_CENA},
+            "estado": self._estado_do_desenho(ESTADO_DA_CENA),
             "bytes": self._itens_da_cena(partes) * BYTES_POR_ITEM,
         }
         if self._cenas_guardadas is None:
@@ -138,8 +152,7 @@ class CenasGuardadasMixin:
             antiga.clear()
             antiga.deleteLater()
         self._trocar_cena(guardada["cena"])
-        for nome, valor in guardada["estado"].items():
-            setattr(self, nome, valor)
+        self._repor_estado(guardada["estado"], ESTADO_DA_CENA)
         partes = self._partes
         # o zoom de quando a cena saiu do canvas: sem zoom no meio, ela volta com os mesmos pixels (os tracejados de
         # tela dependem do zoom e, como dentro de um pavimento, só se refazem no próximo redesenho)

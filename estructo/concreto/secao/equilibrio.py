@@ -14,6 +14,7 @@ from scipy.optimize import least_squares
 
 from estructo.concreto.secao.geometria import SecaoConcreto
 from estructo.concreto.secao.integracao import PlanoDeformacao, _geometria, _secao_nucleo, esforcos
+from estructo.geometria.nucleo import lacos_linalg
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,18 @@ def _newton(secao, alvo, x, w, k_reg, tol, max_iter, tangente: bool = False):
         return math.sqrt(float(x.dot(x)))
 
     res, K = residuo(x)
+    # PG.46 (12/12/2026): o laço inteiro no núcleo, com o solve e o ddot do próprio numpy (nucleo.lacos_linalg);
+    # se ele parar (plano uniforme na busca, sistema singular), o laço abaixo refaz tudo a partir do mesmo x.
+    linalg = lacos_linalg() if rs is not None else None
+    if linalg is not None:
+        r = rs.newton(alvo.tolist(), x.tolist(), res.tolist(), np.asarray(K).ravel().tolist(), w.tolist(),
+                      k_reg.ravel().tolist(), tol, max_iter, linalg[0], linalg[1])
+        if r is not None:
+            xs, ok, it, norma, ks = r
+            xs = np.array(xs)
+            if tangente:
+                return xs, ok, it, norma, np.array(ks).reshape(3, 3)
+            return xs, ok, it, norma
     norma = _norma(res * w)
     for it in range(1, max_iter + 1):
         if norma < tol:

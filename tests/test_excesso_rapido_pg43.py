@@ -31,9 +31,11 @@ def _antigo(secao, p):
 def test_excesso_igual_a_conta_antiga():
     r = random.Random(43)
     barras = [Barra(x, y, 16.0) for x in (-0.06, 0.0, 0.06) for y in (-0.21, 0.21)] + [Barra(0, 0.0, 10.0)]
-    secoes = [SecaoConcreto.retangular(Concreto(30.0), 0.2, 0.5, barras), SecaoConcreto.retangular(Concreto(25.0), 0.3, 0.3)]
+    secoes = [SecaoConcreto.retangular(Concreto(30.0), 0.2, 0.5, barras), SecaoConcreto.retangular(Concreto(25.0), 0.3, 0.3),
+              SecaoConcreto.circular(Concreto(30.0), 0.4, barras[:2], lados=24)]
     for _ in range(20000):
         s = r.choice(secoes)
         v = [r.uniform(-0.01, 0.01), r.choice([0.0, -0.0, r.uniform(-0.05, 0.05)]), r.uniform(-0.05, 0.05)]
         p = PlanoDeformacao(*(np.array(v) if r.random() < 0.5 else v))
-        assert np.float64(_excesso(s, p)).tobytes() == np.float64(_antigo(s, p)).tobytes()
+        a, b = _excesso(s, p), _antigo(s, p)
+        assert type(a) is type(b) and np.float64(a).tobytes() == np.float64(b).tobytes()

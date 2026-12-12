@@ -141,22 +141,22 @@ def modelo_contato(projeto, edificio, sapata=None) -> str:
 
 
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
-                            avisos: list | None = None) -> dict[str, list]:
+                            avisos: list | None = None, enrijecido=None, projeto=None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
     combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
     D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ. `vtn` (S.11e3g2, D-1054): (snapshot, resultados)
-    do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS."""
+    do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS. `enrijecido` (D-2022):
+    (snapshot, resultados) do pórtico com a transição enrijecida, que entra marcado «(transição enrijecida)» e, com o
+    critério `fundacoes_envoltoria_elastico_com_transicao` desligado (`projeto` dá os critérios), tira do elástico as
+    combinações que ele monta (`pilares_do_modelo.acoes_das_fundacoes`)."""
+    from types import SimpleNamespace
+
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis, segunda_ordem)
-    if vtn is not None:
-        cv, mv, fora = pm.combinacoes_do_vtn(vtn, uteis, segunda_ordem)
-        acoes.update(cm.acoes_na_fundacao(vtn[0], vtn[1], cv, mv))
-        uteis = uteis + cv
-        if fora and avisos is not None:
-            avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
+    extras = SimpleNamespace(vtn=vtn, enrijecido=enrijecido if projeto is not None else None)
+    uteis, acoes = pm.acoes_das_fundacoes(projeto, edificio, extras, snap, resultados, uteis, segunda_ordem, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
     for pav in edificio.pavimentos:
@@ -322,7 +322,8 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
     avisos += av
     por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa,
-                                         vtn=getattr(portico, "vtn", None), avisos=avisos)
+                                         vtn=getattr(portico, "vtn", None), avisos=avisos,
+                                         enrijecido=getattr(portico, "enrijecido", None), projeto=projeto)   # D-2022
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules

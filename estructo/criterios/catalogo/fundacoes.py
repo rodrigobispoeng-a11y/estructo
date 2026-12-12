@@ -161,6 +161,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118:2023, 22.6.1 (rígida e flexível); SapataCalc (placa de Kirchhoff sobre molas de "
                       "Winkler, kv pelo recalque de Steinbrenner); D-750", _B_ESC, ("dimensionamento de sapatas",),
                       tipo="escolha", opcoes=("automático (placa na flexível)", "sempre base rígida")),
+    # D-2022 (C5, fundações da OBRA-3; TQS ESPACIAL/FLCARRPO.LST, grupo ELU2 «Pilares e fundações» = casos principais com
+    # a transição × MULETR e os do VTN): com a viga de transição enrijecida (D-996), sapatas e blocos tomam o enrijecido
+    # e o VTN, como os pilares (D-1846, D-2020). Sim = o pórtico elástico também entra (padrão até a decisão do Eng.
+    # Rodrigo, hipótese conservadora); não = só o que o enrijecido não monta (P-Δ), como o TQS
+    DefinicaoCriterio("fundacoes_envoltoria_elastico_com_transicao",
+                      "Fundações: com transição enrijecida, o pórtico elástico também entra na envoltória (o VTN já "
+                      "cobre a transição sem enrijecer)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (TQS Fundações, grupo ELU2 do FLCARRPO.LST; D-996, D-2020, D-2022)", _B_ESC,
+                      ("dimensionamento de sapatas", "dimensionamento de blocos"), tipo="sim/não"),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -180,4 +189,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
+    "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

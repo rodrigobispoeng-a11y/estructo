@@ -1293,6 +1293,7 @@ class EditorEmConstrucao(QWidget):
             if edificio is not None:
                 from estructo_ui.planta import VistaPlanta
                 planta = VistaPlanta(janela, escuro)
+                planta.guardar_cenas = True             # M2b: a planta de trabalho guarda a cena de cada pavimento
                 planta.elementoClicado.connect(self.elementoClicado)
                 planta.duploClique.connect(lambda ident: self.propriedadesPedidas.emit(ident) if ident
                                            else self.arranjoPedido.emit(proximo_arranjo(self.arranjo)))

@@ -53,6 +53,7 @@ from estructo_ui.planta.comum import (  # noqa: F401  (reexportados: testes e ou
     _caminho_cruza, _descendentes, _ident_do_item, TEXTO_NIVEL_X, FOLGA_TRACO_NIVEL, _simbolo_de_nivel,
     ESPESSURA_TITULO_MM, ESPESSURA_DIMENSAO_MM, FOLGA_ROTULO_PILAR_MM, _caneta_1px, _ItemTraco, _ItemFigura,
     _Canvas, CenaPlanta)
+from estructo_ui.planta.cenas import CenasGuardadasMixin
 from estructo_ui.planta.desenho import DesenhoPlantaMixin
 from estructo_ui.planta.selecao import SelecaoGripsMixin
 from estructo_ui.planta.cursor import CursorSnapsMixin
@@ -63,7 +64,7 @@ from estructo_ui.planta.enchimentos import EnchimentosMixin
 
 
 class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, LancamentoDesenhosMixin,
-                  CursorSnapsMixin, SelecaoGripsMixin, DesenhoPlantaMixin, VistaDesenho2D):
+                  CursorSnapsMixin, SelecaoGripsMixin, CenasGuardadasMixin, DesenhoPlantaMixin, VistaDesenho2D):
     # estilos do desenho da planta do projeto aberto (a janela principal atualiza, como o Vista3D.estilo_projeto)
     estilo_projeto: EstiloPlanta = EstiloPlanta()
     fundo_fixo: str | None = None            # 29/11/2026: cor fixa do fundo (a prévia da janela principal é preta)

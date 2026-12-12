@@ -751,21 +751,72 @@ def combinacoes_do_vtn(vtn, combs, mapa) -> tuple[list, dict, list[str]]:
     """S.11e3g2 (D-1054): as combinações para a envoltória do VTN nas fundações: (combinações com o nome marcado
     «(VTN)», o mapa de 2ª ordem pelo γz com os mesmos nomes, nomes deixados de fora). A combinação de 2ª ordem pelo P-Δ
     fica de fora (casos só do pórtico principal, como no TQS); sem VTN, tudo vazio."""
+    return _combinacoes_marcadas(vtn, combs, mapa, " (VTN)")
+
+
+SUFIXO_ENRIJECIDO = " (transição enrijecida)"
+
+
+def combinacoes_do_enrijecido(enrijecido, combs, mapa) -> tuple[list, dict, list[str]]:
+    """D-2022 (C5, fundações da OBRA-3): as combinações para a envoltória do pórtico com a transição enrijecida (D-996)
+    nas fundações, como `combinacoes_do_vtn`: (combinações com o nome marcado «(transição enrijecida)», o mapa de 2ª
+    ordem pelo γz com os mesmos nomes, nomes deixados de fora pelo P-Δ, que só o elástico monta)."""
+    return _combinacoes_marcadas(enrijecido, combs, mapa, SUFIXO_ENRIJECIDO)
+
+
+def _combinacoes_marcadas(outro, combs, mapa, sufixo: str) -> tuple[list, dict, list[str]]:
     from dataclasses import replace as _replace
-    if vtn is None:
+    if outro is None:
         return [], {}, []
-    _s2, r2 = vtn
+    _s2, r2 = outro
     saida, novo, fora = [], {}, []
     for c in combs:
         par = (mapa or {}).get(c.nome)
         if par is not None and par[0] is not None and any(k not in r2 for k, _f in par[0].parcelas):
             fora.append(c.nome)
             continue
-        nome = f"{c.nome} (VTN)"
+        nome = f"{c.nome}{sufixo}"
         saida.append(_replace(c, nome=nome))
         if par is not None:
             novo[nome] = (_replace(par[0], nome=nome) if par[0] is not None else None, par[1])
     return saida, novo, fora
+
+
+def acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, combs, mapa, avisos: list | None = None
+                        ) -> tuple[list, dict]:
+    """(combinações, ações {combinação: {pilar: Esforcos}}) da envoltória das fundações (sapatas e blocos).
+    D-2022 (C5, OBRA-3 R02, ESPACIAL/FLCARRPO.LST do TQS: grupo ELU2 «Pilares e fundações» = combinações 11/12 dos
+    casos principais, com a transição × MULETR, e 23/24 do VTN; FUNDAC/PRESAP.LST usa só essas): como nos pilares
+    (D-1846, D-2020), as fundações tomam o pórtico com a transição enrijecida e o VTN. O pórtico elástico só fica com as
+    combinações que o enrijecido não monta (P-Δ), salvo com o critério `fundacoes_envoltoria_elastico_com_transicao`
+    ligado. Sem transição (ou sem o enrijecido), o elástico inteiro e o VTN, como antes. Antes desta dúvida a fundação
+    sob o pilar que leva a carga da transição ficava sem o caso enrijecido (OBRA-3: S2 22,9 tf na envoltória × TQS 27,0;
+    S21 9,1 × 12,0)."""
+    from estructo import criterios as cr
+    from estructo.analitico import combinacoes as cm
+    combs = list(combs)
+    avisos = avisos if avisos is not None else []
+    acoes: dict = {}
+    extras: list = []
+    ce, me, fora_e = combinacoes_do_enrijecido(getattr(portico, "enrijecido", None), combs, mapa)
+    elasticas = combs
+    if ce:
+        try:
+            acoes.update(cm.acoes_na_fundacao(portico.enrijecido[0], portico.enrijecido[1], ce, me))
+            extras += ce
+            if not cr.valor_efetivo("fundacoes_envoltoria_elastico_com_transicao", projeto.criterios, edificio.norma,
+                                    edificio=edificio.id).valor:
+                elasticas = [c for c in combs if c.nome in fora_e]
+        except (KeyError, ValueError) as erro:
+            avisos.append(f"fundações sem o pórtico enrijecido ({str(erro)[:120]}; D-996, D-2022)")
+    acoes.update(cm.acoes_na_fundacao(snap, resultados, elasticas, mapa))
+    cv, mv, fora = combinacoes_do_vtn(getattr(portico, "vtn", None), combs, mapa)
+    if cv:
+        acoes.update(cm.acoes_na_fundacao(portico.vtn[0], portico.vtn[1], cv, mv))
+        extras += cv
+    if fora:
+        avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
+    return elasticas + extras, acoes
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):

@@ -103,7 +103,7 @@ def test_g7_alem_do_pilar_ficticio_do_g11_nao_recebe_a_linha():
     eixo da V219, cujo G7 está na ponta da aba, 0,80 m adiante: ela tem mola própria (nó 439). Aqui, com o P5 de
     0,60 × 0,80 (faces x = 1,75 e 2,35), a linha y = 1,05 chega à face x = 2,35 a 2,5 cm do eixo da V5, mas o G7 dela
     (2,05; 1,075) fica a 0,30 > 1,5 · 0,12 = 0,18 da face: G11 próprio, sem elo."""
-    proj, ed, cob, laje = _caso(espacamento=0.35)
+    proj, ed, cob, _laje = _caso(espacamento=0.35)
     fund = ed.pavimentos[0]
     _pilar(ed, "P5", *CENTRO, fund, fund, b=0.60, h=0.80)
     cob.vigas.append(el.Viga("V5", b=0.20, h=0.50, pontos=[(0.0, 1.075), (2.05, 1.075)]))

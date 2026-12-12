@@ -14,6 +14,7 @@ como os títulos. A geometria é devolvida em metros do modelo; quem desenha só
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
@@ -385,7 +386,6 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
     vértices das faixas das vigas ("<id>|n<N>f<i>v<k>", trecho i) e pontos do eixo das vigas ("<id>|n<N>e<i>"). N é o
     número de vértices do elemento: se ele muda (pilar que vira poligonal, viga com outro número de trechos), a chave
     some e a cota fica perdida, em vez de pular para outro vértice (revisor J.12)."""
-    from estructo.geometria.solidos import faixas_da_polilinha
     from estructo.modelo import pavimento_tipo as pt
     mapa: dict[str, Ponto] = {}
     if figuras is None:
@@ -414,26 +414,13 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
                 mapa[f"{laje.id}|n{n}h{j}v{k}"] = (float(q[0]), float(q[1]))
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
-        pontos = [(float(x), float(y)) for x, y in v.pontos]
-        n = len(pontos)
-        for i, q in enumerate(pontos):
-            mapa[f"{viga.id}|n{n}e{i}"] = q
+        pontos = tuple((float(x), float(y)) for x, y in v.pontos)
+        # MS.2 (11/12/2026): os pontos de cada viga guardados pelo valor do que os decide (a conta das faixas de todas
+        # as vigas a cada redesenho da planta era a maior parte dos ~30 ms do mapa na OBRA-7)
         try:
-            faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)
-        except ValueError:
-            continue
-        for i, faixa in enumerate(faixas):
-            for k, q in enumerate(faixa):
-                mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
-            # G.17 (05/12/2026, vigas internas): meio de cada lado da faixa ("<id>|n<N>f<i>m<k>", lado k → k+1)
-            # e os pontos em FRACOES_LADO do lado ("...f<i>s<k>_<j>"), onde a cadeia de través da viga
-            # interna passa (a cota mede no próprio lado, sem linha de chamada ao longo da face)
-            for k, q in enumerate(faixa):
-                r = faixa[(k + 1) % len(faixa)]
-                mapa[f"{viga.id}|n{n}f{i}m{k}"] = ((float(q[0]) + float(r[0])) / 2, (float(q[1]) + float(r[1])) / 2)
-                for j, t in enumerate(FRACOES_LADO, start=1):
-                    mapa[f"{viga.id}|n{n}f{i}s{k}_{j}"] = (float(q[0]) + t * (float(r[0]) - float(q[0])),
-                                                          float(q[1]) + t * (float(r[1]) - float(q[1])))
+            mapa.update(_ancoras_da_viga(viga.id, pontos, v.b, v.alinhamento, v.excentricidade))
+        except TypeError:                     # algum valor que não serve de chave: a conta sem guardar
+            mapa.update(_ancoras_da_viga.__wrapped__(viga.id, pontos, v.b, v.alinhamento, v.excentricidade))
     # 21/11/2026: pontas dos eixos de locação ("<id>|n2x<k>"): a cotagem dos eixos acompanha o eixo movido
     from estructo.modelo.elementos import eixo_visivel
     for eixo in getattr(edificio, "eixos", None) or ():
@@ -441,6 +428,34 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
             for k, q in enumerate(eixo.pontos):
                 mapa[f"{eixo.id}|n2x{k}"] = (float(q[0]), float(q[1]))
     return mapa
+
+
+@functools.lru_cache(maxsize=4096)
+def _ancoras_da_viga(ident: str, pontos: tuple, b, alinhamento, excentricidade) -> tuple:
+    """(chave, ponto) da viga para `mapa_de_ancoras`, na ordem de sempre: os pontos do eixo, e de cada trecho os
+    vértices da faixa, o meio e as frações de cada lado."""
+    from estructo.geometria.solidos import faixas_da_polilinha
+    saida: dict[str, Ponto] = {}
+    n = len(pontos)
+    for i, q in enumerate(pontos):
+        saida[f"{ident}|n{n}e{i}"] = q
+    try:
+        faixas = faixas_da_polilinha(list(pontos), b, alinhamento, excentricidade)
+    except ValueError:
+        return tuple(saida.items())
+    for i, faixa in enumerate(faixas):
+        for k, q in enumerate(faixa):
+            saida[f"{ident}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
+        # G.17 (05/12/2026, vigas internas): meio de cada lado da faixa ("<id>|n<N>f<i>m<k>", lado k → k+1)
+        # e os pontos em FRACOES_LADO do lado ("...f<i>s<k>_<j>"), onde a cadeia de través da viga
+        # interna passa (a cota mede no próprio lado, sem linha de chamada ao longo da face)
+        for k, q in enumerate(faixa):
+            r = faixa[(k + 1) % len(faixa)]
+            saida[f"{ident}|n{n}f{i}m{k}"] = ((float(q[0]) + float(r[0])) / 2, (float(q[1]) + float(r[1])) / 2)
+            for j, t in enumerate(FRACOES_LADO, start=1):
+                saida[f"{ident}|n{n}f{i}s{k}_{j}"] = (float(q[0]) + t * (float(r[0]) - float(q[0])),
+                                                      float(q[1]) + t * (float(r[1]) - float(q[1])))
+    return tuple(saida.items())
 
 
 def ancora_no_ponto(mapa: dict[str, Ponto], ponto: Ponto, tol: float = TOL_ANCORA) -> str:

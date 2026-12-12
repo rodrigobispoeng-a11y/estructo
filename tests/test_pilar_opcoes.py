@@ -24,8 +24,10 @@ def test_padroes_iguais_aos_dos_motores():
     # D-2060/D-2062: a folga da bitola maior (10 %) e a tabela de estribos do escritório são padrão só nos critérios; a
     # classe fica com o menor peso e a 18.4.3 (calculadora direta e testes dos motores)
     assert (o.folga_bitola_maior, o.estribo_tabela) == (pytest.approx(0.10), True)
-    assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False,
-                   regra_atravessa_recusado=False) == OpcoesPilar()
+    # D-2021: ℓe da direção esbelta e 1,10·fcd no método geral do lance esbelto, idem (só nos critérios)
+    assert (o.le_direcao_esbelta, o.segunda_ordem_1_10_fcd) == (True, True)
+    assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False, regra_atravessa_recusado=False,
+                   le_direcao_esbelta=False, segunda_ordem_1_10_fcd=False) == OpcoesPilar()
     assert o.m1d_min_coef == (0.015, 0.03) and o.caso_d == CASO_D_MAIOR_EXTREMO and o.emenda_traspasse
     assert o.bitolas == (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
     for chave in ("pilares_m1d_min_parcela_fixa", "pilares_m1d_min_parcela_h"):

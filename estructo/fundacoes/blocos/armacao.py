@@ -95,6 +95,7 @@ class Parametros:
     bitola_min_pele: float = 6.3
     s_max_pele: int = 20
     s_min: int = 10
+    folga_livre_min: float = 2.5        # cm, D-2071: folga livre mínima entre barras abaixo de s_min (18.3.2.2)
     pe_superior: float = 2.0            # cm acima do embutimento: ponta das pernas da malha superior (D-249)
     folga_pele: float = 2.0             # cm a mais no trecho reto da pele (D-249)
     traspasse_pele: float = 40.0        # ℓ0 = 40·φ entre os dois U da pele (D-249)
@@ -322,8 +323,12 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
     for c in res.combinacoes:
         if c.complementares.suspensao_exigida:
             avisos.add("armadura de suspensão exigida (22.7.4.1.3): quantidade pendente da D-241, não detalhada")
-        dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x)
-        dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y)
+        ax, ay = tirantes_dos_arranques(c.trelica)              # D-2072: somados à distribuição da combinação
+        dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x + ax)
+        dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y + ay)
+        if ax or ay:
+            avisos.add("tirantes diagonais da base dos arranques levados pela malha inferior, decompostos em x e y "
+                       "(D-2072)")
         face = max(face, 1e4 * c.complementares.pele.as_face)
         for t in tirantes_superiores(c.trelica, getattr(res, "bloco", None)):
             k = (t.direcao,)
@@ -466,6 +471,37 @@ def em_grade(bloco: Bloco) -> bool:
     return len(pts) == len(xs) * len(ys)
 
 
+def _do_arranque_diagonal(nos, b) -> bool:
+    """D-2072: tirante com uma ponta na base de um arranque (Q.5d3), em qualquer direção: a base fica sob o pilar, onde
+    não há estaca nem faixa (a linha dele daria uma faixa de largura nula)."""
+    return "arranque" in (nos[b.barra.i].tipo, nos[b.barra.j].tipo)
+
+
+def tirantes_dos_arranques(trelica) -> tuple[float, float]:
+    """D-2072 (OBRA-7, 11/12/2026): (As em x, As em y), cm², da malha inferior que leva os tirantes da base dos arranques
+    tracionados (Q.5d3) até as estacas e entre si (Q.9c4). A base do arranque fica sob o pilar, no meio da malha inferior; cada
+    tirante T de direção (dx, dy) é decomposto nas direções das barras, T·|dx|/L em x e T·|dy|/L em y (HIPÓTESE
+    CONSERVADORA: |cos α| + |sen α| ≥ 1). Num corte perpendicular a x passam, do mesmo lado, os tirantes que vão para
+    +x ou os que vão para −x: As em x = o maior das duas somas (idem em y). Vai à malha de distribuição da direção, que
+    cobre o bloco todo (antes o detalhe recusava «tirante fora das direções x e y», D-249)."""
+    nos = trelica.modelo.nos
+    lados = {"+x": 0.0, "-x": 0.0, "+y": 0.0, "-y": 0.0}
+    for b in trelica.barras:
+        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS or not _do_arranque_diagonal(nos, b):
+            continue
+        a, c = nos[b.barra.i], nos[b.barra.j]
+        if a.tipo != "arranque":
+            a, c = c, a
+        dx, dy = c.xyz[0] - a.xyz[0], c.xyz[1] - a.xyz[1]
+        L = math.hypot(dx, dy)
+        if L < 1e-9:
+            continue
+        area = 1e4 * b.as_nec
+        lados["+x" if dx > 0 else "-x"] += area * abs(dx) / L
+        lados["+y" if dy > 0 else "-y"] += area * abs(dy) / L
+    return max(lados["+x"], lados["-x"]), max(lados["+y"], lados["-y"])
+
+
 def linhas_tirantes(trelica) -> dict[tuple[str, float], float]:
     """Tirantes inferiores tracionados de uma solução da treliça (B3, As = T/fyd), agrupados por linha: ("x", y) para
     os paralelos a x, ("y", x) para os paralelos a y, ("diagonal", 0) para os demais; vale a maior área (cm²) da
@@ -473,7 +509,7 @@ def linhas_tirantes(trelica) -> dict[tuple[str, float], float]:
     nos = trelica.modelo.nos
     linhas: dict[tuple[str, float], float] = {}
     for b in trelica.barras:
-        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS or _do_arranque_diagonal(nos, b):
             continue
         (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
         if abs(yi - yj) < 1e-6:
@@ -519,11 +555,28 @@ def _n_barras(trecho: float, s: int, real: bool = False) -> int:
     return int(math.floor(trecho / s + 1e-9)) + 1
 
 
+def espacamento_limite(phi: float, par: Parametros) -> int:
+    """D-2071: menor espaçamento (cm inteiros, eixo a eixo) da malha quando nada cabe até `s_min`: φ mais a folga livre
+    max(`folga_livre_min`, φ) da NBR 6118:2023, 18.3.2.2 (barras horizontais: ≥ 20 mm, ≥ φ e ≥ 1,2·dmax) com os
+    2,5 cm do escritório (nota «GARANTIR ESPAÇAMENTO … DE NO MÍNIMO 2.5cm ENTRE AS BARRAS», PADRAO-DESENHO-BLOCOS),
+    que cobrem 1,2·dmax até brita de 19 mm (HIPÓTESE, D-2071). ø25: 2,5 + 2,5 = 5 cm."""
+    return int(math.ceil(phi / 10.0 + max(par.folga_livre_min, phi / 10.0) - 1e-9))
+
+
 def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max: int,
            real: bool = False) -> tuple[float, int, int]:
-    """Menor bitola e maior espaçamento (cm inteiros, de s_max a s_min) com n·A ≥ As."""
-    for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
+    """Menor bitola e maior espaçamento (cm inteiros, de s_max a s_min) com n·A ≥ As. D-2071 (OBRA-7, B2): sem
+    nenhuma bitola que caiba até s_min, desce o espaçamento abaixo de s_min (o maior que serve, com a menor bitola
+    nele) até o limite `espacamento_limite` de cada bitola (folga livre do escritório e da 18.3.2.2), como o TQS
+    (B2 da OBRA-7: ø25 c/7,5)."""
+    bitolas = [b for b in par.bitolas if b >= phi_min - 1e-9]
+    for phi in bitolas:
         for s in range(s_max, par.s_min - 1, -1):
+            n = _n_barras(trecho, s, real)
+            if n * _area(phi) >= as_nec - 1e-9:
+                return phi, s, n
+    for s in range(min(s_max, par.s_min - 1), 0, -1):       # o maior espaçamento primeiro (exequível), depois a
+        for phi in (b for b in bitolas if s >= espacamento_limite(b, par)):          # menor bitola que cabe nele
             n = _n_barras(trecho, s, real)
             if n * _area(phi) >= as_nec - 1e-9:
                 return phi, s, n

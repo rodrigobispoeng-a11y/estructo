@@ -215,7 +215,14 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
-                      **({"nervura": nervura} if nervura is not None else {})})
+                      **({"nervura": nervura} if nervura is not None else {}),
+                      # BE.1 (D-2090): laje sobre base elástica, BEL k, kx, ky (tf/m por nó da malha) no pacote
+                      **({"base_elastica": [_tf(getattr(laje, "base_elastica", 0.0)),
+                                            *(_tf(x) for x in getattr(laje, "base_elastica_horizontal", (0.0, 0.0)))]}
+                         if getattr(laje, "base_elastica", 0.0) else {})})
+        if getattr(laje, "base_elastica", 0.0):
+            avisos.append(f"{pav.nome}, {laje.nome}: laje sobre base elástica; o BEL vai no pacote, mas a montagem no TQS "
+                          "ainda não o grava na laje (fila BE.2, D-2090)")
     # PB.8e (D-1256, rodada 1): a API só cria carga concentrada por ponto; o TQS não a liga ao pilar «NAS COMPAT» (sai
     # CON da viga de apoio, só no caso G) e, na OBRA-2, a CON da V802 no nó do P108 derrubou o FXEXTME. Fica no Estructo
     nascem = _pilares_que_nascem_em_viga(edificio, pav)

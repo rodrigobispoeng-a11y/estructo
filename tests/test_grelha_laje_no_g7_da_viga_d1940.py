@@ -1,7 +1,7 @@
 """D-1940 (VI.10b3h4): a linha de laje que chega à face do pilar junto do eixo de uma viga apoiada nele vai por barra
 rígida ao nó do apoio G7 da viga, sem G11 próprio.
 
-Medido no .GRE do TQS V26 (arquivos só na pasta privada, ED-TREL-EMISSAO/VI10b3h4), 06-TIPO da OBRA-8, nervurada com
+Medido no .GRE do TQS V26 (arquivos só na pasta privada, VI10b3h4), 06-TIPO da OBRA-8, nervurada com
 malha de 0,61: no pilar-parede P9 (faces x = 26,918 e 27,148) a V507 (eixo y = 49,204) chega pelo oeste e se apoia no
 nó 628 (mola G7, KZ 6,711E5 tf/m). A linha y = 49,179 da laje, 2,5 cm do eixo da V507, chega pelo leste à face
 x = 27,148 no nó 629, que NÃO tem apoio: o RIGID 1151 o leva ao nó 628 da viga (134 kN de 170 kN do apoio). O mesmo no

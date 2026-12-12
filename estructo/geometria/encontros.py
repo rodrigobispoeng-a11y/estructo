@@ -236,6 +236,55 @@ def _esticar(p: Prisma, meio, u, d: float) -> Prisma:
     return replace(p, contorno=tuple(novo))
 
 
+def _saida_do_raio(o, u, contorno) -> float | None:
+    """t em que o raio o + t·u sai do polígono convexo `contorno` (Cyrus–Beck), ou None se não o cruza para a frente."""
+    n = len(contorno)
+    area2 = sum(contorno[k][0] * contorno[(k + 1) % n][1] - contorno[(k + 1) % n][0] * contorno[k][1] for k in range(n))
+    sentido = 1.0 if area2 > 0 else -1.0
+    t0, t1 = -math.inf, math.inf
+    for k in range(n):
+        a, b = contorno[k], contorno[(k + 1) % n]
+        nx, ny = sentido * (b[1] - a[1]), -sentido * (b[0] - a[0])        # normal para fora
+        num = nx * (o[0] - a[0]) + ny * (o[1] - a[1])
+        den = nx * u[0] + ny * u[1]
+        if abs(den) < 1e-15:
+            if num > 1e-12:
+                return None                                              # paralelo e por fora
+            continue
+        t = -num / den
+        if den > 0:
+            t1 = min(t1, t)
+        else:
+            t0 = max(t0, t)
+    if t0 > t1 + 1e-12 or t1 <= 1e-12:
+        return None
+    return t1
+
+
+def _alcance_da_ponta(contorno, m, u, outro) -> float:
+    """Quanto a face de ponta em `m` (direção para fora `u`) avança para fechar o canto em L com `outro`: até onde o meio
+    e os cantos da face, andando em `u`, saem do outro (o menor dos que o cruzam). D-2048 (OBRA-10, V317 a 45° da viga
+    de bordo da Cobertura): a projeção do contorno inteiro do outro em `u`, que só vale no canto em esquadria, esticava
+    a viga oblíqua até a ponta longe da outra (12 m, 0,73 m³ de peso próprio numa viga de 0,08 m³). No canto em
+    esquadria dá a face de fora, como antes."""
+    face = [c for c in contorno if abs((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1]) < 1e-6]
+    if len(outro) >= 3 and _convexo(outro):
+        saidas = [t for t in (_saida_do_raio(c, u, outro) for c in [m] + face) if t is not None]
+        return min(saidas) if saidas else 0.0
+    return max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro)
+
+
+def _convexo(contorno) -> bool:
+    n = len(contorno)
+    sinais = set()
+    for k in range(n):
+        a, b, c = contorno[k], contorno[(k + 1) % n], contorno[(k + 2) % n]
+        z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        if abs(z) > 1e-12:
+            sinais.add(z > 0)
+    return len(sinais) <= 1
+
+
 @functools.lru_cache(maxsize=1024)
 def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
     """Cantos em L de um pavimento e ocorrência: (id → viga esticada, id → trechos que a cortam). Guardado pelas
@@ -287,7 +336,7 @@ def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
         for x, outro, m, u in ((p, q, mp, up), (q, p, mq, uq)):
             if mesmo and x is segundo:
                 continue
-            alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
+            alcance = _alcance_da_ponta(x.contorno, m, u, outro.contorno)
             if alcance > 0:
                 # a mesma ponta em dois cantos avança até a face mais longe, uma vez só (não soma)
                 chave = (round(m[0], 6), round(m[1], 6))

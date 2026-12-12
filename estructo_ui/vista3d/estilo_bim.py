@@ -93,6 +93,8 @@ def imagem_alta(vista, camada=None, fator: int | None = None, escala: int | None
     outros, anotacoes = [], []
     escolhida = getattr(camada, "escolhida", None)
     try:
+        if hasattr(ren, "colher_malhas"):
+            ren.colher_malhas(esperar=True)        # malhas montadas noutra linha entram antes da imagem
         ren.janela.Render()
         w, h = ren.janela.GetSize()
         largura_m = 2.0 * cam.GetParallelScale() * w / max(h, 1)

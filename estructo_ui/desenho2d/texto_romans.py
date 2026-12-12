@@ -5,7 +5,7 @@ Romans, como nos exemplos do escritório). É um QGraphicsSimpleTextItem: quem m
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QFontMetricsF, QPainterPath, QPen
+from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QGraphicsSimpleTextItem
 
 from estructo.desenho.fonte_romans import NOME_NA_TELA, largura_do_texto, tracos_do_texto
@@ -31,13 +31,23 @@ class TextoCad(QGraphicsSimpleTextItem):
         _cap, base, alt = self._medidas()
         return base + (len(self.text().split("\n") or [""]) - 1) * alt
 
+    _caixa_guardada: tuple | None = None
+
     def boundingRect(self) -> QRectF:
-        if not self._romans():
-            return super().boundingRect()
-        cap, _base, alt = self._medidas()
-        linhas = self.text().split("\n") or [""]
-        largura = max(largura_do_texto(l, cap) for l in linhas)
-        return QRectF(0.0, 0.0, largura, alt * len(linhas))
+        # MS.4 (11/12/2026, modelador sem travar): o Qt pede a caixa várias vezes por item (índice da cena, pintura,
+        # tirar da cena); a conta da largura pelos traços (~60 µs) fica guardada no item pelo texto e pela fonte
+        texto, fonte = self.text(), self.font()
+        guardada = self._caixa_guardada
+        if guardada is not None and guardada[0] == texto and guardada[1] == fonte:
+            return QRectF(guardada[2])
+        if fonte.family() != NOME_NA_TELA:
+            caixa = super().boundingRect()
+        else:
+            cap, _base, alt = self._medidas()
+            linhas = texto.split("\n") or [""]
+            caixa = QRectF(0.0, 0.0, max(largura_do_texto(l, cap) for l in linhas), alt * len(linhas))
+        self._caixa_guardada = (texto, QFont(fonte), QRectF(caixa))
+        return caixa
 
     def shape(self) -> QPainterPath:
         if not self._romans():
@@ -61,8 +71,23 @@ class TextoCad(QGraphicsSimpleTextItem):
         caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(caneta)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        linhas = self.text().split("\n")
-        largura = max(largura_do_texto(l, cap) for l in linhas) if getattr(self, "centrar_linhas", False) else 0.0
+        for poligono in self._tracos(cap, base, alt):
+            painter.drawPolyline(poligono)
+
+    _tracos_guardados: tuple | None = None
+
+    def _tracos(self, cap: float, base: float, alt: float) -> list:
+        """Os traços do texto em polígonos do item. MS.4 (11/12/2026, modelador sem travar): guardados no item pelo
+        texto, pela fonte e pelo centrar; a prévia do lançamento repinta a planta a cada movimento do mouse e os
+        ~800 textos da OBRA-7 refaziam os traços (e cada ponto) toda vez. Os mesmos pontos, na mesma ordem."""
+        centrar = getattr(self, "centrar_linhas", False)
+        texto, fonte = self.text(), self.font()
+        guardado = self._tracos_guardados
+        if guardado is not None and guardado[0] == texto and guardado[1] == fonte and guardado[2] == centrar:
+            return guardado[3]
+        linhas = texto.split("\n")
+        largura = max(largura_do_texto(l, cap) for l in linhas) if centrar else 0.0
+        saida = []
         for i, linha in enumerate(linhas):
             y0 = base + i * alt
             polis, larg = tracos_do_texto(linha, cap)
@@ -70,4 +95,6 @@ class TextoCad(QGraphicsSimpleTextItem):
             for pl in polis:
                 if len(pl) < 2:
                     continue
-                painter.drawPolyline([QPointF(dx + x, y0 - y) for x, y in pl])
+                saida.append(QPolygonF([QPointF(dx + x, y0 - y) for x, y in pl]))
+        self._tracos_guardados = (texto, QFont(fonte), centrar, saida)
+        return saida

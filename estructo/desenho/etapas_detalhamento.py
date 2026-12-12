@@ -10,6 +10,8 @@ etapas, faz o acabamento (refino dos textos, cabos de protensão, 3D, renders) e
   .do_edificio`, a mesma função do botão dos editores), preservando o que foi editado à mão. O hiperestático de
   protensão entra nos esforços pelo pórtico do global (VI.10b3d): RPU lançada ou mudada depois do último processamento
   deixa os esforços sem ele. D-1990 (hipótese adotada): aviso, sem bloquear.
+- Perspectivas (GD.4): depois de montar as folhas, cada figura de perspectiva já é renderizada no tamanho do papel e
+  na resolução da emissão (`renderizar_perspectivas`); abrir a folha e emitir usam a imagem pronta.
 """
 from __future__ import annotations
 
@@ -75,3 +77,33 @@ def protensao(projeto, edificio, pavimentos=None, grelhas=None, aviso=None,
         aviso("Gerando os cabos de protensão…")
     dif = gc.do_edificio(projeto, edificio, pavimentos=pavimentos, grelhas=grelhas, aviso=avisos.append)
     return ResultadoEtapa(dif, avisos)
+
+
+def renderizar_perspectivas(edificio, criterios=None, folha_ids=None, aviso=None) -> int:
+    """GD.4 (Eng. Rodrigo, 11/12/2026: «os render são feitos» no Gerar detalhamento): renderiza cada figura das
+    perspectivas postas em folha, com o tamanho de papel da vista (caixa · 1000 / N) e o estilo dos critérios, os
+    mesmos de `saida_folha` na emissão; a imagem fica guardada (`perspectivas_folha.arquivo_da_figura`) e a folha e a
+    emissão a reaproveitam. Figura com render pronto (ray tracing) não é refeita. `folha_ids` None = todas as folhas.
+    `aviso(texto, i, n)` a cada figura. Devolve quantas imagens ficaram prontas."""
+    from estructo.desenho import folha as fl
+    from estructo.desenho import perspectivas_folha as pf
+    docs = {d.id: d for d in edificio.documentos}
+    pedidos = []
+    for folha in edificio.folhas:
+        if folha_ids is not None and folha.id not in folha_ids:
+            continue
+        for v in fl.vistas_impressas(edificio, folha, criterios):
+            doc = docs.get(v.documento_id)
+            if doc is None or not pf.e_perspectiva(doc):
+                continue
+            estilo = pf.estilo_do_documento(doc, criterios)
+            for f in pf.figuras(doc):
+                x0, y0, x1, y1 = f.caixa
+                pedidos.append((f, estilo, (x1 - x0) * 1000.0 / v.escala, (y1 - y0) * 1000.0 / v.escala))
+    prontas = 0
+    for i, (f, estilo, lmm, amm) in enumerate(pedidos, 1):
+        if aviso is not None:
+            aviso(f"Renderizando a perspectiva {f.vista} ({i} de {len(pedidos)})…", i, len(pedidos))
+        if pf.arquivo_da_figura(edificio, f, estilo, lmm, amm) is not None:
+            prontas += 1
+    return prontas

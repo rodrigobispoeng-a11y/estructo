@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import functools
 import math
+import threading
 from dataclasses import replace
 from typing import Iterable
 
@@ -388,6 +389,7 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
 # documento, `somente` vazio) apagava o do edifício, e a planta de fôrmas exportada para a folha (quantitativos da
 # tabela de consumo) refazia o edifício inteiro (27 s na OBRA-7) a cada emissão
 _ULTIMO: list = []
+_TRAVA_ULTIMO = threading.Lock()      # MS.4 (11/12/2026): a vista 3D na tela recorta noutra linha
 
 
 def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
@@ -398,11 +400,14 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
     O último resultado fica guardado: com as mesmas entradas (prismas iguais, mesmo `somente`), volta sem recalcular
     (cada vista 3D aberta recorta o mesmo edifício a cada comando; latência do G05A, J.7)."""
     chave = (tuple(prismas), None if somente is None else frozenset(somente))
-    for guardada, resultado in _ULTIMO:
+    with _TRAVA_ULTIMO:
+        ultimos = list(_ULTIMO)
+    for guardada, resultado in ultimos:
         if (guardada[1] is None) == (chave[1] is None) and guardada == chave:
             return {k: list(v) for k, v in resultado.items()}
     saida = _recortar_encontros(chave[0], somente)
-    _ULTIMO[:] = [x for x in _ULTIMO if (x[0][1] is None) != (chave[1] is None)] + [(chave, saida)]
+    with _TRAVA_ULTIMO:
+        _ULTIMO[:] = [x for x in _ULTIMO if (x[0][1] is None) != (chave[1] is None)] + [(chave, saida)]
     return {k: list(v) for k, v in saida.items()}
 
 

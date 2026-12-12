@@ -1,4 +1,4 @@
-"""D-2140 (12/12/2026): o apoio escolhido para a viga não pode depender da ordem de chegada nem do PYTHONHASHSEED.
+"""D-2190 (12/12/2026): o apoio escolhido para a viga não pode depender da ordem de chegada nem do PYTHONHASHSEED.
 
 Achado da OBRA-3 R02 (03-COBERTURA, V313): três rodadas do mesmo global, com o mesmo código, deram a seção do apoio
 como «Apoio P108» (T, bf 97 cm, As,mín 2,82 cm²) numa e «Apoio P801» (retangular, bf 14, As,mín 1,06 cm²) noutra. O
@@ -62,7 +62,7 @@ def test_apoios_coincidentes_viram_um_so_em_qualquer_ordem():
     a, b = _entrada("direta"), _entrada("inversa")
     assert [x.nome for x in a.apoios] == [x.nome for x in b.apoios] == ["P1", "P108", "P3"]
     assert a.apoios == b.apoios and a.vaos == b.vaos
-    assert any("P801" in t and "P108" in t and "D-2140" in t for t in a.avisos)
+    assert any("P801" in t and "P108" in t and "D-2190" in t for t in a.avisos)
 
 
 def test_continua_vale_se_qualquer_um_continua():
@@ -86,7 +86,7 @@ _ROTEIRO = r"""
 import sys
 sys.path[:0] = [{raiz!r}, {testes!r}]
 from estructo.vigas import dimensionamento as dm
-from test_vigas_apoio_coincidente_d2140 import _entrada, _esforco
+from test_vigas_apoio_coincidente_d2190 import _entrada, _esforco
 res = dm.dimensionar_viga(_entrada(), _esforco(), dm.ParametrosViga(fck=25.0))
 print(repr([(s.rotulo, round(s.s, 9), round(s.md, 9), s.resultado.sec.bf, round(s.resultado.as_calc, 9))
             for s in res.flexao]))

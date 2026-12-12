@@ -585,7 +585,7 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
         s, m = extremo(env.x, env.m_max, a, b, maior=True)
         if m > TOL:
             secoes.append((f"Vão {v.indice}", s, m, None))
-    for a in sorted(dict.fromkeys(entrada.apoios), key=chave_do_apoio):    # D-2140: ordem fixa, sem conjunto
+    for a in sorted(dict.fromkeys(entrada.apoios), key=chave_do_apoio):    # D-2190: ordem fixa, sem conjunto
         s, m = extremo(env.x, env.m_min, a.s0, a.s1, maior=False)
         if m < -TOL:
             secoes.append((f"Apoio {a.nome}", s, m, a))

@@ -382,16 +382,16 @@ def _natural(nome: str) -> tuple:
 
 
 def chave_do_apoio(a: ApoioViga) -> tuple:
-    """D-2140 (12/12/2026): ordem fixa dos apoios ao longo do eixo, pela geometria e pelo nome, nunca pela ordem de
+    """D-2190 (12/12/2026): ordem fixa dos apoios ao longo do eixo, pela geometria e pelo nome, nunca pela ordem de
     chegada nem por hash: face de entrada, face de saída, pilar antes de viga e o nome em ordem natural."""
     return (round(a.s0, 6), round(a.s1, 6), a.tipo != PILAR, _natural(a.nome), a.nome)
 
 
-TOL_COINCIDENTE = 1e-4   # m: apoios com as duas faces a menos disto ocupam o mesmo trecho do eixo (D-2140)
+TOL_COINCIDENTE = 1e-4   # m: apoios com as duas faces a menos disto ocupam o mesmo trecho do eixo (D-2190)
 
 
 def unir_coincidentes(apoios: Sequence[ApoioViga]) -> tuple[list[ApoioViga], list[str]]:
-    """D-2140 (12/12/2026, V313 da 03-COBERTURA da OBRA-3 R02 sobre o P108 e o P801 no mesmo lugar): dois apoios com
+    """D-2190 (12/12/2026, V313 da 03-COBERTURA da OBRA-3 R02 sobre o P108 e o P801 no mesmo lugar): dois apoios com
     as mesmas faces no eixo são um apoio só. Antes, um ficava com os vãos (`vaos_da_viga` pega o primeiro) e o outro
     sobrava sem vão vizinho, com a seção do negativo retangular (As,mín menor), e a seção mostrada dependia da ordem
     de um conjunto (PYTHONHASHSEED). Fica o primeiro pela `chave_do_apoio` (pilar antes de viga, nome em ordem
@@ -408,7 +408,7 @@ def unir_coincidentes(apoios: Sequence[ApoioViga]) -> tuple[list[ApoioViga], lis
         b = saida[igual]
         if a.continua and not b.continua:
             saida[igual] = dataclasses.replace(b, continua=True)
-        avisos.append(f"{a.nome} no mesmo trecho do eixo que {b.nome}: um apoio só, {b.nome} (D-2140).")
+        avisos.append(f"{a.nome} no mesmo trecho do eixo que {b.nome}: um apoio só, {b.nome} (D-2190).")
     return saida, avisos
 
 

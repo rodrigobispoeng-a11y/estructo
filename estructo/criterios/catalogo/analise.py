@@ -240,6 +240,30 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: viga inclinada (rampa) na cota real, com nó nos pilares (1 sim, 0 na cota da planta)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2011, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2012 (OBRA-4, FOR0001.POR/.RSX do TQS V26, Modelo IV): viga sem laje com a inércia lateral da alma h·bw³/12
+    # sem redução (I3 = 0 no .POR). 1 = como o TQS; 0 = a da seção com o redutor do ELU (regra antiga, D-1936).
+    DefinicaoCriterio("portico_inercia_lateral_sem_laje_alma",
+                      "Pórtico (Modelo IV): viga sem laje com a inércia lateral da alma inteira (1 sim, 0 com o redutor)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2012, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2014 (OBRA-4, FOR0001.POR do TQS V26): a segunda faixa de laje do pilar solto espera o pilar solto mais perto
+    # (P20 ao P14 e ao P21, como o TQS). 1 = espera; 0 = a regra da D-1050.
+    DefinicaoCriterio("portico_faixa_segunda_adiada",
+                      "Pórtico: segunda faixa de laje do pilar solto espera o pilar solto mais perto (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2014, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2015 (OBRA-4, FOR0001.POR do TQS V26): o pilar cujo centro cai na largura da viga (D-1523/D-1525), mas no
+    # trecho dela dentro de outro pilar que ela cruza, não liga à viga. 1 = como o TQS; 0 = liga (regra antiga).
+    DefinicaoCriterio("portico_largura_fora_de_pilar_cruzado",
+                      "Pórtico: pilar na largura da viga, no trecho dela dentro de outro pilar, sem ligação (1 sim, 0 liga)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2015, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2016 (OBRA-4, FOR0001.POR do TQS V26): a ponta da viga dentro da seção de um pilar não «encosta» também no pilar
+    # vizinho (V253 no P964, não no P962 a 3 cm). 1 = como o TQS; 0 = encosta nos dois (regra antiga).
+    DefinicaoCriterio("portico_ponta_dentro_nao_encosta",
+                      "Pórtico: ponta da viga dentro de um pilar não encosta no pilar vizinho (1 sim, 0 encosta)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2016, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
                       "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (P3)", ("escritório", "edifício"), _GLOBAL),
@@ -958,6 +982,10 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
     "portico_rampa_cota_real": ("Análise", "Vigas"),
+    "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
+    "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
+    "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),
+    "portico_ponta_dentro_nao_encosta": ("Análise", "Vigas", "Pilares"),
     "portico_redmol": ("Análise",),
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),

@@ -116,6 +116,31 @@ impl Laco {
         }
     }
 
+    /// Laço binário do numpy (dd->d) elemento a elemento sobre dois vetores contíguos, como `np.hypot(x, y)`.
+    fn vetor(&self, x: &[f64], y: &[f64], saida: &mut [f64]) {
+        let n = x.len();
+        if n == 0 {
+            return;
+        }
+        let mut args: [*mut c_char; 3] = [
+            x.as_ptr() as *mut c_char,
+            y.as_ptr() as *mut c_char,
+            saida.as_mut_ptr() as *mut c_char,
+        ];
+        let dims: [isize; 1] = [n as isize];
+        let passos: [isize; 3] = [8, 8, 8];
+        // SAFETY: como em `escalar`, com os dois operandos vetores float64 contíguos de tamanho n.
+        unsafe {
+            let f: LacoNumpy = std::mem::transmute(self.f);
+            f(
+                args.as_mut_ptr(),
+                dims.as_ptr(),
+                passos.as_ptr(),
+                self.dados as *mut c_void,
+            );
+        }
+    }
+
     /// O laço com um par de escalares (n = 1), como `np.hypot(a, b)` em escalares.
     fn par(&self, a: f64, b: f64) -> f64 {
         let x = [a];
@@ -404,6 +429,145 @@ impl SecaoNucleo {
             kt[i] = kc[i] + kb[i];
         }
         Some((n_c + nb, mx_c + mxb, my_c + myb, kt))
+    }
+
+    /// `integracao._resultantes_geo` no plano inclinado (`_resultantes_inclinado`); None no plano uniforme.
+    fn resultantes(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
+        let g = self.hipot.par(phi_y, phi_x);
+        if !(g * self.escala >= 1e-13) {
+            return None;
+        }
+        Some(self.resultantes_cru(e0, phi_x, phi_y, g))
+    }
+
+    /// `integracao.resultantes_varios`: os planos inclinados sem lado paralelo à linha neutra (os que o Python faz
+    /// juntos, mesma conta por plano); None nos outros, que ficam com `resultantes` em Python.
+    fn resultantes_varios(&self, e0: Vec<f64>, fx: Vec<f64>, fy: Vec<f64>) -> Vec<Option<(f64, f64, f64)>> {
+        let m = e0.len();
+        let mut g = vec![0.0f64; m];
+        self.hipot.vetor(&fy, &fx, &mut g);
+        let mut juntos: Vec<bool> = g.iter().map(|&gi| gi * self.escala >= 1e-13).collect();
+        for k in 0..m {
+            if !juntos[k] {
+                continue;
+            }
+            let (c, s_) = (fy[k] / g[k], fx[k] / g[k]);
+            'aneis: for anel in &self.aneis {
+                for i in 0..anel.x0.len() {
+                    let d = (c * anel.x1[i] + s_ * anel.y1[i]) - (c * anel.x0[i] + s_ * anel.y0[i]);
+                    if !(d.abs() >= 1e-15) {
+                        juntos[k] = false;
+                        break 'aneis;
+                    }
+                }
+            }
+        }
+        let quantos = juntos.iter().filter(|&&j| j).count();
+        (0..m)
+            .map(|k| {
+                if !juntos[k] {
+                    return None;
+                }
+                // um só plano: o Python vai pelo `_resultantes_inclinado`, com a hipotenusa escalar
+                let gk = if quantos == 1 {
+                    self.hipot.par(fy[k], fx[k])
+                } else {
+                    g[k]
+                };
+                Some(self.resultantes_cru(e0[k], fx[k], fy[k], gk))
+            })
+            .collect()
+    }
+}
+
+impl SecaoNucleo {
+    /// `_resultantes_inclinado` (grau 1, sem a tangente) com g já calculado; nenhum lado é pulado só se `todos`.
+    fn resultantes_cru(&self, e0: f64, phi_x: f64, phi_y: f64, g: f64) -> (f64, f64, f64) {
+        let (gx, gy) = (phi_y, phi_x);
+        let (c, s_) = (gx / g, gy / g);
+        let mut qs: Vec<f64> = self.quebras.iter().map(|&q| (q - e0) / g).collect();
+        for i in 1..qs.len() {
+            let mut j = i;
+            while j > 0 && qs[j] < qs[j - 1] {
+                qs.swap(j, j - 1);
+                j -= 1;
+            }
+        }
+        let nq = qs.len();
+        let ng = self.nos.len();
+        let (mut j00, mut j01, mut j10) = (0.0f64, 0.0f64, 0.0f64);
+        let mut p = vec![0.0f64; nq + 2];
+        let (mut a0, mut a1, mut a2) = (Vec::new(), Vec::new(), Vec::new());
+        let neg_s = -s_;
+        for anel in &self.aneis {
+            a0.clear();
+            a1.clear();
+            a2.clear();
+            for i in 0..anel.x0.len() {
+                let (x0, y0, x1, y1) = (anel.x0[i], anel.y0[i], anel.x1[i], anel.y1[i]);
+                let ua = c * x0 + s_ * y0;
+                let va = neg_s * x0 + c * y0;
+                let ub = c * x1 + s_ * y1;
+                let vb = neg_s * x1 + c * y1;
+                if !((ub - ua).abs() >= 1e-15) {
+                    continue;
+                }
+                let lo = np_min(ua, ub);
+                let hi = np_max(ua, ub);
+                let sobe = ub > ua;
+                p[0] = ua;
+                for j in 0..nq {
+                    let q = if sobe { qs[j] } else { qs[nq - 1 - j] };
+                    p[j + 1] = np_min(np_max(q, lo), hi);
+                }
+                p[nq + 1] = ub;
+                let incl = (vb - va) / (ub - ua);
+                for sg in 0..(nq + 1) {
+                    let (a_, b_) = (p[sg], p[sg + 1]);
+                    let h = 0.5 * (b_ - a_);
+                    let m = 0.5 * (a_ + b_);
+                    for k in 0..ng {
+                        let u = h * self.nos[k] + m;
+                        let w = h * self.pesos[k];
+                        let v = va + incl * (u - ua);
+                        let wf = w * self.tensao(e0 + g * u);
+                        a0.push(wf * v);
+                        a1.push(wf * (v * v));
+                        a2.push((wf * u) * v);
+                    }
+                }
+            }
+            if a0.is_empty() {
+                continue;
+            }
+            j00 -= soma_numpy(&a0);
+            j01 -= soma_numpy(&a1) / 2.0;
+            j10 -= soma_numpy(&a2);
+        }
+        let (mut n, mut mx, mut my) = (j00, s_ * j10 + c * j01, c * j10 - s_ * j01);
+        for gr in &self.barras {
+            let nbar = gr.x.len();
+            let (mut f, mut fy, mut fx) = (
+                Vec::with_capacity(nbar),
+                Vec::with_capacity(nbar),
+                Vec::with_capacity(nbar),
+            );
+            for i in 0..nbar {
+                let e = e0 + phi_x * gr.y[i] + phi_y * gr.x[i];
+                let mut sig = np_min(np_max(e * gr.es * 1000.0, -gr.fyd), gr.fyd);
+                if self.descontar {
+                    sig -= self.tensao(e);
+                }
+                let fi = sig * gr.a[i];
+                f.push(fi);
+                fy.push(fi * gr.y[i]);
+                fx.push(fi * gr.x[i]);
+            }
+            n += soma_numpy(&f);
+            mx += soma_numpy(&fy);
+            my += soma_numpy(&fx);
+        }
+        (n, mx, my)
     }
 }
 

@@ -359,10 +359,10 @@ class DesenhoPlantaMixin:
             self._cores_fixas = externas
 
     def _itens_fixos(self) -> tuple:
-        """Itens da vista que passam de uma cena para a outra (cursor, prévias, grips, caixa de seleção)."""
-        return (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa,
-                self.previa_texto, self.previa_ia, self.previa_ia_apagados, self.grip, self.grip_dim,
-                self.caixa_selecao, self.leitura)
+        """Itens da vista que passam de uma cena para a outra (brilho e grips). M1a (12/12/2026): o cursor, as
+        prévias, o elástico, a leitura e a caixa de seleção ficam na camada transitória (`itens_da_camada`), fora
+        das cenas da planta."""
+        return (self.brilho, self.grip, self.grip_dim)
 
     def _ids_existentes(self) -> set:
         """O que a seleção pode guardar depois do desenho: elementos do ativo, cortes, desenhos, volumetria, eixos e

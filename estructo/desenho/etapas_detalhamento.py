@@ -101,9 +101,10 @@ def renderizar_perspectivas(edificio, criterios=None, folha_ids=None, aviso=None
                 x0, y0, x1, y1 = f.caixa
                 pedidos.append((f, estilo, (x1 - x0) * 1000.0 / v.escala, (y1 - y0) * 1000.0 / v.escala))
     prontas = 0
+    memo: dict = {}                                 # EM.4: os prismas do edifício uma vez para todas as figuras
     for i, (f, estilo, lmm, amm) in enumerate(pedidos, 1):
         if aviso is not None:
             aviso(f"Renderizando a perspectiva {f.vista} ({i} de {len(pedidos)})…", i, len(pedidos))
-        if pf.arquivo_da_figura(edificio, f, estilo, lmm, amm) is not None:
+        if pf.arquivo_da_figura(edificio, f, estilo, lmm, amm, memo) is not None:
             prontas += 1
     return prontas

@@ -355,14 +355,18 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
     from estructo.vigas import processamento as pv
     pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
     naturezas = combinacoes_por_natureza(proc.snapshot.casos)
+    from estructo.lajes import hiperestatico as hp
+    sob_rpu = hp.vigas_sob_rpu(proc.snapshot)
     for v in protendidas_do_pavimento(pav, vigas):
         if andamento is not None:
             andamento(f"{v.nome}: protensão")
+        # D-2103: a viga sob a RPU sai sem o hiperestático da grelha (o VigaCalc já tem o do próprio cabo)
+        combs = hp.sem_hiperestatico(proc.combinacoes) if v.id in sob_rpu else proc.combinacoes
         vp = pv.VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         try:
             vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
-            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
+            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, combs, v.id,
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
             esf_n = lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, v.id, ocorrencia=ocorrencia,
                                          eixo=vp.entrada.eixo)

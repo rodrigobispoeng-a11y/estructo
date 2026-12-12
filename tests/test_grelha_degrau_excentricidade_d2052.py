@@ -67,3 +67,46 @@ def test_criterio_desligado_mantem_eixo_reto():
         if b.tipo == "grelha_viga":
             assert nos[b.no_i].y == pytest.approx(0.0, abs=1e-6) and nos[b.no_j].y == pytest.approx(0.0, abs=1e-6)
     assert not [b for b in s.barras if any(o.motivo == "degrau_excentricidade" for o in b.origem)]
+
+
+# --- pórtico: FOR0001.POR do TQS V26 da OBRA-7, V614 com as barras do trecho 35/80 em x = 25,760 (nós 7130–7132 no
+# 13º piso) e as do resto em x = 25,835, degrau em y = 20,902 (7132 → 7133) --------------------------------------------
+def _portico(ligado: bool):
+    from estructo.analitico import portico
+    ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    if not ligado:
+        proj.criterios.append(Criterio("portico_excentricidade_trechos", 0.0, "edifício", ed.id))
+    fund, ter = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, fund, ter, b=0.40, h=0.40)
+    _pilar(ed, "P2", 9.0, 0.0, fund, ter)
+    ter.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0), (9.0, 0.0)],
+                             secoes_trecho=[{"trecho": 0, "b": 0.35, "h": 0.50, "exc": EXC}]))
+    return cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+
+
+def test_portico_trecho_deslocado_com_elo_no_degrau():
+    s = _portico(True)
+    assert s.erros == []
+    nos = {n.id: n for n in s.nos}
+    offs = {o.id: o for o in s.offsets}
+    vigas = [b for b in s.barras if b.tipo == "portico" and nos[b.no_i].z > 2.0 and nos[b.no_j].z > 2.0
+             and abs(nos[b.no_i].z - nos[b.no_j].z) < 1.0]
+    assert len(vigas) == 2
+    antes = next(b for b in vigas if min(nos[b.no_i].x, nos[b.no_j].x) < 1.0)
+    depois = next(b for b in vigas if b is not antes)
+    # o trecho 35/80: nó do vértice em y = EXC e a ligação no P1 (nó no centro) com o braço lateral de EXC
+    assert nos[antes.no_j].y == pytest.approx(EXC, abs=1e-6)
+    assert offs[antes.offset_i].vetor[1] == pytest.approx(EXC, abs=1e-6)
+    assert nos[depois.no_i].y == pytest.approx(0.0, abs=1e-6)
+    elos = [b for b in s.barras if b.tipo == "elo_rigido"
+            and any(o.motivo == "degrau_excentricidade" for o in b.origem)]
+    assert len(elos) == 1 and {elos[0].no_i, elos[0].no_j} == {antes.no_j, depois.no_i}
+    r = ss.resolver_snapshot(s, s.casos[0].id)
+    assert sum(v[2] for v in r.reacoes.values()) > 0.0
+
+
+def test_portico_criterio_desligado_sem_degrau():
+    s = _portico(False)
+    assert not [b for b in s.barras if any(o.motivo == "degrau_excentricidade" for o in b.origem)]

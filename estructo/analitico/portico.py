@@ -61,7 +61,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max",
-                  "portico_parede_inercia_faixas", "portico_vtn", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
+                  "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
                   "portico_p1_braco_viga_continua", "portico_p1_braco_excentrico_no_pilar"):

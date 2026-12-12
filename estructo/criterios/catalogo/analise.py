@@ -346,6 +346,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; com `portico_vtn`, o do VTN; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
+    # D-2023 (VI.10b4k, 12/12/2026): o hiperestático de protensão no pórtico sem o MULAXI, como o TQS (CASSIM.DAT do
+    # TQSW, caso HIPER «(0) não afetada por MULAXI»; FOR0001.RSX da OBRA-3 R02, caso 5 com a área dos pilares × 1)
+    DefinicaoCriterio("portico_hiperestatico_sem_mulaxi", "Pórtico: hiperestático de protensão com a área dos pilares "
+                      "sem o MULAXI (1, como o TQS) ou com o MULAXI das verticais (0)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2023; caso HIPER do CASSIM.DAT do TQS)", ("escritório", "edifício"), _GLOBAL),
     # D-996 (29/11/2026, rodada FRONTEIRA): envoltória do pórtico normal e do com as vigas de transição enrijecidas,
     # como o TQS («Multiplicador da inércia das vigas de transição», MULETR, docs.tqs.com.br id 3150)
     # S.11e3g (D-1054, Eng. Rodrigo 30/11/2026): as verticais em dois pórticos como o TQS (casos principais e VTN)
@@ -928,6 +934,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
+    "portico_hiperestatico_sem_mulaxi": ("Análise", "Pilares", "Lajes"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),

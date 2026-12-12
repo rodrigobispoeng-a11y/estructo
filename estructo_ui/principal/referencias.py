@@ -555,6 +555,14 @@ class ReferenciasExternasMixin:
                                                   f"cortes:{e.id}", lambda e=e: list(e.cortes), escrever,
                                                   list(e.cortes) + list(r.cortes)))
         partes = r.resumo or ["nada novo a pôr em folha"]
+        if gf.PERSPECTIVAS in janela.categorias():
+            # GD.4 (Eng. Rodrigo, 11/12/2026): os renders das perspectivas ficam prontos aqui, não ao abrir/emitir
+            from estructo.desenho import etapas_detalhamento as ed
+            with andamento(self, "Gerar detalhamento", "Renderizando as perspectivas…") as a:
+                n = ed.renderizar_perspectivas(e, self.projeto.criterios_pranchas,
+                                               aviso=lambda t, i, k: a.avisar(i - 1, k, t))
+            if n:
+                partes.append(f"{n} perspectiva(s) renderizada(s)")
         if r.nao_couberam:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)

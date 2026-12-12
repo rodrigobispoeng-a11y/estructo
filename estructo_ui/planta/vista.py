@@ -253,6 +253,9 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.cena = CenaPlanta(self)          # MS.2: anota os itens de cada parte do desenho
         self.canvas = _Canvas(self)
         self.canvas.setScene(self.cena)
+        from estructo_ui.desenho2d import placa
+        if placa.ligada():                    # M1c (ADR-0018): planta pela placa de vídeo, só com a chave ligada
+            placa.ligar(self.canvas)
         coluna.addWidget(self.canvas, 1)
         # barra de controle da vista no rodapé (como a do Revit): escala, vizinhos, grade, enquadrar
         self.rodape = QToolBar()

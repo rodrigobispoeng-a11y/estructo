@@ -100,6 +100,15 @@ class CanvasDesenho2D(QGraphicsView):
         painter.fillRect(retangulo, self.dona.fundo_pintado())
         self.dona.desenhar_grade(painter, retangulo)
 
+    def paintEvent(self, evento) -> None:  # noqa: N802
+        # M1c (ADR-0018, protótipo desligado por padrão): com a placa ligada, ela pinta a cena guardada e o Qt só a
+        # camada transitória por cima (estructo_ui/desenho2d/placa.py)
+        pintor = getattr(self, "_pintor_placa", None)
+        if pintor is None:
+            super().paintEvent(evento)
+        else:
+            pintor.pintar(evento)
+
 
 class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, AnotacoesNucleo,
                      EstilosNucleo, QWidget):

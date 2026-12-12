@@ -1,4 +1,4 @@
-# 12/12/2026 — IU.F58 (MS.5b): validação do mover pilar pelo valor
+## 12/12/2026 — IU.F58 (MS.5b): validação do mover pilar pelo valor
 
 Frente «Modelador sem travar» (meta: todo comando < 100 ms na OBRA-7 com o 3D aberto).
 

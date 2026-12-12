@@ -137,6 +137,12 @@ class ParametrosArmacao:
     # ℓb,mín inteiro). NÃO é a norma: com o ℓb,mín governando, o grampo da D-2003 sai por meio centímetro. Critério
     # `vigas_ancoragem_minimo_como_tqs`; desligado por padrão (hipótese conservadora)
     ancoragem_minimo_como_tqs: bool = False
+    # CAL.14 (D-2112, 12/12/2026): força a ancorar no apoio extremo com o MOMENTO POSITIVO do apoio, Fsd = MSd/z +
+    # (aℓ/d)·VSd (NBR 6118:2023 com a Emenda 1:2026, 18.3.2.4 b; MSd só se positivo, na extremidade do vão efetivo).
+    # V116 da OBRA-2: viga 30/50 apoiada nas vigas protendidas, Md = +282 kN·m no apoio V801; o TQS ancora a armadura de
+    # tração da seção do apoio (Asn, K4 = 1) com 10 grampos ø10 e o Estructo só (aℓ/d)·Vd, nenhum. Critério
+    # `vigas_ancoragem_momento_apoio`; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    ancoragem_momento_apoio: bool = False
     # estribos de 4 ou 6 ramos: uma barra em cada vértice (construtivo; pedido do Eng. Rodrigo, 18/11/2026, D-412):
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
@@ -445,6 +451,17 @@ def cortante_no_apoio(env, apoio: ApoioViga, direita: bool, ini: float, fim: flo
     TQS usa (Asapo[+] do RELGER.LST = Vd do apoio/fyd)."""
     a, b = (apoio.s0, fim) if direita else (ini, apoio.s1)
     return max(abs(extremo(env.x, env.v_max, a, b, True)[1]), abs(extremo(env.x, env.v_min, a, b, False)[1]))
+
+
+def momento_no_apoio_extremo(env, apoio: ApoioViga, direita: bool, h: float, ini: float, fim: float) -> float:
+    """D-2112: MSd > 0 (kN·m) na extremidade do vão efetivo junto ao apoio extremo (18.3.2.4 b da NBR 6118:2023 com a
+    Emenda 1:2026): a = mín(t/2; 0,3h) para dentro do apoio a partir da face interna (14.6.2.4), da envoltória de
+    momentos máximos (a favor da segurança: a envoltória junta o MSd e o VSd das combinações). 0 se não for positivo.
+    `h` em m."""
+    a = min(apoio.largura / 2.0, 0.3 * h)
+    p = apoio.s0 + a if direita else apoio.s1 - a
+    p = min(max(p, ini, env.x[0]), fim, env.x[-1])
+    return max(0.0, extremo(env.x, env.m_max, p, p, True)[1])
 
 
 def ancoragem(rotulo: str, fck: float, phi: float, fyk: float, boa: bool, as_calc: float, as_ef: float,
@@ -1931,6 +1948,19 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                     # D-2110: Vd do próprio apoio (18.3.2.4.1, «Vd a força cortante no apoio»), nunca acima da do vão
                     vd = cortante_no_apoio(env, apoio, direita, ini, fim)
                     as_rst = tr.a_l * CM / tr.cortante.d * min(vd, tr.vsd) / aco.fyd
+                if par.ancoragem_momento_apoio:
+                    # D-2112: Fsd = MSd/z + (aℓ/d)·VSd (18.3.2.4 b, Emenda 1:2026), MSd/z pela armadura de tração do
+                    # dimensionamento da seção do vão com o MSd positivo do apoio
+                    md_ap = momento_no_apoio_extremo(env, apoio, direita, hv / CM, ini, fim)
+                    if md_ap > 1e-6:
+                        rs = sf.resultado
+                        as_m = fx.dimensionar_md(rs.sec.bw / CM, rs.sec.h / CM, rs.d_linha / CM, pv.fck, md_ap, pv.fyk,
+                                                 bf=rs.sec.bf / CM if rs.sec.hf > 0 else None,
+                                                 hf=rs.sec.hf / CM if rs.sec.hf > 0 else None, crit=crit).as_calc
+                        comprimentos.append((f"força a ancorar em {apoio.nome}", f"MSd = {_n(md_ap)} kN·m > 0",
+                                             f"Fsd/fyd = MSd/(z·fyd) + (aℓ/d)·VSd/fyd = {_n(as_m, 2)} + "
+                                             f"{_n(as_rst, 2)} = {_n(as_m + as_rst, 2)} cm² (18.3.2.4 b, D-2112)"))
+                        as_rst += as_m
                 a = ancoragem(f"{n_corr} Ø{_b(phi_v)} (inferior) em {apoio.nome}", pv.fck, phi_v, pv.fyk, boa, as_rst,
                               n_corr * pm.area_barra(phi_v), apoio.largura * CM - c, hv - 2 * c, crit)
                 ancoragens.append(a)

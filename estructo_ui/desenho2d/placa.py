@@ -804,6 +804,8 @@ def viewport_da_placa() -> QOpenGLWidget:
     fmt.setSamples(AMOSTRAS)
     fmt.setDepthBufferSize(24)
     fmt.setStencilBufferSize(8)
+    if MEDIR:                       # sem esperar o vsync: o medidor quer o custo do quadro, não os 16,7 ms da tela
+        fmt.setSwapInterval(0)
     w.setFormat(fmt)
     return w
 

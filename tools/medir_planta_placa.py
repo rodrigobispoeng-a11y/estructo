@@ -235,10 +235,12 @@ def _comparar(saida: str) -> dict:
         if not (nome.startswith("qt-") and nome.endswith(".png")):
             continue
         a, b = QImage(os.path.join(saida, nome)), QImage(os.path.join(saida, "placa-" + nome[3:]))
-        if b.isNull() or a.size() != b.size():
+        if a.isNull() or b.isNull():
             continue
-        a = a.convertToFormat(QImage.Format.Format_RGB32)
-        b = b.convertToFormat(QImage.Format.Format_RGB32)
+        # As capturas podem diferir em 1 px (arredondamento do DPI da janela): compara a área comum
+        lw, lh = min(a.width(), b.width()), min(a.height(), b.height())
+        a = a.copy(0, 0, lw, lh).convertToFormat(QImage.Format.Format_RGB32)
+        b = b.copy(0, 0, lw, lh).convertToFormat(QImage.Format.Format_RGB32)
         na = np.frombuffer(bytes(a.constBits()), np.uint8).reshape(a.height(), a.bytesPerLine())[:, :a.width() * 4]
         nb = np.frombuffer(bytes(b.constBits()), np.uint8).reshape(b.height(), b.bytesPerLine())[:, :b.width() * 4]
         d = np.abs(na.astype(int) - nb.astype(int)).reshape(a.height(), a.width(), 4)[..., :3].max(axis=2)

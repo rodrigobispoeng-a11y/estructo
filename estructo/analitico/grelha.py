@@ -45,6 +45,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
+from estructo.fundacoes import kv_nspt
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoes_ao_longo, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
@@ -60,6 +61,19 @@ GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
 GL_GRELHA = (False, False, True, True, True, False)
 MOTIVO_BASE_ELASTICA = "apoio_base_elastica"      # BE.1 (D-2090): mola do solo sob a laje (BEL do TQS)
+
+
+def area_de_influencia(lados) -> float:
+    """BE.4 (D-2092): área de influência (m²) de um nó da malha da laje: metade das barras de cada uma das duas
+    famílias de linhas que chegam ao nó, multiplicadas (nó interno de malha s × s: s²; na borda, a metade).
+    `lados` = [(cos, sen, comprimento)] das barras de laje no nó."""
+    if not lados:
+        return 0.0
+    ux, uy, _ = lados[0]
+    a = sum(c for x, y, c in lados if abs(x * ux + y * uy) >= math.sqrt(0.5)) / 2.0
+    b = sum(c for x, y, c in lados if abs(x * ux + y * uy) < math.sqrt(0.5)) / 2.0
+    return a * b
+
 LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
@@ -81,6 +95,8 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
+              "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
+              "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
@@ -159,7 +175,8 @@ class _Gerador:
         self.par: dict[str, ct.Parametro] = {}
         for chave in _CRITERIOS:
             v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pavimento_id)
-            self.par[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
+            valor = v.valor if isinstance(v.valor, str) else float(v.valor)     # escolha (BE.4) fica texto
+            self.par[chave] = ct.Parametro(chave, valor, v.escopo)
         self.par["G5_origem_angulo"] = ct.Parametro("G5_origem_angulo", (0.0, 0.0, 0.0), "padrão")
         self.par["G11_divisores"] = ct.Parametro(                    # dos critérios (D-186), como o TQS
             "G11_divisores", (self.p("grelha_g11_divisor_rotacao"), self.p("grelha_g11_divisor_z")),
@@ -3088,20 +3105,32 @@ class _Gerador:
         que vai ao solo pelas molas não desce às vigas nem aos pilares (GREFOR.LST: «Lajes cujo carregamento não foi
         distribuído para as vigas»). kx e ky não entram na grelha (giro e translação no plano livres no .GRE)."""
         com_bel = {}
+        kv_laje: dict[str, float] = {}                     # BE.4 (D-2092): mola = kv × área de influência do nó
         for laje in self.pav.lajes:
             r = pt.ler(laje, self.pav.id, self.k)
+            if getattr(r, "nivel_auxiliar", 0) != self.nivel:
+                continue
             k = float(getattr(r, "base_elastica", 0.0) or 0.0)
-            if k > 0.0 and getattr(r, "nivel_auxiliar", 0) == self.nivel:
+            kv = self._kv_base_elastica(laje, r)
+            if kv is not None:
+                kv_laje[laje.id] = kv
+            if k > 0.0 or laje.id in kv_laje:
                 com_bel[laje.id] = (laje, k, [tuple(map(float, q)) for q in r.contorno])
         if not com_bel:
             return
         grau: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        lados: dict[str, list] = defaultdict(list)          # BE.4: (vetor, comprimento) das barras da laje no nó
         de_outro = set()
         for b in self.barras:
             dono = b.origem[0].elemento_id if b.origem else ""
             if b.tipo == "grelha_laje" and dono in com_bel:
+                xi, yi = self.nos[b.no_i]["xyz"][:2]
+                xj, yj = self.nos[b.no_j]["xyz"][:2]
+                comp = math.hypot(xj - xi, yj - yi)
                 for n in (b.no_i, b.no_j):
                     grau[n][dono] += 1
+                    if comp > 0.0:
+                        lados[n].append(((xj - xi) / comp, (yj - yi) / comp, comp))
             else:
                 de_outro |= {b.no_i, b.no_j}
         polis = [poli for _p, poli, _c in self.pilares]
@@ -3121,19 +3150,75 @@ class _Gerador:
             laje, k, contorno = com_bel[dono]
             if len(contorno) >= 3 and pg.ponto_no_poligono(xy, contorno) != pg.DENTRO:
                 continue                  # no contorno (o bordo livre que cai numa linha da malha): sem mola no TQS
+            if dono in kv_laje:
+                k = kv_laje[dono] * area_de_influencia(lados[no])
+                if k <= 0.0:
+                    continue
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "apoio", None, self.k, 1, MOTIVO_BASE_ELASTICA)
             ident = ct.id_curto("V", no)
             self.vinculos[ident] = ct.Vinculo(ident, no, (False,) * 6, (("UZ", k),), "kN/m", False, (origem,))
             com_mola.add(dono)
         for dono in sorted(com_bel):
             laje, k, _c = com_bel[dono]
-            if dono in com_mola:
+            if dono in com_mola and dono in kv_laje:
+                self.aviso("K3-BASE-ELASTICA", f"{laje.nome}: laje sobre base elástica, kv {kv_laje[dono]:g} kN/m³ × área "
+                           "de influência de cada nó da malha (a carga que vai ao solo não desce às vigas; D-2092)",
+                           laje.id)
+            elif dono in com_mola:
                 self.aviso("K3-BASE-ELASTICA", f"{laje.nome}: laje sobre base elástica, mola vertical de {k:g} kN/m em "
                            "cada nó da malha, como o TQS (BEL; a carga que vai ao solo não desce às vigas; D-2090)",
                            laje.id)
             else:
                 self.aviso("K3-BASE-ELASTICA-SEM-NO", f"{laje.nome}: laje sobre base elástica sem nó de malha livre; "
                            "molas não aplicadas (D-2090)", laje.id)
+
+    def _kv_base_elastica(self, laje, r) -> float | None:
+        """BE.4 (D-2092): kv (kN/m³) da laje sobre base elástica, na ordem: digitado (`base_elastica_kv`); pela tensão
+        admissível digitada (`base_elastica_tensao_admissivel`); pela sondagem mais próxima do centroide
+        (`base_elastica_nspt`: NSPT médio no bulbo abaixo da face inferior, `grelha_base_elastica_faixa_nspt`; σadm por
+        `grelha_base_elastica_tensao_nspt`, N/5 ou Teixeira 1996). Tensão → kv pela correlação `grelha_base_elastica_correlacao_kv` (tabela do escritório ou Bowles).
+        None = o k por nó do BEL."""
+        kv = float(getattr(r, "base_elastica_kv", 0.0) or 0.0)
+        if kv > 0.0:
+            return kv
+        correlacao = self.p("grelha_base_elastica_correlacao_kv")
+        sigma = float(getattr(r, "base_elastica_tensao_admissivel", 0.0) or 0.0)
+        if sigma > 0.0:
+            kv = kv_nspt.kv_de_tensao(sigma, correlacao)
+            self._aviso_tabela(laje, sigma, correlacao)
+            self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {kv:g} kN/m³ pela tensão admissível digitada "
+                       f"{sigma:g} kPa ({correlacao}; D-2092)", laje.id)
+            return kv
+        if not getattr(r, "base_elastica_nspt", False):
+            return None
+        contorno = [tuple(map(float, q)) for q in r.contorno]
+        if len(contorno) < 3:
+            return None
+        cx = sum(q[0] for q in contorno) / len(contorno)
+        cy = sum(q[1] for q in contorno) / len(contorno)
+        fundo = self.z - float(getattr(r, "rebaixo", 0.0) or 0.0) - float(r.espessura)
+        prof = self.p("grelha_base_elastica_prof_nspt")
+        if self.p("grelha_base_elastica_faixa_nspt") != "Faixa fixa":     # bulbo de tensões: 2 × menor lado
+            xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+            prof = 2.0 * min(max(xs) - min(xs), max(ys) - min(ys))
+        regra = self.p("grelha_base_elastica_tensao_nspt")
+        res = kv_nspt.kv_da_sondagem(self.ed, (cx, cy), fundo, prof, correlacao, regra=regra)
+        if res is None:
+            self.aviso("K3-BASE-ELASTICA-SEM-SONDAGEM", f"{laje.nome}: kv pelo NSPT pedido, mas não há sondagem com "
+                       "leitura abaixo da laje; fica o k do BEL (D-2092)", laje.id)
+            return None
+        for texto in res.avisos:
+            self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: {texto}", laje.id)
+        self._aviso_tabela(laje, res.sigma, correlacao)
+        self.aviso("K3-BASE-ELASTICA-KV", f"{laje.nome}: kv = {res.kv:g} kN/m³ ({correlacao}) com σadm {regra} = "
+                   f"{res.sigma:g} kPa, N médio {res.n_medio:.1f} ({res.leituras} leituras de {res.z0:.2f} a "
+                   f"{res.z1:.2f} m) da sondagem {res.sondagem} a {res.distancia:.1f} m (D-2092)", laje.id)
+        return res.kv
+
+    def _aviso_tabela(self, laje, sigma, correlacao) -> None:
+        if correlacao == kv_nspt.TABELA and sigma / kv_nspt.KGF_CM2 > kv_nspt.SIGMA_MAX_TABELA + 1e-9:
+            self.aviso("K3-BASE-ELASTICA-NSPT", f"{laje.nome}: tensão admissível {sigma / kv_nspt.KGF_CM2:.2f} kgf/cm² "
+                       "acima da tabela do escritório (3,95): kv extrapolado com kv = 2·σ (D-2092)", laje.id)
 
     def conferir_conectividade(self) -> None:
         pai = {n: n for n in self.nos}

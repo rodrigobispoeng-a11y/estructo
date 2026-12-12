@@ -25,6 +25,7 @@ Método (Botsch et al., «Polygon Mesh Processing», 2010, cap. 1, recorte por s
 from __future__ import annotations
 
 import math
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
@@ -126,6 +127,7 @@ def _dobra(anel, i: int) -> float:
 # --- cortadores ----------------------------------------------------------------------------------------------------
 _CORTADORES: OrderedDict = OrderedDict()     # 11/12/2026: o mesmo prisma (pelo valor) dá o mesmo cortador
 _CORTADORES_MAX = 256
+_TRAVA_CORTADORES = threading.Lock()   # MS.4 (11/12/2026): a vista 3D na tela recorta noutra linha
 
 
 def cortador_do_prisma(p) -> Cortador:
@@ -136,14 +138,16 @@ def cortador_do_prisma(p) -> Cortador:
     coisas que ele lê; o recorte das escadas pedia o da mesma laje de 914 cubetas para cada lance. Quem recebe não
     altera o cortador (peças e faces só são lidas)."""
     chave = (_bits(p.contorno), tuple(_bits(f) for f in p.furos), repr(p.z0), repr(p.z1))
-    guardado = _CORTADORES.get(chave)
-    if guardado is not None:
-        _CORTADORES.move_to_end(chave)
-        return guardado
+    with _TRAVA_CORTADORES:
+        guardado = _CORTADORES.get(chave)
+        if guardado is not None:
+            _CORTADORES.move_to_end(chave)
+            return guardado
     c = _cortador_do_prisma(p)
-    _CORTADORES[chave] = c
-    if len(_CORTADORES) > _CORTADORES_MAX:
-        _CORTADORES.popitem(last=False)
+    with _TRAVA_CORTADORES:
+        _CORTADORES[chave] = c
+        if len(_CORTADORES) > _CORTADORES_MAX:
+            _CORTADORES.popitem(last=False)
     return c
 
 

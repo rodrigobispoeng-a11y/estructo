@@ -260,31 +260,60 @@ def vigas_soltas(edificio, pav) -> list[str]:
     trecho, passa por um pilar (vale o pilar no meio, com balanço nas duas pontas, revisão M1 de 10/11/2026);
     (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
     duas vigas que só se apoiam uma na outra passam. K.9a3: a viga de um nível auxiliar só se apoia em viga do mesmo
-    nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`)."""
-    secoes_do_nivel = {0: list({**_secoes_que_chegam(edificio, pav), **_secoes(edificio, pav)}.values())}
-    trechos_de = {v.id: _trechos(v) for v in pav.vigas}
+    nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`).
+
+    MS.4 (11/12/2026, modelador sem travar): (1) e (3) só leem as vigas da planta e ficam guardados pelo valor delas
+    (`_apoiadas_em_vigas`); mover um pilar refaz só o (2) das vigas que não se apoiam em outra."""
+    apoiadas = _apoiadas_em_vigas(pav)
+    secoes_do_nivel = None
     soltas = []
     for v in pav.vigas:
-        trechos = trechos_de[v.id]
-        if not trechos:
+        trechos = _trechos(v)
+        if not trechos or v.id in apoiadas:
             continue
+        if secoes_do_nivel is None:
+            secoes_do_nivel = {0: list({**_secoes_que_chegam(edificio, pav), **_secoes(edificio, pav)}.values())}
         if _nivel(v) not in secoes_do_nivel:
             secoes_do_nivel[_nivel(v)] = list(_secoes_no_nivel(edificio, pav, _nivel(v)).values())
         secoes = secoes_do_nivel[_nivel(v)]
-        outras = [(o, c, d) for o in pav.vigas if o.id != v.id and _nivel(o) == _nivel(v)
-                  for c, d in trechos_de[o.id]]
-        pontas = (trechos[0][0], trechos[-1][1])
-        if any(pg.distancia_ponto_segmento(p, c, d) <= o.b / 2 + TOL_CONTATO for p in pontas for o, c, d in outras):
-            continue
         if any(_trecho_toca_secao(a, b, s) for a, b in trechos for s in secoes):
             continue
         if any(ponta_na_face(v, fim, s, linha) is not None for fim in (0, -1)
                for linha in (secao_da_ponta(v, fim),) for s in secoes):
             continue                                   # a seção da ponta encosta na face de um pilar
-        if any(pg.segmentos_se_tocam(a, b, c, d) for a, b in trechos for _o, c, d in outras):
-            continue
         soltas.append(v.id)
     return soltas
+
+
+_MEMO_APOIADAS = None
+
+
+def _apoiadas_em_vigas(pav) -> frozenset[str]:
+    """IDs das vigas da planta apoiadas noutra viga do mesmo nível pelo (1) ou pelo (3) do C-04, guardados pelo valor
+    das vigas (lugar: pav.id, os dois últimos valores)."""
+    global _MEMO_APOIADAS
+    from estructo.modelo.assinaturas import assinaturas
+    if _MEMO_APOIADAS is None:
+        _MEMO_APOIADAS = _memo_pelo_valor()
+    chave = assinaturas(pav.vigas)
+    achou, apoiadas = _MEMO_APOIADAS.achar(pav.id, chave)
+    if achou:
+        return apoiadas
+    trechos_de = {v.id: _trechos(v) for v in pav.vigas}
+    saida = set()
+    for v in pav.vigas:
+        trechos = trechos_de[v.id]
+        if not trechos:
+            continue
+        outras = [(o, c, d) for o in pav.vigas if o.id != v.id and _nivel(o) == _nivel(v)
+                  for c, d in trechos_de[o.id]]
+        pontas = (trechos[0][0], trechos[-1][1])
+        if (any(pg.distancia_ponto_segmento(p, c, d) <= o.b / 2 + TOL_CONTATO for p in pontas for o, c, d in outras)
+                or any(pg.segmentos_se_tocam(a, b, c, d) for a, b in trechos for _o, c, d in outras)):
+            saida.add(v.id)
+    apoiadas = frozenset(saida)
+    _MEMO_APOIADAS.guardar(pav.id, chave, apoiadas)
+    return apoiadas
 
 
 def lajes_sem_apoio(edificio, pav) -> list[str]:

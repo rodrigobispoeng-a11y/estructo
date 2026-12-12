@@ -101,3 +101,5 @@ Regras novas, além das do PG.R1:
 7. PG.47 (12/12/2026): a curvatura da lei da seção do método geral (`LeiSecao2D._curvatura` com plano inicial) no
    núcleo (`LeiNucleo`): Newton, `_excesso`, `np.linalg.inv` (3×3) e `np.linalg.eigvalsh` (2×2) pelos laços dos gufuncs
    `inv` e `eigvalsh_lo` do numpy, conferidos pela ponte (`nucleo.lacos_lei`). Sistema singular ou NaN: a conta em Python.
+8. PG.48 (12/12/2026): os nós da barra do método geral (`_BarraObliqua.estado`) de uma vez no núcleo
+   (`LeiNucleo.curvaturas`, com a memória da lei do PG.37 no próprio núcleo); planos dos nós numa matriz (nn, 3).

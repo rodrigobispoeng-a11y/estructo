@@ -185,14 +185,34 @@ class _BarraObliqua:
         mx = f * self.m1x + f * self.n * (v + self.v0)
         my = f * self.m1y + f * self.n * (w + self.w0)
         nn = len(self.x)
-        fx, fy = np.empty(nn), np.empty(nn)
-        flex = np.empty((nn, 2, 2))
-        planos = list(self.planos)
-        for i in range(nn):
-            r = self.lei.curvatura(float(mx[i]), float(my[i]), inicial=planos[i])
-            if r is None:
+        planos = self.planos
+        feito = False
+        if isinstance(planos, np.ndarray):
+            # PG.48 (12/12/2026): todos os nós de uma vez no núcleo (a mesma `lei.curvatura` com a memória da lei);
+            # os planos ficam numa matriz (nn, 3). Código 0 = um nó fora da cobertura: o laço abaixo refaz tudo.
+            cod, _, fx_, fy_, fl, pl = self.lei._lei_nucleo().curvaturas(mx.tolist(), my.tolist(), planos.ravel().tolist())
+            if cod == 1:
                 return None
-            (fx[i], fy[i]), flex[i], planos[i] = r
+            if cod == 2:
+                fx, fy = np.array(fx_), np.array(fy_)
+                flex = np.array(fl).reshape(nn, 2, 2)
+                planos = np.array(pl).reshape(nn, 3)
+                feito = True
+            else:
+                from estructo.concreto.secao.integracao import PlanoDeformacao
+                planos = [PlanoDeformacao(*p) for p in planos]
+        if not feito:
+            fx, fy = np.empty(nn), np.empty(nn)
+            flex = np.empty((nn, 2, 2))
+            planos = list(planos)
+            for i in range(nn):
+                r = self.lei.curvatura(float(mx[i]), float(my[i]), inicial=planos[i])
+                if r is None:
+                    return None
+                (fx[i], fy[i]), flex[i], planos[i] = r
+            nucleo = getattr(self.lei, "_lei_nucleo", None)
+            if nucleo is not None and nucleo() is not None:
+                planos = np.array([[p.e0, p.phi_x, p.phi_y] for p in planos])
         res = self.a @ z + np.concatenate([self.b @ fx, self.b @ fy])
         # ∂φ/∂z: φ_i depende de (Mx_i, My_i), e Mx_i = ... + f·N·v_i (só nós internos)
         fn = f * self.n

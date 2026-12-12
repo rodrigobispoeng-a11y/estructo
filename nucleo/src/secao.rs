@@ -12,7 +12,9 @@
 //! Planos uniformes (g·escala < 1e-13), outros diagramas e outros expoentes ficam com a referência em Python.
 
 use pyo3::prelude::*;
+use std::collections::HashMap;
 use std::os::raw::{c_char, c_void};
+use std::sync::Mutex;
 
 type LacoNumpy = unsafe extern "C" fn(*mut *mut c_char, *const isize, *const isize, *mut c_void);
 /// `cblas_ddot` da OpenBLAS de inteiros de 64 bits que acompanha o numpy.
@@ -779,7 +781,11 @@ pub struct LeiNucleo {
     ddot: usize,
     inv: (usize, usize),
     eigh: (usize, usize),
+    feitos: Mutex<HashMap<[u64; 5], Resposta>>,
 }
+
+/// (código, plano, flexibilidade) de `LeiNucleo.curvatura`.
+type Resposta = (i32, [f64; 3], [f64; 4]);
 
 impl LeiNucleo {
     /// `_excesso(secao, plano)` (PG.45, em escalares).
@@ -876,12 +882,64 @@ impl LeiNucleo {
             ddot,
             inv,
             eigh,
+            feitos: Mutex::new(HashMap::new()),
         }
     }
 
     /// (código, plano, flexibilidade): código 0 = refazer no Python, 1 = sem equilíbrio (None), 2 = plano e
     /// flexibilidade [[f00, f01], [f10, f11]] válidos.
     fn curvatura(&self, mx: f64, my: f64, inicial: [f64; 3]) -> (i32, [f64; 3], [f64; 4]) {
+        self.curvatura_cru(mx, my, inicial)
+    }
+
+    /// PG.48: `_BarraObliqua.estado` nos nós (o laço de `lei.curvatura` com a memória da lei, PG.37): para cada nó
+    /// i, a curvatura em (mx[i], my[i]) a partir do plano `iniciais[3i..3i+3]`. Devolve (código, índice, φx, φy,
+    /// flexibilidades 4 por nó, planos 3 por nó): código 2 = todos os nós; 1 = o nó `índice` sem equilíbrio (o
+    /// estado é None); 0 = o nó `índice` precisa da conta em Python (o laço inteiro volta para o Python).
+    #[allow(clippy::type_complexity)]
+    fn curvaturas(
+        &self,
+        mx: Vec<f64>,
+        my: Vec<f64>,
+        iniciais: Vec<f64>,
+    ) -> (i32, usize, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let n = mx.len();
+        let (mut fx, mut fy) = (vec![0.0; n], vec![0.0; n]);
+        let (mut fl, mut pl) = (vec![0.0; 4 * n], vec![0.0; 3 * n]);
+        let mut feitos = self.feitos.lock().unwrap();
+        for i in 0..n {
+            let ini = [iniciais[3 * i], iniciais[3 * i + 1], iniciais[3 * i + 2]];
+            let chave = [
+                mx[i].to_bits(),
+                my[i].to_bits(),
+                ini[0].to_bits(),
+                ini[1].to_bits(),
+                ini[2].to_bits(),
+            ];
+            let r = match feitos.get(&chave) {
+                Some(r) => *r,
+                None => {
+                    let r = self.curvatura_cru(mx[i], my[i], ini);
+                    if r.0 != 0 {
+                        feitos.insert(chave, r);
+                    }
+                    r
+                }
+            };
+            if r.0 != 2 {
+                return (r.0, i, fx, fy, fl, pl);
+            }
+            fx[i] = r.1[1];
+            fy[i] = r.1[2];
+            fl[4 * i..4 * i + 4].copy_from_slice(&r.2);
+            pl[3 * i..3 * i + 3].copy_from_slice(&r.1);
+        }
+        (2, n, fx, fy, fl, pl)
+    }
+}
+
+impl LeiNucleo {
+    fn curvatura_cru(&self, mx: f64, my: f64, inicial: [f64; 3]) -> Resposta {
         let nada = (0, [0.0; 3], [0.0; 4]);
         let g = self.gama;
         let alvo = [self.alvo_n / g, mx / g, my / g];

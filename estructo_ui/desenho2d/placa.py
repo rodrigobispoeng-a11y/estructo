@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QGraphicsView, QStyleOptionGraphicsItem
 
 from estructo_ui.desenho2d import placa_tracos as pt
 
+EXATAS_MAX = 48                     # consultas exatas à cena por quadro antes de desistir e remontar em fatias
 MEDIR = os.environ.get("ESTRUCTO_PLACA_MEDIR", "") not in ("", "0")
 AMOSTRAS = 4                 # antisserrilhado por amostragem múltipla (MSAA 4×)
 
@@ -406,6 +407,11 @@ class CenaNaPlaca:
         return tri[o].reshape(-1), dono.reshape(-1, 3)[o].reshape(-1)
 
     # --- antes de cada quadro: só o que mudou -----------------------------------------------------------------------
+    def _refazer_por(self, quantos: int) -> bool:
+        self.medidas["refazer_tudo_por"] = quantos
+        self.refazer_tudo()
+        return False
+
     def atualizar(self) -> bool:
         """Confere o que mudou e refaz só esses itens. Devolve se os buffers mudaram."""
         if not self.pronta or not (self.pendentes or self.tirados or self.novos):
@@ -433,6 +439,9 @@ class CenaNaPlaca:
         # ramo de compatibilidade). Os itens guardados com a caixa dentro da região e de tamanho parecido explicam a
         # região sem perguntar à cena (cada `items(região)` chama em Python a caixa de centenas de itens perto); a
         # região que nenhum explica (item que mudou de lugar sem sair da cena) vai para a consulta exata.
+        limite = max(400, (4 * len(self.itens)) // 5)
+        if len(candidatos) + len(tirados) > limite:     # a planta refez quase tudo: nem vale explicar as regiões
+            return self._refazer_por(len(candidatos) + len(tirados))
         postos = set(candidatos)
         caixas_novos = np.array([(r.left(), r.top(), r.right(), r.bottom()) for r in
                                  (it.sceneBoundingRect() for it in candidatos.values())], np.float64).reshape(-1, 4)
@@ -453,16 +462,18 @@ class CenaNaPlaca:
                         candidatos[c] = g[0]
                 continue
             exatas += 1
+            if exatas > EXATAS_MAX or len(candidatos) > limite:
+                # cada consulta exata chama a caixa Python de centenas de itens: muitas = mudança grande
+                self.medidas["regioes_exatas"] = exatas
+                return self._refazer_por(len(candidatos))
             lista = self.cena.items(QRectF(x0 - f, y0 - f, x1 - x0 + 2 * f, y1 - y0 + 2 * f), modo,
                                     Qt.SortOrder.AscendingOrder)
             for item in lista:
                 candidatos[id(item)] = item
         self.medidas["regioes_exatas"] = exatas
         self.medidas["candidatos"] = len(candidatos)
-        if len(candidatos) > max(400, (4 * len(self.itens)) // 5):   # troca de pavimento, redesenho inteiro
-            self.medidas["refazer_tudo_por"] = len(candidatos)
-            self.refazer_tudo()
-            return False
+        if len(candidatos) > limite:                  # troca de pavimento, redesenho inteiro
+            return self._refazer_por(len(candidatos))
         # itens tirados pela CenaPlanta (anotados) e os guardados perto das regiões que saíram da cena
         sumidos = [c for c in tirados if c in self.itens and c not in candidatos
                    and (not shiboken6.isValid(self.itens[c][0]) or self.itens[c][0].scene() is not self.cena)]
@@ -804,8 +815,6 @@ def viewport_da_placa() -> QOpenGLWidget:
     fmt.setSamples(AMOSTRAS)
     fmt.setDepthBufferSize(24)
     fmt.setStencilBufferSize(8)
-    if MEDIR:                       # sem esperar o vsync: o medidor quer o custo do quadro, não os 16,7 ms da tela
-        fmt.setSwapInterval(0)
     w.setFormat(fmt)
     return w
 

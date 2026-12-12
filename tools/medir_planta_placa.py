@@ -33,6 +33,10 @@ def _filho(obra: str, saida: str, modo: str) -> None:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
+    from PySide6.QtGui import QSurfaceFormat
+    fmt = QSurfaceFormat.defaultFormat()       # a troca de buffers é da janela de cima: sem vsync, o custo do quadro
+    fmt.setSwapInterval(0)
+    QSurfaceFormat.setDefaultFormat(fmt)
     app = QApplication.instance() or QApplication([])
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)                          # como o programa: coleta automática desligada

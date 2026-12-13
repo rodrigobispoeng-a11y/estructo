@@ -8,4 +8,4 @@ espessura de linhas de como irá sair no PDF».
   não cosmética (engrossa com o zoom, como o papel); preenchimentos sem contorno, na cor do PDF.
 - `VistaFolha`: passa a escala da vista e os cinzas das plantas/cortes (como `exportar_pdf`); cache pela escala.
 - Teste `tests/test_folha_tela_igual_pdf_13_12.py` (oráculo à mão: ferro 0,40 mm, linha comum 0,20 mm, cota da planta).
-- Pendente: o texto da tela segue na fonte do Qt (o PDF usa a Romans).
+- Textos na Romans, como no PDF («sim, mesma fonte», 00h19): a fonte do PDF registrada no ezdxf ao desenhar a folha.

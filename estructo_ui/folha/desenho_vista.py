@@ -212,6 +212,8 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
     regra = None
     if escala is not None and traco is not None:
         from estructo.desenho import saida_folha as sf
+        from estructo.desenho.fonte_romans import registrar_no_ezdxf
+        registrar_no_ezdxf()    # os textos na Romans, como no PDF (Eng. Rodrigo, 13/12/2026: «sim, mesma fonte»)
         regra = sf.regra_da_impressao(dxf, criterios, cinzas)
     fundo = _fundo(traco, regra, float(escala or 1.0))(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro

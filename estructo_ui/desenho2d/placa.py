@@ -21,6 +21,7 @@ resultado sai na mesma ordem do Qt para tudo o que é opaco.
 """
 from __future__ import annotations
 
+import itertools
 import os
 import time
 
@@ -291,12 +292,22 @@ class CenaNaPlaca:
       entram no lugar pela profundidade (busca binária), sem refazer o resto.
     """
 
+    _serie = itertools.count(1)
+
     def __init__(self, cena) -> None:
         self.cena = cena
+        # 13/12/2026 (Rodrigo: «o pavimento fica fixo»): a versão recomeça em toda cena nova; o desenhador confere
+        # também QUAL cena enviou (a troca de pavimento põe a cena guardada de outro pavimento no canvas, M2b)
+        self.serie = next(self._serie)
         self.pendentes: list[QRectF] = []
         self.pronta = False
         self._montagem = None                   # gerador da montagem em fatias
         self.itens: dict[int, list] = {}        # chave → [item, tipo, assinatura]
+        # 13/12/2026 (Rodrigo: «a pré-seleção não está funcionando»): os itens guardados como NADA (escondidos, como o
+        # brilho da pré-seleção) não têm caixa; quando aparecem dentro da caixa de itens guardados (o brilho dentro do
+        # pilar), a região ficava «explicada» por eles e o escondido não era lido de novo. São poucos: toda
+        # atualização com regiões os lê de novo.
+        self.escondidos: set[int] = set()
         self.chave: dict[int, float] = {}
         self.caixa: dict[int, tuple] = {}
         self.caixa_qt: dict[int, tuple] = {}     # caixa de cada item na cena, como o Qt a manda nos avisos
@@ -375,6 +386,7 @@ class CenaNaPlaca:
         if getattr(self.cena, "placa", None) is self:
             self.cena.placa = None
         self.itens.clear()
+        self.escondidos = set()
         self.sobrepostos = []
         self.novos = []
         self.pronta = False
@@ -462,6 +474,7 @@ class CenaNaPlaca:
             self.medidas["fatias"] += 1
             yield
         self.itens, self.chave, self.sobrepostos = itens, chave, sobrepostos
+        self.escondidos = {c for c, g in itens.items() if g[1] == pt.NADA}
         self.caixa_qt, self.por_caixa_qt = caixas_qt, {}
         for c, k in caixas_qt.items():
             self.por_caixa_qt.setdefault(k, set()).add(c)
@@ -540,6 +553,7 @@ class CenaNaPlaca:
             return False
         t0 = time.perf_counter()
         regioes = _regioes_unicas(self.pendentes)
+        havia_regioes = bool(len(regioes))
         self.pendentes = []
         tirados, self.tirados = self.tirados, set()
         novos, self.novos = self.novos, []
@@ -616,6 +630,11 @@ class CenaNaPlaca:
         self.medidas["candidatos"] = len(candidatos)
         if len(candidatos) > limite:                  # troca de pavimento, redesenho inteiro
             return self._refazer_por(len(candidatos))
+        if havia_regioes:                             # os escondidos podem ter aparecido (ver `escondidos`)
+            for c in self.escondidos:
+                g = self.itens.get(c)
+                if g is not None and shiboken6.isValid(g[0]) and g[0].scene() is self.cena:
+                    candidatos.setdefault(c, g[0])
         # itens tirados pela CenaPlanta (anotados) e os guardados perto das regiões que saíram da cena
         sumidos = [c for c in tirados if c in self.itens and c not in candidatos
                    and (not shiboken6.isValid(self.itens[c][0]) or self.itens[c][0].scene() is not self.cena)]
@@ -660,7 +679,14 @@ class CenaNaPlaca:
                 sem_chave.add(c)
             self.itens[c] = [item, tipo, assinatura]
             mudados.append(c)
+        for c in candidatos:
+            g = self.itens.get(c)
+            if g is not None and g[1] == pt.NADA:
+                self.escondidos.add(c)
+            else:
+                self.escondidos.discard(c)
         for c in sumidos:
+            self.escondidos.discard(c)
             self.itens.pop(c, None)
             self.chave.pop(c, None)
             self.caixa.pop(c, None)
@@ -863,6 +889,7 @@ class DesenhadorPlaca:
     def __init__(self) -> None:
         self.pronto = False
         self.versao = -1
+        self.serie = 0                      # a `CenaNaPlaca.serie` dos buffers enviados
         self.n_tracos = 0
         self.n_vertices = 0
         self.n_opacos = 0
@@ -953,6 +980,7 @@ class DesenhadorPlaca:
         self.b_f.release()
         self.vao_f.release()
         self.versao = cena.versao
+        self.serie = cena.serie
 
     def desenhar(self, cena: CenaNaPlaca, transformacao, largura: int, altura: int, dpr: float) -> None:
         ctx = QOpenGLContext.currentContext()
@@ -962,7 +990,7 @@ class DesenhadorPlaca:
             self._perdeu_contexto()
         if not self.pronto:
             self._iniciar()
-        if self.versao != cena.versao:
+        if self.versao != cena.versao or self.serie != cena.serie:     # outra cena com a mesma versão também
             self.enviar(cena)
         else:
             self.bytes_enviados = 0

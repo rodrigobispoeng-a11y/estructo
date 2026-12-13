@@ -167,9 +167,13 @@ class DesenhoPlantaMixin:
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
         self._redesenhar_ao_aparecer = False
+        if edificio is not self.edificio:
+            self.esquecer_cenas()                       # M2b: as cenas guardadas eram de outro edifício
         self.edificio = edificio
         if edificio is not None and (pavimento_id is None or not any(p.id == pavimento_id for p in edificio.pavimentos)):
             pavimento_id = edificio.pavimentos[0].id if edificio.pavimentos else None
+        if self._cenas_guardadas and pavimento_id != self.pavimento_ativo:
+            self._largar_cena_guardada(pavimento_id)   # M2b: o pavimento é desenhado na cena atual
         self.pavimento_ativo = pavimento_id
         self.redesenhar()
         if enquadrar:
@@ -187,6 +191,7 @@ class DesenhoPlantaMixin:
 
         11/12/2026 (modelador sem travar): escondida atrás de outra aba com a janela na tela (a planta do Início com o
         modelador aberto), a planta só anota que mudou e se redesenha ao aparecer: é o mesmo desenho do fim."""
+        self.invalidar_cenas()                          # M2b: o modelo mudou
         if self._escondida_na_janela():
             self._redesenhar_ao_aparecer = True
             return
@@ -289,8 +294,13 @@ class DesenhoPlantaMixin:
             self.base = self.base2 = None
             self.pontos_viga = []                    # J.2: a viga em curso era do outro pavimento; o comando segue
             self.vazio_escolhido, self.fase_laje = None, "vazio"     # J.2e/J.2g: o vazio era do outro pavimento
+            # M2b (12/12/2026): a cena deste pavimento fica guardada; a do outro volta guardada, se houver
+            guardou = self._guardar_cena_atual()
             self.pavimento_ativo = pavimento_id
-            self.redesenhar()
+            if self.guardar_cenas:
+                self._cena_do_pavimento(pavimento_id, guardou)
+            else:
+                self._redesenhar_sem_invalidar()
 
     def definir_vizinhos(self, vizinhos: str) -> None:
         if vizinhos not in pl.VIZINHOS or vizinhos == self.vizinhos:
@@ -335,6 +345,10 @@ class DesenhoPlantaMixin:
         return saida
 
     def redesenhar(self, figuras: list | None = None) -> None:
+        self.invalidar_cenas()          # M2b: quem pede o redesenho de fora mudou o modelo ou a vista
+        self._redesenhar_sem_invalidar(figuras)
+
+    def _redesenhar_sem_invalidar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
         externas = self._cores_fixas
         if externas is None:
@@ -344,10 +358,24 @@ class DesenhoPlantaMixin:
         finally:
             self._cores_fixas = externas
 
+    def _itens_fixos(self) -> tuple:
+        """Itens da vista que passam de uma cena para a outra (cursor, prévias, grips, caixa de seleção)."""
+        return (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa,
+                self.previa_texto, self.previa_ia, self.previa_ia_apagados, self.grip, self.grip_dim,
+                self.caixa_selecao, self.leitura)
+
+    def _ids_existentes(self) -> set:
+        """O que a seleção pode guardar depois do desenho: elementos do ativo, cortes, desenhos, volumetria, eixos e
+        cargas (23/11/2026: as cargas se escolhem como os elementos)."""
+        return ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
+                | self.ids_dos_cortes()
+                | {d.id for d in self._desenhos_do_pavimento()}
+                | {o.id for o in self._volumetria_do_pavimento()}
+                | {x.id for x in self._eixos_visiveis()}
+                | self.ids_das_cargas())
+
     def _redesenhar_cena(self, figuras: list | None) -> None:
-        fixos = (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa,
-                 self.previa_texto, self.previa_ia, self.previa_ia_apagados, self.grip, self.grip_dim,
-                 self.caixa_selecao, self.leitura)
+        fixos = self._itens_fixos()
         for item in fixos:
             if item.scene() is not None:
                 self.cena.removeItem(item)
@@ -382,12 +410,7 @@ class DesenhoPlantaMixin:
         self.grips_vertice = []
         self.itens_marcadores = []
         self.figuras = figuras
-        existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
-                      | self.ids_dos_cortes()
-                      | {d.id for d in self._desenhos_do_pavimento()}
-                      | {o.id for o in self._volumetria_do_pavimento()}
-                      | {x.id for x in self._eixos_visiveis()}
-                      | self.ids_das_cargas())          # 23/11/2026: as cargas se escolhem como os elementos
+        existentes = self._ids_existentes()
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self._referencias_valor = None                  # MS.2: as referências de snap saem na primeira consulta
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar

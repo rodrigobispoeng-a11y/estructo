@@ -915,6 +915,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for janela in list(self.janelas_3d):
             janela.close()
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
+        if getattr(self, "_preparo_folhas", None) is not None:
+            self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
@@ -3917,6 +3919,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
             self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
+            self.pedir_preparo_das_folhas()   # EM.9: os desenhos novos das folhas em segundo plano
         if self._conferencia_adiada():
             return
         self._atualizar_marcadores(self._memo_consistencia)

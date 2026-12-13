@@ -7,8 +7,9 @@ do nome e da unidade da componente de 8 mm («Fz» e «tf»), linhas de 4 mm, te
 deixava «B20/B21/B25/B26» passar sobre os valores).
 
 Como na entrega do escritório (OBRA-1, folha 002, «TABELA GERAL DE CARGAS»): a tabela vai no alto da prancha de
-locação, ao lado da planta, com as «OBSERVAÇÕES IMPORTANTES» embaixo; com mais de três casos, a tabela se divide em
-blocos de três casos, um embaixo do outro (D-2264, hipótese: a entrega fala em «as tabelas» com 6 séries).
+locação, ao lado da planta, com as «OBSERVAÇÕES IMPORTANTES» embaixo (o detalhe típico FUN-OBS-TABELA-CARGAS da
+biblioteca, `tipico_obs_tabela_cargas`). Os casos crescem na horizontal, lado a lado (padrão, Eng. Rodrigo
+13/12/2026), ou empilhados em blocos de três casos (`OpcoesPlantaCargas.crescimento`, D-2264).
 """
 from __future__ import annotations
 
@@ -66,7 +67,6 @@ def tracos_da_tabela(casos: list[pc.CasoPlanta], escolhidos: list[str], linhas: 
     por_curto = {c.curto: c for c in casos}
     elem = max([ELEM_MM] + [_largura(l.elemento, TEXTO_MM) + 2.0 for l in linhas] + [_largura("Elem", TEXTO_MM) + 2])
     saida = []
-    total_series = len(escolhidos)
 
     def linha(pts, fechada=False):
         saida.append(pd.Traco("Nota", "caixa", "linha", (tuple(pts),), fechada=fechada))
@@ -75,11 +75,16 @@ def tracos_da_tabela(casos: list[pc.CasoPlanta], escolhidos: list[str], linhas: 
         saida.append(pd.Traco("Nota", "texto", "texto", (((x, y),),), texto=t, altura=alt * k, espessura_mm=esp))
 
     largura_total = 0.0
-    blocos = [escolhidos[i:i + CASOS_POR_BLOCO] for i in range(0, len(escolhidos), CASOS_POR_BLOCO)] or [[]]
+    if getattr(opcoes, "crescimento", "horizontal") == "empilhado":
+        blocos = [escolhidos[i:i + CASOS_POR_BLOCO] for i in range(0, len(escolhidos), CASOS_POR_BLOCO)] or [[]]
+    else:                           # na horizontal (padrão, 13/12/2026): todos os casos lado a lado
+        blocos = [list(escolhidos)]
     comps_de = {c: [m for m in pc.COMPONENTES if m in (opcoes.selecao.get(c) or [])] or list(pc.COMPONENTES)
                 for c in escolhidos}
     for bloco in blocos:
         largura_total = max(largura_total, elem + sum(len(comps_de[c]) * COLUNA_MM for c in bloco))
+    # o título cabe na moldura dele mesmo com um caso só de uma componente
+    largura_total = max(largura_total, _largura(TITULO, TITULO_TABELA_MM) + 4.0)
     # título da tabela, emoldurado, como o «CONSUMO PREVISTO DE MATERIAIS» (07/12/2026)
     topo = y0
     yb = topo - 6.0 * k
@@ -131,40 +136,14 @@ def tracos_da_tabela(casos: list[pc.CasoPlanta], escolhidos: list[str], linhas: 
                         texto(t, x + (COLUNA_MM - 1.5 - _largura(t, TEXTO_MM)) * k, base)
                     x += COLUNA_MM * k
         y = yf - ENTRE_BLOCOS_MM * k
-    saida += _observacoes(x0, y + (ENTRE_BLOCOS_MM - 4.0) * k, largura_total, k, total_series, opcoes)
+    # as observações com a figura dos eixos são o detalhe típico da biblioteca posto abaixo da tabela (Eng. Rodrigo,
+    # 13/12/2026: «isso entra como detalhe típico»; `gerar_folhas`, `CriteriosPranchas.tipicos_tabela_cargas`)
     return saida
 
 
-def observacoes(total_series: int, opcoes: pc.OpcoesPlantaCargas) -> list[str]:
-    """O texto das «OBSERVAÇÕES IMPORTANTES» da entrega do escritório (OBRA-1, 002), com o sistema e as séries."""
-    sistema = "GLOBAL" if opcoes.sistema == "global" else "LOCAL DE CADA PILAR"
-    linhas = ["1) LEGENDA:",
-              "   FZ - CARGA VERTICAL (tf);",
-              "   FX/FY - CARGA HORIZONTAL NA DIREÇÃO DO EIXO X/Y (tf);",
-              "   MX/MY - MOMENTO EM TORNO DO EIXO X/Y (tf.m);",
-              f"2) VALORES CARACTERÍSTICOS NO SISTEMA {sistema}; FZ POSITIVA = COMPRESSÃO.",
-              f"3) AS TABELAS POSSUEM {total_series} SÉRIES DE ESFORÇOS (VALORES CARACTERÍSTICOS)",
-              "   MÁXIMOS E MÍNIMOS COM OS SEUS RESPECTIVOS CONCOMITANTES."]
-    if abs(opcoes.majorador - 1.0) > 1e-9:
-        linhas.append(f"4) VALORES MULTIPLICADOS PELO MAJORADOR {opcoes.majorador:g}.")
-    if opcoes.modulo:
-        linhas.append(f"{len(linhas) - 2}) VALORES EM MÓDULO.")
-    return linhas
-
-
-def _observacoes(x0, ytop, largura_mm, k, total_series, opcoes) -> list:
-    linhas = observacoes(total_series, opcoes)
-    alto = 9.0 + len(linhas) * 4.0 + 2.0
-    largura = max(largura_mm, max(_largura(t, TEXTO_MM) for t in linhas) + 4.0)
-    xr, yf = x0 + largura * k, ytop - alto * k
-    saida = [pd.Traco("Nota", "caixa", "linha", (((x0, ytop), (xr, ytop), (xr, yf), (x0, yf)),), fechada=True)]
-    tit = "OBSERVAÇÕES IMPORTANTES:"
-    saida.append(pd.Traco("Nota", "texto", "texto", (((x0 + 2.0 * k, ytop - 5.5 * k),),), texto=tit,
-                          altura=3.0 * k, espessura_mm=0.3))
-    for i, t in enumerate(linhas):
-        saida.append(pd.Traco("Nota", "texto", "texto", (((x0 + 2.0 * k, ytop - (11.0 + 4.0 * i) * k),),), texto=t,
-                              altura=TEXTO_MM * k))
-    return saida
+def series(escolhidos: list[str], opcoes: pc.OpcoesPlantaCargas) -> int:
+    """As séries de esforços da tabela (o «6 SÉRIES» das observações da entrega): um caso escolhido por série."""
+    return len(escolhidos)
 
 
 def documento(edificio, pavimento_id: str, casos, escolhidos, linhas, opcoes: pc.OpcoesPlantaCargas):
@@ -179,7 +158,9 @@ def documento(edificio, pavimento_id: str, casos, escolhidos, linhas, opcoes: pc
     except Exception:  # noqa: BLE001 (configuração inválida: a de fábrica)
         config = cd.padrao()
     dxf, _rel = pd.gravar(tracos, config, None, "mm", n)
-    return plf.documento(TIPO_PLANTA_CARGAS, "Tabela geral de cargas", dxf, n, pavimento_id)
+    doc = plf.documento(TIPO_PLANTA_CARGAS, "Tabela geral de cargas", dxf, n, pavimento_id)
+    doc.aplicacao["series"] = series(escolhidos, opcoes)       # campo das observações (detalhe típico)
+    return doc
 
 
 def pavimento_da_fundacao(edificio):

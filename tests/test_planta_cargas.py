@@ -174,14 +174,19 @@ def test_tabela_desenhada_no_formato_do_porlid():
     op = pc.OpcoesPlantaCargas()
     linhas = [pc.LinhaPlanta("B1", "p1", {k: (0.0, 0.0, 12.345, -0.004, 1.0, 0.0) for k in op.selecao})]
     escolhidos = [c.curto for c in casos if c.curto in op.selecao]
-    tr = pcd.tracos_da_tabela(casos, escolhidos, linhas, op, 50)
-    xs = [x for t in tr if t.tipo == "linha" for anel in t.pontos for x, _y in anel]
-    # 12 mm de Elem + 3 casos × 3 componentes × 18 mm = 174 mm de papel (o ~174 mm medido na entrega 002 da OBRA-1)
-    assert (max(xs) - min(xs)) * 1000 / 50 == pytest.approx(174.0)
+    def largura(op):
+        tr = pcd.tracos_da_tabela(casos, escolhidos, linhas, op, 50)
+        xs = [x for t in tr if t.tipo == "linha" for anel in t.pontos for x, _y in anel]
+        return (max(xs) - min(xs)) * 1000 / 50, tr
+    # padrão (Eng. Rodrigo, 13/12/2026): os casos crescem na horizontal, 12 mm de Elem + 6 casos × 3 × 18 mm = 336 mm
+    w, tr = largura(op)
+    assert w == pytest.approx(336.0)
+    # empilhados: 12 mm de Elem + 3 casos × 3 componentes × 18 mm = 174 mm (o ~174 mm medido na entrega 002 da OBRA-1)
+    assert largura(pc.OpcoesPlantaCargas(crescimento="empilhado"))[0] == pytest.approx(174.0)
     textos = [t.texto for t in tr if t.tipo == "texto"]
     assert "12.35" in textos and "0.00" in textos and "-0.00" not in textos
     assert textos.count("Fz") == 6 and textos.count("tfm") == 12
-    assert any("6 SÉRIES" in t for t in textos)
+    assert not any("SÉRIES" in t for t in textos)          # as observações são o detalhe típico, embaixo
 
 
 def test_documento_da_tabela_para_a_folha():
@@ -194,8 +199,29 @@ def test_documento_da_tabela_para_a_folha():
     assert doc.tipo == pcd.TIPO_PLANTA_CARGAS and doc.escala == 50 and doc.pavimento_id == "f"
     assert not dd.validar(doc)
     cx = dd.caixa(doc)
-    # 12 mm de Elem + 18 mm de Fz = 30 mm; as observações (mais largas) dão a largura do desenho
-    assert (cx[2] - cx[0]) * 1000 / 50 > 30.0
+    # 12 mm de Elem + 18 mm de Fz = 30 mm; o título «TABELA GERAL DE CARGAS» é mais largo e a moldura dele cresce
+    titulo = pcd._largura(pcd.TITULO, pcd.TITULO_TABELA_MM) + 4.0
+    assert titulo > 30.0 and (cx[2] - cx[0]) * 1000 / 50 == pytest.approx(titulo, abs=0.05)
+    assert doc.aplicacao["series"] == 1
+
+
+def test_observacoes_como_detalhe_tipico_com_as_series(monkeypatch):
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.desenho import tipico_obs_tabela_cargas as to
+    from estructo.modelo.pranchas import CriteriosPranchas
+    det = to.detalhe()
+    textos = [a.texto for a in det.anotacoes if a.texto]
+    assert "OBSERVAÇÕES IMPORTANTES:" in textos and "(VISTA EM PLANTA)" in textos
+    assert any("{SERIES_TABELA_CARGAS}" in t for t in textos)
+    monkeypatch.setattr(gf, "_tipicos_por_nome", lambda: {to.NOME: det})
+    tabela = SimpleNamespace(id="t", pavimento_id="f", aplicacao={"series": 6})
+    obs = gf.observacoes_da_tabela_de_cargas(tabela, CriteriosPranchas())
+    assert len(obs) == 1 and obs[0].tipo == "detalhe_tipico" and obs[0].pavimento_id == "f"
+    assert obs[0].aplicacao == {"tipo": gf.TIPO_OBS_TABELA_CARGAS, "tabela": "t"}
+    textos = [o.anotacao.texto for o in obs[0].objetos if o.anotacao is not None and o.anotacao.texto]
+    assert any(t.startswith("2) AS TABELAS POSSUEM 6 SÉRIES") for t in textos)
+    assert not gf._escolhido_pelo_usuario(obs[0])           # não segura os típicos de fôrmas da folha
+    assert gf.observacoes_da_tabela_de_cargas(tabela, CriteriosPranchas(tipicos_tabela_cargas=[])) == []
 
 
 def test_janela_escolhe_casos_e_componentes(qapp):
@@ -209,6 +235,8 @@ def test_janela_escolhe_casos_e_componentes(qapp):
     assert j.opcoes().selecao["VENT1"] == ["FX", "FZ", "MX", "MY"]
     j._cabecalho(COL_COMP0 + pc.COMPONENTES.index("MY"))    # «X» do My: sai de todos os escolhidos
     assert all("MY" not in v for v in j.opcoes().selecao.values())
+    j.empilhados.setChecked(True)
+    assert j.opcoes().crescimento == "empilhado"
     j.reinicializar()
-    assert j.opcoes().como_dict() == {}
+    assert j.opcoes().como_dict() == {} and j.horizontal.isChecked()
     j.deleteLater()

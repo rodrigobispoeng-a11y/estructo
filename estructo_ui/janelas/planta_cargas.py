@@ -136,6 +136,18 @@ class JanelaPlantaCargas(QDialog):
             l3.addWidget(w, i, 0, 1, 2)
         l3.addWidget(self.normal_em_planta, 4, 0)
         l3.addWidget(self.caso_normal, 4, 1)
+        # 13/12/2026 (Eng. Rodrigo): os casos crescem na horizontal (padrão) ou empilhados em blocos de 3
+        self.horizontal = QRadioButton("Casos na horizontal")
+        self.horizontal.setObjectName("casosNaHorizontal")
+        self.horizontal.setToolTip("Todos os casos lado a lado, numa faixa só")
+        self.empilhados = QRadioButton("Casos empilhados")
+        self.empilhados.setObjectName("casosEmpilhados")
+        self.empilhados.setToolTip("Blocos de 3 casos, um embaixo do outro")
+        self._crescimento = QButtonGroup(self)
+        self._crescimento.addButton(self.horizontal)
+        self._crescimento.addButton(self.empilhados)
+        l3.addWidget(self.horizontal, 5, 0)
+        l3.addWidget(self.empilhados, 5, 1)
         grupos.addWidget(g3)
         for w in (self.planta_fundacoes, self.tabela_por_pilar, self.cotas_arrasamento, self.altura_fundacao,
                   self.identificar_pilares, self.area_por_pilar, self.coordenadas_cg, self.somar_reacoes,
@@ -167,6 +179,7 @@ class JanelaPlantaCargas(QDialog):
         (self.local if op.sistema == "local" else self.global_).setChecked(True)
         self.planta_fundacoes.setChecked(op.planta_fundacoes)
         (self.tabela_por_pilar if op.tabela == "por_pilar" else self.tabela_global).setChecked(True)
+        (self.empilhados if op.crescimento == "empilhado" else self.horizontal).setChecked(True)
         self.escala.setValue(int(op.escala))
         self.cotas_arrasamento.setChecked(op.cotas_arrasamento)
         self.altura_fundacao.setChecked(op.altura_fundacao)
@@ -189,7 +202,8 @@ class JanelaPlantaCargas(QDialog):
             majorador=self.majorador.value(), modulo=self.modulo.isChecked(),
             sistema="local" if self.local.isChecked() else "global",
             planta_fundacoes=self.planta_fundacoes.isChecked(),
-            tabela="por_pilar" if self.tabela_por_pilar.isChecked() else "global", escala=float(self.escala.value()),
+            tabela="por_pilar" if self.tabela_por_pilar.isChecked() else "global",
+            crescimento="empilhado" if self.empilhados.isChecked() else "horizontal", escala=float(self.escala.value()),
             cotas_arrasamento=self.cotas_arrasamento.isChecked(), altura_fundacao=self.altura_fundacao.isChecked(),
             identificar_pilares=self.identificar_pilares.isChecked(), area_por_pilar=self.area_por_pilar.isChecked(),
             coordenadas_cg=self.coordenadas_cg.isChecked(), somar_reacoes=self.somar_reacoes.isChecked(),

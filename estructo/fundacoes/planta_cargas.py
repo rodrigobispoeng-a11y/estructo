@@ -79,6 +79,9 @@ class OpcoesPlantaCargas:
     sistema: str = "global"           # global | local (eixos do pilar)
     planta_fundacoes: bool = False    # desenhar a planta de fundações junto (fatia seguinte)
     tabela: str = "global"            # global | por_pilar
+    # pedido do Eng. Rodrigo (13/12/2026): os casos da tabela crescem na horizontal (padrão, uma faixa só, como o
+    # PORLID) ou empilhados em blocos de 3 casos
+    crescimento: str = "horizontal"   # horizontal | empilhado
     escala: float = 50.0
     cotas_arrasamento: bool = True
     altura_fundacao: bool = False

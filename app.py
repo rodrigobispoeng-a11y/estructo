@@ -36,6 +36,10 @@ def main() -> int:
     # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)
+    coleta_lixo.congelar_projetos()   # M11: o projeto aberto sai das coletas de ciclos
+    # M11 (13/12/2026): o 3D, as malhas e as miniaturas noutras linhas cedem a vez à tela (`estructo.prioridade`)
+    from estructo_ui import prioridade_tela
+    prioridade_tela.instalar()
     # IU.F11 (05/12/2026): scipy e VTK carregam numa linha à parte enquanto a janela se monta (o 1.º Abrir parava 7 s)
     from estructo_ui import pre_carga
     pre_carga.iniciar()

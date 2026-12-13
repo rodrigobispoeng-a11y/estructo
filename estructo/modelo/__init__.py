@@ -180,6 +180,10 @@ class Pavimento:
     # pavimento com elementos protendidos (lajes protendidas; pedido do Eng. Rodrigo, 23/11/2026): vigas e lajes da
     # planta inteira recebem o fck dos protendidos do edifício (`Edificio.fck_protendidos`)
     protendido: bool = False
+    # D-2079 (13/12/2026): fração REDUZIDA da carga variável deste pavimento nos pilares e fundações (0 a 1; 0,60 =
+    # 60 % a menos), como o redutor por piso do TQS, informado pelo engenheiro (opcional; NBR 6120:2019, 6.12);
+    # None = sem redução (`analitico.sobrecarga_reduzida`)
+    redutor_sobrecarga: float | None = None
     # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha (TER, SUP, HALL, COB, ATC), editável na lista de
     # pavimentos; vazia = a do nome (`sigla_do_pavimento`)
     sigla: str = ""
@@ -916,6 +920,17 @@ def com_documentos(problemas: list[Problema], marcas: list, memo_documentos: dic
 def _problemas_dos_documentos(e, base: str, memo_documentos: dict | None) -> list[Problema]:
     return [Problema(ERRO, f"{base}.documentos[{k}]", f"{e.nome}: documento {getattr(d, 'nome', '')}: {m}")
             for k, d in enumerate(e.documentos) for m in _mensagens_do_documento(d, memo_documentos)]
+
+
+def conferir_documentos(projeto: Projeto, memo: dict) -> dict:
+    """M11 (13/12/2026, bloqueio ao abrir a obra): a conferência de cada documento de desenho feita de uma vez, no
+    `memo` que `validar`/`com_documentos` usam (`memo_documentos`). Sem Qt: roda na linha que lê o arquivo, enquanto a
+    janela de andamento está na tela; a lista de ocorrências depois só acha pronto (OBRA-7: 509 documentos, 0,5 a
+    0,9 s que a tela fazia logo depois de abrir o modelador). Mesma função, mesmo resultado."""
+    for e in projeto.edificios:
+        for d in e.documentos:
+            _mensagens_do_documento(d, memo)
+    return memo
 
 
 def _mensagens_do_documento(d, memo: dict | None) -> list[str]:

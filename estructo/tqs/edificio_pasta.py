@@ -458,6 +458,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     # OBRA-3 R02 (09/12/2026): os cabos e a tabela de protensão das vigas protendidas (PRO####E/T.DXF da planta)
     from estructo.tqs.cabos_vigas import importar_cabos_das_vigas
     avisos += importar_cabos_das_vigas(edificio, pastas)
+    # D-2079 (13/12/2026, OBRA-7): o redutor de sobrecarga de cada piso (caso ACID_R dos pilares e fundações)
+    from estructo.tqs.redutores_sobrecarga import importar as importar_redutores
+    avisos += importar_redutores(edificio, ed.pasta)
     # EO.1 folha 002 (08/12/2026, OBRA-3): o tipo de fundação dos Dados do edifício pelo que veio do TQS, para o
     # corte esquemático desenhar as sapatas (ou os blocos) e o solo como a entrega
     edificio.fundacao = tipo_de_fundacao(edificio)

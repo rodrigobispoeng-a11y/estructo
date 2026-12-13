@@ -7,8 +7,10 @@ O `QGraphicsView` da planta continua dono de tudo (itens, clique, seleção, sna
    menos de 1 ms (notebook do Eng. Rodrigo, RTX 3070, 60–70 mil segmentos em 0,3 ms no 2º diagnóstico).
 2. A cena avisa o que mudou (`QGraphicsScene.changed`, com as regiões). Antes do quadro seguinte, só os itens
    daquelas regiões são conferidos e, se mudaram, refeitos (`ler_item`); os demais ficam como estão.
-3. A camada transitória (prévia do lançamento, brilho, grips, caixa de seleção, marcadores, textos de tela) continua
-   pintada pelo Qt por cima, item a item, sem voltar a pintar a planta.
+3. A camada transitória continua pintada pelo Qt por cima, sem voltar a pintar a planta: os itens da cena que a placa
+   não guarda (brilho, grips, itens que ignoram a escala: `sobrepostos`) e a cena à parte da M1a (`canvas.camada`:
+   prévia do lançamento, elástico, caixa de seleção, contornos do Mover, marcador do snap, leitura), no mesmo quadro
+   e também quando o Qt pinta a cena (montando, mudança grande, placa com erro). A imagem guardada da M1a sai.
 
 Ligar: variável de ambiente `ESTRUCTO_PLANTA_PLACA=1` (só a planta do modelador). Sem ela nada muda.
 Profundidade: cada item tem a sua ordem de empilhamento do Qt (`scene.items(AscendingOrder)`); a placa desenha os
@@ -23,7 +25,7 @@ import time
 import numpy as np
 import shiboken6
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QOpenGLContext, QPainter, QSurfaceFormat
+from PySide6.QtGui import QOpenGLContext, QPainter, QRegion, QSurfaceFormat
 from PySide6.QtGui import QOffscreenSurface
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTimerQuery,
                               QOpenGLVertexArrayObject)
@@ -864,22 +866,39 @@ class PintorPlaca:
             self._agendado = True
             QTimer.singleShot(0, self._montar_depois)
 
+    def _pintar_camada(self, pintor: QPainter) -> None:
+        """A camada transitória da M1a (`canvas.camada`) por cima da planta, na tela inteira (a placa refaz o quadro
+        inteiro a cada pintura)."""
+        pintar = getattr(self.vista, "_pintar_camada", None)
+        if pintar is not None:
+            pintar(pintor, QRegion(self.vista.viewport().rect()))
+
+    def _qt_e_camada(self, evento) -> None:
+        """O Qt pinta a cena (montando, mudança grande, placa com erro) e a camada vai por cima."""
+        vista = self.vista
+        QGraphicsView.paintEvent(vista, evento)
+        camada = getattr(vista, "camada", None)
+        if camada is not None and camada.items():
+            p = QPainter(vista.viewport())
+            self._pintar_camada(p)
+            p.end()
+
     def pintar(self, evento) -> None:
         t0 = time.perf_counter()
         vista = self.vista
         vp = vista.viewport()
         if self.falhou:
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             return
         cp = self._cena()
         if not cp.pronta:                    # montando (troca de pavimento): o Qt pinta como hoje
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             self._agendar()
             self.medidas = {"qt_ms": (time.perf_counter() - t0) * 1000}
             return
         cp.atualizar()
         if not cp.pronta:                    # a mudança era grande: monta de novo em fatias
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             self._agendar()
             return
         t1 = time.perf_counter()
@@ -897,7 +916,7 @@ class PintorPlaca:
             self.falhou = repr(erro)
             p.endNativePainting()
             p.end()
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             return
         p.endNativePainting()
         t2 = time.perf_counter()
@@ -912,10 +931,13 @@ class PintorPlaca:
         p.setOpacity(1.0)
         p.setWorldTransform(vt)
         vista.drawForeground(p, retangulo)
-        p.end()
         t3 = time.perf_counter()
+        self._pintar_camada(p)
+        p.end()
+        t4 = time.perf_counter()
         self.medidas = {"atualizar_ms": (t1 - t0) * 1000, "placa_ms": (t2 - t1) * 1000,
-                        "sobrepostos_ms": (t3 - t2) * 1000, "total_ms": (t3 - t0) * 1000,
+                        "sobrepostos_ms": (t3 - t2) * 1000, "camada_ms": (t4 - t3) * 1000,
+                        "total_ms": (t4 - t0) * 1000,
                         "tracos": float(len(cp.tracos)), "triangulos": float(len(cp.vertices) // 3),
                         "sobrepostos": float(len(cp.sobrepostos)),
                         "placa_gpu_ms_anterior": self.desenhador.gpu_ms if self.desenhador.gpu_ms is not None else -1.0,

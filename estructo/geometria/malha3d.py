@@ -218,7 +218,11 @@ def _peca_ou_vazia(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _malha_de_prismas(prismas) -> Malha:
-    pecas = [_peca_ou_vazia(p) for p in prismas]
+    from estructo.prioridade import ceder              # M11: noutra linha, cede a vez à tela entre as peças
+    pecas = []
+    for p in prismas:
+        ceder()
+        pecas.append(_peca_ou_vazia(p))
     if not pecas:
         vazio = np.zeros((0, 3))
         return Malha(vazio, np.zeros((0, 3), dtype=np.int64), np.zeros((0, 2), dtype=np.int64),

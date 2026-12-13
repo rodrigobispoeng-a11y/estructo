@@ -814,6 +814,45 @@ def _finito(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def proxima_letra_corte(usados) -> str:
+    """J.1c: a próxima letra livre (A, B, …, Z, AA, …) entre os títulos `usados`."""
+    k = 0
+    while True:
+        letra, n = "", k
+        while True:
+            letra = chr(ord("A") + n % 26) + letra
+            n = n // 26 - 1
+            if n < 0:
+                break
+        if letra not in usados:
+            return letra
+        k += 1
+
+
+def nomear_cortes_sem_titulo(edificio) -> int:
+    """13/12/2026 (Eng. Rodrigo: «ao importar uma obra do TQS, aparece um erro dizendo que o corte não tem nome
+    definido no pavimento», que bloqueava o processamento): os cortes rebatidos lidos da prancha do TQS
+    (`tqs.cortes_rebatidos_dxf`, 10/12/2026) entravam com título vazio. O corte rebatido («local») não desenha o
+    título, então recebe R1, R2, … (fora da sequência de letras, que fica para os cortes do edifício da emissão,
+    `cortes_edificio.cortes_automaticos`, e o corte da prancha continua A-A); os demais, a próxima letra livre, como o
+    comando Corte da tela. A planta não muda. Devolve quantos foram nomeados."""
+    usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
+    n = 0
+    for dono in [edificio, *edificio.pavimentos]:
+        for c in dono.cortes:
+            if isinstance(c.titulo, str) and not c.titulo.strip():
+                if c.tipo == "local":
+                    k = 1
+                    while f"R{k}" in usados:
+                        k += 1
+                    c.titulo = f"R{k}"
+                else:
+                    c.titulo = proxima_letra_corte(usados)
+                usados.add(c.titulo)
+                n += 1
+    return n
+
+
 def _problemas_de_cortes(cortes, base: str, onde: str, tipos, outros_titulos=frozenset()) -> list["Problema"]:
     """Cortes da planta (J.1c) ou do edifício: título preenchido e único (também diante dos cortes do edifício),
     tipo conhecido, pontas finitas e distintas."""

@@ -2202,18 +2202,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
         if pav is None:
             return
-        usados = {c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes}
-        k = 0
-        while True:
-            letra, n = "", k
-            while True:
-                letra = chr(ord("A") + n % 26) + letra
-                n = n // 26 - 1
-                if n < 0:
-                    break
-            if letra not in usados:
-                break
-            k += 1
+        from estructo.modelo import proxima_letra_corte
+        letra = proxima_letra_corte({c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes})
         dono = ed if tipo == "edificio" else pav
         escrever = self._escrever_cortes(dono)
         novo = list(dono.cortes) + [CortePlanta(letra, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])),

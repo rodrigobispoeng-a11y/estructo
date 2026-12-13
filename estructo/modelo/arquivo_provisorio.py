@@ -304,6 +304,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         from estructo.modelo.niveis import sincronizar_niveis
         for e in projeto.edificios:            # P.6c7d e K.10a: o vínculo de nível acompanha as cotas na abertura
             sincronizar_niveis(e)
+        from estructo.modelo import nomear_cortes_sem_titulo
+        for e in projeto.edificios:            # 13/12/2026: obra importada do TQS antes da correção (cortes rebatidos
+            nomear_cortes_sem_titulo(e)        # sem título, erro grave que bloqueava o processamento) abre com letras
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro

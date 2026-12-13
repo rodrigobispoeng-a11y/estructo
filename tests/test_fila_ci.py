@@ -963,6 +963,15 @@ def test_lote_verde_com_pilha_inteira_mescla_pelo_topo(lote):
         ("mudar_base", 3), ("mesclar", 3), ("fechar", 2), ("fechar", 1), ("mesclar", 4)]
 
 
+def test_empilhado_fora_do_lote_sobre_pr_fechado_pelo_topo_vai_para_a_main(lote):
+    """13/12/2026: o #1510 (sobre o ramo do #1503) ficou órfão quando o #1503 foi fechado ao entrar pelo #1507."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(5, "e", base="ramo-1")],
+                   atras={s: 1 for s in "abe"}, rodadas={"e": [_rodada(9, None, status="in_progress")]})
+    api.contidos = {("b", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert ("fechar", 1) in api.acoes and ("mudar_base", 5, "main") in api.acoes
+
+
 def test_empilhado_nao_mescla_com_o_pr_de_baixo_aberto(lote):
     api = ApiFalsa([_pr(1, "x9"), _pr(2, "b", base="ramo-1")], atras={"x9": 0, "b": 1})
     _avancar(api, lote_verde=[(1, "a"), (2, "b")])                   # o 1 mudou de commit: não mescla por este lote

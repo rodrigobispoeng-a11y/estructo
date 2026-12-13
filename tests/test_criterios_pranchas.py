@@ -75,7 +75,8 @@ CORTES = {"camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "cam
           "espessura_corte_vista"}
 # EO.3: os detalhes típicos escolhidos em cada pavimento (lembrados pela geração, sem campo na janela)
 LEMBRADOS = {"tipicos_por_pavimento", "tipicos_vigas_protendidas", "notas_vigas_protendidas",
-             "altura_pe_vigas_protendidas"}   # + 09/12/2026: pé da folha das protendidas
+             "altura_pe_vigas_protendidas",   # + 09/12/2026: pé da folha das protendidas
+             "tipicos_tabela_cargas"}         # + 13/12/2026: observações da tabela geral de cargas
 
 
 def test_todos_os_itens_do_doc05():

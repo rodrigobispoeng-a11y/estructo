@@ -345,6 +345,9 @@ class Edificio:
     # J.14d: configuração do DWG (layer, cor, tipo de linha e espessura por parte), só o que muda em relação às
     # layers da fôrma (estructo.desenho.config_dwg)
     config_dwg: dict = field(default_factory=dict)
+    # 13/12/2026: opções da planta de cargas (casos escolhidos, majorador, sistema...), só o que difere do padrão
+    # (estructo.fundacoes.planta_cargas.OpcoesPlantaCargas, o PORLID2.DAT do TQS)
+    planta_cargas: dict = field(default_factory=dict)
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)

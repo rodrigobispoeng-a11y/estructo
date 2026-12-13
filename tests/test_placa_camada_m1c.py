@@ -88,6 +88,11 @@ def _vista(qtbot, monkeypatch, ed, pav_id):
     vista.resize(1100, 760)
     vista.show()
     qtbot.waitExposed(vista)
+    # no Windows o QTest.mouseMove move o cursor de verdade: com outra janela por cima, a planta recebe o leaveEvent,
+    # perde o ponto do cursor e não desenha os contornos do Mover (medido no notebook, 13/12/2026)
+    vista.raise_()
+    vista.activateWindow()
+    qtbot.waitActive(vista)
     vista.carregar(ed, pav_id)
     vista.enquadrar()
     pintor = vista.canvas._pintor_placa

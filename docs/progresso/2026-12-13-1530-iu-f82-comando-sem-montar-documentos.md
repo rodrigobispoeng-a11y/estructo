@@ -1,4 +1,4 @@
-## 13/12/2026 — IU.F80 Comando do modelador sem montar os documentos guardados
+## 13/12/2026 — IU.F82 Comando do modelador sem montar os documentos guardados
 
 Achado ao repartir o comando do modelador (3º ranking de desempenho, parte A.3): no OBRA-7, o 1º comando depois de
 abrir a obra montava e conferia os 509 documentos de desenho que o M10 (D-1950) deixa guardados sem montar.

@@ -39,10 +39,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from estructo import versao as versao_programa
-from estructo.modelo import Projeto
+from estructo.modelo import Projeto, json_em_pedacos
 from estructo.modelo import arquivo_provisorio as provisorio
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido
-from estructo.modelo.documentos_sob_demanda import itens_crus, montado
+from estructo.modelo.dicionario_rapido import como_dicionario
+from estructo.modelo.documentos_sob_demanda import itens_crus, lido_igual, montado
+from estructo.prioridade import ceder, de_baixa_prioridade
 
 FORMATO = "estructo-projeto"
 VERSAO_ESQUEMA = 1
@@ -106,6 +108,8 @@ _LISTAS_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Abertu
 
 
 def _texto(valor: Any) -> str:
+    if de_baixa_prioridade():         # item 8: numa linha de fundo, em pedaços (o mesmo texto, sem prender a tela)
+        return json_em_pedacos.dumps(valor, sort_keys=True, separators=(",", ":"), ceder=ceder)
     return json.dumps(valor, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -169,8 +173,22 @@ def texto_do_documento(d, memo_textos: dict) -> str:
     mesma revisão (IU.F37)."""
     guardado = memo_textos.get(id(d))
     if guardado is None or guardado[0] is not d or guardado[1] != d.revisao:
-        guardado = memo_textos[id(d)] = (d, d.revisao, _texto(d.dados if not montado(d) else asdict(d)))
+        guardado = memo_textos[id(d)] = (d, d.revisao, _texto_novo(d, memo_textos))
     return guardado[2]
+
+
+def _texto_novo(d, memo_textos: dict) -> str:
+    """Item 8 do 3º ranking (13/12/2026): documento montado depois de lido e não mexido (`lido_igual`) grava o texto
+    do dicionário lido, como se continuasse pendente (M10), e aproveita o texto já guardado para o pendente."""
+    if not montado(d):
+        return _texto(d.dados)
+    lido = lido_igual(d)
+    if lido is None:
+        return _texto(como_dicionario(d))
+    guardado = memo_textos.get(id(lido))
+    if guardado is not None and guardado[0] is lido and guardado[1] == lido.revisao:
+        return guardado[2]
+    return _texto(lido.dados)
 
 
 def aquecer_textos(projeto: Projeto, memo_textos: dict, limite_s: float = 0.015) -> bool:
@@ -215,9 +233,9 @@ def _linhas_montadas(projeto: Projeto, memo_textos: dict | None) -> dict[str, di
     documentos: list = []
     if memo_textos is not None:
         esqueleto, documentos = _sem_documentos(projeto)
-        bruto = asdict(esqueleto)
+        bruto = como_dicionario(esqueleto)        # item 8 do 3º ranking: o mesmo JSON do `asdict`, mais depressa
     else:
-        bruto = asdict(projeto)
+        bruto = como_dicionario(projeto)
     edificios = bruto.pop("edificios")
     linhas: dict[str, dict[tuple, tuple]] = {t: _Linhas(t) for t in ("projeto", "edificios", "pavimentos", "objetos")}
     linhas["projeto"][(projeto.id,)] = (_texto(bruto),)

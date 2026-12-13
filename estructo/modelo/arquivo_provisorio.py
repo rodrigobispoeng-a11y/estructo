@@ -15,7 +15,10 @@ from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import construir_anotacao
-from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, montado
+from estructo.modelo import json_em_pedacos
+from estructo.modelo.dicionario_rapido import como_dicionario
+from estructo.prioridade import ceder, de_baixa_prioridade
+from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, lido_igual, montado
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.vistas_salvas import construir_vista_salva
@@ -325,6 +328,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
 
 
 def _json(valor: Any) -> str:
+    if de_baixa_prioridade():         # item 8: numa linha de fundo, em pedaços (o mesmo texto, sem prender a tela)
+        return json_em_pedacos.dumps(valor, indent=2, ceder=ceder)
     return json.dumps(valor, ensure_ascii=False, indent=2, allow_nan=False)
 
 
@@ -365,7 +370,7 @@ def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_text
     gc.disable()
     try:
         if memo_textos is None:
-            return [_json(_cabecalho(incompleto, asdict(projeto)))]
+            return [_json(_cabecalho(incompleto, como_dicionario(projeto)))]
         return _partes_com_documentos_guardados(projeto, memo_textos, incompleto)
     finally:
         if ligado:
@@ -382,25 +387,38 @@ def _partes_com_documentos_guardados(projeto: Projeto, memo_textos: dict, incomp
         sem_docs.documentos = [_MARCA_DOCUMENTO.format(i, k) for k in range(len(e.documentos))]
         documentos += itens_crus(e.documentos)          # M10: os não montados vão como foram lidos
         esqueleto.edificios.append(sem_docs)
-    texto = _json(_cabecalho(incompleto, asdict(esqueleto)))
+    texto = _json(_cabecalho(incompleto, como_dicionario(esqueleto)))   # item 8: o JSON do `asdict`, mais depressa
     if not documentos:
         return [texto]
     if texto.count(_MARCA_NO_JSON) != len(documentos):    # a marca também num texto do projeto: o caminho inteiro
-        return [_json(_cabecalho(incompleto, asdict(projeto)))]
+        return [_json(_cabecalho(incompleto, como_dicionario(projeto)))]
     partes, inicio, k = [], 0, 0
     for d in documentos:
         k = texto.index(_MARCA_NO_JSON, k)
         recuo = k - 2 - texto.rfind("\n", 0, k)               # as aspas da marca vêm antes dela, em k − 1
         guardado = memo_textos.get(id(d))
         if guardado is None or guardado[0] is not d or guardado[1] != recuo or guardado[2] != d.revisao:
-            guardado = memo_textos[id(d)] = (d, recuo, d.revisao,
-                                             _json(d.dados if not montado(d) else asdict(d)).replace(
-                                                 "\n", "\n" + " " * recuo))
+            guardado = memo_textos[id(d)] = (d, recuo, d.revisao, _texto_do_documento(d, recuo, memo_textos))
         partes += [texto[inicio:k - 1], guardado[3]]
         inicio = texto.index('"', k) + 1                       # fecha as aspas da marca
         k = inicio
     partes.append(texto[inicio:])
     return partes
+
+
+def _texto_do_documento(d, recuo: int, memo_textos: dict) -> str:
+    """O JSON de um documento com o recuo da linha. Item 8 do 3º ranking (13/12/2026): o documento montado depois de
+    lido e não mexido (`lido_igual`) sai do dicionário lido, como se continuasse pendente (M10), aproveitando o texto
+    já guardado para o pendente."""
+    if montado(d):
+        lido = lido_igual(d)
+        if lido is None:
+            return _json(como_dicionario(d)).replace("\n", "\n" + " " * recuo)
+        guardado = memo_textos.get(id(lido))
+        if guardado is not None and guardado[0] is lido and guardado[1] == recuo and guardado[2] == lido.revisao:
+            return guardado[3]
+        d = lido
+    return _json(d.dados).replace("\n", "\n" + " " * recuo)
 
 
 def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict | None = None,
@@ -411,13 +429,24 @@ def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict |
     return gravar_texto(para_partes(projeto, memo_documentos, memo_textos, incompleto), caminho)
 
 
-def gravar_texto(texto: str | list[str], caminho: str | os.PathLike) -> Path:
+TAMANHO_ESCRITA = 1 << 20     # item 8: caracteres por escrita quando se cede a vez à tela
+
+
+def gravar_texto(texto: str | list[str], caminho: str | os.PathLike, ceder=None) -> Path:
     """A gravação atômica de `salvar`, com o texto já pronto, inteiro ou em pedaços (IU.F35: a tela grava a cópia de
-    recuperação fora da linha da interface)."""
+    recuperação fora da linha da interface). `ceder` (item 8 do 3º ranking, 13/12/2026): chamado entre escritas de
+    até `TAMANHO_ESCRITA` caracteres; a conversão para UTF-8 de um pedaço de dezenas de MB segurava o GIL de uma vez."""
     destino = Path(caminho)
+    partes = [texto] if isinstance(texto, str) else texto
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destino.parent, suffix=".tmp",
                                      delete=False) as temporario:
-        temporario.writelines([texto] if isinstance(texto, str) else texto)
+        if ceder is None:
+            temporario.writelines(partes)
+        else:
+            for parte in partes:
+                for inicio in range(0, len(parte), TAMANHO_ESCRITA):
+                    temporario.write(parte[inicio:inicio + TAMANHO_ESCRITA])
+                    ceder()
         nome_temporario = temporario.name
     try:
         substituir(nome_temporario, destino)

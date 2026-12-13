@@ -35,7 +35,7 @@ a = Analysis(
     pathex=[".."],
     datas=dados,
     hiddenimports=collect_submodules("estructo") + collect_submodules("estructo_ui") + collect_submodules("vtkmodules")
-    + _nucleo,
+    + _nucleo + ["_rl_accel"],     # EM.13: o acelerador do reportlab, importado por nome dentro de um try
     excludes=["tkinter", "pytest", "hypothesis", "pytestqt"],
     noarchive=False,
 )

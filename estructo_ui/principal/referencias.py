@@ -446,7 +446,8 @@ class ReferenciasExternasMixin:
                 r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                                self.projeto.criterios_pranchas,
                                lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                               subpasta, self._processamentos_do_memorial(e), aviso=a.avisar)
+                               subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
+                               processos=self._processos_da_emissao())
         finally:
             self._emitindo = False
             if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
@@ -461,6 +462,18 @@ class ReferenciasExternasMixin:
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
+
+    def _processos_da_emissao(self) -> int:
+        """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›
+        Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre: cada processo leva
+        o projeto inteiro e ocupa perto do que este ocupa (OBRA-7: 2,3 GB)."""
+        from estructo import execucao_global as eg
+        from estructo import processos_trabalho as pt
+        fixo = int(getattr(getattr(self, "preferencias", None), "processos_global", 0) or 0)
+        n = eg.processos_disponiveis(fixo)
+        if fixo in pt.PROCESSOS_FIXOS:          # o número fixo das Configurações vale como no global, sem olhar a memória
+            return n
+        return pt.processos_pela_memoria(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())
 
     def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
         """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento

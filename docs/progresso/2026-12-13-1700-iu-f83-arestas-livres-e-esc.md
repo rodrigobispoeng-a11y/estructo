@@ -1,4 +1,4 @@
-## 13/12/2026 — IU.F81 Arestas livres das lajes guardadas e Esc sem tirar o painel da rolagem
+## 13/12/2026 — IU.F83 Arestas livres das lajes guardadas e Esc sem tirar o painel da rolagem
 
 3º ranking de desempenho, A.3 (comando antes da pintura) e A.7 (Esc), na OBRA-7.
 

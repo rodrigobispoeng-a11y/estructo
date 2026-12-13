@@ -5354,7 +5354,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         IU.F35 (11/12/2026, OBRA-7 ~10 s na linha da interface a cada 5 min): os documentos de desenho vão do texto
         guardado (`memo_textos_documentos`), «incompleto» vem da validação do último comando (`Historico.problemas`)
         e, com `segundo_plano` (o temporizador), o arquivo é gravado noutra linha e a cópia espera o botão do mouse
-        ser solto (não para um arrasto no meio). O arquivo é o mesmo, byte a byte."""
+        ser solto (não para um arrasto no meio). O arquivo é o mesmo, byte a byte.
+
+        Item 8 do 3º ranking (13/12/2026, OBRA-7 0,84 s, P95 2,1 s na linha da interface): com `segundo_plano` também
+        o texto sai noutra linha (`_CopiaRecuperacao`, a regra do salvamento automático, IU.F43): vale só se nenhum
+        comando mudou o modelo enquanto isso; senão a cópia tenta de novo daqui a pouco. Devolve o caminho da cópia
+        (gravada quando o texto fica pronto; `_esperar_gravacao_recuperacao` espera)."""
         if not self.ha_alteracoes() or not self.preferencias.recuperacao or (self.calculo_em_curso() and not forcar):
             return None
         if segundo_plano:
@@ -5366,31 +5371,73 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._esperar_gravacao_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            partes = arquivo_provisorio.para_partes(self.projeto, self.memo_documentos(), self.memo_textos_documentos(),
-                                                    self.incompleto_conhecido())
+            incompleto = self.incompleto_conhecido()
             if segundo_plano:
-                import threading
-                self._gravacao_recuperacao = threading.Thread(
-                    target=self._gravar_recuperacao, args=(partes, destino), name="copia-de-recuperacao")
-                self._gravacao_recuperacao.start()
-            else:
-                arquivo_provisorio.gravar_texto(partes, destino)
+                if incompleto is None:                  # a validação fica nesta linha (o memorando é da tela)
+                    incompleto = self.projeto.incompleto(self.memo_documentos())
+                self._copia_recuperacao = _CopiaRecuperacao(self.projeto, destino, self.memo_textos_documentos(),
+                                                            incompleto, self._marca_do_modelo())
+                QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_copia_recuperacao)
+                return destino
+            partes = arquivo_provisorio.para_partes(self.projeto, self.memo_documentos(), self.memo_textos_documentos(),
+                                                    incompleto)
+            arquivo_provisorio.gravar_texto(partes, destino)
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
+        self._copia_gravada(destino)
+        return destino
+
+    def _copia_gravada(self, destino: Path) -> None:
         self.gravar_origem_da_copia(destino)       # 28/11/2026: de que arquivo veio (abrir a cópia volta a ele)
         self.statusBar().showMessage(f"Cópia de recuperação: {destino}", 4000)
-        return destino
+
+    def _acompanhar_copia_recuperacao(self) -> None:
+        """Item 8: a linha da interface olha o texto da cópia em curso; pronto → confere o modelo e grava."""
+        c = getattr(self, "_copia_recuperacao", None)
+        if c is None:
+            return
+        if c.linha.is_alive():
+            QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_copia_recuperacao)
+            return
+        self._concluir_copia_recuperacao(c)
+
+    def _concluir_copia_recuperacao(self, c) -> None:
+        """Item 8: texto pronto (a linha dele já acabou ou acaba agora). Modelo igual ao do começo → o texto vale: os
+        textos lidos entram no guardado da tela e o arquivo é gravado noutra linha. Modelo mudou → nada é gravado e a
+        cópia tenta de novo daqui a pouco; erro → barra de estado."""
+        c.linha.join()
+        if getattr(self, "_copia_recuperacao", None) is c:
+            self._copia_recuperacao = None
+        if c.erro is not None:
+            self.statusBar().showMessage(f"Recuperação automática falhou: {c.erro}", 8000)
+            return
+        if self._marca_do_modelo() != c.marca or self.calculo_em_curso() or self.projeto is not c.projeto:
+            QTimer.singleShot(self.NOVA_TENTATIVA_SALVAMENTO_MS, self,
+                              lambda: self.salvar_recuperacao(segundo_plano=True))
+            return
+        c.memo_textos.update(c.memo_lido)
+        import threading
+        self._gravacao_recuperacao = threading.Thread(
+            target=self._gravar_recuperacao, args=(c.partes, c.destino), name="copia-de-recuperacao")
+        self._gravacao_recuperacao.start()
+        self._copia_gravada(c.destino)
 
     def _gravar_recuperacao(self, partes: list[str], destino: Path) -> None:
         """IU.F35: fora da linha da interface (só disco; o texto já está pronto). A falha aparece na próxima cópia."""
+        from estructo.prioridade import baixa_prioridade, ceder
+        baixa_prioridade()                    # item 8: a tela passa à frente entre uma escrita e outra
         try:
-            arquivo_provisorio.gravar_texto(partes, destino)
+            arquivo_provisorio.gravar_texto(partes, destino, ceder=ceder)
         except OSError as erro:
             self._erro_gravacao_recuperacao = erro
 
     def _esperar_gravacao_recuperacao(self) -> None:
-        """IU.F35: a gravação da cópia em segundo plano termina antes de outra cópia ou de apagá-la (salvar)."""
+        """IU.F35: a gravação da cópia em segundo plano termina antes de outra cópia ou de apagá-la (salvar). Item 8:
+        o texto em curso também (conferido e gravado, ou largado se o modelo mudou)."""
+        copia = getattr(self, "_copia_recuperacao", None)
+        if copia is not None:
+            self._concluir_copia_recuperacao(copia)
         gravacao = getattr(self, "_gravacao_recuperacao", None)
         if gravacao is not None:
             gravacao.join()
@@ -6786,6 +6833,30 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 __all__ = ["JanelaPrincipal", "ABAS"]
 
 
+class _CopiaRecuperacao:
+    """Item 8 do 3º ranking (13/12/2026): o texto da cópia de recuperação noutra linha (`threading`, sem Qt), com a regra
+    do salvamento automático (IU.F43): a leitura é um retrato que a janela só aceita se a marca do modelo não mudou.
+    A leitura usa uma cópia dos textos guardados (`memo_lido`): um texto lido no meio de um comando nunca entra no
+    guardado da tela. A coleta de lixo só roda na linha da interface (`coleta_lixo.instalar`)."""
+
+    def __init__(self, projeto, destino, memo_textos: dict, incompleto: bool, marca: tuple) -> None:
+        import threading
+        self.projeto, self.destino, self.marca = projeto, destino, marca
+        self.memo_textos, self.memo_lido = memo_textos, dict(memo_textos)
+        self.partes: list[str] | None = None
+        self.erro: BaseException | None = None
+        self.linha = threading.Thread(target=self._texto, args=(incompleto,), name="copia-de-recuperacao-texto")
+        self.linha.start()
+
+    def _texto(self, incompleto: bool) -> None:
+        from estructo.prioridade import baixa_prioridade
+        baixa_prioridade()                    # o JSON sai em pedaços e cede a vez à tela (`json_em_pedacos`)
+        try:
+            self.partes = arquivo_provisorio.para_partes(self.projeto, None, self.memo_lido, incompleto)
+        except Exception as erro:  # noqa: BLE001  leitura no meio de uma mudança, número inválido: a tela decide
+            self.erro = erro
+
+
 class _SalvamentoAutomatico:
     """IU.F43 (11/12/2026): o salvamento automático noutra linha (`threading`, sem Qt), em duas fases. «texto»: o texto
     do projeto inteiro (`arquivo.preparar_gravacao`), lido enquanto a tela segue; a janela só aceita o resultado se a
@@ -6812,6 +6883,8 @@ class _SalvamentoAutomatico:
         return linha
 
     def _texto(self, projeto, memo_textos) -> None:
+        from estructo.prioridade import baixa_prioridade
+        baixa_prioridade()                    # item 8: o JSON sai em pedaços e cede a vez à tela (`json_em_pedacos`)
         try:
             self._gravar = arquivo_projeto.preparar_gravacao(projeto, memo_textos)
         except Exception as erro:            # noqa: BLE001  leitura no meio de uma mudança, número inválido: a tela decide

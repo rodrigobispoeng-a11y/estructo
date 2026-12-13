@@ -84,14 +84,14 @@ def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
 
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
            criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
-           aviso=None) -> ResultadoEmissao:
+           aviso=None, processos: int = 1) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
     `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
     `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …}).
-    `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado antes de cada folha."""
+    `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado antes de cada folha.
+    `processos` > 1 (EM.14): as folhas com vistas são montadas e gravadas em processos de trabalho, enquanto este
+    processo segue com as de planta, o memorial e as perspectivas; o resultado (arquivos, avisos, ordem) é o mesmo."""
     from pathlib import Path
-
-    from estructo.desenho import saida_folha as sf
     formatos = [f for f in formatos if f in FORMATOS]
     folhas = copy.deepcopy(edificio.folhas)
     resultado = ResultadoEmissao(folhas)
@@ -109,65 +109,161 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
         resultado.avisos.append(AVISO_SEM_REVISAO)
     escolhidas = [f for f in folhas if f.id in folha_ids]
     feitas = 0
-    for k, f in enumerate(folhas):
-        if f.id not in folha_ids:
-            continue
-        if aviso is not None:
-            aviso(feitas, len(escolhidas), f"Folha {feitas + 1} de {len(escolhidas)}: {f.titulo}")
-        feitas += 1
-        alvo = copy.deepcopy(f)
-        if not sem_revisao and alvo.status != em.EMITIDA:
-            em.emitir(alvo, data)
-        if em.e_memorial(alvo):
-            gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado, processamentos)
-            if gravou and alvo != f:
-                folhas[k] = alvo
-                resultado.emitidas.append(f.id)
-            continue
-        planta = e_de_planta(edificio, alvo)
-        if not planta and not any(v.folha_id == f.id for v in edificio.vistas_folha):
-            resultado.avisos.append(f"{f.titulo}: folha vazia; puxe os detalhes antes de emitir.")
-            continue
-        if not planta:                                   # pedido de 25/11/2026: conflito trava a emissão
-            from estructo.desenho import folha as fl
-            conflitos = fl.conflitos_da_folha(edificio, f, criterios)
-            if conflitos:
-                resultado.avisos.append(f"{f.titulo}: emissão travada até resolver: " + " ".join(conflitos))
+    paralelo = _Paralelo(projeto, processos, sum(1 for f in escolhidas if _vai_ao_processo(f)))
+    por_folha = {}                  # EM.14: k → (arquivos, avisos, emitida) ou o futuro da folha num processo
+    try:
+        for k, f in enumerate(folhas):
+            if f.id not in folha_ids:
                 continue
-            from estructo.tqs.forma_importada import detalhes_alterados_nas_folhas
-            alterados = detalhes_alterados_nas_folhas(edificio, [f.id])
-            if alterados:                                # T.9 (R15): a tela confirma antes; aqui fica o aviso
-                resultado.avisos.append(f"{f.titulo}: armadura importada do TQS com a fôrma alterada depois da "
-                                        "importação: " + ", ".join(d.nome for d in alterados) + ".")
-            rapidas = plantas_de_lajes_rapidas_na_folha(edificio, f.id)
-            if rapidas:                                  # PG.34: avisa, não trava
-                resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); a tela "
-                                        "otimiza antes de emitir (ou otimizar_textos_lajes).")
-        gravou = False
-        if planta:
-            gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)
-            formatos_folha = []
-        else:
-            formatos_folha = formatos
-        montada = None              # EM.7 (11/12/2026): a folha montada uma vez para o DXF e o PDF
-        for formato in formatos_folha:
-            caminho = pasta / nome_do_arquivo(projeto, edificio, alvo, formato, criterios)
-            try:
-                if montada is None:
-                    montada = sf.dxf_da_folha(projeto, edificio, alvo, criterios)
-                if formato == "dxf":
-                    sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios, montada=montada)
-                else:
-                    sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios, montada=montada)
-            except (OSError, ValueError) as erro:
-                resultado.avisos.append(f"{f.titulo} ({formato.upper()}): {erro}")
-                continue
-            resultado.arquivos.append(str(caminho))
-            gravou = True
-        if gravou and alvo != f:                         # emitida: a revisão nova entra na lista
+            antes = len(resultado.arquivos), len(resultado.avisos), len(resultado.emitidas)
+            futuro = _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao, data, criterios,
+                                   gravar_planta, processamentos, resultado, paralelo,
+                                   lambda f=f, n=feitas: aviso and aviso(n, len(escolhidas),
+                                                                         f"Folha {n + 1} de {len(escolhidas)}: {f.titulo}"))
+            feitas += 1
+            por_folha[k] = (resultado.arquivos[antes[0]:], resultado.avisos[antes[1]:],
+                            bool(resultado.emitidas[antes[2]:]), futuro)
+            del resultado.arquivos[antes[0]:], resultado.avisos[antes[1]:], resultado.emitidas[antes[2]:]
+        prontas = 0
+        for k in sorted(por_folha):                  # na ordem da lista, como a emissão de uma folha por vez
+            arquivos, avisos, emitida, futuro = por_folha[k]
+            if futuro is not None:                   # a folha do processo: espera e põe no lugar dela
+                futuro, alvo = futuro
+                feitos, erros = futuro.result()
+                prontas += 1
+                if aviso is not None:
+                    aviso(len(escolhidas), len(escolhidas), f"Gravando as folhas: {prontas} de {paralelo.enviadas}")
+                arquivos, avisos = arquivos + feitos, avisos + erros
+                emitida = bool(feitos) and alvo != folhas[k]
+                if emitida:
+                    folhas[k] = alvo
+            resultado.arquivos += arquivos
+            resultado.avisos += avisos
+            if emitida:
+                resultado.emitidas.append(folhas[k].id)
+    finally:
+        paralelo.fechar()
+    return resultado
+
+
+# --- EM.14 (13/12/2026, Eng. Rodrigo «Pode fazer», emitir em paralelo) -----------------------------------------------
+# Cada folha com vistas é independente das outras: montada (`saida_folha.dxf_da_folha`) e gravada em DXF e PDF num
+# processo de trabalho, que recebe o projeto uma vez. Ficam neste processo: a folha de planta (o gravador da planta é
+# da tela), o memorial e a folha das perspectivas (as imagens renderizadas ficam na memória deste processo).
+MINIMO_DE_FOLHAS_POR_PROCESSO = 2
+_PROJETO_DO_PROCESSO = None
+
+
+def _vai_ao_processo(folha) -> bool:
+    return (not em.e_memorial(folha) and folha.conteudo not in CONTEUDOS_DE_PLANTA
+            and folha.conteudo != "Perspectivas")
+
+
+class _Paralelo:
+    def __init__(self, projeto, processos: int, folhas: int) -> None:
+        self.n = min(int(processos or 1), int(folhas // MINIMO_DE_FOLHAS_POR_PROCESSO))
+        self.projeto, self.executor, self.enviadas = projeto, None, 0
+
+    def enviar(self, *args):
+        if self.n < 2:
+            return None
+        if self.executor is None:
+            from concurrent.futures import ProcessPoolExecutor
+
+            from estructo import processos_trabalho as pt
+            pt.limitar_fios_de_algebra()
+            self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo, initargs=(self.projeto,))
+        self.enviadas += 1
+        return self.executor.submit(_gravar_no_processo, *args)
+
+    def fechar(self) -> None:
+        if self.executor is not None:
+            self.executor.shutdown(wait=True, cancel_futures=True)
+
+
+def _iniciar_processo(projeto) -> None:
+    global _PROJETO_DO_PROCESSO
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()
+    _PROJETO_DO_PROCESSO = projeto
+
+
+def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo):
+    edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
+    return _gravar_folha(_PROJETO_DO_PROCESSO, edificio, alvo, caminhos, criterios, titulo)
+
+
+def _gravar_folha(projeto, edificio, alvo, caminhos, criterios, titulo):
+    """A folha com vistas montada uma vez (EM.7) e gravada em cada formato; devolve (arquivos, avisos)."""
+    from estructo.desenho import saida_folha as sf
+    arquivos, avisos, montada = [], [], None
+    for formato, caminho in caminhos:
+        try:
+            if montada is None:
+                montada = sf.dxf_da_folha(projeto, edificio, alvo, criterios)
+            if formato == "dxf":
+                sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios, montada=montada)
+            else:
+                sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios, montada=montada)
+        except (OSError, ValueError) as erro:
+            avisos.append(f"{titulo} ({formato.upper()}): {erro}")
+            continue
+        arquivos.append(str(caminho))
+    return arquivos, avisos
+
+
+def _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao, data, criterios, gravar_planta,
+                  processamentos, resultado, paralelo, avisar):
+    """Uma folha da emissão, como antes; a folha com vistas enviada a um processo devolve (futuro, alvo)."""
+    avisar()
+    alvo = copy.deepcopy(f)
+    if not sem_revisao and alvo.status != em.EMITIDA:
+        em.emitir(alvo, data)
+    if em.e_memorial(alvo):
+        gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado, processamentos)
+        if gravou and alvo != f:
             folhas[k] = alvo
             resultado.emitidas.append(f.id)
-    return resultado
+        return None
+    planta = e_de_planta(edificio, alvo)
+    if not planta and not any(v.folha_id == f.id for v in edificio.vistas_folha):
+        resultado.avisos.append(f"{f.titulo}: folha vazia; puxe os detalhes antes de emitir.")
+        return None
+    if not planta:                                   # pedido de 25/11/2026: conflito trava a emissão
+        from estructo.desenho import folha as fl
+        conflitos = fl.conflitos_da_folha(edificio, f, criterios)
+        if conflitos:
+            resultado.avisos.append(f"{f.titulo}: emissão travada até resolver: " + " ".join(conflitos))
+            return None
+        from estructo.tqs.forma_importada import detalhes_alterados_nas_folhas
+        alterados = detalhes_alterados_nas_folhas(edificio, [f.id])
+        if alterados:                                # T.9 (R15): a tela confirma antes; aqui fica o aviso
+            resultado.avisos.append(f"{f.titulo}: armadura importada do TQS com a fôrma alterada depois da "
+                                    "importação: " + ", ".join(d.nome for d in alterados) + ".")
+        rapidas = plantas_de_lajes_rapidas_na_folha(edificio, f.id)
+        if rapidas:                                  # PG.34: avisa, não trava
+            resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); a tela "
+                                    "otimiza antes de emitir (ou otimizar_textos_lajes).")
+    gravou = False
+    if planta:
+        gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)
+        formatos_folha = []
+    else:
+        formatos_folha = formatos
+    caminhos = [(formato, pasta / nome_do_arquivo(projeto, edificio, alvo, formato, criterios))
+                for formato in formatos_folha]
+    if caminhos and _vai_ao_processo(alvo):
+        futuro = paralelo.enviar(edificio.id, alvo, caminhos, criterios, f.titulo)
+        if futuro is not None:
+            return futuro, alvo
+    arquivos, avisos = _gravar_folha(projeto, edificio, alvo, caminhos, criterios, f.titulo)
+    resultado.arquivos += arquivos
+    resultado.avisos += avisos
+    gravou = gravou or bool(arquivos)
+    if gravou and alvo != f:                         # emitida: a revisão nova entra na lista
+        folhas[k] = alvo
+        resultado.emitidas.append(f.id)
+    return None
 
 
 def regravar_na_pasta(projeto, edificio, folha_ids, pasta, criterios=None) -> list[str]:

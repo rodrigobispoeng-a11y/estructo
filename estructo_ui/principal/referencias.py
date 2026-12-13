@@ -439,7 +439,8 @@ class ReferenciasExternasMixin:
             r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                            self.projeto.criterios_pranchas,
                            lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                           subpasta, self._processamentos_do_memorial(e), aviso=a.avisar)
+                           subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
+                           processos=self._processos_da_emissao())
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -450,6 +451,11 @@ class ReferenciasExternasMixin:
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
+
+    def _processos_da_emissao(self) -> int:
+        """PG.55 (item 10b): as folhas saem nos processos do global (Configurações › Geral › Processos do global)."""
+        from estructo import execucao_global as eg
+        return eg.processos_disponiveis(int(getattr(getattr(self, "preferencias", None), "processos_global", 0) or 0))
 
     def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
         """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento

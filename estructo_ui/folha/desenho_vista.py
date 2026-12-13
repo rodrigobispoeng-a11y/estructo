@@ -7,7 +7,7 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QPainterPath
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsPathItem, QGraphicsScene
 
 PRETO = QColor("#000000")
@@ -57,15 +57,28 @@ class SoNaTela(RuntimeError):
     """O desenho tem o que só a linha da tela pode fazer (EM.9: a linha de fundo deixa esse documento para a aba)."""
 
 
-def _fundo(traco: QColor | None = PRETO):
-    """O backend do Qt. `traco` None: as cores do DXF (ACI das camadas), como no CAD (pedido de 16/11/2026)."""
+def _fundo(traco: QColor | None = PRETO, regra=None, escala: float = 1.0):
+    """O backend do Qt. `traco` None: as cores do DXF (ACI das camadas), como no CAD (pedido de 16/11/2026).
+    `regra` (`saida_folha.regra_da_impressao`): a cor e a pena de cada traço como saem no PDF, a pena em mm de papel
+    (× `escala`, porque o grupo fica em mm do modelo e a vista o reduz a 1/N): a tela do editor de folhas igual ao PDF
+    (Eng. Rodrigo, 13/12/2026)."""
     from estructo.desenho import saida_folha as sf
 
     class Fundo(_gravador()):
         camada_ferro = "FERRO"
         gravando: list | None = None             # EM.6: os itens do primeiro desenho de um bloco
 
+        _preenchendo = False
+
+        def enter_entity(self, entity, properties):
+            super().enter_entity(entity, properties)
+            if regra is not None:
+                regra.enter_entity(entity, properties)
+                self._propriedades = properties
+
         def _add_item(self, item, entity_handle):
+            if self._preenchendo and regra is not None:     # como o PDF: o preenchimento sem contorno
+                item.setPen(QPen(Qt.PenStyle.NoPen))
             if self.gravando is not None:
                 self.gravando.append(item)
             super()._add_item(item, entity_handle)
@@ -96,7 +109,27 @@ def _fundo(traco: QColor | None = PRETO):
                 item.setPen(self._get_pen(properties))
                 self._add_item(item, properties.handle)
 
+        def draw_filled_paths(self, paths, properties):
+            self._preenchendo = True
+            try:
+                super().draw_filled_paths(paths, properties)
+            finally:
+                self._preenchendo = False
+
+        def draw_filled_polygon(self, points, properties):
+            self._preenchendo = True
+            try:
+                super().draw_filled_polygon(points, properties)
+            finally:
+                self._preenchendo = False
+
         def _get_pen(self, properties):
+            if regra is not None:
+                cor, largura = regra.cor_e_largura(properties)
+                caneta = QPen(QColor(cor), largura * escala)
+                caneta.setCapStyle(Qt.PenCapStyle.RoundCap)       # o PDF: setLineCap(1), setLineJoin(1)
+                caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                return caneta
             caneta = super()._get_pen(properties)
             if traco is None:                    # tela do CAD: traço fino de 1 px em qualquer zoom, como no CAD
                 caneta.setCosmetic(True)
@@ -109,6 +142,9 @@ def _fundo(traco: QColor | None = PRETO):
 
         def _get_fill_brush(self, color):
             pincel = super()._get_fill_brush(color)
+            if regra is not None and getattr(self, "_propriedades", None) is not None:
+                # o PDF preenche na cor do traço (`_caneta`)
+                return QBrush(QColor(regra.cor_e_largura(self._propriedades)[0]), pincel.style())
             if self.entity_stack and pincel.style() != Qt.BrushStyle.NoBrush and \
                     sf.cor_da_hachura(self.entity_stack[-1][0]) is not None:
                 return QBrush(QColor(self.cor_pilar), pincel.style())       # a hachura do pilar (pedido de 15/11)
@@ -275,17 +311,60 @@ def _molde(dxf, fundo, config, frontend=None) -> Molde | None:
     return Molde(itens)
 
 
-def _molde_do_dxf(dxf, criterios=None, traco: QColor | None = PRETO) -> Molde | None:
-    """O DXF da vista no molde, com o fundo das folhas (`_fundo`: traço, ferros e hachura do pilar)."""
+def _regra(dxf, criterios, traco, estilo):
+    """13/12/2026: com `estilo` (N da escala 1:N da vista, cinzas das plantas e cortes), a regra de cor e pena do PDF
+    e a Romans dos textos; sem ele, None (o desenho de antes)."""
+    if estilo is None or traco is None:
+        return None
+    from estructo.desenho import saida_folha as sf
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    registrar_no_ezdxf()    # os textos na Romans, como no PDF (Eng. Rodrigo, 13/12/2026: «sim, mesma fonte»)
+    return sf.regra_da_impressao(dxf, criterios, estilo[1])
+
+
+def _padroes_no_papel(dxf, escala) -> list:
+    """Os padrões das linhas como no PDF da folha (`saida_folha.desenhar_no_canvas`), no desenho em mm do modelo da
+    vista 1:N: lá o bloco entra em 1/N com $LTSCALE 1 e os padrões de papel do escritório (ESTILO_TQS, CHAMADA_,
+    tracejada) voltam o ltscale a 1; aqui o mesmo traço no papel pede $LTSCALE = N e esses ltscale em 1. Sem isto a
+    tela usava o $LTSCALE 500 da planta: o eixo traço-ponto saía com traços 10× maiores, como linha cheia
+    (Eng. Rodrigo, 13/12/2026, planta de locação). Devolve o que mudou, para voltar depois (o DXF fica no cache)."""
+    from estructo.desenho import saida_folha as sf
+    trocados = [(dxf, "$LTSCALE", dxf.header.get("$LTSCALE", 1.0))]
+    dxf.header["$LTSCALE"] = float(escala)
+    for bloco in dxf.blocks:
+        for e in bloco:
+            if (e.dxf.get("linetype", "").upper().startswith(("ESTILO_TQS", "CHAMADA_"))
+                    or e.dxf.get("linetype", "") == sf.LINHA_TRACEJADA) and e.dxf.get("ltscale", 1.0) != 1.0:
+                trocados.append((e, "ltscale", e.dxf.ltscale))
+                e.dxf.ltscale = 1.0
+    return trocados
+
+
+def _voltar(trocados) -> None:
+    for e, chave, valor in trocados:
+        if chave == "$LTSCALE":
+            e.header["$LTSCALE"] = valor
+        else:
+            e.dxf.ltscale = valor
+
+
+def _molde_do_dxf(dxf, criterios=None, traco: QColor | None = PRETO, estilo=None) -> Molde | None:
+    """O DXF da vista no molde, com o fundo das folhas (`_fundo`: traço, ferros e hachura do pilar). `estilo`
+    (escala, cinzas): cores, penas, padrões de linha e fonte como no PDF (13/12/2026)."""
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
     from estructo.modelo.pranchas import CriteriosPranchas
-    fundo = _fundo(traco)()
+    regra = _regra(dxf, criterios, traco, estilo)
+    fundo = _fundo(traco, regra, float(estilo[0]) if regra is not None else 1.0)()
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
     fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR) if traco is not None else \
         Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
-    return _molde(dxf, fundo, config, _frontend_de_blocos())
+    trocados = _padroes_no_papel(dxf, estilo[0]) if regra is not None else []
+    try:
+        return _molde(dxf, fundo, config, _frontend_de_blocos())
+    finally:
+        _voltar(trocados)
 
 
 _MOLDES: dict = {}            # EM.9: chave do documento → Molde (os usados há mais tempo saem acima do orçamento)
@@ -335,57 +414,62 @@ def esquecer_moldes() -> None:
     del velhos
 
 
-def chave_do_molde(doc, criterios=None, edificio=None, traco: QColor | None = PRETO) -> tuple:
-    return (chave_do_documento(doc, criterios, edificio), None if traco is None else traco.name())
+def chave_do_molde(doc, criterios=None, edificio=None, traco: QColor | None = PRETO, estilo=None) -> tuple:
+    return (chave_do_documento(doc, criterios, edificio), None if traco is None else traco.name(), estilo)
 
 
-def molde_do_documento(doc, criterios=None, traco: QColor | None = PRETO, edificio=None) -> Molde | None:
+def molde_do_documento(doc, criterios=None, traco: QColor | None = PRETO, edificio=None,
+                       estilo=None) -> Molde | None:
     """O molde do documento, guardado pela chave dele (com o edifício: o da folha). None sem desenho."""
     chave = None
     if edificio is not None:
         try:
-            chave = chave_do_molde(doc, criterios, edificio, traco)
+            chave = chave_do_molde(doc, criterios, edificio, traco, estilo)
         except Exception:  # noqa: BLE001 (sem chave, desenha de novo)
             chave = None
         molde = _molde_guardado(chave) if chave is not None else None
         if molde is not None:
             return molde
     dxf = dxf_da_vista(doc, criterios) if edificio is None else dxf_da_vista(doc, criterios, edificio)
-    molde = _molde_do_dxf(dxf, criterios, traco)
+    molde = _molde_do_dxf(dxf, criterios, traco, estilo)
     if molde is not None and chave is not None:
         _guardar(chave, molde)
     return molde
 
 
-def preparar_molde(doc, criterios, edificio, traco: QColor | None = PRETO) -> bool:
+def preparar_molde(doc, criterios, edificio, traco: QColor | None = PRETO, estilo=None) -> bool:
     """EM.9, linha de fundo (`preparo_folhas`): o molde do documento da folha feito antes de a aba pedir, pela mesma
     conta da aba (`sf.dxf_da_vista` com a resolução da tela e `_molde_do_dxf`). Guarda só se a chave do documento não
     mudou durante a conta. True se guardou um molde novo."""
     from estructo.desenho import saida_folha as sf
-    chave = chave_do_molde(doc, criterios, edificio, traco)
+    chave = chave_do_molde(doc, criterios, edificio, traco, estilo)
     if _molde_guardado(chave) is not None:
         return False
     dxf = sf.dxf_da_vista(doc, criterios, edificio=edificio, dpi=DPI_TELA_PERSPECTIVA)
-    molde = _molde_do_dxf(dxf, criterios, traco)
-    if molde is None or chave_do_molde(doc, criterios, edificio, traco) != chave:
+    molde = _molde_do_dxf(dxf, criterios, traco, estilo)
+    if molde is None or chave_do_molde(doc, criterios, edificio, traco, estilo) != chave:
         return False
     _guardar(chave, molde)
     return True
 
 
 def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
-                       edificio=None) -> QGraphicsItemGroup | None:
+                       edificio=None, escala: float | None = None,
+                       cinzas: bool = False) -> QGraphicsItemGroup | None:
     """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar.
     `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores.
+    `escala` (1:N da vista na folha): cores, penas, padrões de linha e fonte como no PDF
+    (`saida_folha.regra_da_impressao`, com `cinzas` das plantas e cortes), a pena em mm de papel (13/12/2026).
     EM.9: cópias do molde guardado (`molde_do_documento`); a primeira vez desenha o DXF pelo ezdxf."""
-    molde = molde_do_documento(doc, criterios, traco, edificio)
+    estilo = (float(escala), bool(cinzas)) if escala is not None else None
+    molde = molde_do_documento(doc, criterios, traco, edificio, estilo)
     if molde is not None:
         return molde.grupo()
-    return _grupo_pelo_ezdxf(doc, criterios, traco, edificio)
+    return _grupo_pelo_ezdxf(doc, criterios, traco, edificio, estilo)
 
 
 def _grupo_pelo_ezdxf(doc, criterios=None, traco: QColor | None = PRETO,
-                      edificio=None) -> QGraphicsItemGroup | None:
+                      edificio=None, estilo=None) -> QGraphicsItemGroup | None:
     """O caminho de antes do EM.9 (cena temporária do Qt): só para desenho com item que o molde não copia."""
     from ezdxf.addons.drawing import RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
@@ -393,12 +477,17 @@ def _grupo_pelo_ezdxf(doc, criterios=None, traco: QColor | None = PRETO,
     from estructo.modelo.pranchas import CriteriosPranchas
     dxf = dxf_da_vista(doc, criterios) if edificio is None else dxf_da_vista(doc, criterios, edificio)
     temporaria = QGraphicsScene()
-    fundo = _fundo(traco)(temporaria)
+    regra = _regra(dxf, criterios, traco, estilo)
+    fundo = _fundo(traco, regra, float(estilo[0]) if regra is not None else 1.0)(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
     fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR) if traco is not None else \
         Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
-    _frontend_de_blocos()(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    trocados = _padroes_no_papel(dxf, estilo[0]) if regra is not None else []
+    try:
+        _frontend_de_blocos()(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    finally:
+        _voltar(trocados)
     # pedido de 25/11/2026 (seção transversal sem os ferros em corte): `items()` vem de cima para baixo; o grupo
     # empilha na ordem em que recebe, então a lista vai de baixo para cima, para a hachura cheia (a primeira do DXF)
     # ficar embaixo das barras e do estribo, como no DXF e no PDF

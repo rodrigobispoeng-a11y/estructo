@@ -23,7 +23,8 @@ FORA = {"grip", "brilho", "caixa_selecao", "previa", "previa_faixa", "previa_ia"
 # papel do item filho de uma figura → parte do esquema (o objeto é o tipo da figura)
 PARTE_DO_PAPEL = {"linhas_viga": "face", "linhas_viga_oculta": "oculta", "linhas_laje": "contorno", "linhas_muro": "base", "linhas_cubeta": "interno",
                   "linhas_bloco": "estacas", "linhas_cortina": "estacas", "linhas_sondagem": "contorno", "linhas_sapata": "contorno", "linhas_escada": "degraus", "direcao_vigotas": "direcao",
-                  "linha_bordo": "linha", "secao_abaixo": "morre", "borda_por_cima": "contorno"}
+                  "linha_bordo": "linha", "secao_abaixo": "morre", "borda_por_cima": "contorno",
+                  "concreto_sapata": "concreto"}       # 13/12/2026: a hachura de concreto com pena própria (0,15 mm)
 # papel de um item solto (ou da raiz dele) → (objeto, parte das linhas, parte dos textos)
 OBJETO_DO_PAPEL = {"eixo": ("Viga", "eixo", "titulo"), "nos_viga": ("Viga", "no", "titulo"),
                    "apoio": ("Viga", "apoio", "titulo"), "vazio": ("Abertura", "diagonais", "contorno"),

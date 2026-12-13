@@ -225,6 +225,15 @@ def imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: in
     """A planta de lançamento do pavimento (a do modelador), enquadrada, fora da tela. `plantas_abertas`: as vistas de
     planta abertas; a do mesmo edifício e pavimento, com a mesma configuração, empresta as figuras já calculadas
     (fluidez, 11/12/2026: a miniatura refazia a planta inteira logo depois de trocar de pavimento)."""
+    from estructo_ui.planta.passos import esgotar
+    return esgotar(passos_da_imagem_planta(edificio, pavimento_id, escuro, largura, altura, plantas_abertas))
+
+
+def passos_da_imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: int = LARGURA,
+                            altura: int = ALTURA, plantas_abertas=()):
+    """`imagem_planta` em passos (gerador; a imagem é o valor de retorno). Item 7 do 3º ranking (13/12/2026): a
+    miniatura da OBRA-7 parava a tela ~1 s de uma vez; o Início anda alguns milissegundos por volta do laço de
+    eventos. Fechar o gerador no meio larga a vista fora da tela."""
     from estructo_ui.planta.vista import VistaPlanta
     if not any(p.id == pavimento_id for p in edificio.pavimentos):
         return None
@@ -242,14 +251,13 @@ def imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: in
         vp = vista.canvas.viewport().size()              # a barra da planta come uma parte da altura
         vista.resize(largura + largura - vp.width(), altura + altura - vp.height())
         QApplication.processEvents()
+        yield
         figuras = _figuras_emprestadas(vista, edificio, pavimento_id, plantas_abertas)
-        if figuras is None:
-            vista.carregar(edificio, pavimento_id)
-        else:                                            # o mesmo que `carregar`, com as figuras prontas
-            vista.edificio, vista.pavimento_ativo = edificio, pavimento_id
-            vista.redesenhar(figuras)
-            vista.enquadrar()
-            vista._enquadrar_pendente = True
+        # o mesmo que `carregar` (vista nova: nada guardado), com o redesenho em passos
+        vista.edificio, vista.pavimento_ativo = edificio, pavimento_id
+        yield from vista._passos_de_redesenhar(figuras)
+        vista.enquadrar()
+        vista._enquadrar_pendente = True
         vista.enquadrar()
         img = vista.canvas.viewport().grab().toImage()
         return img.scaled(largura, altura, Qt.AspectRatioMode.IgnoreAspectRatio,

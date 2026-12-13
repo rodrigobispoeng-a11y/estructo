@@ -45,6 +45,11 @@ PARADA_PARA_PRE_AQUECER_S = 1.5
 # comando pelo teclado (Ctrl+Z) ou pela IA não mexem no cursor: o relógio volta a zero com qualquer entrada no canvas e
 # com qualquer mudança da geração, do pavimento ou da seleção (OBRA-7: o pré-aquecimento caía logo depois do comando)
 INTERVALO_PRE_AQUECER_MS = 400
+# Item 7 do 3º ranking (13/12/2026, OBRA-7: um pavimento pré-aquecido parava a tela 0,1–1,3 s de uma vez; o comando
+# logo depois esperava o bloco inteiro): o redesenho fora da tela anda em passos (`estructo_ui.planta.passos`) de até
+# PASSO_PRE_AQUECER_MS e devolve a vez à tela entre um passo e outro; a primeira entrada do usuário pausa a montagem
+# (ela continua na próxima parada) e qualquer mudança do modelo ou da vista a larga
+PASSO_PRE_AQUECER_MS = 8.0
 # o estado da vista que o desenho mexe e que não é da cena (é do pavimento à vista): guardado e reposto em volta
 ESTADO_DA_VISTA = ("selecao", "_referencias_valor", "_encontros_guardados", "grips_vertice", "grips_corte",
                    "_esquema_conferido")
@@ -108,19 +113,45 @@ class CenasGuardadasMixin:
     def _volta_do_pre_aquecimento(self) -> None:
         if not self._maquina_parada() or not self.isVisible():
             return
-        alvo = self.proximo_a_pre_aquecer()
-        if alvo is not None:
-            self.pre_aquecer(alvo)
+        self._andar_pre_aquecimento()
+
+    def _andar_pre_aquecimento(self) -> None:
+        """Um passo do pré-aquecimento (item 7): continua a cena em montagem, ou começa a do próximo pavimento; sem
+        terminar, pede a vez de novo logo depois dos eventos pendentes da tela."""
+        from PySide6.QtCore import QTimer
+        em_curso = getattr(self, "_pre_aquecimento", None)
+        if em_curso is not None and not self._pre_aquecimento_vale(em_curso):
+            self._largar_pre_aquecimento()
+            em_curso = None
+        if em_curso is None:
+            alvo = self.proximo_a_pre_aquecer()
+            if alvo is None:
+                return
+            em_curso = self._comecar_pre_aquecimento(alvo)
+            if em_curso is None:
+                return
+        elif not self._vista_livre_para_pre_aquecer():
+            return
+        if not self._passo_do_pre_aquecimento(em_curso, PASSO_PRE_AQUECER_MS):
+            QTimer.singleShot(0, self, self._continuar_pre_aquecimento)
+
+    def _continuar_pre_aquecimento(self) -> None:
+        if getattr(self, "_pre_aquecimento", None) is None or not self._maquina_parada() or not self.isVisible():
+            return                      # pausado: a volta do temporizador retoma na próxima parada
+        self._andar_pre_aquecimento()
+
+    def _vista_livre_para_pre_aquecer(self) -> bool:
+        return not (not self.guardar_cenas or self.edificio is None or self.pavimento_ativo is None
+                    or self.comando is not None or getattr(self, "_partes", None) is None or self.tem_temporarias
+                    or self._arrasto_rotulo is not None or self._arrasto_corte is not None
+                    or self._arrasto_vertice is not None or self._grip_pendente is not None
+                    or getattr(self, "_caixa", None) is not None or getattr(self, "_redesenhar_ao_aparecer", False)
+                    or self._contexto_das_partes() is None)
 
     def proximo_a_pre_aquecer(self) -> str | None:
         """O pavimento cuja cena vale montar agora: sem cena guardada ou com cena velha, do mais perto do pavimento à
         vista para o mais longe; None se nada falta, se a vista está ocupada ou se o orçamento não cabe mais uma."""
-        if (not self.guardar_cenas or self.edificio is None or self.pavimento_ativo is None
-                or self.comando is not None or getattr(self, "_partes", None) is None or self.tem_temporarias
-                or self._arrasto_rotulo is not None or self._arrasto_corte is not None
-                or self._arrasto_vertice is not None or self._grip_pendente is not None
-                or getattr(self, "_caixa", None) is not None or getattr(self, "_redesenhar_ao_aparecer", False)
-                or self._contexto_das_partes() is None):
+        if not self._vista_livre_para_pre_aquecer():
             return None
         guardadas = self._cenas_guardadas or {}
         if self.bytes_das_cenas() >= 0.8 * ORCAMENTO_CENAS_MB * 1024 * 1024:
@@ -138,42 +169,116 @@ class CenasGuardadasMixin:
         return None
 
     def pre_aquecer(self, pavimento_id: str) -> bool:
-        """Monta fora da tela a cena de `pavimento_id` (inteira, ou por partes sobre a cena velha dele) e a guarda; o
-        pavimento à vista fica como estava (cena, estado do desenho, seleção, grip e marcador)."""
+        """Monta fora da tela a cena de `pavimento_id` (inteira, ou por partes sobre a cena velha dele) e a guarda, de
+        uma vez; o pavimento à vista fica como estava (cena, estado do desenho, seleção, grip e marcador). O
+        temporizador faz o mesmo em passos (`_andar_pre_aquecimento`)."""
         if pavimento_id == self.pavimento_ativo or not self.guardar_cenas:
             return False
+        if getattr(self, "_pre_aquecimento", None) is not None:
+            self._largar_pre_aquecimento()
+        em_curso = self._comecar_pre_aquecimento(pavimento_id)
+        return em_curso is not None and self._passo_do_pre_aquecimento(em_curso, None) and em_curso["feita"]
+
+    def _comecar_pre_aquecimento(self, pavimento_id: str) -> dict | None:
+        """O estado inicial da cena de `pavimento_id` (a guardada dele, ou uma nova) e o gerador do redesenho dela; a
+        conta só anda em `_passo_do_pre_aquecimento`."""
+        if pavimento_id == self.pavimento_ativo or not self.guardar_cenas:
+            return None
+        nomes = ESTADO_DA_CENA + ESTADO_DA_VISTA
+        estado = self._estado_do_desenho(nomes)
+        guardada = self._cenas_guardadas.pop(pavimento_id, None) if self._cenas_guardadas else None
+        if guardada is not None:
+            cena = guardada["cena"]
+            for nome in ESTADO_DA_CENA:             # a cena guardada volta com o estado dela (o que não havia, sai)
+                estado.pop(nome, None)
+            estado.update(guardada["estado"])
+            estado["selecao"] = guardada["selecao"]
+        else:
+            cena = CenaPlanta(self)
+            estado["_partes"] = None
+            estado["itens_marcadores"] = []        # os do pavimento à vista ficam na cena dele
+        contexto = self._contexto_das_partes()
+        self._pre_aquecimento = {
+            "pavimento": pavimento_id, "cena": cena, "estado": estado, "gerador": None, "cores": None,
+            "feita": False, "marca": (self._geracao_cenas, id(self.edificio), self.pavimento_ativo,
+                                      None if contexto is None else contexto[3:])}
+        return self._pre_aquecimento
+
+    def _pre_aquecimento_vale(self, em_curso: dict) -> bool:
+        """A montagem em curso ainda serve: nada mudou no modelo nem na vista desde que começou (a geração sobe em
+        toda diferença e em todo redesenho pedido de fora; o resto do contexto do desenho, igual)."""
+        contexto = self._contexto_das_partes()
+        return em_curso["marca"] == (self._geracao_cenas, id(self.edificio), self.pavimento_ativo,
+                                     None if contexto is None else contexto[3:])
+
+    def _largar_pre_aquecimento(self) -> None:
+        em_curso = getattr(self, "_pre_aquecimento", None)
+        self._pre_aquecimento = None
+        if em_curso is None:
+            return
+        gerador = em_curso["gerador"]
+        if gerador is not None:
+            gerador.close()
+        if em_curso["cena"] is not self.cena:
+            em_curso["cena"].clear()
+            em_curso["cena"].deleteLater()
+
+    def _passo_do_pre_aquecimento(self, em_curso: dict, limite_ms: float | None) -> bool:
+        """Anda a montagem até `limite_ms` (None: até o fim) com a cena dela no lugar da cena à vista, e põe de volta a
+        cena e o estado à vista. Devolve True quando a montagem acabou (guardada, ou largada por erro ou contexto)."""
+        import time
         nomes_visivel = ESTADO_DA_CENA + ESTADO_DA_VISTA
         visivel = self._estado_do_desenho(nomes_visivel)
         cena_visivel, pav_visivel = self.cena, self.pavimento_ativo
+        externas = self._cores_fixas
+        # os fixos (brilho e grips) ficam na cena à vista: só o último passo do redesenho os põe na cena dele, e eles
+        # voltam logo abaixo (tirá-los e repô-los a cada passo mudaria a ordem de empilhamento na tela)
         fixos = self._itens_fixos()
-        guardada = self._cenas_guardadas.pop(pavimento_id, None) if self._cenas_guardadas else None
+        acabou = False
         feita = None
-        for item in fixos:                      # o redesenho tira os fixos da cena dele (a de fora da tela)
-            if item.scene() is cena_visivel:
-                cena_visivel.removeItem(item)
         try:
-            if guardada is not None:
-                self.cena = guardada["cena"]
-                self._repor_estado(guardada["estado"], ESTADO_DA_CENA)
-                self.selecao = guardada["selecao"]
+            self.cena = em_curso["cena"]
+            self.pavimento_ativo = em_curso["pavimento"]
+            self._repor_estado(em_curso["estado"], nomes_visivel)
+            self._esquema_conferido = False     # J.14b, como em `_redesenhar_sem_invalidar`
+            if externas is None:
+                if em_curso["cores"] is None:
+                    em_curso["cores"] = self._cores_do_esquema()
+                self._cores_fixas = em_curso["cores"]
+            if em_curso["gerador"] is None:
+                em_curso["gerador"] = self._passos_do_redesenho(None, com_fixos=False)
+            gerador = em_curso["gerador"]
+            fim = None if limite_ms is None else time.perf_counter() + limite_ms / 1000.0
+            while True:
+                try:
+                    next(gerador)
+                except StopIteration:
+                    acabou = True
+                    break
+                if fim is not None and time.perf_counter() > fim:
+                    break
+            if acabou:
+                for item in fixos:
+                    if item.scene() is self.cena:
+                        self.cena.removeItem(item)
+                if self._partes is not None:
+                    feita = {"cena": self.cena, "geracao": self._geracao_cenas, "selecao": self.selecao,
+                             "zoom": getattr(self, "_escala", None),
+                             "estado": self._estado_do_desenho(ESTADO_DA_CENA),
+                             "bytes": self._itens_da_cena(self._partes) * BYTES_POR_ITEM}
             else:
-                self.cena = CenaPlanta(self)
-                self._partes = None
-                self.itens_marcadores = []      # os do pavimento à vista ficam na cena dele
-            self.pavimento_ativo = pavimento_id
-            self._redesenhar_sem_invalidar()
-            for item in fixos:
-                if item.scene() is self.cena:
-                    self.cena.removeItem(item)
-            if self._partes is not None:
-                feita = {"cena": self.cena, "geracao": self._geracao_cenas, "selecao": self.selecao,
-                         "zoom": getattr(self, "_escala", None),
-                         "estado": self._estado_do_desenho(ESTADO_DA_CENA),
-                         "bytes": self._itens_da_cena(self._partes) * BYTES_POR_ITEM}
+                em_curso["estado"] = self._estado_do_desenho(nomes_visivel)
+        except BaseException:
+            acabou = True
+            raise
         finally:
-            if feita is None and self.cena is not cena_visivel:     # não deu (contexto, erro): a cena montada sai
-                self.cena.clear()
-                self.cena.deleteLater()
+            self._cores_fixas = externas
+            if acabou:
+                self._pre_aquecimento = None
+                em_curso["feita"] = feita is not None
+                if feita is None and self.cena is not cena_visivel:     # não deu (contexto, erro): a cena sai
+                    self.cena.clear()
+                    self.cena.deleteLater()
             for item in fixos:
                 if item.scene() is not None and item.scene() is not cena_visivel:
                     item.scene().removeItem(item)
@@ -185,14 +290,15 @@ class CenasGuardadasMixin:
             if feita is not None:
                 if self._cenas_guardadas is None:
                     self._cenas_guardadas = OrderedDict()
-                self._cenas_guardadas[pavimento_id] = feita
-                self._cenas_guardadas.move_to_end(pavimento_id, last=False)    # a primeira a sair no orçamento
+                self._cenas_guardadas[em_curso["pavimento"]] = feita
+                self._cenas_guardadas.move_to_end(em_curso["pavimento"], last=False)    # a primeira a sair
                 self._respeitar_orcamento()
-            self.apagar_brilho()
-            self._desenhar_previa_ia()          # a prévia da IA é do pavimento à vista
-            self._mostrar_grip()
-            self._atualizar_marcador()
-        return feita is not None
+            if acabou:
+                self.apagar_brilho()
+                self._desenhar_previa_ia()          # a prévia da IA é do pavimento à vista
+                self._mostrar_grip()
+                self._atualizar_marcador()
+        return acabou
 
     def invalidar_cenas(self) -> None:
         """O modelo ou a vista mudou: nenhuma cena guardada volta sem passar pelo redesenho por partes."""
@@ -200,6 +306,7 @@ class CenasGuardadasMixin:
 
     def esquecer_cenas(self) -> None:
         """Larga todas as cenas guardadas (outro edifício, vista fechada)."""
+        self._largar_pre_aquecimento()
         guardadas = self._cenas_guardadas
         self._cenas_guardadas = None
         if guardadas:

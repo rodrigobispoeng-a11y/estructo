@@ -200,6 +200,9 @@ class TelaInicialMixin:
             self._concluir_desenho_3d()
             desenhando = False
         pedidas = getattr(self, "_miniaturas_pedidas", None) or []
+        if getattr(self, "_planta_em_passos", None) is not None:    # item 7: uma planta sendo desenhada aos poucos
+            self._andar_planta_em_passos()
+            return
         # com um 3D em curso, as plantas (linha da interface) seguem na ordem; os outros 3D esperam a vez
         plantas_agora = self._plantas_podem_ser_desenhadas()
         proxima = next((o for o in pedidas if not (desenhando and o[0] == "edificio")
@@ -240,9 +243,57 @@ class TelaInicialMixin:
                         self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)
                         return
                 else:
-                    img = mm.imagem_planta(e, origem[2], escuro, plantas_abertas=self._plantas_abertas())
+                    self._planta_em_passos = {
+                        "origem": origem, "marca": self._marca_da_miniatura(),
+                        "gerador": mm.passos_da_imagem_planta(e, origem[2], escuro,
+                                                              plantas_abertas=self._plantas_abertas())}
+                    self._andar_planta_em_passos()
+                    return
             except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
                 self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
+        self._guardar_miniatura(origem, img)
+        if self._miniaturas_pedidas or getattr(self, "_desenho_3d", None) is not None:
+            self._agendar_miniatura(0 if self._miniaturas_pedidas else self.INTERVALO_DESENHO_3D_MS)
+
+    # Item 7 do 3º ranking (13/12/2026): a miniatura da planta da OBRA-7 parava a tela ~1 s de uma vez (com a máquina
+    # parada há 3 s, mas o próximo clique esperava). Agora anda em passos de até `PASSO_MINIATURA_PLANTA_MS` por volta
+    # do laço de eventos; o modelo mudou no meio → larga e recomeça do zero.
+    PASSO_MINIATURA_PLANTA_MS = 8.0
+
+    def _marca_da_miniatura(self) -> tuple:
+        marca = getattr(self, "_marca_do_modelo", None)
+        return (id(self.projeto), marca() if marca is not None else getattr(self.projeto, "revisao", None),
+                self.vista_principal.fundo_escuro)
+
+    def _largar_planta_em_passos(self) -> dict | None:
+        em_curso = getattr(self, "_planta_em_passos", None)
+        self._planta_em_passos = None
+        if em_curso is not None:
+            em_curso["gerador"].close()               # o `finally` do gerador larga a vista fora da tela
+        return em_curso
+
+    def _andar_planta_em_passos(self) -> None:
+        em_curso = self._planta_em_passos
+        origem = em_curso["origem"]
+        if em_curso["marca"] != self._marca_da_miniatura():
+            self._largar_planta_em_passos()
+            if self.projeto is not None and origem not in self._miniaturas_pedidas:
+                self._miniaturas_pedidas.insert(0, origem)
+            self._agendar_miniatura(0)
+            return
+        t0 = time.perf_counter()
+        try:
+            while True:
+                next(em_curso["gerador"])
+                if (time.perf_counter() - t0) * 1000 >= self.PASSO_MINIATURA_PLANTA_MS:
+                    self._agendar_miniatura(0)
+                    return
+        except StopIteration as fim:
+            img = fim.value
+        except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
+            img = None
+            self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
+        self._planta_em_passos = None
         self._guardar_miniatura(origem, img)
         if self._miniaturas_pedidas or getattr(self, "_desenho_3d", None) is not None:
             self._agendar_miniatura(0 if self._miniaturas_pedidas else self.INTERVALO_DESENHO_3D_MS)

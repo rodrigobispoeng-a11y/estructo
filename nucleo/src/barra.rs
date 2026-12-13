@@ -128,7 +128,6 @@ impl BarraNucleo {
     #[allow(clippy::too_many_arguments)]
     fn curvaturas(
         &self,
-        py: Python<'_>,
         mx: &[f64],
         my: &[f64],
         planos: Option<&[f64]>,
@@ -153,11 +152,10 @@ impl BarraNucleo {
             }
             let k = i0 + i;
             let ini_k = planos.map(|p| (p[3 * k], p[3 * k + 1], p[3 * k + 2]));
-            let r: Option<(f64, f64, f64, f64, f64, f64, f64)> = self
-                .curvatura_py
-                .call1(py, (mx[k], my[k], ini_k))
-                .and_then(|o| o.extract(py))
-                .map_err(|_| Refazer)?;
+            // nó fora da cobertura do núcleo: a referência em Python, com a trava pega só durante a chamada (M12)
+            let r: Option<(f64, f64, f64, f64, f64, f64, f64)> =
+                Python::attach(|py| self.curvatura_py.call1(py, (mx[k], my[k], ini_k)).and_then(|o| o.extract(py)))
+                    .map_err(|_| Refazer)?;
             let ini_a = ini_k.map(|p| [p.0, p.1, p.2]);
             match r {
                 None => {
@@ -177,7 +175,7 @@ impl BarraNucleo {
         Ok(true)
     }
 
-    fn estado(&self, py: Python<'_>, z: &[f64], f: f64, planos: Option<&[f64]>) -> Result<Option<Estado>, Refazer> {
+    fn estado(&self, z: &[f64], f: f64, planos: Option<&[f64]>) -> Result<Option<Estado>, Refazer> {
         let ni = self.ni;
         let nn = ni + 2;
         let m2 = 2 * ni;
@@ -195,7 +193,7 @@ impl BarraNucleo {
         }
         let (mut fx, mut fy) = (vec![0.0f64; nn], vec![0.0f64; nn]);
         let (mut fl, mut pl) = (vec![0.0f64; 4 * nn], vec![0.0f64; 3 * nn]);
-        if !self.curvaturas(py, &mx, &my, planos, &mut fx, &mut fy, &mut fl, &mut pl)? {
+        if !self.curvaturas(&mx, &my, planos, &mut fx, &mut fy, &mut fl, &mut pl)? {
             return Ok(None);
         }
         // res = a @ z + concatenate([b @ fx, b @ fy])
@@ -231,7 +229,6 @@ impl BarraNucleo {
     #[allow(clippy::type_complexity)]
     fn resolver(
         &self,
-        py: Python<'_>,
         f: f64,
         z: Vec<f64>,
         planos: &mut Option<Vec<f64>>,
@@ -241,7 +238,7 @@ impl BarraNucleo {
         let ni = self.ni;
         let nn = ni + 2;
         let m2 = 2 * ni;
-        let mut e = match self.estado(py, &z, f, planos.as_deref())? {
+        let mut e = match self.estado(&z, f, planos.as_deref())? {
             Some(e) => e,
             None => return Ok(None),
         };
@@ -271,7 +268,7 @@ impl BarraNucleo {
             let mut achou = None;
             while passo > 1e-6 {
                 let zn: Vec<f64> = z.iter().zip(d.iter()).map(|(a, b)| a + passo * b).collect();
-                if let Some(e2) = self.estado(py, &zn, f, planos.as_deref())? {
+                if let Some(e2) = self.estado(&zn, f, planos.as_deref())? {
                     if self.norma(&e2.res) < n0 {
                         achou = Some((zn, e2));
                         break;
@@ -337,6 +334,7 @@ impl BarraNucleo {
     /// 2 = estado final; 1 = `ForaDoDominio` no fator (sem equilíbrio estável); 3 = a lei não vale em M = 0;
     /// 4 = tangente singular na carga nula; 0 = refazer tudo no Python.
     #[allow(clippy::type_complexity)]
+    /// M12: a conta inteira sem a trava do Python (`crate::soltar`).
     fn analisar(
         &self,
         py: Python<'_>,
@@ -345,7 +343,7 @@ impl BarraNucleo {
         max_iter: i64,
     ) -> (i32, f64, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
         let vazio = |c: i32, f: f64| (c, f, vec![], vec![], vec![], vec![], vec![], vec![]);
-        match self.analisar_cru(py, passos, tol, max_iter) {
+        match crate::soltar(py, crate::LONGO, || self.analisar_cru(passos, tol, max_iter)) {
             Err(Refazer) => vazio(0, 0.0),
             Ok(Err((c, f))) => vazio(c, f),
             Ok(Ok(e)) => (2, 1.0, e.v, e.w, e.mx, e.my, e.fx, e.fy),
@@ -357,14 +355,13 @@ impl BarraNucleo {
     #[allow(clippy::type_complexity)]
     fn analisar_cru(
         &self,
-        py: Python<'_>,
         passos: i64,
         tol: f64,
         max_iter: i64,
     ) -> Result<Result<Estado, (i32, f64)>, Refazer> {
         let m2 = 2 * self.ni;
         // sinal_inicial: o estado na carga nula, sem planos (o da barra recém-montada)
-        let e0 = match self.estado(py, &vec![0.0; m2], 0.0, None)? {
+        let e0 = match self.estado(&vec![0.0; m2], 0.0, None)? {
             Some(e) => e,
             None => return Ok(Err((3, 0.0))),
         };
@@ -383,7 +380,7 @@ impl BarraNucleo {
         while f < 1.0 - 1e-12 {
             let soma = f + df;
             let f_novo = if 1.0 < soma { 1.0 } else { soma };
-            let r = self.resolver(py, f_novo, z.clone(), &mut planos, tol, max_iter)?;
+            let r = self.resolver(f_novo, z.clone(), &mut planos, tol, max_iter)?;
             let estavel = match &r {
                 None => false,
                 Some((_, e)) => sinal(det(self.det, &e.jac, m2)) == sinal0,

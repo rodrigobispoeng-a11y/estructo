@@ -2198,9 +2198,15 @@ def _erros(projeto, documentos: bool = True) -> Counter:
     """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
     mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1). `documentos`: ver
     `mexe_em_documento`."""
-    from estructo.modelo import ERRO, validar
+    from estructo.modelo import validar
     marcas: list = []
     problemas = validar(projeto, documentos, marcas_documentos=marcas)
+    return _contar_erros(problemas, marcas)
+
+
+def _contar_erros(problemas: list, marcas: list) -> Counter:
+    """A contagem de `_erros` a partir da lista de `validar` (e das marcas dos documentos)."""
+    from estructo.modelo import ERRO
     erros = [p for p in problemas if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
@@ -2301,6 +2307,44 @@ def _retrato(projeto, documentos: bool = True) -> list:
                         if hasattr(type(item), "__dataclass_fields__"):
                             campos(item, fundo - 1)
     campos(projeto, 3)        # projeto → edifícios → pavimentos e listas do edifício → elementos
+    return saida
+
+
+def _retrato_em_passos(projeto, documentos: bool = True):
+    """M5 (12/12/2026, conferência adiada em fatias): o mesmo `_retrato`, em passos. Gerador: um `yield` depois de cada
+    objeto do 2º nível (pavimento, pilar, documento... e tudo o que fica abaixo dele) e a lista no fim
+    (`StopIteration.value`), igual à de `_retrato` com o modelo parado (mesma descida, na mesma ordem)."""
+    from estructo.desenho.documento import DocumentoDesenho
+    from estructo.modelo.assinaturas import assinatura
+    saida: list = []
+    rasos = () if documentos else (DocumentoDesenho,)
+    ponha = saida.append
+
+    def campos(obj, fundo: int) -> None:          # o mesmo de `_retrato`
+        marca = assinatura(obj)
+        ponha(marca)
+        if fundo and not isinstance(obj, rasos):
+            for v in marca[1]:
+                if type(v) is list:
+                    for item in v:
+                        if hasattr(type(item), "__dataclass_fields__"):
+                            campos(item, fundo - 1)
+
+    def filhos(marca) -> list:
+        return [item for v in marca[1] if type(v) is list for item in v
+                if hasattr(type(item), "__dataclass_fields__")]
+
+    marca = assinatura(projeto)                   # campos(projeto, 3), aberto nos dois primeiros níveis
+    ponha(marca)
+    if not isinstance(projeto, rasos):
+        for item in filhos(marca):
+            marca2 = assinatura(item)
+            ponha(marca2)
+            if isinstance(item, rasos):
+                continue
+            for neto in filhos(marca2):
+                campos(neto, 1)
+                yield
     return saida
 
 
@@ -2581,6 +2625,35 @@ class Historico:
 
     # M6: a validação que `validar_agora(logo_a_seguir=True)` acabou de guardar, para o `problemas` chamado em seguida
     _recem_validada = None
+
+    def validar_em_passos(self):
+        """M5 (12/12/2026, Eng. Rodrigo: comandos do modelador abaixo de 100 ms, conferência «como o TQS, em segundo
+        plano»): o `validar_agora(logo_a_seguir=True)` em passos pequenos, para a tela fazer entre os eventos (no OBRA-7
+        era um bloco de 60 a 90 ms logo depois de cada comando). Gerador: o retrato do projeto e depois a validação,
+        cada um em passos (`_retrato_em_passos`, `modelo._validar_em_passos`); no fim guarda o mesmo que o
+        `validar_agora` guardaria e devolve True (`StopIteration.value`).
+        Quem esgota aos poucos envolve cada passo no mesmo `consistencia_planta.memorizado` e larga o gerador se o
+        modelo mudou entre dois passos (`mudou_desde`): uma conferência pela metade nunca é guardada. Se o modelo mudou
+        sem passar pelo histórico nem pelo `registrar_alteracao` (o que a regra do projeto proíbe), o retrato tirado no
+        começo não confere mais e o resultado é refeito na próxima vez que for pedido (hipótese conservadora: o
+        retrato vem antes da validação, então nada que a validação leu fica fora dele)."""
+        from estructo.modelo import _validar_em_passos
+        marca = self.marca_do_modelo()
+        retrato = yield from _retrato_em_passos(self.projeto, False)
+        marcas: list = []
+        problemas = yield from _validar_em_passos(self.projeto, False, None, marcas)
+        if self.mudou_desde(marca):
+            return False
+        self._validacao = (False, _contar_erros(problemas, marcas), retrato, self.projeto.revisao, self._mudancas)
+        self._recem_validada = self._validacao       # M6: o `problemas` seguinte não confere o retrato de novo
+        return True
+
+    def marca_do_modelo(self) -> tuple:
+        """M5: o que muda a cada alteração do modelo pelo histórico ou pelo `Projeto.registrar_alteracao`."""
+        return self._mudancas, self.projeto.revisao
+
+    def mudou_desde(self, marca: tuple) -> bool:
+        return marca != self.marca_do_modelo()
 
     def _erros_guardados(self, documentos: bool) -> Counter | None:
         """I4 (11/12/2026, item I4 do ranking de desempenho): os erros guardados do último comando, se ainda valem:

@@ -173,8 +173,10 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
             for cor, p in ((cores["grade"], passo), (cores["grade_forte"], forte)):
                 caneta = QPen(QColor(cor), 0)
                 painter.setPen(caneta)
-                i0, i1 = math.floor(x0 / p), math.ceil(x1 / p)
-                j0, j1 = math.floor(y0 / p), math.ceil(y1 / p)
+                # uma linha a mais de cada lado: a suavização de uma linha logo fora da região pintada entra nela
+                # (M1a: a repintura de um pedaço fica igual à do quadro inteiro)
+                i0, i1 = math.floor(x0 / p) - 1, math.ceil(x1 / p) + 1
+                j0, j1 = math.floor(y0 / p) - 1, math.ceil(y1 / p) + 1
                 if (i1 - i0) + (j1 - j0) > 2000:
                     continue
                 for i in range(i0, i1 + 1):
@@ -233,7 +235,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         self._enquadrar_pendente = False
         cx, cy = self._centro()
         self._mover_centro(cx - dx / self._escala, cy + dy / self._escala)
-        self.canvas.viewport().update()
+        if not getattr(self.canvas, "imagem_ligada", False):
+            self.canvas.viewport().update()
+        # M1a: com a imagem guardada, o Qt rola a tela e pede só as faixas descobertas (a imagem anda junto)
 
     def estado_da_vista(self) -> tuple[float, tuple[float, float]]:
         """Zoom e centro (para o desenho refeito continuar onde estava)."""

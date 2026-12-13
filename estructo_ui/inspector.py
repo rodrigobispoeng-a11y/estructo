@@ -336,7 +336,12 @@ class Inspector(QWidget):
         self.dica.setText(dica or "Selecione um item na árvore ou numa vista para ver as propriedades.")
         self.dica.show()
         self._guardar_painel()
-        self.rolagem.setWidget(QWidget())
+        import shiboken6
+        vazio = getattr(self, "_vazio", None)
+        if vazio is None or not shiboken6.isValid(vazio) or self.rolagem.widget() is not vazio:
+            # EM.10 (13/12/2026): já vazio, fica (trocar o widget da rolagem custava ~40 ms a cada comando na folha)
+            self._vazio = QWidget()
+            self.rolagem.setWidget(self._vazio)
         self.barra.campos = []
         self.barra.hide()
 

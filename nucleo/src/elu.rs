@@ -216,7 +216,7 @@ pub struct EluNucleo {
 const MEMORIA_MAX: usize = 100_000;
 
 impl EluNucleo {
-    fn faixa(&self, py: Python<'_>, mem: &mut Memoria, th: f64) -> Result<Faixa, Volta> {
+    fn faixa(&self, mem: &mut Memoria, th: f64) -> Result<Faixa, Volta> {
         if let Some(f) = mem.faixa.get(&k(th)) {
             return Ok(*f);
         }
@@ -234,10 +234,7 @@ impl EluNucleo {
         }
         let f = if zmax == 0.0 || zmin == 0.0 || self.vx.is_empty() {
             // empate de ±0 no máximo do numpy: a faixa vem da referência em Python
-            let r: (f64, f64, f64) = self
-                .faixa_py
-                .call1(py, (th,))
-                .and_then(|o| o.extract(py))
+            let r: (f64, f64, f64) = Python::attach(|py| self.faixa_py.call1(py, (th,)).and_then(|o| o.extract(py)))
                 .map_err(|_| Volta::Tudo)?;
             Faixa { z_topo: r.0, z_base: r.1, z_aco: r.2 }
         } else {
@@ -293,26 +290,24 @@ impl EluNucleo {
         plano(a, b)
     }
 
-    fn resultantes(&self, py: Python<'_>, p: [f64; 3]) -> Result<(f64, f64, f64), Volta> {
-        if let Some(r) = self.secao.get().resultantes(p[0], p[1], p[2]) {
+    fn resultantes(&self, p: [f64; 3]) -> Result<(f64, f64, f64), Volta> {
+        if let Some(r) = self.secao.get().resultantes_inclinado(p[0], p[1], p[2]) {
             return Ok(r);
         }
-        self.uniforme_py
-            .call1(py, (p[0], p[1], p[2]))
-            .and_then(|o| o.extract(py))
+        Python::attach(|py| self.uniforme_py.call1(py, (p[0], p[1], p[2])).and_then(|o| o.extract(py)))
             .map_err(|_| Volta::Tudo)
     }
 
     /// `_ruina(secao, θ, t)` com a memória.
-    fn ruina(&self, py: Python<'_>, mem: &mut Memoria, th: f64, t: f64) -> Result<(f64, f64, f64), Volta> {
+    fn ruina(&self, mem: &mut Memoria, th: f64, t: f64) -> Result<(f64, f64, f64), Volta> {
         if let Some(r) = mem.ruina.get(&(k(th), k(t))) {
             return Ok(*r);
         }
         if !(0.0..=3.0).contains(&t) {
             return Err(Volta::Tudo);
         }
-        let f = self.faixa(py, mem, th)?;
-        let r = self.resultantes(py, self.plano(&f, th, t))?;
+        let f = self.faixa(mem, th)?;
+        let r = self.resultantes(self.plano(&f, th, t))?;
         if mem.ruina.len() > MEMORIA_MAX {
             mem.ruina.clear();
         }
@@ -321,7 +316,7 @@ impl EluNucleo {
     }
 
     /// `_t_para_normal(secao, θ, n, 13)` com a memória.
-    fn t_para_normal(&self, py: Python<'_>, mem: &mut Memoria, th: f64, n: f64) -> Result<Option<f64>, Volta> {
+    fn t_para_normal(&self, mem: &mut Memoria, th: f64, n: f64) -> Result<Option<f64>, Volta> {
         if let Some(t) = mem.t.get(&(k(th), k(n))) {
             return Ok(*t);
         }
@@ -331,7 +326,7 @@ impl EluNucleo {
             if let Some(v) = ns[kk] {
                 return Ok(v);
             }
-            let v = self.ruina(py, me, th, self.ts[kk])?.0 - n;
+            let v = self.ruina(me, th, self.ts[kk])?.0 - n;
             ns[kk] = Some(v);
             Ok(v)
         };
@@ -357,7 +352,7 @@ impl EluNucleo {
             (Some(t), _) => t,
             (None, Some(mut b)) => {
                 while let Some(x) = b.proximo()? {
-                    let v = self.ruina(py, mem, th, x)?.0 - n;
+                    let v = self.ruina(mem, th, x)?.0 - n;
                     b.receber(v)?;
                 }
                 b.raiz
@@ -371,14 +366,13 @@ impl EluNucleo {
     #[allow(clippy::too_many_arguments)]
     fn direcao_por_newton(
         &self,
-        py: Python<'_>,
         mem: &mut Memoria,
         n: f64,
         beta: f64,
         d: &[f64],
         kk: usize,
     ) -> Result<Option<(f64, f64)>, Volta> {
-        let (t0, t1) = match (self.t_para_normal(py, mem, self.ths[kk], n)?, self.t_para_normal(py, mem, self.ths[kk + 1], n)?) {
+        let (t0, t1) = match (self.t_para_normal(mem, self.ths[kk], n)?, self.t_para_normal(mem, self.ths[kk + 1], n)?) {
             (Some(a), Some(b)) => (a, b),
             _ => return Ok(None),
         };
@@ -388,12 +382,12 @@ impl EluNucleo {
         let h = 1e-7;
         let avaliar = |me: &mut Memoria, th: f64, t: f64| -> Result<((f64, f64), [f64; 4]), Volta> {
             let ht = if t + h <= 3.0 { h } else { -h };
-            let f0 = self.faixa(py, me, th)?;
-            let f1 = self.faixa(py, me, th + h)?;
+            let f0 = self.faixa(me, th)?;
+            let f1 = self.faixa(me, th + h)?;
             let ps = [self.plano(&f0, th, t), self.plano(&f1, th + h, t), self.plano(&f0, th, t + ht)];
             let mut f = [(0.0f64, 0.0f64); 3];
             for (i, p) in ps.iter().enumerate() {
-                let r = self.resultantes(py, *p)?;
+                let r = self.resultantes(*p)?;
                 // _direcao(r.mx − cmx, r.my − cmy) com o centro (0, 0)
                 f[i] = (r.0 - n, resto((r.1 - 0.0).atan2(r.2 - 0.0) - beta, DOIS_PI));
             }
@@ -452,7 +446,7 @@ impl EluNucleo {
     }
 
     /// Um aproveitamento (o corpo do laço de `aproveitamentos_em_ordem`), com a varredura (ângulos) já feita.
-    fn um(&self, py: Python<'_>, mem: &mut Memoria, n: f64, ang: &[f64], mx: f64, my: f64) -> Result<f64, Volta> {
+    fn um(&self, mem: &mut Memoria, n: f64, ang: &[f64], mx: f64, my: f64) -> Result<f64, Volta> {
         let m = crate::py_hypot(mx, my);
         let beta = if m > 0.0 { mx.atan2(my) } else { 0.0 };
         // _theta_para_direcao com o centro (0, 0)
@@ -468,14 +462,14 @@ impl EluNucleo {
         let mut achado = None;
         for kk in 0..nm {
             if d[kk].abs() < 1e-12 {
-                match self.t_para_normal(py, mem, self.ths[kk], n)? {
+                match self.t_para_normal(mem, self.ths[kk], n)? {
                     Some(t) => achado = Some((self.ths[kk], t)),
                     None => return Err(Volta::Momento),
                 }
                 break;
             }
             if d[kk] * d[kk + 1] < 0.0 && (d[kk] - d[kk + 1]).abs() < std::f64::consts::PI {
-                match self.direcao_por_newton(py, mem, n, beta, &d, kk)? {
+                match self.direcao_por_newton(mem, n, beta, &d, kk)? {
                     Some(r) => achado = Some(r),
                     None => return Err(Volta::Momento), // brentq do SciPy: fica com o Python
                 }
@@ -489,25 +483,25 @@ impl EluNucleo {
         if m == 0.0 {
             return Ok(0.0);
         }
-        let r = self.ruina(py, mem, th, t)?;
+        let r = self.ruina(mem, th, t)?;
         Ok(m / crate::py_hypot(r.1, r.2))
     }
 
     /// Ângulos da varredura (None = ForaDaCurva ou N fora dos limites: todos infinitos).
-    fn varredura(&self, py: Python<'_>, mem: &mut Memoria, n: f64) -> Result<Option<Vec<f64>>, Volta> {
-        let n_min = self.ruina(py, mem, 0.0, 0.0)?.0;
-        let n_max = self.ruina(py, mem, 0.0, 3.0)?.0;
+    fn varredura(&self, mem: &mut Memoria, n: f64) -> Result<Option<Vec<f64>>, Volta> {
+        let n_min = self.ruina(mem, 0.0, 0.0)?.0;
+        let n_max = self.ruina(mem, 0.0, 3.0)?.0;
         if !(n_min < n && n < n_max) {
             return Ok(None);
         }
         let mut ang = Vec::with_capacity(self.ths.len());
         for i in 0..self.ths.len() {
             let th = self.ths[i];
-            let t = match self.t_para_normal(py, mem, th, n)? {
+            let t = match self.t_para_normal(mem, th, n)? {
                 Some(t) => t,
                 None => return Ok(None),
             };
-            let r = self.ruina(py, mem, th, t)?;
+            let r = self.ruina(mem, th, t)?;
             ang.push((r.1 - 0.0).atan2(r.2 - 0.0));
         }
         Ok(Some(ang))
@@ -550,16 +544,24 @@ impl EluNucleo {
     /// `aproveitamentos_em_ordem(secao, n, momentos)` até o primeiro acima de `parar` (inclusive). Devolve (código,
     /// valores): código 2 = valores na ordem (menos que os momentos só se parou); 1 = o momento seguinte aos
     /// valores precisa da conta em Python (depois, chamar de novo com o resto); 0 = refazer tudo no Python.
+    /// M12: a conta inteira sem a trava do Python (`crate::soltar`); a referência em Python, quando chamada, pega a
+    /// trava de novo só durante a chamada, sem segurar a memória da seção.
     fn aproveitamentos(&self, py: Python<'_>, n: f64, momentos: Vec<(f64, f64)>, parar: f64) -> (i32, Vec<f64>) {
+        crate::soltar(py, crate::LONGO, || self.aproveitamentos_cru(n, &momentos, parar))
+    }
+}
+
+impl EluNucleo {
+    fn aproveitamentos_cru(&self, n: f64, momentos: &[(f64, f64)], parar: f64) -> (i32, Vec<f64>) {
         let mut mem = self.mem.lock().unwrap();
-        let ang = match self.varredura(py, &mut mem, n) {
+        let ang = match self.varredura(&mut mem, n) {
             Err(_) => return (0, vec![]),
             Ok(None) => return (2, vec![f64::INFINITY; momentos.len()]),
             Ok(Some(a)) => a,
         };
         let mut out = Vec::with_capacity(momentos.len());
-        for &(mx, my) in &momentos {
-            match self.um(py, &mut mem, n, &ang, mx, my) {
+        for &(mx, my) in momentos {
+            match self.um(&mut mem, n, &ang, mx, my) {
                 Ok(u) => {
                     out.push(u);
                     if u > parar {

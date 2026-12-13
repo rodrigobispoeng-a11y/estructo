@@ -1164,6 +1164,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not (self._do_3d and not itens):
             self._atualizar_vista(itens)            # clique no 3D que esvazia a árvore: a vista continua no edifício
         self._sincronizar_selecao_3d(itens)
+        from estructo_ui.folha.vista_folha import AbaFolha
+        aba = self.abas_centrais.currentWidget()
+        if isinstance(aba, AbaFolha):
+            # EM.10 (13/12/2026): com a folha à frente (a árvore fica escondida no editor), o painel é o da folha; cada
+            # comando na folha trocava o painel pelo «Nada selecionado» e de volta (~0,2 s), e o Ctrl+Z deixava o vazio
+            self.propriedades_da_folha(aba)
+            return
         if not itens and self._fora_da_arvore:
             self._mostrar_fora_da_arvore()
         elif not itens:

@@ -14,3 +14,6 @@ interrupção à metade da altura e com hachura laranja com 60 % de transparênc
 - Laranja também no Ctrl+P (a pena impressa do nível 30 é preta), no DXF (camada LAJE-RAMPA com 60 % de
   transparência) e no PDF da folha (#FF8000 clareado a 60 %).
 - Teste: `tests/test_rampa_plotagem_13_12.py`. Capturas em /mnt/project-files/estructo/estilo-plotagem/rampa-*.png.
+
+Ajuste (13/12/2026 00h01 Cuiabá, Rodrigo): zigue-zague sempre no meio da linha (sem desvio do título), 3× maior
+(`ZIGUE_INTERRUPCAO` 0,36 × 0,30 m), e a hachura contorna a interrupção (a laje é cortada pelo próprio traçado).

@@ -1347,19 +1347,17 @@ DIRECAO_VIGOTAS_MEIO_TITULO = 0.30                          # m: o título come�
 FOLGA_VIGA_RAMPA = 0.05          # m: o contorno da laje vai aos eixos; o eixo da viga inclinada encosta nele
 DESNIVEL_MINIMO_RAMPA = 0.05     # m: abaixo disto as vigas «inclinadas» não fazem rampa
 SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno de cada lado
-ZIGUE_INTERRUPCAO = (0.12, 0.10)  # m: meia largura e altura do zigue-zague no meio da linha de interrupção
-FOLGA_ZIGUE_TITULO = 1.0         # m: o zigue-zague não fica a menos disto do título da laje
+ZIGUE_INTERRUPCAO = (0.36, 0.30)  # m: meia largura e altura do zigue-zague (3× a 1ª versão, Rodrigo 13/12)
 
 
-def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas,
-                  evitar: Ponto | None = None) -> tuple[tuple[Ponto, ...], tuple[Ponto, ...]] | None:
+def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas) -> tuple[tuple[Ponto, ...], tuple[Ponto, ...]] | None:
     """13/12/2026 (Eng. Rodrigo, estilo de plotagem das rampas): a laje cujas bordas seguem pelo menos duas vigas
     inclinadas (`Viga.dfs_fim`, as VR do TQS; o mesmo critério da D-2019 no pórtico) é rampa. Devolve (região hachurada,
     linha de interrupção): a linha corta a laje à meia altura da rampa (onde as vigas passam pela média entre o desnível
     mais alto e o mais baixo) e a região é a metade do lado mais perto do nível da planta (|dfs| menor), a que a planta
-    mostra; a outra metade é do pavimento vizinho. `vigas_inclinadas`: (pontos do eixo, dfs, dfs_fim) em m. `evitar`:
-    o ponto do título da laje; o zigue-zague sai do meio da linha para um quarto dela se cairia sobre o título. None: não
-    é rampa (ou a geometria não dá a linha)."""
+    mostra; a outra metade é do pavimento vizinho. O zigue-zague fica sempre no meio da linha e a hachura acompanha o
+    traçado da interrupção, zigue-zague incluído (Rodrigo, 13/12/2026 00h01 Cuiabá). `vigas_inclinadas`: (pontos do
+    eixo, dfs, dfs_fim) em m. None: não é rampa (ou a geometria não dá a linha)."""
     try:
         from shapely.geometry import LineString, Point, Polygon
         from shapely.ops import split
@@ -1404,23 +1402,19 @@ def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas,
         s0, s1 = min(proj) - SOBRA_INTERRUPCAO, max(proj) + SOBRA_INTERRUPCAO
         perto = min([(Point(l.coords[0]), abs(d0)) for l, d0, _d1 in junto]
                     + [(Point(l.coords[-1]), abs(d1)) for l, _d0, d1 in junto], key=lambda t: t[1])[0]
-        pedacos = [g for g in split(pol, corte).geoms if g.area > pg.TOL_AREA]
+        # linha de interrupção com o zigue-zague no meio (símbolo de ruptura)
+        sm = (s0 + s1) / 2.0
+        w, h = ZIGUE_INTERRUPCAO
+        nx, ny = -uy, ux
+        pt_ = lambda s, n=0.0: (a.x + ux * s + nx * n, a.y + uy * s + ny * n)   # noqa: E731
+        interrupcao = (pt_(s0), pt_(sm - w), pt_(sm - w / 3.0, h), pt_(sm + w / 3.0, -h), pt_(sm + w), pt_(s1))
+        # a hachura contorna a linha de interrupção: a laje é cortada pelo próprio traçado (prolongado até fora dela)
+        traco = LineString([pt_(-grande)] + list(interrupcao[1:-1]) + [pt_(grande)])
+        pedacos = [g for g in split(pol, traco).geoms if g.area > pg.TOL_AREA]
         if len(pedacos) < 2:
             return None
         lado = min(pedacos, key=lambda g: g.distance(perto))
         regiao = _anti_horario([(float(x), float(y)) for x, y in list(lado.exterior.coords)[:-1]])
-        # linha de interrupção com o zigue-zague no meio (símbolo de ruptura)
-        sm = (s0 + s1) / 2.0
-        w, h = ZIGUE_INTERRUPCAO
-        if evitar is not None:
-            s_titulo = (evitar[0] - a.x) * ux + (evitar[1] - a.y) * uy
-            n_titulo = abs((evitar[0] - a.x) * -uy + (evitar[1] - a.y) * ux)
-            if abs(s_titulo - sm) < FOLGA_ZIGUE_TITULO and n_titulo < FOLGA_ZIGUE_TITULO:
-                quartos = (s0 + (s1 - s0) / 4.0, s1 - (s1 - s0) / 4.0)
-                sm = max(quartos, key=lambda q: abs(q - s_titulo))
-        nx, ny = -uy, ux
-        pt_ = lambda s, n=0.0: (a.x + ux * s + nx * n, a.y + uy * s + ny * n)   # noqa: E731
-        interrupcao = (pt_(s0), pt_(sm - w), pt_(sm - w / 3.0, h), pt_(sm + w / 3.0, -h), pt_(sm + w), pt_(s1))
         return tuple(regiao), interrupcao
     except Exception:            # noqa: BLE001 (geometria que não fecha: a laje sai sem o estilo de rampa)
         return None
@@ -1536,7 +1530,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                 if getattr(v, "dfs_fim", None) is not None:
                     rv = pt.ler(v, pavimento.id, 1)
                     inclinadas.append((tuple(map(tuple, rv.pontos)), rv.dfs, rv.dfs_fim))
-        rampa = rampa_da_laje(contorno, inclinadas, posicao) if inclinadas else None
+        rampa = rampa_da_laje(contorno, inclinadas) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL

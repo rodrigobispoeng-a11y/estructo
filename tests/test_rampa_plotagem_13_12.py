@@ -3,9 +3,11 @@ interrupção à metade da altura e com hachura laranja com 60 % de transparênc
 
 Oráculo à mão: laje L1 de 10 × 4 m entre as vigas inclinadas V1 (y = 0) e V2 (y = 4), ambas de dfs 0 em x = 0 a
 dfs 2,00 m em x = 10 (rampa descendo 2 m). A meia altura (dfs 1,00 m) está em x = 5: a linha de interrupção é a reta
-x = 5, de y = −0,15 a 4,15 (sobra de 15 cm), com o zigue-zague no meio (y = 2), ou a um quarto dela se o título da
-laje está ali (o título da L1 fica no centro, (5; 2): o zigue-zague vai para y = 0,925 ou 3,075); a região hachurada é a metade do lado da
-planta (dfs perto de 0), o retângulo 0 ≤ x ≤ 5. Laje plana encostada numa só viga inclinada não é rampa."""
+x = 5, de y = −0,15 a 4,15 (sobra de 15 cm), com o zigue-zague sempre no meio (y = 2; 13/12 00h01: centralizado,
+3× maior: meia largura 0,36, altura 0,30, pontos (5; 1,64), (4,70; 1,88), (5,30; 2,12), (5; 2,36)); a região hachurada
+é a metade do lado da planta (dfs perto de 0), 0 ≤ x ≤ 5, recortada pelo mesmo zigue-zague (a hachura contorna a
+interrupção; área 20 m², o dente para fora compensa o dente para dentro). Laje plana encostada numa só viga inclinada
+não é rampa."""
 from __future__ import annotations
 
 import pytest
@@ -31,17 +33,14 @@ def test_rampa_metade_hachurada_e_linha_de_interrupcao_a_meia_altura():
     ed, pav = _caso()
     figs = {f.titulo: f for f in pl.figuras_da_planta(ed, pav.id) if f.tipo == "Laje" and f.camada == "ativo"}
     l1, l2 = figs["L1"], figs["L2"]
-    xs = sorted({round(x, 6) for x, _y in l1.rampa})
-    ys = sorted({round(y, 6) for _x, y in l1.rampa})
-    assert xs == [0.0, 5.0] and ys == [0.0, 4.0]
+    zigue = [(5.0, 1.64), (4.70, 1.88), (5.30, 2.12), (5.0, 2.36)]
     inicio, *meio, fim = l1.interrupcao
     assert inicio == pytest.approx((5.0, -0.15)) and fim == pytest.approx((5.0, 4.15))
-    assert len(meio) == 4 and any(abs(x - 5.0) > 0.05 for x, _y in meio)      # o zigue-zague
-    centro_zigue = sum(y for _x, y in meio) / 4
-    assert min(abs(centro_zigue - 0.925), abs(centro_zigue - 3.075)) < 1e-6   # longe do título
-    _regiao, sem_titulo = pl.rampa_da_laje(l1.contornos[0], [(((0.0, 0.0), (10.0, 0.0)), 0.0, 2.0),
-                                                             (((0.0, 4.0), (10.0, 4.0)), 0.0, 2.0)])
-    assert sum(y for _x, y in sem_titulo[1:-1]) / 4 == pytest.approx(2.0)       # sem título: no meio
+    assert meio == [pytest.approx(p) for p in zigue]                          # centrado e 3× maior
+    regiao = {(round(x, 6), round(y, 6)) for x, y in l1.rampa}
+    assert regiao == {(0.0, 0.0), (5.0, 0.0), *zigue, (5.0, 4.0), (0.0, 4.0)}  # contorna a interrupção
+    area = 0.5 * abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(l1.rampa, l1.rampa[1:] + l1.rampa[:1])))
+    assert area == pytest.approx(20.0)
     assert l2.rampa == () and l2.interrupcao == ()                             # encosta só na V2
 
 

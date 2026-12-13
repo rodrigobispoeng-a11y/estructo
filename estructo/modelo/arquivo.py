@@ -42,6 +42,7 @@ from estructo import versao as versao_programa
 from estructo.modelo import Projeto
 from estructo.modelo import arquivo_provisorio as provisorio
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido
+from estructo.modelo.documentos_sob_demanda import itens_crus, montado
 
 FORMATO = "estructo-projeto"
 VERSAO_ESQUEMA = 1
@@ -136,6 +137,8 @@ def _linhas(projeto: Projeto, memo_textos: dict | None = None) -> dict[str, dict
     import gc
     ligado = gc.isenabled()
     gc.disable()
+    if memo_textos is None:                    # M10: o mesmo texto, sem montar os documentos pendentes (D-1950)
+        memo_textos = {}
     try:
         return _linhas_montadas(projeto, memo_textos)
     finally:
@@ -156,7 +159,7 @@ def _sem_documentos(projeto: Projeto) -> tuple[Any, list]:
     for e in projeto.edificios:
         sem_docs = copy.copy(e)
         sem_docs.documentos = [_MARCA_DOCUMENTO.format(len(documentos) + k) for k in range(len(e.documentos))]
-        documentos += e.documentos
+        documentos += itens_crus(e.documentos)          # M10: os não montados vão como foram lidos
         esqueleto.edificios.append(sem_docs)
     return esqueleto, documentos
 
@@ -166,7 +169,7 @@ def texto_do_documento(d, memo_textos: dict) -> str:
     mesma revisão (IU.F37)."""
     guardado = memo_textos.get(id(d))
     if guardado is None or guardado[0] is not d or guardado[1] != d.revisao:
-        guardado = memo_textos[id(d)] = (d, d.revisao, _texto(asdict(d)))
+        guardado = memo_textos[id(d)] = (d, d.revisao, _texto(d.dados if not montado(d) else asdict(d)))
     return guardado[2]
 
 
@@ -179,7 +182,7 @@ def aquecer_textos(projeto: Projeto, memo_textos: dict, limite_s: float = 0.015)
     fim = time.perf_counter() + limite_s
     feito = False
     for e in projeto.edificios:
-        for d in e.documentos:
+        for d in itens_crus(e.documentos):              # M10: sem montar os pendentes
             guardado = memo_textos.get(id(d))
             if guardado is not None and guardado[0] is d and guardado[1] == d.revisao:
                 continue

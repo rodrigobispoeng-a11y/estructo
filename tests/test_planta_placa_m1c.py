@@ -253,3 +253,44 @@ def test_comandos_atualizam_a_placa_igual_a_montagem_inteira(qtbot, obra):
         assert {id(i) for i in cp.sobrepostos} == sobre_nova, f"passo {k}: camada do Qt"
     assert por_partes >= len(passos) - 1                    # os comandos vão pelo caminho por partes
     cp.soltar()
+
+
+def test_mudanca_no_meio_da_montagem_vai_para_a_atualizacao(qtbot, obra, monkeypatch):
+    """IU.F73 (13/12/2026): um comando entre as fatias da montagem não a recomeça (no notebook, a montagem do LAZER da
+    OBRA-7 recomeçava a cada aviso e nunca terminava); o que mudou é refeito logo depois, e o resultado é o mesmo da
+    montagem inteira nova (oráculo: `CenaNaPlaca` nova, montada de uma vez depois do comando)."""
+    from PySide6.QtWidgets import QApplication
+    from estructo.modelo import comandos as cm
+    from estructo_ui.desenho2d import placa
+    from estructo_ui.planta import VistaPlanta
+    ed = obra.edificios[0]
+    pav = max(ed.pavimentos, key=lambda p: len(p.vigas) + len(p.lajes) + len(getattr(p, "desenhos", ())))
+    h = cm.Historico(obra)
+    vista = VistaPlanta(None)
+    qtbot.addWidget(vista)
+    vista.resize(1200, 800)
+    vista.show()
+    vista.carregar(ed, pav.id)
+    cena = vista.cena
+    monkeypatch.setattr(placa, "FATIA_ITENS", 40)          # várias fatias também no edifício-modelo
+    cp = placa.CenaNaPlaca(cena)
+    assert not cp.montar_um_pouco() and not cp.montar_um_pouco()
+    pilares = [p for p in ed.pilares if any(f.elemento_id == p.id and f.camada == "ativo" for f in vista.figuras)]
+    vista.aplicar(h.executar(cm.mover(ed, [pilares[len(pilares) // 2].id], 0.05, 0.0)))
+    for _ in range(5):
+        QApplication.processEvents()
+    assert cp._montagem is not None                         # a montagem seguiu, sem recomeçar
+    while not cp.montar_um_pouco():
+        QApplication.processEvents()
+    assert cp.pendentes or cp.novos or cp.tirados           # o comando ficou anotado para depois
+    cp.atualizar()
+    assert cp.pronta
+    nova = placa.CenaNaPlaca(cena)
+    nova.montar_tudo_agora()
+    ordem_nova, itens_nova, sobre_nova = _ordem(nova), _por_item(nova), {id(i) for i in nova.sobrepostos}
+    nova.soltar()
+    cena.placa = cp
+    assert _por_item(cp) == itens_nova
+    assert _ordem(cp) == ordem_nova
+    assert {id(i) for i in cp.sobrepostos} == sobre_nova
+    cp.soltar()

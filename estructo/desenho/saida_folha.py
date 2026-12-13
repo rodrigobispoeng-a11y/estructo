@@ -724,6 +724,9 @@ def espessura_impressa_do_nivel(doc, nome_nivel: str) -> float:
 
 
 
+COR_RAMPA_PLANTA_PDF, TRANSPARENCIA_RAMPA_PLANTA_PDF = "#FF8000", 60    # 13/12/2026: rampa laranja (ACI 30), 60 %
+
+
 def clarear(cor: str, transparencia: float) -> str:
     """A cor #RRGGBB vista sobre o papel branco com `transparencia` % (0 = cheia, 100 = branco)."""
     t = max(0.0, min(100.0, float(transparencia))) / 100.0
@@ -815,6 +818,9 @@ class _FundoReportLab(BackendInterface):
             # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
             cor = self.cor_protendida_planta if camada == "VIGA-PROTENDIDA" else self.cor_listras_protendida_planta
             self._cor_propria = clarear(cor, self.transparencia_protendida_planta)
+        if self.cinzas and camada == "LAJE-RAMPA" and entity.dxftype() == "HATCH":
+            # 13/12/2026 (Eng. Rodrigo, estilo de plotagem): a rampa em laranja (ACI 30) com 60 % de transparência
+            self._cor_propria = clarear(COR_RAMPA_PLANTA_PDF, TRANSPARENCIA_RAMPA_PLANTA_PDF)
         if self.cinzas and "-DESNIVEL_" in camada and entity.dxftype() == "HATCH":
             # D-1744 (Eng. Rodrigo, 11/12/2026: «adicione transparência na hachura de desnível (50%) cor 9»): a
             # hachura de desnível da laje e da viga na cor 9, clareada pela transparência

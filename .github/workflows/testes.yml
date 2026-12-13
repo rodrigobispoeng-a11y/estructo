@@ -246,7 +246,9 @@ jobs:
           python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
           # muitos afetados = meia suíte por parte: com 4 processos a parte 2 chegava a ~99 % da memória e o runner caía
           # (13/12/2026, #1531 com modelo/__init__.py e combinacoes.py: 1 340 arquivos; a main pura também caía); 3 processos
-          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then echo "PYTEST_N=3" >> "$GITHUB_ENV"; fi
+          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then
+            echo "PYTEST_N=3" >> "$GITHUB_ENV"; echo "MUITOS_AFETADOS=1" >> "$GITHUB_ENV"
+          fi
       - name: bibliotecas do Qt e do OpenGL
         run: |
           # 11/12/2026: o repositório da Microsoft da imagem (packages.microsoft.com) respondeu 403 «no longer signed» e o
@@ -281,7 +283,19 @@ jobs:
         run: python -m venv .venv-ci && .venv-ci/bin/python -m pip install -q -r requirements-dev.txt
       - run: echo "$PWD/.venv-ci/bin" >> "$GITHUB_PATH"
       - name: pytest (afetados, sem os lentos)
-        run: python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10
+        run: |
+          # meia suíte num processo só de pytest ainda derrubava o runner com 3 processos (13/12/2026, #1528 e #1538:
+          # «runner has received a shutdown signal» a 90 %, a memória cresce ao longo da rodada): com muitos afetados,
+          # cada parte roda em duas metades seguidas (quartos da suíte), cada uma com processos novos
+          if [ "${MUITOS_AFETADOS:-0}" = "1" ]; then
+            p="${CI_PARTE%/*}"
+            r1=0; r2=0
+            CI_PARTE="$((2 * p - 1))/4" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r1=$?
+            CI_PARTE="$((2 * p))/4" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r2=$?
+            [ "$r1" = 0 ] && [ "$r2" = 0 ]
+          else
+            python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10
+          fi
 
   fila-pr:
     needs: pre-teste

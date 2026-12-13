@@ -1288,6 +1288,35 @@ class DesenhoPlantaMixin:
                                          ESTILOS_HACHURA.get(p.hachura_padrao, Qt.BrushStyle.SolidPattern)))
                 camada_h.setData(1, parte)
                 itens.append(camada_h)
+        if f.tipo == "Laje" and f.rampa and self.hachuras_ligadas and self.parte_visivel("Laje", "rampa"):
+            # 13/12/2026 (Eng. Rodrigo): a rampa com hachura laranja, 60 % transparente (cor, opacidade e padrão da parte
+            # «rampa»), na metade do lado da planta, até a linha de interrupção
+            p = self.parte("Laje", "rampa")
+            cheio = QPainterPath()
+            cheio.addPolygon(QPolygonF([QPointF(x, y) for x, y in f.rampa]))
+            cheio.closeSubpath()
+            if f.camada == "ativo":                 # como o desnível (D-1620): a hachura para nas faces das vigas
+                cheio = cheio.subtracted(self._faces_dos_apoios())
+            h_rampa = QGraphicsPathItem(cheio, item)
+            h_rampa.setPen(Qt.PenStyle.NoPen)
+            # laranja também na plotagem (a pena impressa do nível 30 é preta): a cor ACI da hachura, com a opacidade
+            from estructo.desenho import esquema_plotagem as ep_
+            cor_r = QColor(ep_.cor_aci(p.hachura_nivel, self.fundo_e_escuro()))
+            cor_r.setAlpha(round(255 * (100 - p.hachura_transparencia) / 100))
+            h_rampa.setBrush(QBrush(cor_r, ESTILOS_HACHURA.get(p.hachura_padrao, Qt.BrushStyle.SolidPattern)))
+            h_rampa.setData(1, "rampa")
+            h_rampa.setData(5, "hachura")           # a plotagem mantém a cor e a transparência (_penas_nos_itens)
+            itens.append(h_rampa)
+        if f.tipo == "Laje" and f.interrupcao and self.parte_visivel("Laje", "rampa_interrupcao"):
+            corte = QPainterPath()
+            corte.moveTo(*f.interrupcao[0])
+            for q in f.interrupcao[1:]:
+                corte.lineTo(*q)
+            linha_i = QGraphicsPathItem(corte, item)
+            linha_i.setPen(self.caneta_parte("Laje", "rampa_interrupcao"))
+            linha_i.setBrush(Qt.BrushStyle.NoBrush)
+            linha_i.setData(1, "rampa_interrupcao")
+            itens.append(linha_i)
         detalhes = _detalhes(f, f.elemento_id in getattr(self, "_pilares_na_fundacao", ()))
         if not detalhes.isEmpty():
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
@@ -1951,7 +1980,7 @@ class DesenhoPlantaMixin:
                     item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina", "protendida",
-                                    "protendida_listras"):   # cores fixas
+                                    "protendida_listras", "rampa", "rampa_interrupcao"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)

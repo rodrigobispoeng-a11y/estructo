@@ -97,6 +97,10 @@ class Figura:
     # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
     # D-411/D-798: (posição, ângulo, âncora, «b/h», desnível do trecho ou None, sob a face de baixo) por trecho
     dimensoes_trecho: tuple[tuple[Ponto, float, str, str, float | None, bool], ...] = ()
+    # 13/12/2026 (Eng. Rodrigo, estilo de plotagem): laje de rampa (entre vigas inclinadas): a metade do lado da planta
+    # hachurada em laranja e a linha de interrupção à meia altura (polilinha com o zigue-zague no meio)
+    rampa: tuple[Ponto, ...] = ()
+    interrupcao: tuple[Ponto, ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -1340,6 +1344,82 @@ DIRECAO_VIGOTAS_ACIMA = 0.32                                # m: da linha de bas
 DIRECAO_VIGOTAS_MEIO_TITULO = 0.30                          # m: o título começa ~meia largura à esquerda do ponto
 
 
+FOLGA_VIGA_RAMPA = 0.05          # m: o contorno da laje vai aos eixos; o eixo da viga inclinada encosta nele
+DESNIVEL_MINIMO_RAMPA = 0.05     # m: abaixo disto as vigas «inclinadas» não fazem rampa
+SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno de cada lado
+ZIGUE_INTERRUPCAO = (0.36, 0.30)  # m: meia largura e altura do zigue-zague (3× a 1ª versão, Rodrigo 13/12)
+
+
+def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas) -> tuple[tuple[Ponto, ...], tuple[Ponto, ...]] | None:
+    """13/12/2026 (Eng. Rodrigo, estilo de plotagem das rampas): a laje cujas bordas seguem pelo menos duas vigas
+    inclinadas (`Viga.dfs_fim`, as VR do TQS; o mesmo critério da D-2019 no pórtico) é rampa. Devolve (região hachurada,
+    linha de interrupção): a linha corta a laje à meia altura da rampa (onde as vigas passam pela média entre o desnível
+    mais alto e o mais baixo) e a região é a metade do lado mais perto do nível da planta (|dfs| menor), a que a planta
+    mostra; a outra metade é do pavimento vizinho. O zigue-zague fica sempre no meio da linha e a hachura acompanha o
+    traçado da interrupção, zigue-zague incluído (Rodrigo, 13/12/2026 00h01 Cuiabá). `vigas_inclinadas`: (pontos do
+    eixo, dfs, dfs_fim) em m. None: não é rampa (ou a geometria não dá a linha)."""
+    try:
+        from shapely.geometry import LineString, Point, Polygon
+        from shapely.ops import split
+    except ImportError:          # pragma: no cover
+        return None
+    try:
+        pol = Polygon(contorno)
+        if not pol.is_valid:
+            pol = pol.buffer(0)
+        faixa_borda = pol.boundary.buffer(FOLGA_VIGA_RAMPA)
+        junto = []
+        for pontos, d0, d1 in vigas_inclinadas:
+            if len(pontos) < 2 or d1 is None:
+                continue
+            linha = LineString(pontos)
+            if linha.length > pg.TOL and linha.intersection(faixa_borda).length >= 0.5 * linha.length:
+                junto.append((linha, float(d0), float(d1)))
+        if len(junto) < 2:
+            return None
+        dmin = min(min(d0, d1) for _l, d0, d1 in junto)
+        dmax = max(max(d0, d1) for _l, d0, d1 in junto)
+        if dmax - dmin < DESNIVEL_MINIMO_RAMPA:
+            return None
+        meio = (dmin + dmax) / 2.0
+        marcas = [linha.interpolate((meio - d0) / (d1 - d0), normalized=True) for linha, d0, d1 in junto
+                  if abs(d1 - d0) > pg.TOL and min(d0, d1) - pg.TOL <= meio <= max(d0, d1) + pg.TOL]
+        pares = [(p, q) for i, p in enumerate(marcas) for q in marcas[i + 1:]]
+        if not pares:
+            return None
+        a, b = max(pares, key=lambda pq: pq[0].distance(pq[1]))
+        dist = a.distance(b)
+        if dist < 0.10:
+            return None
+        ux, uy = (b.x - a.x) / dist, (b.y - a.y) / dist
+        x0, y0, x1, y1 = pol.bounds
+        grande = 2.0 * (math.hypot(x1 - x0, y1 - y0) + 1.0)
+        corte = LineString([(a.x - ux * grande, a.y - uy * grande), (a.x + ux * grande, a.y + uy * grande)])
+        dentro = corte.intersection(pol)
+        if dentro.is_empty:
+            return None
+        proj = [(px - a.x) * ux + (py - a.y) * uy for g in getattr(dentro, "geoms", [dentro]) for px, py in g.coords]
+        s0, s1 = min(proj) - SOBRA_INTERRUPCAO, max(proj) + SOBRA_INTERRUPCAO
+        perto = min([(Point(l.coords[0]), abs(d0)) for l, d0, _d1 in junto]
+                    + [(Point(l.coords[-1]), abs(d1)) for l, _d0, d1 in junto], key=lambda t: t[1])[0]
+        # linha de interrupção com o zigue-zague no meio (símbolo de ruptura)
+        sm = (s0 + s1) / 2.0
+        w, h = ZIGUE_INTERRUPCAO
+        nx, ny = -uy, ux
+        pt_ = lambda s, n=0.0: (a.x + ux * s + nx * n, a.y + uy * s + ny * n)   # noqa: E731
+        interrupcao = (pt_(s0), pt_(sm - w), pt_(sm - w / 3.0, h), pt_(sm + w / 3.0, -h), pt_(sm + w), pt_(s1))
+        # a hachura contorna a linha de interrupção: a laje é cortada pelo próprio traçado (prolongado até fora dela)
+        traco = LineString([pt_(-grande)] + list(interrupcao[1:-1]) + [pt_(grande)])
+        pedacos = [g for g in split(pol, traco).geoms if g.area > pg.TOL_AREA]
+        if len(pedacos) < 2:
+            return None
+        lado = min(pedacos, key=lambda g: g.distance(perto))
+        regiao = _anti_horario([(float(x), float(y)) for x, y in list(lado.exterior.coords)[:-1]])
+        return tuple(regiao), interrupcao
+    except Exception:            # noqa: BLE001 (geometria que não fecha: a laje sai sem o estilo de rampa)
+        return None
+
+
 def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto], ...]:
     """P.11a: o símbolo da direção das vigotas (ângulo da fôrma) acima do título, como o _LAJPRE do TQS: na direção
     horizontal, sobre o título; na vertical, a partir do começo do título, subindo. Bidirecional ou sem fôrma: sem
@@ -1422,6 +1502,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         sobre_vazio = {i for i, _p in titulos_sobre_vazio(pavimento)}
     except (TypeError, ValueError, ZeroDivisionError):
         sobre_vazio = set()
+    inclinadas = None
     for laje in pavimento.lajes:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
@@ -1443,6 +1524,13 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         centro = pg.centroide(contorno)
         marcas = None if laje.marcas_nivel is None else tuple(
             (centro[0] + m[0], centro[1] + m[1]) for m in laje.marcas_nivel)
+        if inclinadas is None:                     # as vigas inclinadas (rampa) do pavimento, lidas uma vez
+            inclinadas = []
+            for v in pavimento.vigas:
+                if getattr(v, "dfs_fim", None) is not None:
+                    rv = pt.ler(v, pavimento.id, 1)
+                    inclinadas.append((tuple(map(tuple, rv.pontos)), rv.dfs, rv.dfs_fim))
+        rampa = rampa_da_laje(contorno, inclinadas) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
@@ -1451,7 +1539,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio,
-                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao)))
+                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao),
+                            rampa=rampa[0] if rampa else (), interrupcao=rampa[1] if rampa else ()))
     for ab in pavimento.aberturas:
         a = pt.ler(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
@@ -2087,9 +2176,11 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
         if (novo and novo[0]) != (antigo and antigo[0]):
             # a laje sem contorno (menos de 3 vértices) não entra nos fundos das lajes: não mexe nas vigas
             mudou += [c[1] for c in (novo, antigo) if c is not None and c[1] is not None]
+    pilar_mudou = False
     for pid in sig_pilares.keys() | velho.pilares.keys():
         novo, antigo = sig_pilares.get(pid), velho.pilares.get(pid)
         if novo != antigo:
+            pilar_mudou = True
             for f in (novo, antigo):
                 c = None if f is None else _caixa_da_figura_pilar(f)
                 if c is not None:                 # sem contorno nem eixo o pilar não toca viga nenhuma
@@ -2100,18 +2191,45 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)}
     # as faces vistas (`arestas_visiveis`) de uma viga leem os contornos das que tocam a caixa dela: a viga que
     # encosta numa refeita (cujo contorno pode ter mudado) também é refeita, mesmo longe do que mudou
-    perto = [caixas[v] for v in refazer]
-    refazer |= {vid for vid, c in caixas.items() if vid not in refazer and any(_caixas_cruzam(c, b, folga) for b in perto)}
+    perto = set(refazer)
+    caixas_perto = [caixas[v] for v in perto]
+    encostam = {vid for vid, c in caixas.items() if vid not in perto
+                and any(_caixas_cruzam(c, b, folga) for b in caixas_perto)}
+    refazer |= encostam
     if len(refazer) * 2 > len(caixas):
         return None                               # mudou meia planta: a conta inteira sai igual e mais simples
-    roda = set(refazer)
-    for _volta in range(2):
-        borda = [caixas[v] for v in roda]
-        roda |= {vid for vid, c in caixas.items() if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
     import copy as _copy
-    parte = _copy.copy(pavimento)
-    parte.vigas = [v for v in pavimento.vigas if v.id in roda]
-    refeitas = {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+
+    def refeitas_de(alvo: set) -> dict:
+        roda = set(alvo)
+        for _volta in range(2):
+            borda = [caixas[v] for v in roda]
+            roda |= {vid for vid, c in caixas.items()
+                     if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
+        parte = _copy.copy(pavimento)
+        parte.vigas = [v for v in pavimento.vigas if v.id in roda]
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+
+    # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
+    # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
+    # as duas voltas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
+    # vigas que chegam nele (a 2ª passada sairia mais cara): uma passada só, como antes. Com ESTRUCTO_CONFERIR_PLANTA
+    # os testes conferem com a conta inteira
+    if pilar_mudou:
+        refeitas = refeitas_de(refazer)
+        return _montar_vigas(pavimento, velho, refazer, refeitas)
+    refeitas = refeitas_de(perto)
+    mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
+    precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
+    refazer = perto
+    if precisam:                # cada uma com as duas voltas dela, como as de perto: a conta é a mesma
+        segunda = refeitas_de(precisam)
+        refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
+        refazer = perto | precisam
+    return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _montar_vigas(pavimento, velho: _VigasGuardadas, refazer: set, refeitas: dict) -> list[Figura]:
     saida = []
     for v in pavimento.vigas:
         f = refeitas.get(v.id) if v.id in refazer else velho.figuras.get(v.id)
@@ -2862,25 +2980,47 @@ def uniao_das_faces(figuras: Sequence[Figura]):
 
 FALHOU_UNIAO = object()
 _CALCULAR = object()
-_MEMO_X_DOS_VAZIOS: dict = {}       # MS.2: (vazios, faces) → diagonais, dos últimos desenhos (desfazer e refazer)
+_MEMO_X_DOS_VAZIOS: dict = {}       # M3b: (vazio, faces perto) → diagonais
 
 
 def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence[Figura]) -> list:
-    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`, com a união das faces feita uma vez),
-    guardado pelo valor dos vazios e das faces que o decidem (MS.2, 11/12/2026: ~30 ms por redesenho na OBRA-7; volta
-    igual no desfazer e no refazer)."""
+    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`).
+
+    M3b (13/12/2026, Eng. Rodrigo «aceito a diferença»): cada vazio usa a união só das faces cuja caixa chega perto da
+    caixa dele (a diferença e a abertura morfológica de `vazio_nas_faces` só veem o que está dentro dele) e fica
+    guardado pelo valor do contorno e dessas faces: o comando só refaz os X perto do que mudou. Antes era a união de
+    todas as faces da planta, refeita a cada comando (~19 ms no TÉRREO da OBRA-7); o X muda no máximo 0,0003 mm
+    (179 vazios de 4 obras) e às vezes na ordem das diagonais."""
     if not contornos:
         return []
-    faces = tuple(f.contornos for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"))
-    chave = (tuple(tuple(c) for c in contornos), faces)
-    achado = _MEMO_X_DOS_VAZIOS.get(chave)
-    if achado is None:
-        uniao = uniao_das_faces(figuras)
-        achado = tuple(tuple(diagonais_do_vazio(vazio_nas_faces(c, figuras, uniao))) for c in contornos)
-        if len(_MEMO_X_DOS_VAZIOS) >= 4:
-            _MEMO_X_DOS_VAZIOS.pop(next(iter(_MEMO_X_DOS_VAZIOS)))
-        _MEMO_X_DOS_VAZIOS[chave] = achado
-    return [list(x) for x in achado]
+    faces = []
+    for f in figuras:
+        if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"):
+            pts = [q for anel in f.contornos if len(anel) >= 3 for q in anel]
+            if pts:
+                faces.append((f, min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
+                              max(q[1] for q in pts)))
+    saida = []
+    for c in contornos:
+        c = tuple(tuple(q) for q in c)
+        if not c:
+            saida.append(list(diagonais_do_vazio(c)))
+            continue
+        x0, y0 = min(q[0] for q in c) - FOLGA_X_VAZIO, min(q[1] for q in c) - FOLGA_X_VAZIO
+        x1, y1 = max(q[0] for q in c) + FOLGA_X_VAZIO, max(q[1] for q in c) + FOLGA_X_VAZIO
+        perto = [f for f, a, b, d, e in faces if not (a > x1 or d < x0 or b > y1 or e < y0)]
+        chave = (c, tuple(f.contornos for f in perto))
+        achado = _MEMO_X_DOS_VAZIOS.get(chave)
+        if achado is None:
+            achado = tuple(diagonais_do_vazio(vazio_nas_faces(c, perto, uniao_das_faces(perto))))
+            if len(_MEMO_X_DOS_VAZIOS) >= 2048:
+                _MEMO_X_DOS_VAZIOS.clear()
+            _MEMO_X_DOS_VAZIOS[chave] = achado
+        saida.append(list(achado))
+    return saida
+
+
+FOLGA_X_VAZIO = 0.1     # m: além da caixa do vazio (a abertura morfológica anda FRESTA_VAZIO = 2 cm)
 
 
 def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:

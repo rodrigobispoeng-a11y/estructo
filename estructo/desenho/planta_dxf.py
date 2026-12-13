@@ -264,6 +264,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             if str(parte).startswith("desnivel"):
                 # D-1744 (Eng. Rodrigo, 11/12/2026): a hachura de desnível com 50 % de transparência também no CAD
                 camada.transparency = 0.5
+            elif (objeto, parte) == ("Laje", "rampa"):
+                # 13/12/2026 (Eng. Rodrigo): a hachura laranja da rampa com 60 % de transparência também no CAD
+                camada.transparency = 0.6
         layers[chave] = c.layer
         return c.layer
 

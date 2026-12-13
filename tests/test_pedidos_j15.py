@@ -490,16 +490,21 @@ def test_cadeado_da_cota_continua_troca_a_cadeia(qtbot):
     from tests.test_cortes_edicao import _janela
     janela, planta, ed, tipo = _janela(qtbot)
     janela.alternar_cota_parametrica(True)
+    n = len(tipo.desenhos)
+    # 13/12/2026 (Eng. Rodrigo): a cota contínua segue a última cota feita; o 1º elo é a cota linear, e a contínua
+    # pede só os próximos pontos (antes ela pedia os três do 1º elo)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)):
+        planta.ponto_escolhido(q)
+    janela.registro.executar("desenho.cota_continua")
+    for q in ((2.0, -0.2), (3.0, -0.2)):
+        planta.ponto_escolhido(q)
+    elos = tipo.desenhos[n:]
+    planta.cancelar()
     janela.registro.executar("desenho.cota_linear")
     for q in ((-0.1, 0.2), (0.1, 0.2), (0.0, 0.8)):
         planta.ponto_escolhido(q)
     avulsa = tipo.desenhos[-1]
-    n = len(tipo.desenhos)
-    janela.registro.executar("desenho.cota_continua")
-    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8), (2.0, -0.2), (3.0, -0.2)):
-        planta.ponto_escolhido(q)
-    elos = tipo.desenhos[n:]
-    planta.cancelar()
     assert len(elos) == 3 and elos[0].cadeia and len({d.cadeia for d in elos}) == 1 and not avulsa.cadeia
     assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]
     assert janela.alternar_cadeado_da_cota(elos[1].id)

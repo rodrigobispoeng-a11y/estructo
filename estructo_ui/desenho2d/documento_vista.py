@@ -1363,6 +1363,7 @@ class VistaDocumento(VistaDesenho2D):
         caneta = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         self._previa_dos_objetos(cursor)
+        self._previa_chamada_e_cota(cursor)
         for p in self.ferramenta.previa(cursor):
             item = QGraphicsPathItem(caminho_da_primitiva(p))
             item.setPen(caneta)
@@ -1382,6 +1383,48 @@ class VistaDocumento(VistaDesenho2D):
                 item.setZValue(Z_GRIP - 2)
                 self.cena.addItem(item)
                 self._itens_previa.append(item)
+
+    def _previa_chamada_e_cota(self, cursor) -> None:
+        """13/12/2026 (Eng. Rodrigo), em todos os editores: depois da ponta da chamada, a linha elástica, a ponta, o
+        texto e a caixa tracejada onde ele vai ficar; nas cotas, com os pontos medidos, a linha da cota presa ao mouse
+        com o número (`desenho2d.previa_chamada`, a mesma conta do modelador)."""
+        from estructo import planta as pl
+        from estructo_ui.desenho2d import previa_chamada as pcq
+        f = self.ferramenta
+        mm = pl.altura_no_modelo(1.0, self.escala_vista)
+        cursor = (float(cursor[0]), float(cursor[1]))
+        solido = caixa = cheios = None
+        d = f.desenho_da_previa(self.doc, cursor) if hasattr(f, "desenho_da_previa") else None
+        if d is not None:
+            previa = pcq.previa_do_desenho(d, cursor, mm)
+            (solido, caixa), cheios = pcq.caminhos(previa), pcq.cheios(previa)
+        elif hasattr(f, "cota_da_previa"):
+            pedido = f.cota_da_previa(cursor)
+            g = self.geometria_da_cota(*pedido) if pedido is not None else None
+            if g is None:
+                return
+            solido, cheios = self._caminho_da_cota(g)
+            solido.addPath(pcq.texto_da_cota(g, self.estilo_projeto.cota_texto_mm, mm))
+        if solido is None:
+            return
+        cor = QColor(self.cores["marcador"])
+        for caminho, estilo in ((solido, Qt.PenStyle.SolidLine), (caixa, Qt.PenStyle.DashLine)):
+            if caminho is None or caminho.isEmpty():
+                continue
+            item = QGraphicsPathItem(caminho)
+            caneta = QPen(cor, 1.0, estilo)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self.cena.addItem(item)
+            self._itens_previa.append(item)
+        if cheios is not None and not cheios.isEmpty():
+            item = QGraphicsPathItem(cheios)
+            item.setPen(Qt.PenStyle.NoPen)
+            item.setBrush(cor)
+            item.setZValue(Z_GRIP - 1)
+            self.cena.addItem(item)
+            self._itens_previa.append(item)
 
     def _previa_dos_objetos(self, cursor) -> None:
         """Mover, Copiar, Duplicar ferro, Rodar e Espelhar: os objetos escolhidos como vão ficar, presos ao cursor

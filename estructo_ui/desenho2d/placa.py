@@ -228,10 +228,10 @@ class CenaNaPlaca:
     def _mudou(self, regioes) -> None:
         # as vistas ligadas ao `changed` (o Qt as liga quando alguém se liga) saem: quem repinta é `ao_mudar`
         self._desligar_vistas()
-        if self.pronta:
+        if self.pronta or self._montagem is not None:
+            # no meio da montagem as regiões ficam para a atualização logo depois dela: recomeçar a cada aviso não
+            # deixava a montagem terminar enquanto algo mudava na cena (notebook, LAZER da OBRA-7, 13/12/2026)
             self.pendentes.extend(QRectF(r) for r in regioes)
-        elif self._montagem is not None and regioes:
-            self.refazer_tudo()                 # mudou no meio da montagem: começa de novo
         if self.ao_mudar is not None:
             self.ao_mudar()
 
@@ -280,7 +280,7 @@ class CenaNaPlaca:
 
     def posto(self, item) -> None:
         """A CenaPlanta pôs o item na cena (o `changed` traz a caixa dele, mas achar quem está nela custa caro)."""
-        if self.pronta:
+        if self.pronta or self._montagem is not None:
             self.novos.append(item)
 
     def depois_de_tirar(self) -> None:
@@ -322,6 +322,10 @@ class CenaNaPlaca:
     def _montar(self):
         self.medidas["montar_tudo_ms"] = 0.0
         self.medidas["fatias"] = 0
+        # o que mudar daqui em diante (entre as fatias) fica anotado e vai para a atualização depois da montagem
+        self.pendentes = []
+        self.tirados = set()
+        self.novos = []
         r = self.cena.sceneRect()
         self.origem = (round(r.center().x(), 0), round(r.center().y(), 0))
         todos = self.cena.items(Qt.SortOrder.AscendingOrder)
@@ -348,8 +352,6 @@ class CenaNaPlaca:
         self.tracos, self.dono_tr = self._ordenados(tr, d_tr)
         self.vertices, self.dono_v = self._ordenados_tri(vs, d_v)
         self._caixas_sujas = True
-        self.pendentes.clear()
-        self.tirados = set()
         self.versao += 1
 
     def _registros(self, lote):

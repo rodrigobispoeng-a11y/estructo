@@ -7,6 +7,7 @@ Copiados sem mudança do topo de `planta/vista.py`, que os reexporta; os mixins 
 from __future__ import annotations
 
 import math
+from PySide6.QtCore import QEvent
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import QRectF
 from PySide6.QtCore import Qt
@@ -22,6 +23,7 @@ from estructo_ui.comandos_modelador import COMANDOS_PONTO_MODELADOR
 from estructo_ui.desenho2d import captura as cap
 from estructo_ui.desenho2d import grips as gr
 from estructo_ui.desenho2d import selecao as sel
+from estructo_ui.desenho2d.imagem_guardada import ImagemGuardada
 from estructo_ui.desenho2d.vista import CanvasDesenho2D
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -405,15 +407,45 @@ class CenaPlanta(QGraphicsScene):
     """Cena da planta que anota, em `gravados`, os itens de cima postos por `addItem` (MS.2, 11/12/2026): o redesenho
     por partes sabe quais itens são de cada figura e tira os que não ficam (o `clear` do Qt tirava tudo)."""
 
+    placa = None        # M1c (ADR-0018): a `CenaNaPlaca` que acompanha esta cena, com a placa de vídeo ligada
+
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
         self.gravados: list | None = None
 
     def addItem(self, item) -> None:  # noqa: N802 (nome do Qt)
         super().addItem(item)
+        if self.placa is not None:
+            self.placa.posto(item)
         gravados = self.gravados
         if gravados is not None:
             gravados.append(item)
+
+    def removeItem(self, item) -> None:  # noqa: N802 (nome do Qt)
+        placa = self.placa
+        if placa is None:
+            super().removeItem(item)
+            return
+        placa.antes_de_tirar(item)            # o `changed` não traz a caixa de quem sai (ver CenaNaPlaca)
+        try:
+            super().removeItem(item)
+        finally:
+            placa.depois_de_tirar()
+
+    def event(self, evento) -> bool:  # noqa: D102
+        placa = self.placa
+        if placa is None or evento.type() != QEvent.Type.MetaCall:
+            return super().event(evento)
+        placa.ligar_aviso()                     # ver CenaNaPlaca.__init__: o aviso só fica ligado aqui
+        try:
+            return super().event(evento)
+        finally:
+            placa.desligar_aviso()
+
+    def clear(self) -> None:  # noqa: D102
+        if self.placa is not None:
+            self.placa.refazer_tudo()
+        super().clear()
 
 
 class _ItemFigura(QGraphicsPathItem):
@@ -433,11 +465,14 @@ class _ItemFigura(QGraphicsPathItem):
 
 
 
-class _Canvas(CanvasDesenho2D):
-    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta."""
+class _Canvas(ImagemGuardada, CanvasDesenho2D):
+    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta. M1a
+    (12/12/2026): a planta fica numa imagem guardada e o que segue o mouse vai na camada transitória (`self.camada`,
+    `desenho2d/imagem_guardada.py`)."""
 
     def __init__(self, dona: "VistaPlanta") -> None:
         super().__init__(dona)
+        self._iniciar_imagem_guardada()
         self.setObjectName("plantaCanvas")
 
     def leaveEvent(self, evento) -> None:  # noqa: N802

@@ -273,11 +273,14 @@ def efeitos_localizados(pilar, lance, comprimento: float):
 _EDIFICIO_DO_PROCESSO = None
 
 
-def _iniciar_processo(edificio) -> None:
+def _iniciar_processo(edificio, canal=None) -> None:
     global _EDIFICIO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _EDIFICIO_DO_PROCESSO = edificio
+    if canal is not None:                         # G2: arranjos do lance nos processos sem lance
+        from estructo.pilares import ajuda_arranjos
+        ajuda_arranjos.definir_canal(canal)
 
 
 def _dimensionar_no_processo(pilar, lance_id, esforcos, opcoes, metodo):
@@ -306,6 +309,16 @@ def _uniformizar_no_processo(pilar, lances, esforcos, opcoes, metodo):
 def _pesado(pilar) -> bool:
     """O lance vai pelo método da seção poligonal (circular, em L, U, T, poligonal), bem mais demorado (PG.5)."""
     return getattr(pilar, "forma", "Retangular") != "Retangular"
+
+
+def _esbeltez_aproximada(pilar, lance_id, esforcos) -> float:
+    """ℓ·√12 / menor lado do lance (só para a ordem de envio aos processos; 0 quando não se lê)."""
+    try:
+        lance = pilar.lance(lance_id.partition("#")[0])
+        cotas = [e.cota for e in esforcos]
+        return (max(cotas) - min(cotas)) * math.sqrt(12.0) / min(lance.b, lance.h)
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+        return 0.0
 
 
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
@@ -351,28 +364,80 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                 ops[k] = opcoes_de(*k)
             except ValueError as exc:
                 saida[k] = exc
-        ex = ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo, initargs=(edificio,))
+        from estructo.pilares import ajuda_arranjos as aj
+        n_proc = min(processos, len(chaves))
+        gerente, canal = aj.abrir()               # G2 (12/12/2026)
+        ex = ProcessPoolExecutor(n_proc, initializer=_iniciar_processo, initargs=(edificio, canal))
         completo = False
         try:
-            from concurrent.futures import as_completed
+            from concurrent.futures import FIRST_COMPLETED, wait
             # PG.5 (28/11/2026): os lances de seção não retangular (método geral pela seção poligonal, dezenas de
             # segundos cada) entram primeiro na fila, para não ficarem sozinhos no fim com os outros processos parados.
             # Só a ordem de envio muda; cada lance é a mesma chamada e o resultado vai para a mesma chave.
-            fila = sorted(ops.items(), key=lambda ko: _pesado(pilares[ko[0][0]]), reverse=True)
+            # G2c (12/12/2026): depois deles, os lances mais esbeltos (λ ≈ ℓ·√12/menor lado, só para a ordem): os de
+            # λ > 90 vão ao método geral do lance, arranjo a arranjo, e eram a cauda do processamento (P20 da OBRA-3)
+            fila = sorted(ops.items(), key=lambda ko: (_pesado(pilares[ko[0][0]]),
+                                                       _esbeltez_aproximada(pilares[ko[0][0]], ko[0][1], por[ko[0]])),
+                          reverse=True)
             fut = {ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo): k
                    for k, op in fila}
             avisar(len(saida))
-            for f in as_completed(fut):
-                saida[fut[f]] = f.result()
-                avisar(len(saida))
             # PG.13: a uniformização de cada pilar também nos processos (os pilares são independentes entre si; os
-            # lances de um pilar seguem em ordem dentro do processo, como no serial)
+            # lances de um pilar seguem em ordem dentro do processo, como no serial). G2a (12/12/2026): cada pilar é
+            # enviado assim que os lances DELE ficam prontos, sem esperar o lance mais lento do edifício (OBRA-3: os
+            # outros dois processos ficavam parados 35 s esperando o P20); a mesma chamada, com os mesmos lances.
+            cotas = cota_base(por)
+            faltam: dict = {}
+            for k in por:
+                faltam[k[0]] = faltam.get(k[0], 0) + 1
+            for k in saida:                           # lances cujas opções deram erro já estão prontos
+                faltam[k[0]] -= 1
             futu = []
-            for pid, lances in _lances_por_pilar(por, saida, cota_base(por)).items():
+
+            def enviar_uniformizacao(pid):
+                lances = sorted(((k, saida[k]) for k in por if k[0] == pid), key=lambda kr: -cotas[kr[0]])
                 if len(lances) > 1 and _uniformiza(lances, ops):
                     uniformizados.add(pid)
                     futu.append(ex.submit(_uniformizar_no_processo, pilares[pid], lances,
                                           {k: por[k] for k, _r in lances}, {k: ops[k] for k, _r in lances}, metodo))
+            for pid, n in faltam.items():
+                if n == 0:
+                    enviar_uniformizacao(pid)
+            # G2: processo sem lance nem uniformização vira ajudante dos arranjos do lance que ainda roda
+            # (`ajuda_arranjos.ajudar`); a vaga volta assim que houver tarefa real na fila
+            ajudantes: dict = {}                  # vaga → futuro do ajudante
+            pendentes = set(fut)
+            pend_u: set = set()
+
+            def ajustar_ajudantes():
+                vagas = n_proc - len(pendentes) - len(pend_u)
+                canal[1][("vagas",)] = max(vagas, 0)
+                for v in range(max(vagas, 0)):
+                    if v not in ajudantes:
+                        ajudantes[v] = ex.submit(aj.ajudar, v)
+            while pendentes or pend_u:
+                pend_u.update(f for f in futu if not f.done())
+                ajustar_ajudantes()
+                prontos, _ = wait(pendentes | pend_u | set(ajudantes.values()), return_when=FIRST_COMPLETED)
+                for f in prontos:
+                    if f in pendentes:
+                        pendentes.discard(f)
+                        k = fut[f]
+                        saida[k] = f.result()
+                        avisar(len(saida))
+                        faltam[k[0]] -= 1
+                        if faltam[k[0]] == 0:
+                            enviar_uniformizacao(k[0])
+                            pend_u.update(f for f in futu if not f.done())
+                            canal[1][("vagas",)] = max(n_proc - len(pendentes) - len(pend_u), 0)
+                    elif f in pend_u:
+                        pend_u.discard(f)
+                    else:
+                        f.result()                # o ajudante só sai sem erro (os erros ficam com o dono)
+                        del ajudantes[next(v for v, a in ajudantes.items() if a is f)]
+            canal[1][("fim",)] = True
+            for a in ajudantes.values():
+                a.result()
             for f in futu:
                 saida.update(f.result())
             completo = True
@@ -382,6 +447,7 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
             else:       # cancelamento ou erro fora de ValueError: sobe sem esperar a fila nem os lances em curso (ES.6)
                 from estructo.processos_trabalho import encerrar_processos
                 encerrar_processos(ex)
+            gerente.shutdown()
         saida = {k: saida[k] for k in chaves}
     else:
         saida = {}

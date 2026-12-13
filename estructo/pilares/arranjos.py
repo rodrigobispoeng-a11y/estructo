@@ -215,25 +215,11 @@ def _avaliados(*args) -> dict | None:
     return d
 
 
-def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
-                  estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
-                  fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
-                  saltos_canto: int = 0, aceita=None, aceita_secao=None, anterior: Escolha | None = None,
-                  **kw_lance) -> Escolha:
-    """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
-
-    `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
-    dela são ignoradas. Contorno que não seja esse retângulo é recusado.
-    Com o N-M-1/r as seções dependem da armadura e são refeitas por arranjo; com os outros métodos do pilar-padrão
-    são calculadas uma vez. `kw_lance` vai para `secoes_lance.analisar_lance_pilar_padrao`.
-    `torcao` (U.10b2a): {combinação: (Asl/ue, (lx, ly))}; as seções de cada combinação são verificadas sem a armadura de
-    torção (`secao_sem_torcao`, 17.7.1.2), e o resultado da Escolha traz esses aproveitamentos.
-    `gama_n` (U.10d, 13.2.3; D-300): as seções do lance são a envoltória de duas leituras, verificadas juntas:
-    (a) N e Md,tot finais (já com a 2ª ordem) × γn e (b) a 2ª ordem calculada com os esforços de entrada × γn. A
-    leitura (b) governa no N-M-1/r e a (a) na curvatura aproximada; no κ as duas coincidem (CONSERVADOR).
-    `aceita` (U.10b2n, uniformização entre lances): função (arranjo) → motivo da recusa ou None; o arranjo recusado
-    por ela nem é verificado. `aceita_secao` (U.11b2b2, faixas do pilar-parede): função (seção armada) → motivo ou
-    None, chamada por último, só no arranjo que passou em tudo (a verificação das faixas é cara)."""
+def _preparar(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm, emenda_traspasse,
+              fator_vertice, torcao, gama_n, saltos_canto, kw_lance):
+    """(catálogo, seções do lance ou None, avaliar) do `menor_arranjo` com estes argumentos (G2, 12/12/2026: separado
+    para um processo ajudante refazer a MESMA avaliação de um arranjo só com os argumentos, `ajuda_arranjos`).
+    `seções` None: a 2ª ordem depende da armadura e é refeita por arranjo (N-M-1/r ou lance esbelto, D-1842)."""
     from estructo.pilares.obliqua import METODO_NM1R
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import (
@@ -261,14 +247,6 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     if metodo != METODO_NM1R and not esbelto(la0):
         secoes = _secoes_gama_n(la0, esforcos, rotacao, metodo, gama_n, kw_lance)
     nd = max((s.n for s in secoes), default=0.0) if secoes is not None else None
-    recusados = []
-    pular = ()
-    if anterior is not None and anterior.arranjo in cat:
-        # PG.20 (decisão do Eng. Rodrigo, 29/11/2026): nas voltas da torção a Asl descontada só cresce, então os arranjos
-        # mais leves que o da volta anterior continuam recusados; ficam com o motivo daquela volta
-        k = cat.index(anterior.arranjo)
-        pular = cat[:k]
-        recusados = [(a, m) for a, m in anterior.recusados if a in pular]
     def avaliar(arr, previa=None, aproveitamentos=None, secoes_guardadas=None):
         """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento, aproveitamentos)
         do arranjo, sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22). VI.10d7: com
@@ -318,19 +296,96 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         return ("passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det), tuple(memo[id(x)] for x in ordem),
                 (ss, nd_arr))
 
+    return cat, secoes, avaliar
+
+
+def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
+                  estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
+                  fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
+                  saltos_canto: int = 0, aceita=None, aceita_secao=None, anterior: Escolha | None = None,
+                  **kw_lance) -> Escolha:
+    """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
+
+    `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
+    dela são ignoradas. Contorno que não seja esse retângulo é recusado.
+    Com o N-M-1/r as seções dependem da armadura e são refeitas por arranjo; com os outros métodos do pilar-padrão
+    são calculadas uma vez. `kw_lance` vai para `secoes_lance.analisar_lance_pilar_padrao`.
+    `torcao` (U.10b2a): {combinação: (Asl/ue, (lx, ly))}; as seções de cada combinação são verificadas sem a armadura de
+    torção (`secao_sem_torcao`, 17.7.1.2), e o resultado da Escolha traz esses aproveitamentos.
+    `gama_n` (U.10d, 13.2.3; D-300): as seções do lance são a envoltória de duas leituras, verificadas juntas:
+    (a) N e Md,tot finais (já com a 2ª ordem) × γn e (b) a 2ª ordem calculada com os esforços de entrada × γn. A
+    leitura (b) governa no N-M-1/r e a (a) na curvatura aproximada; no κ as duas coincidem (CONSERVADOR).
+    `aceita` (U.10b2n, uniformização entre lances): função (arranjo) → motivo da recusa ou None; o arranjo recusado
+    por ela nem é verificado. `aceita_secao` (U.11b2b2, faixas do pilar-parede): função (seção armada) → motivo ou
+    None, chamada por último, só no arranjo que passou em tudo (a verificação das faixas é cara)."""
+    from estructo.pilares.obliqua import METODO_NM1R
+
+    args = (lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm, emenda_traspasse,
+            fator_vertice, torcao, gama_n, saltos_canto, kw_lance)
+    cat, secoes, avaliar = _preparar(*args)
+    recusados = []
+    pular = ()
+    if anterior is not None and anterior.arranjo in cat:
+        # PG.20 (decisão do Eng. Rodrigo, 29/11/2026): nas voltas da torção a Asl descontada só cresce, então os arranjos
+        # mais leves que o da volta anterior continuam recusados; ficam com o motivo daquela volta
+        k = cat.index(anterior.arranjo)
+        pular = cat[:k]
+        recusados = [(a, m) for a, m in anterior.recusados if a in pular]
     # PG.22 (29/11/2026): o motivo de cada arranjo já recusado com os mesmos argumentos fica guardado no processo; os
     # lances refeitos pela uniformização entre lances (mesma chamada, só com outro filtro `aceita`) não refazem a
     # conta. Mesmo texto: a mesma função com os mesmos argumentos.
-    guardados = _avaliados(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm,
-                           emenda_traspasse, fator_vertice, torcao, gama_n, saltos_canto, kw_lance)
+    guardados = _avaliados(*args)
     previa = getattr(aceita_secao, "previa", None)       # VI.10d7 (FiltroFaixas dos pilares-parede)
-    for arr in cat:
+    trabalho = None
+    if guardados is not None and previa is None and secoes is None and metodo != METODO_NM1R:
+        # G2 (12/12/2026): os arranjos ainda não avaliados deste lance vão também aos processos sem lance
+        # (`ajuda_arranjos`); a escolha continua aqui, na ordem do catálogo
+        from estructo.pilares import ajuda_arranjos as aj
+        if aj.canal() is not None:
+            trabalho = aj.publicar(args, [i for i, a in enumerate(cat) if a not in pular and a not in guardados
+                                          and (aceita is None or aceita(a) is None)])
+    try:
+        return _percorrer(cat, pular, recusados, aceita, aceita_secao, guardados, avaliar, secoes, metodo, previa,
+                          trabalho)
+    finally:
+        if trabalho is not None:
+            trabalho.fechar()
+
+
+def valor_guardado(res, secoes, metodo):
+    """O que o PG.22 guarda de um arranjo avaliado (`avaliar`): o motivo da recusa, ou (aproveitamentos, seções do lance
+    quando dependem da armadura); None para o que não se guarda (recusa pela prévia das faixas)."""
+    from estructo.pilares.obliqua import METODO_NM1R
+    if res[0] == "recusa":
+        return res[1]
+    if res[0] == "passa":
+        return (res[4], res[5] if secoes is None and metodo != METODO_NM1R else None)
+    return None
+
+
+def _percorrer(cat, pular, recusados, aceita, aceita_secao, guardados, avaliar, secoes, metodo, previa, trabalho):
+    """O laço do `menor_arranjo` pelo catálogo, na ordem; com `trabalho` (G2), o arranjo que um ajudante reservou vem
+    dele (o valor do PG.22), e enquanto espera o dono avalia os seguintes ainda livres."""
+    def avaliar_no_dono(j):
+        try:
+            v = valor_guardado(avaliar(cat[j]), secoes, metodo)
+        except Exception:          # noqa: BLE001 — o erro aparece de novo se a busca chegar a este arranjo
+            return
+        if v is not None:
+            guardados[cat[j]] = v
+
+    for i, arr in enumerate(cat):
         if arr in pular:
             continue
         if aceita is not None and (motivo := aceita(arr)) is not None:
             recusados.append((arr, motivo))
             continue
         g = guardados.get(arr) if guardados is not None else None
+        if g is None and trabalho is not None and not trabalho.reservar(i):
+            from estructo.pilares import ajuda_arranjos as aj
+            g = aj.esperar(trabalho, i, avaliar_no_dono)       # None: erro no ajudante, o dono avalia
+            if g is not None:
+                guardados[arr] = g
         if isinstance(g, str):
             res = ("recusa", g)
         else:
@@ -339,8 +394,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
             # lance cujas seções dependem da armadura (método geral do lance esbelto), guarda também as seções
             res = avaliar(arr, previa, *g) if g is not None else avaliar(arr, previa)
             if guardados is not None and res[0] in ("recusa", "passa"):
-                guardados[arr] = res[1] if res[0] == "recusa" else (
-                    res[4], res[5] if secoes is None and metodo != METODO_NM1R else None)
+                guardados[arr] = valor_guardado(res, secoes, metodo)
         if res[0] in ("recusa", "faixa"):
             recusados.append((arr, res[1]))
             continue

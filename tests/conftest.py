@@ -22,6 +22,9 @@ os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lance
 # M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda
 # chamada dos testes, contra a conta inteira (AssertionError se diferirem)
 os.environ["ESTRUCTO_CONFERIR_PLANTA"] = "1"
+# EM.9 (13/12/2026): a janela prepara os desenhos das folhas numa linha de fundo; nos testes, desligada (o teste dela,
+# test_folha_abre_na_hora_em9, liga e espera a passada)
+os.environ["ESTRUCTO_PREPARO_FOLHAS"] = "0"
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
@@ -95,6 +98,18 @@ def estilo_da_planta_padrao():
     yield
     if antes is not None and VistaPlanta.__dict__.get("estilo_projeto") is not antes:
         VistaPlanta.estilo_projeto = antes
+
+
+@pytest.fixture(autouse=True)
+def desenhos_das_folhas_por_teste():
+    """EM.9: os desenhos das folhas guardados (`desenho_vista._MOLDES`, chave com o id do edifício) não passam de um
+    teste a outro: o id de um edifício já coletado pode voltar noutro edifício do teste seguinte."""
+    yield
+    import sys
+    dv = sys.modules.get("estructo_ui.folha.desenho_vista")
+    if dv is not None:
+        dv.esquecer_moldes()
+        dv._CACHE.clear()
 
 
 @pytest.fixture(autouse=True)

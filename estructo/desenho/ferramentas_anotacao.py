@@ -41,9 +41,19 @@ class _Anotacao(Ferramenta):
         self.campos = {k: v for k, v in campos.items() if k not in ("ao_concluir", "ao_registrar")}
 
     def previa(self, cursor):
-        if not self.pontos:
+        if not self.pontos or self.desenho_da_previa(None, cursor) is not None:
             return []
         return [Primitiva("Polilinha", [*self.pontos, _ponto(cursor)])]
+
+    def desenho_da_previa(self, doc, cursor):
+        """13/12/2026 (Eng. Rodrigo): com a ponta da chamada clicada, o texto com chamada ou a tag como vai ficar, com
+        o texto no cursor (a vista desenha a linha elástica e a caixa do texto, `previa_chamada`); senão None."""
+        if self.tipo not in ("Chamada", "Tag") or len(self.pontos) != 1:
+            return None
+        try:
+            return _desenho(self.tipo, [self.pontos[0], _ponto(cursor)], self.estilo, **self.campos)
+        except (TypeError, ValueError):
+            return None
 
     def _anotacao(self, doc, pontos):
         return _desenho(self.tipo, pontos, self.estilo, **self.campos)
@@ -89,6 +99,20 @@ class _Cota(_Anotacao):
             raise cd.ComandoRecusado(f"{self.nome}: os pontos não definem a medida")
         return _desenho(self.tipo, pontos, "planta", orientacao=orientacao, **self.campos)
 
+    def cota_da_previa(self, cursor):
+        """13/12/2026 (Eng. Rodrigo): com os pontos medidos clicados, (tipo, pontos, orientação) da cota com o cursor
+        no último ponto: a vista desenha a linha da cota presa ao mouse, com o número; senão None."""
+        if len(self.pontos) + 1 != self.cliques:
+            return None
+        from estructo.desenho import cotas as ct
+        pontos = [*self.pontos, _ponto(cursor)]
+        return self.tipo, pontos, ct.orientacao_linear(*pontos[:3]) if self.tipo == "Cota linear" else ""
+
+    def previa(self, cursor):
+        if self.cota_da_previa(cursor) is not None:
+            return []
+        return super().previa(cursor)
+
 
 def _cota(nome, tipo, n, pedidos):
     return type(f"_{nome.replace(' ', '')}", (_Cota,), {"nome": nome, "tipo": tipo, "cliques": n, "pedidos": pedidos})
@@ -122,6 +146,11 @@ class CotaContinua(_Cota):
     @property
     def pedido(self) -> str:
         return self.pedidos[3] if self.cadeia is not None else self.pedidos[min(len(self.pontos), 2)]
+
+    def cota_da_previa(self, cursor):
+        if self.cadeia is None:
+            return super().cota_da_previa(cursor)
+        return "Cota linear", [self.cadeia[0], _ponto(cursor), self.cadeia[1]], self._orientacao
 
     def _depois_do_clique(self, doc, selecionados):
         from estructo.desenho import cotas as ct

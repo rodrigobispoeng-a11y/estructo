@@ -373,6 +373,21 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.previa_faixa.setZValue(Z_MARCADOR - 0.5)
         self.previa_faixa.setData(1, "previa_faixa")
         self.previa_faixa.setVisible(False)
+        # 13/12/2026 (Eng. Rodrigo): a chamada em inserção — linha elástica, ponta, letras (contínuo) e a caixa onde
+        # o texto vai ficar (tracejada); nas cotas, o número da medida junto da linha presa ao mouse
+        self.previa_chamada = QGraphicsPathItem()
+        self.previa_chamada.setZValue(Z_MARCADOR)
+        self.previa_chamada.setData(1, "previa_chamada")
+        self.previa_chamada.setVisible(False)
+        self.previa_cheia = QGraphicsPathItem()          # a seta cheia (ou o ponto) da chamada em inserção
+        self.previa_cheia.setZValue(Z_MARCADOR)
+        self.previa_cheia.setData(1, "previa_cheia")
+        self.previa_cheia.setPen(QPen(Qt.PenStyle.NoPen))
+        self.previa_cheia.setVisible(False)
+        self.previa_caixa = QGraphicsPathItem()
+        self.previa_caixa.setZValue(Z_MARCADOR)
+        self.previa_caixa.setData(1, "previa_caixa")
+        self.previa_caixa.setVisible(False)
         self.previa_texto = ItemTextoCamada()           # J.2e: "h=12" da laje junto do cursor
         self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         # M.2b2 (ADR-0008, 4): prévia fantasma da proposta da IA selecionada no painel (tracejada; apagados em vermelho)
@@ -443,6 +458,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
     def itens_da_camada(self) -> tuple:
         """M1a: itens da camada transitória (fora da cena da planta: não vão ao DXF, à folha nem ao Enquadrar)."""
         return (self.marcador, self.elastico, self.linha_erro, self.previa, self.previa_faixa, self.previa_texto,
+                self.previa_chamada, self.previa_caixa, self.previa_cheia,
                 self.previa_ia, self.previa_ia_apagados, self.caixa_selecao, self.leitura)
 
     def chave_do_fundo(self) -> tuple:

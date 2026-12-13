@@ -10,6 +10,11 @@ em Python, que continuam no lugar e são a resposta oficial:
 
 O resultado é igual bit a bit (tests/test_nucleo_rust.py compara as duas versões em milhares de casos). Sem a
 biblioteca (não compilada, ou `ESTRUCTO_NUCLEO=python` no ambiente), tudo roda na referência em Python.
+
+M12 (13/12/2026): as chamadas longas soltam a trava do Python (GIL) enquanto o núcleo conta (`soltar` em
+nucleo/src/lib.rs): numa linha de fundo a partir de ~20 mil passos, na linha principal só em conta bem longa (a barra
+do método geral e a verificação ELU inteiras sempre). Outras linhas do Python andam em paralelo durante a conta
+(tests/test_nucleo_gil_m12.py).
 """
 from __future__ import annotations
 

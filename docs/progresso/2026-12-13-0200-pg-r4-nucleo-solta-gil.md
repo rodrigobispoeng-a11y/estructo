@@ -21,7 +21,7 @@ Medidas (nuvem, 4 CPUs):
 - OBRA-3 R02, global com 3 processos (`privado/PG-RAPIDO/obra.py`): main 168 (com compilação ao lado), 176 e 174 s;
   com o PG.R4 165 e 169 s. Resultado idêntico nas cinco rodadas (o texto do resultado, tirando os `hash_origem`, que
   mudam de rodada a rodada também na main).
-- OBRA-7 (BOTANIQUE), abrir + modelador com o 3D (`privado/DESEMPENHO/m11/abrir2.py`, 3 rodadas alternadas): soma dos
+- OBRA-7, abrir + modelador com o 3D (`privado/DESEMPENHO/m11/abrir2.py`, 3 rodadas alternadas): soma dos
   bloqueios do modelador main 9,8 / 9,7 / 8,5 s, PG.R4 9,7 / 8,6 / 8,4 s; igual dentro do ruído. Contando o tempo no
   núcleo por linha: as linhas de fundo do 3D passam só 0,02 s no Rust (514 `dentro_lote`, 273 `fora`, todos pequenos);
   o que disputa a trava com a tela é Python (malhas, sólidos, recorte, triangulação). Soltar a trava não muda a tela

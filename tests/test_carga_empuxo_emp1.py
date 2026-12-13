@@ -154,18 +154,20 @@ def test_rotulo_da_planta_empilha_topo_e_base_em_tf_m2():
     assert cp.linhas_empuxo(c) == ("EMP1", ["TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"])
 
 
-def test_portico_avisa_que_a_reparticao_aos_pilares_vem_na_emp2():
+def test_portico_leva_a_carga_de_empuxo_aos_pilares_emp2():
+    """EMP.2: o aviso provisório da EMP.1 saiu; a carga entra no pórtico no caso «Empuxo» (permanente)."""
     from estructo.analitico import cargas as cg
     from estructo.analitico import portico
     from test_cargas_k4a import _caso, _pilares
     proj, ed, tipo, _laje = _caso()
     _pilares(ed)
     p = cg.carregar_portico(proj, ed, portico.gerar(proj, ed))
-    assert not [d for d in p.diagnosticos if d.codigo == "EMP-REPARTICAO"]
+    assert "Empuxo" not in {k.id for k in p.casos}
     tipo.cargas_empuxo.append(el.CargaEmpuxo([(0.0, 0.0), (4.0, 0.0)], ed.pavimentos[0].id, g_base=10.0))
     p = cg.carregar_portico(proj, ed, portico.gerar(proj, ed))
-    (d,) = [d for d in p.diagnosticos if d.codigo == "EMP-REPARTICAO"]
-    assert d.gravidade == "aviso" and "1 carga(s) de empuxo" in d.mensagem
+    assert not [d for d in p.diagnosticos if d.codigo == "EMP-REPARTICAO"]
+    assert ("Empuxo", "permanente") in {(k.id, k.tipo) for k in p.casos}
+    assert [c for c in p.cargas_concentradas if c.caso == "Empuxo"]
 
 
 def test_planta_desenha_a_linha_com_tiques_e_o_rotulo(qtbot):

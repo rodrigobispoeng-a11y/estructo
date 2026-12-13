@@ -1,5 +1,5 @@
-"""EM.10 (13/12/2026, Eng. Rodrigo: «abrir uma planta no editor leva alguns segundos [...] deixar quase
-instantâneo?»; 3º ranking de desempenho, item 1).
+"""EM.10 e EM.11 (13/12/2026, Eng. Rodrigo: «abrir uma planta no editor leva alguns segundos [...] deixar quase
+instantâneo?»; 3º ranking de desempenho, itens 1 e 3).
 
 EM.10: um comando na folha redesenhava todas as folhas abertas, cada uma do zero (papel, carimbo do template, marca
 d'água, tarja, relação e vistas). Agora só a folha à frente se redesenha na hora (as outras ao serem mostradas) e,
@@ -7,9 +7,14 @@ quando só a posição, a origem, a escala ou o recorte de vistas mudou, só ess
 Oráculo: o desenho inteiro de antes (`VistaFolha._redesenhar_tudo`, o caminho de sempre). A cena depois do comando
 tem de dar a mesma imagem, pixel a pixel, que a mesma folha redesenhada do zero, e a mesma de antes depois de desfazer.
 
+EM.11: a tela pedia a perspectiva a 120 dpi e renderizava de novo mesmo com a imagem da emissão (300 dpi) pronta.
+Oráculo: a imagem da emissão reduzida pelo próprio Pillow (Lanczos) no teste; nenhum render novo.
 """
 from __future__ import annotations
 
+import io
+
+import pytest
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -110,3 +115,66 @@ def test_so_a_folha_da_frente_se_redesenha(qtbot):
     frente.vista.selecionar_vista("")
     j.pilha_desfazer.undo()
     assert j.inspector.painel_externo is frente.propriedades
+
+
+# --- EM.11 -----------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def renderizador_listrado():
+    """Um PNG com listras finas do tamanho pedido (a redução tem o que filtrar), no lugar do VTK."""
+    from PIL import Image
+
+    from estructo import perspectiva as pv
+    pedidos = []
+
+    def falso(prismas, vista, estilo, largura, altura, elevacao, extensao):
+        pedidos.append((largura, altura, estilo.dpi))
+        im = Image.new("RGB", (largura, altura), (255, 255, 255))
+        for x in range(0, largura, 3):
+            for y in range(altura):
+                im.putpixel((x, y), (20, 40, 200))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return buf.getvalue()
+    antes = pv._renderizador
+    pv.registrar_renderizador(falso)
+    yield pedidos
+    pv.registrar_renderizador(antes)
+
+
+def test_tela_reduz_a_imagem_da_emissao_sem_renderizar(renderizador_listrado, monkeypatch):
+    from dataclasses import replace
+
+    from PIL import Image
+
+    from estructo import perspectiva as pv
+    from estructo.desenho import perspectivas_folha as pf
+    from tests.test_em4_perspectivas_gravadas import _sessao_nova
+    from tests.test_perspectivas_folha import _gerar, _projeto
+    _sessao_nova(monkeypatch)
+    projeto, ed = _projeto()
+    _gerar(projeto, ed)
+    doc = next(d for d in ed.documentos if pf.e_perspectiva(d))
+    fig = pf.figuras(doc)[0]
+    estilo = replace(pf.estilo_do_documento(doc), dpi=300)
+    lmm, amm = 80.0, 60.0
+    grande = pf.arquivo_da_figura(ed, fig, estilo, lmm, amm)              # a emissão (ou o «Gerar detalhamento»)
+    assert len(renderizador_listrado) == 1
+    tela = replace(estilo, dpi=120)
+    pequena = pf.arquivo_da_figura(ed, fig, tela, lmm, amm, reduzir_de=300)
+    assert len(renderizador_listrado) == 1                                 # nenhum render novo
+    lw, la = pv.pixels(lmm, 120), pv.pixels(amm, 120)
+    with Image.open(grande) as g, Image.open(pequena) as p:
+        assert p.size == (lw, la) == (378, 284)          # 80 e 60 mm × 120 / 25,4, para cima
+        oraculo = g.resize((lw, la), Image.Resampling.LANCZOS)
+        assert p.tobytes() == oraculo.convert(p.mode).tobytes()
+    # depois de reabrir o projeto: a da emissão só no arquivo (lida), a da tela nunca feita
+    gravadas = [(v, f"{k} {f}", png) for v, (k, f, png) in pf._GUARDADAS.items()]
+    _sessao_nova(monkeypatch)
+    pf.carregar_imagens_gravadas(gravadas)
+    assert pf.arquivo_da_figura(ed, fig, tela, lmm, amm, reduzir_de=300) is not None
+    assert len(renderizador_listrado) == 1
+    assert pf._GUARDADAS == pf._LIDAS                                     # a reduzida não vai para o arquivo
+    # sem a da emissão, renderiza na resolução da tela, como antes
+    _sessao_nova(monkeypatch)
+    pf.arquivo_da_figura(ed, fig, tela, lmm, amm, reduzir_de=300)
+    assert renderizador_listrado[-1] == (lw, la, 120)

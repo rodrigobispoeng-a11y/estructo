@@ -904,7 +904,8 @@ class DetalhesTipicosMixin:
             self._configurar_referencias(objetos, alteracoes)
             return
         if all(hasattr(o, "comando") for o in objetos):          # P.14b: cubetas, uma diferença para todas
-            e = next((x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
+            e = getattr(objetos[0], "edificio", None) or next(          # o trecho de viga traz o edifício
+                (x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
             try:
                 dif = objetos[0].comando(e, objetos, alteracoes) if e is not None else None
             except (ValueError, ComandoRecusado) as recusa:

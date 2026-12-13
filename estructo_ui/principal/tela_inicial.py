@@ -1821,6 +1821,8 @@ class TelaInicialMixin:
         return preparo
 
     def _preparar_folhas_agora(self) -> None:
+        if getattr(self, "_emitindo", False):       # EM.12: durante a emissão, não; ela pede de novo no fim
+            return
         if self.projeto is not None:
             self.preparo_das_folhas().pedir(self.projeto)
 

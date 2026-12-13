@@ -42,6 +42,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("laje.bordos", "Bordos", (("Bordo", "linha"),)),
         ("laje.escadas", "Escadas", (("Escada", "contorno"), ("Escada", "degraus"))),   # K.9b3
         ("laje.direcao", "Direção das vigotas", (("Laje", "direcao"),)),                          # P.11a
+        ("laje.rampas", "Rampas hachuradas", (("Laje", "rampa"), ("Laje", "rampa_interrupcao"))),   # 13/12/2026
         ("laje.cubetas", "Cubetas e enchimentos", (("Cubeta", "contorno"), ("Cubeta", "interno"),
                                                    ("Cubeta", "enchimento"),
                                                    ("Cubeta", "enchimento_trelicada"))),   # P.14, P.14b2 (EPS)

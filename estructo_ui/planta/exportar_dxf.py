@@ -187,7 +187,7 @@ class _Leitor:
                 if tipo == "Pilar" and papel == "secao_abaixo":
                     return tipo, "contorno", "morre", "titulo"
                 return tipo, parte, parte, "titulo"
-            if papel in ("protendida", "protendida_listras"):     # 09/12/2026: hachura da viga protendida
+            if papel in ("protendida", "protendida_listras", "rampa", "rampa_interrupcao"):   # 09/12 e 13/12/2026
                 return tipo, papel, papel, "titulo"
             if papel == "hachura_clara":
                 parte = f.parte_do_desnivel if f is not None and f.parte_do_desnivel else "hachura_continua"

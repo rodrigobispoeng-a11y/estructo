@@ -109,3 +109,23 @@ def test_processamento_global_abre_a_janela_ao_terminar(qtbot, monkeypatch):
     rel = j.janela_relatorio_global
     assert rel is not None and rel.isVisible()
     assert rel.linhas() and rel.linhas()[0][:3] == (rg.ERRO, "Vigas", "Cobertura")
+
+
+def test_resultado_do_global_fica_guardado_sem_o_relatorio(qtbot, monkeypatch):
+    """PG.55 (item 9): as grelhas do global servem aos cabos do «Gerar detalhamento» também quando o relatório não
+    abre (a ferramenta de emissão o desliga); antes, só o relatório guardava o resultado."""
+    from estructo.modelo import Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    ed = _edificio()
+    proj = Projeto(edificios=[ed])
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", ja.JanelaAndamento.executar_aqui)
+    feito = eg.ResultadoGlobal((eg.VIGAS,))
+    monkeypatch.setattr(eg, "executar", lambda *a, **k: feito)
+    monkeypatch.setattr(eg, "passos_do_plano", lambda *a, **k: (eg.VIGAS,))
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j.mostrar_relatorio_global = lambda *a, **k: None
+    j.processar_global(eg.DIMENSIONAR["vigas"], "Dimensionar vigas", ed)
+    assert j.resultado_global[:2] == (ed.id, feito)

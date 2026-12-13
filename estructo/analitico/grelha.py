@@ -81,6 +81,7 @@ SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
+TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
@@ -2999,8 +3000,28 @@ class _Gerador:
                 continue
             if any(b0 <= fora[0] <= b1 and c0 <= fora[1] <= c1 for b0, b1, c0, c1 in bases):
                 continue
+            if self._g11_vizinho_na_faixa(no, a, t, n, lado, e / 2):
+                # D-2057 (VI.10f5): a linha do meio já chega ao pilar com o seu G11 (`grelha_nervurada_celulas_tqs`,
+                # D-1941); somar a metade do vazio aqui contaria a mesma faixa duas vezes (P6 da OBRA-7: molas de
+                # b = 0,61 em todas as linhas, Σb 2,59 m × 1,39 m no FOR0014M.GRE do TQS)
+                continue
             extra += (e - largura) / 2
         return largura + extra
+
+    def _g11_vizinho_na_faixa(self, no, a, t, n, lado, meia) -> bool:
+        """D-2057: há outro G11 na mesma face (a até 1 cm da reta da face) do lado `lado` da normal n, a até `meia`
+        (metade do intereixo) do nó `a`: a meia-faixa desse lado já é de outra linha da malha."""
+        for x in self._g11_pilar:
+            if x == no:
+                continue
+            q = self.nos[x]["xyz"][:2]
+            dx, dy = q[0] - a[0], q[1] - a[1]
+            if abs(dx * t[0] + dy * t[1]) > 0.01:
+                continue
+            s = lado * (dx * n[0] + dy * n[1])
+            if 1e-6 < s <= meia + 1e-3:
+                return True
+        return False
 
     def _laje_do_no(self, no):
         """(laje, leitura) da nervurada desta planta dona da barra de laje que chega ao nó; None se não há."""
@@ -3496,16 +3517,22 @@ class _Gerador:
         grupos = defaultdict(list)
         for b in self.barras:
             grupos[raiz(b.no_i)].append(b)
-        tirar = set()
+        tirar, isolados = set(), set()
         for b in soltas:
             g = grupos[raiz(b.no_i)]
-            if all(x.tipo == "grelha_laje" for x in g) and \
-                    sum(math.dist(self.nos[x.no_i]["xyz"], self.nos[x.no_j]["xyz"]) for x in g) < LASCA_SOLTA:
+            if not all(x.tipo == "grelha_laje" for x in g):
+                continue
+            if sum(math.dist(self.nos[x.no_i]["xyz"], self.nos[x.no_j]["xyz"]) for x in g) < LASCA_SOLTA:
                 tirar |= {x.id for x in g}
+            elif self._trecho_reto_entre_furos(g):
+                tirar |= {x.id for x in g}
+                isolados |= {x.id for x in g}
         if not tirar:
             return
         nos = {n for b in self.barras if b.id in tirar for n in (b.no_i, b.no_j)}
-        por_laje = Counter(b.origem[0].elemento_id for b in self.barras if b.id in tirar and b.origem)
+        por_laje = Counter(b.origem[0].elemento_id for b in self.barras
+                           if b.id in tirar and b.id not in isolados and b.origem)
+        por_laje_iso = Counter(b.origem[0].elemento_id for b in self.barras if b.id in isolados and b.origem)
         self.barras = [b for b in self.barras if b.id not in tirar]
         for n in nos - {x for b in self.barras for x in (b.no_i, b.no_j)}:
             if not any(v.no == n for v in self.vinculos.values()):
@@ -3514,6 +3541,33 @@ class _Gerador:
         for e, n in sorted(por_laje.items()):
             self.aviso("K3-LASCA-SOLTA", f"{nomes.get(e, e)}: {n} barra(s) de lasca de laje sem "
                        f"ligação (menos de {LASCA_SOLTA * 100:g} cm) fora da grelha (D-1425)", e)
+        for e, n in sorted(por_laje_iso.items()):
+            self.aviso("K3-TRECHO-ISOLADO", f"{nomes.get(e, e)}: {n} barra(s) de um trecho reto de laje preso entre "
+                       f"furos, sem cruzamento nem apoio, fora da grelha (até {TRECHO_ISOLADO:g} m; D-2056)", e)
+
+    def _trecho_reto_entre_furos(self, grupo) -> bool:
+        """D-2056 (VI.10f5, OBRA-7 08-TIPO-03, L601 com `grelha_nervurada_celulas_tqs`): a nervura x = 39,775 passa
+        por dois furos pequenos (F36, y 9,03 a 9,13, e F57, y 9,60 a 9,75) e as linhas que a cruzariam (y = 9,076 e
+        9,686) também morrem neles: sobra entre os furos um trecho reto de 0,47 m sem cruzamento nenhum, e a grelha
+        parava em K3-SEM-APOIO (mecanismo). No .GRE do TQS V26 a malha ali é outra (linhas próprias do maciço), sem o
+        trecho solto. Grupo só de barras de laje, todas na mesma reta, com as duas pontas na borda de furo ou
+        abertura, sem apoio e com até `TRECHO_ISOLADO` de comprimento sai como a lasca da D-1425, com aviso
+        K3-TRECHO-ISOLADO: a carga de uma faixa de nervura de meio metro (≈ 0,1 tf) é desprezível diante da planta.
+        O trecho solto no meio da laje, longe de furo, continua erro (pode ser laje de verdade sem apoio)."""
+        if not grupo:
+            return False
+        pts = [self.nos[n]["xyz"][:2] for x in grupo for n in (x.no_i, x.no_j)]
+        b = max(pts, key=lambda q: math.dist(pts[0], q))
+        a = max(pts, key=lambda q: math.dist(b, q))             # as duas pontas do trecho
+        L = math.dist(a, b)
+        if L <= pg.TOL or L > TRECHO_ISOLADO:
+            return False
+        if not all(abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L <= 1e-6 for q in pts):
+            return False
+        lajes, aberturas = self._regioes_de_laje()
+        vazios = aberturas + [f for _c, fs in lajes for f in fs]
+        # as duas pontas na borda de um furo ou abertura: o trecho no meio da laje (D-1425) continua erro
+        return all(any(_distancia_poligono(q, v) <= 1e-3 for v in vazios) for q in (a, b))
 
     def _barras_soltas(self, barras) -> list:
         """As barras da lista que não chegam a um apoio pela grelha montada até aqui."""

@@ -850,6 +850,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2052: FOR0014M.GRE do TQS V26, V614 da OBRA-7 com o trecho de 35 cm no eixo "
                       "do P6 e barras RIGID no degrau; sem o degrau a carga trocava entre o P1 e o P6)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2124 (VI.10b3h7, 12/12/2026): a linha que atravessa o pilar cruza lá dentro a viga que entra nele (D-2031)
+    DefinicaoCriterio("grelha_laje_cruza_viga_no_pilar",
+                      "Grelha: a linha da laje que atravessa o pilar cruza lá dentro a viga que entra nele, e a face vai "
+                      "ao apoio mais perto da linha (viga ou centroide), como o TQS (1 sim, 0 não)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2124: FOR0006M.GRE do TQS V26 da OBRA-8, linha y = 47,654 no P13 até o nó "
+                      "2073 da V333 e RIGID das faces ao apoio dela)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trecho_rigido_fracao_h",
                       "Grelha: o trecho rígido da viga vai até a face do pilar menos esta fração da altura da viga",
                       "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",

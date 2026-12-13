@@ -35,7 +35,7 @@ demanda». Empilhado no IU.F69 (PR #1522).
 - `tests/test_abrir_sem_bloqueio_m11.py`: o caso da conferência na leitura passa a exigir os documentos pendentes depois
   de ler (D-1950) e a mesma lista de ocorrências antes e depois de montar.
 - Testes que citam documentos ou abrem arquivo (≈ 230 arquivos, 4 linhas): verdes depois da correção das perspectivas.
-- OBRA-7 (`BOTANIQUE.estr`, gravada antes da versão atual): regravada pela base e regravada de novo sem montar e com
+- OBRA-7 (gravada antes da versão atual): regravada pela base e regravada de novo sem montar e com
   tudo montado: linhas do banco iguais. Caminho real da janela (abrir, modelador no maior pavimento, Ctrl+S, cópia de
   recuperação, 25 s de interface parada): 509 de 509 documentos continuam pendentes.
 - Arquivo gravado por versão anterior: o documento não montado sai como foi lido (sem os campos novos com valor

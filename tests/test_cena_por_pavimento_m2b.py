@@ -207,9 +207,11 @@ def test_troca_com_isolamento_larga_a_cena_que_nao_fica(qtbot, obra):
     assert vista.cena is not velha
     assert not any(g["cena"] is velha for g in vista._cenas_guardadas.values())
     assert velha.items() == []
-    assert vista.grip.scene() is vista.cena and vista.caixa_selecao.scene() is vista.cena
+    assert vista.grip.scene() is vista.cena
+    assert vista.caixa_selecao.scene() is vista.canvas.camada     # M1a: o transitório fica na camada, fora das cenas
     soltas = [x for x in vista.findChildren(QGraphicsScene) if x is not vista.cena
-              and not any(g["cena"] is x for g in vista._cenas_guardadas.values()) and x is not velha]
+              and not any(g["cena"] is x for g in vista._cenas_guardadas.values()) and x is not velha
+              and x is not vista.canvas.camada]
     assert soltas == []
     _conferir(qtbot, vista, "A depois do isolamento")
 

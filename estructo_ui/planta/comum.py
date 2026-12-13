@@ -23,6 +23,7 @@ from estructo_ui.comandos_modelador import COMANDOS_PONTO_MODELADOR
 from estructo_ui.desenho2d import captura as cap
 from estructo_ui.desenho2d import grips as gr
 from estructo_ui.desenho2d import selecao as sel
+from estructo_ui.desenho2d.imagem_guardada import ImagemGuardada
 from estructo_ui.desenho2d.vista import CanvasDesenho2D
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -464,11 +465,14 @@ class _ItemFigura(QGraphicsPathItem):
 
 
 
-class _Canvas(CanvasDesenho2D):
-    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta."""
+class _Canvas(ImagemGuardada, CanvasDesenho2D):
+    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta. M1a
+    (12/12/2026): a planta fica numa imagem guardada e o que segue o mouse vai na camada transitória (`self.camada`,
+    `desenho2d/imagem_guardada.py`)."""
 
     def __init__(self, dona: "VistaPlanta") -> None:
         super().__init__(dona)
+        self._iniciar_imagem_guardada()
         self.setObjectName("plantaCanvas")
 
     def leaveEvent(self, evento) -> None:  # noqa: N802

@@ -119,6 +119,13 @@ class ParametrosArmacao:
     # de apoio de alavanca e da redução por compressão no pilar, K135)
     grampo_negativo: bool = True
     phi_grampo_ancoragem: float = 10.0
+    # CAL.15 (D-2113, 12/12/2026): bitola dos grampos de ancoragem pela quantidade, como o TQS (docs.tqs.com.br id
+    # 1903876504, critério K4, caso 3: a 2ª bitola da tabela de flexão com 1 ou 2 grampos, a 3ª com até 4 e a 4ª nos
+    # demais; tabela do TQS 5 / 6,3 / 8 / 10). Conferido nos FLEXPS.LST da OBRA-2 e da OBRA-3 R02: NB 1 → ø6,3, NB 3 → ø8,
+    # NB 4, 5, 10, 16 → ø10. A 4ª bitola é `phi_grampo_ancoragem`. Critério `vigas_ancoragem_grampo_pela_quantidade`;
+    # aqui desligado (ø10 sempre, D-2003), para os cálculos avulsos e os oráculos à mão
+    grampo_ancoragem_pela_quantidade: bool = False
+    bitolas_grampo_ancoragem: tuple = ((6.3, 2), (8.0, 4))     # (φ mm, máximo de grampos) antes da `phi_grampo_ancoragem`
     # CAL.12 (D-2003, 11/12/2026): no apoio extremo o trecho RETO das barras de baixo dentro do apoio (t − c) tem de
     # alcançar o ℓb,nec com gancho (18.3.2.4.1, ancoragem «a partir da face do apoio»; 9.4.2.5, α = 0,7: o gancho reduz
     # o ℓb,nec, não o completa). Onde t − c < ℓb,nec, a parte (ℓb,nec − t + c)/ℓb,nec da força Rst vai a grampos
@@ -291,6 +298,20 @@ def perna_minima(phi: float, fyk: float = 500.0) -> int:
     return math.ceil((8.0 + pino(phi, fyk) / 2.0 + 1.0) * phi / 10.0 - 1e-6)
 
 
+def bitola_grampo_ancoragem(as_rst: float, par: ParametrosArmacao) -> tuple[float, int]:
+    """(φ mm, n) dos grampos horizontais de ancoragem para a área `as_rst` (cm²), cada grampo com 2 pernas:
+    n = ⌈As,rst/(2·A1)⌉, no mínimo 1 (D-409). Com `grampo_ancoragem_pela_quantidade` (D-2113, como o TQS, critério K4
+    caso 3, docs.tqs.com.br id 1903876504) fica a primeira bitola de `bitolas_grampo_ancoragem` cujo n não passa do
+    máximo dela (ø6,3 até 2 grampos, ø8 até 4); senão `phi_grampo_ancoragem` (ø10)."""
+    def n_de(phi_: float) -> int:
+        return max(1, math.ceil(as_rst / (2.0 * pm.area_barra(phi_)) - 1e-9))
+    if par.grampo_ancoragem_pela_quantidade:
+        for phi_, n_max in par.bitolas_grampo_ancoragem:
+            if phi_ < par.phi_grampo_ancoragem and n_de(phi_) <= n_max:
+                return phi_, n_de(phi_)
+    return par.phi_grampo_ancoragem, n_de(par.phi_grampo_ancoragem)
+
+
 def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float, fim: float, bw: float, h: float,
                       c: float, phit: float, pv, par: ParametrosArmacao, comprimentos: list,
                       face: str = "inferior", motivo: str = "") -> GrampoAncoragem:
@@ -298,9 +319,8 @@ def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float
     Rst = (aℓ/d)·Vd (18.3.2.4.1), n = ⌈As,rst/(2·A1)⌉ (no mínimo 1); a curva fica no cobrimento da face de fora do
     apoio e cada perna atravessa o apoio (t − c) e entra no vão o ℓb básico do grampo (9.4.2.4) além da face; largura
     entre as pernas = bw − 2c − 2φt (por dentro dos estribos). Medidas em cm, inteiros para cima (a largura para baixo)."""
-    phi = par.phi_grampo_ancoragem
+    phi, n = bitola_grampo_ancoragem(as_rst, par)
     a1 = pm.area_barra(phi)
-    n = max(1, math.ceil(as_rst / (2.0 * a1) - 1e-9))
     lbg = lb_cm(pv.fck, phi, pv.fyk, face != SUPERIOR, pv.crit)   # 9.3.1: em cima, má aderência (conservador)
     perna = math.ceil(apoio.largura * CM - c + lbg - 1e-6)
     largura = math.floor(bw - 2 * c - 2 * phit / 10.0 + 1e-6)
@@ -316,7 +336,9 @@ def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float
                          f"{apoio.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
                          f"{motivo or 'o gancho não cabe no apoio (r + 5,5φ, 18.3.2.4.1)'}: n = ⌈{_n(as_rst, 2)}/"
                          f"(2·{_n(a1, 3)})⌉ = {n}; perna = t − c + ℓb = {_n(apoio.largura * CM - c, 1)} + "
-                         f"{_n(lbg, 1)} cm ({'D-414' if face == SUPERIOR else 'D-409'})"))
+                         f"{_n(lbg, 1)} cm ({'D-414' if face == SUPERIOR else 'D-409'})"
+                         + ("; bitola pela quantidade, como o TQS (D-2113)" if par.grampo_ancoragem_pela_quantidade
+                            else "")))
     return GrampoAncoragem(apoio.nome, n, phi, s0, s1, sentido, perna, largura, face)
 
 

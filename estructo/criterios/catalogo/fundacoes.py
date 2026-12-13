@@ -133,6 +133,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_gama_n", "Blocos: coeficiente adicional γn dos esforços de dimensionamento",
                       "Blocos sobre estacas", 1.2, 1.0, 1.5, "adimensional",
                       "padrão do TQS para elementos especiais; D-704 (decisão de 29/11/2026)", _B_ESC, _BLOCOS),
+    # D-2079b (OBRA-7, 13/12/2026): o TQS confere a tensão da biela junto à estaca (TensEst do BLOCO.LST) sem o γn,
+    # que ele aplica no tirante e na área ampliada do pilar (BE19: 188,2 × 1,4 / (2 · 1257 · sen² 65,2°) = 127 ≈ 126,2)
+    DefinicaoCriterio("blocos_gama_n_no_estaca", "Blocos: γn na tensão do nó da estaca (1 sim; 0 não, como o TQS)",
+                      "Blocos sobre estacas", 0.0, 0.0, 1.0, "adimensional",
+                      "TensEst do BLOCO.LST do TQS sem γn; D-2079", _B_ESC, _BLOCOS),
     # D-705 (decisão de 29/11/2026): malha uniforme dos blocos fora de grade (D-437) multiplicada como no TQS; nos ensaios
     # de Blévot (1967) o arranjo só em malha rompeu com ≈ 80 % da carga (Bastos, Blocos de fundação, UNESP, 2023, 8.3)
     DefinicaoCriterio("blocos_mult_malha", "Blocos: multiplicador da armadura em malha distribuída",
@@ -187,7 +192,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
-                                   "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha", "blocos_braco_bielas",
+                                   "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2

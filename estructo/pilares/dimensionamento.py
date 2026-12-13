@@ -171,7 +171,10 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
         demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
                                        d.opcoes)
         d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
-    r = dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
+    # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
+    # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
+    from estructo.pilares.memoria_lances import guardado
+    r = guardado("dimensionar_lance", dimensionar_lance, d, la, [para_eixos_da_secao(e, rotacao) for e in es])
     return replace(r, localizados=localizados, faixas=demandas)
 
 

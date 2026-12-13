@@ -37,6 +37,9 @@ from estructo.vigas import dimensionamento as dm
 from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga, VigaEntrada
 from estructo.vigas.esforcos import DIGITADO, ELU, DiagramaViga, EsforcoViga
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250")
+
 PASSO = 1.0 / 64.0
 SIGMA_CD = 0.85 * 2.5 / 1.4
 FYD = 50.0 / 1.15

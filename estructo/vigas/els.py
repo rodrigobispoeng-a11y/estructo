@@ -206,6 +206,7 @@ class Fissuracao:
     wk1: float               # mm
     wk2: float               # mm
     wk_lim: float            # mm
+    wk_maior: bool = True    # D-2250: a maior das duas expressões, como o TQS; False = a menor (17.3.3.2)
 
     @property
     def fissurada(self) -> bool:
@@ -213,7 +214,9 @@ class Fissuracao:
 
     @property
     def wk(self) -> float:
-        return min(self.wk1, self.wk2) if self.fissurada else 0.0
+        if not self.fissurada:
+            return 0.0
+        return max(self.wk1, self.wk2) if self.wk_maior else min(self.wk1, self.wk2)
 
     @property
     def ok(self) -> bool:
@@ -228,7 +231,7 @@ def aberturas(phi: float, eta1: float, sigma_s: float, es: float, rho_r: float,
 
 
 def fissuracao(sec: fx.Secao, positivo: bool, arm: Armadura, m_freq: float, conc: fx.Concreto,
-               ae: float, es: float, eta1: float, wk_lim: float) -> Fissuracao:
+               ae: float, es: float, eta1: float, wk_lim: float, wk_maior: bool = True) -> Fissuracao:
     fct = 0.7 * conc.fctm
     mr = momento_fissuracao(sec, positivo, fct)
     m = abs(m_freq)
@@ -241,7 +244,7 @@ def fissuracao(sec: fx.Secao, positivo: bool, arm: Armadura, m_freq: float, conc
     rho = arm.as_t / acri
     wk1, wk2 = aberturas(arm.phi, eta1, sigma, es, rho, conc.fctm)
     return Fissuracao(m, fct, fator_forma(sec, positivo), mr, e2, sigma, h_tir, sec.bw, acri,
-                      rho, arm.phi, eta1, es, conc.fctm, wk1, wk2, wk_lim)
+                      rho, arm.phi, eta1, es, conc.fctm, wk1, wk2, wk_lim, wk_maior)
 
 
 # ---------------------------------------------------------------- flecha

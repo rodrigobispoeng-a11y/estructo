@@ -12,6 +12,9 @@ import pytest
 from estructo.vigas import calculadora as calc
 from estructo.vigas import flexao as fx
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250")
+
 
 def test_bastos_e_verificacao_com_o_arranjo_real():
     """d′ estimado = 1,7 + 0,5 + 1,6/2 = 3,0 cm → As = 8,10 cm² (Bastos). Com Ø16: 5 barras (10,05 cm²). Na alma de

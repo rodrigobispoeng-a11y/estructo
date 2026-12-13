@@ -29,6 +29,9 @@ from estructo.vigas import fissuracao as fs
 
 from tests.test_vigas_v4b2_fissuracao import BW, FCK, H, _biapoiada_com, _oraculo
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250")
+
 
 @pytest.fixture(autouse=True)
 def _sem_abertura_do_vibrador(monkeypatch):

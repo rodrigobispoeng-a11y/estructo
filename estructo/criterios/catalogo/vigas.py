@@ -23,6 +23,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "global, FAVt como o TQS; 1 sim, 0 só 1ª ordem)", "Vigas: dimensionamento", 1.0, 0.0, 1.0,
                       "adimensional", "NBR 6118:2023 15.7.2; TQS: «aplica GAMAZ na transferência» (D-1850)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # D-2250/D-2251 (13/12/2026, calculadoras × TQS V26; regra do Eng. Rodrigo de 13/12: padrão = escolha do TQS, a da
+    # norma fica como opção e volta a ser revista depois da validação)
+    DefinicaoCriterio("vigas_wk_maior", "Vigas: abertura de fissuras = a maior das duas expressões (sim, como o TQS; "
+                      "não, a menor, NBR 6118 17.3.3.2)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "calculadora de fissuras do TQS V26: «abertura característica máxima» (D-2250)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    DefinicaoCriterio("vigas_as_min_t_pela_alma", "Vigas: taxa mínima absoluta de flexão da seção T sobre bw·h (sim, "
+                      "como o TQS; não, sobre a área total da T, NBR 6118 17.3.5.2.1)", "Vigas: dimensionamento", True,
+                      0.0, 0.0, "adimensional", "calculadora de flexão composta do TQS V26 (D-2251)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",

@@ -66,6 +66,7 @@ def test_em_janela_real():
         pytest.skip("sem X virtual (xvfb-run) nesta máquina")
     raiz = Path(__file__).resolve().parents[1]
     ambiente = dict(os.environ, QT_QPA_PLATFORM="xcb", PYTHONPATH=str(raiz))
+    ambiente.pop("CI_PARTE", None)            # a parte da suíte deste job tiraria os testes do filho (conftest)
     saida = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", sys.executable, "-m", "pytest", "-q",
                             "-rA", "-p", "no:cacheprovider", "-p", "no:randomly", str(Path(__file__)), "-k",
                             "not test_em_janela_real"], cwd=raiz, env=ambiente, capture_output=True, text=True,

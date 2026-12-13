@@ -1,7 +1,7 @@
 """Mede, por fases, os comandos da planta do modelador (mover pilar 5 cm e Ctrl+Z) com e sem a placa de vídeo (M1c).
 
 Uso (Windows, notebook):  .venv\\Scripts\\python tools\\medir_comandos_placa.py <obra.estr> <pasta_saida> [qt|placa|ambos]
-                          [--pavimentos TÉRREO,GARAGEM,LAZER] [--n 15] [--perfil]
+                          [--pavimentos TÉRREO,GARAGEM,LAZER] [--n 15] [--perfil] [--cursor]
 Uso (nuvem, sem placa):   xvfb-run -a -s "-screen 0 1920x1080x24" python tools/medir_comandos_placa.py ...
 
 Cada modo roda num processo novo. Em cada pavimento: espera a placa montar a cena, 2 rodadas de aquecimento e `n`
@@ -13,7 +13,8 @@ rodadas medidas sem perfilador. Fases de cada comando (ms):
 - e, dentro de eventos + quadro, a soma do que a placa fez (atualizar, desenhar, Qt pintando no lugar dela) e quantas
   pinturas houve.
 Grava <pasta>/<modo>-comandos.json com P50/P95 de cada fase. Com --perfil, roda mais `n` rodadas com o cProfile e
-grava <modo>-<pavimento>-perfil.txt (o cProfile infla 2–5×: serve só para repartir).
+grava <modo>-<pavimento>-perfil.txt (o cProfile infla 2–5×: serve só para repartir). Com --cursor, o cursor do mouse fica
+parado no meio da planta (como o usuário com a mão no mouse); sem ele, fica onde estiver.
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ def _p(valores: list, q: float) -> float:
     return round(v[i] + (v[j] - v[i]) * (k - i), 2)
 
 
-def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perfil: bool) -> None:
+def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perfil: bool, cursor: bool) -> None:
     os.environ["ESTRUCTO_PLANTA_PLACA"] = "1" if modo == "placa" else "0"
     os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
     sys.path.insert(0, RAIZ)
@@ -179,6 +180,10 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
         bombear(800)
         planta.enquadrar()
         esperar_placa()
+        if cursor:                  # o cursor parado em cima da planta (o usuário com a mão no mouse)
+            from PySide6.QtGui import QCursor
+            QCursor.setPos(vp.mapToGlobal(vp.rect().center()))
+            bombear(300)
         pilares = [p for p in ed.pilares if p.id in planta.itens] or ed.pilares
         pil = pilares[len(pilares) // 2]
         series: dict[str, list] = {}
@@ -276,7 +281,7 @@ def main() -> None:
     if "--n" in args:
         n = int(args[args.index("--n") + 1])
     if os.environ.get("_MEDIR_COMANDOS_FILHO"):
-        _filho(obra, saida, modo, pavimentos, n, perfil)
+        _filho(obra, saida, modo, pavimentos, n, perfil, "--cursor" in args)
         os._exit(0)                     # sem o fecho do PySide (wrappers soltos derrubam a saída)
     os.makedirs(saida, exist_ok=True)
     modos = ["qt", "placa"] if modo == "ambos" else [modo]

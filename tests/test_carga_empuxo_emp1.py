@@ -151,7 +151,7 @@ def test_volta_sem_a_planta_da_base_fica_no_aviso():
 def test_rotulo_da_planta_empilha_topo_e_base_em_tf_m2():
     from estructo.desenho import cargas_planta as cp
     c = _edificio().pavimentos[1].cargas_empuxo[0]
-    assert cp.linhas_empuxo(c) == ["EMP1 TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"]
+    assert cp.linhas_empuxo(c) == ("EMP1", ["TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"])
 
 
 def test_portico_avisa_que_a_reparticao_aos_pilares_vem_na_emp2():
@@ -179,7 +179,12 @@ def test_planta_desenha_a_linha_com_tiques_e_o_rotulo(qtbot):
     (item,) = [i for i in planta.cena.items() if i.data(1) == "carga_empuxo"]
     assert item.data(4) == sub.cargas_empuxo[0].id
     textos = [i.text() for i in item.childItems() if isinstance(i, QGraphicsSimpleTextItem)]
-    assert textos == ["EMP1 TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"]
+    textos_itens = [i for i in item.childItems() if isinstance(i, QGraphicsSimpleTextItem)]
+    assert textos == ["EMP1", "TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"]
+    # TOPO e BASE alinhados à esquerda (linha horizontal: mesmo x de início), TOPO acima
+    _nome, topo, base = textos_itens
+    assert topo.pos().x() == pytest.approx(base.pos().x(), abs=1e-9)
+    assert topo.mapToScene(0, 0).y() != pytest.approx(base.mapToScene(0, 0).y())
 
 
 def _edificio_subsolos():
@@ -214,6 +219,8 @@ def test_janela_le_tf_e_escolhe_a_base_pelo_clique_no_corte(qtbot):
     j.show()
     poli = j.esquema.trapezio()
     assert poli is not None and poli[0].y() > poli[2].y()          # base embaixo, topo em cima
+    assert poli[1].x() < poli[0].x()                                # do lado de fora da face (no solo)
+    assert not j.esquema.geometria().com_nomes                      # sem a coluna com o nome das plantas
     assert j.esquema.rotulos[0].startswith("BASE Fundação") and j.esquema.rotulos[1].startswith("TOPO Térreo")
     j.campos["g_base"].setText("-1")
     assert not j.barra.botao_aplicar.isEnabled()

@@ -73,12 +73,12 @@ def rotulo_impacto(impacto) -> str:
     return f"IMP {_numero(fx, 'forca', 2)}/{_numero(fy, 'forca', 2)} {unidade('forca')}"
 
 
-def linhas_empuxo(carga) -> list[str]:
-    """EMP.1 (D-2274, pedido do Eng. Rodrigo de 13/12/2026): o valor empilhado, topo na 1ª linha e base na 2ª:
-    «EMP1 TOPO g/q tf/m2» e «BASE g/q tf/m2» (3 casas)."""
+def linhas_empuxo(carga) -> tuple[str, list[str]]:
+    """EMP.1 (D-2274, pedidos do Eng. Rodrigo de 13/12/2026): o nome e o valor empilhado, TOPO na 1ª linha e BASE na
+    2ª, as duas alinhadas à esquerda depois do nome: («EMP1», [«TOPO g/q tf/m2», «BASE g/q tf/m2»]), 3 casas."""
     topo = _par(float(carga.g_topo), float(carga.q_topo), "pressao", 3)
     base = _par(float(carga.g_base), float(carga.q_base), "pressao", 3)
-    return [f"{carga.nome} TOPO {topo} {unidade('pressao')}", f"BASE {base} {unidade('pressao')}"]
+    return carga.nome, [f"TOPO {topo} {unidade('pressao')}", f"BASE {base} {unidade('pressao')}"]
 
 
 def linhas_pontual(carga) -> list[str]:

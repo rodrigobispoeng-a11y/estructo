@@ -386,11 +386,20 @@ class CargasPlantaMixin:
             meio = ((a[0] + b[0]) / 2 + nrm[0] * fora, (a[1] + b[1]) / 2 + nrm[1] * fora)
             ang = cp.angulo_legivel(a, b)
             baixo = (math.sin(ang), -math.cos(ang))         # «para baixo» na leitura do texto
-            itens = [raiz]
-            for k, linha in enumerate(cp.linhas_empuxo(c)):
+            from estructo.desenho.fonte_romans import largura_do_texto
+            nome, linhas = cp.linhas_empuxo(c)
+            alt = mm(cp.ALTURA_TEXTO_MM)
+            frente = (math.cos(ang), math.sin(ang))         # sentido da leitura
+            w_nome, folga = largura_do_texto(nome, alt), alt * 0.8
+            total = w_nome + folga + max(largura_do_texto(t, alt) for t in linhas)
+            ini = -total / 2 + w_nome + folga               # TOPO e BASE começam no mesmo ponto, depois do nome
+            itens = [raiz, self._texto_carga(nome, (meio[0] + frente[0] * (ini - folga),
+                                                    meio[1] + frente[1] * (ini - folga)), ang, cores["impacto"], raiz,
+                                             alinhar="direita")]
+            for k, linha in enumerate(linhas):
                 d = (k - 0.5) * passo
-                itens.append(self._texto_carga(linha, (meio[0] + baixo[0] * d, meio[1] + baixo[1] * d), ang,
-                                               cores["impacto"], raiz))
+                q = (meio[0] + baixo[0] * d + frente[0] * ini, meio[1] + baixo[1] * d + frente[1] * ini)
+                itens.append(self._texto_carga(linha, q, ang, cores["impacto"], raiz, alinhar="esquerda"))
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
             self._gravar_carga(chave, marca, c.id)

@@ -39,6 +39,7 @@ class EsquemaEmpuxo(CorteEsquematico):
         self.setMinimumSize(360, 420)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.arrastar_com_esquerdo = False
+        self.coluna_nomes = False         # sem a coluna com o nome das plantas (Rodrigo 13/12): TOPO e BASE dizem quais
         self.base_id, self.topo_id = "", ""
         self.pressoes = (0.0, 0.0)        # total (g + q) na base e no topo, só para a forma do trapézio
         self.rotulos = ("", "")           # textos da base e do topo
@@ -53,7 +54,8 @@ class EsquemaEmpuxo(CorteEsquematico):
         return next((a.retangulo.bottom() for a in g.andares if a.pavimento_id == ident), None)
 
     def trapezio(self) -> QPolygonF | None:
-        """O trapézio no corte, encostado na face esquerda do edifício: base larga embaixo, topo no nível do topo."""
+        """O trapézio no corte, do lado de fora da face esquerda do edifício (no solo, pedido do Eng. Rodrigo de
+        13/12/2026): base larga embaixo, topo no nível do topo, as setas empurrando a face."""
         g = self.geometria()
         if g is None or not g.andares:
             return None
@@ -67,9 +69,10 @@ class EsquemaEmpuxo(CorteEsquematico):
         largura = max(r.right() for r in faixas) - x0
         pb, pt = (max(float(v), 0.0) for v in self.pressoes)
         maior = max(pb, pt)
-        escala = LARGURA_MAXIMA * largura / maior if maior > 0 else 0.0
+        espaco = min(LARGURA_MAXIMA * largura, x0 - 12.0)   # cabe entre a face e a borda da janela
+        escala = max(espaco, 4.0) / maior if maior > 0 else 0.0
         wb, wt = max(pb * escala, 2.0), max(pt * escala, 2.0) if pt > 0 else 0.0
-        return QPolygonF([QPointF(x0, yb), QPointF(x0 + wb, yb), QPointF(x0 + wt, yt), QPointF(x0, yt)])
+        return QPolygonF([QPointF(x0, yb), QPointF(x0 - wb, yb), QPointF(x0 - wt, yt), QPointF(x0, yt)])
 
     def nivel_no_ponto(self, ponto: QPointF) -> str:
         g = self.geometria()
@@ -110,13 +113,13 @@ class EsquemaEmpuxo(CorteEsquematico):
         for k in range(1, n):
             y = yb - (yb - yt) * k / n
             x = xb + (xt - xb) * k / n
-            if x - x0 < 2 * ponta:
+            if x0 - x < 2 * ponta:
                 continue
-            setas.moveTo(x, y)
+            setas.moveTo(x, y)                          # do solo para a face, ponta na face
             setas.lineTo(x0, y)
-            setas.moveTo(x0 + ponta, y - ponta * 0.5)
+            setas.moveTo(x0 - ponta, y - ponta * 0.5)
             setas.lineTo(x0, y)
-            setas.lineTo(x0 + ponta, y + ponta * 0.5)
+            setas.lineTo(x0 - ponta, y + ponta * 0.5)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(setas)
         grossa = QPen(cor.darker(120), 2.4)          # os dois níveis escolhidos, na largura do edifício
@@ -125,12 +128,12 @@ class EsquemaEmpuxo(CorteEsquematico):
         g = self.geometria()
         x1 = max(a.retangulo.right() for a in g.andares)
         for y in (yb, yt):
-            p.drawLine(QPointF(x0, y), QPointF(x1, y))
+            p.drawLine(QPointF(min(xb, x0), y), QPointF(x1, y))
         altura = QFontMetricsF(self.font()).height()
         metrica = QFontMetricsF(self.font())
         fundo = QColor(CORES.fundo_vista)
         for texto, y in zip(self.rotulos, (yb, yt)):     # logo acima de cada nível, com fundo para ler sobre o corte
-            caixa = QRectF(max(xb, xt) + 6, y - altura - 3, metrica.horizontalAdvance(texto) + 6, altura + 1)
+            caixa = QRectF(x0 + 6, y - altura - 3, metrica.horizontalAdvance(texto) + 6, altura + 1)
             p.fillRect(caixa, fundo)
             p.setPen(QPen(cor.darker(150)))
             p.drawText(caixa.adjusted(3, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, texto)

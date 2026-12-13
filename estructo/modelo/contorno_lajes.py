@@ -93,11 +93,34 @@ def comprimento_apoiado(contorno: Sequence[tuple[float, float]], faixas, folga: 
     return sum(apoio_por_lado(contorno, faixas, folga))
 
 
+def _triagem_das_faixas(faixas, folga: float):
+    """M8 (13/12/2026): função (a, b, comprimento do lado) → as faixas, na ordem da lista, que podem apoiar o lado a→b.
+    Para apoiar, o trecho c→d fica paralelo ao lado (até TOL_ANGULO), com as duas pontas do lado a até a meia-faixa
+    mais a folga da reta dele, e se sobrepõe ao lado ao longo dele: então a caixa do trecho fica a até cerca dessa
+    distância da caixa do lado. A margem abaixo é bem maior; as que ficam fora não somariam nada. Com poucas faixas,
+    None (a lista inteira)."""
+    if len(faixas) < 16:
+        return None
+    import numpy as np
+    m = np.asarray([(c[0], c[1], d[0], d[1], max(abs(dr), abs(es))) for c, d, dr, es in faixas], dtype=float)
+    x0, x1 = np.minimum(m[:, 0], m[:, 2]), np.maximum(m[:, 0], m[:, 2])
+    y0, y1 = np.minimum(m[:, 1], m[:, 3]), np.maximum(m[:, 1], m[:, 3])
+    base = m[:, 4] + folga + 0.05 + 2 * TOL_ANGULO * np.hypot(m[:, 2] - m[:, 0], m[:, 3] - m[:, 1])
+
+    def perto(a, b, comp):
+        r = base + 2 * TOL_ANGULO * comp
+        dentro = np.flatnonzero((x0 <= max(a[0], b[0]) + r) & (x1 >= min(a[0], b[0]) - r)
+                                & (y0 <= max(a[1], b[1]) + r) & (y1 >= min(a[1], b[1]) - r))
+        return [faixas[i] for i in dentro.tolist()]
+    return perto
+
+
 def apoio_por_lado(contorno: Sequence[tuple[float, float]], faixas, folga: float = FOLGA_APOIO) -> list[float]:
     """Comprimento apoiado de cada lado do contorno (lado k = vértice k → k + 1), na regra de `comprimento_apoiado`."""
     if len(contorno) < 3:
         return []
     saida: list[float] = []
+    triagem = _triagem_das_faixas(faixas, folga)
     for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]]):
         comp = math.dist(a, b)
         if comp <= TOL:
@@ -105,7 +128,7 @@ def apoio_por_lado(contorno: Sequence[tuple[float, float]], faixas, folga: float
             continue
         ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
         trechos = []
-        for c, d, direita, esquerda in faixas:
+        for c, d, direita, esquerda in (triagem(a, b, comp) if triagem is not None else faixas):
             ce = math.dist(c, d)
             if ce <= TOL:
                 continue
@@ -185,6 +208,38 @@ def _estado_depois(edificio, dif, pav):
     return lista(pav.vigas, "Viga"), lista(pav.bordos, "FechamentoBordo"), lista(pav.lajes, "Laje")
 
 
+def _perto_do_que_mudou(pav, vigas, bordos, dif):
+    """M8 (2º diagnóstico de desempenho, 13/12/2026): função que diz se o contorno pode ser afetado pelas vigas e bordos
+    que a diferença cria, muda ou apaga (as versões de antes e de depois). O grip de uma viga refazia o apoio de todas
+    as lajes do pavimento contra todas as vigas (22–90 ms na OBRA-7). Um trecho só apoia um lado (`apoio_por_lado`)
+    se fica paralelo a ele, dentro da faixa da viga mais a folga, e se sobrepõe a ele ao longo do lado; e só cobre um
+    lado (`_lado_coberto`) se fica sobre a reta dele e encosta nele. Nos dois casos a caixa do trecho fica a até a
+    meia-faixa mais a folga da caixa do contorno; a margem abaixo é bem maior que isso. Longe de todos os mexidos, o
+    apoio e a cobertura do contorno são os mesmos antes e depois (as mesmas parcelas, na mesma ordem) e a laje não
+    abre: pular a conta dá o mesmo resultado."""
+    ids = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo in ("Viga", "FechamentoBordo")}
+    mexidos = [o for o in (*pav.vigas, *pav.bordos, *vigas, *bordos) if o.id in ids]
+    if not mexidos:
+        return lambda contorno: False
+    meia = max(float(getattr(o, "b", 0.0) or 0.0) + abs(float(getattr(o, "excentricidade", 0.0) or 0.0))
+               for o in mexidos)
+    trechos = [(min(a[0], c[0]), min(a[1], c[1]), max(a[0], c[0]), max(a[1], c[1]), math.dist(a, c))
+               for o in mexidos for a, c in zip(o.pontos, o.pontos[1:])]
+
+    def perto(contorno) -> bool:
+        if not contorno:
+            return False
+        xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        diag = math.hypot(x1 - x0, y1 - y0)
+        for a0, b0, a1, b1, comp in trechos:
+            m = meia + FOLGA_APOIO + 0.05 + 2 * TOL_ANGULO * (diag + comp)
+            if a0 <= x1 + m and a1 >= x0 - m and b0 <= y1 + m and b1 >= y0 - m:
+                return True
+        return False
+    return perto
+
+
 def ajustar_lajes(edificio, dif):
     """A diferença com as lajes abertas ou fechadas pelo comando (J.3c), na mesma ação (um Ctrl+Z desfaz tudo)."""
     from estructo.modelo.comandos import Diferenca, Entrada
@@ -210,6 +265,7 @@ def ajustar_lajes(edificio, dif):
         faixas = _faixas_laterais(vigas, bordos)
         originais = {lj.id: lj for lj in pav.lajes}
         novas: dict[str, object] = {}
+        perto_do_que_mudou = _perto_do_que_mudou(pav, vigas, bordos, dif)
         for lj in lajes:
             if lj.id in criados_ids or lj.id in apagados_ids or lj.sem_contorno:
                 continue
@@ -218,6 +274,8 @@ def ajustar_lajes(edificio, dif):
                 continue
             if [tuple(p) for p in antes.contorno] != [tuple(p) for p in lj.contorno]:
                 continue                               # o próprio comando mudou a laje (mover a laje): fica como ficou
+            if not set(antes.vigas_contorno) & apagados_ids and not perto_do_que_mudou(lj.contorno):
+                continue                               # M8: nenhuma viga ou bordo mexido encosta nela: nada muda
             pelos_eixos = contorno_coberto(antes.contorno, eixos_antes) and not contorno_coberto(lj.contorno, eixos)
             perdeu_viga = bool(set(antes.vigas_contorno) & apagados_ids)
             apoio_antes = comprimento_apoiado(antes.contorno, faixas_antes)

@@ -262,6 +262,55 @@ def ponto_no_poligono(p: Ponto, poligono: Sequence[Ponto]) -> str:
     return DENTRO if dentro else FORA
 
 
+def preparar_poligono(poligono: Sequence[Ponto]) -> tuple:
+    """M3 (13/12/2026): a caixa e os lados de `ponto_no_poligono`, feitos uma vez para muitos pontos no mesmo polígono
+    (`ponto_no_poligono_preparado`): as mesmas contas, na mesma ordem. O polígono não pode ser vazio."""
+    xmin = xmax = poligono[0][0]
+    ymin = ymax = poligono[0][1]
+    for q in poligono:
+        qx = q[0]
+        qy = q[1]
+        if qx < xmin:
+            xmin = qx
+        elif qx > xmax:
+            xmax = qx
+        if qy < ymin:
+            ymin = qy
+        elif qy > ymax:
+            ymax = qy
+    return xmin, xmax, ymin, ymax, _arestas(poligono)
+
+
+def ponto_no_poligono_preparado(p: Ponto, preparado: tuple) -> str:
+    """`ponto_no_poligono` com a caixa e os lados de `preparar_poligono` (o corpo é o de lá, copiado: a função
+    original fica sem a chamada a mais, que pesa no processamento global)."""
+    x, y = p
+    xmin, xmax, ymin, ymax, arestas = preparado
+    folga = 2.0 * TOL
+    if x < xmin - folga or x > xmax + folga or y < ymin - folga or y > ymax + folga:
+        return FORA
+    for a, b in arestas:
+        # I4 (11/12/2026): o lado cuja caixa fica a mais de 2·TOL do ponto está a mais de TOL dele (o ponto mais perto
+        # do lado está na caixa): pula a conta, que daria falso. Coordenada NaN nunca é pulada (comparação falsa)
+        ax = a[0]
+        bx = b[0]
+        if (x < ax - folga and x < bx - folga) or (x > ax + folga and x > bx + folga):
+            continue
+        ay = a[1]
+        by = b[1]
+        if (y < ay - folga and y < by - folga) or (y > ay + folga and y > by + folga):
+            continue
+        if distancia_ponto_segmento(p, a, b) <= TOL:
+            return BORDA
+    dentro = False
+    for (x1, y1), (x2, y2) in arestas:
+        if (y1 > y) != (y2 > y):
+            x_corte = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x_corte > x:
+                dentro = not dentro
+    return DENTRO if dentro else FORA
+
+
 def caixa_do_poligono(poligono: Sequence[Ponto]) -> tuple[float, float, float, float] | None:
     """I4 (11/12/2026): (xmin, xmax, ymin, ymax) com a folga de 2·TOL de `ponto_no_poligono`: o ponto fora desta caixa
     sai FORA lá sem olhar as arestas. None para polígono vazio ou com coordenada não finita (sem triagem)."""

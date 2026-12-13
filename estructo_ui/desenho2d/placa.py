@@ -7,8 +7,10 @@ O `QGraphicsView` da planta continua dono de tudo (itens, clique, seleção, sna
    menos de 1 ms (notebook do Eng. Rodrigo, RTX 3070, 60–70 mil segmentos em 0,3 ms no 2º diagnóstico).
 2. A cena avisa o que mudou (`QGraphicsScene.changed`, com as regiões). Antes do quadro seguinte, só os itens
    daquelas regiões são conferidos e, se mudaram, refeitos (`ler_item`); os demais ficam como estão.
-3. A camada transitória (prévia do lançamento, brilho, grips, caixa de seleção, marcadores, textos de tela) continua
-   pintada pelo Qt por cima, item a item, sem voltar a pintar a planta.
+3. A camada transitória continua pintada pelo Qt por cima, sem voltar a pintar a planta: os itens da cena que a placa
+   não guarda (brilho, grips, itens que ignoram a escala: `sobrepostos`) e a cena à parte da M1a (`canvas.camada`:
+   prévia do lançamento, elástico, caixa de seleção, contornos do Mover, marcador do snap, leitura), no mesmo quadro
+   e também quando o Qt pinta a cena (montando, mudança grande, placa com erro). A imagem guardada da M1a sai.
 
 Ligar: variável de ambiente `ESTRUCTO_PLANTA_PLACA=1` (só a planta do modelador). Sem ela nada muda.
 Profundidade: cada item tem a sua ordem de empilhamento do Qt (`scene.items(AscendingOrder)`); a placa desenha os
@@ -22,8 +24,8 @@ import time
 
 import numpy as np
 import shiboken6
-from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QOpenGLContext, QPainter, QSurfaceFormat
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer
+from PySide6.QtGui import QOpenGLContext, QPainter, QRegion, QSurfaceFormat
 from PySide6.QtGui import QOffscreenSurface
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTimerQuery,
                               QOpenGLVertexArrayObject)
@@ -190,6 +192,8 @@ class CenaNaPlaca:
         self.itens: dict[int, list] = {}        # chave → [item, tipo, assinatura]
         self.chave: dict[int, float] = {}
         self.caixa: dict[int, tuple] = {}
+        self.caixa_qt: dict[int, tuple] = {}     # caixa de cada item na cena, como o Qt a manda nos avisos
+        self.por_caixa_qt: dict[tuple, set] = {}
         self.sobrepostos: list = []
         self.origem = (0.0, 0.0)
         self.k_total = 1.0
@@ -226,10 +230,10 @@ class CenaNaPlaca:
     def _mudou(self, regioes) -> None:
         # as vistas ligadas ao `changed` (o Qt as liga quando alguém se liga) saem: quem repinta é `ao_mudar`
         self._desligar_vistas()
-        if self.pronta:
+        if self.pronta or self._montagem is not None:
+            # no meio da montagem as regiões ficam para a atualização logo depois dela: recomeçar a cada aviso não
+            # deixava a montagem terminar enquanto algo mudava na cena (notebook, LAZER da OBRA-7, 13/12/2026)
             self.pendentes.extend(QRectF(r) for r in regioes)
-        elif self._montagem is not None and regioes:
-            self.refazer_tudo()                 # mudou no meio da montagem: começa de novo
         if self.ao_mudar is not None:
             self.ao_mudar()
 
@@ -278,7 +282,7 @@ class CenaNaPlaca:
 
     def posto(self, item) -> None:
         """A CenaPlanta pôs o item na cena (o `changed` traz a caixa dele, mas achar quem está nela custa caro)."""
-        if self.pronta:
+        if self.pronta or self._montagem is not None:
             self.novos.append(item)
 
     def depois_de_tirar(self) -> None:
@@ -302,6 +306,9 @@ class CenaNaPlaca:
             return True
         t0 = time.perf_counter()
         if self._montagem is None:
+            # antes de começar, a cena avisa o que já estava sujo (o redesenho que pediu a montagem): esses avisos são
+            # de itens que a montagem vai ler como estão agora; depois disso, só o que mudar durante a montagem fica
+            QCoreApplication.sendPostedEvents(self.cena, QEvent.Type.MetaCall.value)
             self._montagem = self._montar()
         try:
             next(self._montagem)
@@ -320,6 +327,10 @@ class CenaNaPlaca:
     def _montar(self):
         self.medidas["montar_tudo_ms"] = 0.0
         self.medidas["fatias"] = 0
+        # o que mudar daqui em diante (entre as fatias) fica anotado e vai para a atualização depois da montagem
+        self.pendentes = []
+        self.tirados = set()
+        self.novos = []
         r = self.cena.sceneRect()
         self.origem = (round(r.center().x(), 0), round(r.center().y(), 0))
         todos = self.cena.items(Qt.SortOrder.AscendingOrder)
@@ -327,6 +338,7 @@ class CenaNaPlaca:
         self.k_total = 4.0 * n + 2.0
         itens, chave, lote = {}, {}, pt.novo_lote()
         sobrepostos = []
+        caixas_qt: dict = {}
         for i0 in range(0, n, FATIA_ITENS):
             for k in range(i0, min(n, i0 + FATIA_ITENS)):
                 item = todos[k]
@@ -335,19 +347,22 @@ class CenaNaPlaca:
                 c = id(item)
                 tipo, assinatura = pt.ler_item(lote, item, c)
                 itens[c] = [item, tipo, assinatura]
+                if tipo != pt.NADA:
+                    caixas_qt[c] = _chave_do_item(item)
                 chave[c] = float(n + 2 * k)
                 if tipo == pt.QT:
                     sobrepostos.append(item)
             self.medidas["fatias"] += 1
             yield
         self.itens, self.chave, self.sobrepostos = itens, chave, sobrepostos
+        self.caixa_qt, self.por_caixa_qt = caixas_qt, {}
+        for c, k in caixas_qt.items():
+            self.por_caixa_qt.setdefault(k, set()).add(c)
         self.caixa = {}
         tr, d_tr, vs, d_v = self._registros(lote)
         self.tracos, self.dono_tr = self._ordenados(tr, d_tr)
         self.vertices, self.dono_v = self._ordenados_tri(vs, d_v)
         self._caixas_sujas = True
-        self.pendentes.clear()
-        self.tirados = set()
         self.versao += 1
 
     def _registros(self, lote):
@@ -445,6 +460,26 @@ class CenaNaPlaca:
         postos = set(candidatos)
         caixas_novos = np.array([(r.left(), r.top(), r.right(), r.bottom()) for r in
                                  (it.sceneBoundingRect() for it in candidatos.values())], np.float64).reshape(-1, 4)
+        # a região de um item posto agora é a caixa dele na cena (a mesma conta do Qt): sai pela igualdade, sem busca
+        if len(regioes) and len(caixas_novos):
+            r = np.asarray(regioes, np.float64)
+            conhecidas = set(map(tuple, np.round(caixas_novos, 5).tolist()))
+            regioes = [reg for reg, k in zip(regioes, map(tuple, np.round(r, 5).tolist())) if k not in conhecidas]
+        # a região de um item guardado que mudou no lugar (caneta da seleção, tracejado do zoom) é a caixa dele
+        if regioes and self.por_caixa_qt:
+            resto = []
+            por_caixa = self.por_caixa_qt
+            for reg, k in zip(regioes, map(tuple, np.round(np.asarray(regioes, np.float64), 4).tolist())):
+                quem = por_caixa.get(k)
+                if quem is None:
+                    resto.append(reg)
+                    continue
+                for c in quem:
+                    g = self.itens.get(c)
+                    if g is not None and shiboken6.isValid(g[0]) and g[0].scene() is self.cena:
+                        candidatos[c] = g[0]
+            regioes = resto
+        self.medidas["regioes_buscadas"] = len(regioes)
         guardadas = _IndiceCaixas(cx)
         postas = _IndiceCaixas(caixas_novos)
         modo = Qt.ItemSelectionMode.IntersectsItemBoundingRect
@@ -483,16 +518,27 @@ class CenaNaPlaca:
                 del candidatos[c]
                 if c in self.itens and c not in ja:
                     sumidos.append(c)
+        t_reg = time.perf_counter()
         # assinatura de agora × a guardada; os mudados vão para um lote só
         lote = pt.novo_lote()
         mudados, sem_chave = [], set()
+        repostos = 0
+        so_traco: dict = {}
         for c, item in candidatos.items():
             g = self.itens.get(c)
-            # posto de novo na cena (mesmo objeto tirado e reposto): o Qt o pôs no topo da faixa de Z dele, então
-            # ganha posição nova mesmo com o desenho igual
-            igual_antes = g[2] if g is not None and g[0] is item and c not in postos else None
-            tipo, assinatura = pt.ler_item(lote, item, c, igual_antes)
+            igual_antes = g[2] if g is not None and g[0] is item else None
+            tipo, assinatura = pt.ler_item(lote, item, c, igual_antes, so_traco)
+            if c in so_traco:                   # só a caneta mudou: os registros ficam, com os campos novos
+                self.itens[c] = [item, tipo, assinatura]
+                if c in postos:
+                    sem_chave.add(c)
+                continue
             if igual_antes is not None and assinatura == igual_antes:
+                # posto de novo na cena com o desenho igual (cargas guardadas da M3, cotas iguais da MS.2): o Qt o
+                # pôs no topo da faixa de Z dele, então só a posição de empilhamento muda (os registros ficam)
+                if c in postos:
+                    sem_chave.add(c)
+                    repostos += 1
                 continue
             if _DEPURAR:
                 if g is None:
@@ -511,19 +557,42 @@ class CenaNaPlaca:
             self.itens.pop(c, None)
             self.chave.pop(c, None)
             self.caixa.pop(c, None)
+            self._tirar_caixa_qt(c)
+        for c in (*mudados, *so_traco, *postos):           # a caixa na cena pode ter mudado
+            g = self.itens.get(c)
+            if g is not None and g[1] != pt.NADA and shiboken6.isValid(g[0]):
+                self._por_caixa_qt(c, _chave_do_item(g[0]))
+            else:
+                self._tirar_caixa_qt(c)
+        self.medidas["repostos_iguais"] = repostos
+        self.medidas["so_caneta"] = len(so_traco)
+        if so_traco:
+            self._trocar_canetas(so_traco)
         if not mudados and not sumidos:
+            if sem_chave:                       # só a ordem mudou
+                self._rechavear()
+            if sem_chave or so_traco:
+                self.versao += 1
             self.medidas["atualizar_ms"] = (time.perf_counter() - t0) * 1000
             self.medidas["itens_refeitos"] = 0
-            return False
+            return bool(sem_chave or so_traco)
 
+        t_ler = time.perf_counter()
         fora = np.asarray(mudados + sumidos, dtype=np.int64)
         for c in mudados:
             self.caixa.pop(c, None)
         tr, d_tr, vs, d_v = self._registros(lote)
-        self.tracos, self.dono_tr = self._trocar(self.tracos, self.dono_tr, fora, tr, d_tr, False)
-        self.vertices, self.dono_v = self._trocar(self.vertices, self.dono_v, fora, vs, d_v, True)
+        if sem_chave:
+            # a ordem sai de novo do Qt e os registros são todos reordenados: os novos só entram no fim
+            self.tracos, self.dono_tr = self._trocar(self.tracos, self.dono_tr, fora, tr, d_tr, False, False)
+            self.vertices, self.dono_v = self._trocar(self.vertices, self.dono_v, fora, vs, d_v, True, False)
+        else:
+            self.tracos, self.dono_tr = self._trocar(self.tracos, self.dono_tr, fora, tr, d_tr, False)
+            self.vertices, self.dono_v = self._trocar(self.vertices, self.dono_v, fora, vs, d_v, True)
+        t_troca = time.perf_counter()
         if sem_chave:
             self._rechavear()
+        t_chave = time.perf_counter()
         self._caixas_sujas = True
         self.sobrepostos = sorted((self.itens[c][0] for c in self.itens if self.itens[c][1] == pt.QT
                                    and shiboken6.isValid(self.itens[c][0])
@@ -532,8 +601,50 @@ class CenaNaPlaca:
         self.versao += 1
         self.medidas["atualizar_ms"] = (time.perf_counter() - t0) * 1000
         self.medidas["itens_refeitos"] = len(mudados) + len(sumidos)
+        self.medidas["fase_regioes_ms"] = (t_reg - t0) * 1000
+        self.medidas["fase_ler_ms"] = (t_ler - t_reg) * 1000
+        self.medidas["fase_trocar_ms"] = (t_troca - t_ler) * 1000
+        self.medidas["fase_ordem_ms"] = (t_chave - t_troca) * 1000
         self.medidas["registros_enviados"] = len(self.tracos) + len(self.vertices)
         return True
+
+    def _por_caixa_qt(self, c: int, k: tuple) -> None:
+        antiga = self.caixa_qt.get(c)
+        if antiga == k:
+            return
+        if antiga is not None:
+            self._tirar_caixa_qt(c)
+        self.caixa_qt[c] = k
+        self.por_caixa_qt.setdefault(k, set()).add(c)
+
+    def _tirar_caixa_qt(self, c: int) -> None:
+        k = self.caixa_qt.pop(c, None)
+        if k is not None:
+            quem = self.por_caixa_qt.get(k)
+            if quem is not None:
+                quem.discard(c)
+                if not quem:
+                    del self.por_caixa_qt[k]
+
+    def _trocar_canetas(self, so_traco: dict) -> None:
+        """Troca cor, espessura, sinais e tracejado nos registros de traço dos itens que só mudaram a caneta."""
+        if not len(self.tracos):
+            return
+        donos = np.fromiter(so_traco.keys(), np.int64, len(so_traco))
+        ordem = np.argsort(donos)
+        donos = donos[ordem]
+        cores, esp, sinais, tracejado = pt.campos_do_traco([so_traco[c] for c in donos.tolist()])
+        pos = np.clip(np.searchsorted(donos, self.dono_tr), 0, len(donos) - 1)
+        quais = np.flatnonzero(donos[pos] == self.dono_tr)
+        if not len(quais):
+            return
+        k = pos[quais]
+        tr = self.tracos
+        tr["cor"][quais] = cores[k]
+        tr["par"][quais, 0] = esp[k]
+        tr["par"][quais, 1] = sinais[k]
+        tr["tr0"][quais] = tracejado[k, :4]
+        tr["tr1"][quais] = tracejado[k, 4:]
 
     def _rechavear(self) -> None:
         """Itens novos ou repostos: as posições de empilhamento de todos saem de novo da ordem do Qt (uma consulta
@@ -543,7 +654,7 @@ class CenaNaPlaca:
         todos = self.cena.items(Qt.SortOrder.AscendingOrder)
         n = len(todos)
         self.k_total = 4.0 * n + 2.0
-        ids = np.fromiter((id(i) for i in todos), np.int64, n)
+        ids = np.fromiter(map(id, todos), np.int64, n)
         chaves = n + 2.0 * np.arange(n)
         self.chave = dict(zip(ids.tolist(), chaves.tolist()))
         ordem = np.argsort(ids, kind="stable")
@@ -562,8 +673,9 @@ class CenaNaPlaca:
             self.vertices, self.dono_v = self._ordenados_tri(self.vertices, self.dono_v)
 
     @staticmethod
-    def _trocar(base, dono, fora, novos, d_novos, triangulos: bool):
-        """Tira os registros dos itens em `fora` e põe os `novos` no lugar pela profundidade (busca binária)."""
+    def _trocar(base, dono, fora, novos, d_novos, triangulos: bool, no_lugar: bool = True):
+        """Tira os registros dos itens em `fora` e põe os `novos` no lugar pela profundidade (busca binária) ou,
+        sem `no_lugar` (quem chama reordena tudo depois), no fim."""
         if len(base) and len(fora):
             if triangulos:
                 manter = ~np.isin(dono.reshape(-1, 3)[:, 0], fora)
@@ -574,6 +686,8 @@ class CenaNaPlaca:
                 base, dono = base[manter], dono[manter]
         if not len(novos):
             return base, dono
+        if not no_lugar:
+            return np.concatenate((base, novos)), np.concatenate((dono, d_novos))
         if triangulos:
             nt = novos.reshape(-1, 3)
             o = np.argsort(-nt["z"][:, 0], kind="stable")
@@ -614,6 +728,21 @@ class _IndiceCaixas:
         if area_minima > 0:
             ok &= (c[:, 2] - c[:, 0]) * (c[:, 3] - c[:, 1]) >= area_minima
         return self.ordem[i0:i1][ok]
+
+
+def _chave_da_caixa(x0: float, y0: float, x1: float, y1: float) -> tuple:
+    """A caixa arredondada a 0,1 mm, com o mesmo alargamento que o Qt dá à caixa de largura ou altura nula ao avisar
+    (`_q_adjustRect`): a região que o Qt manda por um item sujo é a caixa dele na cena."""
+    if x1 == x0:
+        x0, x1 = x0 - 1e-5, x1 + 1e-5
+    if y1 == y0:
+        y0, y1 = y0 - 1e-5, y1 + 1e-5
+    return (round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4))
+
+
+def _chave_do_item(item) -> tuple:
+    r = item.sceneBoundingRect()
+    return _chave_da_caixa(r.left(), r.top(), r.right(), r.bottom())
 
 
 def _regioes_unicas(regioes: list) -> list:
@@ -864,22 +993,39 @@ class PintorPlaca:
             self._agendado = True
             QTimer.singleShot(0, self._montar_depois)
 
+    def _pintar_camada(self, pintor: QPainter) -> None:
+        """A camada transitória da M1a (`canvas.camada`) por cima da planta, na tela inteira (a placa refaz o quadro
+        inteiro a cada pintura)."""
+        pintar = getattr(self.vista, "_pintar_camada", None)
+        if pintar is not None:
+            pintar(pintor, QRegion(self.vista.viewport().rect()))
+
+    def _qt_e_camada(self, evento) -> None:
+        """O Qt pinta a cena (montando, mudança grande, placa com erro) e a camada vai por cima."""
+        vista = self.vista
+        QGraphicsView.paintEvent(vista, evento)
+        camada = getattr(vista, "camada", None)
+        if camada is not None and camada.items():
+            p = QPainter(vista.viewport())
+            self._pintar_camada(p)
+            p.end()
+
     def pintar(self, evento) -> None:
         t0 = time.perf_counter()
         vista = self.vista
         vp = vista.viewport()
         if self.falhou:
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             return
         cp = self._cena()
         if not cp.pronta:                    # montando (troca de pavimento): o Qt pinta como hoje
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             self._agendar()
             self.medidas = {"qt_ms": (time.perf_counter() - t0) * 1000}
             return
         cp.atualizar()
         if not cp.pronta:                    # a mudança era grande: monta de novo em fatias
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             self._agendar()
             return
         t1 = time.perf_counter()
@@ -897,7 +1043,7 @@ class PintorPlaca:
             self.falhou = repr(erro)
             p.endNativePainting()
             p.end()
-            QGraphicsView.paintEvent(vista, evento)
+            self._qt_e_camada(evento)
             return
         p.endNativePainting()
         t2 = time.perf_counter()
@@ -912,10 +1058,13 @@ class PintorPlaca:
         p.setOpacity(1.0)
         p.setWorldTransform(vt)
         vista.drawForeground(p, retangulo)
-        p.end()
         t3 = time.perf_counter()
+        self._pintar_camada(p)
+        p.end()
+        t4 = time.perf_counter()
         self.medidas = {"atualizar_ms": (t1 - t0) * 1000, "placa_ms": (t2 - t1) * 1000,
-                        "sobrepostos_ms": (t3 - t2) * 1000, "total_ms": (t3 - t0) * 1000,
+                        "sobrepostos_ms": (t3 - t2) * 1000, "camada_ms": (t4 - t3) * 1000,
+                        "total_ms": (t4 - t0) * 1000,
                         "tracos": float(len(cp.tracos)), "triangulos": float(len(cp.vertices) // 3),
                         "sobrepostos": float(len(cp.sobrepostos)),
                         "placa_gpu_ms_anterior": self.desenhador.gpu_ms if self.desenhador.gpu_ms is not None else -1.0,

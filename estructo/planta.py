@@ -1659,7 +1659,10 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
             continue
         # MS.2 (11/12/2026, I13 do ranking): as figuras de cada laje guardadas pelo valor do que as decide (a nervura,
         # o contorno, o nome e o tipo); a conta de ~5 mil contornos de cubeta (0,05 s na OBRA-7) só volta se mudarem
-        chave = (laje.nome, laje.tipo, repr(laje.nervura), repr(laje.contorno))
+        # M3 (13/12/2026): o contorno da laje só entra nas vigotas justapostas (`justapostas_da_laje`); as cubetas
+        # saem só da nervura: o grip que mexe no contorno da nervurada não refaz os ~3 mil contornos de cubeta
+        chave = (laje.nome, laje.tipo, repr(laje.nervura),
+                 repr(laje.contorno) if getattr(laje.nervura, "justapostas", None) else None)
         guardada = _MEMO_CUBETAS.get(laje.id)
         if guardada is None or guardada[0] != chave:
             guardada = (chave, tuple(_figuras_das_cubetas_da_laje(laje)))

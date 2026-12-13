@@ -41,6 +41,9 @@ ESTADO_DA_CENA = (
 # velha; um por volta do temporizador, e nada enquanto o mouse anda. Um pavimento em curso não se interrompe no meio
 # (100–600 ms na OBRA-7)
 PARADA_PARA_PRE_AQUECER_S = 1.5
+# IU.F74 (13/12/2026): «parada» é também sem comando e sem entrada na planta. Clique sem mexer o mouse, tecla, roda,
+# comando pelo teclado (Ctrl+Z) ou pela IA não mexem no cursor: o relógio volta a zero com qualquer entrada no canvas e
+# com qualquer mudança da geração, do pavimento ou da seleção (OBRA-7: o pré-aquecimento caía logo depois do comando)
 INTERVALO_PRE_AQUECER_MS = 400
 # o estado da vista que o desenho mexe e que não é da cena (é do pavimento à vista): guardado e reposto em volta
 ESTADO_DA_VISTA = ("selecao", "_referencias_valor", "_encontros_guardados", "grips_vertice", "grips_corte",
@@ -76,6 +79,16 @@ class CenasGuardadasMixin:
         self._relogio_pre_aquecer.setInterval(INTERVALO_PRE_AQUECER_MS)
         self._relogio_pre_aquecer.timeout.connect(self._volta_do_pre_aquecimento)
         self._relogio_pre_aquecer.start()
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None:
+            self._vigia_de_entrada = _VigiaDeEntrada(self)
+            for alvo in (canvas, getattr(canvas, "viewport", lambda: None)()):
+                if alvo is not None:
+                    alvo.installEventFilter(self._vigia_de_entrada)
+
+    def marcar_atividade(self) -> None:
+        """O usuário (ou um comando) mexeu agora: o pré-aquecimento espera PARADA_PARA_PRE_AQUECER_S de novo."""
+        self._parado_desde = time.monotonic()
 
     def _maquina_parada(self) -> bool:
         from PySide6.QtCore import Qt
@@ -83,9 +96,12 @@ class CenasGuardadasMixin:
         from PySide6.QtWidgets import QApplication
         agora = time.monotonic()
         posicao = QCursor.pos()
-        if (posicao != getattr(self, "_cursor_parado", None) or QApplication.mouseButtons() != Qt.MouseButton.NoButton
+        marca = (self._geracao_cenas, getattr(self, "pavimento_ativo", None), id(getattr(self, "selecao", None)),
+                 getattr(self, "comando", None))
+        if (posicao != getattr(self, "_cursor_parado", None) or marca != getattr(self, "_marca_parada", None)
+                or QApplication.mouseButtons() != Qt.MouseButton.NoButton
                 or QApplication.activePopupWidget() is not None):
-            self._cursor_parado, self._parado_desde = posicao, agora
+            self._cursor_parado, self._marca_parada, self._parado_desde = posicao, marca, agora
             return False
         return agora - getattr(self, "_parado_desde", agora) >= PARADA_PARA_PRE_AQUECER_S
 
@@ -330,3 +346,25 @@ class CenasGuardadasMixin:
         self._estilo_das_partes(set(), selecao_antes)
         self._mostrar_grip()
         self._atualizar_marcador()
+
+
+def _tipos_de_entrada():
+    from PySide6.QtCore import QEvent
+    t = QEvent.Type
+    return frozenset((t.MouseButtonPress, t.MouseButtonRelease, t.MouseButtonDblClick, t.MouseMove, t.Wheel,
+                      t.KeyPress, t.KeyRelease, t.ShortcutOverride))
+
+
+def _VigiaDeEntrada(vista):
+    """Filtro de eventos SÓ no canvas da planta (não na aplicação): qualquer entrada ali zera o relógio da parada."""
+    from PySide6.QtCore import QObject
+
+    class Vigia(QObject):
+        tipos = _tipos_de_entrada()
+
+        def eventFilter(self, _alvo, evento) -> bool:  # noqa: N802
+            if evento.type() in self.tipos:
+                vista.marcar_atividade()
+            return False
+
+    return Vigia(vista)

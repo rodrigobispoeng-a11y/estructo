@@ -206,11 +206,28 @@ def _tracejado(caneta) -> tuple[float, ...]:
     return TRACEJADOS.get(estilo, ())
 
 
-def ler_item(lote: _Lote, item, dono, antes: tuple | None = None) -> tuple[str, tuple]:
+# posição, na assinatura, do que só muda o traço (cor, espessura, tracejado): a caneta da forma, a cor do texto Romans
+_CANETA_DA_FORMA = 4
+_COR_DO_TEXTO = 6
+
+
+def _so_o_traco(antes: tuple, agora: tuple, posicao: int) -> bool:
+    return (len(antes) == len(agora) and antes[:posicao] == agora[:posicao]
+            and antes[posicao + 1:] == agora[posicao + 1:])
+
+
+def _desenha(caneta) -> bool:
+    return caneta.style() != Qt.PenStyle.NoPen and caneta.color().alpha() > 0
+
+
+def ler_item(lote: _Lote, item, dono, antes: tuple | None = None, so_traco: dict | None = None) -> tuple[str, tuple]:
     """Lê o item uma vez só: devolve (tipo, assinatura) e, se for da placa, põe o caminho no lote.
 
     A assinatura junta o que, se mudar, muda o desenho do item (tipo, Z, opacidade, transformação, caneta, pincel,
-    caminho ou texto): a `CenaNaPlaca` compara a de antes com a de agora nos itens das regiões que mudaram."""
+    caminho ou texto): a `CenaNaPlaca` compara a de antes com a de agora nos itens das regiões que mudaram.
+    IU.F73 (13/12/2026): com `so_traco`, o item que só mudou a caneta (seleção, tracejado refeito pelo zoom) não vai
+    para o lote: `so_traco[dono]` recebe o traço novo (cor, espessura, sinais, tracejado, fechado), e a `CenaNaPlaca`
+    troca esses campos nos registros que já tem, sem ler o caminho de novo."""
     tipo = tipo_do_item(item)
     t = item.sceneTransform()
     matriz = (t.m11(), t.m12(), t.m21(), t.m22(), t.m31(), t.m32())
@@ -226,6 +243,9 @@ def ler_item(lote: _Lote, item, dono, antes: tuple | None = None) -> tuple[str, 
         if assinatura == antes:
             return tipo, assinatura
         traco = (_rgba(cor, opacidade), esp if cosm else esp * escala_item, 1.0 if cosm else 0.0, (), False)
+        if so_traco is not None and antes is not None and _so_o_traco(antes, assinatura, _COR_DO_TEXTO):
+            so_traco[dono] = traco
+            return tipo, assinatura
         lote.juntar(dono, caminho_do_texto(item), matriz, traco, None)
         return tipo, assinatura
     caminho, fechado = caminho_do_item(item)
@@ -237,13 +257,17 @@ def ler_item(lote: _Lote, item, dono, antes: tuple | None = None) -> tuple[str, 
     if assinatura == antes:
         return tipo, assinatura
     traco = None
-    if caneta.style() != Qt.PenStyle.NoPen and caneta.color().alpha() > 0:
+    if _desenha(caneta):
         larg = caneta.widthF()
         cosm = caneta.isCosmetic() or larg == 0.0
         esp = (larg or 1.0) if cosm else larg * escala_item
         pontas = caneta.capStyle() != Qt.PenCapStyle.FlatCap
         traco = (_rgba(caneta.color(), opacidade), esp, (1.0 if cosm else 0.0) + (2.0 if pontas else 0.0),
                  _tracejado(caneta), fechado)
+    if (traco is not None and so_traco is not None and antes is not None
+            and _so_o_traco(antes, assinatura, _CANETA_DA_FORMA) and _desenha(antes[_CANETA_DA_FORMA])):
+        so_traco[dono] = traco                  # os registros do traço já existem: só os campos da caneta mudam
+        return tipo, assinatura
     preenchimento = None
     if estilo != Qt.BrushStyle.NoBrush and cor_pincel.alpha() > 0:
         if estilo in DENSOS:
@@ -300,6 +324,18 @@ def _achatar(tipos, xy, dono):
     return pontos, donos, trecho
 
 
+def campos_do_traco(tracos: list) -> tuple:
+    """(cor, espessura, sinais, tracejado 8) em arrays, um por traço (None vira zeros), como `_segmentos` os grava."""
+    cores = np.array([t[0] if t is not None else (0, 0, 0, 0) for t in tracos], dtype=np.uint8).reshape(-1, 4)
+    esp = np.array([t[1] if t is not None else 0.0 for t in tracos], dtype=np.float32)
+    sinais = np.array([t[2] if t is not None else 0.0 for t in tracos], dtype=np.float32)
+    tracejado = np.zeros((len(tracos), 8), np.float32)
+    for k, t in enumerate(tracos):
+        if t is not None and t[3]:
+            tracejado[k, :len(t[3])] = t[3]
+    return cores, esp, sinais, tracejado
+
+
 def _segmentos(pontos, donos, trecho, lote: _Lote, ordem_z):
     com_traco = np.array([t is not None for t in lote.tracos], dtype=bool)
     mesmo = (trecho[1:] == trecho[:-1]) & (donos[1:] == donos[:-1])
@@ -336,13 +372,7 @@ def _segmentos(pontos, donos, trecho, lote: _Lote, ordem_z):
     novo = np.r_[True, tr[1:] != tr[:-1]]
     base = np.maximum.accumulate(np.where(novo, acum, 0.0))
     dist = acum - base
-    cores = np.array([t[0] if t is not None else (0, 0, 0, 0) for t in lote.tracos], dtype=np.uint8)
-    esp = np.array([t[1] if t is not None else 0.0 for t in lote.tracos], dtype=np.float32)
-    sinais = np.array([t[2] if t is not None else 0.0 for t in lote.tracos], dtype=np.float32)
-    tracejado = np.zeros((len(lote.tracos), 8), np.float32)
-    for k, t in enumerate(lote.tracos):
-        if t is not None and t[3]:
-            tracejado[k, :len(t[3])] = t[3]
+    cores, esp, sinais, tracejado = campos_do_traco(lote.tracos)
     reg["cor"] = cores[d]
     reg["par"][:, 0] = esp[d]
     reg["par"][:, 1] = sinais[d]

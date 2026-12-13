@@ -380,9 +380,17 @@ class CargasPlantaMixin:
             caneta.setCosmetic(True)
             raiz.setPen(caneta)
             raiz.setZValue(Z_ROTULO)
-            fora = afast + mm(3.0)                                    # depois da paralela, do lado do aterro
+            # depois da paralela, do lado do aterro, empilhado: TOPO na 1ª linha e BASE na 2ª (Rodrigo 13/12)
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            fora = afast + mm(2.5) + passo
             meio = ((a[0] + b[0]) / 2 + nrm[0] * fora, (a[1] + b[1]) / 2 + nrm[1] * fora)
-            itens = [raiz, self._texto_carga(cp.rotulo_empuxo(c), meio, cp.angulo_legivel(a, b), cores["impacto"], raiz)]
+            ang = cp.angulo_legivel(a, b)
+            baixo = (math.sin(ang), -math.cos(ang))         # «para baixo» na leitura do texto
+            itens = [raiz]
+            for k, linha in enumerate(cp.linhas_empuxo(c)):
+                d = (k - 0.5) * passo
+                itens.append(self._texto_carga(linha, (meio[0] + baixo[0] * d, meio[1] + baixo[1] * d), ang,
+                                               cores["impacto"], raiz))
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
             self._gravar_carga(chave, marca, c.id)

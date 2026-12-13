@@ -148,10 +148,10 @@ def test_volta_sem_a_planta_da_base_fica_no_aviso():
     assert sum("sem viga-cortina embaixo" in a for a in avisos) == 1
 
 
-def test_rotulo_da_planta_mostra_base_e_topo_em_tf_m2():
+def test_rotulo_da_planta_empilha_topo_e_base_em_tf_m2():
     from estructo.desenho import cargas_planta as cp
     c = _edificio().pavimentos[1].cargas_empuxo[0]
-    assert cp.rotulo_empuxo(c) == "EMP1 B 2.000/0.400 T 0.500/0.400 tf/m2"
+    assert cp.linhas_empuxo(c) == ["EMP1 TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"]
 
 
 def test_portico_avisa_que_a_reparticao_aos_pilares_vem_na_emp2():
@@ -179,4 +179,91 @@ def test_planta_desenha_a_linha_com_tiques_e_o_rotulo(qtbot):
     (item,) = [i for i in planta.cena.items() if i.data(1) == "carga_empuxo"]
     assert item.data(4) == sub.cargas_empuxo[0].id
     textos = [i.text() for i in item.childItems() if isinstance(i, QGraphicsSimpleTextItem)]
-    assert textos == ["EMP1 B 2.000/0.400 T 0.500/0.400 tf/m2"]
+    assert textos == ["EMP1 TOPO 0.500/0.400 tf/m2", "BASE 2.000/0.400 tf/m2"]
+
+
+def _edificio_subsolos():
+    ed = Edificio("EMP3", "Residencial", pavimentos=[Pavimento("Fundação", -6.0, 1.0, "Fundação"),
+                                                     Pavimento("Subsolo 2", -3.0, 3.0, "Subsolo"),
+                                                     Pavimento("Subsolo 1", 0.0, 3.0, "Subsolo"),
+                                                     Pavimento("Térreo", 3.0, 3.0, "Térreo"),
+                                                     Pavimento("Tipo", 6.0, 3.0, "Tipo", repeticoes=4),
+                                                     Pavimento("Cobertura", 18.0, 3.0, "Cobertura")])
+    return ed
+
+
+def test_janela_le_tf_e_escolhe_a_base_pelo_clique_no_corte(qtbot):
+    """Oráculo: 1,5 tf/m² = 1,5 × 9,80665 = 14,709975 kN/m²; a base só pode ser planta abaixo do topo."""
+    from estructo_ui.janelas.empuxo import JanelaEmpuxo
+    ed = _edificio_subsolos()
+    fund, sub2, sub1, terreo = ed.pavimentos[:4]
+    carga = el.CargaEmpuxo([(0.0, 0.0), (4.0, 0.0)], sub1.id, nome="EMP1")
+    j = JanelaEmpuxo(carga, ed, terreo.id, "TQS")
+    qtbot.addWidget(j)
+    assert [j.base.itemData(k) for k in range(j.base.count())] == [sub1.id, sub2.id, fund.id]
+    assert not j.barra.botao_aplicar.isEnabled()                   # pressões nulas
+    j.campos["g_base"].setText("1,5")
+    j.campos["q_topo"].setText("0,2")
+    assert j.barra.botao_aplicar.isEnabled()
+    j.clicar_nivel(fund.id)
+    j.clicar_nivel(terreo.id)                                      # o topo não serve de base: não muda
+    c = j.carga()
+    assert c.pavimento_base_id == fund.id and c.g_base == pytest.approx(1.5 * TF, rel=1e-12)
+    assert c.q_topo == pytest.approx(0.2 * TF, rel=1e-12) and c.g_topo == 0.0 and c.id == carga.id
+    j.resize(900, 600)
+    j.show()
+    poli = j.esquema.trapezio()
+    assert poli is not None and poli[0].y() > poli[2].y()          # base embaixo, topo em cima
+    assert j.esquema.rotulos[0].startswith("BASE Fundação") and j.esquema.rotulos[1].startswith("TOPO Térreo")
+    j.campos["g_base"].setText("-1")
+    assert not j.barra.botao_aplicar.isEnabled()
+
+
+def test_janela_sem_mudar_o_texto_guarda_o_valor_interno_exato():
+    from estructo_ui.janelas.empuxo import JanelaEmpuxo
+    ed = _edificio_subsolos()
+    carga = el.CargaEmpuxo([(0.0, 0.0), (4.0, 0.0)], ed.pavimentos[2].id, g_base=12.3456789)
+    j = JanelaEmpuxo(carga, ed, ed.pavimentos[3].id, "TQS")
+    assert j.carga().g_base == 12.3456789
+
+
+def test_comando_cria_e_edita_pela_janela_com_desfazer(qtbot):
+    from estructo.modelo import Obra
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.planta import vista as vp
+    ed = _edificio_subsolos()
+    terreo = ed.pavimentos[3]
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    planta = vp.VistaPlanta()
+    qtbot.addWidget(planta)
+    planta.carregar(ed, terreo.id)
+    perguntas = []
+
+    def responder(carga, topo_id, titulo="Carga de empuxo"):
+        perguntas.append((carga.nome, carga.pavimento_base_id, topo_id, titulo))
+        carga.g_base = 20.0
+        return carga
+    jp.perguntar_empuxo = responder
+    assert jp.criar_empuxo(planta, (0.0, 0.0), (4.0, 0.0))
+    e = jp._edificio_de_trabalho()
+    pav = next(p for p in e.pavimentos if p.id == terreo.id)
+    (c,) = pav.cargas_empuxo
+    # a base sugerida é a planta logo abaixo do topo
+    assert perguntas[0][:3] == ("EMP1", ed.pavimentos[2].id, terreo.id) and c.g_base == 20.0
+    assert jp.criar_empuxo(planta, (0.0, 5.0), (4.0, 5.0))
+    assert [x.nome for x in pav.cargas_empuxo] == ["EMP1", "EMP2"]
+
+    def mudar(carga, topo_id, titulo=""):
+        perguntas.append(titulo)
+        from dataclasses import replace
+        return replace(carga, pavimento_base_id=ed.pavimentos[0].id)
+    jp.perguntar_empuxo = mudar
+    assert jp.editar_empuxo(c.id)
+    assert perguntas[-1] == "Carga de empuxo EMP1"
+    pav = next(p for p in jp._edificio_de_trabalho().pavimentos if p.id == terreo.id)
+    assert pav.cargas_empuxo[0].pavimento_base_id == ed.pavimentos[0].id
+    jp.pilha_desfazer.undo()
+    pav = next(p for p in jp._edificio_de_trabalho().pavimentos if p.id == terreo.id)
+    assert pav.cargas_empuxo[0].pavimento_base_id == ed.pavimentos[2].id

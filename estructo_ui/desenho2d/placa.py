@@ -1010,6 +1010,11 @@ class DesenhadorPlaca:
             self.p_fundo.release()
             f.glDepthMask(True)
         f.glDisable(0x0B71)
+        # IU.F77: com o VAO 0 de volta, o divisor das instâncias volta a 0 nos atributos dos traços. É estado do VAO
+        # no OpenGL 3.3, mas há drivers que o deixam valer para o VAO 0, onde o QPainter da vista desenha (fundo,
+        # grade, marcadores, camada): com divisor 1 lá, tudo o que o Qt pinta sumiria do quadro.
+        for loc in range(len(TRACO_CAMPOS)):
+            ex.glVertexAttribDivisor(loc, 0)
         if relogio is not None and not self._relogio_ativo:
             relogio.end()
             self._relogio_ativo = True

@@ -1,4 +1,4 @@
-# 13/12/2026 — AT.4: hiperestático das lajes protendidas repartido pela inércia, como o TQS (D-1231)
+## 13/12/2026 — AT.4: hiperestático das lajes protendidas repartido pela inércia, como o TQS (D-1231)
 
 Thread «Alinhar os padrões de cálculo às escolhas do TQS».
 

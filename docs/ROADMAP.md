@@ -48,3 +48,4 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 30 | [30-br.md](roadmap/30-br.md) | Fase BR — Estaca broca (pedido do Eng. Rodrigo, 09/12/2026; D-1400..D-1409) |
 | 31 | [31-gd.md](roadmap/31-gd.md) | Fase GD — Fluxo global × «Gerar detalhamento» por etapas (pedido do Eng. Rodrigo, 11/12/2026; D-1990..D-1999) |
 | 32 | [32-em.md](roadmap/32-em.md) | EM. Folhas e emissão rápidas (pedido do Eng. Rodrigo, 11/12/2026: «Continue verificando oportunidades de otimização») |
+| 33 | [33-pc.md](roadmap/33-pc.md) | PC. Planta de cargas como a do TQS (pedido do Eng. Rodrigo, 13/12/2026: «vamos reproduzir os casos de carga que o TQS dispõe e a forma de geração de tabela de cargas (planta de cargas)»; «a tabela de cargas pode ser gerada na documentação e inserida como tabela desenhada na prancha de locação») |

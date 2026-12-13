@@ -54,6 +54,17 @@ def arquivo_particular(nome: str, variavel: str) -> Path | None:
     """Um arquivo particular do escritório (fora do repositório público): o da variável de ambiente `variavel` (os
     testes a deixam vazia: sem o arquivo, como no repositório); no instalado, a pasta `PASTA` dos dados do programa;
     rodando do código, a da raiz da cópia local. None se esta instalação não tem."""
+    from estructo.desenho import folha as fl
+    guardado = fl._guardado()       # EM.10 (13/12/2026): dentro de uma leitura da folha, o disco é olhado uma vez
+    if guardado is None:            # (o papel de cada vista perguntava pelo arquivo do template ~30 vezes por desenho)
+        return _arquivo_particular(nome, variavel)
+    chave = ("arquivo_particular", nome, variavel, os.environ.get(variavel))
+    if chave not in guardado:
+        guardado[chave] = _arquivo_particular(nome, variavel)
+    return guardado[chave]
+
+
+def _arquivo_particular(nome: str, variavel: str) -> Path | None:
     import sys
     if variavel in os.environ:
         c = Path(os.environ[variavel]) if os.environ[variavel] else None

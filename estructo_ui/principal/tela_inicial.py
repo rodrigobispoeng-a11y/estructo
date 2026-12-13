@@ -1835,13 +1835,21 @@ class TelaInicialMixin:
             self.pedir_preparo_das_folhas()
 
     def redesenhar_folhas(self) -> None:
+        """As folhas abertas depois de uma mudança no modelo. EM.10 (13/12/2026): só a folha à frente se redesenha na
+        hora; as outras ficam marcadas e se redesenham quando a aba for mostrada (`AbaFolha.showEvent`). Com 8 folhas
+        abertas, mover um detalhe redesenhava as 8."""
         from estructo.desenho import folha as fl
         from estructo_ui.folha.vista_folha import AbaFolha
+        atual = self.abas_centrais.currentWidget()
         with fl.memoria():      # E2 (11/12/2026): as folhas abertas dividem as caixas dos documentos
             for i in range(1, self.abas_centrais.count()):
                 aba = self.abas_centrais.widget(i)
                 if isinstance(aba, AbaFolha):
-                    aba.vista.redesenhar()
+                    if aba is atual or aba.isVisible():
+                        aba.redesenhar_pendente = False
+                        aba.vista.redesenhar()
+                    else:
+                        aba.redesenhar_pendente = True
 
     def fechar_editor(self, indice: int) -> None:
         from estructo_ui.folha.vista_folha import AbaFolha

@@ -165,6 +165,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 ancoragem_minimo_como_tqs=bool(v("vigas_ancoragem_minimo_como_tqs")),
                                 # D-2112: momento positivo do apoio extremo na força a ancorar (CAL.14)
                                 ancoragem_momento_apoio=bool(v("vigas_ancoragem_momento_apoio")),
+                                # D-2113: bitola dos grampos de ancoragem pela quantidade, como o TQS (CAL.15)
+                                grampo_ancoragem_pela_quantidade=bool(v("vigas_ancoragem_grampo_pela_quantidade")),
                                 # D-1826/D-1827: porta-estribos e bitolas finas (calibração CAL.6)
                                 phi_porta=_bitola_comercial(float(v("vigas_bitola_porta_estribos"))),
                                 porta_ao_menos_estribo=True,

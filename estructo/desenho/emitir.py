@@ -116,6 +116,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     # argumentos), feito aqui ou num processo, e vira a lista de eventos [("arquivo" | "aviso", texto), ...]; a
     # montagem final segue a ordem das folhas (a mesma ordem de arquivos, avisos e emitidas de antes)
     pendentes = []
+    com_perspectiva = None
     with tempfile.TemporaryDirectory() as tmp:
         for k, f in enumerate(folhas):
             if f.id not in folha_ids:
@@ -159,9 +160,14 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
                                                Path(tmp) / f"planta-{k}.dxf")
             else:
                 antes = []
-                trabalho = (_gravar_folha, (alvo, [(fm, str(pasta / nome_do_arquivo(projeto, edificio, alvo, fm,
-                                                                                      criterios)))
-                                                   for fm in formatos]))
+                # as perspectivas ficam aqui: o render delas (ray tracing, da tela) e as imagens já prontas são deste
+                # processo; no Windows o processo de trabalho nasce sem eles (spawn) e renderizaria de novo
+                if com_perspectiva is None:
+                    com_perspectiva = _folhas_com_perspectiva(edificio)
+                funcao = _gravar_folha_aqui if f.id in com_perspectiva else _gravar_folha
+                trabalho = (funcao, (alvo, [(fm, str(pasta / nome_do_arquivo(projeto, edificio, alvo, fm,
+                                                                               criterios)))
+                                            for fm in formatos]))
             pendentes.append([k, f, alvo, avisos, antes, trabalho, None])
         _fazer_trabalhos(projeto, edificio, criterios, pendentes, processos, aviso)
     for k, f, alvo, avisos, antes, eventos, forcado in pendentes:
@@ -206,13 +212,30 @@ def _fazer_trabalhos(projeto, edificio, criterios, pendentes, processos, aviso) 
             p[5] = funcao(projeto, edificio, criterios, *argumentos)
         return
     from concurrent.futures import ProcessPoolExecutor, as_completed
+    aqui = [p for p in trabalhos if p[5][0] is _gravar_folha_aqui]
     with ProcessPoolExecutor(n, initializer=_iniciar_processo_emissao,
                              initargs=(projeto, edificio, criterios)) as ex:
-        futuros = {ex.submit(_no_processo, *p[5]): p for p in trabalhos}
+        futuros = {ex.submit(_no_processo, *p[5]): p for p in trabalhos if p not in aqui}
+        for p in aqui:                                   # enquanto os processos trabalham
+            funcao, argumentos = p[5]
+            p[5] = funcao(projeto, edificio, criterios, *argumentos)
         for feitos, fut in enumerate(as_completed(futuros), 1):
             if aviso is not None:
                 aviso(feitos, len(futuros), f"Gravadas {feitos} de {len(futuros)} folha(s)")
             futuros[fut][5] = fut.result()
+
+
+def _folhas_com_perspectiva(edificio) -> set:
+    from estructo.desenho import perspectivas_folha as pf
+    from estructo.modelo.documentos_sob_demanda import documentos_onde
+    ids = {d.id for d in documentos_onde(edificio.documentos, "aplicacao",
+                                         lambda a: (a or {}).get("tipo") == pf.TIPO_APLICACAO)}
+    return {v.folha_id for v in edificio.vistas_folha if v.documento_id in ids}
+
+
+def _gravar_folha_aqui(projeto, edificio, criterios, alvo, saidas) -> list:
+    """A folha com perspectivas: como `_gravar_folha`, sempre no processo principal."""
+    return _gravar_folha(projeto, edificio, criterios, alvo, saidas)
 
 
 def _gravar_folha(projeto, edificio, criterios, alvo, saidas) -> list:

@@ -33,6 +33,10 @@ FACE_LONGE = (2.15, 1.40)
 
 
 def _montar(*criterios):
+    """D-2032: a laje do caso é maciça; a regra da D-1940 ficou só na nervurada por padrão, e estes oráculos (escritos
+    para a regra, sem mudar) a ligam em todas as lajes (critério 2)."""
+    if not any(chave == "grelha_laje_no_g7_da_viga" for chave, _v in criterios):
+        criterios = (("grelha_laje_no_g7_da_viga", 2.0),) + criterios
     proj, ed, cob, laje = _caso(espacamento=0.35)
     fund = ed.pavimentos[0]
     p5 = _pilar(ed, "P5", *CENTRO, fund, fund, b=0.20, h=0.80)
@@ -53,7 +57,7 @@ def _vinculo(s, no):
 
 def test_criterio_no_catalogo_com_padrao_ligado():
     d = cr.POR_CHAVE["grelha_laje_no_g7_da_viga"]
-    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)
+    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 2.0)
 
 
 def test_linha_junto_do_eixo_da_viga_vai_ao_g7():
@@ -107,7 +111,8 @@ def test_g7_alem_do_pilar_ficticio_do_g11_nao_recebe_a_linha():
     fund = ed.pavimentos[0]
     _pilar(ed, "P5", *CENTRO, fund, fund, b=0.60, h=0.80)
     cob.vigas.append(el.Viga("V5", b=0.20, h=0.50, pontos=[(0.0, 1.075), (2.05, 1.075)]))
-    proj.criterios += [Criterio("grelha_linha_atravessa_pilar_no_centroide", 0.0, "edifício", ed.id)]
+    proj.criterios += [Criterio("grelha_linha_atravessa_pilar_no_centroide", 0.0, "edifício", ed.id),
+                       Criterio("grelha_laje_no_g7_da_viga", 2.0, "edifício", ed.id)]      # D-2032: maciça
     s = _gerar(proj, ed, cob)
     assert s.erros == []
     face = _unico(s, 2.35, 1.05)

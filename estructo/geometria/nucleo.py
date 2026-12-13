@@ -188,3 +188,55 @@ def lacos_lei():
             except Exception:            # noqa: BLE001
                 _LEI = None
     return _LEI
+
+
+# --- G1c (12/12/2026): a barra do método geral dos pilares no núcleo ---------------------------------------------
+# `_BarraObliqua` usa `a @ z` e `b @ φ` (gufunc `matmul`, que chama a OpenBLAS do numpy), `np.linalg.solve` de m×m
+# (gufunc `solve1`), `np.linalg.det` (gufunc `det`) e a norma `sqrt(x·x)` (cblas_ddot): o núcleo chama esses mesmos
+# laços, conferidos aqui contra o numpy nos tamanhos da barra antes do uso.
+_BARRA: object = ...
+
+
+def _confere_barra(matmul, det, solve, ddot) -> bool:
+    import numpy as np
+    rng = np.random.default_rng(20261214)
+    with np.errstate(all="ignore"):
+        return _confere_barra_em(rng, matmul, det, solve, ddot)
+
+
+def _confere_barra_em(rng, matmul, det, solve, ddot) -> bool:
+    import numpy as np
+    for m, k in ((62, 62), (31, 33), (30, 30), (15, 17), (14, 14), (7, 9), (3, 3), (1, 3), (2, 2), (94, 94)):
+        for _ in range(40):
+            a = rng.standard_normal((m, k)) * 10.0 ** float(rng.integers(-6, 6))
+            x = rng.standard_normal(k) * 10.0 ** float(rng.integers(-6, 6))
+            r = np.asarray(_rs.matvec_numpy(matmul, a.ravel().tolist(), m, k, x.tolist()), dtype=float)
+            if not np.array_equal(r.view(np.uint64), (a @ x).view(np.uint64)):
+                return False
+            if _rs.ddot_numpy_n(ddot, x.tolist()) != float(x.dot(x)):
+                return False
+            if m == k:
+                if _rs.det_numpy(det, a.ravel().tolist(), m) != float(np.linalg.det(a)):
+                    return False
+                s = np.asarray(_rs.solve_numpy(solve, a.ravel().tolist(), x.tolist(), m), dtype=float)
+                if not np.array_equal(s.view(np.uint64), np.linalg.solve(a, x).view(np.uint64)):
+                    return False
+    return True
+
+
+def lacos_barra():
+    """(matmul, solve, det, ddot) do numpy para a barra do método geral no núcleo, ou None (fica no Python)."""
+    global _BARRA
+    if _BARRA is ...:
+        _BARRA = None
+        base = lacos_lei()
+        if base is not None and hasattr(_rs, "BarraNucleo"):
+            try:
+                import numpy as np
+                import numpy.linalg._umath_linalg as u
+                mm, dt = _laco_do_ufunc(np.matmul, b"matmul"), _laco_do_ufunc(u.det, b"det", 1)
+                if mm and dt and _confere_barra(mm, dt, base[0], base[1]):
+                    _BARRA = (mm, base[0], dt, base[1])
+            except Exception:            # noqa: BLE001
+                _BARRA = None
+    return _BARRA

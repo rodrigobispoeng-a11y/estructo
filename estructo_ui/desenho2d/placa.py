@@ -447,6 +447,12 @@ class CenaNaPlaca:
         postos = set(candidatos)
         caixas_novos = np.array([(r.left(), r.top(), r.right(), r.bottom()) for r in
                                  (it.sceneBoundingRect() for it in candidatos.values())], np.float64).reshape(-1, 4)
+        # a região de um item posto agora é a caixa dele na cena (a mesma conta do Qt): sai pela igualdade, sem busca
+        if len(regioes) and len(caixas_novos):
+            r = np.asarray(regioes, np.float64)
+            conhecidas = set(map(tuple, np.round(caixas_novos, 5).tolist()))
+            regioes = [reg for reg, k in zip(regioes, map(tuple, np.round(r, 5).tolist())) if k not in conhecidas]
+        self.medidas["regioes_buscadas"] = len(regioes)
         guardadas = _IndiceCaixas(cx)
         postas = _IndiceCaixas(caixas_novos)
         modo = Qt.ItemSelectionMode.IntersectsItemBoundingRect
@@ -485,6 +491,7 @@ class CenaNaPlaca:
                 del candidatos[c]
                 if c in self.itens and c not in ja:
                     sumidos.append(c)
+        t_reg = time.perf_counter()
         # assinatura de agora × a guardada; os mudados vão para um lote só
         lote = pt.novo_lote()
         mudados, sem_chave = [], set()
@@ -526,14 +533,22 @@ class CenaNaPlaca:
             self.medidas["itens_refeitos"] = 0
             return bool(sem_chave)
 
+        t_ler = time.perf_counter()
         fora = np.asarray(mudados + sumidos, dtype=np.int64)
         for c in mudados:
             self.caixa.pop(c, None)
         tr, d_tr, vs, d_v = self._registros(lote)
-        self.tracos, self.dono_tr = self._trocar(self.tracos, self.dono_tr, fora, tr, d_tr, False)
-        self.vertices, self.dono_v = self._trocar(self.vertices, self.dono_v, fora, vs, d_v, True)
+        if sem_chave:
+            # a ordem sai de novo do Qt e os registros são todos reordenados: os novos só entram no fim
+            self.tracos, self.dono_tr = self._trocar(self.tracos, self.dono_tr, fora, tr, d_tr, False, False)
+            self.vertices, self.dono_v = self._trocar(self.vertices, self.dono_v, fora, vs, d_v, True, False)
+        else:
+            self.tracos, self.dono_tr = self._trocar(self.tracos, self.dono_tr, fora, tr, d_tr, False)
+            self.vertices, self.dono_v = self._trocar(self.vertices, self.dono_v, fora, vs, d_v, True)
+        t_troca = time.perf_counter()
         if sem_chave:
             self._rechavear()
+        t_chave = time.perf_counter()
         self._caixas_sujas = True
         self.sobrepostos = sorted((self.itens[c][0] for c in self.itens if self.itens[c][1] == pt.QT
                                    and shiboken6.isValid(self.itens[c][0])
@@ -542,6 +557,10 @@ class CenaNaPlaca:
         self.versao += 1
         self.medidas["atualizar_ms"] = (time.perf_counter() - t0) * 1000
         self.medidas["itens_refeitos"] = len(mudados) + len(sumidos)
+        self.medidas["fase_regioes_ms"] = (t_reg - t0) * 1000
+        self.medidas["fase_ler_ms"] = (t_ler - t_reg) * 1000
+        self.medidas["fase_trocar_ms"] = (t_troca - t_ler) * 1000
+        self.medidas["fase_ordem_ms"] = (t_chave - t_troca) * 1000
         self.medidas["registros_enviados"] = len(self.tracos) + len(self.vertices)
         return True
 
@@ -553,7 +572,7 @@ class CenaNaPlaca:
         todos = self.cena.items(Qt.SortOrder.AscendingOrder)
         n = len(todos)
         self.k_total = 4.0 * n + 2.0
-        ids = np.fromiter((id(i) for i in todos), np.int64, n)
+        ids = np.fromiter(map(id, todos), np.int64, n)
         chaves = n + 2.0 * np.arange(n)
         self.chave = dict(zip(ids.tolist(), chaves.tolist()))
         ordem = np.argsort(ids, kind="stable")
@@ -572,8 +591,9 @@ class CenaNaPlaca:
             self.vertices, self.dono_v = self._ordenados_tri(self.vertices, self.dono_v)
 
     @staticmethod
-    def _trocar(base, dono, fora, novos, d_novos, triangulos: bool):
-        """Tira os registros dos itens em `fora` e põe os `novos` no lugar pela profundidade (busca binária)."""
+    def _trocar(base, dono, fora, novos, d_novos, triangulos: bool, no_lugar: bool = True):
+        """Tira os registros dos itens em `fora` e põe os `novos` no lugar pela profundidade (busca binária) ou,
+        sem `no_lugar` (quem chama reordena tudo depois), no fim."""
         if len(base) and len(fora):
             if triangulos:
                 manter = ~np.isin(dono.reshape(-1, 3)[:, 0], fora)
@@ -584,6 +604,8 @@ class CenaNaPlaca:
                 base, dono = base[manter], dono[manter]
         if not len(novos):
             return base, dono
+        if not no_lugar:
+            return np.concatenate((base, novos)), np.concatenate((dono, d_novos))
         if triangulos:
             nt = novos.reshape(-1, 3)
             o = np.argsort(-nt["z"][:, 0], kind="stable")

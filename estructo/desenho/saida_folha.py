@@ -857,21 +857,24 @@ class _FundoReportLab(BackendInterface):
     def finalize(self) -> None:
         pass
 
-    def _caneta(self, properties) -> None:
-        from reportlab.lib.colors import HexColor
+    def cor_e_largura(self, properties) -> tuple[str, float]:
+        """A cor (#RRGGBB) e a espessura impressa (mm de papel) do traço da entidade em curso: a regra do PDF da folha,
+        usada também pela tela do editor de folhas (Eng. Rodrigo, 13/12/2026: «na edição das folhas, os desenhos devem
+        apresentar a mesma cor e espessura de linhas de como irá sair no PDF»)."""
         if self._pena is not None:                          # DT.1: a pena da camada da fôrma
-            cor = HexColor(getattr(self, "_cor_entidade", None) or self._pena[0])
-            self.c.setStrokeColor(cor)
-            self.c.setFillColor(cor)
-            self.c.setLineWidth(self._pena[1] * self.k)
-            return
-        cor = HexColor(self._cor_propria or (properties.color[:7] if self._colorida else "#000000"))
-        self.c.setStrokeColor(cor)
-        self.c.setFillColor(cor)
+            return getattr(self, "_cor_entidade", None) or self._pena[0], self._pena[1]
+        cor = self._cor_propria or (properties.color[:7] if self._colorida else "#000000")
         categoria = ("ferro" if self._e_ferro else "titulos" if self._camada == self.camada_titulos
                      else "arranques" if self._camada == self.camada_arranques else "")
-        self.c.setLineWidth((getattr(self, "_largura_propria", None)
-                             or espessura_impressa_mm(float(properties.lineweight), categoria)) * self.k)
+        return cor, (getattr(self, "_largura_propria", None)
+                     or espessura_impressa_mm(float(properties.lineweight), categoria))
+
+    def _caneta(self, properties) -> None:
+        from reportlab.lib.colors import HexColor
+        cor, largura = self.cor_e_largura(properties)
+        self.c.setStrokeColor(HexColor(cor))
+        self.c.setFillColor(HexColor(cor))
+        self.c.setLineWidth(largura * self.k)
 
     def draw_point(self, pos, properties) -> None:
         self._caneta(properties)
@@ -1028,20 +1031,8 @@ def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, crit
 SEMENTE_HACHURA_PDF = 6118          # EM.8: o sorteio do ezdxf nas hachuras com padrão, o mesmo em toda emissão
 
 
-def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
-    """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
-    PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
-    from ezdxf.addons.drawing import Frontend, RenderContext
-    from ezdxf.addons.drawing.config import ColorPolicy, Configuration
-
-    from estructo.desenho.fonte_romans import registrar_no_ezdxf
-    from estructo.modelo.pranchas import CriteriosPranchas
-    registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
-    k = 1.0 / MM_POR_PONTO
-    c.setLineCap(1)
-    c.setLineJoin(1)
-    cr = criterios or CriteriosPranchas()
-    fundo = _FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf)
+def _configurar(fundo, cr, dxf):
+    """As cores e penas dos critérios de pranchas no fundo da impressão (PDF e tela do editor de folhas)."""
     fundo.camada_faixa, fundo.cor_faixa = cr.camada_faixa, cr.cor_faixa_pdf
     fundo.camada_estribos_gabarito = cr.camada_estribos_gabarito
     fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
@@ -1059,6 +1050,31 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     fundo.transparencia_desnivel_planta = cr.transparencia_desnivel_planta_pdf
     fundo.camada_nao_liberado = cr.camada_nao_liberado
     fundo.penas_camadas = penas_das_camadas(dxf)
+    return fundo
+
+
+def regra_da_impressao(dxf, criterios=None, cinzas: bool = False) -> _FundoReportLab:
+    """A regra de cores e espessuras do PDF da folha, sem canvas: `enter_entity` a cada entidade do desenho e
+    `cor_e_largura` dá a cor e a pena impressa (mm de papel). A tela do editor de folhas desenha com ela (13/12/2026)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    cr = criterios or CriteriosPranchas()
+    return _configurar(_FundoReportLab(None, 1.0, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf), cr, dxf)
+
+
+def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
+    """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
+    PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
+    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing.config import ColorPolicy, Configuration
+
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    from estructo.modelo.pranchas import CriteriosPranchas
+    registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
+    k = 1.0 / MM_POR_PONTO
+    c.setLineCap(1)
+    c.setLineJoin(1)
+    cr = criterios or CriteriosPranchas()
+    fundo = _configurar(_FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf), cr, dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o

@@ -433,13 +433,24 @@ class ReferenciasExternasMixin:
             return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
-        with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
-            a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
-            self.refazer_plantas_das_folhas(e, folha_ids)
-            r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
-                           self.projeto.criterios_pranchas,
-                           lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                           subpasta, self._processamentos_do_memorial(e), aviso=a.avisar)
+        # EM.12 (13/12/2026): a preparação das folhas em segundo plano (EM.9) para durante a emissão e volta depois:
+        # as duas disputavam o interpretador (OBRA-3, 36 folhas: 63 s com ela rodando, 52 s sem)
+        preparo = getattr(self, "_preparo_folhas", None)
+        if preparo is not None and preparo.ocupado():
+            preparo.parar()
+        self._emitindo = True                   # e não recomeça no meio (as plantas refeitas pedem outra passada)
+        try:
+            with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:  # 04/12/2026
+                a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
+                self.refazer_plantas_das_folhas(e, folha_ids)
+                r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
+                               self.projeto.criterios_pranchas,
+                               lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
+                               subpasta, self._processamentos_do_memorial(e), aviso=a.avisar)
+        finally:
+            self._emitindo = False
+            if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
+                self.pedir_preparo_das_folhas()
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp

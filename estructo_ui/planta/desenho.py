@@ -1030,12 +1030,14 @@ class DesenhoPlantaMixin:
             face.setBrush(QColor(CINZA_FACE_SAPATA[tom]))
             face.setData(1, "face_sapata")
             saida.append(face)
-            triangulos, pts = hc.marcas(anel, mm(PASSO_CONCRETO_MM), mm(TRIANGULO_CONCRETO_MM))
-            for tri in triangulos:
-                marcas.addPolygon(QPolygonF([QPointF(*q) for q in tri]))
+            # 13/12/2026: agregado graúdo e miúdo misturados (`hachura_concreto.marcas_variadas`)
+            pedras, graos_ = hc.marcas_variadas(anel, mm(PASSO_CONCRETO_MM), mm(TRIANGULO_CONCRETO_MM),
+                                                mm(PONTO_CONCRETO_MM))
+            for forma in pedras:
+                marcas.addPolygon(QPolygonF([QPointF(*q) for q in forma]))
                 marcas.closeSubpath()
-            for q in pts:
-                pontos.addEllipse(QPointF(*q), mm(PONTO_CONCRETO_MM), mm(PONTO_CONCRETO_MM))
+            for q, raio in graos_:
+                pontos.addEllipse(QPointF(*q), raio, raio)
         concreto = QGraphicsPathItem(marcas, item)
         concreto.setPen(_caneta_1px(QColor(COR_CONCRETO)))
         concreto.setData(1, "concreto_sapata")
@@ -1570,6 +1572,8 @@ class DesenhoPlantaMixin:
                 dim_t.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)
             dim_t.setPos(*pos)
             dim_t.setData(1, "rotulo")
+            if f.camada == "ativo":                     # 13/12/2026: o clique na seção do vão escolhe o trecho
+                dim_t.setData(11, f.elemento_id)
             self.cena.addItem(dim_t)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo

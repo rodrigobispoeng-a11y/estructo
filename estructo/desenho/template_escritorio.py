@@ -526,10 +526,22 @@ def bloco_no_dxf(dxf, origem, nome: str) -> str:
     return nome
 
 
+def _carimbo_guardado():
+    """EM.12 (13/12/2026): o `carimbo()` montado uma vez por template e link da localização, só para ser copiado
+    (`bloco_no_dxf` importa dele, não o altera): eram 0,4 s por folha emitida (recorte, logotipo em degradê, aperto
+    dos textos e QR), 20 % da emissão de uma obra."""
+    if desenho() is None:
+        return None
+    chave = ("carimbo", link_da_localizacao())
+    if chave not in _CACHE:                    # `desenho()` limpa o _CACHE quando o template muda
+        _CACHE[chave] = carimbo()
+    return _CACHE[chave]
+
+
 def inserir_carimbo_no_dxf(dxf, papel) -> None:
     """O carimbo do template no canto do carimbo do papel, na escala dele (1, ou menos no papel pequeno)."""
     from estructo.desenho import carimbo as cb
-    origem = carimbo()
+    origem = _carimbo_guardado()
     if origem is None:
         return
     x0, y0, x1, _ = papel.carimbo

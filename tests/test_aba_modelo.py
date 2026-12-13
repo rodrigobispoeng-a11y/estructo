@@ -102,7 +102,7 @@ def test_processar_so_roda_sem_erros(janela, monkeypatch):
     janela.definir_projeto(_projeto(completo=False))
     assert janela.processar() is False
     assert "bloqueado" in janela.lista_processamento.item(janela.lista_processamento.count() - 1).text()
-    assert not janela.painel_ocorrencias.isHidden()
+    assert janela.janela_consistencia.isVisible()          # 13/12/2026: a janela flutuante da consistência
     janela.definir_projeto(_projeto())
     abertas = []
     monkeypatch.setattr(JanelaProcessamento, "exec", lambda self: abertas.append((self.escopo(), self.planta.currentData())) or 1)

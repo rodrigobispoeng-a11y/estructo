@@ -2087,9 +2087,11 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
         if (novo and novo[0]) != (antigo and antigo[0]):
             # a laje sem contorno (menos de 3 vértices) não entra nos fundos das lajes: não mexe nas vigas
             mudou += [c[1] for c in (novo, antigo) if c is not None and c[1] is not None]
+    pilar_mudou = False
     for pid in sig_pilares.keys() | velho.pilares.keys():
         novo, antigo = sig_pilares.get(pid), velho.pilares.get(pid)
         if novo != antigo:
+            pilar_mudou = True
             for f in (novo, antigo):
                 c = None if f is None else _caixa_da_figura_pilar(f)
                 if c is not None:                 # sem contorno nem eixo o pilar não toca viga nenhuma
@@ -2120,16 +2122,25 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
         return {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
-    # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou). Na
-    # OBRA-7 a roda cai de 37–58 para 20–41 vigas; com ESTRUCTO_CONFERIR_PLANTA os testes conferem com a conta inteira
+    # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
+    # as duas voltas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
+    # vigas que chegam nele (a 2ª passada sairia mais cara): uma passada só, como antes. Com ESTRUCTO_CONFERIR_PLANTA
+    # os testes conferem com a conta inteira
+    if pilar_mudou:
+        refeitas = refeitas_de(refazer)
+        return _montar_vigas(pavimento, velho, refazer, refeitas)
     refeitas = refeitas_de(perto)
     mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
     precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
-    if precisam:
+    refazer = perto
+    if precisam:                # cada uma com as duas voltas dela, como as de perto: a conta é a mesma
+        segunda = refeitas_de(precisam)
+        refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam
-        refeitas = refeitas_de(refazer)
-    else:
-        refazer = perto
+    return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _montar_vigas(pavimento, velho: _VigasGuardadas, refazer: set, refeitas: dict) -> list[Figura]:
     saida = []
     for v in pavimento.vigas:
         f = refeitas.get(v.id) if v.id in refazer else velho.figuras.get(v.id)

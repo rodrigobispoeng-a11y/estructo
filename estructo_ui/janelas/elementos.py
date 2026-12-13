@@ -1298,6 +1298,69 @@ class AtributosCubeta:
         return alterar_cubetas(edificio, [o.ident for o in objetos], **campos) if campos else None
 
 
+# Pedido do Eng. Rodrigo (13/12/2026; rodada no TQS V26 de 12/12, «Trecho 3» do Modelador): o clique na face ou na
+# seção de um vão escolhe só o trecho da viga, e o painel altera só ele. A alteração vai pelo comando de domínio
+# `trechos_viga.alterar_trecho_viga` (diferença e desfazer); a viga inteira continua no clique do título.
+DESCRICAO_TRECHO_VIGA = DescricaoObjeto("Trecho de viga", "viga", (
+    Propriedade("viga", "Viga", "Identificação", CALCULADO, calcular=lambda o: o.get("viga")),
+    Propriedade("trecho", "Trecho", "Identificação", CALCULADO, calcular=lambda o: o.get("trecho")),
+    Propriedade("comprimento", "Comprimento do eixo", "Identificação", CALCULADO,
+                calcular=lambda o: o.get("comprimento")),
+    Propriedade("b", "Largura", "Seção do trecho", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("h", "Altura", "Seção do trecho", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("dfs", "DFS (desnível do topo)", "Seção do trecho", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("exc", "Excentricidade", "Seção do trecho", NUMERO, grandeza="dimensao_secao", casas=1),
+))
+
+
+class AtributosTrechoViga:
+    """Um trecho da viga no painel; não escreve no modelo (o comando de domínio escreve, `comando`)."""
+    tipo_titulo = "Trecho de viga"
+    dominio = True
+
+    def __init__(self, edificio, viga: el.Viga, indice: int) -> None:
+        self.edificio, self.viga, self.indice = edificio, viga, indice
+
+    @property
+    def ident(self) -> str:
+        return self.viga.id
+
+    @property
+    def nome(self) -> str:
+        return f"{self.viga.nome} · trecho {self.indice + 1}"
+
+    def titulos_em_uso(self) -> list[str]:
+        return []
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo import trechos_viga as tv
+        if chave == "viga":
+            return self.viga.nome
+        if chave == "trecho":
+            return f"{self.indice + 1} de {tv.numero_de_trechos(self.viga)}"
+        if chave == "comprimento":
+            return f"{tv.comprimento_do_trecho(self.viga, self.indice) * 100:.1f} cm".replace(".", ",")
+        if chave in tv.CAMPOS_TRECHO:
+            return tv.secao_do_trecho(self.viga, self.indice)[chave]
+        return padrao
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        raise TypeError("o trecho muda pelo comando de domínio (trechos_viga.alterar_trecho_viga)")
+
+    @staticmethod
+    def comando(edificio, objetos, alteracoes: dict[str, Any]):
+        from estructo.modelo.trechos_viga import CAMPOS_TRECHO, alterar_trecho_viga
+        campos = {k: alteracoes[k] for k in CAMPOS_TRECHO if k in alteracoes}
+        o = objetos[0]
+        return alterar_trecho_viga(edificio, o.viga.id, o.indice, **campos) if campos else None
+
+
 # P.6i3b: sapata e viga alavanca no painel. A base muda por B e L (o modo "dimensões" da janela, com o lado da divisa
 # mantido); tipo, abas e lado ficam na janela do lançamento (dois cliques). Tudo pelo comando `alterar`.
 AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (padrão 5 cm, o "

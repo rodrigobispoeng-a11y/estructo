@@ -2756,11 +2756,28 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.inspector.mostrar(self._na_ocorrencia(jel.descricao_pilar(edificio), objetos, pav), objetos,
                                    pares[0][1].nome)
         else:
+            trecho = self._trecho_escolhido_na_planta(pares)
+            if trecho is not None:                      # 13/12/2026: face do vão = só o trecho (TQS V26)
+                edificio, viga = pares[0]
+                obj = jel.AtributosTrechoViga(edificio, viga, trecho)
+                self.inspector.mostrar(jel.DESCRICAO_TRECHO_VIGA, [obj], obj.nome)
+                return
             objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
             self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
+
+    def _trecho_escolhido_na_planta(self, pares) -> int | None:
+        """O trecho da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
+        if len(pares) != 1:
+            return None
+        viga = pares[0][1]
+        for planta in self._plantas():
+            escolhido = getattr(planta, "trecho_escolhido", None)
+            if escolhido is not None and escolhido[0] == viga.id and 0 <= escolhido[1] < len(viga.pontos) - 1:
+                return escolhido[1]
+        return None
 
     def _na_ocorrencia(self, descricao, adaptadores, pav):
         """J.9: planta que se repete ganha o grupo Ocorrência no painel; a ocorrência escolhida da planta fica guardada

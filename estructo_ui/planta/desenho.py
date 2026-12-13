@@ -1570,6 +1570,8 @@ class DesenhoPlantaMixin:
                 dim_t.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)
             dim_t.setPos(*pos)
             dim_t.setData(1, "rotulo")
+            if f.camada == "ativo":                     # 13/12/2026: o clique na seção do vão escolhe o trecho
+                dim_t.setData(11, f.elemento_id)
             self.cena.addItem(dim_t)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo

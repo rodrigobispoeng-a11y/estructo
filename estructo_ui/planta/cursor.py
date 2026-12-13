@@ -193,8 +193,90 @@ class CursorSnapsMixin:
         self._atualizar_marcador()
         return True
 
+    def sem_pilares(self, caminho: QPainterPath) -> QPainterPath:
+        """O caminho sem a seção dos pilares do pavimento ativo (os pilares ficam por cima do trecho realçado)."""
+        recorte = QPainterPath()
+        caixa = caminho.boundingRect()
+        for f in self.figuras:
+            if f.camada == "ativo" and f.tipo == "Pilar":
+                for anel in f.contornos:
+                    secao = QPainterPath()
+                    secao.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
+                    secao.closeSubpath()
+                    if secao.boundingRect().intersects(caixa):
+                        recorte = recorte.united(secao)
+        return caminho if recorte.isEmpty() else caminho.subtracted(recorte)
+
+    # --- comandos transparentes (13/12/2026, como no TQS V26: rodam no meio de um comando e devolvem o comando) --------
+    TRANSPARENTES = {
+        "janela": "(Transparente) Janela por 2 pontos: clique o primeiro canto",
+        "deslocar": "(Transparente) Deslocamento de janela: clique o ponto de origem",
+    }
+
+    def comando_transparente(self, tipo: str) -> None:
+        """F8 janela por 2 pontos, Shift+F8 janela total, Ctrl+F8 janela anterior, Alt+F8 deslocamento de janela e
+        F11 afastar 0,5×. Não mexem no comando em andamento (pontos, prévia, figura presa ao cursor): só na vista. Os
+        de dois cliques consomem os cliques deles; depois o comando volta a pedir o que pedia."""
+        if tipo in self.TRANSPARENTES:
+            self.transparente = {"tipo": tipo, "pontos": []}
+            self.cursorMudou.emit(self.TRANSPARENTES[tipo])
+            return
+        if tipo == "anterior":
+            if not self.vistas_anteriores:
+                self.cursorMudou.emit("(Transparente) Janela anterior: não há janela anterior")
+                return
+            self.restaurar_vista(self.vistas_anteriores.pop())
+        elif tipo == "total":
+            self._guardar_vista()
+            self.enquadrar()
+        elif tipo == "afastar":
+            self._guardar_vista()
+            escala, centro = self.estado_da_vista()
+            self.restaurar_vista((escala * 0.5, centro))
+        self._fim_do_transparente()
+
+    def _guardar_vista(self) -> None:
+        self.vistas_anteriores.append(self.estado_da_vista())
+        del self.vistas_anteriores[:-20]
+
+    def _fim_do_transparente(self) -> None:
+        self.transparente = None
+        self.caixa_selecao.setVisible(False)
+        self.cursorMudou.emit("(Transparente) concluído: o comando continua" if self.comando is not None
+                              else "(Transparente) concluído")
+
+    def _clique_transparente(self, pos) -> None:
+        ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        pts = self.transparente["pontos"]
+        pts.append(ponto)
+        if len(pts) < 2:
+            self.cursorMudou.emit("(Transparente) clique o segundo canto" if self.transparente["tipo"] == "janela"
+                                  else "(Transparente) clique o ponto de destino")
+            return
+        (x0, y0), (x1, y1) = pts
+        if self.transparente["tipo"] == "janela":
+            if abs(x1 - x0) > 1e-9 and abs(y1 - y0) > 1e-9:
+                self._guardar_vista()
+                self.enquadrar(margem=0.0, caixa=(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
+        else:
+            self._guardar_vista()
+            escala, (cx, cy) = self.estado_da_vista()
+            self.restaurar_vista((escala, (cx - (x1 - x0), cy - (y1 - y0))))
+        self._fim_do_transparente()
+
+    def _esticar_transparente(self, pos) -> None:
+        """A janela do F8 acompanha o cursor depois do primeiro canto."""
+        t = self.transparente
+        if t["tipo"] != "janela" or len(t["pontos"]) != 1:
+            return
+        a = t["pontos"][0]
+        b = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        self.pintar_caixa(self.caixa_selecao, QRectF(QPointF(*a), QPointF(*b)).normalized(), True, CORES.selecao_vista)
+
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
+        if self.transparente is not None:
+            self._esticar_transparente(pos)
         self._esticar_linha_erro(pos)
         if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
@@ -262,6 +344,18 @@ class CursorSnapsMixin:
         if figura is None:
             self.apagar_brilho()
             return
+        trecho = self.trecho_do_clique(ident, pos) if figura.tipo == "Viga" else None
+        if trecho is not None:                          # 13/12/2026 (TQS V26): na face do vão, só o trecho brilha
+            chave = f"{ident}#trecho{trecho}"
+            if chave == self.brilho_id and self.brilho.isVisible():
+                return
+            poligono = self.poligono_do_trecho(ident, trecho)
+            if poligono:
+                caminho = QPainterPath()
+                caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
+                caminho.closeSubpath()
+                self._pintar_brilho(self.sem_pilares(caminho), Z["Viga"] + 0.25, chave)
+                return
         if ident == self.brilho_id and self.brilho.isVisible():
             return
         caminho = QPainterPath()
@@ -601,6 +695,9 @@ class CursorSnapsMixin:
         """`aditivo`: Ctrl ou Shift somam à seleção. `ctrl`: só o Ctrl desfaz o deslocamento do título no grip e
         pula cadeado, grips e linhas de construção (revisão J.16: o Shift não tem esses efeitos)."""
         ctrl = aditivo if ctrl is None else ctrl
+        if self.transparente is not None:              # 13/12/2026: o transparente consome os cliques dele
+            self._clique_transparente(pos)
+            return
         if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
             ponto, _snap = self.resolver_ponto(pos)
             if self.auxiliar == "referencia":           # 19h38: F no grip, o clique é o ponto de referência
@@ -630,7 +727,11 @@ class CursorSnapsMixin:
                 self._mostrar_grip()
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
-            self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
+            ident = self.elemento_em(pos)
+            # 13/12/2026 (TQS V26): fora do título, a face (ou a seção escrita) do vão escolhe só o trecho da viga
+            self._trecho_no_clique = (self.trecho_do_clique(ident, pos)
+                                      if ident and self._titulo_no_pixel(pos) is None else None)
+            self._caixa = (QPointF(pos), aditivo, ident)
             return
         if self.comando == "enchimento":                # P.14: o clique escolhe (ou tira) a laje
             self.escolher_laje_do_enchimento(pos)
@@ -1038,6 +1139,9 @@ class CursorSnapsMixin:
         limpa a seleção (como no Revit)."""
         if self.alvo_erro is not None:                   # a linha elástica do erro sai no primeiro Esc
             self.largar_erro()
+            return
+        if self.transparente is not None:                # 13/12/2026: Esc no transparente volta ao comando
+            self._fim_do_transparente()
             return
         havia_pendente = (self._grip_pendente is not None or self.linha_escolhida is not None
                           or self._caixa is not None or self.auxiliar is not None or self.referencia is not None

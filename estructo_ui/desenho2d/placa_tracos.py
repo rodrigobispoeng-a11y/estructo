@@ -62,7 +62,7 @@ TRACEJADOS = {
 
 # o que nunca vai para a placa (marcas do comando em andamento, de vida curta): fica com o Qt, por cima
 DADOS_TRANSITORIOS = frozenset({"brilho", "previa", "previa_faixa", "grip", "caixa_selecao", "linha_erro", "leitura",
-                                "previa_ia", "previa_ia_apagados", "marcador_snap"})
+                                "previa_ia", "previa_ia_apagados", "marcador_snap", "realce_trecho"})
 Z_TRANSITORIO = 9.0          # Z_MARCADOR − 1 da planta: marcadores, grips e prévias ficam com o Qt
 
 PLACA, QT, NADA = "placa", "qt", "nada"

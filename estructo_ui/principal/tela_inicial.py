@@ -1957,6 +1957,8 @@ class _Desenho3D:
         self.linha.start()
 
     def _rodar(self) -> None:
+        from estructo.prioridade import baixa_prioridade
+        baixa_prioridade()                  # M11: a miniatura cede a vez à tela (`estructo.prioridade`)
         try:
             self.imagem = self.desenho()
         except Exception as erro:       # noqa: BLE001  volta à linha da interface como aviso na barra de estado

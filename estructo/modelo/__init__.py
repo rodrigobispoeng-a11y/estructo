@@ -918,6 +918,17 @@ def _problemas_dos_documentos(e, base: str, memo_documentos: dict | None) -> lis
             for k, d in enumerate(e.documentos) for m in _mensagens_do_documento(d, memo_documentos)]
 
 
+def conferir_documentos(projeto: Projeto, memo: dict) -> dict:
+    """M11 (13/12/2026, bloqueio ao abrir a obra): a conferência de cada documento de desenho feita de uma vez, no
+    `memo` que `validar`/`com_documentos` usam (`memo_documentos`). Sem Qt: roda na linha que lê o arquivo, enquanto a
+    janela de andamento está na tela; a lista de ocorrências depois só acha pronto (OBRA-7: 509 documentos, 0,5 a
+    0,9 s que a tela fazia logo depois de abrir o modelador). Mesma função, mesmo resultado."""
+    for e in projeto.edificios:
+        for d in e.documentos:
+            _mensagens_do_documento(d, memo)
+    return memo
+
+
 def _mensagens_do_documento(d, memo: dict | None) -> list[str]:
     from estructo.desenho.documento import validar as validar_documento
     if memo is None:

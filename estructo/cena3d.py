@@ -379,7 +379,9 @@ class Cena3D:
     def _executor():
         if Cena3D._executor_recorte is None:
             from concurrent.futures import ThreadPoolExecutor
-            Cena3D._executor_recorte = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recorte-3d")
+            from estructo.prioridade import baixa_prioridade     # M11: cede a vez à tela
+            Cena3D._executor_recorte = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recorte-3d",
+                                                          initializer=baixa_prioridade)
         return Cena3D._executor_recorte
 
     def iniciar_recorte(self) -> None:

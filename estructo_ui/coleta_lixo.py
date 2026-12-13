@@ -31,7 +31,8 @@ INTERVALO_MS = 1000          # o contador da geração 0 sobe rápido, mas um ci
 def coletar_se_preciso() -> int:
     """Coleta, NESTA linha, a geração mais velha cujo contador passou do limiar (como o automático faria). Devolve a
     geração coletada ou −1. Fora da linha principal não faz nada (é justamente o que se quer evitar)."""
-    if threading.current_thread() is not threading.main_thread():
+    global _recongelar
+    if threading.current_thread() is not threading.main_thread() or _adiada:
         return -1
     limiares = gc.get_threshold()
     contagem = gc.get_count()
@@ -41,7 +42,58 @@ def coletar_se_preciso() -> int:
             geracao = g
     if geracao >= 0:
         gc.collect(geracao)
+        if _recongelar and geracao == len(limiares) - 1:
+            gc.freeze()               # M11: coleta completa feita depois da troca de projeto; o atual sai das próximas
+            _recongelar = False
     return geracao
+
+
+# M11 (13/12/2026, bloqueio ao abrir a obra): o modelo lido do arquivo (OBRA-7: ~600 mil objetos) entra na geração mais
+# nova do coletor; as coletas do temporizador durante a leitura e logo depois percorriam esses objetos na linha da
+# interface (0,2 a 0,7 s parados de cada vez). O modelo é árvore de dados sem ciclos (medido: 0 objetos achados por uma
+# coleta completa depois de soltar o projeto) e vive até o projeto ser trocado: enquanto a leitura corre, a coleta
+# espera (`adiada`); quando a janela põe o projeto em uso, ele vai para a geração permanente (`gc.freeze`, como os
+# módulos no `instalar`). Objeto congelado continua sendo liberado pela contagem de referências; só sai das coletas de
+# ciclos. Hipótese conservadora na troca de projeto: tudo volta às coletas (`gc.unfreeze`) e só é congelado de novo
+# logo depois da próxima coleta completa (quando o que sobra está vivo), para nenhum ciclo do projeto anterior ficar
+# preso na geração permanente. Só no programa (`congelar_projetos()`, no app.py).
+_congelar_projetos = False
+_houve_projeto = False
+_recongelar = False
+_adiada = 0
+
+
+def congelar_projetos(ligado: bool = True) -> None:
+    """O app.py liga (depois do `instalar`): o projeto aberto pela janela sai das coletas de ciclos."""
+    global _congelar_projetos
+    _congelar_projetos = ligado
+
+
+@contextmanager
+def adiada():
+    """Bloco (na linha da interface) em que o temporizador não coleta: a leitura do projeto noutra linha."""
+    global _adiada
+    _adiada += 1
+    try:
+        yield
+    finally:
+        _adiada -= 1
+
+
+def congelar_projeto(projeto) -> bool:
+    """A janela pôs `projeto` em uso (None: ficou sem projeto). Devolve True se congelou agora."""
+    global _houve_projeto, _recongelar
+    if _instalado is None or not _congelar_projetos:
+        return False
+    if _houve_projeto:
+        gc.unfreeze()
+        _recongelar = projeto is not None
+        return False
+    if projeto is None:
+        return False
+    _houve_projeto = True
+    gc.freeze()
+    return True
 
 
 class _Coletor(QObject):

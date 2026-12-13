@@ -185,9 +185,12 @@ def _desenhar_3d(janela, r, cena) -> QImage | None:
     """IU.F42: o desenho da cena já montada, em qualquer linha (sem Qt além do QImage, que é reentrante)."""
     from vtkmodules.util.numpy_support import vtk_to_numpy
     from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+    from estructo.prioridade import ceder
     try:
+        ceder()                                       # M11: tela ocupada, a miniatura espera
         cena.vista_padrao("iso")
         r.atualizar()
+        ceder()
         r.ren.GetActiveCamera().Zoom(1.12)            # a miniatura é pequena: o edifício ocupa o quadro
         # as malhas (arestas, silhuetas dos curvos) ficam prontas por `Update`, com o GIL solto; o
         # `ResetCameraClippingRange` só mede as caixas delas

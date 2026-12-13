@@ -96,6 +96,35 @@ def _filho(obra: str, saida: str, modo: str) -> None:
             print("GL:", R["GL"], flush=True)
         vp.doneCurrent()
 
+    def esperar_a_placa() -> None:
+        """IU.F77: a captura e o quadro inteiro só depois de a placa montar a cena (enquanto monta, o Qt pinta)."""
+        if pintor is None:
+            return
+        fim = time.perf_counter() + 20
+        while time.perf_counter() < fim and not (pintor.cena_placa is not None and pintor.cena_placa.pronta):
+            bombear(50)
+            vp.update()
+
+    def capturar(nome: str) -> None:
+        """Captura da tela (o grab do QOpenGLWidget repinta pelo paintGL, que a vista não usa). Com a placa, também
+        o que está na memória dela em 3 momentos do quadro (`PintorPlaca.diag`): fundo, placa e fim."""
+        topo = vp.window()
+        o = vp.mapTo(topo, vp.rect().topLeft())
+        if pintor is not None:
+            pintor.diag = {}
+            pintor.diag_ligado = True
+            vp.repaint()
+            pintor.diag_ligado = False
+            for k, v in pintor.diag.items():
+                if hasattr(v, "save"):
+                    v.save(os.path.join(saida, f"{nome}-memoria-{k}.png"))
+                else:
+                    R[nome + " | memória da placa: " + k] = v
+            R[nome + " | quadro pela placa"] = "qt_ms" not in pintor.medidas
+            bombear(200)
+        app.primaryScreen().grabWindow(topo.winId(), o.x(), o.y(), vp.width(), vp.height()).save(
+            os.path.join(saida, nome + ".png"))
+
     def px(x: float, y: float) -> QPoint:
         p = cv.mapFromScene(QPointF(x, y))
         return QPoint(p.x(), p.y())
@@ -114,18 +143,15 @@ def _filho(obra: str, saida: str, modo: str) -> None:
         bombear(1500)
         planta.enquadrar()
         bombear(300)
+        esperar_a_placa()
         R[tag + " | itens"] = len(cv.scene().items())
         med(tag + " | quadro inteiro (repaint)", vp.repaint, 30)
         if pintor is not None:
             vp.repaint()
             for k, v in pintor.medidas.items():
                 R[tag + " | placa: " + k] = round(v, 3)
-        # captura da tela (o grab do QOpenGLWidget repinta pelo paintGL, que a vista não usa)
-        topo = vp.window()
-        o = vp.mapTo(topo, vp.rect().topLeft())
         bombear(200)
-        app.primaryScreen().grabWindow(topo.winId(), o.x(), o.y(), vp.width(), vp.height()).save(
-            os.path.join(saida, f"{modo}-{tag}.png"))
+        capturar(f"{modo}-{tag}")
 
         # de perto: 4× em volta do pilar do meio (a escala de trabalho), também para comparar
         pilares = [p for p in ed.pilares if any(getattr(l, "pavimento", None) == pav.id for l in p.lances)] or ed.pilares
@@ -134,10 +160,10 @@ def _filho(obra: str, saida: str, modo: str) -> None:
         for _ in range(15):
             planta.zoom_em(QPointF(vp.rect().center()), 1.1)
         bombear(400)
+        esperar_a_placa()
         vp.repaint()
         bombear(200)
-        app.primaryScreen().grabWindow(topo.winId(), o.x(), o.y(), vp.width(), vp.height()).save(
-            os.path.join(saida, f"{modo}-{tag}-perto.png"))
+        capturar(f"{modo}-{tag}-perto")
         planta.enquadrar()
         bombear(300)
 

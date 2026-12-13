@@ -72,6 +72,36 @@ def test_tracejado_conta_a_distancia_ao_longo_do_caminho(qtbot):
     assert tracos["tr0"][0].tolist() == pytest.approx([4.0, 2.0, 0.0, 0.0])   # traço 4, vão 2 (DashLine do Qt)
 
 
+def test_caneta_fina_leva_o_eixo_maior_e_as_pontas_como_o_qt(qtbot):
+    """IU.F77: o tracejado da caneta fina segue o QCosmeticStroker (qcosmeticstroker.cpp, Qt 6), que conta o padrão
+    em 1/64 de pixel (int(v * 64), mínimo 1) no eixo MAIOR de cada segmento e passa o resto do padrão ao segmento
+    seguinte do mesmo subcaminho; as pontas quadradas (meio pixel) só no começo e no fim de subcaminho aberto.
+    Oráculo à mão: caminho aberto (0,0) → (3,0) → (3,4) → (5,5): eixos maiores 3, 4 e 2 → antes de cada segmento
+    0, 3 e 7; sinais 1 (começo), 4 (meio, a ponta do começo já passou) e 2 + 4 (fim). Retângulo: fechado, sem pontas.
+    Padrão (0,102; 0,1) px → int(6,528) = 6 e int(6,4) = 6 → 6/64 e 6/64."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPainterPath
+    from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
+    c = QPainterPath()
+    c.moveTo(0, 0)
+    c.lineTo(3, 0)
+    c.lineTo(3, 4)
+    c.lineTo(5, 5)
+    aberto = QGraphicsPathItem(c)
+    caneta = _caneta()
+    caneta.setDashPattern([0.102, 0.1])
+    aberto.setPen(caneta)
+    fechado = QGraphicsRectItem(0, 0, 2, 1)
+    fechado.setPen(_caneta(estilo=Qt.PenStyle.DashLine))
+    tracos, donos, _, _ = _montar(aberto, fechado)
+    a = tracos[donos == 0]
+    assert a["qm"][:, 0].tolist() == pytest.approx([0.0, 3.0, 7.0])
+    assert a["qm"][:, 1].tolist() == [1.0, 4.0, 6.0]
+    assert a["tr0"][0].tolist() == [6 / 64, 6 / 64, 0.0, 0.0]
+    f = tracos[donos == 1]
+    assert len(f) == 4 and f["qm"][:, 1].tolist() == [0.0] * 4
+
+
 def test_furo_par_impar_fica_vazio(qtbot):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen

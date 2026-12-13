@@ -30,9 +30,12 @@ PASSOS_CURVA = 12            # segmentos por trecho de Bézier (um quarto de cí
 
 # registro de um traço (segmento) e de um vértice de preenchimento, como vão para a placa
 TRACO = np.dtype([("p0", "<f4", 2), ("p1", "<f4", 2), ("cor", "u1", 4), ("par", "<f4", 4), ("tr0", "<f4", 4),
-                  ("tr1", "<f4", 4)])
+                  ("tr1", "<f4", 4), ("qm", "<f4", 4)])
 # par = (espessura, sinais: 1 cosmética + 2 ponta estendida, distância no início, profundidade)
-# tr0/tr1 = tracejado (até 8 comprimentos em espessuras da caneta; zeros = linha cheia)
+# tr0/tr1 = tracejado (até 8 comprimentos em espessuras da caneta, em 1/64 como o Qt; zeros = linha cheia)
+# qm = (IU.F77) para o tracejado da caneta fina como o QCosmeticStroker: soma, no subcaminho, dos segmentos anteriores
+# medidos no eixo maior (max(|dx|, |dy|), na cena), sinais (1 primeiro e 2 último segmento de subcaminho aberto: as
+# pontas; 4 segmento depois do primeiro de subcaminho aberto: a ponta do começo já passou), 0, 0
 VERTICE = np.dtype([("p", "<f4", 2), ("z", "<f4"), ("padrao", "<f4"), ("cor", "u1", 4)])
 
 _ELEMENTO = np.dtype([("t", "<i4"), ("x", "<f8"), ("y", "<f8")])
@@ -332,7 +335,8 @@ def campos_do_traco(tracos: list) -> tuple:
     tracejado = np.zeros((len(tracos), 8), np.float32)
     for k, t in enumerate(tracos):
         if t is not None and t[3]:
-            tracejado[k, :len(t[3])] = t[3]
+            # IU.F77: o Qt guarda o padrão em 1/64 (qcosmeticstroker.cpp: qBound(1, int(v * 64), 65536))
+            tracejado[k, :len(t[3])] = [max(1, min(65536, int(v * 64))) / 64 for v in t[3]]
     return cores, esp, sinais, tracejado
 
 
@@ -372,6 +376,18 @@ def _segmentos(pontos, donos, trecho, lote: _Lote, ordem_z):
     novo = np.r_[True, tr[1:] != tr[:-1]]
     base = np.maximum.accumulate(np.where(novo, acum, 0.0))
     dist = acum - base
+    # IU.F77: o mesmo no eixo maior, e as pontas dos subcaminhos abertos (o QCosmeticStroker conta assim)
+    maior = np.abs(p1 - p0).max(axis=1)
+    acum_m = np.cumsum(maior) - maior
+    base_m = np.maximum.accumulate(np.where(novo, acum_m, 0.0))
+    grupo = np.cumsum(novo) - 1
+    ultimo = np.r_[tr[1:] != tr[:-1], True]
+    ini = p0[np.flatnonzero(novo)][grupo]
+    fim = p1[np.flatnonzero(ultimo)][grupo]
+    fechado_item = np.array([t is not None and bool(t[4]) for t in lote.tracos], dtype=bool)[d]
+    aberto = ~(np.all(ini == fim, axis=1) | fechado_item)
+    reg["qm"][:, 0] = acum_m - base_m
+    reg["qm"][:, 1] = aberto * (novo * 1.0 + ultimo * 2.0 + (~novo) * 4.0)
     cores, esp, sinais, tracejado = campos_do_traco(lote.tracos)
     reg["cor"] = cores[d]
     reg["par"][:, 0] = esp[d]

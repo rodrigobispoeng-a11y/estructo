@@ -36,6 +36,9 @@ from estructo_ui.desenho2d import placa_tracos as pt
 
 EXATAS_MAX = 48                     # consultas exatas à cena por quadro antes de desistir e remontar em fatias
 MEDIR = os.environ.get("ESTRUCTO_PLACA_MEDIR", "") not in ("", "0")
+# IU.F77: diagnóstico (tools/medir_planta_placa.py): guarda o que está na memória da placa em 3 momentos do quadro
+# (depois do fundo, depois do desenho da placa, no fim), para separar «a placa não desenhou» de «a captura perdeu»
+DIAG = os.environ.get("ESTRUCTO_PLACA_DIAG", "") not in ("", "0")
 AMOSTRAS = 4                 # antisserrilhado por amostragem múltipla (MSAA 4×)
 
 
@@ -75,14 +78,34 @@ layout(location = 2) in vec4 a_cor;
 layout(location = 3) in vec4 a_par;
 layout(location = 4) in vec4 a_tr0;
 layout(location = 5) in vec4 a_tr1;
+layout(location = 6) in vec4 a_qm;
 uniform mat3 u_T;
 uniform vec2 u_tam;
 uniform float u_escala;
+uniform vec4 u_janela;
 out vec4 v_cor;
 out float v_dist;
 flat out vec4 v_tr0;
 flat out vec4 v_tr1;
+flat out vec4 v_qt;
+flat out vec4 v_qt2;
 const vec2 CANTOS[6] = vec2[6](vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
+// IU.F77: o tracejado da caneta fina (cosmética até 1 px, ou de largura na tela até 1 px) é o do QCosmeticStroker do
+// Qt (qcosmeticstroker.cpp, Qt 6): padrão em 1/64 de pixel (int(v*64), mínimo 1), contado pixel a pixel no eixo maior
+// da linha, a partir do começo do segmento recortado pela janela (clipLine, limites -1 .. largura+1), com as pontas
+// quadradas meio pixel além (capAdjust) e o resto do padrão passando de um segmento ao outro do mesmo subcaminho.
+// Com o padrão todo menor que 1 pixel, o Qt avança um elemento por pixel (Dasher::adjust): pontilhado de 2 pixels.
+bool recortar(inout vec2 a, inout vec2 b, vec4 lim) {
+    if (a.x < lim.x) { if (b.x <= lim.x) return false; a.y += (b.y - a.y) / (b.x - a.x) * (lim.x - a.x); a.x = lim.x; }
+    else if (a.x > lim.z) { if (b.x >= lim.z) return false; a.y += (b.y - a.y) / (b.x - a.x) * (lim.z - a.x); a.x = lim.z; }
+    if (b.x < lim.x) { b.y += (b.y - a.y) / (b.x - a.x) * (lim.x - b.x); b.x = lim.x; }
+    else if (b.x > lim.z) { b.y += (b.y - a.y) / (b.x - a.x) * (lim.z - b.x); b.x = lim.z; }
+    if (a.y < lim.y) { if (b.y <= lim.y) return false; a.x += (b.x - a.x) / (b.y - a.y) * (lim.y - a.y); a.y = lim.y; }
+    else if (a.y > lim.w) { if (b.y >= lim.w) return false; a.x += (b.x - a.x) / (b.y - a.y) * (lim.w - a.y); a.y = lim.w; }
+    if (b.y < lim.y) { b.x += (b.x - a.x) / (b.y - a.y) * (lim.y - b.y); b.y = lim.y; }
+    else if (b.y > lim.w) { b.x += (b.x - a.x) / (b.y - a.y) * (lim.w - b.y); b.y = lim.w; }
+    return true;
+}
 void main() {
     vec2 q0 = (u_T * vec3(a_p0, 1.0)).xy;
     vec2 q1 = (u_T * vec3(a_p1, 1.0)).xy;
@@ -105,6 +128,46 @@ void main() {
     v_cor = vec4(a_cor.rgb, a_cor.a * alfa);
     v_tr0 = a_tr0;
     v_tr1 = a_tr1;
+    v_qt = vec4(0.0);
+    v_qt2 = vec4(0.0);
+    float e[8] = float[8](a_tr0.x, a_tr0.y, a_tr0.z, a_tr0.w, a_tr1.x, a_tr1.y, a_tr1.z, a_tr1.w);
+    int ne = 0;
+    float total = 0.0;
+    for (int i = 0; i < 8; i++) {
+        e[i] = e[i] > 0.0 ? max(1.0, floor(e[i] * 64.0 + 0.5)) : 0.0;     // já vem em 1/64 (campos_do_traco)
+        if (e[i] > 0.0) ne = i + 1;
+        total += e[i];
+    }
+    if (ne > 0 && w <= 1.0) {
+        vec2 a = q0 + u_janela.xy, b = q1 + u_janela.xy;          // na imagem da janela (o aparelho do Qt)
+        vec4 lim = vec4(-1.0, -1.0, u_janela.z + 1.0, u_janela.w + 1.0);
+        if (recortar(a, b, lim)) {
+            vec2 a64 = trunc(a * 64.0), b64 = trunc(b * 64.0);    // toF26Dot6
+            vec2 dd = b64 - a64;
+            bool hor = !(abs(dd.x) < abs(dd.y));
+            float ia = hor ? a64.x : a64.y, ib = hor ? b64.x : b64.y;
+            bool troca = ia > ib;
+            int fl = int(a_qm.y + 0.5);
+            bool capI = pontas && (fl & 1) != 0, capF = pontas && (fl & 2) != 0;
+            float lo = min(ia, ib) - ((troca ? capF : capI) ? 32.0 : 0.0);
+            float hi = max(ia, ib) + ((troca ? capI : capF) ? 32.0 : 0.0);
+            float P = floor(a_qm.x * u_escala * 64.0 + 0.5) + ((fl & 4) != 0 ? 32.0 : 0.0);
+            float fr = lo - 64.0 * floor(lo / 64.0);
+            float o = troca ? total - P - (hi - lo) - (fr - 32.0) : P - (fr - 32.0);
+            o = mod(o, total);
+            int idx = 0;
+            float acc = 0.0;
+            for (int i = 0; i < 7; i++) {
+                if (i >= ne - 1) break;
+                acc += troca ? e[ne - 1 - i] : e[i];
+                if (o >= acc) idx = i + 1; else break;
+            }
+            v_qt = vec4(1.0, hor ? 1.0 : 0.0, o, float(idx));
+            v_qt2 = vec4(floor(lo / 64.0), total, float(ne), (troca ? 0.0 : 1.0) + (total <= 64.0 ? 2.0 : 0.0));
+        } else {
+            v_qt = vec4(2.0, 0.0, 0.0, 0.0);                       // fora da janela: o Qt não desenha
+        }
+    }
     gl_Position = vec4(p.x / u_tam.x * 2.0 - 1.0, 1.0 - p.y / u_tam.y * 2.0, a_par.w, 1.0);
 }
 """
@@ -114,13 +177,43 @@ in vec4 v_cor;
 in float v_dist;
 flat in vec4 v_tr0;
 flat in vec4 v_tr1;
+flat in vec4 v_qt;
+flat in vec4 v_qt2;
+uniform vec2 u_tam;
+uniform vec4 u_janela;
 out vec4 cor;
 void main() {
+    float v[8] = float[8](v_tr0.x, v_tr0.y, v_tr0.z, v_tr0.w, v_tr1.x, v_tr1.y, v_tr1.z, v_tr1.w);
+    if (v_qt.x > 1.5) discard;
+    if (v_qt.x > 0.5) {                     // caneta fina: como o QCosmeticStroker (ver o sombreador dos vértices)
+        int ne = int(v_qt2.z + 0.5);
+        bool frente = mod(v_qt2.w, 2.0) > 0.5;
+        bool porPixel = v_qt2.w > 1.5;
+        vec2 pix = vec2(gl_FragCoord.x, u_tam.y - gl_FragCoord.y) + u_janela.xy;
+        float k = floor(v_qt.y > 0.5 ? pix.x : pix.y) - v_qt2.x;
+        int idx;
+        if (porPixel) {
+            idx = int(mod(v_qt.w + k, float(ne)));
+        } else {
+            float total = v_qt2.y;
+            float o = mod(v_qt.z + 64.0 * k, total);
+            float acc = 0.0;
+            idx = ne - 1;
+            for (int i = 0; i < 8; i++) {
+                if (i >= ne - 1) break;
+                acc += max(1.0, floor((frente ? v[i] : v[ne - 1 - i]) * 64.0 + 0.5));
+                if (o < acc) { idx = i; break; }
+            }
+        }
+        bool liga = frente ? (idx % 2 == 0) : (idx % 2 == 1);
+        if (!liga) discard;
+        cor = v_cor;
+        return;
+    }
     float total = dot(v_tr0, vec4(1.0)) + dot(v_tr1, vec4(1.0));
     if (total > 0.0) {
         float m = mod(v_dist, total);
         float acc = 0.0;
-        float v[8] = float[8](v_tr0.x, v_tr0.y, v_tr0.z, v_tr0.w, v_tr1.x, v_tr1.y, v_tr1.z, v_tr1.w);
         for (int i = 0; i < 8; i++) {
             acc += v[i];
             if (m < acc) { if (i % 2 == 1) discard; break; }
@@ -763,6 +856,9 @@ class DesenhadorPlaca:
         self._relogio = None
         self.gpu_ms: float | None = None        # tempo da placa no quadro anterior (consulta de tempo, sem glFinish)
         self.bytes_enviados = 0
+        # (x, y) da vista na janela e (largura, altura) da janela, em pixels do aparelho: o Qt pinta a caneta fina
+        # na imagem da janela inteira e recorta a linha pelos limites dela (o tracejado começa no recorte)
+        self.janela: tuple[float, float, float, float] | None = None
         self.chamadas = 0                       # chamadas de desenho no último quadro
         self.contextos_perdidos = 0
 
@@ -894,7 +990,8 @@ class DesenhadorPlaca:
         self.p_fundo.release()
         # 2) traços (instâncias de 6 vértices)
         self.p_traco.bind()
-        self._uniformes(self.p_traco, u_t, tam, escala, dpr)
+        janela = self.janela or (0.0, 0.0, tam[0], tam[1])
+        self._uniformes(self.p_traco, u_t, tam, escala, dpr, janela)
         self.vao_t.bind()
         if self.n_tracos:
             ex.glDrawArraysInstanced(0x0004, 0, 6, self.n_tracos)
@@ -920,9 +1017,11 @@ class DesenhadorPlaca:
             f.glFinish()                    # medição: espera a placa terminar (tools/medir_planta_placa.py)
 
     @staticmethod
-    def _uniformes(prog, u_t, tam, escala, dpr) -> None:
-        from PySide6.QtGui import QMatrix3x3, QVector2D
+    def _uniformes(prog, u_t, tam, escala, dpr, janela=None) -> None:
+        from PySide6.QtGui import QMatrix3x3, QVector2D, QVector4D
         prog.setUniformValue("u_T", QMatrix3x3(u_t))
+        if janela is not None:
+            prog.setUniformValue("u_janela", QVector4D(*janela))
         prog.setUniformValue("u_tam", QVector2D(*tam))
         prog.setUniformValue1f("u_escala", float(escala))
         prog.setUniformValue1f("u_dpr", float(dpr))
@@ -931,7 +1030,8 @@ class DesenhadorPlaca:
 GL_FLOAT, GL_UBYTE = 0x1406, 0x1401
 TRACO_CAMPOS = [(GL_FLOAT, pt.TRACO.fields["p0"][1], 2), (GL_FLOAT, pt.TRACO.fields["p1"][1], 2),
                 (GL_UBYTE, pt.TRACO.fields["cor"][1], 4), (GL_FLOAT, pt.TRACO.fields["par"][1], 4),
-                (GL_FLOAT, pt.TRACO.fields["tr0"][1], 4), (GL_FLOAT, pt.TRACO.fields["tr1"][1], 4)]
+                (GL_FLOAT, pt.TRACO.fields["tr0"][1], 4), (GL_FLOAT, pt.TRACO.fields["tr1"][1], 4),
+                (GL_FLOAT, pt.TRACO.fields["qm"][1], 4)]
 VERTICE_CAMPOS = [(GL_FLOAT, pt.VERTICE.fields["p"][1], 2), (GL_FLOAT, pt.VERTICE.fields["z"][1], 1),
                   (GL_FLOAT, pt.VERTICE.fields["padrao"][1], 1), (GL_UBYTE, pt.VERTICE.fields["cor"][1], 4)]
 
@@ -957,7 +1057,13 @@ class PintorPlaca:
         self.desenhador = DesenhadorPlaca()
         self.medidas: dict[str, float] = {}
         self.falhou: str | None = None          # erro da placa: daí em diante o Qt desenha
+        self.diag: dict = {}                    # só com ESTRUCTO_PLACA_DIAG (ver `_ler_memoria_da_placa`)
+        self.diag_ligado = DIAG                 # o medidor liga só nos quadros das capturas
         vista.setViewport(viewport_da_placa())
+        # IU.F77: o QGraphicsView liga o preenchimento automático da vista; na janela da placa, cada QPainter novo
+        # (o da camada, depois do paintEvent do Qt enquanto a placa monta) preenchia a vista com a cor da paleta e a
+        # tela ficava branca. O fundo é sempre pintado pelo drawBackground (Qt ou placa).
+        vista.viewport().setAutoFillBackground(False)
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance()
         if app is not None:
@@ -1010,6 +1116,9 @@ class PintorPlaca:
             self._pintar_camada(p)
             p.end()
 
+    def _ler_memoria(self, p: QPainter, nome: str) -> None:
+        _ler_memoria_da_placa(self, p, nome)
+
     def pintar(self, evento) -> None:
         t0 = time.perf_counter()
         vista = self.vista
@@ -1036,6 +1145,12 @@ class PintorPlaca:
         p.setWorldTransform(vt)
         vista.drawBackground(p, retangulo)
         p.resetTransform()
+        topo = vp.window()
+        dpr = vp.devicePixelRatioF()
+        o = vp.mapTo(topo, vp.rect().topLeft())
+        self.desenhador.janela = (o.x() * dpr, o.y() * dpr, topo.width() * dpr, topo.height() * dpr)
+        if self.diag_ligado:
+            self._ler_memoria(p, "fundo")
         p.beginNativePainting()
         try:
             self.desenhador.desenhar(cp, vt, vp.width(), vp.height(), vp.devicePixelRatioF())
@@ -1046,6 +1161,8 @@ class PintorPlaca:
             self._qt_e_camada(evento)
             return
         p.endNativePainting()
+        if self.diag_ligado:
+            self._ler_memoria(p, "placa")
         t2 = time.perf_counter()
         opcao = QStyleOptionGraphicsItem()
         for item in cp.sobrepostos:
@@ -1060,6 +1177,8 @@ class PintorPlaca:
         vista.drawForeground(p, retangulo)
         t3 = time.perf_counter()
         self._pintar_camada(p)
+        if self.diag_ligado:
+            self._ler_memoria(p, "fim")
         p.end()
         t4 = time.perf_counter()
         self.medidas = {"atualizar_ms": (t1 - t0) * 1000, "placa_ms": (t2 - t1) * 1000,
@@ -1071,6 +1190,28 @@ class PintorPlaca:
                         "bytes_enviados": float(self.desenhador.bytes_enviados),
                         "chamadas": float(self.desenhador.chamadas)}
         evento.accept()
+
+
+def _ler_memoria_da_placa(pintor: "PintorPlaca", p: QPainter, nome: str) -> None:
+    """Copia o quadro que está na memória da placa (o buffer da vista, com amostragem múltipla) para uma imagem
+    (`pintor.diag[nome]`) e anota o erro do OpenGL. Só com ESTRUCTO_PLACA_DIAG."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtOpenGL import QOpenGLFramebufferObject
+    vp = pintor.vista.viewport()
+    dpr = vp.devicePixelRatioF()
+    w, h = int(round(vp.width() * dpr)), int(round(vp.height() * dpr))
+    p.beginNativePainting()
+    try:
+        f = QOpenGLContext.currentContext().functions()
+        erro = f.glGetError()
+        alvo = QOpenGLFramebufferObject(w, h)
+        QOpenGLFramebufferObject.blitFramebuffer(alvo, QRect(0, 0, w, h), None, QRect(0, 0, w, h))
+        pintor.diag[nome] = alvo.toImage()
+        pintor.diag[nome + "_erro_gl"] = int(erro)
+        pintor.diag[nome + "_erro_gl_depois"] = int(f.glGetError())
+    except Exception as e:      # noqa: BLE001 (diagnóstico: não derruba o quadro)
+        pintor.diag[nome + "_falha"] = repr(e)
+    p.endNativePainting()
 
 
 def ligar(vista) -> PintorPlaca | None:

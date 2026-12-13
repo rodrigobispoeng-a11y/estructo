@@ -64,10 +64,6 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
-        # PG.55 (item 9 do 3º ranking): o resultado fica guardado antes do relatório, e não só por ele (as grelhas do
-        # global servem aos cabos do «Gerar detalhamento»; sem elas, cada pavimento com RPU refazia a grelha, ~35 s na
-        # OBRA-3 pela ferramenta de emissão, que não abre o relatório)
-        self.resultado_global = (e.id, r, titulo, duracao)
         # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
         from estructo import processamento as prc
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),

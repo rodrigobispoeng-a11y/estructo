@@ -2637,9 +2637,16 @@ class _Gerador:
         prolonga o próprio eixo (a borda da sacada da T.10, D-1937, não medida nesta regra) seguem com o G11. None
         quando não há essa viga, com o critério `grelha_laje_no_g7_da_viga` desligado ou sem direção. Só fora da
         treliçada: a vigota a 3 cm do eixo da viga do outro lado do pilar para na face com
-        o G11 no .GRE do TQS V22 da OBRA-9 (D-1976); a regra foi medida na nervurada bidirecional."""
-        if d is None or self.p("grelha_laje_no_g7_da_viga") < 0.5:
+        o G11 no .GRE do TQS V22 da OBRA-9 (D-1976); a regra foi medida na nervurada bidirecional.
+        D-2032 (VI.10b3o5): só na nervurada (critério 1, padrão). Na MACIÇA o .GRE do TQS V26 dá ao nó da face a mola
+        própria (RIGID ao nó restrito a 7–9 cm dentro da face), mesmo a 1,7 cm do eixo da viga que chega pelo outro
+        lado: 7 de 7 casos da Cobertura da OBRA-2 (P42: nó 2089 → RIGID 3006 → nó 2125, não ao G7 2057) e 3 de 3 da
+        Superior/Cobertura da OBRA-1. 2 volta à regra em todas as lajes (como na D-1940)."""
+        valor = self.p("grelha_laje_no_g7_da_viga")
+        if d is None or valor < 0.5:
             return None
+        if valor < 1.5 and getattr(self, "_nerv", None) is None:
+            return None          # maciça: D-2032 (TQS V26, OBRA-2 e OBRA-1: G11 próprio na face)
         if (getattr(self, "_nerv", None) or {}).get("trelicada"):
             return None          # vigota da treliçada: D-1976 (TQS V22, OBRA-9: a 3 cm do eixo para na face, G11)
         n = math.hypot(d[0], d[1])

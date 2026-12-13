@@ -2769,13 +2769,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
-        """O trecho da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
+        """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
+        from estructo.modelo.trechos_viga import vaos_da_viga
         if len(pares) != 1:
             return None
         viga = pares[0][1]
         for planta in self._plantas():
             escolhido = getattr(planta, "trecho_escolhido", None)
-            if escolhido is not None and escolhido[0] == viga.id and 0 <= escolhido[1] < len(viga.pontos) - 1:
+            if escolhido is not None and escolhido[0] == viga.id \
+                    and 0 <= escolhido[1] < len(vaos_da_viga(pares[0][0], viga)):
                 return escolhido[1]
         return None
 

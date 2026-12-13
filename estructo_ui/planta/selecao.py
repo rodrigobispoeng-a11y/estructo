@@ -55,23 +55,37 @@ class SelecaoGripsMixin:
         return next((v for v in pav.vigas if v.id == ident), None) if pav is not None else None
 
     def trecho_do_clique(self, ident: str, pos) -> int | None:
-        """Índice do trecho que o clique em `pos` (fora do título) escolhe na viga `ident`; None se não é viga ou se a
-        viga tem um trecho só (aí o trecho é a viga inteira)."""
+        """Índice do vão (entre apoios, `trechos_viga.vaos_da_viga`) que o clique em `pos` (fora do título) escolhe na
+        viga `ident`; None se não é viga ou se a viga tem um vão só (aí o vão é a viga inteira)."""
         from estructo.modelo import trechos_viga as tv
         v = self._viga_ativa(ident)
-        if v is None or tv.numero_de_trechos(v) < 2:
+        vaos = self._vaos_da_viga(v) if v is not None else []
+        if len(vaos) < 2:
             return None
-        return tv.trecho_no_ponto(v, self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+        return tv.vao_no_ponto(self.edificio, v, self._modelo_no_pixel(float(pos.x()), float(pos.y())), vaos)
+
+    def _vaos_da_viga(self, viga) -> list:
+        """Os vãos da viga guardados enquanto o desenho é o mesmo (a planta refaz `figuras` a cada comando): o cursor
+        pede a cada movimento."""
+        from estructo.modelo import trechos_viga as tv
+        guardado = getattr(self, "_guarda_vaos", None)
+        if guardado is None or guardado[0] is not self.figuras:
+            guardado = self._guarda_vaos = (self.figuras, {})
+        chave = (viga.id, tuple(tuple(p) for p in viga.pontos))
+        if chave not in guardado[1]:
+            guardado[1][chave] = tv.vaos_da_viga(self.edificio, viga)
+        return guardado[1][chave]
 
     def poligono_do_trecho(self, ident: str, indice: int):
-        """Faixa (m) do trecho `indice` da viga, com a largura e a excentricidade do trecho; None se não existe."""
+        """Faixa (m) do vão `indice` da viga, com a largura e a excentricidade dele; None se não existe."""
         from estructo.geometria.solidos import faixa_viga
         from estructo.modelo import trechos_viga as tv
         v = self._viga_ativa(ident)
-        if v is None or not 0 <= indice < tv.numero_de_trechos(v):
+        if v is None or not 0 <= indice < len(self._vaos_da_viga(v)):
             return None
-        s = tv.secao_do_trecho(v, indice)
-        return list(faixa_viga(tuple(v.pontos[indice]), tuple(v.pontos[indice + 1]), s["b"], v.alinhamento, s["exc"]))
+        a, b = tv.extremos_do_vao(self.edificio, v, indice)
+        s = tv.secao_do_vao(self.edificio, v, indice)
+        return list(faixa_viga(a, b, s["b"], v.alinhamento, s["exc"]))
 
     def _mostrar_trecho(self) -> None:
         """O trecho escolhido pela face fica realçado (preenchido na cor da seleção) sobre a viga selecionada."""

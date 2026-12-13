@@ -34,3 +34,17 @@ Clique no trecho 33 ms; brilho por movimento: mediana 7 ms, máximo 11 ms.
 
 - Ok visual do Eng. Rodrigo (capturas Estructo × TQS).
 - Estilo do retângulo do título (verde tracejado × branco contínuo do V26): pergunta em aberto.
+
+### Correção do Eng. Rodrigo (13/12/2026): o clique no vão pegava mais de um vão
+
+O «trecho» era o pedaço entre dois vértices da poligonal; uma viga reta por quatro pilares tem um trecho só, e o
+clique pegava os três vãos. Agora o vão é o pedaço entre apoios (`trechos_viga.vaos_da_viga`: os vértices e o meio de
+cada pilar do meio que o eixo atravessa; o pilar da ponta não divide). `alterar_vao_viga` põe vértices alinhados nas
+pontas do vão quando faltam (a geometria não muda; o trecho dividido passa a seção às duas partes) e grava a seção no
+trecho que fica sendo o vão, numa diferença só. O painel virou «Vão de viga». Apoio em outra viga ainda não divide o
+vão (hipótese: o vão fica maior, nada fora dele muda). O brilho guarda o vão em `brilho_trecho` e o `brilho_id`
+continua o da viga (o Enter do acelerador escolhe a viga).
+
+Oráculo: V2 do exemplo, reta de (0; 5) a (14; 5) pelos pilares P5, P6 (4,5), P7 (9,5) e P8 → vãos [0; 4,5], [4,5; 9,5],
+[9,5; 14]; alterar o 2º grava vértices em 4,5 e 9,5 e só o trecho 1; desfazer volta aos 2 pontos. 784 testes de 71
+arquivos da planta e da seleção passam. Medidas: clique no vão 33 ms; brilho mediana 4 ms, máximo 7 ms.

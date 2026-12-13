@@ -99,3 +99,146 @@ def alterar_trecho_viga(edificio, viga_id: str, indice: int, b: float | None = N
     dif = alterar(edificio, viga_id, secoes_trecho=nova)
     return type(dif)(f"Alterar {viga.nome} trecho {indice + 1}", dif.edificio_id, criados=dif.criados,
                      alterados=dif.alterados, apagados=dif.apagados)
+
+
+# --- vão: o pedaço do eixo entre dois apoios (13/12/2026, correção do Eng. Rodrigo) ------------------------------------
+# No TQS o clique na face escolhe o vão entre apoios, não o trecho entre dois vértices: uma viga reta por três pilares
+# tem dois vãos e um vértice só em cada ponta. Aqui o vão termina nos vértices da poligonal e no meio de cada pilar que
+# o eixo atravessa (o apoio, `impossivel_dimensionar.apoios_da_viga`). Apoio em outra viga ainda não divide o vão
+# (hipótese registrada: o vão fica maior, nunca muda o que o engenheiro não escolheu fora dele).
+TOL = 1e-6
+
+
+def _abscissas_dos_vertices(pts) -> list[float]:
+    s, saida = 0.0, [0.0]
+    for a, b in zip(pts, pts[1:]):
+        s += math.dist(a, b)
+        saida.append(s)
+    return saida
+
+
+def cortes_dos_vaos(edificio, viga) -> list[float]:
+    """Abscissas (m, ao longo do eixo, de 0 ao comprimento) que limitam os vãos: os vértices e o meio de cada pilar."""
+    from estructo.aplicacoes.impossivel_dimensionar import apoios_da_viga
+    from estructo.modelo.comandos import localizar
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    if len(pts) < 2:
+        return []
+    vertices = _abscissas_dos_vertices(pts)
+    try:
+        _t, pav, _k, _v = localizar(edificio, viga.id)
+        pav_id = pav if isinstance(pav, str) else getattr(pav, "id", "")
+    except Exception:                                   # noqa: BLE001 (viga fora do edifício: só os vértices)
+        pav_id = ""
+    L = vertices[-1]
+    # o pilar da ponta (o eixo começa ou acaba dentro dele) não divide: é o apoio do primeiro ou do último vão
+    meios = [(s0 + s1) / 2 for s0, s1, _n in apoios_da_viga(edificio, pav_id, viga)
+             if s0 > TOL and s1 < L - TOL] if pav_id else []
+    cortes: list[float] = []
+    for s in sorted(vertices + meios):
+        if not cortes or s - cortes[-1] > TOL:
+            cortes.append(s)
+    return cortes
+
+
+def vaos_da_viga(edificio, viga) -> list[tuple[float, float]]:
+    """(s0, s1) de cada vão, em ordem ao longo do eixo."""
+    c = cortes_dos_vaos(edificio, viga)
+    return list(zip(c, c[1:]))
+
+
+def _abscissa_do_ponto(pts, ponto) -> float:
+    """Abscissa (m) da projeção de `ponto` no eixo (o trecho mais perto, como `trecho_no_ponto`)."""
+    from types import SimpleNamespace
+    i = max(trecho_no_ponto(SimpleNamespace(pontos=pts), ponto), 0)
+    a, b = pts[i], pts[i + 1]
+    L = math.dist(a, b)
+    t = 0.0 if L <= 0 else max(0.0, min(1.0, ((ponto[0] - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1]))
+                                         / (L * L)))
+    return _abscissas_dos_vertices(pts)[i] + t * L
+
+
+def vao_no_ponto(edificio, viga, ponto, vaos=None) -> int:
+    """Índice do vão de `ponto` (m); −1 se a viga não tem eixo. No corte comum, o primeiro. `vaos`: os já
+    calculados (`vaos_da_viga`), para o cursor não refazer a conta a cada movimento."""
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    vaos = vaos_da_viga(edificio, viga) if vaos is None else vaos
+    if not vaos:
+        return -1
+    s = _abscissa_do_ponto(pts, tuple(ponto))
+    return next((k for k, (s0, s1) in enumerate(vaos) if s <= s1 + TOL), len(vaos) - 1)
+
+
+def ponto_na_abscissa(pts, s: float) -> tuple[float, float]:
+    acum = _abscissas_dos_vertices(pts)
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        if s <= acum[i + 1] + TOL or i == len(pts) - 2:
+            L = acum[i + 1] - acum[i]
+            t = 0.0 if L <= 0 else (s - acum[i]) / L
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+    return pts[-1]
+
+
+def trecho_da_abscissa(pts, s: float) -> int:
+    """O trecho (pontos[i] → pontos[i+1]) que contém o meio de um vão em `s`."""
+    acum = _abscissas_dos_vertices(pts)
+    return next((i for i in range(len(pts) - 1) if s <= acum[i + 1] + TOL), len(pts) - 2)
+
+
+def secao_do_vao(edificio, viga, indice: int) -> dict[str, float]:
+    s0, s1 = vaos_da_viga(edificio, viga)[indice]
+    return secao_do_trecho(viga, trecho_da_abscissa([tuple(p) for p in viga.pontos], (s0 + s1) / 2))
+
+
+def extremos_do_vao(edificio, viga, indice: int) -> tuple[tuple[float, float], tuple[float, float]]:
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    s0, s1 = vaos_da_viga(edificio, viga)[indice]
+    return ponto_na_abscissa(pts, s0), ponto_na_abscissa(pts, s1)
+
+
+def dividir_no_vao(viga, s0: float, s1: float) -> tuple[list, list, int]:
+    """Pontos e `secoes_trecho` com vértices (alinhados, a geometria não muda) em s0 e s1, e o índice do trecho que
+    fica sendo exatamente o vão. O trecho dividido passa a seção dele às duas partes."""
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    secoes = {t["trecho"]: dict(t) for t in (viga.secoes_trecho or []) if isinstance(t, dict) and "trecho" in t}
+    for s in (s0, s1):
+        acum = _abscissas_dos_vertices(pts)
+        if any(abs(s - a) <= TOL for a in acum):
+            continue
+        i = trecho_da_abscissa(pts, s)
+        novo = ponto_na_abscissa(pts, s)
+        pts.insert(i + 1, novo)
+        secoes = {(k + 1 if k > i else k): v for k, v in secoes.items()}
+        if i in secoes:
+            secoes[i + 1] = dict(secoes[i])
+        for k, v in secoes.items():
+            v["trecho"] = k
+    acum = _abscissas_dos_vertices(pts)
+    indice = next(i for i, a in enumerate(acum) if abs(a - s0) <= TOL)
+    return [list(p) for p in pts], [secoes[k] for k in sorted(secoes)], indice
+
+
+def alterar_vao_viga(edificio, viga_id: str, indice: int, b: float | None = None, h: float | None = None,
+                     dfs: float | None = None, exc: float | None = None):
+    """Altera só o vão `indice` (0..n−1, entre apoios) da viga: põe vértices alinhados nas pontas do vão, quando
+    faltam, e grava a seção no trecho que fica sendo o vão. Uma diferença (Ctrl+Z) pelo `alterar` (H.2)."""
+    from estructo.modelo.comandos import ComandoRecusado, alterar, localizar
+    tipo, _pav, _k, viga = localizar(edificio, viga_id)
+    if tipo != "Viga":
+        raise ComandoRecusado(f"{viga_id}: não é uma viga")
+    vaos = vaos_da_viga(edificio, viga)
+    if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(vaos)):
+        raise ComandoRecusado(f"{viga.nome}: vão {indice + 1 if isinstance(indice, int) else indice} não existe "
+                              f"(a viga tem {len(vaos)})")
+    if dfs is not None and getattr(viga, "dfs_fim", None) is not None:
+        raise ComandoRecusado(f"{viga.nome}: viga inclinada (DFS no fim) não tem desnível por trecho (D-798)")
+    pontos, secoes, trecho = dividir_no_vao(viga, *vaos[indice])
+    provisoria = copy.copy(viga)
+    provisoria.pontos, provisoria.secoes_trecho = pontos, secoes
+    nova = secoes_com_trecho(provisoria, trecho, b=b, h=h, dfs=dfs, exc=exc)
+    campos = {"secoes_trecho": nova}
+    if len(pontos) != len(viga.pontos):
+        campos["pontos"] = pontos
+    dif = alterar(edificio, viga_id, **campos)
+    return type(dif)(f"Alterar {viga.nome} vão {indice + 1}", dif.edificio_id, criados=dif.criados,
+                     alterados=dif.alterados, apagados=dif.apagados)

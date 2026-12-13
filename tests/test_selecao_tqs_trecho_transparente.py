@@ -12,20 +12,11 @@ Alt+F8 de (1; 1) a (3; 2): o centro anda (−2; −1).
 import pytest
 from PySide6.QtCore import QPointF, Qt
 
-from estructo.modelo import comandos as cm
 from tests.test_lancamento import janela_planta  # noqa: F401  (fixture: Tipo do exemplo)
 
 
 def _pixel(v, x, y) -> QPointF:
     return QPointF(v.canvas.mapFromScene(x, y))
-
-
-def _v2_com_dois_trechos(janela, ed, tipo):
-    v2 = next(v for v in tipo.vigas if v.nome == "V2")
-    a, b = tuple(v2.pontos[0]), tuple(v2.pontos[-1])
-    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-    janela._executar_dominio(cm.alterar(ed, v2.id, pontos=[a, meio, b]))
-    return v2, a, b
 
 
 def _clicar(planta, x, y, qtbot):
@@ -35,28 +26,33 @@ def _clicar(planta, x, y, qtbot):
     return sinal.args
 
 
-def test_face_do_vao_escolhe_so_o_trecho_e_o_painel_altera_so_ele(janela_planta, qtbot):  # noqa: F811
+def test_face_do_vao_escolhe_so_o_vao_e_o_painel_altera_so_ele(janela_planta, qtbot):  # noqa: F811
+    """Correção do Eng. Rodrigo (13/12/2026): o clique pegava mais de um vão. A V2 é reta de (0; 5) a (14; 5) pelos
+    pilares P5, P6 (4,5), P7 (9,5) e P8: três vãos; (7; 5) é o 2º, só de 4,5 a 9,5 m."""
     janela, planta, ed, tipo = janela_planta
     janela.show()
-    v2, a, b = _v2_com_dois_trechos(janela, ed, tipo)
-    x = a[0] + 0.75 * (b[0] - a[0])
-    y = a[1] + 0.75 * (b[1] - a[1])
-    planta.mover_cursor(_pixel(planta, x, y))           # o brilho é só o do trecho
-    assert planta.brilho_id == f"{v2.id}#trecho1"
-    assert _clicar(planta, x, y, qtbot) == [v2.id, False]
+    v2 = next(v for v in tipo.vigas if v.nome == "V2")
+    planta.mover_cursor(_pixel(planta, 7.0, 5.0))       # o brilho é só o do vão
+    assert planta.brilho_id == v2.id and planta.brilho_trecho == 1
+    caixa = planta.brilho.path().boundingRect()
+    assert caixa.left() >= 4.5 - 1e-6 and caixa.right() <= 9.5 + 1e-6
+    assert _clicar(planta, 7.0, 5.0, qtbot) == [v2.id, False]
     assert planta.trecho_escolhido == (v2.id, 1) and planta.realce_trecho.isVisible()
+    caixa = planta.realce_trecho.path().boundingRect()
+    assert caixa.left() >= 4.5 - 1e-6 and caixa.right() <= 9.5 + 1e-6 and caixa.width() > 4.0
     assert planta.selecao == {v2.id}
-    assert "trecho 2" in janela.inspector.titulo.text()
+    assert "vão 2" in janela.inspector.titulo.text()
     janela._aplicar_propriedades({"h": 0.40})
+    assert [tuple(p) for p in v2.pontos] == [(0.0, 5.0), (4.5, 5.0), (9.5, 5.0), (14.0, 5.0)]
     assert v2.secoes_trecho == [{"trecho": 1, "b": v2.b, "h": 0.40}]
-    assert v2.h != 0.40                                 # a viga inteira não mudou
+    assert v2.h != 0.40                                 # a viga inteira e os outros vãos não mudaram
     janela.pilha_desfazer.undo()
-    assert v2.secoes_trecho == []
-    # o título escolhe a viga inteira (o painel da viga, sem trecho)
+    assert v2.secoes_trecho == [] and len(v2.pontos) == 2
+    # o título escolhe a viga inteira (o painel da viga, sem vão)
     titulo = planta.rotulos[v2.id].sceneBoundingRect().center()
     _clicar(planta, titulo.x(), titulo.y(), qtbot)
     assert planta.trecho_escolhido is None and not planta.realce_trecho.isVisible()
-    assert "trecho" not in janela.inspector.titulo.text()
+    assert "vão" not in janela.inspector.titulo.text()
 
 
 def test_laje_so_pelo_titulo(janela_planta):  # noqa: F811

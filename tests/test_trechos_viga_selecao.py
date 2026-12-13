@@ -65,3 +65,51 @@ def test_rampa_sem_desnivel_por_trecho():
     v.dfs_fim = 0.30
     with pytest.raises(cm.ComandoRecusado):
         tv.alterar_trecho_viga(e, v.id, 0, dfs=0.10)
+
+
+# --- vãos entre apoios (correção do Eng. Rodrigo, 13/12/2026: o clique no vão pegava mais de um vão) ------------------
+# Oráculo à mão, edifício de exemplo (Tipo): V2 de (0; 5) a (14; 5), reta, passa pelos pilares P5 (0), P6 (4,5),
+# P7 (9,5) e P8 (14) → vãos [0; 4,5], [4,5; 9,5], [9,5; 14] (o P5 e o P8 são os apoios das pontas). (7; 5,1) fica no
+# 2º vão. V8 (4,5; 10,5) → (4,5; 12) → (9,5; 12) → (9,5; 10,5), sem pilar no meio: um vão por trecho, 1,5 / 5 / 1,5.
+
+def _exemplo():
+    from tools.exemplo_3d import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    return ed, {v.nome: v for v in tipo.vigas}
+
+
+def test_vaos_param_nos_pilares_do_meio():
+    ed, vigas = _exemplo()
+    plano = lambda v: [s for vao in tv.vaos_da_viga(ed, vigas[v]) for s in vao]   # noqa: E731
+    assert plano("V2") == pytest.approx([0.0, 4.5, 4.5, 9.5, 9.5, 14.0])
+    assert plano("V8") == pytest.approx([0.0, 1.5, 1.5, 6.5, 6.5, 8.0])
+    assert tv.vao_no_ponto(ed, vigas["V2"], (7.0, 5.1)) == 1
+    assert tv.vao_no_ponto(ed, vigas["V2"], (12.0, 4.9)) == 2
+
+
+def test_alterar_um_vao_so_muda_aquele_vao_e_desfaz():
+    ed, vigas = _exemplo()
+    v2 = vigas["V2"]
+    h = cm.Historico(Projeto(obra=Obra("Obra", autores=["A"]), edificios=[ed]))
+    h.executar(tv.alterar_vao_viga(ed, v2.id, 1, h=0.70))
+    # vértices alinhados nas pontas do vão (4,5 e 9,5): a geometria é a mesma, o trecho 1 é o vão
+    assert [tuple(p) for p in v2.pontos] == [(0.0, 5.0), (4.5, 5.0), (9.5, 5.0), (14.0, 5.0)]
+    assert v2.secoes_trecho == [{"trecho": 1, "b": v2.b, "h": 0.70}]
+    assert [tv.secao_do_vao(ed, v2, k)["h"] for k in range(3)] == [v2.h, 0.70, v2.h]
+    # o vão vizinho depois: o trecho já existe, só a seção dele muda; o 1º continua
+    h.executar(tv.alterar_vao_viga(ed, v2.id, 2, b=0.20))
+    assert len(v2.pontos) == 4 and [tv.secao_do_vao(ed, v2, k)["b"] for k in range(3)] == [v2.b, v2.b, 0.20]
+    h.desfazer()
+    h.desfazer()
+    assert [tuple(p) for p in v2.pontos] == [(0.0, 5.0), (14.0, 5.0)] and v2.secoes_trecho == []
+
+
+def test_dividir_no_vao_passa_a_secao_do_trecho_as_duas_partes():
+    from types import SimpleNamespace
+    v = SimpleNamespace(pontos=[(0.0, 0.0), (10.0, 0.0), (10.0, 5.0)],
+                        secoes_trecho=[{"trecho": 0, "b": 0.2, "h": 0.6}, {"trecho": 1, "b": 0.12, "h": 0.4}])
+    pontos, secoes, k = tv.dividir_no_vao(v, 4.0, 10.0)
+    assert pontos == [[0.0, 0.0], [4.0, 0.0], [10.0, 0.0], [10.0, 5.0]] and k == 1
+    assert secoes == [{"trecho": 0, "b": 0.2, "h": 0.6}, {"trecho": 1, "b": 0.2, "h": 0.6},
+                      {"trecho": 2, "b": 0.12, "h": 0.4}]

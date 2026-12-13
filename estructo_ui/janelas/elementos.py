@@ -1301,24 +1301,24 @@ class AtributosCubeta:
 # Pedido do Eng. Rodrigo (13/12/2026; rodada no TQS V26 de 12/12, «Trecho 3» do Modelador): o clique na face ou na
 # seção de um vão escolhe só o trecho da viga, e o painel altera só ele. A alteração vai pelo comando de domínio
 # `trechos_viga.alterar_trecho_viga` (diferença e desfazer); a viga inteira continua no clique do título.
-DESCRICAO_TRECHO_VIGA = DescricaoObjeto("Trecho de viga", "viga", (
+DESCRICAO_TRECHO_VIGA = DescricaoObjeto("Vão de viga", "viga", (
     Propriedade("viga", "Viga", "Identificação", CALCULADO, calcular=lambda o: o.get("viga")),
-    Propriedade("trecho", "Trecho", "Identificação", CALCULADO, calcular=lambda o: o.get("trecho")),
-    Propriedade("comprimento", "Comprimento do eixo", "Identificação", CALCULADO,
+    Propriedade("trecho", "Vão", "Identificação", CALCULADO, calcular=lambda o: o.get("trecho")),
+    Propriedade("comprimento", "Comprimento do vão", "Identificação", CALCULADO,
                 calcular=lambda o: o.get("comprimento")),
-    Propriedade("b", "Largura", "Seção do trecho", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+    Propriedade("b", "Largura", "Seção do vão", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
-    Propriedade("h", "Altura", "Seção do trecho", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+    Propriedade("h", "Altura", "Seção do vão", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
-    Propriedade("dfs", "DFS (desnível do topo)", "Seção do trecho", NUMERO, grandeza="dimensao_secao", casas=1,
+    Propriedade("dfs", "DFS (desnível do topo)", "Seção do vão", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
-    Propriedade("exc", "Excentricidade", "Seção do trecho", NUMERO, grandeza="dimensao_secao", casas=1),
+    Propriedade("exc", "Excentricidade", "Seção do vão", NUMERO, grandeza="dimensao_secao", casas=1),
 ))
 
 
 class AtributosTrechoViga:
-    """Um trecho da viga no painel; não escreve no modelo (o comando de domínio escreve, `comando`)."""
-    tipo_titulo = "Trecho de viga"
+    """Um vão da viga (entre apoios) no painel; não escreve no modelo (o comando de domínio escreve, `comando`)."""
+    tipo_titulo = "Vão de viga"
     dominio = True
 
     def __init__(self, edificio, viga: el.Viga, indice: int) -> None:
@@ -1330,7 +1330,7 @@ class AtributosTrechoViga:
 
     @property
     def nome(self) -> str:
-        return f"{self.viga.nome} · trecho {self.indice + 1}"
+        return f"{self.viga.nome} · vão {self.indice + 1}"
 
     def titulos_em_uso(self) -> list[str]:
         return []
@@ -1340,25 +1340,26 @@ class AtributosTrechoViga:
         if chave == "viga":
             return self.viga.nome
         if chave == "trecho":
-            return f"{self.indice + 1} de {tv.numero_de_trechos(self.viga)}"
+            return f"{self.indice + 1} de {len(tv.vaos_da_viga(self.edificio, self.viga))}"
         if chave == "comprimento":
-            return f"{tv.comprimento_do_trecho(self.viga, self.indice) * 100:.1f} cm".replace(".", ",")
+            s0, s1 = tv.vaos_da_viga(self.edificio, self.viga)[self.indice]
+            return f"{(s1 - s0) * 100:.1f} cm".replace(".", ",")
         if chave in tv.CAMPOS_TRECHO:
-            return tv.secao_do_trecho(self.viga, self.indice)[chave]
+            return tv.secao_do_vao(self.edificio, self.viga, self.indice)[chave]
         return padrao
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
     def __setitem__(self, chave: str, valor: Any) -> None:
-        raise TypeError("o trecho muda pelo comando de domínio (trechos_viga.alterar_trecho_viga)")
+        raise TypeError("o vão muda pelo comando de domínio (trechos_viga.alterar_vao_viga)")
 
     @staticmethod
     def comando(edificio, objetos, alteracoes: dict[str, Any]):
-        from estructo.modelo.trechos_viga import CAMPOS_TRECHO, alterar_trecho_viga
+        from estructo.modelo.trechos_viga import CAMPOS_TRECHO, alterar_vao_viga
         campos = {k: alteracoes[k] for k in CAMPOS_TRECHO if k in alteracoes}
         o = objetos[0]
-        return alterar_trecho_viga(edificio, o.viga.id, o.indice, **campos) if campos else None
+        return alterar_vao_viga(edificio, o.viga.id, o.indice, **campos) if campos else None
 
 
 # P.6i3b: sapata e viga alavanca no painel. A base muda por B e L (o modo "dimensões" da janela, com o lado da divisa

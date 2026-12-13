@@ -346,17 +346,17 @@ class CursorSnapsMixin:
             return
         trecho = self.trecho_do_clique(ident, pos) if figura.tipo == "Viga" else None
         if trecho is not None:                          # 13/12/2026 (TQS V26): na face do vão, só o trecho brilha
-            chave = f"{ident}#trecho{trecho}"
-            if chave == self.brilho_id and self.brilho.isVisible():
+            if ident == self.brilho_id and getattr(self, "brilho_trecho", None) == trecho and self.brilho.isVisible():
                 return
             poligono = self.poligono_do_trecho(ident, trecho)
             if poligono:
                 caminho = QPainterPath()
                 caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
                 caminho.closeSubpath()
-                self._pintar_brilho(self.sem_pilares(caminho), Z["Viga"] + 0.25, chave)
+                self._pintar_brilho(self.sem_pilares(caminho), Z["Viga"] + 0.25, ident)
+                self.brilho_trecho = trecho             # o id do brilho continua o da viga (o Enter a escolhe)
                 return
-        if ident == self.brilho_id and self.brilho.isVisible():
+        if ident == self.brilho_id and getattr(self, "brilho_trecho", None) is None and self.brilho.isVisible():
             return
         caminho = QPainterPath()
         caminho.setFillRule(Qt.FillRule.OddEvenFill)
@@ -396,6 +396,7 @@ class CursorSnapsMixin:
         cor.setAlpha(ALFA_BRILHO_PILAR if ciano else ALFA_BRILHO)
         self.brilho_cheio(self.brilho, caminho, z, cor)
         self.brilho_id = ident
+        self.brilho_trecho = None                       # o vão da viga que brilha (só na face de um vão)
 
     def _titulo_no_pixel(self, pos):
         """Pedido de 11/11/2026 18h27: o cursor sobre o título de um elemento (pilar, viga, laje, fundação, marca de

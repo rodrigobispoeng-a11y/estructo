@@ -139,8 +139,15 @@ def _lista(edificio, tipo: str, pavimento_id: str) -> list:
 
 def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
     """(tipo, pavimento_id, índice, objeto) do elemento com o ID dado."""
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos, id_do_item, itens_crus
     for tipo in DO_EDIFICIO:
-        for i, x in enumerate(getattr(edificio, LISTAS[tipo])):
+        lista = getattr(edificio, LISTAS[tipo])
+        if isinstance(lista, ListaDocumentos):          # M10 (D-1950): procura pelo id sem montar os documentos
+            for i, x in enumerate(itens_crus(lista)):
+                if id_do_item(x) == ident:
+                    return tipo, "", i, lista[i]
+            continue
+        for i, x in enumerate(lista):
             if x.id == ident:
                 return tipo, "", i, x
     for pav in edificio.pavimentos:

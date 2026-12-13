@@ -242,7 +242,9 @@ class ImagemGuardada:
         return tela, round(canto.x() * dpr), round(canto.y() * dpr), dpr
 
     def paintEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
-        if not self.imagem_ligada:
+        # com a placa de vídeo ligada (M1c, `_pintor_placa`) quem pinta a cena é ela: sem imagem guardada (a tela da
+        # janela não traz o que a placa pintou), só a camada por cima
+        if not self.imagem_ligada or getattr(self, "_pintor_placa", None) is not None:
             super().paintEvent(evento)
             self._pintar_camada_direto(evento.region())
             return

@@ -11,6 +11,8 @@ from __future__ import annotations
 import html
 import math
 
+import shiboken6
+
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -645,9 +647,14 @@ class JanelaSecaoObliqua(QDialog):
             return
         n, mx, my = sol
         uf = u.unidade_de_apresentacao("forca", self._perfil)
-        self.visualizador = VisualizadorInteracao(self.secao, [("Solicitação", n, mx, my, mx, my)],
-                                                  titulo="Seção oblíqua",
-                                                  unidade=uf if uf in ("tf", "kN") else "tf")
+        visualizador = VisualizadorInteracao(self.secao, [("Solicitação", n, mx, my, mx, my)],
+                                             titulo="Seção oblíqua", unidade=uf if uf in ("tf", "kN") else "tf")
+        # 13/12/2026 (queda): o visualizador calcula a cena em `em_segundo_plano.executar`, com laço de eventos
+        # próprio; se o programa fechou nesse meio tempo, a janela e o layout já foram apagados.
+        if not shiboken6.isValid(self._caixa_direita):
+            visualizador.deleteLater()
+            return
+        self.visualizador = visualizador
         self._caixa_direita.addWidget(self.visualizador)
 
     # --- apresentação ----------------------------------------------------------------------------------------------

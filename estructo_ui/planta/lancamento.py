@@ -109,6 +109,9 @@ class LancamentoDesenhosMixin:
                 botao.setChecked(False)
                 botao.blockSignals(False)
         self.comando = comando
+        self.campos_chamada = None                      # 13/12/2026: texto e estilo da chamada, pedidos antes
+        self.cota_mae = ""                              # 13/12/2026: cota solta que a contínua passa a encadear
+        self._tag_reconhecida = None
         self.base = self.base2 = None
         self.cliques_forma = []
         self.cadeia_cota = None

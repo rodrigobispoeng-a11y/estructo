@@ -240,6 +240,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: viga inclinada (rampa) na cota real, com nó nos pilares (1 sim, 0 na cota da planta)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2011, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2019 (OBRA-4, FOR0001.POR do TQS V26): a laje da rampa (contornada por vigas inclinadas) é mesa e diafragma só
+    # dessas vigas; a viga plana na borda dela fica sem laje. 1 = como o TQS; 0 = vale para todas (antes da D-2019).
+    DefinicaoCriterio("portico_laje_rampa_so_inclinadas",
+                      "Pórtico: laje da rampa só nas vigas inclinadas, não na viga plana da borda (1 sim, 0 em todas)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2019, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     # D-2012 (OBRA-4, FOR0001.POR/.RSX do TQS V26, Modelo IV): viga sem laje com a inércia lateral da alma h·bw³/12
     # sem redução (I3 = 0 no .POR). 1 = como o TQS; 0 = a da seção com o redutor do ELU (regra antiga, D-1936).
     DefinicaoCriterio("portico_inercia_lateral_sem_laje_alma",
@@ -263,6 +269,30 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: ângulo (graus) a partir do qual a segunda faixa de laje fica do lado oposto da primeira",
                       "Pórtico espacial", 165.0, 90.0, 180.0, "adimensional",
                       "critério de modelo (D-2018, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2210 (OBRA-4, FOR0001.POR do TQS V26): o pilar solto espera o vizinho ainda solto só na primeira rodada; na
+    # seguinte prende-se nos dois mais perto já presos. 1 = como o TQS; 0 = espera enquanto houver vizinho (D-2018).
+    DefinicaoCriterio("portico_faixa_espera_uma_rodada",
+                      "Pórtico: pilar solto espera o vizinho ainda solto só na primeira rodada (1 sim, 0 sempre)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2210, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2211 (OBRA-4, FOR0001.POR do TQS V26): o pilar de ilha de vigas fora da laje ganha as faixas quando outro pilar
+    # da mesma ilha está na laje. 1 = como o TQS; 0 = só o pilar na laje (D-1960).
+    DefinicaoCriterio("portico_faixa_ilha_fora_da_laje",
+                      "Pórtico: pilar da ilha de vigas fora da laje preso por faixas se a ilha toca a laje (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2211, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2212 (OBRA-4, FOR0001.POR do TQS V26): no caminho pela laje da faixa do pilar solto, o trecho dentro da seção dos
+    # dois pilares não conta como vazio. 1 = como o TQS; 0 = os 9 pontos do segmento todos na laje (D-1050).
+    DefinicaoCriterio("portico_faixa_caminho_pelos_pilares",
+                      "Pórtico: caminho da faixa de laje aceita o trecho dentro dos dois pilares (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2212, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2213 (OBRA-4, FOR0001.POR/.RSX do TQS V26): a viga inclinada da rampa com a área da alma (b·h) na força normal;
+    # a mesa só nas inércias. 1 = como o TQS; 0 = área da seção T.
+    DefinicaoCriterio("portico_rampa_area_da_alma",
+                      "Pórtico: viga inclinada (rampa) com a área da alma na força normal (1 sim, 0 área da seção T)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2213, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     # D-2015 (OBRA-4, FOR0001.POR do TQS V26): o pilar cujo centro cai na largura da viga (D-1523/D-1525), mas no
     # trecho dela dentro de outro pilar que ela cruza, não liga à viga. 1 = como o TQS; 0 = liga (regra antiga).
     DefinicaoCriterio("portico_largura_fora_de_pilar_cruzado",
@@ -1017,10 +1047,15 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
     "portico_rampa_cota_real": ("Análise", "Vigas"),
+    "portico_rampa_area_da_alma": ("Análise", "Vigas"),
+    "portico_laje_rampa_so_inclinadas": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
     "portico_faixa_ordem_tqs": ("Análise", "Lajes"),
     "portico_faixa_angulo_oposto": ("Análise", "Lajes"),
+    "portico_faixa_espera_uma_rodada": ("Análise", "Lajes"),
+    "portico_faixa_ilha_fora_da_laje": ("Análise", "Lajes"),
+    "portico_faixa_caminho_pelos_pilares": ("Análise", "Lajes"),
     "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),
     "portico_ponta_dentro_nao_encosta": ("Análise", "Vigas", "Pilares"),
     "portico_redmol": ("Análise",),

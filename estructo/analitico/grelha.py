@@ -93,7 +93,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
-              "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
+              "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
@@ -840,6 +840,7 @@ class _Gerador:
                             s = min(max(_abscissa(eixo, c), s0), s1)
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
+                        s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
                         x, y = _ponto_em(eixo, s)
                         no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}" + (f"|{k_p}" if k_p else ""))
                         regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
@@ -853,7 +854,38 @@ class _Gerador:
                     self.vinculo(no, origem, regra, molas)
                     self.zonas[v.id].append((s0, s1, s, no))
                     self.zona_pilar.setdefault((v.id, pilar.id), []).append((s0, s1))
-                    self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
+                    self.estacoes[v.id].append((min(max(s, s0), s1), "pilar", False))   # a viga que passa pelo pilar apoia nele
+
+    def _ponta_alem_do_desenho(self, pilar, poli, r, eixo, c, s0, s1, s) -> float:
+        """D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a PONTA do eixo que fica na face do pilar
+        ou pouco dentro dele apoia (mola G7) na face menos a fração da altura da viga (NBR 6118, 14.6.2.1, a mesma regra
+        do trecho rígido), sem passar do meio da corda do eixo no pilar (no retangular, a projeção do centro), além do ponto desenhado: V135 desenhada até
+        y = 25,992 (0,095 dentro do P1) com o nó de apoio 2978 em 26,185 = face 25,897 + 0,3 × 0,96; V102 desenhada até a
+        face do P1 com o apoio no centro (a face menos 0,3·h passaria dele) e até a face do P2 com o apoio em face +
+        0,3 × 0,50. É o apoio da grelha da D-1968/D-2030 do pórtico. Antes o apoio ficava no ponto desenhado e a barra
+        flexível terminava ali. Devolve a abscissa do apoio no eixo prolongado (< 0 ou > comprimento: além da ponta)."""
+        if self.p("grelha_apoio_alem_do_desenho") < 0.5 or self.p("grelha_trecho_rigido_vigas") < 0.5 \
+                or getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
+            return s
+        total = pg.comprimento(eixo)
+        fim = s1 >= total - 1e-3
+        if fim == (s0 <= 1e-3):                       # nenhuma ponta no pilar, ou a viga inteira dentro dele
+            return s
+        ponta, face = (total, s0) if fim else (0.0, s1)
+        sentido = 1.0 if fim else -1.0
+        t = _direcao_em(eixo, ponta) or (1.0, 0.0)
+        q = eixo[-1] if fim else eixo[0]
+        if _distancia_poligono(q, poli) > 1e-3:
+            return s                                  # ponta fora da face (D-1223: encostada a até b/2): no desenho
+        # «sem passar do centro»: o meio da corda do eixo (prolongado) dentro do pilar a partir da face, como o pórtico
+        # (D-1554); no retangular é a projeção do centro, no poligonal o meio da aba em que a viga entra (D-2053)
+        p_face = (q[0] + (face - ponta) * t[0], q[1] + (face - ponta) * t[1])
+        corda = next((t1 for t0, t1 in _dentro(p_face, (sentido * t[0], sentido * t[1]), poli, borda=True,
+                                                lim=(0.0, 1e3)) if t0 <= 1e-6), 0.0)
+        meio = face + sentido * corda / 2
+        h = float(r.h)                                # a altura da viga, como o pórtico (D-2030; V102 no P2: 0,50)
+        alvo = face + sentido * self.p("grelha_trecho_rigido_fracao_h") * h
+        return alvo if (meio - alvo) * sentido >= 0.0 else meio
 
     @staticmethod
     def _estacoes_pela_face(eixo, r, pela_face) -> dict:
@@ -1112,6 +1144,8 @@ class _Gerador:
                                                         colados), lados_c,
                         self.dmin if direcao in malha else 0.0, so_inclinados)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
+                    if direcao in malha and self._nerv is None:      # só a malha da maciça (nervura é física, D-2101)
+                        trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
                     if self._macico and (direcao, c) in self._macico["fixas"]:     # K.3d5n (D-1082)
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                for lo, hi in self._macico["fixas"][(direcao, c)]
@@ -1176,6 +1210,52 @@ class _Gerador:
                 celulas.append([(mx - ex / 2, my - ey / 2), (mx + ex / 2, my - ey / 2), (mx + ex / 2, my + ey / 2),
                                 (mx - ex / 2, my + ey / 2)])
         return (regiao[0], regiao[1] + celulas) if celulas else regiao
+
+    def sem_toco_junto_ao_pilar(self, direcao, c, trechos, contorno):
+        """VI.10b4l (D-2024): o trecho curto da linha da malha da maciça que vai da viga (ou do bordo) até a face de um
+        pilar atrás do qual a mesma linha segue dentro da laje e da faixa de uma viga que corre ao longo dela (a linha
+        passa a menos da meia largura do eixo, que é o contorno da laje) não existe no .GRE do TQS V26 (OBRA-3
+        Cobertura L301 x = -1,05 e 6,30 nos P101/P102, L314 x = 2,10 no P109; mais 8 trechos em outras duas obras).
+        Lei medida no TQS (rodada EST-D2024-TOCO, 71 ilhas, 12/12/2026): medindo ao longo da linha a partir do
+        contorno da laje (o eixo da viga de baixo, não a face), o trecho some quando
+        max(centro do pilar; face oposta do pilar − `grelha_toco_folga_face_oposta`) < `grelha_toco_junto_ao_pilar`
+        (0,15 m e 1,00 m; não dependem da posição da malha nem das larguras das vigas). Limite 0 desliga."""
+        lim = self.p("grelha_toco_junto_ao_pilar")
+        if lim <= 0.0 or not trechos:
+            return trechos
+        folga = self.p("grelha_toco_folga_face_oposta")
+        p0, d = _reta(direcao, c)
+        k = 0 if direcao == "y" else 1          # coordenada constante da linha
+        faixas = [poli for _v, _r, _e, fx in self.faixas for poli in fx]
+        cordas = _dentro(p0, d, contorno, borda=True)
+        saida = []
+        for t0, t1 in trechos:
+            toco = False
+            for _pilar, poli, _c in self.pilares:
+                lo, hi = min(q[k] for q in poli), max(q[k] for q in poli)
+                if not lo + pg.TOL < c < hi - pg.TOL:
+                    continue
+                a = min(_parametro(p0, d, q) for q in poli)
+                b = max(_parametro(p0, d, q) for q in poli)
+                for ponta, perto, longe, sentido in ((t1, a, b, 1.0), (t0, b, a, -1.0)):
+                    if abs(ponta - perto) > 1e-3:
+                        continue
+                    alem = longe + sentido * 1e-3          # logo depois da outra face do pilar
+                    q = (p0[0] + d[0] * alem, p0[1] + d[1] * alem)
+                    if pg.ponto_no_poligono(q, contorno) != pg.DENTRO or not any(
+                            pg.ponto_no_poligono(q, f) == pg.DENTRO and _ao_longo(f, p0, d, k) for f in faixas) or any(
+                            x0 - pg.TOL <= alem <= x1 + pg.TOL for x0, x1 in trechos):
+                        continue
+                    corda = [(x0, x1) for x0, x1 in cordas if x0 - pg.TOL <= t0 and t1 <= x1 + pg.TOL]
+                    if not corda:
+                        continue
+                    inicio = corda[0][0] if sentido > 0 else corda[0][1]     # o contorno (eixo da viga) no começo
+                    medida = max(abs((a + b) / 2 - inicio), abs(longe - inicio) - folga)
+                    if medida < lim - 1e-9:
+                        toco = True
+            if not toco:
+                saida.append((t0, t1))
+        return saida
 
     def trechos_do_pilar(self, direcao, c, trechos):
         """K.3d5e (D-1073): da linha da nervurada fora das nervuras (`regiao_da_linha`) fica só o trecho maciço que toca
@@ -4099,6 +4179,12 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[lis
                     novos.append((c1, t1))
             trechos = novos
     return trechos, cortados
+
+
+def _ao_longo(poli, p0, d, k) -> bool:
+    """A faixa de viga corre ao longo da reta (mais comprida nela que de través): a viga paralela, não a que cruza."""
+    ts = [_parametro(p0, d, q) for q in poli]
+    return max(ts) - min(ts) > max(q[k] for q in poli) - min(q[k] for q in poli)
 
 
 def _parametro(p0, d, q) -> float:

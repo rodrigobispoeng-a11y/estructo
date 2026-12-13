@@ -125,8 +125,9 @@ def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> Resu
             res.avisos.append(f"{rpu.nome}: hiperestático não calculado ({erro})")
             continue
         s, m1 = momento_isostatico(ev, rpu)
-        # D-1231 (decisão do Eng. Rodrigo, 06/12/2026): P·e inteiro por padrão; o fator igualaria o ≈ 0,636 do TQS
+        # D-1231: P·e inteiro (o ≈ 0,636 do TQS era a parte das lajes com a viga de borda na faixa: `_repartir_pela_inercia`)
         fator = float(central.get("fator_hiperestatico", 1.0))
+        por_inercia = float(central.get("hiper_por_inercia", 1.0)) >= 0.5      # D-1231: como o TQS
         m1 = [v * fator for v in m1]
         p_ato = el.forca_no_ato(ev, rpu, _c)                  # kN/m em t = 0 (LP.4b)
         detalhada = dt.detalhada(rpu)
@@ -136,7 +137,7 @@ def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> Resu
         k_ato = p_ato / ev.p_por_metro if ev.p_por_metro > 1e-12 else 0.0
         dados = {"s": [round(x, 4) for x in s], "m1": [round(x, 4) for x in m1],
                  "p": round(ev.p_por_metro, 4), "n": int(ev.n_adotado), "data": data,
-                 "p_ato": round(p_ato, 4), "m1_ato": [round(x * k_ato, 4) for x in m1]}
+                 "p_ato": round(p_ato, 4), "m1_ato": [round(x * k_ato, 4) for x in m1], "por_inercia": por_inercia}
         res.alteracoes.append((rpu.id, {"hiperestatico": dados, "hiperestatico_calculado": True}))
         res.rpus.append(RpuHiperestatico(rpu.nome, ev.p_por_metro, max((abs(v) for v in m1), default=0.0), detalhada))
     return res
@@ -314,6 +315,78 @@ def _barra_de_viga(b, vigas: set, pa, pc) -> bool:
             and abs(pc[2] - pa[2]) <= 1e-6 and math.dist(pa[:2], pc[:2]) > 1e-9)
 
 
+def _por_inercia(rpu) -> bool:
+    """D-1231: a RPU reparte o P·e pela inércia das barras da faixa (como o TQS)? Guardado no «Calcular hiperestático»
+    pelo critério «lajes_prot_hiper_por_inercia»; cálculo sem a marca (antes da D-1231) segue o padrão, como o TQS."""
+    return bool((getattr(rpu, "hiperestatico", None) or {}).get("por_inercia", True))
+
+
+def inercia_da_barra(secao) -> float:
+    """D-1231: a inércia que o TQS usa para repartir o hiperestático entre as barras da faixa: b·h³/12 do retângulo
+    da barra (na viga, bw·h³/12, sem a mesa colaborante: EST-LAJE-PROT, viga 30×70 com 8,575·10⁻³ m⁴ contra as
+    linhas de laje 0,35×0,20 com 2,333·10⁻⁴ m⁴); nas outras seções, a inércia à flexão da barra."""
+    if secao is None:
+        return 0.0
+    d = dict(secao.dimensoes or ())
+    b, h = d.get("b", d.get("bw")), d.get("h")
+    if secao.forma in ("Retangular", "T", "T_justaposta") and b and h:
+        return float(b) * float(h) ** 3 / 12.0
+    return float(secao.iy)
+
+
+def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado) -> None:
+    """D-1231 (rodada no TQS em 13/12/2026, EST-LAJE-PROT, «Detalhar todas» + «Calcular hiperestático»): o EAGLPRO
+    reparte o P·e da RPU inteira (m1 × largura da RPU) entre as LINHAS de barras paralelas ao cabo dentro da faixa
+    (lajes e vigas), na proporção da inércia de cada linha (`inercia_da_barra`); as frações são constantes ao longo
+    da RPU (a viga conta mesmo onde a linha dela não tem barra). Leitura do GREELSM.GRE: RPU 5 (23,85 m, 67 linhas
+    de laje e a viga de borda 30×70) com 0,6456 do P·e nas lajes (67·I_l/(67·I_l + I_v) = 0,6458); RPU 4 (7,65 m, 22
+    linhas, sem viga) com 1/22 em cada linha. Linha = barras com o mesmo afastamento do eixo da faixa (1 cm); a
+    inércia da linha é a maior das barras dela, a de laje × a fração da faixa tributária dentro da RPU."""
+    secoes = {s.id: s for s in snap.secoes}
+    for r in rpus:
+        B = float(r.largura)
+        itens, linhas = [], {}
+        for b in snap.barras:
+            if b.tipo in ("grelha_viga", "portico"):
+                pa, pc = _pontas(b, nos, offsets)
+                if not _barra_de_viga(b, vigas, pa, pc):
+                    continue
+                a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave)
+                fr = 1.0
+            elif b.tipo == "grelha_laje" and b.origem and str(b.origem[0].elemento_id) in lajes \
+                    and (b.largura_tributaria or 0) > 0:
+                pa, pc = _pontas(b, nos, offsets)
+                lt = float(b.largura_tributaria)
+                a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], lt, chave)
+                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave)
+                if pr is None:
+                    continue
+                d, meia = pr[2], B / 2.0
+                if abs(d) >= meia - 1e-3:               # linha de laje com o eixo fora da faixa (ou na borda) não conta
+                    continue
+                dentro = max(0.0, min(d + lt / 2.0, meia) - max(d - lt / 2.0, -meia))
+                fr = dentro / lt
+                if dentro > 1e-9:                       # de volta ao P·e inteiro: m1 × B (a fração vem da inércia)
+                    a_, c_ = a_ / dentro * B, c_ / dentro * B
+            else:
+                continue
+            if abs(a_) < 1e-9 and abs(c_) < 1e-9:
+                continue
+            pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave)
+            linha = round(pr[2], 2) if pr is not None else 0.0
+            inercia = inercia_da_barra(secoes.get(b.secao_id)) * fr
+            linhas[linha] = max(linhas.get(linha, 0.0), inercia)
+            itens.append((b, pa, pc, a_, c_, linha))
+        total = sum(linhas.values())
+        if total <= 1e-18:
+            continue
+        for b, pa, pc, a_, c_, linha in itens:
+            f = linhas[linha] / total
+            v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
+            v[0] += a_ * f
+            v[1] += c_ * f
+
+
 def engastamentos(snap, pavimento, ato: bool = False) -> list:
     """Os `EngastamentoBarra` do caso nas barras da grelha (ou do pórtico, VI.10b3d) `snap` do pavimento, pelas RPUs
     com o hiperestático calculado. Vetor global = M1 × y local da barra (a curvatura livre da barra é a do momento
@@ -339,6 +412,8 @@ def engastamentos(snap, pavimento, ato: bool = False) -> list:
         if not _barra_de_viga(b, vigas, pa, pc):
             continue
         for r in rpus:
+            if _por_inercia(r):
+                continue
             a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave)
             if abs(a_) < 1e-9 and abs(c_) < 1e-9:
                 continue
@@ -346,7 +421,10 @@ def engastamentos(snap, pavimento, ato: bool = False) -> list:
             v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
             v[0] += a_
             v[1] += c_
-    das_lajes = [r for r in rpus if r.id not in sobre_viga]
+    pela_inercia = [r for r in rpus if _por_inercia(r)]
+    if pela_inercia:                                    # D-1231: como o TQS, P·e repartido pela inércia
+        _repartir_pela_inercia(snap, pela_inercia, chave, lajes, vigas, nos, offsets, acumulado)
+    das_lajes = [r for r in rpus if r.id not in sobre_viga and not _por_inercia(r)]
     for b in snap.barras if das_lajes else ():
         if b.tipo != "grelha_laje" or not b.origem or str(b.origem[0].elemento_id) not in lajes \
                 or not (b.largura_tributaria or 0) > 0:

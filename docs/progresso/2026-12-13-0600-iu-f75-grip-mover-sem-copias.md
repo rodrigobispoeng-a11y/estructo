@@ -21,8 +21,8 @@ Continuação do M3 (planta.aplicar e o comando) na frente «modelador sem trava
 - `tests/test_grip_nervurada_m3.py`: ponto no polígono preparado × original (pontos sorteados, vértices, lados e
   perto deles); linha sobre a laje × o laço antigo copiado no teste; cópia funda × `deepcopy` genérico (objeto
   compartilhado, atributo extra); cubetas guardadas × refeitas, e refeitas com justapostas (mutação conferida).
-- Roteiro `privado/DESEMPENHO/m3b/m3_dif.py` rodado na main e no ramo em 7 obras (OBRA-7, ED-TREL, OBRA-3, LEILA,
-  OBRA-1, RAQUEL, FERNANDO): comandos sorteados com e sem a conferência adiada, desfazer, refazer e validação inteira;
+- Roteiro `privado/DESEMPENHO/m3b/m3_dif.py` rodado na main e no ramo em 7 obras reais (OBRA-1, OBRA-3,
+  OBRA-7 e mais 4 da pasta privada): comandos sorteados com e sem a conferência adiada, desfazer, refazer e validação inteira;
   ~2.900 passos, saídas iguais (aceite/recusa, modelo, cubetas, validação).
 
 ### Medidas (OBRA-7, nuvem, xvfb, «Só planta», 12 por série; P50 / P95 em ms)

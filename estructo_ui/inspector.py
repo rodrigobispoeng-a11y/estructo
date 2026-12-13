@@ -349,8 +349,13 @@ class Inspector(QWidget):
         self.dica.hide()
         valores = valores_comuns(descricao, objetos)
         forma = self._forma(descricao, objetos)
-        self._guardar_painel()
-        painel = self._paineis.pop(forma, None) if forma is not None else None
+        no_lugar = forma is not None and self._painel is not None and self._painel[0] == forma \
+            and self.rolagem.widget() is self._painel[1].conteudo
+        if no_lugar:                                  # o mesmo painel já está na rolagem: nem sai dela (23 ms)
+            painel = self._painel[1]
+        else:
+            self._guardar_painel()
+            painel = self._paineis.pop(forma, None) if forma is not None else None
         guardado = painel is not None
         if not guardado:
             painel = self._montar(descricao, valores)
@@ -383,8 +388,9 @@ class Inspector(QWidget):
         for chave in (set(bloqueados) - travados) & set(self.campos):
             self.campos[chave].setEnabled(False)
             self.campos[chave].setToolTip(bloqueados[chave])
-        self.rolagem.setWidget(painel.conteudo)
-        painel.conteudo.show()
+        if not no_lugar:
+            self.rolagem.setWidget(painel.conteudo)
+            painel.conteudo.show()
         self.rolagem.verticalScrollBar().setValue(0)
         self.busca.blockSignals(True)
         self.busca.clear()
@@ -478,7 +484,7 @@ class Inspector(QWidget):
             painel.conteudo.deleteLater()
             return
         painel.conteudo.hide()
-        painel.conteudo.setParent(self)
+        painel.conteudo.setParent(self.rolagem.viewport())     # o mesmo pai de quando está na rolagem
         self._paineis[forma] = painel
         while len(self._paineis) > PAINEIS_GUARDADOS:
             self._paineis.popitem(last=False)[1].conteudo.deleteLater()

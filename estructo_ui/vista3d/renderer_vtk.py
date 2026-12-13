@@ -812,7 +812,9 @@ class RendererVTK:
                 continue
             if RendererVTK._executor_malhas is None:
                 from concurrent.futures import ThreadPoolExecutor
-                RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d")
+                from estructo.prioridade import baixa_prioridade     # M11: cede a vez à tela
+                RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d",
+                                                                  initializer=baixa_prioridade)
             self._malhas_pendentes[chave] = (lote, prismas, RendererVTK._executor_malhas.submit(malha_de_prismas,
                                                                                                   prismas))
 

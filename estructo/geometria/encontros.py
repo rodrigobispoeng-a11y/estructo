@@ -441,8 +441,10 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     for q in cortadores:
         for cel in celulas(caixas[q.id], q):
             indice.setdefault(cel, []).append(q)
+    from estructo.prioridade import ceder              # M11: noutra linha, cede a vez à tela entre os elementos
     saida: dict[str, list[Prisma]] = {}
     for p in alvos:
+        ceder()
         vistos: dict[str, Prisma] = {}
         parciais: dict[str, Prisma] = {}
         for cel in celulas(caixas[p.id], p):

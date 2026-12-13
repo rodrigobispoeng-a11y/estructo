@@ -779,6 +779,16 @@ def _mesclar(api: Api, pr: dict, log: Relatorio, lentos: bool = True) -> bool:
                 log(f"#{p['number']}: fechado, entrou pelo #{n}")
             except ErroApi as e:
                 log(f"#{p['number']}: não fechado ({e}); já está na main pelo #{n}")
+        # PR empilhado num dos de baixo fechados, fora deste lote (13/12/2026: o #1510 ficou 1 h 30 sobre o ramo do
+        # #1503, fechado ao entrar pelo #1507; fechado sem merge, o _soltar_orfaos não o via): base passa para a main
+        fechados = {p["head"]["ref"] for p in abaixo}
+        for q in (api.prs_abertos() if fechados else []):
+            if q["number"] != n and q["base"]["ref"] in fechados:
+                try:
+                    api.mudar_base(q["number"], "main")
+                    log(f"#{q['number']}: o PR de baixo entrou pelo #{n}; base mudada para a main")
+                except ErroApi as e:
+                    log(f"#{q['number']}: base não mudada ({e})")
     except ErroApi as e:
         log(f"#{n}: não mesclou ({e}); fica na fila")
         return False
@@ -786,6 +796,13 @@ def _mesclar(api: Api, pr: dict, log: Relatorio, lentos: bool = True) -> bool:
     if lentos:
         _disparar_lentos(api, log)
     return True
+
+
+def _so_os_abertos(api: Api, fila: list[dict]) -> list[dict]:
+    """A fila depois de mesclar: sem os PRs de baixo fechados pelo topo e com a base nova dos que mudaram (13/12/2026:
+    o #1503, fechado ao entrar pelo #1507, ainda foi ao um a um e levou `fila-conflito` já fechado)."""
+    atuais = {p["number"]: p for p in api.prs_abertos()}
+    return [atuais[p["number"]] for p in fila if p["number"] in atuais]
 
 
 def _disparar_lentos(api: Api, log: Relatorio) -> None:
@@ -839,12 +856,14 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
         if mesclados:
             _disparar_lentos(api, log)
             main = api.sha_main()
+            fila = _so_os_abertos(api, fila)
 
     # 1c) lote empilhado que passou enquanto o de baixo rodava: entra assim que o de baixo inteiro estiver na main
     if lote_ligado():
         fila, mesclou = _mesclar_empilhados_verdes(api, fila, rodada_atual, log, verde_agora=lote_verde or [])
         if mesclou:
             main = api.sha_main()
+            fila = _so_os_abertos(api, fila)
 
     # 2) antes de a fila estar na main (CI do próprio PR que a cria), não mexe nos outros ramos: trazer para eles uma
     #    main sem a fila não deixaria disparar o CI da vez

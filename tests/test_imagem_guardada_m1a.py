@@ -211,6 +211,29 @@ def test_mexer_so_na_camada_nao_repinta_a_cena(qtbot, obra):
         assert item not in na_cena and item.scene() is vista.canvas.camada
 
 
+def test_com_a_placa_de_video_a_imagem_guardada_fica_de_fora(qtbot, obra):
+    """M1c (placa de vídeo): quem pinta a cena é a placa; a imagem guardada não entra e a camada vai por cima."""
+    ed = obra.edificios[0]
+    vista = _vista(qtbot, ed, _pavimento_cheio(ed).id)
+    pintados = []
+
+    class _Placa:
+        def pintar(self, evento):
+            pintados.append(evento.region().boundingRect())
+
+    q = vista.canvas.quadros
+    antes = dict(q)
+    vista.canvas._pintor_placa = _Placa()
+    try:
+        vista.canvas.viewport().repaint()
+        _esperar(qtbot, 10)
+    finally:
+        del vista.canvas._pintor_placa
+    assert pintados
+    assert q == antes                       # nenhum quadro pela imagem guardada
+    assert vista.canvas.imagem_ligada        # e ela volta quando a placa sai
+
+
 def test_a_imagem_guardada_com_dois_pixels_por_ponto(tmp_path):
     """Tela de alta densidade (DPI 200 %): a imagem guardada no tamanho em pixels do aparelho, sem pedaço velho."""
     if not EXEMPLO.exists():

@@ -892,13 +892,16 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
 
 def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     """Elemento → prismas, para o edifício inteiro."""
+    from estructo.prioridade import ceder                  # M11: noutra linha, cede a vez à tela entre pavimentos
     saida: dict[str, list[Prisma]] = {}
     for pilar in edificio.pilares:
         saida[pilar.id] = solidos_do_pilar(edificio, pilar)
     for pav in edificio.pavimentos:
+        ceder()
         for v in pav.vigas:
             saida[v.id] = solidos_da_viga(edificio, v, pav.id)
         for lj in pav.lajes:
+            ceder()
             saida[lj.id] = solidos_da_laje_na_vista(edificio, lj, pav.id, pav.aberturas)   # P.14b
         for e in getattr(pav, "escadas", ()):            # K.9b1
             saida[e.id] = solidos_da_escada(edificio, e, pav.id)

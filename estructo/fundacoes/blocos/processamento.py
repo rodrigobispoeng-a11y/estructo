@@ -446,6 +446,8 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
     portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
+    from estructo.analitico import sobrecarga_reduzida as sr
+    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
     freq = [c for c in combs if c.finalidade == "frequente"]
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374

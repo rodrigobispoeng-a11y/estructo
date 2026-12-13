@@ -229,3 +229,77 @@ def test_memoria_preguicosa_que_nao_existia_volta_a_nao_existir(qtbot, obra):
     vista._repor_estado(estado, ("_faces_apoios", "figuras"))
     assert "_faces_apoios" not in vars(vista)
     vista.redesenhar()
+def test_pre_aquecer_nao_mexe_na_tela_e_a_visita_usa_a_cena_pronta(qtbot, obra):
+    """M2b2: montar fora da tela a cena de outro pavimento deixa o pavimento à vista igual (itens, seleção, grip) e a
+    visita seguinte entra pelo caminho rápido, igual à planta desenhada do zero; depois de um comando, a cena velha é
+    refeita por partes no pré-aquecimento."""
+    from estructo.modelo import comandos as cm
+    ed = obra.edificios[0]
+    a, b, c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    pilar = next(p for p in ed.pilares if any(f.elemento_id == p.id and f.camada == "ativo" for f in vista.figuras))
+    vista.selecionar(frozenset([pilar.id]))
+    antes = _retrato(vista)
+    cena, selecao = vista.cena, vista.selecao
+    ordem = []
+    while (alvo := vista.proximo_a_pre_aquecer()) is not None:
+        assert vista.pre_aquecer(alvo)
+        ordem.append(alvo)
+    assert set(ordem) == {p.id for p in ed.pavimentos} - {a.id}
+    assert vista.cena is cena and vista.selecao == selecao and _retrato(vista) == antes
+    assert vista.grip.scene() is cena
+    _conferir(qtbot, vista, "A depois do pré-aquecimento")
+    vista.definir_pavimento(b.id)
+    assert vista.ultima_troca == "rapida"
+    _conferir(qtbot, vista, "B montada fora da tela")
+    h = cm.Historico(obra)
+    viga = b.vigas[len(b.vigas) // 2]
+    vista.aplicar(h.executar(cm.mover(ed, [viga.id], 0.0, 0.03)))
+    assert vista.proximo_a_pre_aquecer() is not None          # todas ficaram velhas
+    while (alvo := vista.proximo_a_pre_aquecer()) is not None:
+        assert vista.pre_aquecer(alvo)
+    vista.definir_pavimento(c.id)
+    assert vista.ultima_troca == "rapida"
+    _conferir(qtbot, vista, "C refeita fora da tela depois do comando")
+    vista.aplicar(h.desfazer())
+
+
+def test_pre_aquecer_espera_o_comando_e_o_orcamento(qtbot, obra, monkeypatch):
+    from estructo_ui.planta import cenas
+    ed = obra.edificios[0]
+    a, _b, _c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    assert vista.proximo_a_pre_aquecer() is not None
+    vista.comando = "medir"
+    assert vista.proximo_a_pre_aquecer() is None
+    vista.comando = None
+    monkeypatch.setattr(cenas, "ORCAMENTO_CENAS_MB", 0.0)
+    assert vista.proximo_a_pre_aquecer() is None
+    vista.pre_aquecer(_b.id)
+    assert not vista._cenas_guardadas                          # nem a montada coube
+    assert not _vista(qtbot, ed, a.id, guardar=False).proximo_a_pre_aquecer()
+
+
+def test_parada_conta_desde_o_ultimo_comando_e_a_ultima_entrada(qtbot, obra, monkeypatch):
+    """IU.F74: com o cursor parado, um comando (geração), a troca de seleção ou uma tecla no canvas zeram o relógio."""
+    from PySide6.QtCore import Qt
+    from estructo_ui.planta import cenas
+    relogio = [100.0]
+    monkeypatch.setattr(cenas.time, "monotonic", lambda: relogio[0])
+    ed = obra.edificios[0]
+    a, _b, _c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    vista.ligar_pre_aquecimento()
+    vista._relogio_pre_aquecer.stop()
+
+    def passar(s):
+        relogio[0] += s
+        return vista._maquina_parada()
+
+    assert not passar(0) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)
+    vista.invalidar_cenas()                                    # um comando pelo teclado, sem mexer o mouse
+    assert not passar(0.1) and not passar(1.0) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)
+    vista.selecao = frozenset(vista.selecao) | {"x"}           # clique sem mexer o mouse
+    assert not passar(0.1) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)
+    qtbot.keyClick(vista.canvas, Qt.Key.Key_Shift)             # tecla no canvas
+    assert not passar(1.0) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)

@@ -640,7 +640,8 @@ class ProcessamentoMixin:
         except Exception as erro:  # noqa: BLE001 - porta ou permissão: o projeto abre do mesmo jeito
             self.statusBar().showMessage(f"IA (MCP): o servidor não ligou ({erro})", 8000)
 
-    def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+    def definir_projeto(self, projeto: Projeto | None, caminho=None, memo_documentos: dict | None = None) -> None:
+        """`memo_documentos` (M11): a conferência dos documentos já feita na leitura (`modelo.conferir_documentos`)."""
         if hasattr(self, "esperar_salvamento_automatico"):
             self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
@@ -655,6 +656,9 @@ class ProcessamentoMixin:
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
         if self.historico is not None:
             self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
+        if memo_documentos is not None and projeto is not None and hasattr(self, "memo_documentos"):
+            self.memo_documentos()                   # M11: a chave do projeto novo, com o memo que veio da leitura
+            self._memo_documentos = memo_documentos
         self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
             from estructo import avisos as av
@@ -673,6 +677,8 @@ class ProcessamentoMixin:
         self._ao_selecionar()
         self.definir_filtro_selecao(TIPOS_SELECIONAVEIS)   # filtro e referências não passam de um projeto a outro
         self._definir_referencias(True)
+        from estructo_ui import coleta_lixo
+        coleta_lixo.congelar_projeto(projeto)    # M11: o modelo lido sai das coletas de ciclos (vive até a troca)
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""
@@ -739,9 +745,12 @@ class ProcessamentoMixin:
         andamento.avisar(0, 2, f"Lendo {Path(caminho).name}…")
         try:
             # IU.F24 (06/12/2026): a leitura e o recorte/malha do 3D numa linha de cálculo; a tela responde
+            from estructo_ui import coleta_lixo
             from estructo_ui.janelas import em_segundo_plano
-            aberto = em_segundo_plano.executar(lambda: _ler_e_preparar(caminho), f"Lendo {Path(caminho).name}…",
-                                               self, titulo="Abrir projeto", janela=False)
+            with coleta_lixo.adiada():     # M11: o temporizador não percorre o modelo que a outra linha está montando
+                aberto, memo_documentos = em_segundo_plano.executar(
+                    lambda: _ler_e_preparar(caminho), f"Lendo {Path(caminho).name}…", self, titulo="Abrir projeto",
+                    janela=False)
             if aberto.somente_leitura:   # emissão registrada e esquema antigo (ADR-0004)
                 andamento.fechar()
                 resposta = QMessageBox.question(
@@ -751,6 +760,7 @@ class ProcessamentoMixin:
                 if resposta != QMessageBox.StandardButton.Yes:
                     return False
                 aberto = arquivo_projeto.abrir_detalhado(caminho, confirmar_migracao=True)
+                memo_documentos = None
         except arquivo_projeto.ArquivoMaisNovo as erro:     # 14/11/2026: programa mais antigo que o arquivo
             andamento.fechar()
             QMessageBox.warning(self, "Projeto de uma versão mais nova", f"{caminho}\n\n{erro}")
@@ -768,7 +778,7 @@ class ProcessamentoMixin:
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
         andamento.avisar(1, 2, "Montando a planta, o 3D e a árvore do projeto…")
-        self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None)
+        self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None, memo_documentos)
         if aberto.origem == "json_provisorio":
             self.lista_comandos.addItem(f"Projeto importado do formato provisório: {Path(caminho).name}. "
                                         f"Salve como {arquivo_projeto.EXTENSAO}.")
@@ -1597,13 +1607,28 @@ class ProcessamentoMixin:
 
 def _ler_e_preparar(caminho):
     """Lê o projeto e já deixa pronto o 3D do primeiro edifício (`cena3d.preparar`); sem Qt, roda fora da linha da
-    interface. Uma falha na preparação não impede a abertura: a vista refaz a conta no lugar de sempre."""
+    interface. Uma falha na preparação não impede a abertura: a vista refaz a conta no lugar de sempre.
+    M11 (13/12/2026): também a conferência dos documentos de desenho (`modelo.conferir_documentos`, o memo que a
+    janela passa a usar) e os traços da fonte Romans (a primeira planta desenhada os pedia: 0,1 a 0,2 s, com o import
+    do ezdxf). Devolve (aberto, memo dos documentos ou None)."""
     aberto = arquivo_projeto.abrir_detalhado(caminho)
     projeto = aberto.projeto
+    memo = None
     if not aberto.somente_leitura and projeto is not None and projeto.edificios:
         from estructo.cena3d import preparar
         try:
             preparar(projeto.edificios[0])
         except Exception:   # noqa: BLE001 (só adianta conta; o erro, se houver, aparece na vista como antes)
             pass
-    return aberto
+    if not aberto.somente_leitura and projeto is not None:
+        from estructo.modelo import conferir_documentos
+        try:
+            memo = conferir_documentos(projeto, {})
+        except Exception:   # noqa: BLE001 (idem: a janela confere no lugar de sempre e mostra o erro como antes)
+            memo = None
+        try:
+            from estructo.desenho.fonte_romans import _glifos
+            _glifos()
+        except Exception:   # noqa: BLE001 (idem)
+            pass
+    return aberto, memo

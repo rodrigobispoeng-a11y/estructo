@@ -37,6 +37,8 @@ def _modelo(p5, adiada=None):
     piso.vigas.append(el.Viga("V2", id="V2", b=0.20, h=0.50, pontos=[(0.0, 6.0), (12.0, 8.0)]))
     piso.lajes.append(el.Laje("L1", contorno=[(-1.0, -1.0), (13.0, -1.0), (13.0, 9.0), (-1.0, 9.0)], espessura=0.12))
     proj = Projeto(edificios=[ed])
+    # D-2018: a espera da ordem do TQS substitui a D-2014; aqui a regra da D-2014
+    proj.criterios.append(Criterio("portico_faixa_ordem_tqs", 0.0, "edifício", ed.id))
     if adiada is not None:
         proj.criterios.append(Criterio("portico_faixa_segunda_adiada", adiada, "edifício", ed.id))
     return proj, ed

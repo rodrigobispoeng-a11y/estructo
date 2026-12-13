@@ -56,6 +56,7 @@ def test_negativa_dobra_desce_na_viga_e_para_no_cobrimento_no_vao(l1):
     assert b.pontos[-1][2] == pytest.approx(max(z_reto - 0.045, -0.0725))
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # D-2240: a numeração das posições do oráculo
 def test_continuidade_positivas_param_apos_a_ancoragem_e_encostam():
     """Duas lajes 3,00 × 12,00 contínuas sobre a V4 (20 × 60, eixo em x = 3,00). Opção do Eng. Rodrigo (D-552,
     24/11/2026): a positiva para depois da ancoragem na viga comum. À mão, ø6,3: máx(4 cm além do eixo (20.1);

@@ -18,6 +18,8 @@ os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do b
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
 os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
+# IU.F78: a planta pela placa de vídeo é o padrão do programa; nos testes, o desenho do Qt (os testes da placa ligam)
+os.environ["ESTRUCTO_PLANTA_PLACA"] = "0"
 os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lances em disco (cada teste calcula)
 # M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda
 # chamada dos testes, contra a conta inteira (AssertionError se diferirem)
@@ -276,6 +278,18 @@ def pytest_collection_modifyitems(config, items):
 # P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o
 # motor copiado em estructo/fundacoes/muros/motor: fixam os padrões de antes para os oráculos à mão do app (oráculo
 # intacto, hipótese explícita)
+@pytest.fixture(scope="module")
+def vigas_norma_antes_d2250():
+    """D-2250/D-2251 (13/12/2026): as vigas passaram a seguir as calculadoras do TQS (wk = a maior das duas expressões;
+    taxa mínima absoluta da T sobre bw·h). Os oráculos à mão escritos pela norma (a menor; área total da T) ficam
+    intactos e rodam com o comportamento de antes, que continua como opção nos critérios."""
+    from estructo.vigas import els, flexao
+    with pytest.MonkeyPatch.context() as mp:        # escopo de módulo: vale também nos fixtures de módulo dos casos
+        mp.setattr(els.Fissuracao, "wk", property(lambda f: min(f.wk1, f.wk2) if f.fissurada else 0.0))
+        mp.setattr(flexao, "_area_minima", lambda sec, crit: sec.area)
+        yield
+
+
 @pytest.fixture
 def padroes_antes_861(monkeypatch):
     """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""
@@ -528,6 +542,46 @@ def nervurada_linhas_no_intereixo(monkeypatch):
             return dataclasses.replace(v, valor=0.0)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+_ANTES_DA_D2240 = {"grelha_largura_faixa_malha": 0.0, "grelha_mola_secao_varia_tqs": 0.0,
+                   "grelha_nervura_ate_a_face": 0.0, "grelha_capitel_malha_tqs": 0.0, "grelha_carga_capitel_tqs": 0.0,
+                   "portico_mesa_meia_distancia": 1.0, "puncao_protensao": True,
+                   "lajes_prot_cortante_com_protensao": "Sim",
+                   "flecha_diferida_metodo": "αf (17.3.2.1.2)",           # AT.2 (D-2241)
+                   "desaprumo_no_portico": 1.0}                           # AT.3 (D-2242)
+
+
+def _padroes_antes_da_d2240(mp) -> None:
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave in _ANTES_DA_D2240 and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=_ANTES_DA_D2240[chave])
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def padroes_antes_da_d2240(monkeypatch):
+    """D-2240 (13/12/2026, padrões de análise e dimensionamento = TQS): os oráculos escritos com os padrões anteriores
+    usam esta fixture (`pytestmark`), sem mudar o oráculo: os padrões trocados voltam aos de antes (valor dado no
+    projeto continua valendo). Cada regra do TQS tem o próprio teste."""
+    _padroes_antes_da_d2240(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def padroes_antes_da_d2240_modulo():
+    """O mesmo de `padroes_antes_da_d2240` para os módulos com fixtures de escopo de módulo (que são montadas antes
+    das de função): use como `pytestmark` e peça-a nas fixtures de módulo que montam o modelo."""
+    mp = pytest.MonkeyPatch()
+    _padroes_antes_da_d2240(mp)
+    yield
+    mp.undo()
 
 
 @pytest.fixture

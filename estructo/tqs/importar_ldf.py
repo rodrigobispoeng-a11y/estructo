@@ -1017,13 +1017,16 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
 
 
 def _empuxos(e, plantas, avisos: list[str]) -> None:
-    """PB.7 (D-1175): as cargas de empuxo do LDF (a API do TQS não as devolve) conferidas com as vigas-cortina: o
-    Estructo calcula o empuxo pelo muro, então a que não está sobre uma viga-cortina vira aviso com os valores."""
+    """PB.7 (D-1175): as cargas de empuxo do LDF (a API do TQS não as devolve) conferidas com as vigas-cortina; EMP.1
+    (D-2274): a solta vira `CargaEmpuxo` (como o TQS). O caso: a ordem do caso de grelha do LDF entre os de empuxo
+    (o 1º EMPU é o caso 1 do Estructo)."""
     from estructo.tqs import volta
+    casos = sorted({em.caso for pt in plantas for em in pt.planta.empuxos})
     lista = [{"planta": pt.nome, "inicio": [x * 100.0 for x in em.pontos[0]], "fim": [x * 100.0 for x in em.pontos[1]],
-              "topo": em.topo, "base": em.base, "valores": [em.valor_base, em.valor_topo]}
+              "topo": em.topo, "base": em.base, "valores": [em.valor_base, em.valor_topo],
+              "caso": 1 + casos.index(em.caso)}
              for pt in plantas for em in pt.planta.empuxos]
-    volta._empuxos(e, lista, avisos)
+    volta._empuxos(e, lista, avisos, criar=True)
 
 
 # T.1c: dados do bloco do TQS depois da palavra FUNDACAO no LDF (Mod-Padrão, conferidos nos 12 blocos com a listagem

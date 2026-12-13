@@ -106,6 +106,10 @@ class PuncaoPilar:
                 and colapso_ok)
 
 
+def _sim(valor) -> bool:
+    return valor is True or str(valor).strip().lower() in ("sim", "1", "1.0", "true")
+
+
 def _crit(projeto, edificio, chave, pavimento_id=None):
     return cr.valor_efetivo(chave, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id,
                             pavimento=pavimento_id).valor
@@ -867,6 +871,14 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     from estructo.puncao import protensao as pt
     perdas = tuple(float(_crit(projeto, edificio, f"lajes_prot_{k}", pav.id)) for k in ("mu", "k", "acomodacao", "ep"))
     prot = pt.protensao_no_pilar(pav, poli, (dx + dy) / 2.0, h, cp_pilar.livres, ang, centro, perdas)
+    if prot is not None and not _sim(_crit(projeto, edificio, "puncao_protensao", pav.id)):
+        # D-2240 (Eng. Rodrigo, 13/12/2026, «como o TQS»): a punção automática do TQS não usa a protensão (D-1236);
+        # sem o critério, σcp e Σ Pk,inf·sen α ficam nulos (a favor da segurança). Os cabos dentro do pilar continuam
+        # contando contra o colapso progressivo (20.3.2.6).
+        prot.sigma_cp = {k: 0.0 for k in prot.sigma_cp}
+        prot.p_sen = 0.0
+        prot.avisos.append("punção sem a protensão (σcp = 0 e Σ Pk,inf·sen α = 0), como o TQS (critério "
+                           "«Punção: protensão reduz a punção», D-2240)")
     if prot is not None:
         lj = replace(lj, sigma_cp_x=prot.sigma_cp["x"], sigma_cp_y=prot.sigma_cp["y"], p_sen=prot.p_sen,
                      cabos=prot.cabos_motor(h))

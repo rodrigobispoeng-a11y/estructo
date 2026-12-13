@@ -500,6 +500,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
     momentos += impactos
+    from estructo.analitico.empuxo_carga import cargas_de_empuxo
+    empuxos = cargas_de_empuxo(edificio, snap, diag)                                              # EMP.2 (D-2274)
+    momentos += empuxos
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
@@ -509,7 +512,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
     return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
                        usuario=_casos_do_usuario(projeto, edificio),
-                       excepcionais=sorted({c.caso for c in impactos}), nodais=nodais)
+                       excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,
+                       empuxos=sorted({c.caso for c in empuxos}))
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
@@ -1959,7 +1963,7 @@ def _casos_do_usuario(projeto, edificio) -> dict:
 
 
 def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None,
-                excepcionais=(), nodais=()) -> ct.AnalysisSnapshot:
+                excepcionais=(), nodais=(), empuxos=()) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
     casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso
@@ -1971,6 +1975,9 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), us
     da_cortina = {n.caso for n in nodais} - do_aterro           # P.6h7b: reação das lajes da cortina travada
     casos += tuple(ct.CasoAnalise(c, conjunto, "reações das lajes da cortina travada (P.6h7b, D-685)")
                    for c in em.CASOS if c in da_cortina)
+    ja = {k.id for k in casos}                          # EMP.2 (D-2274): carga de empuxo solta, permanente
+    casos += tuple(ct.CasoAnalise(c, conjunto, "carga de empuxo nos pilares (EMP.2, D-2274)", "permanente")
+                   for c in empuxos if c not in ja)
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
         juntas[c.id].append(c)

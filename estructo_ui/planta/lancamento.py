@@ -215,6 +215,11 @@ class LancamentoDesenhosMixin:
         igual à desenhada (mesmo conteúdo e mesmos pontos resolvidos) fica com os itens dela, e os itens de `antes`
         (vazios, capitéis e cortes, refeitos) vão para antes da primeira que ficou. `self._desenhos_mantidos`: os donos
         que ficaram inteiros."""
+        from estructo_ui.planta.passos import esgotar
+        return esgotar(self._desenhar_desenhos_em_passos(antigos, antes))
+
+    def _desenhar_desenhos_em_passos(self, antigos: list | None = None, antes: list = ()):
+        """`_desenhar_desenhos` em passos, um por desenho (item 7 do 3º ranking, `estructo_ui.planta.passos`)."""
         from estructo.desenho import cotas as ct
         self.itens_desenho: dict[str, list] = {}
         self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção
@@ -234,6 +239,7 @@ class LancamentoDesenhosMixin:
                     continue
                 dono, itens = self.desenhar_anotacao(d, cor_layer, mapa)
                 self.itens_desenho.setdefault(dono, []).extend(itens)
+                yield
             return None
         contexto = (repr(self.estilo_projeto), self.mostrar_cadeado, self.texto_pela_base, self.z_anotacao,
                     cor_layer.name())
@@ -281,6 +287,7 @@ class LancamentoDesenhosMixin:
             self.itens_desenho.setdefault(dono, []).extend(itens)
             refeitos.add(dono)
             partes.append((d.id, valor, dono, topo, list(itens)))
+            yield
         # as cotas que ficaram inteiras (nenhum item do dono refeito) não precisam de estilo de novo
         self._desenhos_mantidos = {seg[2] for seg in partes if seg[2] not in refeitos} if antigos is not None else set()
         return partes

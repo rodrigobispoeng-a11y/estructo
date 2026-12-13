@@ -498,7 +498,7 @@ class DetalhesTipicosMixin:
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
         ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
-               "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
+               "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
                "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
@@ -580,6 +580,9 @@ class DetalhesTipicosMixin:
             return
         if type(obj).__name__ == "CargaCobertura":
             self.editar_cobertura(ident)                 # D-464
+            return
+        if type(obj).__name__ == "CargaEmpuxo":
+            self.editar_empuxo(ident)                    # EMP.3 (D-2274)
             return
         if type(obj).__name__ == "ImpactoPilar":
             self.editar_impacto(ident)                   # D-465
@@ -904,7 +907,8 @@ class DetalhesTipicosMixin:
             self._configurar_referencias(objetos, alteracoes)
             return
         if all(hasattr(o, "comando") for o in objetos):          # P.14b: cubetas, uma diferença para todas
-            e = next((x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
+            e = getattr(objetos[0], "edificio", None) or next(          # o trecho de viga traz o edifício
+                (x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
             try:
                 dif = objetos[0].comando(e, objetos, alteracoes) if e is not None else None
             except (ValueError, ComandoRecusado) as recusa:

@@ -345,21 +345,9 @@ def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
     docs = {d.id: d for d in edificio.documentos}
-    if any(getattr(docs.get(v.documento_id), "tipo", "") == "detalhe_tipico"
-           for v in fl.vistas_da_folha(edificio, folha.id)):
+    if any(_escolhido_pelo_usuario(docs.get(v.documento_id)) for v in fl.vistas_da_folha(edificio, folha.id)):
         return
-    from estructo.desenho import detalhes_tipicos as dt
-    por_nome = {}
-    # a biblioteca do usuário é uma cópia da padrão feita uma vez (DT.1): o típico que entrou depois na padrão vem dela
-    bibs = [biblioteca_de_tipicos()]
-    if dt.caminho_da_padrao() is not None:
-        try:
-            bibs.append(dt.abrir(dt.caminho_da_padrao()))
-        except (dt.ArquivoInvalido, OSError, ValueError):
-            pass
-    for bib in bibs:
-        for d in (bib.detalhes if bib is not None else ()):
-            por_nome.setdefault(d.nome, d)
+    por_nome = _tipicos_por_nome()
     campos = campos_das_protendidas(edificio)
     notas = [_com_campos(por_nome[n], campos) for n in getattr(c, "notas_vigas_protendidas", []) if n in por_nome]
     if notas:
@@ -374,6 +362,30 @@ def _tipicos_das_protendidas(edificio, folha, criterios, criados, r) -> None:
     criados.append(dif)
     r.resumo.append(f"Vigas protendidas: detalhes típicos {', '.join(d.nome for d in detalhes)}"
                     + (f" ({len(fora)} fora do papel)" if fora else ""))
+
+
+def _tipicos_por_nome() -> dict:
+    """{nome: detalhe típico} da biblioteca do usuário e, para o que falta nela, da padrão."""
+    from estructo.desenho import detalhes_tipicos as dt
+    por_nome = {}
+    # a biblioteca do usuário é uma cópia da padrão feita uma vez (DT.1): o típico que entrou depois na padrão vem dela
+    bibs = [biblioteca_de_tipicos()]
+    if dt.caminho_da_padrao() is not None:
+        try:
+            bibs.append(dt.abrir(dt.caminho_da_padrao()))
+        except (dt.ArquivoInvalido, OSError, ValueError):
+            pass
+    for bib in bibs:
+        for d in (bib.detalhes if bib is not None else ()):
+            por_nome.setdefault(d.nome, d)
+    return por_nome
+
+
+def _escolhido_pelo_usuario(doc) -> bool:
+    """O detalhe típico posto pelo usuário (a folha que tem algum fica como está); as observações da tabela de cargas
+    vão junto da tabela e não contam."""
+    return (getattr(doc, "tipo", "") == "detalhe_tipico"
+            and (getattr(doc, "aplicacao", None) or {}).get("tipo") != TIPO_OBS_TABELA_CARGAS)
 
 
 TIPO_NOTAS_PROTENDIDAS = "notas_vigas_protendidas"
@@ -598,6 +610,10 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         if not ultimo and "vista" in info and info["usada"] != info["vista"]:
             desfazer(difs, antes)
             continue
+        if not ultimo and info.get("tabela_de_cargas_fora"):
+            # 13/12/2026: a tabela geral de cargas também sobe o formato da locação (OBRA-1: A1 → A0, como a 002)
+            desfazer(difs, antes)
+            continue
         if i and info.get("usada") == info.get("vista"):
             r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
             return difs
@@ -763,6 +779,8 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             r.nao_couberam.append(nome)
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
+        if usada is not None:
+            _tabela_de_cargas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r, info, difs)
         if usada is not None:
             _locacao_geral_na_folha(edificio, folha, pavimento, doc, c, por, r)
         if usada is not None:
@@ -960,8 +978,7 @@ def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None
     from estructo.desenho import folha as fl
     from estructo.modelo.emissao import _novo_id
     docs = {d.id: d for d in edificio.documentos}
-    if any(docs.get(v.documento_id) is not None and docs[v.documento_id].tipo == "detalhe_tipico"
-           for v in fl.vistas_da_folha(edificio, folha.id)):
+    if any(_escolhido_pelo_usuario(docs.get(v.documento_id)) for v in fl.vistas_da_folha(edificio, folha.id)):
         return
     detalhes = tipicos_do_pavimento(edificio, pavimento, c, biblioteca_de_tipicos())
     if not detalhes:
@@ -1006,6 +1023,188 @@ def _zona_ao_lado(edificio, folha, planta_doc, c):
     limite = ((p.reservas or {}).get("notas") or p.carimbo)[0] - a
     x0 = (caixa_planta[2] + c.espacamento_horizontal) if caixa_planta is not None else p.moldura[0] + a
     return (x0, p.moldura[1] + a, limite, p.moldura[3] - a)
+
+
+def folha_da_tabela_de_cargas(edificio, pavimento, estrito: bool = True):
+    """13/12/2026 (planta de cargas): a prancha de locação que recebe a tabela geral de cargas, como na entrega da
+    OBRA-1 (002, «LOCAÇÃO DAS ESTACAS DA FUNDAÇÃO / TABELA GERAL DE CARGAS»): a locação das estacas, quando a obra tem
+    estacas; senão a planta de fôrmas (locação) do pavimento Fundação. Sem `estrito`, a obra com estacas emitida antes
+    da folha da locação das estacas (10/12/2026) usa a planta de locação. None sem a folha."""
+    from estructo.desenho import locacao_estacas as le
+    quer = le.LOCACAO_ESTACAS if le.tem_estacas(edificio) else ""
+    folhas = [f for f in edificio.folhas if f.conteudo == "Formas" and f.pavimento_id == pavimento.id]
+    achada = next((f for f in folhas if (getattr(f, "locacao", "") or "") == quer), None)
+    if achada is None and not estrito:
+        achada = next(iter(folhas), None)
+    return achada
+
+
+TIPO_OBS_TABELA_CARGAS = "obs_tabela_cargas"
+
+
+def _tamanho_no_papel(doc) -> tuple[float, float]:
+    """(largura, altura) em mm de papel."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    cx = (fl.caixa_ocupada(doc) if doc.tipo == "detalhe_tipico" else None) or dd.caixa(doc)
+    return (cx[2] - cx[0]) * 1000.0 / doc.escala, (cx[3] - cx[1]) * 1000.0 / doc.escala
+
+
+def observacoes_da_tabela_de_cargas(tabela_doc, criterios=None) -> list:
+    """13/12/2026 (Eng. Rodrigo: as observações e a figura dos eixos «entram como detalhe típico»): os documentos dos
+    detalhes típicos da biblioteca nomeados em `CriteriosPranchas.tipicos_tabela_cargas`, com o campo
+    {SERIES_TABELA_CARGAS} = séries da tabela; ainda fora do projeto (vão junto da tabela, logo abaixo dela)."""
+    import dataclasses
+
+    from estructo.desenho import documento as dd
+    from estructo.desenho import tipico_obs_tabela_cargas as to
+    from estructo.modelo.emissao import _novo_id
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    nomes = list(getattr(c, "tipicos_tabela_cargas", []) or [])
+    if not nomes:
+        return []
+    por_nome = _tipicos_por_nome()
+    series = (tabela_doc.aplicacao or {}).get("series")
+    campos = {to.CAMPO_SERIES: str(series)} if series is not None else {}
+    saida = []
+    for nome in nomes:
+        if nome not in por_nome:
+            continue
+        doc = dataclasses.replace(dd.de_detalhe(_com_campos(por_nome[nome], campos)), id=_novo_id(),
+                                  pavimento_id=tabela_doc.pavimento_id)
+        doc.aplicacao = {"tipo": TIPO_OBS_TABELA_CARGAS, "tabela": tabela_doc.id}
+        saida.append(doc)
+    return saida
+
+
+def _bloco_da_tabela(tabela_doc, obs, c) -> tuple[float, float, list]:
+    """(largura, altura, [(doc, dx, dy)]) da tabela com as observações embaixo, alinhadas à esquerda; dx, dy = canto
+    inferior esquerdo de cada um a partir do canto inferior esquerdo do bloco."""
+    tamanhos = [_tamanho_no_papel(tabela_doc)] + [_tamanho_no_papel(d) for d in obs]
+    gap = c.espacamento_vertical
+    altura = tamanhos[0][1] + sum(gap + h for _w, h in tamanhos[1:])
+    largura = max(w for w, _h in tamanhos)
+    saida, topo = [], altura
+    for d, (_w, h) in zip([tabela_doc, *obs], tamanhos):
+        saida.append((d, 0.0, topo - h))
+        topo -= h + gap
+    return largura, altura, saida
+
+
+def _lugar_da_tabela_de_cargas(edificio, folha, planta_doc, w, h, c):
+    from estructo.desenho import folha as fl
+    zona = _zona_ao_lado(edificio, folha, planta_doc, c)
+    return _lugar_na_zona(edificio, folha, w, h, zona, c) or fl.lugar_livre(edificio, folha, w, h, c)
+
+
+def _tabela_de_cargas_na_folha(edificio, folha, pavimento, planta_doc, c, so_a_vista, r, info=None,
+                               difs=None) -> None:
+    """13/12/2026: a tabela geral de cargas gerada na Documentação (`planta_cargas_desenho`, ainda sem vista) entra na
+    prancha de locação no alto, junto das notas e ao lado da planta (entrega da OBRA-1, 002). Não cabendo, marca
+    `info` para a folha nova subir de formato (A1 → A0)."""
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO or folha_da_tabela_de_cargas(edificio, pavimento) is not folha:
+        return
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    doc = next((d for d in edificio.documentos if d.tipo == plf.TIPO_PLANTA_CARGAS and d.id not in com_vista
+                and d.pavimento_id in ("", pavimento.id)), None)
+    if doc is None:
+        return
+    obs = observacoes_da_tabela_de_cargas(doc, c)
+    w, h, partes = _bloco_da_tabela(doc, obs, c)
+    pos = _lugar_da_tabela_de_cargas(edificio, folha, planta_doc, w, h, c)
+    if pos is not None and so_a_vista(doc, doc.escala, (pos[0] + partes[0][1], pos[1] + partes[0][2])) is not None:
+        _observacoes_na_folha(edificio, folha, partes[1:], pos, c, difs if difs is not None else [])
+        r.resumo.append(f"Tabela geral de cargas — {pavimento.nome}: 1:{doc.escala}")
+    else:
+        r.nao_couberam.append("Tabela geral de cargas")
+        if info is not None:           # `_planta_e_corte` tenta o formato seguinte
+            info["tabela_de_cargas_fora"] = True
+
+
+def _observacoes_na_folha(edificio, folha, partes, origem, c, difs) -> None:
+    """As observações (documentos fora do projeto) no projeto e na folha, cada uma em origem + (dx, dy)."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    for d, dx, dy in partes:
+        dif = fl.documento_no_projeto(edificio, d)
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+        try:
+            dif = fl.inserir_vista(edificio, folha.id, d.id, posicao=(origem[0] + dx, origem[1] + dy), criterios=c)
+        except cm.ComandoRecusado:
+            continue
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+
+
+def tabela_de_cargas_na_locacao(edificio, doc, criterios=None):
+    """13/12/2026: a tabela geral de cargas `doc` (nova ou trocada) no projeto e, havendo a prancha de locação, nela,
+    no lugar da tabela anterior (o canto superior direito fica) ou, sem ela, no alto ao lado da planta. Devolve
+    (diferença numa ação só, sem aplicar; folha onde entrou ou None)."""
+    from estructo.modelo import comandos as cm
+    difs, folha = _tabela_de_cargas_aplicada(edificio, doc, criterios)
+    for d in reversed(difs):
+        cm.reverter(edificio, d)
+    return cm.Diferenca("Tabela geral de cargas", edificio.id,
+                        criados=tuple(e for d in difs for e in d.criados),
+                        alterados=tuple(e for d in difs for e in d.alterados),
+                        apagados=tuple(e for d in difs for e in d.apagados)), folha
+
+
+def _tabela_de_cargas_aplicada(edificio, doc, criterios=None):
+    from estructo.desenho import folha as fl
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    difs = []
+    antiga = next((d for d in edificio.documentos if d.tipo == plf.TIPO_PLANTA_CARGAS
+                   and d.pavimento_id in ("", doc.pavimento_id)), None)
+    vista_antiga = next((v for v in edificio.vistas_folha if antiga is not None and v.documento_id == antiga.id),
+                        None)
+    # as observações anteriores (detalhe típico da tabela) saem junto
+    obs_antigas = [d.id for d in edificio.documentos
+                   if (d.aplicacao or {}).get("tipo") == TIPO_OBS_TABELA_CARGAS
+                   and d.pavimento_id in ("", doc.pavimento_id)]
+    ids = ([v.id for v in edificio.vistas_folha if v.documento_id in obs_antigas] + obs_antigas
+           + ([vista_antiga.id] if vista_antiga else []) + ([antiga.id] if antiga is not None else []))
+    if ids:                         # a tabela anterior sai (com a vista dela); a nova toma o lugar
+        dif = cm.apagar(edificio, ids)
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+    dif = fl.documento_no_projeto(edificio, doc)
+    cm.aplicar(edificio, dif)
+    difs.append(dif)
+    pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
+    folha = folha_da_tabela_de_cargas(edificio, pav, estrito=False) if pav is not None else None
+    if folha is None:
+        return difs, None
+    docs = {d.id: d for d in edificio.documentos}
+    planta_doc = next((docs[v.documento_id] for v in fl.vistas_da_folha(edificio, folha.id)
+                       if getattr(docs.get(v.documento_id), "tipo", "") == plf.TIPO_PLANTA), None)
+    obs = observacoes_da_tabela_de_cargas(doc, c)
+    w, h, partes = _bloco_da_tabela(doc, obs, c)
+    pos = None                       # canto inferior esquerdo do bloco (tabela + observações)
+    if vista_antiga is not None:     # o canto superior direito da tabela anterior fica onde estava
+        (wa, ha), (wn, hn) = _tamanho_no_papel(antiga), _tamanho_no_papel(doc)
+        pos = (vista_antiga.posicao[0] + wa - wn - partes[0][1], vista_antiga.posicao[1] + ha - hn - partes[0][2])
+    if pos is None and planta_doc is not None:
+        pos = _lugar_da_tabela_de_cargas(edificio, folha, planta_doc, w, h, c)
+    if pos is None:                  # sem lugar no papel: fora dele, como o «Adicionar detalhe típico» (o usuário a move)
+        pos = fl.lugar_livre(edificio, folha, w, h, c) or fl._lugar_fora(edificio, folha, w, h, c)
+    try:
+        dif = fl.inserir_vista(edificio, folha.id, doc.id, escala=doc.escala,
+                               posicao=None if pos is None else (pos[0] + partes[0][1], pos[1] + partes[0][2]),
+                               criterios=c)
+    except cm.ComandoRecusado:
+        return difs, None
+    cm.aplicar(edificio, dif)
+    difs.append(dif)
+    _observacoes_na_folha(edificio, folha, partes[1:], pos, c, difs)
+    return difs, folha
 
 
 def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None:

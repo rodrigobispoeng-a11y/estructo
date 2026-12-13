@@ -203,5 +203,5 @@ def calcular(dados: DadosSecao) -> ResultadoSecao:
         arm = els.Armadura(arr_t.area, h - arr_t.prof_cg, as_c, arr_c.prof_cg if as_c else 0.0, arr_t.phi,
                            max(profs), h - min(profs))
         fiss = els.fissuracao(sec, positivo, arm, v.m_freq * CM, conc, es / (mod.ecs / 10.0), es,
-                              els.ETA1[v.aco], els.CAA[v.caa])
+                              els.ETA1[v.aco], els.CAA[v.caa], crit.wk_maior)
     return ResultadoSecao(v, r, arr_t, arr_c, ver, pele, cort, tor, est, fiss, avisos, lig)

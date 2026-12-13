@@ -290,6 +290,9 @@ class CriteriosPranchas:
     # OBRA-3 R02, folha 016 (09/12/2026): o pé da folha das vigas protendidas (atenções, convenção dos cabos, notas de
     # protensão, DET.01/DET.02 e detalhes das ancoragens) vem destes detalhes típicos da biblioteca, nesta ordem
     tipicos_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-PE-DA-FOLHA"])
+    # 13/12/2026 (planta de cargas, Eng. Rodrigo: «isso entra como detalhe típico»): as observações da tabela geral de
+    # cargas com a figura dos eixos vêm destes detalhes típicos da biblioteca, logo abaixo da tabela, nesta ordem
+    tipicos_tabela_cargas: list = field(default_factory=lambda: ["FUN-OBS-TABELA-CARGAS"])
     # OBRA-3 R02, folha 016 (09/12/2026): a coluna de notas da folha das vigas protendidas (memorial dos escoramentos,
     # concreto, carregamentos, cobrimentos, protensão, normas), detalhes típicos da biblioteca postos no alto da coluna
     # do carimbo; com ela, a relação do aço fica à esquerda da coluna, como a entrega. Lista vazia = sem a coluna.
@@ -359,6 +362,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             isinstance(k, str) and isinstance(v, list) and all(isinstance(n, str) for n in v)
             for k, v in c.tipicos_por_pavimento.items())):
         erros.append(("tipicos_por_pavimento", "os detalhes típicos por pavimento são listas de nomes."))
+    if not (isinstance(c.tipicos_tabela_cargas, list) and all(isinstance(n, str) for n in c.tipicos_tabela_cargas)):
+        erros.append(("tipicos_tabela_cargas", "os detalhes típicos da tabela de cargas são uma lista de nomes."))
     if not (isinstance(c.tipicos_vigas_protendidas, list)
             and all(isinstance(n, str) for n in c.tipicos_vigas_protendidas)):
         erros.append(("tipicos_vigas_protendidas", "os detalhes típicos das vigas protendidas são uma lista de nomes."))

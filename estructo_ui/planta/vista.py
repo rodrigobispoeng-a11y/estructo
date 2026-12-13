@@ -10,7 +10,7 @@ o zoom, o arrasto e os cliques.
   símbolos mudam de tamanho: altura no papel (mm) × N (pedido de 09/11/2026); a geometria fica como está.
 - Clique: escolhe o elemento do pavimento ativo (Ctrl soma ou tira); o acerto no pixel vence, senão o mais perto num
   raio de 5 px. Os vizinhos esmaecidos não pegam o clique.
-- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou F8) liga e desliga o ortogonal, que
+- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou Shift+F10) liga e desliga o ortogonal, que
   trava em 0° e 90° ou, com o Sistema local do rodapé, no ângulo do usuário e nesse ângulo + 90°. Nos comandos que
   pedem ponto, digitar um número (distância), "x;y" (J.15f: a partir do ponto de referência ou do ponto base;
   "@dx;dy" é sinônimo), "#x;y" (absoluta) ou "r<ângulo" dá o ponto.
@@ -162,6 +162,18 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.caixa_selecao.setZValue(Z_MARCADOR)
         self.caixa_selecao.setData(1, "caixa_selecao")
         self.caixa_selecao.setVisible(False)
+        # 13/12/2026 (TQS V26, «Trecho 3» do Modelador): o trecho da viga escolhido pela face, (id, índice) ou None, e
+        # o realce dele por cima da viga selecionada
+        self.trecho_escolhido: tuple[str, int] | None = None
+        self._trecho_no_clique: int | None = None
+        self.realce_trecho = QGraphicsPathItem()
+        self.realce_trecho.setZValue(Z_MARCADOR - 1)
+        self.realce_trecho.setData(1, "realce_trecho")
+        self.realce_trecho.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.realce_trecho.setVisible(False)
+        # comandos transparentes (F8, Alt+F8): {"tipo": "janela" | "deslocar", "pontos": [...]} enquanto esperam cliques
+        self.transparente: dict | None = None
+        self.vistas_anteriores: list = []               # Ctrl+F8: o zoom antes de cada comando transparente
         self.ultimo_snap: sn.Snap | None = None
         self.ponto_cursor: tuple[float, float] | None = None
         self.cursor_na_planta = False      # o mouse está sobre a planta (o Mover flutuante prende a seleção nele)
@@ -459,7 +471,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         """M1a: itens da camada transitória (fora da cena da planta: não vão ao DXF, à folha nem ao Enquadrar)."""
         return (self.marcador, self.elastico, self.linha_erro, self.previa, self.previa_faixa, self.previa_texto,
                 self.previa_chamada, self.previa_caixa, self.previa_cheia,
-                self.previa_ia, self.previa_ia_apagados, self.caixa_selecao, self.leitura)
+                self.previa_ia, self.previa_ia_apagados, self.caixa_selecao, self.leitura, self.realce_trecho)
 
     def chave_do_fundo(self) -> tuple:
         """M1a: o que muda o fundo pintado (cor, grade, eixos da origem); mudou, a imagem guardada é refeita."""
@@ -563,7 +575,10 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
             self.caixa_selecao.setVisible(False)
             if ident or not aditivo:
                 self.caixa_cruzamento = None                # seleção por clique: o Estender pede a caixa de novo
+                trecho = self._trecho_no_clique
+                self.trecho_escolhido = (ident, trecho) if ident and not aditivo and trecho is not None else None
                 self.elementoClicado.emit(ident, aditivo)
+                self._mostrar_trecho()
             return
         retangulo, janela = self._retangulo_da_caixa(pos)
         self._caixa = None

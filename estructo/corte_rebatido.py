@@ -194,14 +194,49 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
     if not instancias:
         return []
     cota = instancias[0].cota
-    prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
+    global _MEMO_PRISMAS, _MEMO_SECOES
+    from estructo.modelo.assinaturas import MemoPeloValor, assinatura, assinaturas, escalares_das_plantas
+    if _MEMO_PRISMAS is None:
+        _MEMO_PRISMAS, _MEMO_SECOES = MemoPeloValor(), MemoPeloValor()
+    # item 2 do 3º ranking de desempenho (13/12/2026): os prismas de cada viga e laje ficam guardados pelo valor do
+    # que a conta lê (o elemento, os campos simples das plantas, que dão as ocorrências e as cotas, os níveis auxiliares
+    # da planta e, na laje, as aberturas dela); as seções de cada corte, pelos prismas que ele recebe. Mover um pilar
+    # não refaz nada; mover uma viga refaz só os prismas dela (antes: todas as lajes e cubetas, 17 vezes por comando)
+    plantas = escalares_das_plantas(edificio)
+    niveis = assinaturas(pav.niveis_auxiliares)
+    partes = []
+
+    def guardado(lugar, chave, conta):
+        achou, prismas = _MEMO_PRISMAS.achar(lugar, chave)
+        if not achou:
+            prismas = tuple(conta())
+            _MEMO_PRISMAS.guardar(lugar, chave, prismas)
+        partes.append(prismas)
+
+    for v in pav.vigas:
+        guardado((pavimento_id, v.id), (assinatura(v), plantas, niveis),
+                 lambda v=v: [s for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1])
     # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «quando o corte passa pela capa de concreto, a espessura
     # indicada é da capa; se cruza nervuras, deve mostrar as nervuras»): a laje com vazios (treliçada, nervurada) entra
     # como a vista 3D a desenha, a capa e as nervuras; os vazios (EPS, cubeta) não são Laje e ficam fora da seção
-    prismas += [s for lj in pav.lajes for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
-                if s.ocorrencia == 1 and s.tipo == "Laje"]
-    return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
-                            sinal_de_leitura(a, b), girar=tipo != "local")
+    for lj in pav.lajes:
+        dela = tuple(assinatura(x) for x in pav.aberturas if x.laje_id == lj.id)
+        guardado((pavimento_id, lj.id), (assinatura(lj), plantas, niveis, dela),
+                 lambda lj=lj: [s for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
+                                if s.ocorrencia == 1 and s.tipo == "Laje"])
+    partes = tuple(partes)
+    lugar, chave = (pavimento_id, tuple(a), tuple(b), tipo), (partes, cota)
+    achou, secoes = _MEMO_SECOES.achar(lugar, chave)
+    if not achou:
+        prismas = [s for parte in partes for s in parte]
+        secoes = tuple(secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
+                                        sinal_de_leitura(a, b), girar=tipo != "local"))
+        _MEMO_SECOES.guardar(lugar, chave, secoes)
+    return list(secoes)
+
+
+_MEMO_PRISMAS = None
+_MEMO_SECOES = None
 
 
 PASSO_AFASTAR_PILAR = 0.05      # m: passo da reta de cortes ao fugir dos pilares (D-1749)

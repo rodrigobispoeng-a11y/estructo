@@ -345,7 +345,9 @@ def cortante_da_rpu(grelha, ev, env, fck: float, c: dict):
     """LP.7b: a cortante da RPU nas combinações de ELU da grelha (`lajes.cortante_rpu`, D-1237)."""
     from estructo.lajes import cortante_rpu as cr
     elu = [k.nome for k in grelha.combinacoes if k.finalidade == "ELU"]
-    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)))
+    com = str(c.get("cortante_com_protensao", "Não")).strip().lower() in ("sim", "true", "1", "1.0")
+    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)),
+                        com_protensao=com)
 
 
 def _fmt(v: float, casas: int = 2) -> str:

@@ -653,6 +653,7 @@ class ProcessamentoMixin:
         self._resultados_pendentes = False
         self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
         self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
+        self._largar_planta_em_passos()        # item 7: a planta do projeto anterior
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
         if self.historico is not None:
             self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois

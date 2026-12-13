@@ -132,9 +132,10 @@ NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na sér
 
 
 def tem_empuxo(dados: dict) -> bool:
-    """Há carga no caso EMPU: empuxo de muro (PB.7) ou reação de laje de cortina (PB.7b)."""
+    """Há carga no caso EMPU: empuxo de muro (PB.7), reação de laje de cortina (PB.7b) ou carga de empuxo solta
+    (EMP.1, D-2274)."""
     return any(any(e for m in p.get("muros", ()) for e in m.get("empuxo", ())) or p.get("reacoes_cortina")
-               for p in dados.get("plantas", ()))
+               or p.get("empuxos") for p in dados.get("plantas", ()))
 
 
 def _no_sentido_do_tqs(pontos, aterro_a_esquerda: bool) -> list:
@@ -189,6 +190,15 @@ def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
             if not perto:
                 avisos.append(f"{p['nome']}, muro {c['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
                               "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
+    # EMP.1 (D-2274): a carga de empuxo solta vai como está (pontos e sentido do Estructo, que são os do TQS), com a
+    # parte acidental no SetLiveLoad do mesmo caso EMPU
+    for e in p.get("empuxos", ()):
+        a, b = (tuple(x) for x in e["pontos"])
+        ops.append(("empuxo", e["topo"], e["base"], e["nome"], a, b, tuple(e["g"]), tuple(e["q"])))
+        perto = [q for q in pilares if _dist_segmento(q[:2], a, b) <= q[2] + 100.0]
+        if not perto:
+            avisos.append(f"{p['nome']}, empuxo {e['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
+                          "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
     # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): as reações das lajes que travam a cortina como cargas
     # concentradas só com FX e FY (TPLOAD_FORCFX/FY, sinal do Estructo, D-1113) no caso EMPU, nos centros dos pilares
     k = casos_de_grelha(dados).get(EMPUXO)
@@ -959,8 +969,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "caso_empuxo":
             linhas.append(f"CASO {op[1]} do TQS: EMPU (empuxo), ligado com um caso")
         elif tipo == "empuxo":
-            linhas.append(f"  {op[1]}: empuxo do muro {op[3]} de {op[2]} a {op[1]}, ({op[4][0]:g}; {op[4][1]:g}) → "
-                          f"({op[5][0]:g}; {op[5][1]:g}), {op[6][0]:g} → {op[6][1]:g} tf/m² (base → topo)")
+            linhas.append(f"  {op[1]}: empuxo {'do muro ' if len(op) == 7 else ''}{op[3]} de {op[2]} a {op[1]}, ({op[4][0]:g}; {op[4][1]:g}) → "
+                          f"({op[5][0]:g}; {op[5][1]:g}), {op[6][0]:g} → {op[6][1]:g} tf/m² (base → topo)"
+                          + (f", acidental {op[7][0]:g} → {op[7][1]:g}" if len(op) > 7 and any(op[7]) else ""))
         elif tipo == "furo_viga":
             linhas.append(f"  {op[1]}: furo {op[3]} na viga {op[2]}, centro ({op[4][0]:g}; {op[4][1]:g}), "
                           f"{'Ø' + format(op[5], 'g') if op[8] else format(op[5], 'g') + ' × ' + format(op[6], 'g')} "
@@ -984,9 +995,10 @@ RUGOSIDADE_TQS = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 class Montador:
     """Traduz as operações do plano em chamadas do pacote `TQS` (TQSBuild e TQSModel, V26)."""
 
-    def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True):
+    def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True, modelo_iv: bool = True):
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
+        self.modelo_iv = modelo_iv        # False com --limpos: o modelo estrutural fica o padrão do TQS
         # PB.6 (rodada EST-PB6, 06/12/2026): o TQSBuild aceita o PAX em memória, mas o SaveAs não o grava; sem PAX no
         # disco, a viga posta nele some no modelador e a carga nela derruba o FXEXTME. `pax_gravado` diz se a
         # releitura depois do SaveAs achou os pisos; sem eles, o elemento do nível vai no nível da planta com o rebaixo
@@ -1036,7 +1048,10 @@ class Montador:
         if self.criterios_comparacao:
             # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e, quando o
             # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
-            ed.model.structuralModel = B.PORTICO_HORVER
+            if self.modelo_iv:
+                ed.model.structuralModel = B.PORTICO_HORVER
+            else:
+                self.log(f"critérios limpos: modelo estrutural padrão do TQS ({ed.model.structuralModel})")
             self._analise(ed, analise or {})
         elif (analise or {}).get("tirante_ou_escora"):
             ed.model.secondOrderEfect = 1               # D-1626: sem P-Δ o FXEXTME recusa tirante e escora
@@ -1645,18 +1660,19 @@ class Montador:
         `CreateSoilPressureLoad(x1, y1, x2, y2)` (cm) na planta do topo. Os outros casos de grelha usados são zerados (os
         dados atuais ficam de um lançamento para o outro)."""
         M = self.M
-        _, topo, base, nome, a, b, (p_base, p_topo) = op
+        _, topo, base, nome, a, b, (p_base, p_topo), *resto = op
+        q_base, q_topo = resto[0] if resto else (0.0, 0.0)    # EMP.1 (D-2274): parte acidental da carga solta
         atual = modelo.current.globalSoilpress.soilPressureLoad
         atual.topFloorName = topo
         atual.baseFloorName = base
-        for carga, valor in ((atual.topLoad, p_topo), (atual.baseLoad, p_base)):
+        for carga, valor, acidental in ((atual.topLoad, p_topo, q_topo), (atual.baseLoad, p_base, q_base)):
             carga.SetLoad(M.LOADTYPE_DISARE)
             for k in self.casos_grelha:
                 carga.SetMainLoad(k, valor if k == self.caso_empuxo else 0.0)
-                carga.SetLiveLoad(k, 0.0)
+                carga.SetLiveLoad(k, acidental if k == self.caso_empuxo else 0.0)
         f.create.CreateSoilPressureLoad(a[0], a[1], b[0], b[1])
-        self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
-                 f"{self.caso_empuxo}")
+        self.log(f"{topo}: empuxo {'' if resto else 'do muro '}{nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² (acidental {q_base:g} → "
+                 f"{q_topo:g}) no caso {self.caso_empuxo}")
 
     def _viga_inercia(self, viga, op: tuple) -> None:
         """PB.8b (D-1252): divisores da inércia da viga (`Beam.GetBeamInertia()`, classe BeamInertia do tqs-3.0.23:
@@ -2142,6 +2158,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tudo", action="store_true", help="o mesmo que --gravar --processar")
     ap.add_argument("--manter-criterios", action="store_true",
                     help="não forçar modelo IV e vento desligado (padrão de comparação, D-658)")
+    ap.add_argument("--limpos", action="store_true",
+                    help="critérios PADRÃO da pasta suporte do TQS (sem modelo padrão e sem forçar o modelo IV); "
+                         "vento e 2ª ordem do Estructo (obra-padrão, decisão do Eng. Rodrigo de 13/12/2026)")
     ap.add_argument("--vigas-grelha", action="store_true",
                     help="vigas com os esforços da grelha, sem os do pórtico (T.12b2: comparar com o Estructo)")
     ap.add_argument("--primeiro-plano", action="store_true",
@@ -2156,6 +2175,8 @@ def main(argv=None) -> int:
     SEGUNDO_PLANO = not args.primeiro_plano
     if args.tudo:
         args.gravar = args.processar = True
+    if args.limpos:
+        args.modelo = ""                     # TQSBuild.Building() novo: critérios da pasta suporte
     ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual
     dados = json.loads(ida.read_text(encoding="utf-8"))
     ops, avisos = plano(dados)
@@ -2166,7 +2187,7 @@ def main(argv=None) -> int:
         print("\nENSAIO: nada foi gravado. Para criar o edifício, rode de novo com --gravar.")
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
-    m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
+    m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios, modelo_iv=not args.limpos)
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),

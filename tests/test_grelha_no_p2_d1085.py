@@ -175,11 +175,12 @@ def test_piso2_nervura_ate_a_face_do_p2_e_faixa_de_borda_da_face_da_v1(edificio_
     assert sec.forma == "Retangular" and dict(sec.dimensoes)["b"] == pytest.approx(0.185)
 
 
-def test_faixa_de_borda_nao_toma_a_face_do_pilar_por_padrao():
-    """Sem critério nenhum (padrões): a faixa de borda do Piso 2 também sai da face da V1 (linha em 0,1675, b 0,185);
-    a barra da face do P2 até ela fica maciça (critério `grelha_nervura_ate_a_face` 0)."""
+def test_faixa_de_borda_nao_toma_a_face_do_pilar_com_o_criterio_desligado():
+    """Com `grelha_nervura_ate_a_face` 0 (padrão até a D-2240): a faixa de borda do Piso 2 também sai da face da V1
+    (linha em 0,1675, b 0,185); a barra da face do P2 até ela fica maciça."""
     proj = projeto_teste(parte2=True)
     ed = proj.edificios[0]
+    proj.criterios.append(Criterio("grelha_nervura_ate_a_face", 0.0, "edifício", ed.id))
     s = grelha.gerar(proj, ed, next(p for p in ed.pavimentos if p.nome == "Piso 2").id, 1)
     sec = _secao(s, _barra_laje(s, 4.30, 0.1675, 4.90, 0.1675))
     assert sec.forma == "Retangular" and dict(sec.dimensoes)["b"] == pytest.approx(0.185)

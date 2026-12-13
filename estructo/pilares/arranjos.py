@@ -216,7 +216,7 @@ def _avaliados(*args) -> dict | None:
 
 
 def _preparar(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm, emenda_traspasse,
-              fator_vertice, torcao, gama_n, saltos_canto, kw_lance):
+              fator_vertice, torcao, gama_n, saltos_canto, kw_lance, taxa_maxima=0.08):
     """(catálogo, seções do lance ou None, avaliar) do `menor_arranjo` com estes argumentos (G2, 12/12/2026: separado
     para um processo ajudante refazer a MESMA avaliação de um arranjo só com os argumentos, `ajuda_arranjos`).
     `seções` None: a 2ª ordem depende da armadura e é refeita por arranjo (N-M-1/r ou lance esbelto, D-1842)."""
@@ -268,7 +268,7 @@ def _preparar(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm,
             ss, nd_arr = secoes, nd
         det = verificar_arranjo(sec, [("Nd", nd_arr, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                                aproveitamento=False, fator_vertice=fator_vertice)
+                                aproveitamento=False, fator_vertice=fator_vertice, taxa_maxima=taxa_maxima)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             return "recusa", f"{falha.item}: {falha.porque}"
@@ -303,7 +303,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                   fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
                   saltos_canto: int = 0, aceita=None, aceita_secao=None, anterior: Escolha | None = None,
-                  **kw_lance) -> Escolha:
+                  taxa_maxima: float = 0.08, **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -322,6 +322,8 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
 
     args = (lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm, emenda_traspasse,
             fator_vertice, torcao, gama_n, saltos_canto, kw_lance)
+    if taxa_maxima != 0.08:              # D-2065 (fora do padrão: a chave guardada dos outros fica a mesma)
+        args = args + (taxa_maxima,)
     cat, secoes, avaliar = _preparar(*args)
     recusados = []
     pular = ()

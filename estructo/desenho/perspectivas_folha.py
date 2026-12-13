@@ -494,10 +494,12 @@ def _pasta() -> str:
 
 
 def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspectiva, largura_mm: float,
-                      altura_mm: float, memo: dict | None = None) -> str | None:
+                      altura_mm: float, memo: dict | None = None, reduzir_de: int | None = None) -> str | None:
     """O PNG da figura para largura × altura mm de papel na resolução do estilo (guardado enquanto o modelo, a
     figura e o estilo não mudam; EM.4: gravado no arquivo do projeto). None sem renderizador. `memo`: um dicionário
-    da operação (o modelo não muda dentro dela), para os prismas do edifício saírem uma vez para todas as figuras."""
+    da operação (o modelo não muda dentro dela), para os prismas do edifício saírem uma vez para todas as figuras.
+    `reduzir_de` (EM.11, a tela): a resolução da emissão; sem a imagem nesta resolução, a da emissão já pronta (do
+    «Gerar detalhamento», da emissão ou do arquivo) é reduzida em vez de renderizar de novo."""
     if figura.imagem:                               # render pronto (ray tracing): a imagem guardada no projeto
         return arquivo_da_imagem(figura.imagem)
     funcao = pv.renderizador()
@@ -524,6 +526,10 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
             f.write(gravada[2])
         _IMAGENS[chave] = caminho
         return caminho
+    if reduzir_de and reduzir_de > estilo.dpi:
+        reduzida = _reduzida(prismas, fig, estilo, reduzir_de, largura_mm, altura_mm, lw, la, chave, memo)
+        if reduzida is not None:
+            return reduzida
     pontos = pv.vertices_dos_prismas(prismas)
     ext = pv.extensao_projetada(pontos, figura.vista, figura.elevacao)
     # a caixa da figura foi feita com a extensão de todos os pavimentos dela: a mesma extensão aqui
@@ -533,6 +539,52 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
         f.write(dados)
     _IMAGENS[chave] = caminho
     _GUARDADAS[vaga] = (chave, fig, bytes(dados))
+    return caminho
+
+
+def _memo_da_operacao(edificio) -> dict:
+    """O memo dos prismas do edifício (`arquivo_da_figura`): o da leitura da folha em curso (`folha.memoria`), para as
+    figuras de todos os documentos de perspectiva da folha; fora dela, um novo. EM.11 (13/12/2026): a folha das
+    perspectivas da OBRA-7 tem 5 documentos e montava os sólidos do edifício (com o recorte dos encontros) 5 vezes."""
+    from estructo.desenho import folha as fl
+    guardado = fl._guardado()
+    if guardado is None or edificio is None:
+        return {}
+    chave = ("prismas_das_perspectivas", id(edificio))
+    g = guardado.get(chave)
+    if g is None or g[0] is not edificio:
+        g = guardado[chave] = (edificio, {})
+    return g[1]
+
+
+def _reduzida(prismas, fig: str, estilo, dpi: int, largura_mm: float, altura_mm: float, lw: int, la: int,
+              chave: str, memo) -> str | None:
+    """EM.11 (13/12/2026): a imagem da figura na resolução `dpi` (a da emissão), se já existe nesta sessão ou no
+    arquivo do projeto, reduzida para lw × la pixels (filtro Lanczos); None sem ela. A reduzida fica só nesta sessão
+    (o arquivo do projeto guarda a da emissão). Na OBRA-3 a tela renderizava as 4 de novo: 139 s ao abrir a folha."""
+    from dataclasses import replace
+    emissao = replace(estilo, dpi=int(dpi))
+    lw2, la2 = pv.pixels(largura_mm, emissao.dpi), pv.pixels(altura_mm, emissao.dpi)
+    vaga2 = _sha1((fig, emissao.para_render(), lw2, la2))
+    chave2 = _sha1((_assinatura_dos_prismas(prismas, memo), fig, emissao.para_render(), lw2, la2))
+    origem = _IMAGENS.get(chave2)
+    dados = None
+    if not (origem and os.path.exists(origem)):
+        gravada = _LIDAS.get(vaga2)
+        if gravada is None or gravada[0] != chave2:
+            return None
+        dados = gravada[2]
+    import io
+
+    from PIL import Image
+    try:
+        with (Image.open(io.BytesIO(dados)) if dados is not None else Image.open(origem)) as im:
+            pequena = im.resize((lw, la), Image.Resampling.LANCZOS)
+    except Exception:  # noqa: BLE001 (imagem ilegível: renderiza como antes)
+        return None
+    caminho = os.path.join(_pasta(), f"{chave[:16]}.png")
+    pequena.save(caminho, format="PNG", compress_level=1)    # arquivo só da sessão: gravar rápido
+    _IMAGENS[chave] = caminho
     return caminho
 
 
@@ -641,6 +693,7 @@ def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0
     ids = list((doc.aplicacao or {}).get("objetos", []))
     figs = figuras(doc)
     estilo = estilo_do_documento(doc, criterios)
+    dpi_emissao = estilo.dpi
     if dpi:                                         # a tela usa uma resolução menor que a da emissão
         estilo.dpi = int(dpi)
     molduras = {}
@@ -649,7 +702,7 @@ def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0
         if x and x[-1] in ids:
             molduras[x[-1]] = e
     entram = 0
-    memo: dict = {}
+    memo = _memo_da_operacao(edificio)
     for ident, f in zip(ids, figs):
         moldura = molduras.get(ident)
         lay = camada or (moldura.dxf.layer if moldura is not None else "0")
@@ -657,7 +710,8 @@ def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0
         x0, y0, x1, y1 = f.caixa
         if por_imagens:
             lmm, amm = (x1 - x0) * 1000.0 / escala_papel, (y1 - y0) * 1000.0 / escala_papel
-            caminho = arquivo_da_figura(edificio, f, estilo, lmm, amm, memo)
+            caminho = arquivo_da_figura(edificio, f, estilo, lmm, amm, memo,
+                                        reduzir_de=dpi_emissao if dpi and dpi_emissao > estilo.dpi else None)
         ins = (x0 * k_mm + dx, y0 * k_mm + dy)
         tam = ((x1 - x0) * k_mm, (y1 - y0) * k_mm)
         if caminho is None and por_imagens:

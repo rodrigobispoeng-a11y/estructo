@@ -433,14 +433,25 @@ class ReferenciasExternasMixin:
             return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
-        with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
-            a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
-            self.refazer_plantas_das_folhas(e, folha_ids)
-            r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
-                           self.projeto.criterios_pranchas,
-                           lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                           subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
-                           processos=self._processos_da_emissao())
+        # EM.12 (13/12/2026): a preparação das folhas em segundo plano (EM.9) para durante a emissão e volta depois:
+        # as duas disputavam o interpretador (OBRA-3, 36 folhas: 63 s com ela rodando, 52 s sem)
+        preparo = getattr(self, "_preparo_folhas", None)
+        if preparo is not None and preparo.ocupado():
+            preparo.parar()
+        self._emitindo = True                   # e não recomeça no meio (as plantas refeitas pedem outra passada)
+        try:
+            with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:  # 04/12/2026
+                a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
+                self.refazer_plantas_das_folhas(e, folha_ids)
+                r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
+                               self.projeto.criterios_pranchas,
+                               lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
+                               subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
+                               processos=self._processos_da_emissao())
+        finally:
+            self._emitindo = False
+            if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
+                self.pedir_preparo_das_folhas()
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -453,9 +464,16 @@ class ReferenciasExternasMixin:
         return r
 
     def _processos_da_emissao(self) -> int:
-        """PG.55 (item 10b): as folhas saem nos processos do global (Configurações › Geral › Processos do global)."""
+        """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›
+        Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre: cada processo leva
+        o projeto inteiro e ocupa perto do que este ocupa (OBRA-7: 2,3 GB)."""
         from estructo import execucao_global as eg
-        return eg.processos_disponiveis(int(getattr(getattr(self, "preferencias", None), "processos_global", 0) or 0))
+        from estructo import processos_trabalho as pt
+        fixo = int(getattr(getattr(self, "preferencias", None), "processos_global", 0) or 0)
+        n = eg.processos_disponiveis(fixo)
+        if fixo in pt.PROCESSOS_FIXOS:          # o número fixo das Configurações vale como no global, sem olhar a memória
+            return n
+        return pt.processos_pela_memoria(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())
 
     def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
         """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento

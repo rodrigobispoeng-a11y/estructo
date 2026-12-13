@@ -1,6 +1,6 @@
-## 13/12/2026 — PG.55: memória do global da OBRA-7 e emissão em processos
+## 13/12/2026 — PG.55: memória do global da OBRA-7
 
-Item: PG.55 (3º ranking de desempenho, itens 13, 9 e 10b; pedido do Eng. Rodrigo: «Pode delegar as correções»).
+Item: PG.55 (3º ranking de desempenho, itens 13 e 9; pedido do Eng. Rodrigo: «Pode delegar as correções»).
 
 Diagnóstico (nuvem, 4 CPUs, 15 GB, OBRA-7 sem pilares, 3 processos)
 - Não eram as flechas: o processo do pórtico morria por falta de memória (5–7 GB nas resoluções e no hiperestático),
@@ -25,16 +25,14 @@ O que mudou
   cabos saíam sem força nem alongamento quando o «Gerar detalhamento» vinha depois de um global na mesma sessão. A
   etapa resolve essa grelha de novo (`gerar_cabos.grelha_coerente`). O ganho de tempo do item 9 fica para quando a
   grelha do global vier coerente.
-- Emissão (item 10b): DXF e PDF das folhas com vistas e o PDF das plantas em processos de trabalho; perspectivas e o
-  DXF das plantas no principal; mesma ordem de arquivos, avisos e revisões.
+- Emissão (item 10b): já feita na main pela EM.14 (mesma ideia, perspectivas no principal); a versão desta
+  thread foi descartada no merge.
 
 Medidas
 - OBRA-7 (formas, grelhas, pórtico, vigas; 3 proc.): antes morria no pórtico; agora termina em 1897 s, pico 12,1 GB.
 - OBRA-3 R02 global inteiro: sha 2fbfd33f9cf1 igual à base (192 × 202 s).
-- OBRA-3 emissão (emitir_obra, spawn como no Windows): 48 → 25 s; só a emissão 31,7–33,6 → 12,7 s, PDFs iguais, DXF
-  com a mesma variação que duas rodadas numa linha só já têm (ordem das classes e dos tipos de linha).
 
-Testes: `test_memoria_global_pg55.py`, `test_emitir_paralelo_pg55.py`, `test_cabos_grelha_coerente_pg55.py`.
+Testes: `test_memoria_global_pg55.py`, `test_cabos_grelha_coerente_pg55.py`.
 
 Pendências
 - Item 4 (memória entre processamentos) no PR seguinte.

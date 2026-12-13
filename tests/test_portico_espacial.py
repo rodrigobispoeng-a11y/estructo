@@ -13,6 +13,8 @@ from estructo.analitico.contrato import TODOS_GL
 from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240")   # D-2240: oráculos com os padrões de antes
+
 TOL = 1e-9
 
 

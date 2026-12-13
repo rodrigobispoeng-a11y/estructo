@@ -270,6 +270,17 @@ def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: l
     (D-215). Devolve (snapshot, avisos)."""
     theta, explicacao = dp.theta_do_projeto(projeto, edificio)
     avisos = [f"DESAPRUMO: {explicacao}"]
+    if float(_valor(projeto, edificio, "desaprumo_no_portico")) < 0.5:
+        # AT.3 (D-2242): como o TQS, o desaprumo não entra no pórtico; fica só o momento (o «Mig» do PORALF), com θ1
+        # sem o mínimo, por direção, para o relatório
+        sem_minimo, _ = dp.theta_do_projeto(projeto, edificio, minimo=False)
+        z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+        medido, _ = dp.com_desaprumo(snap, sem_minimo, _hash=False)
+        mig = {d: dp.momento_de_tombamento(medido, dp.nome_do_caso(d), d, z0) for d in dp.DIRECOES}
+        texto = ", ".join(f"{d:g}° {m:.1f}" for d, m in mig.items())
+        avisos.append(f"DESAPRUMO-FORA: desaprumo fora do pórtico, como o TQS (critério «desaprumo_no_portico», "
+                      f"D-2242); momento de desaprumo (θ1 sem o mínimo, kN·m): {texto}")
+        return snap, avisos
     if float(_valor(projeto, edificio, "desaprumo_regra_30")) < 0.5:
         snap, _mapa = dp.com_desaprumo(snap, theta)
         return snap, avisos

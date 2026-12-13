@@ -72,6 +72,42 @@ def memoria_livre_mb() -> float | None:
     return None
 
 
+def memoria_deste_processo_mb() -> float | None:
+    """Memória residente (working set) deste processo em MB, ou None se não der para ler. EM.14: um processo de
+    trabalho que recebe o projeto inteiro ocupa perto disso (OBRA-7: 2,3 GB o principal, ~2,1 GB cada um)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class _Contadores(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t),
+                            ("PeakPagefileUsage", ctypes.c_size_t)]
+            c = _Contadores()
+            c.cb = ctypes.sizeof(_Contadores)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            if not ctypes.windll.psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+                return None
+            return c.WorkingSetSize / 2**20
+        with open("/proc/self/statm", encoding="ascii") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def processos_pela_memoria(processos: int, memoria_livre: float | None, por_processo: float | None) -> int:
+    """EM.14: `processos` limitado a `FRACAO_DA_MEMORIA_LIVRE` × memória livre / memória de cada um (sem leitura de
+    uma delas, `processos` como está); nunca menos de 1."""
+    if memoria_livre is None or not por_processo:
+        return max(1, int(processos))
+    return max(1, min(int(processos), int(memoria_livre * FRACAO_DA_MEMORIA_LIVRE // por_processo)))
+
+
 def numero_de_processos(processadores: int | None, memoria_mb: float | None) -> int:
     """Processos de trabalho do global: processadores lógicos menos um, até `PROCESSOS_MAXIMO`, limitado por
     `FRACAO_DA_MEMORIA_LIVRE` × memória livre / `MEMORIA_POR_PROCESSO_MB`; nunca menos de 1."""

@@ -598,6 +598,16 @@ class JanelaSecaoObliqua(QDialog):
                        (self.mais, tab), (self.menos, tab)):
             self.form_secao.setRowVisible(w, ver)
 
+    def preencher_secao(self, b: float, h: float, fck: float | None = None) -> None:
+        """Atalho do editor de armaduras de vigas (pedido do Eng. Rodrigo, 13/12/2026): a seção retangular da viga
+        (m) e o fck dela; barras e esforços ficam para o usuário."""
+        self.forma.setCurrentIndex(max(0, self.forma.findData("retangular")))
+        self.b.definir_valor(b)
+        self.h.definir_valor(h)
+        if fck is not None and self.fck.findData(int(round(fck))) >= 0:
+            self.fck.setCurrentIndex(self.fck.findData(int(round(fck))))
+        self._entrada_mudou()
+
     def _entrada_mudou(self) -> None:
         """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; só a visibilidade dos campos acompanha a escolha e o
         resultado fica como desatualizado até o Calcular."""

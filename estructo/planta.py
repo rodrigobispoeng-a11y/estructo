@@ -3147,6 +3147,36 @@ def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"]) -> list:
     de novo, na pena da laje, aparece ao lado da face. Cada aresta é cortada nos cruzamentos com os contornos dos
     apoios e nas projeções dos vértices deles; cada pedaço vale pelo ponto do meio (dentro do apoio ou a até
     TOL_ARESTA_APOIADA da borda dele = coberto). Pedaços livres vizinhos se juntam; menores que a tolerância somem."""
+    return _arestas_livres(laje, _aneis_dos_apoios(apoios))
+
+
+def _aneis_dos_apoios(apoios: Iterable["Figura"]) -> list:
+    """(contorno, caixa crescida pela tolerância) de cada contorno de apoio, na ordem."""
+    tol = TOL_ARESTA_APOIADA
+    saida = []
+    for f in apoios:
+        for c in f.contornos:
+            if len(c) < 3:
+                continue
+            saida.append((c, (min(x for x, _ in c) - tol, min(y for _, y in c) - tol,
+                              max(x for x, _ in c) + tol, max(y for _, y in c) + tol)))
+    return saida
+
+
+# A.3 do 3º ranking de desempenho (13/12/2026): as arestas livres de cada laje só leem os anéis dela e os dos apoios
+# que tocam a caixa dela (na ordem); ficam guardadas por esses valores, e as caixas dos apoios saem uma vez para todas
+# as lajes (cada laje refazia as caixas de todos os apoios). Mover um pilar refaz só as lajes em volta dele.
+_MEMO_ARESTAS_LIVRES = None
+
+
+def arestas_livres_das_lajes(lajes: Iterable["Figura"], apoios: Iterable["Figura"]) -> dict:
+    """{id da laje: `arestas_livres_da_laje(laje, apoios)`} de cada laje."""
+    aneis = _aneis_dos_apoios(apoios)
+    return {f.elemento_id: _arestas_livres(f, aneis, guardar=True) for f in lajes}
+
+
+def _arestas_livres(laje: "Figura", aneis_apoios: list, guardar: bool = False) -> list:
+    global _MEMO_ARESTAS_LIVRES
     aneis_laje = [c for c in tuple(laje.contornos) + tuple(laje.furos) if len(c) >= 2]
     if not aneis_laje:
         return []
@@ -3155,15 +3185,25 @@ def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"]) -> list:
     ys = [y for c in aneis_laje for _, y in c]
     caixa_laje = (min(xs) - tol, min(ys) - tol, max(xs) + tol, max(ys) + tol)
     aneis, caixas = [], []
-    for f in apoios:
-        for c in f.contornos:
-            if len(c) < 3:
-                continue
-            cx = (min(x for x, _ in c) - tol, min(y for _, y in c) - tol,
-                  max(x for x, _ in c) + tol, max(y for _, y in c) + tol)
-            if cx[0] <= caixa_laje[2] and cx[2] >= caixa_laje[0] and cx[1] <= caixa_laje[3] and cx[3] >= caixa_laje[1]:
-                aneis.append(c)
-                caixas.append(cx)
+    for c, cx in aneis_apoios:
+        if cx[0] <= caixa_laje[2] and cx[2] >= caixa_laje[0] and cx[1] <= caixa_laje[3] and cx[3] >= caixa_laje[1]:
+            aneis.append(c)
+            caixas.append(cx)
+    if not guardar:
+        return _arestas_livres_conta(aneis_laje, aneis, caixas)
+    from estructo.modelo.assinaturas import MemoPeloValor
+    if _MEMO_ARESTAS_LIVRES is None:
+        _MEMO_ARESTAS_LIVRES = MemoPeloValor()
+    chave = (aneis_laje, aneis)
+    achou, livres = _MEMO_ARESTAS_LIVRES.achar(laje.elemento_id, chave)
+    if not achou:
+        livres = tuple(_arestas_livres_conta(aneis_laje, aneis, caixas))
+        _MEMO_ARESTAS_LIVRES.guardar(laje.elemento_id, chave, livres)
+    return list(livres)
+
+
+def _arestas_livres_conta(aneis_laje: list, aneis: list, caixas: list) -> list:
+    tol = TOL_ARESTA_APOIADA
 
     def coberto(q, perto, u) -> bool:
         """Dentro do apoio, ou a até `tol` de uma borda dele paralela à aresta (a folga vale só de lado, não na ponta)."""

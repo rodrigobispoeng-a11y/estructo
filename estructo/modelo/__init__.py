@@ -27,7 +27,7 @@ from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
-from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaEmpuxo, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
 from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
@@ -213,6 +213,7 @@ class Pavimento:
     cargas_cobertura: list[CargaCobertura] = field(default_factory=list)   # D-464: retângulos de cobertura
     impactos_pilar: list[ImpactoPilar] = field(default_factory=list)       # D-465: impacto de veículo no pilar
     cargas_reservatorio: list[CargaReservatorio] = field(default_factory=list)   # D-470: caixas d'água circulares
+    cargas_empuxo: list[CargaEmpuxo] = field(default_factory=list)   # EMP.1 (D-2274): empuxo numa face, como o TQS
     # D-724: paredes indicadas na verificação das flechas (sem carga, só alinhamento)
     alinhamentos_alvenaria: list[AlinhamentoAlvenaria] = field(default_factory=list)
     # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
@@ -344,6 +345,9 @@ class Edificio:
     # J.14d: configuração do DWG (layer, cor, tipo de linha e espessura por parte), só o que muda em relação às
     # layers da fôrma (estructo.desenho.config_dwg)
     config_dwg: dict = field(default_factory=dict)
+    # 13/12/2026: opções da planta de cargas (casos escolhidos, majorador, sistema...), só o que difere do padrão
+    # (estructo.fundacoes.planta_cargas.OpcoesPlantaCargas, o PORLID2.DAT do TQS)
+    planta_cargas: dict = field(default_factory=dict)
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)
@@ -783,7 +787,7 @@ class Projeto:
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
-                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
+                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio, *p.cargas_empuxo,
                                          *p.alinhamentos_alvenaria, *p.rpus, *p.rtes, *p.cabos_laje,
                                          *p.linhas_cotagem_cabos)
                            if isinstance(x.id, str))
@@ -1507,6 +1511,11 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             from estructo.modelo.elementos import validar_carga_reservatorio
             for j, carga in enumerate(pav.cargas_reservatorio):  # D-470
                 p.extend(validar_carga_reservatorio(carga, f"{base}.pavimentos[{k}].cargas_reservatorio[{j}]"))
+            from estructo.modelo.elementos import validar_carga_empuxo
+            cotas_pav = {q.id: q.cota for q in e.pavimentos if _finito(q.cota)}
+            for j, carga in enumerate(pav.cargas_empuxo):        # EMP.1 (D-2274)
+                p.extend(validar_carga_empuxo(carga, f"{base}.pavimentos[{k}].cargas_empuxo[{j}]", cotas_pav,
+                                              pav.cota))
             from estructo.modelo.protensao_lajes import validar_cabo, validar_linha_cotagem, validar_rpu, validar_rte
             for j, linha in enumerate(pav.linhas_cotagem_cabos):  # LP.6
                 p.extend(validar_linha_cotagem(linha, f"{base}.pavimentos[{k}].linhas_cotagem_cabos[{j}]"))

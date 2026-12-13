@@ -57,6 +57,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     # S.11e3 (D-376): vento × desaprumo pela regra de 30 % de 11.3.3.4.1 (só o vento, só o desaprumo com θ1,mín ou os
     # dois sem o mínimo), como o TQS V26 no edifício de validação; 0 volta às quatro direções com θ1,mín (D-215)
+    # AT.3 (D-2242, decisão do Eng. Rodrigo 13/12/2026, «Como o TQS: sem desaprumo»): o TQS (fábrica e obras do
+    # escritório, CARRPOR.DAT caso DESA com 0 casos) não aplica o desaprumo no pórtico; só mostra o Mig no PORALF
+    DefinicaoCriterio("desaprumo_no_portico", "Desaprumo: aplicar no pórtico (1 sim, pela norma; 0 não, como o TQS)",
+                      "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; D-2242 (padrão 0, como o TQS)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
@@ -1036,6 +1041,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "inercia_lajes": ("Análise", "Lajes"),
     "gama_z_nos_fixos": ("Análise",),
     "analise_desaprumo_reducao_prumadas": ("Análise",),
+    "desaprumo_no_portico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),

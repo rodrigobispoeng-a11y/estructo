@@ -536,7 +536,8 @@ _ANTES_DA_D2240 = {"grelha_largura_faixa_malha": 0.0, "grelha_mola_secao_varia_t
                    "grelha_nervura_ate_a_face": 0.0, "grelha_capitel_malha_tqs": 0.0, "grelha_carga_capitel_tqs": 0.0,
                    "portico_mesa_meia_distancia": 1.0, "puncao_protensao": True,
                    "lajes_prot_cortante_com_protensao": "Sim",
-                   "flecha_diferida_metodo": "αf (17.3.2.1.2)"}          # AT.2 (D-2241)
+                   "flecha_diferida_metodo": "αf (17.3.2.1.2)",           # AT.2 (D-2241)
+                   "desaprumo_no_portico": 1.0}                           # AT.3 (D-2242)
 
 
 def _padroes_antes_da_d2240(mp) -> None:

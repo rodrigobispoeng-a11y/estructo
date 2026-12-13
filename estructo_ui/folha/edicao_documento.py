@@ -117,23 +117,6 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"),
                                 # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)
                                 g("multiplicador", "Multiplicador", "multiplicador"))),
-        # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
-        *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
-                                g("editar_furo", "Editar furo", "editar_furo"),
-                                g("verificar_furo", "Verificar furo", "verificar_furo"),
-                                g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
-                                # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
-                                g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
-                                g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
-                                # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
-                                g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
-                                # janela «Imposição de bitolas» do TQS V26: φ por apoio e por vão, reprocessa (28/11)
-                                g("impor_bitola", "Impor bitola", "impor_bitola"),
-                                # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
-                                g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
-                                # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
-                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),)
-          if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
         # navegar entre os lances e copiar a armadura de um lance para outro (pedido do Eng. Rodrigo, 24/11/2026)
         *((GrupoRibbon("Lances", (g("lance_anterior", "Lance abaixo", "seta_baixo"),
@@ -226,7 +209,32 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                g("apagar_nivel", "Apagar nível", "apagar"),
                                p("levar_ao_nivel", "Levar ao nível", "camadas"))),
     ))
-    abas = (armaduras, desenhar, modificar)
+    # aba própria da viga (13/12/2026): o grupo «Viga» (furos, faixas, bitolas) saía recolhido no fim da aba Armaduras;
+    # aqui ele e o grupo «Calculadoras» ficam abertos, de fácil acesso como as abas do editor de vigas do TQS
+    viga = (AbaRibbon("Viga", (
+        # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
+        GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
+                             g("editar_furo", "Editar furo", "editar_furo"),
+                             g("verificar_furo", "Verificar furo", "verificar_furo"),
+                             g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
+                             # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
+                             g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
+                             g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
+                             # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
+                             g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
+                             # janela «Imposição de bitolas» do TQS V26: φ por apoio e por vão, reprocessa (28/11)
+                             g("impor_bitola", "Impor bitola", "impor_bitola"),
+                             # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
+                             g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
+                             # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
+                             g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),
+        # atalhos às calculadoras com a seção da viga, de fácil acesso como no editor de vigas do TQS (grupo
+        # «Calculadoras» da aba Geral do EAG; pedido do Eng. Rodrigo, 13/12/2026); as calculadoras são as nossas
+        GrupoRibbon("Calculadoras", (g("calc_viga", "Flexão, cortante e torção", "viga"),
+                                     g("calc_flexao_composta", "Flexão composta", "verificar_secao"),
+                                     *((g("calc_protendida", "Viga protendida", "cabos"),) if protendida else ()))),
+    )),) if tipo_documento == "armadura_viga" else ()
+    abas = (armaduras, *viga, desenhar, modificar)
     if protendida:                     # viga protendida (pedido do Eng. Rodrigo, 23/11/2026): ferramentas de cabos
         abas += (AbaRibbon("Protensão", (
             historico,
@@ -351,6 +359,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  "impor_bitola": self.impor_bitola,
+                 "calc_viga": lambda: self.abrir_calculadora_da_viga("viga"),
+                 "calc_flexao_composta": lambda: self.abrir_calculadora_da_viga("flexao_composta"),
+                 "calc_protendida": lambda: self.abrir_calculadora_da_viga("protendida"),
                  **self.acoes_laje(),
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
@@ -987,6 +998,38 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             if v is not None:
                 return p, v
         return None, None
+
+    # (método da janela principal que abre a calculadora, atributo da janela aberta)
+    CALCULADORAS_DA_VIGA = {"viga": ("abrir_calculadora_viga", "_calculadora_viga"),
+                            "flexao_composta": ("abrir_secao_obliqua", "_secao_obliqua"),
+                            "protendida": ("abrir_calculadora_vpro", "")}
+
+    def abrir_calculadora_da_viga(self, qual: str) -> bool:
+        """Grupo «Calculadoras» do editor de vigas (pedido do Eng. Rodrigo, 13/12/2026): abre a calculadora isolada
+        pela janela principal e põe nela a seção da viga do detalhe (bw, h, fck, cobrimento); False sem a janela."""
+        metodo, atributo = self.CALCULADORAS_DA_VIGA[qual]
+        dono = self.parent()
+        if dono is None or not hasattr(dono, metodo):
+            self.mensagem.setText("Calculadoras: abrem pela janela principal")
+            return False
+        getattr(dono, metodo)()
+        janela = getattr(dono, atributo, None) if atributo else None
+        viga = self._viga_das_calculadoras()
+        if viga is not None and janela is not None and hasattr(janela, "preencher_secao"):
+            fck = self.fck_do_detalhe()
+            if qual == "viga":
+                janela.preencher_secao(viga.b, viga.h, fck, getattr(viga, "cobrimento", None))
+            else:
+                janela.preencher_secao(viga.b, viga.h, fck)
+        return True
+
+    def _viga_das_calculadoras(self):
+        """A viga do modelo do detalhe (também a importada do TQS, que o `_viga_do_detalhe` deixa de fora)."""
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        if edificio is None or not ap.get("viga_id"):
+            return None
+        return next((v for p in edificio.pavimentos for v in p.vigas if v.id == ap["viga_id"]), None)
 
     def duplicar_ferro_selecionado(self) -> bool:
         sel = [o.id for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]

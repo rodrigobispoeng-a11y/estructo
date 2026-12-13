@@ -12,7 +12,9 @@ O `QGraphicsView` da planta continua dono de tudo (itens, clique, seleção, sna
    prévia do lançamento, elástico, caixa de seleção, contornos do Mover, marcador do snap, leitura), no mesmo quadro
    e também quando o Qt pinta a cena (montando, mudança grande, placa com erro). A imagem guardada da M1a sai.
 
-Ligar: variável de ambiente `ESTRUCTO_PLANTA_PLACA=1` (só a planta do modelador). Sem ela nada muda.
+Ligada por padrão desde a IU.F78 (13/12/2026, decisão do Eng. Rodrigo no cartão «Ligar por padrão»), só na planta do
+modelador e só onde há OpenGL 3.3 (`disponivel`; sem ele, o desenho do Qt de antes). Desligar:
+`ESTRUCTO_PLANTA_PLACA=0`.
 Profundidade: cada item tem a sua ordem de empilhamento do Qt (`scene.items(AscendingOrder)`); a placa desenha os
 preenchimentos opacos, depois os traços, depois os preenchimentos transparentes, com teste de profundidade, e o
 resultado sai na mesma ordem do Qt para tudo o que é opaco.
@@ -53,7 +55,8 @@ PERFIL = (QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile
 
 
 def ligada() -> bool:
-    return os.environ.get("ESTRUCTO_PLANTA_PLACA", "") not in ("", "0")
+    """IU.F78: ligada por padrão; ESTRUCTO_PLANTA_PLACA=0 desliga (os testes desligam no conftest)."""
+    return os.environ.get("ESTRUCTO_PLANTA_PLACA", "1").strip() != "0"
 
 
 _DISPONIVEL: bool | None = None

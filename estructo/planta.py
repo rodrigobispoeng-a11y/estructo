@@ -2100,18 +2100,36 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)}
     # as faces vistas (`arestas_visiveis`) de uma viga leem os contornos das que tocam a caixa dela: a viga que
     # encosta numa refeita (cujo contorno pode ter mudado) também é refeita, mesmo longe do que mudou
-    perto = [caixas[v] for v in refazer]
-    refazer |= {vid for vid, c in caixas.items() if vid not in refazer and any(_caixas_cruzam(c, b, folga) for b in perto)}
+    perto = set(refazer)
+    caixas_perto = [caixas[v] for v in perto]
+    encostam = {vid for vid, c in caixas.items() if vid not in perto
+                and any(_caixas_cruzam(c, b, folga) for b in caixas_perto)}
+    refazer |= encostam
     if len(refazer) * 2 > len(caixas):
         return None                               # mudou meia planta: a conta inteira sai igual e mais simples
-    roda = set(refazer)
-    for _volta in range(2):
-        borda = [caixas[v] for v in roda]
-        roda |= {vid for vid, c in caixas.items() if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
     import copy as _copy
-    parte = _copy.copy(pavimento)
-    parte.vigas = [v for v in pavimento.vigas if v.id in roda]
-    refeitas = {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+
+    def refeitas_de(alvo: set) -> dict:
+        roda = set(alvo)
+        for _volta in range(2):
+            borda = [caixas[v] for v in roda]
+            roda |= {vid for vid, c in caixas.items()
+                     if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
+        parte = _copy.copy(pavimento)
+        parte.vigas = [v for v in pavimento.vigas if v.id in roda]
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+
+    # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
+    # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou). Na
+    # OBRA-7 a roda cai de 37–58 para 20–41 vigas; com ESTRUCTO_CONFERIR_PLANTA os testes conferem com a conta inteira
+    refeitas = refeitas_de(perto)
+    mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
+    precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
+    if precisam:
+        refazer = perto | precisam
+        refeitas = refeitas_de(refazer)
+    else:
+        refazer = perto
     saida = []
     for v in pavimento.vigas:
         f = refeitas.get(v.id) if v.id in refazer else velho.figuras.get(v.id)

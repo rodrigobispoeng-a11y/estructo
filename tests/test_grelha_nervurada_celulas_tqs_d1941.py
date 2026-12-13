@@ -40,6 +40,8 @@ from estructo.modelo.formas_nervura import FormaNervura
 from estructo.vigas import processamento as vp
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pilar, _pontos
 
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+
 VAZIOS = ((0.975, 0.975), (1.625, 0.975), (2.925, 0.975), (0.975, 1.625), (2.925, 1.625))
 
 
@@ -63,7 +65,7 @@ def _caso(ligado=True):
 
 
 @pytest.fixture(scope="module")
-def grelhas():
+def grelhas(padroes_antes_da_d2240_modulo):
     saida = {}
     for ligado in (False, True):
         proj, ed, cob = _caso(ligado)

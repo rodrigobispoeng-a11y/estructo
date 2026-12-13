@@ -487,8 +487,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # perto. 0 faz como ele; vale também para a grelha, que usa a mesa do pórtico (K.3d7a)
     DefinicaoCriterio("portico_mesa_meia_distancia", "Pórtico e grelha: mesa colaborante limitada pela laje (metade "
                       "da distância livre à viga vizinha e bordo livre; 1 sim, NBR 6118 14.6.2.2; 0 só 0,1·a, como o TQS)",
-                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (P11, D-53, D-1558)", ("escritório", "edifício"), _GLOBAL),
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (P11, D-53, D-1558; padrão 0 como o TQS desde a D-2240, Eng. Rodrigo "
+                      "13/12/2026)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_mesa_laje_com_desnivel", "Pórtico: mesa colaborante da laje que encosta na viga com o "
                       "topo fora do topo dela (desnível menor que a espessura; 1 sim, no topo da viga; 0 sem mesa desse "
                       "lado, como o TQS)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
@@ -925,10 +926,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "a vigota sob a parede com menos carga e menos aço)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_carga_capitel_tqs",
-                      "Grelha: cargas da nervurada repartidas como o TQS, só para validar (1 = sim)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de validação (D-1076, D-1077): repartição do TQS, com mais carga em volta do capitel e "
-                      "menos nas nervuras que ele parte na borda dos furos",
+                      "Grelha: cargas da nervurada repartidas como o TQS, com mais carga em volta do capitel (1 = sim, padrão; "
+                      "0 = carga pela área real)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1076, D-1077): repartição do TQS, com mais carga em volta do capitel e "
+                      "menos nas nervuras que ele parte na borda dos furos; padrão 1 desde a D-2240 (Eng. Rodrigo, "
+                      "13/12/2026: padrões de análise = TQS)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d5n (D-1082): malha do capitel da nervurada como o .GRE do TQS V26 (linhas a cada meio intereixo no maciço)
     # D-1085 (06/12/2026, A2 do CT-D4, P2): no .GRE do TQS V26 toda barra de laje maciça tem a largura do espaçamento da
@@ -936,31 +939,32 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # não segue a largura (é um q só por laje). Aqui a largura vale só para a rigidez; a carga segue a tributária.
     DefinicaoCriterio("grelha_largura_faixa_malha",
                       "Grelha: rigidez das barras de laje maciça e mola G11 com meio espaçamento da malha do lado da "
-                      "viga, como o TQS (1); 0 = largura tributária, cortada na face das vigas (padrão)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (.GRE do TQS V26, Pisos 1 e 3 e Tipo do EST-CT-D4-P2, D-1085)",
+                      "viga, como o TQS (1, padrão); 0 = largura tributária, cortada na face das vigas",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Pisos 1 e 3 e Tipo do EST-CT-D4-P2, D-1085; padrão 1 desde "
+                      "a D-2240)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1086 (06/12/2026, A2 do CT-D4): pilar que muda de seção acima da planta; o .GRE do TQS V26 (Piso 3 do
     # EST-CT-D4-P2) usa Σ = 2/L com a seção de baixo, como no pilar de seção constante (D-183); 0 = D-473 (só o de baixo)
     DefinicaoCriterio("grelha_mola_secao_varia_tqs",
                       "Grelha: mola do pilar que muda de seção acima da planta com os dois lances e a seção de baixo, "
-                      "como o TQS (1); 0 = só o lance de baixo (D-473, padrão)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (.GRE do TQS V26, Piso 3 do EST-CT-D4-P2, D-1086)",
+                      "como o TQS (1, padrão); 0 = só o lance de baixo (D-473)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Piso 3 do EST-CT-D4-P2, D-1086; padrão 1 desde a D-2240)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1087 (06/12/2026, A2 do CT-D4): .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26): a nervura chega à face da viga ou do
     # pilar com a seção T dela, atravessando a faixa maciça de borda, e a faixa de borda vai da face da VIGA ao 1.º vazio
     DefinicaoCriterio("grelha_nervura_ate_a_face",
                       "Grelha: nervura com a seção T até a face da viga ou do pilar, atravessando a faixa maciça de "
-                      "borda (1, como o TQS); 0 = retângulo maciço na faixa (padrão)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (.GRE do TQS V26, Piso 2 do EST-CT-D4-P2, D-1087)",
+                      "borda (1, como o TQS, padrão); 0 = retângulo maciço na faixa",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Piso 2 do EST-CT-D4-P2, D-1087; padrão 1 desde a D-2240)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_capitel_malha_tqs",
                       "Grelha: malha do capitel da nervurada como o TQS, linhas também nos centros das fôrmas do maciço "
-                      "(1 = sim; 0 = só as nervuras, padrão até a nova rodada)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (K.3d5n, D-1082: regra medida no .GRE do TQS V26)",
+                      "(1 = sim, padrão; 0 = só as nervuras)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (K.3d5n, D-1082: regra medida no .GRE do TQS V26; padrão 1 desde a D-2240)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_nervurada_celulas_tqs",
                       "Grelha: na nervurada bidirecional, linha no centro de toda célula sem fôrma (retângulo "

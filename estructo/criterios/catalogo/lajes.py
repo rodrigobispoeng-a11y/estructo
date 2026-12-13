@@ -445,6 +445,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; L.7c2, D-495; como o «ρ pelas barras» do "
                       "CalcPunc (D5)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # D-2240 (Eng. Rodrigo, 13/12/2026, padrões de dimensionamento = TQS): a punção automática do TQS não usa a
+    # protensão (D-1236); «Sim» volta à NBR 6118 (σcp, 19.5.3.2, e Σ Pk,inf·sen α, 19.5.5)
+    DefinicaoCriterio("puncao_protensao",
+                      "Punção: a protensão da laje reduz a punção, com σcp e Σ Pk,inf·sen α (Sim, NBR 6118; Não = sem "
+                      "a protensão, como o TQS)",
+                      "Lajes: punção", False, 0.0, 0.0, "adimensional",
+                      "19.5.3.2 e 19.5.5; D-1236, D-2240 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # L.7c3 (29/11/2026, D-495 item 4, D-496): barras de baixo adicionais sobre o pilar da laje lisa maciça
     DefinicaoCriterio("puncao_colapso_barras",
                       "Punção: barras de baixo adicionais sobre o pilar interno da laje lisa maciça completando o "
@@ -748,6 +756,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "chega às vigotas); Não = só depois do «Calcular hiperestático» (LP.4)", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    # D-2240 (Eng. Rodrigo, 13/12/2026): a verificação de VRd1 das lajes do TQS não tem o 0,15·σcp (D-1237)
+    DefinicaoCriterio("lajes_prot_cortante_com_protensao",
+                      "Lajes protendidas: cortante da RPU com 0,15·σcp e o alívio do cabo (Sim, NBR 6118 19.4.1 e "
+                      "11.7.1; Não = sem a protensão a favor, como o TQS)",
+                      "Lajes: protensão", "Não", 0.0, 0.0, "adimensional",
+                      "19.4.1 e 11.7.1; D-1237, D-2240 (padrão como o TQS; a componente do cabo que agrava continua)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -806,6 +821,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_tolerancia_ln",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
+                               "puncao_rho_pelas_barras", "puncao_protensao", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

@@ -80,3 +80,24 @@ def test_folha_na_tela_com_a_fonte_do_pdf(qtbot, monkeypatch):
     monkeypatch.setattr(dv, "dxf_da_vista", lambda *a, **k: _dxf())
     _grupo = dv.grupo_do_documento(_Doc(), escala=50)
     assert fr._registrado
+
+
+def test_eixo_traco_ponto_com_o_padrao_do_papel(qtbot, monkeypatch):
+    """Planta de locação (13/12/2026 00h20): o DXF da planta tem $LTSCALE 500; na tela da folha o eixo saía com
+    traços 10× maiores (parecia linha cheia). Oráculo à mão: o padrão do eixo principal (ezdxf: o 1º número é o
+    total, 20,32 mm de papel = 5,08 + 4,064 + 1,016 + 4,064 + 1,016 + 5,08; 3 traços por ciclo) numa vista 1:50 repete
+    a cada 1016 mm do modelo; um eixo de 20 m tem 19,7 ciclos: perto de 59 traços (com $LTSCALE 500, só 6)."""
+    import ezdxf
+
+    from estructo.desenho import planta_dxf as pd
+    from estructo_ui.folha import desenho_vista as dv
+    doc = ezdxf.new("R2018")
+    doc.header["$LTSCALE"] = 500.0
+    doc.linetypes.add(pd.LINHA_EIXO_PRINCIPAL, pattern=list(pd.PADRAO_EIXO_PRINCIPAL))
+    doc.layers.add("EIXO-LINHA", color=5, linetype=pd.LINHA_EIXO_PRINCIPAL, lineweight=35)
+    doc.modelspace().add_line((0, 0), (20000, 0), dxfattribs={"layer": "EIXO-LINHA"})
+    monkeypatch.setattr(dv, "dxf_da_vista", lambda *a, **k: doc)
+    grupo = dv.grupo_do_documento(_Doc(), escala=50)
+    tracos = sum(i.path().elementCount() // 2 for i in grupo.childItems() if hasattr(i, "path"))
+    assert 57 <= tracos <= 61
+    assert doc.header["$LTSCALE"] == 500.0                   # o DXF do cache volta como estava

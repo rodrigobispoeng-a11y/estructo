@@ -220,7 +220,15 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
     fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR) if traco is not None else \
         Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
-    _frontend_de_blocos()(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    trocados = _padroes_no_papel(dxf, escala) if regra is not None else []
+    try:
+        _frontend_de_blocos()(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    finally:
+        for e, chave, valor in trocados:
+            if chave == "$LTSCALE":
+                e.header["$LTSCALE"] = valor
+            else:
+                e.dxf.ltscale = valor
     # pedido de 25/11/2026 (seção transversal sem os ferros em corte): `items()` vem de cima para baixo; o grupo
     # empilha na ordem em que recebe, então a lista vai de baixo para cima, para a hachura cheia (a primeira do DXF)
     # ficar embaixo das barras e do estribo, como no DXF e no PDF
@@ -232,6 +240,24 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
         temporaria.removeItem(item)
         grupo.addToGroup(item)
     return grupo
+
+
+def _padroes_no_papel(dxf, escala) -> list:
+    """Os padrões das linhas como no PDF da folha (`saida_folha.desenhar_no_canvas`), no desenho em mm do modelo da
+    vista 1:N: lá o bloco entra em 1/N com $LTSCALE 1 e os padrões de papel do escritório (ESTILO_TQS, CHAMADA_,
+    tracejada) voltam o ltscale a 1; aqui o mesmo traço no papel pede $LTSCALE = N e esses ltscale em 1. Sem isto a
+    tela usava o $LTSCALE 500 da planta: o eixo traço-ponto saía com traços de 10 cm de papel, como linha cheia
+    (Eng. Rodrigo, 13/12/2026, planta de locação). Devolve o que mudou, para voltar depois (o DXF fica no cache)."""
+    from estructo.desenho import saida_folha as sf
+    trocados = [(dxf, "$LTSCALE", dxf.header.get("$LTSCALE", 1.0))]
+    dxf.header["$LTSCALE"] = float(escala)
+    for bloco in dxf.blocks:
+        for e in bloco:
+            if (e.dxf.get("linetype", "").upper().startswith(("ESTILO_TQS", "CHAMADA_"))
+                    or e.dxf.get("linetype", "") == sf.LINHA_TRACEJADA) and e.dxf.get("ltscale", 1.0) != 1.0:
+                trocados.append((e, "ltscale", e.dxf.ltscale))
+                e.dxf.ltscale = 1.0
+    return trocados
 
 
 def grupo_do_dxf(dxf) -> QGraphicsItemGroup | None:

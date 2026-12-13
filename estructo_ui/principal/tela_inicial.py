@@ -1798,6 +1798,42 @@ class TelaInicialMixin:
         resposta = QMessageBox.question(self, f"Salvar {nome}", f"{aviso}\n\nSalvar a edição?")
         return resposta == QMessageBox.StandardButton.Yes
 
+    # EM.9 (13/12/2026, Eng. Rodrigo: abrir a folha «quase instantâneo»): os desenhos das folhas preparados numa
+    # linha de fundo (`estructo_ui.folha.preparo_folhas`), um pouco depois de abrir o projeto ou de mudar um documento
+    # (a espera deixa a abertura, o 3D e a miniatura passarem primeiro)
+    ESPERA_PREPARO_FOLHAS_MS = 1500
+
+    def pedir_preparo_das_folhas(self) -> None:
+        from PySide6.QtCore import QTimer
+        temporizador = getattr(self, "_temporizador_preparo_folhas", None)
+        if temporizador is None:
+            temporizador = self._temporizador_preparo_folhas = QTimer(self)
+            temporizador.setSingleShot(True)
+            temporizador.setInterval(self.ESPERA_PREPARO_FOLHAS_MS)
+            temporizador.timeout.connect(self._preparar_folhas_agora)
+        temporizador.start()
+
+    def preparo_das_folhas(self):
+        from estructo_ui.folha.preparo_folhas import PreparoDasFolhas
+        preparo = getattr(self, "_preparo_folhas", None)
+        if preparo is None:
+            preparo = self._preparo_folhas = PreparoDasFolhas()
+        return preparo
+
+    def _preparar_folhas_agora(self) -> None:
+        if self.projeto is not None:
+            self.preparo_das_folhas().pedir(self.projeto)
+
+    def _trocar_preparo_das_folhas(self) -> None:
+        """Projeto novo (ou nenhum): a passada do anterior para e os desenhos dele saem da memória."""
+        from estructo_ui.folha import desenho_vista as dv
+        preparo = getattr(self, "_preparo_folhas", None)
+        if preparo is not None:
+            preparo.pedir(None)
+        dv.esquecer_moldes()
+        if self.projeto is not None:
+            self.pedir_preparo_das_folhas()
+
     def redesenhar_folhas(self) -> None:
         from estructo.desenho import folha as fl
         from estructo_ui.folha.vista_folha import AbaFolha

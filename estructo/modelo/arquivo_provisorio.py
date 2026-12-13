@@ -15,6 +15,7 @@ from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import construir_anotacao
+from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, montado
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.vistas_salvas import construir_vista_salva
@@ -154,6 +155,17 @@ def _documento(dados: Any, caminho: str):
         raise ArquivoInvalido(f"{caminho}: {erro}") from erro
 
 
+def _documentos_lidos(dados: Any, caminho: str):
+    """M10 (D-1950, 13/12/2026): os documentos ficam como foram lidos e só se montam quando pedidos
+    (`documentos_sob_demanda`); aqui só a forma (lista de objetos), que é barata."""
+    if not isinstance(dados, list):
+        raise ArquivoInvalido(f"{caminho}: esperada lista")
+    for k, d in enumerate(dados):
+        if not isinstance(d, dict):
+            raise ArquivoInvalido(f"{caminho}[{k}]: esperado objeto")
+    return ListaDocumentos.lidos(dados, caminho)
+
+
 def _vista(dados: Any, caminho: str):
     from estructo.modelo.emissao import VistaFolha
     if isinstance(dados, dict):                       # pares e recorte voltam como tuplas
@@ -241,8 +253,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
                 # P.7a (D-262): documentos de desenho e vistas nas folhas
-                "documentos": [_documento(d, f"edificios[{i}].documentos[{k}]")
-                               for k, d in enumerate(e.get("documentos", []))],
+                # M10 (D-1950, 13/12/2026): montados só quando pedidos (`documentos_sob_demanda`)
+                "documentos": _documentos_lidos(e.get("documentos", []), f"edificios[{i}].documentos"),
                 "vistas_folha": [_vista(v, f"edificios[{i}].vistas_folha[{k}]")
                                  for k, v in enumerate(e.get("vistas_folha", []))],
                 "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"edificios[{i}].cortes[{k}]")
@@ -304,6 +316,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         from estructo.modelo.niveis import sincronizar_niveis
         for e in projeto.edificios:            # P.6c7d e K.10a: o vínculo de nível acompanha as cotas na abertura
             sincronizar_niveis(e)
+        from estructo.modelo import nomear_cortes_sem_titulo
+        for e in projeto.edificios:            # 13/12/2026: obra importada do TQS antes da correção (cortes rebatidos
+            nomear_cortes_sem_titulo(e)        # sem título, erro grave que bloqueava o processamento) abre com letras
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro
@@ -365,7 +380,7 @@ def _partes_com_documentos_guardados(projeto: Projeto, memo_textos: dict, incomp
     for i, e in enumerate(projeto.edificios):
         sem_docs = copy.copy(e)
         sem_docs.documentos = [_MARCA_DOCUMENTO.format(i, k) for k in range(len(e.documentos))]
-        documentos += e.documentos
+        documentos += itens_crus(e.documentos)          # M10: os não montados vão como foram lidos
         esqueleto.edificios.append(sem_docs)
     texto = _json(_cabecalho(incompleto, asdict(esqueleto)))
     if not documentos:
@@ -379,7 +394,8 @@ def _partes_com_documentos_guardados(projeto: Projeto, memo_textos: dict, incomp
         guardado = memo_textos.get(id(d))
         if guardado is None or guardado[0] is not d or guardado[1] != recuo or guardado[2] != d.revisao:
             guardado = memo_textos[id(d)] = (d, recuo, d.revisao,
-                                             _json(asdict(d)).replace("\n", "\n" + " " * recuo))
+                                             _json(d.dados if not montado(d) else asdict(d)).replace(
+                                                 "\n", "\n" + " " * recuo))
         partes += [texto[inicio:k - 1], guardado[3]]
         inicio = texto.index('"', k) + 1                       # fecha as aspas da marca
         k = inicio

@@ -76,6 +76,8 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "vol_revolucao": ("Volumetria", "Revolução", 1),
                      "vol_varredura": ("Volumetria", "Varredura", 10 ** 6),    # N.4c1: o caminho até o Enter
                      "vol_parametrico": ("Volumetria", "Paramétrico", 1)}      # N.4c2: o objeto da biblioteca
+# 13/12/2026 (Eng. Rodrigo): as linhas de chamada — 1º clique na ponta da seta (osnap), depois a prévia até o texto
+COMANDOS_CHAMADA = ("chamada", "tag", "tag_inteligente")
 COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
 COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida

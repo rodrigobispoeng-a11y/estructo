@@ -915,6 +915,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for janela in list(self.janelas_3d):
             janela.close()
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
+        if getattr(self, "_preparo_folhas", None) is not None:
+            self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
@@ -2208,18 +2210,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
         if pav is None:
             return
-        usados = {c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes}
-        k = 0
-        while True:
-            letra, n = "", k
-            while True:
-                letra = chr(ord("A") + n % 26) + letra
-                n = n // 26 - 1
-                if n < 0:
-                    break
-            if letra not in usados:
-                break
-            k += 1
+        from estructo.modelo import proxima_letra_corte
+        letra = proxima_letra_corte({c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes})
         dono = ed if tipo == "edificio" else pav
         escrever = self._escrever_cortes(dono)
         novo = list(dono.cortes) + [CortePlanta(letra, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])),
@@ -3927,6 +3919,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
             self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
+            self.pedir_preparo_das_folhas()   # EM.9: os desenhos novos das folhas em segundo plano
         if self._conferencia_adiada():
             return
         self._atualizar_marcadores(self._memo_consistencia)

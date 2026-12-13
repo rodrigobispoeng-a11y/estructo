@@ -773,7 +773,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
-                      **_ficticio_tqs(s, len(nomes) > 1, _dim_ficticio(edificio, s.pilares, secao)),
+                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo),
+                                     _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
     for b in getattr(pav, "blocos", ()) or ():

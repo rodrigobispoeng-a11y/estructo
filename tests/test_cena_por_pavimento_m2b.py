@@ -276,3 +276,28 @@ def test_pre_aquecer_espera_o_comando_e_o_orcamento(qtbot, obra, monkeypatch):
     vista.pre_aquecer(_b.id)
     assert not vista._cenas_guardadas                          # nem a montada coube
     assert not _vista(qtbot, ed, a.id, guardar=False).proximo_a_pre_aquecer()
+
+
+def test_parada_conta_desde_o_ultimo_comando_e_a_ultima_entrada(qtbot, obra, monkeypatch):
+    """IU.F74: com o cursor parado, um comando (geração), a troca de seleção ou uma tecla no canvas zeram o relógio."""
+    from PySide6.QtCore import Qt
+    from estructo_ui.planta import cenas
+    relogio = [100.0]
+    monkeypatch.setattr(cenas.time, "monotonic", lambda: relogio[0])
+    ed = obra.edificios[0]
+    a, _b, _c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    vista.ligar_pre_aquecimento()
+    vista._relogio_pre_aquecer.stop()
+
+    def passar(s):
+        relogio[0] += s
+        return vista._maquina_parada()
+
+    assert not passar(0) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)
+    vista.invalidar_cenas()                                    # um comando pelo teclado, sem mexer o mouse
+    assert not passar(0.1) and not passar(1.0) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)
+    vista.selecao = frozenset(vista.selecao) | {"x"}           # clique sem mexer o mouse
+    assert not passar(0.1) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)
+    qtbot.keyClick(vista.canvas, Qt.Key.Key_Shift)             # tecla no canvas
+    assert not passar(1.0) and passar(cenas.PARADA_PARA_PRE_AQUECER_S)

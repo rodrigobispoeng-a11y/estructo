@@ -14,6 +14,7 @@ planta em que morre. A viga pertence à planta (pavimento), como no TQS.
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -122,6 +123,28 @@ def carga_linear_da_viga(carga, viga) -> float:
     return float(carga.valor)
 
 
+_ATOMOS = (float, int, str, bool, type(None))
+
+
+def _copia_funda(self, memo):
+    """M3 (13/12/2026, modelador sem travar): o `copy.deepcopy` destes objetos pequenos e numerosos (os ~3 mil vazios
+    de uma nervurada, as cargas lineares), sem o `__reduce_ex__` genérico: o mesmo resultado (objeto novo da mesma
+    classe, o `memo` respeitado, cada campo copiado fundo), com os números, textos e tuplas de números passados como
+    estão, como o `deepcopy` já faz com eles. O grip numa nervurada copiava a laje 4 vezes (histórico e ajuste)."""
+    cls = type(self)
+    novo = cls.__new__(cls)
+    memo[id(self)] = novo
+    estado = {}
+    for chave, valor in self.__dict__.items():
+        tipo = type(valor)
+        if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
+            estado[chave] = valor
+        else:
+            estado[chave] = copy.deepcopy(valor, memo)
+    novo.__dict__.update(estado)
+    return novo
+
+
 @dataclass
 class CargaLinearLaje:
     """K.4d: carga linear sobre a laje, ao longo de uma polilinha em planta (parede sobre laje; PLANEJAMENTO 4.4,
@@ -133,6 +156,8 @@ class CargaLinearLaje:
     descricao: str = ""
     origem: dict[str, Any] | None = None
     caso: str = ""             # D-460: como na `CargaAplicada`
+
+    __deepcopy__ = _copia_funda
 
 
 COMPONENTES_PONTUAL = ("FX", "FY", "FZ", "MX", "MY")   # D-462: forças em kN, momentos em kN·m
@@ -590,6 +615,8 @@ class VazioLaje:
     medida_x: float = 0.0
     medida_y: float = 0.0
 
+    __deepcopy__ = _copia_funda
+
 
 @dataclass
 class VigotasJustapostas:
@@ -598,6 +625,8 @@ class VigotasJustapostas:
     inicio: tuple[float, float] = (0.0, 0.0)
     fim: tuple[float, float] = (0.0, 0.0)
     quantidade: int = 2
+
+    __deepcopy__ = _copia_funda
 
 
 QUANTIDADES_JUSTAPOSTAS = (2, 3, 4)
@@ -2463,16 +2492,39 @@ def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None
     """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
     fora do interior dos furos. I4 (11/12/2026): o furo cuja `pg.caixa_do_poligono` não tem o ponto fica de fora sem a
     conta (ela daria FORA), o que pesa na laje com mil cubetas; `caixas` (uma por furo) poupa refazê-las."""
+    # M3 (13/12/2026): a resposta depende só dos valores (pontos, contorno, furos): guardada por eles, o «antes» do
+    # comando seguinte (a mesma laje) não refaz a conta; e o contorno é preparado uma vez para todos os pontos
+    try:
+        chave = (tuple(map(tuple, pontos)), tuple(map(tuple, contorno)), tuple(tuple(map(tuple, f)) for f in furos),
+                 divisoes)
+        guardada = _LINHAS_SOBRE_A_LAJE.get(chave)
+    except TypeError:
+        chave = guardada = None
+    if guardada is not None:
+        return guardada
     furos = list(zip(furos, caixas if caixas is not None else [pg.caixa_do_poligono(f) for f in furos]))
+    preparado = pg.preparar_poligono(contorno) if contorno else None
+    resposta = True
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
         for k in range(divisoes + 1):
             t = k / divisoes
             q = (xa + t * (xb - xa), ya + t * (yb - ya))
-            if pg.ponto_no_poligono(q, contorno) == pg.FORA:
-                return False
+            if preparado is None or pg.ponto_no_poligono_preparado(q, preparado) == pg.FORA:
+                resposta = False
+                break
             if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f, cx in furos if not pg.fora_da_caixa(q, cx)):
-                return False
-    return True
+                resposta = False
+                break
+        if not resposta:
+            break
+    if chave is not None:
+        if len(_LINHAS_SOBRE_A_LAJE) >= 8192:
+            _LINHAS_SOBRE_A_LAJE.clear()
+        _LINHAS_SOBRE_A_LAJE[chave] = resposta
+    return resposta
+
+
+_LINHAS_SOBRE_A_LAJE: dict = {}
 
 
 def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:

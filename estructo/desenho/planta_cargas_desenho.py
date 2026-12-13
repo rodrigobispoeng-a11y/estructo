@@ -1,6 +1,6 @@
 """Tabela global da planta de cargas desenhada (PORLID.DXF do TQS) e o documento dela para a prancha de locação.
 
-Formato do PORLID.DXF da V26 (OBRA-1, E26010-RES-RANGEL-MOD-2_0, medido no arquivo; 1 unidade = 10 mm de papel):
+Formato do PORLID.DXF da V26 (OBRA-1, medido no arquivo; 1 unidade = 10 mm de papel):
 coluna «Elem» de 12 mm, uma coluna de 18 mm por componente, faixa do título do caso de 16 mm (até três linhas), faixa
 do nome e da unidade da componente de 8 mm («Fz» e «tf»), linhas de 4 mm, texto de 2 mm em Romans. Cada caso escolhido
 é um grupo de colunas com o título por cima. Melhoria sobre o TQS: a coluna «Elem» cresce até caber o nome (a do TQS

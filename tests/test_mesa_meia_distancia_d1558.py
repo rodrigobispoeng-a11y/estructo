@@ -48,10 +48,17 @@ def _abas(sec):
     return sorted((d["b_esq"], d["b_dir"]))
 
 
-def test_padrao_segue_a_nbr_meia_distancia():
-    s, sec = _caso()
+def test_nbr_meia_distancia_com_o_criterio_ligado():
+    s, sec = _caso(1.0)
     assert _abas(sec) == pytest.approx([0.0, 0.925])
     assert {p.chave: p.valor for p in s.parametros}["portico_mesa_meia_distancia"] == 1.0
+
+
+def test_padrao_como_o_tqs_d2240():
+    """D-2240 (Eng. Rodrigo, 13/12/2026): o padrão passa a ser o do TQS, só 0,1·a (mesmos números do caso 0)."""
+    s, sec = _caso()
+    assert _abas(sec) == pytest.approx([0.0, 1.20])
+    assert {p.chave: p.valor for p in s.parametros}["portico_mesa_meia_distancia"] == 0.0
 
 
 def test_como_o_tqs_sem_limite_pela_vizinha():
@@ -64,7 +71,7 @@ def test_como_o_tqs_sem_limite_pela_vizinha():
     assert {p.chave: p.valor for p in s.parametros}["portico_mesa_meia_distancia"] == 0.0
 
 
-@pytest.mark.parametrize("meia, b3", [(None, 0.525), (0.0, 1.20)])
+@pytest.mark.parametrize("meia, b3", [(1.0, 0.525), (0.0, 1.20), (None, 1.20)])
 def test_bordo_livre(meia, b3):
     _s, sec = _caso(meia, com_vizinha=False)
     assert _abas(sec) == pytest.approx([0.0, b3])

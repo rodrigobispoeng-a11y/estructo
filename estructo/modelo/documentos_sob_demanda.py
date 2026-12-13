@@ -18,9 +18,15 @@ from __future__ import annotations
 
 import copy
 import threading
+import weakref
 from typing import Any, Iterable
 
 _TRAVA = threading.RLock()       # a linha de leitura do arquivo e a tela podem pedir o mesmo documento
+
+# Item 8 do 3º ranking (13/12/2026): de que `Pendente` veio cada documento montado ({id(doc): (ref fraca, pendente)}).
+# A preparação das folhas (EM.9) monta os 509 documentos da OBRA-7 logo depois de abrir; sem isto o Ctrl+S e a cópia
+# de recuperação seguintes refaziam o texto de todos pelo `asdict` (2,4 s), embora nenhum tenha mudado.
+_ORIGENS: dict[int, tuple] = {}
 
 
 class Pendente:
@@ -79,6 +85,7 @@ class ListaDocumentos(list):
             item = list.__getitem__(self, k)            # outra linha pode ter montado enquanto esta esperava
             if type(item) is Pendente:
                 doc = item.montar()
+                _lembrar_origem(doc, item)
                 list.__setitem__(self, k, doc)
                 item = doc
         return item
@@ -198,6 +205,28 @@ class ListaDocumentos(list):
 
     def __reduce_ex__(self, protocolo):
         return (_restaurar, (list(list.__iter__(self)),))
+
+
+def _lembrar_origem(doc, pendente: Pendente) -> None:
+    chave = id(doc)
+    try:
+        ref = weakref.ref(doc, lambda _r: _ORIGENS.pop(chave, None))
+    except TypeError:                                     # objeto sem referência fraca: fica sem origem
+        return
+    _ORIGENS[chave] = (ref, pendente)
+
+
+def lido_igual(doc) -> Pendente | None:
+    """O `Pendente` de que `doc` foi montado, se `doc` ainda tem a revisão com que foi lido (nenhum comando mexeu nele:
+    todo comando que altera um documento lhe dá revisão nova, IU.F37); None caso contrário. O texto do dicionário lido
+    é então o que se grava, como se ele não tivesse sido montado (M10)."""
+    origem = _ORIGENS.get(id(doc))
+    if origem is None or origem[0]() is not doc:
+        return None
+    lida = origem[1].revisao
+    if getattr(doc, "revisao", None) != (0 if lida is None else lida):     # sem a chave no arquivo: a do padrão, 0
+        return None
+    return origem[1]
 
 
 # --- acesso sem montar ----------------------------------------------------------------------------------------------

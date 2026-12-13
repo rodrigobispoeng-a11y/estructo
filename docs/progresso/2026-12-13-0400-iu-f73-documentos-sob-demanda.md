@@ -1,4 +1,4 @@
-## 13/12/2026 — IU.F70 (M10): documentos de desenho sob demanda
+## 13/12/2026 — IU.F73 (M10): documentos de desenho sob demanda
 
 Frente «Modelador sem travar». Item M10 do 2º diagnóstico de desempenho (RANKING-DESEMPENHO-2026-12-12: «abrir 3,3 s,
 72 % é montar e validar os 509 desenhos»). D-1950 reaberta e decidida pelo Eng. Rodrigo (13/12 00h08 UTC): «Sim, sob
@@ -43,7 +43,7 @@ demanda». Empilhado no IU.F69 (PR #1522).
 
 ## Medida (nuvem, 4 processadores, OBRA-7)
 
-| | Base (#1522) | IU.F70 |
+| | Base (#1522) | IU.F73 |
 |---|---|---|
 | `arquivo.abrir` sozinho, 3 rodadas | 4,2–4,6 s | 1,6–1,7 s |
 | Memória do projeto aberto (RSS depois da coleta) | 460 MB | 353 MB |

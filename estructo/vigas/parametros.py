@@ -39,6 +39,12 @@ class Criterios:
     md_min: bool = True              # D3: As,min por Md,min (17.3.5.2.1), não pela Tabela 17.3
     rho_min_abs: float = 0.0015      # 17.3.5.2.1: taxa mínima absoluta
     rho_max: float = 0.04            # 17.3.5.2.4: As + As' ≤ 4 % Ac
+    # D-2251 (13/12/2026): taxa mínima absoluta sobre bw·h também na seção T, como a calculadora de flexão do TQS V26
+    # (regra do Eng. Rodrigo de 13/12: padrão = escolha do TQS); False = sobre a área total da T (Ac, 17.3.5.2.1)
+    as_min_t_pela_alma: bool = True
+    # D-2250 (13/12/2026): abertura de fissuras = a MAIOR das duas expressões de 17.3.3.2, como a calculadora de
+    # fissuras do TQS V26; False = a menor (texto do item 17.3.3.2)
+    wk_maior: bool = True
 
 
 PADRAO = Criterios()

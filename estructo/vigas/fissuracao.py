@@ -268,7 +268,8 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                     continue
                 outros = (0, 0.0) if importada else am.outros_na_face(arm.barras, face, x)
                 a = armadura(phis, outros, face)
-                r = None if a is None else els.fissuracao(sec, positivo, a, m * CM, conc, ae, es, eta1, wk_lim)
+                r = None if a is None else els.fissuracao(sec, positivo, a, m * CM, conc, ae, es, eta1, wk_lim,
+                                                                pv.crit.wk_maior)
                 if r is None and (rotulo, face, n) not in sem_barra:
                     sem_barra.add((rotulo, face, n))
                     avisos.append(f"{n} Ø{am._b(phi_x)} {face} em {rotulo}, s = {_n(x)} m, não cabem na seção: fissuração "

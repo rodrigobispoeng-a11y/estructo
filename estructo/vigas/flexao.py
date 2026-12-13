@@ -166,6 +166,11 @@ class Bloco:
     r_abas: float            # parcela das abas (kN), só na T verdadeira
 
 
+def _area_minima(sec: Secao, crit: pm.Criterios) -> float:
+    """Área de referência da taxa mínima absoluta (17.3.5.2.1): bw·h como o TQS (D-2251) ou a área total da T."""
+    return sec.bw * sec.h if crit.as_min_t_pela_alma else sec.area
+
+
 def _larguras(sec: Secao, positivo: bool) -> tuple[float, float, float]:
     """(largura junto à fibra comprimida, espessura dessa faixa, largura abaixo dela)."""
     if positivo and sec.tipo == pm.SECAO_T:
@@ -370,7 +375,7 @@ def dimensionar(bw: float, h: float, d_linha: float, fck: float, mk: float,
         as_min_md, _ = _as_simples(md_min, d, sec, positivo, conc, a)
     else:
         as_min_md = pm.rho_min_tabela(fck) * sec.area
-    as_min = max(as_min_md, crit.rho_min_abs * sec.area)
+    as_min = max(as_min_md, crit.rho_min_abs * _area_minima(sec, crit))
     as_max = crit.rho_max * sec.area
 
     if as_calc < as_min:
@@ -535,7 +540,7 @@ def verificar(sec: Secao, camadas: list[Camada], conc: Concreto, a: Aco,
         as_min_md, _ = _as_simples(md_min, d, sec, positivo, conc, a)
     else:
         as_min_md = pm.rho_min_tabela(conc.fck) * sec.area
-    as_min = max(as_min_md, crit.rho_min_abs * sec.area)
+    as_min = max(as_min_md, crit.rho_min_abs * _area_minima(sec, crit))
     as_max = crit.rho_max * sec.area
     md = crit.gama_f * abs(mk)
 

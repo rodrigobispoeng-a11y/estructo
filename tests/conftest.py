@@ -278,6 +278,18 @@ def pytest_collection_modifyitems(config, items):
 # P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o
 # motor copiado em estructo/fundacoes/muros/motor: fixam os padrões de antes para os oráculos à mão do app (oráculo
 # intacto, hipótese explícita)
+@pytest.fixture(scope="module")
+def vigas_norma_antes_d2250():
+    """D-2250/D-2251 (13/12/2026): as vigas passaram a seguir as calculadoras do TQS (wk = a maior das duas expressões;
+    taxa mínima absoluta da T sobre bw·h). Os oráculos à mão escritos pela norma (a menor; área total da T) ficam
+    intactos e rodam com o comportamento de antes, que continua como opção nos critérios."""
+    from estructo.vigas import els, flexao
+    with pytest.MonkeyPatch.context() as mp:        # escopo de módulo: vale também nos fixtures de módulo dos casos
+        mp.setattr(els.Fissuracao, "wk", property(lambda f: min(f.wk1, f.wk2) if f.fissurada else 0.0))
+        mp.setattr(flexao, "_area_minima", lambda sec, crit: sec.area)
+        yield
+
+
 @pytest.fixture
 def padroes_antes_861(monkeypatch):
     """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""

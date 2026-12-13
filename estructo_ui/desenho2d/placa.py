@@ -44,11 +44,12 @@ DIAG = os.environ.get("ESTRUCTO_PLACA_DIAG", "") not in ("", "0")
 _SEM = {n.strip() for n in os.environ.get("ESTRUCTO_PLACA_SEM", "").split(",") if n.strip()}
 _LIGADO = {n: n not in _SEM for n in ("tracejado", "divisor", "fundo")}
 AMOSTRAS = 4                 # antisserrilhado por amostragem múltipla (MSAA 4×)
-# IU.F77: perfil do contexto. «compat» (o de sempre) ou «core»: na Intel UHD tudo o que o QPainter pinta na vista da
-# placa sumia (GL_INVALID_OPERATION a cada quadro); no perfil núcleo o QPainter do Qt usa o VAO dele
-PERFIL = (QSurfaceFormat.OpenGLContextProfile.CoreProfile
-          if os.environ.get("ESTRUCTO_PLACA_PERFIL", "compat").strip().lower() == "core"
-          else QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
+# IU.F77: perfil do contexto = NÚCLEO. No de compatibilidade, na Intel UHD (driver 30.0.101.1273) tudo o que o QPainter
+# pinta na vista da placa sumia (GL_INVALID_OPERATION a cada quadro: fundo, grade, marcadores, camada); no núcleo o
+# QPainter do Qt usa o VAO dele e fica certo na Intel, na RTX e no Mesa. ESTRUCTO_PLACA_PERFIL=compat volta ao antigo.
+PERFIL = (QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile
+          if os.environ.get("ESTRUCTO_PLACA_PERFIL", "core").strip().lower() == "compat"
+          else QSurfaceFormat.OpenGLContextProfile.CoreProfile)
 
 
 def ligada() -> bool:

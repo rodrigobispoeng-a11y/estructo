@@ -17,10 +17,21 @@
 - Medidor: espera a placa montar antes do quadro inteiro e das capturas; com a placa, guarda a memória dela depois do
   fundo, depois da placa e no fim do quadro (`ESTRUCTO_PLACA_DIAG`, `PintorPlaca.diag`).
 
+- Contexto da placa no perfil NÚCLEO (`ESTRUCTO_PLACA_PERFIL=compat` volta ao antigo). Na Intel UHD (driver
+  30.0.101.1273) o perfil de compatibilidade 3.3 dava GL_INVALID_OPERATION já ao começar e a cada quadro: tudo o que o
+  QPainter pinta na vista da placa sumia (fundo preto ou o quadro anterior por baixo, sem grade, sem «!»). Desligar
+  as outras correções uma a uma não mudou nada; no núcleo o QPainter do Qt usa o VAO dele e o erro some.
+- Correções desligáveis para diagnóstico: `ESTRUCTO_PLACA_SEM=tracejado,divisor,fundo`.
+
+**Notebook (OBRA-7, P50):** RTX quadro depois do comando 120–160 → 8–9 ms, zoom 64–77 → 3–6 ms, pixels > 48 1,0–2,1 %
+(fundo, grade e «!» iguais ao Qt, compatibilidade e núcleo); Intel (núcleo) quadro 93–128 → 18–25 ms, zoom
+14–28 ms, mover pilar GARAGEM 375 → 275 ms, LAZER 583 → 373; capturas iguais às da RTX. Uma queda no driver da Intel
+(igxelpicd64.dll) numa rodada não se repetiu em 3 rodadas seguidas.
+
 **Teste:** `test_caneta_fina_leva_o_eixo_maior_e_as_pontas_como_o_qt` (oráculo à mão do eixo maior, das pontas e do
 padrão em 1/64).
 
 **Medidas (nuvem, xvfb + llvmpipe, OBRA-7, pixels diferentes > 48):** GARAGEM 2,5 → 1,1 %, GARAGEM de perto 0,8 %,
 LAZER 3,2 → 1,8 %, LAZER de perto 1,0 %.
 
-**Pendências:** rodada no notebook (RTX e Intel UHD) e cartão ao Eng. Rodrigo com capturas para ligar por padrão.
+**Pendências:** cartão ao Eng. Rodrigo com capturas para ligar por padrão.

@@ -3963,7 +3963,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         try:
             if historico is not None and historico.projeto is self.projeto:
                 with cp.memorizado(memo):
-                    historico.validar_agora()
+                    historico.validar_agora(logo_a_seguir=True)     # M6: o `problemas` logo abaixo não confere de novo
             self._memo_consistencia = memo
             self.atualizar_estado_do_projeto()
             self._atualizar_marcadores(memo)

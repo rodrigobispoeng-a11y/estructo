@@ -368,8 +368,8 @@ def renderizador() -> Renderizador | None:
     return _renderizador
 
 
-def prismas_da_perspectiva(edificio, pavimentos: Sequence[str] = ()) -> list:
-    """Os prismas do edifício (com o recorte dos encontros da vista 3D), só dos `pavimentos` quando dados."""
+def prismas_do_edificio(edificio) -> list:
+    """Os prismas do edifício inteiro, com o recorte dos encontros da vista 3D."""
     from estructo.geometria.encontros import recortar_encontros
     from estructo.geometria.solidos import solidos_do_edificio
     todos = [p for lista in solidos_do_edificio(edificio).values() for p in lista]
@@ -377,6 +377,13 @@ def prismas_da_perspectiva(edificio, pavimentos: Sequence[str] = ()) -> list:
         todos = [p for lista in recortar_encontros(todos).values() for p in lista]
     except Exception:                            # geometria degenerada: fica o simplificado
         logging.getLogger(__name__).debug("recorte dos encontros falhou; perspectiva sem recorte", exc_info=True)
+    return todos
+
+
+def prismas_da_perspectiva(edificio, pavimentos: Sequence[str] = (), todos: list | None = None) -> list:
+    """Os prismas do edifício (com o recorte dos encontros da vista 3D), só dos `pavimentos` quando dados. `todos`:
+    os de `prismas_do_edificio` já feitos (EM.4: várias figuras do mesmo modelo numa operação só)."""
+    todos = prismas_do_edificio(edificio) if todos is None else todos
     if pavimentos:
         escolhidos = set(pavimentos)
         todos = [p for p in todos if p.pavimento_id in escolhidos]

@@ -438,6 +438,48 @@ def documento_da_nota(escala: int = 50, nome: str = "Nota das perspectivas") -> 
 # --- imagem -------------------------------------------------------------------------------------------------------
 _PASTA: list[str] = []
 _IMAGENS: dict[str, str] = {}
+# EM.4 (11/12/2026): a imagem de cada vaga (figura, estilo e tamanho em pixels) com a chave do modelo dela, para gravar
+# no arquivo do projeto e não renderizar de novo depois de reabrir: {vaga: (chave, figura, png)}
+_GUARDADAS: dict[str, tuple[str, str, bytes]] = {}
+_LIDAS: dict[str, tuple[str, str, bytes]] = {}      # só as lidas do arquivo: as desta sessão já estão em _IMAGENS
+
+
+def _assinatura_dos_prismas(prismas, memo: dict | None = None) -> tuple:
+    """Os campos de cada prisma, com os conjuntos (`emendas`) em ordem: o `repr` de um frozenset muda com a semente
+    do hash a cada execução, e a chave da imagem gravada tem de valer depois de reabrir. `memo`: o da operação, com
+    os prismas do edifício (vivos enquanto ele existe; a assinatura de cada um sai uma vez, pela identidade)."""
+    from dataclasses import fields
+
+    def assinatura(p):
+        return tuple(tuple(sorted(v, key=repr)) if isinstance(v, (set, frozenset)) else v
+                     for v in (getattr(p, c.name) for c in fields(p)))
+    if memo is None or "prismas" not in memo:
+        return tuple(map(assinatura, prismas))
+    if "assinaturas" not in memo:
+        memo["assinaturas"] = {id(p): assinatura(p) for p in memo["prismas"]}
+    feitas = memo["assinaturas"]
+    return tuple(feitas[id(p)] if id(p) in feitas else assinatura(p) for p in prismas)
+
+
+def _sha1(valor) -> str:
+    return hashlib.sha1(repr(valor).encode()).hexdigest()
+
+
+def imagens_para_gravar(projeto) -> list[tuple[str, str, bytes]]:
+    """EM.4: (vaga, «chave figura», png) das perspectivas do projeto já renderizadas nesta sessão ou lidas do arquivo, só das
+    figuras que ainda existem (uma figura editada ou apagada deixa a imagem antiga para trás)."""
+    existentes = {_sha1(asdict(f)) for e in getattr(projeto, "edificios", ()) for d in e.documentos
+                  if e_perspectiva(d) for f in figuras(d)}
+    return [(vaga, f"{chave} {fig}", png) for vaga, (chave, fig, png) in sorted(_GUARDADAS.items())
+            if fig in existentes]
+
+
+def carregar_imagens_gravadas(linhas) -> None:
+    """EM.4: as imagens lidas do arquivo do projeto ((vaga, chave+figura, png)); a figura as usa se a chave do modelo
+    ainda for a mesma."""
+    for vaga, chave, png in linhas:
+        chave_modelo, _, fig = str(chave).partition(" ")
+        _GUARDADAS[vaga] = _LIDAS[vaga] = (chave_modelo, fig, bytes(png))
 
 
 def _pasta() -> str:
@@ -447,23 +489,35 @@ def _pasta() -> str:
 
 
 def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspectiva, largura_mm: float,
-                      altura_mm: float) -> str | None:
+                      altura_mm: float, memo: dict | None = None) -> str | None:
     """O PNG da figura para largura × altura mm de papel na resolução do estilo (guardado enquanto o modelo, a
-    figura e o estilo não mudam). None sem renderizador."""
+    figura e o estilo não mudam; EM.4: gravado no arquivo do projeto). None sem renderizador. `memo`: um dicionário
+    da operação (o modelo não muda dentro dela), para os prismas do edifício saírem uma vez para todas as figuras."""
     if figura.imagem:                               # render pronto (ray tracing): a imagem guardada no projeto
         return arquivo_da_imagem(figura.imagem)
     funcao = pv.renderizador()
     if funcao is None or edificio is None:
         return None
-    prismas = pv.prismas_da_perspectiva(edificio, figura.pavimentos)
+    if memo is not None and "prismas" not in memo:
+        memo["prismas"] = pv.prismas_do_edificio(edificio)
+    prismas = pv.prismas_da_perspectiva(edificio, figura.pavimentos, None if memo is None else memo["prismas"])
     if figura.recorte:                              # G.10b3: o detalhe ampliado, só a região cortada
         prismas = pd.recortar_regiao(prismas, figura.recorte)
     if not prismas:
         return None
     lw, la = pv.pixels(largura_mm, estilo.dpi), pv.pixels(altura_mm, estilo.dpi)
-    chave = hashlib.sha1(repr((tuple(prismas), asdict(figura), estilo.para_render(), lw, la)).encode()).hexdigest()
+    fig = _sha1(asdict(figura))
+    vaga = _sha1((fig, estilo.para_render(), lw, la))
+    chave = _sha1((_assinatura_dos_prismas(prismas, memo), fig, estilo.para_render(), lw, la))
     caminho = _IMAGENS.get(chave)
     if caminho and os.path.exists(caminho):
+        return caminho
+    gravada = _LIDAS.get(vaga)
+    if gravada is not None and gravada[0] == chave:     # EM.4: a imagem gravada no arquivo, do mesmo modelo
+        caminho = os.path.join(_pasta(), f"{chave[:16]}.png")
+        with open(caminho, "wb") as f:
+            f.write(gravada[2])
+        _IMAGENS[chave] = caminho
         return caminho
     pontos = pv.vertices_dos_prismas(prismas)
     ext = pv.extensao_projetada(pontos, figura.vista, figura.elevacao)
@@ -473,6 +527,7 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
     with open(caminho, "wb") as f:
         f.write(dados)
     _IMAGENS[chave] = caminho
+    _GUARDADAS[vaga] = (chave, fig, bytes(dados))
     return caminho
 
 
@@ -589,6 +644,7 @@ def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0
         if x and x[-1] in ids:
             molduras[x[-1]] = e
     entram = 0
+    memo: dict = {}
     for ident, f in zip(ids, figs):
         moldura = molduras.get(ident)
         lay = camada or (moldura.dxf.layer if moldura is not None else "0")
@@ -596,7 +652,7 @@ def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0
         x0, y0, x1, y1 = f.caixa
         if por_imagens:
             lmm, amm = (x1 - x0) * 1000.0 / escala_papel, (y1 - y0) * 1000.0 / escala_papel
-            caminho = arquivo_da_figura(edificio, f, estilo, lmm, amm)
+            caminho = arquivo_da_figura(edificio, f, estilo, lmm, amm, memo)
         ins = (x0 * k_mm + dx, y0 * k_mm + dy)
         tam = ((x1 - x0) * k_mm, (y1 - y0) * k_mm)
         if caminho is None and por_imagens:

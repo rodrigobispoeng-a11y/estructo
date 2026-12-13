@@ -19,6 +19,9 @@ os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do b
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
 os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
 os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lances em disco (cada teste calcula)
+# M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda
+# chamada dos testes, contra a conta inteira (AssertionError se diferirem)
+os.environ["ESTRUCTO_CONFERIR_PLANTA"] = "1"
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings

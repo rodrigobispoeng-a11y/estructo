@@ -181,6 +181,10 @@ class Pavimento:
     # pavimento com elementos protendidos (lajes protendidas; pedido do Eng. Rodrigo, 23/11/2026): vigas e lajes da
     # planta inteira recebem o fck dos protendidos do edifício (`Edificio.fck_protendidos`)
     protendido: bool = False
+    # D-2079 (13/12/2026): fração REDUZIDA da carga variável deste pavimento nos pilares e fundações (0 a 1; 0,60 =
+    # 60 % a menos), como o redutor por piso do TQS, informado pelo engenheiro (opcional; NBR 6120:2019, 6.12);
+    # None = sem redução (`analitico.sobrecarga_reduzida`)
+    redutor_sobrecarga: float | None = None
     # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha (TER, SUP, HALL, COB, ATC), editável na lista de
     # pavimentos; vazia = a do nome (`sigla_do_pavimento`)
     sigla: str = ""

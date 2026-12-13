@@ -358,6 +358,25 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "ℓb,mín sem o α do gancho; calibração do detalhamento (D-2111)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # CAL.14 (D-2112): momento positivo do apoio extremo na força a ancorar (18.3.2.4 b, Emenda 1:2026)
+    DefinicaoCriterio("vigas_ancoragem_momento_apoio",
+                      "Vigas: no apoio extremo com momento positivo, a força a ancorar soma MSd/z ao (aℓ/d)·Vd",
+                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 com a Emenda 1:2026, 18.3.2.4 b (Fsd = MSd/z + (aℓ/d)·VSd, MSd positivo na "
+                      "extremidade do vão efetivo); o TQS ancora a armadura de tração da seção do apoio (Asn, K4 = 1); "
+                      "calibração do detalhamento (D-2112)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
+    # CAL.15 (D-2113): bitola dos grampos de ancoragem pela quantidade, como o TQS
+    DefinicaoCriterio("vigas_ancoragem_grampo_pela_quantidade",
+                      "Vigas: grampos de ancoragem no apoio extremo com a bitola pela quantidade, como o TQS (ø6,3 até "
+                      "2 grampos, ø8 até 4, ø10 acima), no lugar de ø10 sempre",
+                      "Vigas: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 18.3.2.4.1 (a mesma força a ancorar); critério K4 = 1 do TQS, caso 3 (2ª, 3ª e 4ª "
+                      "bitolas da tabela de flexão pela quantidade de grampos, docs.tqs.com.br id 1903876504); "
+                      "calibração do detalhamento (D-2113)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.11 (D-2002): bitola dos grampos de suspensão
     DefinicaoCriterio("vigas_suspensao_grampo_mais_leve",
                       "Vigas: grampos de suspensão da bitola de menor peso (de φ do estribo até ø10), no lugar de ø10 "

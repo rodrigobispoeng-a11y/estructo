@@ -100,6 +100,7 @@ def _parametro(snap, chave, padrao=None):
     return next((p.valor for p in snap.parametros if p.chave == chave), padrao)
 
 
+ALEM_DA_PONTA = 1.0            # m: nó da grelha além da ponta da viga do pórtico, dentro do pilar (D-2125)
 DESNIVEL_TOPO_MAXIMO = 3.0     # m: o topo do pilar que morre fica até um pé-direito da cota da planta (T.10h)
 
 
@@ -152,8 +153,18 @@ class _Portico:
 
     def na_viga(self, viga_id, ocorrencia, s, x):
         """(barra, posição, ponto Q) na viga do pórtico para a abscissa s e o ponto X; None se não há barra."""
-        candidatas = [b for b in self.vigas.get((viga_id, ocorrencia), ())
-                      if b.origem[0].intervalo[0] - 1e-6 <= s <= b.origem[0].intervalo[1] + 1e-6]
+        todas = self.vigas.get((viga_id, ocorrencia), ())
+        candidatas = [b for b in todas if b.origem[0].intervalo[0] - 1e-6 <= s <= b.origem[0].intervalo[1] + 1e-6]
+        if not candidatas and todas:
+            # D-2125: o nó da grelha além da ponta da viga, dentro do pilar (apoio da D-2123 a face − 0,3·h e a laje
+            # que cruza a viga lá dentro, D-2124), vai à ponta da barra mais perto, com o transporte ΔM = (X − Q) × F;
+            # antes a grelha inteira da planta ficava fora do pórtico (S3-GRELHA-FORA)
+            ini = min(b.origem[0].intervalo[0] for b in todas)
+            fim = max(b.origem[0].intervalo[1] for b in todas)
+            if ini - ALEM_DA_PONTA <= s < ini:
+                s, candidatas = ini, [b for b in todas if abs(b.origem[0].intervalo[0] - ini) <= 1e-6]
+            elif fim < s <= fim + ALEM_DA_PONTA:
+                s, candidatas = fim, [b for b in todas if abs(b.origem[0].intervalo[1] - fim) <= 1e-6]
         if not candidatas:
             return None
         b = min(candidatas, key=lambda b: (0 if b.origem[0].intervalo[0] < s < b.origem[0].intervalo[1] else 1, b.id))

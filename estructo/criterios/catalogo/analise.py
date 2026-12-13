@@ -946,6 +946,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "paralela de viga (0 = não, como o TQS; 1 = sim)", "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.5d, D-192: no TQS V26 a linha a 2,5 cm da face da viga fica)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.10b4l (D-2024; rodada EST-D2024-TOCO no TQS V26, 71 ilhas): o trecho da malha até a face de um pilar atrás do
+    # qual a linha segue dentro da faixa de uma viga paralela some quando, do contorno da laje (eixo da viga), max(centro
+    # do pilar; face oposta − folga) < limite
+    DefinicaoCriterio("grelha_toco_junto_ao_pilar", "Grelha: trecho de laje que chega ao pilar e continua dentro de uma "
+                      "viga some abaixo desta distância, do contorno ao pilar (0 = não some)", "Modelo de grelha", 1.0,
+                      0.0, 5.0, "comprimento", "critério de modelo (VI.10b4l, D-2024: medido no TQS V26, 1,00 m)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_toco_folga_face_oposta", "Grelha: folga tirada da face oposta do pilar na medida do trecho "
+                      "que chega ao pilar e continua dentro de uma viga", "Modelo de grelha", 0.15, 0.0, 1.0,
+                      "comprimento", "critério de modelo (VI.10b4l, D-2024: medido no TQS V26, 0,15 m)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_precisao_nos", "Grelha: precisão para igualar nós (0 = só coincidentes)",
                       "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
                       "critério de modelo (precisão 2 mm, D-97)",
@@ -1121,6 +1132,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_origem_y": ("Análise", "Lajes"),
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
+    "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
+    "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),
     "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),

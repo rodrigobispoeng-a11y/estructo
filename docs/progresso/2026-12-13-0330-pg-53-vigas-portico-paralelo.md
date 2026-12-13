@@ -1,4 +1,4 @@
-# 13/12/2026 — PG.53: vigas refeitas e trocadas pelo pórtico nos processos de trabalho
+## 13/12/2026 — PG.53: vigas refeitas e trocadas pelo pórtico nos processos de trabalho
 
 Item: PG.53 (frente «processamento quase instantâneo»; ranking de desempenho de 12/12, etapa das vigas).
 

@@ -2880,25 +2880,47 @@ def uniao_das_faces(figuras: Sequence[Figura]):
 
 FALHOU_UNIAO = object()
 _CALCULAR = object()
-_MEMO_X_DOS_VAZIOS: dict = {}       # MS.2: (vazios, faces) → diagonais, dos últimos desenhos (desfazer e refazer)
+_MEMO_X_DOS_VAZIOS: dict = {}       # M3b: (vazio, faces perto) → diagonais
 
 
 def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence[Figura]) -> list:
-    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`, com a união das faces feita uma vez),
-    guardado pelo valor dos vazios e das faces que o decidem (MS.2, 11/12/2026: ~30 ms por redesenho na OBRA-7; volta
-    igual no desfazer e no refazer)."""
+    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`).
+
+    M3b (13/12/2026, Eng. Rodrigo «aceito a diferença»): cada vazio usa a união só das faces cuja caixa chega perto da
+    caixa dele (a diferença e a abertura morfológica de `vazio_nas_faces` só veem o que está dentro dele) e fica
+    guardado pelo valor do contorno e dessas faces: o comando só refaz os X perto do que mudou. Antes era a união de
+    todas as faces da planta, refeita a cada comando (~19 ms no TÉRREO da OBRA-7); o X muda no máximo 0,0003 mm
+    (179 vazios de 4 obras) e às vezes na ordem das diagonais."""
     if not contornos:
         return []
-    faces = tuple(f.contornos for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"))
-    chave = (tuple(tuple(c) for c in contornos), faces)
-    achado = _MEMO_X_DOS_VAZIOS.get(chave)
-    if achado is None:
-        uniao = uniao_das_faces(figuras)
-        achado = tuple(tuple(diagonais_do_vazio(vazio_nas_faces(c, figuras, uniao))) for c in contornos)
-        if len(_MEMO_X_DOS_VAZIOS) >= 4:
-            _MEMO_X_DOS_VAZIOS.pop(next(iter(_MEMO_X_DOS_VAZIOS)))
-        _MEMO_X_DOS_VAZIOS[chave] = achado
-    return [list(x) for x in achado]
+    faces = []
+    for f in figuras:
+        if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"):
+            pts = [q for anel in f.contornos if len(anel) >= 3 for q in anel]
+            if pts:
+                faces.append((f, min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
+                              max(q[1] for q in pts)))
+    saida = []
+    for c in contornos:
+        c = tuple(tuple(q) for q in c)
+        if not c:
+            saida.append(list(diagonais_do_vazio(c)))
+            continue
+        x0, y0 = min(q[0] for q in c) - FOLGA_X_VAZIO, min(q[1] for q in c) - FOLGA_X_VAZIO
+        x1, y1 = max(q[0] for q in c) + FOLGA_X_VAZIO, max(q[1] for q in c) + FOLGA_X_VAZIO
+        perto = [f for f, a, b, d, e in faces if not (a > x1 or d < x0 or b > y1 or e < y0)]
+        chave = (c, tuple(f.contornos for f in perto))
+        achado = _MEMO_X_DOS_VAZIOS.get(chave)
+        if achado is None:
+            achado = tuple(diagonais_do_vazio(vazio_nas_faces(c, perto, uniao_das_faces(perto))))
+            if len(_MEMO_X_DOS_VAZIOS) >= 2048:
+                _MEMO_X_DOS_VAZIOS.clear()
+            _MEMO_X_DOS_VAZIOS[chave] = achado
+        saida.append(list(achado))
+    return saida
+
+
+FOLGA_X_VAZIO = 0.1     # m: além da caixa do vazio (a abertura morfológica anda FRESTA_VAZIO = 2 cm)
 
 
 def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:

@@ -17,7 +17,7 @@ da ponte, `tools/edificio_teste_tqs.py`, cujos encaixes de pilar em L e em U já
   0,50 tf/m nas vigas de borda do Piso 2 e do Tipo.
 - Lajes: maciças de 15 cm na Transição, 12 cm no Piso 2 e no Tipo e 10 cm na Cobertura; no Piso 2, dois painéis em
   treliçada (vigotas em x e em y, TR12 com blocos de EPS de 1,20 m, capa de 4 cm, a mesma da rodada S.5d da ponte) e
-  um em nervurada bidirecional (fôrma 60 × 60 h 25, capa de 5 cm). Cargas 0,10 tf/m² de revestimento e 0,15 tf/m² de
+  um em nervurada bidirecional (fôrma Atex 610 N125 H 25 do catálogo de fábrica do TQS, capa de 5 cm). Cargas 0,10 tf/m² de revestimento e 0,15 tf/m² de
   uso (residencial, NBR 6120 tabela 10, dormitórios e salas) nas plantas; 0,20 / 0,30 tf/m² na Transição (garagem);
   0,10 / 0,10 tf/m² na Cobertura.
 - Escada E1 entre a Transição e o Piso 2 (painel x 15–20, y 5–10), apoiada na V8 (Transição) e na V4 (Piso 2).
@@ -45,10 +45,18 @@ from estructo.modelo.elementos import (
 )
 from estructo.geometria.solidos import contorno_do_pilar, faixa_viga
 from estructo.modelo.enchimentos import CriteriosDistribuicao, distribuir
+from estructo.modelo.formas_nervura import FormaNervura
 from estructo.modelo.vento import CasoVento
 from tools.edificio_teste_tqs import (
-    CAPA, CAPA_TRELICADA, FORMA_TESTE, FORMA_TRELICADA, _blocos_como_ponte, _retangulo,
+    CAPA_TRELICADA, FORMA_TRELICADA, _blocos_como_ponte, _retangulo,
 )
+
+# Nervurada: fôrma do catálogo de fábrica do TQS V26 (FABNER.DAT da pasta suporte, linha «Atex 610 N125 Capa 5.0
+# H 25.0»: capa 5, HN 25, DN 44,90, LN 12,50, LS 19,60 cm nas duas direções). Intereixo = DN + (LN + LS)/2 = 60,95 cm;
+# vazio embaixo = intereixo − LN, em cima = intereixo − LS (`estructo.tqs.ida._nervura`).
+FORMA_ATEX = FormaNervura("Atex 610 N125 Capa 5.0 H 25.0", "Atex", "bidirecional", 0.25,
+                          0.6095, 0.4845, 0.4135, 0.6095, 0.4845, 0.4135)
+CAPA_ATEX = 0.05
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Obra-padrao-TQS" + arquivo.EXTENSAO)
 NOME = "Obra Padrao"                          # no TQS: EST-OBRA-PADRAO
@@ -150,10 +158,10 @@ def _lajes(e: Edificio, pav: Pavimento, chave: str, divisoes_x: list[float], pis
             laje.tipo, laje.espessura = "Treliçada", CAPA_TRELICADA + FORMA_TRELICADA.altura
             laje.nervura = NervuraLaje(forma, CAPA_TRELICADA, ang, 0.0, vazios)
         elif piso2 and (x0, y0) == NERVURADA:
-            vazios = distribuir(contorno, FORMA_TESTE, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
+            vazios = distribuir(contorno, FORMA_ATEX, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
                                 vigas=vigas, pilares=pilares)
-            laje.tipo, laje.espessura = "Nervurada", CAPA + FORMA_TESTE.altura
-            laje.nervura = NervuraLaje(FORMA_TESTE, CAPA, 0.0, 0.0, vazios)
+            laje.tipo, laje.espessura = "Nervurada", CAPA_ATEX + FORMA_ATEX.altura
+            laje.nervura = NervuraLaje(FORMA_ATEX, CAPA_ATEX, 0.0, 0.0, vazios)
         laje.cargas.append(CargaAplicada("Permanente", g * TF))
         laje.cargas.append(CargaAplicada("Variável", q * TF))
         pav.lajes.append(laje)

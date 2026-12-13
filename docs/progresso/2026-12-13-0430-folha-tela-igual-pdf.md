@@ -12,3 +12,6 @@ espessura de linhas de como irá sair no PDF».
 - Planta de locação (00h20–00h21): eixos traço-ponto na tela (o $LTSCALE 500 da planta virava traços 10× maiores, como
   linha cheia; agora os padrões no papel como no PDF, `desenho_vista._padroes_no_papel`); contorno de fôrma de
   sapatas/blocos mais fino (Bloco.contorno no estado «formas»: nível 2 → 3, 0,35 → 0,25 mm).
+- Hachura de concreto das sapatas e blocos (00h34): pena 0,15 mm (parte nova Bloco.concreto, nível 13 = 0,15 mm,
+  camada BLOCO-CONCRETO) e agregado graúdo (pedras de 4–5 lados), triângulos médios e miúdos e grãos de areia
+  (`hachura_concreto.marcas_variadas`).

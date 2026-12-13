@@ -65,7 +65,7 @@ PARTES: dict[str, dict[str, str]] = {
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
     "Parede": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto",
                "dimensao": "texto"},                   # PS.3b: parede de concreto da piscina (como a viga)
-    "Bloco": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
+    "Bloco": {"contorno": "linha", "preenchimento": "hachura", "concreto": "linha", "estacas": "linha", "titulo": "texto",
               "dimensao": "texto"},                    # Q.2b2: bloco sobre estacas (contorno e estacas tracejadas)
     "Cortina": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
                 "dimensao": "texto"},                  # P.6h1: viga de coroamento e as estacas tracejadas embaixo
@@ -102,7 +102,8 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
                 "interno": "Face menor", "estacas": "Estacas", "secao": "Seção rebatida",
                 "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)",
-                "enchimento_trelicada": "Bloco de EPS da treliçada"}
+                "enchimento_trelicada": "Bloco de EPS da treliçada",
+                "concreto": "Hachura de concreto (agregados)"}
 
 
 class EsquemaInvalido(ValueError):

@@ -56,6 +56,70 @@ class CriterioLances:
             raise ValueError(f"modo de seleção das bitolas entre lances desconhecido: {self.modo}")
 
 
+# G3 (12/12/2026): os filtros de arranjo da uniformização são objetos com os dados explícitos (antes, funções internas
+# com valores padrão): o mesmo teste e o mesmo motivo, mas com pickle, para o lance refeito também ser guardado entre
+# processamentos (`memoria_lances`, a chave leva o filtro com os dados dele).
+@dataclass(frozen=True)
+class _MesmaBitola:
+    phi: float
+
+    def __call__(self, x):
+        return None if x.bitola_max_mm == self.phi and x.bitola_min_mm == self.phi else \
+            f"uniformização entre lances: bitola diferente de φ{_fmt(self.phi)} do lance de baixo"
+
+
+@dataclass(frozen=True)
+class _Cond:
+    s: object
+    unico: bool
+
+    def __call__(self, x):
+        s = self.s
+        if x.n_barras < s.n_barras:
+            return f"uniformização entre lances: {x.n_barras} barras < {s.n_barras} do lance de cima"
+        if self.unico and x.area < s.area - 1e-12:
+            return "uniformização entre lances: área menor que a do lance de cima (intervalo único)"
+        return None
+
+
+@dataclass(frozen=True)
+class _Suave:
+    s: object
+    cond: _Cond
+
+    def __call__(self, x):
+        m = self.cond(x)
+        if m is None and x.bitola_max_mm != self.s.bitola_max_mm:
+            m = f"uniformização entre lances: bitola diferente de φ{_fmt(self.s.bitola_max_mm)} do lance de cima"
+        return m
+
+
+@dataclass(frozen=True)
+class _Regra:
+    s: object
+    crescente: bool
+
+    def __call__(self, x):
+        s = self.s
+        if x.bitola_max_mm < s.bitola_max_mm or x.bitola_min_mm < s.bitola_min_mm:   # bitolas mistas também
+            return (f"uniformização entre lances: φ{_fmt(x.bitola_min_mm)}–{_fmt(x.bitola_max_mm)} menor que "
+                    f"φ{_fmt(s.bitola_min_mm)}–{_fmt(s.bitola_max_mm)} do lance de cima")
+        if x.n_barras < s.n_barras:
+            return f"uniformização entre lances: {x.n_barras} barras < {s.n_barras} do lance de cima"
+        if self.crescente and x.area < s.area - 1e-12:
+            return "uniformização entre lances: área menor que a do lance de cima (aço crescente na prumada, D-2064)"
+        return None
+
+
+@dataclass(frozen=True)
+class _IgualA:
+    alvo: object
+
+    def __call__(self, x):
+        return None if _distribuicao(x) == _distribuicao(self.alvo) else \
+            f"uniformização entre lances: distribuição diferente de {self.alvo.descricao()} (D-419)"
+
+
 def _ok(r) -> bool:
     return not isinstance(r, Exception)
 
@@ -86,11 +150,7 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
         a = _arr(cima)
         if a.bitola_max_mm == phi and a.bitola_min_mm == phi:
             continue
-
-        def mesma_bitola(x, phi=phi):
-            return None if x.bitola_max_mm == phi and x.bitola_min_mm == phi else \
-                f"uniformização entre lances: bitola diferente de φ{_fmt(phi)} do lance de baixo"
-        r = redimensionar(chaves[i], mesma_bitola)
+        r = redimensionar(chaves[i], _MesmaBitola(phi))
         if _ok(r) and _arr(r).area <= tol[i] * a.area + 1e-12:
             final[i] = r
     # --- modos com intervalo: de cima para baixo -------------------------------------------------------------------
@@ -102,20 +162,8 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
         if crit.modo == INTERVALOS and _arr(pre[i]).bitola_max_mm < _arr(pre[i - 1]).bitola_max_mm:
             continue                                  # a bitola da pré-seleção diminui para baixo: novo intervalo
         s = _arr(cima)
-        unico = crit.modo == UNICO
-
-        def cond(x, s=s, unico=unico):
-            if x.n_barras < s.n_barras:
-                return f"uniformização entre lances: {x.n_barras} barras < {s.n_barras} do lance de cima"
-            if unico and x.area < s.area - 1e-12:
-                return "uniformização entre lances: área menor que a do lance de cima (intervalo único)"
-            return None
-
-        def suave(x, s=s, cond=cond):
-            m = cond(x)
-            if m is None and x.bitola_max_mm != s.bitola_max_mm:
-                m = f"uniformização entre lances: bitola diferente de φ{_fmt(s.bitola_max_mm)} do lance de cima"
-            return m
+        cond = _Cond(s, crit.modo == UNICO)
+        suave = _Suave(s, cond)
         a_atual = _arr(atual)
         r = redimensionar(chaves[i], suave) if suave(a_atual) is not None else atual
         if _ok(r) and _arr(r).area <= tol[i] * a_atual.area + 1e-12:
@@ -135,16 +183,7 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
         if not (_ok(cima) and _ok(atual)):
             continue
         s = _arr(cima)
-
-        def regra(x, s=s, crescente=crit.crescente):
-            if x.bitola_max_mm < s.bitola_max_mm or x.bitola_min_mm < s.bitola_min_mm:   # bitolas mistas também
-                return (f"uniformização entre lances: φ{_fmt(x.bitola_min_mm)}–{_fmt(x.bitola_max_mm)} menor que "
-                        f"φ{_fmt(s.bitola_min_mm)}–{_fmt(s.bitola_max_mm)} do lance de cima")
-            if x.n_barras < s.n_barras:
-                return f"uniformização entre lances: {x.n_barras} barras < {s.n_barras} do lance de cima"
-            if crescente and x.area < s.area - 1e-12:
-                return "uniformização entre lances: área menor que a do lance de cima (aço crescente na prumada, D-2064)"
-            return None
+        regra = _Regra(s, crit.crescente)
         if regra(_arr(atual)) is None:
             continue
         r = redimensionar(chaves[i], regra)
@@ -163,15 +202,11 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
             continue
         if (s.n_barras, s.bitola_min_mm, s.bitola_max_mm) != (a.n_barras, a.bitola_min_mm, a.bitola_max_mm):
             continue
-
-        def igual_a(x, alvo):
-            return None if _distribuicao(x) == _distribuicao(alvo) else \
-                f"uniformização entre lances: distribuição diferente de {alvo.descricao()} (D-419)"
-        r = redimensionar(chaves[i], lambda x, s=s: igual_a(x, s))
+        r = redimensionar(chaves[i], _IgualA(s))
         if _ok(r):
             final[i] = r
             continue
-        r = redimensionar(chaves[i - 1], lambda x, a=a: igual_a(x, a))
+        r = redimensionar(chaves[i - 1], _IgualA(a))
         if _ok(r):
             final[i - 1] = r
     return dict(zip(chaves, final))

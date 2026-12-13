@@ -201,7 +201,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 if paralelo_portico is not None:
                     paralelo_portico.shutdown(wait=True)
                     paralelo_portico = None
-                portico = _portico_do_arquivo(portico)
+                portico = _portico_do_arquivo(portico, apagar=False)     # fica para as flechas (abaixo)
             r.avisos_portico = list(portico[3])
         except Cancelado:
             futuro.cancel()
@@ -337,7 +337,17 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         avisar(VIGAS, n_pavs, n_pavs, f"Flechas em paralelo ({processos} processos): {texto} "
                                f"({feitos} de {total})", fracao=feitos / max(total, 1))
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
-                    pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
+                    # PG.55: sem memória para as flechas, o pórtico sai do processo principal enquanto elas rodam e
+                    # volta do arquivo dele depois (OBRA-7: 9,4 GB no principal, as flechas estouravam a máquina)
+                    fora = _soltar_portico_para_as_flechas(portico, arquivo_portico)
+                    if fora:
+                        portico = None
+                        _pt.soltar_memorias_de_conta()
+                    try:
+                        pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
+                    finally:
+                        if fora:
+                            portico = _portico_do_arquivo(arquivo_portico, apagar=False)
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")
             elif passo == DETALHAR:
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
@@ -748,16 +758,30 @@ class PorticoEmArquivo(str):
     """PG.55: o caminho do arquivo com o pórtico que um processo de trabalho gravou (`_portico_no_processo`)."""
 
 
-def _portico_do_arquivo(caminho: str):
+def _portico_do_arquivo(caminho: str, apagar: bool = True):
     import pickle
     try:
         with open(caminho, "rb") as f:
             return pickle.load(f)
     finally:
-        try:
-            os.remove(caminho)
-        except OSError:
-            pass
+        if apagar:
+            try:
+                os.remove(caminho)
+            except OSError:
+                pass
+
+
+MEMORIA_PARA_FLECHAS_MB = 6000         # PG.55: abaixo disso livre, o pórtico sai do processo principal nas flechas
+
+
+def _soltar_portico_para_as_flechas(portico, arquivo) -> bool:
+    """PG.55: o pórtico pode sair da memória durante as flechas: há o arquivo dele para voltar e falta memória livre
+    (`MEMORIA_PARA_FLECHAS_MB`). Verdadeiro: quem chama solta a referência e o relê depois; o pórtico relido é o mesmo
+    arquivo de onde veio o que estava na memória."""
+    if portico is None or not arquivo or not os.path.exists(arquivo):
+        return False
+    livre = _pt.memoria_livre_mb()
+    return livre is not None and livre < MEMORIA_PARA_FLECHAS_MB
 
 
 @_pt.soltando_memorias

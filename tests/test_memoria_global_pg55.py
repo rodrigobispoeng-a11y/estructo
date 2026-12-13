@@ -185,3 +185,34 @@ def test_portico_volta_por_arquivo_e_o_arquivo_some(tmp_path):
     assert pickle.loads(pickle.dumps(marca)) == marca and isinstance(pickle.loads(pickle.dumps(marca)),
                                                                      eg.PorticoEmArquivo)
     assert eg._portico_do_arquivo(marca) == (1, 2, 3, ["aviso"]) and not caminho.exists()
+
+
+def test_portico_sai_da_memoria_nas_flechas_so_sem_memoria_e_com_arquivo(tmp_path, monkeypatch):
+    from estructo import execucao_global as eg
+    from estructo import processos_trabalho as pt
+    arquivo = tmp_path / "p.pk"
+    arquivo.write_bytes(b"x")
+    monkeypatch.setattr(pt, "memoria_livre_mb", lambda: eg.MEMORIA_PARA_FLECHAS_MB - 1.0)
+    assert eg._soltar_portico_para_as_flechas(object(), str(arquivo))
+    assert not eg._soltar_portico_para_as_flechas(None, str(arquivo))
+    assert not eg._soltar_portico_para_as_flechas(object(), str(tmp_path / "nao.pk"))
+    assert not eg._soltar_portico_para_as_flechas(object(), None)
+    monkeypatch.setattr(pt, "memoria_livre_mb", lambda: eg.MEMORIA_PARA_FLECHAS_MB + 1.0)
+    assert not eg._soltar_portico_para_as_flechas(object(), str(arquivo))
+
+
+def test_global_com_pouca_memoria_solta_o_portico_nas_flechas_e_da_o_mesmo(monkeypatch):
+    """PG.55: o pórtico relido do arquivo depois das flechas dá o mesmo global (vigas) que o mantido na memória."""
+    from estructo import execucao_global as eg
+    from tests.test_pilar_nascendo_normal_s13c import _caso
+    from tests.test_global_rapido_pg23 import _vigas_iguais
+    proj, ed, _piso, _p3 = _caso()
+    grupos = eg.DIMENSIONAR["vigas"]
+    normal = eg.executar(proj, ed, grupos, processos=3)
+    soltou = []
+    original = eg._soltar_portico_para_as_flechas
+    monkeypatch.setattr(eg, "_soltar_portico_para_as_flechas",
+                        lambda p, a: soltou.append(original.__name__) or (p is not None and bool(a)))
+    pouca = eg.executar(proj, ed, grupos, processos=3)
+    assert soltou and normal.ok and pouca.ok
+    _vigas_iguais(normal, pouca)

@@ -94,7 +94,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
-              "grelha_viga_pela_face_entra_no_pilar", "grelha_laje_cruza_viga_no_pilar",
+              "grelha_laje_cruza_viga_no_pilar",
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
@@ -819,7 +819,7 @@ class _Gerador:
             for pilar, poli, c in self.pilares:
                 faixa = list(faixas[pilar.id])
                 if pilar.id in estacao_face:
-                    s = self._entrada_pela_face(poli, r, eixo, estacao_face[pilar.id], total)
+                    s = estacao_face[pilar.id]
                     faixa += [s, s]
                 elif not faixa:
                     # D-1526 (OBRA-9, grelha «Pav Superior» do TQS V26 em Modelo IV, apoios 53 e 78 do P26): a viga com o
@@ -839,7 +839,6 @@ class _Gerador:
                     if indep:
                         if len(pedacos) == 1:
                             s = min(max(_abscissa(eixo, c), s0), s1)
-                            s = self._apoio_da_ponta_dentro(poli, r, eixo, s, s0, s1, total)
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
                         s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
@@ -855,10 +854,10 @@ class _Gerador:
                         regra = None
                     self.vinculo(no, origem, regra, molas)
                     if indep and abs(s1 - s0) <= pg.TOL and (s < -pg.TOL or s > total + pg.TOL):
-                        # D-2124: trecho flexível da viga que entra pela face (D-2123), da ponta desenhada ao apoio
+                        # D-2124: trecho flexível da viga que entra pela face (D-2031), da ponta desenhada ao apoio
                         self.__dict__.setdefault("_vigas_pela_face", {}).setdefault(pilar.id, []).append(
                             (v, eixo, 0.0 if s < 0.0 else total, s, no))
-                    self.zonas[v.id].append((min(s0, s), max(s1, s), s, no))   # D-2123: o apoio além da ponta
+                    self.zonas[v.id].append((s0, s1, s, no))
                     self.zona_pilar.setdefault((v.id, pilar.id), []).append((s0, s1))
                     self.estacoes[v.id].append((min(max(s, s0), s1), "pilar", False))   # a viga que passa pelo pilar apoia nele
 
@@ -892,49 +891,6 @@ class _Gerador:
         h = float(r.h)                                # a altura da viga, como o pórtico (D-2030; V102 no P2: 0,50)
         alvo = face + sentido * self.p("grelha_trecho_rigido_fracao_h") * h
         return alvo if (meio - alvo) * sentido >= 0.0 else meio
-
-    def _entrada_pela_face(self, poli, r, eixo, s: float, total: float) -> float:
-        """D-2123 (VI.10b3h7, medida no FOR0006M.GRE do TQS V26 da OBRA-8, 04-TIPO_02): a viga desenhada até a face do
-        pilar entra nele na grelha e se apoia no ponto onde o pórtico começa o trecho deformável dela (D-1554/D-1968):
-        a face menos `grelha_trecho_rigido_fracao_h`·h, sem passar do meio da corda do eixo dentro do pilar. No .GRE o nó
-        do apoio da V333 (60 cm) no P13 35 × 150 fica 0,18 m dentro da face (nó 2074, y = 47,649; face 47,829); o da
-        V311 (100 cm) no P8 e no P9, 0,30 m; o da V315 (50 cm) no P15, 0,15 m, e no P14 (19 cm ao longo da viga) no meio
-        da corda, 0,095 m; o da V320 (45 cm) no P21 (25 cm), no meio, 0,125 m. Com o apoio na face o vão da V311 era
-        2,99 m contra 3,59 m no TQS. Uma barra de viga liga o apoio à face; só com a ponta desenhada sobre a face, um
-        pilar só na ponta e a viga apoiada pelas faces (como o pórtico)."""
-        if self.p("grelha_viga_pela_face_entra_no_pilar") < 0.5 or not getattr(r, "apoia_pilar_pelas_faces", True):
-            return s
-        if s > pg.TOL and s < total - pg.TOL:
-            return s
-        dentro = -1.0 if s <= pg.TOL else 1.0
-        corda = _corda_no_poligono(eixo, poli, s, dentro)
-        if corda <= pg.TOL:
-            return s
-        _b, h = secao_em(secoes_ao_longo(r), s)
-        e = min(self.p("grelha_trecho_rigido_fracao_h") * float(h), corda / 2.0)
-        return s + dentro * e if e > pg.TOL else s
-
-    def _apoio_da_ponta_dentro(self, poli, r, eixo, s: float, s0: float, s1: float, total: float) -> float:
-        """D-2123: a ponta da viga desenhada dentro do pilar, antes da face menos `grelha_trecho_rigido_fracao_h`·h, se
-        apoia nesse ponto (além da ponta, sem passar do meio da corda), como o pórtico (D-2043): no .GRE da OBRA-8 a
-        V315 (50 cm) termina 9,5 cm dentro do P15 e o nó do apoio fica 0,15 m dentro da face (s = 3,32 m, ponta 3,265).
-        A ponta mais funda segue no ponto de antes (centroide ou ponta, com o trecho rígido da K.3d5k)."""
-        if self.p("grelha_viga_pela_face_entra_no_pilar") < 0.5 or not getattr(r, "apoia_pilar_pelas_faces", True):
-            return s
-        if s1 - s0 <= pg.TOL:
-            return s                                   # ponta pela face (`_entrada_pela_face`)
-        if s1 >= total - pg.TOL and s0 > pg.TOL:
-            face, dentro = s0, 1.0
-        elif s0 <= pg.TOL and s1 < total - pg.TOL:
-            face, dentro = s1, -1.0
-        else:
-            return s
-        corda = _corda_no_poligono(eixo, poli, face, dentro)
-        if corda <= pg.TOL:
-            return s
-        _b, h = secao_em(secoes_ao_longo(r), face)
-        alvo = face + dentro * min(self.p("grelha_trecho_rigido_fracao_h") * float(h), corda / 2.0)
-        return alvo if (alvo - s) * dentro > pg.TOL else s
 
     @staticmethod
     def _estacoes_pela_face(eixo, r, pela_face) -> dict:
@@ -2129,7 +2085,7 @@ class _Gerador:
 
     def _linha_cruza_viga_no_pilar(self, laje, r, no_face, pilar, c, direcao, largura, fj) -> bool:
         """D-2124 (VI.10b3h7, medida no FOR0006M.GRE do TQS V26 da OBRA-8, 04-TIPO_02): a linha da malha que atravessa
-        o pilar (D-1931/D-2122) e, lá dentro, cruza o trecho flexível de uma viga que entra nele (D-2123) segue como
+        o pilar (D-1931/D-2122) e, lá dentro, cruza o trecho flexível de uma viga que entra nele (D-2031) segue como
         barra de laje da face até um nó dessa viga, e a face vai por barra rígida ao apoio mais perto da LINHA: o da viga
         ou o do centroide (empate: o centroide). No P13 35 × 150 a linha y = 47,654 (célula maciça) entra pelas faces
         x = 30,848 e 31,198 (nós 2027 e 2128), cruza a V333 no nó 2073, 5 mm além do apoio dela (nó 2074, y = 47,649),

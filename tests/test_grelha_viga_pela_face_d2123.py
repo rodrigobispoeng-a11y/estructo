@@ -1,4 +1,4 @@
-"""D-2123 (VI.10b3h7): a viga desenhada até a face do pilar (ou com a ponta pouco dentro dele) se apoia na grelha dentro
+"""D-2123 (VI.10b3h7), resolvida pela D-2031 (critério `grelha_apoio_alem_do_desenho`, padrão 1): a viga desenhada até a face do pilar (ou com a ponta pouco dentro dele) se apoia na grelha dentro
 do pilar, onde o pórtico começa o trecho deformável dela (D-1554/D-1968/D-2043): a face menos 0,3·h, sem passar do
 meio da corda do eixo dentro do pilar (NBR 6118, 14.6.2.1).
 
@@ -15,7 +15,7 @@ Caso montado (a laje e as vigas de borda de tests/test_grelha_pavimento.py, malh
   0,15 → apoio em (2,05; 1,80);
 - V7 20/50 de (4,00; 1,30) a (2,10; 1,30), ponta 5 cm dentro da face x = 2,15: face − 0,15 = 2,00 passaria do meio da
   corda (2,05) → apoio em (2,05; 1,30), além da ponta desenhada.
-Com o critério desligado (padrão), os apoios ficam na ponta desenhada: (2,05; 1,00), (1,95; 1,80) e (2,10; 1,30).
+Com o critério da D-2031 desligado, os apoios ficam na ponta desenhada: (2,05; 1,00), (1,95; 1,80) e (2,10; 1,30).
 """
 from estructo import criterios as cr
 from estructo.modelo import Criterio
@@ -31,8 +31,7 @@ def _montar(ligado):
     cob.vigas.append(el.Viga("V6", b=0.20, h=0.50, pontos=[(0.0, 1.80), (1.95, 1.80)]))
     cob.vigas.append(el.Viga("V7", b=0.20, h=0.50, pontos=[(4.0, 1.30), (2.10, 1.30)]))
     if ligado is not None:
-        proj.criterios.append(Criterio("grelha_viga_pela_face_entra_no_pilar", 1.0 if ligado else 0.0, "edifício",
-                                       ed.id))
+        proj.criterios.append(Criterio("grelha_apoio_alem_do_desenho", 1.0 if ligado else 0.0, "edifício", ed.id))
     return proj, ed, cob, p5
 
 
@@ -43,23 +42,23 @@ def _apoios_no_p5(s, p5):
 
 
 def test_criterio_no_catalogo_desligado_por_padrao():
-    d = cr.POR_CHAVE["grelha_viga_pela_face_entra_no_pilar"]
+    assert cr.POR_CHAVE["grelha_apoio_alem_do_desenho"].padrao == 1.0
+    d = cr.POR_CHAVE["grelha_laje_cruza_viga_no_pilar"]
     assert d.padrao == 0.0 and (d.minimo, d.maximo) == (0.0, 1.0)
 
 
 def test_apoio_dentro_do_pilar_na_face_menos_0_3h_ou_no_meio():
-    proj, ed, cob, p5 = _montar(True)
-    s = _gerar(proj, ed, cob)
-    assert s.erros == []
-    assert _apoios_no_p5(s, p5) == [(2.05, 1.15), (2.05, 1.3), (2.05, 1.8)]
-    # a V5 chega ao apoio por uma barra de viga da face até ele (trecho deformável dentro do pilar)
-    (face,) = _no_em(s, 2.05, 1.00)
-    (apoio,) = _no_em(s, 2.05, 1.15)
-    assert [b for b in s.barras if b.tipo == "grelha_viga" and {b.no_i, b.no_j} == {face.id, apoio.id}]
+    for ligado in (True, None):                      # D-2031 ligada por padrão
+        proj, ed, cob, p5 = _montar(ligado)
+        s = _gerar(proj, ed, cob)
+        assert s.erros == []
+        assert _apoios_no_p5(s, p5) == [(2.05, 1.15), (2.05, 1.3), (2.05, 1.8)]
+        # a V5 chega ao apoio pelo trecho deformável dentro do pilar (barra de viga do último nó da malha até ele)
+        assert _barras_entre(s, "grelha_viga", (2.05, 0.70), (2.05, 1.15))
 
 
 def test_desligado_apoio_na_ponta_desenhada():
-    for ligado in (False, None):
+    for ligado in (False,):
         proj, ed, cob, p5 = _montar(ligado)
         s = _gerar(proj, ed, cob)
         assert s.erros == []
@@ -88,7 +87,7 @@ def test_d2124_linha_que_atravessa_o_pilar_cruza_a_viga_la_dentro():
     Oráculo à mão no caso montado: a linha y = 1,05 (3 × 0,35) atravessa o P5 (faces x = 1,95 e 2,15) e cruza, dentro
     dele, o trecho da V5 da face y = 1,00 ao apoio (2,05; 1,15) no ponto (2,05; 1,05). Distância da linha ao apoio da
     V5: |1,15 − 1,05| = 0,10; ao centroide (2,05; 1,50): 0,45 → as faces vão ao apoio da V5. Barras de laje de cada
-    face ao nó (2,05; 1,05) da V5, que ganha barras de viga (2,05; 1,00)–(2,05; 1,05)–(2,05; 1,15)."""
+    face ao nó (2,05; 1,05) da V5, que ganha barras de viga (2,05; 0,70)–(2,05; 1,05)–(2,05; 1,15)."""
     proj, ed, cob, _p5 = _montar_d2124(True)
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -96,7 +95,7 @@ def test_d2124_linha_que_atravessa_o_pilar_cruza_a_viga_la_dentro():
         assert _barras_entre(s, "elo_rigido", face, (2.05, 1.15))
         assert _barras_entre(s, "grelha_laje", face, (2.05, 1.05))
         assert not [v for v in s.vinculos if v.no == _no_em(s, *face)[0].id]
-    assert _barras_entre(s, "grelha_viga", (2.05, 1.00), (2.05, 1.05))
+    assert _barras_entre(s, "grelha_viga", (2.05, 0.70), (2.05, 1.05))
     assert _barras_entre(s, "grelha_viga", (2.05, 1.05), (2.05, 1.15))
 
 

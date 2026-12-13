@@ -423,8 +423,8 @@ class DesenhoPlantaMixin:
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
         apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
                   and self.visivel_no_modelo(f.tipo)]
-        self._arestas_laje = {f.elemento_id: pl.arestas_livres_da_laje(f, apoios) for f in self.figuras
-                              if f.camada == "ativo" and f.tipo == "Laje"} if apoios else {}
+        self._arestas_laje = pl.arestas_livres_das_lajes(
+            [f for f in self.figuras if f.camada == "ativo" and f.tipo == "Laje"], apoios) if apoios else {}
         # 21/11/2026: no modo de plotagem o pilar que nasce sobre a sapata ou o bloco fica sem os traços a 45°
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
         if self.modo_plotagem:       # 09/12/2026 (OBRA-3 folha 012): títulos de pilares próximos afastados

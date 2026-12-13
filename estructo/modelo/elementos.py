@@ -2463,16 +2463,39 @@ def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None
     """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
     fora do interior dos furos. I4 (11/12/2026): o furo cuja `pg.caixa_do_poligono` não tem o ponto fica de fora sem a
     conta (ela daria FORA), o que pesa na laje com mil cubetas; `caixas` (uma por furo) poupa refazê-las."""
+    # M3 (13/12/2026): a resposta depende só dos valores (pontos, contorno, furos): guardada por eles, o «antes» do
+    # comando seguinte (a mesma laje) não refaz a conta; e o contorno é preparado uma vez para todos os pontos
+    try:
+        chave = (tuple(map(tuple, pontos)), tuple(map(tuple, contorno)), tuple(tuple(map(tuple, f)) for f in furos),
+                 divisoes)
+        guardada = _LINHAS_SOBRE_A_LAJE.get(chave)
+    except TypeError:
+        chave = guardada = None
+    if guardada is not None:
+        return guardada
     furos = list(zip(furos, caixas if caixas is not None else [pg.caixa_do_poligono(f) for f in furos]))
+    preparado = pg.preparar_poligono(contorno) if contorno else None
+    resposta = True
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
         for k in range(divisoes + 1):
             t = k / divisoes
             q = (xa + t * (xb - xa), ya + t * (yb - ya))
-            if pg.ponto_no_poligono(q, contorno) == pg.FORA:
-                return False
+            if preparado is None or pg.ponto_no_poligono_preparado(q, preparado) == pg.FORA:
+                resposta = False
+                break
             if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f, cx in furos if not pg.fora_da_caixa(q, cx)):
-                return False
-    return True
+                resposta = False
+                break
+        if not resposta:
+            break
+    if chave is not None:
+        if len(_LINHAS_SOBRE_A_LAJE) >= 8192:
+            _LINHAS_SOBRE_A_LAJE.clear()
+        _LINHAS_SOBRE_A_LAJE[chave] = resposta
+    return resposta
+
+
+_LINHAS_SOBRE_A_LAJE: dict = {}
 
 
 def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:

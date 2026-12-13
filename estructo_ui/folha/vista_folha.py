@@ -428,14 +428,17 @@ class VistaFolha(VistaDesenho2D):
         item = None
         from estructo_ui.folha import desenho_vista as dv
         try:
-            chave = (dv.chave_do_documento(doc, self.criterios, self.edificio), conflito, v.id)
+            chave = (dv.chave_do_documento(doc, self.criterios, self.edificio), conflito, v.id, v.escala,
+                     self._cinzas())
         except Exception:  # noqa: BLE001 (sem chave, desenha de novo)
             chave = None
         if chave is not None and chave in self._grupos:
             item = self._grupos[chave]
         else:
             try:
-                item = dv.grupo_do_documento(doc, self.criterios, edificio=self.edificio)
+                # 13/12/2026 (Eng. Rodrigo): cores e espessuras como saem no PDF
+                item = dv.grupo_do_documento(doc, self.criterios, edificio=self.edificio, escala=v.escala,
+                                             cinzas=self._cinzas())
             except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
                 item = None
             if item is not None and chave is not None:
@@ -471,6 +474,12 @@ class VistaFolha(VistaDesenho2D):
         self.cena.addItem(item)
 
     # --- detalhe arrastado da árvore (P.7c2) -------------------------------------------------------------------------
+    def _cinzas(self) -> bool:
+        """Como no PDF (`saida_folha.exportar_pdf`): plantas e cortes com os cinzas e as cores da planta."""
+        from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+        folha = self.folha
+        return folha is not None and folha.conteudo in CONTEUDOS_DE_PLANTA + ("Cortes",)
+
     def aceita_detalhe(self, documento_id: str) -> bool:
         return (bool(documento_id) and self.folha is not None and documento_id in self._documentos()
                 and all(v.documento_id != documento_id for v in self.edificio.vistas_folha))   # sem repetir (26/11)

@@ -5,7 +5,7 @@ escala 1/N e a posição da vista."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QPainterPath
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsPathItem, QGraphicsScene
 
 PRETO = QColor("#000000")
@@ -13,8 +13,11 @@ FUNDO_CAD = "#000000"      # pedido de 16/11/2026: o fundo da tela dos editores 
 _CACHE: dict = {}          # (documento, revisão, critérios) → o DXF da vista (o desenho do Qt se refaz na cena)
 
 
-def _fundo(traco: QColor | None = PRETO):
-    """O backend do Qt. `traco` None: as cores do DXF (ACI das camadas), como no CAD (pedido de 16/11/2026)."""
+def _fundo(traco: QColor | None = PRETO, regra=None, escala: float = 1.0):
+    """O backend do Qt. `traco` None: as cores do DXF (ACI das camadas), como no CAD (pedido de 16/11/2026).
+    `regra` (`saida_folha.regra_da_impressao`): a cor e a pena de cada traço como saem no PDF, a pena em mm de papel
+    (× `escala`, porque o grupo fica em mm do modelo e a vista o reduz a 1/N): a tela do editor de folhas igual ao PDF
+    (Eng. Rodrigo, 13/12/2026)."""
     from ezdxf.addons.drawing.pyqt import PyQtBackend
 
     from estructo.desenho import saida_folha as sf
@@ -23,7 +26,17 @@ def _fundo(traco: QColor | None = PRETO):
         camada_ferro = "FERRO"
         gravando: list | None = None             # EM.6: os itens do primeiro desenho de um bloco
 
+        _preenchendo = False
+
+        def enter_entity(self, entity, properties):
+            super().enter_entity(entity, properties)
+            if regra is not None:
+                regra.enter_entity(entity, properties)
+                self._propriedades = properties
+
         def _add_item(self, item, entity_handle):
+            if self._preenchendo and regra is not None:     # como o PDF: o preenchimento sem contorno
+                item.setPen(QPen(Qt.PenStyle.NoPen))
             if self.gravando is not None:
                 self.gravando.append(item)
             super()._add_item(item, entity_handle)
@@ -54,7 +67,27 @@ def _fundo(traco: QColor | None = PRETO):
                 item.setPen(self._get_pen(properties))
                 self._add_item(item, properties.handle)
 
+        def draw_filled_paths(self, paths, properties):
+            self._preenchendo = True
+            try:
+                super().draw_filled_paths(paths, properties)
+            finally:
+                self._preenchendo = False
+
+        def draw_filled_polygon(self, points, properties):
+            self._preenchendo = True
+            try:
+                super().draw_filled_polygon(points, properties)
+            finally:
+                self._preenchendo = False
+
         def _get_pen(self, properties):
+            if regra is not None:
+                cor, largura = regra.cor_e_largura(properties)
+                caneta = QPen(QColor(cor), largura * escala)
+                caneta.setCapStyle(Qt.PenCapStyle.RoundCap)       # o PDF: setLineCap(1), setLineJoin(1)
+                caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                return caneta
             caneta = super()._get_pen(properties)
             if traco is None:                    # tela do CAD: traço fino de 1 px em qualquer zoom, como no CAD
                 caneta.setCosmetic(True)
@@ -67,6 +100,9 @@ def _fundo(traco: QColor | None = PRETO):
 
         def _get_fill_brush(self, color):
             pincel = super()._get_fill_brush(color)
+            if regra is not None and getattr(self, "_propriedades", None) is not None:
+                # o PDF preenche na cor do traço (`_caneta`)
+                return QBrush(QColor(regra.cor_e_largura(self._propriedades)[0]), pincel.style())
             if self.entity_stack and pincel.style() != Qt.BrushStyle.NoBrush and \
                     sf.cor_da_hachura(self.entity_stack[-1][0]) is not None:
                 return QBrush(QColor(self.cor_pilar), pincel.style())       # a hachura do pilar (pedido de 15/11)
@@ -161,16 +197,23 @@ def dxf_da_vista(doc, criterios=None, edificio=None):
 
 
 def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
-                       edificio=None) -> QGraphicsItemGroup | None:
+                       edificio=None, escala: float | None = None,
+                       cinzas: bool = False) -> QGraphicsItemGroup | None:
     """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar.
-    `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores."""
+    `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores.
+    `escala` (1:N da vista na folha): cores e penas como no PDF (`saida_folha.regra_da_impressao`, com `cinzas` das
+    plantas e cortes), a pena em mm de papel (13/12/2026)."""
     from ezdxf.addons.drawing import RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
     from estructo.modelo.pranchas import CriteriosPranchas
     dxf = dxf_da_vista(doc, criterios) if edificio is None else dxf_da_vista(doc, criterios, edificio)
     temporaria = QGraphicsScene()
-    fundo = _fundo(traco)(temporaria)
+    regra = None
+    if escala is not None and traco is not None:
+        from estructo.desenho import saida_folha as sf
+        regra = sf.regra_da_impressao(dxf, criterios, cinzas)
+    fundo = _fundo(traco, regra, float(escala or 1.0))(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
     fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR) if traco is not None else \

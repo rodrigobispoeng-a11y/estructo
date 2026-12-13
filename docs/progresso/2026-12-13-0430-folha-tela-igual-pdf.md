@@ -1,0 +1,11 @@
+## 13/12/2026 — Editor de folhas com as cores e espessuras do PDF
+
+Pedido do Eng. Rodrigo (13/12/2026 00h11 Cuiabá): «na edição das folhas, os desenhos devem apresentar a mesma cor e
+espessura de linhas de como irá sair no PDF».
+
+- `saida_folha.regra_da_impressao` / `_FundoReportLab.cor_e_largura`: a regra de cor e pena impressa do PDF, sem canvas.
+- `desenho_vista.grupo_do_documento(escala=, cinzas=)`: a tela da folha usa essa regra; pena em mm de papel × escala,
+  não cosmética (engrossa com o zoom, como o papel); preenchimentos sem contorno, na cor do PDF.
+- `VistaFolha`: passa a escala da vista e os cinzas das plantas/cortes (como `exportar_pdf`); cache pela escala.
+- Teste `tests/test_folha_tela_igual_pdf_13_12.py` (oráculo à mão: ferro 0,40 mm, linha comum 0,20 mm, cota da planta).
+- Pendente: o texto da tela segue na fonte do Qt (o PDF usa a Romans).

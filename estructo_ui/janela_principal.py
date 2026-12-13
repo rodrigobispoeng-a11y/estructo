@@ -837,8 +837,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         itens = [self.lista_ocorrencias.item(i) for i in range(n)]
         erros, avisos = contagem(itens)
         self.botao_ocorrencias.setText(texto_do_indicador(erros, avisos))
-        cor = CORES.vermelho if erros else (CORES.ambar if avisos else CORES.texto_secundario)
-        self.botao_ocorrencias.setStyleSheet(f"QToolButton {{ color: {cor}; font-weight: bold; }}")
+        # pintar: a cor é lida no tema a cada troca (claro/escuro), sem ficar gravada na folha
+        pintar(self.botao_ocorrencias, lambda: "QToolButton {{ color: {}; font-weight: bold; }}".format(
+            CORES.vermelho if erros else (CORES.ambar if avisos else CORES.texto_secundario)))
         self.botao_ocorrencias.setToolTip(f"Consistência: {erros} erro(s) que impedem o processamento e {avisos} "
                                           "aviso(s) (clique para abrir ou fechar a lista)")
 

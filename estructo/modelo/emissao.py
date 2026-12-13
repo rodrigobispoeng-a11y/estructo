@@ -68,6 +68,7 @@ CATEGORIAS = {
     "AlinhamentoAlvenaria": ("alinhamentos de alvenaria", "alinhamento de alvenaria", "o"),
     "ImpactoPilar": ("impactos em pilar", "impacto em pilar", "o"),
     "CargaReservatorio": ("reservatórios", "reservatório", "o"),
+    "CargaEmpuxo": ("cargas de empuxo", "carga de empuxo", "a"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),

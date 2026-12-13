@@ -160,7 +160,7 @@ class SelecaoGripsMixin:
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         return {c.id for c in (*(pav.cortes if pav else ()), *self.edificio.cortes)}
 
-    LISTAS_DE_CARGAS = ("cargas_pontuais", "impactos_pilar", "cargas_reservatorio", "cargas_cobertura")
+    LISTAS_DE_CARGAS = ("cargas_pontuais", "impactos_pilar", "cargas_reservatorio", "cargas_cobertura", "cargas_empuxo")
 
     def ids_das_cargas(self) -> set[str]:
         """IDs das cargas da planta ativa que se escolhem (as soltas e as de dentro da laje e da viga)."""

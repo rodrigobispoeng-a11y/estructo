@@ -33,6 +33,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                        "FX, FY, FZ, MX e MY"),
                      "impacto_pilar": ("Impacto em pilar", "clique no pilar do estacionamento; a janela pede a proteção, a "
                                        "distância à via e a direção do tráfego (NBR 6120, Tabela 14)"),
+                     "empuxo": ("Carga de empuxo", "clique o início e o fim da linha (o aterro fica à esquerda); a janela "
+                                "pede a planta da base e as pressões"),   # EMP.3 (D-2274)
                      "parede_laje": ("Parede sobre laje", "clique os vértices da parede sobre a laje e Enter; a janela pede "
                                      "o tipo e a altura (ou o valor)"),
                      "carga_viga": ("Carga em trecho de viga", "clique no início e no fim do trecho, sobre a viga; a "

@@ -343,6 +343,66 @@ class CargasPlantaMixin:
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
             self._gravar_carga(chave, marca, c.id)
+        for c in getattr(pav, "cargas_empuxo", ()):        # EMP.1 (D-2274): setas do aterro (esquerda de a→b, como o
+            if len(c.pontos) < 2:                          # TQS) até a linha, saindo de uma paralela (Rodrigo 13/12)
+                continue
+            chave = ("empuxo", c.id, _valor(c))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
+            a, b = c.pontos[0], c.pontos[-1]
+            comp = math.dist(a, b)
+            if comp <= 0:
+                continue
+            u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+            nrm = (-u[1], u[0])
+            afast, ponta = mm(8.0), mm(1.4)
+            a2 = (a[0] + nrm[0] * afast, a[1] + nrm[1] * afast)
+            b2 = (b[0] + nrm[0] * afast, b[1] + nrm[1] * afast)
+            caminho = QPainterPath(QPointF(*a))
+            caminho.lineTo(QPointF(*b))
+            caminho.moveTo(QPointF(*a2))
+            caminho.lineTo(QPointF(*b2))
+            n = max(2, int(comp / 0.5) + 1)
+            for i in range(n):
+                p = (a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1))
+                caminho.moveTo(QPointF(p[0] + nrm[0] * afast, p[1] + nrm[1] * afast))
+                caminho.lineTo(QPointF(*p))
+                for lado in (1, -1):
+                    caminho.moveTo(QPointF(*p))
+                    caminho.lineTo(QPointF(p[0] + nrm[0] * ponta + lado * u[0] * ponta * 0.45,
+                                           p[1] + nrm[1] * ponta + lado * u[1] * ponta * 0.45))
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_empuxo")
+            raiz.setData(6, cores["impacto"])
+            caneta = QPen(QColor(cores["impacto"]), 1.4)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            raiz.setZValue(Z_ROTULO)
+            # depois da paralela, do lado do aterro, empilhado: TOPO na 1ª linha e BASE na 2ª (Rodrigo 13/12)
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            fora = afast + mm(2.5) + passo
+            meio = ((a[0] + b[0]) / 2 + nrm[0] * fora, (a[1] + b[1]) / 2 + nrm[1] * fora)
+            ang = cp.angulo_legivel(a, b)
+            baixo = (math.sin(ang), -math.cos(ang))         # «para baixo» na leitura do texto
+            from estructo.desenho.fonte_romans import largura_do_texto
+            nome, linhas = cp.linhas_empuxo(c)
+            alt = mm(cp.ALTURA_TEXTO_MM)
+            frente = (math.cos(ang), math.sin(ang))         # sentido da leitura
+            w_nome, folga = largura_do_texto(nome, alt), alt * 0.8
+            total = w_nome + folga + max(largura_do_texto(t, alt) for t in linhas)
+            ini = -total / 2 + w_nome + folga               # TOPO e BASE começam no mesmo ponto, depois do nome
+            itens = [raiz, self._texto_carga(nome, (meio[0] + frente[0] * (ini - folga),
+                                                    meio[1] + frente[1] * (ini - folga)), ang, cores["impacto"], raiz,
+                                             alinhar="direita")]
+            for k, linha in enumerate(linhas):
+                d = (k - 0.5) * passo
+                q = (meio[0] + baixo[0] * d + frente[0] * ini, meio[1] + baixo[1] * d + frente[1] * ini)
+                itens.append(self._texto_carga(linha, q, ang, cores["impacto"], raiz, alinhar="esquerda"))
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+            self._gravar_carga(chave, marca, c.id)
         for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: base cheia, tampa tracejada, «RS1 1.000 L» e o peso
             if not c.pontos or not c.diametro > 0:
                 continue

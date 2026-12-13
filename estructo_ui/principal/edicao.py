@@ -959,6 +959,60 @@ class EdicaoPlantaMixin:
         janela = JanelaImpacto(impacto, nome_pilar, self.projeto.perfil_unidades, self)
         return janela.impacto() if janela.exec() == JanelaImpacto.DialogCode.Accepted else None
 
+    def perguntar_empuxo(self, carga, topo_id: str, titulo: str = "Carga de empuxo"):
+        """Gancho para os testes: a janela da carga de empuxo com o corte esquemático (EMP.3); a carga lida ou None."""
+        from estructo_ui.janelas.empuxo import JanelaEmpuxo
+        janela = JanelaEmpuxo(carga, self._edificio_de_trabalho(), topo_id, self.projeto.perfil_unidades, self, titulo)
+        return janela.carga() if janela.exec() == JanelaEmpuxo.DialogCode.Accepted else None
+
+    def criar_empuxo(self, planta, a, b) -> bool:
+        """EMP.3 (D-2274): dois cliques dão a linha da carga na planta ativa (o topo do trapézio); a janela pede a planta
+        da base e as pressões. A última carga lançada volta como sugestão na próxima, com o nome seguinte."""
+        import math as _m
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import CargaEmpuxo
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None or _m.dist(a, b) < 1e-6:
+            return False
+        abaixo = [p for p in e.pavimentos if p.cota < pav.cota - 1e-9]
+        if not abaixo:
+            self.statusBar().showMessage("Carga de empuxo: não há planta abaixo desta para a base do trapézio", 6000)
+            return False
+        usados = {c.nome for c in pav.cargas_empuxo}
+        n = 1
+        while f"EMP{n}" in usados:
+            n += 1
+        base = max(abaixo, key=lambda p: p.cota)
+        carga = CargaEmpuxo([(round(a[0], 4), round(a[1], 4)), (round(b[0], 4), round(b[1], 4))], base.id,
+                            nome=f"EMP{n}")
+        ultima = getattr(self, "_ultimo_empuxo", None)
+        if ultima is not None:
+            for campo in ("g_base", "g_topo", "q_base", "q_topo", "caso", "descricao"):
+                setattr(carga, campo, getattr(ultima, campo))
+            if any(p.id == ultima.pavimento_base_id for p in abaixo):
+                carga.pavimento_base_id = ultima.pavimento_base_id
+        dados = self.perguntar_empuxo(carga, pav.id)
+        if dados is None:
+            return False
+        self._ultimo_empuxo = dados
+        return self._executar_dominio(cm.criar(e, dados, pav.id))
+
+    def editar_empuxo(self, ident: str) -> bool:
+        """EMP.3: dois cliques na carga de empuxo abrem a janela com o corte; OK grava pelo `alterar` (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _tipo, pav_id, _i, carga = cm.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        dados = self.perguntar_empuxo(carga, pav_id, f"Carga de empuxo {carga.nome}")
+        if dados is None:
+            return False
+        campos = {k: getattr(dados, k) for k in ("nome", "pavimento_base_id", "g_base", "g_topo", "q_base", "q_topo",
+                                                 "caso", "descricao") if getattr(dados, k) != getattr(carga, k)}
+        return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
+
     def criar_impacto(self, planta, ponto) -> bool:
         """D-465: o clique escolhe o pilar da planta; se ele já tem impacto nesta planta, a janela edita o que existe."""
         from estructo.modelo import comandos as cm
@@ -1255,7 +1309,7 @@ class EdicaoPlantaMixin:
             planta.continuar_cota(cota_id if pav_id == planta.pavimento_ativo else "")
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
-                                "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
+                                "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                                 "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
                                 "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
@@ -1443,6 +1497,8 @@ class EdicaoPlantaMixin:
             return self.criar_reservatorio(planta, tuple(pontos[0]))
         if tipo == "ImpactoPilar" and e is not None:             # D-465
             return self.criar_impacto(planta, tuple(pontos[0]))
+        if tipo == "CargaEmpuxo" and e is not None:              # EMP.3 (D-2274)
+            return self.criar_empuxo(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "CargaCobertura" and e is not None:           # D-464
             return self.criar_cobertura(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Volumetria" and e is not None:               # N.2: sólido de volumetria pelo comando de domínio

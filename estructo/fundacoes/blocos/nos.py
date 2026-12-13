@@ -206,7 +206,7 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
               phi_estaca: float = 16.0, as_calc_sobre_as_ef: float = 1.0, alfa: float = 1.0,
               aco: str = "CA-50", phi_superior: float | None = None,
               superior_calc_sobre_ef: float = 1.0, gancho_superior: bool = False,
-              no_pilar: str = NO_PILAR[0]) -> ResultadoNos:
+              no_pilar: str = NO_PILAR[0], gama_n_estaca: float = 1.0) -> ResultadoNos:
     if no_pilar not in NO_PILAR:
         raise ValueError(f"verificação do nó do pilar: {no_pilar!r} (opções: {', '.join(NO_PILAR)})")
     m = res.modelo
@@ -234,6 +234,10 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
             contato = abs(no.forca[2]) / no.area             # pressão de contato sob o pilar ou sobre a estaca
             if (no.tipo == "pilar" and no.forca[2] < 0) or (no.tipo == "estaca" and no.forca[2] > 0):
                 s = max(s or 0.0, contato)
+        if no.tipo == "estaca" and s is not None and gama_n_estaca != 1.0:
+            # D-2079: as forças da treliça já trazem o γn (D-704); o TQS confere a tensão junto à estaca sem ele
+            # (TensEst do BLOCO.LST: BE19 da OBRA-7, 188,2 tf × 1,4 / (2 · 1 257 cm² · sen² 65,2°) = 127 ≈ 126,2)
+            s = s / gama_n_estaca
         L = lim[cls[k]]
         saida_nos.append(VerificacaoNo(no.id, no.tipo, cls[k], s, L, None if s is None else s / L))
     estacas = {e.id: e for e in bloco.estacas}

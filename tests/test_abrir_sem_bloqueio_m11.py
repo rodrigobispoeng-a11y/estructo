@@ -26,12 +26,15 @@ EXEMPLO = Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-c
 # --- conferência dos documentos na leitura ------------------------------------------------------------------------
 def test_leitura_confere_os_documentos_e_a_lista_e_a_mesma():
     from estructo_ui.principal.processamento import _ler_e_preparar
+    from estructo.modelo.documentos_sob_demanda import pendentes_no_projeto
     aberto, memo = _ler_e_preparar(EXEMPLO)
     projeto = aberto.projeto
-    documentos = [d for e in projeto.edificios for d in e.documentos]
-    assert documentos, "o exemplo precisa ter documentos de desenho"
-    assert {id(d) for d in documentos} <= set(memo)           # todos conferidos na leitura
+    # M10 (D-1950, 13/12/2026): os documentos chegam sem montar; a conferência de cada um vem com a montagem
+    assert pendentes_no_projeto(projeto) == sum(len(e.documentos) for e in projeto.edificios) > 0
     sem_memo = validar(arquivo.abrir(EXEMPLO))                 # oráculo: a conta de sempre, noutra cópia do arquivo
+    assert validar(projeto, memo_documentos=memo) == sem_memo
+    documentos = [d for e in projeto.edificios for d in e.documentos]      # monta todos
+    assert documentos, "o exemplo precisa ter documentos de desenho"
     assert validar(projeto, memo_documentos=memo) == sem_memo
     h = Historico(projeto)
     h.validar_agora(logo_a_seguir=True)

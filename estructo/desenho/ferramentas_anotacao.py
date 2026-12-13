@@ -41,9 +41,19 @@ class _Anotacao(Ferramenta):
         self.campos = {k: v for k, v in campos.items() if k not in ("ao_concluir", "ao_registrar")}
 
     def previa(self, cursor):
-        if not self.pontos:
+        if not self.pontos or self.desenho_da_previa(None, cursor) is not None:
             return []
         return [Primitiva("Polilinha", [*self.pontos, _ponto(cursor)])]
+
+    def desenho_da_previa(self, doc, cursor):
+        """13/12/2026 (Eng. Rodrigo): com a ponta da chamada clicada, o texto com chamada ou a tag como vai ficar, com
+        o texto no cursor (a vista desenha a linha elástica e a caixa do texto, `previa_chamada`); senão None."""
+        if self.tipo not in ("Chamada", "Tag") or len(self.pontos) != 1:
+            return None
+        try:
+            return _desenho(self.tipo, [self.pontos[0], _ponto(cursor)], self.estilo, **self.campos)
+        except (TypeError, ValueError):
+            return None
 
     def _anotacao(self, doc, pontos):
         return _desenho(self.tipo, pontos, self.estilo, **self.campos)
@@ -89,6 +99,20 @@ class _Cota(_Anotacao):
             raise cd.ComandoRecusado(f"{self.nome}: os pontos não definem a medida")
         return _desenho(self.tipo, pontos, "planta", orientacao=orientacao, **self.campos)
 
+    def cota_da_previa(self, cursor):
+        """13/12/2026 (Eng. Rodrigo): com os pontos medidos clicados, (tipo, pontos, orientação) da cota com o cursor
+        no último ponto: a vista desenha a linha da cota presa ao mouse, com o número; senão None."""
+        if len(self.pontos) + 1 != self.cliques:
+            return None
+        from estructo.desenho import cotas as ct
+        pontos = [*self.pontos, _ponto(cursor)]
+        return self.tipo, pontos, ct.orientacao_linear(*pontos[:3]) if self.tipo == "Cota linear" else ""
+
+    def previa(self, cursor):
+        if self.cota_da_previa(cursor) is not None:
+            return []
+        return super().previa(cursor)
+
 
 def _cota(nome, tipo, n, pedidos):
     return type(f"_{nome.replace(' ', '')}", (_Cota,), {"nome": nome, "tipo": tipo, "cliques": n, "pedidos": pedidos})
@@ -118,10 +142,33 @@ class CotaContinua(_Cota):
         super().__init__(nivel, **campos)
         self.campos["cadeia"] = uuid.uuid4().hex
         self.cadeia = None                       # (último ponto, posição)
+        self.mae = ""                            # cota solta que o 1º elo põe na cadeia
+
+    def preparar(self, doc) -> None:
+        """13/12/2026 (Eng. Rodrigo): «a cota contínua deve dar sequência à última cota feita»: com uma cota linear no
+        desenho, o comando segue a mais nova (o 2º ponto dela, na mesma linha e cadeia) e pede só os próximos pontos;
+        sem cota, começa do zero (três cliques)."""
+        from estructo.desenho import cotas as ct
+        anotacoes = [o.anotacao for o in doc.editaveis() if o.anotacao is not None]
+        d = ct.ultima_cota_continuavel(anotacoes)
+        if d is None:
+            return
+        anterior, posicao, self._orientacao = ct.sequencia_da_cota(d)
+        self.cadeia, self.pontos = (anterior, posicao), [anterior]
+        dono = next(o for o in doc.objetos if o.anotacao is d)
+        if d.cadeia:
+            self.campos["cadeia"] = d.cadeia
+        else:
+            self.mae = dono.id
 
     @property
     def pedido(self) -> str:
         return self.pedidos[3] if self.cadeia is not None else self.pedidos[min(len(self.pontos), 2)]
+
+    def cota_da_previa(self, cursor):
+        if self.cadeia is None:
+            return super().cota_da_previa(cursor)
+        return "Cota linear", [self.cadeia[0], _ponto(cursor), self.cadeia[1]], self._orientacao
 
     def _depois_do_clique(self, doc, selecionados):
         from estructo.desenho import cotas as ct
@@ -139,8 +186,18 @@ class CotaContinua(_Cota):
         self._orientacao = orientacao
         self.cadeia = (pontos[1], pontos[2])
         self.pontos = [pontos[1]]
-        return cd.criar(doc, [self._novo(anotacao=_desenho("Cota linear", pontos, "planta", orientacao=orientacao,
-                                                           **self.campos))])
+        dif = cd.criar(doc, [self._novo(anotacao=_desenho("Cota linear", pontos, "planta", orientacao=orientacao,
+                                                          **self.campos))])
+        if self.mae:                             # a cota seguida entra na cadeia junto com o 1º elo (um Ctrl+Z)
+            cadeia = self.campos["cadeia"]
+            try:
+                ligar = cd._alterar(doc, "Cota contínua", cd._escolhidos(doc, [self.mae]),
+                                    lambda o: setattr(o.anotacao, "cadeia", cadeia))
+                dif = cd.DiferencaDocumento(dif.descricao, dif.documento_id, dif.criados, ligar.alterados)
+            except cd.ComandoRecusado:
+                pass
+            self.mae = ""
+        return dif
 
     def concluir(self, doc):
         self.terminou = True

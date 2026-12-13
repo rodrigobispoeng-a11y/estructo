@@ -679,6 +679,8 @@ class ProcessamentoMixin:
         self._definir_referencias(True)
         from estructo_ui import coleta_lixo
         coleta_lixo.congelar_projeto(projeto)    # M11: o modelo lido sai das coletas de ciclos (vive até a troca)
+        if hasattr(self, "_trocar_preparo_das_folhas"):
+            self._trocar_preparo_das_folhas()        # EM.9: os desenhos das folhas preparados em segundo plano
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""

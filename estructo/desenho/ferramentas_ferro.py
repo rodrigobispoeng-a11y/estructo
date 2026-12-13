@@ -704,9 +704,24 @@ class _TagFerro(Ferramenta):
         self.ferro_id = ""
 
     def previa(self, cursor):
-        if not self.pontos:
+        if not self.pontos or self._texto_previa:
             return []
         return [Primitiva("Linha", [tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))])]
+
+    _texto_previa = ""
+
+    def desenho_da_previa(self, doc, cursor):
+        """13/12/2026: depois do clique no ferro, a descrição como vai ficar, presa ao cursor (`previa_chamada`)."""
+        if len(self.pontos) != 1 or not self._texto_previa:
+            return None
+        from estructo.modelo.elementos import DesenhoPlanta
+        return DesenhoPlanta(tipo="Chamada", pontos=[tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))],
+                             texto=self._texto_previa, estilo=ESTILO_TAG_FERRO,
+                             altura_texto=fdz._altura("texto.corrente"))
+
+    def desfazer_ponto(self) -> None:
+        super().desfazer_ponto()
+        self._texto_previa = ""
 
     def _depois_do_clique(self, doc, selecionados):
         if len(self.pontos) == 1:
@@ -716,6 +731,7 @@ class _TagFerro(Ferramenta):
                 raise cd.ComandoRecusado("Clique sobre um ferro")
             self.ferro_id = o.id
             self.pontos[0] = _ponto_no_ferro(o.ferro, self.pontos[0])
+            self._texto_previa = texto_da_tag(doc, o.ferro)
             return None
         from estructo.modelo.elementos import DesenhoPlanta
         o = next((x for x in doc.objetos if x.id == self.ferro_id), None)

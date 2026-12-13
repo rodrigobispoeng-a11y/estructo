@@ -14,6 +14,7 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
+from estructo.modelo.documentos_sob_demanda import ids_dos_documentos
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
 from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
@@ -814,6 +815,45 @@ def _finito(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def proxima_letra_corte(usados) -> str:
+    """J.1c: a próxima letra livre (A, B, …, Z, AA, …) entre os títulos `usados`."""
+    k = 0
+    while True:
+        letra, n = "", k
+        while True:
+            letra = chr(ord("A") + n % 26) + letra
+            n = n // 26 - 1
+            if n < 0:
+                break
+        if letra not in usados:
+            return letra
+        k += 1
+
+
+def nomear_cortes_sem_titulo(edificio) -> int:
+    """13/12/2026 (Eng. Rodrigo: «ao importar uma obra do TQS, aparece um erro dizendo que o corte não tem nome
+    definido no pavimento», que bloqueava o processamento): os cortes rebatidos lidos da prancha do TQS
+    (`tqs.cortes_rebatidos_dxf`, 10/12/2026) entravam com título vazio. O corte rebatido («local») não desenha o
+    título, então recebe R1, R2, … (fora da sequência de letras, que fica para os cortes do edifício da emissão,
+    `cortes_edificio.cortes_automaticos`, e o corte da prancha continua A-A); os demais, a próxima letra livre, como o
+    comando Corte da tela. A planta não muda. Devolve quantos foram nomeados."""
+    usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
+    n = 0
+    for dono in [edificio, *edificio.pavimentos]:
+        for c in dono.cortes:
+            if isinstance(c.titulo, str) and not c.titulo.strip():
+                if c.tipo == "local":
+                    k = 1
+                    while f"R{k}" in usados:
+                        k += 1
+                    c.titulo = f"R{k}"
+                else:
+                    c.titulo = proxima_letra_corte(usados)
+                usados.add(c.titulo)
+                n += 1
+    return n
+
+
 def _problemas_de_cortes(cortes, base: str, onde: str, tipos, outros_titulos=frozenset()) -> list["Problema"]:
     """Cortes da planta (J.1c) ou do edifício: título preenchido e único (também diante dos cortes do edifício),
     tipo conhecido, pontas finitas e distintas."""
@@ -918,18 +958,24 @@ def com_documentos(problemas: list[Problema], marcas: list, memo_documentos: dic
 
 
 def _problemas_dos_documentos(e, base: str, memo_documentos: dict | None) -> list[Problema]:
+    # M10 (D-1950, 13/12/2026): o documento ainda não montado não se confere (a montagem confere quando ele é pedido)
+    from estructo.modelo.documentos_sob_demanda import itens_crus, montado
     return [Problema(ERRO, f"{base}.documentos[{k}]", f"{e.nome}: documento {getattr(d, 'nome', '')}: {m}")
-            for k, d in enumerate(e.documentos) for m in _mensagens_do_documento(d, memo_documentos)]
+            for k, d in enumerate(itens_crus(e.documentos)) if montado(d)
+            for m in _mensagens_do_documento(d, memo_documentos)]
 
 
 def conferir_documentos(projeto: Projeto, memo: dict) -> dict:
     """M11 (13/12/2026, bloqueio ao abrir a obra): a conferência de cada documento de desenho feita de uma vez, no
     `memo` que `validar`/`com_documentos` usam (`memo_documentos`). Sem Qt: roda na linha que lê o arquivo, enquanto a
     janela de andamento está na tela; a lista de ocorrências depois só acha pronto (OBRA-7: 509 documentos, 0,5 a
-    0,9 s que a tela fazia logo depois de abrir o modelador). Mesma função, mesmo resultado."""
+    0,9 s que a tela fazia logo depois de abrir o modelador). Mesma função, mesmo resultado. M10 (D-1950): só os
+    documentos já montados; os pendentes se conferem ao se montar (`documento.de_dict`)."""
+    from estructo.modelo.documentos_sob_demanda import itens_crus, montado
     for e in projeto.edificios:
-        for d in e.documentos:
-            _mensagens_do_documento(d, memo)
+        for d in itens_crus(e.documentos):                 # M10: só os montados (D-1950)
+            if montado(d):
+                _mensagens_do_documento(d, memo)
     return memo
 
 
@@ -1324,7 +1370,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                 p.append(Problema(AVISO, f"{bf}.pavimento_id",
                                   f"{e.nome}: a folha {folha.titulo} é de uma planta que não existe mais."))
         ids_folhas = {f.id for f in e.folhas}
-        ids_documentos = {getattr(d, "id", None) for d in e.documentos}
+        ids_documentos = ids_dos_documentos(e.documentos)     # M10: sem montar os pendentes
         if documentos:                                    # P.7a: documentos do projeto (D-262)
             p.extend(_problemas_dos_documentos(e, base, memo_documentos))
         elif marcas_documentos is not None:              # I4: onde entrariam (`com_documentos`)

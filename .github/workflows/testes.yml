@@ -242,7 +242,11 @@ jobs:
             exit 1
           fi
       - name: testes afetados
-        run: python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
+        run: |
+          python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
+          # muitos afetados = meia suíte por parte: com 4 processos a parte 2 chegava a ~99 % da memória e o runner caía
+          # (13/12/2026, #1531 com modelo/__init__.py e combinacoes.py: 1 340 arquivos; a main pura também caía); 3 processos
+          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then echo "PYTEST_N=3" >> "$GITHUB_ENV"; fi
       - name: bibliotecas do Qt e do OpenGL
         run: |
           # 11/12/2026: o repositório da Microsoft da imagem (packages.microsoft.com) respondeu 403 «no longer signed» e o

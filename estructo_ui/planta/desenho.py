@@ -584,8 +584,9 @@ class DesenhoPlantaMixin:
         circulo_ao_lado = self._lajes_circulo_ao_lado
         for i, (f, chave, valor, velho) in enumerate(plano):
             if velho is not None:
-                for d, entradas in zip(dicionarios, velho[3]):
-                    d.update(entradas)
+                for j, entradas in enumerate(velho[3]):
+                    if entradas:            # M3 (13/12/2026): a maioria das figuras (cubetas) só grava em `itens`
+                        dicionarios[j].update(entradas)
                 if velho[4]:
                     circulo_ao_lado.add(f.elemento_id)
                 if zoom_mudou:

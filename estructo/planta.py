@@ -1659,7 +1659,10 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
             continue
         # MS.2 (11/12/2026, I13 do ranking): as figuras de cada laje guardadas pelo valor do que as decide (a nervura,
         # o contorno, o nome e o tipo); a conta de ~5 mil contornos de cubeta (0,05 s na OBRA-7) só volta se mudarem
-        chave = (laje.nome, laje.tipo, repr(laje.nervura), repr(laje.contorno))
+        # M3 (13/12/2026): o contorno da laje só entra nas vigotas justapostas (`justapostas_da_laje`); as cubetas
+        # saem só da nervura: o grip que mexe no contorno da nervurada não refaz os ~3 mil contornos de cubeta
+        chave = (laje.nome, laje.tipo, repr(laje.nervura),
+                 repr(laje.contorno) if getattr(laje.nervura, "justapostas", None) else None)
         guardada = _MEMO_CUBETAS.get(laje.id)
         if guardada is None or guardada[0] != chave:
             guardada = (chave, tuple(_figuras_das_cubetas_da_laje(laje)))
@@ -2084,9 +2087,11 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
         if (novo and novo[0]) != (antigo and antigo[0]):
             # a laje sem contorno (menos de 3 vértices) não entra nos fundos das lajes: não mexe nas vigas
             mudou += [c[1] for c in (novo, antigo) if c is not None and c[1] is not None]
+    pilar_mudou = False
     for pid in sig_pilares.keys() | velho.pilares.keys():
         novo, antigo = sig_pilares.get(pid), velho.pilares.get(pid)
         if novo != antigo:
+            pilar_mudou = True
             for f in (novo, antigo):
                 c = None if f is None else _caixa_da_figura_pilar(f)
                 if c is not None:                 # sem contorno nem eixo o pilar não toca viga nenhuma
@@ -2097,18 +2102,45 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)}
     # as faces vistas (`arestas_visiveis`) de uma viga leem os contornos das que tocam a caixa dela: a viga que
     # encosta numa refeita (cujo contorno pode ter mudado) também é refeita, mesmo longe do que mudou
-    perto = [caixas[v] for v in refazer]
-    refazer |= {vid for vid, c in caixas.items() if vid not in refazer and any(_caixas_cruzam(c, b, folga) for b in perto)}
+    perto = set(refazer)
+    caixas_perto = [caixas[v] for v in perto]
+    encostam = {vid for vid, c in caixas.items() if vid not in perto
+                and any(_caixas_cruzam(c, b, folga) for b in caixas_perto)}
+    refazer |= encostam
     if len(refazer) * 2 > len(caixas):
         return None                               # mudou meia planta: a conta inteira sai igual e mais simples
-    roda = set(refazer)
-    for _volta in range(2):
-        borda = [caixas[v] for v in roda]
-        roda |= {vid for vid, c in caixas.items() if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
     import copy as _copy
-    parte = _copy.copy(pavimento)
-    parte.vigas = [v for v in pavimento.vigas if v.id in roda]
-    refeitas = {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+
+    def refeitas_de(alvo: set) -> dict:
+        roda = set(alvo)
+        for _volta in range(2):
+            borda = [caixas[v] for v in roda]
+            roda |= {vid for vid, c in caixas.items()
+                     if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
+        parte = _copy.copy(pavimento)
+        parte.vigas = [v for v in pavimento.vigas if v.id in roda]
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+
+    # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
+    # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
+    # as duas voltas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
+    # vigas que chegam nele (a 2ª passada sairia mais cara): uma passada só, como antes. Com ESTRUCTO_CONFERIR_PLANTA
+    # os testes conferem com a conta inteira
+    if pilar_mudou:
+        refeitas = refeitas_de(refazer)
+        return _montar_vigas(pavimento, velho, refazer, refeitas)
+    refeitas = refeitas_de(perto)
+    mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
+    precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
+    refazer = perto
+    if precisam:                # cada uma com as duas voltas dela, como as de perto: a conta é a mesma
+        segunda = refeitas_de(precisam)
+        refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
+        refazer = perto | precisam
+    return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _montar_vigas(pavimento, velho: _VigasGuardadas, refazer: set, refeitas: dict) -> list[Figura]:
     saida = []
     for v in pavimento.vigas:
         f = refeitas.get(v.id) if v.id in refazer else velho.figuras.get(v.id)
@@ -2859,25 +2891,47 @@ def uniao_das_faces(figuras: Sequence[Figura]):
 
 FALHOU_UNIAO = object()
 _CALCULAR = object()
-_MEMO_X_DOS_VAZIOS: dict = {}       # MS.2: (vazios, faces) → diagonais, dos últimos desenhos (desfazer e refazer)
+_MEMO_X_DOS_VAZIOS: dict = {}       # M3b: (vazio, faces perto) → diagonais
 
 
 def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence[Figura]) -> list:
-    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`, com a união das faces feita uma vez),
-    guardado pelo valor dos vazios e das faces que o decidem (MS.2, 11/12/2026: ~30 ms por redesenho na OBRA-7; volta
-    igual no desfazer e no refazer)."""
+    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`).
+
+    M3b (13/12/2026, Eng. Rodrigo «aceito a diferença»): cada vazio usa a união só das faces cuja caixa chega perto da
+    caixa dele (a diferença e a abertura morfológica de `vazio_nas_faces` só veem o que está dentro dele) e fica
+    guardado pelo valor do contorno e dessas faces: o comando só refaz os X perto do que mudou. Antes era a união de
+    todas as faces da planta, refeita a cada comando (~19 ms no TÉRREO da OBRA-7); o X muda no máximo 0,0003 mm
+    (179 vazios de 4 obras) e às vezes na ordem das diagonais."""
     if not contornos:
         return []
-    faces = tuple(f.contornos for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"))
-    chave = (tuple(tuple(c) for c in contornos), faces)
-    achado = _MEMO_X_DOS_VAZIOS.get(chave)
-    if achado is None:
-        uniao = uniao_das_faces(figuras)
-        achado = tuple(tuple(diagonais_do_vazio(vazio_nas_faces(c, figuras, uniao))) for c in contornos)
-        if len(_MEMO_X_DOS_VAZIOS) >= 4:
-            _MEMO_X_DOS_VAZIOS.pop(next(iter(_MEMO_X_DOS_VAZIOS)))
-        _MEMO_X_DOS_VAZIOS[chave] = achado
-    return [list(x) for x in achado]
+    faces = []
+    for f in figuras:
+        if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"):
+            pts = [q for anel in f.contornos if len(anel) >= 3 for q in anel]
+            if pts:
+                faces.append((f, min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
+                              max(q[1] for q in pts)))
+    saida = []
+    for c in contornos:
+        c = tuple(tuple(q) for q in c)
+        if not c:
+            saida.append(list(diagonais_do_vazio(c)))
+            continue
+        x0, y0 = min(q[0] for q in c) - FOLGA_X_VAZIO, min(q[1] for q in c) - FOLGA_X_VAZIO
+        x1, y1 = max(q[0] for q in c) + FOLGA_X_VAZIO, max(q[1] for q in c) + FOLGA_X_VAZIO
+        perto = [f for f, a, b, d, e in faces if not (a > x1 or d < x0 or b > y1 or e < y0)]
+        chave = (c, tuple(f.contornos for f in perto))
+        achado = _MEMO_X_DOS_VAZIOS.get(chave)
+        if achado is None:
+            achado = tuple(diagonais_do_vazio(vazio_nas_faces(c, perto, uniao_das_faces(perto))))
+            if len(_MEMO_X_DOS_VAZIOS) >= 2048:
+                _MEMO_X_DOS_VAZIOS.clear()
+            _MEMO_X_DOS_VAZIOS[chave] = achado
+        saida.append(list(achado))
+    return saida
+
+
+FOLGA_X_VAZIO = 0.1     # m: além da caixa do vazio (a abertura morfológica anda FRESTA_VAZIO = 2 cm)
 
 
 def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:

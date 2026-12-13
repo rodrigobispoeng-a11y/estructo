@@ -26,9 +26,8 @@ COR_EMPUXO = "#D84343"
 LARGURA_PAINEL = 360           # px, coluna da direita (campos e nota)
 LARGURA_ROTULO = 110           # px, coluna dos rótulos, a mesma em todos os blocos
 LARGURA_MAXIMA = 0.30          # fração da largura do edifício que o lado maior do trapézio ocupa no corte
-NOTA = ("A linha da carga fica na planta do topo; o aterro fica à esquerda de quem vai do 1º ao 2º ponto, como no "
-        "TQS. No TQS a carga vai aos pilares a até 1 m da linha (caso EMPU). No pórtico do Estructo ela entra depois da "
-        "rodada que mede a repartição (D-2274).")
+NOTA = ("A linha da carga fica na planta do topo; o aterro fica à esquerda de quem vai do 1º ao 2º ponto. A carga vai "
+        "aos pilares a até 1 m da linha, cada caso de empuxo combinado separadamente.")
 
 
 class EsquemaEmpuxo(CorteEsquematico):
@@ -203,7 +202,7 @@ class JanelaEmpuxo(QDialog):
         self.caso.setObjectName("casoEmpuxo")
         self.caso.setRange(1, 99)
         self.caso.setValue(max(int(carga.caso), 1))
-        self.caso.setToolTip("Caso de empuxo (EMPU 1, 2...): cada um vira um caso independente")
+        self.caso.setToolTip("Caso de empuxo 1, 2...: cada um combina separadamente")
         campo("Caso de empuxo", self.caso, 1)
         secao("Trapézio")
         topo = QLabel(self.topo.nome if self.topo is not None else "?")

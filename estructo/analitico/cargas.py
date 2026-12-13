@@ -503,8 +503,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     n_empuxo = sum(len(getattr(p, "cargas_empuxo", ()) or ()) for p in edificio.pavimentos)
     if n_empuxo:                                                                                 # EMP.1 (D-2274)
         diag.append(ct.Diagnostico("aviso", "EMP-REPARTICAO", f"{n_empuxo} carga(s) de empuxo lançada(s): a repartição "
-                                   "aos pilares como o TQS (até 1 m da linha) vem na EMP.2, medida no TQS; por "
-                                   "enquanto a carga de empuxo não entra no pórtico (D-2274)"))
+                                   "aos pilares a até 1 m da linha ainda não está pronta; por enquanto a carga de "
+                                   "empuxo não entra no pórtico (D-2274)"))
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "

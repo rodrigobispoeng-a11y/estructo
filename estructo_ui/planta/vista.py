@@ -34,6 +34,7 @@ from estructo_ui.desenho2d.anotacoes import (CHAMADA_MM, ESTILOS_HACHURA, FOLGA_
                                              PADROES_BORDA, SETA_INCLINACAO_MM, SIMBOLO_NIVEL_MM,
                                              SIMBOLO_NIVEL_PLANTA_MM, TEXTO_NOTA, TITULO_PLANTA_MM, caminho_da_cota)
 from estructo_ui.desenho2d import selecao as sel
+from estructo_ui.desenho2d.imagem_guardada import ItemCaminhoCamada, ItemRetanguloCamada, ItemTextoCamada
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
 from estructo.geometria import snaps as sn
 from estructo.estilo_planta import EstiloPlanta
@@ -345,7 +346,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.angulo.valueChanged.connect(self._angulo_digitado)
         self.rodape.addWidget(self.angulo)
         coluna.addWidget(self.rodape)
-        self.marcador = QGraphicsPathItem()
+        self.marcador = ItemCaminhoCamada()           # M1a: avisa a camada a cada mudança (ignora a escala)
         self.marcador.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         self.marcador.setZValue(Z_MARCADOR)
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
@@ -372,7 +373,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.previa_faixa.setZValue(Z_MARCADOR - 0.5)
         self.previa_faixa.setData(1, "previa_faixa")
         self.previa_faixa.setVisible(False)
-        self.previa_texto = QGraphicsSimpleTextItem()  # J.2e: "h=12" da laje junto do cursor
+        self.previa_texto = ItemTextoCamada()           # J.2e: "h=12" da laje junto do cursor
         self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         # M.2b2 (ADR-0008, 4): prévia fantasma da proposta da IA selecionada no painel (tracejada; apagados em vermelho)
         self.previa_ia = QGraphicsPathItem()
@@ -394,11 +395,11 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
             item.setVisible(False)
         self.dados_previa_ia = None
         # pedido de 09/11/2026 22h32: DIST, DX, DY e ANG junto ao ponteiro, do ponto de referência ao cursor
-        self.leitura = QGraphicsRectItem()
+        self.leitura = ItemRetanguloCamada()
         self.leitura.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         self.leitura.setZValue(Z_MARCADOR + 1)
         self.leitura.setData(1, "leitura")
-        self.leitura_texto = QGraphicsSimpleTextItem(self.leitura)
+        self.leitura_texto = ItemTextoCamada(self.leitura)
         self.leitura.setVisible(False)
         # pedido de 09/11/2026 22h27: teclas auxiliares no comando (M: ponto médio de dois cliques; A ou F: ponto de
         # referência para a distância e o @dx;dy digitados)
@@ -414,6 +415,11 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.lados_poligono = 6
         self.previa_texto.setZValue(Z_MARCADOR)
         self.previa_texto.setVisible(False)
+        # M1a (12/12/2026): o que segue o mouse (prévias, caixa, elástico, marcador, leitura) fica na camada
+        # transitória, pintada por cima da imagem guardada da planta (mexer nela não repinta a planta). Ficam na cena
+        # da planta os grips (pequenos) e o brilho (por baixo das linhas, pela ordem Z)
+        for item in self.itens_da_camada():
+            self.canvas.camada.addItem(item)
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
         self.fonte_lancamento = None                  # J.2: função que devolve as opções atuais (barra de opções)
         self.pontos_viga: list[tuple[float, float]] = []
@@ -433,6 +439,16 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
         self._mostrar_escala()
+
+    def itens_da_camada(self) -> tuple:
+        """M1a: itens da camada transitória (fora da cena da planta: não vão ao DXF, à folha nem ao Enquadrar)."""
+        return (self.marcador, self.elastico, self.linha_erro, self.previa, self.previa_faixa, self.previa_texto,
+                self.previa_ia, self.previa_ia_apagados, self.caixa_selecao, self.leitura)
+
+    def chave_do_fundo(self) -> tuple:
+        """M1a: o que muda o fundo pintado (cor, grade, eixos da origem); mudou, a imagem guardada é refeita."""
+        return (self.fundo_pintado().rgba(), self.grade_ligada, bool(self.modo_plotagem),
+                getattr(self, "eixos_ligados", True), self.fundo_escuro)
 
     def fundo_pintado(self) -> QColor:
         if self.modo_plotagem:

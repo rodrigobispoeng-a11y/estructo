@@ -116,6 +116,56 @@ class ResultadoSnapshot:
     # `combinacoes.esforcos_na_estacao` usa para pôr o binário N·Δ ao longo da barra
     normais: dict[str, float] = field(default_factory=dict)
 
+    def __reduce__(self):
+        # PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): o pórtico da OBRA-7 (principal, enrijecido e VTN)
+        # tem milhões destas tuplas; o pickle padrão guarda cada uma na memória de referências dele, e voltar o pórtico
+        # do processo de trabalho ao principal passava de 14 GB (cada `numpy.float64` vira um objeto no pickle: os
+        # esforços de 9 casos levavam 28 s e +4,5 GB). Os dicionários de tuplas de números do mesmo tipo e tamanho
+        # viajam como (chaves, bytes float64): os mesmos números bit a bit, do mesmo tipo, nas mesmas chaves e ordem.
+        return (_resultado_desempacotado, (tuple(_empacotar(getattr(self, c)) if c in _EMPACOTAVEIS
+                                                 else getattr(self, c) for c in _CAMPOS_RESULTADO),))
+
+
+_CAMPOS_RESULTADO = tuple(f for f in ResultadoSnapshot.__dataclass_fields__)
+_EMPACOTAVEIS = frozenset(("deslocamentos", "reacoes", "esforcos", "locais", "cascas"))
+
+
+class _Pacote(tuple):
+    """(chaves, tamanho de cada tupla, numpy?, bytes float64) de um dicionário de tuplas de números (PG.55)."""
+    __slots__ = ()
+
+
+def _empacotar(d):
+    """O dicionário como `_Pacote` quando todos os valores são tuplas do mesmo tamanho e todos os números do mesmo tipo
+    exato, `float` ou `numpy.float64` (o solver devolve `numpy.float64`); o tipo vai junto, para voltar igual (a
+    `sum` do Python só compensa `float` exato). Senão, o próprio dicionário."""
+    if type(d) is not dict or len(d) < 64:
+        return d
+    import numpy as np
+    valores = list(d.values())
+    v0 = valores[0]
+    if type(v0) is not tuple or not v0:
+        return d
+    n, tipo = len(v0), type(v0[0])
+    if tipo is not float and tipo is not np.float64:
+        return d
+    if not all(type(v) is tuple and len(v) == n and all(type(x) is tipo for x in v) for v in valores):
+        return d
+    return _Pacote((tuple(d), n, tipo is np.float64, np.array(valores, dtype=np.float64).tobytes()))
+
+
+def _desempacotar(v):
+    if type(v) is not _Pacote:
+        return v
+    import numpy as np
+    chaves, n, numpy, dados = v
+    linhas = np.frombuffer(dados, dtype=np.float64).reshape(-1, n)
+    return dict(zip(chaves, map(tuple, linhas) if numpy else map(tuple, linhas.tolist())))
+
+
+def _resultado_desempacotado(valores) -> ResultadoSnapshot:
+    return ResultadoSnapshot(*(_desempacotar(v) for v in valores))
+
 
 class MecanismoLocalizado(nu.Mecanismo):
     """K.2e4 (seção 10 do PLANEJAMENTO: mecanismo por rótulas, liberações ou falta de vínculo): o `Mecanismo` do núcleo
@@ -558,10 +608,20 @@ def _eixos_locais(b, a, c):
     e = _MEMORIA_EIXOS.get(chave)
     if e is None:
         e = vista.eixos_locais(b, a, c)
-        if len(_MEMORIA_EIXOS) >= MEMORIA_EIXOS_MAX:
+        # PG.55 (13/12/2026): o limite acompanha o maior problema montado (o mesmo de `nucleo._limite`, PG.29). Com o
+        # fixo de 20 mil, o pórtico da OBRA-7 (110 mil barras) recomeçava a memória a cada caso, e cada caso guardava
+        # tuplas próprias dos mesmos eixos no resultado (~50 MB por caso, 27 casos nos três pórticos)
+        if len(_MEMORIA_EIXOS) >= nu._limite(MEMORIA_EIXOS_MAX):
             _MEMORIA_EIXOS.clear()
         _MEMORIA_EIXOS[chave] = e
     return e
+
+
+def soltar_memoria_eixos() -> None:
+    """PG.55: depois do pórtico, a memória dos eixos volta ao limite fixo (a mesma regra de
+    `nucleo.soltar_memorias_grandes`). Só memória: nada muda nas contas."""
+    if len(_MEMORIA_EIXOS) > MEMORIA_EIXOS_MAX:
+        _MEMORIA_EIXOS.clear()
 
 
 def _fixidez_valida(fx) -> bool:

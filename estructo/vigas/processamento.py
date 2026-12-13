@@ -23,6 +23,7 @@ import math
 
 from dataclasses import dataclass, field, replace
 
+from estructo import processos_trabalho as _pt
 from estructo.analitico import grelha
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
@@ -984,6 +985,20 @@ def armaduras_das_lajes(proc, projeto, edificio, ocorrencia: int) -> dict:
     return arm
 
 
+MEMORIA_POR_FLECHA_MB = 3000        # PG.55: o que uma grelha não linear de pavimento grande ocupa (OBRA-7, folgado)
+
+
+def _cabe_mais_uma_flecha(rodando: int, executor) -> bool:
+    """PG.55: outra flecha de pavimento pode começar: há processo parado e memória livre para ela e para as que já
+    rodam (as recém-começadas ainda não cresceram; sem leitura da memória, só os processos limitam)."""
+    from estructo import processos_trabalho as pt
+    if rodando >= max(1, int(getattr(executor, "_max_workers", 1) or 1)):
+        return False
+    livre = pt.memoria_livre_mb()
+    return livre is None or livre >= MEMORIA_POR_FLECHA_MB * (rodando + 1)
+
+
+@_pt.soltando_memorias
 def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas, ocorrencia, arm_lajes=None):
     projeto = _PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
@@ -1005,6 +1020,7 @@ def iniciar_processo(projeto) -> None:
     _PROJETO_DO_PROCESSO = projeto
 
 
+@_pt.soltando_memorias
 def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, dimensionamento, entrada, ocorrencia):
     projeto = _PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
@@ -1027,16 +1043,25 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
     if projeto is not None and grelha_por_pavimento(projeto, edificio):
         # L.6g: uma tarefa por pavimento (uma grelha não linear com o aço de todas as vigas); sem o `projeto`, o
         # caminho antigo, uma tarefa por viga
-        futp = {executor.submit(_flechas_do_pavimento_no_processo, edificio.id, proc.snapshot, proc.combinacoes,
-                                _dados_das_vigas(proc), ocorrencia,
-                                armaduras_das_lajes(proc, projeto, edificio, ocorrencia)): proc
-                for proc in procs.values()}
+        # PG.55 (13/12/2026): um pavimento novo só entra com memória livre para ele (`MEMORIA_POR_FLECHA_MB`), senão
+        # espera um terminar (OBRA-7: três grelhas não lineares juntas, ao lado do processo principal com o pórtico,
+        # estouravam a memória da máquina); sempre ao menos um rodando. O resultado de cada um não muda.
+        from concurrent.futures import FIRST_COMPLETED, wait
+        fila, futp, feitos = list(procs.values()), {}, 0
         try:
-            for k, f in enumerate(as_completed(futp), start=1):
-                proc = futp[f]
-                _gravar_flechas(proc, f.result())
-                if andamento is not None:
-                    andamento(k, len(futp), "flechas do pavimento")
+            while fila or futp:
+                while fila and (not futp or _cabe_mais_uma_flecha(len(futp), executor)):
+                    proc = fila.pop(0)
+                    futp[executor.submit(_flechas_do_pavimento_no_processo, edificio.id, proc.snapshot,
+                                         proc.combinacoes, _dados_das_vigas(proc), ocorrencia,
+                                         armaduras_das_lajes(proc, projeto, edificio, ocorrencia))] = proc
+                prontos, _ = wait(futp, timeout=None if not fila else 2.0, return_when=FIRST_COMPLETED)
+                for f in prontos:
+                    proc = futp.pop(f)
+                    _gravar_flechas(proc, f.result())
+                    feitos += 1
+                    if andamento is not None:
+                        andamento(feitos, len(procs), "flechas do pavimento")
         finally:
             for f in futp:
                 f.cancel()

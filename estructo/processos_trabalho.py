@@ -146,14 +146,63 @@ def baixar_prioridade() -> bool:
         return False
 
 
+def esquecer_executores_herdados() -> None:
+    """PG.55: no processo filho (fork), esquece os `ProcessPoolExecutor` do pai. O filho herda o registro deles
+    (`concurrent.futures.process._threads_wakeups`) e, ao sair, acorda cada um tomando a trava dele; se uma linha do pai
+    segurava essa trava no instante do fork (dois executores vivos ao mesmo tempo: plantas e pórtico), o filho travava
+    para sempre na saída, e o `shutdown` do pai com ele. Os executores do pai não são do filho: nada a acordar."""
+    from concurrent.futures import process
+    process._threads_wakeups.clear()
+
+
 def preparar_processo_de_trabalho() -> None:
     """Chamada no início de todo processo de trabalho do global (os `initializer` dos `ProcessPoolExecutor`)."""
+    esquecer_executores_herdados()
     baixar_prioridade()
     try:                                   # se o numpy já veio carregado antes das variáveis, limita agora
         from threadpoolctl import threadpool_limits  # opcional; não está no requirements
         threadpool_limits(1)
     except ImportError:
         pass
+
+
+# PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): as memórias de conta do pórtico e das grelhas (texto do hash
+# por item, `analitico.contrato`; geometria, rigidez e dados dos elementos do solver; eixos locais do snapshot) ficavam
+# presas no processo de trabalho depois de cada tarefa, até o limite delas (400 mil itens no hash, 20 mil matrizes no
+# solver), com os objetos analíticos da grelha que já tinha sido entregue. OBRA-7: os processos parados enquanto o
+# pórtico resolvia seguravam 2,3 a 2,8 GB cada, e o processo do pórtico morria por falta de memória. Cada tarefa monta
+# a grelha ou o pórtico dela (objetos novos): nada guardado de uma tarefa servia à seguinte. As memórias são só
+# atalhos de conta (a mesma conta refeita dá o mesmo número): soltá-las não muda nenhum resultado.
+def soltar_memorias_de_conta() -> None:
+    """Esvazia as memórias de conta do processo e devolve ao sistema a memória livre (no Linux, `malloc_trim`)."""
+    import gc
+    from estructo.analitico import contrato
+    from estructo.analitico.solver import nucleo, snapshot
+    contrato._ITENS.clear()
+    contrato._PEDACOS.clear()
+    nucleo.soltar_memorias_grandes()
+    for memo in (nucleo._MEMORIA_GEOMETRIA, nucleo._MEMORIA_RIGIDEZ, nucleo._MEMORIA_ELEMENTOS, snapshot._MEMORIA_EIXOS):
+        memo.clear()
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+
+
+def soltando_memorias(tarefa):
+    """Decorador das tarefas dos processos de trabalho: `soltar_memorias_de_conta` no fim de cada uma (PG.55)."""
+    import functools
+
+    @functools.wraps(tarefa)
+    def envolvida(*args, **kwargs):
+        try:
+            return tarefa(*args, **kwargs)
+        finally:
+            soltar_memorias_de_conta()
+    return envolvida
 
 
 def encerrar_processos(executor) -> None:

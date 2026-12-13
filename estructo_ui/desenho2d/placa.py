@@ -488,13 +488,17 @@ class CenaNaPlaca:
         # assinatura de agora × a guardada; os mudados vão para um lote só
         lote = pt.novo_lote()
         mudados, sem_chave = [], set()
+        repostos = 0
         for c, item in candidatos.items():
             g = self.itens.get(c)
-            # posto de novo na cena (mesmo objeto tirado e reposto): o Qt o pôs no topo da faixa de Z dele, então
-            # ganha posição nova mesmo com o desenho igual
-            igual_antes = g[2] if g is not None and g[0] is item and c not in postos else None
+            igual_antes = g[2] if g is not None and g[0] is item else None
             tipo, assinatura = pt.ler_item(lote, item, c, igual_antes)
             if igual_antes is not None and assinatura == igual_antes:
+                # posto de novo na cena com o desenho igual (cargas guardadas da M3, cotas iguais da MS.2): o Qt o
+                # pôs no topo da faixa de Z dele, então só a posição de empilhamento muda (os registros ficam)
+                if c in postos:
+                    sem_chave.add(c)
+                    repostos += 1
                 continue
             if _DEPURAR:
                 if g is None:
@@ -513,10 +517,14 @@ class CenaNaPlaca:
             self.itens.pop(c, None)
             self.chave.pop(c, None)
             self.caixa.pop(c, None)
+        self.medidas["repostos_iguais"] = repostos
         if not mudados and not sumidos:
+            if sem_chave:                       # só a ordem mudou
+                self._rechavear()
+                self.versao += 1
             self.medidas["atualizar_ms"] = (time.perf_counter() - t0) * 1000
             self.medidas["itens_refeitos"] = 0
-            return False
+            return bool(sem_chave)
 
         fora = np.asarray(mudados + sumidos, dtype=np.int64)
         for c in mudados:

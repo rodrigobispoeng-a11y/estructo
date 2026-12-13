@@ -233,7 +233,13 @@ class AnotacoesNucleo:
         cena = self.canvas.mapToScene(QPoint(round(pos.x()), round(pos.y())))
         folga = 3.0 / max(self.canvas.transform().m11(), 1e-12)
         melhor, dmin = "", None
-        for item in self.cena.items():
+        # M7 (13/12/2026): só os itens cuja caixa encosta no quadrado da folga (o índice da cena), não os 8 mil do
+        # pavimento a cada clique (15 ms na OBRA-7). Quem passa no teste abaixo tem a caixa do caminho, contida na
+        # caixa do item, a até `folga` do clique: está sempre entre eles. A ordem é a mesma de `items()`.
+        r = folga * 1.01 + 1e-9
+        perto = self.cena.items(QRectF(cena.x() - r, cena.y() - r, 2 * r, 2 * r),
+                                Qt.ItemSelectionMode.IntersectsItemBoundingRect, Qt.SortOrder.DescendingOrder)
+        for item in perto:
             if item.data(5) == "cadeado" and item.isVisible():
                 # o retângulo do caminho (o sceneBoundingRect soma a caneta cosmética de 1 em unidades do modelo)
                 caixa = item.mapRectToScene(item.path().boundingRect())

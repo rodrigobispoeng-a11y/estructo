@@ -78,6 +78,7 @@ class Referencias:
     _centroides: tuple = field(default=None, repr=False, compare=False)
     _desenhados_c: tuple = field(default=None, repr=False, compare=False)
     _conjunto: frozenset = field(default=None, repr=False, compare=False)
+    _caixas: dict = field(default=None, repr=False, compare=False)
 
     def matriz(self) -> np.ndarray:
         if self._matriz is None:
@@ -107,6 +108,58 @@ class Referencias:
         if self._conjunto is None:
             object.__setattr__(self, "_conjunto", frozenset(self.segmentos))
         return self._conjunto
+
+    # --- M9 (2º diagnóstico de desempenho, 13/12/2026): triagem pelas caixas ------------------------------------
+    # O cursor só pega o que está a até `raio` dele, e a distância a um segmento nunca é menor que a distância à caixa
+    # dele: quem fica fora da caixa alargada de `raio` não passaria no teste exato. As listas abaixo são as de antes
+    # sem esses (mesma ordem), e o teste exato continua o mesmo: o snap sai igual, sem percorrer 15 mil traços em
+    # Python a cada movimento do mouse.
+    def _caixas_de(self, nome: str) -> np.ndarray:
+        if self._caixas is None:
+            object.__setattr__(self, "_caixas", {})
+        caixas = self._caixas.get(nome)
+        if caixas is None:
+            if nome in ("medios", "centroides", "nos"):
+                pontos = {"medios": lambda: (*self.medios(), *self.medios_extra), "centroides": self.centroides,
+                          "nos": lambda: self.nos}[nome]()
+                m = np.asarray(pontos, dtype=float).reshape(-1, 2)
+                caixas = np.hstack([m, m])
+            else:
+                m = np.asarray(getattr(self, nome), dtype=float).reshape(-1, 4)
+                caixas = np.column_stack([np.minimum(m[:, 0], m[:, 2]), np.minimum(m[:, 1], m[:, 3]),
+                                          np.maximum(m[:, 0], m[:, 2]), np.maximum(m[:, 1], m[:, 3])])
+            self._caixas[nome] = caixas
+        return caixas
+
+    def _perto(self, nome: str, lista: Sequence, p: Ponto, raio: float) -> list:
+        caixas = self._caixas_de(nome)
+        if not len(caixas):
+            return []
+        r = raio * (1.0 + 1e-9) + 1e-12             # folga contra o arredondamento do teste exato
+        x, y = p
+        dentro = np.flatnonzero((caixas[:, 0] <= x + r) & (caixas[:, 2] >= x - r)
+                                & (caixas[:, 1] <= y + r) & (caixas[:, 3] >= y - r))
+        return [lista[i] for i in dentro.tolist()]
+
+    def segmentos_perto(self, p: Ponto, raio: float) -> list[Segmento]:
+        """Os segmentos (na ordem de `segmentos`) cuja caixa fica a até `raio` de `p`."""
+        return self._perto("segmentos", self.segmentos, p, raio)
+
+    def curvas_perto(self, p: Ponto, raio: float) -> list[Segmento]:
+        return self._perto("curvas", self.curvas, p, raio)
+
+    def eixos_perto(self, p: Ponto, raio: float) -> list[Segmento]:
+        return self._perto("eixos", self.eixos, p, raio)
+
+    def medios_perto(self, p: Ponto, raio: float) -> list[Ponto]:
+        """Os pontos médios (dos segmentos e os extras, nessa ordem) a até `raio` de `p` em x e em y."""
+        return self._perto("medios", (*self.medios(), *self.medios_extra), p, raio)
+
+    def centroides_perto(self, p: Ponto, raio: float) -> list[Ponto]:
+        return self._perto("centroides", self.centroides(), p, raio)
+
+    def nos_perto(self, p: Ponto, raio: float) -> list[Ponto]:
+        return self._perto("nos", self.nos, p, raio)
 
 
 def normalizar_ativos(ativos: Iterable[str] | None) -> set[str]:
@@ -215,7 +268,8 @@ def adquirir(cursor, refs: Referencias, raio: float, adquiridas: Sequence[Segmen
     cursor = _p(cursor)
     existentes = refs.conjunto_de_segmentos()
     adquiridas = [s for s in adquiridas if s in existentes]     # a linha apagada (ou do outro pavimento) sai
-    tocadas = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+    tocadas = [(_p(a), _p(b)) for a, b in refs.segmentos_perto(cursor, raio)
+               if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
     if not tocadas:
         return tuple(adquiridas)
     tocada = min(tocadas, key=lambda s: _distancia_segmento(cursor, *s))
@@ -369,13 +423,15 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
         if d[k] <= raio:
             saida.append((float(d[k]), ordem["Extremidade"], Snap("Extremidade", _p(m[k]))))
     if "Ponto médio" in ativos:
-        juntar("Ponto médio", (*refs.medios(), *refs.medios_extra))
+        juntar("Ponto médio", refs.medios_perto(cursor, raio))
     perto: list[Segmento] = []
     n_retos = 0
     if {"Interseção", "Interseção aparente"} & ativos:
-        perto = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        perto = [(_p(a), _p(b)) for a, b in refs.segmentos_perto(cursor, raio)
+                 if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
         n_retos = len(perto)
-        perto += [(_p(a), _p(b)) for a, b in refs.curvas if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        perto += [(_p(a), _p(b)) for a, b in refs.curvas_perto(cursor, raio)
+                  if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
 
     def _mesma_curva(i: int, j: int) -> bool:
         # trechos vizinhos da mesma curva se tocam na ponta comum: isso não é interseção
@@ -406,11 +462,11 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
     if "Quadrante" in ativos:
         juntar("Quadrante", [q for c in refs.circulos for q in quadrantes_do_circulo(c)] + list(refs.quadrantes))
     if "Nó" in ativos:
-        juntar("Nó", refs.nos)
+        juntar("Nó", refs.nos_perto(cursor, raio))
     if "Inserção" in ativos:
         juntar("Inserção", refs.insercoes)
     if "Centro geométrico" in ativos and (refs.poligonos or refs.desenhados):
-        juntar("Centro geométrico", refs.centroides())
+        juntar("Centro geométrico", refs.centroides_perto(cursor, raio))
     if "Interseção aparente" in ativos:
         linhas = list(dict.fromkeys([*perto[:n_retos], *((_p(a), _p(b)) for a, b in adquiridas)]))
         juntar("Interseção aparente", (c for i in range(len(linhas)) for j in range(i + 1, len(linhas))
@@ -430,7 +486,8 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         return min(candidatos, key=lambda c: (round(c[0], 12), c[1]))[2]
     perto: list[Segmento] = []
     if "Perpendicular" in ativos and base is not None:
-        perto = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        perto = [(_p(a), _p(b)) for a, b in refs.segmentos_perto(cursor, raio)
+                 if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
     if base is not None and "Perpendicular" in ativos and perto:
         pes = (pe_perpendicular(base, a, b) for a, b in perto)
         q = _mais_proximo(cursor, (p for p in pes if p is not None), raio)
@@ -468,20 +525,23 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         if base is not None and "Ortogonal" in ativos:
             # com o Ortogonal ligado, o ponto no eixo é onde o raio ortogonal o cruza (a direção não entorta)
             o = ortogonal(base, cursor, angulo_orto)
-            alvos = (_raio_no_segmento(_p(base), o, _p(a), _p(b)) for a, b in refs.eixos)
+            alvos = (_raio_no_segmento(_p(base), o, _p(a), _p(b)) for a, b in refs.eixos_perto(o, raio))
             q = _mais_proximo(o, (t for t in alvos if t is not None), raio)
         else:
-            q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
+            q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b))
+                                       for a, b in refs.eixos_perto(cursor, raio)), raio)
         if q is not None:
             return Snap("No eixo", q)
     if "Mais próximo" in ativos:
-        alvos = [projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in (*refs.segmentos, *refs.curvas)]
+        alvos = [projecao_no_segmento(cursor, _p(a), _p(b))
+                 for a, b in (*refs.segmentos_perto(cursor, raio), *refs.curvas_perto(cursor, raio))]
         alvos += [mais_proximo_no_circulo(cursor, c) for c in refs.circulos]
         q = _mais_proximo(cursor, alvos, raio)
         if q is not None:
             return Snap("Mais próximo", q)
     if SOBRE_A_LINHA in ativos and refs.segmentos:
-        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.segmentos), raio)
+        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b))
+                                   for a, b in refs.segmentos_perto(cursor, raio)), raio)
         if q is not None:
             return Snap(SOBRE_A_LINHA, q)
     # sobre a curva ou o contorno desenhado (como o AutoCAD): o centro dela; só quando o Ortogonal não está guiando e

@@ -256,28 +256,52 @@ def aplicar(edificio, volta: dict[str, Any]) -> list[str]:
     return avisos
 
 
-def _empuxos(edificio, empuxos: list[dict], avisos: list[str]) -> None:
-    """PB.7 (D-1175): o Estructo não tem carga de empuxo solta; ele calcula o empuxo pelo muro (`Muro`, S.7c/S.7h) e
-    a API do TQS não devolve os valores. A carga de empuxo sobre uma viga-cortina vinda de um muro do Estructo é o
-    próprio empuxo dele; as outras ficam no aviso, com a planta e os pontos, para o engenheiro lançar o muro."""
-    cortinas = {}
+def _empuxos(edificio, empuxos: list[dict], avisos: list[str], criar: bool = False) -> None:
+    """PB.7 (D-1175): a carga de empuxo sobre uma viga-cortina vinda de um muro do Estructo é o próprio empuxo dele.
+    EMP.1 (D-2274, como o TQS): a carga solta (sem viga-cortina embaixo) é a `CargaEmpuxo` do Estructo. Com `criar`
+    (importação do LDF, que traz as pressões) ela vira `CargaEmpuxo` na planta do topo, com a planta da base pelo nome;
+    sem `criar` (volta pela API, que não devolve as pressões) a que já existe no Estructo nos mesmos pontos fica, e a
+    outra vira aviso, com a planta e os pontos."""
+    from estructo.modelo.elementos import CargaEmpuxo
+    cortinas, por_nome = {}, {}
     for pav in edificio.pavimentos:
         cortinas[_norm(pav.nome)] = [v for v in pav.vigas if getattr(v, "simula_cortina", False)]
+        por_nome[_norm(pav.nome)] = pav
     soltas = []
     for e in empuxos:
         a, b = (tuple(float(x) / 100.0 for x in e.get(k, (0.0, 0.0))) for k in ("inicio", "fim"))
         sobre = any(_sobre_a_viga(a, b, v) for v in cortinas.get(_norm(e.get("planta")), ()))
         if not sobre:
-            soltas.append(e)
+            soltas.append((e, a, b))
     if empuxos:
-        avisos.append(f"{len(empuxos)} carga(s) de empuxo no TQS ({len(empuxos) - len(soltas)} sobre viga-cortina); o "
-                      "Estructo calcula o empuxo pelos muros, não pela carga do TQS (D-1175)")
-    for e in soltas:
+        avisos.append(f"{len(empuxos)} carga(s) de empuxo no TQS ({len(empuxos) - len(soltas)} sobre viga-cortina); a "
+                      "sobre viga-cortina é o empuxo do muro do Estructo (D-1175)")
+    for e, a, b in soltas:
+        topo, base = por_nome.get(_norm(e.get("topo") or e.get("planta"))), por_nome.get(_norm(e.get("base")))
         val = e.get("valores")
+        if topo is not None and any(_mesma_linha((a, b), c.pontos) for c in getattr(topo, "cargas_empuxo", ())):
+            continue
+        if criar and topo is not None and base is not None and val and base.cota < topo.cota:
+            n = 1 + len(topo.cargas_empuxo)
+            topo.cargas_empuxo.append(CargaEmpuxo([a, b], base.id, g_base=float(val[0]), g_topo=float(val[1]),
+                                                  caso=int(e.get("caso") or 1), nome=f"EMP{n}"))
+            avisos.append(f"{topo.nome}: carga de empuxo do TQS de {base.nome} a {topo.nome} lida como carga de empuxo "
+                          f"EMP{n} ({float(val[0]):g} → {float(val[1]):g} kN/m², base → topo; D-2274)")
+            continue
         txt = f", {val[0]:g} → {val[1]:g} kN/m² (base → topo)" if val else ""
         avisos.append(f"{e.get('planta')}: carga de empuxo do TQS de {e.get('base') or '?'} a {e.get('topo') or '?'}, "
                       f"({e['inicio'][0]:g}; {e['inicio'][1]:g}) → ({e['fim'][0]:g}; {e['fim'][1]:g}) cm{txt}, sem "
-                      "viga-cortina embaixo: lance o muro no Estructo para levá-la")
+                      "viga-cortina embaixo: lance a carga de empuxo (ou o muro) no Estructo para levá-la")
+
+
+def _mesma_linha(ab, pontos, tol: float = 0.01) -> bool:
+    """EMP.1: a mesma linha (m), nos dois sentidos, a até `tol`."""
+    if len(pontos) != 2:
+        return False
+    p, q = (tuple(map(float, x)) for x in pontos)
+    a, b = ab
+    perto = lambda u, v: abs(u[0] - v[0]) <= tol and abs(u[1] - v[1]) <= tol   # noqa: E731
+    return (perto(a, p) and perto(b, q)) or (perto(a, q) and perto(b, p))
 
 
 def _sobre_a_viga(a, b, viga) -> bool:

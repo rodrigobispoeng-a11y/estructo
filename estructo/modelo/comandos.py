@@ -54,6 +54,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
+          "CargaEmpuxo": "cargas_empuxo",               # EMP.1 (D-2274): empuxo numa face, como o TQS
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha",       # P.7a: vistas dos documentos nas folhas
           "GrupoTitulosPlanta": "grupos_titulos",   # G.18: títulos replicados em todas as plantas
@@ -632,7 +633,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio, Parede, el.AlinhamentoAlvenaria)):
+                          el.CargaCobertura, el.CargaReservatorio, el.CargaEmpuxo, Parede, el.AlinhamentoAlvenaria)):
         # 07/12/2026: parede de piscina e alinhamento de alvenaria também andam (Mover, Copiar)
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
@@ -1680,7 +1681,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura,
-                          el.CargaReservatorio, Parede, el.AlinhamentoAlvenaria)):     # K.9b1, D-470, 07/12/2026
+                          el.CargaReservatorio, el.CargaEmpuxo, Parede, el.AlinhamentoAlvenaria)):     # K.9b1, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
         if isinstance(obj, el.Escada) and obj.lado_viga in el.LADOS_VIGA_ESCADA:
             # K.10c: com pé → topo mantido, o espelho troca a esquerda e a direita (a viga do balanço vai junto)
@@ -1824,7 +1825,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio, Parede,
+                          el.CargaCobertura, el.CargaReservatorio, el.CargaEmpuxo, Parede,
                           el.AlinhamentoAlvenaria)):     # K.9b1, P.6c1, P.6h1, D-461, D-464, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
@@ -2809,7 +2810,7 @@ def _containers(edificio) -> list[list]:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                    pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas, pav.sondagens,
                    pav.cargas_pontuais,
-                   pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio]
+                   pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio, pav.cargas_empuxo]
     return listas
 
 

@@ -343,6 +343,40 @@ class CargasPlantaMixin:
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
             self._gravar_carga(chave, marca, c.id)
+        for c in getattr(pav, "cargas_empuxo", ()):        # EMP.1 (D-2274): linha com tiques do lado do aterro (esquerda de a→b)
+            if len(c.pontos) < 2:
+                continue
+            chave = ("empuxo", c.id, _valor(c))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
+            a, b = c.pontos[0], c.pontos[-1]
+            comp = math.dist(a, b)
+            if comp <= 0:
+                continue
+            u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+            nrm = (-u[1], u[0])
+            caminho = QPainterPath(QPointF(*a))
+            caminho.lineTo(QPointF(*b))
+            n = max(2, int(comp / 0.5) + 1)
+            tique = mm(1.2)
+            for i in range(n):
+                p = (a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1))
+                caminho.moveTo(QPointF(*p))
+                caminho.lineTo(QPointF(p[0] + nrm[0] * tique, p[1] + nrm[1] * tique))
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_empuxo")
+            raiz.setData(6, cores["impacto"])
+            caneta = QPen(QColor(cores["impacto"]), 1.4)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            raiz.setZValue(Z_ROTULO)
+            meio = ((a[0] + b[0]) / 2 - nrm[0] * mm(4.0), (a[1] + b[1]) / 2 - nrm[1] * mm(4.0))   # do lado sem tiques
+            itens = [raiz, self._texto_carga(cp.rotulo_empuxo(c), meio, cp.angulo_legivel(a, b), cores["impacto"], raiz)]
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+            self._gravar_carga(chave, marca, c.id)
         for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: base cheia, tampa tracejada, «RS1 1.000 L» e o peso
             if not c.pontos or not c.diametro > 0:
                 continue

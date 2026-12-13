@@ -73,6 +73,13 @@ def rotulo_impacto(impacto) -> str:
     return f"IMP {_numero(fx, 'forca', 2)}/{_numero(fy, 'forca', 2)} {unidade('forca')}"
 
 
+def rotulo_empuxo(carga) -> str:
+    """EMP.1 (D-2274): «EMP B g/q T g/q tf/m2», pressões na base e no topo (3 casas; a Romans não tem seta)."""
+    base = _par(float(carga.g_base), float(carga.q_base), "pressao", 3)
+    topo = _par(float(carga.g_topo), float(carga.q_topo), "pressao", 3)
+    return f"{carga.nome} B {base} T {topo} {unidade('pressao')}"
+
+
 def linhas_pontual(carga) -> list[str]:
     """Uma linha por componente com alguma parcela não nula, na ordem FX, FY, FZ, MX, MY."""
     saida = []

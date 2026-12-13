@@ -312,6 +312,64 @@ def validar_carga_reservatorio(c: Any, base: str) -> list:
     return p
 
 
+@dataclass
+class CargaEmpuxo:
+    """EMP.1 (D-2274, 13/12/2026; decisão do Eng. Rodrigo «Só o empuxo agora»): carga de empuxo lateral numa face, como
+    a do Modelador do TQS («Cargas de empuxo sobre uma face», `SoilPressureLoad`, docs.tqs.com.br id 3732): uma linha
+    em planta (dois pontos, m), guardada na planta do TOPO (o TQS cria o objeto na planta do topo), que atua da planta
+    `pavimento_base_id` até esta. Pressões horizontais (kN/m²) na base e no topo, lineares entre elas: `g_*` a parte
+    permanente e `q_*` a acidental. `caso`: número do caso de empuxo independente (TQS: Dados do edifício > Cargas >
+    Adicionais > Empuxo, «cada caso combina separadamente»). Para o lado do aterro vale o do TQS: a carga empurra para
+    a esquerda de quem anda do 1º ao 2º ponto (a conferir na sonda da EMP.2). Sem o muro: é a carga solta, como o TQS
+    (o `Muro` integrado do Estructo continua como opção). A repartição aos pilares (até 1 m da linha, PARFOR.DAT) é da
+    EMP.2, medida no TQS."""
+    pontos: list = field(default_factory=list)
+    pavimento_base_id: str = ""
+    id: str = field(default_factory=_novo_id)
+    g_base: float = 0.0
+    g_topo: float = 0.0
+    q_base: float = 0.0
+    q_topo: float = 0.0
+    caso: int = 1
+    descricao: str = ""
+    nome: str = "EMP"
+    revisao: int = 0
+
+
+def construir_carga_empuxo(dados: dict[str, Any], construir) -> "CargaEmpuxo":
+    """EMP.1: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaEmpuxo, bruto, "carga_empuxo")
+
+
+def validar_carga_empuxo(c: Any, base: str, cota_do_pavimento: dict, cota_propria: float) -> list:
+    """EMP.1: dois pontos distintos; planta-base que existe e fica abaixo da planta da carga; pressões finitas e ≥ 0;
+    caso inteiro ≥ 1. `cota_do_pavimento`: id → cota (m)."""
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, CargaEmpuxo):
+        return [Problema(ERRO, base, "Carga de empuxo inválida.")]
+    nome = c.nome or "empuxo"
+    p: list = []
+    if not (_pontos_validos(c.pontos) and len(c.pontos) == 2
+            and math.dist(c.pontos[0], c.pontos[1]) > 1e-6):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a carga de empuxo precisa de dois pontos distintos."))
+    cota_base = cota_do_pavimento.get(c.pavimento_base_id)
+    if cota_base is None:
+        p.append(Problema(ERRO, f"{base}.pavimento_base_id", f"{nome}: a planta da base não existe."))
+    elif not cota_base < cota_propria - 1e-9:
+        p.append(Problema(ERRO, f"{base}.pavimento_base_id",
+                          f"{nome}: a planta da base tem de ficar abaixo da planta da carga (o topo)."))
+    for campo in ("g_base", "g_topo", "q_base", "q_topo"):
+        v = getattr(c, campo)
+        if not (_finito(v) and v >= 0):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: pressão de empuxo inválida ({campo})."))
+    if not (isinstance(c.caso, int) and not isinstance(c.caso, bool) and c.caso >= 1):
+        p.append(Problema(ERRO, f"{base}.caso", f"{nome}: o caso de empuxo é um número inteiro a partir de 1."))
+    return p
+
+
 PROTECOES_IMPACTO = ("Sem proteção", "Guia h ≤ 15 cm", "Guia 15 cm < h ≤ 50 cm", "Barreira h > 50 cm")
 
 

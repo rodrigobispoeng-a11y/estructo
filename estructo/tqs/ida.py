@@ -261,6 +261,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
     from estructo.tqs import ida_muros
     muros = _muros_com_apoio(edificio, pav, ida_muros.muros_da_planta(pav, avisos), avisos)
     cortinas = ida_muros.cortinas_da_planta(pav, avisos)
+    empuxos = ida_muros.cargas_empuxo_da_planta(edificio, pav, avisos)       # EMP.1 (D-2274)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
         if n:
@@ -281,6 +282,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
+            **({"empuxos": empuxos} if empuxos else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
 
 

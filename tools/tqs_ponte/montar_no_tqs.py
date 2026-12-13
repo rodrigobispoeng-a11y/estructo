@@ -132,9 +132,10 @@ NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na sér
 
 
 def tem_empuxo(dados: dict) -> bool:
-    """Há carga no caso EMPU: empuxo de muro (PB.7) ou reação de laje de cortina (PB.7b)."""
+    """Há carga no caso EMPU: empuxo de muro (PB.7), reação de laje de cortina (PB.7b) ou carga de empuxo solta
+    (EMP.1, D-2274)."""
     return any(any(e for m in p.get("muros", ()) for e in m.get("empuxo", ())) or p.get("reacoes_cortina")
-               for p in dados.get("plantas", ()))
+               or p.get("empuxos") for p in dados.get("plantas", ()))
 
 
 def _no_sentido_do_tqs(pontos, aterro_a_esquerda: bool) -> list:
@@ -189,6 +190,15 @@ def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
             if not perto:
                 avisos.append(f"{p['nome']}, muro {c['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
                               "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
+    # EMP.1 (D-2274): a carga de empuxo solta vai como está (pontos e sentido do Estructo, que são os do TQS), com a
+    # parte acidental no SetLiveLoad do mesmo caso EMPU
+    for e in p.get("empuxos", ()):
+        a, b = (tuple(x) for x in e["pontos"])
+        ops.append(("empuxo", e["topo"], e["base"], e["nome"], a, b, tuple(e["g"]), tuple(e["q"])))
+        perto = [q for q in pilares if _dist_segmento(q[:2], a, b) <= q[2] + 100.0]
+        if not perto:
+            avisos.append(f"{p['nome']}, empuxo {e['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
+                          "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
     # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): as reações das lajes que travam a cortina como cargas
     # concentradas só com FX e FY (TPLOAD_FORCFX/FY, sinal do Estructo, D-1113) no caso EMPU, nos centros dos pilares
     k = casos_de_grelha(dados).get(EMPUXO)
@@ -959,8 +969,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "caso_empuxo":
             linhas.append(f"CASO {op[1]} do TQS: EMPU (empuxo), ligado com um caso")
         elif tipo == "empuxo":
-            linhas.append(f"  {op[1]}: empuxo do muro {op[3]} de {op[2]} a {op[1]}, ({op[4][0]:g}; {op[4][1]:g}) → "
-                          f"({op[5][0]:g}; {op[5][1]:g}), {op[6][0]:g} → {op[6][1]:g} tf/m² (base → topo)")
+            linhas.append(f"  {op[1]}: empuxo {'do muro ' if len(op) == 7 else ''}{op[3]} de {op[2]} a {op[1]}, ({op[4][0]:g}; {op[4][1]:g}) → "
+                          f"({op[5][0]:g}; {op[5][1]:g}), {op[6][0]:g} → {op[6][1]:g} tf/m² (base → topo)"
+                          + (f", acidental {op[7][0]:g} → {op[7][1]:g}" if len(op) > 7 and any(op[7]) else ""))
         elif tipo == "furo_viga":
             linhas.append(f"  {op[1]}: furo {op[3]} na viga {op[2]}, centro ({op[4][0]:g}; {op[4][1]:g}), "
                           f"{'Ø' + format(op[5], 'g') if op[8] else format(op[5], 'g') + ' × ' + format(op[6], 'g')} "
@@ -1645,18 +1656,19 @@ class Montador:
         `CreateSoilPressureLoad(x1, y1, x2, y2)` (cm) na planta do topo. Os outros casos de grelha usados são zerados (os
         dados atuais ficam de um lançamento para o outro)."""
         M = self.M
-        _, topo, base, nome, a, b, (p_base, p_topo) = op
+        _, topo, base, nome, a, b, (p_base, p_topo), *resto = op
+        q_base, q_topo = resto[0] if resto else (0.0, 0.0)    # EMP.1 (D-2274): parte acidental da carga solta
         atual = modelo.current.globalSoilpress.soilPressureLoad
         atual.topFloorName = topo
         atual.baseFloorName = base
-        for carga, valor in ((atual.topLoad, p_topo), (atual.baseLoad, p_base)):
+        for carga, valor, acidental in ((atual.topLoad, p_topo, q_topo), (atual.baseLoad, p_base, q_base)):
             carga.SetLoad(M.LOADTYPE_DISARE)
             for k in self.casos_grelha:
                 carga.SetMainLoad(k, valor if k == self.caso_empuxo else 0.0)
-                carga.SetLiveLoad(k, 0.0)
+                carga.SetLiveLoad(k, acidental if k == self.caso_empuxo else 0.0)
         f.create.CreateSoilPressureLoad(a[0], a[1], b[0], b[1])
-        self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
-                 f"{self.caso_empuxo}")
+        self.log(f"{topo}: empuxo {'' if resto else 'do muro '}{nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² (acidental {q_base:g} → "
+                 f"{q_topo:g}) no caso {self.caso_empuxo}")
 
     def _viga_inercia(self, viga, op: tuple) -> None:
         """PB.8b (D-1252): divisores da inércia da viga (`Beam.GetBeamInertia()`, classe BeamInertia do tqs-3.0.23:

@@ -500,6 +500,11 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
     momentos += impactos
+    n_empuxo = sum(len(getattr(p, "cargas_empuxo", ()) or ()) for p in edificio.pavimentos)
+    if n_empuxo:                                                                                 # EMP.1 (D-2274)
+        diag.append(ct.Diagnostico("aviso", "EMP-REPARTICAO", f"{n_empuxo} carga(s) de empuxo lançada(s): a repartição "
+                                   "aos pilares como o TQS (até 1 m da linha) vem na EMP.2, medida no TQS; por "
+                                   "enquanto a carga de empuxo não entra no pórtico (D-2274)"))
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "

@@ -14,6 +14,8 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyString};
 
+mod barra;
+mod elu;
 mod secao;
 
 // ------------------------------------------------------------------------------------------------ math.hypot (CPython)
@@ -557,6 +559,18 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<secao::SecaoNucleo>()?;
     m.add_function(wrap_pyfunction!(secao::laco_numpy, m)?)?;
     m.add_function(wrap_pyfunction!(secao::soma_como_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::resolver_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::ddot_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::inv_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(secao::eigvalsh_numpy, m)?)?;
+    m.add_class::<secao::LeiNucleo>()?;
+    m.add_class::<barra::BarraNucleo>()?;
+    m.add_class::<elu::EluNucleo>()?;
+    m.add_function(wrap_pyfunction!(elu::resto_py, m)?)?;
+    m.add_function(wrap_pyfunction!(barra::matvec_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(barra::det_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(barra::solve_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(barra::ddot_numpy_n, m)?)?;
     Ok(())
 }
 

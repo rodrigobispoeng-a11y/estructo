@@ -214,3 +214,67 @@ def test_troca_com_isolamento_larga_a_cena_que_nao_fica(qtbot, obra):
               and x is not vista.canvas.camada]
     assert soltas == []
     _conferir(qtbot, vista, "A depois do isolamento")
+
+
+def test_memoria_preguicosa_que_nao_existia_volta_a_nao_existir(qtbot, obra):
+    """`_faces_apoios` só nasce quando uma laje com hachura a pede: a cena guardada antes disso não pode repô-la como
+    None (o desenho seguinte quebrava em `_faces_dos_apoios`, achado na medida da OBRA-7)."""
+    ed = obra.edificios[0]
+    a, _b, _c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    vista.__dict__.pop("_faces_apoios", None)
+    estado = vista._estado_do_desenho(("_faces_apoios", "figuras"))
+    assert "_faces_apoios" not in estado and "figuras" in estado
+    vista._faces_apoios = ("chave", None)
+    vista._repor_estado(estado, ("_faces_apoios", "figuras"))
+    assert "_faces_apoios" not in vars(vista)
+    vista.redesenhar()
+def test_pre_aquecer_nao_mexe_na_tela_e_a_visita_usa_a_cena_pronta(qtbot, obra):
+    """M2b2: montar fora da tela a cena de outro pavimento deixa o pavimento à vista igual (itens, seleção, grip) e a
+    visita seguinte entra pelo caminho rápido, igual à planta desenhada do zero; depois de um comando, a cena velha é
+    refeita por partes no pré-aquecimento."""
+    from estructo.modelo import comandos as cm
+    ed = obra.edificios[0]
+    a, b, c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    pilar = next(p for p in ed.pilares if any(f.elemento_id == p.id and f.camada == "ativo" for f in vista.figuras))
+    vista.selecionar(frozenset([pilar.id]))
+    antes = _retrato(vista)
+    cena, selecao = vista.cena, vista.selecao
+    ordem = []
+    while (alvo := vista.proximo_a_pre_aquecer()) is not None:
+        assert vista.pre_aquecer(alvo)
+        ordem.append(alvo)
+    assert set(ordem) == {p.id for p in ed.pavimentos} - {a.id}
+    assert vista.cena is cena and vista.selecao == selecao and _retrato(vista) == antes
+    assert vista.grip.scene() is cena
+    _conferir(qtbot, vista, "A depois do pré-aquecimento")
+    vista.definir_pavimento(b.id)
+    assert vista.ultima_troca == "rapida"
+    _conferir(qtbot, vista, "B montada fora da tela")
+    h = cm.Historico(obra)
+    viga = b.vigas[len(b.vigas) // 2]
+    vista.aplicar(h.executar(cm.mover(ed, [viga.id], 0.0, 0.03)))
+    assert vista.proximo_a_pre_aquecer() is not None          # todas ficaram velhas
+    while (alvo := vista.proximo_a_pre_aquecer()) is not None:
+        assert vista.pre_aquecer(alvo)
+    vista.definir_pavimento(c.id)
+    assert vista.ultima_troca == "rapida"
+    _conferir(qtbot, vista, "C refeita fora da tela depois do comando")
+    vista.aplicar(h.desfazer())
+
+
+def test_pre_aquecer_espera_o_comando_e_o_orcamento(qtbot, obra, monkeypatch):
+    from estructo_ui.planta import cenas
+    ed = obra.edificios[0]
+    a, _b, _c = _pavimentos(ed)
+    vista = _vista(qtbot, ed, a.id)
+    assert vista.proximo_a_pre_aquecer() is not None
+    vista.comando = "medir"
+    assert vista.proximo_a_pre_aquecer() is None
+    vista.comando = None
+    monkeypatch.setattr(cenas, "ORCAMENTO_CENAS_MB", 0.0)
+    assert vista.proximo_a_pre_aquecer() is None
+    vista.pre_aquecer(_b.id)
+    assert not vista._cenas_guardadas                          # nem a montada coube
+    assert not _vista(qtbot, ed, a.id, guardar=False).proximo_a_pre_aquecer()

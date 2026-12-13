@@ -1357,7 +1357,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             from estructo_ui.janelas import em_segundo_plano
             try:
                 self._grelha = em_segundo_plano.executar(
-                    lambda: vp.resolver_grelha(self.projeto, self.edificio, self.pavimento.id),
+                    # D-2103: sem o hiperestático do processamento (o editor é o do «Calcular hiperestático», LP.4)
+                    lambda: vp.resolver_grelha(self.projeto, self.edificio, self.pavimento.id, automatico=False),
                     f"Resolvendo a grelha de {self.pavimento.nome}…", self)
             except Exception as erro:          # grelha que não monta: a mensagem do solver vai para o rodapé
                 self.rodape.setText(f"Grelha do pavimento não resolvida: {str(erro)[:160]}")

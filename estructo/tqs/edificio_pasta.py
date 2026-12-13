@@ -370,6 +370,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     if tipos_invalidos:
         raise ValueError(f"tipo de pavimento inválido em: {', '.join(tipos_invalidos)}")
     tabcar, avisos_tabela = ler_tabela_cargas(ed.pasta)
+    pisos_aux, avisos_pax = pisos_auxiliares_da_pasta(ed.pasta)
+    avisos_tabela += avisos_pax
     plantas = []
     for p in ed.plantas:
         # D-521: a tabela da listagem da planta (texto) vale; o TABCAR.DAT (binário) completa e é conferido contra ela
@@ -383,6 +385,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         plantas.append(PlantaTQS(p.nome, p.tipo, float(p.cota), float(p.altura),
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
+        # D-2017: desnível dos PAX desta planta lido do MODELPAVX.DAT (a dedução da D-112 só sem ele)
+        if lista := pisos_aux.get(p.nome.upper()):
+            plantas[-1].niveis_auxiliares = {k: v for k, v in enumerate(lista) if k > 0}
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
     # T.10o: pilares e fundações com o fck que a pasta do TQS traz em texto (vigas e lajes: o `fck` da chamada, que a
     # janela preenche com o lido da raiz); a API (volta.json), quando houver, vale por cima
@@ -751,3 +756,39 @@ def ler_tabela_cargas(pasta: str | Path) -> tuple[dict[str, tuple[float, float]]
     except ValueError as erro:
         return None, [f"TABCAR.DAT não lida ({erro}): cargas dadas por nome da tabela ficam fora"]
     return tabela_para_ldf(cargas), avisos
+
+
+def ler_pisos_auxiliares(conteudo: bytes | str) -> dict[str, list[float]]:
+    """D-2017 (VI.10d8k, OBRA-4 02-01_PAV-LAZER): desnível (m, positivo para baixo) de cada piso auxiliar por planta, do
+    `MODELPAVX.DAT` da raiz (XML do modelador: `CModelPavDad` com `m_nompav` e a lista `m_edifpaxlis/m_dfspiso` de
+    `CEdifPax`). O item 0 é o próprio piso (0,0); o item k é o PAX k. Conferido na OBRA-4 com o .POR do TQS (PAX 1 do
+    lazer 0,45 m: nós das vigas V109/V111/V138/V916 a 2,56 m = 3,01 − 0,45) e com o ESCADAS.DAT (PAX 2 1,555 m). Chave:
+    nome da planta em maiúsculas; sem PAX (só o item 0), a planta fica de fora. Só leitura."""
+    texto = conteudo if isinstance(conteudo, str) else texto_de_bytes(conteudo)
+    saida: dict[str, list[float]] = {}
+    for bloco in re.findall(r"<CModelPavDad>(.*?)</CModelPavDad>", texto, re.S):
+        nome = re.search(r"<m_nompav>(.*?)</m_nompav>", bloco, re.S)
+        lista = re.search(r"<m_edifpaxlis>(.*?)</m_edifpaxlis>", bloco, re.S)
+        if nome is None or lista is None:
+            continue
+        valores = []
+        for pax in re.findall(r"<CEdifPax>(.*?)</CEdifPax>", lista.group(1), re.S):
+            v = re.search(r"<m_dfspiso>\s*([-+0-9.eE]+)\s*</m_dfspiso>", pax)
+            if v is None:
+                break
+            valores.append(float(v.group(1)))
+        if len(valores) > 1:
+            saida[nome.group(1).strip().upper()] = valores
+    return saida
+
+
+def pisos_auxiliares_da_pasta(pasta: str | Path) -> tuple[dict[str, list[float]], list[str]]:
+    """`ler_pisos_auxiliares` do MODELPAVX.DAT da raiz; sem ele ou ilegível, nada (fica a dedução da D-112)."""
+    arq = _arquivo(Path(pasta), "MODELPAVX", "dat")
+    if arq is None:
+        return {}, []
+    try:
+        return ler_pisos_auxiliares(arq.read_bytes()), []
+    except (ValueError, UnicodeDecodeError) as erro:
+        return {}, [f"MODELPAVX.DAT não lido ({erro}): desnível dos pisos auxiliares deduzido (D-112)"]
+

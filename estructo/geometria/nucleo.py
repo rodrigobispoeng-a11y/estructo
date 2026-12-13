@@ -39,13 +39,13 @@ def modulo():
 _LACOS: object = ...
 
 
-def _laco_do_ufunc(ufunc, nome: bytes):
+def _laco_do_ufunc(ufunc, nome: bytes, nin: int = 2):
     import ctypes as C
 
     import numpy as np
     base = id(ufunc)
     ints = [C.c_int.from_address(base + 16 + 4 * i).value for i in range(4)]
-    if ints[:3] != [2, 1, 3]:
+    if ints[:3] != [nin, 1, nin + 1]:
         return None
     funcoes = C.c_void_p.from_address(base + 32).value
     dados = C.c_void_p.from_address(base + 40).value
@@ -54,10 +54,10 @@ def _laco_do_ufunc(ufunc, nome: bytes):
     tipos = C.c_void_p.from_address(base + 64).value
     if not (funcoes and tipos and nome_c and 0 < ntipos < 256) or C.string_at(nome_c) != nome:
         return None
-    tab = C.string_at(tipos, 3 * ntipos)
+    tab = C.string_at(tipos, (nin + 1) * ntipos)
     d = np.dtype("d").num
     for i in range(ntipos):
-        if tab[3 * i:3 * i + 3] == bytes([d, d, d]):
+        if tab[(nin + 1) * i:(nin + 1) * (i + 1)] == bytes([d] * (nin + 1)):
             f = C.c_void_p.from_address(funcoes + 8 * i).value
             dd = C.c_void_p.from_address(dados + 8 * i).value if dados else None
             return (f, dd or 0) if f else None
@@ -93,3 +93,150 @@ def lacos_numpy():
             except Exception:            # noqa: BLE001 (estrutura do numpy diferente: a seção fica no Python)
                 _LACOS = None
     return _LACOS
+
+
+# --- PG.46 (12/12/2026): Newton do equilíbrio dos pilares no núcleo -----------------------------------------------
+# O Newton (`equilibrio._newton`) resolve o sistema 3×3 com `np.linalg.solve` e mede o resíduo com `x.dot(x)`. Para
+# dar o mesmo número, o núcleo chama as MESMAS rotinas: o laço `dd->d` do gufunc `_umath_linalg.solve1` (LAPACK
+# dgesv da OpenBLAS do numpy) e o `cblas_ddot` dessa OpenBLAS (o que o numpy chama num vetor float64 contíguo; a
+# soma dele depende do processador). As duas são conferidas contra o próprio numpy antes do uso.
+_LINALG: object = ...
+
+
+def _ddot_da_openblas():
+    import ctypes as C
+    import glob
+
+    import numpy as np
+    pasta = os.path.join(os.path.dirname(os.path.dirname(np.__file__)), "numpy.libs")
+    for arq in sorted(glob.glob(os.path.join(pasta, "*openblas64*"))):
+        try:
+            lib = C.CDLL(arq)
+        except OSError:
+            continue
+        for nome in ("scipy_cblas_ddot64_", "cblas_ddot64_"):
+            f = getattr(lib, nome, None)
+            if f is not None:
+                return C.cast(f, C.c_void_p).value
+    return None
+
+
+def _confere_linalg(solve, ddot) -> bool:
+    import numpy as np
+    rng = np.random.default_rng(20261212)
+    for _ in range(3000):
+        v = rng.standard_normal(3) * 10.0 ** rng.integers(-9, 9, 3)
+        if _rs.ddot_numpy(ddot, v.tolist()) != float(v.dot(v)):
+            return False
+        a = rng.standard_normal((3, 3)) * 10.0 ** rng.integers(-6, 12, (3, 3))
+        r = np.asarray(_rs.resolver_numpy(solve, a.ravel().tolist(), (-v).tolist()), dtype=float)
+        if not np.array_equal(r.view(np.uint64), np.linalg.solve(a, -v).view(np.uint64)):
+            return False
+    return True
+
+
+def lacos_linalg():
+    """(solve, ddot) do numpy para o Newton no núcleo, ou None (o Newton fica no Python)."""
+    global _LINALG
+    if _LINALG is ...:
+        _LINALG = None
+        if _rs is not None and hasattr(_rs, "resolver_numpy") and lacos_numpy() is not None:
+            try:
+                import numpy.linalg._umath_linalg as u
+                solve, ddot = _laco_do_ufunc(u.solve1, b"solve1"), _ddot_da_openblas()
+                if solve and ddot and _confere_linalg(solve, ddot):
+                    _LINALG = (solve, ddot)
+            except Exception:            # noqa: BLE001 (numpy sem OpenBLAS própria ou estrutura diferente)
+                _LINALG = None
+    return _LINALG
+
+
+# --- PG.47 (12/12/2026): curvatura da lei da seção dos pilares no núcleo -----------------------------------------
+# `LeiSecao2D._curvatura` usa ainda `np.linalg.inv` (3×3) e `np.linalg.eigvalsh` (2×2, UPLO='L'): o núcleo chama os
+# laços dos gufuncs `inv` e `eigvalsh_lo` do numpy (LAPACK da OpenBLAS do numpy), conferidos antes do uso.
+_LEI: object = ...
+
+
+def _confere_lei(inv, eigh) -> bool:
+    import numpy as np
+    rng = np.random.default_rng(20261213)
+    for _ in range(3000):
+        a = rng.standard_normal((3, 3)) * 10.0 ** rng.integers(-6, 12, (3, 3))
+        r = np.asarray(_rs.inv_numpy(inv, a.ravel().tolist()), dtype=float)
+        if not np.array_equal(r.view(np.uint64), np.linalg.inv(a).ravel().view(np.uint64)):
+            return False
+        f = rng.standard_normal((2, 2)) * 10.0 ** float(rng.integers(-9, 3))
+        f = 0.5 * (f + f.T)
+        e = np.asarray(_rs.eigvalsh_numpy(eigh, f.ravel().tolist()), dtype=float)
+        if not np.array_equal(e.view(np.uint64), np.linalg.eigvalsh(f).view(np.uint64)):
+            return False
+    return True
+
+
+def lacos_lei():
+    """(solve, ddot, inv, eigvalsh) do numpy para a curvatura da lei no núcleo, ou None (fica no Python)."""
+    global _LEI
+    if _LEI is ...:
+        _LEI = None
+        base = lacos_linalg()
+        if base is not None and hasattr(_rs, "LeiNucleo"):
+            try:
+                import numpy.linalg._umath_linalg as u
+                inv, eigh = _laco_do_ufunc(u.inv, b"inv", 1), _laco_do_ufunc(u.eigvalsh_lo, b"eigvalsh_lo", 1)
+                if inv and eigh and _confere_lei(inv, eigh):
+                    _LEI = base + (inv, eigh)
+            except Exception:            # noqa: BLE001
+                _LEI = None
+    return _LEI
+
+
+# --- G1c (12/12/2026): a barra do método geral dos pilares no núcleo ---------------------------------------------
+# `_BarraObliqua` usa `a @ z` e `b @ φ` (gufunc `matmul`, que chama a OpenBLAS do numpy), `np.linalg.solve` de m×m
+# (gufunc `solve1`), `np.linalg.det` (gufunc `det`) e a norma `sqrt(x·x)` (cblas_ddot): o núcleo chama esses mesmos
+# laços, conferidos aqui contra o numpy nos tamanhos da barra antes do uso.
+_BARRA: object = ...
+
+
+def _confere_barra(matmul, det, solve, ddot) -> bool:
+    import numpy as np
+    rng = np.random.default_rng(20261214)
+    with np.errstate(all="ignore"):
+        return _confere_barra_em(rng, matmul, det, solve, ddot)
+
+
+def _confere_barra_em(rng, matmul, det, solve, ddot) -> bool:
+    import numpy as np
+    for m, k in ((62, 62), (31, 33), (30, 30), (15, 17), (14, 14), (7, 9), (3, 3), (1, 3), (2, 2), (94, 94)):
+        for _ in range(40):
+            a = rng.standard_normal((m, k)) * 10.0 ** float(rng.integers(-6, 6))
+            x = rng.standard_normal(k) * 10.0 ** float(rng.integers(-6, 6))
+            r = np.asarray(_rs.matvec_numpy(matmul, a.ravel().tolist(), m, k, x.tolist()), dtype=float)
+            if not np.array_equal(r.view(np.uint64), (a @ x).view(np.uint64)):
+                return False
+            if _rs.ddot_numpy_n(ddot, x.tolist()) != float(x.dot(x)):
+                return False
+            if m == k:
+                if _rs.det_numpy(det, a.ravel().tolist(), m) != float(np.linalg.det(a)):
+                    return False
+                s = np.asarray(_rs.solve_numpy(solve, a.ravel().tolist(), x.tolist(), m), dtype=float)
+                if not np.array_equal(s.view(np.uint64), np.linalg.solve(a, x).view(np.uint64)):
+                    return False
+    return True
+
+
+def lacos_barra():
+    """(matmul, solve, det, ddot) do numpy para a barra do método geral no núcleo, ou None (fica no Python)."""
+    global _BARRA
+    if _BARRA is ...:
+        _BARRA = None
+        base = lacos_lei()
+        if base is not None and hasattr(_rs, "BarraNucleo"):
+            try:
+                import numpy as np
+                import numpy.linalg._umath_linalg as u
+                mm, dt = _laco_do_ufunc(np.matmul, b"matmul"), _laco_do_ufunc(u.det, b"det", 1)
+                if mm and dt and _confere_barra(mm, dt, base[0], base[1]):
+                    _BARRA = (mm, base[0], dt, base[1])
+            except Exception:            # noqa: BLE001
+                _BARRA = None
+    return _BARRA

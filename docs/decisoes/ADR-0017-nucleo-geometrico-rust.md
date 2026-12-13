@@ -93,3 +93,23 @@ Regras novas, além das do PG.R1:
    Plano uniforme, estádio II, n fracionário (C55–C90) e outra lei de aço ficam no Python.
 4. Igualdade: `tests/test_nucleo_secao.py` (5 seções, 2 aços, com e sem desconto, ~900 planos, valor e tipo).
 5. PG.R3 (mesmo dia): `resultantes` e `resultantes_varios` do ELU também no núcleo, mesmas regras (soma por plano = soma par a par do bloco; `np.hypot` em vetor pelo laço do numpy).
+6. PG.46 (12/12/2026): o laço do Newton do equilíbrio (`equilibrio._newton`) inteiro no núcleo. O sistema 3×3 e a norma
+   usam as MESMAS rotinas do numpy: o laço `dd->d` do gufunc `numpy.linalg._umath_linalg.solve1` (dgesv da OpenBLAS do
+   numpy) e o `cblas_ddot` dessa OpenBLAS (o que `x.dot(x)` chama; a soma dele depende do processador). A ponte
+   (`nucleo.lacos_linalg`) confere as duas contra o numpy em 3.000 casos antes de usar; sem elas, o Newton fica no
+   Python. Plano uniforme na busca ou sistema singular (NaN): o núcleo devolve None e o Python refaz a partir do mesmo x.
+7. PG.47 (12/12/2026): a curvatura da lei da seção do método geral (`LeiSecao2D._curvatura` com plano inicial) no
+   núcleo (`LeiNucleo`): Newton, `_excesso`, `np.linalg.inv` (3×3) e `np.linalg.eigvalsh` (2×2) pelos laços dos gufuncs
+   `inv` e `eigvalsh_lo` do numpy, conferidos pela ponte (`nucleo.lacos_lei`). Sistema singular ou NaN: a conta em Python.
+8. PG.48 (12/12/2026): os nós da barra do método geral (`_BarraObliqua.estado`) de uma vez no núcleo
+   (`LeiNucleo.curvaturas`, com a memória da lei do PG.37 no próprio núcleo); planos dos nós numa matriz (nn, 3).
+9. G1c (12/12/2026): a barra do método geral inteira no núcleo (`BarraNucleo`: estado, jacobiano, Newton com busca
+   linear e continuação com o sinal do determinante), com os laços do numpy por ponteiro (`matmul`, `solve1` e `det`
+   dos gufuncs, `cblas_ddot`, conferidos em `nucleo.lacos_barra`) e a curvatura sem plano inicial
+   (`LeiNucleo.curvatura_fria`, partida (1e-4, 0, 0) calculada pelo Python). Nó fora da cobertura: `lei.curvatura` em
+   Python chamada pelo núcleo, resposta guardada na memória da lei.
+10. G1c, 2ª parte (12/12/2026): a verificação ELU da seção (`elu.aproveitamentos_em_ordem`: limites de N, varredura
+    da curva Mx-My com a porta do brentq, direção pelo Newton, aproveitamento) no núcleo (`EluNucleo`, guardado com os
+    dados fixos da integração, memória própria das ruínas, dos t e das faixas). `math.remainder` portado do CPython;
+    atan2/cos/sin da biblioteca C, como o CPython. Plano uniforme e faixa com extremo ±0 perguntados ao Python; a busca
+    de reserva (brentq do SciPy) e os erros do Brent voltam ao Python.

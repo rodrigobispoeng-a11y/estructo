@@ -127,6 +127,22 @@ class ParametrosArmacao:
     # Até a CAL.11 a perna vertical do gancho completava o ℓb,nec (VigaCalc). Critério `vigas_ancoragem_reta_no_apoio`;
     # aqui desligado, para os cálculos avulsos e os oráculos à mão
     ancoragem_reta_no_apoio: bool = False
+    # CAL.13 (D-2110, 12/12/2026): a força a ancorar no apoio extremo Rst = (aℓ/d)·Vd (18.3.2.4.1) com o Vd DAQUELE apoio
+    # (a maior |V| da envoltória entre a ponta da viga e a face interna do apoio), como o TQS (Asapo[+] do RELGER.LST =
+    # Vd do apoio/fyd), no lugar da maior cortante do vão inteiro (a da outra ponta, a favor da segurança). Critério
+    # `vigas_ancoragem_cortante_do_apoio`; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    ancoragem_cortante_do_apoio: bool = False
+    # CAL.13 (D-2111, 12/12/2026): o trecho reto da D-2003 comparado com 0,7·máx(ℓb·As,calc/As,ef; ℓb,mín), como o TQS
+    # (K4 = 1: lbeg = 0,7·lbe, com os mínimos em lbe), no lugar do ℓb,nec da 9.4.2.5 (α = 0,7 só na primeira parcela,
+    # ℓb,mín inteiro). NÃO é a norma: com o ℓb,mín governando, o grampo da D-2003 sai por meio centímetro. Critério
+    # `vigas_ancoragem_minimo_como_tqs`; desligado por padrão (hipótese conservadora)
+    ancoragem_minimo_como_tqs: bool = False
+    # CAL.14 (D-2112, 12/12/2026): força a ancorar no apoio extremo com o MOMENTO POSITIVO do apoio, Fsd = MSd/z +
+    # (aℓ/d)·VSd (NBR 6118:2023 com a Emenda 1:2026, 18.3.2.4 b; MSd só se positivo, na extremidade do vão efetivo).
+    # V116 da OBRA-2: viga 30/50 apoiada nas vigas protendidas, Md = +282 kN·m no apoio V801; o TQS ancora a armadura de
+    # tração da seção do apoio (Asn, K4 = 1) com 10 grampos ø10 e o Estructo só (aℓ/d)·Vd, nenhum. Critério
+    # `vigas_ancoragem_momento_apoio`; aqui desligado, para os cálculos avulsos e os oráculos à mão
+    ancoragem_momento_apoio: bool = False
     # estribos de 4 ou 6 ramos: uma barra em cada vértice (construtivo; pedido do Eng. Rodrigo, 18/11/2026, D-412):
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
@@ -427,6 +443,25 @@ class Ancoragem:
 def lb_cm(fck: float, phi: float, fyk: float, boa: bool, crit: pm.Criterios) -> float:
     """ℓb (9.4.2.4) em cm."""
     return anc.lb(fck, phi, ACO_ANCORAGEM[fyk], boa, crit.gama_c, crit.gama_s) / 10.0
+
+
+def cortante_no_apoio(env, apoio: ApoioViga, direita: bool, ini: float, fim: float) -> float:
+    """D-2110: Vd do apoio extremo (kN) para a força a ancorar Rst = (aℓ/d)·Vd da 18.3.2.4.1: a maior |V| da envoltória
+    entre a ponta da viga e a face interna do apoio (o salto do eixo e a face incluídos), como a reação de cálculo que o
+    TQS usa (Asapo[+] do RELGER.LST = Vd do apoio/fyd)."""
+    a, b = (apoio.s0, fim) if direita else (ini, apoio.s1)
+    return max(abs(extremo(env.x, env.v_max, a, b, True)[1]), abs(extremo(env.x, env.v_min, a, b, False)[1]))
+
+
+def momento_no_apoio_extremo(env, apoio: ApoioViga, direita: bool, h: float, ini: float, fim: float) -> float:
+    """D-2112: MSd > 0 (kN·m) na extremidade do vão efetivo junto ao apoio extremo (18.3.2.4 b da NBR 6118:2023 com a
+    Emenda 1:2026): a = mín(t/2; 0,3h) para dentro do apoio a partir da face interna (14.6.2.4), da envoltória de
+    momentos máximos (a favor da segurança: a envoltória junta o MSd e o VSd das combinações). 0 se não for positivo.
+    `h` em m."""
+    a = min(apoio.largura / 2.0, 0.3 * h)
+    p = apoio.s0 + a if direita else apoio.s1 - a
+    p = min(max(p, ini, env.x[0]), fim, env.x[-1])
+    return max(0.0, extremo(env.x, env.m_max, p, p, True)[1])
 
 
 def ancoragem(rotulo: str, fck: float, phi: float, fyk: float, boa: bool, as_calc: float, as_ef: float,
@@ -1904,10 +1939,28 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                      "chega às pontas das que vão aos apoios"))
                 n_corr, t = nb, None
         tr = cortantes[v.indice]
-        as_rst = tr.a_l * CM / tr.cortante.d * tr.vsd / aco.fyd       # 18.3.2.4.1: Rst = (aℓ/d)·Vd
+        as_rst_vao = tr.a_l * CM / tr.cortante.d * tr.vsd / aco.fyd   # 18.3.2.4.1: Rst = (aℓ/d)·Vd
         ganchos, pontas = [], []
         for apoio, direita in ((v.apoio_esq, False), (v.apoio_dir, True)):
             if vao_do_lado(apoio, direita) is None:   # apoio extremo: gancho calculado, até o cobrimento
+                as_rst = as_rst_vao
+                if par.ancoragem_cortante_do_apoio:
+                    # D-2110: Vd do próprio apoio (18.3.2.4.1, «Vd a força cortante no apoio»), nunca acima da do vão
+                    vd = cortante_no_apoio(env, apoio, direita, ini, fim)
+                    as_rst = tr.a_l * CM / tr.cortante.d * min(vd, tr.vsd) / aco.fyd
+                if par.ancoragem_momento_apoio:
+                    # D-2112: Fsd = MSd/z + (aℓ/d)·VSd (18.3.2.4 b, Emenda 1:2026), MSd/z pela armadura de tração do
+                    # dimensionamento da seção do vão com o MSd positivo do apoio
+                    md_ap = momento_no_apoio_extremo(env, apoio, direita, hv / CM, ini, fim)
+                    if md_ap > 1e-6:
+                        rs = sf.resultado
+                        as_m = fx.dimensionar_md(rs.sec.bw / CM, rs.sec.h / CM, rs.d_linha / CM, pv.fck, md_ap, pv.fyk,
+                                                 bf=rs.sec.bf / CM if rs.sec.hf > 0 else None,
+                                                 hf=rs.sec.hf / CM if rs.sec.hf > 0 else None, crit=crit).as_calc
+                        comprimentos.append((f"força a ancorar em {apoio.nome}", f"MSd = {_n(md_ap)} kN·m > 0",
+                                             f"Fsd/fyd = MSd/(z·fyd) + (aℓ/d)·VSd/fyd = {_n(as_m, 2)} + "
+                                             f"{_n(as_rst, 2)} = {_n(as_m + as_rst, 2)} cm² (18.3.2.4 b, D-2112)"))
+                        as_rst += as_m
                 a = ancoragem(f"{n_corr} Ø{_b(phi_v)} (inferior) em {apoio.nome}", pv.fck, phi_v, pv.fyk, boa, as_rst,
                               n_corr * pm.area_barra(phi_v), apoio.largura * CM - c, hv - 2 * c, crit)
                 ancoragens.append(a)
@@ -1918,15 +1971,18 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                     grampos_anc.append(_grampo_ancoragem(apoio, direita, as_rst, ini, fim, bwv, hv, c, phit, pv, par,
                                                          comprimentos))
                     continue
-                if a.ok and par.grampo_ancoragem and par.ancoragem_reta_no_apoio and a.disponivel < a.lb_nec - 1e-6:
+                lb_reto, rot_reto = a.lb_nec, "ℓb,nec"
+                if par.ancoragem_minimo_como_tqs:         # D-2111: 0,7 aplicado também ao ℓb,mín, como o TQS
+                    lb_reto, rot_reto = 0.7 * max(a.lb * a.as_calc / a.as_ef, 0.3 * a.lb, a.phi, 10.0), "0,7·lbe (TQS)"
+                if a.ok and par.grampo_ancoragem and par.ancoragem_reta_no_apoio and a.disponivel < lb_reto - 1e-6:
                     # D-2003: o trecho reto no apoio não alcança o ℓb,nec com gancho; o resto da força vai aos grampos
                     # e as barras ficam com o gancho mínimo (9.4.2.3)
-                    falta = (a.lb_nec - a.disponivel) / a.lb_nec
+                    falta = (lb_reto - a.disponivel) / lb_reto
                     grampos_anc.append(_grampo_ancoragem(
                         apoio, direita, as_rst * falta, ini, fim, bwv, hv, c, phit, pv, par, comprimentos,
-                        motivo=f"trecho reto no apoio t − c = {_n(a.disponivel, 1)} cm < ℓb,nec = {_n(a.lb_nec, 1)} cm "
-                               f"(18.3.2.4.1, D-2003); parte da força nos grampos: ({_n(a.lb_nec, 1)} − "
-                               f"{_n(a.disponivel, 1)})/{_n(a.lb_nec, 1)} = {_n(falta, 3)} de As,rst"))
+                        motivo=f"trecho reto no apoio t − c = {_n(a.disponivel, 1)} cm < {rot_reto} = {_n(lb_reto, 1)} cm "
+                               f"(18.3.2.4.1, D-2003); parte da força nos grampos: ({_n(lb_reto, 1)} − "
+                               f"{_n(a.disponivel, 1)})/{_n(lb_reto, 1)} = {_n(falta, 3)} de As,rst"))
                     ganchos.append(min(perna_minima(phi_v, pv.fyk), hv - 2 * c))
                     continue
                 ganchos.append(min(a.perna, hv - 2 * c))

@@ -194,7 +194,7 @@ def test_limpar_e_painel_externo_nao_apagam_o_guardado(qtbot):
     ins.mostrar_painel("Folha", externo)
     ins.mostrar(PILAR, [pilar("P2", b=0.35)], "P2")
     assert ins.campos["b"] is campo_b and campo_b.editor.text() == "35"
-    assert ins.rolagem.widget() is campo_b.window() or ins.rolagem.widget().isAncestorOf(campo_b)
+    assert ins.conteudo_da_rolagem() is campo_b.window() or ins.conteudo_da_rolagem().isAncestorOf(campo_b)
 
 
 def test_guardados_sao_poucos(qtbot):

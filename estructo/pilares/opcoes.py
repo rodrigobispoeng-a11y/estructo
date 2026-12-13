@@ -34,6 +34,7 @@ class OpcoesPilar:
     gama_f_max_m0: float = 1.5
     dispensa_pela_cortante: bool = True      # IP.2f (D-1374): como o TQS
     emenda_traspasse: bool = True
+    taxa_maxima: float = 0.08            # D-2065: As,máx/Ac da 17.3.5.3.2 (critério `pilares_taxa_maxima`)
     fator_vertice: float = 1.25
     bitolas: tuple[float, ...] = BITOLAS_PADRAO
     bitolas_estribo: tuple[float, ...] = (5.0, 6.3, 8.0, 10.0)
@@ -106,7 +107,7 @@ class OpcoesPilar:
 
     def kw_arranjo(self) -> dict:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
-        return {"bitolas": self.bitolas, "emenda_traspasse": self.emenda_traspasse,
+        return {"bitolas": self.bitolas, "emenda_traspasse": self.emenda_traspasse, "taxa_maxima": self.taxa_maxima,
                 "fator_vertice": self.fator_vertice, "saltos_canto": self.saltos_canto, **self.kw_lance()}
 
 
@@ -134,6 +135,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         gama_f_max_m0=v("pilares_gama_f_max_m0"),
         dispensa_pela_cortante=bool(v("pilares_dispensa_minimo_cortante_tqs")),
         emenda_traspasse=v("pilares_emenda_traspasse"),
+        taxa_maxima=float(v("pilares_taxa_maxima")) / 100.0,
         fator_vertice=v("pilares_tolerancia_vertice"),
         bitolas=bitolas,
         bitolas_estribo=estribos,

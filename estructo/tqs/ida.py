@@ -775,7 +775,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
-                      **_ficticio_tqs(s, len(nomes) > 1, _dim_ficticio(edificio, s.pilares, secao)),
+                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo),
+                                     _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
     for b in getattr(pav, "blocos", ()) or ():
@@ -927,7 +928,9 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
 # fôrma, intereixo, capa; cm) → (fabricante, nome no catálogo). Sem par, a montagem usa a fôrma genérica (D-992) e o
 # TQS fica com a altura e a inércia tabeladas dela. PavPlus Impacto 10+10: rodada S.5d de 30/11/2026 (o nome confere
 # com o FABNER.DAT); na R4g de 05/12/2026 a L5 saiu com HN 25 e o INER da fôrma genérica por faltar este par na main.
-NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10")}
+NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10"),
+                  # obra-padrão (13/12/2026): fôrma do FABNER.DAT de fábrica da V26 (pasta suporte), intereixo 60,95 cm
+                  ("Atex", 25.0, round(60.95, 1), 5.0): ("Atex", "Atex 610 N125 Capa 5.0 H 25.0")}
 
 
 # A fôrma genérica que a montagem carrega sem par no catálogo (tools/tqs_ponte/montar_no_tqs.FORMA_CATALOGO_TQS, D-992):

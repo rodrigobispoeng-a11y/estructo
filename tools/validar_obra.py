@@ -174,7 +174,7 @@ def comparar_lajes(projeto, edificio, r, csv_lajes: str) -> tuple[list, list[str
 
 
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
-            lajes_tqs: str = "") -> dict:
+            lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None) -> dict:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
@@ -205,6 +205,14 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE)
     projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio],
                       criterios=ep.criterios_do_tqs(lido, edificio))
+    if criterios_extra:
+        # obra-padrão (13/12/2026): critérios ligados na rodada enquanto a troca de padrão não mescla (thread
+        # «Alinhar os padrões de cálculo às escolhas do TQS»); ficam no relatório
+        from estructo.modelo import Criterio
+        nomes = set(criterios_extra)
+        projeto.criterios = [c for c in projeto.criterios if c.chave not in nomes]
+        projeto.criterios += [Criterio(k, v, "edifício", edificio.id) for k, v in criterios_extra.items()]
+        _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
 
     _log("processamento global")
     t = time.perf_counter()
@@ -256,8 +264,11 @@ def main(argv=None) -> int:
     ap.add_argument("--sem-aco", action="store_true")
     ap.add_argument("--processos", type=int, default=0)
     ap.add_argument("--lajes-tqs", default="")
+    ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR",
+                    help="critério numérico do edifício nesta rodada (repetível)")
     a = ap.parse_args(argv)
-    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs)
+    extra = {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)}
+    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra)
     print(json.dumps(n, ensure_ascii=False, indent=1))
     return 0
 

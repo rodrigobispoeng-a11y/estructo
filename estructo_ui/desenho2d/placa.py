@@ -1108,7 +1108,11 @@ class PintorPlaca:
         self.falhou: str | None = None          # erro da placa: daí em diante o Qt desenha
         self.diag: dict = {}                    # só com ESTRUCTO_PLACA_DIAG (ver `_ler_memoria_da_placa`)
         self.diag_ligado = DIAG                 # o medidor liga só nos quadros das capturas
+        rastrear = vista.viewport().hasMouseTracking()
         vista.setViewport(viewport_da_placa())
+        # 13/12/2026 (Rodrigo: «a pré-seleção e o Mover não seguem o cursor»): a vista nova nasce sem rastrear o mouse;
+        # sem isso o movimento sem botão não chega à planta (brilho, Mover flutuante, marcador do snap)
+        vista.viewport().setMouseTracking(rastrear)
         # IU.F77: o QGraphicsView liga o preenchimento automático da vista; na janela da placa, cada QPainter novo
         # (o da camada, depois do paintEvent do Qt enquanto a placa monta) preenchia a vista com a cor da paleta e a
         # tela ficava branca. O fundo é sempre pintado pelo drawBackground (Qt ou placa).
@@ -1154,7 +1158,13 @@ class PintorPlaca:
         inteiro a cada pintura)."""
         pintar = getattr(self.vista, "_pintar_camada", None)
         if pintar is not None:
+            # 13/12/2026 (Rodrigo: «a caixa de seleção só aparece no primeiro quadrante a partir da origem»): o recorte
+            # da camada é em pixels da tela; com a transformação da cena ainda no pintor, ele virava o retângulo
+            # (0, 0)–(largura, altura) em METROS da cena, e a camada só aparecia em x > 0, y > 0
+            pintor.save()
+            pintor.resetTransform()
             pintar(pintor, QRegion(self.vista.viewport().rect()))
+            pintor.restore()
 
     def _qt_e_camada(self, evento) -> None:
         """O Qt pinta a cena (montando, mudança grande, placa com erro) e a camada vai por cima."""

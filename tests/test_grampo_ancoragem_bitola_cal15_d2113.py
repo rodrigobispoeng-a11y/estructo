@@ -1,7 +1,8 @@
 """CAL.15 (D-2113, 12/12/2026): bitola dos grampos horizontais de ancoragem no apoio extremo pela QUANTIDADE, como o TQS
 (critério K4 = 1, caso 3, docs.tqs.com.br id 1903876504: a 2ª bitola da tabela de flexão com 1 ou 2 grampos, a 3ª com
 até 4, a 4ª nos demais; tabela do TQS 5 / 6,3 / 8 / 10 mm). Conferido nos FLEXPS.LST da OBRA-2 e da OBRA-3 R02: «NB= 1
-FI= 0.63», «NB= 3 FI= 0.80», «NB= 4/5/10/16 FI= 1.00». Antes (D-2003) o Estructo punha ø10 sempre.
+FI= 0.63», «NB= 3 FI= 0.80», «NB= 4/5/10/16 FI= 1.00». Antes (D-2003) o Estructo punha ø10 sempre, e continua
+assim por padrão: o Eng. Rodrigo decidiu manter ø10 (13/12/2026); a regra do TQS fica como opção nos critérios.
 
 Oráculo à mão: cada grampo ancora pelas duas pernas, n = ⌈As,rst/(2·A1)⌉ (D-409), A1 = π·φ²/4:
 - A1(6,3) = 0,31172 cm² → 2 grampos cobrem 4·A1 = 1,2469 cm²;
@@ -67,6 +68,6 @@ def test_criterio_no_catalogo_e_no_processamento():
     import inspect
     from estructo import criterios as cr
     from estructo.vigas import processamento as vpr
-    assert cr.valor_efetivo("vigas_ancoragem_grampo_pela_quantidade", (), "NBR 6118:2023").valor is True
+    assert cr.valor_efetivo("vigas_ancoragem_grampo_pela_quantidade", (), "NBR 6118:2023").valor is False
     assert ("grampo_ancoragem_pela_quantidade=bool(v(\"vigas_ancoragem_grampo_pela_quantidade\"))"
             in inspect.getsource(vpr))

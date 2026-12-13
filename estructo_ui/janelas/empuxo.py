@@ -12,8 +12,8 @@ import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSpinBox,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
+                               QWidget)
 
 from estructo.modelo import elementos as el
 from estructo.unidades import de_interna, formatar_numero, ler_numero, para_interna, unidade_de_apresentacao
@@ -23,6 +23,8 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
 COR_EMPUXO = "#D84343"
+LARGURA_PAINEL = 360           # px, coluna da direita (campos e nota)
+LARGURA_ROTULO = 110           # px, coluna dos rótulos, a mesma em todos os blocos
 LARGURA_MAXIMA = 0.30          # fração da largura do edifício que o lado maior do trapézio ocupa no corte
 NOTA = ("A linha da carga fica na planta do topo; o aterro fica à esquerda de quem vai do 1º ao 2º ponto, como no "
         "TQS. No TQS a carga vai aos pilares a até 1 m da linha (caso EMPU). No pórtico do Estructo ela entra depois da "
@@ -155,67 +157,111 @@ class JanelaEmpuxo(QDialog):
         cota_topo = self.topo.cota if self.topo is not None else math.inf
         abaixo = sorted((p for p in edificio.pavimentos if p.cota < cota_topo - 1e-9), key=lambda p: p.cota)
         corpo = QHBoxLayout(self)
+        corpo.setSpacing(12)
         self.esquema = EsquemaEmpuxo(self)
         self.esquema.mostrar(edificio, None)          # sem o hachurado do pavimento em edição: o trapézio é o destaque
         corpo.addWidget(self.esquema, 1)
-        coluna = QVBoxLayout()
-        corpo.addLayout(coluna)
-        form = QFormLayout()
+        painel = QWidget()
+        painel.setObjectName("painelEmpuxo")
+        painel.setFixedWidth(LARGURA_PAINEL)
+        corpo.addWidget(painel)
+        coluna = QVBoxLayout(painel)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        # uma grade só para o painel inteiro (pedido do Eng. Rodrigo de 13/12/2026: caixas alinhadas): os rótulos numa
+        # coluna de largura fixa e os campos nas duas colunas iguais à direita, em blocos com título
+        grade = QGridLayout()
+        grade.setHorizontalSpacing(8)
+        grade.setVerticalSpacing(6)
+        grade.setColumnMinimumWidth(0, LARGURA_ROTULO)
+        grade.setColumnStretch(1, 1)
+        grade.setColumnStretch(2, 1)
+        linha = 0
+
+        def secao(titulo: str) -> None:
+            nonlocal linha
+            if linha:
+                grade.setRowMinimumHeight(linha, 8)
+                linha += 1
+            rotulo = QLabel(titulo)
+            rotulo.setObjectName("secaoEmpuxo")
+            pintar(rotulo, lambda: f"font-weight:600; color:{CORES.texto}; border-bottom:1px solid {CORES.borda};"
+                                   "padding-bottom:2px;")
+            grade.addWidget(rotulo, linha, 0, 1, 3)
+            linha += 1
+
+        def campo(rotulo: str, widget: QWidget, colunas: int = 2) -> None:
+            nonlocal linha
+            grade.addWidget(QLabel(rotulo), linha, 0)
+            grade.addWidget(widget, linha, 1, 1, colunas)
+            linha += 1
+
+        secao("Carga")
         self.nome = QLineEdit(carga.nome)
         self.nome.setObjectName("nomeEmpuxo")
-        form.addRow("Identificação", self.nome)
-        form.addRow("Topo do trapézio", QLabel(self.topo.nome if self.topo is not None else "?"))
+        campo("Identificação", self.nome)
+        self.caso = QSpinBox()
+        self.caso.setObjectName("casoEmpuxo")
+        self.caso.setRange(1, 99)
+        self.caso.setValue(max(int(carga.caso), 1))
+        self.caso.setToolTip("Caso de empuxo (EMPU 1, 2...): cada um vira um caso independente")
+        campo("Caso de empuxo", self.caso, 1)
+        secao("Trapézio")
+        topo = QLabel(self.topo.nome if self.topo is not None else "?")
+        topo.setObjectName("topoEmpuxo")
+        topo.setToolTip("A planta em que a linha da carga foi lançada")
+        campo("Topo", topo)
         self.base = QComboBox()
         self.base.setObjectName("baseEmpuxo")
         for p in reversed(abaixo):                     # a mais perto do topo primeiro, como no esquema de cima a baixo
             self.base.addItem(p.nome, p.id)
         k = self.base.findData(carga.pavimento_base_id)
         self.base.setCurrentIndex(k if k >= 0 else 0)
-        form.addRow("Base do trapézio", self.base)
-        coluna.addLayout(form)
-        grade = QGridLayout()
-        grade.addWidget(QLabel(f"Pressão ({self.unidade})"), 0, 0)
-        grade.addWidget(QLabel("Permanente"), 0, 1)
-        grade.addWidget(QLabel("Acidental"), 0, 2)
+        campo("Base", self.base)
+        secao(f"Pressões ({self.unidade})")
+        for col, titulo in ((1, "Permanente"), (2, "Acidental")):
+            cab = QLabel(titulo)
+            cab.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pintar(cab, lambda: f"color:{CORES.texto_secundario};")
+            grade.addWidget(cab, linha, col)
+        linha += 1
         self.campos = {}
         self._exibidos = {}
-        for linha, (rotulo, sufixo) in enumerate((("Na base", "base"), ("No topo", "topo")), start=1):
+        for rotulo, sufixo in (("Topo", "topo"), ("Base", "base")):     # TOPO em cima, como na planta
             grade.addWidget(QLabel(rotulo), linha, 0)
             for col, natureza in enumerate(("g", "q"), start=1):
                 atributo = f"{natureza}_{sufixo}"
                 valor = float(getattr(carga, atributo))
-                campo = QLineEdit(formatar_numero(de_interna(valor, "pressao", self.unidade), 3))
-                campo.setObjectName(f"empuxo_{atributo}")
-                grade.addWidget(campo, linha, col)
-                self.campos[atributo] = campo
-                self._exibidos[atributo] = (campo.text(), valor)
-        coluna.addLayout(grade)
-        form2 = QFormLayout()
-        self.caso = QSpinBox()
-        self.caso.setObjectName("casoEmpuxo")
-        self.caso.setRange(1, 99)
-        self.caso.setValue(max(int(carga.caso), 1))
-        self.caso.setToolTip("Caso de empuxo (EMPU 1, 2...): cada um vira um caso independente")
-        form2.addRow("Caso de empuxo", self.caso)
+                caixa = QLineEdit(formatar_numero(de_interna(valor, "pressao", self.unidade), 3))
+                caixa.setObjectName(f"empuxo_{atributo}")
+                caixa.setAlignment(Qt.AlignmentFlag.AlignRight)
+                grade.addWidget(caixa, linha, col)
+                self.campos[atributo] = caixa
+                self._exibidos[atributo] = (caixa.text(), valor)
+            linha += 1
+        secao("Observações")
         self.descricao = QLineEdit(carga.descricao)
-        form2.addRow("Descrição", self.descricao)
-        coluna.addLayout(form2)
+        self.descricao.setObjectName("descricaoEmpuxo")
+        campo("Descrição", self.descricao)
+        coluna.addLayout(grade)
+        coluna.addSpacing(10)
         nota = QLabel(NOTA)
+        nota.setObjectName("notaEmpuxo")
         nota.setWordWrap(True)
-        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario}; background:{CORES.fundo_painel}; "
+                             f"border:1px solid {CORES.borda}; border-radius:4px; padding:8px;")
         coluna.addWidget(nota)
         coluna.addStretch(1)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
         self.base.currentIndexChanged.connect(lambda *_: self._conferir())
-        for campo in self.campos.values():
-            campo.textChanged.connect(lambda *_: self._conferir())
+        for caixa in self.campos.values():
+            caixa.textChanged.connect(lambda *_: self._conferir())
         self.esquema.nivelClicado.connect(self.clicar_nivel)
         self.barra.aplicar.connect(self._aceitar)
         self.barra.cancelar.connect(self.reject)
         self._conferir()
-        self.resize(900, 600)
+        self.resize(1000, 640)
 
     def clicar_nivel(self, pavimento_id: str) -> None:
         """O clique num nível abaixo do topo escolhe a planta da base; no topo ou acima não muda nada."""

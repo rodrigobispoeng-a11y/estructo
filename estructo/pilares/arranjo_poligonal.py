@@ -405,6 +405,15 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
 
     # Nd do As,mín: o maior N de compressão do lance (× γn), sem precisar da 2ª ordem (o detalhamento vem antes)
     nd = gama_n * max((e.N for e in esforcos if e.estado_limite == "ELU" and e.lance == lance.id), default=0.0)
+    # PG.54 (13/12/2026): as seções da 2ª ordem de cada arranjo (ou o ForaDoDominio dele) guardadas no processo pela
+    # impressão exata dos argumentos, como o PG.22 do retângulo. A D-2060 (`preferir_bitola_maior`) repete a busca
+    # para cada bitola maior, a troca do estribo e a uniformização entre lances refazem o lance: o método geral do
+    # arranjo já avaliado era refeito a cada volta (OBRA-7, P404 circular: mais de 20 min num lance). Os filtros
+    # (`aceita`, `aceita_secao` e a prévia das faixas, que tem estado) continuam chamados na mesma ordem; só a conta
+    # da 2ª ordem, a mesma função com os mesmos argumentos, sai da memória.
+    from estructo.pilares.arranjos import _avaliados
+    guardadas = _avaliados("poligonal", lance, esforcos, rotacao, bitolas, cobrimento, estribo_mm, dmax_agregado_mm,
+                           emenda_traspasse, fator_vertice, gama_n, cat, circular, pilar_padrao, kw_lance)
     recusados = []
     previa = getattr(aceita_secao, "previa", None)       # VI.10d7 (FiltroFaixas dos pilares-parede)
     for arr in cat:
@@ -423,10 +432,16 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         if previa is not None and (motivo := previa(sec)) is not None:    # VI.10d7: antes da 2ª ordem e das seções
             recusados.append((arr, motivo))
             continue
-        try:
-            ss = secoes_de(la)
-        except ForaDoDominio as erro:
-            recusados.append((arr, f"2ª ordem (método geral): {erro}"))
+        ss = guardadas.get(arr) if guardadas is not None else None
+        if ss is None:
+            try:
+                ss = secoes_de(la)
+            except ForaDoDominio as erro:
+                ss = erro
+            if guardadas is not None:
+                guardadas[arr] = ss
+        if isinstance(ss, ForaDoDominio):
+            recusados.append((arr, f"2ª ordem (método geral): {ss}"))
             continue
         memo: dict = {}
         if not torcao:

@@ -9,7 +9,7 @@ ICONES_CAPTURA = {"Extremidade": "snap_extremo", "Ponto médio": "snap_medio", "
                   "Perpendicular": "snap_perpendicular", "Tangente": "snap_tangente", "Mais próximo": "snap_proximo",
                   "Interseção aparente": "snap_intersecao_aparente", "Paralelo": "snap_paralelo",
                   "No eixo": "snap_eixo", "Ortogonal": "ortogonal"}
-NOMES_CAPTURA = {t: ("Ortogonal (F8)" if t == "Ortogonal" else t) for t in ICONES_CAPTURA}
+NOMES_CAPTURA = {t: ("Ortogonal (F10)" if t == "Ortogonal" else t) for t in ICONES_CAPTURA}   # F8: janela (TQS)
 CAPTURAS_NA_BARRA = ("Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo", "No eixo",
                      "Ortogonal")
 CAPTURAS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",

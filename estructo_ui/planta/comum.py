@@ -467,6 +467,20 @@ class _ItemFigura(QGraphicsPathItem):
 
 
 
+def _tecla_transparente(evento) -> str | None:
+    """Comandos transparentes do TQS V26 (Exibir › Zoom e Pan; rodada de 12/12/2026, pedido do Eng. Rodrigo em 13/12):
+    F8 janela por 2 pontos, Shift+F8 janela total, Ctrl+F8 janela anterior, Alt+F8 deslocamento de janela, F11 afastar
+    0,5×. O ortogonal, que estava também no F8, fica no F10 e no Shift+F10."""
+    mods = evento.modifiers() & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
+                                 | Qt.KeyboardModifier.AltModifier)
+    if evento.key() == Qt.Key.Key_F8:
+        return {Qt.KeyboardModifier.NoModifier: "janela", Qt.KeyboardModifier.ShiftModifier: "total",
+                Qt.KeyboardModifier.ControlModifier: "anterior", Qt.KeyboardModifier.AltModifier: "deslocar"}.get(mods)
+    if evento.key() == Qt.Key.Key_F11 and mods == Qt.KeyboardModifier.NoModifier:
+        return "afastar"
+    return None
+
+
 class _Canvas(ImagemGuardada, CanvasDesenho2D):
     """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta. M1a
     (12/12/2026): a planta fica numa imagem guardada e o que segue o mouse vai na camada transitória (`self.camada`,
@@ -528,9 +542,19 @@ class _Canvas(ImagemGuardada, CanvasDesenho2D):
             self.dona.duploClique.emit(self.dona.elemento_em(evento.position()))
         evento.accept()
 
+    def event(self, evento) -> bool:  # noqa: D102
+        # 13/12/2026: na planta, o F11 é o Afastar transparente do TQS (fora dela continua a área máxima)
+        if evento.type() == QEvent.Type.ShortcutOverride and _tecla_transparente(evento) is not None:
+            evento.accept()
+            return True
+        return super().event(evento)
+
     def keyPressEvent(self, evento) -> None:  # noqa: N802
-        if evento.key() in (Qt.Key.Key_F10, Qt.Key.Key_F8):
-            self.dona.alternar_ortogonal()
+        transparente = _tecla_transparente(evento)
+        if transparente is not None:
+            self.dona.comando_transparente(transparente)
+        elif evento.key() == Qt.Key.Key_F10:
+            self.dona.alternar_ortogonal()              # F10 (e Shift+F10 na janela): o ortogonal
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
         elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("escada", "pilar_inclinado")

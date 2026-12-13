@@ -98,12 +98,12 @@ def preparar_projeto(projeto, interromper=lambda: False) -> int:
     for edificio in list(getattr(projeto, "edificios", ())):
         _montar_documentos(edificio, interromper)
         for folha in list(getattr(edificio, "folhas", ()) or ()):
-            for doc in _documentos_da_folha(edificio, folha.id):
+            for doc, estilo in _documentos_da_folha(edificio, folha):
                 if interromper() or not dv.cabe_mais():
                     return feitos
                 ceder()
                 try:
-                    feitos += _preparar_documento(doc, criterios, edificio)
+                    feitos += _preparar_documento(doc, criterios, edificio, estilo)
                 except Exception:  # noqa: BLE001 (o documento com problema fica para a aba, que avisa como antes)
                     continue
     return feitos
@@ -141,16 +141,20 @@ def _montar_documentos(edificio, interromper) -> None:
             continue
 
 
-def _documentos_da_folha(edificio, folha_id: str) -> list:
+def _documentos_da_folha(edificio, folha) -> list:
+    """(documento, estilo) de cada vista da folha; o estilo (escala, cinzas) é o da aba (`VistaFolha._cinzas`): a tela
+    da folha com cores, penas e padrões do PDF (13/12/2026), na mesma chave do molde."""
     from estructo.desenho import folha as fl
-    ids = [v.documento_id for v in fl.vistas_da_folha(edificio, folha_id)]
+    from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+    cinzas = getattr(folha, "conteudo", None) in CONTEUDOS_DE_PLANTA + ("Cortes",)
+    vistas = fl.vistas_da_folha(edificio, folha.id)
     por_id = {}
     for d in list(edificio.documentos):
         por_id.setdefault(d.id, d)
-    return [por_id[i] for i in ids if i in por_id]
+    return [(por_id[v.documento_id], (float(v.escala), bool(cinzas))) for v in vistas if v.documento_id in por_id]
 
 
-def _preparar_documento(doc, criterios, edificio) -> int:
+def _preparar_documento(doc, criterios, edificio, estilo=None) -> int:
     """1 se o molde do documento foi feito e guardado agora; 0 se já havia, se é perspectiva (a imagem só na tela)
     ou se o documento mudou durante a conta."""
     from estructo.desenho import folha as fl
@@ -158,4 +162,4 @@ def _preparar_documento(doc, criterios, edificio) -> int:
     from estructo_ui.folha import desenho_vista as dv
     if pf.e_perspectiva(fl.na_folha(doc, criterios)):
         return 0
-    return 1 if dv.preparar_molde(doc, criterios, edificio) else 0
+    return 1 if dv.preparar_molde(doc, criterios, edificio, estilo=estilo) else 0

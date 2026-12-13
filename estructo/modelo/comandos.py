@@ -2827,7 +2827,10 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     M4 (12/12/2026): com `dif` sem os `_TIPOS_QUE_COMPLETAM`, só os campos dos objetos que a diferença altera ou apaga
     (os únicos em que `aplicar` faz setattr; os criados entram nas listas, que voltam inteiras): ler os 4,8 mil objetos
     do OBRA-7 custava 4,5 ms por comando."""
-    listas = [(lista, list(lista)) for lista in _containers(edificio)]
+    # item 7 do 3º ranking (13/12/2026): a cópia da lista pelos itens crus (`list.copy` da classe base), sem montar os
+    # documentos de desenho guardados sob demanda (M10): o 1º comando depois de abrir a obra montava os 509 documentos
+    # do OBRA-7. O documento ainda não montado não muda (o comando monta antes o que altera) e volta como estava
+    listas = [(lista, list.copy(lista)) for lista in _containers(edificio)]
     leitores = _LEITORES_TODOS
     if dif is not None and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
                                                                             *dif.apagados)):
@@ -2839,8 +2842,9 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
                 continue
         campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs]
         return listas, campos
+    from estructo.modelo.documentos_sob_demanda import Pendente
     campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))
-              for _, objs in listas for obj in objs]
+              for _, objs in listas for obj in objs if type(obj) is not Pendente]
     return listas, campos
 
 

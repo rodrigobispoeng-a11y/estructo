@@ -252,6 +252,15 @@ class Inspector(QWidget):
         self.rolagem.setWidgetResizable(True)
         self.rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         self.rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # A.7 do 3º ranking de desempenho (13/12/2026): a rolagem fica sempre com o mesmo palco, e o conteúdo da vez é o
+        # único widget do layout dele. Trocar o conteúdo não tira mais o painel da rolagem (`takeWidget` deixava o
+        # painel sem pai e o `setParent` devolvia: ~30 ms cada no pilar do OBRA-7, a cada Esc e a cada seleção)
+        self._palco = QWidget()
+        self._palco_layout = QVBoxLayout(self._palco)
+        self._palco_layout.setContentsMargins(0, 0, 0, 0)
+        self._palco_layout.setSpacing(0)
+        self._no_palco: QWidget | None = None
+        self.rolagem.setWidget(self._palco)
         coluna.addWidget(self.rolagem, 1)
         self.barra = BarraAplicarCancelar()
         self.barra.setContentsMargins(8, 0, 8, 8)
@@ -301,7 +310,7 @@ class Inspector(QWidget):
         if self.painel_externo is not painel:
             self._soltar_painel()
             self._guardar_painel()
-            self.rolagem.setWidget(painel)
+            self._por_na_rolagem(painel)
             self.painel_externo = painel
             if rodape is not None:
                 visivel = not rodape.isHidden()
@@ -312,11 +321,38 @@ class Inspector(QWidget):
                 self.rodape_externo = rodape
         painel.show()
 
+    def conteudo_da_rolagem(self) -> QWidget | None:
+        """O que a rolagem mostra (o painel do objeto, o painel externo ou o vazio)."""
+        import shiboken6
+        w = self._no_palco
+        return w if w is not None and shiboken6.isValid(w) else None
+
+    def _por_na_rolagem(self, widget: QWidget) -> None:
+        """Mostra `widget` na rolagem no lugar do que estava (que fica oculto, fora do layout, sem trocar de pai). Como
+        o `setWidget` da QScrollArea: o widget pinta o próprio fundo."""
+        if self.conteudo_da_rolagem() is widget:
+            return
+        self._tirar_da_rolagem()
+        if widget.parentWidget() is not self._palco:
+            widget.setParent(self._palco)
+        widget.setAutoFillBackground(True)
+        self._palco_layout.addWidget(widget)
+        widget.show()
+        self._no_palco = widget
+
+    def _tirar_da_rolagem(self) -> QWidget | None:
+        """Tira o conteúdo da vez do layout e o oculta; devolve-o (None se não havia)."""
+        w = self.conteudo_da_rolagem()
+        self._no_palco = None
+        if w is not None:
+            self._palco_layout.removeWidget(w)
+            w.hide()
+        return w
+
     def _soltar_painel(self) -> None:
         """Tira o painel externo da rolagem antes de trocar o conteúdo (a QScrollArea apagaria o widget)."""
-        if self.painel_externo is not None and self.rolagem.widget() is self.painel_externo:
-            painel = self.rolagem.takeWidget()
-            painel.hide()
+        if self.painel_externo is not None and self.conteudo_da_rolagem() is self.painel_externo:
+            painel = self._tirar_da_rolagem()
             painel.setParent(None)
         if self.rodape_externo is not None:
             visivel = not self.rodape_externo.isHidden()
@@ -338,10 +374,11 @@ class Inspector(QWidget):
         self._guardar_painel()
         import shiboken6
         vazio = getattr(self, "_vazio", None)
-        if vazio is None or not shiboken6.isValid(vazio) or self.rolagem.widget() is not vazio:
+        if vazio is None or not shiboken6.isValid(vazio) or self.conteudo_da_rolagem() is not vazio:
             # EM.10 (13/12/2026): já vazio, fica (trocar o widget da rolagem custava ~40 ms a cada comando na folha)
-            self._vazio = QWidget()
-            self.rolagem.setWidget(self._vazio)
+            if vazio is None or not shiboken6.isValid(vazio):
+                self._vazio = QWidget()
+            self._por_na_rolagem(self._vazio)
         self.barra.campos = []
         self.barra.hide()
 
@@ -355,7 +392,7 @@ class Inspector(QWidget):
         valores = valores_comuns(descricao, objetos)
         forma = self._forma(descricao, objetos)
         no_lugar = forma is not None and self._painel is not None and self._painel[0] == forma \
-            and self.rolagem.widget() is self._painel[1].conteudo
+            and self.conteudo_da_rolagem() is self._painel[1].conteudo
         if no_lugar:                                  # o mesmo painel já está na rolagem: nem sai dela (23 ms)
             painel = self._painel[1]
         else:
@@ -394,8 +431,7 @@ class Inspector(QWidget):
             self.campos[chave].setEnabled(False)
             self.campos[chave].setToolTip(bloqueados[chave])
         if not no_lugar:
-            self.rolagem.setWidget(painel.conteudo)
-            painel.conteudo.show()
+            self._por_na_rolagem(painel.conteudo)
         self.rolagem.verticalScrollBar().setValue(0)
         self.busca.blockSignals(True)
         self.busca.clear()
@@ -483,13 +519,12 @@ class Inspector(QWidget):
             return
         forma, painel = self._painel
         self._painel = None
-        if self.rolagem.widget() is painel.conteudo:
-            self.rolagem.takeWidget()
+        if self.conteudo_da_rolagem() is painel.conteudo:
+            self._tirar_da_rolagem()
         if forma is None:
             painel.conteudo.deleteLater()
             return
-        painel.conteudo.hide()
-        painel.conteudo.setParent(self.rolagem.viewport())     # o mesmo pai de quando está na rolagem
+        painel.conteudo.hide()                         # fica no palco, fora do layout (sem trocar de pai)
         self._paineis[forma] = painel
         while len(self._paineis) > PAINEIS_GUARDADOS:
             self._paineis.popitem(last=False)[1].conteudo.deleteLater()

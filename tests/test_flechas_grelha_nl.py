@@ -287,6 +287,7 @@ def test_fluencia_na_grelha_bate_com_faixa_a_mao(pav):
         eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, fluencia=-0.1)
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # AT.2 (D-2241): o αf da norma
 def test_diferida_pelos_criterios():
     from estructo.modelo import Criterio, Edificio, Obra, Projeto
     ed = Edificio("E")
@@ -370,6 +371,7 @@ def test_nervurada_barras_por_nervura():
 # ---------------------------------------------------------------- L.6g: uma grelha não linear por pavimento
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # AT.2 (D-2241): o αf da norma
 def test_flechas_das_vigas_numa_grelha_so(monkeypatch):
     """Com o critério padrão, o processamento resolve a grelha não linear UMA vez por pavimento, e a flecha de cada viga
     é a da grelha com o aço real de todas (a mesma conta da viga isolada com essas armaduras juntas)."""
@@ -399,6 +401,7 @@ def test_flechas_das_vigas_numa_grelha_so(monkeypatch):
     assert [f.ai_absoluta for f in v1.flechas] == pytest.approx([f.ai_absoluta for f in esperado], rel=1e-9)
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # AT.2 (D-2241): o αf da norma
 def test_flechas_uma_grelha_por_viga_continua_como_opcao(monkeypatch):
     from estructo.modelo import Criterio
     proj, ed, ter, laje = caso(lx=3.0, ly=6.0, hv=0.50, h=0.10, carga=3.0)

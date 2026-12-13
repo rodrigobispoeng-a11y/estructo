@@ -365,6 +365,16 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
     dividido por (1 + φ); o que fica fora do dicionário fica com o E do curto prazo."""
     if etapas < 1:
         raise ValueError("o carregamento incremental precisa de ao menos uma etapa")
+    caminho = [(k / etapas, replace(c, parcelas=tuple((caso, f * k / etapas) for caso, f in c.parcelas)))
+               for k in range(1, etapas + 1)]
+    return _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho, relaxacao, fluencia)[0]
+
+
+def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, relaxacao: float,
+                      fluencia: float | Mapping[str, float] = 0.0, marcas: frozenset = frozenset()):
+    """O corpo do incremental: o carregamento segue `caminho` [(fração, combinação da etapa)], a última igual a `c`.
+    Devolve (o resultado final, {índice da etapa marcada: ResultadoNaoLinear dessa etapa}). AT.2 (D-2241): as etapas
+    marcadas são o fim de cada parcela de carga (peso próprio, demais permanentes), para a flecha diferida do TQS."""
     if not 0.0 < relaxacao <= 1.0:
         raise ValueError("a relaxação deve ficar entre 0 e 1")
     snap = com_fluencia(snap, fluencia)
@@ -372,10 +382,9 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
     conjunto, alvo, base, avisos = pr.conjunto, pr.alvo, pr.base, pr.avisos
     fatores = {bid: 1.0 for bid in alvo}
     teto = dict(fatores)
-    historia, total, calc = [], 0, None
-    for k in range(1, etapas + 1):
-        lam = k / etapas
-        ck = replace(c, parcelas=tuple((caso, f * lam) for caso, f in c.parcelas))
+    historia, total, calc, marcados = [], 0, None, {}
+    etapas = len(caminho)
+    for k, (lam, ck) in enumerate(caminho, start=1):
         # L.6m: o caso de cada etapa não precisa do hash (só o snapshot final, que volta no resultado, o leva), e a
         # inércia III das barras é a mesma em todas as etapas
         s0 = pr.s0 if k == etapas else _caso_da_combinacao(snap, ck, hash_=False)
@@ -404,12 +413,81 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
         teto = dict(fatores)
         no, w = max(((n, -d[2]) for n, d in res.deslocamentos.items()), key=lambda t: t[1], default=("", 0.0))
         historia.append(EtapaCarga(lam, it, float(w), no, {n: float(-d[2]) for n, d in res.deslocamentos.items()}))
+        if k in marcas and k != etapas:
+            # a etapa com a rigidez do fim dela (a parada não mexe nos fatores): snapshot e resultado coerentes
+            marcados[k] = ResultadoNaoLinear(ck, sk, res, dict(fatores), total, tuple(avisos), tuple(historia))
     sk = _com_fatores(pr.s0, base, conjunto, fatores)
     avisos += calc.avisos_finais()
     # L.6m: a última etapa (λ = 1, o mesmo caso `pr.s0`) parou com `res` resolvido com estes mesmos fatores (a parada não
     # mexe neles): o resultado final é esse, só com o hash do snapshot final (o solver não usa o hash nas contas)
-    return ResultadoNaoLinear(c, sk, replace(res, hash_snapshot=sk.hash), fatores, total, tuple(avisos),
-                              tuple(historia))
+    final = ResultadoNaoLinear(c, sk, replace(res, hash_snapshot=sk.hash), fatores, total, tuple(avisos),
+                               tuple(historia))
+    if etapas in marcas:
+        marcados[etapas] = final
+    return final, marcados
+
+
+def grupos_da_flecha(c: cm.CombinacaoAnalise, tipos: Mapping[str, str]) -> tuple[tuple[str, ...], ...]:
+    """AT.2 (D-2241): as parcelas de carga da grelha não linear do TQS (GRELHANL, «Parcelas de cargas»): a permanente
+    imediata (o peso próprio, caso «PP», e as forças de alívio da protensão, que agem na desforma), as demais
+    permanentes e as variáveis (o resto). Grupo vazio sai da lista."""
+    from estructo.lajes import hiperestatico as hp
+    imediata = tuple(k for k, _f in c.parcelas if k == "PP" or k == hp.CASO_ALIVIO)
+    permanentes = tuple(k for k, _f in c.parcelas if k not in imediata and tipos.get(k) in (cb.PERMANENTE, cb.MISTO))
+    resto = tuple(k for k, _f in c.parcelas if k not in imediata and k not in permanentes)
+    return imediata, permanentes, resto
+
+
+def resolver_por_parcelas(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
+                          armaduras: dict[str, ArmaduraBarra] | None, grupos, etapas: int = ETAPAS_PADRAO,
+                          relaxacao: float = RELAXACAO_PADRAO) -> tuple[ResultadoNaoLinear | None, ...]:
+    """AT.2 (D-2241): a grelha não linear com as parcelas aplicadas EM ORDEM, como a do TQS (GRELHANL: peso próprio,
+    depois as demais permanentes, depois as variáveis; docs.tqs.com.br, «Grelha Não-linear»): cada grupo de `grupos`
+    (casos de `c`) entra inteiro, em max(1, round(etapas/n)) etapas iguais, sobre os anteriores; a fissura acumula
+    (a mesma regra do incremental). Devolve, para cada grupo, o resultado ACUMULADO no fim dele (None no grupo vazio);
+    o último é a combinação `c` inteira."""
+    fatores = dict(c.parcelas)
+    cheios = [g for g in grupos if g]
+    if not cheios:
+        raise ValueError(f"{c.nome}: sem parcelas de carga")
+    n = max(1, round(etapas / len(cheios)))
+    caminho, aplicado, marcas = [], {}, []
+    for g in cheios:
+        for k in range(1, n + 1):
+            for caso in g:
+                aplicado[caso] = fatores[caso] * k / n
+            lam = len(caminho) + 1
+            caminho.append((lam, replace(c, parcelas=tuple((caso, aplicado.get(caso, 0.0)) for caso, _f in c.parcelas))))
+        marcas.append(len(caminho))
+    total = len(caminho)
+    caminho = [(k / total, ck) for k, (_l, ck) in enumerate(caminho, start=1)]
+    _final, marcados = _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho, relaxacao,
+                                         marcas=frozenset(marcas))
+    saida, i = [], 0
+    for g in grupos:
+        if g:
+            saida.append(marcados[marcas[i]])
+            i += 1
+        else:
+            saida.append(None)
+    return tuple(saida)
+
+
+def combinar_resultados(pares) -> ss.ResultadoSnapshot:
+    """Σ coef·resultado campo a campo (deslocamentos, reações, esforços e GL locais) de resultados da mesma grelha
+    [(coef, ResultadoSnapshot)]; o primeiro dá o resto (eixos, módulos, caso). AT.2: o longo prazo do TQS."""
+    (c0, r0), *resto = pares
+
+    def soma(campo):
+        saida = {k: tuple(c0 * x for x in v) for k, v in getattr(r0, campo).items()}
+        for c, r in resto:
+            outro = getattr(r, campo)
+            for k, v in saida.items():
+                if k in outro:
+                    saida[k] = tuple(x + c * y for x, y in zip(v, outro[k]))
+        return saida
+    return replace(r0, deslocamentos=soma("deslocamentos"), reacoes=soma("reacoes"), esforcos=soma("esforcos"),
+                   locais=soma("locais"))
 
 
 INCREMENTAL, SECANTE = "Incremental com relaxação", "Secante (D-404)"
@@ -426,4 +504,4 @@ def resolver_pelo_criterio(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, p
     return resolver_incremental(snap, c, projeto, edificio, armaduras, etapas=int(round(float(crit("grelha_nl_etapas")))))
 
 
-__all__ = ["ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]
+__all__ = ["grupos_da_flecha", "resolver_por_parcelas", "combinar_resultados", "ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]

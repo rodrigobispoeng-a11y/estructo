@@ -10,6 +10,8 @@ planta» nos três pavimentos com mais elementos e mede, sem perfilador:
 - passar o mouse (10 movimentos), mover pilar 5 cm e Ctrl+Z: tempo do comando e do quadro seguinte;
 - captura da planta enquadrada (PNG) para comparar os dois modos pixel a pixel.
 Com MEDIR_PAVIMENTOS=TÉRREO,GARAGEM (variável de ambiente) mede esses pavimentos em vez dos três maiores.
+Com MEDIR_DIAG=1 guarda também a memória da placa em 3 momentos do quadro (placa-*-memoria-fundo/placa/fim.png).
+Com ESTRUCTO_PLACA_SEM=tracejado,divisor,fundo desliga correções da IU.F77 uma a uma (para achar o que um driver recusa).
 Grava <pasta_saida>/<modo>.json e <modo>-<pavimento>.png; com «ambos», compara as capturas (comparacao.json).
 Não grava nada na obra.
 """
@@ -110,7 +112,7 @@ def _filho(obra: str, saida: str, modo: str) -> None:
         o que está na memória dela em 3 momentos do quadro (`PintorPlaca.diag`): fundo, placa e fim."""
         topo = vp.window()
         o = vp.mapTo(topo, vp.rect().topLeft())
-        if pintor is not None:
+        if pintor is not None and os.environ.get("MEDIR_DIAG", "") not in ("", "0"):
             pintor.diag = {}
             pintor.diag_ligado = True
             vp.repaint()

@@ -39,6 +39,10 @@ MEDIR = os.environ.get("ESTRUCTO_PLACA_MEDIR", "") not in ("", "0")
 # IU.F77: diagnóstico (tools/medir_planta_placa.py): guarda o que está na memória da placa em 3 momentos do quadro
 # (depois do fundo, depois do desenho da placa, no fim), para separar «a placa não desenhou» de «a captura perdeu»
 DIAG = os.environ.get("ESTRUCTO_PLACA_DIAG", "") not in ("", "0")
+# IU.F77: as correções desta fatia podem ser desligadas uma a uma para achar o que um driver não aceita (medida na
+# Intel UHD): ESTRUCTO_PLACA_SEM=tracejado,divisor,fundo
+_SEM = {n.strip() for n in os.environ.get("ESTRUCTO_PLACA_SEM", "").split(",") if n.strip()}
+_LIGADO = {n: n not in _SEM for n in ("tracejado", "divisor", "fundo")}
 AMOSTRAS = 4                 # antisserrilhado por amostragem múltipla (MSAA 4×)
 
 
@@ -83,6 +87,7 @@ uniform mat3 u_T;
 uniform vec2 u_tam;
 uniform float u_escala;
 uniform vec4 u_janela;
+uniform float u_tracejado_qt;
 out vec4 v_cor;
 out float v_dist;
 flat out vec4 v_tr0;
@@ -138,7 +143,7 @@ void main() {
         if (e[i] > 0.0) ne = i + 1;
         total += e[i];
     }
-    if (ne > 0 && w <= 1.0) {
+    if (ne > 0 && w <= 1.0 && u_tracejado_qt > 0.5) {
         vec2 a = q0 + u_janela.xy, b = q1 + u_janela.xy;          // na imagem da janela (o aparelho do Qt)
         vec4 lim = vec4(-1.0, -1.0, u_janela.z + 1.0, u_janela.w + 1.0);
         if (recortar(a, b, lim)) {
@@ -1013,8 +1018,9 @@ class DesenhadorPlaca:
         # IU.F77: com o VAO 0 de volta, o divisor das instâncias volta a 0 nos atributos dos traços. É estado do VAO
         # no OpenGL 3.3, mas há drivers que o deixam valer para o VAO 0, onde o QPainter da vista desenha (fundo,
         # grade, marcadores, camada): com divisor 1 lá, tudo o que o Qt pinta sumiria do quadro.
-        for loc in range(len(TRACO_CAMPOS)):
-            ex.glVertexAttribDivisor(loc, 0)
+        if _LIGADO["divisor"]:
+            for loc in range(len(TRACO_CAMPOS)):
+                ex.glVertexAttribDivisor(loc, 0)
         if relogio is not None and not self._relogio_ativo:
             relogio.end()
             self._relogio_ativo = True
@@ -1027,6 +1033,7 @@ class DesenhadorPlaca:
         prog.setUniformValue("u_T", QMatrix3x3(u_t))
         if janela is not None:
             prog.setUniformValue("u_janela", QVector4D(*janela))
+            prog.setUniformValue1f("u_tracejado_qt", 1.0 if _LIGADO["tracejado"] else 0.0)
         prog.setUniformValue("u_tam", QVector2D(*tam))
         prog.setUniformValue1f("u_escala", float(escala))
         prog.setUniformValue1f("u_dpr", float(dpr))
@@ -1068,7 +1075,8 @@ class PintorPlaca:
         # IU.F77: o QGraphicsView liga o preenchimento automático da vista; na janela da placa, cada QPainter novo
         # (o da camada, depois do paintEvent do Qt enquanto a placa monta) preenchia a vista com a cor da paleta e a
         # tela ficava branca. O fundo é sempre pintado pelo drawBackground (Qt ou placa).
-        vista.viewport().setAutoFillBackground(False)
+        if _LIGADO["fundo"]:
+            vista.viewport().setAutoFillBackground(False)
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance()
         if app is not None:

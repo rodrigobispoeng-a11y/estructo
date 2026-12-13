@@ -16,6 +16,7 @@ import math
 import os
 import sqlite3
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
@@ -3947,28 +3948,109 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         temporizador.start()
         return True
 
-    def _conferir_agora(self) -> None:
-        """A validação adiada (`_conferencia_adiada`): com o botão do mouse apertado (arrasto em curso), espera mais."""
-        from PySide6.QtWidgets import QApplication
+    # M5 (12/12/2026, Eng. Rodrigo: comandos do modelador sempre abaixo de 100 ms): a conferência adiada vai em fatias
+    # de até FATIA_CONFERENCIA_MS, com a tela atendendo os eventos entre elas (era um bloco de 60 a 90 ms no OBRA-7,
+    # logo depois de cada comando). O resultado é o mesmo (`Historico.validar_em_passos`)
+    FATIA_CONFERENCIA_MS = 8
 
-        from estructo.modelo import consistencia_planta as cp
+    def _conferir_agora(self) -> None:
+        """A validação adiada (`_conferencia_adiada`): com o botão do mouse apertado (arrasto em curso), espera mais.
+        M5: começa a conferência em fatias (`_continuar_conferencia`); se já há uma em curso para o mesmo modelo, ela
+        segue."""
+        from PySide6.QtWidgets import QApplication
         if not shiboken6.isValid(self) or self.projeto is None:
             return
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             self._temporizador_conferencia.start()
             return
         historico = getattr(self, "historico", None)
-        memo: dict = {}
+        if historico is None or historico.projeto is not self.projeto:
+            self._conferencia_em_curso = None
+            self._conferir_de_uma_vez()
+            return
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is not None and em_curso[0] is historico and not historico.mudou_desde(em_curso[1]):
+            return                                        # a mesma conferência já está nas fatias
+        self._conferencia_em_curso = (historico, historico.marca_do_modelo(), historico.validar_em_passos(), {})
+        self._continuar_conferencia()
+
+    def _conferir_de_uma_vez(self) -> None:
+        """Sem histórico do projeto aberto: a validação de antes, num bloco só."""
         self._conferindo = True
         try:
-            if historico is not None and historico.projeto is self.projeto:
-                with cp.memorizado(memo):
-                    historico.validar_agora()
-            self._memo_consistencia = memo
+            self._memo_consistencia = {}
             self.atualizar_estado_do_projeto()
-            self._atualizar_marcadores(memo)
+            self._atualizar_marcadores({})
         finally:
             self._conferindo = False
+
+    def _continuar_conferencia(self) -> None:
+        """M5: uma fatia da conferência em curso; a seguinte vem pelo laço de eventos (singleShot 0). Se o modelo mudou
+        desde o começo, larga a conferência e marca outra (a do estado novo); no fim, a lista de ocorrências e os
+        marcadores, cada um na sua vez."""
+        from estructo.modelo import consistencia_planta as cp
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is None or not shiboken6.isValid(self):
+            return
+        historico, marca, passos, memo = em_curso
+        if self.projeto is None or historico is not getattr(self, "historico", None) or historico.mudou_desde(marca):
+            self._conferencia_em_curso = None
+            passos.close()
+            if self.projeto is not None:
+                self._conferencia_adiada()
+            return
+        fim = time.perf_counter() + self.FATIA_CONFERENCIA_MS / 1000
+        terminou = False
+        self._conferindo = True
+        try:
+            with cp.memorizado(memo):
+                while True:                               # ao menos um passo por fatia
+                    try:
+                        next(passos)
+                    except StopIteration:
+                        terminou = True
+                        break
+                    if time.perf_counter() >= fim:
+                        break
+        except BaseException:
+            self._conferencia_em_curso = None
+            raise
+        finally:
+            self._conferindo = False
+        QTimer.singleShot(0, self._terminar_conferencia if terminou else self._continuar_conferencia)
+
+    def _terminar_conferencia(self) -> None:
+        """M5: depois da última fatia, a lista de ocorrências (com a validação guardada, sem conferir o retrato de novo:
+        M6) e, na vez seguinte, os marcadores."""
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is None or not shiboken6.isValid(self):
+            return
+        historico, marca, _passos, memo = em_curso
+        if self.projeto is None or historico is not getattr(self, "historico", None) or historico.mudou_desde(marca):
+            self._conferencia_em_curso = None
+            if self.projeto is not None:
+                self._conferencia_adiada()
+            return
+        temporizador = getattr(self, "_temporizador_conferencia", None)
+        if temporizador is not None:        # pedido durante as fatias: esta conferência já atende (se não, ele volta)
+            temporizador.stop()
+        self._conferindo = True
+        try:
+            self._memo_consistencia = memo
+            self.atualizar_estado_do_projeto()
+        finally:
+            self._conferindo = False
+        self._conferencia_em_curso = (historico, marca, None, memo)
+        QTimer.singleShot(0, self._marcadores_da_conferencia)
+
+    def _marcadores_da_conferencia(self) -> None:
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is None or not shiboken6.isValid(self):
+            return
+        historico, marca, passos, memo = em_curso
+        self._conferencia_em_curso = None
+        if passos is None and historico is getattr(self, "historico", None) and not historico.mudou_desde(marca):
+            self._atualizar_marcadores(memo)
 
     def editar_estilos_3d(self, vista=None) -> None:
         """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no

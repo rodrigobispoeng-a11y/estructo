@@ -491,6 +491,62 @@ def aproveitamentos_em_ordem(secao: SecaoConcreto, n: float, momentos):
     """Os mesmos valores de `aproveitamentos_n_constante`, um a um e na ordem dos momentos (PG.18: a busca do
     arranjo para no primeiro que não passa, sem calcular os momentos seguintes do mesmo N)."""
     momentos = list(momentos)
+    en = _elu_nucleo(secao)
+    if en is not None:
+        yield from _aproveitamentos_no_nucleo(en, secao, n, momentos)
+        return
+    yield from _aproveitamentos_em_ordem_py(secao, n, momentos)
+
+
+def _elu_nucleo(secao: SecaoConcreto):
+    """G1c (12/12/2026): a verificação ELU da seção no núcleo compilado (`estructo_nucleo.EluNucleo`, com a memória das
+    ruínas, dos t e das faixas), guardada com os dados fixos da integração, ou None (fica a conta em Python)."""
+    geo = _geometria(secao)
+    fixos = geo[4]
+    en = fixos.get("elu_nucleo", ...)
+    if en is ...:
+        en = None
+        from estructo.concreto.secao.integracao import _secao_nucleo
+        from estructo.geometria import nucleo
+        rs = _secao_nucleo(secao, geo)
+        if rs is not None and hasattr(nucleo.modulo(), "EluNucleo"):
+            v = secao.extremos()
+            conc = secao.concreto
+
+            def uniforme(e0, phi_x, phi_y):
+                return _resultantes_geo(secao, PlanoDeformacao(e0, phi_x=phi_x, phi_y=phi_y), geo)
+
+            def faixa(theta):
+                f = _faixa_calculada(secao, theta)
+                return f.z_topo, f.z_base, f.z_aco
+
+            en = nucleo.modulo().EluNucleo(
+                rs, ([float(x) for x in v[:, 0]], [float(y) for y in v[:, 1]]),
+                ([float(b.x) for b in secao.barras], [float(b.y) for b in secao.barras]),
+                (float(conc.eps_cu), float(conc.eps_c2)), np.linspace(0.0, 3.0, 13).tolist(),
+                np.linspace(0.0, 2.0 * math.pi, 25).tolist(), uniforme, faixa)
+        fixos["elu_nucleo"] = en
+    return en
+
+
+def _aproveitamentos_no_nucleo(en, secao: SecaoConcreto, n: float, momentos):
+    """`aproveitamentos_em_ordem` pelo núcleo (mesmos valores, bit a bit; tests/test_elu_rust_g1c.py): ele para no
+    primeiro aproveitamento acima de 1 (o que a busca do arranjo pede) e continua se quem chama pedir o seguinte; um
+    momento que o núcleo não cobre (busca de reserva do brentq) é feito em Python, e um erro refaz o resto em Python."""
+    i = 0
+    while i < len(momentos):
+        cod, us = en.aproveitamentos(float(n), momentos[i:], 1.0 + 1e-9)
+        if cod == 0:
+            yield from _aproveitamentos_em_ordem_py(secao, n, momentos[i:])
+            return
+        yield from us
+        i += len(us)
+        if cod == 1:
+            yield from _aproveitamentos_em_ordem_py(secao, n, momentos[i:i + 1])
+            i += 1
+
+
+def _aproveitamentos_em_ordem_py(secao: SecaoConcreto, n: float, momentos):
     n_min, n_max = limites_normal(secao)
     if not n_min < n < n_max:
         yield from [math.inf] * len(momentos)

@@ -2198,9 +2198,15 @@ def _erros(projeto, documentos: bool = True) -> Counter:
     """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
     mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1). `documentos`: ver
     `mexe_em_documento`."""
-    from estructo.modelo import ERRO, validar
+    from estructo.modelo import validar
     marcas: list = []
     problemas = validar(projeto, documentos, marcas_documentos=marcas)
+    return _contar_erros(problemas, marcas)
+
+
+def _contar_erros(problemas: list, marcas: list) -> Counter:
+    """A contagem de `_erros` a partir da lista de `validar` (e das marcas dos documentos)."""
+    from estructo.modelo import ERRO
     erros = [p for p in problemas if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
@@ -2301,6 +2307,44 @@ def _retrato(projeto, documentos: bool = True) -> list:
                         if hasattr(type(item), "__dataclass_fields__"):
                             campos(item, fundo - 1)
     campos(projeto, 3)        # projeto → edifícios → pavimentos e listas do edifício → elementos
+    return saida
+
+
+def _retrato_em_passos(projeto, documentos: bool = True):
+    """M5 (12/12/2026, conferência adiada em fatias): o mesmo `_retrato`, em passos. Gerador: um `yield` depois de cada
+    objeto do 2º nível (pavimento, pilar, documento... e tudo o que fica abaixo dele) e a lista no fim
+    (`StopIteration.value`), igual à de `_retrato` com o modelo parado (mesma descida, na mesma ordem)."""
+    from estructo.desenho.documento import DocumentoDesenho
+    from estructo.modelo.assinaturas import assinatura
+    saida: list = []
+    rasos = () if documentos else (DocumentoDesenho,)
+    ponha = saida.append
+
+    def campos(obj, fundo: int) -> None:          # o mesmo de `_retrato`
+        marca = assinatura(obj)
+        ponha(marca)
+        if fundo and not isinstance(obj, rasos):
+            for v in marca[1]:
+                if type(v) is list:
+                    for item in v:
+                        if hasattr(type(item), "__dataclass_fields__"):
+                            campos(item, fundo - 1)
+
+    def filhos(marca) -> list:
+        return [item for v in marca[1] if type(v) is list for item in v
+                if hasattr(type(item), "__dataclass_fields__")]
+
+    marca = assinatura(projeto)                   # campos(projeto, 3), aberto nos dois primeiros níveis
+    ponha(marca)
+    if not isinstance(projeto, rasos):
+        for item in filhos(marca):
+            marca2 = assinatura(item)
+            ponha(marca2)
+            if isinstance(item, rasos):
+                continue
+            for neto in filhos(marca2):
+                campos(neto, 1)
+                yield
     return saida
 
 
@@ -2436,7 +2480,7 @@ class Historico:
         edificio = self._edificio(dif)
         for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
             localizar(edificio, e.id)
-        instantaneo = _instantaneo(edificio)
+        instantaneo = _instantaneo(edificio, dif)
         estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
         docs = mexe_em_documento(dif)
         if docs:
@@ -2558,20 +2602,58 @@ class Historico:
         if guardado is None:
             return None
         docs, erros, retrato, revisao, mudancas = guardado
-        if revisao != self.projeto.revisao or mudancas != self._mudancas or _retrato(self.projeto, docs) != retrato:
+        # M6 (12/12/2026): logo depois do `validar_agora`, na mesma chamada da tela, o retrato acabou de ser tirado e
+        # nada rodou no meio: vale sem tirar outro (uma vez só; 20 ms no OBRA-7 a cada conferência adiada)
+        recem, self._recem_validada = self._recem_validada, None
+        if revisao != self.projeto.revisao or mudancas != self._mudancas or (
+                recem is not guardado and _retrato(self.projeto, docs) != retrato):
             return None
         if docs:
             return list(erros.problemas)
         from estructo.modelo import com_documentos
         return com_documentos(erros.problemas, erros.marcas, memo_documentos)
 
-    def validar_agora(self) -> None:
+    def validar_agora(self, logo_a_seguir: bool = False) -> None:
         """Valida o estado atual (sem a conferência interna dos documentos, como os comandos comuns) e guarda, como o
         `executar` guarda o «depois»: a tela pega a lista pelo `problemas` e o próximo comando usa como «antes». Depois
         de desfazer ou refazer (que não validam), a tela validava e o comando seguinte validava o mesmo estado de novo
-        (11/12/2026, modelador sem travar)."""
+        (11/12/2026, modelador sem travar). `logo_a_seguir`: quem chama pede o `problemas` em seguida, sem nada no meio
+        (o primeiro `problemas` depois daqui não confere o retrato de novo)."""
         depois = _erros(self.projeto, False)
         self._validacao = (False, depois, _retrato(self.projeto, False), self.projeto.revisao, self._mudancas)
+        self._recem_validada = self._validacao if logo_a_seguir else None
+
+    # M6: a validação que `validar_agora(logo_a_seguir=True)` acabou de guardar, para o `problemas` chamado em seguida
+    _recem_validada = None
+
+    def validar_em_passos(self):
+        """M5 (12/12/2026, Eng. Rodrigo: comandos do modelador abaixo de 100 ms, conferência «como o TQS, em segundo
+        plano»): o `validar_agora(logo_a_seguir=True)` em passos pequenos, para a tela fazer entre os eventos (no OBRA-7
+        era um bloco de 60 a 90 ms logo depois de cada comando). Gerador: o retrato do projeto e depois a validação,
+        cada um em passos (`_retrato_em_passos`, `modelo._validar_em_passos`); no fim guarda o mesmo que o
+        `validar_agora` guardaria e devolve True (`StopIteration.value`).
+        Quem esgota aos poucos envolve cada passo no mesmo `consistencia_planta.memorizado` e larga o gerador se o
+        modelo mudou entre dois passos (`mudou_desde`): uma conferência pela metade nunca é guardada. Se o modelo mudou
+        sem passar pelo histórico nem pelo `registrar_alteracao` (o que a regra do projeto proíbe), o retrato tirado no
+        começo não confere mais e o resultado é refeito na próxima vez que for pedido (hipótese conservadora: o
+        retrato vem antes da validação, então nada que a validação leu fica fora dele)."""
+        from estructo.modelo import _validar_em_passos
+        marca = self.marca_do_modelo()
+        retrato = yield from _retrato_em_passos(self.projeto, False)
+        marcas: list = []
+        problemas = yield from _validar_em_passos(self.projeto, False, None, marcas)
+        if self.mudou_desde(marca):
+            return False
+        self._validacao = (False, _contar_erros(problemas, marcas), retrato, self.projeto.revisao, self._mudancas)
+        self._recem_validada = self._validacao       # M6: o `problemas` seguinte não confere o retrato de novo
+        return True
+
+    def marca_do_modelo(self) -> tuple:
+        """M5: o que muda a cada alteração do modelo pelo histórico ou pelo `Projeto.registrar_alteracao`."""
+        return self._mudancas, self.projeto.revisao
+
+    def mudou_desde(self, marca: tuple) -> bool:
+        return marca != self.marca_do_modelo()
 
     def _erros_guardados(self, documentos: bool) -> Counter | None:
         """I4 (11/12/2026, item I4 do ranking de desempenho): os erros guardados do último comando, se ainda valem:
@@ -2724,12 +2806,32 @@ def _containers(edificio) -> list[list]:
     return listas
 
 
-def _instantaneo(edificio):
+# M4 (12/12/2026, Eng. Rodrigo: comando abaixo de 100 ms): tipos cuja diferença o `executar` completa mexendo em
+# OUTROS objetos por setattr dentro do bloco com rollback (`titulos_planta.completar_diferenca`: o grupo e as outras
+# instâncias do título; `cotagem_automatica.completar_diferenca`: a cota automática travada). Com eles, o instantâneo
+# guarda os campos de todos os objetos, como antes
+_TIPOS_QUE_COMPLETAM = frozenset({"DesenhoPlanta", "GrupoTitulosPlanta"})
+
+
+def _instantaneo(edificio, dif: "Diferenca | None" = None):
     """Listas (os mesmos objetos, na ordem) e os valores de cada campo, para o rollback. Sem cópia:
     `aplicar` troca valores com setattr e nunca muda um valor por dentro, então os originais
-    ficam intactos e voltam como os mesmos objetos."""
+    ficam intactos e voltam como os mesmos objetos.
+    M4 (12/12/2026): com `dif` sem os `_TIPOS_QUE_COMPLETAM`, só os campos dos objetos que a diferença altera ou apaga
+    (os únicos em que `aplicar` faz setattr; os criados entram nas listas, que voltam inteiras): ler os 4,8 mil objetos
+    do OBRA-7 custava 4,5 ms por comando."""
     listas = [(lista, list(lista)) for lista in _containers(edificio)]
     leitores = _LEITORES_TODOS
+    if dif is not None and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
+                                                                            *dif.apagados)):
+        objs = []
+        for e in (*dif.alterados, *dif.apagados):
+            try:
+                objs.append(localizar(edificio, e.id)[3])
+            except ComandoRecusado:
+                continue
+        campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs]
+        return listas, campos
     campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))
               for _, objs in listas for obj in objs]
     return listas, campos

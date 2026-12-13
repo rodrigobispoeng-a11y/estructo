@@ -97,6 +97,10 @@ class Figura:
     # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
     # D-411/D-798: (posição, ângulo, âncora, «b/h», desnível do trecho ou None, sob a face de baixo) por trecho
     dimensoes_trecho: tuple[tuple[Ponto, float, str, str, float | None, bool], ...] = ()
+    # 13/12/2026 (Eng. Rodrigo, estilo de plotagem): laje de rampa (entre vigas inclinadas): a metade do lado da planta
+    # hachurada em laranja e a linha de interrupção à meia altura (polilinha com o zigue-zague no meio)
+    rampa: tuple[Ponto, ...] = ()
+    interrupcao: tuple[Ponto, ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -1340,6 +1344,88 @@ DIRECAO_VIGOTAS_ACIMA = 0.32                                # m: da linha de bas
 DIRECAO_VIGOTAS_MEIO_TITULO = 0.30                          # m: o título começa ~meia largura à esquerda do ponto
 
 
+FOLGA_VIGA_RAMPA = 0.05          # m: o contorno da laje vai aos eixos; o eixo da viga inclinada encosta nele
+DESNIVEL_MINIMO_RAMPA = 0.05     # m: abaixo disto as vigas «inclinadas» não fazem rampa
+SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno de cada lado
+ZIGUE_INTERRUPCAO = (0.12, 0.10)  # m: meia largura e altura do zigue-zague no meio da linha de interrupção
+FOLGA_ZIGUE_TITULO = 1.0         # m: o zigue-zague não fica a menos disto do título da laje
+
+
+def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas,
+                  evitar: Ponto | None = None) -> tuple[tuple[Ponto, ...], tuple[Ponto, ...]] | None:
+    """13/12/2026 (Eng. Rodrigo, estilo de plotagem das rampas): a laje cujas bordas seguem pelo menos duas vigas
+    inclinadas (`Viga.dfs_fim`, as VR do TQS; o mesmo critério da D-2019 no pórtico) é rampa. Devolve (região hachurada,
+    linha de interrupção): a linha corta a laje à meia altura da rampa (onde as vigas passam pela média entre o desnível
+    mais alto e o mais baixo) e a região é a metade do lado mais perto do nível da planta (|dfs| menor), a que a planta
+    mostra; a outra metade é do pavimento vizinho. `vigas_inclinadas`: (pontos do eixo, dfs, dfs_fim) em m. `evitar`:
+    o ponto do título da laje; o zigue-zague sai do meio da linha para um quarto dela se cairia sobre o título. None: não
+    é rampa (ou a geometria não dá a linha)."""
+    try:
+        from shapely.geometry import LineString, Point, Polygon
+        from shapely.ops import split
+    except ImportError:          # pragma: no cover
+        return None
+    try:
+        pol = Polygon(contorno)
+        if not pol.is_valid:
+            pol = pol.buffer(0)
+        faixa_borda = pol.boundary.buffer(FOLGA_VIGA_RAMPA)
+        junto = []
+        for pontos, d0, d1 in vigas_inclinadas:
+            if len(pontos) < 2 or d1 is None:
+                continue
+            linha = LineString(pontos)
+            if linha.length > pg.TOL and linha.intersection(faixa_borda).length >= 0.5 * linha.length:
+                junto.append((linha, float(d0), float(d1)))
+        if len(junto) < 2:
+            return None
+        dmin = min(min(d0, d1) for _l, d0, d1 in junto)
+        dmax = max(max(d0, d1) for _l, d0, d1 in junto)
+        if dmax - dmin < DESNIVEL_MINIMO_RAMPA:
+            return None
+        meio = (dmin + dmax) / 2.0
+        marcas = [linha.interpolate((meio - d0) / (d1 - d0), normalized=True) for linha, d0, d1 in junto
+                  if abs(d1 - d0) > pg.TOL and min(d0, d1) - pg.TOL <= meio <= max(d0, d1) + pg.TOL]
+        pares = [(p, q) for i, p in enumerate(marcas) for q in marcas[i + 1:]]
+        if not pares:
+            return None
+        a, b = max(pares, key=lambda pq: pq[0].distance(pq[1]))
+        dist = a.distance(b)
+        if dist < 0.10:
+            return None
+        ux, uy = (b.x - a.x) / dist, (b.y - a.y) / dist
+        x0, y0, x1, y1 = pol.bounds
+        grande = 2.0 * (math.hypot(x1 - x0, y1 - y0) + 1.0)
+        corte = LineString([(a.x - ux * grande, a.y - uy * grande), (a.x + ux * grande, a.y + uy * grande)])
+        dentro = corte.intersection(pol)
+        if dentro.is_empty:
+            return None
+        proj = [(px - a.x) * ux + (py - a.y) * uy for g in getattr(dentro, "geoms", [dentro]) for px, py in g.coords]
+        s0, s1 = min(proj) - SOBRA_INTERRUPCAO, max(proj) + SOBRA_INTERRUPCAO
+        perto = min([(Point(l.coords[0]), abs(d0)) for l, d0, _d1 in junto]
+                    + [(Point(l.coords[-1]), abs(d1)) for l, _d0, d1 in junto], key=lambda t: t[1])[0]
+        pedacos = [g for g in split(pol, corte).geoms if g.area > pg.TOL_AREA]
+        if len(pedacos) < 2:
+            return None
+        lado = min(pedacos, key=lambda g: g.distance(perto))
+        regiao = _anti_horario([(float(x), float(y)) for x, y in list(lado.exterior.coords)[:-1]])
+        # linha de interrupção com o zigue-zague no meio (símbolo de ruptura)
+        sm = (s0 + s1) / 2.0
+        w, h = ZIGUE_INTERRUPCAO
+        if evitar is not None:
+            s_titulo = (evitar[0] - a.x) * ux + (evitar[1] - a.y) * uy
+            n_titulo = abs((evitar[0] - a.x) * -uy + (evitar[1] - a.y) * ux)
+            if abs(s_titulo - sm) < FOLGA_ZIGUE_TITULO and n_titulo < FOLGA_ZIGUE_TITULO:
+                quartos = (s0 + (s1 - s0) / 4.0, s1 - (s1 - s0) / 4.0)
+                sm = max(quartos, key=lambda q: abs(q - s_titulo))
+        nx, ny = -uy, ux
+        pt_ = lambda s, n=0.0: (a.x + ux * s + nx * n, a.y + uy * s + ny * n)   # noqa: E731
+        interrupcao = (pt_(s0), pt_(sm - w), pt_(sm - w / 3.0, h), pt_(sm + w / 3.0, -h), pt_(sm + w), pt_(s1))
+        return tuple(regiao), interrupcao
+    except Exception:            # noqa: BLE001 (geometria que não fecha: a laje sai sem o estilo de rampa)
+        return None
+
+
 def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto], ...]:
     """P.11a: o símbolo da direção das vigotas (ângulo da fôrma) acima do título, como o _LAJPRE do TQS: na direção
     horizontal, sobre o título; na vertical, a partir do começo do título, subindo. Bidirecional ou sem fôrma: sem
@@ -1422,6 +1508,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         sobre_vazio = {i for i, _p in titulos_sobre_vazio(pavimento)}
     except (TypeError, ValueError, ZeroDivisionError):
         sobre_vazio = set()
+    inclinadas = None
     for laje in pavimento.lajes:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
@@ -1443,6 +1530,13 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         centro = pg.centroide(contorno)
         marcas = None if laje.marcas_nivel is None else tuple(
             (centro[0] + m[0], centro[1] + m[1]) for m in laje.marcas_nivel)
+        if inclinadas is None:                     # as vigas inclinadas (rampa) do pavimento, lidas uma vez
+            inclinadas = []
+            for v in pavimento.vigas:
+                if getattr(v, "dfs_fim", None) is not None:
+                    rv = pt.ler(v, pavimento.id, 1)
+                    inclinadas.append((tuple(map(tuple, rv.pontos)), rv.dfs, rv.dfs_fim))
+        rampa = rampa_da_laje(contorno, inclinadas, posicao) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
@@ -1451,7 +1545,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio,
-                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao)))
+                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao),
+                            rampa=rampa[0] if rampa else (), interrupcao=rampa[1] if rampa else ()))
     for ab in pavimento.aberturas:
         a = pt.ler(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:

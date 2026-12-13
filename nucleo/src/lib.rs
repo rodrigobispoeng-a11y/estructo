@@ -12,11 +12,49 @@ use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::intern;
 use pyo3::prelude::*;
+use pyo3::marker::Ungil;
 use pyo3::types::{PyFloat, PyInt, PyString};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 mod barra;
 mod elu;
 mod secao;
+
+// ------------------------------------------------------------------------------- M12: soltar a trava do Python (GIL)
+
+/// Identificador da linha principal do Python (`threading.main_thread().ident`), lido na carga do módulo.
+static LINHA_PRINCIPAL: AtomicU64 = AtomicU64::new(0);
+
+/// Trabalho (passos elementares do laço, ~1–2 ns cada) a partir do qual uma linha de fundo solta a trava: abaixo disso
+/// soltar e pegar de volta custa mais que a conta e só faz as linhas de fundo se revezarem à toa.
+pub(crate) const SOLTAR_NO_FUNDO: usize = 20_000;
+/// O mesmo na linha principal (a da tela). Quem solta a trava pode esperar até o intervalo de troca do Python (5 ms)
+/// para pegá-la de volta se uma linha de fundo a tomou: na linha da tela, só vale em conta bem mais longa que isso.
+pub(crate) const SOLTAR_NA_TELA: usize = 5_000_000;
+/// Trabalho de uma conta que sempre vale soltar (Newton da barra do método geral, verificação ELU inteira).
+pub(crate) const LONGO: usize = usize::MAX;
+
+/// M12 (13/12/2026): roda `f` sem a trava do Python (GIL) quando o `trabalho` estimado passa do limite da linha em que
+/// está (`SOLTAR_NO_FUNDO` numa linha de fundo, `SOLTAR_NA_TELA` na principal). Enquanto o núcleo conta, as outras
+/// linhas do Python andam de verdade em paralelo (a tela não espera a conta do 3D em segundo plano). `f` não toca em
+/// objeto do Python; se precisar chamar a referência em Python, pega a trava de novo com `Python::attach`. Travas do
+/// próprio núcleo (memórias em `Mutex`) só são tomadas dentro de `f`, sem a trava do Python, e nunca seguradas numa
+/// chamada ao Python: assim nenhuma linha espera a trava do Python segurando a do núcleo.
+pub(crate) fn soltar<T, F>(py: Python<'_>, trabalho: usize, f: F) -> T
+where
+    F: Ungil + FnOnce() -> T,
+    T: Ungil,
+{
+    let principal = LINHA_PRINCIPAL.load(Ordering::Relaxed);
+    // SAFETY: função do CPython sem pré-condição (identificador da linha atual).
+    let atual = unsafe { pyo3::ffi::PyThread_get_thread_ident() } as u64;
+    let limite = if principal != 0 && atual == principal { SOLTAR_NA_TELA } else { SOLTAR_NO_FUNDO };
+    if trabalho >= limite {
+        py.detach(f)
+    } else {
+        f()
+    }
+}
 
 // ------------------------------------------------------------------------------------------------ math.hypot (CPython)
 
@@ -237,7 +275,8 @@ fn ponto_no_poligono<'py>(py: Python<'py>, p: &Bound<'py, PyAny>, poligono: &Bou
 fn ponto_no_poligono_lote<'py>(py: Python<'py>, pontos: &Bound<'py, PyAny>, poligono: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py, PyString>>> {
     let pol = pontos2(poligono)?;
     let pts = pontos2(pontos)?;
-    Ok(pts.iter().map(|&(x, y)| nome(py, ponto_no_poligono_cru(x, y, &pol))).collect())
+    let r: Vec<u8> = soltar(py, pts.len() * pol.len(), || pts.iter().map(|&(x, y)| ponto_no_poligono_cru(x, y, &pol)).collect());
+    Ok(r.into_iter().map(|c| nome(py, c)).collect())
 }
 
 /// Contorno com furos lido uma vez. `dentro(x, y)` = `encontros._dentro`: DENTRO do contorno e FORA de todos os furos.
@@ -248,6 +287,11 @@ struct Regiao {
 }
 
 impl Regiao {
+    /// Vértices de todos os anéis (o trabalho de um ponto).
+    fn tamanho(&self) -> usize {
+        self.contorno.len() + self.furos.iter().map(|f| f.len()).sum::<usize>()
+    }
+
     fn dentro_cru(&self, x: f64, y: f64) -> bool {
         if ponto_no_poligono_cru(x, y, &self.contorno) != DENTRO {
             return false;
@@ -274,8 +318,9 @@ impl Regiao {
         self.dentro_cru(x, y)
     }
 
-    fn dentro_lote(&self, pontos: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
-        Ok(pontos2(pontos)?.iter().map(|&(x, y)| self.dentro_cru(x, y)).collect())
+    fn dentro_lote(&self, py: Python<'_>, pontos: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        let pts = pontos2(pontos)?;
+        Ok(soltar(py, pts.len() * self.tamanho(), || pts.iter().map(|&(x, y)| self.dentro_cru(x, y)).collect()))
     }
 }
 
@@ -541,12 +586,17 @@ fn fora(py: Python<'_>, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>, pecas: &Boun
     for peca in pecas.try_iter()? {
         ps.push(planos_da_peca(py, &peca?)?);
     }
-    Ok(fora_cru(&ponto3(a)?, &ponto3(b)?, &ps))
+    let (a, b) = (ponto3(a)?, ponto3(b)?);
+    let trabalho = 4 * ps.iter().map(|p| p.len()).sum::<usize>();
+    Ok(soltar(py, trabalho, || fora_cru(&a, &b, &ps)))
 }
 
 #[pymodule]
 fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSAO", env!("CARGO_PKG_VERSION"))?;
+    // M12: a linha principal do Python (onde roda a tela), para `soltar` escolher o limite
+    let principal: u64 = m.py().import("threading")?.call_method0("main_thread")?.getattr("ident")?.extract()?;
+    LINHA_PRINCIPAL.store(principal, Ordering::Relaxed);
     m.add_function(wrap_pyfunction!(ponto_no_poligono, m)?)?;
     m.add_function(wrap_pyfunction!(ponto_no_poligono_lote, m)?)?;
     m.add_class::<Regiao>()?;

@@ -290,9 +290,53 @@ impl SecaoNucleo {
         }
     }
 
+    // M12 (13/12/2026): as chamadas do Python rodam a conta sem a trava do Python quando ela é longa o bastante
+    // (`crate::soltar`, pelo número de passos da integração); a conta é a mesma função `…_cru`.
+
+    fn esforcos(&self, py: Python<'_>, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64, [f64; 9])> {
+        crate::soltar(py, self.trabalho(), || self.esforcos_cru(e0, phi_x, phi_y))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn newton(
+        &self,
+        py: Python<'_>,
+        alvo: [f64; 3],
+        x: [f64; 3],
+        res: [f64; 3],
+        k: [f64; 9],
+        w: [f64; 3],
+        k_reg: [f64; 9],
+        tol: f64,
+        max_iter: i64,
+        solve: (usize, usize),
+        ddot: usize,
+    ) -> Option<([f64; 3], bool, i64, f64, [f64; 9])> {
+        let trabalho = self.trabalho().saturating_mul(max_iter.max(1) as usize);
+        crate::soltar(py, trabalho, || self.newton_cru(alvo, x, res, k, w, k_reg, tol, max_iter, solve, ddot))
+    }
+
+    fn resultantes(&self, py: Python<'_>, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
+        crate::soltar(py, self.trabalho(), || self.resultantes_inclinado(e0, phi_x, phi_y))
+    }
+
+    fn resultantes_varios(&self, py: Python<'_>, e0: Vec<f64>, fx: Vec<f64>, fy: Vec<f64>) -> Vec<Option<(f64, f64, f64)>> {
+        let trabalho = e0.len().saturating_mul(self.trabalho());
+        crate::soltar(py, trabalho, || self.resultantes_varios_cru(e0, fx, fy))
+    }
+}
+
+impl SecaoNucleo {
+    /// M12: passos de uma integração da seção (lados × trechos × pontos de Gauss + barras), para `crate::soltar`.
+    pub(crate) fn trabalho(&self) -> usize {
+        let lados: usize = self.aneis.iter().map(|a| a.x0.len()).sum();
+        let barras: usize = self.barras.iter().map(|b| b.x.len()).sum();
+        lados * (self.quebras.len() + 1) * self.nos.len() + barras
+    }
+
     /// (N, Mx, My, K em 9 valores por linha) de `integracao.esforcos` no plano (e0, φx, φy); None no plano uniforme
     /// (fica com a referência em Python).
-    fn esforcos(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64, [f64; 9])> {
+    pub(crate) fn esforcos_cru(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64, [f64; 9])> {
         // ---- _integrais_tensao_e_tangente
         let (gx, gy) = (phi_y, phi_x);
         let g = self.hipot.par(gx, gy);
@@ -473,7 +517,7 @@ impl SecaoNucleo {
     /// None quando um plano da busca é uniforme (fica com a referência em Python) ou a solução do sistema sai com
     /// NaN (tangente singular: a referência levanta o erro do numpy). Devolve (x, convergiu, iterações, norma, K).
     #[allow(clippy::too_many_arguments)]
-    fn newton(
+    pub(crate) fn newton_cru(
         &self,
         alvo: [f64; 3],
         x: [f64; 3],
@@ -499,7 +543,7 @@ impl SecaoNucleo {
             (0.0 + d).sqrt()
         };
         let avaliar = |v: &[f64; 3]| -> Option<([f64; 3], [f64; 9])> {
-            let (n, mx, my, kk) = self.esforcos(v[0], v[1], v[2])?;
+            let (n, mx, my, kk) = self.esforcos_cru(v[0], v[1], v[2])?;
             Some(([n - alvo[0], mx - alvo[1], my - alvo[2]], kk))
         };
         let (mut x, mut res, mut k) = (x, res, k);
@@ -543,7 +587,7 @@ impl SecaoNucleo {
     }
 
     /// `integracao._resultantes_geo` no plano inclinado (`_resultantes_inclinado`); None no plano uniforme.
-    pub(crate) fn resultantes(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
+    pub(crate) fn resultantes_inclinado(&self, e0: f64, phi_x: f64, phi_y: f64) -> Option<(f64, f64, f64)> {
         let g = self.hipot.par(phi_y, phi_x);
         if !(g * self.escala >= 1e-13) {
             return None;
@@ -553,7 +597,7 @@ impl SecaoNucleo {
 
     /// `integracao.resultantes_varios`: os planos inclinados sem lado paralelo à linha neutra (os que o Python faz
     /// juntos, mesma conta por plano); None nos outros, que ficam com `resultantes` em Python.
-    fn resultantes_varios(
+    fn resultantes_varios_cru(
         &self,
         e0: Vec<f64>,
         fx: Vec<f64>,
@@ -900,14 +944,14 @@ impl LeiNucleo {
 
     /// G1c: `LeiSecao2D._curvatura` sem plano inicial (o `equilibrio` partindo de (1e-4, 0, 0), tol 1e-11 e 60
     /// iterações); código 0 quando o Newton não converge direto (a continuação em carga fica no Python).
-    fn curvatura_fria(&self, mx: f64, my: f64) -> (i32, [f64; 3], [f64; 4]) {
-        self.fria_cru(mx, my)
+    fn curvatura_fria(&self, py: Python<'_>, mx: f64, my: f64) -> (i32, [f64; 3], [f64; 4]) {
+        crate::soltar(py, self.trabalho_de_um_no(), || self.fria_cru(mx, my))
     }
 
     /// (código, plano, flexibilidade): código 0 = refazer no Python, 1 = sem equilíbrio (None), 2 = plano e
     /// flexibilidade [[f00, f01], [f10, f11]] válidos.
-    fn curvatura(&self, mx: f64, my: f64, inicial: [f64; 3]) -> (i32, [f64; 3], [f64; 4]) {
-        self.curvatura_cru(mx, my, inicial)
+    fn curvatura(&self, py: Python<'_>, mx: f64, my: f64, inicial: [f64; 3]) -> (i32, [f64; 3], [f64; 4]) {
+        crate::soltar(py, self.trabalho_de_um_no(), || self.curvatura_cru(mx, my, inicial))
     }
 
     /// PG.48: `_BarraObliqua.estado` nos nós (o laço de `lei.curvatura` com a memória da lei, PG.37): para cada nó
@@ -917,6 +961,7 @@ impl LeiNucleo {
     #[allow(clippy::type_complexity)]
     fn curvaturas(
         &self,
+        py: Python<'_>,
         mx: Vec<f64>,
         my: Vec<f64>,
         iniciais: Vec<f64>,
@@ -924,12 +969,20 @@ impl LeiNucleo {
         let n = mx.len();
         let (mut fx, mut fy) = (vec![0.0; n], vec![0.0; n]);
         let (mut fl, mut pl) = (vec![0.0; 4 * n], vec![0.0; 3 * n]);
-        let (c, i) = self.curvaturas_em(&mx, &my, Some(&iniciais), &mut fx, &mut fy, &mut fl, &mut pl);
+        let trabalho = n.saturating_mul(self.trabalho_de_um_no());
+        let (c, i) = crate::soltar(py, trabalho, || {
+            self.curvaturas_em(&mx, &my, Some(&iniciais), &mut fx, &mut fy, &mut fl, &mut pl)
+        });
         (c, i, fx, fy, fl, pl)
     }
 }
 
 impl LeiNucleo {
+    /// M12: passos de uma curvatura (um Newton de ~10 integrações da seção), para `crate::soltar`.
+    fn trabalho_de_um_no(&self) -> usize {
+        self.secao.get().trabalho().saturating_mul(10)
+    }
+
     /// O laço de `curvaturas` (PG.48) sobre fatias já alocadas; `iniciais` None = nós sem plano (curvatura fria).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn curvaturas_em(
@@ -994,7 +1047,7 @@ impl LeiNucleo {
         let alvo = [self.alvo_n / g, mx / g, my / g];
         let res0 = [r0[0] - alvo[0], r0[1] - alvo[1], r0[2] - alvo[2]];
         let s = self.secao.get();
-        let r = s.newton(
+        let r = s.newton_cru(
             alvo, [1e-4, 0.0, 0.0], res0, k0, self.w, self.k_reg, 1e-11, 60, self.solve, self.ddot,
         );
         match r {
@@ -1008,12 +1061,12 @@ impl LeiNucleo {
         let g = self.gama;
         let alvo = [self.alvo_n / g, mx / g, my / g];
         let s = self.secao.get();
-        let (n0, mx0, my0, k0) = match s.esforcos(inicial[0], inicial[1], inicial[2]) {
+        let (n0, mx0, my0, k0) = match s.esforcos_cru(inicial[0], inicial[1], inicial[2]) {
             Some(r) => r,
             None => return nada,
         };
         let res0 = [n0 - alvo[0], mx0 - alvo[1], my0 - alvo[2]];
-        let r = s.newton(
+        let r = s.newton_cru(
             alvo, inicial, res0, k0, self.w, self.k_reg, 1e-11, 40, self.solve, self.ddot,
         );
         let (x, ok, _, _, k) = match r {

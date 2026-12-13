@@ -209,9 +209,15 @@ class _TagInteligente(Ferramenta):
         self.alvo: Reconhecido | None = None
 
     def previa(self, cursor):
-        if not self.pontos:
+        if not self.pontos or self.alvo is not None:
             return []
         return [Primitiva("Linha", [tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))])]
+
+    def desenho_da_previa(self, doc, cursor):
+        """13/12/2026: depois do clique na peça, a descrição como vai ficar, presa ao cursor (`previa_chamada`)."""
+        if len(self.pontos) != 1 or self.alvo is None or doc is None:
+            return None
+        return anotacao_da_tag(doc, self.alvo, (float(cursor[0]), float(cursor[1])))
 
     def desfazer_ponto(self) -> None:
         super().desfazer_ponto()

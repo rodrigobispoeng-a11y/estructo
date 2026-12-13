@@ -1114,6 +1114,23 @@ class EdicaoPlantaMixin:
         self._ultima_revisao = texto.strip()
         return self._ultima_revisao
 
+    def _campos_da_chamada(self, anotacao: str) -> dict | None:
+        """Texto e estilo da chamada pedidos antes do 1º clique (13/12/2026); a tag inteligente só leva o estilo (o texto
+        vem do elemento clicado). Cancelado: None."""
+        from estructo.desenho import estilos_anotacao as ea
+        tipo = "Tag" if anotacao == "tag" else "Chamada"
+        campos = dict(ea.campos_para_desenho(self.estilos_anotacao(), tipo))
+        if anotacao == "tag_inteligente":
+            campos.update(texto="", estilo="tag")
+            return campos
+        resposta = self.perguntar_chamada(tipo)
+        if resposta is None:
+            return None
+        campos["texto"], campos["terminacao"], forma = resposta
+        if tipo == "Tag":
+            campos["forma_tag"] = forma
+        return campos
+
     def perguntar_chamada(self, tipo: str) -> tuple[str, str, str] | None:
         """Texto (várias linhas), ponta da chamada e, na tag, a forma (gancho dos testes); cancelado: None."""
         from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QPlainTextEdit
@@ -1223,7 +1240,19 @@ class EdicaoPlantaMixin:
                 return False
         if anotacao == "reservatorio" and not self._escolher_reservatorio(planta):
             return False
+        campos_chamada = None
+        if anotacao in ("chamada", "tag", "tag_inteligente"):
+            # 13/12/2026 (Eng. Rodrigo): o texto é pedido antes do 1º clique, para a prévia mostrar a caixa do texto onde
+            # ele vai ficar desde o 1º clique (como nos editores de documento)
+            campos_chamada = self._campos_da_chamada(anotacao)
+            if campos_chamada is None:
+                return False
         planta.iniciar_anotacao(anotacao)
+        planta.campos_chamada = campos_chamada
+        if anotacao == "cota_continua":
+            # 13/12/2026 (Eng. Rodrigo): a contínua segue a última cota feita, pedindo só os próximos pontos
+            pav_id, cota_id = getattr(self, "_ultima_cota", ("", ""))
+            planta.continuar_cota(cota_id if pav_id == planta.pavimento_ativo else "")
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                                 "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
@@ -1483,12 +1512,16 @@ class EdicaoPlantaMixin:
                 return False
             campos.update(texto=texto, altura_texto=ALTURA_REVISAO_MM)
         elif tipo in ("Chamada", "Tag"):                         # pedidos de 05h00 e 05h01
-            resposta = self.perguntar_chamada(tipo)
-            if resposta is None:
-                return False
-            campos["texto"], campos["terminacao"], forma = resposta
-            if tipo == "Tag":
-                campos["forma_tag"] = forma
+            pedidos = getattr(planta, "campos_chamada", None)      # 13/12/2026: pedidos antes do 1º clique
+            if pedidos and str(pedidos.get("texto", "")).strip():
+                campos.update({k: pedidos[k] for k in ("texto", "terminacao", "forma_tag") if k in pedidos})
+            else:
+                resposta = self.perguntar_chamada(tipo)
+                if resposta is None:
+                    return False
+                campos["texto"], campos["terminacao"], forma = resposta
+                if tipo == "Tag":
+                    campos["forma_tag"] = forma
         elif tipo.startswith("Cota "):                         # 11/11/2026: estilo = orientação da linear
             from estructo.desenho import cotas as ct
             pontos = [tuple(q) for q in pontos]
@@ -1522,4 +1555,19 @@ class EdicaoPlantaMixin:
         if tipo == "Título" and em_todos:                       # G.18: uma instância em cada planta
             from estructo.modelo import titulos_planta as tp
             return self._executar_dominio(tp.criar_em_todos(e, pav_id, desenho))
-        return self._executar_dominio(cm.criar(e, desenho, pav_id))
+        dif = cm.criar(e, desenho, pav_id)
+        mae = getattr(planta, "cota_mae", "") if planta.comando == "cota_continua" else ""
+        if mae and campos.get("cadeia"):
+            # 13/12/2026 (Eng. Rodrigo): a contínua seguiu uma cota solta; o 1º elo a põe na mesma cadeia (um Ctrl+Z
+            # desfaz os dois)
+            try:
+                ligar = cm.alterar(e, mae, cadeia=campos["cadeia"])
+                dif = cm.Diferenca(dif.descricao, dif.edificio_id, dif.criados, ligar.alterados, dif.apagados)
+            except cm.ComandoRecusado:
+                pass
+        ok = self._executar_dominio(dif)
+        if ok and tipo in ("Cota linear", "Cota alinhada"):
+            self._ultima_cota = (pav_id, desenho.id)            # 13/12/2026: de onde a cota contínua segue
+            if mae:
+                planta.cota_mae = ""
+        return ok

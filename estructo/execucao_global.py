@@ -269,31 +269,35 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
                     # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
                     refazer = [pid for pid in r.vigas if pv.tem_pilar_nascendo(edificio, pid)]
-                    refeitas = set()
                     if refazer:
                         resultado_portico()
-                    for pid in refazer if portico is not None else ():
-                        checar()
+                    refazer = refazer if portico is not None else []
+                    trocar = processos > 1 and pv.esforcos_do_portico(projeto, edificio)
+                    if trocar:
+                        # D-379: as grelhas rodaram junto com o pórtico; com ele pronto, o ELU das vigas sai do pórtico
+                        avisar(passo, n_pavs, n_pavs, "Vigas pelos esforços do pórtico espacial")
+                        resultado_portico()
+                    # PG.53 (13/12/2026): as plantas refeitas e as trocadas pelo pórtico nos processos de trabalho, uma
+                    # tarefa por planta (antes, em série no processo principal com os processos parados: OBRA-3, 20 s)
+                    feitas = _vigas_com_portico_em_paralelo(
+                        executor(), projeto, edificio, portico, refazer,
+                        [pid for pid in r.vigas if pid not in refazer] if trocar and portico is not None else [],
+                        r.vigas, grelhas_prontas, checar)
+                    for pid in refazer:
                         _receber_grelha(projeto, edificio, pid, grelhas_prontas.get((pid, 1, 0)))
                         try:
-                            r.vigas[pid] = pv.processar_pavimento(projeto, edificio, pid, servico=False,
-                                                                  portico=portico)
+                            r.vigas[pid] = feitas[pid].result()
                             from estructo.protensao import processamento as ppr
                             ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
-                            refeitas.add(pid)
                         except Cancelado:
                             raise
                         except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
                             r.erros_vigas[pid] = str(erro)
-                if processos > 1 and r.vigas and pv.esforcos_do_portico(projeto, edificio):
-                    # D-379: as grelhas rodaram junto com o pórtico; com ele pronto, o ELU das vigas sai do pórtico
-                    avisar(passo, n_pavs, n_pavs, "Vigas pelos esforços do pórtico espacial")
-                    resultado_portico()
+                            if trocar:               # como antes: a que não refez fica com a troca pelo pórtico
+                                pv.trocar_pelo_portico(r.vigas[pid], projeto, edificio, portico)
                     for pid, proc in r.vigas.items():
-                        checar()
-                        if pid in refeitas:          # PG.23: refeita acima já com o pórtico (o mesmo ELU)
-                            continue
-                        pv.trocar_pelo_portico(proc, projeto, edificio, portico)
+                        if pid not in refazer and pid in feitas:
+                            proc.vigas = feitas[pid].result()
                 if processos > 1 and r.vigas:
                     def por_flecha(feitos, total, texto):
                         checar()
@@ -532,6 +536,80 @@ def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None):
         if pronta is not None:
             grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
+
+
+_PORTICO_DO_PROCESSO: tuple = (None, None)     # PG.53: (chave, pórtico) desempacotado uma vez por processo
+
+
+def _portico_do_processo(chave, dados):
+    global _PORTICO_DO_PROCESSO
+    if _PORTICO_DO_PROCESSO[0] != chave:
+        import pickle
+        _PORTICO_DO_PROCESSO = (None, None)
+        _PORTICO_DO_PROCESSO = (chave, pickle.loads(dados))
+    return _PORTICO_DO_PROCESSO[1]
+
+
+def _refazer_no_processo(edificio_id, pavimento_id, pronta, chave, dados):
+    """PG.53: a planta com pilar que nasce em viga refeita com o pórtico (S.13c), num processo de trabalho: a mesma
+    chamada do serial, com a grelha da transferência dela já pronta (PG.23)."""
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    portico = _portico_do_processo(chave, dados)
+    with grelha.mesas_guardadas():
+        if pronta is not None:
+            grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
+        return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False, portico=portico)
+
+
+def _trocar_no_processo(edificio_id, proc, chave, dados):
+    """PG.53: o ELU das vigas da planta trocado pelo do pórtico (D-379) num processo de trabalho; devolve só as vigas
+    (`trocar_pelo_portico` não mexe em mais nada do processamento da planta)."""
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    portico = _portico_do_processo(chave, dados)
+    with grelha.mesas_guardadas():
+        pv.trocar_pelo_portico(proc, projeto, edificio, portico)
+    return proc.vigas
+
+
+_CONTADOR_PORTICO = [0]
+
+
+def _vigas_com_portico_em_paralelo(executor, projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas,
+                                   checar) -> dict:
+    """PG.53: {planta: futuro} das plantas `refazer` (`_refazer_no_processo`, o processamento da planta) e `trocar`
+    (`_trocar_no_processo`, as vigas), nos processos de trabalho; volta quando todas terminam (cancelamento checado a
+    cada meio segundo). O pórtico vai empacotado uma vez e cada processo o desempacota uma vez."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+    if not refazer and not trocar:
+        return {}
+    import os
+    import pickle
+    dados = pickle.dumps(portico, pickle.HIGHEST_PROTOCOL)
+    _CONTADOR_PORTICO[0] += 1
+    chave = (os.getpid(), _CONTADOR_PORTICO[0])
+    futuros = {}
+    for pid in refazer:
+        g = grelhas_prontas.get((pid, 1, 0))
+        pronta = g.result() if (g is not None and g.done() and not g.cancelled() and g.exception() is None) else None
+        futuros[pid] = executor.submit(_refazer_no_processo, edificio.id, pid, pronta, chave, dados)
+    for pid in trocar:
+        futuros[pid] = executor.submit(_trocar_no_processo, edificio.id, procs[pid], chave, dados)
+    pendentes = set(futuros.values())
+    try:
+        while pendentes:
+            checar()
+            _, pendentes = wait(pendentes, timeout=0.5, return_when=FIRST_COMPLETED)
+    except BaseException:
+        for f in futuros.values():
+            f.cancel()
+        raise
+    return futuros
 
 
 def _portico_no_processo(edificio_id, prontas=(), extras: bool = True):

@@ -387,8 +387,8 @@ class VistaFolha(VistaDesenho2D):
         if not te.disponivel(self.criterios):
             return
         try:
-            from estructo_ui.folha.desenho_vista import grupo_do_dxf
-            grupo = grupo_do_dxf(te.carimbo())
+            from estructo_ui.folha.desenho_vista import grupo_do_carimbo
+            grupo = grupo_do_carimbo()
         except Exception:  # noqa: BLE001 (sem o template, a folha continua de pé)
             grupo = None
         if grupo is None:

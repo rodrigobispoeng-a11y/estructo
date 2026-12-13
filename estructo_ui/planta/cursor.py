@@ -27,7 +27,7 @@ from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.tema import CORES
 from estructo_ui.tema import TIPOGRAFIA
 from estructo_ui.planta.comum import (ALFA_BRILHO, ALFA_BRILHO_PILAR, ALFA_BRILHO_TITULO, COMANDOS_ANOTACAO, COMANDOS_COM_PARTE,
-    COMANDOS_COTA, COMANDOS_DESENHO, COR_BRILHO_PILAR, FATOR_BRILHO_PILAR, RAIO_IMA_PX,
+    COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_DESENHO, COR_BRILHO_PILAR, FATOR_BRILHO_PILAR, RAIO_IMA_PX,
     Z, Z_ROTULO, _descendentes, _ident_do_item, _marcador,
     _pai_do_item)
 
@@ -90,6 +90,10 @@ class CursorSnapsMixin:
             if ima is not None:
                 return ima.ponto, ima
         refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
+        if self.comando in COMANDOS_CHAMADA and not self.cliques_forma:
+            # 13/12/2026 (Eng. Rodrigo): o 1º ponto é a origem da seta e captura nos osnaps; além dos ligados, o ponto
+            # mais próximo de qualquer linha, para a seta encostar na face indicada
+            ativos = ativos | {"Mais próximo"}
         if self.comando in ("hachura", "hachura_retangulo"):
             # 22/11/2026 20h48: «faces de viga, pilar, linhas e qualquer elemento na tela são capturáveis»: além das
             # capturas ligadas, o meio, a perpendicular e o ponto mais próximo de qualquer lado ou linha
@@ -517,7 +521,7 @@ class CursorSnapsMixin:
         else:
             self.marcador.setVisible(False)
         self._mostrar_leitura(ref)
-        if ref is not None:
+        if ref is not None and not self.previa_chamada.isVisible():   # 13/12/2026: a chamada já traz a própria linha
             linha = QPainterPath()
             linha.moveTo(*ref)
             linha.lineTo(*self.ponto_cursor)

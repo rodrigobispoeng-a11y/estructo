@@ -181,10 +181,31 @@ def dxf_do_documento(doc):
     return dxf_do_texto((doc.aplicacao or {})["dxf"])
 
 
+class _FluxoQueCede(io.StringIO):
+    """EM.9 (13/12/2026): o texto do DXF lido numa linha de fundo (`estructo_ui.folha.preparo_folhas`) cede a vez à
+    tela a cada `LINHAS` linhas (`estructo.prioridade.ceder`); o documento lido é o mesmo."""
+    LINHAS = 4000
+
+    def __init__(self, texto: str) -> None:
+        super().__init__(texto)
+        self._n = 0
+
+    def readline(self, *a):
+        self._n += 1
+        if self._n >= self.LINHAS:
+            from estructo.prioridade import ceder
+            self._n = 0
+            ceder()
+        return super().readline(*a)
+
+
 def dxf_do_texto(texto: str):
     """O DXF do texto guardado (`_texto_dxf`), um documento ezdxf novo a cada chamada."""
     import ezdxf
-    return ezdxf.read(io.StringIO(zlib.decompress(base64.b64decode(texto)).decode("utf-8")))
+
+    from estructo.prioridade import de_baixa_prioridade
+    conteudo = zlib.decompress(base64.b64decode(texto)).decode("utf-8")
+    return ezdxf.read(_FluxoQueCede(conteudo) if de_baixa_prioridade() else io.StringIO(conteudo))
 
 
 CAIXA_FIXA = "ESTRUCTO_CAIXA"      # 07/12/2026: a caixa do desenho dita por quem o fez (o quadro do template)

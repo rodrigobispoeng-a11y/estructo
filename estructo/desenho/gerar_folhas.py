@@ -598,6 +598,10 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         if not ultimo and "vista" in info and info["usada"] != info["vista"]:
             desfazer(difs, antes)
             continue
+        if not ultimo and info.get("tabela_de_cargas_fora"):
+            # 13/12/2026: a tabela geral de cargas também sobe o formato da locação (OBRA-1: A1 → A0, como a 002)
+            desfazer(difs, antes)
+            continue
         if i and info.get("usada") == info.get("vista"):
             r.resumo.append(f"{info.get('nome', 'Planta')}: formato {formato} para caber em 1:{info.get('vista')}")
             return difs
@@ -763,6 +767,8 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             r.nao_couberam.append(nome)
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
+        if usada is not None:
+            _tabela_de_cargas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r, info)
         if usada is not None:
             _locacao_geral_na_folha(edificio, folha, pavimento, doc, c, por, r)
         if usada is not None:
@@ -1006,6 +1012,111 @@ def _zona_ao_lado(edificio, folha, planta_doc, c):
     limite = ((p.reservas or {}).get("notas") or p.carimbo)[0] - a
     x0 = (caixa_planta[2] + c.espacamento_horizontal) if caixa_planta is not None else p.moldura[0] + a
     return (x0, p.moldura[1] + a, limite, p.moldura[3] - a)
+
+
+def folha_da_tabela_de_cargas(edificio, pavimento, estrito: bool = True):
+    """13/12/2026 (planta de cargas): a prancha de locação que recebe a tabela geral de cargas, como na entrega da
+    OBRA-1 (002, «LOCAÇÃO DAS ESTACAS DA FUNDAÇÃO / TABELA GERAL DE CARGAS»): a locação das estacas, quando a obra tem
+    estacas; senão a planta de fôrmas (locação) do pavimento Fundação. Sem `estrito`, a obra com estacas emitida antes
+    da folha da locação das estacas (10/12/2026) usa a planta de locação. None sem a folha."""
+    from estructo.desenho import locacao_estacas as le
+    quer = le.LOCACAO_ESTACAS if le.tem_estacas(edificio) else ""
+    folhas = [f for f in edificio.folhas if f.conteudo == "Formas" and f.pavimento_id == pavimento.id]
+    achada = next((f for f in folhas if (getattr(f, "locacao", "") or "") == quer), None)
+    if achada is None and not estrito:
+        achada = next(iter(folhas), None)
+    return achada
+
+
+def _lugar_da_tabela_de_cargas(edificio, folha, planta_doc, doc, c):
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    cx = dd.caixa(doc)
+    n = doc.escala
+    w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
+    zona = _zona_ao_lado(edificio, folha, planta_doc, c)
+    return _lugar_na_zona(edificio, folha, w, h, zona, c) or fl.lugar_livre(edificio, folha, w, h, c)
+
+
+def _tabela_de_cargas_na_folha(edificio, folha, pavimento, planta_doc, c, so_a_vista, r, info=None) -> None:
+    """13/12/2026: a tabela geral de cargas gerada na Documentação (`planta_cargas_desenho`, ainda sem vista) entra na
+    prancha de locação no alto, junto das notas e ao lado da planta (entrega da OBRA-1, 002). Não cabendo, marca
+    `info` para a folha nova subir de formato (A1 → A0)."""
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO or folha_da_tabela_de_cargas(edificio, pavimento) is not folha:
+        return
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    doc = next((d for d in edificio.documentos if d.tipo == plf.TIPO_PLANTA_CARGAS and d.id not in com_vista
+                and d.pavimento_id in ("", pavimento.id)), None)
+    if doc is None:
+        return
+    pos = _lugar_da_tabela_de_cargas(edificio, folha, planta_doc, doc, c)
+    if pos is not None and so_a_vista(doc, doc.escala, pos) is not None:
+        r.resumo.append(f"Tabela geral de cargas — {pavimento.nome}: 1:{doc.escala}")
+    else:
+        r.nao_couberam.append("Tabela geral de cargas")
+        if info is not None:           # `_planta_e_corte` tenta o formato seguinte
+            info["tabela_de_cargas_fora"] = True
+
+
+def tabela_de_cargas_na_locacao(edificio, doc, criterios=None):
+    """13/12/2026: a tabela geral de cargas `doc` (nova ou trocada) no projeto e, havendo a prancha de locação, nela,
+    no lugar da tabela anterior (o canto superior direito fica) ou, sem ela, no alto ao lado da planta. Devolve
+    (diferença numa ação só, sem aplicar; folha onde entrou ou None)."""
+    from estructo.modelo import comandos as cm
+    difs, folha = _tabela_de_cargas_aplicada(edificio, doc, criterios)
+    for d in reversed(difs):
+        cm.reverter(edificio, d)
+    return cm.Diferenca("Tabela geral de cargas", edificio.id,
+                        criados=tuple(e for d in difs for e in d.criados),
+                        alterados=tuple(e for d in difs for e in d.alterados),
+                        apagados=tuple(e for d in difs for e in d.apagados)), folha
+
+
+def _tabela_de_cargas_aplicada(edificio, doc, criterios=None):
+    from estructo.desenho import folha as fl
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    difs = []
+    antiga = next((d for d in edificio.documentos if d.tipo == plf.TIPO_PLANTA_CARGAS
+                   and d.pavimento_id in ("", doc.pavimento_id)), None)
+    vista_antiga = next((v for v in edificio.vistas_folha if antiga is not None and v.documento_id == antiga.id),
+                        None)
+    if antiga is not None:          # a tabela anterior sai (com a vista dela); a nova toma o lugar
+        dif = cm.apagar(edificio, [i for i in ((vista_antiga.id if vista_antiga else None), antiga.id) if i])
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+    dif = fl.documento_no_projeto(edificio, doc)
+    cm.aplicar(edificio, dif)
+    difs.append(dif)
+    pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
+    folha = folha_da_tabela_de_cargas(edificio, pav, estrito=False) if pav is not None else None
+    if folha is None:
+        return difs, None
+    docs = {d.id: d for d in edificio.documentos}
+    planta_doc = next((docs[v.documento_id] for v in fl.vistas_da_folha(edificio, folha.id)
+                       if getattr(docs.get(v.documento_id), "tipo", "") == plf.TIPO_PLANTA), None)
+    pos = None
+    if vista_antiga is not None:     # o canto superior direito da tabela anterior fica onde estava
+        from estructo.desenho import documento as dd
+
+        def tamanho(d):
+            cx = dd.caixa(d)
+            return (cx[2] - cx[0]) * 1000.0 / d.escala, (cx[3] - cx[1]) * 1000.0 / d.escala
+        (wa, ha), (wn, hn) = tamanho(antiga), tamanho(doc)
+        pos = (vista_antiga.posicao[0] + wa - wn, vista_antiga.posicao[1] + ha - hn)
+    if pos is None and planta_doc is not None:
+        pos = _lugar_da_tabela_de_cargas(edificio, folha, planta_doc, doc, c)
+    try:
+        dif = fl.inserir_vista(edificio, folha.id, doc.id, escala=doc.escala, posicao=pos, criterios=c)
+    except cm.ComandoRecusado:
+        return difs, None
+    cm.aplicar(edificio, dif)
+    difs.append(dif)
+    return difs, folha
 
 
 def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None:

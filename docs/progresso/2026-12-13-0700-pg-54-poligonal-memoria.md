@@ -1,4 +1,4 @@
-# 13/12/2026 — PG.54: memória das seções de 2ª ordem na busca do arranjo poligonal/circular
+## 13/12/2026 — PG.54: memória das seções de 2ª ordem na busca do arranjo poligonal/circular
 
 Item: PG.54 (frente «processamento quase instantâneo»; pedido do coordenador: pilares da OBRA-7 no notebook passaram de
 3 h 44 min, commit e4a294f, para mais de 6 h 20 min, commit a125edb).

@@ -126,3 +126,16 @@ def test_instalar_desliga_a_automatica_e_coleta_pelo_temporizador(qapp, qtbot, a
         coletor.temporizador.stop()
         monkeypatch.setattr(coleta_lixo, "_instalado", None)
         gc.enable()
+
+
+def test_coleta_espera_a_mao_parar_ate_os_limites(monkeypatch):
+    """M2b (12/12/2026): com o mouse andando a coleta do temporizador espera; para quando a mão para, quando o contador
+    de objetos novos passa do limite ou quando a espera passa do tempo."""
+    estado: dict = {}
+    assert coleta_lixo.adiar_coleta(estado, 0.0, mao_no_mouse=False) is False
+    assert coleta_lixo.adiar_coleta(estado, 1.0, mao_no_mouse=True) is True
+    assert coleta_lixo.adiar_coleta(estado, 1.0 + coleta_lixo.ADIAR_ATE_S / 2, mao_no_mouse=True) is True
+    assert coleta_lixo.adiar_coleta(estado, 1.0 + coleta_lixo.ADIAR_ATE_S + 0.5, mao_no_mouse=True) is False
+    assert coleta_lixo.adiar_coleta(estado, 30.0, mao_no_mouse=True) is True       # recomeça a contar
+    monkeypatch.setattr(coleta_lixo, "ADIAR_ATE_OBJETOS", -1)
+    assert coleta_lixo.adiar_coleta(estado, 30.5, mao_no_mouse=True) is False      # memória: coleta já

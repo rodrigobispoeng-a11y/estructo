@@ -25,7 +25,7 @@ DESCRICOES = {
     "Interseção aparente": "Cruzamento das linhas prolongadas",
     "Paralelo": "Paralela à linha tocada por último, a partir do ponto anterior",
     "No eixo": "Ponto sobre o eixo de uma viga",
-    "Ortogonal": "Só nas direções x e y (ou do sistema local), F8",
+    "Ortogonal": "Só nas direções x e y (ou do sistema local), F10 ou Shift+F10",
 }
 
 

@@ -77,6 +77,14 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
         soma["remontagens"] = soma.get("remontagens", 0) + 1
         return original_refazer(self, quantos)
     pl.CenaNaPlaca._refazer_por = refazer_por
+    original_refazer_tudo = pl.CenaNaPlaca.refazer_tudo
+
+    def refazer_tudo(self):
+        import traceback
+        quem = " < ".join(f"{q.name}" for q in reversed(traceback.extract_stack(limit=5)[:-1]))
+        soma.setdefault("_refazer_tudo", []).append(quem)
+        return original_refazer_tudo(self)
+    pl.CenaNaPlaca.refazer_tudo = refazer_tudo
 
     def bombear(ms: float) -> None:
         fim = time.perf_counter() + ms / 1000
@@ -160,6 +168,17 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
                 if prof is not None:
                     prof.disable()
                 if medir:
+                    quem = soma.pop("_refazer_tudo", [])
+                    for q in quem:
+                        motivos = R.setdefault(tag + " | refazer_tudo (quem chamou)", {})
+                        motivos[q] = motivos.get(q, 0) + 1
+                    if pintor is not None:
+                        if pintor.falhou:
+                            R[tag + " | placa falhou"] = pintor.falhou
+                        cp = pintor.cena_placa
+                        if cp is not None:
+                            R[tag + " | última atualização da placa"] = {
+                                k: (round(v, 2) if isinstance(v, float) else v) for k, v in cp.medidas.items()}
                     linha = {"comando": (t1 - t0) * 1000, "eventos": (t2 - t1) * 1000, "quadro": (t3 - t2) * 1000,
                              "total": (t3 - t0) * 1000, **soma}
                     for k, v in linha.items():
@@ -171,8 +190,12 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
         for _ in range(n):
             uma(True)
         for k, v in series.items():
+            v = [x for x in v if isinstance(x, (int, float))]
             R[tag + " | " + k] = _p(v, 50)
             R[tag + " | " + k + " P95"] = _p(v, 95)
+        for k in (" | placa falhou", " | refazer_tudo (quem chamou)", " | última atualização da placa"):
+            if tag + k in R:
+                print(f"{modo:6s} {tag:16s}{k}: {R[tag + k]}", flush=True)
         for nome in ("mover pilar", "Ctrl+Z"):
             print(f"{modo:6s} {tag:16s} {nome:12s} total P50 {R.get(tag + ' | ' + nome + ' | total', 0):8.1f}"
                   f"  P95 {R.get(tag + ' | ' + nome + ' | total P95', 0):8.1f}   comando "

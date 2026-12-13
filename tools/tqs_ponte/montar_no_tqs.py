@@ -984,9 +984,10 @@ RUGOSIDADE_TQS = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 class Montador:
     """Traduz as operações do plano em chamadas do pacote `TQS` (TQSBuild e TQSModel, V26)."""
 
-    def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True):
+    def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True, modelo_iv: bool = True):
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
+        self.modelo_iv = modelo_iv        # False com --limpos: o modelo estrutural fica o padrão do TQS
         # PB.6 (rodada EST-PB6, 06/12/2026): o TQSBuild aceita o PAX em memória, mas o SaveAs não o grava; sem PAX no
         # disco, a viga posta nele some no modelador e a carga nela derruba o FXEXTME. `pax_gravado` diz se a
         # releitura depois do SaveAs achou os pisos; sem eles, o elemento do nível vai no nível da planta com o rebaixo
@@ -1036,7 +1037,10 @@ class Montador:
         if self.criterios_comparacao:
             # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e, quando o
             # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
-            ed.model.structuralModel = B.PORTICO_HORVER
+            if self.modelo_iv:
+                ed.model.structuralModel = B.PORTICO_HORVER
+            else:
+                self.log(f"critérios limpos: modelo estrutural padrão do TQS ({ed.model.structuralModel})")
             self._analise(ed, analise or {})
         elif (analise or {}).get("tirante_ou_escora"):
             ed.model.secondOrderEfect = 1               # D-1626: sem P-Δ o FXEXTME recusa tirante e escora
@@ -2142,6 +2146,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tudo", action="store_true", help="o mesmo que --gravar --processar")
     ap.add_argument("--manter-criterios", action="store_true",
                     help="não forçar modelo IV e vento desligado (padrão de comparação, D-658)")
+    ap.add_argument("--limpos", action="store_true",
+                    help="critérios PADRÃO da pasta suporte do TQS (sem modelo padrão e sem forçar o modelo IV); "
+                         "vento e 2ª ordem do Estructo (obra-padrão, decisão do Eng. Rodrigo de 13/12/2026)")
     ap.add_argument("--vigas-grelha", action="store_true",
                     help="vigas com os esforços da grelha, sem os do pórtico (T.12b2: comparar com o Estructo)")
     ap.add_argument("--primeiro-plano", action="store_true",
@@ -2156,6 +2163,8 @@ def main(argv=None) -> int:
     SEGUNDO_PLANO = not args.primeiro_plano
     if args.tudo:
         args.gravar = args.processar = True
+    if args.limpos:
+        args.modelo = ""                     # TQSBuild.Building() novo: critérios da pasta suporte
     ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual
     dados = json.loads(ida.read_text(encoding="utf-8"))
     ops, avisos = plano(dados)
@@ -2166,7 +2175,7 @@ def main(argv=None) -> int:
         print("\nENSAIO: nada foi gravado. Para criar o edifício, rode de novo com --gravar.")
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
-    m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
+    m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios, modelo_iv=not args.limpos)
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),

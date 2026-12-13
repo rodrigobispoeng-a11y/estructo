@@ -110,7 +110,8 @@ def test_com_a_d2124_a_face_vai_ao_apoio_da_viga_mais_perto():
     for face in ((1.95, 1.05), (2.15, 1.05)):
         assert _barras_entre(s, "elo_rigido", face, (2.05, 1.15))
         assert _laje_entre(s, face, (2.05, 1.05))
-    assert _barras_entre(s, "grelha_viga", (2.05, 1.00), (2.05, 1.05))
+    assert _barras_entre(s, "grelha_viga", (2.05, 0.70), (2.05, 1.05))
+    assert _barras_entre(s, "grelha_viga", (2.05, 1.05), (2.05, 1.15))
     g11 = {(round(s.no(v.no).x, 6), round(s.no(v.no).y, 6)) for v in s.vinculos
            if v.mola_regra and v.mola_regra.regra.startswith("G11: apoio elástico independente")}
     assert {(1.95, 1.40), (2.15, 1.40)} <= g11

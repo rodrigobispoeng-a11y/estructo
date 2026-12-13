@@ -2220,8 +2220,8 @@ class _Gerador:
                         pontos.append((t, no_ap))
                         continue
                     s_x = borda + (s_ap - borda) * math.dist(x, pa) / max(abs(s_ap - borda), pg.TOL)
-                    if self.zona(v.id, s_x) is not None or not -pg.TOL <= s_x <= pg.comprimento(eixo) + pg.TOL:
-                        pontos.append((t, no_ap))      # na zona do apoio ou além da ponta: o nó dele (TQS: 5 a 8 mm)
+                    if self.zona(v.id, s_x) is not None:
+                        pontos.append((t, no_ap))      # dentro da zona do apoio: o nó dele (TQS: 5 a 8 mm do apoio)
                         continue
                     self.estacoes[v.id].append((s_x, "laje", False))
                     pontos.append((t, self.no(x[0], x[1], ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1,

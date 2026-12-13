@@ -1249,6 +1249,10 @@ class EdicaoPlantaMixin:
                 return False
         planta.iniciar_anotacao(anotacao)
         planta.campos_chamada = campos_chamada
+        if anotacao == "cota_continua":
+            # 13/12/2026 (Eng. Rodrigo): a contínua segue a última cota feita, pedindo só os próximos pontos
+            pav_id, cota_id = getattr(self, "_ultima_cota", ("", ""))
+            planta.continuar_cota(cota_id if pav_id == planta.pavimento_ativo else "")
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                                 "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
@@ -1551,4 +1555,19 @@ class EdicaoPlantaMixin:
         if tipo == "Título" and em_todos:                       # G.18: uma instância em cada planta
             from estructo.modelo import titulos_planta as tp
             return self._executar_dominio(tp.criar_em_todos(e, pav_id, desenho))
-        return self._executar_dominio(cm.criar(e, desenho, pav_id))
+        dif = cm.criar(e, desenho, pav_id)
+        mae = getattr(planta, "cota_mae", "") if planta.comando == "cota_continua" else ""
+        if mae and campos.get("cadeia"):
+            # 13/12/2026 (Eng. Rodrigo): a contínua seguiu uma cota solta; o 1º elo a põe na mesma cadeia (um Ctrl+Z
+            # desfaz os dois)
+            try:
+                ligar = cm.alterar(e, mae, cadeia=campos["cadeia"])
+                dif = cm.Diferenca(dif.descricao, dif.edificio_id, dif.criados, ligar.alterados, dif.apagados)
+            except cm.ComandoRecusado:
+                pass
+        ok = self._executar_dominio(dif)
+        if ok and tipo in ("Cota linear", "Cota alinhada"):
+            self._ultima_cota = (pav_id, desenho.id)            # 13/12/2026: de onde a cota contínua segue
+            if mae:
+                planta.cota_mae = ""
+        return ok

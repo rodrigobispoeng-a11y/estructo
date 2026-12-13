@@ -515,3 +515,29 @@ def cadeado(fechado: bool) -> tuple[tuple[Ponto, Ponto, Ponto, Ponto], list[list
     # perna direita (do pé ao arco), o arco (de 0 a π) e a perna esquerda até o corpo; aberto, o pé direito fica a
     # `abertura` acima do corpo (solto)
     return corpo, [[(cx + r, h + sobe)] + arco + [(cx - r, h)]]
+
+
+# --- cota contínua a partir da última cota (pedido do Eng. Rodrigo, 13/12/2026) -------------------------------------
+# «A cota contínua deve dar sequência à última cota feita e não ser uma ferramenta extra: ao fazer uma cota linear e
+# então clicar em cota contínua, ela segue a sequência da cota linear pedindo novos pontos.»
+def cota_continuavel(d) -> bool:
+    """A cota linear comum (três pontos, não acumulada, não automática) que a cota contínua pode continuar."""
+    return (getattr(d, "tipo", "") == "Cota linear" and len(getattr(d, "pontos", ()) or ()) == 3
+            and not getattr(d, "modo_cota", "") and not str(getattr(d, "cadeia", "") or "").startswith("auto|"))
+
+
+def ultima_cota_continuavel(desenhos, preferida: str = ""):
+    """A cota de onde a contínua segue: a `preferida` (a última feita nesta sessão), se ainda existe e serve; senão a
+    última cota linear da lista (a mais nova). None: a contínua começa do zero (três cliques)."""
+    desenhos = list(desenhos)
+    if preferida:
+        d = next((x for x in desenhos if getattr(x, "id", "") == preferida), None)
+        if d is not None and cota_continuavel(d):
+            return d
+    return next((x for x in reversed(desenhos) if cota_continuavel(x)), None)
+
+
+def sequencia_da_cota(d) -> tuple[Ponto, Ponto, str]:
+    """(último ponto medido, posição da linha, orientação) para o próximo elo: o 2º ponto da cota, a mesma linha."""
+    p1, p2, pos = (tuple(map(float, q)) for q in d.pontos)
+    return p2, pos, (getattr(d, "orientacao", "") or orientacao_linear(p1, p2, pos))

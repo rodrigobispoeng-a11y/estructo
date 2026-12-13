@@ -504,6 +504,27 @@ class EnchimentosMixin:
 
     campos_chamada: dict | None = None
     _tag_reconhecida = None
+    cota_mae = ""
+
+    def continuar_cota(self, preferida: str = "") -> bool:
+        """13/12/2026 (Eng. Rodrigo): a cota contínua segue a última cota linear feita (a `preferida`, a última desta
+        sessão, ou a mais nova do pavimento): o próximo clique já é o ponto do próximo elo, na mesma linha e na mesma
+        cadeia. Sem cota para seguir, começa do zero (três cliques)."""
+        from estructo.desenho import cotas as ct
+        d = ct.ultima_cota_continuavel(self._desenhos_do_pavimento(), preferida)
+        if d is None:
+            return False
+        anterior, posicao, orientacao = ct.sequencia_da_cota(d)
+        self.cadeia_cota = (anterior, posicao, orientacao)
+        self.base = anterior
+        if d.cadeia:
+            self.cadeia_cota_id, self.cota_mae = d.cadeia, ""
+        else:
+            import uuid
+            self.cadeia_cota_id, self.cota_mae = uuid.uuid4().hex, d.id
+        self._atualizar_marcador()
+        self.cursorMudou.emit(f"Cota contínua: seguindo {d.nome}; clique o próximo ponto (Enter conclui)")
+        return True
 
     def desenho_da_chamada(self):
         """O texto com chamada (ou a tag) que o próximo clique grava, com a ponta já clicada e o cursor no lugar do

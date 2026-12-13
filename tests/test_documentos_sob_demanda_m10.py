@@ -187,3 +187,32 @@ def test_forma_da_lista_ainda_e_conferida_ao_abrir(canonico, tmp_path):
     con.close()
     with pytest.raises(ArquivoInvalido, match="esperado objeto"):
         arquivo.abrir(destino)
+
+
+# --- comandos do modelador (item 7 do 3º ranking de desempenho, 13/12/2026) ------------------------------------------
+def test_comando_do_modelador_nao_monta_os_documentos(canonico):
+    """O instantâneo do rollback copia as listas pelos itens crus: mover um pilar, desfazer e refazer não montam
+    nenhum documento, e um comando recusado devolve a lista como estava (os mesmos itens, ainda pendentes).
+    Oráculo: os documentos montados pelo caminho antigo, iguais aos de antes."""
+    from estructo.modelo import comandos as cm
+    projeto = arquivo.abrir(canonico)
+    e = projeto.edificios[0]
+    n = len(e.documentos)
+    assert n and e.documentos.pendentes() == n
+    itens = list(itens_crus(e.documentos))
+    hist = cm.Historico(projeto)
+    pilar = e.pilares[0]
+    x0 = pilar.x
+    hist.executar(cm.mover(e, [pilar.id], 0.05, 0.0))
+    assert e.pilares[0].x == pytest.approx(x0 + 0.05)
+    hist.desfazer()
+    hist.refazer()
+    assert e.documentos.pendentes() == n
+    # recusado: o executar sem diferença (instantâneo de tudo) e com ela devolvem as listas cruas
+    with pytest.raises(cm.ComandoRecusado):
+        hist.executar(cm.mover(e, ["nao-existe"], 0.05, 0.0))
+    assert list(itens_crus(e.documentos)) == itens and e.documentos.pendentes() == n
+    instantaneo = cm._instantaneo(e)
+    cm._restaurar(e, instantaneo)
+    assert list(itens_crus(e.documentos)) == itens and e.documentos.pendentes() == n
+    assert list(e.documentos) == _docs_do_banco(canonico)[:n]

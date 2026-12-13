@@ -222,7 +222,7 @@ def _longitudinal(la, res, cobrimento: float, opcoes, circular: bool) -> me.Seca
                  else res.estribo.phi_t_min)
         det = verificar_arranjo(res.escolha.secao, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=opcoes.emenda_traspasse,
                                 circular=circular, cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
-                                fator_vertice=opcoes.fator_vertice)
+                                fator_vertice=opcoes.fator_vertice, taxa_maxima=opcoes.taxa_maxima)
     blocos = [me.Paragrafo(f"Nd máximo do lance = {_tf(nd)} tf (com γn).")]
     blocos += [_verificacao_arranjo(v) for v in det]
     recusados = getattr(res.escolha, "recusados", ()) or ()

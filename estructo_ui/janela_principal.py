@@ -300,6 +300,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                       ProcessamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
+        # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
+        # malhas do 3D, gravação). O primeiro `import` dele em duas linhas ao mesmo tempo devolvia o módulo pela metade
+        # («partially initialized module 'shapely'», notebook, OBRA-7): a conferência do modelador e os marcadores «!»
+        # da planta falhavam calados. ~10 ms.
+        import shapely.geometry  # noqa: F401
+        import shapely.ops  # noqa: F401
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")

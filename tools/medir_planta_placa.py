@@ -95,6 +95,10 @@ def _filho(obra: str, saida: str, modo: str) -> None:
         if ctx is not None:
             f = ctx.functions()
             R["GL"] = " | ".join(str(f.glGetString(c)) for c in (0x1F00, 0x1F01, 0x1F02))
+            fmt_ctx = ctx.format()
+            R["GL perfil"] = f"{fmt_ctx.profile().name} {fmt_ctx.majorVersion()}.{fmt_ctx.minorVersion()}"
+            R["GL erro ao começar"] = int(f.glGetError())
+            print("GL perfil:", R["GL perfil"], flush=True)
             print("GL:", R["GL"], flush=True)
         vp.doneCurrent()
 

@@ -44,6 +44,11 @@ DIAG = os.environ.get("ESTRUCTO_PLACA_DIAG", "") not in ("", "0")
 _SEM = {n.strip() for n in os.environ.get("ESTRUCTO_PLACA_SEM", "").split(",") if n.strip()}
 _LIGADO = {n: n not in _SEM for n in ("tracejado", "divisor", "fundo")}
 AMOSTRAS = 4                 # antisserrilhado por amostragem múltipla (MSAA 4×)
+# IU.F77: perfil do contexto. «compat» (o de sempre) ou «core»: na Intel UHD tudo o que o QPainter pinta na vista da
+# placa sumia (GL_INVALID_OPERATION a cada quadro); no perfil núcleo o QPainter do Qt usa o VAO dele
+PERFIL = (QSurfaceFormat.OpenGLContextProfile.CoreProfile
+          if os.environ.get("ESTRUCTO_PLACA_PERFIL", "compat").strip().lower() == "core"
+          else QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
 
 
 def ligada() -> bool:
@@ -60,7 +65,7 @@ def disponivel() -> bool:
     if _DISPONIVEL is None:
         fmt = QSurfaceFormat()
         fmt.setVersion(3, 3)
-        fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
+        fmt.setProfile(PERFIL)
         ctx = QOpenGLContext()
         ctx.setFormat(fmt)
         superficie = QOffscreenSurface()
@@ -1018,7 +1023,7 @@ class DesenhadorPlaca:
         # IU.F77: com o VAO 0 de volta, o divisor das instâncias volta a 0 nos atributos dos traços. É estado do VAO
         # no OpenGL 3.3, mas há drivers que o deixam valer para o VAO 0, onde o QPainter da vista desenha (fundo,
         # grade, marcadores, camada): com divisor 1 lá, tudo o que o Qt pinta sumiria do quadro.
-        if _LIGADO["divisor"]:
+        if _LIGADO["divisor"] and ctx.format().profile() != QSurfaceFormat.OpenGLContextProfile.CoreProfile:
             for loc in range(len(TRACO_CAMPOS)):
                 ex.glVertexAttribDivisor(loc, 0)
         if relogio is not None and not self._relogio_ativo:
@@ -1052,7 +1057,7 @@ def viewport_da_placa() -> QOpenGLWidget:
     w = QOpenGLWidget()
     fmt = QSurfaceFormat()
     fmt.setVersion(3, 3)
-    fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
+    fmt.setProfile(PERFIL)
     fmt.setSamples(AMOSTRAS)
     fmt.setDepthBufferSize(24)
     fmt.setStencilBufferSize(8)

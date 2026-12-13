@@ -77,6 +77,42 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
         soma["remontagens"] = soma.get("remontagens", 0) + 1
         return original_refazer(self, quantos)
     pl.CenaNaPlaca._refazer_por = refazer_por
+    # quem suja tanto: amostra das regiões quando a placa desiste (itens com a caixa igual à região)
+    from estructo_ui.desenho2d import placa_tracos as ptr
+    original_atualizar = pl.CenaNaPlaca.atualizar
+
+    def atualizar(self):
+        regioes = list(self.pendentes)
+        r = original_atualizar(self)
+        if not self.pronta and regioes:
+            from PySide6.QtCore import QRectF, Qt
+            amostra: dict = {}
+            passo = max(1, len(regioes) // 60)
+            for reg in regioes[::passo]:
+                for it in self.cena.items(QRectF(reg), Qt.ItemSelectionMode.IntersectsItemBoundingRect):
+                    c = it.sceneBoundingRect()
+                    if abs(c.width() - reg.width()) < 1e-3 * max(reg.width(), 1e-6) + 1e-6 and \
+                            abs(c.left() - reg.left()) < 1e-3 * max(reg.width(), 1) + 1e-6:
+                        k = (type(it).__name__, str(it.data(1)), round(it.zValue(), 2), ptr.tipo_do_item(it))
+                        amostra[str(k)] = amostra.get(str(k), 0) + 1
+            soma.setdefault("_amostra", {}).update({k: soma.get("_amostra", {}).get(k, 0) + v
+                                                   for k, v in amostra.items()})
+            soma["_n_regioes"] = len(regioes)
+        return r
+    pl.CenaNaPlaca.atualizar = atualizar
+    original_mudou = pl.CenaNaPlaca._mudou
+
+    def mudou(self, regioes):
+        if not self.pronta and self._montagem is not None and regioes:
+            soma["_regioes_na_montagem"] = soma.get("_regioes_na_montagem", 0) + len(regioes)
+            from PySide6.QtCore import QRectF, Qt
+            for reg in list(regioes)[:5]:
+                for it in self.cena.items(QRectF(reg), Qt.ItemSelectionMode.IntersectsItemBoundingRect)[:3]:
+                    k = str((type(it).__name__, str(it.data(1)), round(it.zValue(), 2)))
+                    am = soma.setdefault("_amostra_montagem", {})
+                    am[k] = am.get(k, 0) + 1
+        return original_mudou(self, regioes)
+    pl.CenaNaPlaca._mudou = mudou
     original_refazer_tudo = pl.CenaNaPlaca.refazer_tudo
 
     def refazer_tudo(self):
@@ -168,6 +204,13 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
                 if prof is not None:
                     prof.disable()
                 if medir:
+                    for chave in ("_amostra", "_amostra_montagem"):
+                        for k, v in soma.pop(chave, {}).items():
+                            d = R.setdefault(tag + " | " + chave[1:], {})
+                            d[k] = d.get(k, 0) + v
+                    for chave in ("_n_regioes", "_regioes_na_montagem"):
+                        if chave in soma:
+                            R.setdefault(tag + " | " + chave[1:], []).append(soma.pop(chave))
                     quem = soma.pop("_refazer_tudo", [])
                     for q in quem:
                         motivos = R.setdefault(tag + " | refazer_tudo (quem chamou)", {})
@@ -193,7 +236,8 @@ def _filho(obra: str, saida: str, modo: str, pavimentos: list[str], n: int, perf
             v = [x for x in v if isinstance(x, (int, float))]
             R[tag + " | " + k] = _p(v, 50)
             R[tag + " | " + k + " P95"] = _p(v, 95)
-        for k in (" | placa falhou", " | refazer_tudo (quem chamou)", " | última atualização da placa"):
+        for k in (" | placa falhou", " | refazer_tudo (quem chamou)", " | última atualização da placa", " | amostra",
+                  " | amostra_montagem", " | n_regioes", " | regioes_na_montagem"):
             if tag + k in R:
                 print(f"{modo:6s} {tag:16s}{k}: {R[tag + k]}", flush=True)
         for nome in ("mover pilar", "Ctrl+Z"):

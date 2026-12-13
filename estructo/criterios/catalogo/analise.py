@@ -424,6 +424,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "sem o MULAXI (1, como o TQS) ou com o MULAXI das verticais (0)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2023; caso HIPER do CASSIM.DAT do TQS)", ("escritório", "edifício"), _GLOBAL),
+    # D-2079 (OBRA-7, 13/12/2026): a carga variável reduzida por piso nos pilares e fundações, como o caso ACID_R do
+    # grupo ELU2 do TQS (FLCARRPO.LST); NBR 6120:2019, 6.12 (redução das cargas variáveis)
+    DefinicaoCriterio("cargas_reducao_sobrecarga", "Pilares e fundações: carga variável reduzida por piso (NBR 6120, "
+                      "6.12; o redutor informado em cada pavimento; 1 sim, 0 ignora os redutores)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "NBR 6120:2019, 6.12 (D-2079; caso ACID_R do TQS)", ("escritório", "edifício"), _GLOBAL),
     # D-996 (29/11/2026, rodada FRONTEIRA): envoltória do pórtico normal e do com as vigas de transição enrijecidas,
     # como o TQS («Multiplicador da inércia das vigas de transição», MULETR, docs.tqs.com.br id 3150)
     # S.11e3g (D-1054, Eng. Rodrigo 30/11/2026): as verticais em dois pórticos como o TQS (casos principais e VTN)
@@ -1064,6 +1070,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_hiperestatico_sem_mulaxi": ("Análise", "Pilares", "Lajes"),
+    "cargas_reducao_sobrecarga": ("Análise", "Pilares", "Fundações"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),

@@ -597,6 +597,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     from estructo.analitico import vento
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
     avisos += av_h
+    from estructo.analitico import sobrecarga_reduzida as sr
+    snap = sr.com_variavel_reduzida(projeto, edificio, snap)      # D-2079: ACID_R do TQS (pilares e fundações)
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
@@ -663,6 +665,8 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
+    from estructo.analitico import sobrecarga_reduzida as sr
+    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
     mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)
     avisos += av
     extras = esforcos_da_transicao(edificio, getattr(portico, "enrijecido", None), combs, mapa, avisos)

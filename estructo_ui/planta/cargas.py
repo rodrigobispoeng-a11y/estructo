@@ -343,8 +343,8 @@ class CargasPlantaMixin:
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
             self._gravar_carga(chave, marca, c.id)
-        for c in getattr(pav, "cargas_empuxo", ()):        # EMP.1 (D-2274): linha com tiques do lado do aterro (esquerda de a→b)
-            if len(c.pontos) < 2:
+        for c in getattr(pav, "cargas_empuxo", ()):        # EMP.1 (D-2274): setas do aterro (esquerda de a→b, como o
+            if len(c.pontos) < 2:                          # TQS) até a linha, saindo de uma paralela (Rodrigo 13/12)
                 continue
             chave = ("empuxo", c.id, _valor(c))
             if self._repor_carga(chave):
@@ -356,14 +356,22 @@ class CargasPlantaMixin:
                 continue
             u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
             nrm = (-u[1], u[0])
+            afast, ponta = mm(8.0), mm(1.4)
+            a2 = (a[0] + nrm[0] * afast, a[1] + nrm[1] * afast)
+            b2 = (b[0] + nrm[0] * afast, b[1] + nrm[1] * afast)
             caminho = QPainterPath(QPointF(*a))
             caminho.lineTo(QPointF(*b))
+            caminho.moveTo(QPointF(*a2))
+            caminho.lineTo(QPointF(*b2))
             n = max(2, int(comp / 0.5) + 1)
-            tique = mm(1.2)
             for i in range(n):
                 p = (a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1))
-                caminho.moveTo(QPointF(*p))
-                caminho.lineTo(QPointF(p[0] + nrm[0] * tique, p[1] + nrm[1] * tique))
+                caminho.moveTo(QPointF(p[0] + nrm[0] * afast, p[1] + nrm[1] * afast))
+                caminho.lineTo(QPointF(*p))
+                for lado in (1, -1):
+                    caminho.moveTo(QPointF(*p))
+                    caminho.lineTo(QPointF(p[0] + nrm[0] * ponta + lado * u[0] * ponta * 0.45,
+                                           p[1] + nrm[1] * ponta + lado * u[1] * ponta * 0.45))
             raiz = QGraphicsPathItem(caminho)
             raiz.setData(4, c.id)
             raiz.setData(1, "carga_empuxo")
@@ -372,7 +380,8 @@ class CargasPlantaMixin:
             caneta.setCosmetic(True)
             raiz.setPen(caneta)
             raiz.setZValue(Z_ROTULO)
-            meio = ((a[0] + b[0]) / 2 - nrm[0] * mm(4.0), (a[1] + b[1]) / 2 - nrm[1] * mm(4.0))   # do lado sem tiques
+            fora = afast + mm(3.0)                                    # depois da paralela, do lado do aterro
+            meio = ((a[0] + b[0]) / 2 + nrm[0] * fora, (a[1] + b[1]) / 2 + nrm[1] * fora)
             itens = [raiz, self._texto_carga(cp.rotulo_empuxo(c), meio, cp.angulo_legivel(a, b), cores["impacto"], raiz)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens

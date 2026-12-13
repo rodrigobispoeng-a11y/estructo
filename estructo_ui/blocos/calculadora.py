@@ -22,6 +22,7 @@ from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
 from estructo_ui.janelas.croqui_calculadora import CroquiBloco
+from estructo_ui.blocos.vista3d_bloco import desenho_adiado
 from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import ATUALIZADO
@@ -255,10 +256,12 @@ class CalculadoraBloco(QWidget):
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
         self._calculado = (bloco, combs)            # P.12d6: a entrada do último Calcular, para o detalhe
-        self.visualizador = VisualizadorBloco(bloco, combs)
-        self.visualizador.faixa_tqs.hide()          # a faixa do TQS fica uma só, no alto da janela
-        if contexto is not None:                   # mesma combinação, métodos, camadas e aba de antes
-            self.visualizador.aplicar_contexto(contexto)
+        # item 11 do 3º ranking de desempenho (13/12/2026): o 3D desenha uma vez só, depois de repor o contexto
+        with desenho_adiado():
+            self.visualizador = VisualizadorBloco(bloco, combs)
+            self.visualizador.faixa_tqs.hide()      # a faixa do TQS fica uma só, no alto da janela
+            if contexto is not None:               # mesma combinação, métodos, camadas e aba de antes
+                self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)
 
     def documentos_do_detalhe(self) -> list:

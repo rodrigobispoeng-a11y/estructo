@@ -3200,6 +3200,33 @@ class _Gerador:
             sobre_a_face = not achadas and len(rente) == 1
             if sobre_a_face:
                 achadas = rente
+            if not achadas and len(rente) == 2 and self._canto_reentrante(a, rente):
+                # VI.11a2 (D-2232; FOR0005M.GRE do TQS V26 na obra-padrão, P8 30 × 50 do Tipo entre a V5 e a V7):
+                # o nó cai no canto do pilar e as DUAS linhas da malha que correm sobre as faces chegam a ele, nenhuma
+                # entrando. O TQS liga o canto a dois trechos rígidos de d/2 = 0,09, um ao longo de cada face (na
+                # direção em que a barra chega), cada um com a sua mola G11 completa (b = 0,35, d = 0,18; os mesmos
+                # 1151 / 304,4 / 14 090 dos nós do meio das faces). Trecho rígido com mola na ponta = a mola levada
+                # ao canto (K_face = Tᵀ·K_meio·T, como no caso de uma barra), então as duas somam no mesmo nó.
+                partes = []
+                for t, largura, h in rente:
+                    largura = self._largura_g11_faixa_macica(no, a, t, poli, largura)
+                    corda = next((t1 for t0, t1 in _dentro(a, t, poli, borda=True) if abs(t0) <= 1e-6), 0.0)
+                    if corda <= pg.TOL:
+                        break
+                    d = min(corda, self.p("grelha_g11_fator_espessura") * h) if h > pg.TOL else corda
+                    coef = self._coef_g11(pilar, t, largura, d)
+                    if not coef:
+                        break
+                    partes.append(coef)
+                else:
+                    soma: dict[tuple[str, str], float] = {}
+                    for coef in partes:
+                        for g1, g2, k in coef:
+                            soma[(g1, g2)] = soma.get((g1, g2), 0.0) + k
+                    self.vinculos[v.id] = replace(v, restricoes=(False,) * 6, mola_regra=replace(
+                        v.mola_regra, coeficientes=tuple((g1, g2, k) for (g1, g2), k in soma.items()),
+                        material_id=self.material))
+                    continue
             if len(achadas) != 1:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem uma barra de laje entrando no pilar; "
                            "mola sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
@@ -3239,6 +3266,12 @@ class _Gerador:
                 self.vinculos[v.id] = replace(v, restricoes=(False,) * 6,
                                               mola_regra=replace(v.mola_regra, coeficientes=coef,
                                                                  material_id=self.material))
+
+    @staticmethod
+    def _canto_reentrante(a, rente) -> bool:
+        """As duas barras rentes chegam ao nó em direções perpendiculares (uma sobre cada face do canto do pilar)."""
+        (t1, _l1, _h1), (t2, _l2, _h2) = rente
+        return abs(t1[0] * t2[0] + t1[1] * t2[1]) <= 1e-6
 
     def _largura_g11_faixa_macica(self, no, a, t, poli, largura) -> float:
         """D-2054 (VI.10f, OBRA-7 08-TIPO-03, alma do U do P13; FOR0014M.GRE do TQS V26): na nervurada com os vazios

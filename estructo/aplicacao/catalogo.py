@@ -146,7 +146,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
                     "sapatas", "vigas_alavanca", "cortinas", "cargas_pontuais",
-                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio")
+                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "cargas_empuxo")
 
 
 def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
@@ -181,6 +181,9 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "CargaReservatorio":                    # M.2j: peso da água em tf
         r.update(pontos=[list(p) for p in obj.pontos], modelo=obj.modelo, capacidade=obj.capacidade,
                  diametro=obj.diametro, natureza=obj.natureza, peso=_em(obj.peso, "forca", "tf"))
+    elif tipo == "CargaEmpuxo":                          # EMP.1 (D-2274): pressões em tf/m², como o TQS
+        r.update(pontos=[list(p) for p in obj.pontos], pavimento_base_id=obj.pavimento_base_id, caso=obj.caso,
+                 **{k: _em(getattr(obj, k), "pressao", "tf/m²") for k in ("g_base", "g_topo", "q_base", "q_topo")})
     elif hasattr(obj, "pontos"):
         r.update(pontos=[list(p) for p in obj.pontos])
     if tipo in ("Viga", "Laje") and getattr(obj, "cargas", None):   # M.2i: só quando há (tf/m na viga, tf/m² na laje)

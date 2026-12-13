@@ -334,3 +334,24 @@ def reacoes_das_cortinas(edificio, projeto, plantas: list[dict], pilares: list[d
             avisos.append(f"{planta}, cortina {c.nome}: reação das lajes {_tf(fx):g}; {_tf(fy):g} tf (FX; FY) "
                           f"vai ao caso EMPU do TQS em {len(cargas)} carga(s) concentrada(s) horizontal(is) "
                           "(D-1176)")
+
+
+# ---------------------------------------------------------------------------------------- carga de empuxo solta (EMP.1)
+def cargas_empuxo_da_planta(edificio, pav, avisos: list[str]) -> list[dict]:
+    """EMP.1 (D-2274): as cargas de empuxo soltas da planta (`CargaEmpuxo`, como a do Modelador do TQS) no formato do
+    pacote: pontos em cm, plantas base e topo pelo nome, pressões permanente (g) e acidental (q) na base e no topo em
+    tf/m². O TQS liga a carga aos pilares a até 1 m (PARFOR.DAT): sem pilar perto, ela fica sem destino lá."""
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    saida = []
+    for c in getattr(pav, "cargas_empuxo", ()) or ():
+        base = nomes.get(c.pavimento_base_id)
+        if base is None or len(c.pontos) != 2:
+            avisos.append(f"{pav.nome}, empuxo {c.nome}: sem planta da base ou sem os dois pontos; não vai ao TQS")
+            continue
+        if int(c.caso) != 1:
+            avisos.append(f"{pav.nome}, empuxo {c.nome}: caso de empuxo {c.caso}; a ida liga só um caso EMPU no TQS e "
+                          "ele vai junto do caso 1 (D-2274)")
+        saida.append({"nome": c.nome, "pontos": [_xy(q) for q in c.pontos], "base": base, "topo": pav.nome,
+                      "g": [_tfm2(c.g_base), _tfm2(c.g_topo)], "q": [_tfm2(c.q_base), _tfm2(c.q_topo)]})
+    return saida
+

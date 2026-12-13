@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import pytest
 
+# AT.3 (D-2242): oráculos com o desaprumo no pórtico (padrão de antes da troca ao TQS)
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240")
+
 
 def _portico():
     from test_fatia_laje import caso

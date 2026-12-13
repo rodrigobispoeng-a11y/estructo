@@ -375,10 +375,15 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     # D-729: o motor do #728 (L.6c/L.6j): o aço real das lajes ao lado do das vigas e o método do critério
     # `grelha_nl_metodo` (incremental com relaxação, D-821); laje que não processa fica na taxa mínima (aviso no proc)
     armaduras = {**pr.armaduras_das_lajes(proc, projeto, edificio, ocorrencia), **armaduras}
-    nl = eg.resolver_pelo_criterio(proc.snapshot, qp, projeto, edificio, armaduras)
     dif = fd.diferida_pelos_criterios(projeto, edificio)
     longo, texto_phi = pr._longo_prazo(proc.snapshot, qp, projeto, edificio, armaduras)
-    if longo is not None:
+    # AT.2 (D-2241): no método do TQS, a grelha das parcelas em ordem já dá a imediata (a última etapa)
+    nl = longo.final if isinstance(longo, pr.LongoPorParcelas) else \
+        eg.resolver_pelo_criterio(proc.snapshot, qp, projeto, edificio, armaduras)
+    if isinstance(longo, pr.LongoPorParcelas):
+        avisos.append(f"flecha diferida com {texto_phi}: visual = imediata + α das parcelas; alvenaria = visual − "
+                      "peso próprio imediato")
+    elif longo is not None:
         avisos.append(f"flecha diferida pela fluência na grelha (módulo efetivo, {texto_phi.replace('.', ',')}, "
                       "D-823): visual = grelha do longo prazo; alvenaria = visual − peso próprio imediato")
     snap = nl.snapshot
@@ -403,8 +408,8 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
                 f = sv.flechas(sv.deformada_da_viga(nl, vp.viga_id, ocorrencia=ocorrencia), vp.entrada,
                                t0=dif.t0_meses)
                 if longo is not None:
-                    f = pr._diferida_da_grelha(f, sv.flechas(sv.deformada_da_viga(longo, vp.viga_id,
-                                                                                  ocorrencia=ocorrencia), vp.entrada),
+                    f = pr._diferida_da_grelha(f, sv.flechas(pr.deformada_longa(longo, vp.viga_id,
+                                                                                ocorrencia=ocorrencia), vp.entrada),
                                                texto_phi)
                 deformadas_qp[vp.viga_id] = f
             except (ValueError, KeyError, RuntimeError) as erro:

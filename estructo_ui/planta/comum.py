@@ -53,6 +53,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
+                     "empuxo": ("CargaEmpuxo", "", 2),         # EMP.3 (D-2274): início e fim da linha, aterro à esquerda
                      "parede_laje": ("ParedeLaje", "", 10 ** 6),  # D-467: vértices até o Enter
                      "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
                      "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter

@@ -795,11 +795,18 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     if qp is None:
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
-    nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
+    # AT.2 (D-2241): o método da flecha diferida do critério também aqui (antes, só o αf da norma); no do TQS, a grelha
+    # das parcelas em ordem já dá a imediata (a última etapa)
+    longo, phi = _longo_prazo(snapshot, qp, projeto, edificio, arm)
+    nl = longo.final if isinstance(longo, LongoPorParcelas) else \
+        eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
     # L.6d (D-822): a idade t0 da carga de longa duração pelo critério (0 = sem a idade, Δξ = 2, como a D-290)
     from estructo import criterios as cr
     t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
-    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
+    fl = sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
+    if longo is not None:
+        fl = _diferida_da_grelha(fl, sv.flechas(deformada_longa(longo, viga_id), entrada), phi)
+    return fl
 
 
 # --- L.6g (frente «Flechas por grelha não linear», 28/11/2026, D-825): uma grelha não linear por pavimento ---------
@@ -867,18 +874,20 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
         except (ValueError, KeyError) as erro:
             saida[viga_id] = erro
     try:
-        nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
+        # AT.2 (D-2241): no método do TQS, a grelha das parcelas em ordem já dá a imediata (a última etapa)
+        longo, phi = _longo_prazo(snapshot, qp, projeto, edificio, arm)
+        nl = longo.final if isinstance(longo, LongoPorParcelas) else \
+            eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
     except (ValueError, KeyError, RuntimeError) as erro:
         return {v[0]: erro for v in vigas}
     t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
-    longo, phi = _longo_prazo(snapshot, qp, projeto, edificio, arm)
     for viga_id, _arm, _dim, entrada in vigas:
         if viga_id in saida:
             continue
         try:
             fl = sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
             if longo is not None:
-                fl = _diferida_da_grelha(fl, sv.flechas(sv.deformada_da_viga(longo, viga_id), entrada), phi)
+                fl = _diferida_da_grelha(fl, sv.flechas(deformada_longa(longo, viga_id), entrada), phi)
             saida[viga_id] = tuple(fl)
         except (ValueError, KeyError, RuntimeError) as erro:
             saida[viga_id] = erro
@@ -943,6 +952,8 @@ def _longo_prazo(snapshot, qp, projeto, edificio, arm):
     from estructo.analitico import els_grelha as eg
     from estructo.lajes import flecha_diferida as fd
     dif = fd.diferida_pelos_criterios(projeto, edificio)
+    if dif.metodo == fd.ALFA_TQS:
+        return _longo_por_parcelas(snapshot, qp, projeto, edificio, arm, dif)
     if dif.metodo != fd.FLUENCIA_NA_GRELHA:
         return None, ""
     if dif.escopo == fd.PHI_POR_ELEMENTO:
@@ -958,15 +969,86 @@ def _longo_prazo(snapshot, qp, projeto, edificio, arm):
     return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), texto
 
 
+@dataclass(frozen=True)
+class LongoPorParcelas:
+    """AT.2 (D-2241): o longo prazo como a grelha não linear do TQS (GRELHANL ILENTA = 1, «majoração direta das flechas
+    imediatas pelos coeficientes α», docs.tqs.com.br, «Grelha Não-linear»): as parcelas entram em ordem (peso próprio,
+    demais permanentes, variáveis) e a flecha imediata que cada uma acrescenta é multiplicada por (1 + α) dela
+    (α1 = 1,5, α2 = 1,3, variável sem fluência): w∞ = w + Σ αg·(Sg − Sg−1), Sg a grelha acumulada no fim da parcela g.
+    `estagios`: os resultados acumulados por parcela (None na parcela sem casos); `final` = a combinação inteira."""
+    estagios: tuple
+    alfas: tuple
+    descricao: str
+
+    @property
+    def final(self):
+        return next(e for e in reversed(self.estagios) if e is not None)
+
+    def coeficientes(self) -> list:
+        """[(coef, resultado)] da combinação linear de cima."""
+        pares, anterior = [(1.0, self.final)], None
+        for e, a in zip(self.estagios, self.alfas):
+            if e is None:
+                continue
+            if a:
+                pares.append((a, e))
+                if anterior is not None:
+                    pares.append((-a, anterior))
+            anterior = e
+        return pares
+
+    @property
+    def snapshot(self):
+        return self.final.snapshot
+
+    @property
+    def resultado(self):
+        from estructo.analitico import els_grelha as eg
+        return eg.combinar_resultados([(c, e.resultado) for c, e in self.coeficientes()])
+
+
+def _longo_por_parcelas(snapshot, qp, projeto, edificio, arm, dif):
+    from estructo import criterios as cr
+    from estructo.analitico import els_grelha as eg
+    from estructo.fundacoes.blocos.processamento import tipos_dos_casos
+    etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
+                                              edificio=edificio.id).valor)))
+    grupos = eg.grupos_da_flecha(qp, tipos_dos_casos(snapshot))
+    estagios = eg.resolver_por_parcelas(snapshot, qp, projeto, edificio, arm, grupos, etapas=etapas)
+    alfas = (dif.alfa_peso_proprio, dif.alfa_permanentes, 0.0)
+    texto = (f"αf por parcela como o TQS: {alfas[0]:.2f} no peso próprio, {alfas[1]:.2f} nas demais permanentes, "
+             "0 nas variáveis (D-2241)").replace(".", ",")
+    return LongoPorParcelas(estagios, alfas, texto), texto
+
+
+def deformada_longa(longo, viga_id: str, ocorrencia: int | None = None):
+    """A deformada da viga no longo prazo: a grelha do módulo efetivo (D-823) ou, no método do TQS (AT.2), a combinação
+    das deformadas de cada parcela (estação a estação: as estações são as mesmas, a grelha é a mesma)."""
+    from estructo.vigas import servico as sv
+    if not isinstance(longo, LongoPorParcelas):
+        return sv.deformada_da_viga(longo, viga_id, ocorrencia=ocorrencia)
+    w, base = None, None
+    for c, e in longo.coeficientes():
+        d = sv.deformada_da_viga(e, viga_id, ocorrencia=ocorrencia)
+        if base is None:
+            base, w = d, [c * x for x in d.w]
+            continue
+        if len(d.s) != len(base.s):
+            raise ValueError(f"{viga_id}: estações diferentes entre as parcelas da flecha diferida")
+        w = [x + c * y for x, y in zip(w, d.w)]
+    import dataclasses
+    return dataclasses.replace(base, w=tuple(w))
+
+
 def _diferida_da_grelha(curto: list, longo: list, phi: str) -> list:
     """A flecha total de cada vão é a da grelha do longo prazo; o αf guardado é o equivalente, at/ai − 1."""
     import dataclasses
     saida = []
     for a, b in zip(curto, longo):
         af = b.ai / a.ai - 1.0 if a.ai > 0 else 0.0
+        fonte = f"com {phi}" if phi.startswith("αf") else f"pela fluência na grelha (módulo efetivo, {phi}, D-823)"
         avisos = tuple(x for x in a.avisos if "t0" not in x) + (
-            f"Flecha diferida pela fluência na grelha (módulo efetivo, {phi}, D-823): αf equivalente "
-            f"{af:.2f}.",)
+            f"Flecha diferida {fonte}: αf equivalente {af:.2f}.",)
         saida.append(dataclasses.replace(a, alpha_f=af, avisos=avisos))
     return saida
 

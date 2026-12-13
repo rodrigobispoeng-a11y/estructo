@@ -27,7 +27,8 @@ LARGURA_PAINEL = 360           # px, coluna da direita (campos e nota)
 LARGURA_ROTULO = 110           # px, coluna dos rótulos, a mesma em todos os blocos
 LARGURA_MAXIMA = 0.30          # fração da largura do edifício que o lado maior do trapézio ocupa no corte
 NOTA = ("A linha da carga fica na planta do topo; o aterro fica à esquerda de quem vai do 1º ao 2º ponto. A carga vai "
-        "aos pilares a até 1 m da linha, cada caso de empuxo combinado separadamente.")
+        "aos pilares a até 1 m da linha, cada caso de empuxo combinado separadamente. Enquanto a repartição aos "
+        "pilares não fica pronta, a carga não entra no pórtico e o processamento avisa.")
 
 
 class EsquemaEmpuxo(CorteEsquematico):

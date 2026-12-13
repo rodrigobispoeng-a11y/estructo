@@ -301,6 +301,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                       ProcessamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
+        # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
+        # malhas do 3D, gravação). O primeiro `import` dele em duas linhas ao mesmo tempo devolvia o módulo pela metade
+        # («partially initialized module 'shapely'», notebook, OBRA-7): a conferência do modelador e os marcadores «!»
+        # da planta falhavam calados. ~10 ms.
+        import shapely.geometry  # noqa: F401
+        import shapely.ops  # noqa: F401
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
@@ -2202,18 +2208,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
         if pav is None:
             return
-        usados = {c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes}
-        k = 0
-        while True:
-            letra, n = "", k
-            while True:
-                letra = chr(ord("A") + n % 26) + letra
-                n = n // 26 - 1
-                if n < 0:
-                    break
-            if letra not in usados:
-                break
-            k += 1
+        from estructo.modelo import proxima_letra_corte
+        letra = proxima_letra_corte({c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes})
         dono = ed if tipo == "edificio" else pav
         escrever = self._escrever_cortes(dono)
         novo = list(dono.cortes) + [CortePlanta(letra, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])),

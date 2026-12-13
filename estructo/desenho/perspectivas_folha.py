@@ -468,8 +468,13 @@ def _sha1(valor) -> str:
 def imagens_para_gravar(projeto) -> list[tuple[str, str, bytes]]:
     """EM.4: (vaga, «chave figura», png) das perspectivas do projeto já renderizadas nesta sessão ou lidas do arquivo, só das
     figuras que ainda existem (uma figura editada ou apagada deixa a imagem antiga para trás)."""
-    existentes = {_sha1(asdict(f)) for e in getattr(projeto, "edificios", ()) for d in e.documentos
-                  if e_perspectiva(d) for f in figuras(d)}
+    if not _GUARDADAS:
+        return []
+    from estructo.modelo.documentos_sob_demanda import documentos_onde
+    # M10 (D-1950): só as perspectivas se montam; os outros documentos continuam como foram lidos
+    existentes = {_sha1(asdict(f)) for e in getattr(projeto, "edificios", ())
+                  for d in documentos_onde(e.documentos, "aplicacao", lambda a: (a or {}).get("tipo") == TIPO_APLICACAO)
+                  for f in figuras(d)}
     return [(vaga, f"{chave} {fig}", png) for vaga, (chave, fig, png) in sorted(_GUARDADAS.items())
             if fig in existentes]
 

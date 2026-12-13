@@ -22,7 +22,7 @@ from estructo.modelo import elementos as el
 IZ_MAO = 0.50 * 0.19 ** 3 / 12
 
 
-def _gerar(modelo: str, modo: float | None):
+def _gerar(modelo: str, modo: float | None, sem_laje_alma: float = 0.0):
     ed = Edificio("D-1816", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
     ed.modelo_estrutural = modelo
@@ -36,6 +36,8 @@ def _gerar(modelo: str, modo: float | None):
         ed.pilares.append(p)
     ed.pavimentos[1].vigas.append(el.Viga("VA", b=0.19, h=0.50, pontos=[(0.0, 0.0), (6.0, 0.0)]))
     crit = [] if modo is None else [Criterio("portico_inercia_lateral_vigas", modo, "edifício", ed.id)]
+    # D-2012: a viga sem laje do Modelo IV com a alma inteira é critério à parte; aqui fica em 0 (a regra da D-1936)
+    crit.append(Criterio("portico_inercia_lateral_sem_laje_alma", sem_laje_alma, "edifício", ed.id))
     return portico.gerar(Projeto(edificios=[ed], criterios=crit), ed)
 
 
@@ -62,3 +64,9 @@ def test_iv_pelo_modelo_mantem_a_regra_antiga():
 
 def test_forcar_alma_no_iv():
     assert sorted(_iz_efetivo(_gerar("IV", 1.0))) == pytest.approx([IZ_MAO], rel=1e-9)
+
+
+def test_iv_sem_laje_alma_inteira_d2012():
+    """D-2012 (VI.10d8i, OBRA-4 no Modelo IV, FOR0001.POR/.RSX do TQS V26): viga sem laje tem I3 = 0 no .POR e o TQS usa
+    a alma inteira h·bw³/12, sem o 0,4 do ELU; com o critério (padrão 1) o Modelo IV dá IZ_MAO em ELS e ELU."""
+    assert sorted(_iz_efetivo(_gerar("IV", None, 1.0))) == pytest.approx([IZ_MAO], rel=1e-9)

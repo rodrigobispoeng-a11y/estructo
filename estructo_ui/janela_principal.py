@@ -740,10 +740,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # D.2R: ocorrências recolhidas num botão com a contagem (como o ícone de avisos do Revit)
         self.botao_ocorrencias = QToolButton()
         self.botao_ocorrencias.setObjectName("botaoOcorrencias")
-        self.botao_ocorrencias.setIcon(icone("aviso"))
-        self.botao_ocorrencias.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        # 13/12/2026 (Eng. Rodrigo): só o «!» com as quantidades; o clique abre a janela flutuante da consistência
+        self.botao_ocorrencias.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.botao_ocorrencias.setAutoRaise(True)
-        self.botao_ocorrencias.clicked.connect(lambda: self.alternar_ocorrencias())
+        self.botao_ocorrencias.clicked.connect(lambda: self.alternar_janela_consistencia())
+        self.janela_consistencia = None
         modelo = self.lista_ocorrencias.model()
         for sinal in (modelo.rowsInserted, modelo.rowsRemoved, modelo.modelReset):
             sinal.connect(lambda *_: self._atualizar_botao_ocorrencias())
@@ -832,8 +833,29 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             n = self.lista_ocorrencias.count()
         except RuntimeError:   # janela sendo destruída
             return
-        self.botao_ocorrencias.setText(f" {n}")
-        self.botao_ocorrencias.setToolTip(f"Ocorrências: {n} (clique para abrir ou recolher o painel)")
+        from estructo_ui.janelas.janela_consistencia import contagem, texto_do_indicador
+        itens = [self.lista_ocorrencias.item(i) for i in range(n)]
+        erros, avisos = contagem(itens)
+        self.botao_ocorrencias.setText(texto_do_indicador(erros, avisos))
+        cor = CORES.vermelho if erros else (CORES.ambar if avisos else CORES.texto_secundario)
+        self.botao_ocorrencias.setStyleSheet(f"QToolButton {{ color: {cor}; font-weight: bold; }}")
+        self.botao_ocorrencias.setToolTip(f"Consistência: {erros} erro(s) que impedem o processamento e {avisos} "
+                                          "aviso(s) (clique para abrir ou fechar a lista)")
+
+    def alternar_janela_consistencia(self) -> None:
+        """O «!» da barra de estado (13/12/2026): abre a janela flutuante da consistência ou a fecha se aberta."""
+        if self.janela_consistencia is not None and self.janela_consistencia.isVisible():
+            self.janela_consistencia.close()
+            return
+        self.mostrar_janela_consistencia()
+
+    def mostrar_janela_consistencia(self) -> None:
+        """Janela pequena por cima da planta, como a do TQS V26: a lista, «<<», «>>» e «Sair»."""
+        from estructo_ui.janelas.janela_consistencia import JanelaConsistencia
+        if self.janela_consistencia is None:
+            self.janela_consistencia = JanelaConsistencia(self)
+            self.janela_consistencia.irPara.connect(self.ir_para_ocorrencia)
+        self.janela_consistencia.mostrar(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count()))
 
     def minimizar_ribbon(self, sim: bool | None = None) -> None:
         """Ctrl+F1 ou duplo clique numa aba (D.2R): o ribbon fica só com a linha de abas."""
@@ -6541,9 +6563,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.auditoria import consistencia
         self.atualizar_estado_do_projeto()
         impedimentos, observacoes = consistencia(self.projeto, self.memo_documentos())
-        for dock in self.paineis_inferiores():
-            dock.show()
-        self.painel_ocorrencias.raise_()
+        self.mostrar_janela_consistencia()        # 13/12/2026: janela flutuante (TQS), não os painéis de baixo
         self._atualizar_marcadores()
         self._apontar_primeiro_erro()
         mensagem = (f"Consistência: {len(impedimentos)} erro(s) que impedem o processamento, "

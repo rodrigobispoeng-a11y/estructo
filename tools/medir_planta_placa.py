@@ -9,6 +9,7 @@ planta» nos três pavimentos com mais elementos e mede, sem perfilador:
 - montar a cena na placa ao trocar de pavimento (só placa);
 - passar o mouse (10 movimentos), mover pilar 5 cm e Ctrl+Z: tempo do comando e do quadro seguinte;
 - captura da planta enquadrada (PNG) para comparar os dois modos pixel a pixel.
+Com MEDIR_PAVIMENTOS=TÉRREO,GARAGEM (variável de ambiente) mede esses pavimentos em vez dos três maiores.
 Grava <pasta_saida>/<modo>.json e <modo>-<pavimento>.png; com «ambos», compara as capturas (comparacao.json).
 Não grava nada na obra.
 """
@@ -73,6 +74,9 @@ def _filho(obra: str, saida: str, modo: str) -> None:
     janela.definir_projeto(projeto, obra)
     ed = projeto.edificios[0]
     pavs = sorted(ed.pavimentos, key=lambda p: -(len(p.vigas) + len(p.lajes) + len(p.pilares if hasattr(p, "pilares") else [])))[:3]
+    if os.environ.get("MEDIR_PAVIMENTOS"):         # nomes (parte do nome) separados por vírgula, em vez dos 3 maiores
+        nomes = [n.strip().upper() for n in os.environ["MEDIR_PAVIMENTOS"].split(",")]
+        pavs = [p for n in nomes for p in ed.pavimentos if n in p.nome.upper()][:len(nomes)]
     janela.configuracoes.setValue("interface/arranjo", "Só planta")
     janela.abrir_modelador(("pavimento", ed.id, pavs[0].id))
     bombear(500)

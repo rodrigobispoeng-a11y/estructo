@@ -252,6 +252,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: segunda faixa de laje do pilar solto espera o pilar solto mais perto (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2014, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2018 (OBRA-4, FOR0001.POR do TQS V26): faixas de laje do pilar solto na ordem do nome do pilar, com espera do
+    # pilar que ainda não tem dois presos, e a segunda faixa a mais perto fora do lado oposto da primeira (substitui a
+    # D-2014 e o mínimo de 45° da D-1050). 1 = como o TQS; 0 = regras D-1050/D-2014.
+    DefinicaoCriterio("portico_faixa_ordem_tqs",
+                      "Pórtico: faixas de laje do pilar solto na ordem do nome, com espera, como o TQS (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2018, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_faixa_angulo_oposto",
+                      "Pórtico: ângulo (graus) a partir do qual a segunda faixa de laje fica do lado oposto da primeira",
+                      "Pórtico espacial", 165.0, 90.0, 180.0, "adimensional",
+                      "critério de modelo (D-2018, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
     # D-2015 (OBRA-4, FOR0001.POR do TQS V26): o pilar cujo centro cai na largura da viga (D-1523/D-1525), mas no
     # trecho dela dentro de outro pilar que ela cruza, não liga à viga. 1 = como o TQS; 0 = liga (regra antiga).
     DefinicaoCriterio("portico_largura_fora_de_pilar_cruzado",
@@ -908,10 +919,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_no_g7_da_viga",
                       "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "
-                      "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = sim, "
-                      "como o TQS; 0 = G11 próprio)",
-                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (D-1940: .GRE do TQS V26 de obra real, RIGID da face ao nó da viga)",
+                      "de uma viga apoiada nele vai por barra rígida ao apoio G7 da viga, sem G11 próprio (1 = só na "
+                      "nervurada, como o TQS; 2 = também na maciça; 0 = G11 próprio)",
+                      "Modelo de grelha", 1.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (D-1940, D-2032: .GRE do TQS V26 de obra real; nervurada vai ao nó da viga, "
+                      "maciça fica com a mola própria)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
@@ -934,6 +946,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_distancia_face_viga", "Grelha: a distância mínima da barra de laje vale também na face "
                       "paralela de viga (0 = não, como o TQS; 1 = sim)", "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.5d, D-192: no TQS V26 a linha a 2,5 cm da face da viga fica)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.10b4l (D-2024; rodada EST-D2024-TOCO no TQS V26, 71 ilhas): o trecho da malha até a face de um pilar atrás do
+    # qual a linha segue dentro da faixa de uma viga paralela some quando, do contorno da laje (eixo da viga), max(centro
+    # do pilar; face oposta − folga) < limite
+    DefinicaoCriterio("grelha_toco_junto_ao_pilar", "Grelha: trecho de laje que chega ao pilar e continua dentro de uma "
+                      "viga some abaixo desta distância, do contorno ao pilar (0 = não some)", "Modelo de grelha", 1.0,
+                      0.0, 5.0, "comprimento", "critério de modelo (VI.10b4l, D-2024: medido no TQS V26, 1,00 m)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_toco_folga_face_oposta", "Grelha: folga tirada da face oposta do pilar na medida do trecho "
+                      "que chega ao pilar e continua dentro de uma viga", "Modelo de grelha", 0.15, 0.0, 1.0,
+                      "comprimento", "critério de modelo (VI.10b4l, D-2024: medido no TQS V26, 0,15 m)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_precisao_nos", "Grelha: precisão para igualar nós (0 = só coincidentes)",
                       "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
@@ -988,6 +1011,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
+    "portico_faixa_ordem_tqs": ("Análise", "Lajes"),
+    "portico_faixa_angulo_oposto": ("Análise", "Lajes"),
     "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),
     "portico_ponta_dentro_nao_encosta": ("Análise", "Vigas", "Pilares"),
     "portico_redmol": ("Análise",),
@@ -1108,6 +1133,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_origem_y": ("Análise", "Lajes"),
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
+    "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
+    "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),
     "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),

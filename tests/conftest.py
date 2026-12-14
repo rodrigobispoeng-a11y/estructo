@@ -622,6 +622,13 @@ def carga_viga_no_rigido_antes_d2238():
     deformável (o total da viga preservado) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
     `cargas_viga_sem_carga_no_rigido` volta a «não» (valor dado no projeto continua valendo). Escopo de módulo, para
     valer também nas fixtures de módulo que montam o pórtico. A regra do TQS tem o próprio teste."""
+
+
+def nervurada_plastifica_antes_d2300():
+    """VI.11g (D-2300, 14/12/2026): os oráculos escritos com a laje maciça plastificada sobre as vigas também na planta
+    com nervurada ou treliçada usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_nervurada_plastifica_extremos` volta a 1 (valor dado no projeto continua valendo). Escopo de módulo, para
+    valer nas fixtures de módulo. A regra do NERVURA.DAT tem o próprio teste (test_grelha_nervurada_plastifica_d2300)."""
     import dataclasses
 
     from estructo import criterios as cr
@@ -632,6 +639,10 @@ def carga_viga_no_rigido_antes_d2238():
         v = original(chave, *args, **kwargs)
         if chave == "cargas_viga_sem_carga_no_rigido" and v.escopo == "padrão":
             return dataclasses.replace(v, valor=False)
+
+
+        if chave == "grelha_nervurada_plastifica_extremos" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
         return v
     mp.setattr(cr, "valor_efetivo", valor_efetivo)
     yield

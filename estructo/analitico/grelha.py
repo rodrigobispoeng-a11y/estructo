@@ -85,7 +85,7 @@ TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furo
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_vigota_atravessa_pilar_decrescente",
@@ -1335,6 +1335,22 @@ class _Gerador:
                                 saida |= {(direcao, c, c2), (outra, c2, c)}
         return saida
 
+    def pavimento_nervurado(self) -> bool:
+        """D-2300: a planta tem laje nervurada ou treliçada. O TQS gera a grelha dela com os critérios do NERVURA.DAT
+        (grelha de lajes nervuradas) em vez dos do LAJEPLAN.DAT (FOR0004M.GRE do Piso 2 da obra-padrão, TQS V26:
+        nenhuma ponta de 1 cm nas maciças sobre as vigas, só a I/200 das vigotas)."""
+        if "_pav_nervurado" not in self.__dict__:
+            self._pav_nervurado = any(l.tipo in ("Nervurada", "Treliçada") for l in self.pav.lajes)
+        return self._pav_nervurado
+
+    def g12_na_ponta(self, direcao, c=None) -> bool:
+        """D-2300: a ponta da linha sobre a viga leva o G12 (`grelha_plastifica_lajes_vigas`). Na planta nervurada vale o
+        «(0) nao plastifica (1) plastifica extremos das barras» do NERVURA.DAT (`grelha_nervurada_plastifica_extremos`,
+        0 de fábrica); a vigota da treliçada segue com o divisor especial dela."""
+        if not self.pavimento_nervurado() or self.ponta_de_vigota(direcao, c):
+            return True
+        return self.p("grelha_nervurada_plastifica_extremos") >= 0.5
+
     def plastifica_na_viga(self, viga_id: str) -> bool:
         """G12 na viga `viga_id`: o valor efetivo de `grelha_plastifica_lajes_vigas` no elemento (P.12c-laje5,
         D-892); a sobrescrita por viga vai aos parâmetros do snapshot, o valor do edifício/pavimento já está lá."""
@@ -1550,7 +1566,7 @@ class _Gerador:
                     trecho = abs(s1 - s0) if i_t == 0 else abs(face - ext)
                     if i_t > 0:
                         fi_toco = _fi
-                    elif self.plastifica_na_viga(viga):
+                    elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                     else:                                  # toco só pelo desnível (FR.4a), sem o G12
                         fi_toco = _fi
@@ -2774,7 +2790,8 @@ class _Gerador:
         if alem["tipo"] == "viga":
             n_fim = self.no_da_laje_na_viga(alem["viga"], alem["eixo"], xf, yf, origem_no)
             c_fim = (self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao, c) else
-                     self.p("grelha_comprimento_plastificado")) if self.plastifica_na_viga(alem["viga"].id) else 0.0
+                     self.p("grelha_comprimento_plastificado")) if (self.plastifica_na_viga(alem["viga"].id) and
+                                                                    self.g12_na_ponta(direcao, c)) else 0.0
         else:
             n_fim = self.apoio_no_pilar(laje, (xf, yf), origem_no, u)
             if n_fim is None:
@@ -4102,7 +4119,8 @@ class _Gerador:
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
-        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,
+        soltos = self.giros_sem_rigidez()
+        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         snap = ct.AnalysisSnapshot(
@@ -4115,6 +4133,50 @@ class _Gerador:
             tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
         # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
+
+
+    def giros_sem_rigidez(self) -> dict:
+        """Nó em que todas as barras são colineares e nenhuma tem rigidez à torção (fJ = 0 em todos os conjuntos, ou a
+        torção liberada na ponta), sem vínculo de giro: o giro em torno do eixo das barras não tem rigidez nenhuma e o
+        solver acusaria mecanismo. Acontece com as linhas da malha do capitel da nervurada como o TQS (D-1076/D-1082:
+        seção «s8» sem torção) quando a linha é partida num nó sem barra transversal (OBRA-7, 07-TIPO-01, L505, 14/12/
+        2026). O giro fica preso (GL inativo): ele não tem rigidez nem recebe momento das barras, então nada muda no
+        resto. Só para eixo alinhado com X ou Y (GL global RX ou RY). Devolve {nó: gl_ativos}."""
+        por_no: dict[str, list] = {}
+        for b in self.barras:
+            por_no.setdefault(b.no_i, []).append((b, 3))
+            por_no.setdefault(b.no_j, []).append((b, 9))
+        com_vinculo = {v.no for v in self.vinculos.values() if any(v.restricoes[3:5]) or any(
+            gl in ("RX", "RY") for gl, _k in v.molas) or v.mola_regra is not None}
+        saida = {}
+        for no, lista in por_no.items():
+            if no in com_vinculo:
+                continue
+            eixo = None
+            for b, k in lista:
+                pa, pb = self.nos[b.no_i]["xyz"], self.nos[b.no_j]["xyz"]
+                L = math.dist(pa[:2], pb[:2])
+                if L < 1e-9:
+                    eixo = None
+                    break
+                t = ((pb[0] - pa[0]) / L, (pb[1] - pa[1]) / L)
+                if eixo is None:
+                    eixo = t
+                elif abs(eixo[0] * t[1] - eixo[1] * t[0]) > 1e-6:
+                    eixo = None
+                    break
+                fjs = [m[3] for _c, m in b.modificadores] or [1.0]
+                liberada = (b.liberacoes_i if k == 3 else b.liberacoes_j)[3]
+                if max(fjs) > 0.0 and not liberada:
+                    eixo = None
+                    break
+            if eixo is None:
+                continue
+            if abs(abs(eixo[0]) - 1.0) < 1e-9:
+                saida[no] = (False, False, True, False, True, False)        # barras em X: RX sem rigidez
+            elif abs(abs(eixo[1]) - 1.0) < 1e-9:
+                saida[no] = (False, False, True, True, False, False)        # barras em Y: RY sem rigidez
+        return saida
 
 
 def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> ct.AnalysisSnapshot:

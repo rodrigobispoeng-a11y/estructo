@@ -219,6 +219,7 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
             continue
         r.valores[chave] = (v, arquivo)
     _ler_lajeplan(raiz, r)
+    _ler_nervura(raiz, r)
     _ler_grefor(raiz, r)
     return r
 
@@ -298,3 +299,20 @@ def _ler_lajeplan(raiz: Path, r: CriteriosModeloPasta) -> None:
             r.avisos.append(f"LAJEPLAN.DAT: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
             continue
         r.valores[chave] = (v, "LAJEPLAN.DAT")
+
+
+# D-2300 (14/12/2026): a planta com nervurada ou treliçada tem a grelha gerada pelos critérios do NERVURA.DAT da raiz
+# (mesmo formato do LAJEPLAN.DAT). Linha 15, «(0) Nao plastifica (1) plastifica extremos das barras»: 0 de fábrica (as
+# maciças dessa planta chegam ao eixo da viga sem a ponta de 1 cm, FOR0004M.GRE do Piso 2 da obra-padrão).
+_NERVURA_PLASTIFICA = "(0) nao plastifica (1) plastifica extremos das barras"
+
+
+def _ler_nervura(raiz: Path, r: CriteriosModeloPasta) -> None:
+    linhas = [_valor_e_descricao(x) for x in _linhas(_filho(raiz, "NERVURA.DAT"))]
+    achados = [v for v, d in linhas if d == _NERVURA_PLASTIFICA and v is not None]
+    if len(achados) != 1:
+        return
+    if achados[0] not in (0.0, 1.0):
+        r.avisos.append(f"NERVURA.DAT: «{_NERVURA_PLASTIFICA}» = {_txt(achados[0])} fora de 0/1; fica o padrão")
+        return
+    r.valores["grelha_nervurada_plastifica_extremos"] = (achados[0], "NERVURA.DAT")

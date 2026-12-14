@@ -551,13 +551,28 @@ def _abrir_para_leitura(caminho: Path) -> BibliotecaDetalhes:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
     chave = (len(dados), hashlib.sha256(dados).digest())
     if _POR_CONTEUDO["chave"] != chave:
-        try:
-            texto = dados.decode("utf-8")
-        except ValueError as erro:
-            raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
-        _POR_CONTEUDO.update(chave=None, lida=_de_texto(texto, caminho))
+        # GD.10b (14/12/2026): a biblioteca já lida guardada em disco pelo conteúdo e pela impressão do código
+        # (`pilares.memoria_lances`), na pasta irmã `memoria-tipicos`: o pickle volta em ~1/3 do tempo da leitura do
+        # JSON com a validação (OBRA-3: 24 MB, ~2,3 s na 1ª leitura da sessão)
+        from estructo.pilares import memoria_lances as ml
+        raiz = ml.pasta()
+        raiz = None if raiz is None else raiz.parent / "memoria-tipicos"
+        k = ml.chave("biblioteca_tipicos", chave[0], chave[1].hex()) if raiz is not None else None
+        achou, lida = ml.ler_em(raiz, k) if k is not None else (False, None)
+        if not achou or not isinstance(lida, BibliotecaDetalhes):
+            try:
+                texto = dados.decode("utf-8")
+            except ValueError as erro:
+                raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+            lida = _de_texto(texto, caminho)
+            if k is not None:
+                ml.gravar_em(raiz, k, lida, conferir=False, limite=LIMITE_MEMORIA_TIPICOS)
+        _POR_CONTEUDO.update(chave=None, lida=lida)
         _POR_CONTEUDO["chave"] = chave
     return _POR_CONTEUDO["lida"]
+
+
+LIMITE_MEMORIA_TIPICOS = 300_000_000      # bytes da pasta `memoria-tipicos` (as mais antigas saem)
 
 
 def definir_biblioteca_do_escritorio(caminho) -> None:

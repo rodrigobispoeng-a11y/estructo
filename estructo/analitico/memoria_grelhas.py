@@ -57,6 +57,7 @@ def guardar(edificio, assinaturas: dict, grelhas: dict) -> int:
     devolve quantas. A grelha que não se deixa guardar fica de fora (a etapa a resolve, como antes)."""
     if _pasta() is None or not grelhas:
         return 0
+    _ULTIMAS.update(chave=None, grelhas=None)
     assin = tuple(sorted(assinaturas.items()))
     feitas = [pid for pid, g in grelhas.items()
               if g is not None and _gravar(_chave("grelha_do_global", edificio.id, pid, assin), g)]
@@ -65,14 +66,25 @@ def guardar(edificio, assinaturas: dict, grelhas: dict) -> int:
     return len(feitas)
 
 
+# GD.10b (14/12/2026): as últimas grelhas lidas, para a etapa Protensão e os textos das lajes do mesmo «Gerar
+# detalhamento» não lerem as mesmas do disco duas vezes (OBRA-3 aberta de novo: ~0,7 s). Como as do global da sessão,
+# os objetos são os mesmos para quem pede; o dicionário é sempre outro (quem usa guarda nele a grelha que resolver).
+_ULTIMAS: dict = {"chave": None, "grelhas": None}
+
+
 def _do_global(edificio, assin: tuple) -> dict:
+    chave = (_pasta(), edificio.id, assin)
+    if _ULTIMAS["chave"] == chave:
+        return dict(_ULTIMAS["grelhas"])
     ids = _ler(_chave("grelhas_do_global", edificio.id, assin)) or ()
     saida = {}
     for pid in ids:
         g = _ler(_chave("grelha_do_global", edificio.id, pid, assin))
         if g is not None:
             saida[pid] = g
-    return saida
+    if saida:
+        _ULTIMAS.update(chave=chave, grelhas=saida)
+    return dict(saida)
 
 
 def do_modelo(edificio, criterios) -> dict:

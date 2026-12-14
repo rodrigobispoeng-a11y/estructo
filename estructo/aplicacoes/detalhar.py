@@ -1069,8 +1069,9 @@ def encomendar_textos(projeto, edificio, documento_ids=None, grelhas=None, proce
         from estructo.processos_trabalho import limitar_fios_de_algebra
         from estructo.vigas import processamento as pv
         limitar_fios_de_algebra()
-        ex = pilha.enter_context(ProcessPoolExecutor(min(processos, len(com_grelha)), initializer=pv.iniciar_processo,
-                                                     initargs=(projeto,)))
+        inicio, args = pv.iniciadores(projeto, pilha)      # GD.10b: o projeto em pickle uma vez só
+        ex = pilha.enter_context(ProcessPoolExecutor(min(processos, len(com_grelha)), initializer=inicio,
+                                                     initargs=args))
         with ld.textos_rapidos(False):
             pilha.enter_context(ld.encomendadas(ld.encomendar(edificio, com_grelha, ex)))
         pilha.executor = ex          # GD.10: quem encomendou pode pôr outra conta nos mesmos processos (os cabos)

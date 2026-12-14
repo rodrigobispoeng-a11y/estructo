@@ -1105,6 +1105,39 @@ def iniciar_processo(projeto) -> None:
     _PROJETO_DO_PROCESSO = projeto
 
 
+def iniciar_processo_do_arquivo(arquivo: str) -> None:
+    """GD.10b (14/12/2026): `iniciar_processo` com o projeto lido do pickle gravado uma vez por quem abre os processos
+    (`projeto_em_arquivo`); com o início por «spawn» (Windows), o projeto ia em pickle uma vez por processo, na linha
+    da tela (OBRA-3 depois do global: ~0,8 s cada)."""
+    import pickle
+    with open(arquivo, "rb") as entrada:
+        projeto = pickle.load(entrada)
+    iniciar_processo(projeto)
+
+
+def iniciadores(projeto, pilha) -> tuple:
+    """(initializer, initargs) dos processos de trabalho com o projeto: no início por «fork», o próprio projeto (o
+    processo herda a memória); nos outros, um pickle num arquivo temporário feito uma vez, apagado quando a `pilha`
+    (`contextlib.ExitStack`) fechar, depois dos processos (registre antes de abrir o executor nela)."""
+    import multiprocessing
+    if multiprocessing.get_start_method() == "fork":
+        return iniciar_processo, (projeto,)
+    import os
+    import pickle
+    import tempfile
+    fd, arquivo = tempfile.mkstemp(prefix="estructo-processos-", suffix=".pickle")
+
+    def apagar(arquivo=arquivo):
+        try:
+            os.remove(arquivo)
+        except OSError:
+            pass
+    pilha.callback(apagar)
+    with os.fdopen(fd, "wb") as saida:
+        pickle.dump(projeto, saida, protocol=pickle.HIGHEST_PROTOCOL)
+    return iniciar_processo_do_arquivo, (arquivo,)
+
+
 @_pt.soltando_memorias
 def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, dimensionamento, entrada, ocorrencia):
     projeto = _PROJETO_DO_PROCESSO

@@ -14,6 +14,7 @@ COMANDOS_PONTO_MODELADOR = {
     "chamada_detalhe": ("ChamadaDetalhe", "", 2),         # Ver › Chamada de detalhe: ponta e centro da tag
     "mover_face": ("MoverFace", "", 2),                   # Vigas › Mover face: a face e o destino
     "articular": ("ArticularExtremo", "", 1),             # Vigas › Articular extremos: perto da ponta
+    "articular_trecho": ("ArticularTrecho", "", 1),       # Vigas › Articular um trecho (AT.1): perto do apoio
     "ligacao_pilar": ("LigacaoPilar", "", 2),             # Vigas › Ligação forçada: a ponta da viga e o pilar
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
@@ -38,6 +39,8 @@ DICAS = {
                    "outra face fica (muda a largura)"),
     "articular": ("Articular extremos", "clique perto da ponta da viga: ela alterna entre articulada e engastada na "
                   "viga de apoio"),
+    "articular_trecho": ("Articular um trecho", "clique perto do apoio, do lado do trecho que vai articular (os "
+                         "fatores são os da janela); clicar numa articulação existente a retira"),
     "ligacao_pilar": ("Ligação forçada com pilar", "clique perto da ponta da viga e depois no pilar: a ponta vai até "
                       "o pilar na direção do trecho"),
     "pilares_janela": ("Vários pilares em janela", "clique dois cantos opostos: um pilar em cada cruzamento de eixos "
@@ -56,7 +59,8 @@ DICAS = {
                "de modelagem)"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
-                    "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
+                    "articular": "vigas.articular",
+                    "articular_trecho": "vigas.articular_trecho", "ligacao_pilar": "vigas.ligacao_pilar",
                     "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas",
                     "broca": "fundacoes.estaca_broca", "capitel": "lajes.capiteis",
                     "capitel_poligono": "lajes.capitel_poligonal",
@@ -82,6 +86,7 @@ class ComandosModelador:
         r.definir_acao("vigas.retificar", self.retificar_vigas)
         r.definir_acao("vigas.mover_face", lambda: self.iniciar_ponto("mover_face"))
         r.definir_acao("vigas.articular", lambda: self.iniciar_ponto("articular"))
+        r.definir_acao("vigas.articular_trecho", self.iniciar_articular_trecho)
         r.definir_acao("vigas.ligacao_pilar", lambda: self.iniciar_ponto("ligacao_pilar"))
         r.definir_acao("vigas.cruzamentos", j.iniciar_apoios)       # o mesmo motor de Vigas › Apoios (J.2c)
         # lote 3: Pilares e fundações
@@ -156,6 +161,8 @@ class ComandosModelador:
             return self.inserir_broca(planta, tuple(pontos[0]))
         if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
+        if tipo == "ArticularTrecho":
+            return self.articular_trecho(planta, tuple(pontos[0]))
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
         return False
@@ -213,6 +220,40 @@ class ComandosModelador:
             self.avisar(f"{rotulo}: o segundo clique precisa ser num pilar")
             return False
         return self.executar(rotulo, lambda: cmd.ligacao_forcada_com_pilar(e, viga.id, pilar.elemento_id, pontos[0]))
+
+    # --- Vigas › Articular um trecho (AT.1, D-2290) --------------------------------------------------------------------
+    def pedir_vinculacao(self):
+        """Gancho dos testes: os 4 fatores da janela «Vinculação de trecho de viga» ou None (cancelado)."""
+        from estructo_ui.janelas.modelador_dialogos import JanelaVinculacaoTrecho
+        janela = JanelaVinculacaoTrecho(getattr(self, "_fatores_articulacao", None), self.j)
+        return janela.pedido() if janela.exec() == JanelaVinculacaoTrecho.DialogCode.Accepted else None
+
+    def iniciar_articular_trecho(self) -> bool:
+        """Como no TQS: primeiro a janela com as restrições, depois o clique na ponta do trecho."""
+        if self.planta() is None:
+            self.avisar("Abra o modelador na planta para usar este comando", 4000)
+            return False
+        fatores = self.pedir_vinculacao()
+        if fatores is None:
+            return False
+        self._fatores_articulacao = fatores
+        return self.iniciar_ponto("articular_trecho")
+
+    def articular_trecho(self, planta, ponto) -> bool:
+        """O clique: a viga perto do ponto e a ponta do trecho pelo apoio mais perto (`ponta_do_trecho`, o mesmo gancho
+        do brilho perto do apoio); uma articulação nessa ponta é retirada (o clique alterna, como no TQS)."""
+        from estructo.modelo import articulacao_trecho as at
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        achado = self.j._viga_perto(pav, ponto) if pav is not None else None
+        if achado is None:
+            self.avisar("Articular um trecho: clique numa viga, perto do apoio")
+            return False
+        viga = achado[0]
+        s, lado = at.ponta_do_trecho(e, viga.id, ponto)
+        fatores = dict(getattr(self, "_fatores_articulacao", None) or {"flexao": 0.0})
+        return self.executar("Articular um trecho",
+                             lambda: at.articular_trecho(e, viga.id, s, lado, alternar=True, **fatores))
 
     # --- Lajes ---------------------------------------------------------------------------------------------------------
     @staticmethod

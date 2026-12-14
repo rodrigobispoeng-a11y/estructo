@@ -223,8 +223,15 @@ class LinhasTemporariasMixin:
         if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("mover")
-        self.moveis = self._contornos_da_selecao(self._ids_do_mover())
-        if self.ponto_cursor is not None and self.cursor_na_planta:
+        ids = self._ids_do_mover()
+        self.moveis = self._contornos_da_selecao(ids)
+        self._criar_copia_mover(ids)                    # IU.F87: a cópia idêntica acompanha o cursor
+        pixel = getattr(self, "_ultimo_pixel", None)
+        if pixel is not None and self.cursor_na_planta:
+            # IU.F88: pelo pixel do mouse (o zoom da roda ou o arrasto mudam o ponto do modelo sob o cursor parado; o
+            # `ponto_cursor` guardado ficava do quadro anterior e a cópia nascia longe do cursor)
+            base = self._modelo_no_pixel(*pixel)
+        elif self.ponto_cursor is not None and self.cursor_na_planta:
             base = (float(self.ponto_cursor[0]), float(self.ponto_cursor[1]))
         else:
             xs = [x for c in self.moveis for x, _y in c] or [0.0]
@@ -244,6 +251,8 @@ class LinhasTemporariasMixin:
             return False
         self.mover_flutuante = False
         self.base = self.base_moveis = None
+        if self._copia_mover is not None:
+            self._copia_mover.setVisible(False)
         self.cursorMudou.emit("Mover: clique o ponto inicial (F de novo: ponto de referência)")
         self._atualizar_marcador()
         return True

@@ -1,0 +1,227 @@
+"""Redesenho adiado da planta, como o TQS (IU.F87, pedido do Eng. Rodrigo em 14/12/2026 03h09 UTC).
+
+«Com a tela parada, mover ou modificar um objeto só altera aquele objeto, o entorno fica estático; o desenho inteiro só
+é atualizado quando a tela é movida (pan ou rolagem do mouse).»
+
+- Durante o Mover, o elemento continua desenhado no lugar e uma **cópia idêntica** (`CopiaDosItens`, na camada
+  transitória) acompanha o cursor: a cópia pinta os próprios itens da planta, deslocados.
+- No clique final, o modelo muda pelo comando de domínio de sempre; a planta só **desloca os itens** dos elementos
+  movidos e deixa o contorno de origem em **linha pontilhada** (`_fantasmas`). O resto da planta (contornos das lajes,
+  vigas esticadas, cortes, avisos) fica como estava.
+- No primeiro zoom, arrasto ou Enquadrar (`_ao_mexer_na_tela`), a planta inteira é refeita, como no TQS; também antes
+  de trocar de pavimento (a cena guardada não pode levar o desenho atrasado).
+
+Desfazer, refazer e os demais comandos seguem pelo redesenho de sempre (`aplicar`), que tira os pontilhados.
+"""
+from __future__ import annotations
+
+import dataclasses
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainterPath, QPen
+from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
+                               QGraphicsPolygonItem, QGraphicsRectItem, QStyleOptionGraphicsItem)
+
+# acima disto a cópia do Mover volta aos contornos tracejados (pintar milhares de itens a cada movimento do mouse)
+MAX_ITENS_COPIA = 3000
+
+
+def _com_filhos(itens) -> list:
+    saida, pilha = [], list(itens)
+    while pilha:
+        item = pilha.pop(0)
+        saida.append(item)
+        pilha[0:0] = item.childItems()
+    return saida
+
+
+class CopiaDosItens(QGraphicsItem):
+    """Cópia idêntica de itens da planta: pinta cada um com a transformação dele na cena (mais a posição da cópia)."""
+
+    def __init__(self, itens) -> None:
+        super().__init__()
+        self._itens = [(i, i.sceneTransform()) for i in _com_filhos(itens) if i.isVisible()]
+        caixa = QRectF()
+        for item, _t in self._itens:
+            caixa = caixa.united(item.sceneBoundingRect())
+        self._caixa = caixa
+        self._opcao = QStyleOptionGraphicsItem()
+
+    def __len__(self) -> int:
+        return len(self._itens)
+
+    def boundingRect(self) -> QRectF:  # noqa: N802 (nome do Qt)
+        return self._caixa
+
+    def paint(self, pintor, _opcao, widget=None) -> None:
+        for item, transformacao in self._itens:
+            pintor.save()
+            pintor.setTransform(transformacao, True)
+            item.paint(pintor, self._opcao, widget)
+            pintor.restore()
+
+
+def _caminho_na_cena(item) -> QPainterPath | None:
+    """O traço do item (contorno), na cena; textos e hachuras ficam de fora do pontilhado."""
+    if item.data(5) == "hachura":
+        return None
+    p = QPainterPath()
+    if isinstance(item, QGraphicsPathItem):
+        p = QPainterPath(item.path())
+    elif isinstance(item, QGraphicsPolygonItem):
+        p.addPolygon(item.polygon())
+        p.closeSubpath()
+    elif isinstance(item, QGraphicsRectItem):
+        p.addRect(item.rect())
+    elif isinstance(item, QGraphicsEllipseItem):
+        p.addEllipse(item.rect())
+    elif isinstance(item, QGraphicsLineItem):
+        linha = item.line()
+        p.moveTo(linha.p1())
+        p.lineTo(linha.p2())
+    else:
+        return None
+    if item.pen().style() == Qt.PenStyle.NoPen:
+        return None
+    return item.sceneTransform().map(p)
+
+
+def _deslocar_ponto(p, dx: float, dy: float):
+    return (p[0] + dx, p[1] + dy)
+
+
+def figura_deslocada(f, dx: float, dy: float):
+    """A figura da planta transladada (para os snaps e as caixas até o redesenho inteiro)."""
+    d = lambda pts: tuple(_deslocar_ponto(q, dx, dy) for q in pts)       # noqa: E731
+    mudancas = {"contornos": tuple(d(c) for c in f.contornos), "furos": tuple(d(c) for c in f.furos),
+                "eixo": d(f.eixo), "posicao_rotulo": _deslocar_ponto(f.posicao_rotulo, dx, dy),
+                "contorno_abaixo": d(f.contorno_abaixo),
+                "apoios": tuple((a, _deslocar_ponto(q, dx, dy), ang) for a, q, ang in f.apoios),
+                "marcas_apoio": tuple((a, _deslocar_ponto(q, dx, dy)) for a, q in f.marcas_apoio)}
+    if f.marcas_nivel is not None:
+        mudancas["marcas_nivel"] = d(f.marcas_nivel)
+    return dataclasses.replace(f, **mudancas)
+
+
+class RedesenhoAdiadoMixin:
+    """Mistura da `VistaPlanta`: cópia do Mover, deslocamento no clique e redesenho no próximo zoom ou arrasto."""
+    redesenho_adiado = True                 # IU.F87: como o TQS (a planta inteira só no zoom, arrasto ou Enquadrar)
+    _planta_desatualizada = False
+    _mover_adiado = None                    # (ids, dx, dy) do clique final do Mover, até o `aplicar`
+    _copia_mover = None
+
+    # --- itens por elemento ---------------------------------------------------------------------------------------
+    def _itens_dos_ids(self, ids) -> list | None:
+        """Itens de cima (sem pai) dos elementos; None se algum id não tem item (o redesenho de sempre resolve)."""
+        partes = getattr(self, "_partes", None)
+        if partes is None:
+            return None
+        por_id: dict = {}
+        for seg in partes["figuras"]:
+            chave = seg[0]
+            if chave[1] == "ativo" and chave[0] in ids:
+                por_id.setdefault(chave[0], []).extend(seg[2])
+        for ident in ids:
+            por_id.setdefault(ident, []).extend(getattr(self, "itens_desenho", {}).get(ident, ()))
+        if any(not v for v in por_id.values()):
+            return None
+        return [i for v in por_id.values() for i in v if i.parentItem() is None and i.scene() is self.cena]
+
+    # --- cópia que acompanha o cursor -------------------------------------------------------------------------------
+    def _criar_copia_mover(self, ids) -> None:
+        self._largar_copia_mover()
+        if not self.redesenho_adiado:
+            return
+        itens = self._itens_dos_ids(set(ids))
+        if not itens:
+            return
+        copia = CopiaDosItens(itens)
+        if not len(copia) or len(copia) > MAX_ITENS_COPIA:
+            return
+        copia.setZValue(-1.0)                # debaixo do marcador e da leitura da camada
+        copia.setVisible(False)
+        self.canvas.camada.addItem(copia)
+        self._copia_mover = copia
+
+    def _largar_copia_mover(self) -> None:
+        copia = self._copia_mover
+        self._copia_mover = None
+        if copia is not None and copia.scene() is not None:
+            copia.scene().removeItem(copia)
+
+    def _posicionar_copia_mover(self, dx: float, dy: float) -> bool:
+        """A cópia no deslocamento do cursor; False sem cópia (a prévia volta aos contornos)."""
+        copia = self._copia_mover
+        if copia is None:
+            return False
+        copia.setPos(dx, dy)
+        copia.setVisible(True)
+        return True
+
+    # --- o clique final ---------------------------------------------------------------------------------------------
+    def _aplicar_adiado(self, diferenca) -> bool:
+        """O Mover com a tela parada: desloca os itens movidos e deixa a origem pontilhada; o resto espera o próximo
+        zoom ou arrasto. False: o redesenho de sempre."""
+        pedido, self._mover_adiado = self._mover_adiado, None
+        if pedido is None or not self.redesenho_adiado or diferenca is None or diferenca.criados \
+                or diferenca.apagados or not diferenca.alterados:
+            return False
+        ids, dx, dy = pedido
+        alterados = {e.id for e in diferenca.alterados}
+        if not ids or not ids <= alterados:          # os cortes desenhados também esperam o redesenho
+            return False
+        itens = self._itens_dos_ids(ids)
+        if not itens:
+            return False
+        self._deixar_fantasmas(itens)
+        for item in itens:
+            item.moveBy(dx, dy)
+        self.figuras = [figura_deslocada(f, dx, dy) if f.camada == "ativo" and f.elemento_id in ids else f
+                        for f in self.figuras]
+        self._partes["sujos"].update(ids)           # o próximo redesenho refaz os itens deslocados
+        self._referencias_valor = None
+        self._encontros_guardados = None
+        self._planta_desatualizada = True
+        self._mostrar_grip()
+        self._atualizar_marcador()
+        return True
+
+    def _deixar_fantasmas(self, itens) -> None:
+        """A origem em linha pontilhada, na cor de cada traço (até o próximo redesenho)."""
+        por_cor: dict = {}
+        for item in _com_filhos(itens):
+            caminho = _caminho_na_cena(item)
+            if caminho is None or caminho.isEmpty():
+                continue
+            cor = item.pen().color().name()
+            por_cor.setdefault(cor, QPainterPath()).addPath(caminho)
+        fantasmas = getattr(self, "_fantasmas", None)
+        if fantasmas is None:
+            fantasmas = self._fantasmas = []
+        for cor, caminho in por_cor.items():
+            fantasma = QGraphicsPathItem(caminho)
+            caneta = QPen(QColor(cor), 1.0, Qt.PenStyle.DotLine)
+            caneta.setCosmetic(True)
+            fantasma.setPen(caneta)
+            fantasma.setData(1, "fantasma_mover")
+            fantasma.setZValue(max(i.zValue() for i in itens))
+            self.cena.addItem(fantasma)
+            fantasmas.append(fantasma)
+
+    def _tirar_fantasmas(self) -> None:
+        for fantasma in getattr(self, "_fantasmas", None) or ():
+            if fantasma.scene() is not None:
+                fantasma.scene().removeItem(fantasma)
+        self._fantasmas = []
+
+    # --- o desenho inteiro no zoom, no arrasto ou no Enquadrar ------------------------------------------------------
+    def _ao_mexer_na_tela(self) -> None:
+        if self._planta_desatualizada:
+            self.atualizar_planta_adiada()
+
+    def atualizar_planta_adiada(self) -> None:
+        """Refaz a planta inteira (contornos das lajes, vigas, cortes, avisos) depois dos comandos adiados."""
+        if not self._planta_desatualizada:
+            return
+        self._planta_desatualizada = False
+        self.redesenhar()

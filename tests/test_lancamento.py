@@ -182,7 +182,10 @@ def test_mover_por_ponto_base_e_destino(janela_planta):
     assert janela.nome_comando.text().startswith("Mover") and "F + Enter" in janela.dica_comando.text()
     planta.ponto_cursor = (x0 + 2.05, y0 + 1.05)
     planta._atualizar_marcador()
-    assert planta.previa.isVisible()                      # a seleção acompanha o cursor desde o F4
+    # a seleção acompanha o cursor desde o F4 (IU.F87, como o TQS: a cópia idêntica dos itens no lugar dos contornos)
+    copia = planta._copia_mover
+    assert planta.previa.isVisible() or (copia is not None and copia.isVisible()
+                                         and copia.pos().x() == pytest.approx(2.0) and copia.pos().y() == pytest.approx(1.0))
     planta.ponto_escolhido((x0 + 2.05, y0 + 1.05))        # um clique: a posição final
     assert (p0.x, p0.y) == pytest.approx((x0 + 2.0, y0 + 1.0)) and planta.comando is None
     janela.pilha_desfazer.undo()

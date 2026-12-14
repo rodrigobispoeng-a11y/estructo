@@ -459,9 +459,11 @@ class EnchimentosMixin:
                         caminho.lineTo(*q)
         elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
-            for c in self.moveis:
-                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
-                caminho.closeSubpath()
+            # IU.F87 (como o TQS): no Mover, a cópia idêntica dos itens segue o cursor no lugar dos contornos
+            if not (self.comando == "mover" and self._posicionar_copia_mover(dx, dy)):
+                for c in self.moveis:
+                    caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
+                    caminho.closeSubpath()
         elif self.comando == "estender" and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             x0, y0, x1, y1 = self.caixa_cruzamento

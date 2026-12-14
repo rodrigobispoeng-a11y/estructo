@@ -112,11 +112,14 @@ class ArquivoInvalido(ValueError):
 
 # --- validação ------------------------------------------------------------------------------------------------------
 def _finito(v) -> bool:
+    t = type(v)
+    if t is float or t is int:            # GD.8: o caso comum sem os isinstance (a biblioteca tem ~300 mil pontos)
+        return math.isfinite(v)
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _ponto_ok(p) -> bool:
-    return isinstance(p, (tuple, list)) and len(p) == 2 and all(_finito(c) for c in p)
+    return isinstance(p, (tuple, list)) and len(p) == 2 and _finito(p[0]) and _finito(p[1])
 
 
 def validar_primitiva(p: Primitiva) -> list[str]:
@@ -126,7 +129,7 @@ def validar_primitiva(p: Primitiva) -> list[str]:
         return [f"{p.tipo}: fechada deve ser sim ou não"]
     if not all(_finito(v) for v in (p.raio, p.inicio, p.varredura)):
         return [f"{p.tipo}: raio e ângulos devem ser números"]
-    if not isinstance(p.pontos, list) or not all(_ponto_ok(q) for q in p.pontos):
+    if not isinstance(p.pontos, list) or not all(map(_ponto_ok, p.pontos)):
         return [f"{p.tipo}: pontos inválidos"]
     minimo = {"Linha": 2, "Polilinha": 2, "Círculo": 1, "Arco": 1}[p.tipo]
     if len(p.pontos) < minimo or (p.tipo == "Linha" and len(p.pontos) != 2):
@@ -206,10 +209,16 @@ def para_dict(d: DetalheTipico) -> dict[str, Any]:
     return asdict(d)
 
 
+_CAMPOS: dict = {}
+
+
 def _construir(classe, dados, caminho: str):
     if not isinstance(dados, dict):
         raise ArquivoInvalido(f"{caminho}: esperado objeto")
-    desconhecidos = set(dados) - {f.name for f in fields(classe)}
+    campos = _CAMPOS.get(classe)
+    if campos is None:                    # GD.8: `fields` contado uma vez por classe (era 1 s ao abrir a padrão)
+        campos = _CAMPOS[classe] = frozenset(f.name for f in fields(classe))
+    desconhecidos = dados.keys() - campos
     if desconhecidos:
         raise ArquivoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
     return classe(**dados)

@@ -39,6 +39,8 @@ TOL = 1e-3      # m
 TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no fim de viga curva) é descartado
 # BR.1 (D-1402): maior diâmetro de pilar circular reconhecido como estaca broca (critério `brocas_diametro_maximo`)
 _DIAMETRO_BROCA = 0.30
+# AT.2 (D-2293, rodadas EST-ART-… no TQS V26): código de vinculação do nó da viga no LDF → restrição de `Viga.articulacoes`
+_RESTRICAO_LDF = {"AR": "flexao", "AZ": "flexao_lateral", "AX": "torcao", "FX": "translacao"}
 
 # D-1625: palavra do LDF depois da situação do pilar → `Pilar.trabalho` (ColumnData.columnModel do TQS: 1 tração e
 # compressão, 2 compatibilização, 3 escora, 4 tirante; «COMPAT» é o 2, D-1252). «TIRANTE» medida na OBRA-9; «TRACAO» e
@@ -489,32 +491,56 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 nova.dfs_fim = fim
             if any(abs(x - nova.dfs) > TOL and abs(x - fim) > TOL for x in dfs_nos):
                 avisos.append(f"{pt.nome} {v.nome}: desnível diferente nos nós do meio; ficam o do início e o do fim")
-        # D-2010 (VI.10d8h, OBRA-4, FOR0001.POR do TQS V26): «ARE ENG f» é o engaste parcial na ponta INICIAL da viga e
-        # «ARD ENG f» na FINAL, em qualquer nó em que o LDF o escreva (V312 «18P9 ARE ENG 0.50»: mola na ponta do P9;
-        # V13 «50RV39 ARD ENG 0.50 51P8»: na ponta do P8; 29 barras com o fator 0,5 nas pontas certas). Só com as pontas
-        # do LDF mantidas; os outros vínculos («AZE», «AZD», não «ENG») seguem sem modelo
-        grupos_eng = [g for a in nos_v for g in (a.vinculos or ((a.vinculo,) if a.vinculo else ()))
-                      if len(g) >= 3 and g[1] == "ENG" and g[2] is not None and g[0] in ("ARE", "ARD")]
+        # D-2010 (VI.10d8h, OBRA-4, FOR0001.POR do TQS V26): «ARE ENG f» na ponta INICIAL da viga e «ARD ENG f» na FINAL
+        # (V312 «18P9 ARE ENG 0.50»: mola na ponta do P9; V13 «50RV39 ARD ENG 0.50 51P8»: na ponta do P8) = engaste
+        # parcial da viga (`fixidez_inicio`/`_fim`), só com as pontas do LDF mantidas.
+        # AT.2 (rodadas EST-ART-FLE, -LAT, -TOR, -TRA e -F05 no TQS V26, «Articulação em trecho», `BeamRestraint`): os
+        # grupos escritos depois do nó k valem para o trecho k → k+1; sufixo E = início desse trecho (no nó k), D = fim
+        # (no nó k+1); AR flexão, AZ flexão lateral, AX torção, FX translação; «ENG f» = fator f, o código sozinho = 0.
+        # O resto (nós do meio, outras restrições) vai a `Viga.articulacoes` (D-2293)
+        pts_v = [tuple(map(float, q)) for q in nova.pontos]
+        abs_v = [0.0]
+        for q0, q1 in zip(pts_v, pts_v[1:]):
+            abs_v.append(abs_v[-1] + math.dist(q0, q1))
         inteira = uteis[0] == 0 and uteis[-1] + 1 == len(todos_nos) - 1
-        for lado, _tipo, fator in grupos_eng if inteira else ():
-            if 0.0 < float(fator) < 1.0:
-                if lado == "ARE":
-                    nova.fixidez_inicio = float(fator)
-                else:
-                    nova.fixidez_fim = float(fator)
-        resto = [(a.no, g) for a in nos_v for g in (a.vinculos or ((a.vinculo,) if a.vinculo else ()))
-                 if not (inteira and g in grupos_eng and 0.0 < float(g[2]) < 1.0)]
+        pontas: dict[tuple[float, str], dict] = {}
+        resto = []
+        for k, a in enumerate(nos_v):
+            for g in (a.vinculos or ((a.vinculo,) if a.vinculo else ())):
+                codigo, palavra, fator = g[0], (g[1] if len(g) > 1 else ""), (g[2] if len(g) > 2 else None)
+                restricao = _RESTRICAO_LDF.get(codigo[:2])
+                # D depois do último nó (sem trecho k → k+1): a ponta final, como a D-2010 lia
+                j = k if codigo.endswith("E") else min(k + 1, len(nos_v) - 1)
+                if restricao is None or palavra not in ("", "ENG") or (palavra == "ENG" and fator is None) \
+                        or j >= len(nos_v) or (codigo.endswith("E") and k == len(nos_v) - 1):
+                    resto.append((a.no, g))
+                    continue
+                f = 0.0 if palavra == "" else min(max(float(fator), 0.0), 1.0)
+                lado = "inicio" if codigo.endswith("E") else "fim"
+                if inteira and restricao == "flexao" and 0.0 < f < 1.0 and (j == 0 or j == len(nos_v) - 1):
+                    if lado == "inicio":
+                        nova.fixidez_inicio = f
+                    else:
+                        nova.fixidez_fim = f
+                    continue
+                pontas.setdefault((round(abs_v[j], 6), lado), {})[restricao] = f
+        for (s_art, lado), fs in sorted(pontas.items()):
+            if any(f < 1.0 for f in fs.values()):
+                nova.articulacoes.append({"s": s_art, "lado": lado,
+                                          **{r: fs.get(r, 1.0) for r in ("flexao", "flexao_lateral", "torcao",
+                                                                          "translacao")}})
         if resto:
             avisos.append(f"{pt.nome} {v.nome}: vinculação do TQS nos nós "
-                          f"{[(no, ' '.join(str(x) for x in g if x is not None)) for no, g in resto]}"
-                          " (engaste parcial à esquerda/direita do apoio) não modelada: a viga fica contínua no apoio "
-                          "(hipótese D-1264, D-1430)")
+                          f"{[(no, ' '.join(str(x) for x in g if x not in (None, ''))) for no, g in resto]}"
+                          " não lida: a viga fica contínua no apoio (hipótese D-1264, D-1430)")
         if nova.fixidez_inicio or nova.fixidez_fim:
             avisos.append(f"{pt.nome} {v.nome}: engaste parcial do TQS na ponta "
                           f"{'inicial ' + str(nova.fixidez_inicio) if nova.fixidez_inicio else ''}"
                           f"{' ' if nova.fixidez_inicio and nova.fixidez_fim else ''}"
                           f"{'final ' + str(nova.fixidez_fim) if nova.fixidez_fim else ''}: mola de giro no pórtico "
                           "(D-2010); a grelha fica contínua")
+        if nova.articulacoes:
+            avisos.append(f"{pt.nome} {v.nome}: {len(nova.articulacoes)} articulação(ões) em trecho do TQS (AT.2)")
         if any(a.tipo == "PF" for a in nos_v):
             avisos.append(f"{pt.nome} {v.nome}: apoio em pilar fictício do TQS (PF) nos nós "
                           f"{[a.no for a in nos_v if a.tipo == 'PF']}; o Estructo não tem esse apoio e a viga fica "

@@ -10,11 +10,13 @@ No Estructo a vinculação fica em `Viga.articulacoes`; aqui ela vira, na ponta 
 - 0 < f < 1: uma mola em série com a barra, pelo fator de fixidez de Monforton e Wu (J. Struct. Div. ASCE 89 (ST6),
   1963; McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., seção 13.3): f = K/(K + k_b), com k_b a
   rigidez de referência da barra naquele grau de liberdade, logo K = f/(1 − f)·k_b. Na flexão k_b = 3·E·I/L (a mesma
-  da D-2010, medida no .RSX do TQS); na torção G·J/L; na translação vertical 3·E·I/L³ (hipótese D-2291).
+  da D-2010, medida no .RSX do TQS); na torção G·J/L. AT.2 (rodada EST-ART-F05 no TQS V26): com f = 0,5 o pórtico do
+  TQS grava K = f/(1 − f)·3·E·I/L com L de eixo a eixo dos apoios e o E·I da barra do pórtico (D-2290 confirmada).
 
 GL locais da ponta (nucleo): 0 ux, 1 uy, 2 uz, 3 rx, 4 ry, 5 rz; a ponta j soma 6. A flexão do TQS é o giro em torno do
-y local (flexão vertical, `iy`), a flexão lateral em torno do z local (`iz`), a torção em torno do x local e a
-translação o deslocamento vertical (z local, cortante vertical; D-2291).
+y local (flexão vertical, `iy`), a flexão lateral em torno do z local (`iz`), a torção em torno do x local. A translação
+é a FORÇA NORMAL (x local): AT.2 (rodada EST-ART-TRA, «FX» do LDF, `BeamRestraint` direção 3 = FZ) mostrou no pórtico
+do TQS N = 0 na ponta e nada na cortante; ela não tem fator, só liga e desliga (D-2291 revista): abaixo de 0,5 libera.
 """
 from __future__ import annotations
 
@@ -24,7 +26,9 @@ RESTRICOES = ("flexao", "flexao_lateral", "torcao", "translacao")
 NOMES = {"flexao": "Flexão", "flexao_lateral": "Flexão lateral", "torcao": "Torção", "translacao": "Translação"}
 LADOS = ("inicio", "fim")
 # GL local da ponta i para cada restrição (na ponta j, + 6)
-GL_DA_RESTRICAO = {"flexao": 4, "flexao_lateral": 5, "torcao": 3, "translacao": 2}
+GL_DA_RESTRICAO = {"flexao": 4, "flexao_lateral": 5, "torcao": 3, "translacao": 0}
+# restrições sem fator no TQS (só ligam e desligam): abaixo de 0,5 liberam, senão nada
+SO_LIGA_DESLIGA = ("translacao",)
 # distância máxima (m) entre o apoio da articulação e a ponta da barra escolhida (meia largura de pilar largo)
 TOLERANCIA_PONTA = 1.0
 
@@ -55,7 +59,7 @@ def rigidez_de_referencia(restricao: str, e: float, g: float, iy: float, iz: flo
         return 3.0 * e * iz / vao
     if restricao == "torcao":
         return g * jt / vao
-    return 3.0 * e * iy / vao ** 3            # translação vertical (D-2291)
+    return 0.0                                # translação: sem mola, só liga e desliga (AT.2, D-2291)
 
 
 def molas_e_liberacoes(art: tuple, ponta_j: bool, e: float, g: float, iy: float, iz: float,
@@ -70,6 +74,8 @@ def molas_e_liberacoes(art: tuple, ponta_j: bool, e: float, g: float, iy: float,
     base = 6 if ponta_j else 0
     for nome, f in zip(RESTRICOES, art[:4]):
         gl = base + GL_DA_RESTRICAO[nome]
+        if nome in SO_LIGA_DESLIGA:
+            f = 0.0 if f < 0.5 else 1.0
         if f >= 1.0:
             continue
         if f <= 0.0:

@@ -3556,8 +3556,9 @@ class _Gerador:
     def articulacoes_em_trecho(self, v, eixo, k0: int) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778: a articulação vai à grelha e ao
         pórtico): como `portico.articulacoes_em_trecho`, na barra da grelha que começa («inicio») ou termina («fim») no
-        apoio da abscissa s. O vão vai até o apoio seguinte (pilar ou viga em que esta se apoia). Na grelha só contam a
-        flexão, a torção e a translação vertical (a flexão lateral não tem GL nela, D-2292)."""
+        apoio da abscissa s. O vão vai até o apoio seguinte (pilar ou viga em que esta se apoia). AT.2 (rodadas
+        EST-ART-LAT, -TOR e -TRA no TQS V26): na grelha só conta a flexão; flexão lateral, torção e translação não
+        mudam nada nela (D-2292)."""
         arts = [a for a in (getattr(v, "articulacoes", None) or []) if isinstance(a, dict) and articulacao.articulada(a)]
         if not arts or self.p("articulacao_trecho_viga") < 0.5:
             return
@@ -3577,9 +3578,11 @@ class _Gerador:
                            "nessa ponta; ignorada (D-2290)", v.id)
                 continue
             vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
-            ff, _fl, ft, ftr = articulacao.fatores(a)
+            ff = articulacao.fatores(a)[0]
+            if ff >= 1.0:
+                continue
             campo = "articulacao_i" if lado == "inicio" else "articulacao_j"
-            self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(ff), 1.0, ct.arred(ft), ct.arred(ftr),
+            self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(ff), 1.0, 1.0, 1.0,
                                                                  ct.arred(max(vao, 1e-3)))})
 
     def degraus_da_viga(self, v, r, eixo, k0: int, abscissas: dict[str, float]) -> None:

@@ -533,7 +533,11 @@ class DesenhoPlantaMixin:
         self._marca_desenhos.setVisible(False)
         self._marca_desenhos.setData(1, "marca")
         self.cena.addItem(self._marca_desenhos)
-        self._desenhar_cargas()
+        # IU.F98: o que entrou neste redesenho antes das cargas (as que ficam na cena vêm depois disso na pilha)
+        gravados = getattr(self.cena, "gravados", None)
+        mantidos = getattr(self, "_desenhos_mantidos", set())
+        self._desenhar_cargas([*(gravados or ()), *(i for seg in partes or () if len(seg) > 3 and seg[2] not in mantidos
+                                                  for i in seg[3])])
         yield
         self._desenhar_volumetria()
         yield
@@ -1078,43 +1082,69 @@ class DesenhoPlantaMixin:
         IU.F91 (14/12/2026, cortar os tempos do modelador): no redesenho por partes (`antigos` = os X do redesenho
         anterior, no mesmo contexto) os X iguais ficam na cena. Eles eram tirados e postos de novo a cada comando, e
         os X grandes sujavam a planta quase toda: mover um pilar no TÉRREO da OBRA-7 repintava ~700 textos (~75 ms).
-        Todos ou nenhum: X mudado → tira os antigos e põe os novos, antes da primeira cota mantida (a ordem de
-        empilhamento fica figuras → X → cotas, como na planta inteira)."""
+        A ordem de empilhamento fica figuras → X → cotas, como na planta inteira (o X novo sem X mantido depois dele
+        vai antes da primeira cota mantida)."""
         self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
         com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
         # a união das faces uma vez para todos (fluidez, 11/12/2026); MS.2: o X guardado pelo valor
         todas = [tuple(tuple(d) for d in diagonais) for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras)]
         cena = self.cena
+        gravados = getattr(cena, "gravados", None)
+        # IU.F98 (14/12/2026): X por X. Mover ou apagar uma viga refazia os 28 X do OBRA-7 TÉRREO (todos ou nenhum):
+        # a região a repintar pegava metade da planta. Agora fica cada X igual a um do redesenho anterior, na ordem; o
+        # que mudou sai, e o novo entra antes do próximo que ficou (a ordem da planta inteira: a de `todas`)
+        velhos: dict = {}
         if antigos is not None:
-            valor, itens = antigos
-            if valor == todas and all(item.scene() is cena for item in itens):
-                self._vazios_da_cena = antigos
-                return
-            self._tirar_itens(itens)
+            for k, (valor, item) in enumerate(zip(*antigos)):
+                velhos.setdefault(valor, []).append((k, item))
+        plano, ultimo = [], -1
+        for diagonais in todas:
+            fila = velhos.get(diagonais)
+            k, item = fila.pop(0) if fila else (-1, None)
+            if item is not None and (k <= ultimo or item.scene() is not cena):
+                if item.scene() is cena:
+                    cena.removeItem(item)
+                item = None
+            if item is not None:
+                ultimo = k
+            plano.append((diagonais, item))
+        for fila in velhos.values():
+            for _k, item in fila:
+                if item.scene() is cena:
+                    cena.removeItem(item)
+        if all(item is not None for _d, item in plano) and antigos is not None and len(plano) == len(antigos[1]):
+            self._vazios_da_cena = antigos
+            return
         caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
         caneta.setCosmetic(True)
-        gravados = getattr(cena, "gravados", None)
         n = len(gravados) if gravados is not None else 0
+        fim = getattr(self, "_primeira_cota_mantida", None) if gravados is not None else None
+        if fim is not None and fim.scene() is not cena:
+            fim = None
+        proximo, alvo = [None] * len(plano), fim
+        for i in range(len(plano) - 1, -1, -1):
+            proximo[i] = alvo
+            if plano[i][1] is not None:
+                alvo = plano[i][1]
         itens = []
-        for diagonais in todas:
-            caminho = QPainterPath()
-            for a, b in diagonais:
-                caminho.moveTo(*a)
-                caminho.lineTo(*b)
-            item = QGraphicsPathItem(caminho)
-            item.setPen(caneta)
-            item.setZValue(Z["Laje"] + 0.5)
-            item.setData(1, "vazio")
-            cena.addItem(item)
+        for i, (diagonais, item) in enumerate(plano):
+            if item is None:
+                caminho = QPainterPath()
+                for a, b in diagonais:
+                    caminho.moveTo(*a)
+                    caminho.lineTo(*b)
+                item = QGraphicsPathItem(caminho)
+                item.setPen(caneta)
+                item.setZValue(Z["Laje"] + 0.5)
+                item.setData(1, "vazio")
+                cena.addItem(item)
+                if gravados is not None and proximo[i] is not None:
+                    item.stackBefore(proximo[i])
             itens.append(item)
         if gravados is not None:              # fora do `resto` (que sai a cada redesenho): ficam com os seus
             del gravados[n:]
             self._vazios_da_cena = (todas, itens)
-            fim = getattr(self, "_primeira_cota_mantida", None)
-            if fim is not None and fim.scene() is cena:
-                for item in itens:
-                    item.stackBefore(fim)
         else:
             self._vazios_da_cena = None
 

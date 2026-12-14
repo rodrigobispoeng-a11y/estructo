@@ -329,7 +329,7 @@ def _vetor_ou_none(d) -> Ponto | None:
     return None if d is None else (float(d[0]), float(d[1]))
 
 
-def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = ()) -> list[Figura]:
+def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = (), alvos=None) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     alturas: dict[str, tuple[float, float]] = {}
@@ -444,16 +444,38 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
     lajes = _fundos_das_lajes(pavimento)
     caixas_lajes = [_caixa_com_folga(item[0]) for item in lajes]
-    partes = {f.elemento_id: _faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id], lajes,
-                                                  caixas=caixas_lajes)
-              for f in saida}
+    contornos_de = {f.elemento_id: f.contornos for f in saida}
+    partes: dict = {}
+
+    def partes_de(ident):
+        achado = partes.get(ident)
+        if achado is None:
+            achado = partes[ident] = _faces_rentes_a_laje(arestas[ident], contornos_de[ident], fundos[ident], lajes,
+                                                          caixas=caixas_lajes)
+        return achado
+    # IU.F100 (15/12/2026): com `alvos` (M3, só essas figuras saem), as faces vistas e ocultas das vizinhas só são
+    # calculadas quando uma oculta de um alvo pode cair sobre elas (caixas que se tocam): a figura de uma vizinha sai
+    # daqui sem as arestas, e quem a lê (apoios e marcas das refeitas) não lê as arestas
+    caixas_arestas = ({ident: _caixa_dos_pontos([[q for seg in segs for q in seg]]) for ident, segs in arestas.items()}
+                      if alvos is not None else None)
+    if alvos is None:
+        for f in saida:
+            partes_de(f.elemento_id)
     saida_final = []
     for f in saida:
-        vistas, ocultas = partes[f.elemento_id]
+        if alvos is not None and f.elemento_id not in alvos:
+            saida_final.append(f)
+            continue
+        vistas, ocultas = partes_de(f.elemento_id)
         if ocultas:
             # T.10f (OBRA-2 V118 × VPROT102): o trecho da face tracejada sobre a face vista de outra viga fica só a
             # cheia (o TQS não desenha o tracejado por cima)
-            outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            if alvos is None:
+                outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            else:           # a vista de outra que cobre a oculta tem a caixa a menos de 5e-4 da dela (`_fora_das_linhas`)
+                cx = _caixa_dos_pontos([[q for seg in ocultas for q in seg]])
+                outras = [seg for o in arestas if o != f.elemento_id and caixas_arestas[o] is not None
+                          and _caixas_cruzam(cx, caixas_arestas[o], 1e-2) for seg in partes_de(o)[0]]
             ocultas = tuple(q for seg in ocultas for q in _fora_das_linhas(seg, outras))
         saida_final.append(replace(f, arestas=vistas + degraus.get(f.elemento_id, ()), arestas_ocultas=ocultas))
     return saida_final
@@ -2058,7 +2080,7 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = N
     # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
     # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
     vigas = _figuras_vigas(pavimento, "ativo", [c for f in pilares if f.contornos and f.situacao in ("passa", "morre")
-                                                 for c in (f.contornos[0], f.contorno_abaixo) if c])
+                                                 for c in (f.contornos[0], f.contorno_abaixo) if c], alvos)
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
     _receber_no_x(pavimento.vigas, pilares, escolhidos)                     # D-991: X sem escolha, a mais alta recebe
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)

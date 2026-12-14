@@ -211,6 +211,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
 
     def zoom_em(self, pos, fator: float) -> None:
         """Zoom com o ponto do modelo sob `pos` (pixels do viewport) parado. As linhas temporárias somem."""
+        ao_mexer = getattr(self, "_ao_mexer_na_tela", None)   # IU.F87: a planta adiada se refaz inteira
+        if ao_mexer is not None:
+            ao_mexer()
         self._enquadrar_pendente = False
         self.limpar_linhas_temporarias()
         nova = min(max(self._escala * fator, ESCALA_MIN), ESCALA_MAX)
@@ -232,6 +235,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         return cx + (px - centro_px.x()) / self._escala, cy - (py - centro_px.y()) / self._escala
 
     def arrastar(self, dx: float, dy: float) -> None:
+        ao_mexer = getattr(self, "_ao_mexer_na_tela", None)   # IU.F87: a planta adiada se refaz inteira
+        if ao_mexer is not None:
+            ao_mexer()
         self._enquadrar_pendente = False
         cx, cy = self._centro()
         self._mover_centro(cx - dx / self._escala, cy + dy / self._escala)
@@ -253,6 +259,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
 
     def enquadrar(self, margem: float = 0.08, caixa=None) -> None:
         """Enquadra o desenho todo ou a `caixa` (x0, y0, x1, y1, m do modelo), como o lance do pilar no editor."""
+        ao_mexer = getattr(self, "_ao_mexer_na_tela", None)   # IU.F87: a planta adiada se refaz inteira
+        if ao_mexer is not None:
+            ao_mexer()
         self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
         caixa = self._caixa_total() if caixa is None else caixa
         largura = max(caixa[2] - caixa[0], 1.0)

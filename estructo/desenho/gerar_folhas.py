@@ -595,6 +595,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         if chave not in feitas:
             feitas[chave] = planta(pav) if escala is None else planta(pav, escala)
         return feitas[chave]
+    if getattr(planta, "marca", None) is not None:
+        planta_lembrada.marca = planta.marca          # EM.21
     def desfazer(difs, antes):
         for dif in reversed(difs):
             cm.reverter(edificio, dif)
@@ -756,6 +758,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             # 07/12/2026: a tabela de consumo sai da planta e vai sobre o carimbo, alinhada pela direita dele
             dxf_planta, tabela = plf.separar_tabela(dxf)
             doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, e, pavimento.id)
+            _marcar_entrada(doc, planta, folha, e)
             cx = dd.caixa(doc)
             w, h = (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e
             pos = fl.lugar_livre(edificio, folha, w, h, c)
@@ -792,6 +795,22 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
     return difs
+
+
+def _marcar_entrada(doc, planta, folha, escala: int) -> None:
+    """EM.21 (14/12/2026): a planta desenhada aqui guarda a marca do modelo de agora (`planta.marca()`, da tela; a
+    mesma do refazer da emissão, `planta_folha.chave_de_entrada`), e a 1ª emissão depois do «Gerar detalhamento» não
+    a refaz se o modelo não mudou (OBRA-7: ~90 s de processador). Só a planta sem locação: aqui a tela a desenha sem
+    a locação da folha, e a marca diria o contrário."""
+    marca = getattr(planta, "marca", None)
+    if marca is None or getattr(folha, "locacao", ""):
+        return
+    from types import SimpleNamespace
+
+    from estructo.desenho import planta_folha as plf
+    chave = plf.chave_de_entrada(marca(), doc, SimpleNamespace(escala=int(escala)), folha)
+    if chave is not None:
+        doc.aplicacao["entrada"] = chave
 
 
 def _cotar_planta(edificio, pavimento, escala: int, difs) -> bool:

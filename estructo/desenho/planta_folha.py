@@ -411,6 +411,7 @@ def fator_largura(doc) -> float:
 # seguinte com a mesma marca não refaz. Qualquer mudança no modelo muda a marca de todos (conservador: a planta de um
 # pavimento mostra os pilares que nascem e morrem nele e as cotas do edifício).
 FORA_DA_ENTRADA = ("documentos", "folhas", "vistas_folha", "vistas_salvas")     # o que o refazer não lê
+_REVISAO = __import__("re").compile(r'"revisao": -?\d+(?:, )?')
 
 
 def entrada_do_modelo(projeto, edificio, extra=None) -> str:
@@ -438,6 +439,9 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> str:
         versao = uuid.uuid4().hex
     texto = json.dumps([versao, asdict(sem), asdict(leve), repr(extra)], sort_keys=True, default=repr,
                        ensure_ascii=False)
+    # EM.21: sem a revisão dos elementos (o comando que confirma o «Gerar detalhamento» dá revisão nova às cotas que
+    # ele lançou, com o mesmo conteúdo)
+    texto = _REVISAO.sub("", texto)
     return hashlib.sha1(texto.encode("utf-8")).hexdigest()
 
 

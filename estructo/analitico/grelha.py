@@ -110,7 +110,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_largura_faixa_malha",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
               "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste",
-              "lajes_trelicada_largura_vigota")
+              "lajes_trelicada_largura_vigota", "grelha_engaste_parcial_vigas")
 
 
 def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float) -> float:
@@ -136,6 +136,10 @@ def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float
 # TR.3 (D-1434, hipótese): 1 cm. No Superior da OBRA-9 a malha da laje chega à V252 a 6 mm do encontro com a V255 e a
 # 8–9 mm de outras estações da V255; com 5 mm a grelha ficava quase singular (resíduo alto); com 1 cm resolve.
 DISTANCIA_MINIMA_ESTACOES = 0.010
+# AT.2c (D-2295): distância entre a ponta da barra de viga e a estação do pilar para a ponta contar como apoio no pilar
+TOL_PONTA_PILAR = 0.005
+# AT.2c: trecho além do primeiro ou do último apoio mais longo que isto é balanço (a ponta da viga dentro do pilar não é)
+TOL_BALANCO = 0.30
 
 
 # VI.10b (D-1222, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
@@ -3551,7 +3555,49 @@ class _Gerador:
                                lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE, fi=fi)
             if self.p("grelha_excentricidade_trechos") >= 0.5:
                 self.degraus_da_viga(v, r, eixo, k0, abscissas)
+            self.engaste_parcial_nos_pilares(v, eixo, k0)
             self.articulacoes_em_trecho(v, eixo, k0)
+
+    def _barras_da_viga(self, v, k0: int) -> list[tuple[int, float, float]]:
+        return [(k, *self.barras[k].origem[0].intervalo) for k in range(k0, len(self.barras))
+                if self.barras[k].tipo == "grelha_viga" and self.barras[k].origem
+                and self.barras[k].origem[0].elemento_id == v.id and self.barras[k].origem[0].intervalo]
+
+    def _apoios_da_viga(self, v) -> list[float]:
+        """Abscissas em que a viga se apoia: pilares e as vigas em que ela se apoia (não as que ela recebe)."""
+        return sorted({x for x, tipo, _r in self.estacoes.get(v.id, ()) if tipo == "pilar"}
+                      | set(self.__dict__.get("_apoios_em_viga", {}).get(v.id, ())))
+
+    def engaste_parcial_nos_pilares(self, v, eixo, k0: int) -> None:
+        """AT.2c (D-2295, rodada AT.2b no TQS V26): a grelha do TQS faz o «Engastamento parcial de vigas» (ENGVIG do
+        CRITGRE, critério 30016 da ajuda) por momento imposto: em cada ponta da viga APOIADA que chega a um apoio
+        (pilar ou viga em que ela se apoia), M = f·M_el, com M_el o da grelha toda contínua (EST-ART-E10/E05/F05:
+        −1,151 = 0,5 × −2,301). Vale nas pontas de extremidade e dos dois lados de um apoio contínuo; a viga que dá o
+        apoio segue contínua; as pontas junto de um trecho em balanço ficam sem f (EST-TESTE-FRONTEIRA, V2 no P6). O
+        fator da articulação em trecho daquela ponta vale no lugar dele (`articulacoes_em_trecho`). O solver resolve em
+        duas passadas (`snapshot._com_momento_imposto`). Critério `grelha_engaste_parcial_vigas`, 1 como o TQS de
+        fábrica (sem nada)."""
+        f = self.p("grelha_engaste_parcial_vigas")
+        if f >= 1.0:
+            return
+        apoios = self._apoios_da_viga(v)
+        if not apoios:
+            return
+        comprimento = pg.comprimento(eixo)
+        balanco = set()
+        if apoios[0] > TOL_BALANCO:
+            balanco.add(apoios[0])
+        if apoios[-1] < comprimento - TOL_BALANCO:
+            balanco.add(apoios[-1])
+        apoios = [x for x in apoios if x not in balanco]
+        for k, s0, s1 in self._barras_da_viga(v, k0):
+            campos = {}
+            if any(abs(s0 - x) <= TOL_PONTA_PILAR for x in apoios) and not self.barras[k].liberacoes_i[4]:
+                campos["momento_imposto_i"] = (ct.arred(f),)
+            if any(abs(s1 - x) <= TOL_PONTA_PILAR for x in apoios) and not self.barras[k].liberacoes_j[4]:
+                campos["momento_imposto_j"] = (ct.arred(f),)
+            if campos:
+                self.barras[k] = replace(self.barras[k], **campos)
 
     def articulacoes_em_trecho(self, v, eixo, k0: int) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778: a articulação vai à grelha e ao
@@ -3579,6 +3625,12 @@ class _Gerador:
                 continue
             vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
             ff = articulacao.fatores(a)[0]
+            # AT.2c (D-2295): no apoio (pilar ou viga em que esta se apoia), o fator da articulação é o f do momento
+            # imposto (M = f·M_el), como o TQS; fora deles, a mola em série (hipótese D-2294)
+            if any(abs(s - x) <= articulacao.TOLERANCIA_PONTA for x in self._apoios_da_viga(v)):
+                campo = "momento_imposto_i" if lado == "inicio" else "momento_imposto_j"
+                self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(ff),)})
+                continue
             if ff >= 1.0:
                 continue
             campo = "articulacao_i" if lado == "inicio" else "articulacao_j"

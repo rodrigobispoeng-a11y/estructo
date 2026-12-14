@@ -256,12 +256,16 @@ def test_grelha_poe_a_articulacao_e_tira_o_momento_no_apoio():
     _art_viga(ed, v, 3.0, "inicio", flexao=0.0)
     s = grelha.gerar(proj, ed, cob.id, 1)
     vigas = [b for b in s.barras if b.tipo == "grelha_viga"]
-    fim = [b for b in vigas if b.articulacao_j]
-    ini = [b for b in vigas if b.articulacao_i]
+    # AT.2c (D-2295): no pilar a articulação vira o f do momento imposto (M = f·M_el); as outras pontas seguem
+    # contínuas (engastamento parcial 1, o de fábrica do TQS)
+    fim = [b for b in vigas if b.momento_imposto_j == (0.0,)]
+    ini = [b for b in vigas if b.momento_imposto_i == (0.0,)]
     assert len(fim) == 1 and len(ini) == 1
     assert fim[0].origem[0].intervalo[1] == pytest.approx(3.0, abs=0.2)
     assert ini[0].origem[0].intervalo[0] == pytest.approx(3.0, abs=0.2)
-    assert fim[0].articulacao_j[:4] == (0.0, 1.0, 1.0, 1.0)
+    assert not any(b.articulacao_i or b.articulacao_j for b in vigas)
+    assert {b.momento_imposto_i for b in vigas if b.momento_imposto_i} | \
+        {b.momento_imposto_j for b in vigas if b.momento_imposto_j} == {(0.0,)}
 
 
 # --- tela: botão, janela «Vinculação de trecho de viga» e o clique perto do apoio ----------------------------------

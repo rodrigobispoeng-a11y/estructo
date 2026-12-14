@@ -170,6 +170,8 @@ CRITERIOS_MODELO = (
     ("ESPACIAL/CRITPOR.DAT", "multipl largura equiv ligacao viga-pilar", "portico_lepmol"),
     ("CRITGRE.DAT", "fator de reducao de mola", "grelha_redmol"),
     ("CRITGRE.DAT", "multiplicador da largura equival de pilares", "grelha_lepmol"),
+    # AT.2c (D-2295): ENGVIG, engastamento parcial das vigas na grelha (1 de fábrica; 0,9 no modelo da ponte)
+    ("CRITGRE.DAT", "engastamento parcial de vigas", "grelha_engaste_parcial_vigas"),
 )
 
 

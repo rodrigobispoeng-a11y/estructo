@@ -65,6 +65,9 @@ class Figura:
     apoios: tuple[tuple[str, Ponto, float], ...] = ()   # viga: ("pilar" ou "viga", ponto no eixo, ângulo em graus
     #                                                     do eixo da viga que recebe; 0 no pilar)
     marcas_apoio: tuple[tuple[str, Ponto], ...] = ()    # viga (J.15b): ("livre" ou "indefinido", ponto) só desenho
+    # AT.1 (D-2290): viga, articulações em trecho («Articular um trecho» do TQS): (ponto do símbolo, ângulo do trecho em
+    # graus, texto dos fatores) na ponta do trecho, ao lado do apoio
+    articulacoes: tuple[tuple[Ponto, float, str], ...] = ()
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
@@ -426,7 +429,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             deslocamento_titulo=_vetor_ou_none(v.deslocamento_titulo),
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
                             eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
-                            dimensoes_trecho=tuple(dims_trecho), protendida=viga_protendida(v)))
+                            dimensoes_trecho=tuple(dims_trecho), protendida=viga_protendida(v),
+                            articulacoes=simbolos_de_articulacao(v.articulacoes, pontos, pilares) if v.articulacoes else ()))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
@@ -3547,3 +3551,54 @@ def pilares_sobre_fundacao(figuras) -> set[str]:
         if any(pg.ponto_no_poligono(c, anel) != pg.FORA for anel in fundacoes):
             saida.add(f.elemento_id)
     return saida
+
+
+# AT.1 (D-2290): o símbolo fica a esta distância (m) da face do apoio (ou do centro, sem pilar), sobre o trecho articulado
+AFASTAMENTO_ARTICULACAO = 0.20
+
+
+def _texto_fator(f: float) -> str:
+    return f"{f:.2f}".rstrip("0").rstrip(".").replace(".", ",") if f > 0 else "0"
+
+
+def simbolos_de_articulacao(articulacoes, pontos, pilares: Sequence[Sequence[Ponto]] = ()) -> tuple:
+    """(ponto, ângulo em graus, texto) de cada articulação em trecho da viga: o círculo vai sobre o eixo, do lado do
+    trecho articulado, `AFASTAMENTO_ARTICULACAO` além da face do pilar do apoio; o texto é o fator da flexão e, se
+    houver, as outras restrições abaixo de 1 com a inicial (L flexão lateral, T torção, V translação vertical), como o
+    valor do fator no símbolo do TQS."""
+    from estructo.analitico import articulacao as art
+    pontos = [tuple(map(float, p)) for p in pontos]
+    if len(pontos) < 2:
+        return ()
+    trechos, acum = [], 0.0
+    for a, b in zip(pontos, pontos[1:]):
+        c = math.dist(a, b)
+        if c > pg.TOL:
+            trechos.append((acum, c, a, b))
+            acum += c
+    if not trechos:
+        return ()
+
+    def em(s):
+        s0, c, p0, p1 = next((t for t in trechos if t[0] - 1e-9 <= s <= t[0] + t[1] + 1e-9), trechos[-1])
+        u = (s - s0) / c
+        return (p0[0] + u * (p1[0] - p0[0]), p0[1] + u * (p1[1] - p0[1])), \
+            math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
+
+    saida = []
+    for a in articulacoes:
+        if not isinstance(a, dict) or not art.articulada(a):
+            continue
+        sinal = 1.0 if a.get("lado") == "inicio" else -1.0
+        s_apoio = float(a.get("s", 0.0))
+        d = 0.0                                          # a face do pilar do apoio, andando 5 cm por vez (até 3 m)
+        while d < 3.0 and any(len(c) >= 3 and pg.ponto_no_poligono(em(min(max(s_apoio + sinal * d, 0.0), acum))[0], c)
+                              != pg.FORA for c in pilares):
+            d += 0.05
+        s = min(max(s_apoio + sinal * min(d + AFASTAMENTO_ARTICULACAO, acum / 2), 0.0), acum)
+        ponto, angulo = em(s)
+        ff, fl, ft, ftr = art.fatores(a)
+        texto = " ".join([_texto_fator(ff)] + [f"{k}{_texto_fator(f)}" for k, f in (("L", fl), ("T", ft), ("V", ftr))
+                                                 if f < 1.0])
+        saida.append((ponto, angulo, texto))
+    return tuple(saida)

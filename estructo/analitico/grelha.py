@@ -37,7 +37,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 
 from estructo import criterios as cr
-from estructo.analitico import checagem
+from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
                                         _eixo_analitico, _encontros_de_vigas, _ponto_em)
@@ -83,7 +83,7 @@ CONJUNTO = "grelha"
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
-_CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
+_CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
@@ -971,6 +971,8 @@ class _Gerador:
                         if getattr(ro, "divisor_torcao", None) and ro.divisor_torcao < self.p("grelha_divisor_torcao_vigas"):
                             engastada = True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
+                        if apoiada:                       # AT.1: apoio do vão da articulação em trecho (D-2290)
+                            self.__dict__.setdefault("_apoios_em_viga", {}).setdefault(v.id, []).append(s)
                         nos.append((v, s, eixo))
                     self.pares_elo.append(nos)
 
@@ -3549,6 +3551,36 @@ class _Gerador:
                                lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE, fi=fi)
             if self.p("grelha_excentricidade_trechos") >= 0.5:
                 self.degraus_da_viga(v, r, eixo, k0, abscissas)
+            self.articulacoes_em_trecho(v, eixo, k0)
+
+    def articulacoes_em_trecho(self, v, eixo, k0: int) -> None:
+        """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778: a articulação vai à grelha e ao
+        pórtico): como `portico.articulacoes_em_trecho`, na barra da grelha que começa («inicio») ou termina («fim») no
+        apoio da abscissa s. O vão vai até o apoio seguinte (pilar ou viga em que esta se apoia). Na grelha só contam a
+        flexão, a torção e a translação vertical (a flexão lateral não tem GL nela, D-2292)."""
+        arts = [a for a in (getattr(v, "articulacoes", None) or []) if isinstance(a, dict) and articulacao.articulada(a)]
+        if not arts or self.p("articulacao_trecho_viga") < 0.5:
+            return
+        intervalos = [(k, *self.barras[k].origem[0].intervalo) for k in range(k0, len(self.barras))
+                      if self.barras[k].tipo == "grelha_viga" and self.barras[k].origem
+                      and self.barras[k].origem[0].elemento_id == v.id and self.barras[k].origem[0].intervalo]
+        if not intervalos:
+            return
+        apoios = sorted({s for s, tipo, _r in self.estacoes.get(v.id, ()) if tipo == "pilar"}
+                        | set(self.__dict__.get("_apoios_em_viga", {}).get(v.id, ())))
+        comprimento = pg.comprimento(eixo)
+        for a in arts:
+            s, lado = float(a.get("s", 0.0)), a.get("lado", "inicio")
+            k = articulacao.barra_da_ponta(intervalos, s, lado)
+            if k is None:
+                self.aviso("K3-ARTICULACAO-SEM-TRECHO", f"{v.nome}: articulação em s = {s:.2f} m sem trecho de viga "
+                           "nessa ponta; ignorada (D-2290)", v.id)
+                continue
+            vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
+            ff, _fl, ft, ftr = articulacao.fatores(a)
+            campo = "articulacao_i" if lado == "inicio" else "articulacao_j"
+            self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(ff), 1.0, ct.arred(ft), ct.arred(ftr),
+                                                                 ct.arred(max(vao, 1e-3)))})
 
     def degraus_da_viga(self, v, r, eixo, k0: int, abscissas: dict[str, float]) -> None:
         """D-2052 (VI.10f4, OBRA-7 08-TIPO-03, FOR0014M.GRE do TQS V26): o trecho da viga com excentricidade própria
@@ -4630,6 +4662,16 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
     guardados[("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)] = (edificio, snap)
     for caso, r in resultados.items():
         guardados[("resolvido", id(snap), caso, ())] = (snap, r)
+
+
+def esquecer_grelhas() -> None:
+    """PG.55 (13/12/2026): tira do contexto as grelhas carregadas e os casos resolvidos (o pórtico das mesas e o hash
+    ficam). O processo do pórtico chama depois da transferência: as grelhas da OBRA-7 ocupavam ~2 GB até o fim do
+    pórtico (enrijecido e VTN), sem uso. Quem precisar de uma de novo a refaz (mesmo resultado)."""
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados:
+        for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido")]:
+            del guardados[chave]
 
 
 def herdar_resolvidos(de, para) -> None:

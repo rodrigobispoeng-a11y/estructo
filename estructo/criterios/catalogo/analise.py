@@ -62,6 +62,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("desaprumo_no_portico", "Desaprumo: aplicar no pórtico (1 sim, pela norma; 0 não, como o TQS)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; D-2242 (padrão 0, como o TQS)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # VI.11c (D-2236, 14/12/2026): o TQS (PORFOR.LST da obra-padrão, critérios de fábrica) não gera combinação com a
+    # variável principal sem as outras variáveis: PP+PERM, PP+PERM+ACID, PP+PERM+ACID+0,6VENT, PP+PERM+0,8ACID+VENT;
+    # nunca PP+PERM+VENT sem a acidental. A NBR 8681 (5.1.3.1) tira a variável favorável: fica como opção
+    DefinicaoCriterio("combinacoes_variaveis_sempre", "Combinações: com uma ação variável principal, as outras sempre "
+                      "com ψ0 (sim, como o TQS; não, também sem as variáveis favoráveis, NBR 8681 5.1.3.1)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 8681:2003 5.1.3.1; D-2236 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("combinações de ações", "estabilidade global (γz)"), tipo="sim/não"),
     DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
@@ -239,6 +246,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: engaste parcial da ponta da viga como mola de giro (1 sim, 0 ponta contínua)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2010, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # AT.1 (D-2290, «Articular um trecho» do Modelador do TQS, docs.tqs.com.br doc. 3778): a vinculação das pontas dos
+    # trechos de viga (flexão, flexão lateral, torção e translação, de 0 articulado a 1 engastado) vai ao pórtico e à
+    # grelha. 1 = como o TQS; 0 = pontas contínuas (a vinculação fica só guardada no modelo).
+    DefinicaoCriterio("articulacao_trecho_viga",
+                      "Vigas: articulação em trecho no pórtico e na grelha (1 sim, 0 pontas contínuas)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2290, Modelador do TQS)", ("escritório", "edifício"), _GLOBAL),
     # D-2011 (OBRA-4, FOR0001.POR do TQS V26): a viga inclinada (rampa, DFS no fim) fica no pórtico na cota real, com
     # nó no pilar que ela cruza. 1 = como o TQS; 0 = na cota da planta como as vigas com DFS (D-1555).
     DefinicaoCriterio("portico_rampa_cota_real",
@@ -1043,6 +1057,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "desaprumo_no_portico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
+    "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
     "alfa1_contraventamento": ("Análise",),
@@ -1071,6 +1086,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_face_retangular": ("Análise",),
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
+    "articulacao_trecho_viga": ("Análise", "Vigas"),
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_rampa_area_da_alma": ("Análise", "Vigas"),
     "portico_laje_rampa_so_inclinadas": ("Análise", "Vigas"),

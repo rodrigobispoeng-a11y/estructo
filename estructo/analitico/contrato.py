@@ -141,6 +141,11 @@ class BarraAnalitica:
     # deformável da viga (fator de fixidez de Monforton e Wu). Vazio: ponta contínua. Fora do hash quando vazio.
     fixidez_i: tuple[float, ...] = ()
     fixidez_j: tuple[float, ...] = ()
+    # AT.1 (D-2290, «Articular um trecho» do TQS): (f_flexão, f_flexão_lateral, f_torção, f_translação, vão) da ponta,
+    # cada fator de 0 (articulado) a 1 (engastado); ver `estructo.analitico.articulacao`. Vazio: ponta contínua, fora
+    # do hash
+    articulacao_i: tuple[float, ...] = ()
+    articulacao_j: tuple[float, ...] = ()
     # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
     # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
     inercia_faixas: tuple[float, ...] | None = None
@@ -453,7 +458,7 @@ def _congelado(item) -> bool:
 def _sem_fixidez(d) -> None:
     """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
     if isinstance(d, dict):
-        for k in ("fixidez_i", "fixidez_j"):
+        for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j"):
             if not d.get(k, True):
                 d.pop(k, None)
 

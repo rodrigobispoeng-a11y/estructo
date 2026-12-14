@@ -109,6 +109,9 @@ class Elemento:
     # D-2010 (VI.10d8h): mola de giro na flexão em torno do y local nas pontas (kN·m/rad; 0 = ligação rígida), em
     # série com a barra: o giro da ponta da barra é um GL interno, condensado como as liberações
     mola_giro: tuple[float, float] = (0.0, 0.0)
+    # AT.1 (D-2290, articulação em trecho): molas em série em quaisquer GL locais das pontas, (GL 0..11, K), condensadas
+    # como a `mola_giro`; no mesmo GL a mola daqui vale no lugar da `mola_giro`
+    molas_ponta: tuple[tuple[int, float], ...] = ()
 
 
 @dataclass
@@ -362,8 +365,10 @@ class _Rigidez:
         lib = list(el.lib_i) + list(el.lib_j)
         self.k = k
         e = list(range(12))
+        proprias = {r for r, _kr in (el.molas_ponta or ())}
         molas = [(r, kr) for r, kr in zip((4, 10), tuple(el.mola_giro or (0.0, 0.0)))
-                 if kr and kr > 0.0 and not lib[r]]
+                 if kr and kr > 0.0 and not lib[r] and r not in proprias]
+        molas += [(r, kr) for r, kr in (el.molas_ponta or ()) if kr and kr > 0.0 and not lib[r]]
         if molas:
             n = 12 + len(molas)
             kx = np.zeros((n, n))
@@ -507,7 +512,7 @@ MEMORIA_RIGIDEZ_MAX = 20000
 
 
 def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
-    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro,
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
                           el.offset_i, el.offset_j, el.n_geo, el.kg_consistente, tuple(nos[el.i]), tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
     rg = _MEMORIA_RIGIDEZ.get(chave)
@@ -520,7 +525,7 @@ def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
 
 
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
-    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro,
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta,
                           el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
                           el.engaste_j, tuple(nos[el.i]),
                           tuple(nos[el.j])),

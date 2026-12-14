@@ -26,7 +26,7 @@ import pickle
 from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
-from estructo.analitico import vista
+from estructo.analitico import articulacao, vista
 from estructo.analitico.solver import casca as cs
 from estructo.analitico.solver import nucleo as nu
 from estructo.normas import materiais_6118 as m6118
@@ -115,6 +115,56 @@ class ResultadoSnapshot:
     # S.11e2: barra → força normal da matriz geométrica P-Δ com que o caso foi resolvido (`resolver_snapshot(normais=)`);
     # `combinacoes.esforcos_na_estacao` usa para pôr o binário N·Δ ao longo da barra
     normais: dict[str, float] = field(default_factory=dict)
+
+    def __reduce__(self):
+        # PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): o pórtico da OBRA-7 (principal, enrijecido e VTN)
+        # tem milhões destas tuplas; o pickle padrão guarda cada uma na memória de referências dele, e voltar o pórtico
+        # do processo de trabalho ao principal passava de 14 GB (cada `numpy.float64` vira um objeto no pickle: os
+        # esforços de 9 casos levavam 28 s e +4,5 GB). Os dicionários de tuplas de números do mesmo tipo e tamanho
+        # viajam como (chaves, bytes float64): os mesmos números bit a bit, do mesmo tipo, nas mesmas chaves e ordem.
+        return (_resultado_desempacotado, (tuple(_empacotar(getattr(self, c)) if c in _EMPACOTAVEIS
+                                                 else getattr(self, c) for c in _CAMPOS_RESULTADO),))
+
+
+_CAMPOS_RESULTADO = tuple(f for f in ResultadoSnapshot.__dataclass_fields__)
+_EMPACOTAVEIS = frozenset(("deslocamentos", "reacoes", "esforcos", "locais", "cascas"))
+
+
+class _Pacote(tuple):
+    """(chaves, tamanho de cada tupla, numpy?, bytes float64) de um dicionário de tuplas de números (PG.55)."""
+    __slots__ = ()
+
+
+def _empacotar(d):
+    """O dicionário como `_Pacote` quando todos os valores são tuplas do mesmo tamanho e todos os números do mesmo tipo
+    exato, `float` ou `numpy.float64` (o solver devolve `numpy.float64`); o tipo vai junto, para voltar igual (a
+    `sum` do Python só compensa `float` exato). Senão, o próprio dicionário."""
+    if type(d) is not dict or len(d) < 64:
+        return d
+    import numpy as np
+    valores = list(d.values())
+    v0 = valores[0]
+    if type(v0) is not tuple or not v0:
+        return d
+    n, tipo = len(v0), type(v0[0])
+    if tipo is not float and tipo is not np.float64:
+        return d
+    if not all(type(v) is tuple and len(v) == n and all(type(x) is tipo for x in v) for v in valores):
+        return d
+    return _Pacote((tuple(d), n, tipo is np.float64, np.array(valores, dtype=np.float64).tobytes()))
+
+
+def _desempacotar(v):
+    if type(v) is not _Pacote:
+        return v
+    import numpy as np
+    chaves, n, numpy, dados = v
+    linhas = np.frombuffer(dados, dtype=np.float64).reshape(-1, n)
+    return dict(zip(chaves, map(tuple, linhas) if numpy else map(tuple, linhas.tolist())))
+
+
+def _resultado_desempacotado(valores) -> ResultadoSnapshot:
+    return ResultadoSnapshot(*(_desempacotar(v) for v in valores))
 
 
 class MecanismoLocalizado(nu.Mecanismo):
@@ -558,10 +608,20 @@ def _eixos_locais(b, a, c):
     e = _MEMORIA_EIXOS.get(chave)
     if e is None:
         e = vista.eixos_locais(b, a, c)
-        if len(_MEMORIA_EIXOS) >= MEMORIA_EIXOS_MAX:
+        # PG.55 (13/12/2026): o limite acompanha o maior problema montado (o mesmo de `nucleo._limite`, PG.29). Com o
+        # fixo de 20 mil, o pórtico da OBRA-7 (110 mil barras) recomeçava a memória a cada caso, e cada caso guardava
+        # tuplas próprias dos mesmos eixos no resultado (~50 MB por caso, 27 casos nos três pórticos)
+        if len(_MEMORIA_EIXOS) >= nu._limite(MEMORIA_EIXOS_MAX):
             _MEMORIA_EIXOS.clear()
         _MEMORIA_EIXOS[chave] = e
     return e
+
+
+def soltar_memoria_eixos() -> None:
+    """PG.55: depois do pórtico, a memória dos eixos volta ao limite fixo (a mesma regra de
+    `nucleo.soltar_memorias_grandes`). Só memória: nada muda nas contas."""
+    if len(_MEMORIA_EIXOS) > MEMORIA_EIXOS_MAX:
+        _MEMORIA_EIXOS.clear()
 
 
 def _fixidez_valida(fx) -> bool:
@@ -586,7 +646,20 @@ def _com_fixidez(b, pontos, ponta_i, ponta_j, a, c, iy, pont, engaste, engaste_j
     mola = (_mola_da_fixidez(getattr(b, "fixidez_i", ()), base["e"], iy),
             _mola_da_fixidez(getattr(b, "fixidez_j", ()), base["e"], iy))
     extra = {"mola_giro": mola} if any(mola) else {}
-    return [nu.Elemento(ponta_i[0], ponta_j[0], iy=iy, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
+    lib_i, lib_j = list(b.liberacoes_i), list(b.liberacoes_j)
+    art_i, art_j = getattr(b, "articulacao_i", ()), getattr(b, "articulacao_j", ())
+    if art_i or art_j:
+        # AT.1 (D-2290): articulação em trecho, liberações (fator 0) e molas em série (0 < f < 1) nas pontas
+        molas_ponta = []
+        for art, em_j in ((art_i, False), (art_j, True)):
+            libs, molas = articulacao.molas_e_liberacoes(tuple(art), em_j, base["e"], base["g"], iy, base["iz"],
+                                                         base["jt"])
+            for gl in libs:
+                (lib_j if em_j else lib_i)[gl - (6 if em_j else 0)] = True
+            molas_ponta += molas
+        if molas_ponta:
+            extra["molas_ponta"] = tuple(molas_ponta)
+    return [nu.Elemento(ponta_i[0], ponta_j[0], iy=iy, lib_i=tuple(lib_i), lib_j=tuple(lib_j),
                         offset_i=ponta_i[1], offset_j=ponta_j[1], pontuais=pont, engaste=engaste,
                         engaste_j=engaste_j, **extra, **base)]
 

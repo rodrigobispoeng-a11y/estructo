@@ -28,7 +28,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
-from estructo.analitico import checagem
+from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico import muro_casca as mc
 from estructo.geometria import poligonos as pg
@@ -60,7 +60,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
-                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
+                  "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
@@ -1496,6 +1496,7 @@ class _Gerador:
                 criadas.append((n_antes, ini, fim, ea, eb))
         eixo = eixo_viga
         self.engaste_parcial(v, criadas)
+        self.articulacoes_em_trecho(v, criadas)
         if r.trabalho != "Viga":
             self.aviso("K2-TRABALHO", f"{v.nome}: \"{r.trabalho}\" entra como barra comum no solver linear (G09)", v.id)
 
@@ -1552,6 +1553,34 @@ class _Gerador:
                     break
             k = ordem[0][0]
             self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(f), ct.arred(vao))})
+
+    def articulacoes_em_trecho(self, v, criadas) -> None:
+        """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778): cada `Viga.articulacoes` vai à ponta da
+        barra do trecho que começa («inicio») ou termina («fim») no apoio da abscissa s, como (f_flexão, f_lateral,
+        f_torção, f_translação, vão), com o vão até o apoio seguinte no sentido do trecho (como o da D-2010).
+        Liberações e molas saem no solver (`articulacao.molas_e_liberacoes`). Critério `articulacao_trecho_viga`."""
+        arts = [a for a in (getattr(v, "articulacoes", None) or []) if isinstance(a, dict) and articulacao.articulada(a)]
+        if not arts or self.p("articulacao_trecho_viga") < 0.5 or not criadas \
+                or self.barras[criadas[0][0]].origem[0].elemento_id != v.id:
+            return
+
+        def apoio(e) -> bool:
+            return (e.tipo == "pilar" and not self.transicao(e)) or e.tipo == "muro" or bool(e.apoio_viga)
+
+        apoios = sorted({(e.s0 + e.s1) / 2 for _k, _i, _f, ea, eb in criadas for e in (ea, eb) if apoio(e)})
+        comprimento = max(self.barras[k].origem[0].intervalo[1] for k, *_r in criadas)
+        intervalos = [(k, *self.barras[k].origem[0].intervalo) for k, *_r in criadas]
+        for a in arts:
+            s, lado = float(a.get("s", 0.0)), a.get("lado", "inicio")
+            k = articulacao.barra_da_ponta(intervalos, s, lado)
+            if k is None:
+                self.aviso("K2-ARTICULACAO-SEM-TRECHO", f"{v.nome}: articulação em s = {s:.2f} m sem trecho de viga "
+                           "nessa ponta; ignorada (D-2290)", v.id)
+                continue
+            vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
+            campo = "articulacao_i" if lado == "inicio" else "articulacao_j"
+            self.barras[k] = replace(self.barras[k], **{campo: (*(ct.arred(f) for f in articulacao.fatores(a)),
+                                                                 ct.arred(max(vao, 1e-3)))})
 
     # --- seção T (P11) e diafragma (P16) -------------------------------------------------------------------------
     def lajes_da_rampa(self, vigas_eixos) -> set:

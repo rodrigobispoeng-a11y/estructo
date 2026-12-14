@@ -569,12 +569,15 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
 
 
-def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True) -> tuple:
+def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True,
+                      soltar_grelhas: bool = False) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
     É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
     `extras=False` (IU.F10, 05/12/2026): sem o pórtico enrijecido (D-996) e sem o VTN (D-1054), que só o
-    dimensionamento usa; os quatro valores da tupla são os mesmos."""
+    dimensionamento usa; os quatro valores da tupla são os mesmos.
+    `soltar_grelhas` (PG.55): as grelhas guardadas no contexto (`analitico.grelha.mesas_guardadas`) saem depois da
+    transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam)."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     avisos = []
@@ -594,6 +597,9 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
         falha = str(erro)
         avisos.append(f"{quem} sem a transferência das grelhas ({falha[:120]})")
     transferido = (snap, falha)
+    if soltar_grelhas:
+        from estructo.analitico import grelha as _grelha
+        _grelha.esquecer_grelhas()
     from estructo.analitico import vento
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
     avisos += av_h
@@ -602,7 +608,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
-                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio),
+                                variaveis_sempre=cm.variaveis_sempre_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     if any(c.id == hp.CASO for c in snap.casos):      # VI.10b3d: γp 1,2 e, repetidas, 0,9 no ELU (11.7.1)
         combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
@@ -612,6 +619,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
         saida.vtn = _vtn(snap, resultados)
     from estructo.analitico.solver import nucleo
     nucleo.soltar_memorias_grandes()        # PG.29: as matrizes do pórtico não ficam presas depois dele
+    from estructo.analitico.solver import snapshot as _ss
+    _ss.soltar_memoria_eixos()              # PG.55: a dos eixos locais também
     return saida
 
 

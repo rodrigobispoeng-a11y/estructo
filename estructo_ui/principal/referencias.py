@@ -485,15 +485,15 @@ class ReferenciasExternasMixin:
 
     def _processos_da_emissao(self) -> int:
         """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›
-        Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre: cada processo leva
-        o projeto inteiro e ocupa perto do que este ocupa (OBRA-7: 2,3 GB)."""
+        Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre e na meta de 3 GB além
+        da obra aberta (EM.16, `processos_trabalho.processos_da_emissao`)."""
         from estructo import execucao_global as eg
         from estructo import processos_trabalho as pt
         fixo = int(getattr(getattr(self, "preferencias", None), "processos_global", 0) or 0)
         n = eg.processos_disponiveis(fixo)
         if fixo in pt.PROCESSOS_FIXOS:          # o número fixo das Configurações vale como no global, sem olhar a memória
             return n
-        return pt.processos_pela_memoria(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())
+        return pt.processos_da_emissao(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())   # EM.16
 
     def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
         """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento

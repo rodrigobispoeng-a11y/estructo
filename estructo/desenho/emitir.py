@@ -125,6 +125,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     no_processo = (_refeitos_no_processo(edificio, escolhidas)
                    if desenho_no_processo is not None and paralelo.n >= 2 else {})
     excluir = frozenset(i for ids in no_processo.values() for i in ids)
+    tabelas_de = _tabelas_das_plantas(edificio) if paralelo.n >= 2 else {}
     por_folha = {}                  # EM.14: k → (arquivos, avisos, emitida) ou o futuro da folha num processo
 
     def uma(k, f):
@@ -144,11 +145,11 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             # e as plantas são refeitas aqui enquanto eles trabalham (OBRA-3: os processos só começavam depois dele)
             # EM.16: primeiro as que refazem os próprios desenhos no processo (as mais demoradas)
             for k, f in enumerate(folhas):
-                if f.id in no_processo and not _leva_desenho_da_tela(edificio, f, excluir):
+                if f.id in no_processo and not _leva_desenho_da_tela(edificio, f, excluir, tabelas_de):
                     uma(k, f)
             for k, f in enumerate(folhas):
                 if (f.id in folha_ids and k not in por_folha and _vai_ao_processo(f, edificio)
-                        and not _leva_desenho_da_tela(edificio, f, excluir)):
+                        and not _leva_desenho_da_tela(edificio, f, excluir, tabelas_de)):
                     uma(k, f)
         if refazer is not None:
             if excluir:
@@ -210,17 +211,46 @@ def _documentos_da_folha(edificio, folha) -> list:
     return [k for k, item in enumerate(itens_crus(edificio.documentos)) if id_do_item(item) in ids]
 
 
-def _leva_desenho_da_tela(edificio, folha, excluir=frozenset()) -> bool:
+def _leve(item):
+    """EM.16: o documento só para as perguntas de tipo (`e_planta`, `e_corte`, `TIPO_NOTAS`, a tabela da planta),
+    sem montar o pendente: o processo principal não monta os documentos das folhas que vão aos processos."""
+    from types import SimpleNamespace
+
+    from estructo.modelo.documentos_sob_demanda import Pendente
+    if isinstance(item, Pendente) and isinstance(item.dados, dict):
+        d = item.dados
+        return SimpleNamespace(id=d.get("id"), tipo=d.get("tipo"), aplicacao=d.get("aplicacao") or {},
+                               pavimento_id=d.get("pavimento_id") or "")
+    return item
+
+
+def _leves_da_folha(edificio, folha) -> list:
+    from estructo.modelo.documentos_sob_demanda import itens_crus
+    crus = itens_crus(edificio.documentos)
+    return [_leve(crus[k]) for k in _documentos_da_folha(edificio, folha)]
+
+
+def _tabelas_das_plantas(edificio) -> dict:
+    """{id da planta: id da tabela de consumo dela} (`planta_folha.tabela_da_planta`, sem montar os pendentes)."""
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo.documentos_sob_demanda import itens_crus
+    saida = {}
+    for item in itens_crus(edificio.documentos):
+        d = _leve(item)
+        if plf.e_tabela(d) and d.aplicacao.get("planta") not in saida:
+            saida[d.aplicacao.get("planta")] = d.id
+    return saida
+
+
+def _leva_desenho_da_tela(edificio, folha, excluir=frozenset(), tabelas_de=None) -> bool:
     """A folha tem planta, corte, tabela ou notas desenhados pela tela (`planta_folha`), que o refazer daqui pode
     trocar (fora os de `excluir`, refeitos no processo, e a tabela da planta refeita no processo)."""
     from estructo.desenho import planta_folha as plf
-    docs = [edificio.documentos[k] for k in _documentos_da_folha(edificio, folha)]
-    tabelas = set()
-    for d in docs:
-        if d.id in excluir and plf.e_planta(d):
-            t = plf.tabela_da_planta(edificio, d)
-            if t is not None:
-                tabelas.add(t.id)
+    docs = _leves_da_folha(edificio, folha)
+    if not any(plf.e_desenho_da_tela(d) for d in docs):
+        return False
+    tabelas_de = _tabelas_das_plantas(edificio) if tabelas_de is None else tabelas_de
+    tabelas = {tabelas_de[d.id] for d in docs if d.id in excluir and plf.e_planta(d) and d.id in tabelas_de}
     return any(plf.e_desenho_da_tela(d) and d.id not in excluir and d.id not in tabelas for d in docs)
 
 
@@ -230,18 +260,18 @@ def _refeitos_no_processo(edificio, folhas) -> dict:
     troca muda as duas folhas). O mesmo desenho nunca está em duas folhas (`comandos.criar` recusa)."""
     from estructo.desenho import planta_folha as plf
     folha_da_vista = {v.documento_id: v.folha_id for v in edificio.vistas_folha}
+    tabelas_de = _tabelas_das_plantas(edificio)
     saida = {}
     for f in folhas:
         if not _vai_ao_processo(f, edificio):
             continue
         ids = []
-        for k in _documentos_da_folha(edificio, f):
-            d = edificio.documentos[k]
+        for d in _leves_da_folha(edificio, f):
             if d.tipo == plf.TIPO_NOTAS:
                 ids.append(d.id)
             elif (plf.e_planta(d) or plf.e_corte(d)) and d.pavimento_id:
-                t = plf.tabela_da_planta(edificio, d) if plf.e_planta(d) else None
-                if t is None or folha_da_vista.get(t.id) == f.id:
+                t = tabelas_de.get(d.id) if plf.e_planta(d) else None
+                if t is None or folha_da_vista.get(t) == f.id:
                     ids.append(d.id)
         if ids:
             saida[f.id] = ids
@@ -325,14 +355,13 @@ def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, desenhos
                 edificio.documentos[lugar[d.id]] = d
             else:
                 edificio.documentos.append(d)
-    trocas = []
-    if refazer_ids:                 # EM.16: refaz os desenhos da tela da folha e confere os conflitos depois
-        from estructo.desenho import folha as fl
-        trocas = _refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids)
-        conflitos = fl.conflitos_da_folha(edificio, alvo, criterios)
-        if conflitos:
-            return [], [_aviso_de_conflito(titulo, conflitos)], trocas, True
-    return (*_gravar_folha(_PROJETO_DO_PROCESSO, edificio, alvo, caminhos, criterios, titulo), trocas, False)
+    # EM.16: refaz os desenhos da tela da folha e confere a folha depois
+    trocas = _refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids) if refazer_ids else []
+    travada, antes = _conferir(edificio, alvo, criterios)
+    if travada:
+        return [], [travada], trocas, True
+    arquivos, avisos = _gravar_folha(_PROJETO_DO_PROCESSO, edificio, alvo, caminhos, criterios, titulo)
+    return arquivos, antes + avisos, trocas, False
 
 
 def _gravar_aqui(projeto, edificio, refazer, _edificio_id, alvo, caminhos, criterios, titulo, _desenhos=(),
@@ -340,16 +369,36 @@ def _gravar_aqui(projeto, edificio, refazer, _edificio_id, alvo, caminhos, crite
     """EM.16: a folha que um processo gravaria, gravada no principal: os desenhos dela refeitos pelo refazer da tela
     (que os põe no modelo), os conflitos conferidos depois e a folha gravada; mesmo resultado do processo."""
     if refazer_ids:
-        from estructo.desenho import folha as fl
         refazer(frozenset(), folhas=[alvo.id])
-        conflitos = fl.conflitos_da_folha(edificio, alvo, criterios)
-        if conflitos:
-            return [], [_aviso_de_conflito(titulo, conflitos)], [], True
-    return (*_gravar_folha(projeto, edificio, alvo, caminhos, criterios, titulo), [], False)
+    travada, antes = _conferir(edificio, alvo, criterios)
+    if travada:
+        return [], [travada], [], True
+    arquivos, avisos = _gravar_folha(projeto, edificio, alvo, caminhos, criterios, titulo)
+    return arquivos, antes + avisos, [], False
 
 
 def _aviso_de_conflito(titulo, conflitos) -> str:
     return f"{titulo}: emissão travada até resolver: " + " ".join(conflitos)
+
+
+def _conferir(edificio, folha, criterios):
+    """Antes de gravar a folha com vistas: (o aviso do conflito que trava a emissão, ou None; os avisos que não
+    travam: armadura do TQS com a fôrma alterada, textos das lajes sem otimizar)."""
+    from estructo.desenho import folha as fl
+    conflitos = fl.conflitos_da_folha(edificio, folha, criterios)
+    if conflitos:                                    # pedido de 25/11/2026: conflito trava a emissão
+        return _aviso_de_conflito(folha.titulo, conflitos), []
+    avisos = []
+    from estructo.tqs.forma_importada import detalhes_alterados_nas_folhas
+    alterados = detalhes_alterados_nas_folhas(edificio, [folha.id])
+    if alterados:                                    # T.9 (R15): a tela confirma antes; aqui fica o aviso
+        avisos.append(f"{folha.titulo}: armadura importada do TQS com a fôrma alterada depois da "
+                      "importação: " + ", ".join(d.nome for d in alterados) + ".")
+    rapidas = plantas_de_lajes_rapidas_na_folha(edificio, folha.id)
+    if rapidas:                                      # PG.34: avisa, não trava
+        avisos.append(f"{folha.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); a tela "
+                      "otimiza antes de emitir (ou otimizar_textos_lajes).")
+    return None, avisos
 
 
 def _refazer_aqui(projeto, edificio, folha, ids) -> list:
@@ -411,23 +460,14 @@ def _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao,
     if not planta and not any(v.folha_id == f.id for v in edificio.vistas_folha):
         resultado.avisos.append(f"{f.titulo}: folha vazia; puxe os detalhes antes de emitir.")
         return None
-    if not planta:                                   # pedido de 25/11/2026: conflito trava a emissão
-        from estructo.desenho import folha as fl
-        # EM.16: a folha que refaz os desenhos no processo é conferida lá, depois de refeita (a planta nova pode
-        # crescer e passar a sobrepor, ou deixar de sobrepor), como a de antes, conferida depois do refazer
-        conflitos = [] if refazer_ids and paralelo.n >= 2 else fl.conflitos_da_folha(edificio, f, criterios)
-        if conflitos:
-            resultado.avisos.append(_aviso_de_conflito(f.titulo, conflitos))
+    # EM.16: a folha que vai a um processo é conferida lá (conflitos e avisos), depois de refeitos os desenhos dela
+    # (a planta nova pode crescer e passar a sobrepor), e este processo não monta os documentos dela
+    if not planta and not (paralelo.n >= 2 and formatos and _vai_ao_processo(alvo, edificio)):
+        travada, antes = _conferir(edificio, f, criterios)
+        if travada:                                  # pedido de 25/11/2026: conflito trava a emissão
+            resultado.avisos.append(travada)
             return None
-        from estructo.tqs.forma_importada import detalhes_alterados_nas_folhas
-        alterados = detalhes_alterados_nas_folhas(edificio, [f.id])
-        if alterados:                                # T.9 (R15): a tela confirma antes; aqui fica o aviso
-            resultado.avisos.append(f"{f.titulo}: armadura importada do TQS com a fôrma alterada depois da "
-                                    "importação: " + ", ".join(d.nome for d in alterados) + ".")
-        rapidas = plantas_de_lajes_rapidas_na_folha(edificio, f.id)
-        if rapidas:                                  # PG.34: avisa, não trava
-            resultado.avisos.append(f"{f.titulo}: textos das lajes sem otimizar ({', '.join(rapidas)}); a tela "
-                                    "otimiza antes de emitir (ou otimizar_textos_lajes).")
+        resultado.avisos += antes
     gravou = False
     if planta:
         gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)

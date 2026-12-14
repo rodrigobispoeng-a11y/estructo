@@ -55,7 +55,15 @@ def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, loca
                                               ambientes=ambientes, arquitetura=arquitetura)
         return dxf, vista.escala_vista
     finally:
-        vista.deleteLater()
+        if _APP is not None:            # processo de trabalho: sem laço de eventos, o deleteLater nunca chegaria
+            import gc
+
+            import shiboken6
+            shiboken6.delete(vista)
+            del vista
+            gc.collect()
+        else:
+            vista.deleteLater()
 
 
 def corte(projeto, edificio, pavimento_id: str | None, escala: int | None = None, fator: float = 1.0):

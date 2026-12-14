@@ -25,6 +25,7 @@ O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
 from __future__ import annotations
 
 import functools
+import copy
 import math
 from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
@@ -1754,10 +1755,12 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
         # o contorno, o nome e o tipo); a conta de ~5 mil contornos de cubeta (0,05 s na OBRA-7) só volta se mudarem
         # M3 (13/12/2026): o contorno da laje só entra nas vigotas justapostas (`justapostas_da_laje`); as cubetas
         # saem só da nervura: o grip que mexe no contorno da nervurada não refaz os ~3 mil contornos de cubeta
-        chave = (laje.nome, laje.tipo, repr(laje.nervura),
-                 repr(laje.contorno) if getattr(laje.nervura, "justapostas", None) else None)
+        # IU.F97 (14/12/2026): a chave guarda uma cópia da nervura e compara por igualdade (12× mais rápido que o repr
+        # de antes, ~2 ms por laje nervurada da OBRA-7 a cada comando); a mudança no lugar continua percebida
+        contorno = getattr(laje.nervura, "justapostas", None) and [tuple(q) for q in laje.contorno]
         guardada = _MEMO_CUBETAS.get(laje.id)
-        if guardada is None or guardada[0] != chave:
+        if guardada is None or guardada[0] != (laje.nome, laje.tipo, laje.nervura, contorno or None):
+            chave = (laje.nome, laje.tipo, copy.deepcopy(laje.nervura), contorno or None)
             guardada = (chave, tuple(_figuras_das_cubetas_da_laje(laje)))
             _MEMO_CUBETAS[laje.id] = guardada
         saida += guardada[1]
@@ -2045,8 +2048,12 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     return saida + _vigas_da_planta_guardadas(pavimento, pilares) + pilares
 
 
-def _vigas_da_planta(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
-    """As figuras das vigas do pavimento ativo, com os apoios e as marcas de apoio (todas as vigas de `pavimento`)."""
+def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = None) -> list[Figura]:
+    """As figuras das vigas do pavimento ativo, com os apoios e as marcas de apoio (todas as vigas de `pavimento`).
+
+    IU.F96 (14/12/2026): com `alvos`, só as figuras dessas vigas saem (as outras de `pavimento` entram só como
+    vizinhas). Os apoios e as marcas de uma viga leem só os contornos e os eixos das outras, não os apoios delas: os
+    das vizinhas não são calculados (no M3 são as duas voltas em torno das refeitas, descartadas depois)."""
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
     # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
@@ -2059,7 +2066,7 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
     secoes = [(f.contornos[0], cp._caixa(f.contornos[0])) for f in pilares if f.contornos and f.contornos[0]]
     faces: dict[str, list] = {}
     for v in pavimento.vigas:
-        if len(v.pontos) < 2:
+        if len(v.pontos) < 2 or (alvos is not None and v.id not in alvos):
             continue
         faces[v.id] = []
         for fim in (0, -1):
@@ -2073,6 +2080,10 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
                     if q is not None:
                         faces[v.id].append(q)
     caixas = _caixas_dos_pilares(pilares) if all(f.contornos for f in pilares) else None   # MS.5c: uma vez só
+    if alvos is not None:
+        minhas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
+                  for f in vigas if f.elemento_id in alvos]
+        return [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in minhas]
     vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
              for f in vigas]
     return [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in vigas]
@@ -2226,7 +2237,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
             return c is None or (_caixas_cruzam(c, geral, folga) and any(_caixas_cruzam(c, b, folga) for b in borda))
         parte.lajes = [lj for lj in pavimento.lajes if perto(lajes[lj.id][1])]
         perto_pilares = [f for f in pilares if perto(caixas_pilares.get(f.elemento_id))]
-        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares)}
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares, alvos=set(alvo))}
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
     # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
@@ -3612,7 +3623,7 @@ def simbolos_de_articulacao(articulacoes, pontos, pilares: Sequence[Sequence[Pon
         s = min(max(s_apoio + sinal * min(d + AFASTAMENTO_ARTICULACAO, acum / 2), 0.0), acum)
         ponto, angulo = em(s)
         ff, fl, ft, ftr = art.fatores(a)
-        texto = " ".join([_texto_fator(ff)] + [f"{k}{_texto_fator(f)}" for k, f in (("L", fl), ("T", ft), ("V", ftr))
+        texto = " ".join([_texto_fator(ff)] + [f"{k}{_texto_fator(f)}" for k, f in (("L", fl), ("T", ft), ("N", ftr))
                                                  if f < 1.0])
         saida.append((ponto, angulo, texto))
     return tuple(saida)

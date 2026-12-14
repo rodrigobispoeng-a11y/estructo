@@ -61,9 +61,9 @@ def test_vigas_por_partes_iguais_a_conta_inteira(obra, monkeypatch):
     tamanhos = []
     original = pl._vigas_da_planta
 
-    def contar(pavimento, pilares):
+    def contar(pavimento, pilares, **kw):
         tamanhos.append(len(pavimento.vigas))
-        return original(pavimento, pilares)
+        return original(pavimento, pilares, **kw)
     monkeypatch.setattr(pl, "_vigas_da_planta", contar)
 
     def conferir():

@@ -25,6 +25,8 @@ import math
 import pickle
 from dataclasses import dataclass, field, replace
 
+import numpy as np
+
 from estructo.analitico import contrato as ct
 from estructo.analitico import articulacao, vista
 from estructo.analitico.solver import casca as cs
@@ -990,6 +992,41 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos), nos_ordem)
 
 
+def _com_momento_imposto(problema, r, barras, partes):
+    """AT.2c (D-2295): 2.ª passada do engastamento parcial por momento imposto da grelha do TQS V26 (rodada AT.2b,
+    EST-ART-E10/E05/F05: M = f·M_el em cada ponta de viga no pilar). Da 1.ª passada (`r`, elástica) sai o momento
+    M_el da ponta (flexão em torno do y local, GL 4 na ponta i e 10 na j); a ponta fica rotulada nesse GL, a barra
+    recebe f·M_el como momento concentrado na ponta do trecho deformável (o mesmo que a ponta recebia do nó) e o nó
+    recebe −f·M_el (par autoequilibrado). Com f = 1 o resultado é o elástico; com f = 0, a rótula. Devolve o problema
+    da 2.ª passada e {(elemento, GL local): f·M_el} para o esforço da ponta."""
+    els = list(problema.elementos)
+    cargas = dict(problema.cargas)
+    impostos: dict[tuple[int, int], float] = {}
+    for b in barras:
+        for ponta, campo in ((0, b.momento_imposto_i), (1, b.momento_imposto_j)):
+            if not campo or b.id not in partes:
+                continue
+            f = min(max(float(campo[0]), 0.0), 1.0)
+            k = partes[b.id][ponta]
+            el = els[k]
+            L, rot, *_resto = nu._geometria(el, problema.nos)
+            m_loc = np.zeros(3)
+            m_loc[1] = f * float(r.esforcos[k][4 + 6 * ponta])
+            impostos[(k, 4 + 6 * ponta)] = float(m_loc[1])
+            m_glob = tuple(float(x) for x in np.ascontiguousarray(rot[0:3, 0:3]).T @ m_loc)
+            lib = list(el.lib_j if ponta else el.lib_i)
+            lib[4] = True
+            no = el.j if ponta else el.i
+            el = replace(el, pontuais=el.pontuais + ((L if ponta else 0.0, (0.0, 0.0, 0.0), m_glob),),
+                         **{"lib_j" if ponta else "lib_i": tuple(lib)})
+            els[k] = el
+            atual = list(cargas.get(no, (0.0,) * 6))
+            for g in range(3):
+                atual[3 + g] -= m_glob[g]
+            cargas[no] = tuple(atual)
+    return replace(problema, elementos=els, cargas=cargas), impostos
+
+
 def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
                       metodo: str = "auto", normais: dict[str, float] | None = None) -> ResultadoSnapshot:
     """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
@@ -1010,6 +1047,16 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
                                                               m.barras, m.avisos)
     try:
         r = nu.resolver(m.problema, metodo)
+        if any(b.momento_imposto_i or b.momento_imposto_j for b in barras):
+            problema2, impostos = _com_momento_imposto(m.problema, r, barras, partes)
+            r = nu.resolver(problema2, metodo)
+            # a ponta rotulada devolve 0 no GL liberado; o momento da seção da ponta é o imposto
+            esforcos = list(r.esforcos)
+            for (k, gl), valor in impostos.items():
+                e = list(esforcos[k])
+                e[gl] += valor
+                esforcos[k] = tuple(e)
+            r = replace(r, esforcos=esforcos)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}

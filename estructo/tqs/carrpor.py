@@ -111,3 +111,60 @@ def vento_do_carrpor(pasta, edificio) -> list[str]:
     return [f"vento lido do ESPACIAL/CARRPOR.DAT do TQS (D-1710): V0 {v.v0:g} m/s, S1 {v.s1:g}, categoria "
             f"{v.categoria}, classe {v.classe}, S3 {v.s3:g}, casos {angulos}, excentricidade {v.excentricidade:g} %",
             *avisos]
+
+
+def ler_coeficientes(conteudo: bytes | str) -> dict[str, dict]:
+    """VI.11c (D-2235): {nome do caso: {tipo, gama_f, favoravel, gama_f_fav, psi0, psi1, psi2}} dos blocos de carga
+    vertical do CARRPOR.DAT («(0)Car» = 0). `tipo`: −1 especial (TODAS), 0 permanente, 1 acidental; `favoravel`: o
+    «(1) considerar GamaF favorável» do caso."""
+    texto = conteudo.decode("latin-1") if isinstance(conteudo, bytes) else conteudo
+    pares = _pares(texto)
+    saida: dict[str, dict] = {}
+    for i, (v, r) in enumerate(pares):
+        if not r.startswith("(0)car") or v != "0":
+            continue
+        j = i + 1
+        if j < len(pares) and pares[j][1].startswith("vers"):
+            j += 1
+        nome = pares[j][0] if j < len(pares) and not pares[j][1] else ""
+        bloco: dict = {}
+        for v2, r2 in pares[j + 1:j + 20]:
+            try:
+                if r2.startswith("(-1)esp"):
+                    bloco["tipo"] = int(_num(v2))
+                elif r2.startswith("gamaf desfav"):
+                    bloco["gama_f"] = _num(v2)
+                elif r2.startswith("(1) considerar gamaf"):
+                    bloco["favoravel"] = _num(v2) == 1
+                elif r2.startswith("gamaf favor"):
+                    bloco["gama_f_fav"] = _num(v2)
+                elif r2 in ("psi0", "psi1", "psi2"):
+                    bloco[r2] = _num(v2)
+                elif r2.startswith("(0)car"):
+                    break
+            except ValueError:
+                continue
+        if nome and "psi2" in bloco:
+            saida[nome] = bloco
+    return saida
+
+
+def criterios_do_carrpor(pasta) -> dict[str, float]:
+    """VI.11c (D-2235): as sobrescritas do edifício que o CARRPOR.DAT dá: ψ0/ψ1/ψ2 da ação variável (caso ACID) e, sem
+    o «considerar GamaF favorável» nos permanentes (PP e PERM), γg favorável = γf (o TQS não gera a combinação com as
+    permanentes favoráveis). Vazio sem o arquivo."""
+    arq = Path(pasta) / "ESPACIAL" / "CARRPOR.DAT"
+    if not arq.is_file():
+        return {}
+    try:
+        casos = ler_coeficientes(arq.read_bytes())
+    except OSError:
+        return {}
+    out: dict[str, float] = {}
+    acid = casos.get("ACID")
+    if acid is not None:
+        out.update(psi0_variavel=acid["psi0"], psi1_variavel=acid["psi1"], psi2_variavel=acid["psi2"])
+    perm = [c for n, c in casos.items() if n in ("PP", "PERM")]
+    if perm and not any(c.get("favoravel") for c in perm) and all("gama_f" in c for c in perm):
+        out["gama_g_favoravel"] = max(c["gama_f"] for c in perm)
+    return out

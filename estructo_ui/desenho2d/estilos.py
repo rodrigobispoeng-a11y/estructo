@@ -68,9 +68,20 @@ class EstilosNucleo:
             self._cache_esquema = (chave, esquema)
         return self._cache_esquema[1]
 
+    # IU.F90 (14/12/2026): as partes lidas pela figura que está sendo desenhada, com o resultado (parte → Propriedades);
+    # None fora do desenho de uma figura. O redesenho por partes (MS.2) guarda e mantém a figura se elas não mudaram
+    _partes_lidas: dict | None = None
+
     def parte(self, objeto: str, parte: str):
         """Propriedades da parte no estado atual da vista. Com parâmetros de visualização, o item da parte decide se
         ela aparece; ligada e oculta no estado, aparece com a aparência da verificação ou do modelador."""
+        p = self._parte_da_vista(objeto, parte)
+        lidas = self._partes_lidas
+        if lidas is not None:
+            lidas[(objeto, parte)] = p
+        return p
+
+    def _parte_da_vista(self, objeto: str, parte: str):
         esquema = self.esquema()
         p = esquema.propriedades(objeto, parte, self.estado_plotagem)
         if self.estado_plotagem == "formas":           # 21/11/2026 23h40: o estilo de plotagem da planta

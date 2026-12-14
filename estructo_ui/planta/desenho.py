@@ -551,7 +551,9 @@ class DesenhoPlantaMixin:
         return (id(self.cena), id(self.edificio), self.pavimento_ativo, self.vizinhos, self.estado_plotagem,
                 self.escala_vista, self.hachuras_ligadas, self.fundo_pintado().name(QColor.NameFormat.HexArgb),
                 tuple(sorted((k, repr(c)) for k, c in cores.items())), self._cache_esquema[0],
-                repr(self.parametros_visualizacao), self.estilo_plotagem_escolhido,
+                # IU.F90 (14/12/2026): os parâmetros de visualização saem do contexto; cada figura guarda as partes
+                # que leu (`_partes_lidas`) e fica se elas saem iguais (OBRA-7: OK dos parâmetros refazia ~1.900)
+                self.estilo_plotagem_escolhido,
                 None if modelo is None else repr(modelo),
                 getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
                 un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
@@ -604,13 +606,23 @@ class DesenhoPlantaMixin:
                 antigos.setdefault(seg[0], []).append((k, seg))
         plano = []
         ultimo = -1
+        atuais: dict = {}                    # IU.F90: parte → Propriedades agora (uma conta por parte no redesenho)
+
+        def partes_iguais(lidas) -> bool:
+            for chave_parte, antes in lidas.items():
+                agora = atuais.get(chave_parte)
+                if agora is None:
+                    agora = atuais[chave_parte] = self.parte(*chave_parte)
+                if agora != antes:
+                    return False
+            return True
         for f in visiveis:
             chave = (f.elemento_id, f.camada, f.tipo)
             valor = self._valor_da_figura(f, apoios_iguais)
             fila = antigos.get(chave)
             k, velho = fila.pop(0) if fila else (-1, None)
             fica = (velho is not None and valor is not None and k > ultimo and velho[1] == valor
-                    and f.elemento_id not in partes["sujos"])
+                    and f.elemento_id not in partes["sujos"] and partes_iguais(velho[5]))
             if fica:
                 ultimo = k
             elif velho is not None:
@@ -627,6 +639,14 @@ class DesenhoPlantaMixin:
             velho = plano[i][3]
             if velho is not None and velho[2]:
                 alvo = velho[2][0]
+        # IU.F90 (14/12/2026): a figura refeita sem figura mantida depois dela vai para antes da primeira cota mantida
+        # do redesenho anterior (as cotas iguais ficam na cena, `_desenhar_desenhos`); no fim da cena ela ficava por
+        # cima das cotas, e a planta desenhada inteira as põe depois de todas as figuras
+        fim = None
+        for seg in (partes.get("desenhos") or ()) if partes is not None else ():
+            if len(seg) > 3 and seg[3] and seg[3][0].scene() is cena:
+                fim = seg[3][0]
+                break
         zoom = getattr(self, "_escala", None)
         zoom_mudou = partes is not None and partes.get("zoom") != zoom
         dicionarios = [getattr(self, nome) for nome in self._DICIONARIOS_DA_FIGURA]
@@ -646,7 +666,11 @@ class DesenhoPlantaMixin:
                 continue
             antes = [len(d) for d in dicionarios]
             cena.gravados = itens = []
-            self._desenhar_figura(f, fonte)
+            self._partes_lidas = lidas = {}
+            try:
+                self._desenhar_figura(f, fonte)
+            finally:
+                self._partes_lidas = None
             cena.gravados = None
             entradas = []
             for d, n in zip(dicionarios, antes):
@@ -655,11 +679,11 @@ class DesenhoPlantaMixin:
                 # cubetas: 0,9 s de 1,3 s do redesenho)
                 novas = len(d) - n
                 entradas.append(dict(reversed(list(islice(reversed(d.items()), novas)))) if novas > 0 else {})
-            if alvo := proximo[i]:
+            if alvo := proximo[i] or fim:
                 for item in itens:
                     item.stackBefore(alvo)
             refeitos.add(f.elemento_id)
-            segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado))
+            segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado, lidas))
             yield
         # uma figura que regrava a entrada de outra (mesmo id) não se repõe sozinha: o próximo redesenho é inteiro
         totais = [0] * len(dicionarios)          # M3: a soma numa passada só (era uma por dicionário)

@@ -21,6 +21,7 @@ os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
 # IU.F78: a planta pela placa de vídeo é o padrão do programa; nos testes, o desenho do Qt (os testes da placa ligam)
 os.environ["ESTRUCTO_PLANTA_PLACA"] = "0"
 os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lances em disco (cada teste calcula)
+os.environ["ESTRUCTO_MEMORIA_GLOBAL"] = ""        # PG.56: sem o pórtico e as vigas do último global em disco
 # M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda
 # chamada dos testes, contra a conta inteira (AssertionError se diferirem)
 os.environ["ESTRUCTO_CONFERIR_PLANTA"] = "1"

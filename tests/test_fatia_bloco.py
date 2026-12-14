@@ -27,6 +27,9 @@ import pytest
 
 from test_fatia_pilar_2 import caso
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 H_BLOCO, D_EST, EMB, ADM = 0.60, 0.40, 0.05, 400.0
 LX, LY = 1.90, 0.70
 E = 3 * D_EST                                               # 1,20 m entre eixos

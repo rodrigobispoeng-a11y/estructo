@@ -884,6 +884,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1076 (K.3d5h): cargas de área em volta do capitel da nervurada como o .GRE do TQS V26 (pela largura das seções,
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
+    # VI.11e (D-2238, 14/12/2026): o FOR*.GRE do TQS só carrega (FUZLL) as barras de concreto da viga; o trecho rígido
+    # dentro do pilar fica sem a carga distribuída dela (obra-padrão, Tipo: 0,5 tf/m × 57,1 m deformáveis = 28,55 tf
+    # da GREFOR.LST, de 59,5 m de eixo)
+    DefinicaoCriterio("cargas_viga_sem_carga_no_rigido",
+                      "Cargas distribuídas da viga só no trecho deformável, sem o trecho rígido dentro do pilar (sim, "
+                      "como o TQS; não, o total da viga inteiro no trecho deformável)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2238; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     DefinicaoCriterio("grelha_trecho_rigido_vigas",
                       "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1050,6 +1059,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "desaprumo_no_portico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
+    "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
     "alfa1_contraventamento": ("Análise",),

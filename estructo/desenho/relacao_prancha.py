@@ -50,7 +50,7 @@ def relacao(edificio, folha_id: str, criterios=None) -> list[BlocoRelacao]:
     saida = []
     for doc in documentos_da_folha(edificio, folha_id):
         m = _multiplicador(doc)
-        linhas = rf.tabela(doc, doc.nome)
+        linhas = _do_documento("tabela", doc, lambda doc=doc: rf.tabela(doc, doc.nome))
         if m > 1:
             # P.7n, prancha 005: «B40=B41   (X2)», a quantidade dos dois elementos e o total por ela
             linhas = [replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
@@ -73,14 +73,36 @@ def resumo(edificio, folha_id: str, criterios=None) -> fe.Resumo | None:
     c = criterios or CriteriosPranchas()
     posicoes = []
     for doc in documentos_da_folha(edificio, folha_id):
-        m = _multiplicador(doc)
-        for k, (_, f) in enumerate(rf._ferros(doc)):
-            posicoes.append(fe.Posicao(elemento=f"{doc.id}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
-                                       quantidade=fdz.quantidade_total(f) * m, comprimento_cm=rf._comprimento_cm(f)))
-        posicoes += rf._declaradas(doc, doc.id, m)         # T.8: desenho de reserva do TQS, aço da tabela do DXF
+        posicoes += _do_documento("posicoes", doc, lambda doc=doc: _posicoes(doc))
     if not posicoes:
         return None
     return fe.resumo_aco(posicoes, c.acrescimo_peso / 100.0)
+
+
+def _posicoes(doc) -> list:
+    """As posições do resumo do aço de um documento (a quantidade vezes o multiplicador, P.7n)."""
+    m = _multiplicador(doc)
+    saida = []
+    for k, (_, f) in enumerate(rf._ferros(doc)):
+        saida.append(fe.Posicao(elemento=f"{doc.id}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
+                                quantidade=fdz.quantidade_total(f) * m, comprimento_cm=rf._comprimento_cm(f)))
+    saida += rf._declaradas(doc, doc.id, m)         # T.8: desenho de reserva do TQS, aço da tabela do DXF
+    return saida
+
+
+def _do_documento(tipo: str, doc, conta):
+    """GD.8 (14/12/2026): `conta()` do documento uma vez na `folha.memoria` (a montagem das folhas refaz a relação a
+    cada vista posta, ~430 vezes na OBRA-3, e a parte de cada documento não muda enquanto só as vistas mudam). Quem
+    usa não muda a lista devolvida."""
+    from estructo.desenho import folha as fl
+    m = fl._guardado_do_modelo()
+    if m is None:
+        return conta()
+    chave = (tipo, id(doc))
+    g = m.get(chave)
+    if g is None or g[0] is not doc:
+        g = m[chave] = (doc, conta())
+    return g[1]
 
 
 def largura_mm() -> float:

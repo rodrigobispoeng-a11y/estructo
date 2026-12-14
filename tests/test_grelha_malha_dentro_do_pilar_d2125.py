@@ -25,6 +25,8 @@ from estructo.modelo.formas_nervura import FormaNervura
 from tests.test_grelha_pavimento import _gerar, _no_em, _pilar
 from tests.test_grelha_viga_pela_face_d2123 import _barras_entre, _montar_d2124
 
+pytestmark = pytest.mark.usefixtures("linha_na_face_antes_d2304")   # D-2304: oráculo da regra anterior
+
 LADO = 3.90
 
 

@@ -677,6 +677,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.GRE do TQS, D-2303)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2304 (VI.11j, 14/12/2026): o TQS não gera a linha da malha que cai exatamente sobre a face de uma viga
+    # (FOR0003M.GRE da obra-padrão, vigas de 20 cm, malha de 35 cm); 0 = a linha fica (comportamento anterior).
+    DefinicaoCriterio("grelha_linha_na_face_viga_sai",
+                      "Grelha: a linha da malha exatamente sobre a face de uma viga sai (1 = sim, como o TQS)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS, D-2304)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
@@ -1202,6 +1209,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervurada_plastifica_extremos": ("Análise", "Lajes"),
     "grelha_viga_apoiada_continua": ("Análise", "Vigas"),
     "grelha_ponta_plastificada_barra_propria": ("Análise", "Lajes"),
+    "grelha_linha_na_face_viga_sai": ("Análise", "Lajes"),
     "grelha_desnivel_engaste": ("Análise", "Lajes"),
     "grelha_desnivel_limite_articulado": ("Análise", "Lajes"),
     "grelha_desnivel_fator_engaste": ("Análise", "Lajes"),

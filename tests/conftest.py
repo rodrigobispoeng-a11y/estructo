@@ -717,3 +717,13 @@ def ponta_equivalente_antes_d2303():
     mp = _padrao_antigo("grelha_ponta_plastificada_barra_propria", 0.0)
     yield
     mp.undo()
+
+
+@pytest.fixture(scope="module")
+def linha_na_face_antes_d2304():
+    """VI.11j (D-2304, 14/12/2026): os oráculos escritos com a linha da malha exatamente sobre a face de uma viga usam
+    esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_linha_na_face_viga_sai` volta a 0. A regra
+    nova tem o próprio teste (test_grelha_linha_na_face_d2304)."""
+    mp = _padrao_antigo("grelha_linha_na_face_viga_sai", 0.0)
+    yield
+    mp.undo()

@@ -85,7 +85,7 @@ TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furo
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_viga_apoiada_continua", "grelha_ponta_plastificada_barra_propria", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_viga_apoiada_continua", "grelha_ponta_plastificada_barra_propria", "grelha_linha_na_face_viga_sai", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_vigota_atravessa_pilar_decrescente",
@@ -1153,6 +1153,12 @@ class _Gerador:
                     [poli for _m, _l, fx in self._muros_laje for poli in fx]
                 so_inclinados = () if self.p("grelha_distancia_face_viga") >= 0.5 else \
                     tuple(id(poli) for _v, _r, _e, fx in self.faixas for poli in fx)
+                # VI.11j (D-2304): a linha da malha exatamente sobre a face de uma viga sai, como no .GRE do TQS
+                # (FOR0003M da Transição da obra-padrão, vigas de 20 cm: sem as linhas y = 4,9 e x = 4,9 da malha de
+                # 35 cm; com vigas de 15 cm a linha a 2,5 cm da face fica). Antes ela ficava e, no pilar, dava apoios
+                # de laje que tiravam carga da viga (V6 no P7 −7 %)
+                faces_que_tiram = tuple(id(poli) for _v, _r, _e, fx in self.faixas for poli in fx) \
+                    if self.p("grelha_linha_na_face_viga_sai") >= 0.5 else ()
                 trechos[direcao], cortados[direcao] = {}, {}
                 for c in linhas[direcao]:
                     na_viga = self.viga_ao_longo_da_celula(direcao, c)
@@ -1161,7 +1167,8 @@ class _Gerador:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
                         *_reta(direcao, c), _intervalos(*_reta(direcao, c), self.regiao_da_linha(reg_c, direcao, c),
                                                         colados), lados_c,
-                        self.dmin if direcao in malha else 0.0, so_inclinados)
+                        self.dmin if direcao in malha else 0.0, so_inclinados,
+                        faces_que_tiram if direcao in malha else ())
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
                     if direcao in malha and self._nerv is None:      # só a malha da maciça (nervura é física, D-2101)
                         trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
@@ -4550,16 +4557,18 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     return [(a, b) for a, b in saida if b - a > pg.TOL]
 
 
-def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[list[tuple[float, float]],
-                                                                         list[tuple[float, float]]]:
+def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=(), faces_que_tiram=()) -> tuple[
+        list[tuple[float, float]], list[tuple[float, float]]]:
     """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
     paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
     (exclusive). Furos e aberturas ficam fora da regra. A face de viga conta (D-192: o trecho sai, as vizinhas
     absorvem a largura), mas os polígonos de `so_inclinados` (ids; S.5d: as faces de viga com
     `grelha_distancia_face_viga` 0) contam só quando o lado é quase paralelo, não exatamente paralelo (T.1b3). Devolve os trechos e os vãos cortados (as linhas cruzadas não
-    criam nó no meio deles)."""
+    criam nó no meio deles).
+    VI.11j (D-2304): nos polígonos de `faces_que_tiram` (ids; as faixas de viga com `grelha_linha_na_face_viga_sai`)
+    a linha exatamente sobre o lado paralelo também sai, com qualquer `dmin`."""
     cortados: list[tuple[float, float]] = []
-    if dmin <= 0.0 or not trechos:
+    if (dmin <= 0.0 and not faces_que_tiram) or not trechos:
         return trechos, cortados
     for poli in polis:
         for a, b in zip(poli, poli[1:] + poli[:1]):
@@ -4573,12 +4582,14 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[lis
             da = (a[0] - p0[0]) * d[1] - (a[1] - p0[1]) * d[0]
             db = (b[0] - p0[0]) * d[1] - (b[1] - p0[1]) * d[0]
             if abs(u[0] * d[1] - u[1] * d[0]) <= INCLINACAO_TOLERADA * L or abs(tb - ta) <= pg.TOL:
-                if id(poli) in so_inclinados:
-                    continue
                 dist = abs(da)
-                if not pg.TOL < dist < dmin - 1e-12:
+                if id(poli) in faces_que_tiram and dist <= pg.TOL:
+                    pass                           # D-2304: a linha sobre a face da viga sai, como no .GRE do TQS
+                elif id(poli) in so_inclinados or not pg.TOL < dist < dmin - 1e-12:
                     continue
                 c0, c1 = sorted((ta, tb))
+            elif dmin <= 0.0:
+                continue
             else:
                 (t0_, d0_), (t1_, d1_) = sorted(((ta, da), (tb, db)))
                 inclin = (d1_ - d0_) / (t1_ - t0_)

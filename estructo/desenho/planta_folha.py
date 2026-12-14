@@ -292,7 +292,9 @@ def _assinatura_guardada(aplicacao) -> str:
     texto lido."""
     texto = aplicacao["dxf"]
     junto = aplicacao.get("assinatura")
-    if isinstance(junto, (list, tuple)) and len(junto) == 2 and junto[0] == _sha1_do_texto(texto):
+    # EM.19: a assinatura gravada vale só na versão de agora da conta (a de antes não arredondava)
+    if (isinstance(junto, (list, tuple)) and len(junto) == 3 and junto[2] == VERSAO_ASSINATURA
+            and junto[0] == _sha1_do_texto(texto)):
         return junto[1]
     return _assinatura_do_texto(texto)
 
@@ -306,7 +308,7 @@ def _texto_e_assinatura(dxf) -> dict:
     """EM.15 (14/12/2026): o texto guardado e a assinatura dele, para a conferência da emissão seguinte não ler o
     texto de volta (1,9 s nas 6 plantas da OBRA-3)."""
     texto = _texto_dxf(dxf)
-    return {"dxf": texto, "assinatura": [_sha1_do_texto(texto), _assinatura(dxf)]}
+    return {"dxf": texto, "assinatura": [_sha1_do_texto(texto), _assinatura(dxf), VERSAO_ASSINATURA]}
 
 
 def mesmo_desenho(doc, dxf, separada=None) -> bool:
@@ -353,6 +355,32 @@ def _assinatura(dxf) -> str:
     return _assinatura_das(dxf.modelspace())
 
 
+VERSAO_ASSINATURA = 2       # EM.19 (14/12/2026): números arredondados e hachuras pelas arestas
+
+
+def _arred(v):
+    """EM.19 (14/12/2026): o valor com os números a 6 casas (mm do modelo). A planta refeita ao emitir e a guardada ao
+    gerar o detalhamento são o mesmo desenho, mas a conta por outro caminho deixa ruído na 11ª casa (33474,99999999999
+    × 33475,0 numa hachura da OBRA-7) e a troca de 4 s por folha corria à toa."""
+    if isinstance(v, (bool, str)) or v is None:
+        return v
+    if isinstance(v, (int, float)):            # 90 e 90.0 (o ângulo da aresta lido do texto) são o mesmo número
+        return round(float(v), 6) + 0.0
+    if isinstance(v, (tuple, list)) or hasattr(v, "__iter__") and type(v).__name__ in ("Vec2", "Vec3"):
+        return tuple(_arred(c) for c in v)
+    return v
+
+
+def _caminho_da_hachura(c):
+    """O contorno da hachura como valores: os vértices da polilinha ou as arestas (tipo e atributos). EM.19: antes
+    era o `repr` das arestas, que traz o endereço do objeto, e a hachura de arestas nunca era «a mesma»."""
+    vertices = getattr(c, "vertices", None)
+    if vertices is not None:
+        return ("p", _arred(list(vertices)), bool(getattr(c, "is_closed", True)))
+    return ("e", tuple((type(a).__name__, tuple(sorted((k, _arred(x)) for k, x in vars(a).items())))
+                       for a in getattr(c, "edges", ())))
+
+
 def _assinatura_das(entidades) -> str:
     import hashlib
     h = hashlib.sha1()
@@ -360,12 +388,12 @@ def _assinatura_das(entidades) -> str:
         atributos = _sem_padrao(e)
         extra = ""
         if e.dxftype() == "LWPOLYLINE":
-            extra = repr([tuple(round(c, 6) for c in p) for p in e.get_points()])
+            extra = repr([tuple(round(c, 6) + 0.0 for c in p) for p in e.get_points()])
         elif e.dxftype() == "POLYLINE":
-            extra = repr([tuple(round(c, 6) for c in v.dxf.location) for v in e.vertices])
+            extra = repr([tuple(round(c, 6) + 0.0 for c in v.dxf.location) for v in e.vertices])
         elif e.dxftype() == "HATCH":
-            extra = repr([repr(getattr(c, "vertices", None) or getattr(c, "edges", None)) for c in e.paths])
-        h.update(repr((e.dxftype(), sorted((k, repr(v)) for k, v in atributos.items()), extra)).encode("utf-8"))
+            extra = repr([_caminho_da_hachura(c) for c in e.paths])
+        h.update(repr((e.dxftype(), sorted((k, repr(_arred(v))) for k, v in atributos.items()), extra)).encode("utf-8"))
     return h.hexdigest()
 
 
@@ -377,12 +405,70 @@ def fator_largura(doc) -> float:
         return 1.0
 
 
+# --- EM.19 (14/12/2026): a marca da entrada do desenho ------------------------------------------------------------
+# Refazer as 15 plantas de fôrmas da OBRA-7 a cada emissão custava ~90 s de processador, quase sempre para achar o
+# mesmo desenho. O desenho refeito guarda a marca do que o fez (o modelo, a escala, a locação, o programa); a emissão
+# seguinte com a mesma marca não refaz. Qualquer mudança no modelo muda a marca de todos (conservador: a planta de um
+# pavimento mostra os pilares que nascem e morrem nele e as cotas do edifício).
+FORA_DA_ENTRADA = ("documentos", "folhas", "vistas_folha", "vistas_salvas")     # o que o refazer não lê
+
+
+def entrada_do_modelo(projeto, edificio, extra=None) -> str:
+    """A marca do modelo de onde a tela refaz as plantas, cortes e notas das folhas: o projeto (critérios, estilos) e
+    o edifício sem os desenhos das folhas, a versão do programa e `extra` (a tabela de camadas das Configurações).
+    Conta uma vez por emissão (OBRA-7: ~0,4 s)."""
+    import copy
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    import estructo
+    leve = copy.copy(edificio)
+    for chave in FORA_DA_ENTRADA:
+        if hasattr(leve, chave):
+            setattr(leve, chave, [])
+    sem = copy.copy(projeto)
+    sem.edificios = []
+    if hasattr(sem, "revisao"):
+        sem.revisao = 0
+    try:
+        versao = estructo.__version__
+    except (AttributeError, OSError, ValueError, RuntimeError):   # sem versão conhecida, nenhuma marca vale
+        import uuid
+        versao = uuid.uuid4().hex
+    texto = json.dumps([versao, asdict(sem), asdict(leve), repr(extra)], sort_keys=True, default=repr,
+                       ensure_ascii=False)
+    return hashlib.sha1(texto.encode("utf-8")).hexdigest()
+
+
+def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
+    """A marca do desenho `doc` da `vista` da `folha` refeito do modelo de marca `entrada` (None: sem marca)."""
+    if not entrada:
+        return None
+    import hashlib
+    partes = (entrada, doc.tipo, doc.pavimento_id or "", int(vista.escala or 0), getattr(folha, "locacao", "") or "",
+              round(fator_largura(doc), 9) if e_corte(doc) else 1.0)
+    return hashlib.sha1(repr(partes).encode("utf-8")).hexdigest()
+
+
+def refeito_com_a_marca(doc, chave: str | None) -> bool:
+    """O desenho guardado foi refeito do mesmo modelo (a mesma marca): não precisa refazer."""
+    return chave is not None and (getattr(doc, "aplicacao", None) or {}).get("entrada") == chave
+
+
+def marcar_entrada(edificio, documento_id: str, chave: str):
+    """Diferença que só grava a marca no documento (o desenho refeito saiu igual ao guardado)."""
+    from estructo.modelo import comandos as cm
+    doc = next(d for d in edificio.documentos if d.id == documento_id)
+    return cm.alterar(edificio, doc.id, aplicacao={**(doc.aplicacao or {}), "entrada": chave})
+
+
 def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fator: float | None = None,
-               separada=None):
+               separada=None, entrada: str | None = None):
     """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
     caixa nova e, com `escala`, a escala do documento. A largura do corte (`fator_largura`) fica a do documento, a
     não ser que `fator` diga outra (07/12/2026). `separada`: o `separar_tabela(dxf)` já feito (EM.7); a tabela dele
-    é esticada aqui."""
+    é esticada aqui. `entrada` (EM.19): a marca do que refez o desenho (`chave_de_entrada`); sem ela, a marca sai."""
     from estructo.modelo import comandos as cm
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not e_desenho_da_tela(doc):
@@ -393,7 +479,7 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
         # de uma folha montada antes, sem o desenho da tabela, continua com ela ao lado)
         dxf, tabela = separada if separada is not None else separar_tabela(dxf)
         if tabela is not None:
-            dif = _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
+            dif = _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada)
             largura = (tabela_doc.aplicacao or {}).get("largura_mm")
             if largura:                        # a largura do carimbo, no papel, na escala nova (ou na do documento)
                 esticar_tabela(tabela, float(largura) * float(escala or tabela_doc.escala))
@@ -404,10 +490,10 @@ def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fato
         # consumo dela soma na tabela do Superior) e foi montada sem a tabela; refeita ao emitir, ela voltava com a
         # tabela ao lado, a caixa crescia 7 m e a folha travava por sobreposição. Sem a tabela, como foi montada.
         dxf, _tabela = separada if separada is not None else separar_tabela(dxf)
-    return _trocar_dxf_simples(edificio, doc, dxf, escala, fator)
+    return _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada)
 
 
-def _trocar_dxf_simples(edificio, doc, dxf, escala, fator):
+def _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada=None):
     from estructo.modelo import comandos as cm
     caixa = _caixa_objeto(_caixa_mm(dxf))
     campos = {"objetos": [caixa], "aplicacao": {**{k: v for k, v in (doc.aplicacao or {}).items()
@@ -419,6 +505,8 @@ def _trocar_dxf_simples(edificio, doc, dxf, escala, fator):
         campos["aplicacao"]["fator_largura"] = fator
     if escala is not None:
         campos["escala"] = int(escala)
+    if entrada:
+        campos["aplicacao"]["entrada"] = entrada
     return cm.alterar(edificio, doc.id, **campos)
 
 

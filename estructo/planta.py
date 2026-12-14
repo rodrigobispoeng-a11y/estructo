@@ -3623,7 +3623,7 @@ def simbolos_de_articulacao(articulacoes, pontos, pilares: Sequence[Sequence[Pon
         s = min(max(s_apoio + sinal * min(d + AFASTAMENTO_ARTICULACAO, acum / 2), 0.0), acum)
         ponto, angulo = em(s)
         ff, fl, ft, ftr = art.fatores(a)
-        texto = " ".join([_texto_fator(ff)] + [f"{k}{_texto_fator(f)}" for k, f in (("L", fl), ("T", ft), ("V", ftr))
+        texto = " ".join([_texto_fator(ff)] + [f"{k}{_texto_fator(f)}" for k, f in (("L", fl), ("T", ft), ("N", ftr))
                                                  if f < 1.0])
         saida.append((ponto, angulo, texto))
     return tuple(saida)

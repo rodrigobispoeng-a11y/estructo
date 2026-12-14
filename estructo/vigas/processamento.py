@@ -106,6 +106,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")),  # FR.6a (D-1241)
                   torcao_limite_trd2=float(valor("vigas_torcao_limite_trd2")),              # VI.10b8 (D-1229)
                   torcao_pontos_leitura=int(round(float(valor("vigas_torcao_pontos_leitura")))),  # VI.10b9b (D-1281)
+                  cortante_pontos_leitura=int(round(float(valor("vigas_cortante_pontos_leitura")))),  # VI.11l (D-2306)
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
                   estribo_trechos=int(round(float(valor("vigas_estribo_trechos")))),             # CAL.4 (D-1821)
@@ -114,7 +115,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                   torcao_por_trecho=bool(valor("vigas_torcao_por_trecho")),                      # CAL.5 (D-1823)
                   estribo_trecho_economia=int(round(float(valor("vigas_estribo_trecho_economia")))),  # CAL.5 (D-1824)
                   crit=replace(par.crit, as_min_t_pela_alma=bool(valor("vigas_as_min_t_pela_alma")),   # D-2251
-                               wk_maior=bool(valor("vigas_wk_maior"))))                                 # D-2250
+                               wk_maior=bool(valor("vigas_wk_maior")),                                  # D-2250
+                               mesa_apoio_extremo_tqs=bool(valor("vigas_mesa_apoio_extremo"))))         # D-2305
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par

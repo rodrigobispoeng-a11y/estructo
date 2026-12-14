@@ -61,3 +61,14 @@ def test_grupo_pela_receita_igual_ao_de_antes():
         assert len(a) == len(b) == len(itens)
         assert [_assinatura(x) for x in a] == [_assinatura(x) for x in b]
         assert all(x.parentItem() is depois for x in b)
+
+
+def test_caixa_preparada_igual_a_dos_filhos():
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from estructo_ui.folha import desenho_vista as dv
+    itens = _itens()
+    molde = dv.Molde(itens)
+    molde.preparar()
+    g = molde.grupo()
+    assert g.boundingRect() == g.childrenBoundingRect()

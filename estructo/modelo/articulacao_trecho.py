@@ -124,6 +124,8 @@ def articular_trecho(edificio, viga_id: str, s: float, lado: str, flexao: float 
     for nome, f in valores.items():
         if not isinstance(f, (int, float)) or math.isnan(f) or not 0.0 <= f <= 1.0:
             raise ComandoRecusado(f"{art.NOMES[nome]}: o fator vai de 0 (articulado) a 1 (engastado)")
+    for nome in art.SO_LIGA_DESLIGA:           # AT.2 (D-2291): a translação (força normal) só liga e desliga
+        valores[nome] = 0.0 if valores[nome] < 0.5 else 1.0
     existente = articulacao_na_ponta(viga, s, lado)
     outras = [dict(a) for a in (viga.articulacoes or []) if a is not existente]
     texto_lado = "início" if lado == "inicio" else "fim"

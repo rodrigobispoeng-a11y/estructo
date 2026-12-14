@@ -198,7 +198,7 @@ class JanelaVinculacaoTrecho(QDialog):
     translação, de 0 (articulado) a 1 (engastado); depois o clique escolhe a ponta, perto do apoio."""
 
     NOMES = (("flexao", "Flexão"), ("flexao_lateral", "Flexão lateral"), ("torcao", "Torção"),
-             ("translacao", "Translação"))
+             ("translacao", "Translação (força normal)"))
 
     def __init__(self, fatores: dict | None = None, pai=None) -> None:
         from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
@@ -209,16 +209,19 @@ class JanelaVinculacaoTrecho(QDialog):
         caixa = QVBoxLayout(self)
         self.figura = _FiguraArticulacao(self)
         caixa.addWidget(self.figura)
-        explica = QLabel("Fator de restrição da ponta do trecho: 0 = articulado, 1 = engastado. Vale no pórtico "
-                         "espacial e na grelha (na grelha não há flexão lateral). Depois do OK, clique perto do apoio, "
-                         "do lado do trecho que vai articular; clicar de novo numa articulação a retira.")
+        explica = QLabel("Fator de restrição da ponta do trecho: 0 = articulado, 1 = engastado. Tudo vale no pórtico "
+                         "espacial; na grelha só a flexão. A translação libera a força normal e só vale 0 ou 1. Depois "
+                         "do OK, clique perto do apoio, do lado do trecho que vai articular; clicar de novo numa "
+                         "articulação a retira.")
         explica.setWordWrap(True)
         caixa.addWidget(explica)
         forma = QFormLayout()
         self.campos: dict[str, CampoNumerico] = {}
         for chave, nome in self.NOMES:
             linha = QHBoxLayout()
-            campo = CampoNumerico("adimensional", fatores[chave], casas=2, minimo=0.0, maximo=1.0)
+            # AT.2 (D-2291): a translação não tem fator, só 0 ou 1
+            casas = 0 if chave == "translacao" else 2
+            campo = CampoNumerico("adimensional", fatores[chave], casas=casas, minimo=0.0, maximo=1.0)
             campo.setObjectName(f"fator_{chave}")
             campo.valorAlterado.connect(lambda _v: self._atualizar())
             linha.addWidget(campo, 1)

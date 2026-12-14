@@ -35,6 +35,8 @@ NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
 _TOKEN = re.compile(r"'[^']*'|\S+")
+# código de vinculação do nó da viga no LDF: AR flexão, AZ flexão lateral, AX torção, FX translação; E/D (AT.2)
+_COD_VINC = r"(?:A[RZX]|FX)[ED]"
 _APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)"
                          # T.4g: «B» = ponta livre do balanço no LDF da V26 (EST-ENC-T: «10B … 11 B»), lido como «N»
                          # T.1b: «PF b0 b1 b h ang» pilar fictício (5 números) e «DFS x» por nó (viga do patamar)
@@ -43,8 +45,11 @@ _APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)
                          # viga à esquerda/direita do nó (engaste parcial 0,50 no TQS); lida e guardada, não modelada.
                          # TR.3 (D-1430, OBRA-11 V901 e OBRA-13 V102): também «AZE»/«AZD» e vários grupos no mesmo nó
                          # («ARE ENG 0.90 AZE ENG 0.90», «ARE … AZE … ARD … AZD …»)
-                         rf"((?:\s+A[RZ][ED]\s+[A-Z]{{3}}(?:\s+{NUMERO})?(?=\s|$))*)")
-_VINCULO = re.compile(rf"(A[RZ][ED])\s+([A-Z]{{3}})(?:\s+({NUMERO}))?(?=\s|$)")
+                         # AT.2 (rodadas EST-ART-… no TQS V26, «Articulação em trecho»): também «AXE»/«AXD» (torção) e
+                         # «FXE»/«FXD» (translação = força normal), e o código sem «ENG f» (= articulado, fator 0):
+                         # «1P1 ARD AZD ENG 1.00 AXD ENG 1.00 2P2», «… FXE 3P3»
+                         rf"((?:\s+{_COD_VINC}(?:\s+(?!{_COD_VINC}(?:\s|$))[A-Z]{{3}}(?:\s+{NUMERO})?)?(?=\s|$))*)")
+_VINCULO = re.compile(rf"({_COD_VINC})(?:\s+(?!{_COD_VINC}(?:\s|$))([A-Z]{{3}})(?:\s+({NUMERO}))?)?(?=\s|$)")
 _INTEIRO = re.compile(r"^\d+$")
 _NUM = re.compile(rf"^{NUMERO}$")
 

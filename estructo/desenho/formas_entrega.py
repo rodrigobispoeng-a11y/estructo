@@ -86,6 +86,21 @@ def tracejado(a, b, traco: float, espaco: float) -> list[tuple]:
 
 
 def _area_em_planta(pavimento) -> float:
+    """GD.14 (14/12/2026): guardada por pavimento no guardado do modelo da `folha.memoria` (o carimbo de cada folha de
+    fôrmas perguntava ~670 vezes por comando na OBRA-7); as listas de vigas e lajes conferidas pela identidade."""
+    from estructo.desenho import folha as fl
+    m = fl._guardado_do_modelo()
+    if m is None:
+        return _area_em_planta_conta(pavimento)
+    vigas, lajes = getattr(pavimento, "vigas", None), getattr(pavimento, "lajes", None)
+    chave = ("area_em_planta", id(pavimento))
+    g = m.get(chave)
+    if g is None or g[0] is not pavimento or g[1] is not vigas or g[2] is not lajes:
+        g = m[chave] = (pavimento, vigas, lajes, _area_em_planta_conta(pavimento))
+    return g[3]
+
+
+def _area_em_planta_conta(pavimento) -> float:
     pts = [tuple(q) for v in getattr(pavimento, "vigas", ()) or () for q in (getattr(v, "pontos", None) or ())]
     pts += [tuple(q) for laje in getattr(pavimento, "lajes", ()) or () for q in (getattr(laje, "contorno", None) or ())]
     if len(pts) < 2:

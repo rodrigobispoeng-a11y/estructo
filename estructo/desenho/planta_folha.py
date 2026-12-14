@@ -433,7 +433,7 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> str:
         sem.revisao = 0
     try:
         versao = estructo.__version__
-    except Exception:                   # sem versão conhecida, nenhuma marca vale (refaz sempre, como antes)
+    except (AttributeError, OSError, ValueError, RuntimeError):   # sem versão conhecida, nenhuma marca vale
         import uuid
         versao = uuid.uuid4().hex
     texto = json.dumps([versao, asdict(sem), asdict(leve), repr(extra)], sort_keys=True, default=repr,

@@ -346,8 +346,8 @@ def _iniciar_processo(arquivo, desenho=None, entrada=None) -> None:
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
     import pickle
-    with open(arquivo, "rb") as entrada:
-        _PROJETO_DO_PROCESSO = pickle.load(entrada)
+    with open(arquivo, "rb") as lido:
+        _PROJETO_DO_PROCESSO = pickle.load(lido)
 
 
 def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, desenhos=(), refazer_ids=()):

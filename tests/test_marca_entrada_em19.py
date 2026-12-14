@@ -17,7 +17,7 @@ import ezdxf
 from estructo.desenho import emitir as emt
 from estructo.desenho import planta_folha as plf
 from estructo.modelo import comandos as cm
-from tests.test_emitir_refazer_em15 import _com_formas, _emitir, _iguais
+from tests.test_emitir_refazer_em15 import _com_formas, _iguais
 from tests.test_planta_corte_na_folha_27_11 import _retangulo
 
 CONTAGEM = "ESTRUCTO_TESTE_EM19_CONTAGEM"
@@ -88,7 +88,7 @@ def test_marca_muda_com_o_modelo_e_nao_com_as_folhas():
 
 
 def test_chave_pela_escala_e_pela_locacao():
-    projeto, e = _com_formas()
+    _projeto, e = _com_formas()
     v = next(x for x in e.vistas_folha if plf.e_planta(next(d for d in e.documentos if d.id == x.documento_id)))
     doc = next(d for d in e.documentos if d.id == v.documento_id)
     folha = next(f for f in e.folhas if f.id == v.folha_id)

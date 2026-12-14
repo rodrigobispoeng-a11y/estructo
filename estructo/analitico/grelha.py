@@ -4632,6 +4632,16 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
         guardados[("resolvido", id(snap), caso, ())] = (snap, r)
 
 
+def esquecer_grelhas() -> None:
+    """PG.55 (13/12/2026): tira do contexto as grelhas carregadas e os casos resolvidos (o pórtico das mesas e o hash
+    ficam). O processo do pórtico chama depois da transferência: as grelhas da OBRA-7 ocupavam ~2 GB até o fim do
+    pórtico (enrijecido e VTN), sem uso. Quem precisar de uma de novo a refaz (mesmo resultado)."""
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados:
+        for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido")]:
+            del guardados[chave]
+
+
 def herdar_resolvidos(de, para) -> None:
     """VI.10b3d: os casos já resolvidos da grelha `de` valem para `para`, a mesma grelha com um caso a mais (o
     hiperestático de protensão, `lajes.hiperestatico`): os outros casos não mudam (mesma rigidez e mesmas cargas)."""

@@ -33,7 +33,9 @@ interface (comandos de domínio), nunca daqui.
 """
 from __future__ import annotations
 
+import os
 import time
+from estructo import processos_trabalho as _pt
 from concurrent.futures import TimeoutError
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -156,6 +158,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     passos = passos_do_plano(edificio, grupos, detalhar)
     r = ResultadoGlobal(passos)
     paralelo = None                                # ProcessPoolExecutor das flechas, criado no primeiro uso
+    # PG.55 (13/12/2026): o pórtico num processo só dele, que começa assim que as grelhas da transferência ficam prontas;
+    # os processos das plantas fecham quando elas acabam e o pórtico ainda roda (OBRA-7: 2 × 1,8 GB parados enquanto o
+    # pórtico, de 7 GB, terminava e voltava ao processo principal; o limite da máquina estourava)
+    paralelo_portico = None
+    arquivo_portico = None                         # PG.55: por onde o pórtico volta do processo dele
 
     def executor():
         nonlocal paralelo
@@ -178,7 +185,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     portico_futuro, inicio_portico = None, 0.0
 
     def resultado_portico():
-        nonlocal portico, portico_futuro
+        nonlocal portico, portico_futuro, paralelo_portico
         if portico_futuro is None:
             return
         futuro, portico_futuro = portico_futuro, None
@@ -190,12 +197,20 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     break
                 except TimeoutError:
                     continue
+            if isinstance(portico, PorticoEmArquivo):  # PG.55: o processo do pórtico fecha antes de o ler
+                if paralelo_portico is not None:
+                    paralelo_portico.shutdown(wait=True)
+                    paralelo_portico = None
+                portico = _portico_do_arquivo(portico, apagar=False)     # fica para as flechas (abaixo)
             r.avisos_portico = list(portico[3])
         except Cancelado:
             futuro.cancel()
             raise
         except Exception as erro:                    # noqa: BLE001 (o pórtico que não monta vira erro do passo)
             r.erros[PORTICO] = str(erro)
+        if paralelo_portico is not None:              # PG.55: o processo do pórtico fecha assim que ele volta
+            paralelo_portico.shutdown(wait=True)
+            paralelo_portico = None
         r.duracao[PORTICO] = time.monotonic() - inicio_portico
         avisar(PORTICO, 1, 1, r.erros.get(PORTICO, "concluído"), "erro" if PORTICO in r.erros else "ok")
 
@@ -214,7 +229,16 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             if passo == PORTICO and processos > 1 and VIGAS in passos:
                 avisar(passo, 0, 0, "Pórtico espacial num processo próprio, ao mesmo tempo que as grelhas")
                 inicio_portico = inicio
-                portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio)
+                from concurrent.futures import ProcessPoolExecutor
+                paralelo_portico = ProcessPoolExecutor(1, initializer=pv.iniciar_processo, initargs=(projeto,))
+                # o processo nasce aqui, na linha principal, e não no 1º submit da linha que espera as grelhas (fork
+                # numa linha secundária, com as outras vivas, matava o processo filho)
+                paralelo_portico.submit(int)
+                import tempfile
+                descritor, arquivo_portico = tempfile.mkstemp(prefix="estructo-portico-", suffix=".pk")
+                os.close(descritor)
+                portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio, ex_portico=paralelo_portico,
+                                                                  arquivo=arquivo_portico)
                 continue
             if passo == PORTICO:
                 avisar(passo, 0, 0, "Montando e resolvendo o pórtico espacial (casos e combinações)")
@@ -265,6 +289,15 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)
                         r.erros_vigas[pav.id] = str(erro)
+                if (portico_futuro is not None and not portico_futuro.done() and paralelo is not None
+                        and processos > 1):
+                    # PG.55: as plantas acabaram e o pórtico ainda roda: os processos delas fecham (terminam as grelhas
+                    # da transferência que faltarem); os processos novos da troca e das flechas nascem já, do processo
+                    # principal ainda sem o pórtico (OBRA-7: nascidos depois, cada um começava com os 11 GB dele, e as
+                    # flechas estouravam a memória)
+                    paralelo.shutdown(wait=True)
+                    paralelo = None
+                    executor().submit(int)
                 if processos > 1 and r.vigas:
                     # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
                     # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
@@ -304,7 +337,17 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         avisar(VIGAS, n_pavs, n_pavs, f"Flechas em paralelo ({processos} processos): {texto} "
                                f"({feitos} de {total})", fracao=feitos / max(total, 1))
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
-                    pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
+                    # PG.55: sem memória para as flechas, o pórtico sai do processo principal enquanto elas rodam e
+                    # volta do arquivo dele depois (OBRA-7: 9,4 GB no principal, as flechas estouravam a máquina)
+                    fora = _soltar_portico_para_as_flechas(portico, arquivo_portico)
+                    if fora:
+                        portico = None
+                        _pt.soltar_memorias_de_conta()
+                    try:
+                        pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
+                    finally:
+                        if fora:
+                            portico = _portico_do_arquivo(arquivo_portico, apagar=False)
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")
             elif passo == DETALHAR:
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
@@ -356,11 +399,18 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     finally:
         mesas.__exit__(None, None, None)
         pm._SEGUNDA_ORDEM[0] = None          # PG.23: a 2ª ordem guardada não segura o pórtico depois do global
-        if paralelo is not None:
+        for ex in (paralelo, paralelo_portico):
+            if ex is None:
+                continue
             if r.cancelado:                  # ES.6: o Cancelar não espera o pórtico ou a flecha em curso
-                pt.encerrar_processos(paralelo)
+                pt.encerrar_processos(ex)
             else:
-                paralelo.shutdown(wait=True, cancel_futures=True)
+                ex.shutdown(wait=True, cancel_futures=True)
+        if arquivo_portico is not None and os.path.exists(arquivo_portico):    # PG.55: o pórtico não lido
+            try:
+                os.remove(arquivo_portico)
+            except OSError:
+                pass
     if portico is not None and PORTICO not in r.erros and not r.cancelado:
         guardar_portico(chave_portico, portico)      # IU.F10: o visualizador de esforços abre com ele
     return r
@@ -525,6 +575,7 @@ def _planta_depois_da_grelha(executor, edificio_id, pavimento_id, grelha_futura)
     return externo
 
 
+@_pt.soltando_memorias
 def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None):
     """A grelha e as vigas de uma planta num processo de trabalho (PG.8), como no serial com processos: sem a flecha.
     `pronta` (PG.23): (grelha carregada, {caso: resultado}) da ocorrência 1, nível 0, vinda da transferência."""
@@ -550,6 +601,7 @@ def _portico_do_processo(chave, dados):
     return _PORTICO_DO_PROCESSO[1]
 
 
+@_pt.soltando_memorias
 def _refazer_no_processo(edificio_id, pavimento_id, pronta, chave, dados):
     """PG.53: a planta com pilar que nasce em viga refeita com o pórtico (S.13c), num processo de trabalho: a mesma
     chamada do serial, com a grelha da transferência dela já pronta (PG.23)."""
@@ -564,6 +616,7 @@ def _refazer_no_processo(edificio_id, pavimento_id, pronta, chave, dados):
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False, portico=portico)
 
 
+@_pt.soltando_memorias
 def _trocar_no_processo(edificio_id, proc, chave, dados):
     """PG.53: o ELU das vigas da planta trocado pelo do pórtico (D-379) num processo de trabalho; devolve só as vigas
     (`trocar_pelo_portico` não mexe em mais nada do processamento da planta)."""
@@ -591,6 +644,9 @@ def _vigas_com_portico_em_paralelo(executor, projeto, edificio, portico, refazer
     import os
     import pickle
     dados = pickle.dumps(portico, pickle.HIGHEST_PROTOCOL)
+    if not _portico_cabe_nos_processos(len(dados), min(len(refazer) + len(trocar), _processos_do(executor))):
+        del dados
+        return _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas, checar)
     _CONTADOR_PORTICO[0] += 1
     chave = (os.getpid(), _CONTADOR_PORTICO[0])
     futuros = {}
@@ -612,20 +668,123 @@ def _vigas_com_portico_em_paralelo(executor, projeto, edificio, portico, refazer
     return futuros
 
 
-def _portico_no_processo(edificio_id, prontas=(), extras: bool = True):
+# PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): cada processo que recebe o pórtico (PG.53) guarda uma cópia
+# viva dele. Medido na OBRA-7: o pórtico com o enrijecido e o VTN tem ~1,4 GB empacotado e ~5 GB vivo; os resultados de
+# 9 casos, 311 MB empacotados e 4,7 GB vivos (cada número é um `numpy.float64` numa tupla): ~15 vezes. Três cópias não
+# cabem nos 15 GB da máquina; quando a conta não fecha na memória livre, as plantas usam o pórtico no processo
+# principal, uma a uma, com as mesmas chamadas de antes da PG.53 (mesmo resultado).
+PORTICO_VIVO_POR_EMPACOTADO = 15
+
+
+def _processos_do(executor) -> int:
+    return int(getattr(executor, "_max_workers", 1) or 1)
+
+
+def _portico_cabe_nos_processos(empacotado: int, copias: int) -> bool:
+    livre = _pt.memoria_livre_mb()
+    if livre is None or copias <= 0:
+        return True
+    return copias * empacotado * PORTICO_VIVO_POR_EMPACOTADO / 2**20 <= livre * _pt.FRACAO_DA_MEMORIA_LIVRE
+
+
+def _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas, checar) -> dict:
+    """PG.55: o mesmo que `_vigas_com_portico_em_paralelo`, no processo principal (futuros já resolvidos): as plantas
+    `refazer` com `processar_pavimento` e as `trocar` com `trocar_pelo_portico`, como em `_refazer_no_processo` e
+    `_trocar_no_processo`."""
+    from concurrent.futures import Future
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    futuros = {}
+
+    def rodar(pid, conta):
+        checar()
+        f = Future()
+        try:
+            with grelha.mesas_guardadas():
+                f.set_result(conta())
+        except Cancelado:
+            raise
+        except Exception as erro:                # noqa: BLE001 (o erro da planta fica no futuro dela, como no processo)
+            f.set_exception(erro)
+        futuros[pid] = f
+
+    for pid in refazer:
+        g = grelhas_prontas.get((pid, 1, 0))
+        pronta = g.result() if (g is not None and g.done() and not g.cancelled() and g.exception() is None) else None
+
+        def refeita(pid=pid, pronta=pronta):
+            if pronta is not None:
+                grelha.guardar_grelha(projeto, edificio, pid, 1, 0, *pronta)
+            return pv.processar_pavimento(projeto, edificio, pid, servico=False, portico=portico)
+        rodar(pid, refeita)
+    for pid in trocar:
+        def trocada(pid=pid):
+            pv.trocar_pelo_portico(procs[pid], projeto, edificio, portico)
+            return procs[pid].vigas
+        rodar(pid, trocada)
+    _pt.soltar_memorias_de_conta()           # as memórias de conta da troca não servem ao que vem depois
+    return futuros
+
+
+@_pt.soltando_memorias
+def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: str | None = None):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
-    (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos."""
+    (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos.
+    `arquivo` (PG.55): o pórtico vai para esse arquivo e volta `PorticoEmArquivo` (o processo principal fecha este
+    processo antes de lê-lo: os dois pórticos, o daqui e o recebido, nunca ficam vivos juntos)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
     from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    if isinstance(prontas, bytes):               # PG.55: empacotadas, para a lista viva não ficar presa nos argumentos
+        import pickle
+        prontas = pickle.loads(prontas)
     with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
         for (pav_id, k, nivel), (snap, res) in prontas:
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
-        return pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras)
+        prontas = snap = res = None              # PG.55: soltas depois da transferência (`soltar_grelhas`)
+        portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras, soltar_grelhas=True)
+    if arquivo is None:
+        return portico
+    import pickle
+    _pt.soltar_memorias_de_conta()
+    with open(arquivo, "wb") as f:
+        pickle.dump(portico, f, pickle.HIGHEST_PROTOCOL)
+    return PorticoEmArquivo(arquivo)
 
 
+class PorticoEmArquivo(str):
+    """PG.55: o caminho do arquivo com o pórtico que um processo de trabalho gravou (`_portico_no_processo`)."""
+
+
+def _portico_do_arquivo(caminho: str, apagar: bool = True):
+    import pickle
+    try:
+        with open(caminho, "rb") as f:
+            return pickle.load(f)
+    finally:
+        if apagar:
+            try:
+                os.remove(caminho)
+            except OSError:
+                pass
+
+
+MEMORIA_PARA_FLECHAS_MB = 6000         # PG.55: abaixo disso livre, o pórtico sai do processo principal nas flechas
+
+
+def _soltar_portico_para_as_flechas(portico, arquivo) -> bool:
+    """PG.55: o pórtico pode sair da memória durante as flechas: há o arquivo dele para voltar e falta memória livre
+    (`MEMORIA_PARA_FLECHAS_MB`). Verdadeiro: quem chama solta a referência e o relê depois; o pórtico relido é o mesmo
+    arquivo de onde veio o que estava na memória."""
+    if portico is None or not arquivo or not os.path.exists(arquivo):
+        return False
+    livre = _pt.memoria_livre_mb()
+    return livre is not None and livre < MEMORIA_PARA_FLECHAS_MB
+
+
+@_pt.soltando_memorias
 def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
     """PG.16: uma grelha da transferência (carregada e com os casos resolvidos) num processo de trabalho."""
     from estructo.analitico import grelha
@@ -636,11 +795,12 @@ def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
         return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
 
 
-def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True):
+def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_portico=None, arquivo: str | None = None):
     """PG.16 (29/11/2026): as grelhas da transferência ao pórtico, cada uma num processo de trabalho, e depois o pórtico
     num processo com elas prontas (antes, o processo do pórtico gerava e resolvia todas as grelhas uma a uma: no
     edifício de teste do TQS, 80 % do tempo dele). As mesmas chamadas, só distribuídas; o resultado é o do serial.
-    Devolve um Future com o resultado de `_portico_no_processo`."""
+    Devolve um Future com o resultado de `_portico_no_processo`. `ex_portico` (PG.55): o executor do pórtico (senão,
+    o mesmo das grelhas); `arquivo`: o pórtico volta por ele (`_portico_no_processo`)."""
     import threading
     from concurrent.futures import Future
     from estructo.analitico import grelha
@@ -651,8 +811,9 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True):
 
     def seguir():
         try:
-            prontas = [(g, f.result()) for g, f in zip(lista, futs)]
-            r = ex.submit(_portico_no_processo, edificio.id, prontas, extras).result()
+            import pickle
+            prontas = pickle.dumps([(g, f.result()) for g, f in zip(lista, futs)], pickle.HIGHEST_PROTOCOL)
+            r = (ex_portico or ex).submit(_portico_no_processo, edificio.id, prontas, extras, arquivo).result()
         except BaseException as erro:            # noqa: BLE001 (o erro vai para quem espera o pórtico)
             if not externo.cancelled():
                 try:

@@ -204,6 +204,16 @@ def da_viga(projeto, edificio, viga_id: str, preservar: bool = True, grelhas=Non
 
 
 # ------------------------------------------------------------------------------------------- edifício (sem tela)
+def grelha_coerente(grelha) -> bool:
+    """PG.55: todos os casos resolvidos da grelha (`ProcessamentoGrelha`) são do snapshot dela."""
+    snap = getattr(grelha, "snapshot", None)
+    resultados = getattr(grelha, "resultados", None)
+    if snap is None or resultados is None:
+        return False
+    valores = resultados.values() if isinstance(resultados, dict) else resultados
+    return all(getattr(r, "hash_snapshot", snap.hash) == snap.hash for r in valores)
+
+
 def do_edificio(projeto, edificio, pavimentos=None, grelhas=None, aviso=None, preservar: bool = True) -> cm.Diferenca:
     """Os cabos do edifício (etapa «Protensão» do Gerar detalhamento): `do_pavimento` de cada pavimento com RPU e
     `da_viga` de cada viga protendida com detalhe, numa diferença só. `pavimentos`: ids (None = todos); `grelhas`:
@@ -213,6 +223,11 @@ def do_edificio(projeto, edificio, pavimentos=None, grelhas=None, aviso=None, pr
     from estructo.modelo import elementos as el
     from estructo.vigas import processamento as vpr
     grelhas = {} if grelhas is None else grelhas
+    # PG.55 (13/12/2026): a grelha do processamento global pode ter casos resolvidos em outro snapshot (OBRA-3: o PP
+    # dos pavimentos com RPU), e a elevação dos cabos recusava o caso («resultado de outro snapshot»), saindo sem
+    # força nem alongamento; essa grelha é resolvida de novo aqui, como sem global
+    for pid in [k for k, g in grelhas.items() if not grelha_coerente(g)]:
+        del grelhas[pid]
     criados, alterados, apagados = [], [], []
 
     def avisar(textos, prefixo=""):

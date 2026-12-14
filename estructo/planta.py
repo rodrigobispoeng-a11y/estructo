@@ -2045,8 +2045,12 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     return saida + _vigas_da_planta_guardadas(pavimento, pilares) + pilares
 
 
-def _vigas_da_planta(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
-    """As figuras das vigas do pavimento ativo, com os apoios e as marcas de apoio (todas as vigas de `pavimento`)."""
+def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = None) -> list[Figura]:
+    """As figuras das vigas do pavimento ativo, com os apoios e as marcas de apoio (todas as vigas de `pavimento`).
+
+    IU.F96 (14/12/2026): com `alvos`, só as figuras dessas vigas saem (as outras de `pavimento` entram só como
+    vizinhas). Os apoios e as marcas de uma viga leem só os contornos e os eixos das outras, não os apoios delas: os
+    das vizinhas não são calculados (no M3 são as duas voltas em torno das refeitas, descartadas depois)."""
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
     # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
@@ -2059,7 +2063,7 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
     secoes = [(f.contornos[0], cp._caixa(f.contornos[0])) for f in pilares if f.contornos and f.contornos[0]]
     faces: dict[str, list] = {}
     for v in pavimento.vigas:
-        if len(v.pontos) < 2:
+        if len(v.pontos) < 2 or (alvos is not None and v.id not in alvos):
             continue
         faces[v.id] = []
         for fim in (0, -1):
@@ -2073,6 +2077,10 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
                     if q is not None:
                         faces[v.id].append(q)
     caixas = _caixas_dos_pilares(pilares) if all(f.contornos for f in pilares) else None   # MS.5c: uma vez só
+    if alvos is not None:
+        minhas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
+                  for f in vigas if f.elemento_id in alvos]
+        return [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in minhas]
     vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
              for f in vigas]
     return [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in vigas]
@@ -2226,7 +2234,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
             return c is None or (_caixas_cruzam(c, geral, folga) and any(_caixas_cruzam(c, b, folga) for b in borda))
         parte.lajes = [lj for lj in pavimento.lajes if perto(lajes[lj.id][1])]
         perto_pilares = [f for f in pilares if perto(caixas_pilares.get(f.elemento_id))]
-        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares)}
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares, alvos=set(alvo))}
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
     # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com

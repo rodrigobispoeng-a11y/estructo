@@ -65,11 +65,18 @@ def combinacao_verticais(casos) -> object:
     return CombinacaoAnalise("Verticais (G + Q)", cb.CARACTERISTICA, parcelas, "T.12c: caso 1 do TQS")
 
 
-def normais_verticais(portico) -> dict[str, list[NormalLance]]:
+def normais_verticais(portico, vtn: bool = False) -> dict[str, list[NormalLance]]:
     """{pilar_id: [lances de baixo para cima]} com o N das verticais (característico) no topo e no pé de cada lance,
-    a partir do pórtico guardado no processamento (`ProcessamentoPilares.portico`)."""
+    a partir do pórtico guardado no processamento (`ProcessamentoPilares.portico`).
+    VI.11d (D-2237): com viga de transição, o caso 1 do TQS (PP+PERM+ACID) é o do pórtico principal com a transição
+    × MULETR (D-1846); o par dele no Estructo é o pórtico enrijecido (`portico.enrijecido`, D-996), não o elástico.
+    `vtn`: o par dos casos «- VTN» do TQS (transição com a inércia normal e a área dos pilares × MULAXI) é o VTN do
+    Estructo (`portico.vtn`, D-1054); sem ele, o elástico."""
     from estructo.analitico import combinacoes as cm
     snap, resultados, _combs, _av = portico
+    outro = getattr(portico, "vtn" if vtn else "enrijecido", None)
+    if outro is not None:
+        snap, resultados = outro
     comb = combinacao_verticais(snap.casos)
     por_lance: dict[tuple[str, str], dict[str, tuple[float, float, float, float]]] = {}
     for e in cm.esforcos_de_pilares(snap, resultados, [comb]):

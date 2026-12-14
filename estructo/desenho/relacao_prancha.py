@@ -30,7 +30,8 @@ class BlocoRelacao:
 def documentos_da_folha(edificio, folha_id: str) -> list:
     """Os documentos com vista na folha, cada um uma vez, na ordem da primeira vista."""
     from estructo.desenho.folha import vistas_da_folha, vistas_impressas
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     saida, vistos = [], set()
     folha = next((f for f in edificio.folhas if f.id == folha_id), None)
     # 25/11/2026: a vista inteira do lado de fora do papel não sai na emissão e não entra na relação do aço
@@ -164,7 +165,8 @@ def _abaixo_dos_detalhes(edificio, folha, x0: float, x1: float, criterios=None) 
     cruzam a faixa x0–x1 (os típicos e as notas não contam); sem nenhum, o topo da moldura."""
     from estructo.desenho import folha as fl
     p = fl.papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     y = p.moldura[3]
     for v in fl.vistas_da_folha(edificio, folha.id):
         doc = docs.get(v.documento_id)
@@ -324,7 +326,8 @@ def _lugar_entre_os_objetos(edificio, folha, p, c, largura: float, altura: float
     if nx < lw or ny < lh:
         return None
     ocupado = np.zeros((ny, nx), dtype=np.int32)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     caixas = [b for v in fl.vistas_da_folha(edificio, folha.id) if v.documento_id in docs
               for b in caixas_dos_objetos(v, docs[v.documento_id])] + [o for o in outros if o is not None]
     for b in caixas:

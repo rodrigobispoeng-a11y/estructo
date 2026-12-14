@@ -73,7 +73,8 @@ def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
     """PG.34: os nomes das plantas de lajes da folha que saíram do processamento global sem o arranjo fino dos
     textos (a emissão avisa)."""
     from estructo.aplicacoes import laje_desenho as ld
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     nomes = []
     for v in edificio.vistas_folha:
         d = docs.get(v.documento_id)
@@ -84,13 +85,16 @@ def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
 
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
            criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
-           aviso=None, processos: int = 1) -> ResultadoEmissao:
+           aviso=None, processos: int = 1, refazer=None) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
     `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
     `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …}).
     `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado antes de cada folha.
     `processos` > 1 (EM.14): as folhas com vistas são montadas e gravadas em processos de trabalho, enquanto este
-    processo segue com as de planta, o memorial e as perspectivas; o resultado (arquivos, avisos, ordem) é o mesmo."""
+    processo segue com as de planta, o memorial e as perspectivas; o resultado (arquivos, avisos, ordem) é o mesmo.
+    `refazer()` (EM.15): refaz as plantas, cortes e notas das folhas (a tela, `refazer_plantas_das_folhas`) antes de
+    montá-las; com processos, as folhas que não levam esses desenhos já vão aos processos antes, e o refazer corre aqui
+    enquanto eles trabalham."""
     from pathlib import Path
     formatos = [f for f in formatos if f in FORMATOS]
     folhas = copy.deepcopy(edificio.folhas)
@@ -109,21 +113,32 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
         resultado.avisos.append(AVISO_SEM_REVISAO)
     escolhidas = [f for f in folhas if f.id in folha_ids]
     feitas = 0
-    paralelo = _Paralelo(projeto, processos, sum(1 for f in escolhidas if _vai_ao_processo(f)))
+    paralelo = _Paralelo(projeto, processos, sum(1 for f in escolhidas if _vai_ao_processo(f, edificio)))
     por_folha = {}                  # EM.14: k → (arquivos, avisos, emitida) ou o futuro da folha num processo
+
+    def uma(k, f):
+        nonlocal feitas
+        antes = len(resultado.arquivos), len(resultado.avisos), len(resultado.emitidas)
+        futuro = _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao, data, criterios,
+                               gravar_planta, processamentos, resultado, paralelo,
+                               lambda f=f, n=feitas: aviso and aviso(n, len(escolhidas),
+                                                                     f"Folha {n + 1} de {len(escolhidas)}: {f.titulo}"))
+        feitas += 1
+        por_folha[k] = (resultado.arquivos[antes[0]:], resultado.avisos[antes[1]:],
+                        bool(resultado.emitidas[antes[2]:]), futuro)
+        del resultado.arquivos[antes[0]:], resultado.avisos[antes[1]:], resultado.emitidas[antes[2]:]
     try:
+        if refazer is not None and paralelo.n >= 2:
+            # EM.15 (14/12/2026): as folhas sem planta, corte ou notas (que o refazer troca) vão logo aos processos,
+            # e as plantas são refeitas aqui enquanto eles trabalham (OBRA-3: os processos só começavam depois dele)
+            for k, f in enumerate(folhas):
+                if f.id in folha_ids and _vai_ao_processo(f, edificio) and not _leva_desenho_da_tela(edificio, f):
+                    uma(k, f)
+        if refazer is not None:
+            refazer()
         for k, f in enumerate(folhas):
-            if f.id not in folha_ids:
-                continue
-            antes = len(resultado.arquivos), len(resultado.avisos), len(resultado.emitidas)
-            futuro = _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao, data, criterios,
-                                   gravar_planta, processamentos, resultado, paralelo,
-                                   lambda f=f, n=feitas: aviso and aviso(n, len(escolhidas),
-                                                                         f"Folha {n + 1} de {len(escolhidas)}: {f.titulo}"))
-            feitas += 1
-            por_folha[k] = (resultado.arquivos[antes[0]:], resultado.avisos[antes[1]:],
-                            bool(resultado.emitidas[antes[2]:]), futuro)
-            del resultado.arquivos[antes[0]:], resultado.avisos[antes[1]:], resultado.emitidas[antes[2]:]
+            if f.id in folha_ids and k not in por_folha:
+                uma(k, f)
         prontas = 0
         for k in sorted(por_folha):                  # na ordem da lista, como a emissão de uma folha por vez
             arquivos, avisos, emitida, futuro = por_folha[k]
@@ -154,9 +169,31 @@ MINIMO_DE_FOLHAS_POR_PROCESSO = 2
 _PROJETO_DO_PROCESSO = None
 
 
-def _vai_ao_processo(folha) -> bool:
-    return (not em.e_memorial(folha) and folha.conteudo not in CONTEUDOS_DE_PLANTA
-            and folha.conteudo != "Perspectivas")
+def _vai_ao_processo(folha, edificio) -> bool:
+    """EM.15 (14/12/2026): a folha de fôrmas, locação ou cargas com vistas (a planta e o corte como desenhos da folha)
+    também vai ao processo; só a de planta sem vistas (o gravador da planta é da tela) fica aqui."""
+    return (not em.e_memorial(folha) and folha.conteudo != "Perspectivas"
+            and not (folha.conteudo in CONTEUDOS_DE_PLANTA and e_de_planta(edificio, folha)))
+
+
+def _documentos_da_folha(edificio, folha) -> list:
+    ids = {v.documento_id for v in edificio.vistas_folha if v.folha_id == folha.id}
+    from estructo.modelo.documentos_sob_demanda import id_do_item, itens_crus
+    return [k for k, item in enumerate(itens_crus(edificio.documentos)) if id_do_item(item) in ids]
+
+
+def _leva_desenho_da_tela(edificio, folha) -> bool:
+    """A folha tem planta, corte, tabela ou notas desenhados pela tela (`planta_folha`), que o refazer pode trocar."""
+    from estructo.desenho import planta_folha as plf
+    return any(plf.e_desenho_da_tela(edificio.documentos[k]) for k in _documentos_da_folha(edificio, folha))
+
+
+def _desenhos_da_tela_da_folha(edificio, folha) -> list:
+    """Os documentos desenhados pela tela da folha, como estão agora: vão com a folha ao processo, que recebeu o
+    projeto antes do refazer."""
+    from estructo.desenho import planta_folha as plf
+    return [d for d in (edificio.documentos[k] for k in _documentos_da_folha(edificio, folha))
+            if plf.e_desenho_da_tela(d)]
 
 
 class _Paralelo:
@@ -172,24 +209,49 @@ class _Paralelo:
 
             from estructo import processos_trabalho as pt
             pt.limitar_fios_de_algebra()
-            self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo, initargs=(self.projeto,))
+            # EM.15 (14/12/2026): o projeto vai em pickle num arquivo temporário, feito uma vez (antes, um pickle por
+            # processo, na linha principal) e lido por cada processo, que não segura os bytes depois de ler
+            import os
+            import pickle
+            import tempfile
+            fd, self.arquivo = tempfile.mkstemp(prefix="estructo-emissao-", suffix=".pickle")
+            with os.fdopen(fd, "wb") as saida:
+                pickle.dump(self.projeto, saida, protocol=pickle.HIGHEST_PROTOCOL)
+            self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo, initargs=(self.arquivo,))
         self.enviadas += 1
         return self.executor.submit(_gravar_no_processo, *args)
 
     def fechar(self) -> None:
         if self.executor is not None:
             self.executor.shutdown(wait=True, cancel_futures=True)
+        if getattr(self, "arquivo", None):
+            import os
+            try:
+                os.remove(self.arquivo)
+            except OSError:
+                pass
+            self.arquivo = None
 
 
-def _iniciar_processo(projeto) -> None:
+def _iniciar_processo(arquivo) -> None:
     global _PROJETO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
-    _PROJETO_DO_PROCESSO = projeto
+    import pickle
+    with open(arquivo, "rb") as entrada:
+        _PROJETO_DO_PROCESSO = pickle.load(entrada)
 
 
-def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo):
+def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, desenhos=()):
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
+    if desenhos:                    # EM.15: as plantas, cortes e notas refeitos depois que o processo recebeu o projeto
+        from estructo.modelo.documentos_sob_demanda import id_do_item, itens_crus
+        lugar = {id_do_item(item): k for k, item in enumerate(itens_crus(edificio.documentos))}
+        for d in desenhos:
+            if d.id in lugar:
+                edificio.documentos[lugar[d.id]] = d
+            else:
+                edificio.documentos.append(d)
     return _gravar_folha(_PROJETO_DO_PROCESSO, edificio, alvo, caminhos, criterios, titulo)
 
 
@@ -252,8 +314,9 @@ def _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao,
         formatos_folha = formatos
     caminhos = [(formato, pasta / nome_do_arquivo(projeto, edificio, alvo, formato, criterios))
                 for formato in formatos_folha]
-    if caminhos and _vai_ao_processo(alvo):
-        futuro = paralelo.enviar(edificio.id, alvo, caminhos, criterios, f.titulo)
+    if caminhos and _vai_ao_processo(alvo, edificio):
+        futuro = paralelo.enviar(edificio.id, alvo, caminhos, criterios, f.titulo,
+                                 _desenhos_da_tela_da_folha(edificio, alvo))
         if futuro is not None:
             return futuro, alvo
     arquivos, avisos = _gravar_folha(projeto, edificio, alvo, caminhos, criterios, f.titulo)
@@ -376,7 +439,8 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     Completo; None = o do critério, e o Básico (sem memória por elemento) vira Intermediário."""
     from estructo.aplicacoes import memorias as mm
     ids = list(documento_ids)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     memorias, avisos = [], []
     for i in ids:
         doc = docs.get(i)

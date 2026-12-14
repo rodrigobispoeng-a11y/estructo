@@ -500,7 +500,8 @@ def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
     alterados = set(getattr(r, "elementos", []))
     if not alterados:
         return []
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     m = fl.papel_da_folha(folha, c).moldura
     saida = []
     for v in fl.vistas_da_folha(edificio, folha.id):
@@ -612,7 +613,8 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             e = msp.add_text(t.texto, height=t.altura_texto, dxfattribs={"layer": tabela,
                                                                          "style": ESTILO_ROMANS})
             e.set_placement(t.pontos[0], align=TextEntityAlignment.CENTER)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     # 25/11/2026: a vista inteira do lado de fora do papel não sai (o detalhe típico que não coube)
     for k, v in enumerate(fl.vistas_impressas(edificio, folha, criterios), 1):
         doc = docs.get(v.documento_id)

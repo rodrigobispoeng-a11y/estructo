@@ -358,7 +358,7 @@ class Molde:
         """GD.13 (14/12/2026): o que cada cópia precisa (modo, geometria, pincel, caneta, transformação), lido uma vez
         do molde; o resto (o ponto e a imagem) pelo `_clone` de sempre. Os objetos do Qt guardados aqui dividem os
         dados com os do molde (cópia implícita), sem memória a mais.
-        GD.17 (15/12/2026): modo "c" (caminho) ou "p" (polígono) = item do próprio Qt (`_nativo`); a linha vira o
+        GD.17 (15/12/2026): modo "c" (caminho) ou "p" (polígono), do Qt (`_copias` com `nativos`); a linha vira o
         caminho de um segmento e o caminho ou polígono do ezdxf sem padrão de hachura vira o do Qt (o `paint` deles
         nesse caso é o do Qt, `_pincel_sem_atualizar`). Só a hachura com padrão segue com a classe do ezdxf."""
         from ezdxf.addons.drawing.pyqt import _CosmeticPath, _CosmeticPolygon
@@ -406,7 +406,7 @@ class Molde:
         True se fez uma cópia agora."""
         if not self.itens or self._pronto is not None:
             return False
-        grupo = self._copias(ceder)
+        grupo = self._copias(ceder, nativos=True)
         for k, filho in enumerate(grupo.childItems()):
             filho.boundingRect()
             if ceder is not None and k % ITENS_POR_CEDER_COPIA == 0:
@@ -434,22 +434,28 @@ class Molde:
             aviso(self)
         return pronto if pronto is not None else self._copias()
 
-    def _copias(self, ceder=None) -> QGraphicsItemGroup:
+    def _copias(self, ceder=None, nativos: bool = False) -> QGraphicsItemGroup:
+        """As cópias, filhas do grupo, na ordem do molde. `nativos` (GD.17, a cópia pronta da linha de fundo): os
+        caminhos e polígonos criados pelo próprio Qt (`_rascunho`), que pintam mais depressa mas custam ~2,5 vezes
+        mais para criar; na linha da tela (sem cópia pronta) pelas classes do Python, como antes. O desenho é o mesmo."""
+        from PySide6.QtWidgets import QGraphicsPolygonItem
         self.preparar()
         grupo = _Grupo()
+        cena = _rascunho() if nativos else None
         for k, (tipo, geo, pincel, caneta, tr, outro) in enumerate(self._receita):
             if ceder is not None and k % ITENS_POR_CEDER_COPIA == 0:
                 ceder()
             if tipo is None:
                 _clone(outro).setParentItem(grupo)
                 continue
-            if tipo == "c" or tipo == "p":
-                novo = _nativo(tipo, geo, caneta, pincel)
+            if cena is not None and (tipo == "c" or tipo == "p"):
+                novo = cena.addPath(geo, caneta, pincel) if tipo == "c" else cena.addPolygon(geo, caneta, pincel)
                 if tr is not None:
                     novo.setTransform(tr)
-                novo.setParentItem(grupo)
+                novo.setParentItem(grupo)            # sai da cena de rascunho
                 continue
-            novo = tipo(geo, grupo)
+            classe = QGraphicsPathItem if tipo == "c" else QGraphicsPolygonItem if tipo == "p" else tipo
+            novo = classe(geo, grupo)
             novo.setBrush(pincel)
             novo.setPen(caneta)
             if tr is not None:
@@ -458,20 +464,15 @@ class Molde:
         return grupo
 
 
-_LOCAL = threading.local()
-
-
-def _nativo(modo: str, geo, caneta, pincel):
-    """GD.17 (15/12/2026): o item criado pelo próprio Qt (`addPath`/`addPolygon` de uma cena de rascunho por linha de
-    execução, sem índice), não pela classe do Python. O item criado pelo Python é um embrulho do PySide: em cada
-    pintura o Qt pergunta ao Python, item a item, se ele mudou `boundingRect`, `paint`, `shape`... (planta de fôrmas
-    da OBRA-3, 13 mil itens: ~10 % da pintura). O desenho é o mesmo (mesma classe do Qt, mesma caneta e pincel). Sai
-    da cena de rascunho ao entrar no grupo (`setParentItem`)."""
-    cena = getattr(_LOCAL, "cena", None)
-    if cena is None:
-        cena = _LOCAL.cena = QGraphicsScene()
-        cena.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
-    return cena.addPath(geo, caneta, pincel) if modo == "c" else cena.addPolygon(geo, caneta, pincel)
+def _rascunho() -> QGraphicsScene:
+    """GD.17 (15/12/2026): a cena (sem índice) em que o próprio Qt cria os itens da cópia pronta (`addPath`/
+    `addPolygon`), não as classes do Python. O item criado pelo Python é um embrulho do PySide: em cada pintura o Qt
+    pergunta ao Python, item a item, se ele mudou `boundingRect`, `paint`, `shape`... (planta de fôrmas da OBRA-3,
+    13 mil itens: ~10 % da pintura). Mesma classe do Qt, mesma caneta e pincel: o mesmo desenho. Uma cena nova a cada
+    cópia: na linha de fundo não há laço de eventos para o Qt arrumar a cena, e uma só ficaria mais lenta a cada item."""
+    cena = QGraphicsScene()
+    cena.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
+    return cena
 
 
 class _Grupo(QGraphicsItemGroup):
@@ -748,7 +749,10 @@ def _grupo_fixo(nome: str, chave, fazer_dxf, config, so_molde: bool = False) -> 
         guardado = (chave, _molde(dxf, _gravador()(), config), dxf)
         _MOLDES_FIXOS[nome] = guardado
     if so_molde:
-        if guardado[1] is not None:     # GD.16: a 1ª cópia também (o carimbo e a tarja vão em toda folha)
+        from estructo.prioridade import de_baixa_prioridade
+        # GD.16: a 1ª cópia também (o carimbo e a tarja vão em toda folha), só na linha de fundo (a aba pede o molde a
+        # cada redesenho: na linha da tela a cópia pronta sairia no tempo do comando)
+        if guardado[1] is not None and de_baixa_prioridade():
             guardado[1].aprontar(_ceder_se_fundo)
         return None
     _, molde, dxf = guardado

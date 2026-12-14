@@ -17,6 +17,8 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.vigas import processamento as pv
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 LIVRE = (False,) * 6
 ROTULA_Y = (False, False, False, False, True, False)
 

@@ -89,8 +89,14 @@ def numero_da_folha(edificio, folha_id: str) -> str:
 
 
 def ampliados_de(edificio, documento_id: str) -> list:
-    """Os ampliados que têm o documento como original, pelo número."""
-    return sorted((d for d in getattr(edificio, "documentos", []) if origem_id(d) == documento_id), key=numero)
+    """Os ampliados que têm o documento como original, pelo número. EM.15 (14/12/2026): pelo campo `aplicacao` sem
+    montar os outros documentos (no processo da emissão, a 1ª folha montava todos para achar as chamadas)."""
+    from estructo.modelo.documentos_sob_demanda import documentos_onde
+
+    def do_original(aplicacao) -> bool:
+        return isinstance(aplicacao, dict) and aplicacao.get("tipo") == APLICACAO \
+            and str(aplicacao.get("origem", "")) == documento_id
+    return sorted(documentos_onde(getattr(edificio, "documentos", []), "aplicacao", do_original), key=numero)
 
 
 def proximo_numero(edificio) -> int:

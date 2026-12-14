@@ -30,6 +30,7 @@ outra (U.13e3), L ou U sem abas, e lances que não se encadeiam (lance do meio s
 """
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from dataclasses import replace
 from itertools import pairwise
@@ -256,7 +257,9 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         base, topo = esticar(base), esticar(topo)
         if poligonal:
             out.append((replace(_lance_poligonal(geo_pilar, lance, r, nivel, base, topo, t,
-                                                 cobrimento_do_pilar(edificio, ocorrencia)), numeros=numeros),
+                                                 cobrimento_do_pilar(edificio, ocorrencia),
+                                                 giro_planta=_giro_do_poligono(ocorrencia, geo_pilar)),
+                                numeros=numeros),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face
@@ -290,10 +293,23 @@ def _girar(pts, giro: float) -> list:
     return [(c * x - s * y, s * x + c * y) for x, y in pts]
 
 
-def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, cobrimento: float) -> LanceArmacao:
+def _giro_do_poligono(original, equivalente) -> float:
+    """D-2283: graus (múltiplo de 90°) do pilar «Poligonal» reconhecido (D-2061) até a posição do polígono na planta:
+    o reconhecimento põe a seção nos eixos da forma (ângulo dela até os eixos do polígono), e o detalhe mostra a
+    seção como o polígono (como o retângulo, nos eixos do próprio pilar). Fora do polígono, ou giro que não é quarto de volta, 0."""
+    if getattr(original, "forma", None) != "Poligonal" or getattr(equivalente, "forma", None) == "Poligonal":
+        return 0.0
+    g = math.degrees(float(equivalente.angulo or 0.0)) % 360.0      # o polígono é dado nos eixos do pilar
+    k = round(g / 90.0)
+    return 90.0 * (k % 4) if abs(g - 90.0 * k) < 1e-6 else 0.0
+
+
+def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, cobrimento: float,
+                     giro_planta: float = 0.0) -> LanceArmacao:
     """U.13e3e2: `LanceArmacao` da L ou da U com os retângulos dos estribos (`caixas`) e as barras do arranjo
     (`barras_xy`), nos eixos locais do pilar (a seção da calculadora girada do `giro` do `geometria_do_lance`) e com a
-    origem no canto de baixo à esquerda da caixa envolvente."""
+    origem no canto de baixo à esquerda da caixa envolvente. `giro_planta`: quarto de volta a mais do pilar
+    «Poligonal» reconhecido, para a seção sair como na planta (D-2283)."""
     from estructo.pilares.dimensionamento import (
         FormaNaoDimensionada,
         aba_da_direita,
@@ -305,6 +321,7 @@ def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, c
         forma, b, h, ex, ey, giro = geometria_do_lance(pilar, lance)
     except FormaNaoDimensionada as exc:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: {exc}") from exc
+    giro += giro_planta
     e2, h2 = aba_da_direita(pilar, lance)
     arr = r.escolha.arranjo
     if getattr(arr, "bitola_canto_mm", None) is not None:

@@ -161,5 +161,8 @@ def _preparar_documento(doc, criterios, edificio, estilo=None) -> int:
     from estructo.desenho import perspectivas_folha as pf
     from estructo_ui.folha import desenho_vista as dv
     if pf.e_perspectiva(fl.na_folha(doc, criterios)):
+        # GD.13 (14/12/2026): a imagem só se desenha na tela, mas o DXF da vista (o render já guardado e o resto, sem
+        # Qt) fica pronto aqui; a tela faz só o molde (`TelaInicialMixin._caixas_em_fatias`)
+        dv.dxf_da_vista(doc, criterios, edificio)
         return 0
     return 1 if dv.preparar_molde(doc, criterios, edificio, estilo=estilo) else 0

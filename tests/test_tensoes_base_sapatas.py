@@ -13,6 +13,9 @@ import pytest
 from estructo.fundacoes.sapatas import contato as ct
 from estructo.fundacoes.sapatas import tensoes_base as tb
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 
 def _sapata(combs, angulo=0.0, origem=(0.0, 0.0), uc=0.0, sigma=None):
     itens = [tb.CombinacaoBase(n, nat, ct.resolver(2.0, 3.0, 600.0, ex, 0.0), True) for n, nat, ex in combs]

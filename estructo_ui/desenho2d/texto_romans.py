@@ -31,6 +31,15 @@ class TextoCad(QGraphicsSimpleTextItem):
         _cap, base, alt = self._medidas()
         return base + (len(self.text().split("\n") or [""]) - 1) * alt
 
+    def caixa_das_letras(self) -> QRectF:
+        """IU.F88 (14/12/2026): a caixa justa das letras (Romans: da altura das maiúsculas até a linha de base de cada
+        linha), para a caixa tracejada do título enquadrar o que se vê; outras fontes: a caixa do item."""
+        if not self._romans():
+            return self.boundingRect()
+        cap, base, _alt = self._medidas()
+        largura = self.boundingRect().width()
+        return QRectF(0.0, base - cap, largura, self.linha_de_base() - base + cap)
+
     _caixa_guardada: tuple | None = None
 
     def boundingRect(self) -> QRectF:
@@ -56,22 +65,56 @@ class TextoCad(QGraphicsSimpleTextItem):
         p.addRect(self.boundingRect())
         return p
 
+    # IU.F91 (14/12/2026, cortar os tempos do modelador): o que a pintura lê fica guardado no item até o texto ou a
+    # fonte mudarem (`setText`/`setFont`, só chamados pelo Python): a pintura depois de um comando passa por ~600
+    # textos da OBRA-7 e cada um refazia a fonte, as medidas, a conferência dos traços e a caneta. Mesmos traços, mesma
+    # caneta, na mesma ordem.
+    _pintura: tuple | None = None
+    _caneta_guardada: tuple | None = None
+
+    def setText(self, texto) -> None:  # noqa: N802 (nome do Qt)
+        self._pintura = None
+        super().setText(texto)
+
+    def setFont(self, fonte) -> None:  # noqa: N802 (nome do Qt)
+        self._pintura = None
+        super().setFont(fonte)
+
+    def _da_pintura(self) -> tuple:
+        centrar = getattr(self, "centrar_linhas", False)
+        p = self._pintura
+        if p is None or p[0] != centrar:
+            if not self._romans():
+                p = (centrar, False)
+            else:
+                cap, base, alt = self._medidas()
+                p = (centrar, True, cap, self._tracos(cap, base, alt))
+            self._pintura = p
+        return p
+
     def paint(self, painter, option, widget=None) -> None:
-        if not self._romans():
+        p = self._da_pintura()
+        if not p[1]:
             super().paint(painter, option, widget)
             return
-        cap, base, alt = self._medidas()
-        if self.espessura_papel is not None:          # a espessura segue a altura das letras, como no papel
-            esp, alt_mm = self.espessura_papel
-            caneta = QPen(self.brush().color(), cap * esp / alt_mm)
+        cap = p[2]
+        chave = (self.brush().color().rgba(), self.espessura_papel, cap)
+        guardada = self._caneta_guardada
+        if guardada is not None and guardada[0] == chave:
+            caneta = guardada[1]
         else:
-            caneta = QPen(self.brush().color(), 0)
-            caneta.setCosmetic(True)
-        caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
-        caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            if self.espessura_papel is not None:          # a espessura segue a altura das letras, como no papel
+                esp, alt_mm = self.espessura_papel
+                caneta = QPen(self.brush().color(), cap * esp / alt_mm)
+            else:
+                caneta = QPen(self.brush().color(), 0)
+                caneta.setCosmetic(True)
+            caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
+            caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            self._caneta_guardada = (chave, caneta)
         painter.setPen(caneta)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        for poligono in self._tracos(cap, base, alt):
+        for poligono in p[3]:
             painter.drawPolyline(poligono)
 
     _tracos_guardados: tuple | None = None

@@ -1145,7 +1145,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.editar_parametros_visualizacao()
             return
         janela = self.executar_janela_parametros_planta(planta)
-        if janela is not None:
+        # IU.F89 (14/12/2026): OK sem mudar nada não redesenha a planta (OBRA-7: 0,12 a 0,3 s refazendo o mesmo desenho)
+        if janela is not None and janela.alterado():
             planta.definir_parametros_visualizacao(janela.valores())
 
     def executar_janela_parametros_planta(self, planta):
@@ -3902,9 +3903,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
             return True
+        from estructo.desenho import folha as fl
         try:
-            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
-                                                    self._chave_desfazer()))
+            # GD.12 (14/12/2026): o comando e o que a tela refaz em seguida (folhas, propriedades, carimbo, conflitos)
+            # numa memória só: a caixa de cada documento e a relação do aço contadas uma vez
+            with fl.memoria(self.chave_memoria_folhas()):
+                self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
+                                                        self._chave_desfazer()))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
@@ -3966,7 +3971,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aba.aplicar_diferenca(diferenca)
         if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
-            self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
+            from estructo.desenho import folha as fl
+            with fl.memoria(self.chave_memoria_folhas()):   # GD.12: no desfazer e refazer também (fora do comando)
+                self.redesenhar_folhas()      # P.7c: desfazer e refazer das vistas e dos documentos
             self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
             self.pedir_preparo_das_folhas()   # EM.9: os desenhos novos das folhas em segundo plano
         if self._conferencia_adiada():
@@ -4019,8 +4026,35 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         em_curso = getattr(self, "_conferencia_em_curso", None)
         if em_curso is not None and em_curso[0] is historico and not historico.mudou_desde(em_curso[1]):
             return                                        # a mesma conferência já está nas fatias
-        self._conferencia_em_curso = (historico, historico.marca_do_modelo(), historico.validar_em_passos(), {})
+        passos = self._passos_da_conferencia(historico)
+        self._conferencia_em_curso = (historico, historico.marca_do_modelo(), passos, {})
         self._continuar_conferencia()
+
+    def _passos_da_conferencia(self, historico):
+        """Os passos da validação do histórico e, depois, os dos documentos montados (um gerador: `close` larga os
+        dois)."""
+        passos = historico.validar_em_passos()
+        try:
+            yield from passos
+        finally:
+            passos.close()
+        yield from self._documentos_em_passos()
+
+    def _documentos_em_passos(self):
+        """GD.12 (14/12/2026): a conferência de cada documento montado depois da última (abrir uma folha monta os
+        desenhos dela: 229 na de perspectivas da OBRA-3), um por passo nas fatias; a lista de ocorrências do fim
+        acha todos prontos (`memo_documentos`) em vez de conferir ~0,2 s de uma vez na linha da tela."""
+        from estructo.modelo import _mensagens_do_documento
+        from estructo.modelo.documentos_sob_demanda import itens_crus, montado
+        projeto = self.projeto
+        for e in (projeto.edificios if projeto is not None else ()):
+            for d in list(itens_crus(e.documentos)):
+                if montado(d):
+                    memo = self.memo_documentos()
+                    g = memo.get(id(d))
+                    if g is None or g[0] is not d:
+                        _mensagens_do_documento(d, memo)
+                        yield
 
     def _conferir_de_uma_vez(self) -> None:
         """Sem histórico do projeto aberto: a validação de antes, num bloco só."""
@@ -6612,6 +6646,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return False
         ordem = sorted(marcadores, key=lambda m: (m.severidade != "erro", m.pavimento_id != self.pavimento_atual))
         return self._apontar_erro(ordem[0])
+
+    def chave_memoria_folhas(self):
+        """GD.12: a chave do guardado do modelo que passa de um comando a outro (`folha.memoria(chave)`): o projeto, o
+        histórico e a revisão do projeto (o que muda por fora do histórico)."""
+        if self.projeto is None:
+            return None
+        return (id(self.projeto), id(getattr(self, "historico", None)), getattr(self.projeto, "revisao", None))
 
     def memo_documentos(self) -> dict:
         """IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento

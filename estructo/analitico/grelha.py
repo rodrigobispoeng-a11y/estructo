@@ -85,7 +85,7 @@ TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furo
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_viga_apoiada_continua", "grelha_ponta_plastificada_barra_propria", "grelha_linha_na_face_viga_sai", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_vigota_atravessa_pilar_decrescente",
@@ -974,6 +974,11 @@ class _Gerador:
                         ro = dados[outra.id][1]
                         if getattr(ro, "divisor_torcao", None) and ro.divisor_torcao < self.p("grelha_divisor_torcao_vigas"):
                             engastada = True
+                        # VI.11i (D-2302): como o TQS, a ponta apoiada fica ligada (o .GRE não tem rótula; a torção da
+                        # que recebe já tem J/100). Obra-padrão, Tipo: V10 sobre a V5 com M = −0,55 kN·m na ponta e
+                        # reação +2,0 kN; com a rótula a V10 puxava a V5 (−4,9 kN). Critério 0 = rótula da D-51
+                        if self.p("grelha_viga_apoiada_continua") >= 0.5:
+                            engastada = True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         if apoiada:                       # AT.1: apoio do vão da articulação em trecho (D-2290)
                             self.__dict__.setdefault("_apoios_em_viga", {}).setdefault(v.id, []).append(s)
@@ -1152,6 +1157,12 @@ class _Gerador:
                     [poli for _m, _l, fx in self._muros_laje for poli in fx]
                 so_inclinados = () if self.p("grelha_distancia_face_viga") >= 0.5 else \
                     tuple(id(poli) for _v, _r, _e, fx in self.faixas for poli in fx)
+                # VI.11j (D-2304): a linha da malha exatamente sobre a face de uma viga sai, como no .GRE do TQS
+                # (FOR0003M da Transição da obra-padrão, vigas de 20 cm: sem as linhas y = 4,9 e x = 4,9 da malha de
+                # 35 cm; com vigas de 15 cm a linha a 2,5 cm da face fica). Antes ela ficava e, no pilar, dava apoios
+                # de laje que tiravam carga da viga (V6 no P7 −7 %)
+                faces_que_tiram = tuple(id(poli) for _v, _r, _e, fx in self.faixas for poli in fx) \
+                    if self.p("grelha_linha_na_face_viga_sai") >= 0.5 else ()
                 trechos[direcao], cortados[direcao] = {}, {}
                 for c in linhas[direcao]:
                     na_viga = self.viga_ao_longo_da_celula(direcao, c)
@@ -1160,7 +1171,8 @@ class _Gerador:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
                         *_reta(direcao, c), _intervalos(*_reta(direcao, c), self.regiao_da_linha(reg_c, direcao, c),
                                                         colados), lados_c,
-                        self.dmin if direcao in malha else 0.0, so_inclinados)
+                        self.dmin if direcao in malha else 0.0, so_inclinados,
+                        faces_que_tiram if direcao in malha else ())
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
                     if direcao in malha and self._nerv is None:      # só a malha da maciça (nervura é física, D-2101)
                         trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
@@ -1338,6 +1350,22 @@ class _Gerador:
                             if t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL:
                                 saida |= {(direcao, c, c2), (outra, c2, c)}
         return saida
+
+    def pavimento_nervurado(self) -> bool:
+        """D-2300: a planta tem laje nervurada ou treliçada. O TQS gera a grelha dela com os critérios do NERVURA.DAT
+        (grelha de lajes nervuradas) em vez dos do LAJEPLAN.DAT (FOR0004M.GRE do Piso 2 da obra-padrão, TQS V26:
+        nenhuma ponta de 1 cm nas maciças sobre as vigas, só a I/200 das vigotas)."""
+        if "_pav_nervurado" not in self.__dict__:
+            self._pav_nervurado = any(l.tipo in ("Nervurada", "Treliçada") for l in self.pav.lajes)
+        return self._pav_nervurado
+
+    def g12_na_ponta(self, direcao, c=None) -> bool:
+        """D-2300: a ponta da linha sobre a viga leva o G12 (`grelha_plastifica_lajes_vigas`). Na planta nervurada vale o
+        «(0) nao plastifica (1) plastifica extremos das barras» do NERVURA.DAT (`grelha_nervurada_plastifica_extremos`,
+        0 de fábrica); a vigota da treliçada segue com o divisor especial dela."""
+        if not self.pavimento_nervurado() or self.ponta_de_vigota(direcao, c):
+            return True
+        return self.p("grelha_nervurada_plastifica_extremos") >= 0.5
 
     def plastifica_na_viga(self, viga_id: str) -> bool:
         """G12 na viga `viga_id`: o valor efetivo de `grelha_plastifica_lajes_vigas` no elemento (P.12c-laje5,
@@ -1550,11 +1578,23 @@ class _Gerador:
                 dentro = sorted(no_toco.get("a" if ext == ta and no_ext == na else "b", ()),
                                 key=lambda t: abs(t - ext))
                 cadeia = [(ext, no_ext)] + [(t, ponto(t)) for t in dentro] + [(face, no_face)]
+                # VI.11i (D-2303): como o .GRE do TQS, a ponta plastificada é uma barra própria de `cp` junto ao eixo
+                # (FOR0005M da obra-padrão: barra de 0,01 m com I/40 e a laje inteira dali até a face); a inércia
+                # equivalente num trecho só (D-377) só vale sob momento constante e, no canto V10/V5, mudava a
+                # distribuição do cortante. Critério `grelha_ponta_plastificada_barra_propria` 0 = trecho equivalente
+                propria = (delta is None and self.p("grelha_ponta_plastificada_barra_propria") >= 0.5
+                           and self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                           and pg.TOL < cp < abs(cadeia[1][0] - ext) - pg.TOL)
+                if propria:
+                    t_c = ext + math.copysign(cp, cadeia[1][0] - ext)
+                    cadeia.insert(1, (t_c, ponto(t_c)))
                 for i_t, ((s0, n0), (s1, n1)) in enumerate(zip(cadeia, cadeia[1:])):
                     trecho = abs(s1 - s0) if i_t == 0 else abs(face - ext)
-                    if i_t > 0:
+                    if propria:
+                        fi_toco = fi if i_t == 0 else _fi
+                    elif i_t > 0:
                         fi_toco = _fi
-                    elif self.plastifica_na_viga(viga):
+                    elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                     else:                                  # toco só pelo desnível (FR.4a), sem o G12
                         fi_toco = _fi
@@ -2778,7 +2818,8 @@ class _Gerador:
         if alem["tipo"] == "viga":
             n_fim = self.no_da_laje_na_viga(alem["viga"], alem["eixo"], xf, yf, origem_no)
             c_fim = (self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao, c) else
-                     self.p("grelha_comprimento_plastificado")) if self.plastifica_na_viga(alem["viga"].id) else 0.0
+                     self.p("grelha_comprimento_plastificado")) if (self.plastifica_na_viga(alem["viga"].id) and
+                                                                    self.g12_na_ponta(direcao, c)) else 0.0
         else:
             n_fim = self.apoio_no_pilar(laje, (xf, yf), origem_no, u)
             if n_fim is None:
@@ -4192,7 +4233,8 @@ class _Gerador:
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
-        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,
+        soltos = self.giros_sem_rigidez()
+        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         snap = ct.AnalysisSnapshot(
@@ -4205,6 +4247,50 @@ class _Gerador:
             tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
         # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
+
+
+    def giros_sem_rigidez(self) -> dict:
+        """Nó em que todas as barras são colineares e nenhuma tem rigidez à torção (fJ = 0 em todos os conjuntos, ou a
+        torção liberada na ponta), sem vínculo de giro: o giro em torno do eixo das barras não tem rigidez nenhuma e o
+        solver acusaria mecanismo. Acontece com as linhas da malha do capitel da nervurada como o TQS (D-1076/D-1082:
+        seção «s8» sem torção) quando a linha é partida num nó sem barra transversal (OBRA-7, 07-TIPO-01, L505, 14/12/
+        2026). O giro fica preso (GL inativo): ele não tem rigidez nem recebe momento das barras, então nada muda no
+        resto. Só para eixo alinhado com X ou Y (GL global RX ou RY). Devolve {nó: gl_ativos}."""
+        por_no: dict[str, list] = {}
+        for b in self.barras:
+            por_no.setdefault(b.no_i, []).append((b, 3))
+            por_no.setdefault(b.no_j, []).append((b, 9))
+        com_vinculo = {v.no for v in self.vinculos.values() if any(v.restricoes[3:5]) or any(
+            gl in ("RX", "RY") for gl, _k in v.molas) or v.mola_regra is not None}
+        saida = {}
+        for no, lista in por_no.items():
+            if no in com_vinculo:
+                continue
+            eixo = None
+            for b, k in lista:
+                pa, pb = self.nos[b.no_i]["xyz"], self.nos[b.no_j]["xyz"]
+                L = math.dist(pa[:2], pb[:2])
+                if L < 1e-9:
+                    eixo = None
+                    break
+                t = ((pb[0] - pa[0]) / L, (pb[1] - pa[1]) / L)
+                if eixo is None:
+                    eixo = t
+                elif abs(eixo[0] * t[1] - eixo[1] * t[0]) > 1e-6:
+                    eixo = None
+                    break
+                fjs = [m[3] for _c, m in b.modificadores] or [1.0]
+                liberada = (b.liberacoes_i if k == 3 else b.liberacoes_j)[3]
+                if max(fjs) > 0.0 and not liberada:
+                    eixo = None
+                    break
+            if eixo is None:
+                continue
+            if abs(abs(eixo[0]) - 1.0) < 1e-9:
+                saida[no] = (False, False, True, False, True, False)        # barras em X: RX sem rigidez
+            elif abs(abs(eixo[1]) - 1.0) < 1e-9:
+                saida[no] = (False, False, True, True, False, False)        # barras em Y: RY sem rigidez
+        return saida
 
 
 def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> ct.AnalysisSnapshot:
@@ -4561,16 +4647,18 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     return [(a, b) for a, b in saida if b - a > pg.TOL]
 
 
-def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[list[tuple[float, float]],
-                                                                         list[tuple[float, float]]]:
+def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=(), faces_que_tiram=()) -> tuple[
+        list[tuple[float, float]], list[tuple[float, float]]]:
     """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
     paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
     (exclusive). Furos e aberturas ficam fora da regra. A face de viga conta (D-192: o trecho sai, as vizinhas
     absorvem a largura), mas os polígonos de `so_inclinados` (ids; S.5d: as faces de viga com
     `grelha_distancia_face_viga` 0) contam só quando o lado é quase paralelo, não exatamente paralelo (T.1b3). Devolve os trechos e os vãos cortados (as linhas cruzadas não
-    criam nó no meio deles)."""
+    criam nó no meio deles).
+    VI.11j (D-2304): nos polígonos de `faces_que_tiram` (ids; as faixas de viga com `grelha_linha_na_face_viga_sai`)
+    a linha exatamente sobre o lado paralelo também sai, com qualquer `dmin`."""
     cortados: list[tuple[float, float]] = []
-    if dmin <= 0.0 or not trechos:
+    if (dmin <= 0.0 and not faces_que_tiram) or not trechos:
         return trechos, cortados
     for poli in polis:
         for a, b in zip(poli, poli[1:] + poli[:1]):
@@ -4584,12 +4672,14 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[lis
             da = (a[0] - p0[0]) * d[1] - (a[1] - p0[1]) * d[0]
             db = (b[0] - p0[0]) * d[1] - (b[1] - p0[1]) * d[0]
             if abs(u[0] * d[1] - u[1] * d[0]) <= INCLINACAO_TOLERADA * L or abs(tb - ta) <= pg.TOL:
-                if id(poli) in so_inclinados:
-                    continue
                 dist = abs(da)
-                if not pg.TOL < dist < dmin - 1e-12:
+                if id(poli) in faces_que_tiram and dist <= pg.TOL:
+                    pass                           # D-2304: a linha sobre a face da viga sai, como no .GRE do TQS
+                elif id(poli) in so_inclinados or not pg.TOL < dist < dmin - 1e-12:
                     continue
                 c0, c1 = sorted((ta, tb))
+            elif dmin <= 0.0:
+                continue
             else:
                 (t0_, d0_), (t1_, d1_) = sorted(((ta, da), (tb, db)))
                 inclin = (d1_ - d0_) / (t1_ - t0_)
@@ -4770,10 +4860,18 @@ def herdar_resolvidos(de, para) -> None:
     guardados = getattr(_MESAS, "guardados", None)
     if guardados is None:
         return
+    # GD.5 (14/12/2026): o resultado herdado leva o hash da grelha nova. Com o hash da antiga, a combinação do caso
+    # herdado com o hiperestático era recusada («casos de snapshots diferentes não se superpõem»): na OBRA-3 as lajes
+    # do 02-SUPERIOR e da 03-COBERTURA saíam do global sem detalhe, e a etapa Protensão do «Gerar detalhamento»
+    # refazia essas grelhas (PG.55, `grelha_coerente`). Os valores são os mesmos (mesma rigidez e mesmas cargas).
+    from dataclasses import replace
     for c in de.casos:
         item = guardados.get(("resolvido", id(de), c.id, ()))
         if item is not None and item[0] is de:
-            guardados[("resolvido", id(para), c.id, ())] = (para, item[1])
+            r = item[1]
+            if getattr(r, "hash_snapshot", para.hash) != para.hash:
+                r = replace(r, hash_snapshot=para.hash)
+            guardados[("resolvido", id(para), c.id, ())] = (para, r)
 
 
 def grelhas_da_transferencia(edificio) -> list[tuple[str, int, int]]:

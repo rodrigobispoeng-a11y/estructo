@@ -553,6 +553,14 @@ class TelaInicialMixin:
             if isinstance(aba, AbaFolha) and aba.folha_id == folha_id:
                 self.abas_centrais.setCurrentIndex(i)
                 return aba
+        from estructo.desenho import folha as fl
+        # GD.13 (14/12/2026): a aba nasce com as caixas dos documentos já contadas (comandos anteriores e as fatias de
+        # `_caixas_em_fatias`, enquanto a tela está parada)
+        with fl.memoria(self.chave_memoria_folhas()):
+            return self._abrir_folha(edificio, folha, folha_id)
+
+    def _abrir_folha(self, edificio, folha, folha_id):
+        from estructo_ui.folha.vista_folha import AbaFolha
         registro: list = []          # 26/11/2026: o que esta aba fez (pilha, índice depois), para «Descartar»
 
         def executar(diferenca, registro=registro):
@@ -855,12 +863,14 @@ class TelaInicialMixin:
         self.redesenhar_folhas()
         return res
 
-    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None):
+    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None, grelhas=None, enquanto=None):
         """PG.34 (Eng. Rodrigo, 11/12/2026: «a otimização desses textos ocorre ao gerar o detalhamento (botão de
         emissão)», «ou se o usuário ajustar manualmente»): as plantas de lajes que o processamento global gerou sem o
         arranjo fino dos textos refeitas com ele, sem perguntar, num comando de domínio (um desfazer). Chamado pelo
         «Gerar detalhamento» (`pavimentos`) e pelo «Emitir» (`documento_ids`); a planta editada à mão fica como está.
-        Devolve o `detalhar.Resultado` (None sem plantas rápidas)."""
+        Devolve o `detalhar.Resultado` (None sem plantas rápidas). `grelhas` (GD.5): as do último global, se o modelo
+        não mudou depois dele (None: cada pavimento resolve a sua). `enquanto()` (GD.8): conta que não muda o modelo,
+        feita enquanto os processos refazem as plantas (sem plantas rápidas, não é chamada)."""
         from estructo.aplicacoes import detalhar as dtl
         if self.projeto is None or not self.projeto.edificios:
             return None
@@ -872,9 +882,14 @@ class TelaInicialMixin:
         if not plantas:
             return None
         ids = {d.id for d in plantas}
+        # GD.6: com as grelhas do global, os pavimentos em paralelo, nos processos das Configurações (como o global)
+        from estructo import execucao_global as eg
+        processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0)) \
+            if grelhas else 1
         from estructo_ui.janelas import em_segundo_plano
         res = em_segundo_plano.executar(
-            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso),
+            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso, grelhas=grelhas,
+                                                    processos=processos, enquanto=enquanto),
             "Otimizando os textos das lajes…", self, titulo="Otimizar textos das lajes", com_aviso=True)
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
             return None
@@ -1876,6 +1891,76 @@ class TelaInicialMixin:
             return
         if self.projeto is not None:
             self.preparo_das_folhas().pedir(self.projeto)
+            self._caixas_em_fatias()
+
+    FATIA_CAIXAS_MS = 8
+
+    def _caixas_em_fatias(self) -> None:
+        """GD.13 (14/12/2026): a caixa de cada documento posto nas folhas (`folha.caixa_ocupada`), contada em fatias
+        de ~8 ms com a tela parada, no guardado do modelo que passa de uma operação a outra (`folha.memoria(chave)`):
+        abrir uma folha não conta mais as caixas dos detalhes dela (OBRA-3, pilares: ~1/4 do abrir)."""
+        from PySide6.QtCore import QTimer
+        projeto, chave = self.projeto, self.chave_memoria_folhas()
+        if projeto is None:
+            return
+
+        def passos():
+            from estructo.desenho import folha as fl
+            from estructo.desenho import perspectivas_folha as pf
+            from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+            from estructo.modelo.documentos_sob_demanda import itens_crus, montado
+            from estructo_ui.folha import desenho_vista as dv
+            criterios = getattr(projeto, "criterios_pranchas", None)
+            preparo = self.preparo_das_folhas()
+            for _ in range(2000):              # depois do preparo: ele monta os documentos e faz os DXF
+                if not preparo.ocupado():
+                    break
+                yield "esperar"
+            perspectivas = []
+            for e in list(projeto.edificios):
+                # só os documentos já montados (o preparo das folhas monta os das folhas; aqui nada se lê do arquivo)
+                docs = {d.id: d for d in itens_crus(e.documentos) if montado(d)}
+                conteudo = {f.id: getattr(f, "conteudo", None) for f in getattr(e, "folhas", ()) or ()}
+                for v in list(e.vistas_folha):
+                    d = docs.get(v.documento_id)
+                    if d is not None:
+                        fl.caixa_ocupada(d)
+                        fl._referencia(d)
+                        if pf.e_perspectiva(fl.na_folha(d, criterios)):
+                            cinzas = conteudo.get(v.folha_id) in CONTEUDOS_DE_PLANTA + ("Cortes",)
+                            perspectivas.append((e, d, (float(v.escala), bool(cinzas))))
+                        yield None
+            # o molde das perspectivas (a imagem só na linha da tela), um por vez, quando o preparo deixou o DXF pronto
+            for e, d, estilo in perspectivas:
+                for _ in range(200):
+                    if dv.dxf_pronto(d, criterios, e):
+                        break
+                    yield "esperar"
+                else:
+                    continue
+                dv.molde_do_documento(d, criterios, dv.PRETO, e, estilo)
+                yield None
+
+        gerador = passos()
+        self._caixas_gerador = gerador
+
+        def fatia():
+            import time as _t
+            from estructo.desenho import folha as fl
+            if getattr(self, "_caixas_gerador", None) is not gerador or self.projeto is not projeto \
+                    or self.chave_memoria_folhas() != chave:
+                return                                  # outra passada (ou o modelo mudou por fora): esta para
+            fim = _t.perf_counter() + self.FATIA_CAIXAS_MS / 1000
+            with fl.memoria(chave):
+                for passo in gerador:
+                    if passo == "esperar":              # o preparo ainda faz o DXF da perspectiva
+                        QTimer.singleShot(300, fatia)
+                        return
+                    if _t.perf_counter() >= fim:
+                        QTimer.singleShot(0, fatia)
+                        return
+            self._caixas_gerador = None
+        QTimer.singleShot(0, fatia)
 
     def _trocar_preparo_das_folhas(self) -> None:
         """Projeto novo (ou nenhum): a passada do anterior para e os desenhos dele saem da memória."""
@@ -1894,7 +1979,8 @@ class TelaInicialMixin:
         from estructo.desenho import folha as fl
         from estructo_ui.folha.vista_folha import AbaFolha
         atual = self.abas_centrais.currentWidget()
-        with fl.memoria():      # E2 (11/12/2026): as folhas abertas dividem as caixas dos documentos
+        # E2 (11/12/2026): as folhas abertas dividem as caixas dos documentos; GD.13: as de antes, se valem
+        with fl.memoria(self.chave_memoria_folhas()):
             for i in range(1, self.abas_centrais.count()):
                 aba = self.abas_centrais.widget(i)
                 if isinstance(aba, AbaFolha):

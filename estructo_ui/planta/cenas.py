@@ -31,7 +31,7 @@ ESTADO_DA_CENA = (
     "figuras", "itens", "rotulos", "rotulos_dim", "partes_rotulo", "marcas_nivel_itens", "linhas_vizinhos",
     "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_corte", "itens_desenho",
     "itens_referencia_bloqueada", "itens_marcadores", "_arestas_laje", "_chaves_desenhos", "_desenhos_mantidos",
-    "_estilo_pintado", "_faces_apoios", "_lajes_circulo_ao_lado", "_lajes_com_carga", "_marca_desenhos", "_partes",
+    "_estilo_pintado", "_lajes_circulo_ao_lado", "_lajes_com_carga", "_marca_desenhos", "_partes",
     "_pilares_na_fundacao", "_secoes_postas", "caixa_cortes",
 )
 
@@ -62,7 +62,7 @@ class CenasGuardadasMixin:
     ultima_troca: str | None = None     # «rapida», «por partes» ou «inteira» (medida e testes)
 
     def _estado_do_desenho(self, nomes) -> dict:
-        """Os nomes que a vista tem (as memórias preguiçosas, como `_faces_apoios`, podem ainda não existir)."""
+        """Os nomes que a vista tem (as memórias preguiçosas podem ainda não existir)."""
         dados = vars(self)
         return {nome: dados[nome] for nome in nomes if nome in dados}
 
@@ -321,6 +321,8 @@ class CenasGuardadasMixin:
     def _itens_da_cena(partes: dict) -> int:
         n = sum(len(seg[2]) for seg in partes["figuras"])
         n += len(partes.get("resto") or ())
+        n += len((partes.get("vazios") or ((), ()))[1])        # IU.F91: os X dos vazios mantidos
+        n += sum(len(i) for i in (partes.get("eixos") or ((), {}, ()))[1].values())   # IU.F91b: os eixos mantidos
         n += sum(len(seg[3]) for seg in partes.get("desenhos") or () if len(seg) > 3)
         return n
 

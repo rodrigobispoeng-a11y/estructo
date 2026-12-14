@@ -293,6 +293,29 @@ def test_botao_janela_e_clique_articulam_e_desarticulam(janela_planta, monkeypat
     assert len(next(v for v in tipo.vigas if v.nome == "V1").articulacoes) == 1
 
 
+def test_brilho_da_ponta_do_trecho_perto_do_apoio(janela_planta, monkeypatch):  # noqa: F811
+    """AT.1b (pedido do Eng. Rodrigo, como o TQS V26): no comando, o cursor perto do pilar em x = 4,5 acende só o
+    pedaço do trecho do lado em que está (20 % do vão, no máximo 1,00 m) e guarda a ponta que o clique vai escolher."""
+    janela, planta, _ed, tipo = janela_planta
+    monkeypatch.setattr(janela.comandos_modelador, "pedir_vinculacao", lambda: {"flexao": 0.0})
+    janela.registro.executar("vigas.articular_trecho")
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    depois = planta.partes_do_comando((4.9, 0.02))
+    assert planta.brilho_ponta == (v1.id, pytest.approx(4.5), "inicio")
+    xs = [p[0] for p in depois]
+    assert min(xs) == pytest.approx(4.5, abs=1e-6) and 4.6 < max(xs) <= 4.5 + 1.00 + 1e-6
+    ys = [p[1] for p in depois]                       # só o eixo brilha (Eng. Rodrigo, 14/12/2026): faixa fina
+    import math
+    px = math.dist(planta._modelo_no_pixel(0.0, 0.0), planta._modelo_no_pixel(4.0, 0.0))
+    assert max(ys) - min(ys) == pytest.approx(px, rel=1e-6)
+    antes = planta.partes_do_comando((4.1, 0.02))
+    assert planta.brilho_ponta == (v1.id, pytest.approx(4.5), "fim")
+    assert max(p[0] for p in antes) == pytest.approx(4.5, abs=1e-6)
+    planta.ponto_escolhido((4.1, 0.02))
+    (a,) = next(v for v in tipo.vigas if v.nome == "V1").articulacoes
+    assert (a["s"], a["lado"]) == (pytest.approx(4.5), "fim")
+
+
 def test_janela_vinculacao_botoes_e_pedido(qtbot):
     from estructo_ui.janelas.modelador_dialogos import JanelaVinculacaoTrecho
     j = JanelaVinculacaoTrecho({"flexao": 0.5})

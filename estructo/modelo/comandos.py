@@ -170,7 +170,9 @@ def aplicar(edificio, dif: Diferenca) -> None:
     """Aplica a diferença: apaga (do maior índice para o menor), altera e cria (do menor para o
     maior), para que os índices guardados valham na ida e na volta."""
     from estructo.desenho.folha import esquecer
-    esquecer()                  # E1 (11/12/2026): o que uma `folha.memoria()` aberta guardou não vale mais
+    # E1 (11/12/2026): o que uma `folha.memoria()` aberta guardou não vale mais (GD.8: o que só depende dos elementos
+    # e documentos continua valendo numa diferença só de vistas)
+    esquecer({e.tipo for e in (*dif.apagados, *dif.alterados, *dif.criados)})
     for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         k = next(k for k, x in enumerate(lista) if x.id == e.id)

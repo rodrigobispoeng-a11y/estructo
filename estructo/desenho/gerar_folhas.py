@@ -372,7 +372,7 @@ def _tipicos_por_nome() -> dict:
     bibs = [biblioteca_de_tipicos()]
     if dt.caminho_da_padrao() is not None:
         try:
-            bibs.append(dt.abrir(dt.caminho_da_padrao()))
+            bibs.append(dt.biblioteca_padrao())
         except (dt.ArquivoInvalido, OSError, ValueError):
             pass
     for bib in bibs:
@@ -687,7 +687,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         candidatas = [n0] + [x for x in plf.ESCALAS_CORTE if x > n0]
         n = n0
         dxf = corte(pavimento.id, n)
-        cx = dd.caixa(plf.documento(plf.TIPO_CORTE, "", dxf, n, pavimento.id))
+        cx = plf.caixa_do_desenho(dxf)       # GD.7: só a caixa (sem gravar o texto do DXF num documento)
         w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
         cabe = w_mm / n <= lw + 1e-6 and h_mm / n <= lh + 1e-6
         if not cabe:
@@ -695,7 +695,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             # inicial; passando de A4, na seguinte da lista em que caiba
             for n in candidatas:
                 dxf = corte(pavimento.id, n)
-                cx = dd.caixa(plf.documento(plf.TIPO_CORTE, "", dxf, n, pavimento.id))
+                cx = plf.caixa_do_desenho(dxf)
                 w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
                 dims = (max(area[2] - area[0], w_mm / n + 2 * a), max(area[3] - area[1], h_mm / n + 2 * a))
                 if plf.cabe_em_a4(*dims):
@@ -902,7 +902,7 @@ def biblioteca_de_tipicos():
     bib = dt.biblioteca_do_escritorio()
     if bib is None and dt.caminho_da_padrao() is not None:
         try:
-            bib = dt.abrir(dt.caminho_da_padrao())
+            bib = dt.biblioteca_padrao()
         except (dt.ArquivoInvalido, OSError, ValueError):
             return None
     return bib

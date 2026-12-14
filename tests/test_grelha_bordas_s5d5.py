@@ -36,6 +36,8 @@ from tests.test_grelha_nervurada import _caso as caso_nervurada
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pontos
 from tests.test_grelha_trelicada_s5a import _caso, _linhas
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 FILEIRAS = [(0.26, 0.59), (0.68, 1.01), (1.10, 1.43), (1.52, 1.85)]
 
 

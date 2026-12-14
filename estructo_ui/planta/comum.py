@@ -81,7 +81,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
 COMANDOS_CHAMADA = ("chamada", "tag", "tag_inteligente")
 COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
-COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
+COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga", "articular_trecho")   # AT.1b: a ponta do trecho   # J.15l3: o brilho mostra a parte escolhida
 # tipo de linha dos eixos (Estilos da planta, 10/11/2026)
 # traços em mm de papel (traço, espaço, ...): no papel o padrão não depende da espessura da linha
 LINHAS_EIXO_MM = {"Traço-ponto": [6.0, 1.5, 0.5, 1.5], "Tracejada": [4.0, 2.0], "Contínua": [],
@@ -173,9 +173,12 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 FOLGA_TITULO_VIGA = 2.0
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
-ALFA_BRILHO_TITULO = 150  # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
-COR_BRILHO_PILAR = "#00E5FF"     # pedido de 11/11/2026 19h17 (19h29: só no pilar): brilho ciano
-ALFA_BRILHO_PILAR = 150   # transparência do brilho ciano do pilar (0–255)
+ALFA_BRILHO_TITULO = 255  # 11/11/2026 18h27: a caixa em volta do título (IU.F88, 14/12: cheia como no TQS)
+# IU.F88 (14/12/2026, referência do TQS enviada pelo Eng. Rodrigo): o quadrado do pilar é branco e quase cheio no fundo
+# escuro (petróleo no claro); substitui o ciano de 11/11/2026 19h17
+COR_BRILHO_PILAR = "#FFFFFF"
+ALFA_BRILHO_PILAR = 235   # transparência do quadrado do pilar (0–255)
+LADO_MIN_BRILHO_PILAR_PX = 6   # IU.F88: no zoom do edifício inteiro, o quadrado não some (pilar de poucos pixels)
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 NIVEL_HACHURA_CLARA = 11      # cinza da hachura clara no modelador (o nível da hachura do pilar até 22/11/2026)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
@@ -458,12 +461,19 @@ class _ItemFigura(QGraphicsPathItem):
     def __init__(self, figura: pl.Figura) -> None:
         super().__init__(_caminho(figura))
         self._forma = _aneis(figura, com_abaixo=True)
+        self._caixa = self.path().boundingRect().united(self._forma.boundingRect())
 
     def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
         return self._forma
 
+    # IU.F91 (14/12/2026): a caixa fica guardada (o Qt a pede a cada item em cada pintura e no índice da cena; a
+    # pintura depois de um comando na OBRA-7 passava ~10 ms aqui); `setPath` a refaz
+    def setPath(self, caminho) -> None:  # noqa: N802 (nome do Qt)
+        super().setPath(caminho)
+        self._caixa = caminho.boundingRect().united(self._forma.boundingRect())
+
     def boundingRect(self) -> QRectF:  # noqa: N802
-        return self.path().boundingRect().united(self._forma.boundingRect())
+        return self._caixa
 
 
 

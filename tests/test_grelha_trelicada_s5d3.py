@@ -24,7 +24,7 @@ from estructo.modelo import Criterio
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pontos
 from tests.test_grelha_trelicada_s5a import VIGOTAS, _barra_x, _caso, _linhas
 
-pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: o toco sobre a viga, face ao eixo
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303", "plastifica_face_ao_eixo", "nervurada_plastifica_antes_d2300")      # D-377: o toco sobre a viga, face ao eixo
 
 
 def test_so_as_vigotas_sem_transversal():

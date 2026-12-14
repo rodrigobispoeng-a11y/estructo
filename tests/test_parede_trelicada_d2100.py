@@ -21,7 +21,7 @@ from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
 from tests.test_grelha_trelicada_s5a import _caso
 
-pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303", "area_de_carga_nos_eixos")
 
 
 def _carregada(proj, ed, cob):

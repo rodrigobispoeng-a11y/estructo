@@ -211,7 +211,14 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
         from estructo.modelo import Criterio
         nomes = set(criterios_extra)
         projeto.criterios = [c for c in projeto.criterios if c.chave not in nomes]
-        projeto.criterios += [Criterio(k, v, "edifício", edificio.id) for k, v in criterios_extra.items()]
+        # VI.11b: critério sim/não vem como 0/1 na linha de comando; como número a sobrescrita era ignorada em silêncio
+        from estructo import criterios as cr
+        def _tipado(k, v):
+            d = cr.POR_CHAVE.get(k)
+            if d is None:
+                raise SystemExit(f"critério desconhecido: {k}")
+            return bool(v) if d.tipo == "sim/não" else v
+        projeto.criterios += [Criterio(k, _tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
         _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
 
     _log("processamento global")
@@ -265,7 +272,7 @@ def main(argv=None) -> int:
     ap.add_argument("--processos", type=int, default=0)
     ap.add_argument("--lajes-tqs", default="")
     ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR",
-                    help="critério numérico do edifício nesta rodada (repetível)")
+                    help="critério do edifício nesta rodada (repetível; sim/não como 1/0)")
     a = ap.parse_args(argv)
     extra = {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)}
     n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra)

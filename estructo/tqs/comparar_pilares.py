@@ -114,6 +114,9 @@ class LanceEstructo:
     myd_gov: float | None = None
     le_m: tuple[float, float] | None = None
     lam: tuple[float, float] | None = None
+    # VI.11b (D-2233): o As NECESSÁRIO contínuo do arranjo escolhido, máx(As,mín; As,calc) (`pilares.as_necessario`),
+    # cm²; o par do «As nec.» da ASFOCS. None: fica o As do arranjo (as_cm2)
+    as_nec_cm2: float | None = None
 
 
 def _esforco_e_esbeltez(res) -> dict:
@@ -137,6 +140,15 @@ def _esforco_e_esbeltez(res) -> dict:
     if None not in lam:
         kw["lam"] = (lam[0], lam[1])
     return kw
+
+
+def _as_nec(escolha) -> dict:
+    """VI.11b (D-2233): {"as_nec_cm2": máx(As,mín; As,calc)} do arranjo escolhido, ou {} se a conta não sai."""
+    from estructo.pilares.as_necessario import as_necessario
+    try:
+        return {"as_nec_cm2": float(as_necessario(escolha).as_nec * 1e4)}
+    except (ValueError, AttributeError, TypeError):
+        return {}
 
 
 def piso_do_topo(cota_topo: float, cotas_pisos: list[float], tol: float = 0.05) -> int | None:
@@ -189,6 +201,7 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                           nd_max=float(max(v.secao.n for v in vs)) if vs else None, ok=bool(r.ok),
                           situacao="atende" if r.ok else "não atende")
                 kw.update(_esforco_e_esbeltez(r.escolha.resultado))
+                kw.update(_as_nec(r.escolha))
             else:
                 kw = dict(ok=False, situacao=f"erro: {la.erro}")
             piso = (piso_do_topo(float(la.cota_topo), cotas_pisos) if cotas_pisos
@@ -373,11 +386,17 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
         if nec_lis is not None and nec_asf is not None:
             lin(k, "Dimensionamento", "AS das Nb barras dimensionadas (TQS LISPIL)", "cm²", nec_lis, None, INFO,
                 "informativo: aço efetivo do arranjo do TQS")
-        nec_t, rot = ((nec_asf, f"As nec. (TQS {fonte}) × As dimensionada (Estructo)") if nec_asf is not None else
-                      (nec_lis, "As dimensionada (TQS LISPIL, Nb) × As dimensionada (Estructo)"))
-        if nec_t is not None and e is not None and e.as_cm2 is not None:
+        # VI.11b (D-2233): do lado do Estructo, o As necessário contínuo (máx(As,mín; As,calc) do arranjo escolhido),
+        # o par do «As nec.» do TQS; sem ele (lance não dimensionado pelo Estructo nesta versão), o As do arranjo
+        # o As do arranjo (TQS LISPIL, Nb) continua com o do arranjo do Estructo
+        usa_nec = nec_asf is not None and e is not None and e.as_nec_cm2 is not None
+        nec_e = e.as_nec_cm2 if usa_nec else (e.as_cm2 if e is not None else None)
+        lado_e = "As nec. (Estructo, máx(As,mín; As,calc))" if usa_nec else "As dimensionada (Estructo)"
+        nec_t, rot = ((nec_asf, f"As nec. (TQS {fonte}) × {lado_e}") if nec_asf is not None else
+                      (nec_lis, f"As dimensionada (TQS LISPIL, Nb) × {lado_e}"))
+        if nec_t is not None and nec_e is not None:
             lin(k, "Aço necessário", rot, "cm²", nec_t,
-                e.as_cm2, avaliar(e.as_cm2, nec_t, TOL_AS, 0.0),
+                nec_e, avaliar(nec_e, nec_t, TOL_AS, 0.0),
                 f"item 13 (±{limite(nec_t, TOL_AS, 0.0):.2f} cm²)".replace(".", ","))
         if li is not None or (e is not None and e.nd_gov is not None):
             _esforcos_de_calculo(lin, k, li, e, fator_tf_kn)

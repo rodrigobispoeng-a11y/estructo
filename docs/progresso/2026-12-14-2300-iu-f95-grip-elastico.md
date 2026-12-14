@@ -11,4 +11,4 @@ linha de construção segue com a prévia dele. O clique final aplica o comando 
 
 Teste: `tests/test_grip_elastico_iu_f95.py` (viga e pilar: sem prévia, elástica da origem ao cursor).
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
+Ok visual do Eng. Rodrigo em 14/12/2026 17h29 UTC.

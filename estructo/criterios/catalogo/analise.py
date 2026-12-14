@@ -654,6 +654,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (G12; por viga desde a P.12c-laje5, D-892)",
                       ("escritório", "edifício", "pavimento", "elemento"), _GRELHA),
+    # D-2300 (VI.11g, 14/12/2026): na planta com laje nervurada ou treliçada o TQS gera a grelha com o NERVURA.DAT, que
+    # de fábrica não plastifica os extremos das barras sobre as vigas (linha 15 = 0); a vigota da treliçada segue com o
+    # divisor especial dela. 1 = plastificar como na planta de lajes maciças (comportamento anterior à D-2300).
+    DefinicaoCriterio("grelha_nervurada_plastifica_extremos",
+                      "Grelha: na planta com nervurada ou treliçada, plastificar as barras de laje sobre as vigas (1 = sim)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (NERVURA.DAT do TQS, linha 15, D-2300)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
@@ -680,13 +688,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "procedimento França 9504 (δ = 0,70, D-1065); mola pelo fator de fixação de Monforton e Wu "
                       "(1963); D-1164",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
-    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
-    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
+    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta da barra de laje no eixo da viga
+    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo.
+    # D-2239 (VI.11f, 14/12/2026): a ponta é de 1 cm, não 0,01 cm: no FOR*M.GRE da obra-padrão (TQS V26, fábrica) a
+    # barra de seção plastificada (I/40) vai de 12,49 a 12,50 m (coordenadas em m); o 0,01 do cpsljp está em metros
     DefinicaoCriterio("grelha_comprimento_plastificado",
                       "Grelha: comprimento da ponta plastificada das barras de laje sobre as vigas (cpsljp; maior que "
                       "meia viga = da face ao eixo)",
-                      "Modelo de grelha", 0.0001, 0.00001, 1.0, "comprimento",
-                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 cm, D-377)",
+                      "Modelo de grelha", 0.01, 0.00001, 1.0, "comprimento",
+                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 m, D-377, D-2239)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d2 (D-94): laje sobre pilar sem viga (G11, G13 e G14 do mapa de calibração, padrões do TQS V22)
     DefinicaoCriterio("grelha_apoio_laje_pilar_independente",
@@ -891,6 +901,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1076 (K.3d5h): cargas de área em volta do capitel da nervurada como o .GRE do TQS V26 (pela largura das seções,
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
+    # VI.11e (D-2238, 14/12/2026): o FOR*.GRE do TQS só carrega (FUZLL) as barras de concreto da viga; o trecho rígido
+    # dentro do pilar fica sem a carga distribuída dela (obra-padrão, Tipo: 0,5 tf/m × 57,1 m deformáveis = 28,55 tf
+    # da GREFOR.LST, de 59,5 m de eixo)
+    DefinicaoCriterio("cargas_viga_sem_carga_no_rigido",
+                      "Cargas distribuídas da viga só no trecho deformável, sem o trecho rígido dentro do pilar (sim, "
+                      "como o TQS; não, o total da viga inteiro no trecho deformável)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2238; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     DefinicaoCriterio("grelha_trecho_rigido_vigas",
                       "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1057,6 +1076,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "desaprumo_no_portico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
+    "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
@@ -1164,6 +1184,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_lance_fundacao": ("Análise", "Pilares", "Fundações"),
     "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
+    "grelha_nervurada_plastifica_extremos": ("Análise", "Lajes"),
     "grelha_desnivel_engaste": ("Análise", "Lajes"),
     "grelha_desnivel_limite_articulado": ("Análise", "Lajes"),
     "grelha_desnivel_fator_engaste": ("Análise", "Lajes"),

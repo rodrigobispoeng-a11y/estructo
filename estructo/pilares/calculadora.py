@@ -30,6 +30,10 @@ class DadosPilar:
     comprimento: float = 3.0        # m
     le_x: float = 3.0               # m, para o Mx do núcleo (flexão no plano y-z)
     le_y: float = 3.0               # m, para o My do núcleo
+    # D-2280 (14/12/2026): ℓe > ℓ só pelo ℓ por direção entre travamentos (D-1841) ou pelo acréscimo da sapata, com
+    # β ≤ 1: os dois extremos da barra são travados (não é balanço), e o método geral do lance da L, U, vazada e
+    # circular usa a barra biapoiada de comprimento ℓe, como o retângulo da D-1842
+    le_entre_travamentos: bool = False
     fck: float = 30.0               # MPa
     cobrimento: float = 0.03        # m
     estribo_mm: float | None = 5.0  # None: o de menor consumo entre as bitolas de estribo dos critérios (U.10c2)
@@ -274,6 +278,12 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)
 
 
+def _kw_travamentos(d: DadosPilar) -> dict:
+    """D-2280: `le_entre_travamentos` do método geral do lance só quando ligado (sem ele, os argumentos e a memória
+    dos arranjos já avaliados ficam como antes)."""
+    return {"le_entre_travamentos": True} if d.le_entre_travamentos else {}
+
+
 def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     """U.10b2e/f: L, U ou vazada. Armadura longitudinal pelo `arranjo_poligonal.menor_arranjo_poligonal` (2ª ordem pelo
     método geral, D-302; detalhamento com a D-301); estribo do lance com a cortante pelas almas de cada direção e a
@@ -313,7 +323,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
                                                taxa_maxima=o.taxa_maxima,
                                                fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
                                                m1d_min_coef=o.m1d_min_coef, aceita=ac,
-                                               aceita_secao=d.restricao_secao),
+                                               aceita_secao=d.restricao_secao, **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
@@ -393,7 +403,7 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
                 taxa_maxima=o.taxa_maxima,
                 circular=True, m1d_min_coef=o.m1d_min_coef, aceita=ac, aceita_secao=d.restricao_secao,
                 pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs}
-                              if o.circular_curvatura else None)),
+                              if o.circular_curvatura else None), **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]

@@ -31,6 +31,15 @@ class TextoCad(QGraphicsSimpleTextItem):
         _cap, base, alt = self._medidas()
         return base + (len(self.text().split("\n") or [""]) - 1) * alt
 
+    def caixa_das_letras(self) -> QRectF:
+        """IU.F88 (14/12/2026): a caixa justa das letras (Romans: da altura das maiúsculas até a linha de base de cada
+        linha), para a caixa tracejada do título enquadrar o que se vê; outras fontes: a caixa do item."""
+        if not self._romans():
+            return self.boundingRect()
+        cap, base, _alt = self._medidas()
+        largura = self.boundingRect().width()
+        return QRectF(0.0, base - cap, largura, self.linha_de_base() - base + cap)
+
     _caixa_guardada: tuple | None = None
 
     def boundingRect(self) -> QRectF:

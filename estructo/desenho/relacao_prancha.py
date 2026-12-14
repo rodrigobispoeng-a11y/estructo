@@ -100,9 +100,9 @@ def _do_documento(tipo: str, doc, conta):
         return conta()
     chave = (tipo, id(doc))
     g = m.get(chave)
-    if g is None or g[0] is not doc:
-        g = m[chave] = (doc, conta())
-    return g[1]
+    if g is None or g[0] is not doc or g[1] is not doc.objetos:
+        g = m[chave] = (doc, doc.objetos, conta())
+    return g[2]
 
 
 def largura_mm() -> float:
@@ -180,7 +180,10 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
     from estructo.desenho import folha as fl
     with fl.memoria():          # E1 (11/12/2026): a caixa de cada documento uma vez (`folha.memoria`)
-        return _desenho(edificio, folha, criterios)
+        # GD.12 (14/12/2026): o desenho inteiro uma vez por operação (a tela pedia três vezes por comando); quem
+        # recebe só lê
+        return fl._da_folha("relacao_desenho", edificio, folha, criterios,
+                            lambda: _desenho(edificio, folha, criterios))
 
 
 def _desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:

@@ -15,11 +15,56 @@ FUNDO_CAD = "#000000"      # pedido de 16/11/2026: o fundo da tela dos editores 
 _CACHE: dict = {}          # (documento, revisão, critérios) → o DXF da vista (o desenho do Qt se refaz na cena)
 
 
+def _pincel_sem_atualizar() -> None:
+    """GD.12 (14/12/2026): o ezdxf pinta a hachura dos caminhos e polígonos com o pincel no padrão da tela
+    (`_set_cosmetic_brush`) gravando o pincel novo NO ITEM a cada pintura (`item.setBrush`); se a transformação mudou
+    (mover um detalhe, zoom, arrasto, abrir), o item se dá por alterado e a folha inteira se pinta de novo logo depois
+    (2 pinturas por comando, 20–40 ms cada na OBRA-3). Aqui o mesmo pincel vai só ao pintor, como o `paint` do Qt faz
+    (caneta, pincel, desenho, contorno da seleção): o mesmo desenho, sem a 2ª pintura."""
+    from ezdxf.addons.drawing import pyqt as eq
+    from PySide6.QtWidgets import QGraphicsPolygonItem, QStyle
+    if getattr(eq, "_estructo_pincel", False):
+        return
+    selecionado = QStyle.StateFlag.State_Selected
+    # sem padrão (nenhum ou cheio) a transformação do pincel não muda nada no desenho: o `paint` do Qt direto
+    sem_padrao = (Qt.BrushStyle.NoBrush, Qt.BrushStyle.SolidPattern)
+
+    def pincel(item, painter):
+        b = QBrush(item.brush())
+        b.setTransform(painter.transform().inverted()[0].scale(1, -1))
+        return b
+
+    def caminho(self, painter, option, widget=None):
+        if self.brush().style() in sem_padrao:
+            return QGraphicsPathItem.paint(self, painter, option, widget)
+        if option.state & selecionado:          # o contorno da seleção fica com o Qt (o caminho de antes)
+            eq._set_cosmetic_brush(self, painter)
+            return QGraphicsPathItem.paint(self, painter, option, widget)
+        painter.setPen(self.pen())
+        painter.setBrush(pincel(self, painter))
+        painter.drawPath(self.path())
+
+    def poligono(self, painter, option, widget=None):
+        if self.brush().style() in sem_padrao:
+            return QGraphicsPolygonItem.paint(self, painter, option, widget)
+        if option.state & selecionado:
+            eq._set_cosmetic_brush(self, painter)
+            return QGraphicsPolygonItem.paint(self, painter, option, widget)
+        painter.setPen(self.pen())
+        painter.setBrush(pincel(self, painter))
+        painter.drawPolygon(self.polygon(), self.fillRule())
+
+    eq._CosmeticPath.paint = caminho
+    eq._CosmeticPolygon.paint = poligono
+    eq._estructo_pincel = True
+
+
 def _gravador():
     """EM.9: o fundo do Qt do ezdxf que, criado sem cena, grava os itens em `itens` (o molde, na ordem de
     empilhamento) em vez de pô-los numa cena temporária; também não pendura a entidade do DXF em cada item (o
     `set_item_data` do ezdxf segurava o DXF inteiro vivo enquanto o desenho estivesse na tela). Com cena, o de antes."""
     from ezdxf.addons.drawing.pyqt import PyQtBackend, _PyQtBackend
+    _pincel_sem_atualizar()
 
     class Gravador(PyQtBackend):
         def __init__(self, cena=None):
@@ -507,6 +552,7 @@ def grupo_do_dxf(dxf) -> QGraphicsItemGroup | None:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
     from ezdxf.addons.drawing.pyqt import PyQtBackend
+    _pincel_sem_atualizar()
     if dxf is None:
         return None
     temporaria = QGraphicsScene()

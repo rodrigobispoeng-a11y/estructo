@@ -322,6 +322,7 @@ class CenasGuardadasMixin:
         n = sum(len(seg[2]) for seg in partes["figuras"])
         n += len(partes.get("resto") or ())
         n += len((partes.get("vazios") or ((), ()))[1])        # IU.F91: os X dos vazios mantidos
+        n += sum(len(i) for i in (partes.get("eixos") or ((), {}, ()))[1].values())   # IU.F91b: os eixos mantidos
         n += sum(len(seg[3]) for seg in partes.get("desenhos") or () if len(seg) > 3)
         return n
 

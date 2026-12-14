@@ -472,7 +472,8 @@ class DesenhoPlantaMixin:
             cena.gravados = resto = []
         desenhos = yield from self._depois_das_figuras_em_passos(
             fonte, partes.get("desenhos") if partes is not None else None,
-            vazios_antigos=partes.get("vazios") if partes is not None and gravar else None)
+            vazios_antigos=partes.get("vazios") if partes is not None and gravar else None,
+            eixos_antigos=partes.get("eixos") if partes is not None and gravar else None)
         if gravar:
             cena.gravados = None
         caixa = self._caixa_total()
@@ -486,6 +487,7 @@ class DesenhoPlantaMixin:
             self._partes["resto"] = resto
             self._partes["desenhos"] = desenhos
             self._partes["vazios"] = getattr(self, "_vazios_da_cena", None)
+            self._partes["eixos"] = getattr(self, "_eixos_da_cena", None)
             self._partes["avulsos"] = cena.gravados = []    # o que entra na cena até o próximo redesenho
         yield
         if refeitos is None:
@@ -502,7 +504,7 @@ class DesenhoPlantaMixin:
         return esgotar(self._depois_das_figuras_em_passos(fonte, desenhos_antigos))
 
     def _depois_das_figuras_em_passos(self, fonte: QFont, desenhos_antigos: list | None = None,
-                                      vazios_antigos: tuple | None = None):
+                                      vazios_antigos: tuple | None = None, eixos_antigos: tuple | None = None):
         if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
             self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
         self._desenhar_vazios(vazios_antigos)
@@ -527,7 +529,11 @@ class DesenhoPlantaMixin:
         self._desenhar_volumetria()
         yield
         if self.visivel_no_modelo("Eixo"):
-            self._desenhar_eixos()
+            self._desenhar_eixos(eixos_antigos)
+        else:
+            self._eixos_da_cena = None
+            if eixos_antigos is not None:
+                self._tirar_itens(eixos_antigos[2])
         yield
         self._desenhar_linhas_temporarias()
         yield
@@ -651,6 +657,10 @@ class DesenhoPlantaMixin:
             if len(seg) > 3 and seg[3] and seg[3][0].scene() is cena:
                 fim = seg[3][0]
                 break
+        if fim is None:             # IU.F91b: sem cota mantida, o primeiro eixo mantido (também vem depois das figuras)
+            eixos = partes.get("eixos") if partes is not None else None
+            if eixos and eixos[2] and eixos[2][0].scene() is cena:
+                fim = eixos[2][0]
         self._primeira_cota_mantida = fim
         # IU.F91: os X dos vazios do redesenho anterior ficam entre as figuras e as cotas (`_desenhar_vazios`)
         vazios = partes.get("vazios") if partes is not None else None

@@ -813,6 +813,11 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
                      if t.get("inercia"))
     if inercias:
         ops.append(("viga_inercia_trechos", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), inercias))
+    # AT.2 (D-2293): articulação em trecho (e o engaste parcial das pontas), no nó do TQS mais perto do apoio
+    arts = tuple((a["s"], a["lado"], *(float(a.get(r, 1.0)) for r in RESTRICOES_ARTICULACAO))
+                 for a in v.get("articulacoes", ()))
+    if arts:
+        ops.append(("viga_articulacoes", planta, v["nome"], tuple(tuple(x) for x in v["pontos"]), arts))
     if v.get("dfs_fim") is not None and abs(v["dfs_fim"] - v.get("dfs", 0.0)) > 1e-6:
         ops.append(("viga_rampa", planta, v["nome"], v["b"], v["h"], v.get("dfs", 0.0), v["dfs_fim"]))
         avisos.append(f"{planta}, {v['nome']}: viga inclinada (DFS {v.get('dfs', 0.0):g} → {v['dfs_fim']:g} cm) vai "
@@ -845,6 +850,44 @@ def geometria_por_no(pontos, trechos, nos) -> list[tuple[int, float, float, floa
         i = min(range(len(pontos) - 1), key=lambda j: _dist_segmento(meio, pontos[j], pontos[j + 1]))
         if i in por:
             saida.append((k, *por[i]))
+    return saida
+
+
+# AT.2 (rodadas EST-ART-… no TQS V26): `BeamNode.GetRestraint(ifinal)` do nó k vale para o trecho k → k+1 (0 no início,
+# 1 no fim); `BeamRestraint.SetRestraint(irdir, iartic, coef)` com irdir 0 RX torção, 1 RY flexão, 2 RZ flexão lateral,
+# 3 FZ translação (força normal, sem fator)
+RESTRICOES_ARTICULACAO = ("flexao", "flexao_lateral", "torcao", "translacao")
+DIRECAO_RESTRICAO_TQS = {"torcao": 0, "flexao": 1, "flexao_lateral": 2, "translacao": 3}
+
+
+def restricoes_por_no(pontos, articulacoes, nos, tolerancia: float = 100.0) -> list[tuple[int, int, int, float]]:
+    """AT.2: [(k do nó do trecho, ifinal, irdir, fator)] das articulações da viga. Cada articulação (s em cm ao longo
+    de `pontos`, lado, 4 fatores) vai ao nó do TQS (`nos`, cm) mais perto do ponto do eixo em s, a menos de
+    `tolerancia`: «inicio» = início do trecho que sai do nó (nó k, ifinal 0), «fim» = fim do trecho que chega (nó k − 1,
+    ifinal 1), na ordem dos nós do TQS (viga guardada ao contrário, como na D-1622: os lados trocam). Fator 1 não vai
+    (o padrão do TQS); a translação só liga e desliga (abaixo de 0,5 = 0)."""
+    saida = []
+    if len(nos) < 2:
+        return saida
+
+    def perto(q):
+        return min(range(len(nos)), key=lambda i: math.dist(q, nos[i]))
+    reverso = perto(tuple(pontos[0])) > perto(tuple(pontos[-1]))
+    for s, lado, *fatores in articulacoes:
+        if reverso:
+            lado = "fim" if lado == "inicio" else "inicio"
+        x, y = no_eixo(pontos, s)
+        k = perto((x, y))
+        if math.dist((x, y), nos[k]) > tolerancia:
+            continue
+        no, ifinal = (k, 0) if lado == "inicio" else (k - 1, 1)
+        if not 0 <= no < len(nos) - 1:
+            continue
+        for nome, f in zip(RESTRICOES_ARTICULACAO, fatores):
+            if nome == "translacao":
+                f = 0.0 if f < 0.5 else 1.0
+            if f < 1.0:
+                saida.append((no, ifinal, DIRECAO_RESTRICAO_TQS[nome], round(max(f, 0.0), 4)))
     return saida
 
 
@@ -944,6 +987,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "viga_inercia_trechos":
             linhas.append(f"  {op[1]}: viga {op[2]}, inércia própria nos trechos "
                           + ", ".join(str(i + 1) for i, _ in op[4]))
+        elif tipo == "viga_articulacoes":
+            linhas.append(f"  {op[1]}: viga {op[2]}, articulação em trecho em " + "; ".join(
+                f"s = {a[0]:g} cm ({a[1]}) " + "/".join(f"{f:g}" for f in a[2:]) for a in op[4]))
         elif tipo == "viga_transicao":
             linhas.append(f"  {op[1]}: viga {op[2]} de transição: {'sim' if op[3] == 1 else 'não'}")
         elif tipo == "viga_rampa":
@@ -1580,6 +1626,30 @@ class Montador:
         for pl in {*encontros_pl, *cantos, *morrem}:
             self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()),
                               refazer=pl not in com_trechos)
+        # AT.2: as articulações por último, com os nós da planta já contados e os tipos marcados
+        for pl, vigas in _por_planta(ops, "viga_articulacoes").items():
+            self._articulacoes(piso(pl), pl, vigas)
+
+    def _articulacoes(self, f, pl: str, vigas) -> None:
+        """AT.2 (D-2293, rodadas EST-ART-FLE, -LAT, -TOR, -TRA e -F05 no TQS V26): «Articulação em trecho» pela API
+        (`BeamNode.GetRestraint(ifinal).SetRestraint(irdir, 1, fator)`). Hipótese: iartic 1 com o fator grava
+        «ARE ENG f» e com 0 «ARE» (articulado); a rodada confere no LDF."""
+        for titulo, pontos, arts in vigas:
+            viga = self._viga(f, titulo)
+            if viga is None:
+                self.log(f"{pl}: viga {titulo} não achada para a articulação em trecho; ajuste à mão")
+                continue
+            nos = [(viga.GetBeamNode(k).nodeX, viga.GetBeamNode(k).nodeY) for k in range(viga.NumNodes())]
+            pedidos = restricoes_por_no(pontos, arts, nos)
+            if len({(k, i) for k, i, *_ in pedidos}) < len({(a[0], a[1]) for a in arts}):
+                self.log(f"{pl}: AVISO viga {titulo}: articulação sem nó do TQS perto do apoio; ajuste à mão")
+            for k, ifinal, irdir, fator in pedidos:
+                try:
+                    viga.GetBeamNode(k).GetRestraint(ifinal).SetRestraint(irdir, 1, fator)
+                    self.log(f"{pl}: viga {titulo}, trecho {k + 1} {'fim' if ifinal else 'início'}: restrição "
+                             f"{irdir} com fator {fator:g}")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"{pl}: AVISO viga {titulo}, trecho {k + 1} sem a articulação ({erro}); ajuste à mão")
 
     def _inercia_trechos(self, f, pl: str, vigas) -> None:
         """D-1622: inércia própria dos trechos (`SetSegmentBeamInertiaDefined(ino, 1)` e `GetSegmentBeamInertia(ino)` do

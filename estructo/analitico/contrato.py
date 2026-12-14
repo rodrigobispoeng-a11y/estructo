@@ -146,6 +146,11 @@ class BarraAnalitica:
     # do hash
     articulacao_i: tuple[float, ...] = ()
     articulacao_j: tuple[float, ...] = ()
+    # AT.2c (D-2295, grelha do TQS V26): (f,) = engastamento parcial por MOMENTO IMPOSTO na ponta, M = f·M_el na flexão
+    # em torno do y local, com M_el o da estrutura elástica; o solver resolve em duas passadas
+    # (`snapshot.resolver_snapshot`). Vazio: ponta contínua, fora do hash
+    momento_imposto_i: tuple[float, ...] = ()
+    momento_imposto_j: tuple[float, ...] = ()
     # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
     # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
     inercia_faixas: tuple[float, ...] | None = None
@@ -458,7 +463,8 @@ def _congelado(item) -> bool:
 def _sem_fixidez(d) -> None:
     """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
     if isinstance(d, dict):
-        for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j"):
+        for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
+                  "momento_imposto_j"):
             if not d.get(k, True):
                 d.pop(k, None)
 

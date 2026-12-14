@@ -218,6 +218,19 @@ class LancamentoDesenhosMixin:
         from estructo_ui.planta.passos import esgotar
         return esgotar(self._desenhar_desenhos_em_passos(antigos, antes))
 
+    def _repr_do_desenho(self, d) -> str:
+        """IU.F97 (14/12/2026): o repr de cada cota guardado pelo objeto (o comando troca o desenho alterado por uma
+        cópia, `comandos.aplicar`); ~300 cotas da OBRA-7 a cada comando."""
+        guardados = getattr(self, "_reprs_desenhos", None)
+        if guardados is None:
+            guardados = self._reprs_desenhos = {}
+        par = guardados.get(id(d))
+        if par is None or par[0] is not d:
+            if len(guardados) > 20000:
+                guardados.clear()
+            par = guardados[id(d)] = (d, repr(d))
+        return par[1]
+
     def _desenhar_desenhos_em_passos(self, antigos: list | None = None, antes: list = ()):
         """`_desenhar_desenhos` em passos, um por desenho (item 7 do 3º ranking, `estructo_ui.planta.passos`)."""
         from estructo.desenho import cotas as ct
@@ -250,7 +263,7 @@ class LancamentoDesenhosMixin:
         for d in desenhos:
             if not d.pontos:
                 continue
-            valor = ((contexto, repr(d), ct.pontos_da_cota(d, mapa))
+            valor = ((contexto, self._repr_do_desenho(d), ct.pontos_da_cota(d, mapa))
                      if d.tipo in ct.TIPOS_COTA and not hasattr(d, "_dono") else None)
             fila = velhos.get(d.id)
             k, velho = fila.pop(0) if fila else (-1, None)

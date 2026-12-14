@@ -714,6 +714,30 @@ def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, fl
     return entrada.mesa_vao(v)
 
 
+def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13) -> float | None:
+    """VI.11k (D-2305): «a» (m, 14.6.2.2) da mesa do negativo no apoio extremo, como o CAD/Vigas do TQS V26: o vão de
+    eixo a eixo dos apoios em `pontos` − 1 partes, a contar do apoio extremo; k = o 1º ponto em que o momento mínimo da
+    envoltória já não é negativo; a = 2·k·L/(pontos − 1), o dobro da zona de negativos lida nesses pontos (o balanço
+    equivalente). RELGER da obra-padrão (4 plantas, 70 pontas extremas): BCs da ponta = bw + Σ min(b1 do vão, 0,1·a).
+    None: apoio não extremo, ou nenhum ponto do vão sem negativo (fica a mesa do vão)."""
+    v = entrada.vao_extremo(apoio)
+    if v is None or v.apoio_esq is None or v.apoio_dir is None or not env.x:
+        return None
+    outro = v.apoio_dir if v.apoio_esq is apoio else v.apoio_esq
+    e0, e1 = 0.5 * (apoio.s0 + apoio.s1), 0.5 * (outro.s0 + outro.s1)
+    L, n = abs(e1 - e0), pontos - 1
+    if L <= TOL or n < 1:
+        return None
+    sentido = 1.0 if e1 > e0 else -1.0
+    for k in range(1, n + 1):
+        s = e0 + sentido * k * L / n
+        if k == n:
+            s -= sentido * 1e-6                                          # do lado de dentro do vão
+        if _interp(env.x, env.m_min, s) > 0.0:
+            return 2.0 * k * L / n
+    return None
+
+
 AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
 
 
@@ -817,6 +841,10 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
+        if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
+            a_neg = zona_negativa_extremo(entrada, env, apoio)           # VI.11k (D-2305): como o CAD/Vigas do TQS
+            if a_neg is not None:
+                mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:
             mesa = None
         bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)

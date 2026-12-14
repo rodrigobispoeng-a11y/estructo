@@ -85,7 +85,7 @@ TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furo
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_vigota_atravessa_pilar_decrescente",
@@ -1335,6 +1335,22 @@ class _Gerador:
                                 saida |= {(direcao, c, c2), (outra, c2, c)}
         return saida
 
+    def pavimento_nervurado(self) -> bool:
+        """D-2300: a planta tem laje nervurada ou treliçada. O TQS gera a grelha dela com os critérios do NERVURA.DAT
+        (grelha de lajes nervuradas) em vez dos do LAJEPLAN.DAT (FOR0004M.GRE do Piso 2 da obra-padrão, TQS V26:
+        nenhuma ponta de 1 cm nas maciças sobre as vigas, só a I/200 das vigotas)."""
+        if "_pav_nervurado" not in self.__dict__:
+            self._pav_nervurado = any(l.tipo in ("Nervurada", "Treliçada") for l in self.pav.lajes)
+        return self._pav_nervurado
+
+    def g12_na_ponta(self, direcao, c=None) -> bool:
+        """D-2300: a ponta da linha sobre a viga leva o G12 (`grelha_plastifica_lajes_vigas`). Na planta nervurada vale o
+        «(0) nao plastifica (1) plastifica extremos das barras» do NERVURA.DAT (`grelha_nervurada_plastifica_extremos`,
+        0 de fábrica); a vigota da treliçada segue com o divisor especial dela."""
+        if not self.pavimento_nervurado() or self.ponta_de_vigota(direcao, c):
+            return True
+        return self.p("grelha_nervurada_plastifica_extremos") >= 0.5
+
     def plastifica_na_viga(self, viga_id: str) -> bool:
         """G12 na viga `viga_id`: o valor efetivo de `grelha_plastifica_lajes_vigas` no elemento (P.12c-laje5,
         D-892); a sobrescrita por viga vai aos parâmetros do snapshot, o valor do edifício/pavimento já está lá."""
@@ -1550,7 +1566,7 @@ class _Gerador:
                     trecho = abs(s1 - s0) if i_t == 0 else abs(face - ext)
                     if i_t > 0:
                         fi_toco = _fi
-                    elif self.plastifica_na_viga(viga):
+                    elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                     else:                                  # toco só pelo desnível (FR.4a), sem o G12
                         fi_toco = _fi
@@ -2774,7 +2790,8 @@ class _Gerador:
         if alem["tipo"] == "viga":
             n_fim = self.no_da_laje_na_viga(alem["viga"], alem["eixo"], xf, yf, origem_no)
             c_fim = (self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao, c) else
-                     self.p("grelha_comprimento_plastificado")) if self.plastifica_na_viga(alem["viga"].id) else 0.0
+                     self.p("grelha_comprimento_plastificado")) if (self.plastifica_na_viga(alem["viga"].id) and
+                                                                    self.g12_na_ponta(direcao, c)) else 0.0
         else:
             n_fim = self.apoio_no_pilar(laje, (xf, yf), origem_no, u)
             if n_fim is None:

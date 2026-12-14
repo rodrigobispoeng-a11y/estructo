@@ -10,5 +10,5 @@
 - Testes: `tests/test_articulacao_trecho_at1.py` (23; oráculos à mão de molas em série, liberação, comando, pórtico,
   grelha, tela). Grelha, pórtico e solver (123 arquivos) passando.
 - Capturas: `docs/capturas/AT.1-janela-vinculacao.png`, `AT.1-planta-simbolo.png`, `AT.1-planta-botao.png`.
-- Pendente: ok visual do Eng. Rodrigo; rodada AT.2 no TQS (palavras do LDF, translação, vão da mola); AT.3 editar a
+- Ok visual do Eng. Rodrigo em 14/12/2026 03h44 UTC («Aprovar como está»). Pendente: rodada AT.2 no TQS (palavras do LDF, translação, vão da mola); AT.3 editar a
   articulação existente e Dividir/Unir.

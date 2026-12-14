@@ -123,6 +123,7 @@ def test_preparar_na_linha_de_fundo_e_a_aba_so_copia(qapp, desenho, monkeypatch)
     finally:
         sf.dxf_da_vista = original
     assert resultado == [True]
+    assert all(m.tem_pronto() for m in dv._MOLDES.values())      # GD.16: a 1ª cópia já feita na linha de fundo
     copia = dv.grupo_do_documento(_Doc(), edificio=ed)
     assert chamadas == []                                         # a aba não leu nem desenhou o DXF
     _semente(monkeypatch)

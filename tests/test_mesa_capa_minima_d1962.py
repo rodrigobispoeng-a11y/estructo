@@ -1,7 +1,7 @@
 """D-1962 (OBRA-4, FOR0001.POR do TQS V26 em Modelo IV × VIGAS/RELGER.LST): no pórtico do TQS a viga ao lado de laje
 nervurada fica em T quando a capa (Esp.LS) é grossa: as vigas da torre ao lado da nervurada PavPlus de capa 0,10 saem
 com hf = 0,10 e I2 = 0,4·I(T) (20 seções). A capa de 0,04 das treliçadas da OBRA-9 deixa a viga retangular (D-1557).
-Critério `portico_mesa_capa_minima`, padrão 0,08 m.
+Critério `portico_mesa_capa_minima`, padrão 0,05 m desde a D-2307 (antes 0,08).
 
 Conta à mão (mesmo caso do test_mesa_nervurada_d1056, NBR 6118:2023 14.6.2.2): viga 15 × 50 de 5 m (a = 5,0), laje só
 do lado +y até y = 3: b3 = min(0,1·5,0; 2,925) = 0,50. Capa 0,10: mesa 0,50 × 0,10.

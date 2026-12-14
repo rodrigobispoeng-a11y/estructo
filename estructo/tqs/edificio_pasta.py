@@ -252,8 +252,14 @@ def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     ainda não tem)."""
     from estructo.modelo import Criterio
     lidos = ed.criterios_modelo or CriteriosModeloPasta()
-    return [Criterio(chave, valor, "edifício", edificio.id, f"TQS: {arquivo}", data)
-            for chave, (valor, arquivo) in lidos.valores.items()]
+    saida = [Criterio(chave, valor, "edifício", edificio.id, f"TQS: {arquivo}", data)
+             for chave, (valor, arquivo) in lidos.valores.items()]
+    # VI.11c (D-2235): ψ da acidental e γg favorável do CARRPOR.DAT (combinações do pórtico do TQS)
+    from estructo.tqs.carrpor import criterios_do_carrpor
+    ja = {c.chave for c in saida}
+    saida += [Criterio(k, v, "edifício", edificio.id, "TQS: ESPACIAL/CARRPOR.DAT", data)
+              for k, v in criterios_do_carrpor(ed.pasta).items() if k not in ja]
+    return saida
 
 
 def _fck_das_plantas(ed: EdificioPasta, edificio, aplicar: bool) -> list[str]:

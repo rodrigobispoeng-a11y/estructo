@@ -602,7 +602,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
-                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio),
+                                variaveis_sempre=cm.variaveis_sempre_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     if any(c.id == hp.CASO for c in snap.casos):      # VI.10b3d: γp 1,2 e, repetidas, 0,9 no ELU (11.7.1)
         combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))

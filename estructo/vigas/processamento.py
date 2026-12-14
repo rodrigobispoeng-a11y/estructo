@@ -235,7 +235,8 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
-                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio),
+                                variaveis_sempre=cm.variaveis_sempre_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     # LP.4: hiperestático de protensão das lajes (só nesta grelha; a da transferência ao pórtico fica sem ele, D-1159)
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if hiperestatico and pav is not None and getattr(pav, "rpus", None):

@@ -143,10 +143,16 @@ def pares_do_projeto(projeto, edificio) -> bool:
                             edificio=edificio.id).valor >= 0.5
 
 
+def variaveis_sempre_do_projeto(projeto, edificio) -> bool:
+    """VI.11c (D-2236): critério `combinacoes_variaveis_sempre` (padrão sim, como o TQS)."""
+    return bool(cr.valor_efetivo("combinacoes_variaveis_sempre", projeto.criterios, edificio.norma,
+                                 edificio=edificio.id).valor)
+
+
 def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, float],
                 tipos: dict[str, str] | None = None,
                 excepcional: tuple[float, float, str] = (1.2, 1.0, "ψ0"),
-                pares_que_somam: bool = False) -> tuple[list[CombinacaoAnalise], list[str]]:
+                pares_que_somam: bool = False, variaveis_sempre: bool = False) -> tuple[list[CombinacaoAnalise], list[str]]:
     """Combinações dos casos (ids, ou os `CasoAnalise` do snapshot) pelo gerador dos blocos (com as só de permanentes,
     Q.4f). `coef` e `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`). D-469: o `CasoAnalise` de um caso do
     usuário traz o tipo e o ψ dele; o caso variável do usuário é uma ação variável a mais (principal por vez, as
@@ -170,7 +176,8 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
     # (`lajes.hiperestatico.combinacoes_com_hiperestatico`, NBR 6118:2023, 11.7.1)
     entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c), direcao=_direcao_do_nome(c)) for c in casos
                if tipos[c] not in (EXCEPCIONAL, PROTENSAO, VARIAVEL_REDUZIDA)]
-    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam)
+    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam,
+                               variaveis_sempre=variaveis_sempre)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
     saida += _excepcionais(entrada, excepcionais, coef, excepcional)
     return saida, list(avisos)

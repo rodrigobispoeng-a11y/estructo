@@ -239,6 +239,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: engaste parcial da ponta da viga como mola de giro (1 sim, 0 ponta contínua)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2010, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # AT.1 (D-2290, «Articular um trecho» do Modelador do TQS, docs.tqs.com.br doc. 3778): a vinculação das pontas dos
+    # trechos de viga (flexão, flexão lateral, torção e translação, de 0 articulado a 1 engastado) vai ao pórtico e à
+    # grelha. 1 = como o TQS; 0 = pontas contínuas (a vinculação fica só guardada no modelo).
+    DefinicaoCriterio("articulacao_trecho_viga",
+                      "Vigas: articulação em trecho no pórtico e na grelha (1 sim, 0 pontas contínuas)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2290, Modelador do TQS)", ("escritório", "edifício"), _GLOBAL),
     # D-2011 (OBRA-4, FOR0001.POR do TQS V26): a viga inclinada (rampa, DFS no fim) fica no pórtico na cota real, com
     # nó no pilar que ela cruza. 1 = como o TQS; 0 = na cota da planta como as vigas com DFS (D-1555).
     DefinicaoCriterio("portico_rampa_cota_real",
@@ -1071,6 +1078,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_face_retangular": ("Análise",),
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
+    "articulacao_trecho_viga": ("Análise", "Vigas"),
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_rampa_area_da_alma": ("Análise", "Vigas"),
     "portico_laje_rampa_so_inclinadas": ("Análise", "Vigas"),

@@ -26,7 +26,7 @@ import pickle
 from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
-from estructo.analitico import vista
+from estructo.analitico import articulacao, vista
 from estructo.analitico.solver import casca as cs
 from estructo.analitico.solver import nucleo as nu
 from estructo.normas import materiais_6118 as m6118
@@ -646,7 +646,20 @@ def _com_fixidez(b, pontos, ponta_i, ponta_j, a, c, iy, pont, engaste, engaste_j
     mola = (_mola_da_fixidez(getattr(b, "fixidez_i", ()), base["e"], iy),
             _mola_da_fixidez(getattr(b, "fixidez_j", ()), base["e"], iy))
     extra = {"mola_giro": mola} if any(mola) else {}
-    return [nu.Elemento(ponta_i[0], ponta_j[0], iy=iy, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
+    lib_i, lib_j = list(b.liberacoes_i), list(b.liberacoes_j)
+    art_i, art_j = getattr(b, "articulacao_i", ()), getattr(b, "articulacao_j", ())
+    if art_i or art_j:
+        # AT.1 (D-2290): articulação em trecho, liberações (fator 0) e molas em série (0 < f < 1) nas pontas
+        molas_ponta = []
+        for art, em_j in ((art_i, False), (art_j, True)):
+            libs, molas = articulacao.molas_e_liberacoes(tuple(art), em_j, base["e"], base["g"], iy, base["iz"],
+                                                         base["jt"])
+            for gl in libs:
+                (lib_j if em_j else lib_i)[gl - (6 if em_j else 0)] = True
+            molas_ponta += molas
+        if molas_ponta:
+            extra["molas_ponta"] = tuple(molas_ponta)
+    return [nu.Elemento(ponta_i[0], ponta_j[0], iy=iy, lib_i=tuple(lib_i), lib_j=tuple(lib_j),
                         offset_i=ponta_i[1], offset_j=ponta_j[1], pontuais=pont, engaste=engaste,
                         engaste_j=engaste_j, **extra, **base)]
 

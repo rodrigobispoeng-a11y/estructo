@@ -1446,6 +1446,8 @@ class DesenhoPlantaMixin:
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
+        for ponto, _angulo, texto in (f.articulacoes if self.parte_visivel("Viga", "apoio") else ()):
+            itens += self._simbolo_articulacao(ponto, texto, fonte)
         titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem") or self.parte_visivel(f.tipo, "titulo")
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
             # abertura: só o quadro com o X
@@ -1453,6 +1455,30 @@ class DesenhoPlantaMixin:
         if f.tipo == "Laje" and f.nivel is not None and not f.sem_contorno and self._texto_no_modelo("nomes"):
             self._marcas_nivel(f, fonte)
         self.itens[f.elemento_id] = itens
+
+    def _simbolo_articulacao(self, ponto, texto: str, fonte: QFont) -> list:
+        """AT.1 (D-2290): articulação em trecho na planta, como no Modelador do TQS (doc. 3778: «um símbolo com o valor
+        do fator de engastamento»): círculo vazado sobre o eixo, ao lado do apoio, e o fator ao lado (a flexão; as
+        outras restrições abaixo de 1 com a inicial). Tamanho de papel, como as marcas de apoio."""
+        cor = QColor(CORES.vermelho)
+        r = RAIO_APOIO * 0.8
+        circulo = QPainterPath()
+        circulo.addEllipse(QPointF(0, 0), r, r)
+        marca = QGraphicsPathItem(circulo)
+        marca.setPen(QPen(cor, 0.8))
+        self._anotacao(marca)
+        marca.setPos(*ponto)
+        marca.setZValue(Z_ROTULO - 0.4)
+        marca.setData(1, "articulacao_trecho")
+        rotulo = QGraphicsSimpleTextItem(texto, marca)
+        f = QFont(fonte)
+        f.setPointSizeF(max(fonte.pointSizeF() * 0.55, 1.0))
+        rotulo.setFont(f)
+        rotulo.setBrush(cor)
+        rotulo.setPos(r * 1.3, -r * 2.6)
+        rotulo.setData(1, "articulacao_trecho_fator")
+        self.cena.addItem(marca)
+        return [marca]
 
     def posicoes_marcas_nivel(self, f: pl.Figura) -> tuple:
         """Onde ficam as marcas de nível da laje (m): as gravadas, ou a automática abaixo do título."""

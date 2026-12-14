@@ -817,6 +817,44 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "articulacao_dialogo":           # AT.1 (D-2290): janela «Vinculação de trecho de viga»
+        from estructo_ui.janelas.modelador_dialogos import JanelaVinculacaoTrecho
+        tela = JanelaVinculacaoTrecho({"flexao": 0.5, "torcao": 0.0})
+        tela.resize(560, 420)
+        return tela
+    if nome == "planta_articulacao":            # AT.1: articulações em trecho na planta (símbolo com o fator)
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.modelo import articulacao_trecho as at
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.cancelar()
+        e = planta.edificio
+        pav = next(p for p in e.pavimentos if p.id == planta.pavimento_ativo)
+        vigas = sorted((v for v in pav.vigas if len(at.apoios_da_viga(e, pav.id, v)) >= 3), key=lambda v: v.nome)
+        for v, fatores in zip(vigas[:3], ({"flexao": 0.0}, {"flexao": 0.5, "torcao": 0.0},
+                                          {"flexao": 0.0, "translacao": 0.0})):
+            s = at.apoios_da_viga(e, pav.id, v)[1]
+            janela._executar_dominio(at.articular_trecho(e, v.id, s, "inicio", **fatores))
+            v2 = next(x for x in pav.vigas if x.id == v.id)
+            janela._executar_dominio(at.articular_trecho(e, v2.id, s, "fim", **fatores))
+        janela._selecionar_do_3d(frozenset())
+        from PySide6.QtWidgets import QTabBar
+        for barra in janela.findChildren(QTabBar):                  # a aba Vigas do Modelo, com o botão novo
+            k = next((i for i in range(barra.count()) if barra.tabText(i) == "Vigas"), None)
+            if k is not None:
+                barra.setCurrentIndex(k)
+        QApplication.instance().processEvents()
+        v = next(x for x in pav.vigas if x.id == vigas[0].id)
+        s = at.apoios_da_viga(e, pav.id, v)[1]
+        from estructo.planta import simbolos_de_articulacao
+        (cx, cy), _a, _t = simbolos_de_articulacao([{"s": s, "lado": "inicio", "flexao": 0.0}], v.pontos)[0]
+        zoom = float(os.environ.get("ESTRUCTO_ZOOM_ARTICULACAO", "0") or 0)
+        janela._depois_de_mostrar = lambda: planta.enquadrar(caixa=(cx - zoom, cy - zoom, cx + zoom, cy + zoom)) \
+            if zoom else planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades", "pilar_mola_base"):   # 20/11/2026: pilar Em T tirante pela barra
         from PySide6.QtWidgets import QApplication
         janela = criar("planta")

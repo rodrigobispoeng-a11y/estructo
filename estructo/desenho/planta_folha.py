@@ -61,15 +61,27 @@ def separar_tabela(dxf):
     regiao = _regiao_da_tabela(dxf)
     if regiao is None:
         return dxf, None
-    texto = _texto_dxf(dxf)
-    planta, tabela = dxf_do_texto(texto), dxf_do_texto(texto)
-    for alvo, fica in ((planta, False), (tabela, True)):
-        msp = alvo.modelspace()
-        for e in list(msp):
-            if _na_tabela(e, regiao) != fica:
-                msp.delete_entity(e)
-    if not len(planta.modelspace()):
+    # EM.15 (14/12/2026): as duas cópias lidas do texto sem comprimir (antes, comprimido e descomprimido de novo)
+    import ezdxf
+    s = io.StringIO()
+    dxf.write(s)
+    texto = s.getvalue()
+    planta, tabela = ezdxf.read(io.StringIO(texto)), ezdxf.read(io.StringIO(texto))
+    copias = list(planta.modelspace())
+    na_tabela = [_na_tabela(e, regiao) for e in copias]
+    if all(na_tabela):
         return dxf, None
+    msp = planta.modelspace()
+    for e, sai in zip(copias, na_tabela):
+        if sai:
+            msp.delete_entity(e)
+    msp = tabela.modelspace()
+    outras = list(msp)
+    if len(outras) != len(copias):               # as duas leituras do mesmo texto têm as mesmas entidades
+        na_tabela = [_na_tabela(e, regiao) for e in outras]
+    for e, fica in zip(outras, na_tabela):
+        if not fica:
+            msp.delete_entity(e)
     return planta, tabela
 
 
@@ -253,7 +265,7 @@ def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") ->
     caixa = _caixa_objeto(_caixa_mm(dxf))
     doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,
                               niveis=[dd.NivelDesenho(NIVEL_CAIXA, NOME_NIVEL_CAIXA)], objetos=[caixa])
-    doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}
+    doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], **_texto_e_assinatura(dxf)}
     return doc
 
 
@@ -269,22 +281,77 @@ def _sem_regiao_da_tabela(texto: str) -> bool:
     return _regiao_da_tabela(dxf_do_texto(texto)) is None
 
 
+def _assinatura_guardada(aplicacao) -> str:
+    """A `_assinatura` do DXF guardado: a gravada junto (EM.15, se o texto é o mesmo de quando foi gravada) ou a do
+    texto lido."""
+    texto = aplicacao["dxf"]
+    junto = aplicacao.get("assinatura")
+    if isinstance(junto, (list, tuple)) and len(junto) == 2 and junto[0] == _sha1_do_texto(texto):
+        return junto[1]
+    return _assinatura_do_texto(texto)
+
+
+def _sha1_do_texto(texto: str) -> str:
+    import hashlib
+    return hashlib.sha1(texto.encode("ascii")).hexdigest()
+
+
+def _texto_e_assinatura(dxf) -> dict:
+    """EM.15 (14/12/2026): o texto guardado e a assinatura dele, para a conferência da emissão seguinte não ler o
+    texto de volta (1,9 s nas 6 plantas da OBRA-3)."""
+    texto = _texto_dxf(dxf)
+    return {"dxf": texto, "assinatura": [_sha1_do_texto(texto), _assinatura(dxf)]}
+
+
 def mesmo_desenho(doc, dxf, separada=None) -> bool:
     """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores). `separada`: o
     `separar_tabela(dxf)` já feito por quem chama (EM.7: a emissão separa uma vez para conferir e trocar)."""
-    guardado = _assinatura_do_texto((doc.aplicacao or {})["dxf"])     # E3 (11/12/2026): lido uma vez só
+    guardado = _assinatura_guardada(doc.aplicacao or {})     # E3 (11/12/2026): lido uma vez só
     if e_planta(doc):
-        sem_tabela, _t = separada if separada is not None else separar_tabela(dxf)
-        if guardado == _assinatura(sem_tabela):
-            return True
+        if separada is not None:
+            if guardado == _assinatura(separada[0]):
+                return True
+        else:
+            # EM.15 (14/12/2026): a planta sem a tabela conferida no próprio `dxf`, sem separar (a assinatura não
+            # depende da leitura do texto): separar só quando for trocar
+            regiao = _regiao_da_tabela(dxf)
+            if regiao is not None:
+                fora = [e for e in dxf.modelspace() if not _na_tabela(e, regiao)]
+                if fora and guardado == _assinatura_das(fora):
+                    return True
     return guardado == _assinatura(dxf)
 
 
+def _sem_padrao(e) -> dict:
+    """Os atributos da entidade sem os que estão no valor padrão do DXF (EM.15, 14/12/2026): o desenho feito na hora e o
+    lido do texto gravado são o mesmo desenho, mas a leitura põe ou tira o padrão (cor 256 da HATCH, alinhamento 0 do
+    TEXT, versão da DIMENSION), e a assinatura deles tem de ser a mesma para a assinatura guardada valer."""
+    definicoes = e.DXFATTRIBS
+    saida = {}
+    for k, v in e.dxfattribs().items():
+        if k in ("handle", "owner"):
+            continue
+        d = definicoes.get(k)
+        padrao = getattr(d, "default", None) if d is not None else None
+        if padrao is not None:
+            try:
+                if v == padrao:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        saida[k] = v
+    return saida
+
+
 def _assinatura(dxf) -> str:
+    return _assinatura_das(dxf.modelspace())
+
+
+def _assinatura_das(entidades) -> str:
     import hashlib
     h = hashlib.sha1()
-    for e in dxf.modelspace():
-        atributos = {k: v for k, v in e.dxfattribs().items() if k not in ("handle", "owner")}
+    for e in entidades:
+        atributos = _sem_padrao(e)
         extra = ""
         if e.dxftype() == "LWPOLYLINE":
             extra = repr([tuple(round(c, 6) for c in p) for p in e.get_points()])
@@ -339,7 +406,8 @@ def _trocar_dxf_simples(edificio, doc, dxf, escala, fator):
     caixa = _caixa_objeto(_caixa_mm(dxf))
     campos = {"objetos": [caixa], "aplicacao": {**{k: v for k, v in (doc.aplicacao or {}).items()
                                                    if k in ("planta", "coluna_das_notas", "largura_mm")},
-                                                "tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}}
+                                                "tipo": APLICACAO, "objetos": [caixa.id],
+                                                **_texto_e_assinatura(dxf)}}
     fator = fator_largura(doc) if fator is None else float(fator)
     if abs(fator - 1.0) > 1e-9:
         campos["aplicacao"]["fator_largura"] = fator

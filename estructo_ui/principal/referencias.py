@@ -442,12 +442,13 @@ class ReferenciasExternasMixin:
         try:
             with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:  # 04/12/2026
                 a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
-                self.refazer_plantas_das_folhas(e, folha_ids)
+                # EM.15 (14/12/2026): o refazer corre dentro da emissão, com as folhas sem plantas já nos processos
                 r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                                self.projeto.criterios_pranchas,
                                lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
                                subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
-                               processos=self._processos_da_emissao())
+                               processos=self._processos_da_emissao(),
+                               refazer=lambda: self.refazer_plantas_das_folhas(e, folha_ids))
         finally:
             self._emitindo = False
             if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
@@ -620,10 +621,9 @@ class ReferenciasExternasMixin:
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
-            # EM.7 (11/12/2026): a tabela de consumo separada da planta uma vez para conferir e para trocar
-            separada = plf.separar_tabela(dxf) if plf.e_planta(doc) else None
-            if not plf.mesmo_desenho(doc, dxf, separada):
-                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, separada=separada))
+            # EM.15 (14/12/2026): a planta igual à guardada é conferida sem separar a tabela; separa só quem troca
+            if not plf.mesmo_desenho(doc, dxf):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
         if not difs:
             return 0
         dif = difs[0] if len(difs) == 1 else cm.Diferenca(

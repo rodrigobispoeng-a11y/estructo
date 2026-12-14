@@ -27,6 +27,8 @@ from estructo.analitico import grelha, modelo_vi, portico
 from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 K_N = 0.35 * 0.18 ** 3 / 36.0
 K_Z = 0.35 * 0.18 / 3.0 / 4.0
 

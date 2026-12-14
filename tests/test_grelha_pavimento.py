@@ -14,7 +14,7 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 
-pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303", "plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
 
 TOL = 1e-9
 GL_GRELHA = (False, False, True, True, True, False)

@@ -680,3 +680,50 @@ def nervurada_plastifica_antes_d2300():
     mp.setattr(cr, "valor_efetivo", valor_efetivo)
     yield
     mp.undo()
+
+
+def _padrao_antigo(chave, valor):
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(c, *args, **kwargs):
+        v = original(c, *args, **kwargs)
+        if c == chave and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=valor)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    return mp
+
+
+@pytest.fixture(scope="module")
+def viga_apoiada_rotula_antes_d2302():
+    """VI.11i (D-2302, 14/12/2026): os oráculos escritos com a rótula na ponta da viga apoiada em viga (D-51) usam esta
+    fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_viga_apoiada_continua` volta a 0 (valor dado no
+    projeto continua valendo). A regra nova tem o próprio teste (test_grelha_canto_viga_apoiada_d2302)."""
+    mp = _padrao_antigo("grelha_viga_apoiada_continua", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def ponta_equivalente_antes_d2303():
+    """VI.11i (D-2303, 14/12/2026): os oráculos escritos com a ponta plastificada da laje num trecho só com a inércia
+    equivalente (D-377) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_ponta_plastificada_barra_propria` volta a 0. A regra nova tem o próprio teste
+    (test_grelha_canto_viga_apoiada_d2302)."""
+    mp = _padrao_antigo("grelha_ponta_plastificada_barra_propria", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def linha_na_face_antes_d2304():
+    """VI.11j (D-2304, 14/12/2026): os oráculos escritos com a linha da malha exatamente sobre a face de uma viga usam
+    esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_linha_na_face_viga_sai` volta a 0. A regra
+    nova tem o próprio teste (test_grelha_linha_na_face_d2304)."""
+    mp = _padrao_antigo("grelha_linha_na_face_viga_sai", 0.0)
+    yield
+    mp.undo()

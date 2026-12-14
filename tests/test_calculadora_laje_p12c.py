@@ -9,7 +9,7 @@ import pytest
 
 from estructo.lajes import calculadora as cl
 
-pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+pytestmark = pytest.mark.usefixtures("linha_na_face_antes_d2304", "plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
 
 
 def test_oraculo_a_mao():

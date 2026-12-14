@@ -20,10 +20,12 @@ def test_biblioteca_padrao_lida_uma_vez_e_relida_quando_muda(tmp_path, monkeypat
     arquivo = tmp_path / dt.NOME_PADRAO
     monkeypatch.setenv(dt.VARIAVEL_PADRAO, str(arquivo))
     monkeypatch.setitem(dt._PADRAO_LIDA, "chave", None)
+    monkeypatch.setattr(dt, "_POR_CONTEUDO", {"chave": None, "lida": None})     # GD.15: a última lida pelo conteúdo
     dt.gravar(dt.BibliotecaDetalhes(detalhes=[_det("A")]), arquivo)
     lidas = []
     abrir = dt.abrir
-    monkeypatch.setattr(dt, "abrir", lambda c: lidas.append(c) or abrir(c))
+    ler = dt._abrir_para_leitura
+    monkeypatch.setattr(dt, "_abrir_para_leitura", lambda c: lidas.append(c) or ler(c))
     b1 = dt.biblioteca_padrao()
     assert dt.biblioteca_padrao() is b1 and len(lidas) == 1
     assert [d.nome for d in b1.detalhes] == [d.nome for d in abrir(arquivo).detalhes] == ["A"]

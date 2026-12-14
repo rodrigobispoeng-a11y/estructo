@@ -113,6 +113,22 @@ def _guardado_do_modelo():
 _FLAGS_PADRAO = None
 
 
+def documentos_por_id(edificio) -> dict:
+    """GD.14 (14/12/2026): {id: documento} do edifício, montado uma vez por operação na `memoria()` (a folha da OBRA-7
+    o montava ~80 vezes por comando, 509 documentos de cada vez). Quem recebe só lê."""
+    m = _guardado()
+    lista = edificio.documentos
+    if m is None:
+        return {d.id: d for d in lista}
+    chave = ("documentos_por_id", id(edificio))
+    g = m.get(chave)
+    if g is not None and g[0] is lista and g[1] == len(lista):
+        return g[2]
+    docs = {d.id: d for d in lista}
+    m[chave] = (lista, len(lista), docs)
+    return docs
+
+
 def _flags_da_folha(criterios) -> tuple[bool, bool]:
     """O que de `criterios` muda `na_folha`: (relação por elemento, notas dos detalhes)."""
     global _FLAGS_PADRAO
@@ -404,7 +420,7 @@ def onde_cai(r: Retangulo, p: Papel) -> list[str]:
 @com_memoria
 def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     p = papel_da_folha(folha, criterios)
     relacao = caixa_da_relacao(edificio, folha, criterios)
     caixas = []
@@ -475,7 +491,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -765,7 +781,7 @@ def lugar_no_pe(edificio, folha, largura: float, altura: float, criterios=None) 
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
     a = c.afastamento_moldura
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -811,7 +827,7 @@ def vistas_impressas(edificio, folha, criterios=None) -> list[VistaFolha]:
     ficaram inteiras do lado de fora do papel (pedido de 25/11/2026: o detalhe típico sem lugar fica fora da folha e
     não sai)."""
     p = papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     saida = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -828,7 +844,7 @@ def fora_do_papel(edificio, folha, criterios=None) -> list[VistaFolha]:
 def _lugar_fora(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float]:
     """Do lado de fora, à direita do papel, de cima para baixo depois dos que já estão lá."""
     p = papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     x = p.largura + FOLGA_FORA_MM
     y = p.altura - altura
     for v in fora_do_papel(edificio, folha, criterios):
@@ -896,7 +912,7 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     pode. O detalhe típico ainda pode ficar inteiro do lado de fora do papel (não sai na emissão); no papel, segue a
     mesma regra, a não ser na área reservada aos detalhes típicos, que é o lugar dele."""
     import copy
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     v = next((x for x in edificio.vistas_folha if x.id == vista_id), None)
     if v is None:
         doc = docs.get(documento_id)

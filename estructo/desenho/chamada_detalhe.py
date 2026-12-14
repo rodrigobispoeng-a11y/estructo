@@ -89,8 +89,23 @@ def numero_da_folha(edificio, folha_id: str) -> str:
 
 
 def ampliados_de(edificio, documento_id: str) -> list:
-    """Os ampliados que têm o documento como original, pelo número."""
-    return sorted((d for d in getattr(edificio, "documentos", []) if origem_id(d) == documento_id), key=numero)
+    """Os ampliados que têm o documento como original, pelo número. GD.14 (14/12/2026): na `folha.memoria`, os de
+    todos os originais numa passada só por operação (a chave de cada desenho da folha perguntava por todos)."""
+    from estructo.desenho import folha as fl
+    m = fl._guardado()
+    lista = getattr(edificio, "documentos", [])
+    if m is None or not documento_id:
+        return sorted((d for d in lista if origem_id(d) == documento_id), key=numero)
+    chave = ("ampliados", id(edificio))
+    g = m.get(chave)
+    if g is None or g[0] is not lista or g[1] != len(lista):
+        por_origem: dict = {}
+        for d in lista:
+            o = origem_id(d)
+            if o:
+                por_origem.setdefault(o, []).append(d)
+        g = m[chave] = (lista, len(lista), {k: sorted(v, key=numero) for k, v in por_origem.items()})
+    return list(g[2].get(documento_id, ()))
 
 
 def proximo_numero(edificio) -> int:

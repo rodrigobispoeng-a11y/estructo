@@ -245,6 +245,12 @@ def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
     return dd.ObjetoDesenho(NIVEL_CAIXA, primitiva=ret)
 
 
+def caixa_do_desenho(dxf) -> tuple[float, float, float, float]:
+    """GD.7 (14/12/2026): a caixa (m) que `dd.caixa(documento(..., dxf, ...))` daria, sem gravar o texto do DXF (o
+    corte esquemático era gravado inteiro em cada escala tentada só para medir o tamanho)."""
+    return dd.caixa_objeto(_caixa_objeto(_caixa_mm(dxf)))
+
+
 def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
     """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
     if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA, TIPO_CORTE_EDIFICIO,

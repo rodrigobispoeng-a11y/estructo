@@ -567,6 +567,25 @@ def caminho_da_padrao() -> Path | None:
     return next((c for c in candidatos if c.is_file()), None)
 
 
+_PADRAO_LIDA: dict = {"chave": None, "lida": None}
+
+
+def biblioteca_padrao() -> BibliotecaDetalhes | None:
+    """GD.7 (14/12/2026): a biblioteca padrão (`caminho_da_padrao`) lida uma vez por arquivo e data de modificação,
+    como a do escritório, só para LEITURA (quem muda detalhes copia antes, como `_com_campos`). O «Gerar
+    detalhamento» da OBRA-3 a lia e validava a cada uso (~4 s). None sem biblioteca padrão; arquivo inválido sobe
+    `ArquivoInvalido` como `abrir`."""
+    caminho = caminho_da_padrao()
+    if caminho is None:
+        return None
+    st = caminho.stat()
+    chave = (str(caminho), st.st_mtime_ns, st.st_size)
+    if _PADRAO_LIDA["chave"] != chave:
+        _PADRAO_LIDA.update(chave=None, lida=abrir(caminho))
+        _PADRAO_LIDA["chave"] = chave
+    return _PADRAO_LIDA["lida"]
+
+
 def atualizar_pela_padrao(biblioteca: BibliotecaDetalhes, padrao: BibliotecaDetalhes) -> tuple[int, int]:
     """Traz para a `biblioteca` do usuário os detalhes da `padrao`: o de mesmo id (ou, sem ele, mesmo nome e categoria)
     é trocado pelo da padrão, guardando o id do usuário (os inseridos nos projetos continuam ligados); o que falta entra.

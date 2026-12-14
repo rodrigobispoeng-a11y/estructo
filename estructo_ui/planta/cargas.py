@@ -94,41 +94,97 @@ class CargasPlantaMixin:
                 caixa = caixa.united(m)
         return (centro, caixa.top() - 0.9 * folga), "centro"   # y para cima: top() é a borda de baixo
 
-    def _desenhar_cargas(self) -> None:
+    def _desenhar_cargas(self, antes=()) -> None:
         """M3 (12/12/2026, Eng. Rodrigo: comando abaixo de 100 ms): no redesenho por partes (`CenaPlanta.gravados`),
         cada grupo de carga (o retângulo da viga, o «CD» da laje, a carga pontual…) com os mesmos valores lidos da vez
         anterior volta à cena com os itens dele, no mesmo ponto da pilha, em vez de refeito; só o grupo que mudou é
         desenhado de novo (12 ms no OBRA-7 a cada comando, refazendo todas). A chave de cada grupo leva tudo o que o
-        desenho dele lê; a escala, o fundo e a cena entram no contexto (outro contexto: tudo refeito)."""
+        desenho dele lê; a escala, o fundo e a cena entram no contexto (outro contexto: tudo refeito).
+
+        IU.F98 (14/12/2026, cortar os tempos do modelador): o grupo igual nem sai da cena. Antes os ~160 grupos do OBRA-7
+        TÉRREO saíam com o resto (`_tirar_o_que_nao_fica`) e voltavam a cada comando: a região a repintar pegava a
+        planta inteira em ~600 retângulos (pintura ~50 ms em todo comando). Os itens das cargas ficam fora do `resto`
+        (gravados à parte); o grupo que mudou ou sumiu sai aqui. A pilha fica a da planta desenhada inteira: o grupo
+        refeito vai antes do próximo que ficou (de mesmo Z), e o que entrou antes das cargas neste redesenho (`antes`)
+        vai antes do primeiro de mesmo Z que ficou."""
+        import shiboken6
         cena = self.cena
         gravados = getattr(cena, "gravados", None)
         contexto = (id(cena), self.escala_vista, self.fundo_e_escuro())
         guardado = getattr(self, "_cargas_guardadas", None)
-        self._cargas_velhas = dict(guardado[1]) if guardado is not None and guardado[0] == contexto else {}
-        self._cargas_novas = {} if gravados is not None else None
+        velhas = {}
+        if guardado is not None:
+            if guardado[0] == contexto and gravados is not None:
+                velhas = dict(guardado[1])
+            else:
+                for achado in guardado[1].values():
+                    self._tirar_carga(achado)
+        self._cargas_velhas = velhas
+        self._cargas_ordem = {lugar: k for k, lugar in enumerate(velhas)}   # o grupo que fica segue a ordem de antes
+        self._cargas_ultima = -1
+        self._cargas_novas = novas = {} if gravados is not None else None
+        self._cargas_ficaram = ficaram = set()
+        if gravados is not None:
+            cena.gravados = []                         # fora do `resto`: o grupo igual fica na cena
         try:
             self._desenhar_cargas_inteiras()
         finally:
-            novas = self._cargas_novas
-            self._cargas_guardadas = (contexto, novas) if novas is not None and cena.gravados is gravados else None
-            self._cargas_velhas = self._cargas_novas = None
+            for achado in self._cargas_velhas.values():  # grupos que sumiram (ou não foram desenhados agora)
+                self._tirar_carga(achado)
+            if gravados is not None:
+                cena.gravados = gravados
+            self._cargas_guardadas = (contexto, novas) if novas is not None else None
+            self._cargas_velhas = self._cargas_novas = self._cargas_ficaram = None
+        if not novas or not ficaram:
+            return
+        self._desenhos_mantidos = set(getattr(self, "_desenhos_mantidos", ())) | {
+            a[2] for lugar, a in novas.items() if lugar in ficaram and a[2] is not None}
+        # a pilha: cada item de grupo refeito vai antes do primeiro item de mesmo Z do próximo grupo que ficou (só a ordem
+        # entre itens de mesmo Z conta no Qt), como na planta desenhada inteira
+        alvos: dict = {}
+        for lugar, achado in reversed(novas.items()):
+            if lugar in ficaram:
+                for item in reversed(achado[1]):
+                    alvos[item.zValue()] = item
+            else:
+                for item in achado[1]:
+                    alvo = alvos.get(item.zValue())
+                    if alvo is not None:
+                        item.stackBefore(alvo)
+                for item in reversed(achado[1]):        # o grupo refeito antes deste vai antes dele
+                    alvos[item.zValue()] = item
+        for item in antes:
+            alvo = alvos.get(item.zValue()) if shiboken6.isValid(item) and item.scene() is cena else None
+            if alvo is not None:
+                item.stackBefore(alvo)
+
+    def _tirar_carga(self, achado) -> None:
+        import shiboken6
+        for item in achado[1]:
+            if shiboken6.isValid(item) and item.scene() is self.cena:
+                self.cena.removeItem(item)
 
     def _repor_carga(self, chave) -> bool:
-        """O grupo da vez anterior com a mesma chave volta à cena (True); senão False e quem chama desenha."""
+        """O grupo da vez anterior com a mesma chave fica na cena (True); senão False, o grupo velho sai e quem chama
+        desenha."""
         import shiboken6
         novas = getattr(self, "_cargas_novas", None)
         if novas is None:
             return False
         lugar = chave[:2]                                  # (tipo, id): a chave inteira tem listas (não é hashável)
         achado = self._cargas_velhas.pop(lugar, None)
-        if (achado is None or achado[0] != chave
-                or not all(shiboken6.isValid(i) and i.scene() is None for i in achado[1])):
+        if achado is None:
             return False
-        for item in achado[1]:
-            self.cena.addItem(item)
+        k = self._cargas_ordem[lugar]
+        if (achado[0] != chave or k <= self._cargas_ultima
+                or not all(shiboken6.isValid(i) and i.scene() is self.cena for i in achado[1])):
+            self._tirar_carga(achado)
+            return False
+        self._cargas_ultima = k
         if achado[2] is not None:
             self.itens_desenho[achado[2]] = achado[3]
         novas[lugar] = achado
+        self._cargas_ficaram.add(lugar)
         return True
 
     def _marca_carga(self) -> int:

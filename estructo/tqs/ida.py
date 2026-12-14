@@ -140,6 +140,25 @@ def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
     return vigas_dos_tirantes(edificio, ponta)
 
 
+def _articulacoes_da_viga(v) -> list[dict[str, Any]]:
+    """AT.2 (D-2293): as articulações em trecho da viga (`Viga.articulacoes`) e o engaste parcial das pontas (D-2010,
+    `fixidez_inicio`/`_fim`, a flexão da ponta) para a ida: abscissa s em cm ao longo do eixo, lado e os 4 fatores. A
+    montagem os grava no nó do TQS (`BeamNode.GetRestraint`, rodadas EST-ART-…)."""
+    from estructo.analitico import articulacao
+    saida = []
+    for a in getattr(v, "articulacoes", None) or []:
+        if isinstance(a, dict) and articulacao.articulada(a):
+            saida.append({"s": _cm(float(a.get("s", 0.0))), "lado": a.get("lado", "inicio"),
+                          **dict(zip(articulacao.RESTRICOES, articulacao.fatores(a)))})
+    total = sum(math.dist(p, q) for p, q in zip(v.pontos, v.pontos[1:]))
+    for f, s, lado in ((getattr(v, "fixidez_inicio", 0.0), 0.0, "inicio"),
+                       (getattr(v, "fixidez_fim", 0.0), total, "fim")):
+        if f and 0.0 < f < 1.0 and not any(abs(x["s"] - _cm(s)) < 1.0 and x["lado"] == lado for x in saida):
+            saida.append({"s": _cm(s), "lado": lado, "flexao": float(f), "flexao_lateral": 1.0, "torcao": 1.0,
+                          "translacao": 1.0})
+    return sorted(saida, key=lambda x: (x["s"], x["lado"] != "fim"))
+
+
 def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None) -> dict[str, Any]:
     from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
@@ -184,6 +203,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
                       **({"trechos": trechos} if trechos else {}),
+                      **({"articulacoes": arts} if (arts := _articulacoes_da_viga(v)) else {}),
                       **({"dfs_fim": _cm(v.dfs_fim)} if v.dfs_fim is not None else {})})
     lajes, cargas_planta = [], []
     for laje in pav.lajes:

@@ -409,7 +409,8 @@ def cor_da_hachura(entity, criterios=None) -> str | None:
     return c.cor_hachura_pilar_pdf if _e_hachura_do_pilar(entity, c.camada_hachura_pilar) else None
 
 
-def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None):
+def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None,
+                 guardar_objetos: bool = True):
     """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
@@ -421,7 +422,7 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
         ch.marcas_no_dxf(origem, doc, edificio, criterios)      # 04/12/2026: as chamadas de detalhe da planta
         return origem
     no_papel = fl.na_folha(doc, criterios)
-    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
+    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas, guardar_objetos=guardar_objetos)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
     if ch.e_ampliado(doc):                      # 04/12/2026: o traçado vivo do original, recortado na região
         original = next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
@@ -464,9 +465,15 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=
 
     from estructo.desenho import perspectivas_folha as pf
     # a IMAGE vai direto no papel (G.10); o edifício só para as chamadas de detalhe (04/12/2026)
-    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False)
+    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False,
+                          guardar_objetos=False)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
+    # EM.17 (14/12/2026): o Importer copia a XDATA de cada entidade (deepcopy) e a descarta na cópia; ela sai antes
+    # (o `origem` é feito agora e só serve a esta cópia): ~20 % da montagem da folha
+    for layout in origem.layouts_and_blocks():
+        for e in layout:
+            e.xdata = None
     imp = Importer(origem, dxf)
     imp.import_entities(origem.modelspace(), target_layout=bloco)
     imp.finalize()

@@ -2053,7 +2053,7 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = N
 
     IU.F96 (14/12/2026): com `alvos`, só as figuras dessas vigas saem (as outras de `pavimento` entram só como
     vizinhas). Os apoios e as marcas de uma viga leem só os contornos e os eixos das outras, não os apoios delas: os
-    das vizinhas não são calculados (no M3 são as duas voltas em torno das refeitas, descartadas depois)."""
+    das vizinhas não são calculados (no M3 são a volta de vizinhas em torno das refeitas, descartadas depois)."""
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
     # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
@@ -2218,7 +2218,13 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
 
     def refeitas_de(alvo: set) -> dict:
         roda = set(alvo)
-        for _volta in range(2):
+        # IU.F99 (14/12/2026): uma volta de vizinhas basta. Tudo o que a figura de uma viga lê das outras (o encontro,
+        # o recorte pela de prioridade maior, as faces vistas, o tracejado sob a face vista de outra) fica a menos de
+        # 0,6 m dela, e o que muda esse pedaço da vizinha (o esticamento até a face de outra, o recorte por outra) é
+        # uma viga que também chega a esse pedaço, a menos de MARGEM_VIZINHANCA (1 m) das refeitas: já está na volta.
+        # A segunda volta só pesava (OBRA-7 TÉRREO: 37 a 46 vigas na conta de um pilar movido, para 6 a 15 refeitas;
+        # vigas da planta 26 → 16 ms). Os testes e as obras reais conferem com a conta inteira (ESTRUCTO_CONFERIR_PLANTA)
+        for _volta in range(1):
             borda = [caixas[v] for v in roda]
             roda |= {vid for vid, c in caixas.items()
                      if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
@@ -2241,7 +2247,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
     # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
-    # as duas voltas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
+    # a volta de vizinhas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
     # vigas que chegam nele (a 2ª passada sairia mais cara): uma passada só, como antes. Com ESTRUCTO_CONFERIR_PLANTA
     # os testes conferem com a conta inteira
     if pilar_mudou:
@@ -2251,7 +2257,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
     precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
     refazer = perto
-    if precisam:                # cada uma com as duas voltas dela, como as de perto: a conta é a mesma
+    if precisam:                # cada uma com a volta de vizinhas dela, como as de perto: a conta é a mesma
         segunda = refeitas_de(precisam)
         refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam

@@ -85,7 +85,7 @@ TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furo
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
 _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_nervurada_plastifica_extremos", "grelha_viga_apoiada_continua", "grelha_ponta_plastificada_barra_propria", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_linha_atravessa_pilar_no_centroide",
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_vigota_atravessa_pilar_decrescente",
@@ -970,6 +970,11 @@ class _Gerador:
                         ro = dados[outra.id][1]
                         if getattr(ro, "divisor_torcao", None) and ro.divisor_torcao < self.p("grelha_divisor_torcao_vigas"):
                             engastada = True
+                        # VI.11i (D-2302): como o TQS, a ponta apoiada fica ligada (o .GRE não tem rótula; a torção da
+                        # que recebe já tem J/100). Obra-padrão, Tipo: V10 sobre a V5 com M = −0,55 kN·m na ponta e
+                        # reação +2,0 kN; com a rótula a V10 puxava a V5 (−4,9 kN). Critério 0 = rótula da D-51
+                        if self.p("grelha_viga_apoiada_continua") >= 0.5:
+                            engastada = True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         if apoiada:                       # AT.1: apoio do vão da articulação em trecho (D-2290)
                             self.__dict__.setdefault("_apoios_em_viga", {}).setdefault(v.id, []).append(s)
@@ -1562,9 +1567,21 @@ class _Gerador:
                 dentro = sorted(no_toco.get("a" if ext == ta and no_ext == na else "b", ()),
                                 key=lambda t: abs(t - ext))
                 cadeia = [(ext, no_ext)] + [(t, ponto(t)) for t in dentro] + [(face, no_face)]
+                # VI.11i (D-2303): como o .GRE do TQS, a ponta plastificada é uma barra própria de `cp` junto ao eixo
+                # (FOR0005M da obra-padrão: barra de 0,01 m com I/40 e a laje inteira dali até a face); a inércia
+                # equivalente num trecho só (D-377) só vale sob momento constante e, no canto V10/V5, mudava a
+                # distribuição do cortante. Critério `grelha_ponta_plastificada_barra_propria` 0 = trecho equivalente
+                propria = (delta is None and self.p("grelha_ponta_plastificada_barra_propria") >= 0.5
+                           and self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c)
+                           and pg.TOL < cp < abs(cadeia[1][0] - ext) - pg.TOL)
+                if propria:
+                    t_c = ext + math.copysign(cp, cadeia[1][0] - ext)
+                    cadeia.insert(1, (t_c, ponto(t_c)))
                 for i_t, ((s0, n0), (s1, n1)) in enumerate(zip(cadeia, cadeia[1:])):
                     trecho = abs(s1 - s0) if i_t == 0 else abs(face - ext)
-                    if i_t > 0:
+                    if propria:
+                        fi_toco = fi if i_t == 0 else _fi
+                    elif i_t > 0:
                         fi_toco = _fi
                     elif self.plastifica_na_viga(viga) and self.g12_na_ponta(direcao, c):
                         fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)

@@ -22,6 +22,8 @@ from estructo.tqs.criterios_pasta import ler_criterios_modelo
 
 from tests.test_vi_ligacao_p1_d1972 import _caso
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 LINHAS = [
     ("30.00", "Comprimento minimo de barra (cm)"),
     ("0", "(0) nao plastifica (1) plastifica extremos das barras"),

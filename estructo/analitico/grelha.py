@@ -3568,34 +3568,71 @@ class _Gerador:
         return sorted({x for x, tipo, _r in self.estacoes.get(v.id, ()) if tipo == "pilar"}
                       | set(self.__dict__.get("_apoios_em_viga", {}).get(v.id, ())))
 
+    def _flexao_explicita(self, v, apoios, comprimento) -> dict[tuple[float, str], float]:
+        """{(apoio, lado): f} das pontas da viga com o fator de flexão dado pelo usuário (articulação em trecho com a
+        chave «flexao», mesmo 1, e o engaste parcial das pontas da D-2010)."""
+        saida: dict[tuple[float, str], float] = {}
+        if self.p("articulacao_trecho_viga") < 0.5:
+            return saida
+
+        def apoio_de(x):
+            return min(apoios, key=lambda a: abs(a - x)) if apoios and \
+                min(abs(a - x) for a in apoios) <= articulacao.TOLERANCIA_PONTA else None
+        for art in getattr(v, "articulacoes", None) or []:
+            if isinstance(art, dict) and "flexao" in art:
+                x = apoio_de(float(art.get("s", 0.0)))
+                if x is not None:
+                    saida[(x, art.get("lado", "inicio"))] = articulacao.fatores(art)[0]
+        for f, x, lado in ((getattr(v, "fixidez_inicio", 0.0), 0.0, "inicio"),
+                           (getattr(v, "fixidez_fim", 0.0), comprimento, "fim")):
+            if f and 0.0 < f < 1.0 and (x0 := apoio_de(x)) is not None:
+                saida.setdefault((x0, lado), float(f))
+        return saida
+
     def engaste_parcial_nos_pilares(self, v, eixo, k0: int) -> None:
-        """AT.2c (D-2295, rodada AT.2b no TQS V26): a grelha do TQS faz o «Engastamento parcial de vigas» (ENGVIG do
-        CRITGRE, critério 30016 da ajuda) por momento imposto: em cada ponta da viga APOIADA que chega a um apoio
-        (pilar ou viga em que ela se apoia), M = f·M_el, com M_el o da grelha toda contínua (EST-ART-E10/E05/F05:
-        −1,151 = 0,5 × −2,301). Vale nas pontas de extremidade e dos dois lados de um apoio contínuo; a viga que dá o
-        apoio segue contínua; as pontas junto de um trecho em balanço ficam sem f (EST-TESTE-FRONTEIRA, V2 no P6). O
-        fator da articulação em trecho daquela ponta vale no lugar dele (`articulacoes_em_trecho`). O solver resolve em
-        duas passadas (`snapshot._com_momento_imposto`). Critério `grelha_engaste_parcial_vigas`, 1 como o TQS de
-        fábrica (sem nada)."""
+        """AT.2c (D-2295, rodadas AT.2b e AT.2c no TQS V26): a grelha do TQS faz o «Engastamento parcial de vigas»
+        (ENGVIG do CRITGRE, critério 30016 da ajuda) por momento imposto: em cada ponta da viga APOIADA que chega a um
+        apoio (pilar ou viga em que ela se apoia), M = f·M_el (EST-ART-E05/F05: −1,151 = 0,5 × −2,301). Vale nas
+        pontas de extremidade e dos dois lados de um apoio contínuo; a viga que dá o apoio segue contínua; as pontas
+        junto de um trecho em balanço ficam sem o f do critério (EST-TESTE-FRONTEIRA, V2 no P6).
+        O fator de flexão dado na ponta (articulação em trecho, «ENG f» do LDF, mesmo 1) vence o do critério
+        (EST-ART-E10: «ENG 1.00» em todas as pontas dá o elástico com ENGVIG 0,9). Fator 0 é rótula de verdade, também
+        na passada elástica (EST-ART-FLE: P1 = 0,9 × −0,094, o elástico com as rótulas no P2). O solver resolve em duas
+        passadas (`snapshot._com_momento_imposto`). Critério `grelha_engaste_parcial_vigas`, 1 como o TQS de
+        fábrica."""
         f = self.p("grelha_engaste_parcial_vigas")
-        if f >= 1.0:
-            return
         apoios = self._apoios_da_viga(v)
         if not apoios:
             return
         comprimento = pg.comprimento(eixo)
+        explicitos = self._flexao_explicita(v, apoios, comprimento)
+        if f >= 1.0 and not explicitos:
+            return
         balanco = set()
         if apoios[0] > TOL_BALANCO:
             balanco.add(apoios[0])
         if apoios[-1] < comprimento - TOL_BALANCO:
             balanco.add(apoios[-1])
-        apoios = [x for x in apoios if x not in balanco]
         for k, s0, s1 in self._barras_da_viga(v, k0):
             campos = {}
-            if any(abs(s0 - x) <= TOL_PONTA_PILAR for x in apoios) and not self.barras[k].liberacoes_i[4]:
-                campos["momento_imposto_i"] = (ct.arred(f),)
-            if any(abs(s1 - x) <= TOL_PONTA_PILAR for x in apoios) and not self.barras[k].liberacoes_j[4]:
-                campos["momento_imposto_j"] = (ct.arred(f),)
+            for ponta, s_p, lado in ((0, s0, "inicio"), (1, s1, "fim")):
+                x = next((a for a in apoios if abs(s_p - a) <= TOL_PONTA_PILAR), None)
+                libs = self.barras[k].liberacoes_j if ponta else self.barras[k].liberacoes_i
+                if x is None or libs[4]:
+                    continue
+                fp = explicitos.get((x, lado))
+                if fp is None:
+                    if x in balanco or f >= 1.0:
+                        continue
+                    fp = f
+                if fp >= 1.0:
+                    continue
+                if fp <= 0.0:
+                    nova = list(libs)
+                    nova[4] = True
+                    campos["liberacoes_j" if ponta else "liberacoes_i"] = tuple(nova)
+                else:
+                    campos["momento_imposto_j" if ponta else "momento_imposto_i"] = (ct.arred(fp),)
             if campos:
                 self.barras[k] = replace(self.barras[k], **campos)
 
@@ -3625,11 +3662,9 @@ class _Gerador:
                 continue
             vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
             ff = articulacao.fatores(a)[0]
-            # AT.2c (D-2295): no apoio (pilar ou viga em que esta se apoia), o fator da articulação é o f do momento
-            # imposto (M = f·M_el), como o TQS; fora deles, a mola em série (hipótese D-2294)
-            if any(abs(s - x) <= articulacao.TOLERANCIA_PONTA for x in self._apoios_da_viga(v)):
-                campo = "momento_imposto_i" if lado == "inicio" else "momento_imposto_j"
-                self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(ff),)})
+            # AT.2c (D-2295): no apoio (pilar ou viga em que esta se apoia), o fator vai pelo momento imposto
+            # (`engaste_parcial_nos_pilares`); fora deles, a mola em série (hipótese D-2294)
+            if any(abs(s - x) <= articulacao.TOLERANCIA_PONTA for x in apoios):
                 continue
             if ff >= 1.0:
                 continue

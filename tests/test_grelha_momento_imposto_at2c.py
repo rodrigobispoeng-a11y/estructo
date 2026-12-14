@@ -129,3 +129,47 @@ def test_pontas_junto_do_balanco_ficam_sem_fator():
     assert no_p3 and not any(b.momento_imposto_i or b.momento_imposto_j for b in no_p3)
     no_p1 = [b for b in vigas if abs(b.origem[0].intervalo[0]) < 0.01]
     assert no_p1[0].momento_imposto_i == (0.9,)
+
+
+def _barras_com(fator, ajuste):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_articulacao_trecho_at1 import _edificio
+
+    from estructo.analitico import grelha
+    from estructo.modelo import Criterio
+    proj, ed, cob, v = _edificio()
+    proj.criterios.append(Criterio("grelha_engaste_parcial_vigas", fator, "edifício", ed.id))
+    ajuste(v)
+    snap = grelha.gerar(proj, ed, cob.id, 1)
+    return {(round(b.origem[0].intervalo[0], 2), round(b.origem[0].intervalo[1], 2)): b
+            for b in snap.barras if b.tipo == "grelha_viga"}
+
+
+def _no(barras, s, ponta):
+    return next(b for (s0, s1), b in barras.items() if abs((s1 if ponta else s0) - s) < 0.05)
+
+
+def test_fator_dado_na_ponta_vence_o_criterio():
+    """Rodada AT.2c (EST-ART-E10, ENGVIG 0,9): «ARE ENG 1.00» na ponta dá o momento elástico; o engaste parcial da
+    ponta da viga (D-2010, «ARE ENG 0.50» depois do 1P1 na EST-ART-E05) vale como o fator daquela ponta."""
+    def ajuste(v):
+        v.articulacoes = [{"s": 3.0, "lado": "inicio", "flexao": 1.0}]
+        v.fixidez_inicio = 0.5
+    barras = _barras_com(0.9, ajuste)
+    assert not _no(barras, 3.0, 0).momento_imposto_i                     # ENG 1.00: elástico
+    assert _no(barras, 3.0, 1).momento_imposto_j == (0.9,)               # o outro lado do P2: o critério
+    assert _no(barras, 0.0, 0).momento_imposto_i == (0.5,)               # ponta da viga com a fixidez 0,5
+    assert _no(barras, 7.0, 1).momento_imposto_j == (0.9,)
+
+
+def test_fator_zero_e_rotula_tambem_na_passada_elastica():
+    """Rodada AT.2c (EST-ART-FLE): com a flexão 0 no P2, o P1 do TQS é 0,9 × o elástico COM a rótula no P2 (−0,085 =
+    0,9 × −0,094): a ponta com fator 0 é liberação na barra, não momento imposto sobre o modelo contínuo."""
+    def ajuste(v):
+        v.articulacoes = [{"s": 3.0, "lado": "fim", "flexao": 0.0}, {"s": 3.0, "lado": "inicio", "flexao": 0.0}]
+    barras = _barras_com(0.9, ajuste)
+    assert _no(barras, 3.0, 1).liberacoes_j[4] and _no(barras, 3.0, 0).liberacoes_i[4]
+    assert not _no(barras, 3.0, 1).momento_imposto_j and not _no(barras, 3.0, 0).momento_imposto_i
+    assert _no(barras, 0.0, 0).momento_imposto_i == (0.9,)

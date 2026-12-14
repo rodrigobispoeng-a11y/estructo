@@ -256,16 +256,14 @@ def test_grelha_poe_a_articulacao_e_tira_o_momento_no_apoio():
     _art_viga(ed, v, 3.0, "inicio", flexao=0.0)
     s = grelha.gerar(proj, ed, cob.id, 1)
     vigas = [b for b in s.barras if b.tipo == "grelha_viga"]
-    # AT.2c (D-2295): no pilar a articulação vira o f do momento imposto (M = f·M_el); as outras pontas seguem
-    # contínuas (engastamento parcial 1, o de fábrica do TQS)
-    fim = [b for b in vigas if b.momento_imposto_j == (0.0,)]
-    ini = [b for b in vigas if b.momento_imposto_i == (0.0,)]
+    # AT.2c (D-2295, rodada EST-ART-FLE): no apoio, o fator 0 é rótula de verdade (também na passada elástica); as
+    # outras pontas seguem contínuas (engastamento parcial 1, o de fábrica do TQS)
+    fim = [b for b in vigas if b.liberacoes_j[4]]
+    ini = [b for b in vigas if b.liberacoes_i[4]]
     assert len(fim) == 1 and len(ini) == 1
     assert fim[0].origem[0].intervalo[1] == pytest.approx(3.0, abs=0.2)
     assert ini[0].origem[0].intervalo[0] == pytest.approx(3.0, abs=0.2)
-    assert not any(b.articulacao_i or b.articulacao_j for b in vigas)
-    assert {b.momento_imposto_i for b in vigas if b.momento_imposto_i} | \
-        {b.momento_imposto_j for b in vigas if b.momento_imposto_j} == {(0.0,)}
+    assert not any(b.articulacao_i or b.articulacao_j or b.momento_imposto_i or b.momento_imposto_j for b in vigas)
 
 
 # --- tela: botão, janela «Vinculação de trecho de viga» e o clique perto do apoio ----------------------------------
@@ -332,15 +330,14 @@ def test_ldf_codigos_e_lados_das_rodadas():
     """Os LDF das rodadas: grupos depois do nó k valem para o trecho k → k+1 (E no nó k, D no nó k+1); código sem
     «ENG» = 0, «ENG 1.00» = 1 (nada). Nós 1, 3 e 2 do teste da D-2010: (0; 0), (2; 0) e (4; 0) m."""
     fle = _ldf_viga("1N ARD AZD ENG 1.00 AXD ENG 1.00 3N ARE AZE ENG 1.00 AXE ENG 1.00 2N")
+    # AT.2c: só as restrições escritas no LDF (a que falta vale 1)
     assert fle.articulacoes == [
-        {"s": 2.0, "lado": "fim", "flexao": 0.0, "flexao_lateral": 1.0, "torcao": 1.0, "translacao": 1.0},
-        {"s": 2.0, "lado": "inicio", "flexao": 0.0, "flexao_lateral": 1.0, "torcao": 1.0, "translacao": 1.0}]
+        {"s": 2.0, "lado": "fim", "flexao": 0.0, "flexao_lateral": 1.0, "torcao": 1.0},
+        {"s": 2.0, "lado": "inicio", "flexao": 0.0, "flexao_lateral": 1.0, "torcao": 1.0}]
     f05 = _ldf_viga("1N 3N ARE ENG 0.50 AZE ENG 1.00 AXE ENG 1.00 2N")
-    assert f05.articulacoes == [{"s": 2.0, "lado": "inicio", "flexao": 0.5, "flexao_lateral": 1.0, "torcao": 1.0,
-                                 "translacao": 1.0}]
+    assert f05.articulacoes == [{"s": 2.0, "lado": "inicio", "flexao": 0.5, "flexao_lateral": 1.0, "torcao": 1.0}]
     tra = _ldf_viga("1N 3N ARE ENG 1.00 FXE AXE 2N")
-    assert tra.articulacoes == [{"s": 2.0, "lado": "inicio", "flexao": 1.0, "flexao_lateral": 1.0, "torcao": 0.0,
-                                 "translacao": 0.0}]
+    assert tra.articulacoes == [{"s": 2.0, "lado": "inicio", "flexao": 1.0, "torcao": 0.0, "translacao": 0.0}]
     ponta = _ldf_viga("1N ARE ENG 0.50 3N 2N")             # ponta da viga: segue a D-2010
     assert ponta.fixidez_inicio == 0.5 and ponta.articulacoes == []
 

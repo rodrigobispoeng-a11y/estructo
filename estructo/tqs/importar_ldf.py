@@ -524,11 +524,12 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                         nova.fixidez_fim = f
                     continue
                 pontas.setdefault((round(abs_v[j], 6), lado), {})[restricao] = f
+        # AT.2c (D-2295): só as restrições escritas no LDF, mesmo com fator 1 (na grelha do TQS o «ENG 1.00» da flexão
+        # vence o engastamento parcial do CRITGRE, rodada EST-ART-E10); a que falta vale 1 (`articulacao.fatores`)
         for (s_art, lado), fs in sorted(pontas.items()):
-            if any(f < 1.0 for f in fs.values()):
-                nova.articulacoes.append({"s": s_art, "lado": lado,
-                                          **{r: fs.get(r, 1.0) for r in ("flexao", "flexao_lateral", "torcao",
-                                                                          "translacao")}})
+            nova.articulacoes.append({"s": s_art, "lado": lado,
+                                      **{r: fs[r] for r in ("flexao", "flexao_lateral", "torcao", "translacao")
+                                         if r in fs}})
         if resto:
             avisos.append(f"{pt.nome} {v.nome}: vinculação do TQS nos nós "
                           f"{[(no, ' '.join(str(x) for x in g if x not in (None, ''))) for no, g in resto]}"

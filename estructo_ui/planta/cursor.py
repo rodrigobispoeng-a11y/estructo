@@ -34,6 +34,8 @@ from estructo_ui.planta.comum import (ALFA_BRILHO, ALFA_BRILHO_PILAR, ALFA_BRILH
 
 # AT.1b: comprimento máximo do pedaço da ponta do trecho que acende no «Articular um trecho» (m)
 PEDACO_PONTA_MAX = 1.00
+# AT.1b: espessura (px) da linha que brilha sobre o eixo da ponta do trecho
+BRILHO_EIXO_PX = 4.0
 
 
 class CursorSnapsMixin:
@@ -561,12 +563,11 @@ class CursorSnapsMixin:
 
     def _pedaco_da_ponta(self, pav, v, ponto) -> list[tuple[float, float]] | None:
         """AT.1b (pedido do Eng. Rodrigo, 14/12/2026, como o TQS V26): no «Articular um trecho», o cursor perto do apoio
-        acende só o pedaço do trecho junto dele, do lado em que está (`articulacao_trecho.ponta_do_trecho`, a mesma
+        acende só o EIXO do pedaço do trecho junto dele, do lado em que está (`articulacao_trecho.ponta_do_trecho`, a mesma
         escolha do clique): do apoio até 20 % do vão, no máximo `PEDACO_PONTA_MAX` m (sem a seção do pilar). Guarda `brilho_ponta` = (viga,
         s, lado)."""
         from estructo.analitico import articulacao as art
         from estructo.geometria import poligonos as pg
-        from estructo.geometria.solidos import faixa_viga
         from estructo.modelo import articulacao_trecho as at
         pts = [tuple(map(float, q)) for q in v.pontos]
         total = pg.comprimento(pts)
@@ -587,7 +588,12 @@ class CursorSnapsMixin:
                 x -= c
             return pts[-1]
         self.brilho_ponta = (v.id, s, lado)
-        return list(faixa_viga(no_eixo(s0), no_eixo(s1), v.b, v.alinhamento, v.excentricidade))
+        # Eng. Rodrigo (14/12/2026): só o eixo brilha, numa faixa fina de BRILHO_EIXO_PX px sobre o eixo
+        a, b = no_eixo(s0), no_eixo(s1)
+        c = math.dist(a, b)
+        meia = max(math.dist(self._modelo_no_pixel(0.0, 0.0), self._modelo_no_pixel(BRILHO_EIXO_PX, 0.0)), 1e-4) / 2
+        nx, ny = -(b[1] - a[1]) / c * meia, (b[0] - a[0]) / c * meia
+        return [(a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny)]
 
     def _ids_do_primeiro_clique(self) -> tuple[str, ...]:
         """A viga do primeiro clique do comando (fica de fora no segundo)."""

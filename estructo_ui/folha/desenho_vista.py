@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsPathItem, QGraphicsScene
 
@@ -15,11 +15,56 @@ FUNDO_CAD = "#000000"      # pedido de 16/11/2026: o fundo da tela dos editores 
 _CACHE: dict = {}          # (documento, revisão, critérios) → o DXF da vista (o desenho do Qt se refaz na cena)
 
 
+def _pincel_sem_atualizar() -> None:
+    """GD.12 (14/12/2026): o ezdxf pinta a hachura dos caminhos e polígonos com o pincel no padrão da tela
+    (`_set_cosmetic_brush`) gravando o pincel novo NO ITEM a cada pintura (`item.setBrush`); se a transformação mudou
+    (mover um detalhe, zoom, arrasto, abrir), o item se dá por alterado e a folha inteira se pinta de novo logo depois
+    (2 pinturas por comando, 20–40 ms cada na OBRA-3). Aqui o mesmo pincel vai só ao pintor, como o `paint` do Qt faz
+    (caneta, pincel, desenho, contorno da seleção): o mesmo desenho, sem a 2ª pintura."""
+    from ezdxf.addons.drawing import pyqt as eq
+    from PySide6.QtWidgets import QGraphicsPolygonItem, QStyle
+    if getattr(eq, "_estructo_pincel", False):
+        return
+    selecionado = QStyle.StateFlag.State_Selected
+    # sem padrão (nenhum ou cheio) a transformação do pincel não muda nada no desenho: o `paint` do Qt direto
+    sem_padrao = (Qt.BrushStyle.NoBrush, Qt.BrushStyle.SolidPattern)
+
+    def pincel(item, painter):
+        b = QBrush(item.brush())
+        b.setTransform(painter.transform().inverted()[0].scale(1, -1))
+        return b
+
+    def caminho(self, painter, option, widget=None):
+        if self.brush().style() in sem_padrao:
+            return QGraphicsPathItem.paint(self, painter, option, widget)
+        if option.state & selecionado:          # o contorno da seleção fica com o Qt (o caminho de antes)
+            eq._set_cosmetic_brush(self, painter)
+            return QGraphicsPathItem.paint(self, painter, option, widget)
+        painter.setPen(self.pen())
+        painter.setBrush(pincel(self, painter))
+        painter.drawPath(self.path())
+
+    def poligono(self, painter, option, widget=None):
+        if self.brush().style() in sem_padrao:
+            return QGraphicsPolygonItem.paint(self, painter, option, widget)
+        if option.state & selecionado:
+            eq._set_cosmetic_brush(self, painter)
+            return QGraphicsPolygonItem.paint(self, painter, option, widget)
+        painter.setPen(self.pen())
+        painter.setBrush(pincel(self, painter))
+        painter.drawPolygon(self.polygon(), self.fillRule())
+
+    eq._CosmeticPath.paint = caminho
+    eq._CosmeticPolygon.paint = poligono
+    eq._estructo_pincel = True
+
+
 def _gravador():
     """EM.9: o fundo do Qt do ezdxf que, criado sem cena, grava os itens em `itens` (o molde, na ordem de
     empilhamento) em vez de pô-los numa cena temporária; também não pendura a entidade do DXF em cada item (o
     `set_item_data` do ezdxf segurava o DXF inteiro vivo enquanto o desenho estivesse na tela). Com cena, o de antes."""
     from ezdxf.addons.drawing.pyqt import PyQtBackend, _PyQtBackend
+    _pincel_sem_atualizar()
 
     class Gravador(PyQtBackend):
         def __init__(self, cena=None):
@@ -246,6 +291,14 @@ def chave_do_documento(doc, criterios=None, edificio=None) -> tuple:
             ch.assinatura(doc, edificio))                      # 04/12/2026: o original do ampliado e as chamadas
 
 
+def dxf_pronto(doc, criterios=None, edificio=None) -> bool:
+    """GD.13: o DXF da vista já está guardado (`dxf_da_vista` não vai contar nada)."""
+    try:
+        return chave_do_documento(doc, criterios, edificio) in _CACHE
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def dxf_da_vista(doc, criterios=None, edificio=None):
     from estructo.desenho import saida_folha as sf
     chave = chave_do_documento(doc, criterios, edificio)
@@ -290,21 +343,69 @@ class Molde:
     """EM.9 (13/12/2026, Eng. Rodrigo: «abrir uma planta no editor leva alguns segundos»): o desenho de um documento
     já convertido do DXF para o Qt, guardado fora de cena. Cada aba recebe cópias (`grupo`), sem ler o DXF de novo nem
     passar pelo ezdxf: o mesmo desenho, item a item, na mesma ordem."""
-    __slots__ = ("itens", "peso")
+    __slots__ = ("itens", "peso", "_receita")
 
     def __init__(self, itens: list) -> None:
         self.itens = itens
+        self._receita = None
         # memória estimada (bytes): ~600 por item do Qt com o embrulho do Python e ~28 por ponto dos caminhos (os
         # textos viram contornos de letras: a maior parte); medido na OBRA-7, 190 mil itens e 8,4 mi de pontos ≈ 0,4 GB
         self.peso = 600 * len(itens) + 28 * sum(i.path().elementCount() for i in itens if hasattr(i, "path"))
 
+    def _montar_receita(self) -> list:
+        """GD.13 (14/12/2026): o que cada cópia precisa (tipo, geometria, pincel, caneta, transformação), lido uma vez
+        do molde; o resto (o ponto e a imagem) pelo `_clone` de sempre. Os objetos do Qt guardados aqui dividem os
+        dados com os do molde (cópia implícita), sem memória a mais."""
+        from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsPolygonItem
+        receita = []
+        for item in self.itens:
+            tipo = type(item)
+            tr = None if item.transform().isIdentity() else item.transform()
+            if isinstance(item, QGraphicsLineItem):
+                receita.append((tipo, item.line(), None, item.pen(), tr, None))
+            elif isinstance(item, QGraphicsPathItem):
+                receita.append((tipo, item.path(), item.brush(), item.pen(), tr, None))
+            elif isinstance(item, QGraphicsPolygonItem):
+                receita.append((tipo, item.polygon(), item.brush(), item.pen(), tr, None))
+            else:
+                receita.append((None, None, None, None, None, item))
+        return receita
+
     def grupo(self) -> QGraphicsItemGroup | None:
+        """As cópias nascem filhas do grupo (`tipo(geometria, grupo)`), na mesma ordem; a caixa do grupo é a união das
+        caixas delas, a mesma que o `addToGroup` de cada uma daria (GD.13: 2/3 do tempo de antes)."""
         if not self.itens:
             return None
-        grupo = QGraphicsItemGroup()
-        for item in self.itens:
-            grupo.addToGroup(_clone(item))
+        if self._receita is None:
+            self._receita = self._montar_receita()
+        grupo = _Grupo()
+        for tipo, geo, pincel, caneta, tr, outro in self._receita:
+            if tipo is None:
+                _clone(outro).setParentItem(grupo)
+                continue
+            novo = tipo(geo, grupo)
+            if pincel is not None:
+                novo.setBrush(pincel)
+            novo.setPen(caneta)
+            if tr is not None:
+                novo.setTransform(tr)
+        grupo.fechar()
         return grupo
+
+
+class _Grupo(QGraphicsItemGroup):
+    """O grupo com as cópias já filhas: a caixa (a união das caixas dos filhos no grupo) contada uma vez no fim."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._caixa = QRectF()
+
+    def fechar(self) -> None:
+        self.prepareGeometryChange()
+        self._caixa = self.childrenBoundingRect()
+
+    def boundingRect(self) -> QRectF:  # noqa: N802 (nome do Qt)
+        return self._caixa
 
 
 def _cede(_entidade) -> bool:
@@ -525,6 +626,7 @@ def grupo_do_dxf(dxf) -> QGraphicsItemGroup | None:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
     from ezdxf.addons.drawing.pyqt import PyQtBackend
+    _pincel_sem_atualizar()
     if dxf is None:
         return None
     temporaria = QGraphicsScene()

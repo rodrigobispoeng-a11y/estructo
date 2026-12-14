@@ -662,6 +662,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (NERVURA.DAT do TQS, linha 15, D-2300)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2302 (VI.11i, 14/12/2026): o TQS liga a ponta da viga apoiada noutra viga (o giro passa; a torção da que
+    # recebe fica com J/100) e não põe rótula: FOR0005M.GRE da obra-padrão, V10 sobre a V5 com M = −0,55 kN·m na ponta.
+    # 0 = rótula do giro na ponta apoiada (D-51, comportamento anterior à D-2302).
+    DefinicaoCriterio("grelha_viga_apoiada_continua",
+                      "Grelha: ponta da viga apoiada em outra viga ligada, sem rótula (1 = sim, como o TQS)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS, D-2302)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2303 (VI.11i, 14/12/2026): o TQS grava a ponta plastificada da laje sobre a viga como barra própria de
+    # cpsljp (0,01 m, I/40) junto ao eixo; 0 = um trecho só da face ao eixo com a inércia equivalente (D-377).
+    DefinicaoCriterio("grelha_ponta_plastificada_barra_propria",
+                      "Grelha: ponta plastificada da laje sobre a viga como barra própria junto ao eixo (1 = sim)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS, D-2303)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2304 (VI.11j, 14/12/2026): o TQS não gera a linha da malha que cai exatamente sobre a face de uma viga
+    # (FOR0003M.GRE da obra-padrão, vigas de 20 cm, malha de 35 cm); 0 = a linha fica (comportamento anterior).
+    DefinicaoCriterio("grelha_linha_na_face_viga_sai",
+                      "Grelha: a linha da malha exatamente sobre a face de uma viga sai (1 = sim, como o TQS)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS, D-2304)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
@@ -1185,6 +1207,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
     "grelha_nervurada_plastifica_extremos": ("Análise", "Lajes"),
+    "grelha_viga_apoiada_continua": ("Análise", "Vigas"),
+    "grelha_ponta_plastificada_barra_propria": ("Análise", "Lajes"),
+    "grelha_linha_na_face_viga_sai": ("Análise", "Lajes"),
     "grelha_desnivel_engaste": ("Análise", "Lajes"),
     "grelha_desnivel_limite_articulado": ("Análise", "Lajes"),
     "grelha_desnivel_fator_engaste": ("Análise", "Lajes"),

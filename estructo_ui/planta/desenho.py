@@ -208,6 +208,8 @@ class DesenhoPlantaMixin:
             return
         if self._aplicar_adiado(diferenca):         # IU.F87: Mover com a tela parada, como o TQS
             return
+        if self._aplicar_adiado_viga(diferenca):    # IU.F94: propriedades da viga, como o TQS
+            return
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
@@ -2114,7 +2116,7 @@ class DesenhoPlantaMixin:
             if not conta(ident):
                 continue
             yield
-            base = itens[0].data(6) or self.cores["titulo"]                  # eixo: a cor dos eixos (J.3i)
+            base = itens[0].data(6) or cores["titulo"]                       # eixo: a cor dos eixos (J.3i)
             cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(base)
             for item in itens:
                 if isinstance(item, QGraphicsSimpleTextItem):

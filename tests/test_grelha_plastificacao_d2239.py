@@ -17,6 +17,8 @@ from test_grelha_pavimento import _caso, _de_tipo, _gerar, _pontos
 
 from estructo import criterios as cr
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 
 def _tocos(s):
     return [b for b in _de_tipo(s, "grelha_laje") if b.origem[0].motivo.endswith("_plastificada")]

@@ -24,6 +24,8 @@ from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 F_EQ = 0.10 / 0.49
 
 

@@ -618,7 +618,9 @@ class DesenhoPlantaMixin:
         cena = self.cena
         self._primeira_cota_mantida = None
         gravar = contexto is not None
-        visiveis = [f for f in self.figuras if self.visivel_no_modelo(f.tipo)]
+        por_tipo: dict = {}          # IU.F101: a resposta é a mesma para todas as figuras de um tipo
+        visiveis = [f for f in self.figuras
+                    if (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))]
         if not gravar:
             for f in visiveis:
                 self._desenhar_figura(f, fonte)
@@ -635,14 +637,22 @@ class DesenhoPlantaMixin:
         ultimo = -1
         atuais: dict = {}                    # IU.F90: parte → Propriedades agora (uma conta por parte no redesenho)
 
+        conferidas: dict = {}                # IU.F101: id das partes lidas → iguais (as figuras iguais dividem o dicionário)
+
         def partes_iguais(lidas) -> bool:
+            achado = conferidas.get(id(lidas))
+            if achado is not None:
+                return achado
+            iguais = True
             for chave_parte, antes in lidas.items():
                 agora = atuais.get(chave_parte)
                 if agora is None:
                     agora = atuais[chave_parte] = self.parte(*chave_parte)
                 if agora != antes:
-                    return False
-            return True
+                    iguais = False
+                    break
+            conferidas[id(lidas)] = iguais
+            return iguais
         for f in visiveis:
             chave = (f.elemento_id, f.camada, f.tipo)
             valor = self._valor_da_figura(f, apoios_iguais)
@@ -688,12 +698,14 @@ class DesenhoPlantaMixin:
         dicionarios = [getattr(self, nome) for nome in self._DICIONARIOS_DA_FIGURA]
         segmentos = []
         refeitos: set = set()
+        lidas_anteriores = None
         circulo_ao_lado = self._lajes_circulo_ao_lado
         for i, (f, chave, valor, velho) in enumerate(plano):
             if velho is not None:
-                for j, entradas in enumerate(velho[3]):
-                    if entradas:            # M3 (13/12/2026): a maioria das figuras (cubetas) só grava em `itens`
-                        dicionarios[j].update(entradas)
+                # M3 (13/12/2026): a maioria das figuras (cubetas) só grava em `itens`. IU.F101 (15/12/2026): o segmento
+                # guarda só os dicionários com entrada, (índice, entradas): ~3.300 cubetas no OBRA-7 LAZER
+                for j, entradas in velho[3]:
+                    dicionarios[j].update(entradas)
                 if velho[4]:
                     circulo_ao_lado.add(f.elemento_id)
                 if zoom_mudou:
@@ -709,22 +721,29 @@ class DesenhoPlantaMixin:
                 self._partes_lidas = None
             cena.gravados = None
             entradas = []
-            for d, n in zip(dicionarios, antes):
+            for j, (d, n) in enumerate(zip(dicionarios, antes)):
                 # item 7 do 3º ranking (13/12/2026): só as entradas novas, do fim do dicionário (a ordem é a de
                 # inserção); `list(d.items())[n:]` copiava o dicionário inteiro a cada figura (OBRA-7 GARAGEM, ~13 mil
                 # cubetas: 0,9 s de 1,3 s do redesenho)
                 novas = len(d) - n
-                entradas.append(dict(reversed(list(islice(reversed(d.items()), novas)))) if novas > 0 else {})
+                if novas > 0:
+                    entradas.append((j, dict(reversed(list(islice(reversed(d.items()), novas))))))
+            entradas = tuple(entradas)
             if alvo := proximo[i] or fim:
                 for item in itens:
                     item.stackBefore(alvo)
             refeitos.add(f.elemento_id)
+            # IU.F101: as partes lidas iguais às da figura anterior (as cubetas de uma laje) ficam no mesmo dicionário
+            # (só lido depois daqui), e `partes_iguais` confere uma vez por dicionário
+            if lidas == lidas_anteriores:
+                lidas = lidas_anteriores
+            lidas_anteriores = lidas
             segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado, lidas))
             yield
         # uma figura que regrava a entrada de outra (mesmo id) não se repõe sozinha: o próximo redesenho é inteiro
         totais = [0] * len(dicionarios)          # M3: a soma numa passada só (era uma por dicionário)
         for seg in segmentos:
-            for j, entradas in enumerate(seg[3]):
+            for j, entradas in seg[3]:
                 totais[j] += len(entradas)
         coerente = all(len(d) == t for d, t in zip(dicionarios, totais))
         self._partes = ({"contexto": contexto, "figuras": segmentos, "apoios": apoios, "zoom": zoom,

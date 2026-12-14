@@ -22,7 +22,7 @@ from estructo.vigas import processamento as pv
 from estructo.vigas.esforcos import ELU
 
 # AT.3 (D-2242): oráculos com o desaprumo no pórtico (padrão de antes da troca ao TQS)
-pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240")
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "padroes_antes_da_d2240")
 
 
 @pytest.fixture(scope="module")

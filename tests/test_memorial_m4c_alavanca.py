@@ -20,6 +20,9 @@ from estructo.fundacoes.sapatas import memoria_sapata as ms
 from estructo.fundacoes.sapatas import processamento as ps
 from estructo.modelo import sapatas as sm
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 KN_TF = 9.80665
 
 

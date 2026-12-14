@@ -13,6 +13,9 @@ import pytest
 from estructo.tqs import comparar_cargas as cc
 from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 G = 9.80665
 
 FOR = """\

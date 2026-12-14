@@ -462,6 +462,8 @@ def vigas_sem_mesa_na_nervurada(monkeypatch):
         v = original(chave, *args, **kwargs)
         if chave in ("portico_mesa_capa_nervurada", "grelha_mesa_capa_nervurada") and v.escopo == "padrão":
             return dataclasses.replace(v, valor=0.0)
+        if chave == "portico_mesa_capa_minima" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.08)          # D-2307: o limite de antes (capa 0,05 retangular)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
 

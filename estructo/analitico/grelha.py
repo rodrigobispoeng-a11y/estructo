@@ -94,6 +94,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
+              "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar",
               "grelha_excentricidade_trechos",
@@ -1192,7 +1193,12 @@ class _Gerador:
                     linhas[direcao] = sorted(linhas[direcao] + [c])
                     trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao, colados)
             antes = len(self.barras)
+            # D-2308: com o critério, a regra vale também nos pilares com viga (o TQS não cria o nó a até 5 cm da
+            # ponta da linha que chega à face, «Dist min para intersec prox a ponta de barra» do CRITGRE.DAT)
             suprimidos = self.cruzamentos_junto_ao_pilar(linhas, centrais)
+            if self.p("grelha_cruzamento_junto_face_todo_pilar") >= 0.5:
+                outros = [poli for _p, poli, _c in self.pilares if not any(poli is q for q in centrais)]
+                suprimidos |= self.cruzamentos_junto_ao_pilar(linhas, outros, atravessa=True)
             # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no
             # .GRE do TQS V26 todas as barras da laje lisa do Piso 1 têm a largura da malha, 35 cm, mesmo junto do P8)
             regiao_largura = (contorno, [o for o in obstaculos if not any(o is p for p in centrais)])
@@ -1331,7 +1337,15 @@ class _Gerador:
                     if self._nerv and any(poli is p for p in centrais):    # D-1073: só o medido (no capitel)
                         self._linha_do_pilar.setdefault((direcao, round(c[k], 9)), []).append(poli)
 
-    def cruzamentos_junto_ao_pilar(self, linhas, centrais) -> set[tuple[str, float, float]]:
+    def _laje_no_ponto(self, p) -> bool:
+        """Algum contorno de laje do nível tem o ponto dentro (fora dos furos)."""
+        for _id, _reb, contorno, furos in self._lajes_do_nivel:
+            if pg.ponto_no_poligono(p, contorno) == pg.DENTRO and \
+                    not any(pg.ponto_no_poligono(p, f) == pg.DENTRO for f in furos):
+                return True
+        return False
+
+    def cruzamentos_junto_ao_pilar(self, linhas, centrais, atravessa: bool = False) -> set[tuple[str, float, float]]:
         """K.3d5b (D-1071, hipótese): no .GRE do Piso 1 do EST-TESTE-VALIDACAO (TQS V26) a linha y = 4,90 que entra no
         P8 (face em x = 9,85) não tem nó no cruzamento com a linha x = 9,80, 5 cm antes da face: vai de 9,45 a 9,84 e
         à ponta de 0,01 m, e a x = 9,80 passa direto de 4,55 a 5,25. No P7 a linha x = 5,25, a 10 cm da face, guarda o
@@ -1346,6 +1360,26 @@ class _Gerador:
                 p0, d = _reta(direcao, c)
                 for poli in centrais:
                     for t0, t1 in _dentro(p0, d, poli, borda=True):
+                        if atravessa:
+                            # D-2308: no pilar com viga, só a linha que ATRAVESSA o pilar (laje dos dois lados, como a
+                            # y = 4,90 no P8 do Tipo da obra-padrão); a que só chega à face (x = 4,90 no P2 de borda do
+                            # EST-CT-D4-P2, D-1085) guarda o nó
+                            fora = 2.0 * dmin
+                            pa = (p0[0] + (t0 - fora) * d[0], p0[1] + (t0 - fora) * d[1])
+                            pb = (p0[0] + (t1 + fora) * d[0], p0[1] + (t1 + fora) * d[1])
+                            lado_a, lado_b = self._laje_no_ponto(pa), self._laje_no_ponto(pb)
+                            if not (lado_a and lado_b):
+                                # D-2309: na linha que só CHEGA à face (laje de um lado), o TQS não cria nó dentro da
+                                # ponta própria de 1 cm (P11 de canto do Piso 2 da obra-padrão: a vigota x = 0,155 passa
+                                # direto pela y = 9,90, que vai da face 0,15 à ponta 0,16)
+                                cp = self.c_ponta_no_pilar() if self.p("grelha_cruzamento_na_ponta_do_pilar") >= 0.5 else 0.0
+                                if cp <= 0.0 or lado_a == lado_b:
+                                    continue
+                                for c2 in linhas[outra]:
+                                    if (lado_a and t0 - cp - pg.TOL <= c2 < t0 - pg.TOL) or \
+                                            (lado_b and t1 + pg.TOL < c2 <= t1 + cp + pg.TOL):
+                                        saida |= {(direcao, c, c2), (outra, c2, c)}
+                                continue
                         for c2 in linhas[outra]:
                             if t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL:
                                 saida |= {(direcao, c, c2), (outra, c2, c)}

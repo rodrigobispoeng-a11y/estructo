@@ -402,6 +402,9 @@ def _hachuras_por_baixo(origem, enchimentos=frozenset()) -> None:
     lista.sort(key=ordem)                                  # estável: a ordem de cada grupo fica
 
 
+_CORES_PDF: dict = {}            # EM.18: #RRGGBB → cor do reportlab (a mesma a cada traço)
+
+
 def cor_da_hachura(entity, criterios=None) -> str | None:
     """A cor de tela e de PDF da hachura do pilar (`cor_hachura_pilar_pdf`, a da referência 006); None nas outras."""
     from estructo.modelo.pranchas import CriteriosPranchas
@@ -879,10 +882,13 @@ class _FundoReportLab(BackendInterface):
                      or espessura_impressa_mm(float(properties.lineweight), categoria))
 
     def _caneta(self, properties) -> None:
-        from reportlab.lib.colors import HexColor
         cor, largura = self.cor_e_largura(properties)
-        self.c.setStrokeColor(HexColor(cor))
-        self.c.setFillColor(HexColor(cor))
+        obj = _CORES_PDF.get(cor)
+        if obj is None:                 # EM.18 (14/12/2026): a cor lida uma vez (o texto do PDF é o mesmo)
+            from reportlab.lib.colors import HexColor
+            obj = _CORES_PDF[cor] = HexColor(cor)
+        self.c.setStrokeColor(obj)
+        self.c.setFillColor(obj)
         self.c.setLineWidth(largura * self.k)
 
     def draw_point(self, pos, properties) -> None:
@@ -901,15 +907,17 @@ class _FundoReportLab(BackendInterface):
             self.c.line(a.x * self.k, a.y * self.k, b.x * self.k, b.y * self.k)
 
     def _caminho(self, paths):
+        from reportlab.lib.rl_accel import fp_str
         cam = self.c.beginPath()
+        codigo, k = cam._code, self.k
         for path in paths:
             for sub in (path.sub_paths() if path.has_sub_paths else [path]):
                 pts = list(sub.flattening(0.01))
                 if not pts:
                     continue
-                cam.moveTo(pts[0].x * self.k, pts[0].y * self.k)
-                for q in pts[1:]:
-                    cam.lineTo(q.x * self.k, q.y * self.k)
+                # EM.18: os mesmos «x y l» de `lineTo`, montados sem uma chamada por vértice
+                cam.moveTo(pts[0].x * k, pts[0].y * k)
+                codigo.extend(["%s l" % fp_str(q.x * k, q.y * k) for q in pts[1:]])
                 if sub.is_closed:
                     cam.close()
         return cam

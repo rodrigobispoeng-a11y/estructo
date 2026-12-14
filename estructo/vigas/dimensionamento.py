@@ -79,6 +79,11 @@ class ParametrosViga:
     # `torcao_pontos_leitura` pontos igualmente espaçados entre as faces dos apoios, como o CAD/Vigas do TQS (13 pontos
     # por vão, sem média); critério `vigas_torcao_pontos_leitura`, 0 = pico em todos os pontos do diagrama
     torcao_pontos_leitura: int = 13
+    # VI.11l (D-2306): o VSd do vão é o maior |V| da envoltória lido em `cortante_pontos_leitura` pontos igualmente
+    # espaçados entre os EIXOS dos apoios (no eixo, o lado de dentro do vão), como o CAD/Vigas do TQS (Vsd do RELGER =
+    # 1,4 × o maior |Q| dos 13 pontos da VGESFS); critério `vigas_cortante_pontos_leitura` no edifício (13); aqui 0 =
+    # o maior |V| entre as faces dos apoios (antes)
+    cortante_pontos_leitura: int = 0
     # VI.10b9c (D-1282, hipótese até a decisão do Eng. Rodrigo): antes da leitura, |T| é a média numa faixa de
     # `torcao_faixa_media` × h centrada no ponto (cortada nas faces), para que o par de momentos das vigotas que chegam
     # desencontradas dos dois lados da viga (torção de compatibilidade num trecho de poucos centímetros, 17.5.1.2) não
@@ -339,6 +344,51 @@ def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: flo
     `faixa` (m) > 0 (D-1282): em cada seção, a média de |T| em [x − faixa/2, x + faixa/2] cortada nas faces (com
     `pontos` < 2, nas seções do diagrama e nas faces)."""
     return max(v for _x, v in leituras_torcao(xs, t_abs, a, b, pontos, faixa))
+
+
+def vsd_nos_pontos(env, v, pontos: int) -> float:
+    """VI.11l (D-2306): VSd do vão `v`, o maior |V| da envoltória (v_max e v_min) em `pontos` seções igualmente
+    espaçadas entre os eixos dos apoios, as duas pontas incluídas, como os 13 pontos da VGESFS que o CAD/Vigas do TQS
+    lê (Vsd do RELGER = 1,4·máx |Q|). Só valem as amostras da envoltória do próprio vão: a seção que cai entre o eixo
+    do apoio e a 1ª (ou última) amostra do vão é extrapolada em linha reta das duas amostras de dentro mais próximas,
+    ou fica com o valor da ponta quando há carga concentrada nela (interpolar por cima do apoio misturaria o cortante
+    do vão vizinho, de sinal trocado). Ponta livre do balanço: a própria ponta."""
+    a = 0.5 * (v.apoio_esq.s0 + v.apoio_esq.s1) if v.apoio_esq is not None else v.s0
+    b = 0.5 * (v.apoio_dir.s0 + v.apoio_dir.s1) if v.apoio_dir is not None else v.s1
+    amostras = list(zip(env.x, env.v_max, env.v_min))
+    no_a = [p for p in amostras if abs(p[0] - a) <= 1e-9][-1:]       # no eixo: o valor do lado de dentro do vão
+    no_b = [p for p in amostras if abs(p[0] - b) <= 1e-9][:1]
+    dentro = no_a + [p for p in amostras if a + 1e-9 < p[0] < b - 1e-9] + no_b
+    if len(dentro) < 2:
+        return max(max(abs(vx), abs(vn)) for _, vx, vn in dentro) if dentro else 0.0
+    xs = [p[0] for p in dentro]
+    x_ini, x_fim = xs[0], xs[-1]
+
+    def _ponta(x, xp, perto, longe):
+        # carga concentrada na amostra da ponta (abscissa repetida): vale o valor do lado do apoio, sem inclinação
+        if xs.count(xp) > 1 or longe is None or abs(longe[0] - perto[0]) < 0.02:
+            return perto[1], perto[2]
+        t = (x - perto[0]) / (longe[0] - perto[0])
+        return perto[1] + t * (longe[1] - perto[1]), perto[2] + t * (longe[2] - perto[2])
+
+    esq = dentro[0]
+    esq2 = next((p for p in dentro if p[0] > x_ini), None)
+    dir_ = dentro[-1]
+    dir2 = next((p for p in reversed(dentro) if p[0] < x_fim), None)
+
+    n = max(1, pontos - 1)
+    lidas = []
+    for i in range(n + 1):
+        x = a + (b - a) * i / n
+        if x < x_ini:
+            vx, vn = _ponta(x, x_ini, esq, esq2)
+        elif x > x_fim:
+            vx, vn = _ponta(x, x_fim, dir_, dir2)
+        else:
+            x = min(max(x, x_ini + 1e-9), x_fim - 1e-9) if x_fim > x_ini else x
+            vx, vn = _interp(env.x, env.v_max, x), _interp(env.x, env.v_min, x)
+        lidas += [abs(vx), abs(vn)]
+    return max(lidas)
 
 
 def tsd_do_trecho(lidas: list[tuple[float, float]], a: float, b: float) -> float:
@@ -714,6 +764,30 @@ def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, fl
     return entrada.mesa_vao(v)
 
 
+def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13) -> float | None:
+    """VI.11k (D-2305): «a» (m, 14.6.2.2) da mesa do negativo no apoio extremo, como o CAD/Vigas do TQS V26: o vão de
+    eixo a eixo dos apoios em `pontos` − 1 partes, a contar do apoio extremo; k = o 1º ponto em que o momento mínimo da
+    envoltória já não é negativo; a = 2·k·L/(pontos − 1), o dobro da zona de negativos lida nesses pontos (o balanço
+    equivalente). RELGER da obra-padrão (4 plantas, 70 pontas extremas): BCs da ponta = bw + Σ min(b1 do vão, 0,1·a).
+    None: apoio não extremo, ou nenhum ponto do vão sem negativo (fica a mesa do vão)."""
+    v = entrada.vao_extremo(apoio)
+    if v is None or v.apoio_esq is None or v.apoio_dir is None or not env.x:
+        return None
+    outro = v.apoio_dir if v.apoio_esq is apoio else v.apoio_esq
+    e0, e1 = 0.5 * (apoio.s0 + apoio.s1), 0.5 * (outro.s0 + outro.s1)
+    L, n = abs(e1 - e0), pontos - 1
+    if L <= TOL or n < 1:
+        return None
+    sentido = 1.0 if e1 > e0 else -1.0
+    for k in range(1, n + 1):
+        s = e0 + sentido * k * L / n
+        if k == n:
+            s -= sentido * 1e-6                                          # do lado de dentro do vão
+        if _interp(env.x, env.m_min, s) > 0.0:
+            return 2.0 * k * L / n
+    return None
+
+
 AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
 
 
@@ -817,6 +891,10 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
+        if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
+            a_neg = zona_negativa_extremo(entrada, env, apoio)           # VI.11k (D-2305): como o CAD/Vigas do TQS
+            if a_neg is not None:
+                mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:
             mesa = None
         bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
@@ -847,6 +925,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,      # D-1281
                          par.torcao_faixa_media * h)                                     # D-1282
         vsd = max(abs(vmax), abs(vmin))
+        if par.cortante_pontos_leitura >= 2:                             # VI.11l (D-2306): como o TQS
+            vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura)
         d_cm = (h - dl) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None

@@ -441,6 +441,8 @@ class ReferenciasExternasMixin:
         if preparo is not None and preparo.ocupado():
             preparo.parar()
         self._emitindo = True                   # e não recomeça no meio (as plantas refeitas pedem outra passada)
+        # EM.19 (14/12/2026): a marca do modelo, uma vez; o desenho já refeito do mesmo modelo não é refeito
+        entrada = self._entrada_do_modelo(e)
         try:
             with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:  # 04/12/2026
                 a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
@@ -451,8 +453,8 @@ class ReferenciasExternasMixin:
                                subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
                                processos=self._processos_da_emissao(),
                                refazer=lambda excluir=frozenset(), folhas=None: self.refazer_plantas_das_folhas(
-                                   e, folha_ids if folhas is None else folhas, excluir),
-                               desenho_no_processo=self._desenho_no_processo())
+                                   e, folha_ids if folhas is None else folhas, excluir, entrada),
+                               desenho_no_processo=self._desenho_no_processo(), entrada=entrada)
             if r.trocas:
                 # EM.16: as plantas, cortes e notas refeitos nos processos entram no modelo numa ação só, antes da
                 # revisão das folhas (como o refazer daqui, que vem antes da emissão)
@@ -483,6 +485,12 @@ class ReferenciasExternasMixin:
         from estructo_ui.principal import desenhos_da_folha as ddf
         return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
 
+    def _entrada_do_modelo(self, edificio) -> str:
+        """EM.19: a marca do modelo de onde as plantas, cortes e notas das folhas são refeitos, com a tabela de camadas
+        das Configurações (`planta_folha.entrada_do_modelo`)."""
+        from estructo.desenho import planta_folha as plf
+        return plf.entrada_do_modelo(self.projeto, edificio, pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
+
     def _processos_da_emissao(self) -> int:
         """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›
         Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre e na meta de 3 GB além
@@ -493,7 +501,21 @@ class ReferenciasExternasMixin:
         n = eg.processos_disponiveis(fixo)
         if fixo in pt.PROCESSOS_FIXOS:          # o número fixo das Configurações vale como no global, sem olhar a memória
             return n
-        return pt.processos_da_emissao(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())   # EM.16
+        return pt.processos_da_emissao(n, pt.memoria_livre_mb(), self._memoria_da_obra_mb())   # EM.16
+
+    def _memoria_da_obra_mb(self) -> float | None:
+        """EM.19 (14/12/2026): a memória desta janela que mede os processos da emissão: a menor vista nesta obra. Depois
+        de uma emissão a janela fica maior (OBRA-7: 0,9 → 1,9 GB, desenhos montados e memória não devolvida), mas cada
+        processo continua do tamanho da obra (~1,2 GB), e a regra dos 3 GB caía para 1 processo (2ª emissão 134 s)."""
+        from estructo import processos_trabalho as pt
+        agora = pt.memoria_deste_processo_mb()
+        guardada = getattr(self, "_memoria_vista_da_obra", None)
+        obra = id(self.projeto)                 # o id, para não segurar a obra fechada
+        if agora is None:
+            return guardada[1] if guardada is not None and guardada[0] == obra else None
+        if guardada is None or guardada[0] != obra or agora < guardada[1]:
+            self._memoria_vista_da_obra = guardada = (obra, agora)
+        return guardada[1]
 
     def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
         """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento
@@ -670,31 +692,43 @@ class ReferenciasExternasMixin:
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
         return r
 
-    def refazer_plantas_das_folhas(self, edificio, folha_ids, excluir=frozenset()) -> int:
+    def refazer_plantas_das_folhas(self, edificio, folha_ids, excluir=frozenset(), entrada=None) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
         pelo modelo atual (o desenho guardado pode ser de antes da última alteração); só o que mudou entra no
         desfazer. Devolve quantos foram trocados. E3 (11/12/2026): as trocas vão juntas numa ação só (uma validação,
         um redesenho das folhas abertas; antes, uma ação por desenho: 2 × 20 s na planta de fôrmas da OBRA-7).
-        `excluir` (EM.16): os documentos que os processos da emissão refazem (`emitir(desenho_no_processo=)`)."""
+        `excluir` (EM.16): os documentos que os processos da emissão refazem (`emitir(desenho_no_processo=)`).
+        `entrada` (EM.19): a marca do modelo (`_entrada_do_modelo`); o desenho já refeito dele fica, e o refeito igual
+        ao guardado ganha só a marca."""
         from estructo.desenho import planta_folha as plf
         from estructo.modelo import comandos as cm
         docs = {d.id: d for d in edificio.documentos}
         difs = []
+        folhas = {f.id: f for f in edificio.folhas}
+
+        def trocar(doc, dxf, chave):
+            if not plf.mesmo_desenho(doc, dxf):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, entrada=chave))
+            elif chave is not None:
+                difs.append(plf.marcar_entrada(edificio, doc.id, chave))
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
             doc = docs.get(v.documento_id)
             if v.documento_id in excluir:
+                continue
+            folha = folhas.get(v.folha_id)
+            chave = plf.chave_de_entrada(entrada, doc, v, folha) if doc is not None else None
+            if plf.refeito_com_a_marca(doc, chave):
                 continue
             if doc is not None and doc.tipo == plf.TIPO_NOTAS:
                 # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
                 from estructo.desenho import template_escritorio as te
                 dxf = te.notas(edificio, v.escala)
-                if dxf is not None and not plf.mesmo_desenho(doc, dxf):
-                    difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
+                if dxf is not None:
+                    trocar(doc, dxf, chave)
                 continue
             if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
                 continue
             try:
-                folha = next((f for f in edificio.folhas if f.id == v.folha_id), None)
                 dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala,
                                               getattr(folha, "locacao", ""))[0] if plf.e_planta(doc)
                        else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
@@ -702,8 +736,7 @@ class ReferenciasExternasMixin:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
             # EM.15 (14/12/2026): a planta igual à guardada é conferida sem separar a tabela; separa só quem troca
-            if not plf.mesmo_desenho(doc, dxf):
-                difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
+            trocar(doc, dxf, chave)
         if not difs:
             return 0
         dif = difs[0] if len(difs) == 1 else cm.Diferenca(

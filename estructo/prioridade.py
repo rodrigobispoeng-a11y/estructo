@@ -23,7 +23,8 @@ import threading
 import time
 
 LIMIAR_S = 0.008        # a tela ocupada há mais que isso está num bloco de verdade (um evento comum leva < 5 ms)
-PASSO_S = 0.002         # de quanto em quanto a linha de fundo olha de novo
+PASSO_S = 0.002         # de quanto em quanto a linha de fundo olha de novo (no começo da espera)
+PASSO_MAX_S = 0.016     # IU.F89: ... e no máximo, com a tela ocupada há mais tempo
 ESPERA_MAX_S = 2.0      # nenhuma linha de fundo espera mais que isso de uma vez (garantia, não regra)
 
 _local = threading.local()
@@ -51,8 +52,8 @@ def instalar() -> None:
 
 
 def desinstalar() -> None:
-    global _instalada, _ocupada_desde
-    _instalada, _ocupada_desde = False, None
+    global _instalada, _ocupada_desde, _ultima_batida
+    _instalada, _ocupada_desde, _ultima_batida = False, None, None
 
 
 def tela_acordou() -> None:
@@ -65,11 +66,38 @@ def tela_parada() -> None:
     _ocupada_desde = None
 
 
+# IU.F89 (14/12/2026, Eng. Rodrigo: «abrir os parâmetros de visualização trava a tela por alguns segundos»): os avisos
+# do despachante não bastam. No despachante do glib (Linux) o `awake` chega depois de tratar os eventos; e em qualquer
+# sistema a tela pode passar segundos em C++ que volta ao Python item a item (apagar uma cena: cada item pede o
+# interpretador para se desligar do Python) com o laço «parado» entre um aviso e outro. A linha de fundo não cedia e a
+# tela esperava a vez a cada item: na OBRA-7 o 1º clique depois de abrir o modelador levava 7 s e o OK dos parâmetros
+# 1–9 s. Segunda leitura: uma batida da tela (um temporizador do laço de eventos, `BATIDA_S`); sem batida há mais de
+# `LIMIAR_BATIDA_S`, a tela está ocupada, faça o que estiver fazendo (conta em Python, C++ ou espera do interpretador).
+BATIDA_S = 0.008             # de quanto em quanto a tela bate (`estructo_ui.prioridade_tela`)
+LIMIAR_BATIDA_S = 0.025      # sem batida há mais que isso: a tela está ocupada (o temporizador atrasou)
+_ultima_batida: float | None = None     # None: sem batida instalada (só os avisos do despachante valem)
+
+
+def bater() -> None:
+    """A tela tratou o temporizador da batida: está livre agora."""
+    global _ultima_batida
+    _ultima_batida = time.perf_counter()
+
+
+def parar_batida() -> None:
+    global _ultima_batida
+    _ultima_batida = None
+
+
 def tela_ocupada(agora: float | None = None) -> bool:
-    inicio = _ocupada_desde
-    if not _instalada or inicio is None:
+    if not _instalada:
         return False
-    return (time.perf_counter() if agora is None else agora) - inicio > LIMIAR_S
+    agora = time.perf_counter() if agora is None else agora
+    inicio = _ocupada_desde
+    if inicio is not None and agora - inicio > LIMIAR_S:
+        return True
+    batida = _ultima_batida
+    return batida is not None and agora - batida > LIMIAR_BATIDA_S
 
 
 def _tela_esperando() -> bool:
@@ -85,10 +113,14 @@ def ceder() -> float:
         return 0.0
     inicio = time.perf_counter()
     limite = inicio + ESPERA_MAX_S
+    passo = PASSO_S
     while True:
         if _tela_esperando():
             break
-        time.sleep(PASSO_S)
+        time.sleep(passo)
+        # IU.F89: cada volta pede o interpretador e tira a vez da tela (a tela solta o interpretador a cada 5 ms para
+        # quem pede); com a tela num bloco longo, olha cada vez mais devagar, até `PASSO_MAX_S`
+        passo = min(passo * 2, PASSO_MAX_S)
         agora = time.perf_counter()
         if agora > limite or not tela_ocupada(agora):
             break

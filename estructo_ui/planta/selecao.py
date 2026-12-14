@@ -438,6 +438,14 @@ class SelecaoGripsMixin:
             if k < len(self.grips_vertice):
                 self.grips_vertice[k].setPos(*ponto)
             return
+        if self._grip_so_elastico(ident):
+            # IU.F95 (Rodrigo, 14/12/2026 16h13 UTC): como no TQS, o grip da viga e do vértice do pilar só mostra a linha
+            # elástica do ponto de origem até o cursor e as coordenadas; a planta se atualiza no clique final
+            self.previa.setPath(QPainterPath())
+            self.previa.setVisible(False)
+            if k < len(self.grips_vertice):
+                self.grips_vertice[k].setPos(*ponto)
+            return
         novos = list(vertices)
         novos[k] = tuple(ponto)
         hachura = self._hachura_do_grip(ident)
@@ -483,6 +491,14 @@ class SelecaoGripsMixin:
         self.previa.setVisible(True)
         if k < len(self.grips_vertice):
             self.grips_vertice[k].setPos(*ponto)
+
+    def _grip_so_elastico(self, ident: str) -> bool:
+        """IU.F95: viga e pilar (não o texto, a cota, o furo nem a hachura) só com a linha elástica."""
+        if self.edificio is None or self._hachura_do_grip(ident) is not None or self._furo_do_grip(ident) is not None \
+                or self._texto_do_grip(ident) is not None:
+            return False
+        return any(p.id == ident for p in self.edificio.pilares) or \
+            any(v.id == ident for p in self.edificio.pavimentos for v in p.vigas)
 
     @staticmethod
     def _linha_movida(vertices, k: int, ponto):

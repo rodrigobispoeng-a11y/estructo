@@ -444,12 +444,22 @@ class ReferenciasExternasMixin:
         try:
             with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:  # 04/12/2026
                 a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
-                self.refazer_plantas_das_folhas(e, folha_ids)
+                # EM.15 (14/12/2026): o refazer corre dentro da emissão, com as folhas sem plantas já nos processos
                 r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                                self.projeto.criterios_pranchas,
                                lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
                                subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
-                               processos=self._processos_da_emissao())
+                               processos=self._processos_da_emissao(),
+                               refazer=lambda excluir=frozenset(), folhas=None: self.refazer_plantas_das_folhas(
+                                   e, folha_ids if folhas is None else folhas, excluir),
+                               desenho_no_processo=self._desenho_no_processo())
+            if r.trocas:
+                # EM.16: as plantas, cortes e notas refeitos nos processos entram no modelo numa ação só, antes da
+                # revisão das folhas (como o refazer daqui, que vem antes da emissão)
+                from estructo.modelo import comandos as cm
+                self._executar_dominio(r.trocas[0] if len(r.trocas) == 1 else cm.Diferenca(
+                    "Refazer plantas e cortes das folhas", e.id,
+                    alterados=tuple(a for d in r.trocas for a in d.alterados)))
         finally:
             self._emitindo = False
             if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
@@ -465,17 +475,25 @@ class ReferenciasExternasMixin:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r
 
+    def _desenho_no_processo(self):
+        """EM.16: a conta que refaz a planta, o corte e as notas de uma folha num processo de trabalho da emissão (a
+        tabela de camadas das Configurações vai junto, porque o processo não lê as Configurações)."""
+        import functools
+
+        from estructo_ui.principal import desenhos_da_folha as ddf
+        return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
+
     def _processos_da_emissao(self) -> int:
         """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›
-        Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre: cada processo leva
-        o projeto inteiro e ocupa perto do que este ocupa (OBRA-7: 2,3 GB)."""
+        Desempenho, ou a regra automática pela memória livre), e quantos cabem na memória livre e na meta de 3 GB além
+        da obra aberta (EM.16, `processos_trabalho.processos_da_emissao`)."""
         from estructo import execucao_global as eg
         from estructo import processos_trabalho as pt
         fixo = int(getattr(getattr(self, "preferencias", None), "processos_global", 0) or 0)
         n = eg.processos_disponiveis(fixo)
         if fixo in pt.PROCESSOS_FIXOS:          # o número fixo das Configurações vale como no global, sem olhar a memória
             return n
-        return pt.processos_pela_memoria(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())
+        return pt.processos_da_emissao(n, pt.memoria_livre_mb(), pt.memoria_deste_processo_mb())   # EM.16
 
     def _otimizar_lajes_antes_de_emitir(self, edificio, folha_ids) -> bool:
         """PG.34 (Eng. Rodrigo, 11/12/2026): as plantas de lajes das folhas escolhidas que saíram do processamento
@@ -627,17 +645,20 @@ class ReferenciasExternasMixin:
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
         return r
 
-    def refazer_plantas_das_folhas(self, edificio, folha_ids) -> int:
+    def refazer_plantas_das_folhas(self, edificio, folha_ids, excluir=frozenset()) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
         pelo modelo atual (o desenho guardado pode ser de antes da última alteração); só o que mudou entra no
         desfazer. Devolve quantos foram trocados. E3 (11/12/2026): as trocas vão juntas numa ação só (uma validação,
-        um redesenho das folhas abertas; antes, uma ação por desenho: 2 × 20 s na planta de fôrmas da OBRA-7)."""
+        um redesenho das folhas abertas; antes, uma ação por desenho: 2 × 20 s na planta de fôrmas da OBRA-7).
+        `excluir` (EM.16): os documentos que os processos da emissão refazem (`emitir(desenho_no_processo=)`)."""
         from estructo.desenho import planta_folha as plf
         from estructo.modelo import comandos as cm
         docs = {d.id: d for d in edificio.documentos}
         difs = []
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
             doc = docs.get(v.documento_id)
+            if v.documento_id in excluir:
+                continue
             if doc is not None and doc.tipo == plf.TIPO_NOTAS:
                 # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
                 from estructo.desenho import template_escritorio as te
@@ -655,10 +676,9 @@ class ReferenciasExternasMixin:
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
-            # EM.7 (11/12/2026): a tabela de consumo separada da planta uma vez para conferir e para trocar
-            separada = plf.separar_tabela(dxf) if plf.e_planta(doc) else None
-            if not plf.mesmo_desenho(doc, dxf, separada):
-                difs.append(plf.trocar_dxf(edificio, doc.id, dxf, separada=separada))
+            # EM.15 (14/12/2026): a planta igual à guardada é conferida sem separar a tabela; separa só quem troca
+            if not plf.mesmo_desenho(doc, dxf):
+                difs.append(plf.trocar_dxf(edificio, doc.id, dxf))
         if not difs:
             return 0
         dif = difs[0] if len(difs) == 1 else cm.Diferenca(
@@ -674,7 +694,9 @@ class ReferenciasExternasMixin:
         pavimento resolve a sua, como antes. Cópia do dicionário: quem usa guarda nele a que resolver."""
         guardado = getattr(self, "resultado_global", None)
         if not guardado or guardado[0] != edificio.id:
-            return None
+            # GD.9: sem o global nesta sessão, as grelhas guardadas de um global com o modelo igual ao de agora
+            from estructo.analitico import memoria_grelhas as mg
+            return mg.do_modelo(edificio, self.projeto.criterios) or None
         grelhas = getattr(guardado[1], "vigas", None)
         antes = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
         if not grelhas or antes is None:
@@ -691,6 +713,13 @@ class ReferenciasExternasMixin:
         guardado = getattr(self, "resultado_global", None)
         grelhas = dict(getattr(guardado[1], "vigas", {}) or {}) if guardado and guardado[0] == edificio.id else None
         assinaturas = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
+        if grelhas is None:
+            # GD.9: sem o global nesta sessão, as grelhas do último global guardado deste edifício, como na sessão (a
+            # RPU mudada depois dele é avisada pelas assinaturas dele, D-1990); OBRA-3 aberta de novo: 412 s → ~5 s
+            from estructo.analitico import memoria_grelhas as mg
+            salvas, assin = mg.do_ultimo_global(edificio)
+            if salvas:
+                grelhas, assinaturas = salvas, assin
         return ed.protensao(self.projeto, edificio, pavimentos, grelhas, aviso=aviso,
                             assinaturas_do_global=assinaturas)
 
@@ -717,54 +746,16 @@ class ReferenciasExternasMixin:
         emissão) e o N da escala 1:N. Sem `escala`, a da vista da planta; com ela, a planta é feita nessa escala
         (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50). `locacao` "estacas"
         (10/12/2026, OBRA-7 002): a planta de locação das estacas (estilo próprio, número e cotas das estacas)."""
-        from estructo.desenho import config_dwg as cd
-        from estructo.desenho import esquema_plotagem as ep
-        from estructo.desenho import locacao_estacas as le
-        from estructo_ui.planta import exportar_dxf as ex
-        from estructo_ui.planta.vista import VistaPlanta
-        vista = VistaPlanta()
-        # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
-        vista.eixos_de_um_lado = True
-        vista.locacao = locacao
-        vista.locacao_conjunta = True       # D-1494: a planta de locação leva as outras fundações (só a da Fundação)
-        vista.forma_sem_locacao = not locacao   # D-1691: a fôrma do pavimento com sapatas e vigas leva só as vigas
-        if locacao == le.LOCACAO_ESTACAS:
-            vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
-        vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
-        try:
-            if escala:
-                vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
-            vista.carregar(edificio, pavimento_id)
-            try:
-                config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
-            except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
-                config = cd.padrao()
-            tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
-            crit = self.projeto.criterios_pranchas if self.projeto is not None else None
-            titulo = bool(getattr(crit, "titulo_planta_formas", True))
-            ambientes = bool(getattr(crit, "ambientes_formas", True))
-            arquitetura = bool(getattr(crit, "arquitetura_formas", True))      # GD.1 (11/12/2026)
-            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
-                                                  ambientes=ambientes, arquitetura=arquitetura)
-            return dxf, vista.escala_vista
-        finally:
-            vista.deleteLater()
+        from estructo_ui.principal import desenhos_da_folha as ddf
+        tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
+        return ddf.planta(self.projeto, edificio, pavimento_id, escala, locacao, tabela)   # EM.16: a conta no módulo
 
     def corte_para_folha(self, edificio, pavimento_id: str | None, escala: int | None = None, fator: float = 1.0):
         """27/11/2026: o corte esquemático do edifício (o dos Dados do edifício) com o pavimento da folha destacado,
         em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque. Com `escala` (04/12/2026), os
         textos saem com o texto impresso dos critérios de pranchas nessa escala."""
-        from estructo.desenho import planta_folha as plf
-        from estructo_ui.corte_esquematico import AVANCO_BASE_FOLHA, BASE_MINIMA_FOLHA_M, exportar_dxf
-        texto = float(getattr(self.projeto.criterios_pranchas, "texto_minimo_corte", 2.0))
-        nota = plf.nota_do_corte(self.projeto.criterios_pranchas) if pavimento_id else ()
-        return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
-                                      texto_mm=texto, fator_largura=fator, nota=nota,
-                                      nomes_no_andar=bool(pavimento_id) and bool(getattr(
-                                          self.projeto.criterios_pranchas, "nomes_no_andar_corte", True)),
-                                      base_minima_m=BASE_MINIMA_FOLHA_M if pavimento_id else 0.0,
-                                      avanco_base=AVANCO_BASE_FOLHA if pavimento_id else 0.0,
-                                      como_entrega=bool(pavimento_id)), 1000.0)
+        from estructo_ui.principal import desenhos_da_folha as ddf
+        return ddf.corte(self.projeto, edificio, pavimento_id, escala, fator)            # EM.16: a conta no módulo
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

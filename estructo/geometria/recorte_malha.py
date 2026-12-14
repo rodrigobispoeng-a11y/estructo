@@ -541,7 +541,10 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
         return len(novos_pts) - 1
 
     # 2. triângulos de M fora dos cortadores
-    for tri in triangulos:
+    from estructo.prioridade import ceder     # IU.F89 (14/12/2026): noutra linha (3D), cede a vez à tela no meio da conta
+    for k_tri, tri in enumerate(triangulos):
+        if not k_tri % 16:
+            ceder()
         p3 = [pontos[int(i)] for i in tri]
         caixa_t = (*np.min(p3, axis=0), *np.max(p3, axis=0))
         dentro = []
@@ -593,6 +596,7 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
         for f in c.faces:
             if not _toca(perto_m, _caixa_da_face(f)):
                 continue
+            ceder()
             o = f.ponto + f.normal * TOL
             secoes = secoes_da_malha(pontos, tris_m, elemento, o, f.normal)
             if not secoes:
@@ -646,7 +650,9 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
                     m = len(anel)
                     novas_ares += [(ini + k, ini + (k + 1) % m) for k in range(m)]
     # 4. arestas de M fora dos cortadores
-    for i, j in arestas:
+    for k_ar, (i, j) in enumerate(arestas):
+        if not k_ar % 32:
+            ceder()
         a, b = pontos[int(i)], pontos[int(j)]
         for s0, s1 in _fora(a, b, cortadores):
             novas_ares.append((ponto(a + (b - a) * s0), ponto(a + (b - a) * s1)))

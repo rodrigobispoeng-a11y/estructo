@@ -113,18 +113,20 @@ def _guardado_do_modelo():
 _FLAGS_PADRAO = None
 
 
-def documentos_por_id(edificio) -> dict:
+def documentos_por_id(edificio):
     """GD.14 (14/12/2026): {id: documento} do edifício, montado uma vez por operação na `memoria()` (a folha da OBRA-7
-    o montava ~80 vezes por comando, 509 documentos de cada vez). Quem recebe só lê."""
+    o montava ~80 vezes por comando, 509 documentos de cada vez). Quem recebe só lê. Com o EM.15, monta só os
+    documentos pedidos (`documentos_sob_demanda.por_id`)."""
+    from estructo.modelo.documentos_sob_demanda import por_id
     m = _guardado()
     lista = edificio.documentos
     if m is None:
-        return {d.id: d for d in lista}
+        return por_id(lista)
     chave = ("documentos_por_id", id(edificio))
     g = m.get(chave)
     if g is not None and g[0] is lista and g[1] == len(lista):
         return g[2]
-    docs = {d.id: d for d in lista}
+    docs = por_id(lista)
     m[chave] = (lista, len(lista), docs)
     return docs
 

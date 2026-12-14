@@ -12,15 +12,24 @@
   de trocar de pavimento (a cena guardada não pode levar o desenho atrasado).
 
 Desfazer, refazer e os demais comandos seguem pelo redesenho de sempre (`aplicar`), que tira os pontilhados.
+
+IU.F94 (pedido do Eng. Rodrigo em 14/12/2026 16h17 UTC, com a tela do TQS): as propriedades da viga (seção,
+excentricidade, nome) também esperam o zoom. No OK, a viga nova aparece na hora, desenhada sozinha (sem os recortes
+nos pilares e nos encontros), a antiga fica em linha pontilhada e o resto da planta só se refaz no zoom ou arrasto.
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem, QStyleOptionGraphicsItem)
+
+# IU.F94: campos da viga cuja mudança espera o zoom (o traçado e as cargas, não: o redesenho de sempre)
+CAMPOS_DA_VIGA_ADIADOS = frozenset({"b", "h", "nome", "excentricidade", "alinhamento", "mesa_largura",
+                                    "revisao"})  # os cortes desenhados também esperam o zoom
 
 # acima disto a cópia do Mover volta aos contornos tracejados (pintar milhares de itens a cada movimento do mouse)
 MAX_ITENS_COPIA = 3000
@@ -176,9 +185,71 @@ class RedesenhoAdiadoMixin:
         self._deixar_fantasmas(itens)
         for item in itens:
             item.moveBy(dx, dy)
+        estilo_em_dia = getattr(self, "_estilo_pintado", None) == self._assinatura_do_estilo()
         self.figuras = [figura_deslocada(f, dx, dy) if f.camada == "ativo" and f.elemento_id in ids else f
                         for f in self.figuras]
+        if estilo_em_dia:                           # os itens deslocados levam o estilo que tinham
+            self._estilo_pintado = self._assinatura_do_estilo()
         self._partes["sujos"].update(ids)           # o próximo redesenho refaz os itens deslocados
+        self._referencias_valor = None
+        self._encontros_guardados = None
+        self._planta_desatualizada = True
+        self._mostrar_grip()
+        self._atualizar_marcador()
+        return True
+
+    def _aplicar_adiado_viga(self, diferenca) -> bool:
+        """IU.F94: OK nas propriedades da viga com a tela parada: a viga nova sozinha, a antiga pontilhada; o resto espera
+        o próximo zoom ou arrasto. False: o redesenho de sempre."""
+        if not self.redesenho_adiado or diferenca is None or diferenca.criados or diferenca.apagados \
+                or not diferenca.alterados or self.edificio is None:
+            return False
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        if pav is None:
+            return False
+        da_planta = {v.id: v for v in pav.vigas}
+        novas = []
+        for e in diferenca.alterados:
+            antes, depois = e.antes, e.depois
+            if type(depois).__name__ != "Viga" or depois.id not in da_planta or type(antes) is not type(depois):
+                return False
+            mudou = {c.name for c in dataclasses.fields(depois) if getattr(antes, c.name) != getattr(depois, c.name)}
+            if not mudou or not mudou <= CAMPOS_DA_VIGA_ADIADOS:
+                return False
+            novas.append(da_planta[depois.id])
+        ids = {v.id for v in novas}
+        partes = getattr(self, "_partes", None)
+        if partes is None or (self._planta_desatualizada and ids & partes["sujos"]):
+            return False                             # a mesma viga de novo (desfazer antes do zoom): o de sempre
+        itens = self._itens_dos_ids(ids)
+        if not itens:
+            return False
+        from estructo import planta as pl
+        sozinha = copy.copy(pav)
+        sozinha.vigas = novas
+        figuras = pl._figuras_vigas(sozinha, "ativo")
+        if {f.elemento_id for f in figuras} != ids:
+            return False
+        estilo_em_dia = getattr(self, "_estilo_pintado", None) == self._assinatura_do_estilo()
+        self._deixar_fantasmas(itens)
+        for item in itens:
+            item.setVisible(False)                   # o próximo redesenho refaz os itens (sujos)
+        cena = self.cena
+        gravados_antes, cena.gravados = cena.gravados, []
+        try:
+            fonte = self._fonte_base()
+            for f in figuras:
+                self._desenhar_figura(f, fonte)
+            novos = cena.gravados
+        finally:
+            cena.gravados = gravados_antes
+        self._fantasmas.extend(novos)                # saem com os pontilhados no redesenho inteiro
+        novas_por_id = {f.elemento_id: f for f in figuras}
+        self.figuras = [novas_por_id.get(f.elemento_id, f) if f.camada == "ativo" else f for f in self.figuras]
+        if estilo_em_dia:              # o resto da planta não mudou: só a viga nova toma o estilo da seleção
+            self._estilo_pintado = self._assinatura_do_estilo()
+            self._estilo_selecao(somente=frozenset(ids))
+        self._partes["sujos"].update(ids)
         self._referencias_valor = None
         self._encontros_guardados = None
         self._planta_desatualizada = True

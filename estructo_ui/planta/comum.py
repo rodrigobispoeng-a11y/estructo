@@ -461,12 +461,19 @@ class _ItemFigura(QGraphicsPathItem):
     def __init__(self, figura: pl.Figura) -> None:
         super().__init__(_caminho(figura))
         self._forma = _aneis(figura, com_abaixo=True)
+        self._caixa = self.path().boundingRect().united(self._forma.boundingRect())
 
     def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
         return self._forma
 
+    # IU.F91 (14/12/2026): a caixa fica guardada (o Qt a pede a cada item em cada pintura e no índice da cena; a
+    # pintura depois de um comando na OBRA-7 passava ~10 ms aqui); `setPath` a refaz
+    def setPath(self, caminho) -> None:  # noqa: N802 (nome do Qt)
+        super().setPath(caminho)
+        self._caixa = caminho.boundingRect().united(self._forma.boundingRect())
+
     def boundingRect(self) -> QRectF:  # noqa: N802
-        return self.path().boundingRect().united(self._forma.boundingRect())
+        return self._caixa
 
 
 

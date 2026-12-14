@@ -4102,7 +4102,8 @@ class _Gerador:
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
-        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,
+        soltos = self.giros_sem_rigidez()
+        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: (n.x, n.y, n.z, n.id)))
         snap = ct.AnalysisSnapshot(
@@ -4115,6 +4116,50 @@ class _Gerador:
             tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
         # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
+
+
+    def giros_sem_rigidez(self) -> dict:
+        """Nó em que todas as barras são colineares e nenhuma tem rigidez à torção (fJ = 0 em todos os conjuntos, ou a
+        torção liberada na ponta), sem vínculo de giro: o giro em torno do eixo das barras não tem rigidez nenhuma e o
+        solver acusaria mecanismo. Acontece com as linhas da malha do capitel da nervurada como o TQS (D-1076/D-1082:
+        seção «s8» sem torção) quando a linha é partida num nó sem barra transversal (OBRA-7, 07-TIPO-01, L505, 14/12/
+        2026). O giro fica preso (GL inativo): ele não tem rigidez nem recebe momento das barras, então nada muda no
+        resto. Só para eixo alinhado com X ou Y (GL global RX ou RY). Devolve {nó: gl_ativos}."""
+        por_no: dict[str, list] = {}
+        for b in self.barras:
+            por_no.setdefault(b.no_i, []).append((b, 3))
+            por_no.setdefault(b.no_j, []).append((b, 9))
+        com_vinculo = {v.no for v in self.vinculos.values() if any(v.restricoes[3:5]) or any(
+            gl in ("RX", "RY") for gl, _k in v.molas) or v.mola_regra is not None}
+        saida = {}
+        for no, lista in por_no.items():
+            if no in com_vinculo:
+                continue
+            eixo = None
+            for b, k in lista:
+                pa, pb = self.nos[b.no_i]["xyz"], self.nos[b.no_j]["xyz"]
+                L = math.dist(pa[:2], pb[:2])
+                if L < 1e-9:
+                    eixo = None
+                    break
+                t = ((pb[0] - pa[0]) / L, (pb[1] - pa[1]) / L)
+                if eixo is None:
+                    eixo = t
+                elif abs(eixo[0] * t[1] - eixo[1] * t[0]) > 1e-6:
+                    eixo = None
+                    break
+                fjs = [m[3] for _c, m in b.modificadores] or [1.0]
+                liberada = (b.liberacoes_i if k == 3 else b.liberacoes_j)[3]
+                if max(fjs) > 0.0 and not liberada:
+                    eixo = None
+                    break
+            if eixo is None:
+                continue
+            if abs(abs(eixo[0]) - 1.0) < 1e-9:
+                saida[no] = (False, False, True, False, True, False)        # barras em X: RX sem rigidez
+            elif abs(abs(eixo[1]) - 1.0) < 1e-9:
+                saida[no] = (False, False, True, True, False, False)        # barras em Y: RY sem rigidez
+        return saida
 
 
 def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> ct.AnalysisSnapshot:

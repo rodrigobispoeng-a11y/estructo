@@ -1,0 +1,92 @@
+"""As grelhas do último processamento global guardadas em disco, fora do projeto (GD.9, 14/12/2026).
+
+O «Gerar detalhamento» reaproveita as grelhas resolvidas pelo global da sessão (textos das lajes, GD.5; cabos, GD.2).
+Com o projeto aberto de novo, sem o global na sessão, cada etapa resolvia outra vez a grelha e o pórtico das mesas de
+cada pavimento, e cada viga protendida o pórtico inteiro: OBRA-3 ~7 min, OBRA-7 mais de 80 min. Aqui as grelhas do
+global (`ResultadoGlobal.vigas`, já com as vigas dimensionadas) ficam guardadas pela memória do G3
+(`pilares.memoria_lances`: impressão do código na chave, gravação atômica, na dúvida recalcula), numa pasta irmã
+(`memoria-grelhas`), aparada à parte.
+
+Chaves:
+- as grelhas de um global: o edifício e as assinaturas do modelo ao fim dele (`processamento.assinaturas`, D-16);
+- o último global de cada edifício: as assinaturas dele. A etapa Protensão usa as grelhas do último global como na
+  sessão (avisando a RPU mudada depois dele, D-1990); os textos das lajes, só com o modelo igual ao do global.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+LIMITE_BYTES = 2_000_000_000          # 2 GB; acima disso os mais antigos saem
+
+
+def _pasta() -> Path | None:
+    from estructo.pilares import memoria_lances as ml
+    p = ml.pasta()
+    return None if p is None else p.parent / "memoria-grelhas"
+
+
+def _chave(*entradas) -> str | None:
+    """Pelo texto JSON das entradas (só textos): o pickle das mesmas entradas muda com a identidade dos objetos (o id
+    do pavimento que também está nas assinaturas sai como referência), e a chave de quem lê não bateria."""
+    import json
+
+    from estructo.pilares import memoria_lances as ml
+    return ml.chave("grelhas", json.dumps(entradas, ensure_ascii=False)) if _pasta() is not None else None
+
+
+def _ler(k):
+    from estructo.pilares import memoria_lances as ml
+    if k is None:
+        return None
+    achou, valor = ml.ler_em(_pasta(), k)
+    return valor if achou else None
+
+
+def _gravar(k, valor) -> bool:
+    from estructo.pilares import memoria_lances as ml
+    return k is not None and ml.gravar_em(_pasta(), k, valor, conferir=False, limite=LIMITE_BYTES)
+
+
+def _assinaturas(edificio, criterios) -> tuple:
+    from estructo import processamento as prc
+    return tuple(sorted(prc.assinaturas(edificio, criterios or ()).items()))
+
+
+def guardar(edificio, assinaturas: dict, grelhas: dict) -> int:
+    """Guarda as `grelhas` ({id do pavimento: ProcessamentoGrelha}) do global que terminou com estas `assinaturas`;
+    devolve quantas. A grelha que não se deixa guardar fica de fora (a etapa a resolve, como antes)."""
+    if _pasta() is None or not grelhas:
+        return 0
+    assin = tuple(sorted(assinaturas.items()))
+    feitas = [pid for pid, g in grelhas.items()
+              if g is not None and _gravar(_chave("grelha_do_global", edificio.id, pid, assin), g)]
+    _gravar(_chave("grelhas_do_global", edificio.id, assin), tuple(feitas))
+    _gravar(_chave("ultimo_global", edificio.id), assin)
+    return len(feitas)
+
+
+def _do_global(edificio, assin: tuple) -> dict:
+    ids = _ler(_chave("grelhas_do_global", edificio.id, assin)) or ()
+    saida = {}
+    for pid in ids:
+        g = _ler(_chave("grelha_do_global", edificio.id, pid, assin))
+        if g is not None:
+            saida[pid] = g
+    return saida
+
+
+def do_modelo(edificio, criterios) -> dict:
+    """As grelhas guardadas de um global com o modelo igual ao de agora ({} sem nenhuma)."""
+    if _pasta() is None:
+        return {}
+    return _do_global(edificio, _assinaturas(edificio, criterios))
+
+
+def do_ultimo_global(edificio) -> tuple[dict, dict | None]:
+    """(grelhas, assinaturas) do último global guardado deste edifício, ({}, None) sem nenhum."""
+    if _pasta() is None:
+        return {}, None
+    assin = _ler(_chave("ultimo_global", edificio.id))
+    if not assin:
+        return {}, None
+    return _do_global(edificio, assin), dict(assin)

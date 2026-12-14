@@ -402,6 +402,9 @@ def _hachuras_por_baixo(origem, enchimentos=frozenset()) -> None:
     lista.sort(key=ordem)                                  # estável: a ordem de cada grupo fica
 
 
+_CORES_PDF: dict = {}            # EM.18: #RRGGBB → cor do reportlab (a mesma a cada traço)
+
+
 def cor_da_hachura(entity, criterios=None) -> str | None:
     """A cor de tela e de PDF da hachura do pilar (`cor_hachura_pilar_pdf`, a da referência 006); None nas outras."""
     from estructo.modelo.pranchas import CriteriosPranchas
@@ -409,7 +412,8 @@ def cor_da_hachura(entity, criterios=None) -> str | None:
     return c.cor_hachura_pilar_pdf if _e_hachura_do_pilar(entity, c.camada_hachura_pilar) else None
 
 
-def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None):
+def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None,
+                 guardar_objetos: bool = True):
     """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
@@ -421,7 +425,7 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
         ch.marcas_no_dxf(origem, doc, edificio, criterios)      # 04/12/2026: as chamadas de detalhe da planta
         return origem
     no_papel = fl.na_folha(doc, criterios)
-    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
+    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas, guardar_objetos=guardar_objetos)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
     if ch.e_ampliado(doc):                      # 04/12/2026: o traçado vivo do original, recortado na região
         original = next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
@@ -464,9 +468,15 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=
 
     from estructo.desenho import perspectivas_folha as pf
     # a IMAGE vai direto no papel (G.10); o edifício só para as chamadas de detalhe (04/12/2026)
-    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False)
+    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False,
+                          guardar_objetos=False)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
+    # EM.17 (14/12/2026): o Importer copia a XDATA de cada entidade (deepcopy) e a descarta na cópia; ela sai antes
+    # (o `origem` é feito agora e só serve a esta cópia): ~20 % da montagem da folha
+    for layout in origem.layouts_and_blocks():
+        for e in layout:
+            e.xdata = None
     imp = Importer(origem, dxf)
     imp.import_entities(origem.modelspace(), target_layout=bloco)
     imp.finalize()
@@ -500,7 +510,8 @@ def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
     alterados = set(getattr(r, "elementos", []))
     if not alterados:
         return []
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     m = fl.papel_da_folha(folha, c).moldura
     saida = []
     for v in fl.vistas_da_folha(edificio, folha.id):
@@ -612,7 +623,8 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             e = msp.add_text(t.texto, height=t.altura_texto, dxfattribs={"layer": tabela,
                                                                          "style": ESTILO_ROMANS})
             e.set_placement(t.pontos[0], align=TextEntityAlignment.CENTER)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     # 25/11/2026: a vista inteira do lado de fora do papel não sai (o detalhe típico que não coube)
     for k, v in enumerate(fl.vistas_impressas(edificio, folha, criterios), 1):
         doc = docs.get(v.documento_id)
@@ -870,10 +882,13 @@ class _FundoReportLab(BackendInterface):
                      or espessura_impressa_mm(float(properties.lineweight), categoria))
 
     def _caneta(self, properties) -> None:
-        from reportlab.lib.colors import HexColor
         cor, largura = self.cor_e_largura(properties)
-        self.c.setStrokeColor(HexColor(cor))
-        self.c.setFillColor(HexColor(cor))
+        obj = _CORES_PDF.get(cor)
+        if obj is None:                 # EM.18 (14/12/2026): a cor lida uma vez (o texto do PDF é o mesmo)
+            from reportlab.lib.colors import HexColor
+            obj = _CORES_PDF[cor] = HexColor(cor)
+        self.c.setStrokeColor(obj)
+        self.c.setFillColor(obj)
         self.c.setLineWidth(largura * self.k)
 
     def draw_point(self, pos, properties) -> None:
@@ -892,15 +907,17 @@ class _FundoReportLab(BackendInterface):
             self.c.line(a.x * self.k, a.y * self.k, b.x * self.k, b.y * self.k)
 
     def _caminho(self, paths):
+        from reportlab.lib.rl_accel import fp_str
         cam = self.c.beginPath()
+        codigo, k = cam._code, self.k
         for path in paths:
             for sub in (path.sub_paths() if path.has_sub_paths else [path]):
                 pts = list(sub.flattening(0.01))
                 if not pts:
                     continue
-                cam.moveTo(pts[0].x * self.k, pts[0].y * self.k)
-                for q in pts[1:]:
-                    cam.lineTo(q.x * self.k, q.y * self.k)
+                # EM.18: os mesmos «x y l» de `lineTo`, montados sem uma chamada por vértice
+                cam.moveTo(pts[0].x * k, pts[0].y * k)
+                codigo.extend(["%s l" % fp_str(q.x * k, q.y * k) for q in pts[1:]])
                 if sub.is_closed:
                     cam.close()
         return cam

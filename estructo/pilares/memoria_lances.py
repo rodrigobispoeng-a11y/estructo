@@ -88,16 +88,21 @@ def chave(nome: str, *entradas) -> str | None:
     return hashlib.sha256(imp + corpo).hexdigest()
 
 
-def _arquivo(k: str) -> Path:
-    return pasta() / k[:2] / (k + ".pk")
+def _arquivo(k: str, raiz: Path | None = None) -> Path:
+    return (pasta() if raiz is None else raiz) / k[:2] / (k + ".pk")
 
 
 def ler(k: str | None):
     """(True, resultado) guardado, ou (False, None)."""
+    return ler_em(None, k)
+
+
+def ler_em(raiz: Path | None, k: str | None):
+    """`ler` numa outra pasta (`raiz`; None = a dos lances). GD.9: a das grelhas do global."""
     if k is None:
         return False, None
     try:
-        dados = _arquivo(k).read_bytes()
+        dados = _arquivo(k, raiz).read_bytes()
         if not dados.startswith(FORMATO):
             return False, None
         guardado_k, valor = pickle.loads(zlib.decompress(dados[len(FORMATO):]))
@@ -117,25 +122,32 @@ def _igual_na_volta(valor, volta) -> bool:
 
 def gravar(k: str | None, valor) -> bool:
     """Guarda `valor` (resultado ou a exceção do lance) se ele voltar igual do pickle. False quando não guardou."""
+    return gravar_em(None, k, valor)
+
+
+def gravar_em(raiz: Path | None, k: str | None, valor, conferir: bool = True, limite: int = LIMITE_BYTES) -> bool:
+    """`gravar` numa outra pasta (`raiz`; None = a dos lances), aparada até `limite`. `conferir=False` (GD.9: as
+    grelhas do global, dezenas de MB) não compara o `repr` de ida e volta; o pickle de dataclasses e arrays do numpy
+    volta igual."""
     if k is None:
         return False
     try:
         corpo = pickle.dumps((k, valor), protocol=5)
-        if not _igual_na_volta(valor, pickle.loads(corpo)[1]):
+        if conferir and not _igual_na_volta(valor, pickle.loads(corpo)[1]):
             return False
-        arq = _arquivo(k)
+        arq = _arquivo(k, raiz)
         arq.parent.mkdir(parents=True, exist_ok=True)
         tmp = arq.with_name(f"{arq.name}.{os.getpid()}.tmp")
         tmp.write_bytes(FORMATO + zlib.compress(corpo, 1))
         os.replace(tmp, arq)
-        _aparar(arq.parent.parent)
+        _aparar(arq.parent.parent, limite)
         return True
     except Exception:                # noqa: BLE001 — sem disco ou sem permissão: segue sem guardar
         return False
 
 
-def _aparar(raiz: Path) -> None:
-    """Uma vez por processo e pasta: mantém só os arquivos mais recentes até `LIMITE_BYTES`."""
+def _aparar(raiz: Path, limite: int = LIMITE_BYTES) -> None:
+    """Uma vez por processo e pasta: mantém só os arquivos mais recentes até `limite`."""
     if raiz in _APARADA:
         return
     _APARADA.add(raiz)
@@ -145,7 +157,7 @@ def _aparar(raiz: Path) -> None:
         return
     total = sum(t for _m, t, _a in arqs)
     for _m, t, a in sorted(arqs, key=lambda x: x[0]):
-        if total <= LIMITE_BYTES:
+        if total <= limite:
             break
         try:
             a.unlink()

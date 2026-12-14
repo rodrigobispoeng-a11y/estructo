@@ -9,12 +9,14 @@ enquadram a folha inteira (pedido de 25/11/2026). Toda mudança passa pelos coma
 """
 from __future__ import annotations
 
+import os
 from html import escape
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout,
+    QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView,
+    QHBoxLayout,
     QBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -52,6 +54,14 @@ def _pintar(item, cor: QColor) -> None:
 
 
 class _CanvasFolha(CanvasDesenho2D):
+    def __init__(self, dona) -> None:
+        super().__init__(dona)
+        # GD.12 (14/12/2026): a folha pinta só a região que mudou (mover um detalhe, o fantasma do Mover, a seleção);
+        # a folha inteira (20–40 ms na OBRA-3 a cada quadro) só no zoom e no arrasto. Mesmo desenho: o Qt alarga a
+        # região de cada item pela suavização
+        if os.environ.get("ESTRUCTO_FOLHA_PINTURA_INTEIRA") != "1":
+            self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
+
     def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         if evento.button() == Qt.MouseButton.LeftButton and self.dona.em_chamada():    # 04/12/2026
             self.dona.clique_chamada(self.mapToScene(evento.position().toPoint()))

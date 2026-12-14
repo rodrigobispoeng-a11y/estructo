@@ -245,6 +245,50 @@ def id_do_item(item: Any):
     return getattr(item, "id", None)
 
 
+class _PorId:
+    """EM.15 (14/12/2026): `{d.id: d for d in documentos}` sem montar os pendentes: só o documento pedido se monta.
+    A 1ª folha montada (tela ou processo da emissão) montava os 509 documentos da OBRA-7 para achar os dela."""
+    __slots__ = ("_lista", "_lugar")
+
+    def __init__(self, lista) -> None:
+        self._lista = lista
+        self._lugar = {}
+        for k, item in enumerate(itens_crus(lista)):
+            self._lugar[id_do_item(item)] = k            # como o dicionário: o último do mesmo id vale
+
+    def __contains__(self, chave) -> bool:
+        return chave in self._lugar
+
+    def __getitem__(self, chave):
+        return self._lista[self._lugar[chave]]
+
+    def get(self, chave, padrao=None):
+        k = self._lugar.get(chave)
+        return padrao if k is None else self._lista[k]
+
+    def __len__(self) -> int:
+        return len(self._lugar)
+
+    def __iter__(self):
+        return iter(self._lugar)
+
+    def keys(self):
+        return self._lugar.keys()
+
+    def values(self):
+        return [self._lista[k] for k in self._lugar.values()]
+
+    def items(self):
+        return [(i, self._lista[k]) for i, k in self._lugar.items()]
+
+
+def por_id(documentos):
+    """Os documentos pelo id, montando só os pedidos (`_PorId`); numa lista comum, o dicionário."""
+    if isinstance(documentos, ListaDocumentos):
+        return _PorId(documentos)
+    return {d.id: d for d in documentos}
+
+
 def ids_dos_documentos(documentos: Iterable) -> set:
     """Os ids dos documentos sem montar os pendentes."""
     return {id_do_item(x) for x in itens_crus(documentos)}

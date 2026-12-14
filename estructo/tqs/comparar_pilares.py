@@ -27,6 +27,7 @@ Unidades internas (ADR-0001): kN, kN·m, m; As em cm². tf → kN pelo fator do 
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from estructo.tqs import normalizar_nome
@@ -50,7 +51,7 @@ class NormalLance:
     cota_topo: float
     n_topo: float
     n_base: float
-    m_maior: float = 0.0             # kN·m, maior |Mx| ou |My| (global) nas pontas do lance, verticais característicos
+    m_maior: float = 0.0             # kN·m, maior |Mx| ou |My| (global; D-2301: principais c/ Iyz), verticais
     m_menor: float = 0.0             # kN·m, o maior |M| do outro eixo
 
 
@@ -65,25 +66,66 @@ def combinacao_verticais(casos) -> object:
     return CombinacaoAnalise("Verticais (G + Q)", cb.CARACTERISTICA, parcelas, "T.12c: caso 1 do TQS")
 
 
-def normais_verticais(portico) -> dict[str, list[NormalLance]]:
+def normais_verticais(portico, vtn: bool = False) -> dict[str, list[NormalLance]]:
     """{pilar_id: [lances de baixo para cima]} com o N das verticais (característico) no topo e no pé de cada lance,
-    a partir do pórtico guardado no processamento (`ProcessamentoPilares.portico`)."""
+    a partir do pórtico guardado no processamento (`ProcessamentoPilares.portico`).
+    VI.11d (D-2237): com viga de transição, o caso 1 do TQS (PP+PERM+ACID) é o do pórtico principal com a transição
+    × MULETR (D-1846); o par dele no Estructo é o pórtico enrijecido (`portico.enrijecido`, D-996), não o elástico.
+    `vtn`: o par dos casos «- VTN» do TQS (transição com a inércia normal e a área dos pilares × MULAXI) é o VTN do
+    Estructo (`portico.vtn`, D-1054); sem ele, o elástico."""
     from estructo.analitico import combinacoes as cm
     snap, resultados, _combs, _av = portico
+    outro = getattr(portico, "vtn" if vtn else "enrijecido", None)
+    if outro is not None:
+        snap, resultados = outro
     comb = combinacao_verticais(snap.casos)
     por_lance: dict[tuple[str, str], dict[str, tuple[float, float, float, float]]] = {}
     for e in cm.esforcos_de_pilares(snap, resultados, [comb]):
         if e.estacao in ("base", "topo"):
             por_lance.setdefault((e.pilar, e.lance), {})[e.estacao] = (e.cota, e.N, e.Mx, e.My)
     saida: dict[str, list[NormalLance]] = {}
+    principais = _eixos_principais(snap, resultados)
     for (pilar, lance), est in por_lance.items():
         if "base" in est and "topo" in est:
-            mx = max(abs(est["base"][2]), abs(est["topo"][2]))
-            my = max(abs(est["base"][3]), abs(est["topo"][3]))
+            u = principais.get((pilar, lance))
+            pontas = [(est[k][2], est[k][3]) if u is None else
+                      (est[k][2] * u[0][0] + est[k][3] * u[0][1], est[k][2] * u[1][0] + est[k][3] * u[1][1])
+                      for k in ("base", "topo")]
+            mx = max(abs(m[0]) for m in pontas)
+            my = max(abs(m[1]) for m in pontas)
             saida.setdefault(pilar, []).append(NormalLance(lance, est["base"][0], est["topo"][0], est["topo"][1],
                                                            est["base"][1], max(mx, my), min(mx, my)))
     for ls in saida.values():
         ls.sort(key=lambda x: x.cota_base)
+    return saida
+
+
+def _eixos_principais(snap, resultados) -> dict[tuple[str, str], tuple[tuple[float, float], tuple[float, float]]]:
+    """VI.11h (D-2301): (pilar, lance) → (u1, u2), as direções em planta dos eixos principais da seção do lance com
+    produto de inércia (pilar em L ou U assimétrico, seção poligonal com Iyz ≠ 0 nos eixos locais). O TQS dá os
+    momentos do pilar poligonal nos eixos principais da seção: no .POR, o ponto de referência da barra do P1 (L 40×40
+    da obra-padrão) fica na diagonal, e a «maior dimensão» do pilar na comparação é 40·√2 = 56,6 cm; a CARPIL e o RSX
+    dão um eixo com quase todo o momento e o outro pequeno. O Estructo calcula com o tensor inteiro (o núcleo gira a
+    barra aos eixos principais, `solver.snapshot.principais`) e dava os momentos nos eixos globais x e y; para comparar
+    com o TQS, o momento das pontas é projetado em u1 = y·cos θ + z·sen θ e u2 = −y·sen θ + z·cos θ (y e z locais da
+    barra, θ dos eixos principais: Gere e Goodno, *Mecânica dos Materiais*, 7.ª ed., 12.8 e 12.9). Lance discretizado
+    em lâminas ou seção sem Iyz: fora (eixos globais, como antes)."""
+    from estructo.analitico.combinacoes import _barras_de_pilar, _lamina_da_barra
+    from estructo.analitico.solver.snapshot import _com_iyz, principais
+    eixos = getattr(next(iter(resultados.values()), None), "eixos", None) if resultados else None
+    if not eixos:
+        return {}
+    secoes = {s.id: s for s in snap.secoes}
+    saida = {}
+    for chave, bs in _barras_de_pilar(snap).items():
+        b = bs[0]
+        s = secoes.get(b.secao_id)
+        if s is None or b.id not in eixos or any(_lamina_da_barra(x) for x in bs) or not _com_iyz(s):
+            continue
+        _x, y, z = eixos[b.id]
+        teta = principais(s.iy, s.iz, s.iyz)[0]
+        c, sn = math.cos(teta), math.sin(teta)
+        saida[chave] = ((c * y[0] + sn * z[0], c * y[1] + sn * z[1]), (-sn * y[0] + c * z[0], -sn * y[1] + c * z[1]))
     return saida
 
 

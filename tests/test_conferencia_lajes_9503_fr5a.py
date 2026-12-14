@@ -24,6 +24,9 @@ from estructo.conferencia import lajes_9503 as fr
 from estructo.lajes import dimensionamento as dm
 from estructo.modelo import Criterio, arquivo
 
+# D-2239: oráculos com a ponta plastificada de 0,01 cm (leitura da D-377)
+pytestmark = pytest.mark.usefixtures("plastificado_antes_d2239")
+
 
 @pytest.fixture(scope="module")
 def _com_plantas(padroes_antes_da_d2240_modulo):   # D-2240: com a faixa da malha do TQS, a L6 do Tipo (furo)

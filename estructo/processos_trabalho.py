@@ -100,6 +100,24 @@ def memoria_deste_processo_mb() -> float | None:
         return None
 
 
+# EM.16 (metas do Eng. Rodrigo no cartão de 14/12/2026): a emissão usa no máximo 3 GB além da obra aberta. Cada processo
+# de trabalho da emissão leva o projeto e refaz plantas: medido ~1,3 × a memória da janela com a obra aberta (OBRA-7:
+# 0,9 GB aberta, processos de 1,0 a 1,2 GB).
+MEMORIA_EXTRA_DA_EMISSAO_MB = 3000
+PROCESSO_DA_EMISSAO_POR_PRINCIPAL = 1.3
+
+
+def processos_da_emissao(processos: int, memoria_livre: float | None, principal: float | None) -> int:
+    """EM.16: os processos da emissão: `processos` limitado pela memória livre (`processos_pela_memoria`) e pela meta
+    de `MEMORIA_EXTRA_DA_EMISSAO_MB` além da obra aberta, com cada processo estimado em
+    `PROCESSO_DA_EMISSAO_POR_PRINCIPAL` × a memória deste processo (`principal`); nunca menos de 1."""
+    if not principal:
+        return processos_pela_memoria(processos, memoria_livre, principal)
+    cada = PROCESSO_DA_EMISSAO_POR_PRINCIPAL * float(principal)
+    n = processos_pela_memoria(processos, memoria_livre, cada)
+    return max(1, min(n, int(MEMORIA_EXTRA_DA_EMISSAO_MB // cada)))
+
+
 def processos_pela_memoria(processos: int, memoria_livre: float | None, por_processo: float | None) -> int:
     """EM.14: `processos` limitado a `FRACAO_DA_MEMORIA_LIVRE` × memória livre / memória de cada um (sem leitura de
     uma delas, `processos` como está); nunca menos de 1."""

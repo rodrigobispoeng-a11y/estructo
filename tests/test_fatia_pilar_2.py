@@ -32,6 +32,9 @@ from estructo.modelo import elementos as el
 
 from test_grelha_pavimento import _pilar
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 Q, L, LP = 30.0, 5.0, 3.0
 B, H = 0.50, 0.20
 H_SAPATA, C_SOLO = 0.60, 0.030           # m; tabela 7.2, CAA II, contato com o solo

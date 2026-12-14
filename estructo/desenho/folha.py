@@ -42,28 +42,54 @@ class FolhaInvalida(ValueError):
 _MEMO = threading.local()
 
 
+# GD.12 (14/12/2026): o guardado do modelo que passa de uma operação a outra na tela (mover um detalhe na folha refazia
+# a caixa de cada documento e a relação de cada um a cada comando). Vale para a `chave` dada pela tela (projeto,
+# histórico, revisão do projeto: o que muda por fora do histórico chama `registrar_alteracao`) e `esquecer` o apaga
+# sempre que uma diferença mexe em mais que vistas, com ou sem memória aberta (o desfazer chega por fora dela).
+_PERSISTENTE: dict = {"chave": None, "modelo": {}}
+
+
 class memoria:
     """Contexto em que `caixa_ocupada`, a origem da vista e a caixa da relação do aço ficam guardadas. Aninha: o
-    guardado vive até o contexto de fora acabar."""
+    guardado vive até o contexto de fora acabar. `chave` (só a linha da tela): o guardado do modelo continua o da
+    operação anterior com a mesma chave (`_PERSISTENTE`)."""
+
+    def __init__(self, chave=None):
+        self.chave = chave
 
     def __enter__(self):
         nivel = getattr(_MEMO, "nivel", 0)
         if nivel == 0:
-            _MEMO.guardado = {}
+            modelo = {}
+            if self.chave is not None:
+                if _PERSISTENTE["chave"] != self.chave:
+                    _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = self.chave, {}
+                modelo = _PERSISTENTE["modelo"]
+            _MEMO.guardado, _MEMO.modelo = {}, modelo
         _MEMO.nivel = nivel + 1
         return self
 
     def __exit__(self, *_):
         _MEMO.nivel -= 1
         if _MEMO.nivel == 0:
-            _MEMO.guardado = None
+            _MEMO.guardado = _MEMO.modelo = None
         return False
 
 
-def esquecer() -> None:
-    """O modelo mudou: o que a `memoria()` aberta guardou não vale mais."""
+# GD.8 (14/12/2026): o que só depende dos elementos e dos documentos (não das vistas nas folhas) vale enquanto as
+# diferenças aplicadas só mexem nas vistas (a montagem das folhas da OBRA-3 aplica ~1100 delas)
+SO_VISTAS = frozenset({"VistaFolha"})
+
+
+def esquecer(tipos=None) -> None:
+    """O modelo mudou: o que a `memoria()` aberta guardou não vale mais. `tipos`: os tipos de objeto da diferença
+    aplicada; só de vistas (`SO_VISTAS`), o guardado de `_guardado_do_modelo` continua valendo."""
     if getattr(_MEMO, "guardado", None):
         _MEMO.guardado = {}
+    if tipos is None or not set(tipos) <= SO_VISTAS:
+        if getattr(_MEMO, "modelo", None):
+            _MEMO.modelo = {}
+        _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = None, {}
 
 
 def com_memoria(f):
@@ -77,6 +103,11 @@ def com_memoria(f):
 
 def _guardado():
     return getattr(_MEMO, "guardado", None)
+
+
+def _guardado_do_modelo():
+    """O guardado que só depende dos elementos e dos documentos (`esquecer` o mantém nas diferenças só de vistas)."""
+    return getattr(_MEMO, "modelo", None)
 
 
 _FLAGS_PADRAO = None
@@ -95,8 +126,10 @@ def _flags_da_folha(criterios) -> tuple[bool, bool]:
 
 
 def _do_documento(tipo: str, doc, criterios, conta):
-    """`conta()` guardada por documento (identidade do objeto, da lista de objetos e de níveis, escala) na memória."""
-    m = _guardado()
+    """`conta()` guardada por documento (identidade do objeto, da lista de objetos e de níveis, escala) na memória.
+    GD.12 (14/12/2026): no guardado do modelo, que uma diferença só de vistas (mover um detalhe na folha) não apaga;
+    um documento alterado pelos comandos ganha listas novas (`comandos._copiar_campos`) e a conta se refaz."""
+    m = _guardado_do_modelo()
     if m is None:
         return conta()
     chave = (tipo, id(doc), _flags_da_folha(criterios))
@@ -371,7 +404,8 @@ def onde_cai(r: Retangulo, p: Papel) -> list[str]:
 @com_memoria
 def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     p = papel_da_folha(folha, criterios)
     relacao = caixa_da_relacao(edificio, folha, criterios)
     caixas = []
@@ -442,7 +476,8 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -732,7 +767,8 @@ def lugar_no_pe(edificio, folha, largura: float, altura: float, criterios=None) 
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
     a = c.afastamento_moldura
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -778,7 +814,8 @@ def vistas_impressas(edificio, folha, criterios=None) -> list[VistaFolha]:
     ficaram inteiras do lado de fora do papel (pedido de 25/11/2026: o detalhe típico sem lugar fica fora da folha e
     não sai)."""
     p = papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     saida = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -795,7 +832,8 @@ def fora_do_papel(edificio, folha, criterios=None) -> list[VistaFolha]:
 def _lugar_fora(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float]:
     """Do lado de fora, à direita do papel, de cima para baixo depois dos que já estão lá."""
     p = papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     x = p.largura + FOLGA_FORA_MM
     y = p.altura - altura
     for v in fora_do_papel(edificio, folha, criterios):
@@ -863,7 +901,8 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     pode. O detalhe típico ainda pode ficar inteiro do lado de fora do papel (não sai na emissão); no papel, segue a
     mesma regra, a não ser na área reservada aos detalhes típicos, que é o lugar dele."""
     import copy
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     v = next((x for x in edificio.vistas_folha if x.id == vista_id), None)
     if v is None:
         doc = docs.get(documento_id)

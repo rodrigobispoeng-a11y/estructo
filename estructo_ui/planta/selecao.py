@@ -438,6 +438,14 @@ class SelecaoGripsMixin:
             if k < len(self.grips_vertice):
                 self.grips_vertice[k].setPos(*ponto)
             return
+        if self._grip_so_elastico(ident):
+            # IU.F95 (Rodrigo, 14/12/2026 16h13 UTC): como no TQS, o grip da viga e do vértice do pilar só mostra a linha
+            # elástica do ponto de origem até o cursor e as coordenadas; a planta se atualiza no clique final
+            self.previa.setPath(QPainterPath())
+            self.previa.setVisible(False)
+            if k < len(self.grips_vertice):
+                self.grips_vertice[k].setPos(*ponto)
+            return
         novos = list(vertices)
         novos[k] = tuple(ponto)
         hachura = self._hachura_do_grip(ident)
@@ -483,6 +491,14 @@ class SelecaoGripsMixin:
         self.previa.setVisible(True)
         if k < len(self.grips_vertice):
             self.grips_vertice[k].setPos(*ponto)
+
+    def _grip_so_elastico(self, ident: str) -> bool:
+        """IU.F95: viga e pilar (não o texto, a cota, o furo nem a hachura) só com a linha elástica."""
+        if self.edificio is None or self._hachura_do_grip(ident) is not None or self._furo_do_grip(ident) is not None \
+                or self._texto_do_grip(ident) is not None:
+            return False
+        return any(p.id == ident for p in self.edificio.pilares) or \
+            any(v.id == ident for p in self.edificio.pavimentos for v in p.vigas)
 
     @staticmethod
     def _linha_movida(vertices, k: int, ponto):
@@ -860,4 +876,24 @@ class SelecaoGripsMixin:
                 return ""                               # 13/12/2026: a laje só se escolhe pelo título (TQS V26)
             i = item.data(11) or _ident_do_item(item)   # 11: a seção escrita no trecho da viga (escolhe o trecho)
             return i if i and self.passa_no_filtro(i) else ""
+        # IU.F88 (14/12/2026, «a pré-seleção não funciona sempre»): a cota, o eixo ou a carga que passa por cima do pilar
+        # ou da viga tomava o pixel, e o pilar não brilhava nem se escolhia. Como no TQS, com o cursor dentro de um
+        # elemento estrutural, ele vence o desenho por cima; fora dele, o desenho se escolhe como antes
+        estruturais = self._ids_estruturais()
+        px, py = round(pos.x()), round(pos.y())
+        no_pixel = [i for i in (ident(it) for it in self.canvas.items(px, py)) if i]
+        if no_pixel and no_pixel[0] not in estruturais:
+            dentro = next((i for i in no_pixel if i in estruturais), None)
+            if dentro is not None:
+                return dentro
         return self.ident_no_pixel(pos, ident, RAIO_CLIQUE_PX)
+
+    def _ids_estruturais(self) -> frozenset:
+        """Ids dos elementos estruturais da planta (os que brilham), guardados até as figuras mudarem."""
+        guardado = getattr(self, "_estruturais_guardados", None)
+        if guardado is not None and guardado[0] is self.figuras:
+            return guardado[1]
+        ids = frozenset(f.elemento_id for f in self.figuras if f.camada == "ativo"
+                        and f.tipo in ("Pilar", "Viga", "Laje", "Abertura")) | frozenset(self.contornos_furo_viga)
+        self._estruturais_guardados = (self.figuras, ids)
+        return ids

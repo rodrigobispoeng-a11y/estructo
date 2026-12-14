@@ -855,6 +855,35 @@ def criar(nome: str):
             if zoom else planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_brilho_ponta":           # AT.1b: no «Articular um trecho», a ponta do trecho perto do apoio acende
+        from PySide6.QtCore import QPointF as _QP
+
+        from estructo.modelo import articulacao_trecho as at
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.cancelar()
+        e = planta.edificio
+        pav = next(p for p in e.pavimentos if p.id == planta.pavimento_ativo)
+        v = sorted((v for v in pav.vigas if len(at.apoios_da_viga(e, pav.id, v)) >= 3), key=lambda v: v.nome)[0]
+        s = at.apoios_da_viga(e, pav.id, v)[1]
+        pts = [tuple(map(float, q)) for q in v.pontos]
+        (ax, ay), (bx, by) = pts[0], pts[1]
+        c = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+        lado = os.environ.get("ESTRUCTO_LADO_PONTA", "inicio")
+        d = s + (0.35 if lado == "inicio" else -0.35)
+        alvo = (ax + (bx - ax) * d / c, ay + (by - ay) * d / c)
+        janela.comandos_modelador.pedir_vinculacao = lambda: {"flexao": 0.0}
+        zoom = float(os.environ.get("ESTRUCTO_ZOOM_ARTICULACAO", "2.5") or 2.5)
+
+        def depois():
+            planta.enquadrar(caixa=(alvo[0] - zoom, alvo[1] - zoom, alvo[0] + zoom, alvo[1] + zoom))
+            janela.registro.executar("vigas.articular_trecho")
+            planta.ponto_cursor = alvo                # o brilho do comando usa o ponto do cursor no modelo
+            planta.atualizar_brilho(_QP(0, 0))
+        janela._depois_de_mostrar = depois
+        janela.statusBar().clearMessage()
+        return janela
     if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades", "pilar_mola_base"):   # 20/11/2026: pilar Em T tirante pela barra
         from PySide6.QtWidgets import QApplication
         janela = criar("planta")

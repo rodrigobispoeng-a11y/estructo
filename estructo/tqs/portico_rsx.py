@@ -4,7 +4,8 @@
 Regra de comparação do projeto (10/12/2026, lição da T.10r8c, HANDOFF «Lições aprendidas»): o pórtico do Estructo se
 compara com os casos «- VTN» do pórtico do TQS. Com o VTN ligado, os casos verticais principais do TQS (1 a 4) têm a
 inércia das vigas de transição × MULETR e a área dos pilares × MULETR; os casos «… - VTN» (5 a 8) têm a transição com a
-inércia normal, que é o que o pórtico principal do Estructo resolve. A comparação pela CARPIL (caso 1, T.12c) dava
+inércia normal e a área dos pilares × MULAXI, que é o VTN do Estructo (`portico.vtn`; VI.11d, D-2237: antes o
+principal elástico, com a área × MULETR). A comparação pela CARPIL (caso 1, T.12c) dava
 falsas diferenças na OBRA-10, na OBRA-9 e no VI.5. Sem VTN no edifício, o caso 1 já é o elástico e entra no lugar.
 
 Fontes (só leitura; binário só onde o texto não cobre, conferido contra o texto, decisão do Eng. Rodrigo em
@@ -199,7 +200,7 @@ def lances_xy(portico, nomes: dict[str, str], dimensoes: dict[str, float] | None
     snap = portico[0]
     barras = _barras_de_pilar(snap)
     saida = []
-    for pid, ls in normais_verticais(portico).items():
+    for pid, ls in normais_verticais(portico, vtn=True).items():      # VI.11d (D-2237): o VTN com o VTN
         for k, n in enumerate(ls, start=1):
             bs = barras.get((pid, n.lance_id))
             if not bs:

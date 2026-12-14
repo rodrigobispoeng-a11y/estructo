@@ -160,6 +160,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
                    comprimento=comprimento,
                    le_x=beta * (l_x + acrescimo), le_y=beta * (l_y + acrescimo), fck=fck,
+                   le_entre_travamentos=beta <= 1.0 + 1e-9,      # D-2280: ℓe > ℓ sem balanço (β ≤ 1)
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
                    estribo_mm=None, metodo=metodo, opcoes=opcoes, restricao=restricao)
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem

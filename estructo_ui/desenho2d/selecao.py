@@ -141,8 +141,10 @@ class SelecaoNucleo:
 
     @staticmethod
     def brilho_pontilhado(item, caminho: QPainterPath, z: float, cor: QColor) -> None:
-        """Brilho de um texto ou título: retângulo pontilhado, sem fundo (pedido de 11/11/2026 18h27)."""
-        caneta = QPen(cor, 1.0, Qt.PenStyle.DotLine)
+        """Brilho de um texto ou título: retângulo tracejado, sem fundo (pedido de 11/11/2026 18h27). IU.F88 (14/12/2026,
+        referência do TQS): traços longos (10 px, vão de 6 px), como a caixa do título no Modelador do TQS."""
+        caneta = QPen(cor, 1.0)
+        caneta.setDashPattern([10.0, 6.0])
         caneta.setCosmetic(True)
         item.setPen(caneta)
         item.setBrush(QBrush(Qt.BrushStyle.NoBrush))

@@ -448,3 +448,25 @@ def test_circular_do_tqs_sem_dimensionamento_sai_impossivel():
     (doc,), avisos = pm.documentos(ed, res, es)
     assert doc.nome == "P1" and tj.impossivel(doc)
     assert any("P1: impossível dimensionar" in a for a in avisos)
+
+
+def test_poligonal_reconhecido_sai_no_detalhe_como_o_poligono_d2283():
+    """D-2283: o pilar «Poligonal» (importado) reconhecido como L (D-2061) sai no detalhe como o polígono dele, não nos
+    eixos da forma. Polígono = a L do Canto 1 (60 × 60, pernas de 20) girada de 180° em torno do ponto do pilar:
+    (x, y) → (−x, −y); reconhecida com ângulo 180°, o detalhe é o do Canto 3 conferido à mão acima: retângulos
+    (0, 40, 60, 60) e (40, 0, 60, 60), as barras x → 0,60 − x e y → 0,60 − y."""
+    from estructo.pilares.poligono_equivalente import reconhecer
+    d, e = 0.03625, 0.16375
+    esperadas = sorted([(d, d), (0.30, d), (0.56375, d), (0.56375, e), (0.36375, e), (e, e), (e, 0.36375),
+                        (e, 0.56375), (d, 0.56375), (d, 0.30)])
+    ed, p, fund, es = _modelo_em_l()
+    l_canto1 = [(0.0, 0.0), (0.6, 0.0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0.0, 0.6)]
+    poligono = [(-x, -y) for x, y in l_canto1]
+    assert reconhecer(poligono).angulo == pytest.approx(180.0)
+    p.forma = "Poligonal"
+    for lc in p.lances:
+        lc.poligono = poligono
+    (la,), _ = am.lances_de_armacao(ed, p, {(p.id, fund.id): _resultado_em_l()}, es)
+    assert _plano(sorted(la.caixas)) == pytest.approx(_plano([(0.0, 0.4, 0.6, 0.6), (0.4, 0.0, 0.6, 0.6)]))
+    canto3 = sorted((round(0.6 - x, 9), round(0.6 - y, 9)) for x, y in esperadas)
+    assert _plano(sorted((round(x, 9), round(y, 9)) for x, y in la.barras_xy)) == pytest.approx(_plano(canto3))

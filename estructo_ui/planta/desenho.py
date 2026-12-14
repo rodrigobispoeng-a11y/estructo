@@ -196,7 +196,10 @@ class DesenhoPlantaMixin:
         modelador aberto), a planta só anota que mudou e se redesenha ao aparecer: é o mesmo desenho do fim."""
         self.invalidar_cenas()                          # M2b: o modelo mudou
         if self._escondida_na_janela():
+            self._mover_adiado = None
             self._redesenhar_ao_aparecer = True
+            return
+        if self._aplicar_adiado(diferenca):         # IU.F87: Mover com a tela parada, como o TQS
             return
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
@@ -290,6 +293,7 @@ class DesenhoPlantaMixin:
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         if pavimento_id != self.pavimento_ativo:
+            self.atualizar_planta_adiada()           # IU.F87: a cena guardada não leva o desenho atrasado
             self.limpar_linhas_temporarias()         # as linhas de construção são do pavimento em que nasceram
             self.cliques_forma = []                  # revisor M1 (J.3g): a forma em andamento também
             self._caixa = None                       # troca de pavimento larga só o transitório (caixa e base)
@@ -398,6 +402,9 @@ class DesenhoPlantaMixin:
         False: o brilho e os grips ficam na cena à vista (a cena montada fora da tela os largaria no fim, e entre um
         passo e outro a tela ficaria sem eles)."""
         fixos = self._itens_fixos() if com_fixos else ()
+        if com_fixos:                                   # IU.F87: a planta inteira refeita tira os pontilhados
+            self._tirar_fantasmas()
+            self._planta_desatualizada = False
         for item in fixos:
             if item.scene() is not None:
                 self.cena.removeItem(item)

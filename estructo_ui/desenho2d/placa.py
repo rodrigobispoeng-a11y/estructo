@@ -12,9 +12,10 @@ O `QGraphicsView` da planta continua dono de tudo (itens, clique, seleção, sna
    prévia do lançamento, elástico, caixa de seleção, contornos do Mover, marcador do snap, leitura), no mesmo quadro
    e também quando o Qt pinta a cena (montando, mudança grande, placa com erro). A imagem guardada da M1a sai.
 
-Ligada por padrão desde a IU.F78 (13/12/2026, decisão do Eng. Rodrigo no cartão «Ligar por padrão»), só na planta do
-modelador e só onde há OpenGL 3.3 (`disponivel`; sem ele, o desenho do Qt de antes). Desligar:
-`ESTRUCTO_PLANTA_PLACA=0`.
+Ligada por padrão na IU.F78 (13/12/2026) e DESLIGADA de novo na IU.F86 (14/12/2026, Eng. Rodrigo: «muitos problemas
+têm ocorrido depois disso»; pavimento fixo, pré-seleção, Mover e caixa de seleção falharam no notebook). Liga só com
+`ESTRUCTO_PLANTA_PLACA=1`, na planta do modelador e onde há OpenGL 3.3 (`disponivel`), até passar num roteiro de gestos
+em janela real com o mouse de verdade.
 Profundidade: cada item tem a sua ordem de empilhamento do Qt (`scene.items(AscendingOrder)`); a placa desenha os
 preenchimentos opacos, depois os traços, depois os preenchimentos transparentes, com teste de profundidade, e o
 resultado sai na mesma ordem do Qt para tudo o que é opaco.
@@ -56,8 +57,8 @@ PERFIL = (QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile
 
 
 def ligada() -> bool:
-    """IU.F78: ligada por padrão; ESTRUCTO_PLANTA_PLACA=0 desliga (os testes desligam no conftest)."""
-    return os.environ.get("ESTRUCTO_PLANTA_PLACA", "1").strip() != "0"
+    """IU.F86: desligada por padrão; ESTRUCTO_PLANTA_PLACA=1 liga (os testes da placa ligam)."""
+    return os.environ.get("ESTRUCTO_PLANTA_PLACA", "0").strip() == "1"
 
 
 _DISPONIVEL: bool | None = None

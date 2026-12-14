@@ -77,5 +77,15 @@ def test_retangular_nao_muda():
 
 
 def test_criterios_no_catalogo_com_o_padrao_do_tqs():
-    for chave in ("vigas_wk_maior", "vigas_as_min_t_pela_alma"):
-        assert bool(cr.valor_efetivo(chave, (), "NBR 6118:2023").valor) is True
+    assert bool(cr.valor_efetivo("vigas_wk_maior", (), "NBR 6118:2023").valor) is True
+    # D-2234 (14/12/2026): no edifício, o CAD/Vigas do TQS usa a área total da T; a calculadora segue com bw·h
+    assert bool(cr.valor_efetivo("vigas_as_min_t_pela_alma", (), "NBR 6118:2023").valor) is False
+    assert pm.Criterios().as_min_t_pela_alma is True
+
+
+def test_minimo_da_t_no_edificio_pela_area_total_como_o_cad_vigas():
+    """Oráculo do CAD/Vigas do TQS V26 na obra-padrão (VGESFS/RELGER, Tipo V9): As,mín = 2,25 cm² = 0,15 % de 1500 cm²
+    (área total da T); aqui a T 20/80 × 50 da calculadora: 0,15 % de (20·50 + 60·10) = 2,40 cm²."""
+    crit = pm.Criterios(as_min_t_pela_alma=bool(cr.valor_efetivo("vigas_as_min_t_pela_alma", (), "NBR 6118:2023").valor))
+    r = fx.dimensionar(20, 50, 2.5, 25, 2000.0, bf=80, hf=10, crit=crit)
+    assert r.as_min == pytest.approx(2.40)

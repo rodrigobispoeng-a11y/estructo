@@ -86,7 +86,8 @@ def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
 
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
            criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
-           aviso=None, processos: int = 1, refazer=None, desenho_no_processo=None) -> ResultadoEmissao:
+           aviso=None, processos: int = 1, refazer=None, desenho_no_processo=None,
+           entrada: str | None = None) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
     `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
     `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …}).
@@ -101,7 +102,9 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     da folha que grava, e o refazer daqui fica só com o resto (`refazer(excluir)`). As trocas voltam em
     `resultado.trocas`, para quem chama aplicar no modelo (antes, o refazer daqui as aplicava). Enquanto espera, este
     processo grava as últimas folhas da fila que nenhum processo começou; as que refazem desenhos, pelo
-    `refazer(excluir, folhas=[id])` da tela."""
+    `refazer(excluir, folhas=[id])` da tela.
+    `entrada` (EM.19): a marca do modelo (`planta_folha.entrada_do_modelo`); o processo não refaz o desenho que já foi
+    refeito do mesmo modelo, e grava a marca no que refaz."""
     from pathlib import Path
     formatos = [f for f in formatos if f in FORMATOS]
     folhas = copy.deepcopy(edificio.folhas)
@@ -121,7 +124,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     escolhidas = [f for f in folhas if f.id in folha_ids]
     feitas = 0
     paralelo = _Paralelo(projeto, processos, sum(1 for f in escolhidas if _vai_ao_processo(f, edificio)),
-                         desenho_no_processo)
+                         desenho_no_processo, entrada)
     no_processo = (_refeitos_no_processo(edificio, escolhidas)
                    if desenho_no_processo is not None and paralelo.n >= 2 else {})
     excluir = frozenset(i for ids in no_processo.values() for i in ids)
@@ -196,6 +199,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
 MINIMO_DE_FOLHAS_POR_PROCESSO = 2
 _PROJETO_DO_PROCESSO = None
 _DESENHO_DO_PROCESSO = None             # EM.16: a conta do refazer dos desenhos da tela (`desenho_no_processo`)
+_ENTRADA_DO_PROCESSO = None             # EM.19: a marca do modelo da emissão (`planta_folha.entrada_do_modelo`)
 
 
 def _vai_ao_processo(folha, edificio) -> bool:
@@ -287,9 +291,10 @@ def _desenhos_da_tela_da_folha(edificio, folha) -> list:
 
 
 class _Paralelo:
-    def __init__(self, projeto, processos: int, folhas: int, desenho=None) -> None:
+    def __init__(self, projeto, processos: int, folhas: int, desenho=None, entrada=None) -> None:
         self.n = min(int(processos or 1), int(folhas // MINIMO_DE_FOLHAS_POR_PROCESSO))
         self.projeto, self.executor, self.enviadas, self.desenho = projeto, None, 0, desenho
+        self.entrada = entrada
         self.tarefas = []           # EM.16: (futuro, argumentos) na ordem de envio, para o principal pegar as últimas
 
     def enviar(self, *args):
@@ -309,7 +314,7 @@ class _Paralelo:
             with os.fdopen(fd, "wb") as saida:
                 pickle.dump(self.projeto, saida, protocol=pickle.HIGHEST_PROTOCOL)
             self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo,
-                                                initargs=(self.arquivo, self.desenho))
+                                                initargs=(self.arquivo, self.desenho, self.entrada))
         self.enviadas += 1
         futuro = self.executor.submit(_gravar_no_processo, *args)
         self.tarefas.append((futuro, args))
@@ -335,9 +340,9 @@ class _Paralelo:
             self.arquivo = None
 
 
-def _iniciar_processo(arquivo, desenho=None) -> None:
-    global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO
-    _DESENHO_DO_PROCESSO = desenho
+def _iniciar_processo(arquivo, desenho=None, entrada=None) -> None:
+    global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO
+    _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO = desenho, entrada
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
     import pickle
@@ -356,7 +361,8 @@ def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, desenhos
             else:
                 edificio.documentos.append(d)
     # EM.16: refaz os desenhos da tela da folha e confere a folha depois
-    trocas = _refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids) if refazer_ids else []
+    trocas = (_refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids, _ENTRADA_DO_PROCESSO)
+              if refazer_ids else [])
     travada, antes = _conferir(edificio, alvo, criterios)
     if travada:
         return [], [travada], trocas, True
@@ -401,9 +407,10 @@ def _conferir(edificio, folha, criterios):
     return None, avisos
 
 
-def _refazer_aqui(projeto, edificio, folha, ids) -> list:
+def _refazer_aqui(projeto, edificio, folha, ids, entrada=None) -> list:
     """EM.16: o refazer da tela (`refazer_plantas_das_folhas`) para os desenhos `ids` da folha, neste processo: cada
-    desenho refeito que mudou troca o guardado aqui (a folha sai com ele) e a troca volta a quem emitiu."""
+    desenho refeito que mudou troca o guardado aqui (a folha sai com ele) e a troca volta a quem emitiu. EM.19: o
+    desenho já refeito do modelo de marca `entrada` fica; o refeito ganha a marca (igual ao guardado, só a marca)."""
     from estructo.desenho import planta_folha as plf
     from estructo.modelo import comandos as cm
     from estructo.modelo.documentos_sob_demanda import por_id
@@ -413,14 +420,23 @@ def _refazer_aqui(projeto, edificio, folha, ids) -> list:
         doc = docs.get(v.documento_id)
         if doc is None:
             continue
+        chave = plf.chave_de_entrada(entrada, doc, v, folha)
+        if plf.refeito_com_a_marca(doc, chave):
+            continue
         try:
             dxf = _DESENHO_DO_PROCESSO(projeto, edificio, folha, v, doc)
         except (ValueError, KeyError):              # como na tela: o desenho guardado fica
             continue
-        if dxf is not None and not plf.mesmo_desenho(doc, dxf):
-            dif = plf.trocar_dxf(edificio, doc.id, dxf)
-            cm.aplicar(edificio, dif)
-            trocas.append(dif)
+        if dxf is None:
+            continue
+        if not plf.mesmo_desenho(doc, dxf):
+            dif = plf.trocar_dxf(edificio, doc.id, dxf, entrada=chave)
+        elif chave is not None:
+            dif = plf.marcar_entrada(edificio, doc.id, chave)
+        else:
+            continue
+        cm.aplicar(edificio, dif)
+        trocas.append(dif)
     return trocas
 
 

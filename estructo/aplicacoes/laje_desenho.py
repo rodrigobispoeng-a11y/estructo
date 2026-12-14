@@ -3711,7 +3711,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
     from estructo.lajes import processamento as lpr
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
-    encomendas = _ENCOMENDAS if pavimentos is None and _ENCOMENDAS is not None else {}
+    # GD.6 (14/12/2026): também com `pavimentos` (o «Otimizar textos das lajes» encomenda os escolhidos)
+    encomendas = _ENCOMENDAS if _ENCOMENDAS is not None else {}
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
             continue

@@ -128,3 +128,19 @@ def test_comando_da_ia_otimiza_as_plantas_rapidas(modelo):
     assert dt.plantas_de_lajes_rapidas(ed) == []
     with cat.no_projeto(projeto):
         assert cat.otimizar_textos_lajes(ed).vazia
+
+
+def test_otimizar_com_as_grelhas_do_global_em_processos_da_o_mesmo(modelo):
+    """GD.5/GD.6 (14/12/2026): com as grelhas do global e os pavimentos em processos de trabalho, o mesmo desenho do
+    serial que resolve as grelhas de novo (a conta é a mesma, só não se repete)."""
+    from estructo.vigas import processamento as vp
+    projeto, e, completo, rapido = modelo
+    ed = _edificio_com(projeto, e, rapido)
+    pavs = {d.pavimento_id for d in dt.plantas_de_lajes_rapidas(ed)}
+    assert len(pavs) > 1
+    grelhas = {p: vp.resolver_grelha(projeto, ed, p) for p in pavs}
+    serial = dt.otimizar_textos_lajes(projeto, ed)
+    paralelo = dt.otimizar_textos_lajes(projeto, ed, grelhas=grelhas, processos=2)
+    assert serial.refeitos == paralelo.refeitos and serial.avisos == paralelo.avisos
+    for a, b in zip(serial.diferenca.alterados, paralelo.diferenca.alterados, strict=True):
+        assert a.id == b.id and _mesmo(a.depois, b.depois)

@@ -1033,11 +1033,16 @@ def plantas_de_lajes_rapidas(edificio) -> list:
     return [d for d in edificio.documentos if ld.tem_textos_rapidos(d)]
 
 
-def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None) -> Resultado:
+def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, grelhas=None,
+                          processos: int = 1) -> Resultado:
     """«Otimizar textos das lajes» (PG.34, Eng. Rodrigo, 11/12/2026): as plantas de lajes escolhidas (todas as que
     saíram rápidas, sem `documento_ids`) refeitas pelo cálculo com o arranjo fino dos textos, o desenho de sempre;
     um pavimento por vez, as duas faces juntas. A planta editada à mão não é refeita (a edição se perderia): fica
-    como está, com aviso. `aviso(feitos, total, texto)`: andamento."""
+    como está, com aviso. `aviso(feitos, total, texto)`: andamento. `grelhas` (GD.5): {id do pavimento: grelha
+    resolvida} do último global, com o modelo igual ao de agora; o pavimento que falta resolve a sua, como antes.
+    `processos` > 1 (GD.6, 14/12/2026): com as grelhas, os pavimentos saem em paralelo em processos de trabalho (a
+    mesma conta das encomendas do global, PG.27), postos aqui na mesma ordem."""
+    from contextlib import ExitStack
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.tqs.forma_importada import forma_mudou
     alvo = [d for d in edificio.documentos if ld.tem_textos_rapidos(d)
@@ -1053,30 +1058,48 @@ def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None) -> 
             continue
         por_pav.setdefault(d.pavimento_id, []).append(d)
     alterados = []
-    for k, (pav_id, docs_pav) in enumerate(por_pav.items()):
-        if aviso is not None:
-            aviso(k, len(por_pav), f"Otimizando os textos: {docs_pav[0].nome.split(' - ')[0]}")
+    pilha = ExitStack()
+    com_grelha = {k: g for k, g in (grelhas or {}).items() if k in por_pav and g is not None}
+    if processos > 1 and len(com_grelha) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+
+        from estructo.processos_trabalho import limitar_fios_de_algebra
+        from estructo.vigas import processamento as pv
+        limitar_fios_de_algebra()
+        ex = pilha.enter_context(ProcessPoolExecutor(min(processos, len(com_grelha)), initializer=pv.iniciar_processo,
+                                                     initargs=(projeto,)))
         with ld.textos_rapidos(False):
-            novos, avisos = gerar(projeto, edificio, ("lajes",), pavimentos=frozenset({pav_id}))
-        res.avisos += avisos
-        por_chave = {chave(n): n for n in novos}
-        for d in docs_pav:
-            novo = por_chave.get(chave(d))
-            if novo is None:
-                res.sem_elemento.append(d.nome)
-                continue
-            depois = copy.deepcopy(d)
-            for c in CAMPOS_DO_DESENHO:
-                setattr(depois, c, copy.deepcopy(getattr(novo, c)))
-            depois.desatualizado = False
-            alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
-            res.refeitos.append(d.nome)
-            if vf.folhas_emitidas_com(edificio, d.id):
-                res.refeitos_emitidos[d.id] = d.nome
+            pilha.enter_context(ld.encomendadas(ld.encomendar(edificio, com_grelha, ex)))
+    with pilha:
+        for k, (pav_id, docs_pav) in enumerate(por_pav.items()):
+            if aviso is not None:
+                aviso(k, len(por_pav), f"Otimizando os textos: {docs_pav[0].nome.split(' - ')[0]}")
+            with ld.textos_rapidos(False):
+                novos, avisos = gerar(projeto, edificio, ("lajes",), pavimentos=frozenset({pav_id}), grelhas=grelhas)
+            _trocar_pelo_otimizado(edificio, docs_pav, novos, avisos, res, alterados)
     if aviso is not None:
         aviso(len(por_pav), len(por_pav), "Textos otimizados")
     res.diferenca = cm.Diferenca("Otimizar textos das lajes", edificio.id, alterados=tuple(alterados))
     return res
+
+
+def _trocar_pelo_otimizado(edificio, docs_pav, novos, avisos, res, alterados) -> None:
+    """As plantas `docs_pav` de um pavimento com o desenho das refeitas (`novos`), em `alterados`."""
+    res.avisos += avisos
+    por_chave = {chave(n): n for n in novos}
+    for d in docs_pav:
+        novo = por_chave.get(chave(d))
+        if novo is None:
+            res.sem_elemento.append(d.nome)
+            continue
+        depois = copy.deepcopy(d)
+        for c in CAMPOS_DO_DESENHO:
+            setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+        depois.desatualizado = False
+        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+        res.refeitos.append(d.nome)
+        if vf.folhas_emitidas_com(edificio, d.id):
+            res.refeitos_emitidos[d.id] = d.nome
 
 
 def _da_aplicacao(doc) -> bool:

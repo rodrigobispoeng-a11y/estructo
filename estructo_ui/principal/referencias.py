@@ -5,6 +5,8 @@ Métodos da `JanelaPrincipal` (item 10 da revisão de otimização, 24/11/2026),
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QMessageBox
 from estructo.modelo.comandos import ComandoRecusado
@@ -527,7 +529,28 @@ class ReferenciasExternasMixin:
         if janela.exec() and janela.alterado():
             self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
 
+    @contextmanager
+    def _preparo_parado(self):
+        """GD.7 (14/12/2026): a preparação das folhas em segundo plano (EM.9) parada durante o «Gerar detalhamento»,
+        como na emissão (EM.12): ela preparava as folhas que ele estava montando e disputava o interpretador."""
+        preparo = getattr(self, "_preparo_folhas", None)
+        if preparo is not None and preparo.ocupado():
+            preparo.parar()
+        self._emitindo = True                   # e não recomeça no meio (as plantas refeitas pedem outra passada)
+        try:
+            yield
+        finally:
+            self._emitindo = False
+            if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
+                self.pedir_preparo_das_folhas()
+
     def gerar_detalhamento(self):
+        """Documentação › Folhas › Gerar detalhamento: as etapas com a preparação das folhas em segundo plano parada
+        (GD.7); o corpo em `_gerar_detalhamento`."""
+        with self._preparo_parado():
+            return self._gerar_detalhamento()
+
+    def _gerar_detalhamento(self):
         """Documentação › Folhas › Gerar detalhamento (pedido de 25/11/2026): o usuário escolhe livremente o que vira
         folha (fôrmas, armaduras de fundações, pilares, vigas, lajes...) e de quais pavimentos; as folhas novas entram
         na lista de emissão e as vistas numa ação só do desfazer. Devolve o `ResultadoGerar` (None se cancelado)."""
@@ -546,11 +569,14 @@ class ReferenciasExternasMixin:
         if "lajes" in janela.categorias():
             # PG.34: as plantas de lajes do processamento global (arranjo rápido dos textos) ganham o arranjo completo
             # antes de ir para as folhas
-            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos())
+            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos(), grelhas=self._grelhas_do_global(e))
         from estructo_ui.janelas.andamento_passos import andamento
         if "protensao" in janela.categorias() and not self._etapa_protensao(e, janela.pavimentos()):
             return None
-        with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
+        from estructo.desenho import folha as fl
+        # GD.7: as caixas dos documentos e da relação do aço contadas uma vez entre dois comandos (`folha.memoria`; o
+        # `comandos.aplicar` esquece o que guardou)
+        with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a, fl.memoria():
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
                          planta=lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala,
                                                                                                  locacao),
@@ -631,26 +657,23 @@ class ReferenciasExternasMixin:
             alterados=tuple(a for d in difs for a in d.alterados))
         return len(difs) if self._executar_dominio(dif) else 0
 
-    def _etapa_protensao(self, edificio, pavimentos) -> bool:
-        """GD.2 (Eng. Rodrigo, 11/12/2026): etapa Protensão do Gerar detalhamento: os cabos das lajes pelas RPUs e as
-        vigas protendidas com os cabos (`desenho.etapas_detalhamento.protensao`), com as grelhas do último global
-        desta sessão; um desfazer. Os avisos (D-1990: RPU depois do global) vão à barra de estado e à lista do
-        Processamento. Falso se o comando foi recusado."""
-        from estructo.desenho import etapas_detalhamento as ed
-        from estructo_ui.janelas.andamento_passos import andamento
+    def _grelhas_do_global(self, edificio) -> dict | None:
+        """GD.5 (14/12/2026): {id do pavimento: grelha resolvida} do último global desta sessão, para o «Otimizar
+        textos das lajes» do «Gerar detalhamento» não resolver de novo as grelhas (OBRA-3: 56 → 22 s; a etapa
+        Protensão já as usa, com a sua própria conferência das assinaturas, D-1990). Só se o modelo não mudou depois
+        dele (todas as assinaturas iguais: uma planta mudada muda as cargas das de baixo); senão None, e cada
+        pavimento resolve a sua, como antes. Cópia do dicionário: quem usa guarda nele a que resolver."""
         guardado = getattr(self, "resultado_global", None)
-        grelhas = dict(getattr(guardado[1], "vigas", {}) or {}) if guardado and guardado[0] == edificio.id else None
-        assinaturas = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
-        with andamento(self, "Gerar detalhamento", "Gerando os cabos de protensão…") as a:
-            r = ed.protensao(self.projeto, edificio, pavimentos, grelhas,
-                             aviso=lambda t: a.avisar(texto=t), assinaturas_do_global=assinaturas)
-        for t in r.avisos:
-            lista = getattr(self, "lista_processamento", None)
-            if lista is not None:
-                lista.addItem(t)
-        if r.avisos:
-            self.statusBar().showMessage(r.avisos[0], 15000)
-        return r.diferenca.vazia or self._executar_dominio(r.diferenca)
+        if not guardado or guardado[0] != edificio.id:
+            return None
+        grelhas = getattr(guardado[1], "vigas", None)
+        antes = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
+        if not grelhas or antes is None:
+            return None
+        from estructo import processamento as prc
+        if prc.assinaturas(edificio, self.projeto.criterios) != antes:
+            return None
+        return dict(grelhas)
 
     def _etapa_protensao(self, edificio, pavimentos) -> bool:
         """GD.2 (Eng. Rodrigo, 11/12/2026): etapa Protensão do Gerar detalhamento: os cabos das lajes pelas RPUs e as

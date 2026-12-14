@@ -86,12 +86,19 @@ def test_batida_ligada_pela_tela(qapp):
     prioridade_tela.desinstalar()
     assert prioridade_tela.instalar()
     try:
-        fim = time.perf_counter() + 0.1
-        while time.perf_counter() < fim:
+        # a batida vem do temporizador da tela: com o laço de eventos andando, ela aparece e se renova. Sem prazo
+        # justo de relógio (o executor do CI para a linha por dezenas de ms): espera uma batida nova até 5 s
+        inicio = time.perf_counter()
+        fim = inicio + 5.0
+        while time.perf_counter() < fim and (prioridade._ultima_batida or 0.0) <= inicio:
             qapp.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
             time.sleep(0.001)
-        assert prioridade._ultima_batida is not None
-        assert time.perf_counter() - prioridade._ultima_batida < 0.05
+        assert prioridade._ultima_batida is not None and prioridade._ultima_batida > inicio
+        depois = time.perf_counter()
+        while time.perf_counter() < depois + 5.0 and prioridade._ultima_batida <= depois:
+            qapp.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
+            time.sleep(0.001)
+        assert prioridade._ultima_batida > depois           # e se renova (é periódica, não uma vez só)
     finally:
         prioridade_tela.desinstalar()
     assert prioridade._ultima_batida is None

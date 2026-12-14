@@ -82,6 +82,13 @@ def sem_os_trechos(caminho: QPainterPath, trechos, tol: float = 1e-4) -> QPainte
     return saida
 
 
+def _caminho_da_rampa(f: pl.Figura) -> QPainterPath:
+    cheio = QPainterPath()
+    cheio.addPolygon(QPolygonF([QPointF(x, y) for x, y in f.rampa]))
+    cheio.closeSubpath()
+    return cheio
+
+
 class DesenhoPlantaMixin:
     # --- carga e desenho -------------------------------------------------------------------------
     # MS.2 (11/12/2026): as referências de snap da planta (~70 ms na OBRA-7) só se calculam quando alguém as consulta
@@ -470,8 +477,10 @@ class DesenhoPlantaMixin:
         refeitos = yield from self._desenhar_as_figuras_em_passos(fonte, partes, contexto if gravar else None)
         if gravar:
             cena.gravados = resto = []
-        desenhos = yield from self._depois_das_figuras_em_passos(fonte,
-                                                                 partes.get("desenhos") if partes is not None else None)
+        desenhos = yield from self._depois_das_figuras_em_passos(
+            fonte, partes.get("desenhos") if partes is not None else None,
+            vazios_antigos=partes.get("vazios") if partes is not None and gravar else None,
+            eixos_antigos=partes.get("eixos") if partes is not None and gravar else None)
         if gravar:
             cena.gravados = None
         caixa = self._caixa_total()
@@ -484,6 +493,8 @@ class DesenhoPlantaMixin:
         if gravar and self._partes is not None:
             self._partes["resto"] = resto
             self._partes["desenhos"] = desenhos
+            self._partes["vazios"] = getattr(self, "_vazios_da_cena", None)
+            self._partes["eixos"] = getattr(self, "_eixos_da_cena", None)
             self._partes["avulsos"] = cena.gravados = []    # o que entra na cena até o próximo redesenho
         yield
         if refeitos is None:
@@ -499,10 +510,11 @@ class DesenhoPlantaMixin:
         (MS.2, `_desenhar_desenhos`); devolve as partes dos desenhos (None sem gravação)."""
         return esgotar(self._depois_das_figuras_em_passos(fonte, desenhos_antigos))
 
-    def _depois_das_figuras_em_passos(self, fonte: QFont, desenhos_antigos: list | None = None):
+    def _depois_das_figuras_em_passos(self, fonte: QFont, desenhos_antigos: list | None = None,
+                                      vazios_antigos: tuple | None = None, eixos_antigos: tuple | None = None):
         if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
             self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
-        self._desenhar_vazios()
+        self._desenhar_vazios(vazios_antigos)
         yield
         self._desenhar_capiteis(fonte)
         yield
@@ -524,7 +536,11 @@ class DesenhoPlantaMixin:
         self._desenhar_volumetria()
         yield
         if self.visivel_no_modelo("Eixo"):
-            self._desenhar_eixos()
+            self._desenhar_eixos(eixos_antigos)
+        else:
+            self._eixos_da_cena = None
+            if eixos_antigos is not None:
+                self._tirar_itens(eixos_antigos[2])
         yield
         self._desenhar_linhas_temporarias()
         yield
@@ -551,7 +567,9 @@ class DesenhoPlantaMixin:
         return (id(self.cena), id(self.edificio), self.pavimento_ativo, self.vizinhos, self.estado_plotagem,
                 self.escala_vista, self.hachuras_ligadas, self.fundo_pintado().name(QColor.NameFormat.HexArgb),
                 tuple(sorted((k, repr(c)) for k, c in cores.items())), self._cache_esquema[0],
-                repr(self.parametros_visualizacao), self.estilo_plotagem_escolhido,
+                # IU.F90 (14/12/2026): os parâmetros de visualização saem do contexto; cada figura guarda as partes
+                # que leu (`_partes_lidas`) e fica se elas saem iguais (OBRA-7: OK dos parâmetros refazia ~1.900)
+                self.estilo_plotagem_escolhido,
                 None if modelo is None else repr(modelo),
                 getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
                 un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
@@ -564,11 +582,15 @@ class DesenhoPlantaMixin:
         if f.camada != "ativo":
             return (f, self.linhas_vizinhos.get((f.elemento_id, f.camada)))
         if f.tipo == "Laje":
-            # a hachura do desnível da laje tira as faces de todas as vigas e pilares (`_faces_dos_apoios`)
-            hachura = f.hachura_clara and self.hachuras_ligadas
-            if hachura and not apoios_iguais:
-                return None
-            return (f, self._arestas_laje.get(f.elemento_id), f.elemento_id in self._lajes_com_carga)
+            # IU.F93 (14/12/2026): a hachura do desnível e a da rampa tiram as faces das vigas e dos pilares perto delas
+            # (`_faces_dos_apoios` pela caixa): a laje fica se esses apoios saem iguais. Antes tiravam as de todos, e
+            # qualquer apoio mexido refazia todas as lajes com hachura (OBRA-7 LAZER: 9 lajes a cada pilar movido)
+            perto = ()
+            if f.hachura_clara and self.hachuras_ligadas:
+                perto += (tuple(a.contornos for a in self._apoios_perto(_aneis(f).boundingRect())),)
+            if f.rampa and self.hachuras_ligadas:
+                perto += (tuple(a.contornos for a in self._apoios_perto(_caminho_da_rampa(f).boundingRect())),)
+            return (f, self._arestas_laje.get(f.elemento_id), f.elemento_id in self._lajes_com_carga, perto)
         return (f, None)
 
     def _tirar_o_que_nao_fica(self, partes: dict) -> None:
@@ -588,6 +610,7 @@ class DesenhoPlantaMixin:
 
     def _desenhar_as_figuras_em_passos(self, fonte: QFont, partes: dict | None, contexto):
         cena = self.cena
+        self._primeira_cota_mantida = None
         gravar = contexto is not None
         visiveis = [f for f in self.figuras if self.visivel_no_modelo(f.tipo)]
         if not gravar:
@@ -604,13 +627,23 @@ class DesenhoPlantaMixin:
                 antigos.setdefault(seg[0], []).append((k, seg))
         plano = []
         ultimo = -1
+        atuais: dict = {}                    # IU.F90: parte → Propriedades agora (uma conta por parte no redesenho)
+
+        def partes_iguais(lidas) -> bool:
+            for chave_parte, antes in lidas.items():
+                agora = atuais.get(chave_parte)
+                if agora is None:
+                    agora = atuais[chave_parte] = self.parte(*chave_parte)
+                if agora != antes:
+                    return False
+            return True
         for f in visiveis:
             chave = (f.elemento_id, f.camada, f.tipo)
             valor = self._valor_da_figura(f, apoios_iguais)
             fila = antigos.get(chave)
             k, velho = fila.pop(0) if fila else (-1, None)
             fica = (velho is not None and valor is not None and k > ultimo and velho[1] == valor
-                    and f.elemento_id not in partes["sujos"])
+                    and f.elemento_id not in partes["sujos"] and partes_iguais(velho[5]))
             if fica:
                 ultimo = k
             elif velho is not None:
@@ -627,6 +660,23 @@ class DesenhoPlantaMixin:
             velho = plano[i][3]
             if velho is not None and velho[2]:
                 alvo = velho[2][0]
+        # IU.F90 (14/12/2026): a figura refeita sem figura mantida depois dela vai para antes da primeira cota mantida
+        # do redesenho anterior (as cotas iguais ficam na cena, `_desenhar_desenhos`); no fim da cena ela ficava por
+        # cima das cotas, e a planta desenhada inteira as põe depois de todas as figuras
+        fim = None
+        for seg in (partes.get("desenhos") or ()) if partes is not None else ():
+            if len(seg) > 3 and seg[3] and seg[3][0].scene() is cena:
+                fim = seg[3][0]
+                break
+        if fim is None:             # IU.F91b: sem cota mantida, o primeiro eixo mantido (também vem depois das figuras)
+            eixos = partes.get("eixos") if partes is not None else None
+            if eixos and eixos[2] and eixos[2][0].scene() is cena:
+                fim = eixos[2][0]
+        self._primeira_cota_mantida = fim
+        # IU.F91: os X dos vazios do redesenho anterior ficam entre as figuras e as cotas (`_desenhar_vazios`)
+        vazios = partes.get("vazios") if partes is not None else None
+        if vazios and vazios[1] and vazios[1][0].scene() is cena:
+            fim = vazios[1][0]
         zoom = getattr(self, "_escala", None)
         zoom_mudou = partes is not None and partes.get("zoom") != zoom
         dicionarios = [getattr(self, nome) for nome in self._DICIONARIOS_DA_FIGURA]
@@ -646,7 +696,11 @@ class DesenhoPlantaMixin:
                 continue
             antes = [len(d) for d in dicionarios]
             cena.gravados = itens = []
-            self._desenhar_figura(f, fonte)
+            self._partes_lidas = lidas = {}
+            try:
+                self._desenhar_figura(f, fonte)
+            finally:
+                self._partes_lidas = None
             cena.gravados = None
             entradas = []
             for d, n in zip(dicionarios, antes):
@@ -655,11 +709,11 @@ class DesenhoPlantaMixin:
                 # cubetas: 0,9 s de 1,3 s do redesenho)
                 novas = len(d) - n
                 entradas.append(dict(reversed(list(islice(reversed(d.items()), novas)))) if novas > 0 else {})
-            if alvo := proximo[i]:
+            if alvo := proximo[i] or fim:
                 for item in itens:
                     item.stackBefore(alvo)
             refeitos.add(f.elemento_id)
-            segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado))
+            segmentos.append((chave, valor, itens, entradas, f.elemento_id in circulo_ao_lado, lidas))
             yield
         # uma figura que regrava a entrada de outra (mesmo id) não se repõe sozinha: o próximo redesenho é inteiro
         totais = [0] * len(dicionarios)          # M3: a soma numa passada só (era uma por dicionário)
@@ -1016,15 +1070,32 @@ class DesenhoPlantaMixin:
         bordas.append(quebra(z1) if x.quebra_cima else [(u0, z1), (u1, z1)])
         return bordas
 
-    def _desenhar_vazios(self) -> None:
-        """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
+    def _desenhar_vazios(self, antigos: tuple | None = None) -> None:
+        """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique.
+
+        IU.F91 (14/12/2026, cortar os tempos do modelador): no redesenho por partes (`antigos` = os X do redesenho
+        anterior, no mesmo contexto) os X iguais ficam na cena. Eles eram tirados e postos de novo a cada comando, e
+        os X grandes sujavam a planta quase toda: mover um pilar no TÉRREO da OBRA-7 repintava ~700 textos (~75 ms).
+        Todos ou nenhum: X mudado → tira os antigos e põe os novos, antes da primeira cota mantida (a ordem de
+        empilhamento fica figuras → X → cotas, como na planta inteira)."""
         self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
-        caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
-        caneta.setCosmetic(True)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
         com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
         # a união das faces uma vez para todos (fluidez, 11/12/2026); MS.2: o X guardado pelo valor
-        for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras):
+        todas = [tuple(tuple(d) for d in diagonais) for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras)]
+        cena = self.cena
+        if antigos is not None:
+            valor, itens = antigos
+            if valor == todas and all(item.scene() is cena for item in itens):
+                self._vazios_da_cena = antigos
+                return
+            self._tirar_itens(itens)
+        caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
+        caneta.setCosmetic(True)
+        gravados = getattr(cena, "gravados", None)
+        n = len(gravados) if gravados is not None else 0
+        itens = []
+        for diagonais in todas:
             caminho = QPainterPath()
             for a, b in diagonais:
                 caminho.moveTo(*a)
@@ -1033,7 +1104,17 @@ class DesenhoPlantaMixin:
             item.setPen(caneta)
             item.setZValue(Z["Laje"] + 0.5)
             item.setData(1, "vazio")
-            self.cena.addItem(item)
+            cena.addItem(item)
+            itens.append(item)
+        if gravados is not None:              # fora do `resto` (que sai a cada redesenho): ficam com os seus
+            del gravados[n:]
+            self._vazios_da_cena = (todas, itens)
+            fim = getattr(self, "_primeira_cota_mantida", None)
+            if fim is not None and fim.scene() is cena:
+                for item in itens:
+                    item.stackBefore(fim)
+        else:
+            self._vazios_da_cena = None
 
     def _desenhar_capiteis(self, fonte: QFont) -> None:
         """P.17g (pedido de 21/11/2026, D-392 item 11): o capitel da nervurada com o contorno e a altura ("CAPITEL
@@ -1323,7 +1404,7 @@ class DesenhoPlantaMixin:
                 # D-1620 (Eng. Rodrigo, 10/12/2026, fôrma da Cobertura da OBRA-2: «a hachura deve ir até a face e não
                 # até o eixo»): o contorno da laje vai aos eixos das vigas; a hachura do desnível para nas faces das
                 # vigas e dos pilares do pavimento
-                regiao = regiao.subtracted(self._faces_dos_apoios())
+                regiao = regiao.subtracted(self._faces_dos_apoios(regiao.boundingRect()))
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
             hachura.setBrush(self.pincel_do_desnivel(f) if f.parte_do_desnivel else
@@ -1347,11 +1428,9 @@ class DesenhoPlantaMixin:
             # 13/12/2026 (Eng. Rodrigo): a rampa com hachura laranja, 60 % transparente (cor, opacidade e padrão da parte
             # «rampa»), na metade do lado da planta, até a linha de interrupção
             p = self.parte("Laje", "rampa")
-            cheio = QPainterPath()
-            cheio.addPolygon(QPolygonF([QPointF(x, y) for x, y in f.rampa]))
-            cheio.closeSubpath()
+            cheio = _caminho_da_rampa(f)
             if f.camada == "ativo":                 # como o desnível (D-1620): a hachura para nas faces das vigas
-                cheio = cheio.subtracted(self._faces_dos_apoios())
+                cheio = cheio.subtracted(self._faces_dos_apoios(cheio.boundingRect()))
             h_rampa = QGraphicsPathItem(cheio, item)
             h_rampa.setPen(Qt.PenStyle.NoPen)
             # laranja também na plotagem (a pena impressa do nível 30 é preta): a cor ACI da hachura, com a opacidade
@@ -1826,18 +1905,26 @@ class DesenhoPlantaMixin:
         f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
         return getattr(f, "campo_titulo", "deslocamento_titulo") if f is not None else "deslocamento_titulo"
 
-    def _faces_dos_apoios(self) -> QPainterPath:
-        """D-1620: as seções das vigas e dos pilares do pavimento ativo, juntas, para tirar da hachura das lajes.
-        Guardadas até o próximo redesenho (a lista de figuras é a mesma)."""
-        chave = id(self.figuras)
-        if getattr(self, "_faces_apoios", (None, None))[0] != chave:
-            caminho = QPainterPath()
-            caminho.setFillRule(Qt.FillRule.WindingFill)
-            for f in self.figuras:
-                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos:
-                    caminho.addPath(_aneis(f))
-            self._faces_apoios = (chave, caminho.simplified())
-        return self._faces_apoios[1]
+    def _apoios_perto(self, caixa: QRectF) -> tuple:
+        """As figuras das vigas e dos pilares do pavimento ativo cuja caixa toca `caixa` (com 1 cm de folga), na ordem
+        das figuras. As caixas ficam guardadas para a lista de figuras desenhada."""
+        guardadas = getattr(self, "_caixas_apoios", None)
+        if guardadas is None or guardadas[0] is not self.figuras:
+            guardadas = self._caixas_apoios = (self.figuras, [
+                (f, _aneis(f).boundingRect()) for f in self.figuras
+                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos])
+        c = caixa.adjusted(-0.01, -0.01, 0.01, 0.01)
+        return tuple(f for f, r in guardadas[1] if r.intersects(c))
+
+    def _faces_dos_apoios(self, caixa: QRectF) -> QPainterPath:
+        """D-1620: as seções das vigas e dos pilares do pavimento ativo perto de `caixa`, juntas, para tirar da hachura
+        das lajes. IU.F93 (14/12/2026): só as perto (`_apoios_perto`); a união de todas as faces da planta custava a
+        cada laje com hachura refeita e fazia toda laje com hachura ser refeita a cada apoio mexido."""
+        caminho = QPainterPath()
+        caminho.setFillRule(Qt.FillRule.WindingFill)
+        for f in self._apoios_perto(caixa):
+            caminho.addPath(_aneis(f))
+        return caminho.simplified()
 
     def arranjo_na_fundacao(self) -> dict[str, tuple[float, float]]:
         """Ctrl+P (pedidos de 21/11/2026 23h29 e 23h37): o título e a dimensão do pilar que nasce na sapata ou no bloco

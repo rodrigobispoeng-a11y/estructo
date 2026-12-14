@@ -2203,6 +2203,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     if len(refazer) * 2 > len(caixas):
         return None                               # mudou meia planta: a conta inteira sai igual e mais simples
     import copy as _copy
+    caixas_pilares = {f.elemento_id: _caixa_da_figura_pilar(f) for f in pilares}
 
     def refeitas_de(alvo: set) -> dict:
         roda = set(alvo)
@@ -2212,7 +2213,20 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
                      if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
         parte = _copy.copy(pavimento)
         parte.vigas = [v for v in pavimento.vigas if v.id in roda]
-        return {f.elemento_id: f for f in _vigas_da_planta(parte, pilares)}
+        # IU.F91b (14/12/2026, cortar os tempos do modelador): só os pilares e as lajes cuja caixa chega a MARGEM_VIZINHANCA
+        # de uma viga da roda entram na conta (na ordem). Toda leitura deles nas contas das vigas passa antes pela
+        # caixa (`_pilares_perto`, `_caixas_longe`, `_na_caixa`, ponto dentro do pilar no X) e fica a menos de 0,6 m;
+        # os de longe só custavam a triagem (OBRA-7: ~100 pilares para cada ponta de ~40 vigas). Sem caixa: entra.
+        borda = [caixas[v] for v in roda]
+        if not borda:
+            return {}
+        geral = (min(b[0] for b in borda), min(b[1] for b in borda), max(b[2] for b in borda), max(b[3] for b in borda))
+
+        def perto(c) -> bool:
+            return c is None or (_caixas_cruzam(c, geral, folga) and any(_caixas_cruzam(c, b, folga) for b in borda))
+        parte.lajes = [lj for lj in pavimento.lajes if perto(lajes[lj.id][1])]
+        perto_pilares = [f for f in pilares if perto(caixas_pilares.get(f.elemento_id))]
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares)}
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
     # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com

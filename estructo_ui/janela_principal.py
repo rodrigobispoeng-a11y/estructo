@@ -1145,7 +1145,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.editar_parametros_visualizacao()
             return
         janela = self.executar_janela_parametros_planta(planta)
-        if janela is not None:
+        # IU.F89 (14/12/2026): OK sem mudar nada não redesenha a planta (OBRA-7: 0,12 a 0,3 s refazendo o mesmo desenho)
+        if janela is not None and janela.alterado():
             planta.definir_parametros_visualizacao(janela.valores())
 
     def executar_janela_parametros_planta(self, planta):

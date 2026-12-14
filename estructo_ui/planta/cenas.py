@@ -321,6 +321,7 @@ class CenasGuardadasMixin:
     def _itens_da_cena(partes: dict) -> int:
         n = sum(len(seg[2]) for seg in partes["figuras"])
         n += len(partes.get("resto") or ())
+        n += len((partes.get("vazios") or ((), ()))[1])        # IU.F91: os X dos vazios mantidos
         n += sum(len(seg[3]) for seg in partes.get("desenhos") or () if len(seg) > 3)
         return n
 

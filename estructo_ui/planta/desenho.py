@@ -470,8 +470,9 @@ class DesenhoPlantaMixin:
         refeitos = yield from self._desenhar_as_figuras_em_passos(fonte, partes, contexto if gravar else None)
         if gravar:
             cena.gravados = resto = []
-        desenhos = yield from self._depois_das_figuras_em_passos(fonte,
-                                                                 partes.get("desenhos") if partes is not None else None)
+        desenhos = yield from self._depois_das_figuras_em_passos(
+            fonte, partes.get("desenhos") if partes is not None else None,
+            vazios_antigos=partes.get("vazios") if partes is not None and gravar else None)
         if gravar:
             cena.gravados = None
         caixa = self._caixa_total()
@@ -484,6 +485,7 @@ class DesenhoPlantaMixin:
         if gravar and self._partes is not None:
             self._partes["resto"] = resto
             self._partes["desenhos"] = desenhos
+            self._partes["vazios"] = getattr(self, "_vazios_da_cena", None)
             self._partes["avulsos"] = cena.gravados = []    # o que entra na cena até o próximo redesenho
         yield
         if refeitos is None:
@@ -499,10 +501,11 @@ class DesenhoPlantaMixin:
         (MS.2, `_desenhar_desenhos`); devolve as partes dos desenhos (None sem gravação)."""
         return esgotar(self._depois_das_figuras_em_passos(fonte, desenhos_antigos))
 
-    def _depois_das_figuras_em_passos(self, fonte: QFont, desenhos_antigos: list | None = None):
+    def _depois_das_figuras_em_passos(self, fonte: QFont, desenhos_antigos: list | None = None,
+                                      vazios_antigos: tuple | None = None):
         if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
             self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
-        self._desenhar_vazios()
+        self._desenhar_vazios(vazios_antigos)
         yield
         self._desenhar_capiteis(fonte)
         yield
@@ -590,6 +593,7 @@ class DesenhoPlantaMixin:
 
     def _desenhar_as_figuras_em_passos(self, fonte: QFont, partes: dict | None, contexto):
         cena = self.cena
+        self._primeira_cota_mantida = None
         gravar = contexto is not None
         visiveis = [f for f in self.figuras if self.visivel_no_modelo(f.tipo)]
         if not gravar:
@@ -647,6 +651,11 @@ class DesenhoPlantaMixin:
             if len(seg) > 3 and seg[3] and seg[3][0].scene() is cena:
                 fim = seg[3][0]
                 break
+        self._primeira_cota_mantida = fim
+        # IU.F91: os X dos vazios do redesenho anterior ficam entre as figuras e as cotas (`_desenhar_vazios`)
+        vazios = partes.get("vazios") if partes is not None else None
+        if vazios and vazios[1] and vazios[1][0].scene() is cena:
+            fim = vazios[1][0]
         zoom = getattr(self, "_escala", None)
         zoom_mudou = partes is not None and partes.get("zoom") != zoom
         dicionarios = [getattr(self, nome) for nome in self._DICIONARIOS_DA_FIGURA]
@@ -1040,15 +1049,32 @@ class DesenhoPlantaMixin:
         bordas.append(quebra(z1) if x.quebra_cima else [(u0, z1), (u1, z1)])
         return bordas
 
-    def _desenhar_vazios(self) -> None:
-        """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
+    def _desenhar_vazios(self, antigos: tuple | None = None) -> None:
+        """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique.
+
+        IU.F91 (14/12/2026, cortar os tempos do modelador): no redesenho por partes (`antigos` = os X do redesenho
+        anterior, no mesmo contexto) os X iguais ficam na cena. Eles eram tirados e postos de novo a cada comando, e
+        os X grandes sujavam a planta quase toda: mover um pilar no TÉRREO da OBRA-7 repintava ~700 textos (~75 ms).
+        Todos ou nenhum: X mudado → tira os antigos e põe os novos, antes da primeira cota mantida (a ordem de
+        empilhamento fica figuras → X → cotas, como na planta inteira)."""
         self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
-        caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
-        caneta.setCosmetic(True)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
         com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
         # a união das faces uma vez para todos (fluidez, 11/12/2026); MS.2: o X guardado pelo valor
-        for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras):
+        todas = [tuple(tuple(d) for d in diagonais) for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras)]
+        cena = self.cena
+        if antigos is not None:
+            valor, itens = antigos
+            if valor == todas and all(item.scene() is cena for item in itens):
+                self._vazios_da_cena = antigos
+                return
+            self._tirar_itens(itens)
+        caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
+        caneta.setCosmetic(True)
+        gravados = getattr(cena, "gravados", None)
+        n = len(gravados) if gravados is not None else 0
+        itens = []
+        for diagonais in todas:
             caminho = QPainterPath()
             for a, b in diagonais:
                 caminho.moveTo(*a)
@@ -1057,7 +1083,17 @@ class DesenhoPlantaMixin:
             item.setPen(caneta)
             item.setZValue(Z["Laje"] + 0.5)
             item.setData(1, "vazio")
-            self.cena.addItem(item)
+            cena.addItem(item)
+            itens.append(item)
+        if gravados is not None:              # fora do `resto` (que sai a cada redesenho): ficam com os seus
+            del gravados[n:]
+            self._vazios_da_cena = (todas, itens)
+            fim = getattr(self, "_primeira_cota_mantida", None)
+            if fim is not None and fim.scene() is cena:
+                for item in itens:
+                    item.stackBefore(fim)
+        else:
+            self._vazios_da_cena = None
 
     def _desenhar_capiteis(self, fonte: QFont) -> None:
         """P.17g (pedido de 21/11/2026, D-392 item 11): o capitel da nervurada com o contorno e a altura ("CAPITEL

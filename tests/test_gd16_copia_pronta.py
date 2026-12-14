@@ -75,3 +75,20 @@ def test_preparo_liga_o_aviso():
         assert dv._AO_LEVAR_PRONTO is (pf.refazer_pronto if pf.LIGADO else antes)
     finally:
         dv._AO_LEVAR_PRONTO = antes
+
+
+def test_copia_com_itens_do_qt_desenha_igual():
+    """GD.17 (15/12/2026): as cópias são itens criados pelo próprio Qt (sem o embrulho do Python que o Qt consulta a
+    cada pintura) e a linha vira o caminho do segmento: a mesma imagem, pixel a pixel, do grupo de antes."""
+    _app()
+    from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsLineItem
+    from estructo_ui.folha import desenho_vista as dv
+    from tests.test_em6_blocos_uma_vez import _imagem
+    itens = _itens()
+    antes = QGraphicsItemGroup()
+    for i in itens:
+        antes.addToGroup(dv._clone(i))
+    depois = dv.Molde(itens).grupo()
+    assert not any(isinstance(i, QGraphicsLineItem) for i in depois.childItems())
+    assert not any(type(i).__module__ != "PySide6.QtWidgets" for i in depois.childItems())
+    assert _imagem(depois) == _imagem(antes)

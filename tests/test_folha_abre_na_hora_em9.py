@@ -13,7 +13,25 @@ import threading
 
 import pytest
 
-from tests.test_em6_blocos_uma_vez import _assinatura, _dxf, _imagem
+from tests.test_em6_blocos_uma_vez import _assinatura as _assinatura_em6
+from tests.test_em6_blocos_uma_vez import _dxf, _imagem
+
+
+def _assinatura(item):
+    """A do EM.6 com a classe do Qt que desenha (GD.17, 15/12/2026: a cópia é feita com os itens do próprio Qt): a
+    linha sai como o caminho do mesmo segmento, e o caminho ou polígono do ezdxf sem padrão de hachura como o do Qt
+    (o `paint` deles nesse caso é o do Qt). Caneta, pincel, geometria e ordem continuam exatos; a imagem também."""
+    from PySide6.QtWidgets import QGraphicsLineItem
+    (nome, cor, largura, cosmetica, pincel), forma = _assinatura_em6(item)
+    if isinstance(item, QGraphicsLineItem):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QPainterPath
+        nome, pincel = "QGraphicsPathItem", (Qt.BrushStyle.NoBrush, "#000000")
+        forma = [(x, y, t.value) for (x, y), t in zip(forma, (QPainterPath.ElementType.MoveToElement,
+                                                             QPainterPath.ElementType.LineToElement))]
+    elif nome in ("_CosmeticPath", "_CosmeticPolygon") and pincel[0].name in ("NoBrush", "SolidPattern"):
+        nome = "QGraphicsPathItem" if nome == "_CosmeticPath" else "QGraphicsPolygonItem"
+    return (nome, cor, largura, cosmetica, pincel), forma
 
 
 def _desenho_completo():
@@ -69,6 +87,8 @@ def test_copia_do_molde_igual_ao_desenho_do_ezdxf(qapp, desenho, monkeypatch):
     a, b = oraculo.childItems(), copia.childItems()
     tipos = {type(i).__name__ for i in a}
     assert {"QGraphicsLineItem", "QGraphicsPathItem", "_CosmeticPath", "_CosmeticPolygon", "_Point"} <= tipos
+    assert {"QGraphicsPathItem", "QGraphicsPolygonItem", "_Point"} <= {type(i).__name__ for i in b}
+    assert "QGraphicsLineItem" not in {type(i).__name__ for i in b}              # GD.17: linhas como caminhos
     assert len(a) == len(b) > 100
     for x, y in zip(a, b):
         assert _assinatura(x) == _assinatura(y)                   # exato: o molde é o mesmo desenho, não refeito

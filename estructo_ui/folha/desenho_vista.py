@@ -355,20 +355,32 @@ class Molde:
         self.peso = 1200 * len(itens) + 28 * sum(i.path().elementCount() for i in itens if hasattr(i, "path"))
 
     def _montar_receita(self) -> list:
-        """GD.13 (14/12/2026): o que cada cópia precisa (tipo, geometria, pincel, caneta, transformação), lido uma vez
+        """GD.13 (14/12/2026): o que cada cópia precisa (modo, geometria, pincel, caneta, transformação), lido uma vez
         do molde; o resto (o ponto e a imagem) pelo `_clone` de sempre. Os objetos do Qt guardados aqui dividem os
-        dados com os do molde (cópia implícita), sem memória a mais."""
+        dados com os do molde (cópia implícita), sem memória a mais.
+        GD.17 (15/12/2026): modo "c" (caminho) ou "p" (polígono) = item do próprio Qt (`_nativo`); a linha vira o
+        caminho de um segmento e o caminho ou polígono do ezdxf sem padrão de hachura vira o do Qt (o `paint` deles
+        nesse caso é o do Qt, `_pincel_sem_atualizar`). Só a hachura com padrão segue com a classe do ezdxf."""
+        from ezdxf.addons.drawing.pyqt import _CosmeticPath, _CosmeticPolygon
+        from PySide6.QtGui import QBrush, QPainterPath
         from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsPolygonItem
+        sem_padrao = (Qt.BrushStyle.NoBrush, Qt.BrushStyle.SolidPattern)
         receita = []
         for item in self.itens:
             tipo = type(item)
             tr = None if item.transform().isIdentity() else item.transform()
             if isinstance(item, QGraphicsLineItem):
-                receita.append((tipo, item.line(), None, item.pen(), tr, None))
-            elif isinstance(item, QGraphicsPathItem):
-                receita.append((tipo, item.path(), item.brush(), item.pen(), tr, None))
-            elif isinstance(item, QGraphicsPolygonItem):
-                receita.append((tipo, item.polygon(), item.brush(), item.pen(), tr, None))
+                linha = item.line()
+                caminho = QPainterPath(linha.p1())
+                caminho.lineTo(linha.p2())
+                receita.append(("c", caminho, QBrush(), item.pen(), tr, None))
+            elif tipo is QGraphicsPathItem or (tipo is _CosmeticPath and item.brush().style() in sem_padrao):
+                receita.append(("c", item.path(), item.brush(), item.pen(), tr, None))
+            elif tipo is QGraphicsPolygonItem or (tipo is _CosmeticPolygon and item.brush().style() in sem_padrao):
+                receita.append(("p", item.polygon(), item.brush(), item.pen(), tr, None))
+            elif isinstance(item, (QGraphicsPathItem, QGraphicsPolygonItem)):
+                geo = item.path() if isinstance(item, QGraphicsPathItem) else item.polygon()
+                receita.append((tipo, geo, item.brush(), item.pen(), tr, None))
             else:
                 receita.append((None, None, None, None, None, item))
         return receita
@@ -431,14 +443,35 @@ class Molde:
             if tipo is None:
                 _clone(outro).setParentItem(grupo)
                 continue
+            if tipo == "c" or tipo == "p":
+                novo = _nativo(tipo, geo, caneta, pincel)
+                if tr is not None:
+                    novo.setTransform(tr)
+                novo.setParentItem(grupo)
+                continue
             novo = tipo(geo, grupo)
-            if pincel is not None:
-                novo.setBrush(pincel)
+            novo.setBrush(pincel)
             novo.setPen(caneta)
             if tr is not None:
                 novo.setTransform(tr)
         grupo.fechar(self._caixa)
         return grupo
+
+
+_LOCAL = threading.local()
+
+
+def _nativo(modo: str, geo, caneta, pincel):
+    """GD.17 (15/12/2026): o item criado pelo próprio Qt (`addPath`/`addPolygon` de uma cena de rascunho por linha de
+    execução, sem índice), não pela classe do Python. O item criado pelo Python é um embrulho do PySide: em cada
+    pintura o Qt pergunta ao Python, item a item, se ele mudou `boundingRect`, `paint`, `shape`... (planta de fôrmas
+    da OBRA-3, 13 mil itens: ~10 % da pintura). O desenho é o mesmo (mesma classe do Qt, mesma caneta e pincel). Sai
+    da cena de rascunho ao entrar no grupo (`setParentItem`)."""
+    cena = getattr(_LOCAL, "cena", None)
+    if cena is None:
+        cena = _LOCAL.cena = QGraphicsScene()
+        cena.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
+    return cena.addPath(geo, caneta, pincel) if modo == "c" else cena.addPolygon(geo, caneta, pincel)
 
 
 class _Grupo(QGraphicsItemGroup):

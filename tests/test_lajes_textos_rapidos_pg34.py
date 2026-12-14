@@ -140,7 +140,10 @@ def test_otimizar_com_as_grelhas_do_global_em_processos_da_o_mesmo(modelo):
     assert len(pavs) > 1
     grelhas = {p: vp.resolver_grelha(projeto, ed, p) for p in pavs}
     serial = dt.otimizar_textos_lajes(projeto, ed)
-    paralelo = dt.otimizar_textos_lajes(projeto, ed, grelhas=grelhas, processos=2)
+    chamadas = []      # GD.8: `enquanto` roda uma vez, enquanto os processos trabalham
+    paralelo = dt.otimizar_textos_lajes(projeto, ed, grelhas=grelhas, processos=2,
+                                        enquanto=lambda: chamadas.append(1))
+    assert chamadas == [1]
     assert serial.refeitos == paralelo.refeitos and serial.avisos == paralelo.avisos
     for a, b in zip(serial.diferenca.alterados, paralelo.diferenca.alterados, strict=True):
         assert a.id == b.id and _mesmo(a.depois, b.depois)

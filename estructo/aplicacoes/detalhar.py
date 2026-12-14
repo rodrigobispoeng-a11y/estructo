@@ -1034,14 +1034,16 @@ def plantas_de_lajes_rapidas(edificio) -> list:
 
 
 def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, grelhas=None,
-                          processos: int = 1) -> Resultado:
+                          processos: int = 1, enquanto=None) -> Resultado:
     """«Otimizar textos das lajes» (PG.34, Eng. Rodrigo, 11/12/2026): as plantas de lajes escolhidas (todas as que
     saíram rápidas, sem `documento_ids`) refeitas pelo cálculo com o arranjo fino dos textos, o desenho de sempre;
     um pavimento por vez, as duas faces juntas. A planta editada à mão não é refeita (a edição se perderia): fica
     como está, com aviso. `aviso(feitos, total, texto)`: andamento. `grelhas` (GD.5): {id do pavimento: grelha
     resolvida} do último global, com o modelo igual ao de agora; o pavimento que falta resolve a sua, como antes.
     `processos` > 1 (GD.6, 14/12/2026): com as grelhas, os pavimentos saem em paralelo em processos de trabalho (a
-    mesma conta das encomendas do global, PG.27), postos aqui na mesma ordem."""
+    mesma conta das encomendas do global, PG.27), postos aqui na mesma ordem. `enquanto()` (GD.8): chamada logo
+    depois das encomendas, enquanto os processos trabalham (o «Gerar detalhamento» calcula os cabos nesse tempo); ela
+    não pode mudar o edifício."""
     from contextlib import ExitStack
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.tqs.forma_importada import forma_mudou
@@ -1071,6 +1073,8 @@ def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, gre
         with ld.textos_rapidos(False):
             pilha.enter_context(ld.encomendadas(ld.encomendar(edificio, com_grelha, ex)))
     with pilha:
+        if enquanto is not None:
+            enquanto()
         for k, (pav_id, docs_pav) in enumerate(por_pav.items()):
             if aviso is not None:
                 aviso(k, len(por_pav), f"Otimizando os textos: {docs_pav[0].nome.split(' - ')[0]}")

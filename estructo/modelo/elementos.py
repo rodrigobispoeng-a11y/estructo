@@ -572,6 +572,12 @@ class Viga:
     # K = f/(1 − f)·3·E·I/L na ponta da barra (`contrato.BarraAnalitica.fixidez_i`); a grelha ainda não
     fixidez_inicio: float = 0.0
     fixidez_fim: float = 0.0
+    # AT.1 (14/12/2026, «Articular um trecho» do Modelador do TQS, docs.tqs.com.br doc. 3778, D-2290): vinculação das
+    # pontas dos trechos da viga, uma por ponta. Cada item é {"s": abscissa do apoio ao longo do eixo (m), "lado":
+    # "inicio" (o trecho que começa no apoio, «ARE» do LDF) ou "fim" (o que termina nele, «ARD»), "flexao",
+    # "flexao_lateral", "torcao", "translacao": fator de 0 (articulado) a 1 (engastado)}; vale no pórtico e na grelha
+    # (`estructo.analitico.articulacao`). Vazio: pontas contínuas, como antes
+    articulacoes: list[dict] = field(default_factory=list)
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]

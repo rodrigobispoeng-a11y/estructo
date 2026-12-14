@@ -1661,6 +1661,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.pontos = [ponto(p) for p in reversed(obj.pontos)]
         # a ordem inversa troca as pontas: o engaste segue a ponta física (revisor M1); também nas exceções (H.3)
         obj.engaste_inicio, obj.engaste_fim = obj.engaste_fim, obj.engaste_inicio
+        if getattr(obj, "articulacoes", None):     # AT.1 (D-2290): a articulação segue o apoio físico
+            from estructo.geometria import poligonos as _pg
+            total = _pg.comprimento(obj.pontos)
+            obj.articulacoes = [dict(a, s=round(total - float(a.get("s", 0.0)), 6),
+                                     lado="fim" if a.get("lado") == "inicio" else "inicio") for a in obj.articulacoes]
         for exc in obj.excecoes.values():
             if isinstance(exc, dict) and ({"engaste_inicio", "engaste_fim"} & set(exc)):
                 ini, fim = exc.pop("engaste_inicio", None), exc.pop("engaste_fim", None)

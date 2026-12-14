@@ -264,6 +264,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "13 pontos por vão, sem média = leitura do CAD/Vigas do TQS (decisão do Eng. Rodrigo 09/12/2026, "
                       "D-1281)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.11l (D-2306): leitura do VSd do vão como o CAD/Vigas do TQS (Vsd do RELGER = 1,4 × máx |Q| dos 13 pontos)
+    DefinicaoCriterio("vigas_cortante_pontos_leitura",
+                      "Vigas: cortante: pontos por vão, entre os eixos dos apoios, em que se lê o maior VSd (0 usa o "
+                      "maior |V| entre as faces dos apoios)",
+                      "Vigas: dimensionamento", 13, 0, 50, "adimensional",
+                      "13 pontos por vão = leitura do CAD/Vigas do TQS V26 (RELGER × VGESFS da obra-padrão, D-2306)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
     # VI.10b9c (D-1282): média de |T| numa faixa de n·h antes da leitura do TSd
     DefinicaoCriterio("vigas_torcao_faixa_media",
                       "Vigas: torção: faixa, em múltiplos da altura h, em que |T| é tomado pela média antes da leitura do "

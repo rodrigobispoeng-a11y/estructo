@@ -647,6 +647,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (G12; por viga desde a P.12c-laje5, D-892)",
                       ("escritório", "edifício", "pavimento", "elemento"), _GRELHA),
+    # D-2300 (VI.11g, 14/12/2026): na planta com laje nervurada ou treliçada o TQS gera a grelha com o NERVURA.DAT, que
+    # de fábrica não plastifica os extremos das barras sobre as vigas (linha 15 = 0); a vigota da treliçada segue com o
+    # divisor especial dela. 1 = plastificar como na planta de lajes maciças (comportamento anterior à D-2300).
+    DefinicaoCriterio("grelha_nervurada_plastifica_extremos",
+                      "Grelha: na planta com nervurada ou treliçada, plastificar as barras de laje sobre as vigas (1 = sim)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (NERVURA.DAT do TQS, linha 15, D-2300)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
@@ -1156,6 +1164,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_lance_fundacao": ("Análise", "Pilares", "Fundações"),
     "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
+    "grelha_nervurada_plastifica_extremos": ("Análise", "Lajes"),
     "grelha_desnivel_engaste": ("Análise", "Lajes"),
     "grelha_desnivel_limite_articulado": ("Análise", "Lajes"),
     "grelha_desnivel_fator_engaste": ("Análise", "Lajes"),

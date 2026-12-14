@@ -614,3 +614,25 @@ def faixas_d444():
         for chave, valor in (("lajes_faixas_pm1", 0.90), ("lajes_faixas_pm2", 0.05)):
             mp.setitem(cr.POR_CHAVE, chave, dataclasses.replace(cr.POR_CHAVE[chave], padrao=valor))
         yield
+
+
+@pytest.fixture(scope="module")
+def nervurada_plastifica_antes_d2300():
+    """VI.11g (D-2300, 14/12/2026): os oráculos escritos com a laje maciça plastificada sobre as vigas também na planta
+    com nervurada ou treliçada usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_nervurada_plastifica_extremos` volta a 1 (valor dado no projeto continua valendo). Escopo de módulo, para
+    valer nas fixtures de módulo. A regra do NERVURA.DAT tem o próprio teste (test_grelha_nervurada_plastifica_d2300)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_nervurada_plastifica_extremos" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    yield
+    mp.undo()

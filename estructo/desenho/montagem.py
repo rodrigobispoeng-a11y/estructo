@@ -118,10 +118,12 @@ def _tentar(edificio, folha, doc, c, voltar_ao_topo=True):
     return None
 
 
-def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) -> ResultadoMontagem:
+def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None,
+           preencher_vaos: bool = False) -> ResultadoMontagem:
     """Distribui os documentos (todos os que ainda não têm vista, se `documento_ids` é None) nas folhas dadas.
     `ordem` (ids): a sequência pedida por quem puxa os detalhes (P.7k, por pavimento), no lugar da ordem natural do
-    nome; «Otimizar a área útil» continua do maior para o menor."""
+    nome; «Otimizar a área útil» continua do maior para o menor. `preencher_vaos` (D-1546, vigas): o que vem depois
+    de um detalhe que não coube ainda entra nos vãos da folha, como a entrega (OBRA-1 015: V107 ao lado da V104)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
@@ -144,7 +146,7 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
     feitas, resultado, atual, montadas = [], ResultadoMontagem(None), 0, set()
     try:
         for doc in docs:
-            if not otimizar and resultado.nao_couberam:
+            if not otimizar and resultado.nao_couberam and not preencher_vaos:
                 # OBRA-3 R02, folha 006 (Eng. Rodrigo, 08/12/2026 21h31 Cuiabá): em ordem crescente, da esquerda para a
                 # direita e de cima para baixo; o que vem depois de um que não coube não volta para trás preencher o
                 # vão (P303 entrava antes do P11): segue com ele para a folha de continuação

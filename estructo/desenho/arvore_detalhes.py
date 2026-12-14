@@ -115,13 +115,20 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
     return [x[-1] for x in saida]
 
 
-def puxar(edificio, folha_id: str, documento_ids, criterios=None):
+def puxar(edificio, folha_id: str, documento_ids, criterios=None, preencher_vaos: bool = False):
     """Os detalhes escolhidos entram na folha, na ordem de `detalhes_para_puxar` (separados por pavimento): uma
     diferença só (`montagem.montar`). O que não couber volta em `nao_couberam`."""
     from estructo.desenho import montagem as mt
     escolhidos = set(documento_ids)
     ordem = [d.documento_id for d in detalhes_para_puxar(edificio, so_livres=False) if d.documento_id in escolhidos]
-    return mt.montar(edificio, [folha_id], ordem, criterios, ordem=ordem)
+    return mt.montar(edificio, [folha_id], ordem, criterios, ordem=ordem, preencher_vaos=preencher_vaos)
+
+
+def _preenche_vaos(folha) -> bool:
+    """D-1546: só as folhas de vigas preenchem os vãos fora de ordem (pilares seguem a ordem crescente sem voltar,
+    regra do Eng. Rodrigo de 08/12/2026)."""
+    from estructo.desenho.folha import CONTEUDO_DA_PASTA
+    return folha.conteudo.startswith(CONTEUDO_DA_PASTA["vigas"])
 
 
 @dataclass
@@ -143,6 +150,18 @@ def titulo_da_continuacao(titulo: str, n: int) -> str:
 
 
 def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20):
+    """`_puxar_com_continuacao` em ordem crescente; nas folhas de vigas, também preenchendo os vãos fora de ordem, que
+    fica só quando poupa folha (D-1546, hipótese; OBRA-1 Superior: 3 folhas → 2, como a entrega)."""
+    r = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas)
+    folha = next(f for f in edificio.folhas if f.id == folha_id)
+    if not r.novas or not _preenche_vaos(folha):
+        return r
+    r2 = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas, preencher_vaos=True)
+    return r2 if (len(r2.novas), len(r2.nao_couberam)) < (len(r.novas), len(r.nao_couberam)) else r
+
+
+def _puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20,
+                           preencher_vaos: bool = False):
     """Puxar detalhes (DOC-18) criando as folhas de continuação: o que não cabe na folha vai para uma folha nova com o
     mesmo conteúdo, formato e pavimento («Det. armadura pilares 2», «… 3»), até caber tudo. O detalhe maior que uma
     folha vazia vai para uma folha de continuação no formato maior seguinte (A1 → A0; P.6h3b); maior que a A0 fica em
@@ -158,7 +177,7 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
     # Tipo); a continuação conta só as folhas do mesmo pavimento (antes, a do Tipo saía «… vigas 3»)
     titulos = {f.titulo for f in edificio.folhas if f.pavimento_id == folha.pavimento_id}
     try:
-        r = puxar(edificio, folha_id, documento_ids, criterios)
+        r = puxar(edificio, folha_id, documento_ids, criterios, preencher_vaos)
         while True:
             if not r.diferenca.vazia:
                 cm.aplicar(edificio, r.diferenca)
@@ -185,7 +204,7 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
             titulos.add(nova.titulo)
             edificio.folhas.append(nova)
             novas.append(nova)
-            r = puxar(edificio, nova.id, resto, criterios)
+            r = puxar(edificio, nova.id, resto, criterios, preencher_vaos)
     finally:
         for dif in reversed(feitas):
             cm.reverter(edificio, dif)

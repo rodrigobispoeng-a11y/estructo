@@ -343,11 +343,11 @@ class Molde:
     """EM.9 (13/12/2026, Eng. Rodrigo: «abrir uma planta no editor leva alguns segundos»): o desenho de um documento
     já convertido do DXF para o Qt, guardado fora de cena. Cada aba recebe cópias (`grupo`), sem ler o DXF de novo nem
     passar pelo ezdxf: o mesmo desenho, item a item, na mesma ordem."""
-    __slots__ = ("itens", "peso", "_receita")
+    __slots__ = ("itens", "peso", "_receita", "_caixa")
 
     def __init__(self, itens: list) -> None:
         self.itens = itens
-        self._receita = None
+        self._receita = self._caixa = None
         # memória estimada (bytes): ~600 por item do Qt com o embrulho do Python e ~28 por ponto dos caminhos (os
         # textos viram contornos de letras: a maior parte); medido na OBRA-7, 190 mil itens e 8,4 mi de pontos ≈ 0,4 GB
         self.peso = 600 * len(itens) + 28 * sum(i.path().elementCount() for i in itens if hasattr(i, "path"))
@@ -371,13 +371,24 @@ class Molde:
                 receita.append((None, None, None, None, None, item))
         return receita
 
+    def preparar(self) -> None:
+        """GD.14 (14/12/2026): a receita e a caixa do grupo contadas antes (o preparo das folhas, na linha de fundo,
+        chama ao guardar o molde); a aba só copia. A caixa é a união das caixas de cada item levadas pela transformação
+        dele, a mesma conta do `childrenBoundingRect` do grupo com as cópias (mesmas posições e transformações)."""
+        if self._receita is None:
+            self._receita = self._montar_receita()
+        if self._caixa is None:
+            caixa = QRectF()
+            for item in self.itens:
+                caixa |= item.mapRectToParent(item.boundingRect())
+            self._caixa = caixa
+
     def grupo(self) -> QGraphicsItemGroup | None:
         """As cópias nascem filhas do grupo (`tipo(geometria, grupo)`), na mesma ordem; a caixa do grupo é a união das
         caixas delas, a mesma que o `addToGroup` de cada uma daria (GD.13: 2/3 do tempo de antes)."""
         if not self.itens:
             return None
-        if self._receita is None:
-            self._receita = self._montar_receita()
+        self.preparar()
         grupo = _Grupo()
         for tipo, geo, pincel, caneta, tr, outro in self._receita:
             if tipo is None:
@@ -389,7 +400,7 @@ class Molde:
             novo.setPen(caneta)
             if tr is not None:
                 novo.setTransform(tr)
-        grupo.fechar()
+        grupo.fechar(self._caixa)
         return grupo
 
 
@@ -400,9 +411,9 @@ class _Grupo(QGraphicsItemGroup):
         super().__init__()
         self._caixa = QRectF()
 
-    def fechar(self) -> None:
+    def fechar(self, caixa: QRectF | None = None) -> None:
         self.prepareGeometryChange()
-        self._caixa = self.childrenBoundingRect()
+        self._caixa = QRectF(caixa) if caixa is not None else self.childrenBoundingRect()
 
     def boundingRect(self) -> QRectF:  # noqa: N802 (nome do Qt)
         return self._caixa
@@ -568,6 +579,7 @@ def preparar_molde(doc, criterios, edificio, traco: QColor | None = PRETO, estil
     molde = _molde_do_dxf(dxf, criterios, traco, estilo)
     if molde is None or chave_do_molde(doc, criterios, edificio, traco, estilo) != chave:
         return False
+    molde.preparar()                    # GD.14: a receita e a caixa aqui, fora da linha da tela
     _guardar(chave, molde)
     return True
 

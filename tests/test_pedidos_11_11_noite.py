@@ -178,7 +178,7 @@ def test_brilho_do_titulo_e_um_retangulo_pontilhado(qtbot):
     pos = planta.canvas.mapFromScene(centro)
     planta.mover_cursor(QPointF(pos))
     assert planta.brilho.isVisible() and planta.brilho_id == "titulo:" + pilar.elemento_id
-    assert planta.brilho.pen().style() == Qt.PenStyle.DotLine
+    assert planta.brilho.pen().style() == Qt.PenStyle.CustomDashLine  # IU.F88: tracejado do TQS
     assert planta.brilho.brush().style() == Qt.BrushStyle.NoBrush
     # o retângulo envolve o texto do título (e a dimensão embaixo)
     caixa = planta.brilho.path().boundingRect()

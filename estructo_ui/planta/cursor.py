@@ -27,7 +27,7 @@ from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.tema import CORES
 from estructo_ui.tema import TIPOGRAFIA
 from estructo_ui.planta.comum import (ALFA_BRILHO, ALFA_BRILHO_PILAR, ALFA_BRILHO_TITULO, COMANDOS_ANOTACAO, COMANDOS_COM_PARTE,
-    COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_DESENHO, COR_BRILHO_PILAR, FATOR_BRILHO_PILAR, RAIO_IMA_PX,
+    COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_DESENHO, FATOR_BRILHO_PILAR, LADO_MIN_BRILHO_PILAR_PX, RAIO_IMA_PX,
     Z, Z_ROTULO, _descendentes, _ident_do_item, _marcador,
     _pai_do_item)
 
@@ -364,7 +364,11 @@ class CursorSnapsMixin:
             anel = figura.contornos[0]
             cx = sum(p[0] for p in anel) / len(anel)
             cy = sum(p[1] for p in anel) / len(anel)
-            menor = [(cx + (x - cx) * FATOR_BRILHO_PILAR, cy + (y - cy) * FATOR_BRILHO_PILAR) for x, y in anel]
+            lado_px = min(max(p[0] for p in anel) - min(p[0] for p in anel),
+                          max(p[1] for p in anel) - min(p[1] for p in anel)) * self.escala()
+            fator = min(1.0, max(FATOR_BRILHO_PILAR, LADO_MIN_BRILHO_PILAR_PX / lado_px)) if lado_px > 0 \
+                else FATOR_BRILHO_PILAR
+            menor = [(cx + (x - cx) * fator, cy + (y - cy) * fator) for x, y in anel]
             caminho.addPolygon(QPolygonF([QPointF(*p) for p in menor]))
             caminho.closeSubpath()
         else:
@@ -392,7 +396,7 @@ class CursorSnapsMixin:
     def _pintar_brilho(self, caminho, z: float, ident: str, ciano: bool = False) -> None:
         """Brilho cheio, claro (branco no fundo escuro, petróleo no claro); no pilar, ciano (pedidos de 11/11/2026
         19h17 e 19h29: só no pilar)."""
-        cor = QColor(COR_BRILHO_PILAR if ciano else "#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+        cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)   # IU.F88: o pilar também (TQS)
         cor.setAlpha(ALFA_BRILHO_PILAR if ciano else ALFA_BRILHO)
         self.brilho_cheio(self.brilho, caminho, z, cor)
         self.brilho_id = ident
@@ -403,9 +407,13 @@ class CursorSnapsMixin:
         nível, furo de viga) → (id, retângulo em volta do texto, na rotação dele); senão None. O retângulo é o da
         união dos textos visíveis do título, com uma folga de 15 % da altura da linha."""
         px, py = round(pos.x()), round(pos.y())
-        topo = next((i for i in self.canvas.items(px, py) if _ident_do_item(i)), None)
-        if topo is None:
+        candidatos = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]
+        if not candidatos:
             return None
+        topo = candidatos[0]
+        estruturais = self._ids_estruturais()           # IU.F88: a cota por cima não esconde o título do pilar
+        if _ident_do_item(topo) not in estruturais:
+            topo = next((i for i in candidatos if _ident_do_item(i) in estruturais), topo)
         ident = _ident_do_item(topo)
         if not self.passa_no_filtro(ident):
             return None

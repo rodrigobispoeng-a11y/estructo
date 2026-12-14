@@ -1033,18 +1033,8 @@ def plantas_de_lajes_rapidas(edificio) -> list:
     return [d for d in edificio.documentos if ld.tem_textos_rapidos(d)]
 
 
-def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, grelhas=None,
-                          processos: int = 1, enquanto=None) -> Resultado:
-    """«Otimizar textos das lajes» (PG.34, Eng. Rodrigo, 11/12/2026): as plantas de lajes escolhidas (todas as que
-    saíram rápidas, sem `documento_ids`) refeitas pelo cálculo com o arranjo fino dos textos, o desenho de sempre;
-    um pavimento por vez, as duas faces juntas. A planta editada à mão não é refeita (a edição se perderia): fica
-    como está, com aviso. `aviso(feitos, total, texto)`: andamento. `grelhas` (GD.5): {id do pavimento: grelha
-    resolvida} do último global, com o modelo igual ao de agora; o pavimento que falta resolve a sua, como antes.
-    `processos` > 1 (GD.6, 14/12/2026): com as grelhas, os pavimentos saem em paralelo em processos de trabalho (a
-    mesma conta das encomendas do global, PG.27), postos aqui na mesma ordem. `enquanto()` (GD.8): chamada logo
-    depois das encomendas, enquanto os processos trabalham (o «Gerar detalhamento» calcula os cabos nesse tempo); ela
-    não pode mudar o edifício."""
-    from contextlib import ExitStack
+def _textos_por_pavimento(edificio, documento_ids=None) -> tuple:
+    """(Resultado com os avisos, {id do pavimento: plantas a refazer}) do «Otimizar textos das lajes»."""
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.tqs.forma_importada import forma_mudou
     alvo = [d for d in edificio.documentos if ld.tem_textos_rapidos(d)
@@ -1059,7 +1049,18 @@ def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, gre
             res.forma_tqs_alterada[d.id] = d.nome      # T.9: como no Detalhar elementos, fica como está
             continue
         por_pav.setdefault(d.pavimento_id, []).append(d)
-    alterados = []
+    return res, por_pav
+
+
+def encomendar_textos(projeto, edificio, documento_ids=None, grelhas=None, processos: int = 1):
+    """GD.6/GD.10 (14/12/2026): os processos de trabalho com as plantas de lajes de cada pavimento já encomendadas
+    (com as grelhas, `processos` > 1 e mais de um pavimento; senão nada): um `ExitStack` a passar ao
+    `otimizar_textos_lajes(encomendados=)`, que o fecha. Quem encomenda antes pode fazer outra coisa enquanto os
+    processos trabalham (o «Gerar detalhamento» monta as folhas de fôrmas), desde que não mude o edifício."""
+    from contextlib import ExitStack
+
+    from estructo.aplicacoes import laje_desenho as ld
+    _res, por_pav = _textos_por_pavimento(edificio, documento_ids)
     pilha = ExitStack()
     com_grelha = {k: g for k, g in (grelhas or {}).items() if k in por_pav and g is not None}
     if processos > 1 and len(com_grelha) > 1:
@@ -1072,6 +1073,27 @@ def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, gre
                                                      initargs=(projeto,)))
         with ld.textos_rapidos(False):
             pilha.enter_context(ld.encomendadas(ld.encomendar(edificio, com_grelha, ex)))
+        pilha.executor = ex          # GD.10: quem encomendou pode pôr outra conta nos mesmos processos (os cabos)
+    return pilha
+
+
+def otimizar_textos_lajes(projeto, edificio, documento_ids=None, aviso=None, grelhas=None,
+                          processos: int = 1, enquanto=None, encomendados=None) -> Resultado:
+    """«Otimizar textos das lajes» (PG.34, Eng. Rodrigo, 11/12/2026): as plantas de lajes escolhidas (todas as que
+    saíram rápidas, sem `documento_ids`) refeitas pelo cálculo com o arranjo fino dos textos, o desenho de sempre;
+    um pavimento por vez, as duas faces juntas. A planta editada à mão não é refeita (a edição se perderia): fica
+    como está, com aviso. `aviso(feitos, total, texto)`: andamento. `grelhas` (GD.5): {id do pavimento: grelha
+    resolvida} do último global, com o modelo igual ao de agora; o pavimento que falta resolve a sua, como antes.
+    `processos` > 1 (GD.6, 14/12/2026): com as grelhas, os pavimentos saem em paralelo em processos de trabalho (a
+    mesma conta das encomendas do global, PG.27), postos aqui na mesma ordem. `enquanto()` (GD.8): chamada logo
+    depois das encomendas, enquanto os processos trabalham (o «Gerar detalhamento» calcula os cabos nesse tempo); ela
+    não pode mudar o edifício. `encomendados` (GD.10): os de `encomendar_textos`, feitos antes por quem chama, com o
+    edifício igual; fechados aqui."""
+    from estructo.aplicacoes import laje_desenho as ld
+    res, por_pav = _textos_por_pavimento(edificio, documento_ids)
+    alterados = []
+    pilha = encomendados if encomendados is not None else \
+        encomendar_textos(projeto, edificio, documento_ids, grelhas, processos)
     with pilha:
         if enquanto is not None:
             enquanto()

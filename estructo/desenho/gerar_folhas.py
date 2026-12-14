@@ -114,8 +114,26 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     return grupos
 
 
+@dataclass
+class FormasProntas:
+    """GD.10 (14/12/2026): a parte das fôrmas de um `gerar` (os cortes automáticos e as folhas de fôrmas), feita antes e
+    guardada para o `gerar` seguinte das mesmas categorias continuar dela: as diferenças em ordem (já desfeitas no
+    edifício), as folhas novas, as trocadas pelas cópias e o que foi para o resultado. O «Gerar detalhamento» monta as
+    fôrmas enquanto os processos refazem os textos das lajes (a planta de fôrmas não lê as plantas de lajes nem os
+    cabos) e as entrega depois, como se tivessem sido feitas ali."""
+    chave: tuple
+    criados: list
+    novas: list
+    trocadas: list
+    cortes: list
+    resumo: list
+    nao_couberam: list
+    feitos: int
+
+
 def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: bool | None = None,
-          planta=None, corte=None, aviso=None) -> ResultadoGerar:
+          planta=None, corte=None, aviso=None, so_formas: bool = False,
+          formas: FormasProntas | None = None) -> ResultadoGerar | FormasProntas:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
@@ -124,7 +142,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`).
 
     `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
-    de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
+    de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento).
+
+    GD.10 (14/12/2026): `so_formas` faz só os cortes automáticos e as folhas de fôrmas e devolve `FormasProntas` (o
+    edifício volta como estava); `formas` (de um `gerar(..., so_formas=True)` das mesmas categorias e pavimentos)
+    entrega essa parte pronta e segue com as outras. Quem chama garante que nada que as fôrmas leem mudou entre os
+    dois (o «Gerar detalhamento» só muda no meio as plantas de lajes e os cabos)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -145,15 +168,35 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             aviso(andamento["feitos"], andamento["total"], texto)
         andamento["feitos"] += 1
     cortes_antes = list(edificio.cortes)
-    if CORTES in categorias and not any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
+    chave = (tuple(sorted(categorias)), None if escolhidos is None else tuple(sorted(escolhidos)), id(edificio))
+    if formas is not None and formas.chave != chave:
+        raise ValueError("fôrmas prontas de outro «Gerar detalhamento»")
+    if formas is not None:
+        # GD.10: a parte das fôrmas como ela terminou: os cortes, as diferenças na ordem, as folhas novas e as cópias
+        r.cortes = list(formas.cortes)
+        edificio.cortes = cortes_antes + list(r.cortes)
+        for dif in formas.criados:
+            cm.aplicar(edificio, dif)
+        criados += formas.criados
+        for f in formas.novas:
+            edificio.folhas.append(f)
+        novas += formas.novas
+        for i, original, copia in formas.trocadas:
+            edificio.folhas[i] = copia
+        trocadas += formas.trocadas
+        r.resumo += formas.resumo
+        r.nao_couberam += formas.nao_couberam
+        andamento["feitos"] = formas.feitos
+    elif CORTES in categorias and not any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
         # EO.2 (07/12/2026, OBRA-3): os cortes automáticos entram no modelo ANTES das plantas de fôrmas, que desenham a
         # linha e as letras deles; feitos só no fim, a planta refeita na emissão crescia e saía da moldura
         from estructo.desenho import cortes_edificio as ce
         usados = {c.titulo for c in edificio.cortes} | {c.titulo for p in edificio.pavimentos for c in p.cortes}
         r.cortes = ce.cortes_automaticos(edificio, usados)
         edificio.cortes = cortes_antes + list(r.cortes)
+    pronto = None
     try:
-        if FORMAS in categorias:
+        if FORMAS in categorias and formas is None:
             from estructo.desenho import formas_entrega as fe
             from estructo.desenho import locacao_estacas as le
             for p in pav_formas:
@@ -184,6 +227,10 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 if getattr(p, "tipo", "") == em.TIPO_FUNDACAO and le.tem_estacas(edificio):
                     criados += _locacao_das_estacas(edificio, p, planta, corte, criterios, r, escritorio, novas,
                                                     trocadas)
+        if so_formas:
+            pronto = FormasProntas(chave, list(criados), list(novas), list(trocadas), list(r.cortes),
+                                   list(r.resumo), list(r.nao_couberam), andamento["feitos"])
+            return pronto
         if PERSPECTIVAS in categorias:
             passo("Perspectivas da estrutura")
         if PERSPECTIVAS in categorias and not any(f.conteudo == "Perspectivas" for f in edificio.folhas):
@@ -284,8 +331,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             edificio.folhas.remove(f)
         for i, original, copia in trocadas:
             edificio.folhas[i] = original
-            if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()) or \
-                    copia.planta_no_pe != original.planta_no_pe or copia.formato != original.formato:
+            if pronto is None and (tuple(copia.area_corte or ()) != tuple(original.area_corte or ()) or
+                                   copia.planta_no_pe != original.planta_no_pe or copia.formato != original.formato):
                 r.alteradas.append(copia)
     r.novas = novas
     r.diferenca = cm.Diferenca("Gerar detalhamento", edificio.id,

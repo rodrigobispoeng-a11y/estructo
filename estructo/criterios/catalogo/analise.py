@@ -490,9 +490,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-1962 (11/12/2026): o TQS V26 decide pela espessura da capa (Esp.LS), não pelo tipo: capa 0,04 (treliçada da
     # OBRA-9) retangular, capa 0,10 (nervurada PavPlus da OBRA-4) em T. Entre 0,04 e 0,10 sem medida: 0,08 (a menor
     # maciça vista em T), hipótese conservadora (retangular = pórtico mais flexível)
+    # D-2307 (14/12/2026, FOR0001.POR do TQS V26 da obra-padrão, Piso 2): a nervurada L9 de capa 0,05 dá mesa (seções
+    # 24 e 28, hf 0,05, I2 = 0,4·I(T)) e a treliçada de capa 0,04 não (seção 22, retangular): o limite fica em 0,05
     DefinicaoCriterio("portico_mesa_capa_minima", "Pórtico: capa mínima da nervurada ou treliçada para a viga ao lado "
                       "ter mesa colaborante (abaixo dela a viga fica retangular dos dois lados, como o TQS)",
-                      "Pórtico espacial", 0.08, 0.0, 0.5, "dimensao_secao",
+                      "Pórtico espacial", 0.05, 0.0, 0.5, "dimensao_secao",
                       "critério de modelo (D-1557, D-1962)", ("escritório", "edifício"), _GLOBAL),
     # D-2046 (12/12/2026): no FOR0001.POR do TQS V26 em Modelo VI (OBRA-9) a viga entre maciça e treliçada de capa
     # 0,04 sai retangular (82 de 82 barras), como no IV (D-1557); 0 mantém a mesa do lado da maciça (L)

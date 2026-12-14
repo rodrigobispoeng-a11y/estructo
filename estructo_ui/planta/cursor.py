@@ -32,6 +32,10 @@ from estructo_ui.planta.comum import (ALFA_BRILHO, ALFA_BRILHO_PILAR, ALFA_BRILH
     _pai_do_item)
 
 
+# AT.1b: comprimento máximo do pedaço da ponta do trecho que acende no «Articular um trecho» (m)
+PEDACO_PONTA_MAX = 1.00
+
+
 class CursorSnapsMixin:
     # --- cursor, snaps e cliques -----------------------------------------------------------------
     def definir_snaps(self, ligados) -> None:
@@ -526,6 +530,12 @@ class CursorSnapsMixin:
             lados = [(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in faixa]
             return faixa_fina((q[0] + n[0] * min(lados), q[1] + n[1] * min(lados)),
                               (q[0] + n[0] * max(lados), q[1] + n[1] * max(lados)))
+        if self.comando == "articular_trecho":
+            v, _trecho = viga_perto()
+            if v is None:
+                self.brilho_ponta = None
+                return None
+            return self._pedaco_da_ponta(pav, v, ponto)
         if self.comando == "ajustar_face":
             if n_clique == 0:
                 v, trecho = viga_perto()
@@ -549,6 +559,36 @@ class CursorSnapsMixin:
             return faixa_fina(*aresta) if aresta else None
         return None
 
+    def _pedaco_da_ponta(self, pav, v, ponto) -> list[tuple[float, float]] | None:
+        """AT.1b (pedido do Eng. Rodrigo, 14/12/2026, como o TQS V26): no «Articular um trecho», o cursor perto do apoio
+        acende só o pedaço do trecho junto dele, do lado em que está (`articulacao_trecho.ponta_do_trecho`, a mesma
+        escolha do clique): do apoio até 20 % do vão, no máximo `PEDACO_PONTA_MAX` m (sem a seção do pilar). Guarda `brilho_ponta` = (viga,
+        s, lado)."""
+        from estructo.analitico import articulacao as art
+        from estructo.geometria import poligonos as pg
+        from estructo.geometria.solidos import faixa_viga
+        from estructo.modelo import articulacao_trecho as at
+        pts = [tuple(map(float, q)) for q in v.pontos]
+        total = pg.comprimento(pts)
+        s, lado = at.ponta_do_trecho(self.edificio, v.id, ponto)
+        vao = art.vao_do_trecho(s, lado, at.apoios_da_viga(self.edificio, pav.id, v), total)
+        comp = min(0.2 * vao, PEDACO_PONTA_MAX)
+        if comp <= 1e-6:
+            self.brilho_ponta = None
+            return None
+        s0, s1 = (s, min(s + comp, total)) if lado == "inicio" else (max(s - comp, 0.0), s)
+
+        def no_eixo(x):
+            for a, b in zip(pts, pts[1:]):
+                c = math.dist(a, b)
+                if x <= c + 1e-9 and c > 0:
+                    t = x / c
+                    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+                x -= c
+            return pts[-1]
+        self.brilho_ponta = (v.id, s, lado)
+        return list(faixa_viga(no_eixo(s0), no_eixo(s1), v.b, v.alinhamento, v.excentricidade))
+
     def _ids_do_primeiro_clique(self) -> tuple[str, ...]:
         """A viga do primeiro clique do comando (fica de fora no segundo)."""
         if not self.cliques_forma or self.edificio is None:
@@ -571,6 +611,8 @@ class CursorSnapsMixin:
         caminho = QPainterPath()
         caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
         caminho.closeSubpath()
+        if self.comando == "articular_trecho":          # AT.1b: a ponta do trecho acende da face do pilar em diante
+            caminho = self.sem_pilares(caminho)
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(min(255, ALFA_BRILHO * 2))
         self.brilho.setPen(QPen(Qt.PenStyle.NoPen))     # revisão J.16: não herda o pontilhado do título

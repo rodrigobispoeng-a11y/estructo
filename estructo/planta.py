@@ -25,6 +25,7 @@ O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
 from __future__ import annotations
 
 import functools
+import copy
 import math
 from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
@@ -1754,10 +1755,12 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
         # o contorno, o nome e o tipo); a conta de ~5 mil contornos de cubeta (0,05 s na OBRA-7) só volta se mudarem
         # M3 (13/12/2026): o contorno da laje só entra nas vigotas justapostas (`justapostas_da_laje`); as cubetas
         # saem só da nervura: o grip que mexe no contorno da nervurada não refaz os ~3 mil contornos de cubeta
-        chave = (laje.nome, laje.tipo, repr(laje.nervura),
-                 repr(laje.contorno) if getattr(laje.nervura, "justapostas", None) else None)
+        # IU.F97 (14/12/2026): a chave guarda uma cópia da nervura e compara por igualdade (12× mais rápido que o repr
+        # de antes, ~2 ms por laje nervurada da OBRA-7 a cada comando); a mudança no lugar continua percebida
+        contorno = getattr(laje.nervura, "justapostas", None) and [tuple(q) for q in laje.contorno]
         guardada = _MEMO_CUBETAS.get(laje.id)
-        if guardada is None or guardada[0] != chave:
+        if guardada is None or guardada[0] != (laje.nome, laje.tipo, laje.nervura, contorno or None):
+            chave = (laje.nome, laje.tipo, copy.deepcopy(laje.nervura), contorno or None)
             guardada = (chave, tuple(_figuras_das_cubetas_da_laje(laje)))
             _MEMO_CUBETAS[laje.id] = guardada
         saida += guardada[1]

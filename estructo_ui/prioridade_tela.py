@@ -25,11 +25,30 @@ def instalar() -> bool:
     despachante.aboutToBlock.connect(prioridade.tela_parada)
     _ligado = despachante
     prioridade.instalar()
+    _ligar_batida()
     return True
 
 
+_batida = None
+
+
+def _ligar_batida() -> None:
+    """IU.F89 (14/12/2026): a batida da tela (`prioridade.bater`), um temporizador preciso do laço de eventos."""
+    global _batida
+    from PySide6.QtCore import QCoreApplication, Qt, QTimer
+    app = QCoreApplication.instance()
+    if app is None:
+        return
+    _batida = QTimer(app)
+    _batida.setTimerType(Qt.TimerType.PreciseTimer)
+    _batida.setInterval(round(prioridade.BATIDA_S * 1000))
+    _batida.timeout.connect(prioridade.bater)
+    prioridade.bater()
+    _batida.start()
+
+
 def desinstalar() -> None:
-    global _ligado
+    global _ligado, _batida
     if _ligado is not None:
         try:
             _ligado.awake.disconnect(prioridade.tela_acordou)
@@ -37,4 +56,11 @@ def desinstalar() -> None:
         except (RuntimeError, TypeError):
             pass
     _ligado = None
+    if _batida is not None:
+        try:
+            _batida.stop()
+            _batida.deleteLater()
+        except RuntimeError:
+            pass
+        _batida = None
     prioridade.desinstalar()

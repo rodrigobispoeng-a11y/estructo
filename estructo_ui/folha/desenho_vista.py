@@ -57,6 +57,14 @@ class SoNaTela(RuntimeError):
     """O desenho tem o que só a linha da tela pode fazer (EM.9: a linha de fundo deixa esse documento para a aba)."""
 
 
+ITENS_POR_CEDER = 8           # IU.F89: de quantos em quantos itens a linha de fundo olha se a tela está ocupada
+
+
+def _ceder_se_fundo() -> None:
+    from estructo.prioridade import ceder
+    ceder()                     # na linha da tela (ou sem `baixa_prioridade`) não faz nada
+
+
 def _fundo(traco: QColor | None = PRETO, regra=None, escala: float = 1.0):
     """O backend do Qt. `traco` None: as cores do DXF (ACI das camadas), como no CAD (pedido de 16/11/2026).
     `regra` (`saida_folha.regra_da_impressao`): a cor e a pena de cada traço como saem no PDF, a pena em mm de papel
@@ -76,7 +84,17 @@ def _fundo(traco: QColor | None = PRETO, regra=None, escala: float = 1.0):
                 regra.enter_entity(entity, properties)
                 self._propriedades = properties
 
+        _itens_sem_ceder = 0
+
         def _add_item(self, item, entity_handle):
+            # IU.F89 (14/12/2026, Eng. Rodrigo: «abrir os parâmetros de visualização trava a tela por alguns segundos»):
+            # na linha de fundo (EM.9), cede a vez à tela também dentro dos blocos (INSERT). O filtro `_cede` só passa
+            # pelas entidades do espaço do modelo, e a planta de fôrmas é quase toda bloco: um só bloco segurava o
+            # interpretador por segundos enquanto a tela esperava (OBRA-7: OK dos parâmetros 0,8 → 6 s)
+            self._itens_sem_ceder += 1
+            if self._itens_sem_ceder >= ITENS_POR_CEDER:
+                self._itens_sem_ceder = 0
+                _ceder_se_fundo()
             if self._preenchendo and regra is not None:     # como o PDF: o preenchimento sem contorno
                 item.setPen(QPen(Qt.PenStyle.NoPen))
             if self.gravando is not None:

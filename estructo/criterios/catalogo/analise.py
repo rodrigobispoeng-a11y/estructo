@@ -490,9 +490,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-1962 (11/12/2026): o TQS V26 decide pela espessura da capa (Esp.LS), não pelo tipo: capa 0,04 (treliçada da
     # OBRA-9) retangular, capa 0,10 (nervurada PavPlus da OBRA-4) em T. Entre 0,04 e 0,10 sem medida: 0,08 (a menor
     # maciça vista em T), hipótese conservadora (retangular = pórtico mais flexível)
+    # D-2307 (14/12/2026, FOR0001.POR do TQS V26 da obra-padrão, Piso 2): a nervurada L9 de capa 0,05 dá mesa (seções
+    # 24 e 28, hf 0,05, I2 = 0,4·I(T)) e a treliçada de capa 0,04 não (seção 22, retangular): o limite fica em 0,05
     DefinicaoCriterio("portico_mesa_capa_minima", "Pórtico: capa mínima da nervurada ou treliçada para a viga ao lado "
                       "ter mesa colaborante (abaixo dela a viga fica retangular dos dois lados, como o TQS)",
-                      "Pórtico espacial", 0.08, 0.0, 0.5, "dimensao_secao",
+                      "Pórtico espacial", 0.05, 0.0, 0.5, "dimensao_secao",
                       "critério de modelo (D-1557, D-1962)", ("escritório", "edifício"), _GLOBAL),
     # D-2046 (12/12/2026): no FOR0001.POR do TQS V26 em Modelo VI (OBRA-9) a viga entre maciça e treliçada de capa
     # 0,04 sai retangular (82 de 82 barras), como no IV (D-1557); 0 mantém a mesa do lado da maciça (L)
@@ -643,6 +645,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1 e no Mod-Padrão, D-186)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2308 (14/12/2026, FOR0005M.GRE do TQS V26 da obra-padrão, Tipo): a linha y = 4,90 que chega à face do P8 (com a
+    # V5 passando) não tem nó no cruzamento com a x = 9,80, 5 cm antes da face, como na laje lisa da D-1071
+    DefinicaoCriterio("grelha_cruzamento_junto_face_todo_pilar",
+                      "Grelha: sem nó no cruzamento de linhas de laje a até 5 cm da face de qualquer pilar (1, como o "
+                      "TQS; 0 só no pilar sem viga no meio da laje, D-1071)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1071, D-2308)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2309 (14/12/2026, FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): a linha y = 9,90 que só chega à face do
+    # P11 de canto tem a ponta própria de 1 cm (0,15 → 0,16) e a vigota x = 0,155, dentro dessa ponta, passa sem nó
+    DefinicaoCriterio("grelha_cruzamento_na_ponta_do_pilar",
+                      "Grelha: sem nó no cruzamento de linhas de laje dentro da ponta plastificada (1 cm) da linha que "
+                      "só chega à face do pilar (1, como o TQS; 0 cria o nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2309)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1270,6 +1286,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_origem_x": ("Análise", "Lajes"),
     "grelha_origem_y": ("Análise", "Lajes"),
     "grelha_distancia_contorno": ("Análise", "Lajes"),
+    "grelha_cruzamento_junto_face_todo_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

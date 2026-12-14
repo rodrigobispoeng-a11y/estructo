@@ -45,6 +45,8 @@ def nervurada():
     # D-1056: oráculo escrito antes da mesa da capa (vigas retangulares ao lado da nervurada)
     r[0].criterios.append(Criterio("portico_mesa_capa_nervurada", 0.0, "edifício", r[1].id))
     r[0].criterios.append(Criterio("grelha_mesa_capa_nervurada", 0.0, "edifício", r[1].id))     # D-1557: o da grelha
+    # D-2307: oráculo escrito com o limite de capa de antes (0,08): a capa de 5 cm deixava a viga retangular
+    r[0].criterios.append(Criterio("portico_mesa_capa_minima", 0.08, "edifício", r[1].id))
     # D-1079: oráculo escrito com as linhas da grelha no intereixo até a face (antes da faixa de borda única)
     r[0].criterios.append(Criterio("grelha_nervurada_faixa_borda", 0.0, "edifício", r[1].id))
     docs, _av = ld.documentos(r[0], r[1])

@@ -181,6 +181,31 @@ class VigaEntrada:
         abas = min(x[0] for x in lidas)                       # a maior aba vai para a ligação mesa-alma (18.3.7):
         return abas, min(x[1] for x in lidas), min(abas, max(x[2] for x in lidas))      # a maior, a favor da segurança
 
+    def vao_extremo(self, ap):
+        """O único vão (não balanço) que chega ao apoio `ap`, se ele for apoio extremo (sem vão nem balanço do outro
+        lado); None nos apoios intermediários."""
+        vizinhos = [v for v in self.vaos if v.apoio_esq is ap or v.apoio_dir is ap]
+        if len(vizinhos) != 1 or vizinhos[0].balanco:
+            return None
+        return vizinhos[0]
+
+    def mesa_apoio_extremo(self, ap, a: float) -> tuple[float, float, float] | None:
+        """VI.11k (D-2305): (abas, hf, maior aba) sobre o apoio extremo `ap` com cada aba do vão limitada a 0,1·a
+        (14.6.2.2), `a` = o comprimento da zona de negativos dado pelo chamador. As abas de partida são as do trecho do
+        vão de menor soma (`mesa_vao`). None sem mesa ou se `ap` não é extremo."""
+        v = self.vao_extremo(ap)
+        if v is None or self.mesa_vao(v) is None:
+            return None
+        dentro = [m for m in self.mesas if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6] or \
+            [min(self.mesas, key=lambda m: min(abs(0.5 * (v.s0 + v.s1) - m[0]), abs(0.5 * (v.s0 + v.s1) - m[1])))]
+        _s0, _s1, be, he, bd, hd = min(dentro, key=lambda m: (m[2] if m[3] > 1e-9 else 0.0)
+                                       + (m[4] if m[5] > 1e-9 else 0.0))
+        lim = max(0.0, 0.1 * a)
+        abas = [(min(b, lim), hf) for b, hf in ((be, he), (bd, hd)) if b > 1e-9 and hf > 1e-9]
+        if not abas or sum(b for b, _hf in abas) <= 1e-9:
+            return None
+        return sum(b for b, _hf in abas), min(hf for _b, hf in abas), max(b for b, _hf in abas)
+
     def mesa_apoio(self, ap) -> tuple[float, float, float] | None:
         """(abas, hf, maior aba) sobre o apoio: a do vão vizinho de MAIOR mesa (D-1631, conferido no TQS da OBRA-2: o
         RELGER dá a cada ponta de vão a mínima do negativo com a T do próprio vão, e a barra do apoio cobre a maior; no

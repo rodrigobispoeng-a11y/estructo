@@ -29,9 +29,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "não, a menor, NBR 6118 17.3.3.2)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "calculadora de fissuras do TQS V26: «abertura característica máxima» (D-2250)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
-    DefinicaoCriterio("vigas_as_min_t_pela_alma", "Vigas: taxa mínima absoluta de flexão da seção T sobre bw·h (sim, "
-                      "como o TQS; não, sobre a área total da T, NBR 6118 17.3.5.2.1)", "Vigas: dimensionamento", True,
-                      0.0, 0.0, "adimensional", "calculadora de flexão composta do TQS V26 (D-2251)",
+    # VI.11b (14/12/2026, D-2234): no EDIFÍCIO o CAD/Vigas do TQS usa a área total da T (obra-padrão, Tipo V9: 2,25 cm² =
+    # 0,15 % de 1500 cm²); só a calculadora de flexão do TQS usa bw·h, e a calculadora do Estructo continua assim
+    # (`vigas.parametros.Criterios`, padrão sim). Este critério vale para o processamento das vigas do edifício.
+    DefinicaoCriterio("vigas_as_min_t_pela_alma", "Vigas do edifício: taxa mínima absoluta de flexão da seção T sobre "
+                      "bw·h (sim, como a calculadora do TQS; não, sobre a área total da T, como o CAD/Vigas do TQS e a "
+                      "NBR 6118 17.3.5.2.1)", "Vigas: dimensionamento", False,
+                      0.0, 0.0, "adimensional", "CAD/Vigas do TQS V26 na obra-padrão (D-2234); calculadora: D-2251",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)

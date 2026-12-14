@@ -25,3 +25,9 @@ Arquivos iguais aos da main: OBRA-7 266 e OBRA-3 66 (DXF entidade por entidade; 
 
 Pendências: a 1ª emissão da OBRA-7 depois de gerar (70 s) ainda refaz as plantas de fôrmas; o PDF segue como o maior
 custo por folha.
+
+Correção junto (achada ao medir o EM.21): desde o EM.16 (#1605) a planta refeita nos processos de trabalho da emissão
+(`desenhos_da_folha.planta`) saía com o estilo da planta PADRÃO, não o do projeto: a classe `VistaPlanta` só recebe o
+estilo do projeto na janela (`_aplicar_estilo_planta`). Na OBRA-7 (nome dos eixos em 3,2 mm no projeto) a planta
+refeita no processo saía com 4 mm, era «diferente» da guardada e a troca gravava a errada no modelo. Agora a vista
+recebe `projeto.estilo_planta`. Teste `tests/test_estilo_planta_no_processo_em21.py`.

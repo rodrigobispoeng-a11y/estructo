@@ -226,7 +226,12 @@ class LinhasTemporariasMixin:
         ids = self._ids_do_mover()
         self.moveis = self._contornos_da_selecao(ids)
         self._criar_copia_mover(ids)                    # IU.F87: a cópia idêntica acompanha o cursor
-        if self.ponto_cursor is not None and self.cursor_na_planta:
+        pixel = getattr(self, "_ultimo_pixel", None)
+        if pixel is not None and self.cursor_na_planta:
+            # IU.F88: pelo pixel do mouse (o zoom da roda ou o arrasto mudam o ponto do modelo sob o cursor parado; o
+            # `ponto_cursor` guardado ficava do quadro anterior e a cópia nascia longe do cursor)
+            base = self._modelo_no_pixel(*pixel)
+        elif self.ponto_cursor is not None and self.cursor_na_planta:
             base = (float(self.ponto_cursor[0]), float(self.ponto_cursor[1]))
         else:
             xs = [x for c in self.moveis for x, _y in c] or [0.0]

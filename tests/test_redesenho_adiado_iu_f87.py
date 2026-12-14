@@ -86,6 +86,7 @@ def _mover_pilar(qtbot, ed, vista, pedidos):
     _esperar(qtbot)
     assert copia.isVisible() and copia.scene() is vista.canvas.camada
     assert vista.previa.path().isEmpty(), "no Mover, a cópia substitui os contornos tracejados"
+    assert not vista.elastico.isVisible(), "IU.F88: no Mover, sem a linha elástica presa à origem (TQS)"
     QTest.mouseClick(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _ponto(vista, *destino))
     _esperar(qtbot)
     assert pedidos, "o clique final pede o Mover"

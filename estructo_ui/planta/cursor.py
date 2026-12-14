@@ -275,6 +275,7 @@ class CursorSnapsMixin:
 
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
+        self._ultimo_pixel = (float(pos.x()), float(pos.y()))   # IU.F88: o ponto do cursor depois de zoom ou arrasto
         if self.transparente is not None:
             self._esticar_transparente(pos)
         self._esticar_linha_erro(pos)
@@ -409,6 +410,14 @@ class CursorSnapsMixin:
         px, py = round(pos.x()), round(pos.y())
         candidatos = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]
         if not candidatos:
+            # IU.F88: o vão entre as letras do título também mostra a caixa (só onde nada mais se escolhe)
+            ponto = self.canvas.mapToScene(px, py)
+            na_caixa = self.cena.items(ponto, Qt.ItemSelectionMode.IntersectsItemBoundingRect,
+                                       Qt.SortOrder.DescendingOrder, self.canvas.transform())
+            perto = [i for i in na_caixa if _ident_do_item(i) and self.rotulos.get(_ident_do_item(i)) is i
+                     and hasattr(i, "caixa_das_letras") and i.caixa_das_letras().contains(i.mapFromScene(ponto))]
+            candidatos = perto + candidatos if perto else candidatos
+        if not candidatos:
             return None
         topo = candidatos[0]
         estruturais = self._ids_estruturais()           # IU.F88: a cota por cima não esconde o título do pilar
@@ -425,14 +434,19 @@ class CursorSnapsMixin:
             item = _pai_do_item(item)
         if quadro is None or (quadro.data(1) == "furo_viga" and not isinstance(topo, QGraphicsSimpleTextItem)):
             return None                                 # no furo, só o texto é título (o X é o furo)
-        textos = [t for t in (quadro, *_descendentes(quadro))
-                  if isinstance(t, QGraphicsSimpleTextItem) and t.isVisible() and t.text().strip()]
+        # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): a caixa enquadra só o título (P1, V4, L1), sem a dimensão (seção, h=12)
+        # nem o desnível, como no TQS; no furo de viga, o quadro é o grupo dos textos dele
+        partes = (quadro,) if self.rotulos.get(ident) is quadro else (quadro, *_descendentes(quadro))
+        textos = [t for t in partes if isinstance(t, QGraphicsSimpleTextItem) and t.isVisible() and t.text().strip()]
         if not textos:
             return None
+        def letras(t):                                  # IU.F88: a caixa justa das letras (Romans)
+            return quadro.mapFromItem(t, t.caixa_das_letras() if hasattr(t, "caixa_das_letras")
+                                      else t.boundingRect()).boundingRect()
         caixa = QRectF()
         for t in textos:
-            caixa = caixa.united(quadro.mapFromItem(t, t.boundingRect()).boundingRect())
-        folga = 0.15 * min(quadro.mapFromItem(t, t.boundingRect()).boundingRect().height() for t in textos)
+            caixa = caixa.united(letras(t))
+        folga = 0.3 * min(letras(t).height() for t in textos)
         caminho = QPainterPath()
         caminho.addPolygon(quadro.mapToScene(caixa.adjusted(-folga, -folga, folga, folga)))
         caminho.closeSubpath()
@@ -624,7 +638,10 @@ class CursorSnapsMixin:
         else:
             self.marcador.setVisible(False)
         self._mostrar_leitura(ref)
-        if ref is not None and not self.previa_chamada.isVisible():   # 13/12/2026: a chamada já traz a própria linha
+        # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): no Mover, como no TQS, sem a linha elástica presa à origem (a cópia
+        # idêntica no cursor já mostra o deslocamento)
+        # 13/12/2026: a chamada já traz a própria linha
+        if ref is not None and not self.previa_chamada.isVisible() and self.comando != "mover":
             linha = QPainterPath()
             linha.moveTo(*ref)
             linha.lineTo(*self.ponto_cursor)

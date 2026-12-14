@@ -1,4 +1,4 @@
-# 14/12/2026 — IU.F88: pré-seleção como o TQS
+## 14/12/2026 — IU.F88: pré-seleção como o TQS
 
 Pedido do Eng. Rodrigo (14/12/2026 03h01 e 03h12–03h15 UTC, capturas do Modelador do TQS): a pré-seleção «não está
 funcionando sempre»; no TQS, o pilar mostra um quadrado branco, o título uma caixa tracejada, e o clique nesse momento

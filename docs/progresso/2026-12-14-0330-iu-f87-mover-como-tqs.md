@@ -1,4 +1,4 @@
-# 14/12/2026 — IU.F87: Mover como o TQS (redesenho adiado)
+## 14/12/2026 — IU.F87: Mover como o TQS (redesenho adiado)
 
 Pedido do Eng. Rodrigo (14/12/2026 03h09 UTC): «com a tela parada, mover ou modificar um objeto só altera aquele
 objeto, o entorno fica estático; o desenho inteiro só é atualizado quando a tela é movida (pan ou scroll)».

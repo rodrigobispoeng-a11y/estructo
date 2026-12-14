@@ -110,7 +110,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                        mais_proxima=_parede_na_mais_proxima(projeto, edificio, laje, r))
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
-        cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag)
+        cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag,
+                              _eixo_sem_carga_no_rigido(projeto, edificio, barras))
     concentradas: list[ct.CargaConcentrada] = []
     cargas += _cargas_das_escadas(projeto, edificio, snap, geo, (pavimento_id, ocorrencia, nivel), vigas_da_grelha,
                                   diag, concentradas)
@@ -482,7 +483,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         totais = _totais(som.somar(projeto, edificio, pav.id, inst.indice))
         for viga in sorted(pav.vigas, key=ordem_estavel):
             barras = vigas.get((viga.id, inst.indice), [])
-            cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), totais, viga.nome, diag)
+            cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), totais, viga.nome, diag,
+                                  _eixo_sem_carga_no_rigido(projeto, edificio, barras))
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
@@ -1552,6 +1554,19 @@ def _pelo_intervalo(barras) -> list:
                                          b.origem[0].motivo, b.id))
 
 
+def _eixo_sem_carga_no_rigido(projeto, edificio, barras) -> float | None:
+    """VI.11e (D-2238): com o critério `cargas_viga_sem_carga_no_rigido` (padrão sim, como o TQS), o comprimento do
+    eixo coberto pelas barras da viga (a soma dos intervalos), para `_distribuir` dar a densidade do eixo; None
+    desliga (o total da viga inteiro no trecho deformável)."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("cargas_viga_sem_carga_no_rigido", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor:
+        return None
+    eixo = sum(b.origem[0].intervalo[1] - b.origem[0].intervalo[0] for b in barras
+               if b.origem[0].intervalo is not None)
+    return eixo if eixo > 0 else None
+
+
 def _partes_por_intervalo(barras) -> list[tuple[str, float]]:
     """(barra, fração do total): pelo trecho do eixo físico (viga) ou da altura (pilar) que a barra cobre."""
     medidas = [(b.id, b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) for b in _pelo_intervalo(barras)
@@ -1928,7 +1943,11 @@ def _casos_com_total(totais, elemento_id) -> list[str]:
     return [*som.CASOS, *sorted({c for e, c in totais if e == elemento_id and c not in som.CASOS})]
 
 
-def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[ct.CargaBarra]:
+def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag, eixo: float | None = None) -> list[ct.CargaBarra]:
+    """`eixo` (VI.11e, D-2238): o comprimento do eixo que as barras cobrem; com ele, as cargas da viga que não são o
+    peso próprio ficam com a densidade do eixo (total ÷ eixo) só no trecho deformável de cada barra, como o TQS (o
+    trecho rígido da viga dentro do pilar não leva carga: FOR*.GRE, FUZLL só nas barras de material concreto). Sem
+    `eixo`, o total inteiro se espalha pelo trecho deformável (anterior)."""
     saida = []
     for caso in _casos_com_total(totais, elemento.id):
         total = totais.get((elemento.id, caso), 0.0)
@@ -1941,7 +1960,7 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
         origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
         for barra_id, fracao in partes:
             _a, _b, comp = geo.trecho(barra_id)
-            q = total * fracao / comp
+            q = total / eixo if eixo and caso != "PP" else total * fracao / comp
             saida.append(ct.CargaBarra(ct.id_curto("C", caso, barra_id, elemento.id, ocorrencia), caso, barra_id,
                                        (0.0, 0.0, -q), origem))
     return saida

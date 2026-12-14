@@ -617,6 +617,28 @@ def faixas_d444():
 
 
 @pytest.fixture(scope="module")
+def carga_viga_no_rigido_antes_d2238():
+    """VI.11e (D-2238, 14/12/2026): os oráculos escritos com a carga distribuída da viga inteira espalhada pelo trecho
+    deformável (o total da viga preservado) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `cargas_viga_sem_carga_no_rigido` volta a «não» (valor dado no projeto continua valendo). Escopo de módulo, para
+    valer também nas fixtures de módulo que montam o pórtico. A regra do TQS tem o próprio teste."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "cargas_viga_sem_carga_no_rigido" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=False)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def plastificado_antes_d2239():
     """VI.11f (D-2239, 14/12/2026): os oráculos escritos com a ponta plastificada de 0,01 cm (leitura da D-377) usam
     esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_comprimento_plastificado` volta a 0,0001 m

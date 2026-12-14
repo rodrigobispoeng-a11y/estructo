@@ -4742,10 +4742,18 @@ def herdar_resolvidos(de, para) -> None:
     guardados = getattr(_MESAS, "guardados", None)
     if guardados is None:
         return
+    # GD.5 (14/12/2026): o resultado herdado leva o hash da grelha nova. Com o hash da antiga, a combinação do caso
+    # herdado com o hiperestático era recusada («casos de snapshots diferentes não se superpõem»): na OBRA-3 as lajes
+    # do 02-SUPERIOR e da 03-COBERTURA saíam do global sem detalhe, e a etapa Protensão do «Gerar detalhamento»
+    # refazia essas grelhas (PG.55, `grelha_coerente`). Os valores são os mesmos (mesma rigidez e mesmas cargas).
+    from dataclasses import replace
     for c in de.casos:
         item = guardados.get(("resolvido", id(de), c.id, ()))
         if item is not None and item[0] is de:
-            guardados[("resolvido", id(para), c.id, ())] = (para, item[1])
+            r = item[1]
+            if getattr(r, "hash_snapshot", para.hash) != para.hash:
+                r = replace(r, hash_snapshot=para.hash)
+            guardados[("resolvido", id(para), c.id, ())] = (para, r)
 
 
 def grelhas_da_transferencia(edificio) -> list[tuple[str, int, int]]:

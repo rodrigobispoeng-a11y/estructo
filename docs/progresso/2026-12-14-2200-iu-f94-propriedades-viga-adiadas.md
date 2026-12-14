@@ -25,4 +25,4 @@ Testes: `tests/test_propriedades_viga_adiadas_iu_f94.py` (viga nova na hora, ant
 figuras do zero; desfazer e traçado pelo redesenho de sempre; estilo parcial = estilo inteiro).
 Captura: `capturas-desempenho/iu-f94-viga-propriedades.png` (antes, OK, depois do zoom).
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo para a viga nova sozinha e a antiga pontilhada até o zoom.
+Ok visual do Eng. Rodrigo em 14/12/2026 17h15 UTC.

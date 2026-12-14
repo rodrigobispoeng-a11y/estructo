@@ -625,10 +625,12 @@ class ReferenciasExternasMixin:
         from estructo.desenho import folha as fl
         # GD.7: as caixas dos documentos e da relação do aço contadas uma vez entre dois comandos (`folha.memoria`; o
         # `comandos.aplicar` esquece o que guardou)
+        def planta(pav, escala=None, locacao="", e=e):
+            return self.planta_para_folha(e, pav, escala, locacao)
+        planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a, fl.memoria():
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                         planta=lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala,
-                                                                                                 locacao),
+                         planta=planta,
                          corte=lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala), aviso=a.avisar)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)

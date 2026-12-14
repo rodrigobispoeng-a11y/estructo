@@ -72,7 +72,9 @@ def test_refazer_dentro_da_emissao_com_processos_sai_igual_ao_de_antes(tmp_path,
     original = emt._Paralelo.enviar
 
     def enviar(self, edificio_id, alvo, caminhos, criterios, titulo, desenhos=(), *resto):
-        passos.append(("enviar", alvo.conteudo, sorted(d.tipo for d in desenhos)))
+        # EM.20: a tarefa leva todos os documentos da folha; aqui, os desenhos da tela entre eles
+        passos.append(("enviar", alvo.conteudo, sorted(d.tipo for d in map(emt._leve, desenhos)
+                                                       if plf.e_desenho_da_tela(d))))
         return original(self, edificio_id, alvo, caminhos, criterios, titulo, desenhos, *resto)
     monkeypatch.setattr(emt._Paralelo, "enviar", enviar)
     r = _emitir(projeto, e, tmp_path / "dois", 2, refazer=lambda: (passos.append(("refazer",)), _refazer(e)))

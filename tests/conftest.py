@@ -614,3 +614,25 @@ def faixas_d444():
         for chave, valor in (("lajes_faixas_pm1", 0.90), ("lajes_faixas_pm2", 0.05)):
             mp.setitem(cr.POR_CHAVE, chave, dataclasses.replace(cr.POR_CHAVE[chave], padrao=valor))
         yield
+
+
+@pytest.fixture(scope="module")
+def plastificado_antes_d2239():
+    """VI.11f (D-2239, 14/12/2026): os oráculos escritos com a ponta plastificada de 0,01 cm (leitura da D-377) usam
+    esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_comprimento_plastificado` volta a 0,0001 m
+    (valor dado no projeto continua valendo). Escopo de módulo, para valer nas fixtures de módulo. A ponta de 1 cm do
+    .GRE do TQS tem o próprio teste (test_grelha_plastificacao_d2239)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.0001)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    yield
+    mp.undo()

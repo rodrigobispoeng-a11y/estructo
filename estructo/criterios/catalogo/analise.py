@@ -673,13 +673,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "procedimento França 9504 (δ = 0,70, D-1065); mola pelo fator de fixação de Monforton e Wu "
                       "(1963); D-1164",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
-    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
-    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
+    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta da barra de laje no eixo da viga
+    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo.
+    # D-2239 (VI.11f, 14/12/2026): a ponta é de 1 cm, não 0,01 cm: no FOR*M.GRE da obra-padrão (TQS V26, fábrica) a
+    # barra de seção plastificada (I/40) vai de 12,49 a 12,50 m (coordenadas em m); o 0,01 do cpsljp está em metros
     DefinicaoCriterio("grelha_comprimento_plastificado",
                       "Grelha: comprimento da ponta plastificada das barras de laje sobre as vigas (cpsljp; maior que "
                       "meia viga = da face ao eixo)",
-                      "Modelo de grelha", 0.0001, 0.00001, 1.0, "comprimento",
-                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 cm, D-377)",
+                      "Modelo de grelha", 0.01, 0.00001, 1.0, "comprimento",
+                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 m, D-377, D-2239)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d2 (D-94): laje sobre pilar sem viga (G11, G13 e G14 do mapa de calibração, padrões do TQS V22)
     DefinicaoCriterio("grelha_apoio_laje_pilar_independente",

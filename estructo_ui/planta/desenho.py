@@ -82,6 +82,13 @@ def sem_os_trechos(caminho: QPainterPath, trechos, tol: float = 1e-4) -> QPainte
     return saida
 
 
+def _caminho_da_rampa(f: pl.Figura) -> QPainterPath:
+    cheio = QPainterPath()
+    cheio.addPolygon(QPolygonF([QPointF(x, y) for x, y in f.rampa]))
+    cheio.closeSubpath()
+    return cheio
+
+
 class DesenhoPlantaMixin:
     # --- carga e desenho -------------------------------------------------------------------------
     # MS.2 (11/12/2026): as referências de snap da planta (~70 ms na OBRA-7) só se calculam quando alguém as consulta
@@ -575,11 +582,15 @@ class DesenhoPlantaMixin:
         if f.camada != "ativo":
             return (f, self.linhas_vizinhos.get((f.elemento_id, f.camada)))
         if f.tipo == "Laje":
-            # a hachura do desnível da laje tira as faces de todas as vigas e pilares (`_faces_dos_apoios`)
-            hachura = f.hachura_clara and self.hachuras_ligadas
-            if hachura and not apoios_iguais:
-                return None
-            return (f, self._arestas_laje.get(f.elemento_id), f.elemento_id in self._lajes_com_carga)
+            # IU.F93 (14/12/2026): a hachura do desnível e a da rampa tiram as faces das vigas e dos pilares perto delas
+            # (`_faces_dos_apoios` pela caixa): a laje fica se esses apoios saem iguais. Antes tiravam as de todos, e
+            # qualquer apoio mexido refazia todas as lajes com hachura (OBRA-7 LAZER: 9 lajes a cada pilar movido)
+            perto = ()
+            if f.hachura_clara and self.hachuras_ligadas:
+                perto += (tuple(a.contornos for a in self._apoios_perto(_aneis(f).boundingRect())),)
+            if f.rampa and self.hachuras_ligadas:
+                perto += (tuple(a.contornos for a in self._apoios_perto(_caminho_da_rampa(f).boundingRect())),)
+            return (f, self._arestas_laje.get(f.elemento_id), f.elemento_id in self._lajes_com_carga, perto)
         return (f, None)
 
     def _tirar_o_que_nao_fica(self, partes: dict) -> None:
@@ -1393,7 +1404,7 @@ class DesenhoPlantaMixin:
                 # D-1620 (Eng. Rodrigo, 10/12/2026, fôrma da Cobertura da OBRA-2: «a hachura deve ir até a face e não
                 # até o eixo»): o contorno da laje vai aos eixos das vigas; a hachura do desnível para nas faces das
                 # vigas e dos pilares do pavimento
-                regiao = regiao.subtracted(self._faces_dos_apoios())
+                regiao = regiao.subtracted(self._faces_dos_apoios(regiao.boundingRect()))
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
             hachura.setBrush(self.pincel_do_desnivel(f) if f.parte_do_desnivel else
@@ -1417,11 +1428,9 @@ class DesenhoPlantaMixin:
             # 13/12/2026 (Eng. Rodrigo): a rampa com hachura laranja, 60 % transparente (cor, opacidade e padrão da parte
             # «rampa»), na metade do lado da planta, até a linha de interrupção
             p = self.parte("Laje", "rampa")
-            cheio = QPainterPath()
-            cheio.addPolygon(QPolygonF([QPointF(x, y) for x, y in f.rampa]))
-            cheio.closeSubpath()
+            cheio = _caminho_da_rampa(f)
             if f.camada == "ativo":                 # como o desnível (D-1620): a hachura para nas faces das vigas
-                cheio = cheio.subtracted(self._faces_dos_apoios())
+                cheio = cheio.subtracted(self._faces_dos_apoios(cheio.boundingRect()))
             h_rampa = QGraphicsPathItem(cheio, item)
             h_rampa.setPen(Qt.PenStyle.NoPen)
             # laranja também na plotagem (a pena impressa do nível 30 é preta): a cor ACI da hachura, com a opacidade
@@ -1896,18 +1905,26 @@ class DesenhoPlantaMixin:
         f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
         return getattr(f, "campo_titulo", "deslocamento_titulo") if f is not None else "deslocamento_titulo"
 
-    def _faces_dos_apoios(self) -> QPainterPath:
-        """D-1620: as seções das vigas e dos pilares do pavimento ativo, juntas, para tirar da hachura das lajes.
-        Guardadas até o próximo redesenho (a lista de figuras é a mesma)."""
-        chave = id(self.figuras)
-        if getattr(self, "_faces_apoios", (None, None))[0] != chave:
-            caminho = QPainterPath()
-            caminho.setFillRule(Qt.FillRule.WindingFill)
-            for f in self.figuras:
-                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos:
-                    caminho.addPath(_aneis(f))
-            self._faces_apoios = (chave, caminho.simplified())
-        return self._faces_apoios[1]
+    def _apoios_perto(self, caixa: QRectF) -> tuple:
+        """As figuras das vigas e dos pilares do pavimento ativo cuja caixa toca `caixa` (com 1 cm de folga), na ordem
+        das figuras. As caixas ficam guardadas para a lista de figuras desenhada."""
+        guardadas = getattr(self, "_caixas_apoios", None)
+        if guardadas is None or guardadas[0] is not self.figuras:
+            guardadas = self._caixas_apoios = (self.figuras, [
+                (f, _aneis(f).boundingRect()) for f in self.figuras
+                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos])
+        c = caixa.adjusted(-0.01, -0.01, 0.01, 0.01)
+        return tuple(f for f, r in guardadas[1] if r.intersects(c))
+
+    def _faces_dos_apoios(self, caixa: QRectF) -> QPainterPath:
+        """D-1620: as seções das vigas e dos pilares do pavimento ativo perto de `caixa`, juntas, para tirar da hachura
+        das lajes. IU.F93 (14/12/2026): só as perto (`_apoios_perto`); a união de todas as faces da planta custava a
+        cada laje com hachura refeita e fazia toda laje com hachura ser refeita a cada apoio mexido."""
+        caminho = QPainterPath()
+        caminho.setFillRule(Qt.FillRule.WindingFill)
+        for f in self._apoios_perto(caixa):
+            caminho.addPath(_aneis(f))
+        return caminho.simplified()
 
     def arranjo_na_fundacao(self) -> dict[str, tuple[float, float]]:
         """Ctrl+P (pedidos de 21/11/2026 23h29 e 23h37): o título e a dimensão do pilar que nasce na sapata ou no bloco

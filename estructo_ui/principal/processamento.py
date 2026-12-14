@@ -68,6 +68,9 @@ class ProcessamentoMixin:
         from estructo import processamento as prc
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
                                    e.id: prc.assinaturas(e, self.projeto.criterios)}
+        # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
+        # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
+        self.resultado_global = (e.id, r, titulo, duracao)
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 

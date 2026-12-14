@@ -855,12 +855,14 @@ class TelaInicialMixin:
         self.redesenhar_folhas()
         return res
 
-    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None):
+    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None, grelhas=None, enquanto=None):
         """PG.34 (Eng. Rodrigo, 11/12/2026: «a otimização desses textos ocorre ao gerar o detalhamento (botão de
         emissão)», «ou se o usuário ajustar manualmente»): as plantas de lajes que o processamento global gerou sem o
         arranjo fino dos textos refeitas com ele, sem perguntar, num comando de domínio (um desfazer). Chamado pelo
         «Gerar detalhamento» (`pavimentos`) e pelo «Emitir» (`documento_ids`); a planta editada à mão fica como está.
-        Devolve o `detalhar.Resultado` (None sem plantas rápidas)."""
+        Devolve o `detalhar.Resultado` (None sem plantas rápidas). `grelhas` (GD.5): as do último global, se o modelo
+        não mudou depois dele (None: cada pavimento resolve a sua). `enquanto()` (GD.8): conta que não muda o modelo,
+        feita enquanto os processos refazem as plantas (sem plantas rápidas, não é chamada)."""
         from estructo.aplicacoes import detalhar as dtl
         if self.projeto is None or not self.projeto.edificios:
             return None
@@ -872,9 +874,14 @@ class TelaInicialMixin:
         if not plantas:
             return None
         ids = {d.id for d in plantas}
+        # GD.6: com as grelhas do global, os pavimentos em paralelo, nos processos das Configurações (como o global)
+        from estructo import execucao_global as eg
+        processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0)) \
+            if grelhas else 1
         from estructo_ui.janelas import em_segundo_plano
         res = em_segundo_plano.executar(
-            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso),
+            lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso, grelhas=grelhas,
+                                                    processos=processos, enquanto=enquanto),
             "Otimizando os textos das lajes…", self, titulo="Otimizar textos das lajes", com_aviso=True)
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
             return None

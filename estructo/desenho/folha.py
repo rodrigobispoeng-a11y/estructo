@@ -49,21 +49,29 @@ class memoria:
     def __enter__(self):
         nivel = getattr(_MEMO, "nivel", 0)
         if nivel == 0:
-            _MEMO.guardado = {}
+            _MEMO.guardado, _MEMO.modelo = {}, {}
         _MEMO.nivel = nivel + 1
         return self
 
     def __exit__(self, *_):
         _MEMO.nivel -= 1
         if _MEMO.nivel == 0:
-            _MEMO.guardado = None
+            _MEMO.guardado = _MEMO.modelo = None
         return False
 
 
-def esquecer() -> None:
-    """O modelo mudou: o que a `memoria()` aberta guardou não vale mais."""
+# GD.8 (14/12/2026): o que só depende dos elementos e dos documentos (não das vistas nas folhas) vale enquanto as
+# diferenças aplicadas só mexem nas vistas (a montagem das folhas da OBRA-3 aplica ~1100 delas)
+SO_VISTAS = frozenset({"VistaFolha"})
+
+
+def esquecer(tipos=None) -> None:
+    """O modelo mudou: o que a `memoria()` aberta guardou não vale mais. `tipos`: os tipos de objeto da diferença
+    aplicada; só de vistas (`SO_VISTAS`), o guardado de `_guardado_do_modelo` continua valendo."""
     if getattr(_MEMO, "guardado", None):
         _MEMO.guardado = {}
+    if getattr(_MEMO, "modelo", None) and (tipos is None or not set(tipos) <= SO_VISTAS):
+        _MEMO.modelo = {}
 
 
 def com_memoria(f):
@@ -77,6 +85,11 @@ def com_memoria(f):
 
 def _guardado():
     return getattr(_MEMO, "guardado", None)
+
+
+def _guardado_do_modelo():
+    """O guardado que só depende dos elementos e dos documentos (`esquecer` o mantém nas diferenças só de vistas)."""
+    return getattr(_MEMO, "modelo", None)
 
 
 _FLAGS_PADRAO = None

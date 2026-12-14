@@ -1,4 +1,4 @@
-# 14/12/2026 — VI.11c combinações como o TQS (D-2235, D-2236)
+## 14/12/2026 — VI.11c combinações como o TQS (D-2235, D-2236)
 
 - `tqs/carrpor.py`: `ler_coeficientes` e `criterios_do_carrpor` (ψ0/ψ1/ψ2 da acidental e γg favorável = γf quando o
   TQS não considera o favorável); a importação de pasta do TQS traz esses critérios no edifício (D-2235).

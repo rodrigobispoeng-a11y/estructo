@@ -114,7 +114,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                   torcao_por_trecho=bool(valor("vigas_torcao_por_trecho")),                      # CAL.5 (D-1823)
                   estribo_trecho_economia=int(round(float(valor("vigas_estribo_trecho_economia")))),  # CAL.5 (D-1824)
                   crit=replace(par.crit, as_min_t_pela_alma=bool(valor("vigas_as_min_t_pela_alma")),   # D-2251
-                               wk_maior=bool(valor("vigas_wk_maior"))))                                 # D-2250
+                               wk_maior=bool(valor("vigas_wk_maior")),                                  # D-2250
+                               mesa_apoio_extremo_tqs=bool(valor("vigas_mesa_apoio_extremo"))))         # D-2305
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par

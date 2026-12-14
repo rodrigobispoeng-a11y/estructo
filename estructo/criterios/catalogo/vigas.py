@@ -37,6 +37,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 17.3.5.2.1)", "Vigas: dimensionamento", False,
                       0.0, 0.0, "adimensional", "CAD/Vigas do TQS V26 na obra-padrão (D-2234); calculadora: D-2251",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11k (14/12/2026, D-2305): no apoio extremo o CAD/Vigas do TQS V26 calcula a mínima do negativo com a mesa
+    # limitada a 0,1·a, a = o dobro da zona de negativos lida nos 13 pontos do vão (RELGER da obra-padrão: BCs 0,23 a
+    # 0,82 na ponta, contra a T do vão); não = a T do vão inteira (D-1631)
+    DefinicaoCriterio("vigas_mesa_apoio_extremo", "Vigas do edifício: mesa do negativo no apoio extremo pela zona de "
+                      "negativos (sim, como o CAD/Vigas do TQS; não, a mesa do vão)", "Vigas: dimensionamento", True,
+                      0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2305)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",

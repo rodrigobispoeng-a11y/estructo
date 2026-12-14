@@ -45,6 +45,11 @@ class Criterios:
     # D-2250 (13/12/2026): abertura de fissuras = a MAIOR das duas expressões de 17.3.3.2, como a calculadora de
     # fissuras do TQS V26; False = a menor (texto do item 17.3.3.2)
     wk_maior: bool = True
+    # VI.11k (D-2305, 14/12/2026): no apoio extremo, a mesa do negativo (só pesa na armadura mínima, W0 da fibra de cima)
+    # com «a» = o dobro da zona de negativos lida nos 13 pontos do vão, como o CAD/Vigas do TQS V26
+    # (`dimensionamento.zona_negativa_extremo`); False = a T do próprio vão (D-1631). O edifício liga pelo critério
+    # `vigas_mesa_apoio_extremo`; a calculadora de viga fica com a T do vão
+    mesa_apoio_extremo_tqs: bool = False
 
 
 PADRAO = Criterios()

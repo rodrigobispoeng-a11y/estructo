@@ -329,7 +329,7 @@ def _vetor_ou_none(d) -> Ponto | None:
     return None if d is None else (float(d[0]), float(d[1]))
 
 
-def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = ()) -> list[Figura]:
+def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = (), alvos=None) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     alturas: dict[str, tuple[float, float]] = {}
@@ -444,16 +444,38 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
     lajes = _fundos_das_lajes(pavimento)
     caixas_lajes = [_caixa_com_folga(item[0]) for item in lajes]
-    partes = {f.elemento_id: _faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id], lajes,
-                                                  caixas=caixas_lajes)
-              for f in saida}
+    contornos_de = {f.elemento_id: f.contornos for f in saida}
+    partes: dict = {}
+
+    def partes_de(ident):
+        achado = partes.get(ident)
+        if achado is None:
+            achado = partes[ident] = _faces_rentes_a_laje(arestas[ident], contornos_de[ident], fundos[ident], lajes,
+                                                          caixas=caixas_lajes)
+        return achado
+    # IU.F100 (15/12/2026): com `alvos` (M3, só essas figuras saem), as faces vistas e ocultas das vizinhas só são
+    # calculadas quando uma oculta de um alvo pode cair sobre elas (caixas que se tocam): a figura de uma vizinha sai
+    # daqui sem as arestas, e quem a lê (apoios e marcas das refeitas) não lê as arestas
+    caixas_arestas = ({ident: _caixa_dos_pontos([[q for seg in segs for q in seg]]) for ident, segs in arestas.items()}
+                      if alvos is not None else None)
+    if alvos is None:
+        for f in saida:
+            partes_de(f.elemento_id)
     saida_final = []
     for f in saida:
-        vistas, ocultas = partes[f.elemento_id]
+        if alvos is not None and f.elemento_id not in alvos:
+            saida_final.append(f)
+            continue
+        vistas, ocultas = partes_de(f.elemento_id)
         if ocultas:
             # T.10f (OBRA-2 V118 × VPROT102): o trecho da face tracejada sobre a face vista de outra viga fica só a
             # cheia (o TQS não desenha o tracejado por cima)
-            outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            if alvos is None:
+                outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            else:           # a vista de outra que cobre a oculta tem a caixa a menos de 5e-4 da dela (`_fora_das_linhas`)
+                cx = _caixa_dos_pontos([[q for seg in ocultas for q in seg]])
+                outras = [seg for o in arestas if o != f.elemento_id and caixas_arestas[o] is not None
+                          and _caixas_cruzam(cx, caixas_arestas[o], 1e-2) for seg in partes_de(o)[0]]
             ocultas = tuple(q for seg in ocultas for q in _fora_das_linhas(seg, outras))
         saida_final.append(replace(f, arestas=vistas + degraus.get(f.elemento_id, ()), arestas_ocultas=ocultas))
     return saida_final
@@ -2053,12 +2075,12 @@ def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = N
 
     IU.F96 (14/12/2026): com `alvos`, só as figuras dessas vigas saem (as outras de `pavimento` entram só como
     vizinhas). Os apoios e as marcas de uma viga leem só os contornos e os eixos das outras, não os apoios delas: os
-    das vizinhas não são calculados (no M3 são as duas voltas em torno das refeitas, descartadas depois)."""
+    das vizinhas não são calculados (no M3 são a volta de vizinhas em torno das refeitas, descartadas depois)."""
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
     # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
     vigas = _figuras_vigas(pavimento, "ativo", [c for f in pilares if f.contornos and f.situacao in ("passa", "morre")
-                                                 for c in (f.contornos[0], f.contorno_abaixo) if c])
+                                                 for c in (f.contornos[0], f.contorno_abaixo) if c], alvos)
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
     _receber_no_x(pavimento.vigas, pilares, escolhidos)                     # D-991: X sem escolha, a mais alta recebe
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)
@@ -2218,7 +2240,13 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
 
     def refeitas_de(alvo: set) -> dict:
         roda = set(alvo)
-        for _volta in range(2):
+        # IU.F99 (14/12/2026): uma volta de vizinhas basta. Tudo o que a figura de uma viga lê das outras (o encontro,
+        # o recorte pela de prioridade maior, as faces vistas, o tracejado sob a face vista de outra) fica a menos de
+        # 0,6 m dela, e o que muda esse pedaço da vizinha (o esticamento até a face de outra, o recorte por outra) é
+        # uma viga que também chega a esse pedaço, a menos de MARGEM_VIZINHANCA (1 m) das refeitas: já está na volta.
+        # A segunda volta só pesava (OBRA-7 TÉRREO: 37 a 46 vigas na conta de um pilar movido, para 6 a 15 refeitas;
+        # vigas da planta 26 → 16 ms). Os testes e as obras reais conferem com a conta inteira (ESTRUCTO_CONFERIR_PLANTA)
+        for _volta in range(1):
             borda = [caixas[v] for v in roda]
             roda |= {vid for vid, c in caixas.items()
                      if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
@@ -2241,7 +2269,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
     # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
-    # as duas voltas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
+    # a volta de vizinhas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
     # vigas que chegam nele (a 2ª passada sairia mais cara): uma passada só, como antes. Com ESTRUCTO_CONFERIR_PLANTA
     # os testes conferem com a conta inteira
     if pilar_mudou:
@@ -2251,7 +2279,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
     precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
     refazer = perto
-    if precisam:                # cada uma com as duas voltas dela, como as de perto: a conta é a mesma
+    if precisam:                # cada uma com a volta de vizinhas dela, como as de perto: a conta é a mesma
         segunda = refeitas_de(precisam)
         refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam

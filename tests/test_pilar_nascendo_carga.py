@@ -182,7 +182,8 @@ def test_viga_de_transicao_pela_envoltoria_dos_dois_porticos():
     proj, ed, piso, _cob, _p3, va, _vb = _caso()
     port = pm.portico_resolvido(proj, ed, "teste")
     eixo = ((0.0, 0.0), (6.0, 0.0))
-    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo)
+    # D-2310: o padrão agora é como o TQS (sem o elástico); aqui a envoltória da S.13b2 com o elástico guardado
+    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo, elastico=True)
     enr = [d for d in e.diagramas if d.nome.endswith("(transição enrijecida)")]
     normais = [d for d in e.diagramas if not d.nome.endswith(("(transição enrijecida)", "(VTN)"))]
     assert enr and len(enr) == len(normais)

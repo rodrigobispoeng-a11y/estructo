@@ -42,14 +42,30 @@ class FolhaInvalida(ValueError):
 _MEMO = threading.local()
 
 
+# GD.12 (14/12/2026): o guardado do modelo que passa de uma operação a outra na tela (mover um detalhe na folha refazia
+# a caixa de cada documento e a relação de cada um a cada comando). Vale para a `chave` dada pela tela (projeto,
+# histórico, revisão do projeto: o que muda por fora do histórico chama `registrar_alteracao`) e `esquecer` o apaga
+# sempre que uma diferença mexe em mais que vistas, com ou sem memória aberta (o desfazer chega por fora dela).
+_PERSISTENTE: dict = {"chave": None, "modelo": {}}
+
+
 class memoria:
     """Contexto em que `caixa_ocupada`, a origem da vista e a caixa da relação do aço ficam guardadas. Aninha: o
-    guardado vive até o contexto de fora acabar."""
+    guardado vive até o contexto de fora acabar. `chave` (só a linha da tela): o guardado do modelo continua o da
+    operação anterior com a mesma chave (`_PERSISTENTE`)."""
+
+    def __init__(self, chave=None):
+        self.chave = chave
 
     def __enter__(self):
         nivel = getattr(_MEMO, "nivel", 0)
         if nivel == 0:
-            _MEMO.guardado, _MEMO.modelo = {}, {}
+            modelo = {}
+            if self.chave is not None:
+                if _PERSISTENTE["chave"] != self.chave:
+                    _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = self.chave, {}
+                modelo = _PERSISTENTE["modelo"]
+            _MEMO.guardado, _MEMO.modelo = {}, modelo
         _MEMO.nivel = nivel + 1
         return self
 
@@ -70,8 +86,10 @@ def esquecer(tipos=None) -> None:
     aplicada; só de vistas (`SO_VISTAS`), o guardado de `_guardado_do_modelo` continua valendo."""
     if getattr(_MEMO, "guardado", None):
         _MEMO.guardado = {}
-    if getattr(_MEMO, "modelo", None) and (tipos is None or not set(tipos) <= SO_VISTAS):
-        _MEMO.modelo = {}
+    if tipos is None or not set(tipos) <= SO_VISTAS:
+        if getattr(_MEMO, "modelo", None):
+            _MEMO.modelo = {}
+        _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = None, {}
 
 
 def com_memoria(f):
@@ -108,8 +126,10 @@ def _flags_da_folha(criterios) -> tuple[bool, bool]:
 
 
 def _do_documento(tipo: str, doc, criterios, conta):
-    """`conta()` guardada por documento (identidade do objeto, da lista de objetos e de níveis, escala) na memória."""
-    m = _guardado()
+    """`conta()` guardada por documento (identidade do objeto, da lista de objetos e de níveis, escala) na memória.
+    GD.12 (14/12/2026): no guardado do modelo, que uma diferença só de vistas (mover um detalhe na folha) não apaga;
+    um documento alterado pelos comandos ganha listas novas (`comandos._copiar_campos`) e a conta se refaz."""
+    m = _guardado_do_modelo()
     if m is None:
         return conta()
     chave = (tipo, id(doc), _flags_da_folha(criterios))

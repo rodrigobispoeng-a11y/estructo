@@ -223,7 +223,9 @@ class LinhasTemporariasMixin:
         if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("mover")
-        self.moveis = self._contornos_da_selecao(self._ids_do_mover())
+        ids = self._ids_do_mover()
+        self.moveis = self._contornos_da_selecao(ids)
+        self._criar_copia_mover(ids)                    # IU.F87: a cópia idêntica acompanha o cursor
         if self.ponto_cursor is not None and self.cursor_na_planta:
             base = (float(self.ponto_cursor[0]), float(self.ponto_cursor[1]))
         else:
@@ -244,6 +246,8 @@ class LinhasTemporariasMixin:
             return False
         self.mover_flutuante = False
         self.base = self.base_moveis = None
+        if self._copia_mover is not None:
+            self._copia_mover.setVisible(False)
         self.cursorMudou.emit("Mover: clique o ponto inicial (F de novo: ponto de referência)")
         self._atualizar_marcador()
         return True

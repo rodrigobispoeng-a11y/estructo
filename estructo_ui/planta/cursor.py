@@ -878,8 +878,11 @@ class CursorSnapsMixin:
                 self.base = self.base_moveis = ponto
             else:
                 a = self.base
+                # IU.F87: o clique final só desloca os itens movidos (a planta inteira no próximo zoom ou arrasto)
+                self._mover_adiado = (frozenset(self._ids_do_mover()), ponto[0] - a[0], ponto[1] - a[1])
                 self.ativar_selecionar()
                 self.moverPedido.emit(a, ponto)
+                self._mover_adiado = None               # recusado ou sem diferença: nada a deslocar
                 return
         elif self.comando == "estender":                # 10/11/2026: ponto base e destino, como o Mover
             if self.base is None:
@@ -1189,6 +1192,7 @@ class CursorSnapsMixin:
         self.lancamento = None
         self.pontos_viga = []
         self.moveis, self.base_moveis = [], None
+        self._largar_copia_mover()                      # IU.F87
         self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
         self._atualizar_selecionar()

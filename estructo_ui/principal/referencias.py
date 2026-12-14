@@ -674,7 +674,9 @@ class ReferenciasExternasMixin:
         pavimento resolve a sua, como antes. Cópia do dicionário: quem usa guarda nele a que resolver."""
         guardado = getattr(self, "resultado_global", None)
         if not guardado or guardado[0] != edificio.id:
-            return None
+            # GD.9: sem o global nesta sessão, as grelhas guardadas de um global com o modelo igual ao de agora
+            from estructo.analitico import memoria_grelhas as mg
+            return mg.do_modelo(edificio, self.projeto.criterios) or None
         grelhas = getattr(guardado[1], "vigas", None)
         antes = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
         if not grelhas or antes is None:
@@ -691,6 +693,13 @@ class ReferenciasExternasMixin:
         guardado = getattr(self, "resultado_global", None)
         grelhas = dict(getattr(guardado[1], "vigas", {}) or {}) if guardado and guardado[0] == edificio.id else None
         assinaturas = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
+        if grelhas is None:
+            # GD.9: sem o global nesta sessão, as grelhas do último global guardado deste edifício, como na sessão (a
+            # RPU mudada depois dele é avisada pelas assinaturas dele, D-1990); OBRA-3 aberta de novo: 412 s → ~5 s
+            from estructo.analitico import memoria_grelhas as mg
+            salvas, assin = mg.do_ultimo_global(edificio)
+            if salvas:
+                grelhas, assinaturas = salvas, assin
         return ed.protensao(self.projeto, edificio, pavimentos, grelhas, aviso=aviso,
                             assinaturas_do_global=assinaturas)
 

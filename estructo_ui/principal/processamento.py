@@ -71,6 +71,9 @@ class ProcessamentoMixin:
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)
+        # GD.9: e em disco, fora do projeto, para o «Gerar detalhamento» do projeto aberto de novo
+        from estructo.analitico import memoria_grelhas as mg
+        mg.guardar(e, self.assinaturas_global[e.id], dict(getattr(r, "vigas", None) or {}))
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 

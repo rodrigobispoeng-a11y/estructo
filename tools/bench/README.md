@@ -22,12 +22,15 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
 | `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
+| `diag_vigas_obra.py` | vigas de uma obra do TQS sem a rodada inteira: envoltória nos 13 pontos, seções de flexão, lados do negativo; `--mesas` compara bw + abas com o BCs do RELGER (VI.11t/u) | `diag_vigas_obra.py <pasta TQS> --guardar <pkl> "Planta:Viga" ...` ou `--de <pkl>` |
 | `medir_aberturas.py` | menus, janelas, propriedades e calculadoras pela janela principal até a janela pintada (P50/P95, bloqueio depois) | `[SO=id,...] [CALC=laje,...] xvfb-run -a python medir_aberturas.py <raiz> <obra.estr> <saida.json> [n] [menus,janelas,propriedades,calculadoras]` |
 | `perfil_janela.py` | uma janela construída e mostrada n vezes (`PERFIL=1`: cProfile) | `perfil_janela.py <raiz> <obra.estr> <modulo:Classe> "<expr com C, p, ed>" [n]` |
 | `somatorio_cargas.py` | todos os somatórios de cargas da obra, tempo e JSON para comparar (resultado igual) | `somatorio_cargas.py <raiz> <obra.estr> <saida.json>` |
 | `medir_armaduras3d.py` | 3D com armaduras no editor (pilar, viga, laje, bloco): abrir, girar longe e perto, zoom | `xvfb-run -a python medir_armaduras3d.py <raiz> <obra.estr> <saida.json> [tipos] [n_giros]` |
 | `apagar_vigas_paineis.py` | sem tela: move pilares, apaga/desfaz/move vigas e confere que painéis e lajes triangulam e `planta.vazios` não quebra | `apagar_vigas_paineis.py <raiz> <obra.estr> [...]` |
+| `ajustar_lajes_iguais.py` | sem tela: apagar/mover/grip de vigas com `ajustar_lajes` e o histórico; uma linha por comando (diferença e pavimento depois de executar, desfazer e refazer) para comparar main × ramo com `cmp` | `ajustar_lajes_iguais.py <raiz> <saida.txt> <obra.estr> [...]` |
 | `global_assinatura.py` | global de uma obra com hash por viga processada e por documento (ids e uuids fora), para conferir otimização sem mudança | `global_assinatura.py <raiz> <obra.estr> <saida>` |
+| `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 
 ## Cuidados que já custaram medidas erradas
 

@@ -9,6 +9,7 @@ import math
 import shiboken6
 from PySide6.QtCore import QModelIndex
 from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QInputDialog
 from estructo.modelo.comandos import ComandoRecusado
@@ -1000,9 +1001,43 @@ class DetalhesTipicosMixin:
     def _apos_alteracao(self, _indice: int = 0) -> None:
         if not shiboken6.isValid(self.modelo_arvore):
             return  # janela sendo destruída
+        if self._adiar_para_depois_do_quadro():
+            return
+        self._apos_alteracao_agora()
+
+    def _adiar_para_depois_do_quadro(self) -> bool:
+        """IU.F108 (15/12/2026, comandos ≤ 50 ms): com a planta em duas etapas (IU.F105: o elemento no quadro do
+        clique, o resto logo depois), a árvore, o título, o painel de propriedades e as tabelas também esperam o quadro
+        chegar à tela, e se refazem logo depois dele (na mesma ordem de sempre entre si; sem quadro, janela escondida,
+        em 200 ms, como a 2ª etapa).
+        Apagar uma viga no LAZER da OBRA-7 passava ~15 ms nelas antes do quadro. Vários comandos no mesmo quadro: uma
+        atualização só, com o estado do último. True se ficou para depois."""
+        planta = self._planta_de_trabalho() if hasattr(self, "_planta_de_trabalho") else None
+        canvas = getattr(planta, "canvas", None) if planta is not None else None
+        if not getattr(planta, "_etapa2_pendente", False) or not hasattr(canvas, "depois_de_pintar"):
+            return False
+        if not getattr(self, "_apos_alteracao_pendente", False):
+            self._apos_alteracao_pendente = True
+            QTimer.singleShot(200, self._apos_alteracao_adiada)
+        self._selecao_do_comando = getattr(self, "_selecao_3d", None)
+        canvas.depois_de_pintar(self._apos_alteracao_adiada)
+        return True
+
+    def _apos_alteracao_adiada(self) -> None:
+        if not getattr(self, "_apos_alteracao_pendente", False):
+            return
+        self._apos_alteracao_pendente = False
+        if shiboken6.isValid(self) and shiboken6.isValid(self.modelo_arvore):
+            # a seleção trocada depois do comando (clique, realce da IA) já mostrou o painel dela: não volta à da árvore
+            mesma = getattr(self, "_selecao_3d", None) == getattr(self, "_selecao_do_comando", None)
+            self._apos_alteracao_agora(selecionar=mesma)
+
+    def _apos_alteracao_agora(self, selecionar: bool = True) -> None:
+        self._apos_alteracao_pendente = False
         if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo mudou depois da Central
             self.central_avisos.marcar_desatualizada(True)
         self.atualizar_estado_do_projeto()
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
-        self._ao_selecionar()
+        if selecionar:
+            self._ao_selecionar()

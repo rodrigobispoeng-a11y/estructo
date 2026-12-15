@@ -511,6 +511,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11, D-53, D-1558; padrão 0 como o TQS desde a D-2240, Eng. Rodrigo "
                       "13/12/2026)", ("escritório", "edifício"), _GLOBAL),
+    # VI.11u (15/12/2026, D-2315): o TQS V26 mede o ℓ da mesa (a = ℓ, 0,75·ℓ ou 0,60·ℓ, 14.6.2.2) entre os EIXOS EFETIVOS
+    # dos apoios (14.6.2.4: a = mín(t/2; 0,3·h) da face), o «L» do RELGER: obra-padrão, 59 vãos, BCs = bw + 0,1·a com
+    # esse ℓ (Tipo, V1 vão 2: L = 4,90, BCs = 0,44; entre os centros dos pilares, 5,00 e 0,45) e as seções do .GRE
+    DefinicaoCriterio("portico_mesa_vao_eixo_efetivo", "Pórtico e grelha: vão ℓ da mesa colaborante entre os eixos "
+                      "efetivos dos apoios (1 sim, como o TQS; 0 entre os centros dos apoios)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "NBR 6118 14.6.2.2 e 14.6.2.4; RELGER e .GRE do TQS V26 na obra-padrão (D-2315)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_mesa_laje_com_desnivel", "Pórtico: mesa colaborante da laje que encosta na viga com o "
                       "topo fora do topo dela (desnível menor que a espessura; 1 sim, no topo da viga; 0 sem mesa desse "
                       "lado, como o TQS)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
@@ -1200,6 +1208,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_capa_minima": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_laje_com_desnivel": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_vao_eixo_efetivo": ("Análise", "Vigas"),
     "portico_mesa_capa_fina_vi_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),

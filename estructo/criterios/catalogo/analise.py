@@ -1001,6 +1001,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # seção dela (o espaçamento da malha, também na linha junto da face da viga, D-1085) e um fator único por laje que
     # fecha a área (obra-padrão, Tipo: L7 0,15·0,35/2·23,48/24,38 = 0,0253 → «0,025»; L8 23,50/23,58 → «0,026»); a
     # largura tributária cortada na face da viga punha até 40 % a mais nas linhas junto da V8
+    DefinicaoCriterio("cargas_viga_pp_pela_secao",
+                      "Peso próprio da viga na grelha por metro pela seção de cada barra (γ·bw·h; sim, como o TQS; não, o "
+                      "volume sem os encontros espalhado pelas barras)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2329; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("cargas_laje_pela_malha",
                       "Carga da laje maciça na grelha pela largura da malha de cada barra, com um fator único por laje "
                       "(sim, como o TQS; não, pela largura tributária com o fator linear da D-59)",
@@ -1175,6 +1180,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
+    "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),

@@ -109,9 +109,14 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag,
                                        mais_proxima=_parede_na_mais_proxima(projeto, edificio, laje, r))
+    pp_secao = _pp_da_viga_pela_secao(projeto, edificio, snap)
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
-        cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag,
+        tot = totais
+        if pp_secao is not None and (viga.id, "PP") in totais and barras:
+            tot = {k: v for k, v in totais.items() if k != (viga.id, "PP")}
+            cargas += pp_secao(viga, barras, ocorrencia)
+        cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), tot, viga.nome, diag,
                               _eixo_sem_carga_no_rigido(projeto, edificio, barras,
                                                         som.comprimento_da_viga(pt.ler(viga, pavimento_id, ocorrencia))))
     concentradas: list[ct.CargaConcentrada] = []
@@ -1554,6 +1559,31 @@ def _pelo_intervalo(barras) -> list:
     soma do total não depender do UUID do elemento."""
     return sorted(barras, key=lambda b: (b.origem[0].intervalo is None, tuple(b.origem[0].intervalo or ()),
                                          b.origem[0].motivo, b.id))
+
+
+def _pp_da_viga_pela_secao(projeto, edificio, snap):
+    """VI.11z6 (D-2329): com o critério `cargas_viga_pp_pela_secao` (padrão sim, como o TQS), o peso próprio da viga na
+    grelha é γ·bw·h por metro em cada barra deformável dela (a alma da seção da barra), como o FOR*M.GRE do TQS V26
+    (obra-padrão: 0,188 tf/m = 0,15·0,50·2,5 em todas as barras de viga, também nos cruzamentos com outras vigas); com
+    «não», o volume sem os encontros (somatório) espalhado pelas barras. Devolve a função (viga, barras, ocorrência) →
+    cargas, ou None com o critério desligado."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("cargas_viga_pp_pela_secao", projeto.criterios, edificio.norma, edificio=edificio.id).valor:
+        return None
+    gama = som.peso_especifico(projeto, edificio)
+    secoes = {x.id: x for x in snap.secoes}
+
+    def cargas(viga, barras, ocorrencia):
+        origem = (ct.OrigemAnalitica(viga.id, viga.revisao, "carga", None, ocorrencia, 1, MOTIVO.get("PP", "cargas_lancadas")),)
+        saida = []
+        for b in barras:
+            d = dict(secoes[b.secao_id].dimensoes) if b.secao_id in secoes else {}
+            bw, h = d.get("bw", d.get("b", 0.0)), d.get("h", 0.0)
+            if bw > 0 and h > 0:
+                saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id,
+                                           (0.0, 0.0, -gama * bw * h), origem))
+        return saida
+    return cargas
 
 
 def _eixo_sem_carga_no_rigido(projeto, edificio, barras, eixo_fisico: float | None = None) -> float | None:

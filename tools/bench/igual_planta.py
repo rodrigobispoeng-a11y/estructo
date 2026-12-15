@@ -14,10 +14,14 @@ random.seed(int(sys.argv[3]))
 pavs = [pv for pv in ed.pavimentos if pv.vigas]
 ok = falhas = recusas = 0
 ULTIMO = []
+# IU.F121: as linhas dos vizinhos com a guarda de cada pavimento (só os perto do que mudou refeitos) × conta inteira;
+# a própria função confere com ESTRUCTO_CONFERIR_PLANTA=1 e levanta AssertionError se der diferente
+GUARDAS_VIZINHOS = {}
 def tudo(pv):
     global ok, falhas
     try:
-        pl.figuras_da_planta(ed, pv.id); ok += 1
+        figs = pl.figuras_da_planta(ed, pv.id)
+        pl.linhas_visiveis_dos_vizinhos(figs, guarda=GUARDAS_VIZINHOS.setdefault(pv.id, {})); ok += 1
     except AssertionError:
         falhas += 1; print("DIFERE", pv.nome, "depois de", ULTIMO, flush=True)
         # quais vigas e quais campos: a conta por partes sem a conferência × a inteira

@@ -1,4 +1,4 @@
-# 15/12/2026 19h00 — VI.11z8: peso próprio da treliçada na grelha pela seção (D-2331)
+## 15/12/2026 19h00 — VI.11z8: peso próprio da treliçada na grelha pela seção (D-2331)
 
 - Item: validação da obra-padrão (VI.11), reações do Piso 2.
 - Mudou: `cargas.carregar_grelha` põe o PP da laje treliçada barra a barra pela seção (`_pp_da_trelicada_pela_secao`),

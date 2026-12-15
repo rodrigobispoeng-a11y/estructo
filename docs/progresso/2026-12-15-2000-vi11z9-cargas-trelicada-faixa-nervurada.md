@@ -1,4 +1,4 @@
-# 15/12/2026 20h00 — VI.11z9: carga da treliçada pela seção (D-2332) e faixa de borda da nervurada no vazio médio (D-2333)
+## 15/12/2026 20h00 — VI.11z9: carga da treliçada pela seção (D-2332) e faixa de borda da nervurada no vazio médio (D-2333)
 
 - Item: validação da obra-padrão (VI.11), reações do Piso 2 (V3 no P6, V4 no P5).
 - Mudou: `cargas._larguras_da_malha` dá à treliçada a largura de carga da seção de cada barra (vigota: a mesa; faixa,

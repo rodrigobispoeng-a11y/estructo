@@ -207,7 +207,7 @@ def cargas_do_estructo(g: Grelha, pasta: str, planta: str, caso: str, base: dict
         saida[bid] = q
         for a, d, qe, laje in segs:
             La = math.dist(a, d)
-            if laje != (g.secs[s][10] == 2) or La < 1e-9:
+            if laje != (g.secs[s][10] != 1) or La < 1e-9:      # 2 laje, 4 nervura com mesa
                 continue
             ex, ey = (d[0] - a[0]) / La, (d[1] - a[1]) / La
             px, py = mx - a[0], my - a[1]

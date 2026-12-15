@@ -1,5 +1,5 @@
 """RR.4 (15/12/2026): o Emitir caía no Windows ao ler a memória do processo (EM.16) com «ctypes.ArgumentError:
-argument 1: OverflowError: int too long to convert» (registro do notebook do Eng. Rodrigo, obra do Ronaldo).
+argument 1: OverflowError: int too long to convert» (registro do notebook do Eng. Rodrigo, OBRA-3).
 
 Oráculo: a memória residente deste processo é positiva e menor que a da máquina, também depois de o `ctypes.windll`
 compartilhado ter o GetCurrentProcess com restype HANDLE (o estado que derrubava a chamada)."""

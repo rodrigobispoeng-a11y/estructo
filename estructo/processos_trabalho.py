@@ -89,7 +89,7 @@ def memoria_deste_processo_mb() -> float | None:
                             ("PeakPagefileUsage", ctypes.c_size_t)]
             c = _Contadores()
             c.cb = ctypes.sizeof(_Contadores)
-            # RR.4 (15/12/2026, Emitir na obra do Ronaldo): bibliotecas próprias com os tipos declarados. Com o
+            # RR.4 (15/12/2026, Emitir na OBRA-3): bibliotecas próprias com os tipos declarados. Com o
             # `ctypes.windll` (compartilhado) e o GetCurrentProcess devolvendo HANDLE, o pseudo-handle -1 vinha como
             # 0xFFFF...FFFF e o GetProcessMemoryInfo sem `argtypes` o recusava («OverflowError: int too long to
             # convert»), derrubando o Emitir no Windows.

@@ -117,6 +117,10 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                   crit=replace(par.crit, as_min_t_pela_alma=bool(valor("vigas_as_min_t_pela_alma")),   # D-2251
                                wk_maior=bool(valor("vigas_wk_maior")),                                  # D-2250
                                mesa_apoio_extremo_tqs=bool(valor("vigas_mesa_apoio_extremo"))))         # D-2305
+    if bool(valor("vigas_d_pelo_arranjo")):                                             # VI.11q (D-2311)
+        menor = str(valor("vigas_bitola_flexao_modo")).startswith("Menor")
+        par = replace(par, bitolas_d=tuple(float(b) for b in valor("vigas_bitolas_flexao")) if menor else (par.phi_long,),
+                      max_barras_d=int(round(float(valor("vigas_flexao_max_barras")))))
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par

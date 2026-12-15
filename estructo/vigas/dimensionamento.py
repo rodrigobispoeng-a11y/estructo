@@ -28,6 +28,7 @@ from dataclasses import dataclass, field, replace
 
 from estructo.vigas import acao_local as al
 from estructo.vigas import cortante as ct
+from estructo.vigas import detalhamento as dt
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas import furos as fur
@@ -115,6 +116,14 @@ class ParametrosViga:
     # `estribo_trecho_economia` estribos (senão viram um, com o menor espaçamento); critério
     # `vigas_estribo_trecho_economia`; aqui 0, desligado
     estribo_trecho_economia: int = 0
+    # VI.11q (D-2311): d′ de cada seção de flexão pelo CG do arranjo das barras, como o CAD/Vigas do TQS V26 (RELGER da
+    # obra-padrão, Piso 2, V4 no P10: 4 ø16 em 15 cm, 2 + 2, CG = 6,1 cm, As 7,00 cm²; com d′ = 4,3, 6,52). Bitolas
+    # candidatas (a de menor área com n ≥ 2, no máximo `max_barras_d` por face, folga `folga_d` para menos barras,
+    # como a D-1030); vazio = d′ fixo (cobrimento + estribo + φ/2). Critério `vigas_d_pelo_arranjo`
+    bitolas_d: tuple[float, ...] = ()
+    max_barras_d: int = 0
+    folga_d: float = 0.0
+    brita_d: float = 19.0             # mm, dimensão máxima do agregado (18.3.2.2)
 
     @property
     def d_linha(self) -> float:
@@ -872,6 +881,63 @@ def _juntar_faixas_parecidas(faixas: list, economia: int) -> list:
     return out
 
 
+def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[int, float] | None:
+    """D-2311: (n, φ mm) da face com `as_cm2`, entre as `bitolas_d`: n = máx(2, ⌈As/A1⌉) por bitola; a de menor área,
+    preferindo as de até `max_barras_d` barras; entre as de área até `folga_d` acima da menor, a de menos barras (como a
+    escolha da D-1030 no detalhamento). None sem bitola que caiba na largura."""
+    escolhas = []
+    for phi in sorted(par.bitolas_d):
+        a1 = pm.area_barra(phi)
+        n = max(2, math.ceil(as_cm2 / a1 - 1e-9))
+        try:
+            dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
+        except dt.ErroDetalhamento:
+            continue
+        demais = bool(par.max_barras_d) and n > par.max_barras_d
+        escolhas.append((demais, round(n * a1, 6), -phi, n))
+    if not escolhas:
+        return None
+    melhor = min(escolhas, key=lambda o: o[:3])
+    perto = [o for o in escolhas if o[0] == melhor[0] and o[1] <= melhor[1] * (1.0 + par.folga_d) + 1e-9]
+    o = min(perto, key=lambda o: (o[3], o[1]))
+    return o[3], -o[2]
+
+
+def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> float | None:
+    """D-2311: d′ (m) = CG das barras do arranjo (`barras_do_arranjo`) à face tracionada (18.3.2.2: espaçamentos
+    horizontal e vertical mínimos, camadas pelo `detalhamento.arranjar`). None: sem arranjo."""
+    esc = barras_do_arranjo(as_cm2, bw, par)
+    if esc is None:
+        return None
+    n, phi = esc
+    arr = dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
+    return sum(b.prof for b in arr.barras) / len(arr.barras) / 100.0
+
+
+def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
+    """D-2311: a flexão com d′ = CG do arranjo da As adotada, repetida até o d′ parar (como o CAD/Vigas do TQS, «CG»
+    do RELGER); sem `bitolas_d`, com o d′ fixo. O d′ fica entre o fixo e meia altura."""
+    r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+    if not par.bitolas_d:
+        return r
+    base, atual = r, dl
+    for _ in range(8):
+        if not math.isfinite(r.as_adotada) or r.excede_as_max:
+            return base                       # seção que não passa: fica a do d′ fixo (a mensagem é a mesma)
+        novo = d_linha_do_arranjo(r.as_adotada, bw, par)
+        if novo is None:
+            return r
+        novo = min(max(novo, dl), 0.5 * h)
+        if abs(novo - atual) < 1e-5:
+            return r
+        atual = novo
+        try:
+            r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+        except (ValueError, ArithmeticError):
+            return base
+    return r
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
@@ -898,7 +964,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         if mesa is not None and not 0.0 < mesa[1] < h:
             mesa = None
         bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
-        r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+        r = _flexao_pelo_arranjo(bw, h, dl, md, par, bf, hf, crit, lim)
         lig = None
         if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão
             v = next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None) or min(

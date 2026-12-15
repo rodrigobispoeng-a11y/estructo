@@ -22,4 +22,4 @@ na main o 2º caso dá x = 6, o canto da L) e os do T.10f (test_planta_encontro_
 
 Prova de igual: `igual_planta.py` OBRA-7 sementes 1–4 sem diferença (antes: V805 nas sementes 2 e 4).
 
-Pendências: ok visual do Eng. Rodrigo nas duas capturas.
+Ok visual do Eng. Rodrigo (cartão da thread, 15/12 15h50 UTC).

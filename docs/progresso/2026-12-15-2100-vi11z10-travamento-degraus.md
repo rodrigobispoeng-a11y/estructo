@@ -1,4 +1,4 @@
-# 15/12/2026 21h00 — VI.11z10: travamento da treliçada partido nos degraus dos blocos (D-2334)
+## 15/12/2026 — VI.11z10: travamento da treliçada partido nos degraus dos blocos (D-2334)
 
 - Item: validação da obra-padrão (VI.11), V3 no P6 do Piso 2.
 - Mudou: `trelicada.travamentos_dos_enchimentos(..., degraus=True)` parte a faixa sem bloco nas bordas dos blocos das

@@ -247,7 +247,7 @@ def colisoes(cordoalhas, passiva, concreto=(), cobrimento: float = 0.030,
         raise ValueError("ids repetidos entre cordoalhas e passiva")
     por_id = {b.id: b for b in todas}
     saida = []
-    for o in oc.interpenetracoes(todas):
+    for o in oc.interpenetracoes(todas, so_entre=cabos):     # RR.5: sem os pares passiva × passiva (descartados)
         a_id, b_id = o.ids
         if (a_id in cabos) == (b_id in cabos):        # cabo × cabo ou passiva × passiva: fora daqui
             continue

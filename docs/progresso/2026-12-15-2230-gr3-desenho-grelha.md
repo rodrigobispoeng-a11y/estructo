@@ -12,3 +12,5 @@
 - Capturas: `tools/bench/capturar_gr3.py` (janela real com as cargas do FOR0003M.GRE) e `tools/bench/gre_json_png.py`
   (recorte do DWG do TQS lido no notebook, fora do repositório); lado a lado com `lado_a_lado_gr.py`.
 - Pendências: GR.4 (cores na tela dos níveis 12 e 234; outros leitores do DWG com a tabela de níveis).
+
+Aprovado pelo Eng. Rodrigo em 15/12/2026 18h07 (Cuiabá), inclusive a troca dos níveis do oráculo do GR.1.

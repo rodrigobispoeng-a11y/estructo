@@ -91,8 +91,26 @@ def test_pilar_movido_e_dois_comandos_no_mesmo_quadro(qtbot, montado):
     _igual_a_inteira(vista)
 
 
-def test_laje_segue_o_redesenho_de_sempre(qtbot, montado):
+def test_laje_apagada_sai_na_1a_etapa(qtbot, montado):
+    """IU.F106: a laje apagada (e as cubetas dela) sai de vista no quadro do clique; o resto, depois."""
     ed, pav, vista, h, cm = montado
-    vista.aplicar(h.executar(cm.apagar(ed, [pav.lajes[0].id])))
+    laje = pav.lajes[0]
+    antes = _visiveis(vista)
+    vista.aplicar(h.executar(cm.apagar(ed, [laje.id], propagar=True)))
+    if any(e.tipo not in ("Laje",) for e in h.desfazer_pilha[-1].apagados):
+        pytest.skip("a laje leva aberturas junto: redesenho de sempre")
+    assert vista._etapa2_pendente
+    assert _visiveis(vista) < antes
+    vista._completar_etapa2()
+    _igual_a_inteira(vista)
+    vista.aplicar(h.desfazer())            # a laje de volta: sem figura sozinha, o redesenho de sempre
+    assert not vista._etapa2_pendente
+    _igual_a_inteira(vista)
+
+
+def test_laje_movida_segue_o_redesenho_de_sempre(qtbot, montado):
+    ed, pav, vista, h, cm = montado
+    laje = pav.lajes[0]
+    vista.aplicar(h.executar(cm.alterar(ed, laje.id, espessura=laje.espessura + 0.02)))
     assert not vista._etapa2_pendente
     _igual_a_inteira(vista)

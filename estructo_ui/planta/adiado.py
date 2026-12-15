@@ -280,7 +280,9 @@ class RedesenhoAdiadoMixin:
             return False
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS]
-        if pav is None or not entradas:
+        # IU.F106: a laje apagada sai de vista na 1ª etapa (com as cubetas, `<laje>#cubeta:<k>`)
+        lajes_apagadas = {e.id for e in diferenca.apagados if e.tipo == "Laje"}
+        if pav is None or not (entradas or lajes_apagadas):
             return False
         todos = {e.id for e in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)}
         ids = {e.id for e in entradas}
@@ -288,8 +290,10 @@ class RedesenhoAdiadoMixin:
         pilares = [p for p in self.edificio.pilares if p.id in ids]
         velhos = ids - {e.id for e in diferenca.criados}
         itens = []
+        desenhados = {seg[0][0] for seg in self._partes["figuras"] if seg[0][1] == "ativo"}
+        if lajes_apagadas:
+            velhos |= {i for i in desenhados if i.split("#", 1)[0] in lajes_apagadas}
         if velhos:
-            desenhados = {seg[0][0] for seg in self._partes["figuras"] if seg[0][1] == "ativo"}
             velhos &= desenhados               # pilar que não chega a este pavimento: nada a esconder
             if velhos:
                 itens = self._itens_dos_ids(velhos)
@@ -321,7 +325,7 @@ class RedesenhoAdiadoMixin:
         if fantasmas is None:
             fantasmas = self._fantasmas = []
         fantasmas.extend(novos)                      # saem com o redesenho inteiro
-        self._partes["sujos"].update(todos)
+        self._partes["sujos"].update(todos | velhos)
         self._etapa2_pendente = True
         canvas = getattr(self, "canvas", None)
         if canvas is not None and hasattr(canvas, "depois_de_pintar"):

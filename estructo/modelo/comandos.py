@@ -138,25 +138,73 @@ def _lista(edificio, tipo: str, pavimento_id: str) -> list:
     return getattr(pav, LISTAS[tipo])
 
 
+# IU.F106 (15/12/2026, metas de desempenho do modelador): o lugar onde cada id foi achado por último, conferido a cada
+# uso (o item daquele lugar ainda tem o id). Os ids são únicos no edifício (uuid; conferido nas obras reais), então o
+# lugar conferido é o mesmo que a busca inteira acharia; se não confere (índices mudaram), a busca inteira de sempre.
+# Um apagar viga do OBRA-7 chamava ~45 buscas, cada uma passando pelos ~500 documentos antes das plantas (12 ms).
+# {(id(edificio), ident): (edificio, tipo, índice do pavimento ou -1, índice na lista)}
+_LUGARES: dict = {}
+_MAXIMO_LUGARES = 100_000
+
+
+def _no_lugar_guardado(edificio, ident: str):
+    lugar = _LUGARES.get((id(edificio), ident))
+    if lugar is None or lugar[0] is not edificio:
+        return None
+    _, tipo, k, i = lugar
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos, id_do_item
+    if k < 0:
+        lista = getattr(edificio, LISTAS[tipo])
+        if i >= len(lista):
+            return None
+        if isinstance(lista, ListaDocumentos):          # sem montar: o item cru daquele lugar
+            if id_do_item(list.__getitem__(lista, i)) != ident:
+                return None
+            return tipo, "", i, lista[i]
+        x = lista[i]
+        return (tipo, "", i, x) if x.id == ident else None
+    pavimentos = edificio.pavimentos
+    if k >= len(pavimentos):
+        return None
+    pav = pavimentos[k]
+    lista = getattr(pav, LISTAS[tipo])
+    if i >= len(lista):
+        return None
+    x = lista[i]
+    return (tipo, pav.id, i, x) if x.id == ident else None
+
+
+def _guardar_lugar(edificio, ident: str, tipo: str, k: int, i: int) -> None:
+    if len(_LUGARES) >= _MAXIMO_LUGARES:
+        _LUGARES.clear()
+    _LUGARES[(id(edificio), ident)] = (edificio, tipo, k, i)
+
+
 def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
     """(tipo, pavimento_id, índice, objeto) do elemento com o ID dado."""
+    achado = _no_lugar_guardado(edificio, ident)
+    if achado is not None:
+        return achado
     from estructo.modelo.documentos_sob_demanda import ListaDocumentos, id_do_item, itens_crus
     for tipo in DO_EDIFICIO:
         lista = getattr(edificio, LISTAS[tipo])
         if isinstance(lista, ListaDocumentos):          # M10 (D-1950): procura pelo id sem montar os documentos
             for i, x in enumerate(itens_crus(lista)):
                 if id_do_item(x) == ident:
+                    _guardar_lugar(edificio, ident, tipo, -1, i)
                     return tipo, "", i, lista[i]
             continue
         for i, x in enumerate(lista):
             if x.id == ident:
+                _guardar_lugar(edificio, ident, tipo, -1, i)
                 return tipo, "", i, x
-    for pav in edificio.pavimentos:
+    for k, pav in enumerate(edificio.pavimentos):
         for tipo, nome in LISTAS.items():
             if tipo in DO_EDIFICIO:
                 continue
             for i, x in enumerate(getattr(pav, nome)):
                 if x.id == ident:
+                    _guardar_lugar(edificio, ident, tipo, k, i)
                     return tipo, pav.id, i, x
     raise ComandoRecusado(f"elemento {ident} não existe")
 

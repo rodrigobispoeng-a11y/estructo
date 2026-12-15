@@ -56,6 +56,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o CAD/Vigas do TQS; não, d′ fixo com a bitola estimada)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2311)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11r (15/12/2026, D-2312): os 13 pontos da VGESFS do TQS vão de eixo EFETIVO a eixo efetivo dos apoios (depev:
+    # a = mín(t/2; 0,3·h) da face, 14.6.2.4); no P6 de 2,0 m da V3 da obra-padrão o eixo efetivo fica 0,15 dentro da face
+    DefinicaoCriterio("vigas_cortante_vao_efetivo", "Vigas do edifício: pontos de leitura do cortante entre os eixos "
+                      "efetivos dos apoios (sim, como o TQS; não, entre os eixos)", "Vigas: dimensionamento", True,
+                      0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; VGESFS do TQS V26 na obra-padrão (D-2312)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -529,6 +535,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_segunda_ordem_global": ("Vigas", "Análise"),
     "vigas_portico_elastico_com_transicao": ("Vigas", "Análise"),
     "vigas_d_pelo_arranjo": ("Vigas",),
+    "vigas_cortante_vao_efetivo": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",

@@ -279,7 +279,7 @@ class RedesenhoAdiadoMixin:
                 or any(e.tipo not in self.TIPOS_EM_DUAS_ETAPAS | self.TIPOS_NA_2A_ETAPA for e in entradas):
             return False
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
-        entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS]
+        entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS and not self._so_apoios(e)]
         # IU.F106: a laje apagada sai de vista na 1ª etapa (com as cubetas, `<laje>#cubeta:<k>`)
         lajes_apagadas = {e.id for e in diferenca.apagados if e.tipo == "Laje"}
         if pav is None or not (entradas or lajes_apagadas):
@@ -332,6 +332,18 @@ class RedesenhoAdiadoMixin:
             canvas.depois_de_pintar(self._completar_etapa2)
         QTimer.singleShot(200, self._completar_etapa2)   # sem quadro (janela escondida): a 2ª etapa mesmo assim
         return True
+
+    @staticmethod
+    def _so_apoios(entrada) -> bool:
+        """IU.F109 (15/12/2026, comandos ≤ 50 ms): a viga que o comando só muda na lista de apoios (a apagada saiu
+        dos apoios dela) fica como está no 1º quadro e se refaz na 2ª etapa, com a planta inteira. As vizinhas são
+        compridas: escondê-las e redesenhá-las sozinhas sujava faixas largas da tela (apagar viga no LAZER da OBRA-7:
+        pintura do 1º quadro 38 → 22 ms)."""
+        antes, depois = getattr(entrada, "antes", None), getattr(entrada, "depois", None)
+        if entrada.tipo != "Viga" or antes is None or depois is None:
+            return False
+        return all(getattr(antes, f.name) == getattr(depois, f.name) for f in dataclasses.fields(antes)
+                   if f.name not in ("apoios", "revisao"))
 
     def _completar_etapa2(self) -> None:
         if not self._etapa2_pendente:

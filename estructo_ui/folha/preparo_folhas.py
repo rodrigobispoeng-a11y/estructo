@@ -32,6 +32,9 @@ class PreparoDasFolhas:
         self._parar = False
         self._trava = threading.Lock()
         self.preparados = 0           # moldes guardados pela última passada (medida e testes)
+        if LIGADO:
+            from estructo_ui.folha import desenho_vista as dv
+            dv._AO_LEVAR_PRONTO = refazer_pronto
 
     def pedir(self, projeto) -> None:
         """Prepara (ou volta a preparar) as folhas do `projeto`. Trocar de projeto interrompe a passada em curso; None
@@ -83,6 +86,67 @@ class PreparoDasFolhas:
                     self._linha = None
                     return
                 self._de_novo = False
+
+
+# --- GD.16: a cópia pronta de volta ---------------------------------------------------------------------------------
+CALMA_PRONTO_S = 1.0            # a tela parada há esse tempo antes de cada cópia: a aba que levou a de antes termina
+                                # de abrir e pintar (a pintura do Qt solta o interpretador e pede de volta a cada item
+                                # pintado em Python: uma linha de fundo fazendo conta nessa hora atrasa a pintura)
+_FILA_PRONTOS: list = []
+_TRAVA_PRONTOS = threading.Lock()
+_linha_prontos: threading.Thread | None = None
+
+
+def refazer_pronto(molde) -> None:
+    """Uma aba levou a cópia pronta do `molde` (`desenho_vista.Molde.grupo`): outra é feita numa linha de fundo, para
+    a próxima aba que abrir o mesmo desenho (a mesma folha de novo ou outra com o mesmo documento)."""
+    global _linha_prontos
+    with _TRAVA_PRONTOS:
+        if not any(m is molde for m in _FILA_PRONTOS):
+            _FILA_PRONTOS.append(molde)
+        if _linha_prontos is None:
+            _linha_prontos = threading.Thread(target=_rodar_prontos, name="preparo-copias", daemon=True)
+            _linha_prontos.start()
+
+
+def esperar_prontos(limite_s: float = 30.0) -> None:
+    """Para medidas e testes."""
+    linha = _linha_prontos
+    if linha is not None and linha is not threading.current_thread():
+        linha.join(limite_s)
+
+
+def _rodar_prontos() -> None:
+    import time
+
+    from estructo.prioridade import baixa_prioridade, ceder
+    from estructo_ui.folha import desenho_vista as dv
+    global _linha_prontos
+    baixa_prioridade()
+    while True:
+        _esperar_calma(time)
+        with _TRAVA_PRONTOS:
+            if not _FILA_PRONTOS:
+                _linha_prontos = None
+                return
+            molde = _FILA_PRONTOS.pop(0)
+        try:
+            if dv.guardado(molde):          # o que saiu da memória não ganha cópia
+                molde.aprontar(ceder)
+        except Exception:  # noqa: BLE001 (sem a cópia pronta, a aba copia como antes)
+            pass
+
+
+def _esperar_calma(time, limite_s: float = 60.0) -> None:
+    from estructo.prioridade import tela_ocupada
+    inicio = calma = time.perf_counter()
+    while True:
+        time.sleep(0.05)
+        agora = time.perf_counter()
+        if tela_ocupada(agora):
+            calma = agora
+        elif agora - calma >= CALMA_PRONTO_S or agora - inicio > limite_s:
+            return
 
 
 def preparar_projeto(projeto, interromper=lambda: False) -> int:

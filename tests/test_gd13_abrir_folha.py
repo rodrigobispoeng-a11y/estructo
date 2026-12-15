@@ -37,12 +37,18 @@ def _itens():
 
 
 def _assinatura(item):
+    from PySide6.QtGui import QBrush, QPainterPath
     from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsPathItem
-    geo = item.line() if isinstance(item, QGraphicsLineItem) else (
-        item.path() if isinstance(item, QGraphicsPathItem) else item.polygon())
-    pincel = None if isinstance(item, QGraphicsLineItem) else item.brush()
+    tipo = type(item)
+    if isinstance(item, QGraphicsLineItem):
+        # GD.17 (15/12/2026): a cópia desenha a linha como o caminho do mesmo segmento, sem pincel (mesma imagem)
+        tipo, geo, pincel = QGraphicsPathItem, QPainterPath(item.line().p1()), QBrush()
+        geo.lineTo(item.line().p2())
+    else:
+        geo = item.path() if isinstance(item, QGraphicsPathItem) else item.polygon()
+        pincel = item.brush()
     # o `addToGroup` passava a translação da transformação para a posição; o que vale no desenho é a composta
-    return (type(item), geo, pincel, item.pen(), item.sceneTransform())
+    return (tipo, geo, pincel, item.pen(), item.sceneTransform())
 
 
 def test_grupo_pela_receita_igual_ao_de_antes():

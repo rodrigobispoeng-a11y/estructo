@@ -12,7 +12,9 @@ A regra é a do G3 (nenhum acerto falso; na dúvida, recalcula):
   código (`memoria_lances.impressao_do_codigo`: fontes de `estructo`, núcleo compilado, versões) e do modo da rodada
   (processos, passos). Fora do conteúdo só o que o hash das revisões já trata como documentação e desenho (D-16):
   `processamento.FORA_DA_ASSINATURA` no edifício (menos os perfis de cabo, que ficam por cautela),
-  `CAMPOS_DE_DESENHO` e a contagem `revisao` dos elementos e dos pavimentos;
+  `CAMPOS_DE_DESENHO`, a contagem `revisao` dos elementos e dos pavimentos e, nos pavimentos, os cabos em planta que
+  o «Gerar detalhamento» acrescenta depois do global (`processamento.FORA_DA_ANALISE`, RR.12: nem o pórtico nem as
+  grelhas e vigas os leem; a punção, que os lê, não fica nesta memória);
 - o pórtico guardado é o MESMO arquivo que o processamento usou: com processos, ele já volta do processo dele por
   arquivo (PG.55) e esse arquivo passa à memória; sem processos, o pórtico só é guardado se o pickle dele voltar igual
   (`repr` igual ao do original e pickle estável, `_pickle_que_volta_igual`);
@@ -98,17 +100,31 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
         campos = {k: v for k, v in campos.items() if k not in fora}
         campos["pilares"] = [_sem_desenho(p) for p in campos.get("pilares", [])]
         pavs = []
+        from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):
-            c, d = _sem_desenho(p)
+            c, d = _sem_desenho(p, FORA_DA_ANALISE)      # RR.12: sem os cabos em planta (só punção e desenho)
             for nome in _LISTAS_DE_ELEMENTOS:
                 if isinstance(d.get(nome), list):
                     d[nome] = [_sem_desenho(x) for x in d[nome]]
             pavs.append((c, d))
         campos["pavimentos"] = pavs
         resto = {f.name: _puro(getattr(projeto, f.name)) for f in fields(projeto) if f.name not in _PROJETO_FORA}
-        return pickle.dumps(((classe, campos), resto), protocol=5)
+        return _pickle_sem_identidade(((classe, campos), resto))
     except Exception:                    # noqa: BLE001 (conteúdo que não converte: recalcula)
         return None
+
+
+def _pickle_sem_identidade(valor) -> bytes:
+    """O pickle de `valor` sem a memória de objetos repetidos (RR.12): o pickle comum grava o 2º uso de um mesmo objeto
+    como referência ao 1º, e a mesma obra aberta de novo (os mesmos valores, outros objetos: um texto igual já não é o
+    mesmo objeto) dava outros bytes e outra chave, e nada voltava da memória. Sem essa memória, os bytes dependem só
+    dos valores, dos tipos e da ordem. Estrutura com ciclo não se converte (ValueError): recalcula."""
+    import io
+    f = io.BytesIO()
+    p = pickle.Pickler(f, protocol=5)
+    p.fast = True
+    p.dump(valor)
+    return f.getvalue()
 
 
 def chave(nome: str, conteudo: bytes | None, *modo) -> str | None:

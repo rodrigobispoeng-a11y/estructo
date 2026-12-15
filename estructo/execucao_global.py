@@ -512,10 +512,29 @@ def chave_do_portico(projeto, edificio) -> str | None:
                             [asdict(x) if hasattr(x, "__dataclass_fields__") else x for x in v]
                             if isinstance(v, list) else v for k, v in resto.items()},
                            sort_keys=True, ensure_ascii=False, default=str)
-        return (f"{edificio.id}:{revisoes.calcular_hash(projeto, edificio)}:"
+        return (f"{edificio.id}:{revisoes.calcular_hash(projeto, _sem_o_que_a_analise_nao_le(edificio))}:"
                 f"{hashlib.sha256(texto.encode('utf-8')).hexdigest()}")
     except Exception:                    # noqa: BLE001 (conteúdo que não converte: sem guardar, resolve de novo)
         return None
+
+
+def _sem_o_que_a_analise_nao_le(edificio):
+    """RR.12: cópia rasa do edifício com os campos dos pavimentos que o pórtico e as grelhas não leem vazios
+    (`processamento.FORA_DA_ANALISE`: os cabos em planta que o «Gerar detalhamento» acrescenta depois do global). O
+    original não muda."""
+    import copy
+    from estructo.processamento import FORA_DA_ANALISE
+    if not any(getattr(p, c, None) for p in edificio.pavimentos for c in FORA_DA_ANALISE):
+        return edificio
+    leve = copy.copy(edificio)
+    leve.pavimentos = []
+    for p in edificio.pavimentos:
+        q = copy.copy(p)
+        for c in FORA_DA_ANALISE:
+            if hasattr(q, c):
+                setattr(q, c, [])
+        leve.pavimentos.append(q)
+    return leve
 
 
 def guardar_portico(chave: str | None, portico) -> None:
@@ -529,8 +548,38 @@ def guardar_portico(chave: str | None, portico) -> None:
 
 def portico_guardado(projeto, edificio):
     """O pórtico guardado do modelo como está agora, ou None."""
-    chave = chave_do_portico(projeto, edificio)
-    return _PORTICOS.get(chave) if chave is not None else None
+    return _guardado(projeto, edificio, chave_do_portico(projeto, edificio))
+
+
+def _guardado(projeto, edificio, chave):
+    """O pórtico do modelo como está agora: o da sessão (`_PORTICOS`) ou, sem ele, o do último global guardado em disco
+    com o mesmo modelo e o mesmo programa (RR.12, `memoria_global`: obra aberta de novo); o do disco passa à sessão.
+    None sem nenhum."""
+    if chave is None:
+        return None
+    if chave in _PORTICOS:
+        return _PORTICOS[chave]
+    portico = _portico_do_ultimo_global(projeto, edificio)
+    if portico is not None:
+        guardar_portico(chave, portico)
+    return portico
+
+
+def _portico_do_ultimo_global(projeto, edificio):
+    """RR.12 (15/12/2026, pedido do Eng. Rodrigo: nada resolve de novo depois do global sem mudança no modelo): o
+    pórtico que o global guardou em disco (PG.56) com o conteúdo exato do modelo de agora e o código de agora, ou None.
+    É o mesmo objeto que o global usou e deixou em `_PORTICOS` na sessão dele (com o enrijecido e o VTN). O global o
+    guarda pelo modo da rodada (pórtico num processo ou na linha principal); os dois dão o mesmo pórtico, e serve o
+    que houver."""
+    from estructo import memoria_global as mg
+    if mg.pasta() is None:
+        return None
+    conteudo = mg.conteudo_do_modelo(projeto, edificio)
+    for modo in ("processo", "serial"):
+        _caminho, portico = mg.ler_portico(mg.chave(mg.PORTICO, conteudo, modo))
+        if portico is not None:
+            return portico
+    return None
 
 
 def esquecer_porticos() -> None:
@@ -543,8 +592,9 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
     no global) e guardado. `processos=None`: os do global (`processos_disponiveis`)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     chave = chave_do_portico(projeto, edificio)
-    if chave is not None and chave in _PORTICOS:
-        return _PORTICOS[chave]
+    guardado = _guardado(projeto, edificio, chave)
+    if guardado is not None:
+        return guardado
     if processos is None:
         processos = processos_disponiveis()
     portico = None
@@ -564,7 +614,7 @@ def portico_completo(projeto, edificio, quem: str = "planta de cargas"):
     antes) e guardado. O guardado sem os extras (o do visualizador de esforços) não serve: a planta usa os dois."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     chave = chave_do_portico(projeto, edificio)
-    guardado = _PORTICOS.get(chave) if chave is not None else None
+    guardado = _guardado(projeto, edificio, chave)
     if guardado is not None and getattr(guardado, "com_extras", False):
         return guardado
     portico = pm.portico_resolvido(projeto, edificio, quem)

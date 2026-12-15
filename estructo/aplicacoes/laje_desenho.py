@@ -2926,6 +2926,29 @@ def _cortes(segs, cx) -> int:
 
 
 def _cortes_matriz(segs, caixas):
+    """`_cortes_matriz_py` (a referência) pelo núcleo compilado quando ele existe (GD.15, 14/12/2026: OBRA-3, Cobertura,
+    75 mil chamadas com matrizes pequenas, ~3 s em numpy → ~0,2 s; mesmo resultado, tests/test_gd15_cortes_rust.py)."""
+    import numpy as np
+    rs = _nucleo_cortes()
+    if rs is not None and isinstance(segs, np.ndarray) and isinstance(caixas, np.ndarray) and segs.ndim == 2 \
+            and caixas.ndim == 2 and segs.dtype == np.float64 and caixas.dtype == np.float64:
+        return np.frombuffer(rs(segs, caixas), dtype=bool).reshape(len(segs), len(caixas))
+    return _cortes_matriz_py(segs, caixas)
+
+
+_NUCLEO_CORTES: list = []
+
+
+def _nucleo_cortes():
+    """`estructo_nucleo.cortes_matriz`, ou None (sem o núcleo, ou `ESTRUCTO_NUCLEO=python`)."""
+    if not _NUCLEO_CORTES:
+        from estructo.geometria import nucleo
+        rs = nucleo.modulo()
+        _NUCLEO_CORTES.append(getattr(rs, "cortes_matriz", None) if rs is not None else None)
+    return _NUCLEO_CORTES[0]
+
+
+def _cortes_matriz_py(segs, caixas):
     """Matriz n×m: o segmento i (array n×4: x0, y0, x1, y1) passa dentro do retângulo j (array m×4), contato na borda
     incluído. Separação por eixos: as caixas envolventes se tocam e os quatro cantos do retângulo não ficam todos do
     mesmo lado da reta do segmento (o segmento de comprimento nulo é o ponto). P.12d6f: 2,7 vezes mais rápido que o

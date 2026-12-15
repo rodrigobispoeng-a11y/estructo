@@ -160,8 +160,8 @@ def test_processos_da_emissao_pela_menor_memoria_da_obra(monkeypatch):
     medir = ReferenciasExternasMixin._memoria_da_obra_mb
     assert medir(janela) == 900.0
     assert medir(janela) == 900.0                    # a janela cresceu para 1,9 GB: continua 0,9
-    # 3 GB / (1,3 × 0,9 GB) = 2 processos; com 1,9 GB seria 1
-    assert pt.processos_da_emissao(3, 15000.0, 900.0) == 2
+    # 3 GB / (0,8 × 0,9 GB) = 4, ficam os 3 pedidos; com 1,9 GB seria 1 (EM.20)
+    assert pt.processos_da_emissao(3, 15000.0, 900.0) == 3
     assert pt.processos_da_emissao(3, 15000.0, 1900.0) == 1
     janela.projeto = object()                        # outra obra: mede de novo
     monkeypatch.setattr(pt, "memoria_deste_processo_mb", lambda: 1500.0)

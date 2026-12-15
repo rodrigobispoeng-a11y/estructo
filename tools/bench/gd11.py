@@ -1,5 +1,5 @@
 """GD.11: quantos renders cada «Gerar detalhamento» faz. gd11.py <raiz> <estr> <saida>"""
-import sys, os, time, json
+import sys, os, time
 if __name__ == "__main__":
     raiz, estr, saida = sys.argv[1:4]
     sys.path.insert(0, raiz); os.chdir(raiz)
@@ -7,7 +7,6 @@ if __name__ == "__main__":
     from tools import emitir_obra as eo
     from estructo.modelo import arquivo as arq
     from estructo import perspectiva as pv
-    from estructo.desenho import etapas_detalhamento as ed
     N = {"render": 0, "t": 0.0}
     _r = pv.renderizador
     def renderizador():

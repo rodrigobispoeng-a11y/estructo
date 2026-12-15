@@ -95,10 +95,13 @@ def cor_do_nivel(numero: int) -> int:
 # Cores na TELA: o editor gráfico de grelhas do TQS pinta pela cor do nível (C:\TQSW\SUPORTE\FORMAS\PARGRE.COR, igual
 # à tabela do DWG) na paleta dele: as baixas como a ACI (vigas 5 azul, 3 verde, 41 amarelo-alaranjado; pilares 1
 # vermelho, lajes 4 ciano), a 11 das cargas em verde, os nós de apoio em amarelo. Medidas na tela do editor com o
-# GRE0004 do edifício-exemplo (notebook, 15/12/2026) e na figura do manual (D-2340). Os níveis 12 e 234 (GR.3) e o 237
-# ficam com a cor do nível até a medida na tela (D-2341).
+# GRE0004 do edifício-exemplo (notebook, 15/12/2026) e na figura do manual (D-2340). GR.5 (D-2341), medido na tela do
+# editor com o GRE0003 do modelo-padrão (pixel da captura, 15/12/2026): as linhas de chamada e as setas das cargas de
+# trecho (nível 12, «Flechas de carga parcial») saem azuis, RGB (50, 50, 255), o mesmo azul das vigas do nível 4 (ACI 5),
+# e não na cor 12 do DWG; o $CE e o texto «CE…» (nível 234) saem amarelos, RGB (255, 255, 0) = ACI 2. O 237 fica com a
+# cor do nível até a medida.
 COR_NA_TELA = {N_APOIO: 2, N_RIGIDA: 7, 4: 5, 5: 3, 6: 41, N_CARGA_VIGA: 3, N_PILAR: 1, N_LAJE: 4, N_ELA: 3,
-               N_RIGIDA_LAJE: 2, N_LAJE_CURTA: 4, N_CHAMADA: 12, N_CONCENTRADA: 2}
+               N_RIGIDA_LAJE: 2, N_LAJE_CURTA: 4, N_CHAMADA: 5, N_CONCENTRADA: 2}
 
 
 def cor_na_tela(numero: int) -> int:

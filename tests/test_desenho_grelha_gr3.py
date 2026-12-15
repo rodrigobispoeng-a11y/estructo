@@ -108,3 +108,13 @@ def test_dxf_com_as_elipses_do_ce(tmp_path):
     el = [e for e in ezdxf.readfile(tmp_path / "g.dxf").modelspace() if e.dxftype() == "ELLIPSE"]
     assert sorted(round(e.dxf.major_axis.magnitude, 4) for e in el) == [0.01, 0.025, 0.05]
     assert all(e.dxf.layer == "234" and abs(e.dxf.ratio - 0.5) < 1e-9 for e in el)
+
+
+def test_cores_na_tela_das_cargas_como_no_editor_do_tqs():
+    """GR.5 (D-2341): oráculo = pixels da tela do editor gráfico de grelhas do TQS V26 com o GRE0003.DWG do modelo-padrão
+    (notebook, 15/12/2026; nível conferido na janela de propriedades da entidade clicada): as linhas de chamada do
+    nível 12 («Flechas de carga parcial») saem RGB (50, 50, 255), o mesmo azul das vigas do nível 4 (ACI 5); o $CE e o
+    texto «CE…» do nível 234 saem RGB (255, 255, 0), ACI 2. O DXF continua com a cor do nível (12 e 2)."""
+    assert dg.cor_na_tela(dg.N_CHAMADA) == dg.cor_na_tela(4) == 5
+    assert dg.cor_na_tela(dg.N_CONCENTRADA) == 2
+    assert dg.cor_do_nivel(dg.N_CHAMADA) == 12

@@ -606,32 +606,57 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
+        from estructo.desenho import folha as fl
+        from estructo_ui.janelas.andamento_passos import andamento
         cabos = []
+        formas = encomendados = cabos_no_processo = None
+        grelhas = self._grelhas_do_global(e) if "lajes" in janela.categorias() else None
+        def planta(pav, escala=None, locacao="", e=e):
+            return self.planta_para_folha(e, pav, escala, locacao)
+        planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
+        corte = (lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala))
+        try:
+            if "lajes" in janela.categorias():
+                encomendados = self.encomendar_textos_lajes(e, janela.pavimentos(), grelhas)
+            if "protensao" in janela.categorias() and getattr(encomendados, "executor", None) is not None:
+                # GD.10: os cabos num dos processos dos textos, enquanto a tela monta as folhas de fôrmas (o mesmo
+                # edifício de quando eram calculados junto dos textos, GD.8)
+                from estructo.desenho import etapas_detalhamento as ed
+                cabos_no_processo = encomendados.executor.submit(
+                    ed.protensao_no_processo, e.id, janela.pavimentos(), *self._grelhas_da_protensao(e))
+            if encomendados is not None and gf.FORMAS in janela.categorias():
+                # GD.10 (14/12/2026): as folhas de fôrmas montadas enquanto os processos refazem os textos das lajes
+                # (a planta de fôrmas não lê as plantas de lajes nem os cabos; o edifício volta como estava) e
+                # entregues ao `gerar` de depois, como se tivessem sido feitas ali; OBRA-3: as fôrmas eram ~10 s
+                with andamento(self, "Gerar detalhamento", "Preparando as folhas de fôrmas…") as a, fl.memoria():
+                    formas = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
+                                      planta=planta, corte=corte, aviso=a.avisar, so_formas=True)
+        except BaseException:
+            if encomendados is not None:
+                encomendados.close()
+            raise
         if "lajes" in janela.categorias():
             # PG.34: as plantas de lajes do processamento global (arranjo rápido dos textos) ganham o arranjo completo
             # antes de ir para as folhas
             # GD.8 (14/12/2026): os cabos calculados enquanto os processos refazem as plantas de lajes (a etapa não lê
             # as plantas de lajes nem as muda; a diferença dela entra depois, como antes); OBRA-3: −6 s
             calcular = None
-            if "protensao" in janela.categorias():
+            if cabos_no_processo is not None:
+                def calcular(futuro=cabos_no_processo):
+                    cabos.append(futuro.result())
+            elif "protensao" in janela.categorias():
                 def calcular(e=e, pavs=janela.pavimentos()):
                     cabos.append(self._calcular_protensao(e, pavs))
-            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos(), grelhas=self._grelhas_do_global(e),
-                                       enquanto=calcular)
-        from estructo_ui.janelas.andamento_passos import andamento
+            self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos(), grelhas=grelhas, enquanto=calcular,
+                                       encomendados=encomendados)
         if "protensao" in janela.categorias() and not self._etapa_protensao(e, janela.pavimentos(),
                                                                             cabos[0] if cabos else None):
             return None
-        from estructo.desenho import folha as fl
         # GD.7: as caixas dos documentos e da relação do aço contadas uma vez entre dois comandos (`folha.memoria`; o
         # `comandos.aplicar` esquece o que guardou)
-        def planta(pav, escala=None, locacao="", e=e):
-            return self.planta_para_folha(e, pav, escala, locacao)
-        planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a, fl.memoria():
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                         planta=planta,
-                         corte=lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala), aviso=a.avisar)
+                         planta=planta, corte=corte, aviso=a.avisar, formas=formas)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
             trocar = {f.id: f for f in r.alteradas}
@@ -745,6 +770,13 @@ class ReferenciasExternasMixin:
         """O `ResultadoEtapa` da etapa Protensão (`desenho.etapas_detalhamento.protensao`), sem aplicar, com as grelhas
         do último global desta sessão. Não muda o modelo (GD.8: roda enquanto os processos refazem as lajes)."""
         from estructo.desenho import etapas_detalhamento as ed
+        grelhas, assinaturas = self._grelhas_da_protensao(edificio)
+        return ed.protensao(self.projeto, edificio, pavimentos, grelhas, aviso=aviso,
+                            assinaturas_do_global=assinaturas)
+
+    def _grelhas_da_protensao(self, edificio) -> tuple:
+        """(grelhas, assinaturas do global) da etapa Protensão: as do último global desta sessão ou, sem ele, as do
+        último global guardado em disco (GD.9)."""
         guardado = getattr(self, "resultado_global", None)
         grelhas = dict(getattr(guardado[1], "vigas", {}) or {}) if guardado and guardado[0] == edificio.id else None
         assinaturas = (getattr(self, "assinaturas_global", None) or {}).get(edificio.id)
@@ -755,8 +787,7 @@ class ReferenciasExternasMixin:
             salvas, assin = mg.do_ultimo_global(edificio)
             if salvas:
                 grelhas, assinaturas = salvas, assin
-        return ed.protensao(self.projeto, edificio, pavimentos, grelhas, aviso=aviso,
-                            assinaturas_do_global=assinaturas)
+        return grelhas, assinaturas
 
     def _etapa_protensao(self, edificio, pavimentos, calculada=None) -> bool:
         """GD.2 (Eng. Rodrigo, 11/12/2026): etapa Protensão do Gerar detalhamento: os cabos das lajes pelas RPUs e as

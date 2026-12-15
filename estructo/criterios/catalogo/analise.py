@@ -969,6 +969,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_travamento_degraus", "Grelha: nervura de travamento da treliçada partida nos "
+                      "degraus do início e do fim dos blocos das outras colunas, cada degrau seguindo onde está livre "
+                      "(1 = como o TQS, padrão; 0 = uma faixa por grupo de colunas, D-1280)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional", "critério de modelo (D-2334; FOR*M.GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
                       "critério de modelo (VI.10b9, D-1280: as faixas do TQS têm 10 cm ou mais; blocos encostados, 0)",
@@ -1368,6 +1373,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_tensao_nspt": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
+    "grelha_trelicada_travamento_degraus": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),

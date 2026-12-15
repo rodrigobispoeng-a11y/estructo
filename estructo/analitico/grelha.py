@@ -103,7 +103,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_trelicada_macico_do_buraco",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
-              "grelha_trelicada_travamento_folga_min",
+              "grelha_trelicada_travamento_folga_min", "grelha_trelicada_travamento_degraus",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_nervurada_faixa_borda_vazio_medio",
@@ -1200,6 +1200,16 @@ class _Gerador:
             if self.p("grelha_cruzamento_junto_face_todo_pilar") >= 0.5:
                 outros = [poli for _p, poli, _c in self.pilares if not any(poli is q for q in centrais)]
                 suprimidos |= self.cruzamentos_junto_ao_pilar(linhas, outros, atravessa=True)
+            if self.p("grelha_trelicada_travamento_degraus") >= 0.5:
+                # D-2334: a nervura de travamento limitada de vigota a vigota começa NO nó da vigota (TQS: x = 0,0875
+                # da vigota y = 3,97 à face do P6, 3 cm adiante); a ponta dela não é cruzamento «junto da face»
+                pontas = {(d_l, c_l, v) for (d_l, c_l), lims in limites.items() if lims
+                          and c_l in (self._nerv or {}).get("trav", {}).get(d_l, {}) for lm in lims for v in lm}
+                outra_de = {"x": "y", "y": "x"}
+                suprimidos = {(d_s, c_s, c2) for d_s, c_s, c2 in suprimidos
+                              if not any(abs(c_s - c_l) < 1e-6 and abs(c2 - v) < 1e-6 and d_s == d_l
+                                         or abs(c2 - c_l) < 1e-6 and abs(c_s - v) < 1e-6 and d_s == outra_de[d_l]
+                                         for d_l, c_l, v in pontas)}
             # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no
             # .GRE do TQS V26 todas as barras da laje lisa do Piso 1 têm a largura da malha, 35 cm, mesmo junto do P8)
             regiao_largura = (contorno, [o for o in obstaculos if not any(o is p for p in centrais)])
@@ -1984,7 +1994,8 @@ class _Gerador:
             if self.p("grelha_trelicada_travamentos") >= 0.5:
                 # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
                 dados["travamentos"] = tl.travamentos_dos_enchimentos(
-                    cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno)
+                    cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno,
+                    degraus=self.p("grelha_trelicada_travamento_degraus") >= 0.5)              # D-2334
             if self.p("grelha_trelicada_macico_do_buraco") >= 0.5 and cubetas:
                 # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça, como o .GRE do TQS
                 _v, pils, _a = en.obstaculos_da_planta(self.ed, self.pav.id)

@@ -59,7 +59,7 @@ class EdicaoLaje:
         return em_segundo_plano.executar(funcao, texto, self)
 
     def _grelha_do_global(self, pavimento_id: str):
-        """RR.1 (15/12/2026, obra do Ronaldo): a grelha do pavimento resolvida pelo último global (da sessão ou guardada
+        """RR.1 (15/12/2026, OBRA-3): a grelha do pavimento resolvida pelo último global (da sessão ou guardada
         em disco, GD.9), com o modelo igual ao do fim dele (`_grelhas_do_global` da janela principal confere as
         assinaturas, D-16); None sem ela, e a grelha se resolve como antes. O Diagrama do detalhamento de lajes
         resolvia a grelha de novo logo depois do global. É a mesma grelha de que saíram os textos das lajes (GD.5)."""

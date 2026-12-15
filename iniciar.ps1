@@ -120,7 +120,7 @@ if ($hashAtual -ne $hashSalvo.Trim()) {
 }
 
 # 3b. Núcleo Rust (RR.2, 15/12/2026). Sem ele o app roda na reserva em Python e o global dos pilares leva várias vezes
-# mais (obra do Ronaldo: 45 min). O CI compila a roda do Windows a cada mudança do núcleo e a publica na versão
+# mais (OBRA-3: 45 min). O CI compila a roda do Windows a cada mudança do núcleo e a publica na versão
 # "nucleo-windows" do GitHub, com a árvore git da pasta nucleo/ de que saiu (nucleo-arvore.txt). Aqui ela só é
 # instalada se a árvore for a mesma deste código; senão o núcleo antigo sai (um núcleo de outra versão pode não ter as
 # funções que o código chama) e o app abre na reserva em Python até o CI publicar o novo (alguns minutos).

@@ -247,7 +247,7 @@ def colisoes(cordoalhas, passiva, concreto=(), cobrimento: float = 0.030,
         raise ValueError("ids repetidos entre cordoalhas e passiva")
     por_id = {b.id: b for b in todas}
     saida = []
-    for o in oc.interpenetracoes(todas):
+    for o in oc.interpenetracoes(todas, so_entre=cabos):     # RR.5: sem os pares passiva × passiva (descartados)
         a_id, b_id = o.ids
         if (a_id in cabos) == (b_id in cabos):        # cabo × cabo ou passiva × passiva: fora daqui
             continue
@@ -334,10 +334,25 @@ def verificar_pavimento(edificio, pavimento, documentos=None) -> VerificacaoPavi
     return saida
 
 
+# RR.7 (15/12/2026): os avisos de cada pavimento guardados pelo valor do que a conta lê ({id do edifício e do
+# pavimento: (chave, avisos)}). O Processar (F5) e o fim do global refaziam a mesma conta com o modelo igual (OBRA-3:
+# ~5 s cada vez na nuvem). A chave segue a premissa de `modelo.assinaturas` (toda alteração passa pelos comandos de
+# domínio, que gravam listas novas): a planta e os pilares dela (`assinatura_formas`), os dados do edifício e os
+# critérios (`assinatura_edificio`) e cada documento da passiva com os objetos dele.
+_GUARDADOS: dict = {}
+
+
+def _chave_do_pavimento(projeto, edificio, pav, docs) -> tuple:
+    from estructo import processamento as prc
+    from estructo.modelo import assinaturas as asg
+    return (prc.assinatura_formas(edificio, pav),
+            prc.assinatura_edificio(edificio, getattr(projeto, "criterios", ()) or ()),
+            tuple((asg.assinatura(d), tuple(map(asg.assinatura, d.objetos))) for d in docs))
+
+
 def avisos_de_colisao(projeto, edificio) -> list:
     """Central de avisos (frente do modelo): um ERRO por cabo × posição passiva que se chocam (o detalhe não se
     executa como está), com a correção proposta. Só os pavimentos com cabos gerados e passiva detalhada."""
-    from estructo import avisos as av
     saida = []
     for pav in edificio.pavimentos:
         if not [c for c in getattr(pav, "cabos_laje", ()) or () if c.alturas]:
@@ -345,16 +360,30 @@ def avisos_de_colisao(projeto, edificio) -> list:
         docs = documentos_do_pavimento(edificio, pav)
         if not docs:
             continue
-        try:
-            v = verificar_pavimento(edificio, pav, docs)
-        except Exception as erro:                       # noqa: BLE001 — a Central não pode cair por um pavimento
-            saida.append(av.Aviso(CODIGO, av.AVISO, f"{pav.nome}: colisão cabo × passiva não verificada ({erro})",
-                                  None, ORIGEM, pav.id))
+        lugar = (edificio.id, pav.id)
+        chave = _chave_do_pavimento(projeto, edificio, pav, docs)
+        guardado = _GUARDADOS.get(lugar)
+        if guardado is not None and guardado[0] == chave:
+            saida += guardado[1]
             continue
-        lajes = {la.nome.strip().upper(): la.id for la in pav.lajes}
-        for _cabo, _pos, grupo in agrupar(v.colisoes):
-            pior = grupo[0]
-            saida.append(av.Aviso(CODIGO, av.ERRO, f"{pav.nome}: {resumo(grupo)}",
-                                  lajes.get(pior.elemento.strip().upper()), ORIGEM, pav.id,
-                                  (round(pior.ponto[0], 3), round(pior.ponto[1], 3))))
+        avisos = _avisos_do_pavimento(edificio, pav, docs)
+        _GUARDADOS[lugar] = (chave, avisos)
+        saida += avisos
+    return saida
+
+
+def _avisos_do_pavimento(edificio, pav, docs) -> list:
+    from estructo import avisos as av
+    try:
+        v = verificar_pavimento(edificio, pav, docs)
+    except Exception as erro:                       # noqa: BLE001 — a Central não pode cair por um pavimento
+        return [av.Aviso(CODIGO, av.AVISO, f"{pav.nome}: colisão cabo × passiva não verificada ({erro})",
+                         None, ORIGEM, pav.id)]
+    lajes = {la.nome.strip().upper(): la.id for la in pav.lajes}
+    saida = []
+    for _cabo, _pos, grupo in agrupar(v.colisoes):
+        pior = grupo[0]
+        saida.append(av.Aviso(CODIGO, av.ERRO, f"{pav.nome}: {resumo(grupo)}",
+                              lajes.get(pior.elemento.strip().upper()), ORIGEM, pav.id,
+                              (round(pior.ponto[0], 3), round(pior.ponto[1], 3))))
     return saida

@@ -65,3 +65,40 @@ def pares_candidatos(capsulas, folga: float = 0.0) -> list[tuple[int, int]]:
         else:
             pilha += [(a.esq, b.esq), (a.esq, b.dir), (a.dir, b.esq), (a.dir, b.dir)]
     return sorted(saida)
+
+
+
+def pares_entre(capsulas, grupo_a, folga: float = 0.0) -> list[tuple[int, int]]:
+    """RR.5 (15/12/2026): os pares de `pares_candidatos` com uma cápsula de cada lado (`grupo_a`: índices de um lado),
+    sem enumerar os pares do mesmo lado (cabos × passiva: poucas cápsulas de um lado, dezenas de milhares do outro).
+    Cada cápsula do grupo contra as caixas do outro lado de uma vez (numpy); as caixas são as mesmas de `_caixa` e a
+    comparação a mesma de `_tocam`: a mesma saída que filtrar `pares_candidatos` (i < j, ordenada)."""
+    import numpy as np
+    a_lado = sorted(set(grupo_a))
+    marca = set(a_lado)
+    b_ids = [i for i in range(len(capsulas)) if i not in marca]
+    if not a_lado or not b_ids:
+        return []
+    cxs = [_caixa(c, folga) for c in capsulas]
+    cb = np.array([cxs[j] for j in b_ids], dtype=float)
+    bj = np.array(b_ids)
+    ca = np.array([cxs[i] for i in a_lado], dtype=float)
+    ai = np.array(a_lado)
+    saida = []
+    # em blocos de cápsulas vizinhas (as de uma cordoalha vêm em sequência): as do outro lado que tocam a caixa do
+    # bloco (condição necessária) e, delas, as que tocam cada cápsula do bloco
+    for k in range(0, len(a_lado), 64):
+        bloco = ca[k:k + 64]
+        lo, hi = bloco[:, :3].min(axis=0), bloco[:, 3:].max(axis=0)
+        perto = ((cb[:, 0] <= hi[0]) & (lo[0] <= cb[:, 3]) & (cb[:, 1] <= hi[1]) & (lo[1] <= cb[:, 4])
+                 & (cb[:, 2] <= hi[2]) & (lo[2] <= cb[:, 5]))
+        if not perto.any():
+            continue
+        c2, j2 = cb[perto], bj[perto]
+        toca = np.ones((len(bloco), len(c2)), dtype=bool)
+        for e in range(3):
+            toca &= (c2[None, :, e] <= bloco[:, None, e + 3]) & (bloco[:, None, e] <= c2[None, :, e + 3])
+        ii, jj = np.nonzero(toca)
+        for i, j in zip(ai[k:k + 64][ii].tolist(), j2[jj].tolist(), strict=True):
+            saida.append((i, j) if i < j else (j, i))
+    return sorted(saida)

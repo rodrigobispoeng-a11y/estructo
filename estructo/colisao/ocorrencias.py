@@ -147,8 +147,10 @@ def _arco_livre(a, ci, cj, b, contatos) -> bool:
     return _dist_arco_segmento(arco, seg.a, seg.b) >= lim - TOL
 
 
-def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
-    """C1 entre as barras dadas. `contatos`: pares de ids declarados em contato (emenda, feixe)."""
+def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA, so_entre=None) -> list[Ocorrencia]:
+    """C1 entre as barras dadas. `contatos`: pares de ids declarados em contato (emenda, feixe). `so_entre` (RR.5): um
+    conjunto de ids; só os pares com uma barra dele e outra fora (cabos × passiva), as mesmas ocorrências que filtrar
+    a lista inteira, sem medir os pares do mesmo lado."""
     por_id = {b.id: b for b in barras}
     if len(por_id) != len(barras):
         raise ValueError("ids de barra repetidos")
@@ -157,7 +159,12 @@ def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> 
     for b in barras:
         caps += b3.capsulas(b, erro_corda, envolvente=True)
     pior: dict = {}
-    for i, j in indice.pares_candidatos(caps):
+    if so_entre is None:
+        candidatos = indice.pares_candidatos(caps)
+    else:
+        lado = set(so_entre)
+        candidatos = indice.pares_entre(caps, [k for k, c in enumerate(caps) if c.barra in lado])
+    for i, j in candidatos:
         ci, cj = caps[i], caps[j]
         if ci.barra == cj.barra:
             continue

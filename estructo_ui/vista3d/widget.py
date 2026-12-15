@@ -747,6 +747,9 @@ class Vista3D(QWidget):
             estilo.EndRotate() if estilo.GetState() == 1 else estilo.EndPan()
             self._camera_mudou()
 
+        # JA.9 (15/12/2026): girar, arrastar ou aproximar com as nervuras na tela desenhava a camada inteira a cada
+        # quadro; enquanto a câmera anda, as barras ficam lisas e as nervuras voltam quando ela para
+        estilo.AddObserver("StartInteractionEvent", lambda _o, _e: self._camera_andando())
         estilo.AddObserver("MiddleButtonPressEvent", meio_aperta)
         estilo.AddObserver("MiddleButtonReleaseEvent", meio_solta)
         estilo.AddObserver("RightButtonPressEvent", lambda _o, _e: estilo.StartPan())
@@ -887,6 +890,7 @@ class Vista3D(QWidget):
         w = ren.GetWorldPoint()
         ponto = (w[0] / w[3], w[1] / w[3], w[2] / w[3]) if w[3] else cam.GetFocalPoint()
         zoom_no_ponto(cam, ponto, fator)
+        self._camera_andando()
         self._camera_mudou()
         self.desenhar()
 
@@ -906,8 +910,21 @@ class Vista3D(QWidget):
         if self._relogio_nervuras is None:
             self._relogio_nervuras = QTimer(self)
             self._relogio_nervuras.setSingleShot(True)
-            self._relogio_nervuras.timeout.connect(self.desenhar)
+            self._relogio_nervuras.timeout.connect(self._camera_parou)
         self._relogio_nervuras.start(self.ESPERA_NERVURAS_MS if espera is None else espera)
+
+    def _camera_andando(self) -> None:
+        """JA.9: a câmera começou a andar (arrasto ou roda): as nervuras saem da tela até ela parar."""
+        r = self.renderer
+        if getattr(r, "nervuras", None) is not None and hasattr(r, "pausar_nervuras"):
+            r.pausar_nervuras(True)
+            self._pedir_nervuras()
+
+    def _camera_parou(self) -> None:
+        r = self.renderer
+        if hasattr(r, "pausar_nervuras"):
+            r.pausar_nervuras(False)
+        self.desenhar()
 
     # --- modos de câmera e giro contínuo (28/11/2026) ---------------------------------------------------------------
     _nav_inicio = None
@@ -925,6 +942,7 @@ class Vista3D(QWidget):
         cam.SetViewUp(0.0, 0.0, 1.0)
         cam.OrthogonalizeViewUp()
         self.renderer.ren.ResetCameraClippingRange()
+        self._camera_andando()                          # JA.9: andar, voar e giro contínuo sem as nervuras
         self.renderer.desenhar()
 
     def topos_dos_pisos(self) -> list[float]:

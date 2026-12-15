@@ -559,15 +559,7 @@ def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> 
 
 def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
     """(contorno, fundo, com nervuras) de cada laje da planta, fundo em m a partir do nível da planta (como as alturas das vigas)."""
-    from estructo.modelo import pavimento_tipo as pt
-    saida = []
-    for laje in pavimento.lajes:
-        lj = pt.ler(laje, pavimento.id, 1)
-        if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
-            continue
-        saida.append((tuple(tuple(q) for q in lj.contorno), -_rebaixo_total(pavimento, lj) - float(lj.espessura),
-                      getattr(lj, "tipo", "Maciça") != "Maciça"))   # nervurada ou treliçada (NERV … ENCH do LDF)
-    return saida
+    return [item for item in (_leitura_da_laje(pavimento, laje) for laje in pavimento.lajes) if item is not None]
 
 
 def _caixa_com_folga(contorno) -> tuple[float, float, float, float]:
@@ -694,8 +686,12 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
                 if not any(pg.ponto_no_poligono(q, c) != "fora" for q in amostras for c in cs):
                     continue
                 fo = fundos[o](no) if callable(fundos[o]) else fundos[o]
-                # alcance da outra viga ao longo do eixo, para os dois lados do nó
-                ts = [(p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1] for c in cs for p in c]
+                # alcance da outra viga ao longo do eixo, para os dois lados do nó. IU.F119 (15/12/2026): só a parte dela
+                # dentro da faixa desta viga e a até ALCANCE_DEGRAU do nó (antes, o contorno inteiro: a outra curva ou fora
+                # de esquadro levava a linha do degrau para longe do nó — OBRA-7 LAZER, V805 × V802 curva: 2 m adiante)
+                ts = _alcance_na_faixa(cs, no, u, transversal, -ALCANCE_DEGRAU, ALCANCE_DEGRAU)
+                if not ts:
+                    continue
                 if abs(fo - fundo_fundo) <= tol:
                     desloc = min(ts) if raso_antes else max(ts)
                 elif abs(fo - fundo_raso) <= tol:
@@ -713,6 +709,49 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
                 linhas.append((cantos[0], cantos[1]))
         if linhas:
             saida[ident] = tuple(linhas)
+    return saida
+
+
+ALCANCE_DEGRAU = 1.0      # m: IU.F119, a face da outra viga que leva a linha do degrau fica a menos disso do nó
+FOLGA_FAIXA_DEGRAU = 0.01  # m: IU.F119, folga da faixa da viga no recorte da outra (a que encosta na face entra)
+
+
+def _alcance_na_faixa(aneis, no, u, transversal, t_min: float, t_max: float) -> list[float]:
+    """IU.F119: as abscissas ao longo de `u` (a partir do nó) dos pontos dos anéis recortados pela faixa da viga (entre
+    as retas paralelas a `u` pelos dois cantos de `transversal`) e pelo trecho [t_min, t_max] do eixo (recorte de
+    Sutherland–Hodgman por quatro semiplanos). Sem os dois cantos, só o recorte ao longo do eixo."""
+    n = (-u[1], u[0])
+
+    def t(p):
+        return (p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1]
+
+    def d(p):
+        return (p[0] - no[0]) * n[0] + (p[1] - no[1]) * n[1]
+    planos = [(t, t_min, 1.0), (t, t_max, -1.0)]          # (função, limite, sentido): sentido·(f(p) − limite) ≥ 0
+    if len(transversal) == 2:
+        d0, d1 = sorted(d(c) for c in transversal)
+        # a outra viga que só encosta na face (a que chega e para nela) conta: a faixa com a folga de 1 cm
+        planos += [(d, d0 - FOLGA_FAIXA_DEGRAU, 1.0), (d, d1 + FOLGA_FAIXA_DEGRAU, -1.0)]
+    saida = []
+    for anel in aneis:
+        pts = [tuple(q) for q in anel]
+        for f, lim, s in planos:
+            if not pts:
+                break
+            novos = []
+            for i, p in enumerate(pts):
+                q = pts[i - 1]
+                fp, fq = s * (f(p) - lim), s * (f(q) - lim)
+                if fp >= 0.0:
+                    if fq < 0.0:
+                        r = fq / (fq - fp)
+                        novos.append((q[0] + (p[0] - q[0]) * r, q[1] + (p[1] - q[1]) * r))
+                    novos.append(p)
+                elif fq >= 0.0:
+                    r = fq / (fq - fp)
+                    novos.append((q[0] + (p[0] - q[0]) * r, q[1] + (p[1] - q[1]) * r))
+            pts = novos
+        saida += [t(p) for p in pts]
     return saida
 
 
@@ -2179,7 +2218,8 @@ def _vigas_da_planta_guardadas(pavimento, pilares: Sequence[Figura]) -> list[Fig
     lajes = {}
     for laje in pavimento.lajes:
         lj = pt.ler(laje, pavimento.id, 1)
-        lajes[laje.id] = (assinatura(laje), _caixa_dos_pontos([getattr(lj, "contorno", None) or ()]))
+        lajes[laje.id] = (assinatura(laje), _caixa_dos_pontos([getattr(lj, "contorno", None) or ()]),
+                          _leitura_da_laje(pavimento, laje))
     if (len(sig_vigas) != len(vigas) or len(sig_pilares) != len(pilares) or len(lajes) != len(pavimento.lajes)):
         _VIGAS_GUARDADAS.pop(pavimento.id, None)    # ids repetidos (a validação acusa): sem a conta por partes
         return _vigas_da_planta(pavimento, pilares)
@@ -2207,12 +2247,29 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
                               sig_pilares) -> list[Figura] | None:
     """As figuras das vigas com só as perto do que mudou refeitas; None quando não vale (refazer tudo)."""
     mudou: list = []
+    locais: dict = {}           # IU.F118: id da viga que só teve pontos mexidos → caixas dos trechos que mudaram
     for vid in sig_vigas.keys() | velho.vigas.keys():
         if sig_vigas.get(vid) != velho.vigas.get(vid):
-            mudou += [c for c in (caixas.get(vid), velho.caixas.get(vid)) if c is not None]
+            trechos = _trechos_mexidos(velho.vigas.get(vid), sig_vigas.get(vid))
+            if trechos is not None:
+                locais[vid] = trechos
+                mudou += trechos
+            else:
+                mudou += [c for c in (caixas.get(vid), velho.caixas.get(vid)) if c is not None]
     for lid in lajes.keys() | velho.lajes.keys():
         novo, antigo = lajes.get(lid), velho.lajes.get(lid)
         if (novo and novo[0]) != (antigo and antigo[0]):
+            # IU.F118: as vigas só leem da laje o item dela em `_fundos_das_lajes` (contorno, fundo, nervuras): laje que
+            # mudou só noutra coisa (nervura, cargas, título) não mexe nas vigas; a que só mudou pontos do contorno
+            # mexe só perto dos lados mudados (o ponto que muda de lado no teste das faces fica na faixa varrida)
+            ln, la = (novo[2] if novo else None), (antigo[2] if antigo else None)
+            if novo and antigo and ln == la:
+                continue
+            if ln is not None and la is not None and ln[1:] == la[1:]:
+                pedacos = _pedacos_mexidos(la[0], ln[0], fechado=True)
+                if pedacos:
+                    mudou += [_caixa_crescida(p, 0.0) for p in pedacos]
+                    continue
             # a laje sem contorno (menos de 3 vértices) não entra nos fundos das lajes: não mexe nas vigas
             mudou += [c[1] for c in (novo, antigo) if c is not None and c[1] is not None]
     pilar_mudou = False
@@ -2230,17 +2287,22 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)}
     # as faces vistas (`arestas_visiveis`) de uma viga leem os contornos das que tocam a caixa dela: a viga que
     # encosta numa refeita (cujo contorno pode ter mudado) também é refeita, mesmo longe do que mudou
+    refazer |= locais.keys() & caixas.keys()     # a própria viga mexida (encurtada, o pedaço perdido pode ficar longe)
     perto = set(refazer)
-    caixas_perto = [caixas[v] for v in perto]
+    # IU.F118: da viga com só pontos mexidos, a figura muda só perto dos trechos mexidos (o resto do contorno lê o
+    # mesmo eixo, a mesma seção do trecho e as mesmas vizinhas): as que encostam no resto dela não precisam ser refeitas
+    caixas_perto = [c for v in perto for c in locais.get(v, (caixas[v],))]
     encostam = {vid for vid, c in caixas.items() if vid not in perto
                 and any(_caixas_cruzam(c, b, folga) for b in caixas_perto)}
     refazer |= encostam
-    if len(refazer) * 2 > len(caixas):
-        return None                               # mudou meia planta: a conta inteira sai igual e mais simples
+    # mudou meia planta: a conta inteira sai igual e mais simples. IU.F118: sem pilar mexido, as que só encostam vão
+    # para a 2ª passada (só as que encostam numa figura mudada são refeitas): contam só as de perto
+    if len(refazer if pilar_mudou else perto) * 2 > len(caixas):
+        return None
     import copy as _copy
     caixas_pilares = {f.elemento_id: _caixa_da_figura_pilar(f) for f in pilares}
 
-    def refeitas_de(alvo: set) -> dict:
+    def refeitas_de(alvo: set, completas: set = frozenset()) -> dict:
         roda = set(alvo)
         # IU.F99 (14/12/2026): uma volta de vizinhas basta. Tudo o que a figura de uma viga lê das outras (o encontro,
         # o recorte pela de prioridade maior, as faces vistas, o tracejado sob a face vista de outra) fica a menos de
@@ -2252,6 +2314,14 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
             borda = [caixas[v] for v in roda]
             roda |= {vid for vid, c in caixas.items()
                      if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
+        # IU.F118: a vizinha que chega ao que mudou (`completas`, as de perto) entra com a volta de vizinhas dela, para a
+        # figura dela sair como na conta inteira (com o que mudou). Sem isso, na 2ª passada a vizinha de perto saía sem a
+        # viga mexida e a refeita que lê o contorno dela mudava de leve (OBRA-7 LAZER: V405 ao lado da V806, na troca da
+        # largura da V418 a 16 m dali; V805 depois do vértice da V806: faces vistas 0,6 mm fora, já na main)
+        extras = [caixas[v] for v in roda & completas if v not in alvo]
+        if extras:
+            roda |= {vid for vid, c in caixas.items()
+                     if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in extras)}
         parte = _copy.copy(pavimento)
         parte.vigas = [v for v in pavimento.vigas if v.id in roda]
         # IU.F91b (14/12/2026, cortar os tempos do modelador): só os pilares e as lajes cuja caixa chega a MARGEM_VIZINHANCA
@@ -2278,14 +2348,126 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
         refeitas = refeitas_de(refazer)
         return _montar_vigas(pavimento, velho, refazer, refeitas)
     refeitas = refeitas_de(perto)
-    mudaram = [caixas[v] for v in perto if refeitas.get(v) != velho.figuras.get(v)]
+    mudaram = [c for v in perto if refeitas.get(v) != velho.figuras.get(v) for c in locais.get(v, (caixas[v],))]
     precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
     refazer = perto
     if precisam:                # cada uma com a volta de vizinhas dela, como as de perto: a conta é a mesma
-        segunda = refeitas_de(precisam)
+        segunda = refeitas_de(precisam, perto)
         refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam
     return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _trechos_mexidos(antiga, nova) -> list | None:
+    """IU.F118 (15/12/2026, cortar os tempos do modelador): as caixas (com a largura e a excentricidade, como
+    `_caixa_da_viga`) dos pedaços do eixo que mudaram entre duas assinaturas da mesma viga, quando só os pontos
+    mudaram, com o mesmo número de vértices (os trechos guardam a seção, a excentricidade e o desnível pelo índice), sem
+    rampa (`dfs_fim`: o topo varia com o comprimento) e sem articulações (abscissas). None nos outros casos (a viga
+    inteira conta como mudada, como antes). Motivo: o grip na ponta de uma viga comprida (OBRA-7 LAZER, 25–34 m)
+    marcava a caixa da viga inteira, que cruza meia planta, e a conta por partes desistia (45 vigas, 33–48 ms)."""
+    if antiga is None or nova is None or antiga[0] is not nova[0] or antiga[0].__name__ != "Viga":
+        return None
+    ip, idfs, iart = _indice("pontos"), _indice("dfs_fim"), _indice("articulacoes")
+    va, vn = antiga[1], nova[1]
+    if len(va) != len(vn) or va[idfs] is not None or vn[idfs] is not None or va[iart] or vn[iart]:
+        return None
+    if type(va[ip]) is not list or type(vn[ip]) is not list:
+        return None
+    if any(a != b for i, (a, b) in enumerate(zip(va, vn)) if i != ip):
+        return None
+    # as cópias rasas das listas e dicionários (o que a tela muda no lugar): iguais menos a dos pontos
+    k = sum(1 for v in va[:ip] if type(v) is list or type(v) is dict)
+    ca, cn = antiga[2], nova[2]
+    if len(ca) != len(cn) or any(a != b for i, (a, b) in enumerate(zip(ca, cn)) if i != k) or antiga[3:] != nova[3:]:
+        return None
+    pedacos = _pedacos_mexidos(ca[k], cn[k], fechado=False)
+    if not pedacos:
+        return None
+    trechos = [t for t in (vn[_indice("secoes_trecho")] or []) if isinstance(t, dict)]
+    r = (max([float(vn[_indice("b")] or 0.0)] + [float(t.get("b", 0.0)) for t in trechos])
+         + abs(float(vn[_indice("excentricidade")] or 0.0)) + max([0.0] + [abs(float(t.get("exc", 0.0))) for t in trechos]))
+    return [_caixa_crescida(p, r) for p in pedacos]
+
+
+def _caixa_crescida(pontos, r: float) -> tuple[float, float, float, float]:
+    xs, ys = [q[0] for q in pontos], [q[1] for q in pontos]
+    return (min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r)
+
+
+def _indice(nome: str) -> int:
+    """Posição do campo `nome` da Viga nos valores da assinatura (os campos menos `revisao`)."""
+    i = _INDICES_VIGA.get(nome)
+    if i is None:
+        from dataclasses import fields as _fields
+        from estructo.modelo.elementos import Viga
+        i = _INDICES_VIGA[nome] = [f.name for f in _fields(Viga) if f.name != "revisao"].index(nome)
+    return i
+
+
+_INDICES_VIGA: dict = {}
+
+
+def _pedacos_mexidos(antigos, novos, fechado: bool) -> list | None:
+    """IU.F118: os pedaços (listas de pontos; a caixa de cada um cobre o que mudou ali) em que a linha (ou o anel, com
+    `fechado`) de pontos `novos` difere de `antigos`, lado a lado (o lado i liga o ponto i ao seguinte). Lado igual não
+    entra; lado que só cresceu ou encurtou na mesma reta e no mesmo sentido entra só com o pedaço ganho ou perdido; os
+    outros entram com as quatro pontas (a caixa cobre a faixa varrida entre o lado antigo e o novo). None quando o
+    número de pontos muda (sem correspondência lado a lado)."""
+    a_pts = [(float(x), float(y)) for x, y in antigos]
+    n_pts = [(float(x), float(y)) for x, y in novos]
+    if len(a_pts) != len(n_pts) or len(n_pts) < 2:
+        return None
+    n = len(n_pts)
+    lados = n if fechado else n - 1
+    if not fechado and any(math.dist(p, q) <= 1e-9 for pts in (a_pts, n_pts) for p, q in zip(pts, pts[1:])):
+        return None                 # trecho sem comprimento sai das faixas e desloca os índices: a viga inteira
+    saida: list = []
+    for i in range(lados):
+        j = (i + 1) % n
+        a0, a1, n0, n1 = a_pts[i], a_pts[j], n_pts[i], n_pts[j]
+        if a0 == n0 and a1 == n1:
+            continue
+        pedacos = _pedacos_do_lado(a0, a1, n0, n1)
+        saida += pedacos
+        if not fechado and len(pedacos) == 1 and len(pedacos[0]) == 4:
+            # o lado mudou de direção: a esquadria dos lados vizinhos (`faixas_da_polilinha`) muda neles inteiros
+            for k in (i - 1, i + 1):
+                if 0 <= k < lados:
+                    saida.append([a_pts[k], a_pts[k + 1], n_pts[k], n_pts[k + 1]])
+    return saida
+
+
+def _pedacos_do_lado(a0, a1, n0, n1) -> list:
+    dx, dy = a1[0] - a0[0], a1[1] - a0[1]
+    ex, ey = n1[0] - n0[0], n1[1] - n0[1]
+    la, ln = math.hypot(dx, dy), math.hypot(ex, ey)
+    inteiro = [[a0, a1, n0, n1]]
+    if la < 1e-9 or ln < 1e-9:
+        return inteiro
+    ux, uy = dx / la, dy / la
+    tol = 1e-9 * max(1.0, la, ln)
+    # mesma reta: as duas pontas do lado novo sobre a reta do antigo, no mesmo sentido
+    if (abs((n0[0] - a0[0]) * uy - (n0[1] - a0[1]) * ux) > tol or abs((n1[0] - a0[0]) * uy - (n1[1] - a0[1]) * ux) > tol
+            or ex * ux + ey * uy <= 0.0):
+        return inteiro
+    s0 = (n0[0] - a0[0]) * ux + (n0[1] - a0[1]) * uy
+    s1 = (n1[0] - a0[0]) * ux + (n1[1] - a0[1]) * uy
+    saida = []
+    for p, q in ((min(0.0, s0), max(0.0, s0)), (min(la, s1), max(la, s1))):
+        if q > p:
+            saida.append([(a0[0] + ux * p, a0[1] + uy * p), (a0[0] + ux * q, a0[1] + uy * q)])
+    return saida
+
+
+def _leitura_da_laje(pavimento, laje):
+    """IU.F118: o que as vigas da planta leem da laje (o item dela em `_fundos_das_lajes`: contorno, fundo e se tem
+    nervuras), ou None quando ela não entra lá."""
+    from estructo.modelo import pavimento_tipo as pt
+    lj = pt.ler(laje, pavimento.id, 1)
+    if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
+        return None
+    return (tuple(tuple(q) for q in lj.contorno), -_rebaixo_total(pavimento, lj) - float(lj.espessura),
+            getattr(lj, "tipo", "Maciça") != "Maciça")   # nervurada ou treliçada (NERV … ENCH do LDF)
 
 
 def _montar_vigas(pavimento, velho: _VigasGuardadas, refazer: set, refeitas: dict) -> list[Figura]:

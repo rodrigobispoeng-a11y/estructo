@@ -112,7 +112,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag,
-                              _eixo_sem_carga_no_rigido(projeto, edificio, barras))
+                              _eixo_sem_carga_no_rigido(projeto, edificio, barras,
+                                                        som.comprimento_da_viga(pt.ler(viga, pavimento_id, ocorrencia))))
     concentradas: list[ct.CargaConcentrada] = []
     cargas += _cargas_das_escadas(projeto, edificio, snap, geo, (pavimento_id, ocorrencia, nivel), vigas_da_grelha,
                                   diag, concentradas)
@@ -1555,16 +1556,20 @@ def _pelo_intervalo(barras) -> list:
                                          b.origem[0].motivo, b.id))
 
 
-def _eixo_sem_carga_no_rigido(projeto, edificio, barras) -> float | None:
+def _eixo_sem_carga_no_rigido(projeto, edificio, barras, eixo_fisico: float | None = None) -> float | None:
     """VI.11e (D-2238): com o critério `cargas_viga_sem_carga_no_rigido` (padrão sim, como o TQS), o comprimento do
     eixo coberto pelas barras da viga (a soma dos intervalos), para `_distribuir` dar a densidade do eixo; None
-    desliga (o total da viga inteiro no trecho deformável)."""
+    desliga (o total da viga inteiro no trecho deformável). VI.11z4 (D-2325): na grelha o trecho rígido dentro do
+    pilar é um elo à parte, fora das barras da viga, e a soma dos intervalos dava só o trecho deformável (a densidade
+    subia e a carga do rígido voltava ao vão); lá vale o eixo físico da viga inteira (`eixo_fisico`)."""
     from estructo import criterios as cr
     if not cr.valor_efetivo("cargas_viga_sem_carga_no_rigido", projeto.criterios, edificio.norma,
                             edificio=edificio.id).valor:
         return None
     eixo = sum(b.origem[0].intervalo[1] - b.origem[0].intervalo[0] for b in barras
                if b.origem[0].intervalo is not None)
+    if eixo_fisico is not None and eixo > 0:
+        eixo = max(eixo, eixo_fisico)
     return eixo if eixo > 0 else None
 
 

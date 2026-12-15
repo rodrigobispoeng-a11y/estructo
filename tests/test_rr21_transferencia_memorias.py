@@ -40,3 +40,22 @@ def test_transferencia_igual_com_e_sem_memoria_ampliada(monkeypatch):
     _limpar()
     sem = transferencia.transferir_edificio(proj, ed, pt).portico
     assert com.hash == sem.hash and com == sem
+
+
+def test_textos_ampliados_so_dentro_do_bloco():
+    """RR.22: a memória dos textos do hash guarda mais só dentro do bloco; ao sair, a que passou do limite se apaga
+    e o hash de um snapshot é o mesmo com a memória cheia, vazia ou ampliada."""
+    from estructo.analitico import contrato as ct
+    proj, ed, _ter = edificio("nomes")
+    s = portico.gerar(proj, ed)
+    ct._ITENS.clear()
+    frio = ct.com_hash(s).hash
+    fora = ct._ITENS_MAXIMO
+    with ct.textos_ampliados(fora * 3):
+        assert ct._ITENS_MAXIMO == fora * 3
+        assert ct.com_hash(s).hash == frio
+        ct._ITENS.update({("teste", k): (None, "") for k in range(fora + 1)})
+    assert ct._ITENS_MAXIMO == fora and not ct._ITENS
+    with ct.textos_ampliados(1):
+        assert ct._ITENS_MAXIMO == fora
+    assert ct.com_hash(s).hash == frio

@@ -498,8 +498,13 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
                                        isolar=isolar)
     # RR.21: as grelhas se resolvem de novo em cada passo abaixo (mesma rigidez, outras cargas): a memória da geometria
     # e da rigidez guarda os elementos de todas durante a transferência
+    # RR.22: e a memória dos textos do hash guarda os itens de todas (cada passo refaz o hash de cada grelha), com
+    # folga para os itens novos dos passos (o dobro)
     from estructo.analitico.solver import nucleo
-    with nucleo.memorias_ampliadas(sum(len(g.barras) for g in grelhas if not isinstance(g, tuple))):
+    cheias = [g for g in grelhas if not isinstance(g, tuple)]
+    itens = sum(len(g.barras) + len(g.nos) + len(g.cargas) + len(g.cargas_concentradas) + len(g.engastamentos)
+                + len(g.cargas_nodais) + len(g.vinculos) for g in cheias)
+    with nucleo.memorias_ampliadas(sum(len(g.barras) for g in cheias)), ct.textos_ampliados(2 * itens):
         return _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar)
 
 

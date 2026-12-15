@@ -47,6 +47,9 @@ def _caso(secoes=({"trecho": 1, "b": 0.15, "h": 0.40},)):
 @pytest.fixture(scope="module")
 def processada():
     proj, ed, ter, v = _caso()
+    # D-2311: o oráculo à mão é o d′ fixo (4,3 cm); o d pelo arranjo das barras, como o TQS, fica de fora aqui
+    from estructo.modelo import Criterio
+    proj.criterios.append(Criterio("vigas_d_pelo_arranjo", False, "edifício", ed.id))
     proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
     vp = proc.vigas[v.id]
     assert vp.ok, vp.erro

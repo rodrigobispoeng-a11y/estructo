@@ -25,7 +25,7 @@ from estructo_ui.navegador import EDITOR_FOLHAS
 from estructo_ui.navegador import EditorEmConstrucao
 from estructo_ui.navegador import LISTA_EMISSAO
 from estructo_ui.navegador import RELATORIOS
-from estructo_ui.navegador import VISUALIZADOR_GRELHA
+from estructo_ui.navegador import DESENHO_GRELHA, VISUALIZADOR_GRELHA
 from estructo_ui.navegador import alvo_do_item
 from estructo_ui.navegador import disciplina_do_alvo
 from estructo_ui.navegador import etapa_da_pasta
@@ -186,6 +186,18 @@ class TelaInicialMixin:
         if indice >= 0:
             self.barra_topo.pavimento.setCurrentIndex(indice)
         return self.abrir_visualizador_esforcos(pavimento_id, resultado, finalidade)
+
+    def abrir_desenho_grelha(self, alvo: Alvo):
+        """GR.1 (Eng. Rodrigo, 15/12/2026): o desenho da grelha do pavimento como o GRE####.DWG do TQS (barras, ligações
+        com os pilares e propriedades), numa janela com o fundo do CAD."""
+        from estructo_ui.janelas.desenho_grelha import JanelaDesenhoGrelha
+        _tipo, edificio_id, pavimento_id = alvo.origem
+        edificio = next((e for e in self.projeto.edificios if e.id == edificio_id), None) if self.projeto else None
+        if edificio is None:
+            return None
+        janela = JanelaDesenhoGrelha(self.projeto, edificio, pavimento_id, alvo.local, self)
+        janela.show()
+        return janela
 
     def pedir_miniatura(self, origem: tuple, refazer: bool = False) -> None:
         """O 3D do edifício ou a planta do pavimento foi aberto: desenha a miniatura dele (na volta seguinte do laço
@@ -562,6 +574,9 @@ class TelaInicialMixin:
             return
         if alvo.editor == VISUALIZADOR_GRELHA and alvo.origem:   # PV.1: grelha ELU/ELS do pavimento (janela)
             self.abrir_grelha_do_pavimento(alvo)
+            return
+        if alvo.editor == DESENHO_GRELHA and alvo.origem:        # GR.1: o desenho da grelha como o do TQS (janela)
+            self.abrir_desenho_grelha(alvo)
             return
         if alvo.editor == RELATORIOS:                            # R.1: janela única de relatórios
             self.mostrar_relatorios(alvo.pagina or "inicio")

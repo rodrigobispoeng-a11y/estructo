@@ -783,6 +783,16 @@ def _cascas_em_ordem(snap: ct.AnalysisSnapshot) -> tuple:
     return ordem
 
 
+def _nodais(snap: ct.AnalysisSnapshot, caso: str, indice: dict) -> dict:
+    """S.7d: as cargas nodais do caso, somadas por nó (índice do núcleo → 6 componentes)."""
+    nodais: dict[int, list[float]] = {}
+    for c in sorted((c for c in snap.cargas_nodais if c.caso == caso), key=ct.chave_de_carga):
+        acc = nodais.setdefault(indice[c.no], [0.0] * 6)
+        for k, v in enumerate((*c.forca, *c.momento)):
+            acc[k] += v
+    return {k: tuple(v) for k, v in nodais.items()}
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -982,12 +992,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         cascas.append(cs.Casca(tuple(indice[n] for n in c.nos), mods[c.material_id][0], NU_CONCRETO, c.espessura,
                                tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff,
                                *c.apoio_elastico))
-    nodais: dict[int, list[float]] = {}                   # S.7d: cargas nodais do caso
-    for c in sorted((c for c in snap.cargas_nodais if c.caso == caso), key=ct.chave_de_carga):
-        acc = nodais.setdefault(indice[c.no], [0.0] * 6)
-        for k, v in enumerate((*c.forca, *c.momento)):
-            acc[k] += v
-    problema = nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas, ativos,
+    problema = nu.Problema(pontos, elementos, restricoes, _nodais(snap, caso, indice), molas, ativos,
                            ligacoes, acopladas, cascas)
     return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos), nos_ordem)
 
@@ -1073,6 +1078,36 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3))
          for c, e in zip(_cascas_em_ordem(snap), r.cascas)},
         {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
+
+
+def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str = m6118.AGREGADO_PADRAO,
+                         metodo: str = "auto") -> list[dict]:
+    """RR.15: para cada caso, {nó: 6 deslocamentos globais} dos `nos`, os mesmos do
+    `resolver_snapshot(snap, caso).deslocamentos`. Casos só com cargas nodais e do mesmo conjunto de rigidez (os
+    casos unitários da mola da laje, IP.2c) montam e reduzem a rigidez uma vez; os outros vão caso a caso."""
+    casos = list(casos)
+    cargas_de_barra = {c.caso for g in (snap.cargas, snap.cargas_concentradas, snap.engastamentos,
+                                        snap.cargas_de_superficie) for c in g}
+    conjuntos = {c.conjunto_id for c in snap.casos if c.id in casos}
+    if len(casos) < 2 or cargas_de_barra & set(casos) or len(conjuntos) != 1 or len(
+            {c.id for c in snap.casos} & set(casos)) != len(set(casos)):
+        return [{n: r.deslocamentos[n] for n in nos}
+                for r in (resolver_snapshot(snap, c, agregado=agregado, metodo=metodo) for c in casos)]
+    m = _montar(snap, casos[0], agregado)
+    if any(b.momento_imposto_i or b.momento_imposto_j for b in m.barras):
+        return [{n: r.deslocamentos[n] for n in nos}
+                for r in (resolver_snapshot(snap, c, agregado=agregado, metodo=metodo) for c in casos)]
+    for caso in casos[1:]:                      # as mesmas recusas do resolver_snapshot de cada caso
+        erros, _avisos = capacidades(snap, caso)
+        if erros:
+            raise Bloqueado(erros)
+    indice = {n.id: k for k, n in enumerate(m.nos)}
+    problemas = [m.problema] + [replace(m.problema, cargas=_nodais(snap, c, indice)) for c in casos[1:]]
+    try:
+        us = nu.deslocamentos_varios(problemas, metodo)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
+    return [{n: tuple(u[6 * indice[n]:6 * indice[n] + 6]) for n in nos} for u in us]
 
 
 @dataclass(frozen=True)

@@ -539,21 +539,26 @@ def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     return d
 
 
-def _montar(p: Problema):
+def _montar(p: Problema, dados: list | None = None):
     """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
-    n, dados, cascas, F, mola, acop, K = _rigidez(p)
+    n, dados, cascas, F, mola, acop, K = _rigidez(p, dados)
     _somar_cargas_nodais(p, F)
     preso, inativo, T, ind, Kr, livre = _reducao(p, n, K, F, mola, acop)
     Fr = T.T @ F
     return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre
 
 
-def _rigidez(p: Problema):
-    """A rigidez global (com as molas) e o vetor das cargas dos elementos, cascas e superelementos (sem as nodais)."""
+def _rigidez(p: Problema, dados: list | None = None):
+    """A rigidez global (com as molas) e o vetor das cargas dos elementos, cascas e superelementos (sem as nodais).
+    `dados` (FL.1): os `_Dados` dos elementos, um por elemento na ordem (`dados_dos_elementos`), já feitos por quem
+    resolve o mesmo problema várias vezes trocando só alguns elementos."""
     n = len(p.nos)
     global _MAIOR_PROBLEMA
     _MAIOR_PROBLEMA = max(_MAIOR_PROBLEMA, len(p.elementos))
-    dados = [_dados_do_elemento(el, p.nos) for el in p.elementos]
+    if dados is None:
+        dados = dados_dos_elementos(p)
+    elif len(dados) != len(p.elementos):
+        raise ValueError("um _Dados por elemento do problema")
     linhas, colunas, valores = [], [], []
     F = np.zeros(6 * n)
     for d in dados:
@@ -666,10 +671,16 @@ def deslocamentos_varios(problemas, metodo: str = "auto") -> list:
     return saidas
 
 
-def resolver(p: Problema, metodo: str = "auto") -> Resultado:
+def dados_dos_elementos(p: Problema) -> list:
+    """Os `_Dados` de cada elemento do problema, na ordem."""
+    return [_dados_do_elemento(el, p.nos) for el in p.elementos]
+
+
+def resolver(p: Problema, metodo: str = "auto", dados: list | None = None) -> Resultado:
+    """`dados`: os de `dados_dos_elementos(p)`, quando quem chama já os tem (FL.1); o resultado é o mesmo."""
     if metodo not in METODOS:
         raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
-    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p)
+    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p, dados)
     ur = np.zeros(len(ind))
     usado = metodo
     if livre.any():

@@ -151,17 +151,41 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     return ct.com_hash(s) if hash_ else replace(s, hash="")
 
 
+def _barra_com_fator(b, base: dict, conjunto: str, fator: float):
+    mods = tuple((k, (v[0], base[b.id] * fator, v[2], v[3]) if k == conjunto else v) for k, v in b.modificadores)
+    return replace(b, modificadores=mods)
+
+
 def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float], hash_: bool = True) -> ct.AnalysisSnapshot:
-    barras = []
-    for b in snap.barras:
-        if b.id in fatores:
-            mods = tuple((k, (v[0], base[b.id] * fatores[b.id], v[2], v[3]) if k == conjunto else v)
-                         for k, v in b.modificadores)
-            b = replace(b, modificadores=mods)
-        barras.append(b)
+    barras = [_barra_com_fator(b, base, conjunto, fatores[b.id]) if b.id in fatores else b for b in snap.barras]
     # a iteração não precisa do hash (o texto canônico da grelha inteira custava ~1/4 do tempo da flecha, desempenho
     # do processamento global, 22/11/2026): só o snapshot final, que volta no resultado, leva o hash
     return ct.com_hash(replace(snap, barras=tuple(barras))) if hash_ else replace(snap, barras=tuple(barras), hash="")
+
+
+def _termos_my(x: float, unif, pont, lado: str) -> tuple:
+    """FL.1: as parcelas das cargas no My do ponto x de `cm._no_ponto` [(d, f_z, m_y)], na mesma ordem e com as mesmas
+    contas (a carga uniforme como a resultante no meio do trecho carregado até x; a concentrada antes de x, ou em x pela
+    direita). Não mudam entre as iterações da grelha não linear (só os esforços da ponta mudam)."""
+    termos = []
+    for a, b, q in unif:
+        fim = min(b, x)
+        if fim > a:
+            comp = fim - a
+            termos.append((a + comp / 2 - x, q[2] * comp, 0.0))
+    for p, f, m in pont:
+        if p < x - cm.TOL_X or (lado == "dir" and p <= x + cm.TOL_X):
+            termos.append((p - x, f[2], m[1]))
+    return tuple(termos)
+
+
+def _my_no_ponto(my_i: float, fz_i: float, x: float, termos) -> float:
+    """FL.1: `cm._no_ponto(F, M, x, …)[4]` (o My no ponto x) com as parcelas de `_termos_my`: as mesmas operações na
+    mesma ordem, o mesmo número bit a bit, sem as outras cinco componentes."""
+    my = my_i + x * fz_i
+    for d, fz, m in termos:
+        my = my - d * fz + m
+    return -my
 
 
 class _Calculo:
@@ -186,11 +210,11 @@ class _Calculo:
             sec_cm, escala = self.alvo[b.id]
             if b.id not in self.cargas_da_barra:
                 L = cm._comprimento(sk, b)
-                self.cargas_da_barra[b.id] = (L, *cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L))
-            L, unif, pont = self.cargas_da_barra[b.id]
+                unif, pont = cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L)
+                self.cargas_da_barra[b.id] = tuple((x, _termos_my(x, unif, pont, lado))
+                                                   for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir")))
             f = res.esforcos[b.id]
-            mys = [cm._no_ponto(f[0:3], f[3:6], x, unif, pont, lado)[4]
-                   for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir"))]
+            mys = [_my_no_ponto(f[4], f[2], x, termos) for x, termos in self.cargas_da_barra[b.id]]
             mat = self.materiais[b.material_id]
             laje = b.tipo == "grelha_laje"
             ma = max(mys, key=abs)
@@ -392,10 +416,21 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
         calc = _Calculo(s0, *pr.calc_args)
         calc.estadio2 = e2
         omega, r_ant = relaxacao, None
+        # FL.1: o problema da etapa montado uma vez; a cada iteração só as barras com o fator mudado se refazem (o
+        # resultado é o do `resolver_snapshot` do snapshot com os fatores, bit a bit). `novos` só lê das barras o id,
+        # o material, o tipo e as cargas, iguais em `s0`
+        rc = ss.ResolucaoComTrocas(s0, c.nome)
+        trocadas, usados = {}, {}
         for it in range(1, MAX_ITERACOES + 1):
-            sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
-            res = ss.resolver_snapshot(sk, c.nome)
-            novos = {b: min(v, teto[b]) for b, v in calc.novos(sk, res).items()}
+            por_id = None
+            for bid, f in fatores.items():
+                if usados.get(bid) != f:
+                    if por_id is None:
+                        por_id = {b.id: b for b in s0.barras}
+                    trocadas[bid] = _barra_com_fator(por_id[bid], base, conjunto, f)
+                    usados[bid] = f
+            res = rc.resolver(trocadas)
+            novos = {b: min(v, teto[b]) for b, v in calc.novos(s0, res).items()}
             r = {b: novos[b] - fatores[b] for b in novos}
             if max((abs(v) for v in r.values()), default=0.0) < TOL_FATOR:
                 break
@@ -415,6 +450,7 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
         historia.append(EtapaCarga(lam, it, float(w), no, {n: float(-d[2]) for n, d in res.deslocamentos.items()}))
         if k in marcas and k != etapas:
             # a etapa com a rigidez do fim dela (a parada não mexe nos fatores): snapshot e resultado coerentes
+            sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
             marcados[k] = ResultadoNaoLinear(ck, sk, res, dict(fatores), total, tuple(avisos), tuple(historia))
     sk = _com_fatores(pr.s0, base, conjunto, fatores)
     avisos += calc.avisos_finais()

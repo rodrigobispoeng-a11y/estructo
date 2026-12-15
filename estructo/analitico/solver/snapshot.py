@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import pickle
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -598,6 +599,48 @@ class _Montado:
     nos: tuple = ()                 # A2: os nós do snapshot na ordem do problema (`_nos_em_ordem`)
 
 
+@dataclass(frozen=True)
+class _RegistroBarra:
+    """FL.1: o que `_montar` usou de uma barra e não depende dos modificadores dela (pontas físicas, eixos, nós e
+    offsets das pontas no problema, cargas no trecho) e as ligações P1 que ela criou (índice do elemento, nó do pilar,
+    nó da viga, braço, mola, direção perpendicular): com outros modificadores, os elementos dela se refazem com as
+    mesmas contas, sem montar o problema de novo."""
+    a: tuple
+    c: tuple
+    y: tuple
+    z: tuple
+    pontas: tuple
+    pont: tuple
+    engaste: tuple
+    engaste_j: tuple | None
+    criadas: tuple
+
+
+def _propriedades_da_barra(b, s, conjunto: str, mods: dict, q: dict, nos_por_id: dict, y: tuple, z: tuple):
+    """(Iy, propriedades comuns do elemento, (cos, sen) do giro para os eixos principais ou None) da barra `b` no
+    conjunto: a seção × modificadores (`inercias`) e os eixos principais quando a seção tem Iyz (S.2b2b-3)."""
+    fa, _fiy, _fiz, fj = dict(b.modificadores)[conjunto]
+    e, g = mods[b.material_id]
+    iy, iz, iyz = inercias(b, s, conjunto)
+    v_ref, girado = z, None
+    if _com_iyz(s) and not _flexao_restrita(b, nos_por_id) and not _viga_t(s):   # eixos principais (S.2b2b-3)
+        teta, iy, iz = principais(iy, iz, iyz)
+        c_, s_ = math.cos(teta), math.sin(teta)
+        v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
+        girado = (c_, s_)
+    base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref, q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+    return iy, base, girado
+
+
+def _elemento_da_ligacao_p1(no_pilar: int, no_viga: int, braco: tuple, mola, n_p1, base: dict,
+                            iy: float) -> nu.Elemento:
+    """A barra da ligação P1 (S.13d2) com as propriedades da barra que a cria: perpendicular à viga (D-1935) quando há
+    a direção `n_p1`, senão ao longo dela (D-997)."""
+    props = _propriedades_ligacao_p1_perpendicular(mola, base, iy, n_p1) if n_p1 is not None else \
+        _propriedades_ligacao_p1(mola, base)
+    return nu.Elemento(no_pilar, no_viga, offset_i=braco, **props)
+
+
 # L.6m2 (28/11/2026, desempenho da grelha não linear): os eixos locais só dependem do v_ref e das pontas; na grelha de
 # Branson a mesma barra volta em cada iteração com outra inércia. Guardados pelos bytes exatos da entrada (o mesmo float
 # bit a bit, com o sinal do zero), com a mesma conta de `vista.eixos_locais`.
@@ -793,9 +836,25 @@ def _nodais(snap: ct.AnalysisSnapshot, caso: str, indice: dict) -> dict:
     return {k: tuple(v) for k, v in nodais.items()}
 
 
-def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
+def _cargas_uniformes(snap: ct.AnalysisSnapshot, caso: str, com_parciais: bool = False):
+    """{barra: [qx, qy, qz]} das cargas uniformes da barra inteira no caso, somadas pelo conteúdo (A2); com
+    `com_parciais`, também {barra: [(a, b, q)]} das parciais (S.3e)."""
+    q: dict[str, list[float]] = {}
+    parciais: dict[str, list] = {}
+    for c in sorted((c for c in snap.cargas if c.caso == caso), key=ct.chave_de_carga):    # A2: soma pelo conteúdo
+        if c.trecho is None:
+            acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+            for k in range(3):
+                acc[k] += c.q[k]
+            continue
+        parciais.setdefault(c.barra_id, []).append((c.trecho[0], c.trecho[1], tuple(c.q)))
+    return (q, parciais) if com_parciais else q
+
+
+def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict | None = None) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
-    dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
+    dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite. `registro` (FL.1): recebe, por barra,
+    o que refaz os elementos dela com outros modificadores (`ResolucaoComTrocas`)."""
     erros, avisos = capacidades(snap, caso)
     if erros:
         raise Bloqueado(erros)
@@ -806,16 +865,8 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     secoes = {s.id: s for s in snap.secoes}
     mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
-    q: dict[str, list[float]] = {}
+    q, parciais = _cargas_uniformes(snap, caso, com_parciais=True)
     pontuais: dict[str, list] = {}
-    parciais: dict[str, list] = {}                     # S.3e: (a, b, q) da carga uniforme parcial
-    for c in sorted((c for c in snap.cargas if c.caso == caso), key=ct.chave_de_carga):    # A2: soma pelo conteúdo
-        if c.trecho is None:
-            acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
-            for k in range(3):
-                acc[k] += c.q[k]
-            continue
-        parciais.setdefault(c.barra_id, []).append((c.trecho[0], c.trecho[1], tuple(c.q)))
     for c in sorted((c for c in snap.cargas_concentradas if c.caso == caso), key=ct.chave_de_carga):
         pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
     engastes: dict[str, list[float]] = {}               # LP.4: curvatura livre (hiperestático de protensão)
@@ -861,28 +912,21 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         if x == (0.0, 0.0, 0.0):
             raise Bloqueado([_erro("S2-BARRA-NULA", f"barra {b.id} sem comprimento deformável")])
         eixos[b.id] = (x, y, z)
-        s = secoes[b.secao_id]
-        fa, fiy, fiz, fj = dict(b.modificadores)[conjunto]
-        e, g = mods[b.material_id]
-        iy, iz, iyz = inercias(b, s, conjunto)
-        v_ref = z
-        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id) and not _viga_t(s):   # eixos principais (S.2b2b-3)
-            teta, iy, iz = principais(iy, iz, iyz)
-            c_, s_ = math.cos(teta), math.sin(teta)
-            v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
-            girados[b.id] = (c_, s_)
-        base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref,
-                    q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+        iy, base, girado = _propriedades_da_barra(b, secoes[b.secao_id], conjunto, mods, q, nos_por_id, y, z)
+        if girado is not None:
+            girados[b.id] = girado
         engaste = tuple(engastes.get(b.id, (0.0, 0.0, 0.0)))
         engaste_j = tuple(engastes_j[b.id]) if b.id in engastes_j and engastes_j[b.id] != engastes[b.id] else None
+        pont = tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf)
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         if not li and not lj:
-            els = _com_fixidez(b, pontos, (indice[b.no_i], tuple(oi)), (indice[b.no_j], tuple(oj)), a, c, iy,
-                               tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf),
-                               engaste, engaste_j, base)
+            pontas = [(indice[b.no_i], tuple(oi)), (indice[b.no_j], tuple(oj))]
+            els = _com_fixidez(b, pontos, pontas[0], pontas[1], a, c, iy, pont, engaste, engaste_j, base)
             partes[b.id] = (len(elementos), len(elementos) + len(els) - 1)
             elementos.extend(els)
+            if registro is not None:
+                registro[b.id] = _RegistroBarra(a, c, y, z, tuple(pontas), pont, engaste, engaste_j, ())
             continue
         # S.13d2 (D-997, decisão do Eng. Rodrigo em 29/11/2026; .POR do TQS V26 lido no S.11b e rodada FRONTEIRA): a
         # ligação P1 é UMA barra de `comprimento` m entre o nó do pilar e um nó próprio da viga, ao longo do eixo da viga,
@@ -893,6 +937,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         L = math.dist(a, c)
         tx = tuple((c[k] - a[k]) / L for k in range(3))
         pontas = []
+        criadas = []                     # FL.1: as ligações P1 que esta barra cria (as propriedades vêm dela)
         for no, o, mola, lm, sentido in ((b.no_i, oi, b.mola_i, li, 1.0), (b.no_j, oj, b.mola_j, lj, -1.0)):
             if not lm:
                 pontas.append((indice[no], tuple(o)))
@@ -935,22 +980,21 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                         # nó da viga, não com o pilar. Só a parte do braço fora do eixo da viga fica do lado do pilar
                         ao_longo = sum(braco[k] * t[k] for k in range(3))
                         braco = tuple(braco[k] - ao_longo * t[k] for k in range(3))
-                    props = _propriedades_ligacao_p1_perpendicular(mola, base, iy, n_p1)
                 else:
                     # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e
                     # torção da ligação são as da viga (×10 nelas mudou o N do P7 da FRONTEIRA em menos de 0,1 tf)
                     desvio = tuple(lm * t[k] for k in range(3))
-                    props = _propriedades_ligacao_p1(mola, base)
                 pontos.append(tuple(p[k] + braco[k] + desvio[k] for k in range(3)))
                 ligacoes_p1[chave] = (k_viga, desvio, t, braco)
-                elementos.append(nu.Elemento(indice[no], k_viga, offset_i=braco, **props))
+                criadas.append((len(elementos), indice[no], k_viga, braco, mola, n_p1))
+                elementos.append(_elemento_da_ligacao_p1(indice[no], k_viga, braco, mola, n_p1, base, iy))
             k_viga, desvio0, t, braco = ligacoes_p1[chave]
             pontas.append((k_viga, tuple(o[k] - braco[k] - desvio0[k] for k in range(3))))
-        els = _com_fixidez(b, pontos, pontas[0], pontas[1], a, c, iy,
-                           tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf),
-                           engaste, engaste_j, base)
+        els = _com_fixidez(b, pontos, pontas[0], pontas[1], a, c, iy, pont, engaste, engaste_j, base)
         partes[b.id] = (len(elementos), len(elementos) + len(els) - 1)
         elementos.extend(els)
+        if registro is not None:
+            registro[b.id] = _RegistroBarra(a, c, y, z, tuple(pontas), pont, engaste, engaste_j, tuple(criadas))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
@@ -1048,10 +1092,17 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
                 a, b = m.partes[bid]
                 for k in range(a, b + 1):
                     els[k] = replace(els[k], n_geo=float(n), kg_consistente=consistente)
+    return _resolver_montado(snap, snap.hash, caso, m, metodo, normais)
+
+
+def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, normais=None,
+                      dados: list | None = None) -> ResultadoSnapshot:
+    """O resto do `resolver_snapshot` com o problema montado: resolve e lê os resultados por barra, nó e casca.
+    `dados` (FL.1): os `_Dados` dos elementos de `m.problema`, já feitos (`nucleo.dados_dos_elementos`)."""
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:
-        r = nu.resolver(m.problema, metodo)
+        r = nu.resolver(m.problema, metodo, dados)
         if any(b.momento_imposto_i or b.momento_imposto_j for b in barras):
             problema2, impostos = _com_momento_imposto(m.problema, r, barras, partes)
             r = nu.resolver(problema2, metodo)
@@ -1066,7 +1117,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
-        snap.hash, caso, conjunto, r.metodo, mods,
+        hash_, caso, conjunto, r.metodo, mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(m.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(m.nos) if n.id in vinculados},
         {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
@@ -1078,6 +1129,86 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3))
          for c, e in zip(_cascas_em_ordem(snap), r.cascas)},
         {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
+
+
+class ResolucaoComTrocas:
+    """FL.1 (15/12/2026, desempenho das flechas do processamento global): `resolver_snapshot` de um caso do mesmo
+    snapshot várias vezes, cada vez com algumas barras trocadas por outras iguais a não ser pelos modificadores (a
+    grelha não linear de Branson, `els_grelha`, muda só o fator de Iy das barras fissuradas a cada iteração). O
+    problema é montado uma vez; a cada chamada só os elementos das barras cujos modificadores mudaram (e as ligações P1
+    que elas criam) se refazem, com as mesmas contas de `_montar` (`_propriedades_da_barra`, `_com_fixidez`,
+    `_elemento_da_ligacao_p1`), e o núcleo reaproveita a rigidez dos outros elementos (`nucleo.resolver` com `dados`).
+    O resultado é o mesmo, bit a bit, de `resolver_snapshot(replace(snap, barras=…, hash=""), caso)`; nos casos em que
+    a troca pode mudar as recusas da tabela de capacidades (seção com Iyz que gira para os eixos principais) ou no momento imposto (AT.2c, 2.ª passada),
+    a chamada volta ao `resolver_snapshot` inteiro."""
+
+    def __init__(self, snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
+                 metodo: str = "auto") -> None:
+        self.snap, self.caso, self.agregado, self.metodo = snap, caso, agregado, metodo
+        self._m: _Montado | None = None
+        self._dados: list | None = None
+        self._registro: dict = {}
+        self._usadas: dict = {}                 # id → a barra com que os elementos dela estão montados
+
+    def _inteiro(self, barras: tuple) -> ResultadoSnapshot:
+        return resolver_snapshot(replace(self.snap, barras=barras, hash=""), self.caso, agregado=self.agregado,
+                                 metodo=self.metodo)
+
+    def resolver(self, trocadas: Mapping[str, ct.BarraAnalitica]) -> ResultadoSnapshot:
+        barras = tuple(trocadas.get(b.id, b) for b in self.snap.barras)
+        if self._m is None:
+            sk = replace(self.snap, barras=barras, hash="")
+            registro: dict = {}
+            m = _montar(sk, self.caso, self.agregado, registro)
+            if any(b.momento_imposto_i or b.momento_imposto_j for b in m.barras):
+                return resolver_snapshot(sk, self.caso, agregado=self.agregado, metodo=self.metodo)
+            self._m, self._registro = m, registro
+            self._dados = nu.dados_dos_elementos(m.problema)
+            self._usadas = {b.id: b for b in barras}
+            self._secoes = {s.id: s for s in sk.secoes}
+            self._nos_por_id = {n.id: n for n in sk.nos}
+            self._q = _cargas_uniformes(sk, self.caso)
+            return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados)
+        m = self._m
+        mudadas = [b for b in barras if b.tipo != "elo_rigido" and b is not self._usadas[b.id]
+                   and b.modificadores != self._usadas[b.id].modificadores]
+        for b in mudadas:
+            s = self._secoes[b.secao_id]
+            # seção com Iyz girável (não T, flexão livre): o modificador decide a recusa S2-SECAO-IYZ (`capacidades`)
+            if (_com_iyz(s) and not _viga_t(s) and not _flexao_restrita(b, self._nos_por_id)) \
+                    or b.id not in self._registro:
+                return self._inteiro(barras)
+        elementos = list(m.problema.elementos)
+        girados = dict(m.girados)
+        dados = list(self._dados)
+        for b in mudadas:
+            r = self._registro[b.id]
+            iy, base, girado = _propriedades_da_barra(b, self._secoes[b.secao_id], m.conjunto, m.mods, self._q,
+                                                      self._nos_por_id, r.y, r.z)
+            if girado is not None:
+                girados[b.id] = girado
+            else:
+                girados.pop(b.id, None)
+            els = _com_fixidez(b, m.problema.nos, r.pontas[0], r.pontas[1], r.a, r.c, iy, r.pont, r.engaste,
+                               r.engaste_j, base)
+            ini, fim = m.partes[b.id]
+            if len(els) != fim - ini + 1:
+                return self._inteiro(barras)
+            trocar = list(zip(range(ini, fim + 1), els))
+            trocar += [(k, _elemento_da_ligacao_p1(no_p, no_v, braco, mola, n_p1, base, iy))
+                       for k, no_p, no_v, braco, mola, n_p1 in r.criadas]
+            for k, el in trocar:
+                elementos[k] = el
+                # direto, sem a memória dos elementos: a chave (pickle do elemento) custava mais que a conta, e o
+                # elemento com o fator novo quase nunca volta
+                dados[k] = nu._Dados(el, m.problema.nos, nu._Rigidez(el, m.problema.nos))
+        for b in mudadas:
+            self._usadas[b.id] = b
+        m = replace(m, problema=replace(m.problema, elementos=elementos), girados=girados,
+                    barras=[self._usadas[b.id] for b in m.barras])
+        self._m, self._dados = m, dados
+        return _resolver_montado(replace(self.snap, barras=barras, hash=""), "", self.caso, m, self.metodo,
+                                 dados=dados)
 
 
 def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str = m6118.AGREGADO_PADRAO,

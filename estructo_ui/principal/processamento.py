@@ -66,8 +66,9 @@ class ProcessamentoMixin:
         self._aplicar_global(e, r)
         # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
         from estructo import processamento as prc
+        # RR.12: as da análise (sem os cabos em planta, que o Gerar acrescenta e a grelha não lê)
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
-                                   e.id: prc.assinaturas(e, self.projeto.criterios)}
+                                   e.id: prc.assinaturas_da_analise(e, self.projeto.criterios)}
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)

@@ -20,7 +20,10 @@ if __name__ == "__main__":
     dur = time.perf_counter() - t
     out = {"global": round(dur, 1), "passos": {str(k): round(v, 1) for k, v in r.duracao.items()}}
     import re
-    _N = re.compile(r' at 0x[0-9a-f]+|\b1[34][0-9]{13}\b|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+    # RR.12: também os ids de 12 hex (com ou sem letra na frente) dos documentos que o detalhamento cria a cada
+    # rodada; sem isso o hash dos documentos mudava de uma rodada para outra da mesma main
+    _N = re.compile(r' at 0x[0-9a-f]+|\b1[34][0-9]{13}\b|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+                    r'|\b[A-Za-z]?[0-9a-f]{12}\b')
     def h(x):
         x = _N.sub('#', x) if isinstance(x, str) else x
         return hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:12]
@@ -30,7 +33,14 @@ if __name__ == "__main__":
             d = {k: v for k, v in vars(vp).items()}
             txt = repr(sorted((k, repr(v)) for k, v in d.items())); open(os.path.join(saida, "v-" + vp.nome + ".txt"), "w").write(_N.sub("#", txt)); vig[f"{pid}:{vp.nome}"] = h(repr(sorted((k, repr(v)) for k, v in d.items())))
     out["vigas"] = h(vig); out["n_vigas"] = len(vig)
-    docs = {d.nome + "|" + d.tipo: h(repr(d.objetos)) for d in edificio.documentos}
+    docs = {}
+    for d in edificio.documentos:            # RR.12: nomes repetidos (V1 de cada planta) não se sobrepõem
+        chave = d.nome + "|" + d.tipo
+        while chave in docs:
+            chave += "'"
+        docs[chave] = h(repr(d.objetos))
+        open(os.path.join(saida, "d-" + chave.replace("/", "_").replace("|", "_") + ".txt"), "w").write(
+            _N.sub("#", repr(d.objetos)))
     out["docs"] = h(docs); out["n_docs"] = len(docs)
     out["erros_vigas"] = dict(r.erros_vigas)
     json.dump({"resumo": out, "vigas": vig, "docs": docs}, open(os.path.join(saida, "sig.json"), "w"), indent=1)

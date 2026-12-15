@@ -180,7 +180,7 @@ def fechar_abas():
 FILTRO = os.environ.get('TIPOS')
 _SPY = None
 if os.environ.get('PYSPY'):
-    import subprocess, signal
+    import subprocess
     _SPY = subprocess.Popen([os.environ.get('PYSPY_BIN', 'py-spy'), 'record', '--native', '-r', '1000', '-f', 'raw', '-o', os.environ['PYSPY'], '-d', os.environ.get('PYSPY_S','40'), '--pid', str(os.getpid())], stdout=open(os.environ['PYSPY'] + '.log','w'), stderr=subprocess.STDOUT)
     time.sleep(2)
 REABRIR = int(os.environ.get('REABRIR','0'))

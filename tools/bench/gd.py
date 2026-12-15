@@ -7,7 +7,6 @@ if __name__ == "__main__":
     os.makedirs(saida, exist_ok=True)
     from tools import emitir_obra as eo
     from estructo.modelo import arquivo as arq
-    from estructo_ui.principal import referencias as ref
     from estructo.desenho import etapas_detalhamento as ed, gerar_folhas as gf
     T = {}
     if os.environ.get("CRONOS"):

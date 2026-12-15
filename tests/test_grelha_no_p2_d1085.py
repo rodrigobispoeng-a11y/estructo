@@ -162,6 +162,7 @@ def test_mola_secao_varia_com_criterio_zero_volta_a_d473():
 
 
 # --- D-1087: nervura até a face, faixa de borda da face da viga (Piso 2) ---------------------------------------------
+@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_piso2_nervura_ate_a_face_do_p2_e_faixa_de_borda_da_face_da_v1(edificio_p2):
     """Fôrma de teste 60 × 60 (base 0,48 embaixo), nervuras em y = 0,20 + 0,60k: primeiro vazio de y = 0,26; face da V1
     (15 cm, eixo y = 0) em 0,075. Faixa de borda: w = 0,26 − 0,075 = 0,185, uma linha em 0,075 + 0,185/2 = 0,1675,
@@ -176,6 +177,7 @@ def test_piso2_nervura_ate_a_face_do_p2_e_faixa_de_borda_da_face_da_v1(edificio_
     assert sec.forma == "Retangular" and dict(sec.dimensoes)["b"] == pytest.approx(0.185)
 
 
+@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_faixa_de_borda_nao_toma_a_face_do_pilar_com_o_criterio_desligado():
     """Com `grelha_nervura_ate_a_face` 0 (padrão até a D-2240): a faixa de borda do Piso 2 também sai da face da V1
     (linha em 0,1675, b 0,185); a barra da face do P2 até ela fica maciça."""

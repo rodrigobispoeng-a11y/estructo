@@ -1724,6 +1724,8 @@ def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] |
     barra da laje maciça é o b da seção retangular dela (o espaçamento da malha, também na linha junto da face da viga,
     D-1085), não a largura tributária cortada na face. None desliga (a laje que não é maciça, ou o critério «não»)."""
     from estructo import criterios as cr
+    if r.tipo == "Treliçada":
+        return _larguras_da_malha_trelicada(projeto, edificio, snap, barras)
     if r.tipo != "Maciça" or not cr.valor_efetivo("cargas_laje_pela_malha", projeto.criterios, edificio.norma,
                                                      edificio=edificio.id).valor:
         return None
@@ -1734,6 +1736,30 @@ def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] |
         if "b" not in dims or "bw" in dims or not dims["b"] > 0.0:
             return None                       # seção que não é o retângulo da maciça: fica a regra da D-59
         larguras[b.id] = dims["b"]
+    return larguras
+
+
+def _larguras_da_malha_trelicada(projeto, edificio, snap, barras) -> dict[str, float] | None:
+    """VI.11z9 (D-2332): com o critério `cargas_trelicada_pela_malha` (padrão sim, como o TQS), a largura de carga de
+    cada barra da laje treliçada é a da própria seção: a vigota (`T_nervura`) leva a largura da mesa que a barra
+    representa (o intereixo, ou a fração dele na vigota de borda) e a faixa maciça ou a nervura de borda (retângulo
+    b × h) só o b dela, não a largura tributária até a vigota vizinha. O fator único da laje fecha a área, como na
+    maciça (D-2324): FOR0004M.GRE do TQS V26, obra-padrão Piso 2, L1 e L2: vigota 0,066 tf/m e faixa de borda
+    0,16 × 0,16 com 0,025 tf/m na sobrecarga (0,066 · 0,16 / 0,42). None desliga (a regra da D-59)."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("cargas_trelicada_pela_malha", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor:
+        return None
+    secoes = {s.id: (s.forma, dict(s.dimensoes)) for s in snap.secoes}
+    larguras = {}
+    for b in barras:
+        forma, dims = secoes.get(b.secao_id, ("", {}))
+        if forma == "T_nervura" and dims.get("largura", 0.0) > 0.0:
+            larguras[b.id] = dims["largura"]
+        elif dims.get("b", 0.0) > 0.0 and "bw" not in dims:
+            larguras[b.id] = dims["b"]
+        else:
+            return None                       # seção sem a largura: fica a regra da D-59
     return larguras
 
 

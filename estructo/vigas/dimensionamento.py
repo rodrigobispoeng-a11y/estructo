@@ -85,6 +85,9 @@ class ParametrosViga:
     # 1,4 × o maior |Q| dos 13 pontos da VGESFS); critério `vigas_cortante_pontos_leitura` no edifício (13); aqui 0 =
     # o maior |V| entre as faces dos apoios (antes)
     cortante_pontos_leitura: int = 0
+    # VI.11r (D-2312): os pontos entre os eixos EFETIVOS dos apoios (14.6.2.4: a = mín(t/2; 0,3·h) da face), como as
+    # pontas da VGESFS do TQS (depev); critério `vigas_cortante_vao_efetivo`; aqui desligado (eixos dos apoios)
+    cortante_vao_efetivo: bool = False
     # VI.10b9c (D-1282, hipótese até a decisão do Eng. Rodrigo): antes da leitura, |T| é a média numa faixa de
     # `torcao_faixa_media` × h centrada no ponto (cortada nas faces), para que o par de momentos das vigotas que chegam
     # desencontradas dos dois lados da viga (torção de compatibilidade num trecho de poucos centímetros, 17.5.1.2) não
@@ -355,7 +358,7 @@ def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: flo
     return max(v for _x, v in leituras_torcao(xs, t_abs, a, b, pontos, faixa))
 
 
-def vsd_nos_pontos(env, v, pontos: int) -> float:
+def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
     """VI.11l (D-2306): VSd do vão `v`, o maior |V| da envoltória (v_max e v_min) em `pontos` seções igualmente
     espaçadas entre os eixos dos apoios, as duas pontas incluídas, como os 13 pontos da VGESFS que o CAD/Vigas do TQS
     lê (Vsd do RELGER = 1,4·máx |Q|). Só valem as amostras da envoltória do próprio vão: a seção que cai entre o eixo
@@ -364,6 +367,15 @@ def vsd_nos_pontos(env, v, pontos: int) -> float:
     do vão vizinho, de sinal trocado). Ponta livre do balanço: a própria ponta."""
     a = 0.5 * (v.apoio_esq.s0 + v.apoio_esq.s1) if v.apoio_esq is not None else v.s0
     b = 0.5 * (v.apoio_dir.s0 + v.apoio_dir.s1) if v.apoio_dir is not None else v.s1
+    if h is not None:
+        # VI.11r (D-2312): eixo efetivo do apoio a mín(t/2; 0,3·h) da face (NBR 6118 14.6.2.4), como as pontas da
+        # VGESFS (V3 do Piso 2 da obra-padrão no P6 de 2,0 m: depev 0,85, eixo efetivo 0,15 dentro da face)
+        if v.apoio_esq is not None:
+            t = v.apoio_esq.s1 - v.apoio_esq.s0
+            a = v.apoio_esq.s1 - min(0.5 * t, 0.3 * h)
+        if v.apoio_dir is not None:
+            t = v.apoio_dir.s1 - v.apoio_dir.s0
+            b = v.apoio_dir.s0 + min(0.5 * t, 0.3 * h)
     amostras = list(zip(env.x, env.v_max, env.v_min))
     no_a = [p for p in amostras if abs(p[0] - a) <= 1e-9][-1:]       # no eixo: o valor do lado de dentro do vão
     no_b = [p for p in amostras if abs(p[0] - b) <= 1e-9][:1]
@@ -373,9 +385,15 @@ def vsd_nos_pontos(env, v, pontos: int) -> float:
     xs = [p[0] for p in dentro]
     x_ini, x_fim = xs[0], xs[-1]
 
+    face_a = v.apoio_esq.s1 if v.apoio_esq is not None else -math.inf
+    face_b = v.apoio_dir.s0 if v.apoio_dir is not None else math.inf
+
     def _ponta(x, xp, perto, longe):
         # carga concentrada na amostra da ponta (abscissa repetida): vale o valor do lado do apoio, sem inclinação
         if xs.count(xp) > 1 or longe is None or abs(longe[0] - perto[0]) < 0.02:
+            return perto[1], perto[2]
+        # D-2312: dentro do apoio (além da face, trecho rígido sem carga) o cortante não cresce: fica o da amostra
+        if h is not None and (x < face_a - 1e-9 <= xp or x > face_b + 1e-9 >= xp):
             return perto[1], perto[2]
         t = (x - perto[0]) / (longe[0] - perto[0])
         return perto[1] + t * (longe[1] - perto[1]), perto[2] + t * (longe[2] - perto[2])
@@ -992,7 +1010,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                          par.torcao_faixa_media * h)                                     # D-1282
         vsd = max(abs(vmax), abs(vmin))
         if par.cortante_pontos_leitura >= 2:                             # VI.11l (D-2306): como o TQS
-            vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura)
+            vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura, h if par.cortante_vao_efetivo else None)
         d_cm = (h - dl) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None

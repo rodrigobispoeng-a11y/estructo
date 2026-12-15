@@ -22,6 +22,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 | `diag_vigas_obra.py` | vigas de uma obra do TQS sem a rodada inteira: envoltória nos 13 pontos, seções de flexão, lados do negativo; `--mesas` compara bw + abas com o BCs do RELGER (VI.11t/u) | `diag_vigas_obra.py <pasta TQS> --guardar <pkl> "Planta:Viga" ...` ou `--de <pkl>` |
 | `cg_arranjo_relger.py` | «CG» das barras de flexão do RELGER do TQS × o arranjo do Estructo (sem e com a abertura do vibrador no negativo), por seção (VI.11w, D-2317) | `cg_arranjo_relger.py <pasta TQS> [--vibrador 4.0] [--lista]` |
+| `gre_tqs_solver.py` | solver independente do FOR*M.GRE do TQS (reproduz o RSX); carga que a laje entrega a uma linha de viga, com as cargas do TQS ou as do Estructo barra a barra (VI.11z3, D-2324) | `gre_tqs_solver.py <pasta TQS> Tipo --caso 4 --linha x=15:0:5 [--cargas-estructo Variável]` |
 | `apagar_vigas_paineis.py` | sem tela: move pilares, apaga/desfaz/move vigas e confere que painéis e lajes triangulam e `planta.vazios` não quebra | `apagar_vigas_paineis.py <raiz> <obra.estr> [...]` |
 
 ## Cuidados que já custaram medidas erradas

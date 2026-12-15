@@ -711,6 +711,14 @@ def carga_laje_tributaria_antes_d2324():
     mp.undo()
 
 
+@pytest.fixture
+def carga_laje_tributaria_no_teste_d2324():
+    """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
+    mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture(scope="module")
 def viga_apoiada_rotula_antes_d2302():
     """VI.11i (D-2302, 14/12/2026): os oráculos escritos com a rótula na ponta da viga apoiada em viga (D-51) usam esta

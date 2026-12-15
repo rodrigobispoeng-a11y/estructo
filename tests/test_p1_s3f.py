@@ -26,6 +26,9 @@ from estructo.modelo import Criterio
 from test_grelha_pavimento import _caso
 from test_solver_snapshot import E_POR, _com_carga_lateral, _pilar_isolado
 
+# D-2330: oráculos com o peso próprio do pórtico pelo volume sem os encontros
+pytestmark = pytest.mark.usefixtures("pp_portico_pelo_volume_antes_d2330")
+
 L, A_P1, Q = 3.0, 0.10, 2.0
 I_FORTE = 0.20 * 0.60 ** 3 / 12          # pilar 20 × 60: carga em Y flete pela dimensão de 0,60 (iy local)
 I_FRACO = 0.60 * 0.20 ** 3 / 12

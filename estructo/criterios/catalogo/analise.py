@@ -1006,6 +1006,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "volume sem os encontros espalhado pelas barras)",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2329; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
+    # VI.11z7 (D-2330, 15/12/2026): o FOR*.POR do TQS V26 carrega o peso próprio no pórtico pela seção: γ·bw·h nas
+    # barras de viga (trecho deformável) e γ·A nas barras de pilar, de nó a nó (obra-padrão: P2 0,936 tf = 2,5·0,125·3,0
+    # no 1.º lance; vigas 191,2 tf no total × 178,0 pelo volume sem os encontros)
+    DefinicaoCriterio("portico_pp_pela_secao",
+                      "Peso próprio das vigas e dos pilares no pórtico por metro pela seção de cada barra (γ·bw·h e γ·A; "
+                      "sim, como o TQS; não, o volume sem os encontros espalhado pelas barras)",
+                      "Pórtico espacial", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2330; FOR*.POR do TQS V26)", ("escritório", "edifício"), _GLOBAL,
+                      tipo="sim/não"),
     DefinicaoCriterio("cargas_laje_pela_malha",
                       "Carga da laje maciça na grelha pela largura da malha de cada barra, com um fator único por laje "
                       "(sim, como o TQS; não, pela largura tributária com o fator linear da D-59)",
@@ -1270,6 +1279,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_menor_aba": ("Análise", "Vigas"),
+    "portico_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),

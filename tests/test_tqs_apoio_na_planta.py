@@ -15,6 +15,9 @@ from estructo.tqs import ida
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
 
+# D-2330: oráculos com o peso próprio do pórtico pelo volume sem os encontros
+pytestmark = pytest.mark.usefixtures("pp_portico_pelo_volume_antes_d2330")
+
 FATOR = 9.80665
 
 # Planta de baixo (cota 0): P1 (0; 0) e P2 (400; 0) cm nascem.

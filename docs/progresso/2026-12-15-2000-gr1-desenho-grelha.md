@@ -10,4 +10,4 @@
 - Diferença de modelo vista no desenho (não do desenho): a primeira barra de laje junto à viga de borda sai com
   b = 0,45 no Estructo e 0,35 no TQS; fica para a frente de validação da grelha.
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo no desenho da grelha.
+Aprovado pelo Eng. Rodrigo em 15/12/2026 13h54 (Cuiabá).

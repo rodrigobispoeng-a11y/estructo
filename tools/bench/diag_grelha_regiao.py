@@ -68,6 +68,13 @@ def estructo(pasta: str, planta: str, caixa, caso: str | None, extra: dict | Non
             b = next((b for b in snap.barras if b.id == c.barra_id), None)
             if b is not None and (b.no_i in dentro or b.no_j in dentro):
                 print(f"  carga concentrada na barra {b.id[:10]} a {c.posicao:.3f}: Fz {c.forca[2] / TF:7.3f} tf")
+    for c in snap.cargas:            # VI.11z11: as cargas distribuídas nas barras da região (tf/m)
+        if c.caso == caso:
+            b = next((b for b in snap.barras if b.id == c.barra_id), None)
+            if b is not None and (b.no_i in dentro or b.no_j in dentro):
+                ni, nj = snap.no(b.no_i), snap.no(b.no_j)
+                print(f"  carga distribuída na barra ({ni.x:7.3f}; {ni.y:7.3f}) → ({nj.x:7.3f}; {nj.y:7.3f}):"
+                      f" q {c.q[2] / TF:7.4f} tf/m" + (f" trecho {c.trecho}" if getattr(c, "trecho", None) else ""))
     for c in snap.cargas_nodais:
         if c.caso == caso and c.no in dentro:
             print(f"  carga nodal no nó {c.no[:10]}: Fz {c.forca[2] / TF:7.3f} tf")

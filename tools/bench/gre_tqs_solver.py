@@ -13,6 +13,7 @@ barra a barra pela geometria) ou multiplicar molas e seções, e ver a carga que
 
 Uso (na pasta do repositório; QT_QPA_PLATFORM=offscreen só com `--cargas-estructo`):
     python tools/bench/gre_tqs_solver.py <pasta TQS> Tipo --caso 4 --linha x=15:0:5 [--cargas-estructo Variável]
+        [--caixa 7.3:7.7:4.8:5.2]  (reações dos apoios dentro da caixa, ex.: um pilar)
 Os dados das obras ficam fora do repositório (só no /tmp ou no material privado).
 """
 from __future__ import annotations
@@ -142,10 +143,20 @@ class Grelha:
             L, T = _geometria(self.nos, ni, nf)
             fl = np.array([q * L / 2, 0, q * L * L / 12, q * L / 2, 0, -q * L * L / 12])
             F[self._gl(ni, nf)] += T.T @ fl
+        nb = 36 * len(self.bars)                          # as primeiras entradas são das barras (sem as molas)
+        self._kb = sp.csr_matrix((val[:nb], (lin[:nb], col[:nb])), shape=(n, n))
+        self._f = F
         livres = np.setdiff1d(np.arange(n), presos)
+        self._K, self._livres = K, livres
         u = np.zeros(n)
         u[livres] = spl.spsolve(K[livres][:, livres].tocsc(), F[livres])
         return u
+
+    def reacao_na_caixa(self, u, x0, x1, y0, y1) -> float:
+        """Soma das reações em Z (tf, para cima) dos nós com restrição ou mola dentro da caixa (VI.11z7)."""
+        r = self._kb @ u - self._f
+        return sum(r[3 * self.ix[no]] for no in self.rest
+                   if x0 <= self.nos[no][0] <= x1 and y0 <= self.nos[no][1] <= y1)
 
     def forcas(self, u, bid, q=0.0):
         """[Fz_i, T_i, M_i, Fz_f, T_f, M_f] da barra nos eixos locais (tf, tf·m)."""
@@ -196,7 +207,7 @@ def cargas_do_estructo(g: Grelha, pasta: str, planta: str, caso: str, base: dict
         saida[bid] = q
         for a, d, qe, laje in segs:
             La = math.dist(a, d)
-            if laje != (g.secs[s][10] == 2) or La < 1e-9:
+            if laje != (g.secs[s][10] != 1) or La < 1e-9:      # 2 laje, 4 nervura com mesa
                 continue
             ex, ey = (d[0] - a[0]) / La, (d[1] - a[1]) / La
             px, py = mx - a[0], my - a[1]
@@ -215,6 +226,8 @@ def main() -> None:
     ap.add_argument("--linha", action="append", default=[], metavar="x=15:0:5",
                     help="linha de viga: eixo=coordenada:início:fim (m)")
     ap.add_argument("--cargas-estructo", metavar="CASO", help="trocar as cargas pelas do caso do Estructo")
+    ap.add_argument("--caixa", action="append", default=[], metavar="X0:X1:Y0:Y1",
+                    help="soma das reações dos apoios na caixa (ex.: um pilar com folga)")
     a = ap.parse_args()
     gre = sorted(glob.glob(os.path.join(a.pasta, a.planta, "FOR*M.GRE")))[0]
     g = Grelha(gre)
@@ -228,6 +241,8 @@ def main() -> None:
             eixo, resto = lin.split("=")
             c, ini, fim = (float(x) for x in resto.split(":"))
             print(f"  laje → linha {lin}: {g.carga_na_linha(u, cargas, eixo, c, ini, fim):.4f} tf")
+        for cx in a.caixa:
+            print(f"  reações na caixa {cx}: {g.reacao_na_caixa(u, *(float(v) for v in cx.split(':'))):.4f} tf")
 
 
 if __name__ == "__main__":

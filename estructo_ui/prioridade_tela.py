@@ -26,7 +26,33 @@ def instalar() -> bool:
     _ligado = despachante
     prioridade.instalar()
     _ligar_batida()
+    _ligar_entradas()
     return True
+
+
+_vigia_entradas = None
+
+
+def _ligar_entradas() -> None:
+    """IU.F117 (15/12/2026): o mouse, o teclado e a roda avisam `prioridade.entrada_do_usuario` (filtro de eventos da
+    aplicação; só lê o tipo do evento e o deixa seguir)."""
+    global _vigia_entradas
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject
+    app = QCoreApplication.instance()
+    if app is None:
+        return
+    tipos = frozenset((QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick,
+                       QEvent.Type.MouseMove, QEvent.Type.KeyPress, QEvent.Type.KeyRelease, QEvent.Type.Wheel))
+    aviso = prioridade.entrada_do_usuario
+
+    class _VigiaEntradas(QObject):
+        def eventFilter(self, _objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
+            if evento.type() in tipos:
+                aviso()
+            return False
+
+    _vigia_entradas = _VigiaEntradas(app)
+    app.installEventFilter(_vigia_entradas)
 
 
 _batida = None
@@ -63,4 +89,14 @@ def desinstalar() -> None:
         except RuntimeError:
             pass
         _batida = None
+    global _vigia_entradas
+    if _vigia_entradas is not None:
+        try:
+            app = _vigia_entradas.parent()
+            if app is not None:
+                app.removeEventFilter(_vigia_entradas)
+            _vigia_entradas.deleteLater()
+        except RuntimeError:
+            pass
+        _vigia_entradas = None
     prioridade.desinstalar()

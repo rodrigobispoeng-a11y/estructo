@@ -329,7 +329,7 @@ def _carregar(projeto, edificio, pav_id, k, nivel, isolar):
         return (pav_id, k, nivel, erro)
 
 
-def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list:
+def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool, normais: dict | None = None) -> list:
     """IP.2 (D-1371): a grelha da planta em que um pilar nasce em laje leva a carga dele (a descida das grelhas de cima
     mais o peso dos lances, `pilares_nascendo.carga_de_cima`, D-995) e a transfere ao pórtico pelas vigas que apoiam a
     laje. No pórtico a base desse pilar tem só o apoio vertical da laje (`portico.vinculo_da_base`), que não leva a carga
@@ -339,7 +339,11 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     Cobertura da OBRA-2: o P107 nasce na V124 com 9,5 tf na barra 43). A carga fica na barra da viga e não sobe ao
     pórtico (a transferência só leva as forças das barras de laje e as cargas distribuídas de outros elementos sobre a
     viga; o pórtico recebe o pilar pelo nó comum, D-20); muda só o quanto a laje leva a cada viga, porque a viga de
-    transição deforma com a carga do pilar."""
+    transição deforma com a carga do pilar.
+    VI.11z11 (D-2335): `normais` ({pilar: {caso: kN}}, `pilares_nascendo.normais_do_portico` de um pórtico já resolvido)
+    dá a carga do pilar que nasce em VIGA pela normal do pórtico enrijecido, como a grelha do TQS que vai ao pórtico
+    (obra-padrão, Transição: o P16 na V5 com 22,8 tf de PP no FOR0003M.GRE = normal do pórtico enrijecido; a descida
+    dava 26,9 tf). O pilar que nasce em laje segue pela descida."""
     from estructo.analitico import pilares_nascendo as pn
     from estructo.analitico import vtn as vt
     from estructo import criterios as cr
@@ -357,8 +361,12 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     def com_carga(snap, pav_id, k):
         item = carregadas.get((pav_id, k))
         if item is None or item[0] is not snap:
-            item = carregadas[(pav_id, k)] = (snap, pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None,
-                                                                 tipos, pela_descida=True))
+            if normais and "Viga" in tipos:  # D-2335: o que nasce em viga pela normal do pórtico; em laje pela descida
+                s = pn.carregar(projeto, edificio, snap, pav_id, k, resolver, normais, ("Viga",))
+                s = pn.carregar(projeto, edificio, s, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
+            else:
+                s = pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, tipos, pela_descida=True)
+            item = carregadas[(pav_id, k)] = (snap, s)
         return item[1]
 
     def resolver(pav_id, k):
@@ -503,12 +511,14 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
 
 def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
                         agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto",
-                        isolar: bool = True) -> Transferencia:
+                        isolar: bool = True, normais: dict | None = None) -> Transferencia:
     """O pórtico carregado (`cargas.carregar_portico`) com as lajes e escadas de todas as ocorrências e níveis
     auxiliares: gera e carrega a grelha de cada planta que tem laje ou escada e transfere. O aviso K4-LAJES-PORTICO
     sai (as lajes chegaram); fica o S3-TRANSFERIDA, que diz como a carga sobre a viga chega (D-184).
     `isolar` (VI.10d3a): a grelha que falha fica de fora sozinha (S3-GRELHA-FORA, `Transferencia.fora`); com False,
-    a primeira falha sobe como antes (o cálculo isolado do muro, que precisa de todas)."""
+    a primeira falha sobe como antes (o cálculo isolado do muro, que precisa de todas).
+    `normais` (D-2335): a carga do pilar que nasce em viga na grelha pela normal de um pórtico já resolvido
+    (`_com_pilares_em_laje`)."""
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
@@ -525,13 +535,14 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     itens = sum(len(g.barras) + len(g.nos) + len(g.cargas) + len(g.cargas_concentradas) + len(g.engastamentos)
                 + len(g.cargas_nodais) + len(g.vinculos) for g in cheias)
     with nucleo.memorias_ampliadas(sum(len(g.barras) for g in cheias)), ct.textos_ampliados(2 * itens):
-        return _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar)
+        return _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar, normais)
 
 
-def _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar) -> Transferencia:
+def _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar,
+                          normais: dict | None = None) -> Transferencia:
     grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
-    grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
+    grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar, normais)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
     if giros:
         nodais = tuple(sorted((*t.portico.cargas_nodais, *giros), key=ct.ordem_de_cargas(t.portico)))

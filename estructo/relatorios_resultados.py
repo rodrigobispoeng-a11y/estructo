@@ -332,6 +332,9 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append(("Comparar edifícios", endereco))
     elif partes[0] == "ocorrencias":
         t.append(("Ocorrências do processamento", endereco))
+    elif partes[0] == "tqs":                           # PL.1: relatório de pilares no layout do TQS
+        from estructo.relatorios_pilares_tqs import trilha as trilha_tqs
+        t.extend(trilha_tqs(partes[1:], ctx))
     t[-1] = (t[-1][0], None)
     return t
 
@@ -364,6 +367,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
                      if getattr(ctx, "edificio", None) is not None else "")
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>" + materiais)
+    if partes[0] == "tqs":                             # PL.1: relatório de pilares no layout do TQS
+        from estructo.relatorios_pilares_tqs import pagina as pagina_tqs
+        return pagina_tqs(partes[1:], ctx)
     if partes[0] == "grupo" and len(partes) > 1:
         if partes[1] == rgp.PILARES:
             return pagina_pilares(ctx)

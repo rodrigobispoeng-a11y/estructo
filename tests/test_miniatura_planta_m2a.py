@@ -32,8 +32,9 @@ def test_planta_espera_com_o_mouse_andando_e_sai_quando_ele_para(qtbot, monkeypa
     j, e = _janela(qtbot)
     monkeypatch.setattr(type(j), "PARADA_PARA_PLANTA_S", 0.6)
     monkeypatch.setattr(type(j), "INTERVALO_ESPERA_PLANTA_MS", 100)
-    pav = e.pavimentos[0]
-    j.abrir_modelador(("pavimento", e.id, pav.id))
+    # IU.F120: a planta pedida é a de outro pavimento (a do pavimento à vista no modelador espera o Início)
+    aberto, pav = e.pavimentos[0], e.pavimentos[1]
+    j.abrir_modelador(("pavimento", e.id, aberto.id))
     qtbot.waitUntil(lambda: not j._inicio_a_vista(), timeout=5000)
     chave = mm.chave_pavimento(e.id, pav.id)
     _mouse_andando(monkeypatch)

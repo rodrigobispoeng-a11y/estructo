@@ -54,6 +54,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "simbologia_formas": ("formas", "Simbologia"),          # 07/12/2026: a simbologia do template do escritório
     "locacao_geral": ("formas", "Locação geral dos eixos"),  # EO.3 (07/12/2026): eixos em relação ao terreno (002)
     "planta_cargas": ("formas", "Tabela geral de cargas"),   # 13/12/2026: planta de cargas do TQS na locação
+    "grelha_tqs": ("formas", "Desenho da grelha"),          # GR.1 (15/12/2026): o GRE####.DWG do TQS, só leitura
     # 04/12/2026: chamada de detalhe ampliado na folha (`chamada_detalhe`), com a tabela de camadas do original
     "ampliado_formas": ("formas", "Detalhe ampliado de fôrmas"),
     "ampliado_armaduras": ("armaduras", "Detalhe ampliado de armaduras"),

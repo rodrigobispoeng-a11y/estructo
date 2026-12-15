@@ -1,6 +1,9 @@
 """3ª volta: comandos do modelador em séries (P50/P95), até o quadro na tela, e o maior bloqueio depois.
 Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint da vista) => total; depois = maior
 bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
+VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118);
+CRON="modulo:funcao,modulo:Classe.metodo" soma o tempo de cada uma até o 1º quadro («1a») e com o depois («tudo»).
+SEM_MINIATURA=1: a miniatura da planta nunca anda; MINIATURA=1: pedida antes de cada série; QUEM=1: quem trava o «depois»; ENTRADA=0: comando sem aviso de entrada.
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA, ARR, PAVS = sys.argv[1:6]
@@ -48,6 +51,15 @@ if ARR == "3d":
     _cron(Vista3D, "aplicar", "3D aplicar")
     _cron(RendererVTK, "_montar", "3D montar")
     _cron(RendererVTK, "colher_malhas", "3D colher")
+# CRON="estructo.planta:_vigas_da_planta_guardadas,estructo_ui.planta.vista:VistaPlanta._etapa2_desenhar": tempo
+# somado de cada função na série, até o 1º quadro («1a») e com o depois («tudo») (IU.F118)
+for _alvo in filter(None, os.environ.get("CRON", "").split(",")):
+    import importlib
+    _mod, _nome = _alvo.split(":")
+    _dono = importlib.import_module(_mod)
+    for _parte in _nome.split(".")[:-1]:
+        _dono = getattr(_dono, _parte)
+    _cron(_dono, _nome.split(".")[-1], "cron " + _nome.split(".")[-1])
 def instalar_pintura(canvas):
     pass
 
@@ -56,12 +68,32 @@ R = {"main": os.popen("git rev-parse --short HEAD").read().strip(), "obra": os.p
 def pq(v, q):
     v = sorted(v); k = (len(v) - 1) * q / 100.0; i = int(k); j = min(i + 1, len(v) - 1)
     return round(v[i] + (v[j] - v[i]) * (k - i), 1)
+CPU = {"maior cpu": 0.0}
+# QUEM=1: uma linha amostra a pilha da linha da tela a cada 1 ms; no fim de cada série, as funções mais vistas dentro
+# do maior bloqueio «depois» (quem trava a tela depois do comando, IU.F120)
+AMOSTRAS = []; QUEM = os.environ.get("QUEM") == "1"; BLOQ = []
+if QUEM:
+    import threading, collections, sys as _sys
+    _princ = threading.main_thread().ident
+    def _amostrar():
+        while True:
+            f = _sys._current_frames().get(_princ); pilha = []
+            while f is not None and len(pilha) < 40:
+                pilha.append(f"{os.path.basename(f.f_code.co_filename)}:{f.f_code.co_name}"); f = f.f_back
+            AMOSTRAS.append((time.perf_counter(), tuple(pilha)))
+            if len(AMOSTRAS) > 200000:
+                del AMOSTRAS[:100000]
+            time.sleep(0.001)
+    threading.Thread(target=_amostrar, daemon=True).start()
 def bombear(ms=300):
     fim = time.perf_counter() + ms / 1000; maior = 0.0
     while time.perf_counter() < fim:
-        t = time.perf_counter()
+        t = time.perf_counter(); c = time.thread_time()
         app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
-        maior = max(maior, (time.perf_counter() - t) * 1000)
+        d = (time.perf_counter() - t) * 1000
+        if d > maior:
+            maior = d; CPU["maior cpu"] = (time.thread_time() - c) * 1000   # CPU da linha da tela no maior bloqueio
+            CPU["janela"] = (t, t + d / 1000)
         time.sleep(0.002)
     return maior
 def gravar():
@@ -70,7 +102,17 @@ def gravar():
 from estructo_ui.vista3d.widget import Vista3D
 Vista3D.escondida = lambda self: not self.isVisible()
 t = time.perf_counter(); projeto = arquivo.abrir(ARQ); R["arquivo.abrir s"] = round(time.perf_counter() - t, 2)
+# MINIATURA=1: a obra abre como da 1ª vez (guarda de miniaturas vazia: a planta do pavimento é pedida) e a miniatura é
+# pedida de novo antes de cada série; com o mouse parado do QTest, a main a refazia a cada pausa e o último passo parava
+# a tela 120–190 ms no «depois» (IU.F120)
+MINIATURA = os.environ.get("MINIATURA") == "1"
+if MINIATURA:     # guarda vazia: a obra abre como da 1ª vez (sem miniatura guardada em disco, a planta é pedida)
+    import tempfile
+    from estructo_ui.principal import miniaturas_modelo as _mm
+    _mm.PASTA_BASE = tempfile.mkdtemp(prefix="miniaturas-")
 janela = JanelaPrincipal()
+if os.environ.get("SEM_MINIATURA") == "1":     # IU.F120: a miniatura da planta do Início nunca anda (mouse sempre mexendo)
+    janela.PARADA_PARA_PLANTA_S = 1e9
 janela.abrir_janela_insercao = lambda j: True
 janela.resize(1600, 900); janela.show(); app.processEvents()
 t = time.perf_counter(); janela.definir_projeto(projeto, ARQ); R["definir_projeto s"] = round(time.perf_counter() - t, 2)
@@ -106,15 +148,27 @@ def mover_mouse(x, y):
 def tecla(k):
     QTest.keyClick(cv, k)
 
+# ENTRADA=1 (padrão): cada ação avisa a entrada do usuário antes, como o clique ou a tecla de verdade (IU.F117: as
+# linhas de fundo param 0,25 s); sem isso o comando chamado direto deixa o preparo das folhas disputar a tela (IU.F120)
+ENTRADA = os.environ.get("ENTRADA", "1") == "1"
+
+from estructo import prioridade
 def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     """acao() medida; desfazer() (não medida) devolve o estado. Fases em ms."""
     if os.environ.get("SO") and not any(x in nome for x in os.environ["SO"].split(",")):
         return
     S = {"comando": [], "eventos": [], "quadro": [], "total": [], "depois": []}
     erro = None
+    if MINIATURA:     # IU.F120: a miniatura do pavimento pedida de novo (como depois de salvar) antes da série
+        # só a planta: o 3D do edifício na frente da fila espera o recorte da vista 3D do Início, que escondida não anda
+        # no roteiro (`Vista3D.escondida`), e a planta ficaria atrás dele
+        janela._miniaturas_pedidas[:] = [o for o in janela._miniaturas_pedidas if o[0] != "edificio"]
+        janela.pedir_miniatura(("pavimento", ed.id, planta.pavimento_ativo), refazer=True)
     for i in range(aquecer + n):
         try:
             PINT.update(n=0, ms=0.0, fim=0.0); PINT.pop("primeiro", None); T3.clear()
+            if ENTRADA:
+                prioridade.entrada_do_usuario()     # o comando veio do mouse ou do teclado (IU.F117)
             t0 = time.perf_counter(); acao(); t1 = time.perf_counter()
             app.processEvents(); t2 = time.perf_counter()
             k2 = 0
@@ -122,24 +176,38 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
                 app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5); k2 += 1
             t3 = max(time.perf_counter() if k2 else t2, t2)
             pint_ms, pint_n = PINT["ms"], PINT["n"]
+            T1 = {"1a " + k: v for k, v in T3.items()}
         except Exception as e:  # noqa
             import traceback; erro = traceback.format_exc()[-500:]; break
         d = bombear(pos)
         if i >= aquecer:
-            for k3, v3 in T3.items():
-                S.setdefault(k3, []).append(v3)
+            for k3, v3 in [*T3.items(), *T1.items()]:
+                S.setdefault(k3 if k3.startswith("1a ") or not k3.startswith("cron ") else "tudo " + k3, []).append(v3)
             for k, v in (("comando", t1 - t0), ("eventos", t3 - t1), ("total", t3 - t0), ("1o quadro", PINT.get("primeiro", t3) - t0)):
                 S.setdefault(k, []).append(v * 1000)
             S["quadro"].append(pint_ms); S.setdefault("pinturas", []).append(pint_n)
-            S["depois"].append(d)
+            S["depois"].append(d); S.setdefault("depois cpu", []).append(CPU["maior cpu"])
+            if QUEM:
+                a, b = CPU["janela"]; BLOQ.extend(p for tt, p in AMOSTRAS if a <= tt <= b)
         if desfazer:
             desfazer(); bombear(pos)
     if erro or not S["total"]:
         R[f"{tag} | {nome}"] = {"erro": erro}; print(tag, nome, "ERRO", erro, flush=True); gravar(); return
     r = {k + " P50": pq(v, 50) for k, v in S.items()}; r.update({k + " P95": pq(v, 95) for k, v in S.items() if k in ("total", "depois")})
-    r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith("3D")})
+    r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith(("3D", "1a ", "tudo "))})
     R[f"{tag} | {nome}"] = r
-    print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f}" + "".join(f" | {k[:14]} {v:.0f}" for k, v in r.items() if k.startswith("3D")), flush=True)
+    if QUEM and BLOQ:
+        cont = collections.Counter(); folhas = collections.Counter()
+        for p in BLOQ:
+            for fn in set(p):
+                cont[fn] += 1
+            folhas[p[0]] += 1
+        print(f"  QUEM {nome}: {len(BLOQ)} amostras; inclusivo:", flush=True)
+        for fn, k in cont.most_common(45):
+            print(f"    {100 * k / len(BLOQ):5.1f}% {fn}", flush=True)
+        print("  próprio:", ", ".join(f"{fn} {100 * k / len(BLOQ):.0f}%" for fn, k in folhas.most_common(8)), flush=True)
+        BLOQ.clear()
+    print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f} (cpu {r['depois cpu P50']:5.1f})" + "".join(f" | {k[:40]} {v:.0f}" for k, v in r.items() if k.startswith(("3D", "1a ", "tudo "))), flush=True)
     gravar()
 
 for k, pav in enumerate(alvos):
@@ -155,10 +223,17 @@ for k, pav in enumerate(alvos):
     vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
     pil = pils[len(pils) // 2]
     viga = pav.vigas[len(pav.vigas) // 2]
+    if os.environ.get("VIGA"):      # IU.F118: VIGA=V403 escolhe a viga (grip numa viga comprida do LAZER)
+        viga = next(v for v in pav.vigas if v.nome == os.environ["VIGA"])
     laje = pav.lajes[len(pav.lajes) // 2] if pav.lajes else None
     xs = [p.x for p in pils]; ys = [p.y for p in pils]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     mx, my = viga.pontos[0]; nx, ny = viga.pontos[-1]
+    gx, gy = mx + 0.05, my
+    if os.environ.get("ESTICAR"):   # IU.F118: o grip estica a viga 5 cm na mesma reta (em vez de +5 cm em x)
+        (ax, ay), (bx, by) = viga.pontos[0], viga.pontos[1]
+        d = max(((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5, 1e-9)
+        gx, gy = ax + (ax - bx) / d * 0.05, ay + (ay - by) / d * 0.05
     x0, y0 = min(xs) - 3.0, min(ys) - 3.0
     serie(tag, "pintar a planta inteira (repaint forçado)", lambda: vp.repaint(), n=N, pos=50)
     i = [0]
@@ -184,7 +259,7 @@ for k, pav in enumerate(alvos):
     janela.pilha_desfazer.undo(); bombear(600)
     sel(viga.id); bombear(300)
     serie(tag, "mover viga 5 cm", lambda: janela._mover(planta, (mx, my), (mx, my + 0.05)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
-    serie(tag, "grip do vértice da viga", lambda: janela._mover_vertice(planta, viga.id, 0, (mx + 0.05, my)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
+    serie(tag, "grip do vértice da viga", lambda: janela._mover_vertice(planta, viga.id, 0, (gx, gy)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
     serie(tag, "apagar viga (Delete)", lambda: janela.apagar_selecao(), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
     if laje is not None:
         sel(laje.id); bombear(300)

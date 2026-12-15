@@ -52,8 +52,8 @@ def instalar() -> None:
 
 
 def desinstalar() -> None:
-    global _instalada, _ocupada_desde, _ultima_batida
-    _instalada, _ocupada_desde, _ultima_batida = False, None, None
+    global _instalada, _ocupada_desde, _ultima_batida, _ultima_entrada
+    _instalada, _ocupada_desde, _ultima_batida, _ultima_entrada = False, None, None, None
 
 
 def tela_acordou() -> None:
@@ -89,12 +89,31 @@ def parar_batida() -> None:
     _ultima_batida = None
 
 
+# IU.F117 (15/12/2026, Eng. Rodrigo: modelador dentro da meta): enquanto o engenheiro trabalha (clique, tecla, roda ou
+# movimento do mouse há menos de `CALMA_ENTRADA_S`), a tela conta como ocupada e as linhas de fundo param no próximo
+# `ceder()`. A tela sozinha não bastava: entre dois eventos ela fica «parada» poucos milissegundos, a linha de fundo
+# volta a contar, e o clique seguinte (e a pintura dele, que pede o interpretador a cada item pintado em Python)
+# esperava por ela. Na OBRA-7, com o preparo das folhas rodando depois de abrir a obra, o clique que seleciona uma viga
+# no TÉRREO ia de ~25 ms a 260–420 ms em 1 de cada 4; com a calma, 14–31 ms. As linhas de fundo andam nas pausas.
+CALMA_ENTRADA_S = 0.25
+_ultima_entrada: float | None = None     # None: sem os avisos de entrada (testes, scripts)
+
+
+def entrada_do_usuario() -> None:
+    """O engenheiro mexeu (mouse, teclado, roda): as linhas de fundo esperam `CALMA_ENTRADA_S`."""
+    global _ultima_entrada
+    _ultima_entrada = time.perf_counter()
+
+
 def tela_ocupada(agora: float | None = None) -> bool:
     if not _instalada:
         return False
     agora = time.perf_counter() if agora is None else agora
     inicio = _ocupada_desde
     if inicio is not None and agora - inicio > LIMIAR_S:
+        return True
+    entrada = _ultima_entrada
+    if entrada is not None and agora - entrada < CALMA_ENTRADA_S:
         return True
     batida = _ultima_batida
     return batida is not None and agora - batida > LIMIAR_BATIDA_S

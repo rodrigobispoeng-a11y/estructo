@@ -276,7 +276,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     descritor, arquivo_portico = tempfile.mkstemp(prefix="estructo-portico-", suffix=".pk")
                     os.close(descritor)
                 portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio, ex_portico=paralelo_portico,
-                                                                  arquivo=arquivo_portico)
+                                                                  arquivo=arquivo_portico,
+                                                                  cedo=_portico_cedo(processos))
                 continue
             if passo == PORTICO:
                 avisar(passo, 0, 0, "Montando e resolvendo o pórtico espacial (casos e combinações)")
@@ -917,11 +918,16 @@ def _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, 
 
 
 @_pt.soltando_memorias
-def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: str | None = None):
+def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: str | None = None,
+                         grelhas_em: str | None = None, hiperestatico_em: str | None = None):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
     (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos.
     `arquivo` (PG.55): o pórtico vai para esse arquivo e volta `PorticoEmArquivo` (o processo principal fecha este
-    processo antes de lê-lo: os dois pórticos, o daqui e o recebido, nunca ficam vivos juntos)."""
+    processo antes de lê-lo: os dois pórticos, o daqui e o recebido, nunca ficam vivos juntos).
+    `grelhas_em` (RR.25): as `prontas` chegam depois, nesse arquivo (`_esperar_grelhas`): o pórtico se monta e se
+    carrega enquanto as grelhas rodam nos outros processos.
+    `hiperestatico_em` (RR.26): o hiperestático das RPUs de cada planta, feito nos processos das grelhas
+    (`_hiperestatico_no_processo`), chega nesse arquivo depois das grelhas e entra no contexto antes do pórtico pedir."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
     from estructo.analitico import grelha
@@ -934,7 +940,22 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
         for (pav_id, k, nivel), (snap, res) in prontas:
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         prontas = snap = res = None              # PG.55: soltas depois da transferência (`soltar_grelhas`)
-        portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras, soltar_grelhas=True)
+
+        def receber():
+            if grelhas_em:
+                for (pav_id, k, nivel), (s_, r_) in _esperar_grelhas(grelhas_em):
+                    grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, s_, r_)
+            if hiperestatico_em:
+                from estructo.lajes import hiperestatico as hp
+                feitos = _esperar_grelhas(hiperestatico_em)
+                for pav in edificio.pavimentos:
+                    if feitos.get(pav.id):
+                        novos, resolvidas = _portico_do_arquivo(feitos[pav.id])
+                        hp.guardar_novos(projeto, edificio, pav, novos)
+                        grelha.guardar_resolvidas(resolvidas)       # a descida dos pilares (RR.24 na transferência)
+                feitos = novos = resolvidas = None
+        portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras, soltar_grelhas=True,
+                                       antes_das_grelhas=receber if (grelhas_em or hiperestatico_em) else None)
     if arquivo is None:
         return portico
     import pickle
@@ -942,6 +963,46 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
     with open(arquivo, "wb") as f:
         pickle.dump(portico, f, pickle.HIGHEST_PROTOCOL)
     return PorticoEmArquivo(arquivo)
+
+
+ESPERA_DAS_GRELHAS = 0.1               # RR.25: s entre as olhadas do processo do pórtico ao arquivo das grelhas
+
+
+def _esperar_grelhas(caminho: str) -> list:
+    """RR.25: as grelhas da transferência que `_portico_com_grelhas_em_paralelo` grava em `caminho` quando todas
+    terminam (`_entregar_grelhas`); a falha de uma delas chega no lugar e sobe aqui. Sem o processo principal (pai
+    morto), desiste."""
+    import pickle
+    pai = os.getppid()
+    while not os.path.exists(caminho):
+        if os.getppid() != pai:
+            raise RuntimeError("processo principal encerrado antes das grelhas")
+        time.sleep(ESPERA_DAS_GRELHAS)
+    try:
+        with open(caminho, "rb") as f:
+            entrega = pickle.load(f)
+    finally:
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+    if isinstance(entrega, BaseException):
+        raise entrega
+    return entrega
+
+
+def _entregar_grelhas(caminho: str, conteudo) -> None:
+    """RR.25: grava as grelhas (ou a exceção) para o processo do pórtico; o nome final só aparece com o arquivo
+    inteiro (gravado ao lado e renomeado)."""
+    import pickle
+    temporario = caminho + ".parcial"
+    try:
+        dados = pickle.dumps(conteudo, pickle.HIGHEST_PROTOCOL)
+    except Exception as erro:                    # noqa: BLE001 (exceção que não se empacota: vai o texto dela)
+        dados = pickle.dumps(RuntimeError(str(erro) or type(erro).__name__), pickle.HIGHEST_PROTOCOL)
+    with open(temporario, "wb") as f:
+        f.write(dados)
+    os.replace(temporario, caminho)
 
 
 class PorticoEmArquivo(str):
@@ -985,7 +1046,99 @@ def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
         return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
 
 
-def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_portico=None, arquivo: str | None = None):
+@_pt.soltando_memorias
+def _hiperestatico_no_processo(edificio_id, pavimento_id, prontas, saida: str):
+    """RR.26: (alterações das RPUs da planta que o `pavimento_efetivo` do pórtico faz, `hiperestatico.
+    novos_do_processamento`; grelhas que a conta resolveu, `grelha.resolvidas_aqui`), ou None sem nada a calcular,
+    com as grelhas da transferência no contexto como no processo do pórtico. As resolvidas (a descida dos pilares que
+    nascem, D-995) vão junto porque a transferência do pórtico as reaproveitava (RR.24; sem elas, +12 s na OBRA-7).
+    `prontas`: a lista [((planta, ocorrência, nível), (grelha, {caso: resultado}))] ou o arquivo com ela. O par vai
+    direto ao arquivo `saida` (devolve o caminho; ~5 s a menos na OBRA-7 do que voltar pelo processo principal)."""
+    from estructo.analitico import grelha
+    from estructo.lajes import hiperestatico as hp
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    if isinstance(prontas, str):
+        import pickle
+        with open(prontas, "rb") as f:
+            prontas = pickle.load(f)
+    with grelha.mesas_guardadas():
+        for (pav_id, k, nivel), (snap, res) in prontas:
+            grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
+        prontas = snap = res = None
+        pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+        novos = hp.novos_do_processamento(projeto, edificio, pav)
+        if novos is None:
+            return None
+        import pickle
+        with open(saida, "wb") as f:
+            pickle.dump((novos, grelha.resolvidas_aqui()), f, pickle.HIGHEST_PROTOCOL)
+        return saida
+
+
+def _plantas_do_hiperestatico(edificio) -> list:
+    """RR.26: as plantas com RPU sem o «Calcular hiperestático», as que o pórtico calcula (`pavimento_efetivo`)."""
+    from estructo.lajes import hiperestatico as hp
+    return [p.id for p in edificio.pavimentos if getattr(p, "rpus", None) and hp._sem_calculo(p)]
+
+
+def _hiperestatico_em_paralelo(ex, edificio, lista, resultados, dados: bytes | None, caminho: str) -> dict:
+    """RR.26: o hiperestático de cada planta (`_plantas_do_hiperestatico`) num processo de trabalho, com as grelhas da
+    transferência prontas (`resultados`, na ordem de `lista`; `dados`, elas empacotadas), entregue ao processo do
+    pórtico em `caminho` ({planta: arquivo com (alterações, grelhas resolvidas) ou None}). A planta sem pilar nascendo leva só a grelha dela; a com
+    pilar nascendo (a descida lê as grelhas de cima, D-995) lê todas de um arquivo. Planta que falha vai como None
+    (o pórtico refaz e o erro, se houver, sobe lá como antes). Devolve o que entregou (quem chama apaga, depois do
+    pórtico, os arquivos que ele não leu)."""
+    import pickle
+    import tempfile
+
+    from estructo.vigas import processamento as pv
+    todas = None
+    futs = {}
+    try:
+        for pid in _plantas_do_hiperestatico(edificio):
+            descritor, saida = tempfile.mkstemp(prefix="estructo-hiperestatico-planta-", suffix=".pk")
+            os.close(descritor)
+            propria = [(g, r) for g, r in zip(lista, resultados) if tuple(g) == (pid, 1, 0)]
+            if propria and not pv.tem_pilar_nascendo(edificio, pid):
+                futs[pid] = (ex.submit(_hiperestatico_no_processo, edificio.id, pid, propria, saida), saida)
+                continue
+            if todas is None:
+                descritor, todas = tempfile.mkstemp(prefix="estructo-grelhas-hp-", suffix=".pk")
+                with os.fdopen(descritor, "wb") as f:
+                    f.write(dados if dados is not None else
+                            pickle.dumps(list(zip(lista, resultados)), pickle.HIGHEST_PROTOCOL))
+            futs[pid] = (ex.submit(_hiperestatico_no_processo, edificio.id, pid, todas, saida), saida)
+        feitos = {}
+        for pid, (f, _saida) in futs.items():
+            try:
+                feitos[pid] = f.result()
+            except Exception:                    # noqa: BLE001 (o pórtico refaz a planta e o erro sobe lá)
+                feitos[pid] = None
+    except Exception:                            # noqa: BLE001 (sem o hiperestático daqui, o pórtico faz como antes)
+        feitos = {}
+    finally:
+        _apagar(todas, *(saida for _f, saida in futs.values() if saida not in feitos.values()))
+    _entregar_grelhas(caminho, feitos)
+    return feitos
+
+
+def _apagar(*caminhos) -> None:
+    for c in caminhos:
+        if c and os.path.exists(c):
+            os.remove(c)
+
+
+def _portico_cedo(processos: int) -> bool:
+    """RR.25: o processo do pórtico começa junto com as grelhas só com um processador lógico sobrando para ele (além
+    do principal e dos `processos` de trabalho). Na nuvem, 4 processadores e 3 processos: o pórtico cedo atrasava as
+    grelhas em ~24 s e o global não ganhava nada (OBRA-7, 15/12/2026)."""
+    return (os.cpu_count() or 1) >= processos + 2
+
+
+def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_portico=None, arquivo: str | None = None,
+                                     cedo: bool = False):
     """PG.16 (29/11/2026): as grelhas da transferência ao pórtico, cada uma num processo de trabalho, e depois o pórtico
     num processo com elas prontas (antes, o processo do pórtico gerava e resolvia todas as grelhas uma a uma: no
     edifício de teste do TQS, 80 % do tempo dele). As mesmas chamadas, só distribuídas; o resultado é o do serial.
@@ -999,11 +1152,64 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
     externo: Future = Future()
     externo.grelhas = dict(zip(lista, futs))     # PG.23: as plantas das vigas esperam a delas e a recebem pronta
 
+    # RR.25 (15/12/2026): com o processo do pórtico à parte e `cedo` (`_portico_cedo`), ele começa já (monta e carrega
+    # o pórtico, ~30 s na OBRA-7, enquanto as grelhas rodam) e recebe as grelhas por arquivo quando todas terminam;
+    # as mesmas chamadas
+    import tempfile
+
+    def _nome_livre(prefixo):
+        descritor, nome = tempfile.mkstemp(prefix=prefixo, suffix=".pk")
+        os.close(descritor)
+        os.remove(nome)                          # o processo do pórtico espera o nome aparecer
+        return nome
+    caminho = None
+    futuro_portico = None
+    # RR.26 (15/12/2026): com o pórtico num processo à parte, o hiperestático das RPUs que ele calcularia (~32 s na
+    # OBRA-7, no caminho crítico) sai nos processos das grelhas, parados enquanto o pórtico se monta e se carrega
+    caminho_hp = _nome_livre("estructo-hiperestatico-") if (
+        ex_portico is not None and _plantas_do_hiperestatico(edificio)) else None
+    if ex_portico is not None and cedo:
+        caminho = _nome_livre("estructo-grelhas-")
+        futuro_portico = ex_portico.submit(_portico_no_processo, edificio.id, (), extras, arquivo, caminho,
+                                           caminho_hp)
+
     def seguir():
         try:
             import pickle
-            prontas = pickle.dumps([(g, f.result()) for g, f in zip(lista, futs)], pickle.HIGHEST_PROTOCOL)
-            r = (ex_portico or ex).submit(_portico_no_processo, edificio.id, prontas, extras, arquivo).result()
+            if futuro_portico is not None:
+                try:
+                    resultados = [f.result() for f in futs]
+                except BaseException as erro:    # noqa: BLE001 (a falha vai ao processo do pórtico, que a sobe)
+                    _entregar_grelhas(caminho, erro)
+                    try:
+                        futuro_portico.result()
+                    except BaseException:        # noqa: BLE001 (o erro que vale é o das grelhas)
+                        pass
+                    finally:
+                        _apagar(caminho, caminho_hp)
+                    raise
+                _entregar_grelhas(caminho, list(zip(lista, resultados)))
+                feitos = {}
+                try:
+                    if caminho_hp:
+                        feitos = _hiperestatico_em_paralelo(ex, edificio, lista, resultados, None, caminho_hp)
+                    resultados = None
+                    r = futuro_portico.result()
+                finally:                         # o pórtico que falhou antes de ler deixa os arquivos
+                    _apagar(caminho, caminho_hp, *feitos.values())
+            else:
+                resultados = [f.result() for f in futs]
+                prontas = pickle.dumps(list(zip(lista, resultados)), pickle.HIGHEST_PROTOCOL)
+                futuro = (ex_portico or ex).submit(_portico_no_processo, edificio.id, prontas, extras, arquivo,
+                                                   None, caminho_hp)
+                feitos = {}
+                try:
+                    if caminho_hp:
+                        feitos = _hiperestatico_em_paralelo(ex, edificio, lista, resultados, prontas, caminho_hp)
+                    resultados = prontas = None
+                    r = futuro.result()
+                finally:
+                    _apagar(caminho_hp, *feitos.values())
         except BaseException as erro:            # noqa: BLE001 (o erro vai para quem espera o pórtico)
             if not externo.cancelled():
                 try:

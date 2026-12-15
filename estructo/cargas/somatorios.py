@@ -125,11 +125,13 @@ def comprimento_da_viga(viga) -> float:
     return pg.comprimento([tuple(p) for p in viga.pontos]) if len(viga.pontos) >= 2 else 0.0
 
 
-def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatorio:
+def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict | None = None) -> Somatorio:
+    """`memo` (JA.8): um dicionário vazio passado a todas as chamadas de uma leitura do mesmo edifício guarda os
+    sólidos dos pilares e as cotas das ocorrências entre elas (o resultado é o mesmo)."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     gama = peso_especifico(projeto, edificio)
     s = Somatorio(pavimento_id, ocorrencia)
-    volumes = _volumes_recortados(edificio, pav, ocorrencia)
+    volumes = _volumes_recortados(edificio, pav, ocorrencia, memo)
     nomes = {p.id: p.nome for p in edificio.pilares}
     inst = next(i for i in edificio.instancias_de(pavimento_id) if i.indice == ocorrencia)
     for pilar_id, v in sorted(volumes["Pilar"].items()):
@@ -372,7 +374,7 @@ def _vazios(r, s: Somatorio, obstaculos: list, guardar: list | None = None) -> t
     if len(dentro) < len(n.vazios):
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} vazio(s) com o centro fora do contorno da laje; não "
                         "descontados")
-    livres = _livres(r, obstaculos)
+    livres = _livres(r, obstaculos, dentro)
     if guardar is not None:                 # JA.2: quem chama reaproveita a lista (`_lista_dos_vazios`)
         guardar[:] = livres
     if len(livres) < len(dentro):
@@ -380,29 +382,25 @@ def _vazios(r, s: Somatorio, obstaculos: list, guardar: list | None = None) -> t
     return sum(volume_do_vazio(n.forma, c.medida_x, c.medida_y) for c in livres), len(livres)
 
 
-def _livres(r, obstaculos: list) -> list:
+def _livres(r, obstaculos: list, dentro: list | None = None) -> list:
     """Os vazios da nervurada descontados do peso próprio (`_vazios`): centro dentro do contorno, fora dos furos, e
-    base sem invadir viga ou pilar."""
+    base sem invadir viga ou pilar. `dentro` (JA.8): os vazios com o centro dentro, se quem chama já os tem."""
     n = r.nervura
-    contorno = [tuple(q) for q in r.contorno]
-    # PG.28 (11/12/2026): a base de cada vazio uma vez só (antes, refeita para cada obstáculo); a mesma pergunta
-    furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+    if dentro is None:
+        contorno = [tuple(q) for q in r.contorno]
+        furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+        dentro = [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
+                  and all(pg.ponto_no_poligono(tuple(c.centro), f) == pg.FORA for f in furos)]
+    if not obstaculos:
+        return list(dentro)
+    # PG.28 (11/12/2026): a base de cada vazio uma vez só (antes, refeita para cada obstáculo); a mesma pergunta.
     # JA.2 (15/12/2026): cada base só contra os obstáculos cuja caixa não está separada da dela por mais de pg.TOL, o
     # MESMO teste com que `se_sobrepoem` responde «não» de saída (os outros dariam False): mesmo resultado, sem os
-    # ~7 milhões de chamadas da OBRA-7 (Somatório de cargas 6,7 s ao abrir)
-    caixas = _caixas(obstaculos)
-    livres = []
-    for c in n.vazios:
-        centro = tuple(c.centro)
-        if pg.ponto_no_poligono(centro, contorno) != pg.DENTRO \
-                or not all(pg.ponto_no_poligono(centro, f) == pg.FORA for f in furos):
-            continue
-        if obstaculos:
-            base = _base_do_vazio(n, c)
-            if any(pg.se_sobrepoem(base, obstaculos[k]) for k in _perto(base, caixas)):
-                continue
-        livres.append(c)
-    return livres
+    # ~7 milhões de chamadas da OBRA-7. JA.8: as caixas de todas as bases de uma vez (as mesmas comparações).
+    bases = [_base_do_vazio(n, c) for c in dentro]
+    perto = _perto_de_todas(bases, _caixas(obstaculos))
+    return [c for c, base, ks in zip(dentro, bases, perto)
+            if not any(pg.se_sobrepoem(base, obstaculos[k]) for k in ks)]
 
 
 def _caixas(obstaculos: list):
@@ -423,6 +421,19 @@ def _perto(poligono, caixas) -> list[int]:
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     separadas = (x0 > xmax + pg.TOL) | (xmin > x1 + pg.TOL) | (y0 > ymax + pg.TOL) | (ymin > y1 + pg.TOL)
     return np.flatnonzero(~separadas).tolist()
+
+
+def _perto_de_todas(poligonos: list, caixas) -> list[list[int]]:
+    """`_perto` de cada polígono, com as caixas de todos de uma vez (mesmas comparações em ponto flutuante)."""
+    import numpy as np
+    if not poligonos:
+        return []
+    xmin, xmax, ymin, ymax = caixas
+    pts = np.array(poligonos, dtype=float)               # n × 4 × 2 (as bases são retângulos)
+    x0, x1 = pts[:, :, 0].min(axis=1)[:, None], pts[:, :, 0].max(axis=1)[:, None]
+    y0, y1 = pts[:, :, 1].min(axis=1)[:, None], pts[:, :, 1].max(axis=1)[:, None]
+    separadas = (x0 > xmax + pg.TOL) | (xmin > x1 + pg.TOL) | (y0 > ymax + pg.TOL) | (ymin > y1 + pg.TOL)
+    return [np.flatnonzero(~linha).tolist() for linha in separadas]
 
 
 def _lista_dos_vazios(r, obstaculos: list, livres: list | None = None) -> list[tuple[list[tuple[float, float]], float]]:
@@ -496,7 +507,7 @@ def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:
     return [(centro[0] + u * ca - v * sa, centro[1] + u * sa + v * ca) for u, v in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
 
 
-def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, float]]:
+def _volumes_recortados(edificio, pav, ocorrencia: int, memo: dict | None = None) -> dict[str, dict[str, float]]:
     """m³ por tipo e elemento na ocorrência, depois do recorte dos encontros (pilar > viga > laje). Entram os lances de
     pilar que chegam à cota da ocorrência (pesam nela) ou partem dela (só recortam)."""
     from estructo.geometria import encontros as enc
@@ -509,19 +520,24 @@ def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, f
     prismas += [p for laje in pav.lajes for p in sol.solidos_da_laje(edificio, laje, pav.id, pav.aberturas)
                 if p.ocorrencia == ocorrencia]
     z_baixo = min((p.z0 for p in prismas), default=inst.cota)
-    cotas = [i.cota for i in edificio.instancias()]
+    guardado = memo.get("pilares") if memo is not None else None
+    if guardado is None:
+        guardado = ([i.cota for i in edificio.instancias()],
+                    [p for pilar in edificio.pilares for p in sol.solidos_do_pilar(edificio, pilar)])
+        if memo is not None:
+            memo["pilares"] = guardado
+    cotas, lances = guardado
     chegam = []
-    for pilar in edificio.pilares:
-        for p in sol.solidos_do_pilar(edificio, pilar):
-            acima = [c for c in cotas if c > p.z0 + enc.TOL_Z]
-            # o lance pesa na planta de cota mais próxima do topo, entre as acima da base; sem planta acima (lance
-            # sobre a planta mais alta), na própria planta da base (D-58)
-            dono = min(acima, key=lambda c: abs(c - p.z1)) if acima else max(c for c in cotas if c <= p.z0 + enc.TOL_Z)
-            if abs(dono - inst.cota) <= enc.TOL_Z:
-                chegam.append(p)
-                prismas.append(p)
-            elif p.z0 <= inst.cota + enc.TOL_Z and p.z1 > z_baixo:
-                prismas.append(p)          # só recorta (cruza a faixa de cotas dos elementos da planta)
+    for p in lances:
+        acima = [c for c in cotas if c > p.z0 + enc.TOL_Z]
+        # o lance pesa na planta de cota mais próxima do topo, entre as acima da base; sem planta acima (lance
+        # sobre a planta mais alta), na própria planta da base (D-58)
+        dono = min(acima, key=lambda c: abs(c - p.z1)) if acima else max(c for c in cotas if c <= p.z0 + enc.TOL_Z)
+        if abs(dono - inst.cota) <= enc.TOL_Z:
+            chegam.append(p)
+            prismas.append(p)
+        elif p.z0 <= inst.cota + enc.TOL_Z and p.z1 > z_baixo:
+            prismas.append(p)          # só recorta (cruza a faixa de cotas dos elementos da planta)
     recortados = enc.recortar_encontros(prismas)
     saida: dict[str, dict] = {"Pilar": {}, "Viga": {}, "Laje": {},
                               "Obstaculos": {p.id: p.contorno for p in prismas if p.tipo in ("Viga", "Pilar")},

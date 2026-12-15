@@ -12,8 +12,6 @@ if __name__ == "__main__":
     from estructo_ui.janelas import gerar_detalhamento as gd
     p = arq.abrir(entrada); e = p.edificios[0]
     if os.environ.get("SEM_PLANTAS"):       # as plantas de fôrmas refeitas pelo gerar (como na 1ª vez)
-        from estructo.desenho import planta_folha as plf
-        from estructo.desenho import emitir as em
         crus = list(e.documentos)
         folhas_fora = {f.id for f in e.folhas if f.conteudo == "Formas"}
         fora = {v.documento_id for v in e.vistas_folha if v.folha_id in folhas_fora}

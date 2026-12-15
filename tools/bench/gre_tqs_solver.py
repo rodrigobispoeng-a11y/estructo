@@ -147,6 +147,7 @@ class Grelha:
         self._kb = sp.csr_matrix((val[:nb], (lin[:nb], col[:nb])), shape=(n, n))
         self._f = F
         livres = np.setdiff1d(np.arange(n), presos)
+        self._K, self._livres = K, livres
         u = np.zeros(n)
         u[livres] = spl.spsolve(K[livres][:, livres].tocsc(), F[livres])
         return u

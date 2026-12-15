@@ -1,7 +1,8 @@
 """3ª volta: comandos do modelador em séries (P50/P95), até o quadro na tela, e o maior bloqueio depois.
 Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint da vista) => total; depois = maior
 bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
-VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118).
+VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118);
+CRON="modulo:funcao,modulo:Classe.metodo" soma o tempo de cada uma até o 1º quadro («1a») e com o depois («tudo»).
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA, ARR, PAVS = sys.argv[1:6]
@@ -49,6 +50,15 @@ if ARR == "3d":
     _cron(Vista3D, "aplicar", "3D aplicar")
     _cron(RendererVTK, "_montar", "3D montar")
     _cron(RendererVTK, "colher_malhas", "3D colher")
+# CRON="estructo.planta:_vigas_da_planta_guardadas,estructo_ui.planta.vista:VistaPlanta._etapa2_desenhar": tempo
+# somado de cada função na série, até o 1º quadro («1a») e com o depois («tudo») (IU.F118)
+for _alvo in filter(None, os.environ.get("CRON", "").split(",")):
+    import importlib
+    _mod, _nome = _alvo.split(":")
+    _dono = importlib.import_module(_mod)
+    for _parte in _nome.split(".")[:-1]:
+        _dono = getattr(_dono, _parte)
+    _cron(_dono, _nome.split(".")[-1], "cron " + _nome.split(".")[-1])
 def instalar_pintura(canvas):
     pass
 
@@ -123,12 +133,13 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
                 app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5); k2 += 1
             t3 = max(time.perf_counter() if k2 else t2, t2)
             pint_ms, pint_n = PINT["ms"], PINT["n"]
+            T1 = {"1a " + k: v for k, v in T3.items()}
         except Exception as e:  # noqa
             import traceback; erro = traceback.format_exc()[-500:]; break
         d = bombear(pos)
         if i >= aquecer:
-            for k3, v3 in T3.items():
-                S.setdefault(k3, []).append(v3)
+            for k3, v3 in [*T3.items(), *T1.items()]:
+                S.setdefault(k3 if k3.startswith("1a ") or not k3.startswith("cron ") else "tudo " + k3, []).append(v3)
             for k, v in (("comando", t1 - t0), ("eventos", t3 - t1), ("total", t3 - t0), ("1o quadro", PINT.get("primeiro", t3) - t0)):
                 S.setdefault(k, []).append(v * 1000)
             S["quadro"].append(pint_ms); S.setdefault("pinturas", []).append(pint_n)
@@ -138,9 +149,9 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     if erro or not S["total"]:
         R[f"{tag} | {nome}"] = {"erro": erro}; print(tag, nome, "ERRO", erro, flush=True); gravar(); return
     r = {k + " P50": pq(v, 50) for k, v in S.items()}; r.update({k + " P95": pq(v, 95) for k, v in S.items() if k in ("total", "depois")})
-    r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith("3D")})
+    r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith(("3D", "1a ", "tudo "))})
     R[f"{tag} | {nome}"] = r
-    print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f}" + "".join(f" | {k[:14]} {v:.0f}" for k, v in r.items() if k.startswith("3D")), flush=True)
+    print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f}" + "".join(f" | {k[:40]} {v:.0f}" for k, v in r.items() if k.startswith(("3D", "1a ", "tudo "))), flush=True)
     gravar()
 
 for k, pav in enumerate(alvos):

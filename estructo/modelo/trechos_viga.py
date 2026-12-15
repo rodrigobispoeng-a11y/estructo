@@ -9,6 +9,7 @@ Sem Qt.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
 
@@ -117,8 +118,38 @@ def _abscissas_dos_vertices(pts) -> list[float]:
     return saida
 
 
+_MEMORIA: dict | None = None
+
+
+@contextlib.contextmanager
+def memoria():
+    """IU.F114 (15/12/2026, selecionar com um clique ≤ 50 ms): dentro do bloco (uma ação da tela em que o modelo não
+    muda, como o clique que seleciona uma viga), os vãos de cada viga são contados uma vez: o clique pedia os da mesma
+    viga ~11 vezes (trecho, grips, painel de propriedades). Blocos aninhados usam a memória do de fora."""
+    global _MEMORIA
+    if _MEMORIA is not None:
+        yield
+        return
+    _MEMORIA = {}
+    try:
+        yield
+    finally:
+        _MEMORIA = None
+
+
 def cortes_dos_vaos(edificio, viga) -> list[float]:
     """Abscissas (m, ao longo do eixo, de 0 ao comprimento) que limitam os vãos: os vértices e o meio de cada pilar."""
+    memo = _MEMORIA
+    if memo is None:
+        return _cortes_dos_vaos(edificio, viga)
+    chave = (id(edificio), id(viga), tuple(tuple(map(float, p)) for p in viga.pontos))
+    achado = memo.get(chave)
+    if achado is None or achado[0] is not edificio or achado[1] is not viga:
+        achado = memo[chave] = (edificio, viga, _cortes_dos_vaos(edificio, viga))
+    return list(achado[2])
+
+
+def _cortes_dos_vaos(edificio, viga) -> list[float]:
     from estructo.aplicacoes.impossivel_dimensionar import apoios_da_viga
     from estructo.modelo.comandos import localizar
     pts = [tuple(map(float, p)) for p in viga.pontos]

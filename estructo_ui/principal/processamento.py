@@ -180,7 +180,8 @@ class ProcessamentoMixin:
             from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal, imagem_do_recurso
             edificio = getattr(ctx.edificio, "nome", "") or "Edifício"
             rp.exportar(caminho, ctx, rpt.paginas_para_exportar(pagina, ctx), titulo=rpt.titulo_da_pagina(pagina),
-                        edificio=edificio, rodape=JanelaRelatorioGlobal._rodape_pdf(), recurso=imagem_do_recurso)
+                        edificio=edificio, rodape=JanelaRelatorioGlobal._rodape_pdf(), recurso=imagem_do_recurso,
+                        como_na_tela=True)
         self.statusBar().showMessage(f"Relatório gravado em {caminho}", 6000)
         return caminho
 

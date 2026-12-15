@@ -1032,8 +1032,13 @@ class TelaInicialMixin:
                     "Estructo.") or not self.confirmar_forma_tqs(e, [doc.id]):
                 return False
         from estructo_ui.janelas import em_segundo_plano
+        try:                    # RR.10: as grelhas do último global, com o modelo igual ao do fim dele (D-16)
+            grelhas = self._grelhas_do_global(e)
+        except Exception:       # noqa: BLE001 (sem elas, o pavimento resolve a sua, como antes)
+            grelhas = None
         try:      # a grelha do pavimento leva segundos: fora da linha da interface (revisão do editor, 27/11/2026)
-            dif = em_segundo_plano.executar(lambda: dtl.refazer_pelo_calculo(self.projeto, e, documento_id),
+            dif = em_segundo_plano.executar(lambda: dtl.refazer_pelo_calculo(self.projeto, e, documento_id,
+                                                                             grelhas=grelhas),
                                             f"Refazendo {doc.nome} pelo cálculo…", QApplication.activeWindow() or self)
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Refazer pelo cálculo: {recusa}", 8000)
@@ -1625,6 +1630,16 @@ class TelaInicialMixin:
             return False
         return self.refazer_detalhe_pelo_calculo(doc.id)
 
+    def _grelha_para_protensao(self, edificio, pavimento_id: str):
+        """RR.10 (15/12/2026): cópia da grelha do pavimento resolvida pelo último global, com o modelo igual ao do fim
+        dele (`_grelhas_do_global`, assinaturas D-16; um cabo editado depois do global muda a assinatura e a grelha
+        se resolve como antes), para as ações do editor de cabos não resolverem a grelha e as vigas da planta de
+        novo. Cópia rasa com o dicionário das vigas novo: o cálculo das protendidas guarda nele, não no do global."""
+        import dataclasses
+        from estructo_ui import resultado_do_global as rg
+        g = rg.grelha_do_global(self.projeto, edificio, pavimento_id, self)
+        return None if g is None else dataclasses.replace(g, vigas=dict(g.vigas), avisos=list(g.avisos))
+
     def aplicar_protensao(self, edificio, doc, acao: dict) -> bool:
         """Aba «Protensão» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): a ação do editor de cabos vira
         os campos da viga (`protensao.editor.campos_da_acao`: ajustes do detalhe ou edições do cabo médio, que valem
@@ -1643,7 +1658,8 @@ class TelaInicialMixin:
         vp = None
         if acao.get("tipo") not in ("cabo", "restaurar_cabo", "restaurar_detalhe"):
             try:                  # o detalhe dos cabos de agora (o cabo pode ter sido editado depois do cache)
-                proc = pr.processar_pavimento(self.projeto, edificio, pav.id)
+                proc = self._grelha_para_protensao(edificio, pav.id) or pr.processar_pavimento(
+                    self.projeto, edificio, pav.id)
                 ppr.processar_protendidas(self.projeto, edificio, proc, vigas=[viga_id])
                 vp = proc.vigas.get(viga_id)
             except Exception as erro:                       # noqa: BLE001 (grelha que não monta)

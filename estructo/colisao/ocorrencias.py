@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from estructo.colisao import barra3d as b3
 from estructo.colisao import distancia as dist
 from estructo.colisao import indice
@@ -147,8 +149,10 @@ def _arco_livre(a, ci, cj, b, contatos) -> bool:
     return _dist_arco_segmento(arco, seg.a, seg.b) >= lim - TOL
 
 
-def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
-    """C1 entre as barras dadas. `contatos`: pares de ids declarados em contato (emenda, feixe)."""
+def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA, so_entre=None) -> list[Ocorrencia]:
+    """C1 entre as barras dadas. `contatos`: pares de ids declarados em contato (emenda, feixe). `so_entre` (RR.5): um
+    conjunto de ids; só os pares com uma barra dele e outra fora (cabos × passiva), as mesmas ocorrências que filtrar
+    a lista inteira, sem medir os pares do mesmo lado."""
     por_id = {b.id: b for b in barras}
     if len(por_id) != len(barras):
         raise ValueError("ids de barra repetidos")
@@ -157,7 +161,12 @@ def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> 
     for b in barras:
         caps += b3.capsulas(b, erro_corda, envolvente=True)
     pior: dict = {}
-    for i, j in indice.pares_candidatos(caps):
+    if so_entre is None:
+        candidatos = indice.pares_candidatos(caps)
+    else:
+        lado = set(so_entre)
+        candidatos = indice.pares_entre(caps, [k for k, c in enumerate(caps) if c.barra in lado])
+    for i, j in candidatos:
         ci, cj = caps[i], caps[j]
         if ci.barra == cj.barra:
             continue
@@ -206,14 +215,51 @@ def _concreto(hospedeiros) -> list:
     return [h for h in hospedeiros if getattr(h, "papel", "") != ENCHIMENTO]
 
 
+# JA.7 (15/12/2026): caixas dos hospedeiros para só perguntar `intervalos_dentro` e `faces` a quem está perto (a laje
+# positiva da OBRA-3, 496 barras × 323 hospedeiros, levava 106 s). A caixa é a dos vértices do prisma inchada de
+# FOLGA_CAIXA, muito acima das tolerâncias da geometria (1e-9 m em `hospedeiro`): fora dela o trecho não tem parte
+# dentro do prisma e o prisma não fura a face, então o resultado é o mesmo e na mesma ordem.
+FOLGA_CAIXA = 1e-3                                         # m
+
+
+def _caixas(hospedeiros) -> tuple:
+    """(lo, hi), arrays n × 3 das caixas inchadas dos prismas."""
+    lo = np.empty((len(hospedeiros), 3))
+    hi = np.empty((len(hospedeiros), 3))
+    for i, h in enumerate(hospedeiros):
+        pts = np.array([h.global_((q[0], q[1], z)) for q in h.contorno for z in (0.0, h.comprimento)])
+        lo[i] = pts.min(axis=0) - FOLGA_CAIXA
+        hi[i] = pts.max(axis=0) + FOLGA_CAIXA
+    return lo, hi
+
+
+def _perto(caixas, a, b) -> list:
+    """Índices (em ordem) dos prismas cuja caixa encosta na caixa do segmento a–b."""
+    lo, hi = caixas
+    sa, sb = np.minimum(a, b), np.maximum(a, b)
+    return np.flatnonzero(np.all((lo <= sb) & (hi >= sa), axis=1)).tolist()
+
+
+def faces_externas(hospedeiros, vizinhos) -> list:
+    """`hp.faces(h, vizinhos)` de cada hospedeiro, com os vizinhos só os que encostam nele (JA.7)."""
+    caixas = _caixas(vizinhos)
+    lo, hi = _caixas(hospedeiros)
+    saida = []
+    for i, h in enumerate(hospedeiros):
+        perto = [vizinhos[j] for j in _perto(caixas, lo[i], hi[i])]
+        saida.append(hp.faces(h, perto))
+    return saida
+
+
 def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """C5: trecho do eixo da barra fora da união dos hospedeiros (grave). Uma por barra, no maior trecho de fora."""
     saida = []
     hospedeiros = _concreto(hospedeiros)
+    caixas = _caixas(hospedeiros)
     for b in barras:
         pior = None
         for c in b3.capsulas(b, erro_corda, envolvente=False):
-            ints = sorted(t for h in hospedeiros for t in h.intervalos_dentro(c.a, c.b))
+            ints = sorted(t for i in _perto(caixas, c.a, c.b) for t in hospedeiros[i].intervalos_dentro(c.a, c.b))
             fora, t = [], 0.0
             for t0, t1 in ints:
                 if t0 > t + 1e-7:
@@ -265,12 +311,16 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
     # a superfície externa é a borda da união: as faces de TODOS os hospedeiros, cada uma sem os furos dos vizinhos
     todas = []
     vizinhos, hospedeiros = list(hospedeiros), _concreto(hospedeiros)
-    for h in hospedeiros:
-        for f in hp.faces(h, vizinhos):
+    for faces_h in faces_externas(hospedeiros, vizinhos):
+        for f in faces_h:
             borda = f.borda()
             pts = [f.para_3d(q) for q in f.poligono]
             todas.append((f, borda, tuple(min(p[k] for p in pts) for k in range(3))
                           + tuple(max(p[k] for p in pts) for k in range(3))))
+    # as mesmas comparações do filtro por caixa de antes, em vetor (JA.7)
+    cx_lo = np.array([cx[:3] for _f, _b, cx in todas]).reshape(-1, 3)
+    cx_hi = np.array([cx[3:] for _f, _b, cx in todas]).reshape(-1, 3)
+    caixas = _caixas(hospedeiros)
     alcance = max((h.cobrimento for h in hospedeiros), default=0.0)
     saida = []
     for b in barras:
@@ -283,16 +333,17 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
         trechos = b3.curva(b)
         exato: dict = {}                                     # (trecho, face) → cobrimento exato da dobra ou None
         for c in b3.capsulas(b, erro_corda, envolvente=False):
-            for h in hospedeiros:
+            for ih in _perto(caixas, c.a, c.b):
+                h = hospedeiros[ih]
                 for t0, t1 in h.intervalos_dentro(c.a, c.b):
                     a = tuple(c.a[k] + t0 * (c.b[k] - c.a[k]) for k in range(3))
                     z = tuple(c.a[k] + t1 * (c.b[k] - c.a[k]) for k in range(3))
                     perto = c.raio + extra + alcance + 1e-6  # só as faces que podem dar aviso (nominal ou envolvente)
                     lo = tuple(min(a[k], z[k]) - perto for k in range(3))
                     hi = tuple(max(a[k], z[k]) + perto for k in range(3))
-                    for f, borda, cx in todas:
-                        if any(cx[k] > hi[k] or cx[k + 3] < lo[k] for k in range(3)):
-                            continue
+                    longe = (cx_lo > np.array(hi)).any(axis=1) | (cx_hi < np.array(lo)).any(axis=1)
+                    for jf in np.flatnonzero(~longe).tolist():
+                        f, borda, cx = todas[jf]
                         t = trechos[c.trecho]
                         fator = 1.0                  # parte do raio que conta para a face (1 na lateral)
                         if isinstance(t, b3.Arco):

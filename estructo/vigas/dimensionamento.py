@@ -88,6 +88,11 @@ class ParametrosViga:
     # VI.11r (D-2312): os pontos entre os eixos EFETIVOS dos apoios (14.6.2.4: a = mín(t/2; 0,3·h) da face), como as
     # pontas da VGESFS do TQS (depev); critério `vigas_cortante_vao_efetivo`; aqui desligado (eixos dos apoios)
     cortante_vao_efetivo: bool = False
+    # VI.11s (D-2313, escolha do Eng. Rodrigo em 15/12/2026): o negativo de cada LADO do apoio com o momento do eixo
+    # efetivo daquele lado (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão do lado), como o RELGER do TQS (M[-] à
+    # esquerda e à direita de cada vão = pontos 0 e 12 da VGESFS); o apoio fica com o maior dos lados (a barra sobre o
+    # apoio é uma só). Critério `vigas_negativo_por_lado`; aqui desligado (o maior negativo entre as faces)
+    negativo_por_lado: bool = False
     # VI.10b9c (D-1282, hipótese até a decisão do Eng. Rodrigo): antes da leitura, |T| é a média numa faixa de
     # `torcao_faixa_media` × h centrada no ponto (cortada nas faces), para que o par de momentos das vigotas que chegam
     # desencontradas dos dois lados da viga (torção de compatibilidade num trecho de poucos centímetros, 17.5.1.2) não
@@ -630,6 +635,8 @@ class ResultadoViga:
     cortante: tuple[TrechoCortante, ...]
     avisos: tuple[str, ...] = field(default_factory=tuple)
     furos: tuple[fur.VerifFuro, ...] = field(default_factory=tuple)        # V.6c4a: `furos.VerifFuro` de cada furo (13.2.5.1)
+    # VI.11s (D-2313): o negativo de cada lado do apoio («Apoio P2 (esq.)», «Apoio P2 (dir.)»), só com o critério
+    flexao_lados: tuple[SecaoFlexao, ...] = field(default_factory=tuple)
 
     @property
     def ok(self) -> bool:
@@ -674,6 +681,74 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
         if m < min(apoios_m) - TOL:               # negativo no meio do vão maior que nos apoios (caso raro)
             secoes.append((f"Vão {v.indice} (negativo)", s, m, None))
     return secoes
+
+
+def _interp_x(xs: list[float], ys: list[float], x: float) -> float:
+    """y(x) linear na envoltória (x crescente; num salto, o primeiro valor); fora dela, a ponta."""
+    if x <= xs[0]:
+        return ys[0]
+    for i in range(1, len(xs)):
+        if xs[i] >= x - 1e-12:
+            x0, x1 = xs[i - 1], xs[i]
+            return ys[i] if x1 - x0 <= 1e-12 else ys[i - 1] + (ys[i] - ys[i - 1]) * (x - x0) / (x1 - x0)
+    return ys[-1]
+
+
+def _pontas_do_trecho_rigido(xs: list[float], apoio: ApoioViga) -> tuple[float, float] | None:
+    """Pontas (esquerda, direita) do trecho rígido da viga dentro do apoio: o diagrama não tem estação entre elas e o
+    centro do apoio (K.3d5k2, D-1078). None quando há estação no centro (sem trecho rígido)."""
+    c, tol = 0.5 * (apoio.s0 + apoio.s1), 1e-6
+    i = bisect.bisect_left(xs, c - tol)
+    if i < len(xs) and xs[i] <= c + tol:
+        return None
+    if i == 0 or i >= len(xs) or xs[i - 1] < apoio.s0 - tol or xs[i] > apoio.s1 + tol:
+        return None
+    return xs[i - 1], xs[i]
+
+
+def _junto_a_balanco(entrada: VigaEntrada, apoio: ApoioViga) -> bool:
+    return any(w.balanco for w in _vaos(entrada) if apoio in (w.apoio_esq, w.apoio_dir))
+
+
+def _vao_do_lado(entrada: VigaEntrada, apoio, rotulo: str):
+    """VI.11t (D-2314): o vão do lado `rotulo` («Apoio X (esq.)» ou «(dir.)») do apoio; None se não achar."""
+    if apoio is None:
+        return None
+    if rotulo.endswith("(esq.)"):
+        return next((v for v in _vaos(entrada) if v.apoio_dir is apoio), None)
+    if rotulo.endswith("(dir.)"):
+        return next((v for v in _vaos(entrada) if v.apoio_esq is apoio), None)
+    return None
+
+
+def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria) -> dict[str, list[tuple[str, float, float]]]:
+    """VI.11s (D-2313): por apoio (nome), os negativos de cada lado: (rótulo, s, Md) no eixo efetivo do lado
+    (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS. Apoio junto a balanço
+    fica de fora (segue o maior entre as faces). Só os lados com Md < 0."""
+    lados: dict[str, list[tuple[str, float, float]]] = {}
+    xs, ms = list(env.x), list(env.m_min)
+    if len(xs) < 2:
+        return lados
+    for v in _vaos(entrada):
+        for apoio, nome_lado in ((v.apoio_esq, "dir."), (v.apoio_dir, "esq.")):
+            if apoio is None:
+                continue
+            if _junto_a_balanco(entrada, apoio):
+                continue
+            pontas = _pontas_do_trecho_rigido(xs, apoio)
+            if pontas is not None:
+                # trecho rígido da viga no pilar (o modelo já tem os eixos efetivos): as pontas dele, como o DEPEV
+                sp = pontas[1] if nome_lado == "dir." else pontas[0]
+            else:
+                t = apoio.s1 - apoio.s0
+                h = entrada.secao_vao(v)[1]
+                a = min(0.5 * t, 0.3 * h)
+                sp = apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
+            md = _interp_x(xs, ms, sp)
+            lados.setdefault(apoio.nome, [])
+            if md < -TOL:
+                lados[apoio.nome].append((f"Apoio {apoio.nome} ({nome_lado})", sp, md))
+    return lados
 
 
 def aviso_dupla_reducao(esforco: EsforcoViga, delta: float) -> str | None:
@@ -970,11 +1045,34 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         avisos.append(dupla)
 
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
-    flexao = []
-    for rotulo, s, md, apoio in secoes_flexao(entrada, env):
+    flexao, lados = [], []
+    secoes = secoes_flexao(entrada, env)
+    if par.negativo_por_lado:
+        por_lado = negativos_por_lado(entrada, env)
+        novas = []
+        for rotulo, s, md, apoio in secoes:
+            ls = por_lado.get(apoio.nome) if apoio is not None else None
+            if apoio is None or rotulo != f"Apoio {apoio.nome}" or not ls:
+                # sem lado com negativo no eixo efetivo (ou junto a balanço): fica o maior entre as faces (a favor)
+                novas.append((rotulo, s, md, apoio, False))
+                continue
+            rot_m, s_m, md_m = min(ls, key=lambda x: x[2])
+            novas.append((rotulo, s_m, md_m, apoio, False))
+            novas += [(r, sl, ml, apoio, True) for r, sl, ml in ls]
+        secoes = novas
+    else:
+        secoes = [(*x, False) for x in secoes]
+    for rotulo, s, md, apoio, do_lado in secoes:
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
+        v_lado = _vao_do_lado(entrada, apoio, rotulo) if do_lado else None
+        if v_lado is not None:
+            # VI.11t (D-2314): cada lado com a seção e a T do próprio vão, como o RELGER do TQS (BCs e Asmn,sup da
+            # ponta do vão; Cobertura da obra-padrão, V1 no P2: lado do vão 1 BCs = 51 e As = 2,24 cm², lado do vão 2
+            # BCs = 44 e As = 2,02); o apoio segue com o maior lado
+            bw, h = entrada.secao_vao(v_lado)
+            mesa = entrada.mesa_vao(v_lado) if entrada.mesas else None
         if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
             a_neg = zona_negativa_extremo(entrada, env, apoio)           # VI.11k (D-2305): como o CAD/Vigas do TQS
             if a_neg is not None:
@@ -998,6 +1096,9 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 avisos.append(f"{rotulo}: ligação mesa-alma pede {_virg(lig.asf * CM)} cm²/m de armadura "
                               f"transversal na mesa, acima da mínima de {_virg(lig.asf_min * CM)} cm²/m (18.3.7); a "
                               "armadura da laje no plano de ligação conta, se ancorada.")
+        if do_lado:
+            lados.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
+            continue
         flexao.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
         avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
 
@@ -1058,7 +1159,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)
-    res = ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos))
+    res = ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos), flexao_lados=tuple(lados))
     if not entrada.furos:
         return res
     verif = fur.armar(res, fur.verificar(res))

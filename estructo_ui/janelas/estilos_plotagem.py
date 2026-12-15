@@ -108,10 +108,16 @@ class JanelaEstilosPlotagem(QDialog):
             item = QListWidgetItem(f"{nome} (programa)" if nome in es.PADROES else nome)
             item.setData(Qt.ItemDataRole.UserRole, nome)
             self.lista.addItem(item)
-        self.lista.blockSignals(False)
         nomes = self.nomes()
+        # JA.4 (15/12/2026): a tabela (93 partes × 3 caixas) montada uma vez; antes o `currentRowChanged` montava e a
+        # linha de baixo montava de novo (Estilos de plotagem 0,7–1,3 s na OBRA-7). A 2ª montagem gravava no estilo
+        # mostrado o que a 1ª pôs na tabela: o mesmo passo segue abaixo, sem refazer as caixas
         self.lista.setCurrentRow(nomes.index(atual) if atual in nomes else 0)
+        self.lista.blockSignals(False)
         self._montar_tabela()
+        nome = self._mostrado
+        if nome and nome not in es.PADROES and nome in self.nomes() and self.tabela.rowCount():
+            self._dados = es.com_estilo_salvo(self._dados, nome, self.estilo_da_tabela())
 
     def estilo_atual(self) -> str:
         item = self.lista.currentItem()
@@ -129,6 +135,9 @@ class JanelaEstilosPlotagem(QDialog):
         self.botao_apagar.setEnabled(not do_programa)
         linhas = [(o, p) for o, partes in ep.PARTES.items() for p in partes]
         t = self.tabela
+        # RR.11 (15/12/2026): trocar de estilo reaproveita as caixas da tabela (antes, ~290 caixas novas a cada
+        # troca e na abertura: estilos de plotagem 1,6–1,9 s até aparecer)
+        reusar = t.rowCount() == len(linhas) and t.cellWidget(0, 5) is not None
         t.setRowCount(len(linhas))
         for i, (objeto, parte) in enumerate(linhas):
             for j, texto in ((0, objeto), (1, ep.NOMES_PARTES.get(parte, parte))):
@@ -142,23 +151,27 @@ class JanelaEstilosPlotagem(QDialog):
             ve = mud.get("visivel", self._visivel_no_esquema(objeto, parte))
             visivel.setCheckState(Qt.CheckState.Checked if ve else Qt.CheckState.Unchecked)
             t.setItem(i, 2, visivel)
-            linha = QComboBox()
-            linha.addItems([DO_ESQUEMA, *ep.TIPOS_LINHA])
+            if reusar:
+                linha, hachura, cor = t.cellWidget(i, 3), t.cellWidget(i, 4), t.cellWidget(i, 5)
+            else:
+                linha = QComboBox()
+                linha.addItems([DO_ESQUEMA, *ep.TIPOS_LINHA])
+                t.setCellWidget(i, 3, linha)
+                hachura = QComboBox()                      # 22/11/2026 00h28: padrão da hachura de preenchimento
+                hachura.addItems([DO_ESQUEMA, *ep.PADROES_HACHURA])
+                t.setCellWidget(i, 4, hachura)
+                cor = QSpinBox()                           # nível da cor: −1 = do esquema, 0 = sem hachura
+                cor.setRange(-1, 255)
+                cor.setSpecialValueText(DO_ESQUEMA)
+                t.setCellWidget(i, 5, cor)
             linha.setCurrentText(mud.get("estilo_linha", DO_ESQUEMA))
             linha.setEnabled(not do_programa)
-            t.setCellWidget(i, 3, linha)
-            hachura = QComboBox()                          # 22/11/2026 00h28: padrão da hachura de preenchimento
-            hachura.addItems([DO_ESQUEMA, *ep.PADROES_HACHURA])
             hachura.setCurrentText(mud.get("hachura_padrao", DO_ESQUEMA))
             hachura.setEnabled(not do_programa)
-            t.setCellWidget(i, 4, hachura)
-            cor = QSpinBox()                               # nível da cor: −1 = do esquema, 0 = sem hachura
-            cor.setRange(-1, 255)
-            cor.setSpecialValueText(DO_ESQUEMA)
             cor.setValue(int(mud.get("hachura_nivel", -1)))
             cor.setEnabled(not do_programa)
-            t.setCellWidget(i, 5, cor)
-        t.resizeColumnsToContents()
+        if not reusar:
+            t.resizeColumnsToContents()
 
     def _visivel_no_esquema(self, objeto: str, parte: str) -> bool:
         return self._esquema.propriedades(objeto, parte, "formas").visivel

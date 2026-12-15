@@ -925,6 +925,45 @@ def _problemas_das_referencias_de_nivel(pav: Pavimento, b: str) -> list[Problema
     return p
 
 
+
+
+def problemas_dos_criterios_pranchas(projeto: Projeto) -> list[Problema]:
+    """Os problemas dos critérios de pranchas (caminho «criterios_pranchas.campo»), na ordem de `validar` (JA.3)."""
+    return [Problema(ERRO, f"criterios_pranchas.{campo}", f"Critérios de pranchas: {m}")
+            for campo, m in validar_criterios_pranchas(projeto.criterios_pranchas)]
+
+def problemas_dos_criterios(projeto: Projeto) -> list[Problema]:
+    """Os problemas das sobrescritas de critério do projeto (caminho «criterios[i]»), na ordem de `validar`. JA.3
+    (15/12/2026): a Central de critérios pede só estes a cada edição (antes, `validar` do projeto inteiro: ~0,1–0,2 s
+    na OBRA-7 a cada tecla); só leem os critérios e os ids de edifícios e pavimentos."""
+    p: list[Problema] = []
+    ids_edificios = {e.id for e in projeto.edificios}
+    ids_pavimentos = {p_.id for e in projeto.edificios for p_ in e.pavimentos}
+    vistos_crit = set()
+    for i, c in enumerate(projeto.criterios):
+        b = f"criterios[{i}]"
+        d = POR_CHAVE_CRITERIO.get(c.chave)
+        if d is None:
+            p.append(Problema(ERRO, f"{b}.chave", f"Critério desconhecido: {c.chave}."))
+            continue
+        if c.escopo not in d.escopos:
+            p.append(Problema(ERRO, f"{b}.escopo", f"{d.rotulo}: escopo {c.escopo} não permitido "
+                                                  f"(permitidos: {', '.join(d.escopos)})."))
+        if not d.valido(c.valor):
+            from estructo.criterios import mensagem_invalida
+            p.append(Problema(ERRO, f"{b}.valor", mensagem_invalida(d)))
+        if c.escopo == "edifício" and c.alvo not in ids_edificios:
+            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: edifício não encontrado."))
+        elif c.escopo == "pavimento" and c.alvo not in ids_pavimentos:
+            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: pavimento não encontrado."))
+        elif c.escopo == "elemento" and not c.alvo.strip():
+            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: informe o elemento."))
+        chave_unica = (c.chave, c.escopo, c.alvo if c.escopo != "escritório" else "")
+        if chave_unica in vistos_crit:
+            p.append(Problema(ERRO, f"{b}.chave", f"{d.rotulo}: sobrescrita repetida no mesmo escopo e alvo."))
+        vistos_crit.add(chave_unica)
+    return p
+
 def validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | None = None,
             marcas_documentos: list | None = None) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa.
@@ -1187,8 +1226,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
         nome, doc = separar(cli)
         if (m := problema_documento(doc)):
             p.append(Problema(AVISO, f"obra.clientes[{k}]", f"Cliente {nome or k + 1}: {m}."))
-    p.extend(Problema(ERRO, f"criterios_pranchas.{campo}", f"Critérios de pranchas: {m}")
-             for campo, m in validar_criterios_pranchas(projeto.criterios_pranchas))
+    p.extend(problemas_dos_criterios_pranchas(projeto))
     if not isinstance(projeto.estilo_3d, EstiloVisualizacao):
         p.append(Problema(ERRO, "estilo_3d", "Estilo de visualização 3D inválido."))
     else:
@@ -1609,31 +1647,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                 p.append(Problema(ERRO, f"{b}.overrides.{chave}", f"{s.nome}: valor substituto de {chave} deve ser maior que zero."))
     yield
     from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE, ELEMENTOS, classe_minima
-    ids_edificios = {e.id for e in projeto.edificios}
-    ids_pavimentos = {p_.id for e in projeto.edificios for p_ in e.pavimentos}
-    vistos_crit = set()
-    for i, c in enumerate(projeto.criterios):
-        b = f"criterios[{i}]"
-        d = POR_CHAVE_CRITERIO.get(c.chave)
-        if d is None:
-            p.append(Problema(ERRO, f"{b}.chave", f"Critério desconhecido: {c.chave}."))
-            continue
-        if c.escopo not in d.escopos:
-            p.append(Problema(ERRO, f"{b}.escopo", f"{d.rotulo}: escopo {c.escopo} não permitido "
-                                                  f"(permitidos: {', '.join(d.escopos)})."))
-        if not d.valido(c.valor):
-            from estructo.criterios import mensagem_invalida
-            p.append(Problema(ERRO, f"{b}.valor", mensagem_invalida(d)))
-        if c.escopo == "edifício" and c.alvo not in ids_edificios:
-            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: edifício não encontrado."))
-        elif c.escopo == "pavimento" and c.alvo not in ids_pavimentos:
-            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: pavimento não encontrado."))
-        elif c.escopo == "elemento" and not c.alvo.strip():
-            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: informe o elemento."))
-        chave_unica = (c.chave, c.escopo, c.alvo if c.escopo != "escritório" else "")
-        if chave_unica in vistos_crit:
-            p.append(Problema(ERRO, f"{b}.chave", f"{d.rotulo}: sobrescrita repetida no mesmo escopo e alvo."))
-        vistos_crit.add(chave_unica)
+    p.extend(problemas_dos_criterios(projeto))
     if not isinstance(projeto.funcionalidades, list):
         p.append(Problema(ERRO, "funcionalidades", "Funcionalidades devem ser uma lista."))
     else:

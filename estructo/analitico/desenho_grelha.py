@@ -72,11 +72,11 @@ def cor_do_nivel(numero: int) -> int:
     return NIVEIS.get(int(numero), ("", 7))[1]
 
 
-# Cores na TELA: o editor gráfico de grelhas do TQS não pinta pela tabela ACI do arquivo (224 sai ciano, 190 vermelho,
-# 11 verde); medidas na figura do manual enviada pelo Eng. Rodrigo em 15/12/2026 (lajes ciano, pilares vermelhos,
-# cargas verdes, vigas verde/amarelo/amarelo-claro, nós amarelos). Hipótese para as vigas por seção (D-2340).
-COR_NA_TELA = {N_APOIO: 2, N_RIGIDA: 7, 4: 2, 5: 3, 6: 51, N_CARGA_VIGA: 3, N_PILAR: 1, N_LAJE: 4, N_ELA: 3,
-               N_RIGIDA_LAJE: 7}
+# Cores na TELA: o editor gráfico de grelhas do TQS pinta as cores baixas como a tabela ACI (vigas 5 azul, 3 verde,
+# 41 amarelo-alaranjado), mas 11, 190 e 224 saem verde, vermelho e ciano; os nós de apoio saem amarelos. Medidas na
+# tela do editor com o GRE0004 do edifício-exemplo (notebook, 15/12/2026) e na figura do manual (D-2340).
+COR_NA_TELA = {N_APOIO: 2, N_RIGIDA: 7, 4: 5, 5: 3, 6: 41, N_CARGA_VIGA: 3, N_PILAR: 1, N_LAJE: 4, N_ELA: 3,
+               N_RIGIDA_LAJE: 82}
 
 
 def cor_na_tela(numero: int) -> int:

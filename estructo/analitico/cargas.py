@@ -101,8 +101,13 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             if pp is partes:                       # sem vazios: o PP fica como estava, separado dos outros casos
                 pp = list(partes)
             partes = [(i, f * fatores.get(i, 1.0)) for i, f in partes]
-        if pp is partes:
-            cargas += _distribuir(geo, laje, ocorrencia, partes, totais, r.nome, diag)
+        tot_laje = totais
+        pp_trelicada = _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorrencia, totais)
+        if pp_trelicada is not None:                   # D-2331: o PP da treliçada pela seção de cada barra
+            cargas += pp_trelicada
+            tot_laje = {k: v for k, v in totais.items() if k != (laje.id, "PP")}
+        if pp is partes or pp_trelicada is not None:
+            cargas += _distribuir(geo, laje, ocorrencia, partes, tot_laje, r.nome, diag)
         else:                                     # D-1072: o PP pelo volume de cada barra, os demais casos uniformes
             cargas += _distribuir(geo, laje, ocorrencia, partes, {k: v for k, v in totais.items() if k[1] != "PP"},
                                   r.nome, diag)
@@ -1569,6 +1574,42 @@ def _pelo_intervalo(barras) -> list:
                                          b.origem[0].motivo, b.id))
 
 
+def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorrencia, totais):
+    """VI.11z8 (D-2331): com o critério `grelha_pp_trelicada_pela_secao` (padrão sim, como o TQS), o peso próprio da laje
+    treliçada vai a cada barra dela pela própria seção, como o FOR*M.GRE do TQS V26 (obra-padrão, Piso 2, L1 e L2):
+    - vigota (seção T da nervura, `T_nervura`): γ·A (alma trapezoidal e a capa do intereixo, já na fração
+      largura/intereixo da barra, a mesma escala da rigidez) mais o enchimento γe·(intereixo − bw)·(h − capa) na fração;
+    - faixa maciça e nervura de borda (retangular b × h): γ·b·h.
+    γ = peso específico do concreto armado (NBR 6120:2019, tabela 1; o do CRESCRIT na obra importada, D-2328) e γe o
+    peso do enchimento da laje. A resultante é a soma das seções (no TQS, 2,5 × o «Volume de concreto» do GREFOR.LST
+    mais o enchimento), não o somatório da laje. None sem o critério, fora da treliçada ou sem o PP no somatório."""
+    from estructo import criterios as cr
+    if getattr(r, "tipo", "") != "Treliçada" or (laje.id, "PP") not in totais or not barras:
+        return None
+    if not cr.valor_efetivo("grelha_pp_trelicada_pela_secao", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor:
+        return None
+    gama = som.peso_especifico(projeto, edificio)
+    gama_ench = float(getattr(getattr(r, "nervura", None), "peso_enchimento", 0.0) or 0.0)
+    secoes = {x.id: x for x in snap.secoes}
+    origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO["PP"]),)
+    saida = []
+    for b in barras:
+        sec = secoes.get(b.secao_id)
+        d = dict(sec.dimensoes) if sec is not None else {}
+        if sec is not None and sec.forma == "T_nervura" and d.get("intereixo", 0.0) > 0.0:
+            bw = (d["bw_inferior"] + d["bw_superior"]) / 2
+            alma = d["h"] - d["capa"]
+            q = gama * sec.area + gama_ench * (d["intereixo"] - bw) * alma * d["largura"] / d["intereixo"]
+        elif d.get("b", 0.0) > 0.0 and d.get("h", 0.0) > 0.0:
+            q = gama * d["b"] * d["h"]
+        else:
+            return None                      # seção sem as medidas: o somatório espalhado, como antes
+        saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, laje.id, ocorrencia), "PP", b.id, (0.0, 0.0, -q),
+                                   origem))
+    return saida
+
+
 def _pp_da_viga_pela_secao(projeto, edificio, snap):
     """VI.11z6 (D-2329): com o critério `cargas_viga_pp_pela_secao` (padrão sim, como o TQS), o peso próprio da viga na
     grelha é γ·bw·h por metro em cada barra deformável dela (a alma da seção da barra), como o FOR*M.GRE do TQS V26
@@ -1683,6 +1724,8 @@ def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] |
     barra da laje maciça é o b da seção retangular dela (o espaçamento da malha, também na linha junto da face da viga,
     D-1085), não a largura tributária cortada na face. None desliga (a laje que não é maciça, ou o critério «não»)."""
     from estructo import criterios as cr
+    if r.tipo == "Treliçada":
+        return _larguras_da_malha_trelicada(projeto, edificio, snap, barras)
     if r.tipo != "Maciça" or not cr.valor_efetivo("cargas_laje_pela_malha", projeto.criterios, edificio.norma,
                                                      edificio=edificio.id).valor:
         return None
@@ -1693,6 +1736,30 @@ def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] |
         if "b" not in dims or "bw" in dims or not dims["b"] > 0.0:
             return None                       # seção que não é o retângulo da maciça: fica a regra da D-59
         larguras[b.id] = dims["b"]
+    return larguras
+
+
+def _larguras_da_malha_trelicada(projeto, edificio, snap, barras) -> dict[str, float] | None:
+    """VI.11z9 (D-2332): com o critério `cargas_trelicada_pela_malha` (padrão sim, como o TQS), a largura de carga de
+    cada barra da laje treliçada é a da própria seção: a vigota (`T_nervura`) leva a largura da mesa que a barra
+    representa (o intereixo, ou a fração dele na vigota de borda) e a faixa maciça ou a nervura de borda (retângulo
+    b × h) só o b dela, não a largura tributária até a vigota vizinha. O fator único da laje fecha a área, como na
+    maciça (D-2324): FOR0004M.GRE do TQS V26, obra-padrão Piso 2, L1 e L2: vigota 0,066 tf/m e faixa de borda
+    0,16 × 0,16 com 0,025 tf/m na sobrecarga (0,066 · 0,16 / 0,42). None desliga (a regra da D-59)."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("cargas_trelicada_pela_malha", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor:
+        return None
+    secoes = {s.id: (s.forma, dict(s.dimensoes)) for s in snap.secoes}
+    larguras = {}
+    for b in barras:
+        forma, dims = secoes.get(b.secao_id, ("", {}))
+        if forma == "T_nervura" and dims.get("largura", 0.0) > 0.0:
+            larguras[b.id] = dims["largura"]
+        elif dims.get("b", 0.0) > 0.0 and "bw" not in dims:
+            larguras[b.id] = dims["b"]
+        else:
+            return None                       # seção sem a largura: fica a regra da D-59
     return larguras
 
 

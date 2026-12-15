@@ -930,6 +930,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "detalhamento põe as barras nas nervuras das fôrmas, D-1058 e D-1079)", "Modelo de grelha", 1.0,
                       0.0, 1.0, "adimensional", "critério de modelo (S.5d5, D-1058)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_nervurada_faixa_borda_vazio_medio", "Grelha: largura da faixa maciça de borda da "
+                      "nervurada medida até o vazio na largura média, a meia altura (1 = como o TQS, padrão; 0 = até a "
+                      "base do vazio, embaixo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2333; FOR*M.GRE do TQS V26)", ("escritório", "edifício", "pavimento"),
+                      _GRELHA),
     DefinicaoCriterio("grelha_trelicada_transversal_borda", "Grelha: barra transversal de borda na sobra da treliçada "
                       "ao longo da vigota (1 = sim, como o TQS)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.5d5, D-1058)", ("escritório", "edifício", "pavimento"), _GRELHA),
@@ -963,6 +968,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "maciça com barras longitudinais e transversais (1 = sim, como o TQS; 0 = só o travamento)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_travamento_degraus", "Grelha: nervura de travamento da treliçada partida nos "
+                      "degraus do início e do fim dos blocos das outras colunas, cada degrau seguindo onde está livre "
+                      "(1 = como o TQS, padrão; 0 = uma faixa por grupo de colunas, D-1280)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional", "critério de modelo (D-2334; FOR*M.GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
@@ -1006,6 +1016,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "volume sem os encontros espalhado pelas barras)",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2329; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
+    # VI.11z8 (D-2331, 15/12/2026): na grelha do TQS V26 cada barra da laje treliçada pesa a própria seção (FOR0004M.GRE
+    # da obra-padrão, Piso 2, PP: faixa maciça de borda 0,16 × 0,16 → 0,064 tf/m; nervura de borda 0,05 × 0,13 →
+    # 0,016; vigota T 0,09 × 0,12 + 0,42 × 0,04 com o enchimento → 0,071); o Estructo espalhava o somatório da laje
+    # pela área tributária (0,053, 0,008 e 0,073)
+    DefinicaoCriterio("grelha_pp_trelicada_pela_secao",
+                      "Peso próprio da laje treliçada na grelha por metro pela seção de cada barra (γ·A da vigota, da "
+                      "faixa maciça e da nervura de borda, mais o enchimento entre as vigotas; sim, como o TQS; não, o "
+                      "somatório da laje espalhado pela área tributária)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2331; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     # VI.11z7 (D-2330, 15/12/2026): o FOR*.POR do TQS V26 carrega o peso próprio no pórtico pela seção: γ·bw·h nas
     # barras de viga (trecho deformável) e γ·A nas barras de pilar, de nó a nó (obra-padrão: P2 0,936 tf = 2,5·0,125·3,0
     # no 1.º lance; vigas 191,2 tf no total × 178,0 pelo volume sem os encontros)
@@ -1020,6 +1041,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o TQS; não, pela largura tributária com o fator linear da D-59)",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2324; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("cargas_trelicada_pela_malha",
+                      "Carga da laje treliçada na grelha pela largura da seção de cada barra (vigota: a mesa; faixa e "
+                      "nervura de borda: o b delas), com um fator único por laje (sim, como o TQS; não, pela largura "
+                      "tributária com o fator linear da D-59)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2332; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
     DefinicaoCriterio("grelha_trecho_rigido_vigas",
                       "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
@@ -1189,7 +1217,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
+    "cargas_trelicada_pela_malha": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
+    "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
@@ -1333,6 +1363,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_largura_faixa_borda": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao_borda_trelicada": ("Análise", "Lajes"),
     "grelha_nervurada_faixa_borda": ("Análise", "Lajes"),
+    "grelha_nervurada_faixa_borda_vazio_medio": ("Análise", "Lajes"),
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
@@ -1342,6 +1373,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_tensao_nspt": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
+    "grelha_trelicada_travamento_degraus": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),

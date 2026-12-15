@@ -282,12 +282,32 @@ def _refeitos_no_processo(edificio, folhas) -> dict:
     return saida
 
 
-def _desenhos_da_tela_da_folha(edificio, folha) -> list:
-    """Os documentos desenhados pela tela da folha, como estão agora: vão com a folha ao processo, que recebeu o
-    projeto antes do refazer."""
-    from estructo.desenho import planta_folha as plf
-    return [d for d in (edificio.documentos[k] for k in _documentos_da_folha(edificio, folha))
-            if plf.e_desenho_da_tela(d)]
+def _itens_da_folha(edificio, folha) -> list:
+    """EM.20 (14/12/2026): os documentos da folha como estão agora (os pendentes sem montar), mais a origem das
+    chamadas de detalhe: vão com a folha ao processo, que recebe a obra sem os documentos (o processo tinha a obra
+    inteira, ~1,2 GB na OBRA-7, e a meta de 3 GB só deixava 2 processos)."""
+    from estructo.modelo.documentos_sob_demanda import id_do_item, itens_crus
+    crus = itens_crus(edificio.documentos)
+    ks = _documentos_da_folha(edificio, folha)
+    origens = {str((getattr(_leve(crus[k]), "aplicacao", None) or {}).get("origem", "")) for k in ks} - {""}
+    if origens:
+        ja = set(ks)
+        ks = ks + [k for k, item in enumerate(crus) if k not in ja and id_do_item(item) in origens]
+    return [crus[k] for k in ks]
+
+
+def _sem_documentos(projeto):
+    """EM.20: cópia rasa do projeto com os edifícios sem documentos (o que vai em pickle aos processos)."""
+    import copy as _copy
+
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos
+    leve = _copy.copy(projeto)
+    leve.edificios = []
+    for e in projeto.edificios:
+        x = _copy.copy(e)
+        x.documentos = ListaDocumentos()
+        leve.edificios.append(x)
+    return leve
 
 
 class _Paralelo:
@@ -312,7 +332,7 @@ class _Paralelo:
             import tempfile
             fd, self.arquivo = tempfile.mkstemp(prefix="estructo-emissao-", suffix=".pickle")
             with os.fdopen(fd, "wb") as saida:
-                pickle.dump(self.projeto, saida, protocol=pickle.HIGHEST_PROTOCOL)
+                pickle.dump(_sem_documentos(self.projeto), saida, protocol=pickle.HIGHEST_PROTOCOL)
             self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo,
                                                 initargs=(self.arquivo, self.desenho, self.entrada))
         self.enviadas += 1
@@ -350,16 +370,13 @@ def _iniciar_processo(arquivo, desenho=None, entrada=None) -> None:
         _PROJETO_DO_PROCESSO = pickle.load(lido)
 
 
-def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, desenhos=(), refazer_ids=()):
+def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, documentos=(), refazer_ids=()):
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
-    if desenhos:                    # EM.15: as plantas, cortes e notas refeitos depois que o processo recebeu o projeto
-        from estructo.modelo.documentos_sob_demanda import id_do_item, itens_crus
-        lugar = {id_do_item(item): k for k, item in enumerate(itens_crus(edificio.documentos))}
-        for d in desenhos:
-            if d.id in lugar:
-                edificio.documentos[lugar[d.id]] = d
-            else:
-                edificio.documentos.append(d)
+    # EM.20: os documentos são só os da folha, como estavam no envio (os de antes saem com a tarefa anterior)
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos
+    lista = ListaDocumentos()
+    list.extend(lista, documentos)
+    edificio.documentos = lista
     # EM.16: refaz os desenhos da tela da folha e confere a folha depois
     trocas = (_refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids, _ENTRADA_DO_PROCESSO)
               if refazer_ids else [])
@@ -494,7 +511,7 @@ def _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao,
                 for formato in formatos_folha]
     if caminhos and _vai_ao_processo(alvo, edificio):
         futuro = paralelo.enviar(edificio.id, alvo, caminhos, criterios, f.titulo,
-                                 _desenhos_da_tela_da_folha(edificio, alvo), tuple(refazer_ids))
+                                 _itens_da_folha(edificio, alvo), tuple(refazer_ids))
         if futuro is not None:
             return futuro, alvo
     arquivos, avisos = _gravar_folha(projeto, edificio, alvo, caminhos, criterios, f.titulo)

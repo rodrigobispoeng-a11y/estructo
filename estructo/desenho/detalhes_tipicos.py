@@ -299,8 +299,17 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
     if not caminho.exists():
         return BibliotecaDetalhes()
     try:
-        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        texto = caminho.read_text(encoding="utf-8")
     except (OSError, ValueError) as erro:
+        raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+    return _de_texto(texto, caminho)
+
+
+def _de_texto(texto: str, caminho: Path) -> BibliotecaDetalhes:
+    """O corpo de `abrir`, do texto já lido do `caminho` (o nome só vai nas mensagens de erro)."""
+    try:
+        dados = json.loads(texto)
+    except ValueError as erro:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido(f"{caminho.name}: não é uma biblioteca de detalhes típicos do Estructo")
@@ -527,6 +536,44 @@ def _orientacao_local(p1, p2, pos) -> str:
 # (`caminho_detalhes_tipicos`, pasta das bibliotecas nas Configurações); lida uma vez por data de modificação.
 _ESCRITORIO: dict = {"caminho": None, "lida": None, "mtime": None}
 
+# GD.15 (14/12/2026): a última biblioteca lida só para leitura, pelo conteúdo do arquivo. A do escritório nasce como
+# cópia da padrão (DT.1) e, sem edição, tem os mesmos bytes: as duas leituras do «Gerar detalhamento» (~2,5 s cada na
+# OBRA-3, 24 MB e 255 mil primitivas) viram uma. Quem pede por aqui só lê (`biblioteca_do_escritorio`,
+# `biblioteca_padrao`); a janela da biblioteca, que edita, usa `abrir`.
+_POR_CONTEUDO: dict = {"chave": None, "lida": None}
+
+
+def _abrir_para_leitura(caminho: Path) -> BibliotecaDetalhes:
+    import hashlib
+    try:
+        dados = caminho.read_bytes()
+    except OSError as erro:
+        raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+    chave = (len(dados), hashlib.sha256(dados).digest())
+    if _POR_CONTEUDO["chave"] != chave:
+        # GD.10b (14/12/2026): a biblioteca já lida guardada em disco pelo conteúdo e pela impressão do código
+        # (`pilares.memoria_lances`), na pasta irmã `memoria-tipicos`: o pickle volta em ~1/3 do tempo da leitura do
+        # JSON com a validação (OBRA-3: 24 MB, ~2,3 s na 1ª leitura da sessão)
+        from estructo.pilares import memoria_lances as ml
+        raiz = ml.pasta()
+        raiz = None if raiz is None else raiz.parent / "memoria-tipicos"
+        k = ml.chave("biblioteca_tipicos", chave[0], chave[1].hex()) if raiz is not None else None
+        achou, lida = ml.ler_em(raiz, k) if k is not None else (False, None)
+        if not achou or not isinstance(lida, BibliotecaDetalhes):
+            try:
+                texto = dados.decode("utf-8")
+            except ValueError as erro:
+                raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+            lida = _de_texto(texto, caminho)
+            if k is not None:
+                ml.gravar_em(raiz, k, lida, conferir=False, limite=LIMITE_MEMORIA_TIPICOS)
+        _POR_CONTEUDO.update(chave=None, lida=lida)
+        _POR_CONTEUDO["chave"] = chave
+    return _POR_CONTEUDO["lida"]
+
+
+LIMITE_MEMORIA_TIPICOS = 300_000_000      # bytes da pasta `memoria-tipicos` (as mais antigas saem)
+
 
 def definir_biblioteca_do_escritorio(caminho) -> None:
     _ESCRITORIO.update(caminho=None if caminho is None else Path(caminho), lida=None, mtime=None)
@@ -540,7 +587,7 @@ def biblioteca_do_escritorio() -> BibliotecaDetalhes | None:
     mtime = caminho.stat().st_mtime
     if _ESCRITORIO["lida"] is None or _ESCRITORIO["mtime"] != mtime:
         try:
-            _ESCRITORIO.update(lida=abrir(caminho), mtime=mtime)
+            _ESCRITORIO.update(lida=_abrir_para_leitura(caminho), mtime=mtime)
         except (ArquivoInvalido, OSError, ValueError):
             return None
     return _ESCRITORIO["lida"]
@@ -590,7 +637,7 @@ def biblioteca_padrao() -> BibliotecaDetalhes | None:
     st = caminho.stat()
     chave = (str(caminho), st.st_mtime_ns, st.st_size)
     if _PADRAO_LIDA["chave"] != chave:
-        _PADRAO_LIDA.update(chave=None, lida=abrir(caminho))
+        _PADRAO_LIDA.update(chave=None, lida=_abrir_para_leitura(caminho))
         _PADRAO_LIDA["chave"] = chave
     return _PADRAO_LIDA["lida"]
 

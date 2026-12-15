@@ -79,6 +79,16 @@ def protensao(projeto, edificio, pavimentos=None, grelhas=None, aviso=None,
     return ResultadoEtapa(dif, avisos)
 
 
+def protensao_no_processo(edificio_id: str, pavimentos=None, grelhas=None, assinaturas_do_global=None) -> ResultadoEtapa:
+    """GD.10 (14/12/2026): a `protensao` num processo de trabalho iniciado com o projeto
+    (`vigas.processamento.iniciar_processo`): o «Gerar detalhamento» calcula os cabos ali enquanto monta as folhas de
+    fôrmas. O mesmo resultado (as entradas da diferença acham os objetos pelo id)."""
+    from estructo.vigas import processamento as vpr
+    projeto = vpr._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    return protensao(projeto, edificio, pavimentos, grelhas, assinaturas_do_global=assinaturas_do_global)
+
+
 def renderizar_perspectivas(edificio, criterios=None, folha_ids=None, aviso=None) -> int:
     """GD.4 (Eng. Rodrigo, 11/12/2026: «os render são feitos» no Gerar detalhamento): renderiza cada figura das
     perspectivas postas em folha, com o tamanho de papel da vista (caixa · 1000 / N) e o estilo dos critérios, os

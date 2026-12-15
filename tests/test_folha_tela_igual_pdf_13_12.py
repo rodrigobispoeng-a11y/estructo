@@ -38,9 +38,14 @@ def _itens(monkeypatch, cinzas: bool):
     grupo = dv.grupo_do_documento(_Doc(), escala=50, cinzas=cinzas)
     linhas = {}
     preenchidos = []
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QGraphicsPathItem
     for item in grupo.childItems():
         if isinstance(item, QGraphicsLineItem):
             linhas[round(item.line().y1())] = item.pen()
+        elif (isinstance(item, QGraphicsPathItem) and item.path().elementCount() == 2
+              and item.brush().style() == Qt.BrushStyle.NoBrush):     # GD.17: a linha copiada como caminho do segmento
+            linhas[round(item.path().elementAt(0).y)] = item.pen()
         else:
             preenchidos.append(item)
     return linhas, preenchidos, grupo

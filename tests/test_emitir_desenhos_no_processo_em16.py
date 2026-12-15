@@ -123,9 +123,10 @@ def test_folha_pega_da_fila_pelo_principal_sai_igual(tmp_path, monkeypatch):
 
 def test_processos_pela_meta_de_memoria():
     from estructo import processos_trabalho as pt
-    # OBRA-7 aberta com 900 MB: cada processo ~1,3 × 900 = 1170 MB; 3000 // 1170 = 2 (a livre daria 9000 // 1170 = 7)
-    assert pt.processos_da_emissao(3, 15000.0, 900.0) == 2
-    # OBRA-3 aberta com 520 MB: 676 MB cada; 3000 // 676 = 4, ficam os 3 pedidos
+    # EM.20: OBRA-7 aberta com 900 MB: cada processo ~0,8 × 900 = 720 MB; 3000 // 720 = 4, ficam os 3 pedidos
+    assert pt.processos_da_emissao(3, 15000.0, 900.0) == 3
+    # obra aberta com 1600 MB: 1280 MB cada; 3000 // 1280 = 2
+    assert pt.processos_da_emissao(3, 15000.0, 1600.0) == 2
     assert pt.processos_da_emissao(3, 15000.0, 520.0) == 3
-    assert pt.processos_da_emissao(3, 1000.0, 520.0) == 1            # 600 // 676 = 0 → 1
+    assert pt.processos_da_emissao(3, 1000.0, 520.0) == 1            # 600 // 416 = 1
     assert pt.processos_da_emissao(3, None, None) == 3               # sem leitura: os pedidos

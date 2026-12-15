@@ -683,8 +683,13 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
     return secoes
 
 
-def _interp_x(xs: list[float], ys: list[float], x: float) -> float:
-    """y(x) linear na envoltória (x crescente; num salto, o primeiro valor); fora dela, a ponta."""
+def _interp_x(xs: list[float], ys: list[float], x: float, lado: str = "esq") -> float:
+    """y(x) linear na envoltória (x crescente; num salto, o primeiro valor, ou o último com `lado` = "dir"); fora dela,
+    a ponta."""
+    if lado == "dir":
+        j = bisect.bisect_right(xs, x + 1e-12) - 1          # D-2316: o último ponto em x (lado direito do salto)
+        if 0 <= j and abs(xs[j] - x) <= 1e-12:
+            return ys[j]
     if x <= xs[0]:
         return ys[0]
     for i in range(1, len(xs)):
@@ -744,7 +749,9 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria) -> dict[str, list[
                 h = entrada.secao_vao(v)[1]
                 a = min(0.5 * t, 0.3 * h)
                 sp = apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
-            md = _interp_x(xs, ms, sp)
+            # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
+            # pilar: cada lado lê o seu limite (TQS, obra-padrão Piso 2, V5 no P7: −3,655 × −5,384 tf·m)
+            md = _interp_x(xs, ms, sp, "dir" if nome_lado == "dir." else "esq")
             lados.setdefault(apoio.nome, [])
             if md < -TOL:
                 lados[apoio.nome].append((f"Apoio {apoio.nome} ({nome_lado})", sp, md))

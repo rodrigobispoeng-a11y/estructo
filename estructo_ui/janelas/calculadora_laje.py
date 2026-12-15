@@ -37,7 +37,7 @@ ROTULOS_LADO = {"x0": "Esquerda (x = 0)", "x1": "Direita (x = lx)", "y0": "Embai
 
 
 class CalculadoraLaje(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de laje maciça")
         self.resize(1500, 900)
@@ -193,7 +193,8 @@ class CalculadoraLaje(QWidget):
             cb.currentIndexChanged.connect(self._entrada_mudou)
         self.nome.textChanged.connect(self._atualizar_croqui)
         self._atualizar_croqui()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     def _atualizar_croqui(self, *_args) -> None:

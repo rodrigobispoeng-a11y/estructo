@@ -23,9 +23,12 @@ J_TQS_POLIGONAL = 1.0e-5          # D-180: o TQS V26 grava J = 1,0·10⁻⁵ no 
 
 def _projeto(pavimentos):
     """D-1662: desde a VI.10b3b o eixo da viga fica no plano do piso por padrão; estes testes conferem a geometria do
-    eixo no centroide da seção (offsets verticais de h/2 e da mesa), então fixam o critério em 0."""
+    eixo no centroide da seção (offsets verticais de h/2 e da mesa), então fixam o critério em 0. As contas da mesa
+    colaborante destes testes medem o ℓ entre os centros dos apoios: `portico_mesa_vao_eixo_efetivo` fixado em 0 (a
+    D-2315, entre os eixos efetivos, está em `test_mesa_vao_eixo_efetivo_d2315`)."""
     ed = Edificio("Pórtico", "Residencial", pavimentos=pavimentos)
-    return Projeto(edificios=[ed], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id)]), ed
+    return Projeto(edificios=[ed], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id),
+                                               Criterio("portico_mesa_vao_eixo_efetivo", 0.0, "edifício", ed.id)]), ed
 
 
 def _pilar(ed, nome, x, y, b, h, nasce, morre, **kw):

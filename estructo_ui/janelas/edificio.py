@@ -178,6 +178,26 @@ def _atualizar_por_id(alvo: list, origem: list) -> None:
 
 
 CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao")
+# JA.0 (15/12/2026): os campos que a janela edita; todo o resto do edifício e de cada planta segue do original
+EDITADOS_EDIFICIO = frozenset({
+    "id", "nome", "uso", "pavimentos", "corpos", "juntas", "fundacao", "norma", "modelo_estrutural", "fck", "fck_pilares",
+    "fck_fundacoes", "fck_protendidos", "fck_vigas_protendidas", "caa", "controle_rigoroso", "caa_nota_a", "caa_nota_b",
+    "cobrimentos_usuario", "justificativa_cobrimento", "vento", "empuxo", "pilares", *CONFIG_DE_DESENHO})
+EDITADOS_PAVIMENTO = frozenset({"id", "nome", "cota", "pe_direito", "tipo", "repeticoes", "fck", "fck_pilares",
+                                "protendido", "sigla", "niveis_auxiliares"})
+RECALCULADOS_NA_PLANTA = ("muros", "escadas", "cortinas")     # `niveis.sincronizar_niveis` grava neles
+
+
+def _campos_nao_editados(classe, editados) -> list[str]:
+    return [f.name for f in _campos(classe) if f.name not in editados]
+
+
+def _pilar_para_ler(pilar):
+    """JA.1: cópia rasa do pilar com cópias rasas dos lances (o que `sincronizar_lances` e `pilar_inclinado.atualizar`
+    gravam), para a montagem só para ler não mexer no original."""
+    novo = copy.copy(pilar)
+    novo.lances = [copy.copy(lc) for lc in pilar.lances]
+    return novo
 
 class SubstituirEdificio(QUndoCommand):
     """Troca o conteúdo do edifício (mantém o objeto e o ID)."""
@@ -1361,7 +1381,19 @@ class JanelaEdificio(QDialog):
         return None if nova == self.projeto.obra else nova
 
     def edificio(self) -> Edificio:
-        """Edifício montado com o conteúdo atual da janela (mesmos IDs do original)."""
+        """Edifício montado com o conteúdo atual da janela (mesmos IDs do original), independente do original: é o que
+        o OK grava no projeto."""
+        return self._montar_edificio(leve=False)
+
+    def _edificio_da_tela(self) -> Edificio:
+        """JA.1 (15/12/2026): o mesmo edifício de `edificio()`, para a janela só LER (pendências, «alterado», corte,
+        ocorrências): os elementos são os mesmos objetos do original, sem cópia funda; só o que a montagem recalcula
+        (lances dos pilares, níveis de muros, escadas e cortinas) é copiado. Antes, cada atualização da janela fazia
+        4 cópias fundas do edifício inteiro (OBRA-7: abrir 3,1 s; cada tecla ~1,7 s)."""
+        return self._montar_edificio(leve=True)
+
+    def _montar_edificio(self, leve: bool) -> Edificio:
+        copiar = (lambda x: x) if leve else copy.deepcopy
         pavimentos = []
         for linha in self.tabela.modelo.linhas:
             rep = linha.get("repeticoes")
@@ -1409,39 +1441,38 @@ class JanelaEdificio(QDialog):
         e.vento = self.vento()
         e.empuxo = self.empuxo()
         e.id = self.original.id
-        # anotações e folhas não se editam aqui (D.2O): seguem do original
-        e.anotacoes = copy.deepcopy(self.original.anotacoes)
-        e.folhas = copy.deepcopy(self.original.folhas)
-        e.cortes = copy.deepcopy(self.original.cortes)       # desenho do edifício (J.1c, J.3i): segue do original
-        e.eixos = copy.deepcopy(self.original.eixos)
-        e.grupos_titulos = copy.deepcopy(getattr(self.original, "grupos_titulos", []))   # G.18: títulos replicados
-        e.cotagens = copy.deepcopy(getattr(self.original, "cotagens", []))   # G.17c: cotagem automática
-        e.perfis_cabos = copy.deepcopy(getattr(self.original, "perfis_cabos", []))   # LP.3c2: catálogo de perfis
-        e.processamento = copy.deepcopy(self.original.processamento)   # só a execução grava (D.2P)
+        # tudo o que esta janela não edita segue do original (anotações, folhas, documentos, vistas das folhas, cortes,
+        # eixos, casos de carga, processamento…; D.2O, D.2P, J.1c, G.17c, G.18, LP.3c2). JA.0 (15/12/2026): antes a
+        # lista era escrita à mão e o OK apagava o que ficava de fora dela (documentos, vistas das folhas, RPUs…)
+        for campo in _campos_nao_editados(Edificio, EDITADOS_EDIFICIO):
+            setattr(e, campo, copiar(getattr(self.original, campo)))
         # configuração de desenho do edifício: segue do original (ou do template carregado); antes de 11/11/2026 o
         # esquema de plotagem se perdia ao aplicar os Dados do edifício
         origem_desenho = getattr(self, "_desenho_do_template", None)
         for campo in CONFIG_DE_DESENHO:
-            setattr(e, campo, copy.deepcopy(origem_desenho[campo] if origem_desenho is not None
-                                            else getattr(self.original, campo)))
-        # elementos não se editam aqui: seguem do original, pelos ids das plantas (D.2K, H.1)
+            setattr(e, campo, copiar(origem_desenho[campo] if origem_desenho is not None
+                                     else getattr(self.original, campo)))
+        # elementos não se editam aqui: seguem do original, pelos ids das plantas (D.2K, H.1); o pavimento novo nasce
+        # vazio. Todo campo da planta fora da tabela segue (JA.0: cortinas, paredes, piscinas, RPUs, cabos… se perdiam)
         originais = {p.id: p for p in self.original.pavimentos}
         texto_niveis = {linha.get("id"): linha.get("niveis_auxiliares") for linha in self.tabela.modelo.linhas}
         for pav in e.pavimentos:
             origem = originais.get(pav.id)
-            # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h); furos em
-            # viga (J.3b) e volumetria (N.1) também, que antes de 12/11/2026 (K.9a) se perdiam ao aplicar
-            for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes", "furos_viga", "volumetria",
-                          "escadas", "blocos", "muros", "sapatas", "vigas_alavanca",   # K.9b1, Q.2b, P.6c1, P.6i1
-                          "cargas_pontuais", "cargas_cobertura", "impactos_pilar", "cargas_reservatorio",   # D-461, D-464, D-470
-                          "cargas_empuxo"):                                                   # EMP.3
-                setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
+            if origem is not None:
+                for campo in _campos_nao_editados(Pavimento, EDITADOS_PAVIMENTO):
+                    valor = getattr(origem, campo)
+                    # na montagem só para ler, o que `sincronizar_niveis` recalcula é copiado (o original não muda)
+                    setattr(pav, campo, copy.deepcopy(valor) if leve and campo in RECALCULADOS_NA_PLANTA
+                            else copiar(valor))
             pav.niveis_auxiliares = niveis_do_texto(texto_niveis.get(pav.id) or "",
                                                     origem.niveis_auxiliares if origem else ())
             if origem is None:                  # G.18: o pavimento novo recebe os títulos replicados do edifício
                 from estructo.modelo.titulos_planta import instancias_faltantes
                 pav.desenhos.extend(instancias_faltantes(e, pav))
-        e.pilares = copy.deepcopy(self.original.pilares)
+        if leve:                       # sincronizar_lances troca a lista de lances e grava deslocamentos em cada lance
+            e.pilares = [_pilar_para_ler(p) for p in self.original.pilares]
+        else:
+            e.pilares = copy.deepcopy(self.original.pilares)
         from estructo.modelo.elementos import sincronizar_lances
         for pilar in e.pilares:
             sincronizar_lances(e, pilar)
@@ -1631,12 +1662,12 @@ class JanelaEdificio(QDialog):
         self._atualizar()
 
     # --- estado ------------------------------------------------------------------------
-    def alterado(self) -> bool:
+    def alterado(self, e: Edificio | None = None) -> bool:
         """Mudou o edifício ou a obra do projeto (só a obra também conta para o OK)."""
-        return self.edificio_alterado() or self.obra() is not None
+        return self.edificio_alterado(e) or self.obra() is not None
 
-    def edificio_alterado(self) -> bool:
-        e = self.edificio()
+    def edificio_alterado(self, e: Edificio | None = None) -> bool:
+        e = e or self._edificio_da_tela()
         return (self._resumo(e) != self._originais or self.fundacao_acrescentada
                 or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado()
                 or self.tabela_vento.alterado())
@@ -1657,12 +1688,12 @@ class JanelaEdificio(QDialog):
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
                    and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values())
                    and all(c.valido() for c in self.campos_empuxo.values()))
-        alterado = self.alterado()
+        e = self._edificio_da_tela()          # JA.1: uma montagem por atualização, sem cópia funda
+        alterado = self.alterado(e)
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui
             self.barra.motivo.setText("Edifício sem nome." if not self.nome.text().strip()
                                       else "" if alterado else "Nada alterado")
-        e = self.edificio()
         # P.6c7c: os critérios do projeto entram para o γsat vazio valer o critério do edifício (D-271)
         criterios = list(self.projeto.criterios) if self.projeto is not None else []
         problemas = [p for p in validar(Projeto(edificios=[e], regioes=[], criterios=criterios))
@@ -1687,7 +1718,7 @@ class JanelaEdificio(QDialog):
             + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos. O fck de elementos "
             "protendidos vale na planta marcada «Protendido» (aba Pavimentos): vigas e lajes da planta inteira recebem "
             "esse fck. As vigas marcadas como protendidas no modelador usam o fck das vigas protendidas.")
-        self._mostrar_instancias()
+        self._mostrar_instancias(e)
         self._atualizar_remover()
 
     def _atualizar_remover(self) -> None:
@@ -1710,9 +1741,9 @@ class JanelaEdificio(QDialog):
             self.rotulos_norma[elemento].setToolTip(c.origem)              # a origem fica na dica (21/11/2026)
             self.campos_cobrimento[elemento].editor.setPlaceholderText(f"{c.valor:g}")   # em branco: o mínimo
 
-    def _mostrar_instancias(self) -> None:
-        self._texto_instancias()
-        e = self.edificio()
+    def _mostrar_instancias(self, e: Edificio | None = None) -> None:
+        e = e or self._edificio_da_tela()
+        self._texto_instancias(e)
         self.corte.mostrar(e, self.pavimento_em_edicao(e))
 
     def pavimento_em_edicao(self, e: Edificio | None = None) -> str | None:
@@ -1721,18 +1752,18 @@ class JanelaEdificio(QDialog):
         if linha < 0 or linha >= len(self.tabela.modelo.linhas):
             return None
         dados = self.tabela.modelo.linhas[linha]
-        e = e or self.edificio()
+        e = e or self._edificio_da_tela()
         alvo = next((p for p in e.pavimentos if (dados.get("id") and p.id == dados["id"])
                      or (not dados.get("id") and p.nome == dados.get("nome"))), None)
         return alvo.id if alvo else None
 
-    def _texto_instancias(self) -> None:
+    def _texto_instancias(self, e: Edificio | None = None) -> None:
         linha = self.tabela.currentIndex().row()
         if linha < 0 or linha >= len(self.tabela.modelo.linhas):
             self.instancias.setText("Selecione um pavimento.")
             return
         dados = self.tabela.modelo.linhas[linha]
-        e = self.edificio()
+        e = e or self._edificio_da_tela()
         alvo = next((p for p in e.pavimentos if (dados.get("id") and p.id == dados["id"])
                      or (not dados.get("id") and p.nome == dados.get("nome"))), None)
         if alvo is None:

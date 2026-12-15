@@ -355,6 +355,12 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             pos = sec.get(f"Vão {ve.indice}")
             ne = sec.get(f"Apoio {ve.apoio_esq.nome}") if ve.apoio_esq is not None else None
             nd = sec.get(f"Apoio {ve.apoio_dir.nome}") if ve.apoio_dir is not None else None
+            # D-2313: com o negativo por lado, cada lado do RELGER contra o mesmo lado do Estructo (o do vão)
+            lados = {s.rotulo: s for s in getattr(res, "flexao_lados", ())}
+            if ve.apoio_esq is not None:
+                ne = lados.get(f"Apoio {ve.apoio_esq.nome} (dir.)", ne)
+            if ve.apoio_dir is not None:
+                nd = lados.get(f"Apoio {ve.apoio_dir.nome} (esq.)", nd)
             for rot, st, se in (("As apoio esq. (−)", esq_t, ne), ("As vão (+)", vr.vao, pos),
                                 ("As apoio dir. (−)", dir_t, nd)):
                 if st is None and se is None:

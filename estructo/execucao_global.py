@@ -157,6 +157,16 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     chave_portico = chave_do_portico(projeto, edificio)     # IU.F10: o modelo como entrou (o pórtico é dele)
     passos = passos_do_plano(edificio, grupos, detalhar)
     r = ResultadoGlobal(passos)
+    # PG.56 (14/12/2026, item 4 do 3º ranking): o pórtico e as vigas do último global voltam da memória em disco se o
+    # modelo, o programa e o modo da rodada forem os mesmos (`memoria_global`, regra do G3: nenhum acerto falso)
+    from estructo import memoria_global as mg
+    conteudo = mg.conteudo_do_modelo(projeto, edificio) if mg.pasta() is not None else None
+    k_portico = (mg.chave(mg.PORTICO, conteudo, "processo" if processos > 1 and VIGAS in passos else "serial")
+                 if PORTICO in passos else None)
+    k_vigas = mg.chave(mg.VIGAS, conteudo, min(processos, 3), PORTICO in passos) if VIGAS in passos else None
+    del conteudo
+    portico_da_memoria = None                      # PG.56: o arquivo da memória de onde o pórtico veio (para reler)
+    gravando_vigas = None                          # PG.56: a linha que guarda as vigas na memória
     paralelo = None                                # ProcessPoolExecutor das flechas, criado no primeiro uso
     # PG.55 (13/12/2026): o pórtico num processo só dele, que começa assim que as grelhas da transferência ficam prontas;
     # os processos das plantas fecham quando elas acabam e o pórtico ainda roda (OBRA-7: 2 × 1,8 GB parados enquanto o
@@ -214,6 +224,28 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         r.duracao[PORTICO] = time.monotonic() - inicio_portico
         avisar(PORTICO, 1, 1, r.erros.get(PORTICO, "concluído"), "erro" if PORTICO in r.erros else "ok")
 
+    def _da_memoria(passo, k) -> bool:
+        """PG.56: o passo PORTICO ou VIGAS pelo que ficou guardado do último global (verdadeiro: pronto, pular)."""
+        nonlocal portico, portico_da_memoria
+        if k is None:
+            return False
+        inicio = time.monotonic()
+        if passo == PORTICO:
+            caminho, guardado = mg.ler_portico(k)
+            if guardado is None:
+                return False
+            portico, portico_da_memoria = guardado, caminho
+            r.avisos_portico = list(portico[3])
+        else:
+            guardadas = mg.ler_vigas(k)
+            if guardadas is None:
+                return False
+            r.vigas, erros = guardadas
+            r.erros_vigas.update(erros)                # RR.14: o erro de modelo da planta, o mesmo da rodada guardada
+        r.duracao[passo] = time.monotonic() - inicio
+        avisar(passo, 1, 1, "o mesmo do último processamento (modelo sem mudança)", "ok")
+        return True
+
     from estructo.analitico import grelha as _grelha
     mesas = _grelha.mesas_guardadas()             # PG.7: o pórtico das mesas uma vez por global
     mesas.__enter__()
@@ -226,6 +258,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     paralelo.shutdown(wait=True)
                     paralelo = None
             inicio = time.monotonic()
+            if passo in (PORTICO, VIGAS) and _da_memoria(passo, k_portico if passo == PORTICO else k_vigas):
+                continue
             if passo == PORTICO and processos > 1 and VIGAS in passos:
                 avisar(passo, 0, 0, "Pórtico espacial num processo próprio, ao mesmo tempo que as grelhas")
                 inicio_portico = inicio
@@ -234,9 +268,12 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 # o processo nasce aqui, na linha principal, e não no 1º submit da linha que espera as grelhas (fork
                 # numa linha secundária, com as outras vivas, matava o processo filho)
                 paralelo_portico.submit(int)
-                import tempfile
-                descritor, arquivo_portico = tempfile.mkstemp(prefix="estructo-portico-", suffix=".pk")
-                os.close(descritor)
+                # PG.56: com a memória ligada, o arquivo nasce na pasta dela (passa à memória só trocando o nome)
+                arquivo_portico = mg.arquivo_temporario("portico") if k_portico is not None else None
+                if arquivo_portico is None:
+                    import tempfile
+                    descritor, arquivo_portico = tempfile.mkstemp(prefix="estructo-portico-", suffix=".pk")
+                    os.close(descritor)
                 portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio, ex_portico=paralelo_portico,
                                                                   arquivo=arquivo_portico)
                 continue
@@ -256,11 +293,17 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar,
                                                grelhas_prontas) if (
                     processos > 2 and n_pavs > 1) else {}
+                # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo em viga refaz a grelha com o
+                # pórtico (S.13c) e as protendidas dela se refazem depois; a 1ª conta delas (3,7–4,9 s por planta no
+                # processo principal) era jogada fora. Ficam para depois; a planta que não refizer faz a conta lá.
+                adiadas = {p.id for p in pavs if processos > 1 and pv.tem_pilar_nascendo(edificio, p.id)}
                 for k, pav in enumerate(pavs):
                     checar()
                     if pav.id in prontos:
                         try:
                             r.vigas[pav.id] = prontos[pav.id].result()
+                            if pav.id in adiadas:
+                                continue
                             from estructo.protensao import processamento as ppr
                             ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
                                                       andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto))
@@ -281,6 +324,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         r.vigas[pav.id] = pv.processar_pavimento(projeto, edificio, pav.id, andamento=por_viga,
                                                                  servico=processos <= 1,
                                                                  portico=portico if processos <= 1 else None)
+                        if pav.id in adiadas:
+                            continue
                         # vigas protendidas (23/11/2026): VigaCalc + passiva na armação das vigas de concreto armado
                         from estructo.protensao import processamento as ppr
                         ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
@@ -320,6 +365,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         _receber_grelha(projeto, edificio, pid, grelhas_prontas.get((pid, 1, 0)))
                         try:
                             r.vigas[pid] = feitas[pid].result()
+                            adiadas.discard(pid)
                             from estructo.protensao import processamento as ppr
                             ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
                         except Cancelado:
@@ -331,6 +377,14 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     for pid, proc in r.vigas.items():
                         if pid not in refazer and pid in feitas:
                             proc.vigas = feitas[pid].result()
+                    for pid in [p for p in r.vigas if p in adiadas]:    # RR.8: não refeita (sem pórtico ou falha)
+                        try:
+                            from estructo.protensao import processamento as ppr
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                        except Cancelado:
+                            raise
+                        except Exception as erro:    # noqa: BLE001 (como na 1ª conta: a planta fica com o erro)
+                            r.erros_vigas[pid] = str(erro)
                 if processos > 1 and r.vigas:
                     def por_flecha(feitos, total, texto):
                         checar()
@@ -339,7 +393,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
                     # PG.55: sem memória para as flechas, o pórtico sai do processo principal enquanto elas rodam e
                     # volta do arquivo dele depois (OBRA-7: 9,4 GB no principal, as flechas estouravam a máquina)
-                    fora = _soltar_portico_para_as_flechas(portico, arquivo_portico)
+                    reler = arquivo_portico or portico_da_memoria
+                    fora = _soltar_portico_para_as_flechas(portico, reler)
                     if fora:
                         portico = None
                         _pt.soltar_memorias_de_conta()
@@ -347,9 +402,22 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
                     finally:
                         if fora:
-                            portico = _portico_do_arquivo(arquivo_portico, apagar=False)
+                            portico = _portico_do_arquivo(reler, apagar=False)
+                # RR.14: com erro de modelo numa planta (o mesmo em toda rodada), as outras e o erro ficam guardados
+                if (k_vigas is not None and mg.erros_de_modelo(r.erros_vigas) and PORTICO not in r.erros
+                        and set(r.vigas) | set(r.erros_vigas) == {p.id for p in pavs}
+                        and not set(r.vigas) & set(r.erros_vigas)):
+                    # PG.56: para o próximo global sem mudança no modelo, numa linha à parte (a conferência do pickle
+                    # leva ~4 s na OBRA-3) enquanto pilares e fundações rodam; nada até o detalhamento mexe nas vigas
+                    import threading
+                    gravando_vigas = threading.Thread(target=mg.gravar_vigas,
+                                                      args=(k_vigas, dict(r.vigas), dict(r.erros_vigas)),
+                                                      name="memoria-global-vigas", daemon=True)
+                    gravando_vigas.start()
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")
             elif passo == DETALHAR:
+                if gravando_vigas is not None:        # PG.56: o detalhamento pode mexer nas vigas
+                    gravando_vigas.join()
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif PORTICO in r.erros:
                 r.erros[passo] = f"pórtico não resolvido ({r.erros[PORTICO]})"
@@ -397,6 +465,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     except Cancelado:
         r.cancelado = True
     finally:
+        if gravando_vigas is not None:
+            gravando_vigas.join()
         mesas.__exit__(None, None, None)
         pm._SEGUNDA_ORDEM[0] = None          # PG.23: a 2ª ordem guardada não segura o pórtico depois do global
         for ex in (paralelo, paralelo_portico):
@@ -406,6 +476,9 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 pt.encerrar_processos(ex)
             else:
                 ex.shutdown(wait=True, cancel_futures=True)
+        if (not r.cancelado and portico is not None and PORTICO not in r.erros and portico_da_memoria is None
+                and arquivo_portico is not None and os.path.exists(arquivo_portico)):
+            mg.gravar_portico_do_arquivo(k_portico, arquivo_portico)      # PG.56: o mesmo arquivo que o global leu
         if arquivo_portico is not None and os.path.exists(arquivo_portico):    # PG.55: o pórtico não lido
             try:
                 os.remove(arquivo_portico)
@@ -413,6 +486,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 pass
     if portico is not None and PORTICO not in r.erros and not r.cancelado:
         guardar_portico(chave_portico, portico)      # IU.F10: o visualizador de esforços abre com ele
+        if portico_da_memoria is None and arquivo_portico is None:
+            mg.gravar_portico(k_portico, portico)    # PG.56: sem processos, se o pickle voltar igual
     return r
 
 
@@ -442,10 +517,29 @@ def chave_do_portico(projeto, edificio) -> str | None:
                             [asdict(x) if hasattr(x, "__dataclass_fields__") else x for x in v]
                             if isinstance(v, list) else v for k, v in resto.items()},
                            sort_keys=True, ensure_ascii=False, default=str)
-        return (f"{edificio.id}:{revisoes.calcular_hash(projeto, edificio)}:"
+        return (f"{edificio.id}:{revisoes.calcular_hash(projeto, _sem_o_que_a_analise_nao_le(edificio))}:"
                 f"{hashlib.sha256(texto.encode('utf-8')).hexdigest()}")
     except Exception:                    # noqa: BLE001 (conteúdo que não converte: sem guardar, resolve de novo)
         return None
+
+
+def _sem_o_que_a_analise_nao_le(edificio):
+    """RR.12: cópia rasa do edifício com os campos dos pavimentos que o pórtico e as grelhas não leem vazios
+    (`processamento.FORA_DA_ANALISE`: os cabos em planta que o «Gerar detalhamento» acrescenta depois do global). O
+    original não muda."""
+    import copy
+    from estructo.processamento import FORA_DA_ANALISE
+    if not any(getattr(p, c, None) for p in edificio.pavimentos for c in FORA_DA_ANALISE):
+        return edificio
+    leve = copy.copy(edificio)
+    leve.pavimentos = []
+    for p in edificio.pavimentos:
+        q = copy.copy(p)
+        for c in FORA_DA_ANALISE:
+            if hasattr(q, c):
+                setattr(q, c, [])
+        leve.pavimentos.append(q)
+    return leve
 
 
 def guardar_portico(chave: str | None, portico) -> None:
@@ -459,8 +553,38 @@ def guardar_portico(chave: str | None, portico) -> None:
 
 def portico_guardado(projeto, edificio):
     """O pórtico guardado do modelo como está agora, ou None."""
-    chave = chave_do_portico(projeto, edificio)
-    return _PORTICOS.get(chave) if chave is not None else None
+    return _guardado(projeto, edificio, chave_do_portico(projeto, edificio))
+
+
+def _guardado(projeto, edificio, chave):
+    """O pórtico do modelo como está agora: o da sessão (`_PORTICOS`) ou, sem ele, o do último global guardado em disco
+    com o mesmo modelo e o mesmo programa (RR.12, `memoria_global`: obra aberta de novo); o do disco passa à sessão.
+    None sem nenhum."""
+    if chave is None:
+        return None
+    if chave in _PORTICOS:
+        return _PORTICOS[chave]
+    portico = _portico_do_ultimo_global(projeto, edificio)
+    if portico is not None:
+        guardar_portico(chave, portico)
+    return portico
+
+
+def _portico_do_ultimo_global(projeto, edificio):
+    """RR.12 (15/12/2026, pedido do Eng. Rodrigo: nada resolve de novo depois do global sem mudança no modelo): o
+    pórtico que o global guardou em disco (PG.56) com o conteúdo exato do modelo de agora e o código de agora, ou None.
+    É o mesmo objeto que o global usou e deixou em `_PORTICOS` na sessão dele (com o enrijecido e o VTN). O global o
+    guarda pelo modo da rodada (pórtico num processo ou na linha principal); os dois dão o mesmo pórtico, e serve o
+    que houver."""
+    from estructo import memoria_global as mg
+    if mg.pasta() is None:
+        return None
+    conteudo = mg.conteudo_do_modelo(projeto, edificio)
+    for modo in ("processo", "serial"):
+        _caminho, portico = mg.ler_portico(mg.chave(mg.PORTICO, conteudo, modo))
+        if portico is not None:
+            return portico
+    return None
 
 
 def esquecer_porticos() -> None:
@@ -473,8 +597,9 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
     no global) e guardado. `processos=None`: os do global (`processos_disponiveis`)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     chave = chave_do_portico(projeto, edificio)
-    if chave is not None and chave in _PORTICOS:
-        return _PORTICOS[chave]
+    guardado = _guardado(projeto, edificio, chave)
+    if guardado is not None:
+        return guardado
     if processos is None:
         processos = processos_disponiveis()
     portico = None
@@ -484,6 +609,20 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
             portico = _portico_em_processos(projeto, edificio, processos)
     if portico is None:
         portico = pm.portico_resolvido(projeto, edificio, quem, extras=False)
+    guardar_portico(chave, portico)
+    return portico
+
+
+def portico_completo(projeto, edificio, quem: str = "planta de cargas"):
+    """RR.10 (15/12/2026, OBRA-3): o pórtico com o enrijecido e o VTN (`extras`), para a planta de cargas: o guardado
+    pelo último global (ou consulta completa), se o modelo não mudou; senão resolvido (`portico_resolvido`, como
+    antes) e guardado. O guardado sem os extras (o do visualizador de esforços) não serve: a planta usa os dois."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    chave = chave_do_portico(projeto, edificio)
+    guardado = _guardado(projeto, edificio, chave)
+    if guardado is not None and getattr(guardado, "com_extras", False):
+        return guardado
+    portico = pm.portico_resolvido(projeto, edificio, quem)
     guardar_portico(chave, portico)
     return portico
 

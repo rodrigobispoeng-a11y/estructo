@@ -50,6 +50,11 @@ def _edificio(modelo="VI"):
 
 def _inercias(modelo):
     proj, ed = _edificio(modelo)
+    # D-2315: as contas à mão acima tomam a entre os CENTROS dos pilares (critério 0); com o padrão (eixos efetivos) a
+    # V3/V4, com pilares de 0,40 na direção dela, teria a = 7,90. O pórtico da obra-padrão no TQS V26 usa os eixos
+    # efetivos (FOR0001.POR, seções 35 e 44 com 0,4440); a geometria deste edifício no TQS fica para a D-2319
+    from estructo.modelo import Criterio
+    proj.criterios.append(Criterio("portico_mesa_vao_eixo_efetivo", 0.0, "edifício", ed.id))
     nomes = {v.id: f"{pav.nome}:{v.nome}" for pav in ed.pavimentos for v in pav.vigas}
     s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     secoes = {x.id: x for x in s.secoes}

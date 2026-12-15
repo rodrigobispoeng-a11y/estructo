@@ -5132,8 +5132,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return
         janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
         janela.redefinirPadraoApp.connect(lambda: self.redefinir_padrao_do_aplicativo())
-        if janela.exec():
-            self._configurar(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+        try:
+            if janela.exec():
+                self._configurar(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+        finally:
+            # RR.11: a janela fechada não fica viva como filha da principal (cada abertura deixava os ~900 campos
+            # dela; a 5ª abertura levava 1,1 s, a 1ª 0,6)
+            janela.deleteLater()
 
     # --- funcionalidades (D.2B.6) ------------------------------------------------------------
     def editar_funcionalidades(self) -> None:

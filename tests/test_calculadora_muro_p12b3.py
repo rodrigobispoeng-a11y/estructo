@@ -118,6 +118,7 @@ def test_botao_da_calculadora_liberado(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.muro")
     j.registro.executar("calculadora.muro")
+    qtbot.waitUntil(lambda: j._calculadora_muro.resultado is not None, timeout=60000)  # JA.6: calcula logo após abrir
     assert j._calculadora_muro.resultado is not None
     j._calculadora_muro.close()
 

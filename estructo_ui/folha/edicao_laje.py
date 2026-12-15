@@ -63,16 +63,8 @@ class EdicaoLaje:
         em disco, GD.9), com o modelo igual ao do fim dele (`_grelhas_do_global` da janela principal confere as
         assinaturas, D-16); None sem ela, e a grelha se resolve como antes. O Diagrama do detalhamento de lajes
         resolvia a grelha de novo logo depois do global. É a mesma grelha de que saíram os textos das lajes (GD.5)."""
-        p = self.parent()
-        while p is not None and not hasattr(p, "_grelhas_do_global"):
-            p = p.parent()
-        if p is None or self.edificio is None or getattr(p, "projeto", None) is not self.projeto:
-            return None
-        try:
-            grelhas = p._grelhas_do_global(self.edificio)
-        except Exception:          # noqa: BLE001 (sem a grelha guardada, resolve como antes)
-            return None
-        return (grelhas or {}).get(pavimento_id)
+        from estructo_ui import resultado_do_global as rg       # RR.10: a mesma busca das janelas de consulta
+        return rg.grelha_do_global(self.projeto, self.edificio, pavimento_id, self)
 
     def processamento_lajes(self):
         """(grelha resolvida, ProcessamentoLajes) do pavimento do detalhe; None com a mensagem se não dá."""

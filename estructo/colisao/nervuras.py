@@ -384,6 +384,10 @@ class Nervuras:
             m = self._malhas[chave] = malha_trecho(self.eixo(t.ident), t.s0, t.s1, aneis=t.aneis)
         return m
 
+    def guardadas(self):
+        """Chaves (ident, k, anéis) das malhas guardadas (JA.7: quem guarda algo derivado delas sabe o que soltar)."""
+        return self._malhas.keys()
+
     def feita(self, t: Trecho) -> bool:
         return (t.ident, t.k, t.aneis) in self._malhas
 

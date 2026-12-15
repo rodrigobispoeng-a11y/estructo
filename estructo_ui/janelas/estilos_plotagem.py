@@ -109,9 +109,15 @@ class JanelaEstilosPlotagem(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, nome)
             self.lista.addItem(item)
         nomes = self.nomes()
+        # JA.4 (15/12/2026): a tabela (93 partes × 3 caixas) montada uma vez; antes o `currentRowChanged` montava e a
+        # linha de baixo montava de novo (Estilos de plotagem 0,7–1,3 s na OBRA-7). A 2ª montagem gravava no estilo
+        # mostrado o que a 1ª pôs na tabela: o mesmo passo segue abaixo, sem refazer as caixas
         self.lista.setCurrentRow(nomes.index(atual) if atual in nomes else 0)
         self.lista.blockSignals(False)
-        self._montar_tabela()       # RR.11: uma vez (o setCurrentRow com o sinal ligado montava a tabela antes)
+        self._montar_tabela()
+        nome = self._mostrado
+        if nome and nome not in es.PADROES and nome in self.nomes() and self.tabela.rowCount():
+            self._dados = es.com_estilo_salvo(self._dados, nome, self.estilo_da_tabela())
 
     def estilo_atual(self) -> str:
         item = self.lista.currentItem()

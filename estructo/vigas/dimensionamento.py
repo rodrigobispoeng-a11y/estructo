@@ -710,6 +710,17 @@ def _junto_a_balanco(entrada: VigaEntrada, apoio: ApoioViga) -> bool:
     return any(w.balanco for w in _vaos(entrada) if apoio in (w.apoio_esq, w.apoio_dir))
 
 
+def _vao_do_lado(entrada: VigaEntrada, apoio, rotulo: str):
+    """VI.11t (D-2314): o vão do lado `rotulo` («Apoio X (esq.)» ou «(dir.)») do apoio; None se não achar."""
+    if apoio is None:
+        return None
+    if rotulo.endswith("(esq.)"):
+        return next((v for v in _vaos(entrada) if v.apoio_dir is apoio), None)
+    if rotulo.endswith("(dir.)"):
+        return next((v for v in _vaos(entrada) if v.apoio_esq is apoio), None)
+    return None
+
+
 def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria) -> dict[str, list[tuple[str, float, float]]]:
     """VI.11s (D-2313): por apoio (nome), os negativos de cada lado: (rótulo, s, Md) no eixo efetivo do lado
     (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS. Apoio junto a balanço
@@ -1055,6 +1066,13 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
+        v_lado = _vao_do_lado(entrada, apoio, rotulo) if do_lado else None
+        if v_lado is not None:
+            # VI.11t (D-2314): cada lado com a seção e a T do próprio vão, como o RELGER do TQS (BCs e Asmn,sup da
+            # ponta do vão; Cobertura da obra-padrão, V1 no P2: lado do vão 1 BCs = 51 e As = 2,24 cm², lado do vão 2
+            # BCs = 44 e As = 2,02); o apoio segue com o maior lado
+            bw, h = entrada.secao_vao(v_lado)
+            mesa = entrada.mesa_vao(v_lado) if entrada.mesas else None
         if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
             a_neg = zona_negativa_extremo(entrada, env, apoio)           # VI.11k (D-2305): como o CAD/Vigas do TQS
             if a_neg is not None:

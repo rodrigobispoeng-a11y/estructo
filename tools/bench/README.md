@@ -23,6 +23,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 | `apagar_vigas_paineis.py` | sem tela: move pilares, apaga/desfaz/move vigas e confere que painéis e lajes triangulam e `planta.vazios` não quebra | `apagar_vigas_paineis.py <raiz> <obra.estr> [...]` |
+| `global_assinatura.py` | global de uma obra com hash por viga processada e por documento (ids e uuids fora), para conferir otimização sem mudança | `global_assinatura.py <raiz> <obra.estr> <saida>` |
 
 ## Cuidados que já custaram medidas erradas
 

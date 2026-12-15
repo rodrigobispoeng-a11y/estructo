@@ -5,7 +5,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 
 | Roteiro | Mede | Uso |
 |---|---|---|
-| `medir_modelador.py` | comandos do modelador em séries (P50/P95) até o quadro na tela e o maior bloqueio depois (SO= filtra; VIGA=, ESTICAR=1 no grip) | `medir_modelador.py <raiz> <obra.estr> <saida.json> <planta\|3d> <pav1,pav2\|-> [n]` |
+| `medir_modelador.py` | comandos do modelador em séries (P50/P95) até o quadro na tela e o maior bloqueio depois (SO= filtra; VIGA=, ESTICAR=1 no grip; MINIATURA=1 pede a miniatura da planta antes de cada série, SEM_MINIATURA=1 a desliga; QUEM=1 lista quem trava o «depois») | `medir_modelador.py <raiz> <obra.estr> <saida.json> <planta\|3d> <pav1,pav2\|-> [n]` |
+| `passos_miniatura.py` | duração de cada passo da miniatura da planta do Início (EMPRESTAR=1: com a planta aberta emprestando as figuras; IU.F120) | `passos_miniatura.py <raiz> <obra.estr> <pavimento> [repeticoes]` |
 | `medir_selecao.py` | clique que seleciona viga/pilar na planta, fase por fase até o 1º quadro (apertar, soltar, pintura, funções cronometradas; SO=, LISTAS=1, SONDA=1; espera as linhas de fundo pararem, ESPERA_MAX=0 e ESTRUCTO_PREPARO_FOLHAS=1 medem no meio delas) | `medir_selecao.py <raiz> <obra.estr> <saida.json> <pav1,pav2> [n]` |
 | `vigas_da_roda.py` | sem tela: grip nas vigas mais compridas e o tempo das vigas da planta pela conta por partes (PERFIL=cumtime perfila a 1ª; ESTICAR=1 estica na mesma reta) | `vigas_da_roda.py <raiz> <obra.estr> <pavimento> [n_vigas] [repeticoes]` |
 | `igual_planta.py` | comandos aleatórios (mover, apagar, seção, vértice, grip na ponta, desfazer) com ESTRUCTO_CONFERIR_PLANTA=1: vigas por partes × conta inteira; mostra a viga e os campos que diferem (ATE=n para) | `igual_planta.py <raiz> <obra.estr> <semente> <n>` |

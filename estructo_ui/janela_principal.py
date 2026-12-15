@@ -5645,16 +5645,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
-    def abrir_visualizador_esforcos(self, modelo: str | None = None):
+    def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
+                                    finalidade: str | None = None):
         """Visualizador de esforços e deslocamentos do pórtico e das grelhas em 3D, no layout do TQS (pedido de
-        27/11/2026). Abre no pórtico espacial; o pórtico se resolve fora da linha da interface."""
+        27/11/2026). Abre no pórtico espacial; o pórtico se resolve fora da linha da interface. PV.1: `modelo` = id do
+        pavimento abre a grelha dele; `finalidade` («ELU»/«ELS») já na envoltória dela."""
         from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
         try:
-            janela = VisualizadorEsforcos(self.projeto, e, modelo or "")
+            janela = VisualizadorEsforcos(self.projeto, e, modelo or "", resultado, finalidade=finalidade)
         except Exception as erro:          # modelo que não monta ou não resolve: a mensagem vai para a barra
             self.lista_processamento.addItem(f"Visualizador de esforços: {erro}")
             self.statusBar().showMessage(f"Visualizador de esforços: {str(erro)[:140]}", 8000)
@@ -5684,11 +5686,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
-    def abrir_visualizador_grelha(self, resultado: str = "M", pavimento_id: str | None = None,
-                                  finalidade: str | None = None):
+    def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
-        deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento.
-        PV.1: `pavimento_id` (o da árvore) e `finalidade` («ELU» ou «ELS»: abre na envoltória dela)."""
+        deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
         from estructo_ui.janelas.visualizador_grelha import VisualizadorGrelha
         e = self._edificio_de_trabalho()
         if e is None:
@@ -5697,10 +5697,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not any(p.vigas or p.lajes for p in e.pavimentos):
             self.statusBar().showMessage("Nenhum pavimento com vigas ou lajes: não há grelha para mostrar", 5000)
             return None
-        pid = pavimento_id or self.pavimento_atual
-        pav = pid if any(p.id == pid for p in e.pavimentos) else None
+        pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else None
         try:
-            janela = VisualizadorGrelha(self.projeto, e, pav, resultado, finalidade=finalidade)
+            janela = VisualizadorGrelha(self.projeto, e, pav, resultado)
         except Exception as erro:          # grelha que não monta (mecanismo): a mensagem do solver vai para a barra
             self.lista_processamento.addItem(f"Grelha do pavimento não resolvida: {erro}")
             self.statusBar().showMessage(f"Grelha do pavimento não resolvida: {str(erro)[:140]}", 8000)

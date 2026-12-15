@@ -176,15 +176,16 @@ class TelaInicialMixin:
         return mp.miniatura_da_grelha(proc, origem[3], largura, altura) if proc is not None else None
 
     def abrir_grelha_do_pavimento(self, alvo: Alvo):
-        """PV.1: Grelha ELU ou ELS do pavimento escolhido: o visualizador de grelha nele, já na envoltória da
-        finalidade (ELU: momento fletor; ELS: deslocamentos)."""
+        """PV.1: Grelha ELU ou ELS do pavimento escolhido: o visualizador de esforços (o do TQS: perspectiva, diagramas
+        em pé, fundo grafite, paleta do TQS) na grelha dele, já na envoltória da finalidade (ELU: momento fletor My;
+        ELS: deslocamentos). Pedido do Eng. Rodrigo de 15/12/2026 09h53 UTC: o mesmo visual do modelo espacial."""
         from estructo_ui.navegador import GRELHAS_DO_PAVIMENTO
         _tipo, edificio_id, pavimento_id, finalidade = alvo.origem
-        resultado = next((r for _t, f, r, _d in GRELHAS_DO_PAVIMENTO if f == finalidade), "M")
+        resultado = next((r for _t, f, r, _d in GRELHAS_DO_PAVIMENTO if f == finalidade), "My")
         indice = self.barra_topo.pavimento.findData(pavimento_id)
         if indice >= 0:
             self.barra_topo.pavimento.setCurrentIndex(indice)
-        return self.abrir_visualizador_grelha(resultado, pavimento_id=pavimento_id, finalidade=finalidade)
+        return self.abrir_visualizador_esforcos(pavimento_id, resultado, finalidade)
 
     def pedir_miniatura(self, origem: tuple, refazer: bool = False) -> None:
         """O 3D do edifício ou a planta do pavimento foi aberto: desenha a miniatura dele (na volta seguinte do laço

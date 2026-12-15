@@ -107,16 +107,16 @@ ETAPA_DA_PASTA = {
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
 RELATORIOS = "Relatórios"                                       # janela única de relatórios (R.1, 28/11/2026)
-VISUALIZADOR_GRELHA = "Visualizador de grelha"                  # PV.1: grelha ELU/ELS do pavimento (janela)
+VISUALIZADOR_GRELHA = "Visualizador de esforços"                # PV.1: grelha ELU/ELS do pavimento (o do TQS)
 # PV.1 (Eng. Rodrigo, 15/12/2026): cada produto do pavimento fica na subpasta do seu tipo, como no gerenciador do
 # TQS (armaduras e pranchas de lajes em Lajes, de vigas em Vigas, grelha ELU/ELS em Grelha, quantitativos em
 # Listagens); as pranchas da emissão vão para a subpasta pelo conteúdo da folha, as outras ficam só em Desenhos
 CONTEUDOS_DA_PASTA = {"vigas": ("Armação de vigas", "Armação de vigas protendidas"),
                       "lajes": ("Armação de lajes", "Armação de lajes protendidas"),
                       "plantas": ("Formas", "Locação", "Cargas")}
-# (título, finalidade das combinações, resultado inicial, descrição)
-GRELHAS_DO_PAVIMENTO = (("Grelha ELU", "ELU", "M", "Esforços das combinações últimas (envoltória)"),
-                        ("Grelha ELS", "ELS", "w", "Deslocamentos das combinações de serviço"))
+# (título, finalidade das combinações, resultado inicial no visualizador de esforços, descrição)
+GRELHAS_DO_PAVIMENTO = (("Grelha ELU", "ELU", "My", "Momento fletor, envoltória das combinações últimas"),
+                        ("Grelha ELS", "ELS", "D", "Deslocamentos, envoltória quase permanente"))
 # R.1 (pedido do Eng. Rodrigo, 28/11/2026): a pasta de cada grupo traz o relatório dele; (título, página)
 RELATORIOS_DA_PASTA = {"pilares": (("Relatório de pilares", "grupo/pilares"),),
                        "vigas": (("Relatório de vigas", "grupo/vigas"),),

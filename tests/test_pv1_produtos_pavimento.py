@@ -1,13 +1,12 @@
 """PV.1 (pedido do Eng. Rodrigo, 15/12/2026): o pavimento escolhido na árvore traz as armaduras das lajes, a grelha ELU
 e a ELS, as pranchas da emissão e os quantitativos dele, cada um com a sua miniatura.
 
-Oráculos no próprio teste: a cor da miniatura da grelha vem do maior |M| (ELU) ou |UZ| (ELS), somado aqui à mão caso a
-caso com os fatores das combinações (sem `combinacoes.combinar`); os quantitativos do pavimento são os números da
+Oráculos no próprio teste: a miniatura da grelha é a cena do visualizador de esforços na envoltória de máximos da
+finalidade, conferida estação a estação contra o maior valor das combinações isoladas; os quantitativos do pavimento são os números da
 linha dele no consumo do edifício (`consumo_do_edificio`, a mesma fonte do resumo de materiais)."""
 from __future__ import annotations
 
 import pytest
-from PySide6.QtWidgets import QWidget
 
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import processamento as vp
@@ -23,48 +22,34 @@ def grelha():
     return proj, ed, ter, vp.resolver_grelha(proj, ed, ter.id)
 
 
-class _Principal(QWidget):
-    def __init__(self, projeto, grelhas):
-        super().__init__()
-        self.projeto, self._grelhas = projeto, grelhas
-
-    def _grelhas_do_global(self, edificio):
-        return dict(self._grelhas)
-
-
-def _a_mao(proc, finalidade):
-    """max |M| nas pontas (ELU) ou max |UZ| dos nós (ELS) pela soma dos casos com os fatores, combinação a combinação."""
-    if finalidade == "ELU":
-        combs = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
-    else:
-        combs = [c for c in proc.combinacoes if c.finalidade == cb.QUASE_PERMANENTE]
-    saida = {}
-    for c in combs:
-        for b in proc.snapshot.barras:
-            if b.tipo == "elo_rigido":
-                continue
-            if finalidade == "ELU":
-                m4 = sum(f * proc.resultados[caso].esforcos[b.id][4] for caso, f in c.parcelas)
-                m10 = sum(f * proc.resultados[caso].esforcos[b.id][10] for caso, f in c.parcelas)
-                v = max(abs(m4), abs(m10))
-            else:
-                wi = sum(f * proc.resultados[caso].deslocamentos[b.no_i][2] for caso, f in c.parcelas)
-                wj = sum(f * proc.resultados[caso].deslocamentos[b.no_j][2] for caso, f in c.parcelas)
-                v = max(abs(wi), abs(wj))
-            saida[b.id] = max(saida.get(b.id, 0.0), v)
-    return saida
-
-
 @pytest.mark.parametrize("finalidade", ["ELU", "ELS"])
-def test_valores_da_miniatura_da_grelha(grelha, finalidade):
-    from estructo_ui.miniaturas_pavimento import valores_da_grelha
+def test_miniatura_da_grelha_e_a_cena_do_visualizador_na_envoltoria(grelha, finalidade):
+    """A miniatura desenha a cena do visualizador de esforços (visual do TQS) na envoltória de máximos da finalidade.
+    Oráculo: as combinações filtradas aqui pela finalidade e, estação a estação, o maior valor das cenas de cada
+    combinação isolada (a definição de envoltória de máximos), sem passar pela envoltória do código."""
+    from estructo.analitico import visualizador_esforcos as ve
+    from estructo_ui import miniaturas_pavimento as mp
     _proj, _ed, _ter, proc = grelha
-    oraculo = _a_mao(proc, finalidade)
-    assert oraculo and max(oraculo.values()) > 0
-    calc = valores_da_grelha(proc, finalidade)
-    assert calc.keys() == oraculo.keys()
-    for k, v in oraculo.items():
-        assert calc[k] == pytest.approx(v, rel=1e-9, abs=1e-12)
+    fin = cb.ELU if finalidade == "ELU" else cb.QUASE_PERMANENTE
+    combs = [c for c in proc.combinacoes if c.finalidade == fin]
+    assert combs
+    env = mp.envoltoria_da_finalidade(proc.combinacoes, finalidade)
+    assert [c.nome for c in env.combinacoes] == [c.nome for c in combs]
+    cena = mp.cena_da_grelha(proc, finalidade)
+    grandeza = "My" if finalidade == "ELU" else "D"
+    assert cena.grandeza == grandeza
+    isoladas = [ve.cena(proc.snapshot, proc.resultados, c, grandeza, mp.DIVISOES_MINIATURA) for c in combs]
+    assert cena.diagramas.keys() == isoladas[0].diagramas.keys()
+    for bid, d in cena.diagramas.items():
+        for i, pt in enumerate(d.pontos):
+            assert pt.valor == pytest.approx(max(s.diagramas[bid].pontos[i].valor for s in isoladas), abs=1e-9)
+    assert max(abs(cena.maximo), abs(cena.minimo)) > 0
+
+
+def test_constantes_da_miniatura_sao_as_do_visualizador():
+    from estructo_ui import miniaturas_pavimento as mp
+    from estructo_ui.janelas import visualizador_esforcos as jve
+    assert mp.COR_FUNDO_TQS == jve.COR_FUNDO_TQS and mp.OPACIDADE_DIAGRAMA == jve.OPACIDADE_DIAGRAMA
 
 
 def test_miniaturas_da_grelha_e_da_folha(qtbot, grelha):
@@ -86,20 +71,20 @@ def test_miniaturas_da_grelha_e_da_folha(qtbot, grelha):
         ed.folhas.remove(folha)
 
 
-def test_visualizador_abre_na_envoltoria_da_finalidade(qtbot, grelha, monkeypatch):
-    from estructo_ui.janelas.visualizador_grelha import VisualizadorGrelha
+def test_visualizador_de_esforcos_abre_na_envoltoria_da_finalidade(qtbot, grelha):
+    """Grelha ELU/ELS abre o visualizador de esforços (o do TQS, como o do modelo espacial) na grelha do pavimento."""
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
     proj, ed, ter, proc = grelha
-    principal = _Principal(proj, {ter.id: proc})
-    qtbot.addWidget(principal)
-    monkeypatch.setattr(vp, "resolver_grelha", lambda *a, **k: pytest.fail("resolveu a grelha de novo"))
-    elu = VisualizadorGrelha(proj, ed, ter.id, "M", principal, finalidade="ELU")
+    resolver = lambda *_a: (proc.snapshot, proc.resultados, proc.combinacoes, list(proc.avisos))  # noqa: E731
+    elu = VisualizadorEsforcos(proj, ed, ter.id, "My", resolver=resolver, em_segundo_plano=False, finalidade="ELU")
+    qtbot.addWidget(elu)
+    assert elu.modelo.currentData() == ter.id
     assert elu.combinacao.currentText() == f"Envoltória {cb.ELU}: máximos"
-    assert elu.resultado.currentData() == "M" and "ELU" in elu.windowTitle()
-    els = VisualizadorGrelha(proj, ed, ter.id, "w", principal, finalidade="ELS")
+    assert elu.resultado.currentData() == "My" and "Grelha ELU" in elu.windowTitle()
+    els = VisualizadorEsforcos(proj, ed, ter.id, "D", resolver=resolver, em_segundo_plano=False, finalidade="ELS")
+    qtbot.addWidget(els)
     assert els.combinacao.currentText() == f"Envoltória {cb.QUASE_PERMANENTE}: máximos"
-    assert els.resultado.currentData() == "w"
-    sem = VisualizadorGrelha(proj, ed, ter.id, "M", principal)
-    assert sem.combinacao.currentIndex() == 0                          # sem pedido: como antes
+    assert els.resultado.currentData() == "D"
 
 
 def test_quantitativos_do_pavimento_sao_os_do_consumo(grelha):
@@ -173,12 +158,12 @@ def test_duplo_clique_abre_a_grelha_e_os_quantitativos(qtbot, monkeypatch):
     ed = Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo")])
     j.definir_projeto(Projeto(obra=Obra("Obra A"), edificios=[ed]))
     pedidos = []
-    monkeypatch.setattr(j, "abrir_visualizador_grelha", lambda *a, **k: pedidos.append((a, k)))
+    monkeypatch.setattr(j, "abrir_visualizador_esforcos", lambda *a, **k: pedidos.append((a, k)))
     monkeypatch.setattr(j, "mostrar_relatorios", lambda pagina="inicio": pedidos.append(pagina))
     tipo = ed.pavimentos[1]
     j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][1].alvo)
     j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "listagens"), j._rotulos)["Quantitativos"][0].alvo)
-    assert pedidos == [(("w",), {"pavimento_id": tipo.id, "finalidade": "ELS"}), f"materiais/{tipo.id}"]
+    assert pedidos == [((tipo.id, "D", "ELS"), {}), f"materiais/{tipo.id}"]
     assert j.barra_topo.pavimento.currentData() == tipo.id
 
 

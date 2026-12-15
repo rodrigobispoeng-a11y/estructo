@@ -56,20 +56,22 @@ if __name__ == "__main__":
     for pasta, secao, arquivo in (("lajes", "Pranchas", "PV1-pasta-lajes.png"),
                                   ("vigas", "Pranchas", "PV1-pasta-vigas.png"),
                                   ("grelha", "Grelha", "PV1-pasta-grelha.png"),
+                                  ("grelha", "Grelha#1", "PV1-pasta-grelha-els.png"),
                                   ("plantas", "Pranchas", "PV1-pasta-plantas.png"),
                                   ("listagens", "Quantitativos", "PV1-pasta-listagens.png")):
         j.selecionar_na_arvore(("grupo", edificio.id, pav.id, pasta))
         esperar(1.5)
-        clicar(secao)
+        nome_secao, _, k = secao.partition("#")
+        clicar(nome_secao, int(k or 0))
         esperar(2.0)
         j.grab().save(os.path.join(saida, arquivo))
     from estructo_ui.navegador import produtos_da_pasta
     secoes = {s.titulo: s.produtos for s in produtos_da_pasta(("grupo", edificio.id, pav.id, "grelha"), j._rotulos)}
     for k, prod in enumerate(secoes["Grelha"]):
         janela = j.abrir_grelha_do_pavimento(prod.alvo)
-        esperar(1.5)
-        if janela is not None:
-            janela.grab().save(os.path.join(saida, f"PV1-{prod.titulo.replace(' ', '-').lower()}.png"))
+        esperar(3.0)
+        if janela is not None:       # o visualizador de esforços é VTK: a captura é a da tela, não `grab()`
+            janela.screen().grabWindow(janela.winId()).save(os.path.join(saida, f"PV1-{prod.titulo.replace(' ', '-').lower()}.png"))
             janela.close()
     rel = j.mostrar_relatorios(f"materiais/{pav.id}")
     esperar(1.5)

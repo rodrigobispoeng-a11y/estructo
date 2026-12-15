@@ -26,5 +26,14 @@ Testes: `tests/test_pv1_produtos_pavimento.py` (8; oráculo da cor da grelha som
 iguais à linha do consumo), `tests/test_navegador.py` atualizado (seções do pavimento). Roteiro das capturas:
 `tools/bench/capturar_pv1.py` (edifício-exemplo processado com o global e o «Gerar detalhamento»).
 
+Grelha no visual do TQS (Eng. Rodrigo, 09h53 UTC: «as grelhas do pavimento não seguem o visual do TQS definido para o
+modelo espacial; os diagramas aparecem deitados»): o duplo clique em Grelha ELU/ELS passa a abrir o visualizador de
+esforços (o das capturas lado a lado com o TQS V26 de 28/11: perspectiva, diagramas em pé, fundo grafite, paleta e
+legenda do TQS) na grelha do pavimento, na envoltória de máximos da finalidade (`escolher_finalidade`); o visualizador
+de grelha 2D antigo não foi mexido. A miniatura é a mesma cena (`visualizador_esforcos.cena`) projetada em isométrica.
+Corrigido no visualizador: com o sólido desligado e só o pavimento, a cena física não tinha nada mostrado e a câmera
+isométrica não se aplicava (a grelha abria vista de cima, com os diagramas deitados); agora enquadra pela caixa dos nós
+do modelo analítico.
+
 Pendências: ok visual do Eng. Rodrigo. A grelha do Estructo é uma só por pavimento (ELU e ELS são as combinações
 dela); a ELS não linear das flechas (L.6) continua no botão Flechas.

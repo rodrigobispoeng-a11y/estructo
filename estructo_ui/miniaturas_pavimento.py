@@ -1,14 +1,14 @@
 """PV.1 (pedido do Eng. Rodrigo, 15/12/2026): miniaturas dos produtos do pavimento na árvore, desenhadas do próprio
 resultado, como as do gerenciador do TQS.
 
-- Grelha ELU e ELS: as barras da grelha do pavimento em planta, coloridas pelo maior |M| das combinações últimas
-  (ELU) ou pelo maior |deslocamento vertical| das combinações quase permanentes (ELS; sem elas, as de serviço que
-  houver). Usa só a grelha do último processamento global (`resultado_do_global`): sem ela não se resolve a grelha
-  só para a miniatura (fica o esquema fixo).
+- Grelha ELU e ELS (Eng. Rodrigo, 15/12/2026 09h53 UTC: «o mesmo visual do TQS definido para o modelo espacial»): a
+  cena do visualizador de esforços (`visualizador_esforcos.cena`) na envoltória da finalidade, em perspectiva
+  isométrica, com os diagramas em pé, o fundo grafite, a paleta e a malha das lajes do TQS V26. Usa só a grelha do
+  último processamento global (`resultado_do_global`): sem ela não se resolve a grelha só para a miniatura.
 - Prancha da emissão: o papel no formato da folha, o carimbo e as linhas dos desenhos de cada vista, na posição e na
   escala da folha (sem textos, que não se leem nesse tamanho), com as cores da prévia (fundo preto).
 
-Sem Qt no cálculo: `valores_da_grelha` é puro (pode ser testado contra a conta à mão)."""
+Sem Qt no cálculo: `envoltoria_da_finalidade` e `cena_da_grelha` são puros."""
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -17,10 +17,14 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 FUNDO = "#000000"
 COR_PAPEL = "#5A6470"
 COR_TEXTO = "#E8EDF3"
-# rampa da grelha, do menor ao maior valor (azul, ciano, amarelo, vermelho), como a do visualizador de grelha
-RAMPA = ((0.0, (60, 110, 230)), (0.35, (70, 200, 220)), (0.7, (242, 217, 90)), (1.0, (232, 80, 70)))
 _CACHE: dict = {}
 MAX_MINIATURAS = 120
+DIVISOES_MINIATURA = 4           # estações por barra, as do visualizador (o diagrama sai com a mesma forma)
+# os do visualizador de esforços (`janelas.visualizador_esforcos`: COR_FUNDO_TQS, OPACIDADE_DIAGRAMA), repetidos aqui
+# para a miniatura não carregar o VTK; o teste confere que são iguais
+COR_FUNDO_TQS = (32 / 255, 33 / 255, 35 / 255)
+OPACIDADE_DIAGRAMA = 0.85
+COR_APOIO_TQS = (222, 178, 128)  # cubos dos apoios do visualizador do TQS V26 (bege, captura 01 de 28/11/2026)
 
 
 def _guardar(chave, imagem):
@@ -30,94 +34,111 @@ def _guardar(chave, imagem):
     return imagem
 
 
-def _cor(f: float) -> QColor:
-    f = min(1.0, max(0.0, f))
-    for (a, ca), (b, cb_) in zip(RAMPA, RAMPA[1:]):
-        if f <= b:
-            t = (f - a) / (b - a) if b > a else 0.0
-            return QColor(*(round(x + (y - x) * t) for x, y in zip(ca, cb_)))
-    return QColor(*RAMPA[-1][1])
-
-
-def combinacoes_da_finalidade(combinacoes, finalidade: str) -> list:
-    """ELU: as combinações últimas. ELS: as quase permanentes (as da flecha); sem elas, as de serviço que houver."""
+def envoltoria_da_finalidade(combinacoes, finalidade: str):
+    """A envoltória (máximos) que o visualizador de esforços abre para a Grelha ELU ou ELS (`escolher_finalidade`):
+    ELU = as combinações últimas; ELS = as quase permanentes (as da flecha) ou, sem elas, a primeira de serviço."""
+    from estructo.analitico import visualizador_grelha as vg
     from estructo.fundacoes.blocos import cargas as cb
+    envs = [e for e in vg.envoltorias(combinacoes) if e.modo == vg.MAXIMOS and e.combinacoes]
+    fins = [e.combinacoes[0].finalidade for e in envs]
     if finalidade == cb.ELU:
-        return [c for c in combinacoes if c.finalidade == cb.ELU]
-    servico = [c for c in combinacoes if c.finalidade != cb.ELU]
-    qp = [c for c in servico if c.finalidade == cb.QUASE_PERMANENTE]
-    return qp or servico
+        alvo = cb.ELU if cb.ELU in fins else None
+    else:
+        alvo = cb.QUASE_PERMANENTE if cb.QUASE_PERMANENTE in fins else next((f for f in fins if f != cb.ELU), None)
+    return next((e for e, f in zip(envs, fins) if f == alvo), None)
 
 
-def valores_da_grelha(proc, finalidade: str) -> dict[str, float]:
-    """{barra: valor} da miniatura: ELU = max |M| nas duas pontas (esforços locais 4 e 10, o fletor da grelha) entre
-    as combinações últimas; ELS = max |UZ| dos dois nós entre as combinações de serviço. Combinação que a superposição
-    recusa (`ValueError`) fica de fora."""
-    from estructo.analitico import combinacoes as cm
-    from estructo.fundacoes.blocos import cargas as cb
-    saida: dict[str, float] = {}
-    barras = [b for b in proc.snapshot.barras if b.tipo != "elo_rigido"]
-    for c in combinacoes_da_finalidade(proc.combinacoes, finalidade):
-        try:
-            r = cm.combinar(proc.resultados, c)
-        except ValueError:
-            continue
-        if finalidade == cb.ELU:
-            for b in barras:
-                f = r.esforcos.get(b.id)
-                if f is not None:
-                    saida[b.id] = max(saida.get(b.id, 0.0), abs(f[4]), abs(f[10]))
-        else:
-            d = r.deslocamentos
-            for b in barras:
-                w = max(abs(d.get(b.no_i, (0.0,) * 3)[2]), abs(d.get(b.no_j, (0.0,) * 3)[2]))
-                saida[b.id] = max(saida.get(b.id, 0.0), w)
-    return saida
+def cena_da_grelha(proc, finalidade: str, divisoes: int = DIVISOES_MINIATURA):
+    """A cena 3D (`visualizador_esforcos.cena`) que o visualizador de esforços desenha ao abrir a Grelha ELU (momento
+    fletor My) ou ELS (deslocamentos), na envoltória da finalidade. None sem combinações dessa finalidade."""
+    from estructo.analitico import visualizador_esforcos as ve
+    env = envoltoria_da_finalidade(proc.combinacoes, finalidade)
+    if env is None:
+        return None
+    grandeza = "My" if finalidade == "ELU" else "D"
+    return ve.cena(proc.snapshot, proc.resultados, env, grandeza, divisoes)
+
+
+def _projetar_iso(p):
+    """Vista isométrica do visualizador (câmera em (1, −1, 1), Z para cima): (x da tela, y da tela para baixo)."""
+    x, y, z = p
+    return (x + y) / 1.4142135623730951, -(-x + y + 2.0 * z) / 2.449489742783178
 
 
 def miniatura_da_grelha(proc, finalidade: str, largura: int, altura: int) -> QPixmap | None:
-    """As barras da grelha em planta, coloridas pelo valor (`valores_da_grelha`); vigas mais grossas. None sem barras."""
+    """A grelha do pavimento como o visualizador de esforços a abre (o visual do TQS V26): perspectiva isométrica,
+    fundo grafite, diagramas EM PÉ (My da envoltória ELU; na ELS, a deformada quase permanente) pintados na paleta
+    do TQS, malha das lajes em azul-ardósia e os apoios em bege. None sem barras ou sem combinações."""
+    from estructo.analitico import visualizador_esforcos as ve
     chave = ("grelha", id(proc), len(proc.resultados), finalidade, largura, altura)
     g = _CACHE.get(chave)
     if g is not None and g[0] is proc:
         return g[1]
     snap = proc.snapshot
-    barras = [b for b in snap.barras if b.tipo != "elo_rigido"]
-    if not barras:
+    cena = cena_da_grelha(proc, finalidade)
+    if cena is None or not cena.diagramas:
         return None
-    valores = valores_da_grelha(proc, finalidade)
-    # a escala de cores é de cada tipo de barra: as vigas têm momentos bem maiores que as faixas de laje, e numa
-    # escala só a laje ficaria inteira no azul
-    maior = {t: max((valores.get(b.id, 0.0) for b in barras if (b.tipo == "grelha_laje") == t), default=0.0) or 1.0
-             for t in (True, False)}
-    pontos = {}
-    for b in barras:
-        for n in (b.no_i, b.no_j):
-            if n not in pontos:
-                no = snap.no(n)
-                pontos[n] = (no.x, no.y)
-    xs, ys = [p[0] for p in pontos.values()], [p[1] for p in pontos.values()]
-    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    deformada = cena.grandeza == "D"
+    xs = [(n.x, n.y, n.z) for n in snap.nos]
+    diag = max(1.0, sum((max(p[k] for p in xs) - min(p[k] for p in xs)) ** 2 for k in range(3)) ** 0.5)
+    # a mesma escala dos diagramas que o visualizador usa na grelha com o zoom em 100 % (`VisualizadorEsforcos.escala`)
+    escala = cena.escala_automatica(diag, 0.10 if deformada else 0.08)
+    legenda = ve.legenda_tqs(cena.minimo, cena.maximo)
+
+    def cor(v, laje=False, alfa=255):
+        r, g_, b = ve.cor_tqs(v, cena.minimo, cena.maximo, legenda, laje=laje)
+        return QColor(round(r * 255), round(g_ * 255), round(b * 255), alfa)
+    desenhos = {bid: (d, d.desenho(escala)) for bid, d in cena.diagramas.items()}
+    pontos = [_projetar_iso(q) for d, des in desenhos.values() for q in (*des, *(p.base for p in d.pontos))]
+    x0, x1 = min(p[0] for p in pontos), max(p[0] for p in pontos)
+    y0, y1 = min(p[1] for p in pontos), max(p[1] for p in pontos)
     imagem = QPixmap(largura * 2, altura * 2)
     imagem.setDevicePixelRatio(2)
-    imagem.fill(QColor(FUNDO))
+    imagem.fill(QColor(*(round(c * 255) for c in COR_FUNDO_TQS)))
     p = QPainter(imagem)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    margem = max(4.0, min(largura, altura) * 0.08)
+    margem = max(4.0, min(largura, altura) * 0.06)
     k = min((largura - 2 * margem) / max(x1 - x0, 1e-9), (altura - 2 * margem) / max(y1 - y0, 1e-9))
-    ox = margem + ((largura - 2 * margem) - (x1 - x0) * k) / 2
-    oy = margem + ((altura - 2 * margem) - (y1 - y0) * k) / 2
+    ox = (largura - (x1 - x0) * k) / 2
+    oy = (altura - (y1 - y0) * k) / 2
 
-    def q(xy):
-        return QPointF(ox + (xy[0] - x0) * k, altura - oy - (xy[1] - y0) * k)
-    grossa = max(1.0, min(largura, altura) / 40)
-    # lajes primeiro, vigas por cima (como no visualizador)
-    for b in sorted(barras, key=lambda b: b.tipo != "grelha_laje"):
-        laje = b.tipo == "grelha_laje"
-        caneta = QPen(_cor(valores.get(b.id, 0.0) / maior[laje]), 0.6 if laje else grossa)
-        caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(caneta)
-        p.drawLine(q(pontos[b.no_i]), q(pontos[b.no_j]))
+    def q(xyz):
+        a, b = _projetar_iso(xyz)
+        return QPointF(ox + (a - x0) * k, oy + (b - y0) * k)
+    fino = max(0.5, min(largura, altura) / 400)
+    grosso = max(0.8, min(largura, altura) / 200)
+    # de trás para a frente (o mais distante da câmera primeiro), lajes antes das vigas, como a ordem do VTK aparenta
+    ordem = sorted(desenhos.values(), key=lambda dd: (dd[0].tipo != "laje",
+                                                      sum(_projetar_iso(pt.base)[1] for pt in dd[0].pontos)))
+    for d, des in ordem:
+        laje = d.tipo == "laje"
+        vals = [pt.valor for pt in d.pontos]
+        if deformada:
+            for i in range(len(des) - 1):
+                p.setPen(QPen(cor((vals[i] + vals[i + 1]) / 2, laje), fino if laje else grosso))
+                p.drawLine(q(des[i]), q(des[i + 1]))
+            continue
+        for i in range(len(des) - 1):              # as faixas entre o eixo e a linha do diagrama, em pé
+            v = (vals[i] + vals[i + 1]) / 2
+            caminho = QPainterPath(q(d.pontos[i].base))
+            for pt in (d.pontos[i + 1].base, des[i + 1], des[i]):
+                caminho.lineTo(q(pt))
+            caminho.closeSubpath()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(cor(v, laje, round(255 * OPACIDADE_DIAGRAMA)))
+            p.drawPath(caminho)
+        for i in range(len(des) - 1):              # o eixo pintado pelo valor (a malha da laje sem esforço: ardósia)
+            p.setPen(QPen(cor((vals[i] + vals[i + 1]) / 2, laje), fino if laje else grosso))
+            p.drawLine(q(d.pontos[i].base), q(d.pontos[i + 1].base))
+    lado = max(2.0, min(largura, altura) / 45)
+    p.setPen(QPen(QColor(120, 84, 50), 0.5))
+    p.setBrush(QColor(*COR_APOIO_TQS))
+    nos = {n.id: n for n in snap.nos}
+    for v in snap.vinculos:                        # os apoios (vínculos) do modelo, como os cubos do TQS
+        n = nos.get(v.no)
+        if n is not None:
+            c = q((n.x, n.y, n.z))
+            p.drawRect(QRectF(c.x() - lado / 2, c.y() - lado / 2, lado, lado))
     _etiqueta(p, finalidade, largura)
     p.end()
     _guardar(chave, (proc, imagem))

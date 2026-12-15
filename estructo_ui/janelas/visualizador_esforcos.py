@@ -1078,7 +1078,7 @@ class VisualizadorEsforcos(QWidget):
     fechada = Signal(object)
 
     def __init__(self, projeto, edificio, modelo: str = "", resultado: str = "My", resolver=None,
-                 em_segundo_plano: bool = True, parent=None) -> None:
+                 em_segundo_plano: bool = True, parent=None, finalidade: str | None = None) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("visualizadorEsforcos")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -1227,6 +1227,25 @@ class VisualizadorEsforcos(QWidget):
         self.arvore.itemClicked.connect(lambda it, _c: self.escolher(it.data(0, Qt.ItemDataRole.UserRole) or ""))
         self.resize(1600, 900)
         self.carregar()
+        if finalidade:
+            self.escolher_finalidade(finalidade)
+
+    def escolher_finalidade(self, finalidade: str) -> bool:
+        """PV.1 (15/12/2026): a Grelha ELU ou ELS da pasta do pavimento abre aqui, no visual do TQS, já na envoltória
+        (máximos) da finalidade: «ELU» = as combinações últimas; «ELS» = as quase permanentes (as da flecha) ou, sem
+        elas, a primeira de serviço. Devolve False se a finalidade não tiver combinações (fica a escolha de antes)."""
+        from estructo.fundacoes.blocos import cargas as cb
+        fins = [e.combinacoes[0].finalidade for e in getattr(self, "_envoltorias", ()) if e.combinacoes]
+        if finalidade == cb.ELU:
+            alvo = cb.ELU if cb.ELU in fins else None
+        else:
+            alvo = cb.QUASE_PERMANENTE if cb.QUASE_PERMANENTE in fins else next((f for f in fins if f != cb.ELU), None)
+        i = self.combinacao.findText(f"Envoltória {alvo}: máximos") if alvo else -1
+        if i < 0:
+            return False
+        self.combinacao.setCurrentIndex(i)
+        self.setWindowTitle(f"Estructo • Grelha {finalidade} • {self.modelo.currentText()} • {self.edificio.nome}")
+        return True
 
     # --- botões da barra de seleção ---------------------------------------------------------------------------------
     def _acao(self, texto: str, icone_nome: str | None, dica: str, marcavel: bool = True, marcada: bool = False,
@@ -1667,6 +1686,12 @@ class VisualizadorEsforcos(QWidget):
         self._arvore()
         self.redesenhar()
         self.vista.vista_padrao("iso")            # grelha também em perspectiva: os diagramas ficam em pé, como no TQS
+        # PV.1 (15/12/2026): com o sólido desligado e só o pavimento da grelha, a cena física pode não ter nada mostrado;
+        # a câmera isométrica não se aplicava e a vista ficava na do VTK (de cima, diagramas deitados). Enquadra pela
+        # caixa dos nós do modelo analítico, que sempre existe.
+        if snap.nos:
+            self.vista.cena.enquadrar(caixa=tuple(f(getattr(n, e) for n in snap.nos)
+                                                  for f in (min, max) for e in ("x", "y", "z")))
         if pav and self.acao_flechas.isChecked():
             self._flechas_mudou(True)
             return

@@ -714,6 +714,16 @@ def carga_laje_tributaria_antes_d2324():
 
 
 @pytest.fixture(scope="module")
+def secao_laje_antes_d2337():
+    """VI.11z13 (D-2337, 15/12/2026): os oráculos gravados com a seção da barra de laje maciça cortada junto do pilar
+    (D-1085) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_largura_secao_malha` volta a 0. A regra do TQS
+    tem o próprio teste (test_grelha_secao_malha_d2337)."""
+    mp = _padrao_antigo("grelha_largura_secao_malha", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def pp_viga_pelo_volume_antes_d2329():
     """VI.11z6 (D-2329, 15/12/2026): os oráculos escritos com o peso próprio da viga na grelha pelo volume do somatório
     (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `cargas_viga_pp_pela_secao`

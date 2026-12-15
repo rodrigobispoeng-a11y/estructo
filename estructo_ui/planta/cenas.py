@@ -433,7 +433,7 @@ class CenasGuardadasMixin:
         self._arrasto_vertice = None
         self._grip_pendente = None
         self.grips_vertice = []
-        existentes = self._ids_existentes()
+        existentes = self._ids_existentes() if self.selecao else ()     # IU.F104: sem seleção, nada a conferir
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self._referencias_valor = None
         self._encontros_guardados = None

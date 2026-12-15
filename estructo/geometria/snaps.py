@@ -79,6 +79,8 @@ class Referencias:
     _desenhados_c: tuple = field(default=None, repr=False, compare=False)
     _conjunto: frozenset = field(default=None, repr=False, compare=False)
     _caixas: dict = field(default=None, repr=False, compare=False)
+    # IU.F103: chave de `_sem_repetidos` → ponto, dos `pontos` (quando quem fez já tinha): `somar` junta sem refazer
+    _chaves: dict = field(default=None, repr=False, compare=False)
 
     def matriz(self) -> np.ndarray:
         if self._matriz is None:
@@ -613,11 +615,42 @@ def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = ()
 
 
 def somar(a: Referencias, b: Referencias) -> Referencias:
-    """As duas referências juntas (J.19: as da planta e as das linhas de construção, das anotações...)."""
-    return referencias(list(a.pontos) + list(b.pontos), list(a.segmentos) + list(b.segmentos),
-                       list(a.eixos) + list(b.eixos), circulos=list(a.circulos) + list(b.circulos),
-                       curvas=list(a.curvas) + list(b.curvas), poligonos=list(a.poligonos) + list(b.poligonos),
-                       insercoes=list(a.insercoes) + list(b.insercoes), nos=list(a.nos) + list(b.nos),
-                       centros=list(a.centros) + list(b.centros), quadrantes=list(a.quadrantes) + list(b.quadrantes),
-                       desenhados=list(a.desenhados) + list(b.desenhados),
-                       medios_extra=list(a.medios_extra) + list(b.medios_extra))
+    """As duas referências juntas (J.19: as da planta e as das linhas de construção, das anotações...).
+
+    IU.F102 (15/12/2026): as duas já saíram de `referencias` (pontos sem repetidos, coordenadas em float, polígonos com
+    3 ou mais vértices): só junta, sem refazer a conta das duas (o cursor somava as ~4 mil referências da planta
+    duas vezes no primeiro movimento depois de cada comando). Mesmo resultado de `referencias` com as listas somadas."""
+    if b.pontos:
+        chaves = dict(a._chaves) if a._chaves is not None else _chaves_dos_pontos(a.pontos)
+        for p in b.pontos:
+            chaves.setdefault((round(p[0], 9), round(p[1], 9)), p)
+        pontos = tuple(chaves.values())
+    else:
+        chaves, pontos = a._chaves, a.pontos
+    saida = Referencias(pontos, a.segmentos + b.segmentos, a.eixos + b.eixos,
+                        a.circulos + b.circulos, a.curvas + b.curvas, a.poligonos + b.poligonos,
+                        _juntar_pontos(a.insercoes, b.insercoes), _juntar_pontos(a.nos, b.nos),
+                        _juntar_pontos(a.centros, b.centros), _juntar_pontos(a.quadrantes, b.quadrantes),
+                        a.desenhados + b.desenhados, _juntar_pontos(a.medios_extra, b.medios_extra))
+    if chaves is not None:
+        object.__setattr__(saida, "_chaves", chaves)
+    return saida
+
+
+def _chaves_dos_pontos(pontos) -> dict:
+    chaves: dict = {}
+    for p in pontos:
+        chaves.setdefault((round(p[0], 9), round(p[1], 9)), p)
+    return chaves
+
+
+def _juntar_pontos(a: tuple[Ponto, ...], b: tuple[Ponto, ...]) -> tuple[Ponto, ...]:
+    """`_sem_repetidos(a + b)` para `a` e `b` já sem repetidos (o primeiro de cada ponto fica, na ordem)."""
+    if not b:
+        return a
+    if not a:
+        return b
+    vistos: dict = {}
+    for p in a + b:
+        vistos.setdefault((round(p[0], 9), round(p[1], 9)), p)
+    return tuple(vistos.values())

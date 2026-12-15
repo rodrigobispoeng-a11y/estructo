@@ -44,6 +44,7 @@ def test_tela_e_botao(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.laje")
     j.registro.executar("calculadora.laje")
+    qtbot.waitUntil(lambda: j._calculadora_laje.resultado is not None, timeout=60000)  # JA.6: calcula logo após abrir
     c = j._calculadora_laje
     assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() >= 2
     c.h.setValue(0.12)

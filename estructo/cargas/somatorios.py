@@ -155,12 +155,15 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             continue
         v = volumes["Laje"].get(laje.id, 0.0)
         descricao = "peso próprio (volume sem os encontros)"
-        vazios = _vazios(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Nervurada" else \
-            _vazios_trelicada(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Treliçada" else None
+        obstaculos = list(volumes["Obstaculos"].values())
+        # JA.2 (15/12/2026): os vazios livres da nervurada uma vez por laje (antes, duas: o volume e a lista)
+        livres: list = []
+        vazios = _vazios(r, s, obstaculos, livres) if r.tipo == "Nervurada" else \
+            _vazios_trelicada(r, s, obstaculos) if r.tipo == "Treliçada" else None
         if vazios is not None:
             v_vazio, n = vazios
             if r.tipo == "Nervurada":
-                s.vazios[laje.id] = _lista_dos_vazios(r, list(volumes["Obstaculos"].values()))
+                s.vazios[laje.id] = _lista_dos_vazios(r, obstaculos, livres)
             v -= v_vazio
             descricao = (f"peso próprio (volume sem os encontros, menos {n} blocos de enchimento)" if r.tipo == "Treliçada"
                          else f"peso próprio (volume sem os encontros, menos {n} vazios da fôrma)")
@@ -351,7 +354,7 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
                                       c.valor * area))
 
 
-def _vazios(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
+def _vazios(r, s: Somatorio, obstaculos: list, guardar: list | None = None) -> tuple[float, int] | None:
     """K.3d8a: volume dos vazios da nervurada com centro dentro do contorno (fora dos furos) e quantos são; None sem a
     geometria (cai na hipótese de maciça). O vazio cuja base (a maior, embaixo, girada pelo ângulo da fôrma) invade a
     planta de uma viga ou de um pilar não é descontado (o recorte dos encontros já tirou esse volume da laje; descontar
@@ -370,6 +373,8 @@ def _vazios(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} vazio(s) com o centro fora do contorno da laje; não "
                         "descontados")
     livres = _livres(r, obstaculos)
+    if guardar is not None:                 # JA.2: quem chama reaproveita a lista (`_lista_dos_vazios`)
+        guardar[:] = livres
     if len(livres) < len(dentro):
         s.avisos.append(f"{r.nome}: {len(dentro) - len(livres)} vazio(s) sobre viga ou pilar; não descontados")
     return sum(volume_do_vazio(n.forma, c.medida_x, c.medida_y) for c in livres), len(livres)
@@ -382,6 +387,10 @@ def _livres(r, obstaculos: list) -> list:
     contorno = [tuple(q) for q in r.contorno]
     # PG.28 (11/12/2026): a base de cada vazio uma vez só (antes, refeita para cada obstáculo); a mesma pergunta
     furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+    # JA.2 (15/12/2026): cada base só contra os obstáculos cuja caixa não está separada da dela por mais de pg.TOL, o
+    # MESMO teste com que `se_sobrepoem` responde «não» de saída (os outros dariam False): mesmo resultado, sem os
+    # ~7 milhões de chamadas da OBRA-7 (Somatório de cargas 6,7 s ao abrir)
+    caixas = _caixas(obstaculos)
     livres = []
     for c in n.vazios:
         centro = tuple(c.centro)
@@ -390,17 +399,39 @@ def _livres(r, obstaculos: list) -> list:
             continue
         if obstaculos:
             base = _base_do_vazio(n, c)
-            if any(pg.se_sobrepoem(base, o) for o in obstaculos):
+            if any(pg.se_sobrepoem(base, obstaculos[k]) for k in _perto(base, caixas)):
                 continue
         livres.append(c)
     return livres
 
 
-def _lista_dos_vazios(r, obstaculos: list) -> list[tuple[list[tuple[float, float]], float]]:
-    """K.3d5c (D-1072): [(base inferior em planta, volume m³)] dos vazios descontados (`_livres`)."""
+def _caixas(obstaculos: list):
+    """(xmin, xmax, ymin, ymax) de cada obstáculo, em vetores (numpy), na ordem da lista."""
+    import numpy as np
+    if not obstaculos:
+        return None
+    return tuple(np.array(v, dtype=float) for v in zip(*(
+        (min(q[0] for q in o), max(q[0] for q in o), min(q[1] for q in o), max(q[1] for q in o)) for o in obstaculos)))
+
+
+def _perto(poligono, caixas) -> list[int]:
+    """Índices dos obstáculos cuja caixa não fica separada da do polígono por mais de pg.TOL (o teste de saída de
+    `pg.se_sobrepoem`, com as mesmas comparações em ponto flutuante)."""
+    import numpy as np
+    xmin, xmax, ymin, ymax = caixas
+    xs, ys = [q[0] for q in poligono], [q[1] for q in poligono]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    separadas = (x0 > xmax + pg.TOL) | (xmin > x1 + pg.TOL) | (y0 > ymax + pg.TOL) | (ymin > y1 + pg.TOL)
+    return np.flatnonzero(~separadas).tolist()
+
+
+def _lista_dos_vazios(r, obstaculos: list, livres: list | None = None) -> list[tuple[list[tuple[float, float]], float]]:
+    """K.3d5c (D-1072): [(base inferior em planta, volume m³)] dos vazios descontados (`_livres`); `livres`: os
+    que `_vazios` já achou (JA.2)."""
     from estructo.modelo.formas_nervura import volume_do_vazio
     n = r.nervura
-    return [(_base_do_vazio(n, c), volume_do_vazio(n.forma, c.medida_x, c.medida_y)) for c in _livres(r, obstaculos)]
+    livres = _livres(r, obstaculos) if livres is None else livres
+    return [(_base_do_vazio(n, c), volume_do_vazio(n.forma, c.medida_x, c.medida_y)) for c in livres]
 
 
 def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
@@ -420,13 +451,15 @@ def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | 
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} bloco(s) com o centro fora do contorno da laje; não "
                         "descontados")
     volume, contados, parciais = 0.0, 0, 0
+    caixas = _caixas(obstaculos)            # JA.2: só os obstáculos de caixa próxima (mesmo teste de saída)
     for c in dentro:
         inf = en.contorno_da_cubeta(n.forma, n.angulo, c, "inferior")
         sup = en.contorno_da_cubeta(n.forma, n.angulo, c, "superior")
         pegada = en.contorno_da_cubeta(n.forma, n.angulo, c, "pegada")
         encolhida = [(x - 1e-3 * math.copysign(1, x - c.centro[0]), y - 1e-3 * math.copysign(1, y - c.centro[1]))
                      for x, y in pegada]
-        invadidos = [o for o in obstaculos if pg.se_sobrepoem(encolhida, o)]
+        invadidos = [obstaculos[k] for k in (_perto(encolhida, caixas) if caixas is not None else ())
+                     if pg.se_sobrepoem(encolhida, obstaculos[k])]
         fora = 1.0
         if invadidos:
             # D-1815 (OBRA-9, superelemento da laje do TQS V22, FOR0005MSE.GRE): o bloco encostado na viga que entra

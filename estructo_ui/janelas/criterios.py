@@ -28,7 +28,8 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import criterios as cr
-from estructo.modelo import ERRO, PERFIS_NORMA, Criterio, Projeto, validar
+from estructo.modelo import (ERRO, PERFIS_NORMA, Criterio, Projeto, problemas_dos_criterios,
+                             problemas_dos_criterios_pranchas)
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
 from estructo_ui.janelas.criterios_cartoes import PainelCartoes, Seletor
@@ -672,10 +673,11 @@ class JanelaCriterios(QDialog):
         self.aviso_norma.setVisible(norma.startswith("NBR 6118:2014"))
         self._preencher_lista(criterios, norma)
         teste = Projeto(edificios=self.projeto.edificios, criterios=criterios)
-        # IU.F19: só os erros dos critérios contam aqui; a conferência interna dos documentos de desenho não muda
-        # nenhum deles (era ~0,4 s a cada edição no edifício-modelo)
-        erros = [p.mensagem for p in validar(teste, documentos=False)
-                 if p.severidade == ERRO and p.caminho.startswith("criterios")]
+        # IU.F19: só os erros dos critérios contam aqui. JA.3 (15/12/2026): só eles são conferidos (os de caminho
+        # «criterios…» do `validar`, na mesma ordem: critérios de pranchas e sobrescritas), sem validar o edifício
+        # inteiro a cada edição (~0,1–0,2 s na OBRA-7)
+        erros = [p.mensagem for p in (*problemas_dos_criterios_pranchas(teste), *problemas_dos_criterios(teste))
+                 if p.severidade == ERRO]
         alteradas = self.chaves_alteradas()
         tabelas_validas = all(t.valido() for t in self.tabelas.values())
         self.barra.botao_aplicar.setEnabled(bool(alteradas) and tabelas_validas and not erros)

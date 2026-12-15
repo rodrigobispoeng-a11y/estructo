@@ -8,7 +8,8 @@ global (`ResultadoGlobal.vigas`, já com as vigas dimensionadas) ficam guardadas
 (`memoria-grelhas`), aparada à parte.
 
 Chaves:
-- as grelhas de um global: o edifício e as assinaturas do modelo ao fim dele (`processamento.assinaturas`, D-16);
+- as grelhas de um global: o edifício e as assinaturas do modelo ao fim dele (`processamento.assinaturas_da_analise`,
+  D-16 sem os cabos em planta, RR.12);
 - o último global de cada edifício: as assinaturas dele. A etapa Protensão usa as grelhas do último global como na
   sessão (avisando a RPU mudada depois dele, D-1990); os textos das lajes, só com o modelo igual ao do global.
 """
@@ -49,7 +50,7 @@ def _gravar(k, valor) -> bool:
 
 def _assinaturas(edificio, criterios) -> tuple:
     from estructo import processamento as prc
-    return tuple(sorted(prc.assinaturas(edificio, criterios or ()).items()))
+    return tuple(sorted(prc.assinaturas_da_analise(edificio, criterios or ()).items()))    # RR.12: sem os cabos
 
 
 def guardar(edificio, assinaturas: dict, grelhas: dict) -> int:

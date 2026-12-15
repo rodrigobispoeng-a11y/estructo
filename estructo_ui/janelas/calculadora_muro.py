@@ -51,7 +51,7 @@ def _opcional(caixa: QCheckBox, campo: QWidget, marcado: bool) -> None:
 class CalculadoraMuro(QWidget):
     """`criterios`: os critérios do projeto aberto (FS mínimos, e/B, γsat, CAA…) ou () para os padrões."""
 
-    def __init__(self, criterios=(), parent: QWidget | None = None) -> None:
+    def __init__(self, criterios=(), parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de muro de arrimo")
         self.resize(1600, 950)
@@ -279,7 +279,8 @@ class CalculadoraMuro(QWidget):
         from PySide6.QtWidgets import QApplication
         QApplication.instance().focusChanged.connect(self._foco_mudou)
         self._fundacao_mudou()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         self.atualizar_esquema()
         aplicar_estilo(self)
 

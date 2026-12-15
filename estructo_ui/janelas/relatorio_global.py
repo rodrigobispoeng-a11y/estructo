@@ -581,11 +581,9 @@ class JanelaRelatorioGlobal(QDialog):
                 self.ao_acao(acao, alvo)
 
     def texto_da_listagem(self) -> str:
-        """PL.2: o texto da listagem da página atual (`tqs/selec[/pav]`), como sai no .LST."""
+        """PL.2: o texto da listagem da página atual (`tqs/selec|carpil[/pav]`), como sai no .LST."""
         from estructo import relatorios_pilares_tqs as rpt
-        partes = self.endereco.split("/")[1:]
-        pav = partes[1] if len(partes) > 1 else ""
-        return rpt.listagem_selec(self.contexto, pav) if partes and partes[0] == "selec" else ""
+        return rpt.texto_da_listagem(self.endereco.split("/")[1:], self.contexto)
 
     def gravar_listagem(self, arquivo: str, caminho: str | None = None) -> str:
         """PL.2: grava a listagem da página em `caminho` (pergunta onde, sem ele), em Latin-1 como as do TQS."""

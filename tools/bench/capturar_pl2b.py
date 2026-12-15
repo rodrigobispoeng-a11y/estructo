@@ -84,6 +84,17 @@ if __name__ == "__main__":
     esperar(0.5)
     rel.grab().save(os.path.join(saida, "PL2b-carpil-reacoes.png"))
     rel.gravar_listagem("CARPIL.LST", os.path.join(saida, "CARPIL.LST"))
+    t = time.perf_counter()
+    rel.ir(f"tqs/lispil/{pav.id}")                     # PL.3
+    print("lispil", round(time.perf_counter() - t, 1), flush=True)
+    esperar(1.0)
+    rel.grab().save(os.path.join(saida, "PL3-lispil.png"))
+    rel.navegador.find("PILAR:")
+    barra.setValue(barra.value() + rel.navegador.viewport().height() - 60)
+    sem_selecao()
+    esperar(0.5)
+    rel.grab().save(os.path.join(saida, "PL3-lispil-pilar.png"))
+    rel.gravar_listagem("LISPIL.LST", os.path.join(saida, "LISPIL.LST"))
     for formato in ("pdf", "txt"):
         print(j.exportar_pasta_pilares(dado, formato, os.path.join(saida, formato)), flush=True)
     print("ok", pav.nome, flush=True)

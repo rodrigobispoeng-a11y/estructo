@@ -539,7 +539,13 @@ class JanelaRelatorioGlobal(QDialog):
             self.navegador.setHtml(rr.pagina(endereco, _SemResultado()))
             trilha = [("Relatórios", None)]
         else:
-            self.navegador.setHtml(rr.pagina(endereco, self.contexto))
+            # PL.3: a LISPIL dimensiona cada lance com cada bitola (segundos na obra grande): cursor de espera
+            from PySide6.QtWidgets import QApplication
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.navegador.setHtml(rr.pagina(endereco, self.contexto))
+            finally:
+                QApplication.restoreOverrideCursor()
             trilha = rr.trilha(endereco, self.contexto)
         partes = []
         for rotulo, alvo in trilha:

@@ -294,7 +294,9 @@ RELATORIOS_PILARES_TQS = (("Relatório de pilares", "Pilares › Pilar › Anál
 LISTAGENS_PILARES_TQS = (("SELEC - Seleção de bitolas", "Lance a lance: seção, ferros, estribo, T, λ, ν, 2ª ordem",
                           "tqs/selec"),
                          ("CARPIL - Esforços do pórtico", "Caso 1 (cargas verticais): esforços locais, ΣN por piso e "
-                          "reações", "tqs/carpil"))
+                          "reações", "tqs/carpil"),
+                         ("LISPIL - Armadura por bitola", "Cada lance com cada bitola: barras, As, ρ e o esforço que "
+                          "governa", "tqs/lispil"))
 
 
 def exportavel(alvo) -> bool:

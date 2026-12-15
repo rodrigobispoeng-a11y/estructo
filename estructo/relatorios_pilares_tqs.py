@@ -913,3 +913,296 @@ def nome_do_arquivo(pagina: str, ctx) -> str:
     nome = next((p.nome for p in getattr(ctx.edificio, "pavimentos", ()) if p.id == pav), "")
     limpo = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in nome).strip().replace(" ", "-")
     return f"{base}-{limpo}" if limpo else base
+
+
+# --------------------------------------------------------------------------------------------- PL.3: LISPIL
+TF_CM_POR_KNM = 100.0 / G          # 1 kN·m = 100/9,80665 tf·cm
+LINHA_LISPIL = "+----.-----.-----.---.---.----.----.---.---.---.------.---.------.--------.--------+------------.--------------.---------------."
+CAB_LISPIL = ("LANCE B(cm) H(cm) ROS SEL BITL BITE  Nb NbH NbB AS(cm)  RO ASnec | LBDALM   LAMBDA | FNd (tf)     Mxd (tf,cm)"
+              "      Myd (tf,cm) |")
+TRACO_LISPIL = "|____._____._____.___.___.____.____.___.___.___.______.___.______|________.________|____________.______________._______________|"
+PONTOS_LISPIL = "|...|...|....|....|...|...|...|......|...|......|........|........|............|..............|...............|"
+LARGURA_LISPIL = len(TRACO_LISPIL)
+NOTA_LISPIL = (
+    " **Nota A**: ",
+    "  A combinação listada é a que governa o arranjo adotado no lance: a de maior relação Sd/Rd entre todas as",
+    "  combinações e seções verificadas (topo, meio e base). Cada linha do lance é o arranjo mais leve que passa",
+    "  com aquela bitola; a linha marcada com «L.» é a do arranjo adotado no detalhamento.",
+)
+
+
+@dataclass(frozen=True)
+class OpcaoBitola:
+    bitola: float              # mm
+    estribo: float             # mm
+    nb: int
+    nb_h: int                  # barras na face de comprimento H (cantos incluídos)
+    nb_b: int                  # barras intermediárias na face de comprimento B
+    as_cm2: float
+    rho: float                 # %
+
+
+@dataclass(frozen=True)
+class LanceLispil:
+    numero: int
+    nivel: str
+    b: float                   # cm
+    h: float                   # cm
+    opcoes: tuple              # OpcaoBitola, das bitolas que passam
+    adotada: int               # índice em `opcoes` do arranjo adotado (-1 se nenhuma coincide)
+    as_nec: float              # cm²
+    lambda_1: float | None
+    lam: float | None
+    fnd: float                 # tf
+    mxd: float                 # tf·cm
+    myd: float                 # tf·cm
+    combinacao: int            # número da combinação que governa
+    caso: int = 0              # caso do pórtico da linha «CASO PÓRTICO» (0 = o mesmo número da combinação)
+    sel: tuple | None = None   # (nº de barras, ρ %) do arranjo adotado: SEL e ROS na linha «L.» (None: os da linha)
+
+
+def _opcoes_do_lance(ctx, pilar, lance_id: str):
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+    return opcoes_dos_criterios(getattr(ctx.projeto, "criterios", ()) or (), ctx.edificio.norma,
+                                edificio=ctx.edificio.id, pavimento=lance_id.partition("#")[0], elemento=pilar.id)
+
+
+def estribo_da_bitola(phi_l: float, op) -> float:
+    """φt da linha da bitola: o menor das bitolas de estribo dos critérios com φt ≥ máx(5 mm; φℓ/4) (NBR 6118:2023,
+    18.4.3) e, com o critério da tabela do escritório (D-2062), nunca abaixo dela."""
+    from estructo.pilares.transversal import estribo_minimo_da_tabela
+    minimo = max(5.0, phi_l / 4.0)
+    if getattr(op, "estribo_tabela", False):
+        minimo = max(minimo, estribo_minimo_da_tabela(phi_l))
+    return min((t for t in getattr(op, "bitolas_estribo", (5.0, 6.3, 8.0, 10.0)) if t >= minimo - 1e-9),
+               default=minimo)
+
+
+def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float, op, cobrimento: float,
+                        nd: float) -> OpcaoBitola | None:
+    """O arranjo equivalente da bitola (a linha da LISPIL): o mais leve do catálogo de arranjos retangulares que cabem
+    (espaçamento livre mínimo, 18.4.2.2) com As ≥ As,nec e que passa nas regras de detalhamento do arranjo
+    (`verificacao.verificar_arranjo` sem as seções: nº mínimo de barras, barra em cada vértice, espaçamento máximo,
+    As,mín e As,máx; 17.3.5.3 e 18.4.2). Sem dimensionar de novo: o As,nec é o do lance processado. b, h e cobrimento
+    em m, as_nec em m²."""
+    from dataclasses import replace
+
+    from estructo.pilares.arranjos import catalogo_retangular
+    from estructo.pilares.verificacao import verificar_arranjo
+    phi_t = estribo_da_bitola(bitola, op)
+    for arr in catalogo_retangular(b, h, bitolas=(bitola,), cobrimento=cobrimento, estribo_mm=phi_t):
+        if arr.area < as_nec - 1e-12:
+            continue
+        sec = replace(secao, barras=arr.barras(b, h, cobrimento=cobrimento, estribo_mm=phi_t))
+        det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=op.emenda_traspasse,
+                                cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
+                                fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima)
+        if all(v.ok for v in det):
+            return OpcaoBitola(bitola, phi_t, arr.n_barras, arr.ny, arr.nx - 2, arr.area * 1e4,
+                               arr.area / (b * h) * 100.0)
+    return None
+
+
+def _as_nec_no_processo(escolha):
+    from estructo.pilares.as_necessario import as_necessario
+    try:
+        return as_necessario(escolha).as_nec * 1e4
+    except (ValueError, ArithmeticError, AttributeError):
+        return None
+
+
+def _rodar(tarefas: list[tuple], edificio, processos: int) -> list:
+    """[(função, argumentos)] em `processos` processos de trabalho (os mesmos do dimensionamento), na ordem; um só
+    processo (ou uma tarefa) roda aqui mesmo."""
+    from estructo.pilares import dimensionamento as dm
+    if processos <= 1 or len(tarefas) <= 1:
+        antes = dm._EDIFICIO_DO_PROCESSO
+        dm._EDIFICIO_DO_PROCESSO = edificio
+        try:
+            return [f(*a) for f, a in tarefas]
+        finally:
+            dm._EDIFICIO_DO_PROCESSO = antes
+    from concurrent.futures import ProcessPoolExecutor
+
+    from estructo.processos_trabalho import limitar_fios_de_algebra
+    limitar_fios_de_algebra()
+    with ProcessPoolExecutor(min(processos, len(tarefas)), initializer=dm._iniciar_processo,
+                             initargs=(edificio,)) as ex:
+        futuros = [ex.submit(f, *a) for f, a in tarefas]
+        return [fu.result() for fu in futuros]
+
+
+def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None) -> dict:
+    """{pilar_id: ([LanceLispil do topo para a base], opções)} dos pilares com lance no pavimento (todos, sem ele).
+    Sem dimensionar de novo (Eng. Rodrigo, 15/12/2026: a listagem mostra o arranjo equivalente): do processamento
+    global vêm o arranjo adotado, as seções verificadas e a combinação que governa; o As,nec (`as_necessario`, a
+    única conta, em paralelo nos processos de trabalho do global) dá o arranjo equivalente de cada bitola. Guardado
+    no contexto (a página, o .LST e a exportação usam o mesmo)."""
+    guardados = ctx.__dict__.setdefault("_lispil", {})
+    if pavimento_id in guardados:
+        return guardados[pavimento_id]
+    if processos is None:
+        from estructo.execucao_global import processos_disponiveis
+        processos = processos_disponiveis()
+    g = ctx.grupo(rgp.PILARES)
+    # PL.3b (Eng. Rodrigo, 15/12/2026: «pode incluir a criação do relatório no processamento global»): os lances já
+    # montados no global ficam no resultado (`ResultadoGlobal.lispil`, (pilar, lance) → (LanceLispil, opções)).
+    feitos = getattr(ctx.resultado, "lispil", None)
+    feitos = feitos if isinstance(feitos, dict) else {}
+    pedidos, tarefas, ordem = [], [], []
+    for el in (g.elementos if g is not None else ()):
+        pilar = _pilar_do_modelo(ctx, el.elemento_id)
+        if pilar is None:
+            continue
+        for la in reversed(lances_do_pavimento(ctx, el.elemento_id, pavimento_id)):
+            chave = (el.elemento_id, la.numero)
+            if chave in feitos:
+                ordem.append(chave)
+                continue
+            proc = ctx.lance_processado(el.elemento_id, la.numero)
+            if proc is None or proc.erro is not None:
+                continue
+            op = _opcoes_do_lance(ctx, pilar, proc.lance_id)
+            pedidos.append((el.elemento_id, la, proc, op, len(tarefas)))
+            ordem.append(chave)
+            tarefas.append((_as_nec_no_processo, (proc.resultado.escolha,)))
+    resultados = _rodar(tarefas, ctx.edificio, processos)
+    combs = _combinacoes(ctx) if pedidos else {}
+    novos: dict = {}
+    for pid, la, proc, op, k0 in pedidos:
+        r0 = proc.resultado
+        as_nec = resultados[k0]
+        as_nec = as_nec if as_nec is not None else la.as_ * 1e4
+        secao = r0.escolha.secao
+        ext = secao.extremos()
+        bx, hy = float(ext[:, 0].max() - ext[:, 0].min()), float(ext[:, 1].max() - ext[:, 1].min())
+        nd = max((v.secao.n for v in r0.escolha.resultado.verificadas), default=0.0)
+        _fck, cob = _fck_e_cobrimento(ctx, pid, la.numero)
+        arr0 = r0.escolha.arranjo
+        linhas, adotada = [], -1
+        for bit in sorted(op.bitolas):
+            try:
+                o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, (cob or 3.0) / 100.0, nd)
+            except (ValueError, ArithmeticError):
+                o = None
+            if o is None:
+                continue
+            if bit == getattr(arr0, "bitola_mm", None):
+                adotada = len(linhas)
+            linhas.append(o)
+        sec = r0.escolha.resultado.governante().secao
+        # λ1 da 15.8.2 da combinação que governa (as seções com 2ª ordem guardam a análise de esbeltez; topo e base não)
+        dirs = [d.esbeltez for v in r0.escolha.resultado.verificadas if v.secao.combinacao == sec.combinacao
+                for d in v.secao.direcoes if d.esbeltez is not None]
+        maior = max(dirs, key=lambda e: e.lam, default=None)
+        lam = max(la.esbeltez) if la.esbeltez else (maior.lam if maior else None)
+        b, h = _dimensoes(la)
+        lance = LanceLispil(la.numero, la.nivel, b, h, tuple(linhas), adotada, as_nec,
+                            maior.lambda_1 if maior else None, lam,
+                            _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
+                            combs.get(sec.combinacao.replace(" (VTN)", ""), (0, ""))[0],
+                            sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None)
+        novos[(pid, la.numero)] = (lance, op)
+    if novos and ctx.resultado is not None and hasattr(ctx.resultado, "lispil"):
+        ctx.resultado.lispil.update(novos)
+    saida: dict = {}
+    for chave in ordem:
+        lance, op = novos[chave] if chave in novos else feitos[chave]
+        ls, _op = saida.setdefault(chave[0], ([], op))
+        ls.append(lance)
+    guardados[pavimento_id] = saida
+    return saida
+
+
+def lispil_no_global(edificio, resultado, processos: int = 1) -> dict:
+    """PL.3b: monta no processamento global a LISPIL de todos os lances (`dados_lispil_todos` sem pavimento) e a
+    guarda em `resultado.lispil`; a página, o .LST e a exportação de cada pavimento só leem."""
+    from estructo import relatorios_resultados as rr
+    ctx = rr.Contexto(edificio, resultado)
+    dados_lispil_todos(ctx, "", processos)
+    return resultado.lispil
+
+
+def dados_lispil(ctx, pilar_id: str, pavimento_id: str = "") -> tuple[list[LanceLispil], object]:
+    """Os lances do pilar na LISPIL (do topo para a base) e as opções dele (`dados_lispil_todos`)."""
+    return dados_lispil_todos(ctx, pavimento_id).get(pilar_id, ([], None))
+
+
+def linhas_lance_lispil(la: LanceLispil) -> list[str]:
+    """As linhas de um lance: uma por bitola que passa; a do arranjo adotado leva «L.», o número, B, H, ROS e SEL; a
+    primeira leva LBDALM, LAMBDA e os esforços; a segunda, a combinação; a terceira, a chamada da nota. Larguras medidas
+    na listagem de referência (a linha montada com os mesmos números é igual, caractere a caractere)."""
+    sel = la.opcoes[la.adotada] if 0 <= la.adotada < len(la.opcoes) else None
+    direita = [f"{la.lambda_1 or 0:>7.1f}{la.lam or 0:>8.1f}  |{la.fnd:>8.1f}{la.mxd:>14.1f}{la.myd:>15.1f}     |",
+               f"{'':17}|   CASO PÓRTICO ={la.caso or la.combinacao:>4} (COMBINAÇÃO={la.combinacao:>4})   |",
+               f"{'':17}|  **VER NOTA (A)**{'':24}|"]
+    linhas = []
+    for k, o in enumerate(la.opcoes or (None,)):
+        if o is not None and k == la.adotada and sel is not None:
+            n_sel, ros = la.sel if la.sel is not None else (sel.nb, sel.rho)
+            ini = f"L.{la.numero:>3}{la.b:>6.1f}{la.h:>6.1f}{ros:>4.1f}{n_sel:>4}"
+        else:
+            ini = " " * 25
+        meio = (f"{o.bitola:>5.1f}{o.estribo:>5.1f}{o.nb:>4}{o.nb_h:>4}{o.nb_b:>4}{o.as_cm2:>7.2f}{o.rho:>4.1f}"
+                f"{la.as_nec:>7.2f}") if o is not None else f"{'SEM ARRANJO':^40}"
+        lado = direita[k] if k < len(direita) else f"{'':17}|{'':42}|"
+        linhas.append(f"|{ini}{meio}|{lado}")
+    for k in range(len(linhas), 3):
+        linhas.append(f"|{'':65}|{direita[k]}")
+    return linhas
+
+
+def _valores_criterios(op, fck: float, cob: float) -> list[str]:
+    gc = getattr(op, "gama_c", 1.4)
+    gs = getattr(op, "gama_s", 1.15)
+    tx_max = getattr(op, "taxa_maxima", 0.08) * 100
+    tx_min = getattr(op, "taxa_minima", 0.004) * 100
+    return [f"| VALORES CÁLCULOS DEFINIDOS ARQUIVO CRITÉRIOS".ljust(LARGURA_LISPIL - 1) + "|",
+            "|  Cobrimento[cm]   fck[MPa] GamaAço  GamaConcreto   AsMax[%]  AsMin[%]".ljust(LARGURA_LISPIL - 1) + "|",
+            f"|{cob:>8.1f}{fck:>17.1f}{gs:>9.2f}{gc:>11.2f}{tx_max:>12.2f}{tx_min:>9.2f}".ljust(LARGURA_LISPIL - 1)
+            + "|"]
+
+
+def listagem_lispil(ctx, pavimento_id: str = "", agora=None) -> str:
+    """PL.3: «LISPIL - Listagem dos resultados -P-A-S- por pilar» (As resultante por bitola) no layout de texto da
+    listagem de referência: cada lance dimensionado de novo com cada bitola dos critérios, o arranjo adotado marcado e
+    a combinação que governa. tf e cm."""
+    import datetime as dt
+    agora = agora or dt.datetime.now()
+    obra = getattr(getattr(ctx, "projeto", None), "obra", None)
+    nome = (getattr(obra, "nome", "") or getattr(ctx.edificio, "nome", "") or "").upper()[:42]
+    endereco = (getattr(obra, "endereco", "") or "").upper()[:70]
+    cidade = " ".join(x for x in (getattr(obra, "cidade", ""), getattr(obra, "uf", "")) if x).upper()
+    t = [f" {nome:<42}  LISPIL - Listagem dos resultados -P-A-S- por pil  (Estructo  )     Pg   1",
+         f" {endereco:<74}{cidade:<36}",
+         f"      Estructo        Edifício: {getattr(ctx.edificio, 'nome', '')[:60]:<68}{agora:%d/%m/%y}",
+         f"    Pilares{'':89}{agora:%H:%M:%S}",
+         " " + "-" * 131, "", ""]
+    g = ctx.grupo(rgp.PILARES)
+    fck_txt = None
+    for k, el in enumerate(g.elementos if g is not None else (), 1):
+        lances, op = dados_lispil(ctx, el.elemento_id, pavimento_id)
+        if not lances:
+            continue
+        fck, cob = _fck_e_cobrimento(ctx, el.elemento_id, lances[0].numero)
+        if fck_txt is None:
+            fck_txt = fck or 0.0
+            t += [f" AS RESULTANTE POR BITOLAS      fck ={fck_txt / 100:.3f}  [tf,cm]    fck(opc.) ={fck_txt / 100:.3f}",
+                  "  --------------------------           ",
+                  f"{'':31}SEL = Quantidade Efetiva de Barras na Seção",
+                  f"{'':31}Nb  = Quantidades de Barras Dimensionadas na Seção",
+                  f"{'':31}NbH = Número de Barras lado H",
+                  f"{'':31}NbB = Número de Barras lado B", ""]
+        t += [f" PILAR:{el.nome:<100}", f" num.{k:>3}{'':77}Esforço de Cálculo do Dimensionamento",
+              LINHA_LISPIL, CAB_LISPIL, TRACO_LISPIL]
+        for la in lances:
+            t.append(f"|{la.nivel[:10]:>10} ....." + PONTOS_LISPIL)
+            t += linhas_lance_lispil(la)
+            t += _valores_criterios(op, fck or 0.0, cob or 0.0)
+        t += [f"| {'Fundacao':<{LARGURA_LISPIL - 3}}|", TRACO_LISPIL, ""]
+    t += ["=" * 126] + list(NOTA_LISPIL) + ["=" * 126]
+    return "\r\n".join(t) + "\r\n"
+
+
+LISTAGENS["lispil"] = (listagem_lispil, "LISPIL.LST")
+TITULOS_LISTAGENS["lispil"] = "LISPIL - Armadura por bitola"

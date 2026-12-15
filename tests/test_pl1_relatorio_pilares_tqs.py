@@ -212,7 +212,7 @@ def test_carpil_na_pasta_e_gravada(ctx, tmp_path):
     from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
     secoes = nav.produtos_da_pasta(("grupo", "E", "PAV", "pilares_pavimento"), {}, processado=True)
     paginas = [p.alvo.pagina for p in next(s for s in secoes if s.titulo == "Listagens").produtos]
-    assert paginas == ["tqs/selec/PAV", "tqs/carpil/PAV"]
+    assert paginas == ["tqs/selec/PAV", "tqs/carpil/PAV", "tqs/lispil/PAV"]
     _fund, ter = ctx.edificio.pavimentos
     assert "acao:gravar_lst/CARPIL.LST" in rr.pagina(f"tqs/carpil/{ter.id}", ctx)
     j = JanelaRelatorioGlobal([], contexto=ctx, inicio=f"tqs/carpil/{ter.id}")
@@ -270,7 +270,7 @@ def test_exportar_pelo_botao_direito(ctx, tmp_path):
     acoes["Exportar TXT…"]()
     assert pedidos == [("tqs/pilares/PAV", "pdf"), ("tqs/pilares/PAV", "txt")]
     assert [p for _t, p in nav.paginas_exportaveis(("grupo", "E", "PAV", "pilares_pavimento"))] == \
-        ["tqs/pilares/PAV", "tqs/selec/PAV", "tqs/carpil/PAV"]
+        ["tqs/pilares/PAV", "tqs/selec/PAV", "tqs/carpil/PAV", "tqs/lispil/PAV"]
     assert nav.paginas_exportaveis(("grupo", "E", "PAV", "vigas")) == []
     _fund, ter = ctx.edificio.pavimentos
     mensagens = []
@@ -280,9 +280,69 @@ def test_exportar_pelo_botao_direito(ctx, tmp_path):
     gravados = ProcessamentoMixin.exportar_pasta_pilares(falso, ("grupo", "E", ter.id, "pilares_pavimento"), "txt",
                                                          str(tmp_path))
     assert [g.rsplit("/", 1)[-1] for g in gravados] == ["Relatorio-pilares-Térreo.txt", "SELEC-Térreo.txt",
-                                                       "CARPIL-Térreo.txt"]
+                                                       "CARPIL-Térreo.txt", "LISPIL-Térreo.txt"]
     assert "σ (kgf/cm²)" in open(gravados[0], encoding="utf-8-sig").read()
     pdf = ProcessamentoMixin.exportar_relatorio_pilares(falso, f"tqs/pilares/{ter.id}", "pdf",
                                                         str(tmp_path / "r.pdf"))
     assert open(pdf, "rb").read(5) == b"%PDF-"
     painel.deleteLater()
+
+
+# --------------------------------------------------------------------------------------------- PL.3: LISPIL
+def test_lispil_linhas_iguais_as_da_referencia():
+    """Linhas montadas com os números de uma LISPIL de referência (privada) saem iguais, caractere a caractere."""
+    O = rpt.OpcaoBitola
+    ops = (O(10, 5, 4, 2, 0, 3.14, 0.5), O(12.5, 6.3, 4, 2, 0, 4.91, 0.8), O(16, 6.3, 4, 2, 0, 8.04, 1.3),
+           O(20, 6.3, 4, 2, 0, 12.57, 2.0))
+    la = rpt.LanceLispil(8, "Cobertura", 25, 25, ops, 0, 2.5, 70.8, 41.6, 5.3, 16.5, 0.0, 1, caso=9)
+    assert rpt.linhas_lance_lispil(la) == [
+        "|L.  8  25.0  25.0 0.5   4 10.0  5.0   4   2   0   3.14 0.5   2.50|   70.8    41.6  |     5.3          16.5"
+        "            0.0     |",
+        "|                          12.5  6.3   4   2   0   4.91 0.8   2.50|                 |   CASO PÓRTICO =   9 "
+        "(COMBINAÇÃO=   1)   |",
+        "|                          16.0  6.3   4   2   0   8.04 1.3   2.50|                 |  **VER NOTA (A)**     "
+        "                   |",
+        "|                          20.0  6.3   4   2   0  12.57 2.0   2.50|                 |                       "
+        "                   |"]
+
+
+def test_lispil_do_caso(ctx):
+    """Oráculos à mão no caso da fatia: As de cada linha = n·π·φ²/4 (10 φ10 → 7,85 cm²); ρ = As/Ac com Ac = 1000 cm²;
+    As,nec entre As,mín = 0,4 %·Ac = 4,0 cm² (17.3.5.3.1) e o As adotado; λ = 52 e λ1 = 35 (15.8.2, αb = 1: λ1 =
+    25 + 12,5·e1/h ≥ 35); FNd = 1,4·qL/2 = 105 kN = 10,7 tf no topo, que governa; a linha «L.» é o arranjo do
+    processamento."""
+    p1 = ctx.resultado.pilares.ordenados()[0]
+    (la_proc,) = ctx.lances(p1.pilar_id)
+    lances, _op = rpt.dados_lispil(ctx, p1.pilar_id)
+    (la,) = lances
+    for o in la.opcoes:
+        assert o.as_cm2 == pytest.approx(o.nb * math.pi * (o.bitola / 10) ** 2 / 4, abs=0.01)
+        assert o.rho == pytest.approx(o.as_cm2 / 1000 * 100, abs=0.01)
+    # arranjo equivalente à mão: n = nº par ≥ As,nec/Aφ e ≥ 4; na face de 50 cm, eixo a eixo dos cantos = 50 − 2·(c +
+    # φt + φ/2) > 40 cm pede uma barra no meio (18.4.2.2: espaçamento ≤ 40 cm) → n ≥ 6, salvo φ25 com φt 8:
+    # 50 − 2·(3 + 0,8 + 1,25) = 39,9 cm ≤ 40
+    for o in la.opcoes:
+        a_phi = math.pi * (o.bitola / 10) ** 2 / 4
+        n = max(4, 2 * math.ceil(la.as_nec / a_phi / 2 - 1e-9))
+        vao = 50 - 2 * (3 + o.estribo / 10 + o.bitola / 20)
+        assert o.nb == (max(n, 6) if vao > 40 else n), o
+    sel = la.opcoes[la.adotada]
+    assert sel.bitola == la_proc.bitola and la.sel[0] == la_proc.n_barras
+    assert 4.0 - 1e-6 <= la.as_nec <= sel.as_cm2 + 1e-6
+    assert round(la.lam) == 52 and la.lambda_1 == pytest.approx(35.0)
+    assert la.fnd == pytest.approx(1.4 * 75.0 / 9.80665, abs=0.05)
+    texto = rpt.listagem_lispil(ctx)
+    assert texto.count(f"|L.  1  50.0  20.0") == 2 and rpt.CAB_LISPIL in texto and "TQS" not in texto
+
+
+def test_lispil_sai_pronta_do_global(monkeypatch):
+    """PL.3b (Eng. Rodrigo, 15/12/2026: «pode incluir a criação do relatório no processamento global»): o global
+    deixa a LISPIL de todos os lances no resultado; abrir a listagem depois não refaz o As,nec e mostra o mesmo."""
+    proj, ed = caso()
+    r = eg.executar(proj, ed, eg.DIMENSIONAR["pilares"])
+    assert r.pilares is not None and r.lispil, r.erros
+    from estructo.pilares import as_necessario as an
+    monkeypatch.setattr(an, "as_necessario", lambda *a, **k: pytest.fail("refez o As,nec"))
+    c = rr.Contexto(ed, r, projeto=proj)
+    texto = rpt.listagem_lispil(c)
+    assert texto.count("|L.  1  50.0  20.0") == 2

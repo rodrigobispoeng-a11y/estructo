@@ -318,8 +318,16 @@ def test_lispil_do_caso(ctx):
     for o in la.opcoes:
         assert o.as_cm2 == pytest.approx(o.nb * math.pi * (o.bitola / 10) ** 2 / 4, abs=0.01)
         assert o.rho == pytest.approx(o.as_cm2 / 1000 * 100, abs=0.01)
+    # arranjo equivalente à mão: n = nº par ≥ As,nec/Aφ e ≥ 4; na face de 50 cm, eixo a eixo dos cantos = 50 − 2·(c +
+    # φt + φ/2) > 40 cm pede uma barra no meio (18.4.2.2: espaçamento ≤ 40 cm) → n ≥ 6, salvo φ25 com φt 8:
+    # 50 − 2·(3 + 0,8 + 1,25) = 39,9 cm ≤ 40
+    for o in la.opcoes:
+        a_phi = math.pi * (o.bitola / 10) ** 2 / 4
+        n = max(4, 2 * math.ceil(la.as_nec / a_phi / 2 - 1e-9))
+        vao = 50 - 2 * (3 + o.estribo / 10 + o.bitola / 20)
+        assert o.nb == (max(n, 6) if vao > 40 else n), o
     sel = la.opcoes[la.adotada]
-    assert (sel.bitola, sel.nb) == (la_proc.bitola, la_proc.n_barras)
+    assert sel.bitola == la_proc.bitola and la.sel[0] == la_proc.n_barras
     assert 4.0 - 1e-6 <= la.as_nec <= sel.as_cm2 + 1e-6
     assert round(la.lam) == 52 and la.lambda_1 == pytest.approx(35.0)
     assert la.fnd == pytest.approx(1.4 * 75.0 / 9.80665, abs=0.05)

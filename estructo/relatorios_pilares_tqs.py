@@ -958,18 +958,7 @@ class LanceLispil:
     myd: float                 # tf·cm
     combinacao: int            # número da combinação que governa
     caso: int = 0              # caso do pórtico da linha «CASO PÓRTICO» (0 = o mesmo número da combinação)
-
-
-def _opcao(r) -> OpcaoBitola | None:
-    """A linha de uma bitola a partir do `calculadora.ResultadoPilar` (arranjo retangular com nx e ny)."""
-    arr = r.escolha.arranjo
-    nx, ny = getattr(arr, "nx", None), getattr(arr, "ny", None)
-    if nx is None or ny is None:
-        return None
-    t = getattr(r, "transversal", None)
-    phi_t = (getattr(t, "phi_t", None) if t is not None else None) or getattr(r.estribo, "phi_t_min", 0.0)
-    area = sum(math.pi * (b.bitola_mm / 1000.0) ** 2 / 4.0 for b in r.escolha.secao.barras)
-    return OpcaoBitola(arr.bitola_mm, phi_t, arr.n_barras, ny, nx - 2, area * 1e4, r.taxa * 100.0)
+    sel: tuple | None = None   # (nº de barras, ρ %) do arranjo adotado: SEL e ROS na linha «L.» (None: os da linha)
 
 
 def _opcoes_do_lance(ctx, pilar, lance_id: str):
@@ -978,18 +967,40 @@ def _opcoes_do_lance(ctx, pilar, lance_id: str):
                                 edificio=ctx.edificio.id, pavimento=lance_id.partition("#")[0], elemento=pilar.id)
 
 
-def _bitola_no_processo(pilar, lance_id, esforcos, opcoes, bitola):
-    """Uma linha da LISPIL: o lance dimensionado só com `bitola` (sem bitolas mistas), no processo de trabalho
-    (`dimensionamento._iniciar_processo` guarda o edifício) ou no principal. None: nenhum arranjo passa."""
+def estribo_da_bitola(phi_l: float, op) -> float:
+    """φt da linha da bitola: o menor das bitolas de estribo dos critérios com φt ≥ máx(5 mm; φℓ/4) (NBR 6118:2023,
+    18.4.3) e, com o critério da tabela do escritório (D-2062), nunca abaixo dela."""
+    from estructo.pilares.transversal import estribo_minimo_da_tabela
+    minimo = max(5.0, phi_l / 4.0)
+    if getattr(op, "estribo_tabela", False):
+        minimo = max(minimo, estribo_minimo_da_tabela(phi_l))
+    return min((t for t in getattr(op, "bitolas_estribo", (5.0, 6.3, 8.0, 10.0)) if t >= minimo - 1e-9),
+               default=minimo)
+
+
+def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float, op, cobrimento: float,
+                        nd: float) -> OpcaoBitola | None:
+    """O arranjo equivalente da bitola (a linha da LISPIL): o mais leve do catálogo de arranjos retangulares que cabem
+    (espaçamento livre mínimo, 18.4.2.2) com As ≥ As,nec e que passa nas regras de detalhamento do arranjo
+    (`verificacao.verificar_arranjo` sem as seções: nº mínimo de barras, barra em cada vértice, espaçamento máximo,
+    As,mín e As,máx; 17.3.5.3 e 18.4.2). Sem dimensionar de novo: o As,nec é o do lance processado. b, h e cobrimento
+    em m, as_nec em m²."""
     from dataclasses import replace
 
-    from estructo.pilares import dimensionamento as dm
-    try:
-        r = dm.dimensionar_lance_do_modelo(dm._EDIFICIO_DO_PROCESSO, pilar, lance_id, esforcos,
-                                           opcoes=replace(opcoes, bitolas=(bitola,), saltos_canto=0))
-    except (ValueError, ArithmeticError):
-        return None
-    return _opcao(r) if r.escolha is not None and r.escolha.resultado.ok else None
+    from estructo.pilares.arranjos import catalogo_retangular
+    from estructo.pilares.verificacao import verificar_arranjo
+    phi_t = estribo_da_bitola(bitola, op)
+    for arr in catalogo_retangular(b, h, bitolas=(bitola,), cobrimento=cobrimento, estribo_mm=phi_t):
+        if arr.area < as_nec - 1e-12:
+            continue
+        sec = replace(secao, barras=arr.barras(b, h, cobrimento=cobrimento, estribo_mm=phi_t))
+        det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=op.emenda_traspasse,
+                                cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
+                                fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima)
+        if all(v.ok for v in det):
+            return OpcaoBitola(bitola, phi_t, arr.n_barras, arr.ny, arr.nx - 2, arr.area * 1e4,
+                               arr.area / (b * h) * 100.0)
+    return None
 
 
 def _as_nec_no_processo(escolha):
@@ -1022,9 +1033,11 @@ def _rodar(tarefas: list[tuple], edificio, processos: int) -> list:
 
 
 def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None) -> dict:
-    """{pilar_id: ([LanceLispil do topo para a base], opções)} dos pilares com lance no pavimento (todos, sem ele):
-    cada lance dimensionado de novo com cada bitola dos critérios (uma por vez, sem bitolas mistas), em paralelo nos
-    processos de trabalho do global; guardado no contexto (a página, o .LST e a exportação usam o mesmo)."""
+    """{pilar_id: ([LanceLispil do topo para a base], opções)} dos pilares com lance no pavimento (todos, sem ele).
+    Sem dimensionar de novo (Eng. Rodrigo, 15/12/2026: a listagem mostra o arranjo equivalente): do processamento
+    global vêm o arranjo adotado, as seções verificadas e a combinação que governa; o As,nec (`as_necessario`, a
+    única conta, em paralelo nos processos de trabalho do global) dá o arranjo equivalente de cada bitola. Guardado
+    no contexto (a página, o .LST e a exportação usam o mesmo)."""
     guardados = ctx.__dict__.setdefault("_lispil", {})
     if pavimento_id in guardados:
         return guardados[pavimento_id]
@@ -1042,23 +1055,32 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
             if proc is None or proc.erro is not None:
                 continue
             op = _opcoes_do_lance(ctx, pilar, proc.lance_id)
-            bits = sorted(op.bitolas)
-            pedidos.append((el.elemento_id, la, proc, op, len(tarefas), bits))
-            tarefas += [(_bitola_no_processo, (pilar, proc.lance_id, proc.esforcos, op, b)) for b in bits]
+            pedidos.append((el.elemento_id, la, proc, op, len(tarefas)))
             tarefas.append((_as_nec_no_processo, (proc.resultado.escolha,)))
     resultados = _rodar(tarefas, ctx.edificio, processos)
     combs = _combinacoes(ctx)
     saida: dict = {}
-    for pid, la, proc, op, k0, bits in pedidos:
+    for pid, la, proc, op, k0 in pedidos:
         r0 = proc.resultado
+        as_nec = resultados[k0]
+        as_nec = as_nec if as_nec is not None else la.as_ * 1e4
+        secao = r0.escolha.secao
+        ext = secao.extremos()
+        bx, hy = float(ext[:, 0].max() - ext[:, 0].min()), float(ext[:, 1].max() - ext[:, 1].min())
+        nd = max((v.secao.n for v in r0.escolha.resultado.verificadas), default=0.0)
+        _fck, cob = _fck_e_cobrimento(ctx, pid, la.numero)
+        arr0 = r0.escolha.arranjo
         linhas, adotada = [], -1
-        for o in resultados[k0:k0 + len(bits)]:
+        for bit in sorted(op.bitolas):
+            try:
+                o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, (cob or 3.0) / 100.0, nd)
+            except (ValueError, ArithmeticError):
+                o = None
             if o is None:
                 continue
-            if o.bitola == r0.escolha.arranjo.bitola_mm and o.nb == r0.escolha.arranjo.n_barras:
+            if bit == getattr(arr0, "bitola_mm", None):
                 adotada = len(linhas)
             linhas.append(o)
-        as_nec = resultados[k0 + len(bits)]
         sec = r0.escolha.resultado.governante().secao
         # λ1 da 15.8.2 da combinação que governa (as seções com 2ª ordem guardam a análise de esbeltez; topo e base não)
         dirs = [d.esbeltez for v in r0.escolha.resultado.verificadas if v.secao.combinacao == sec.combinacao
@@ -1066,10 +1088,11 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         maior = max(dirs, key=lambda e: e.lam, default=None)
         lam = max(la.esbeltez) if la.esbeltez else (maior.lam if maior else None)
         b, h = _dimensoes(la)
-        lance = LanceLispil(la.numero, la.nivel, b, h, tuple(linhas), adotada,
-                            as_nec if as_nec is not None else la.as_ * 1e4, maior.lambda_1 if maior else None, lam,
+        lance = LanceLispil(la.numero, la.nivel, b, h, tuple(linhas), adotada, as_nec,
+                            maior.lambda_1 if maior else None, lam,
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
-                            combs.get(sec.combinacao.replace(" (VTN)", ""), (0, ""))[0])
+                            combs.get(sec.combinacao.replace(" (VTN)", ""), (0, ""))[0],
+                            sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None)
         ls, _op = saida.setdefault(pid, ([], op))
         ls.append(lance)
     guardados[pavimento_id] = saida
@@ -1092,7 +1115,8 @@ def linhas_lance_lispil(la: LanceLispil) -> list[str]:
     linhas = []
     for k, o in enumerate(la.opcoes or (None,)):
         if o is not None and k == la.adotada and sel is not None:
-            ini = f"L.{la.numero:>3}{la.b:>6.1f}{la.h:>6.1f}{sel.rho:>4.1f}{sel.nb:>4}"
+            n_sel, ros = la.sel if la.sel is not None else (sel.nb, sel.rho)
+            ini = f"L.{la.numero:>3}{la.b:>6.1f}{la.h:>6.1f}{ros:>4.1f}{n_sel:>4}"
         else:
             ini = " " * 25
         meio = (f"{o.bitola:>5.1f}{o.estribo:>5.1f}{o.nb:>4}{o.nb_h:>4}{o.nb_b:>4}{o.as_cm2:>7.2f}{o.rho:>4.1f}"

@@ -464,9 +464,13 @@ class DesenhoPlantaMixin:
         yield
         # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
         # desenho), para não reaparecerem com o zoom longe
+        # IU.F121 (15/12/2026): com a guarda da vista, só os vizinhos perto do que mudou passam pelo Clipper de novo
+        guarda = getattr(self, "_guarda_vizinhos", None)
+        if guarda is None:
+            guarda = self._guarda_vizinhos = {}
         self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
             self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede")
-                           if self.visivel_no_modelo(t)})
+                           if self.visivel_no_modelo(t)}, guarda=guarda)
         yield
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
         apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
@@ -2130,6 +2134,38 @@ class DesenhoPlantaMixin:
         senão pinta tudo, como antes. O estilo de cada item depende só de ele estar ou não na seleção."""
         esgotar(self._estilo_selecao_em_passos(somente))
 
+    def _ordem_das_chaves(self, dicionario: dict) -> dict:
+        """IU.F121: posição de cada chave no dicionário, guardada enquanto ele for o mesmo objeto com o mesmo tamanho
+        (os dicionários da vista são trocados a cada redesenho; dentro de um, só crescem)."""
+        guardadas = getattr(self, "_ordens_guardadas", None)
+        if guardadas is None:
+            guardadas = self._ordens_guardadas = {}
+        achada = guardadas.get(id(dicionario))
+        if achada is None or achada[0] is not dicionario or achada[1] != len(dicionario):
+            achada = (dicionario, len(dicionario), {k: i for i, k in enumerate(dicionario)})
+            if len(guardadas) > 16:
+                guardadas.clear()
+            guardadas[id(dicionario)] = achada
+        return achada[2]
+
+    def _figuras_do_estilo(self, somente: frozenset | None):
+        """IU.F121: as figuras do ativo a pintar, na ordem da planta: todas sem `somente`; com ele, só as dos ids dele
+        (pelo índice id → posições, guardado para a lista de figuras da vez)."""
+        figuras = self.figuras
+        if somente is None or len(somente) * 4 >= len(figuras):
+            return figuras
+        if not somente:
+            return ()
+        guardado = getattr(self, "_indice_do_estilo", None)
+        if guardado is None or guardado[0] is not figuras or guardado[1] != len(figuras):
+            indice: dict = {}
+            for i, f in enumerate(figuras):
+                if f.camada == "ativo":
+                    indice.setdefault(f.elemento_id, []).append(i)
+            guardado = self._indice_do_estilo = (figuras, len(figuras), indice)
+        indice = guardado[2]
+        return [figuras[i] for i in sorted(i for k in somente for i in indice.get(k, ()))]
+
     def _estilo_selecao_em_passos(self, somente: frozenset | None = None):
         if somente is not None and (self.modo_plotagem
                                     or getattr(self, "_estilo_pintado", None) != self._assinatura_do_estilo()):
@@ -2137,15 +2173,29 @@ class DesenhoPlantaMixin:
 
         def conta(ident) -> bool:
             return somente is None or ident in somente
+
+        def entradas(dicionario: dict):
+            """IU.F121 (15/12/2026): com `somente` pequeno, só as entradas dele, na ordem do dicionário (o grip no LAZER
+            da OBRA-7 passava duas vezes pelas ~3.500 figuras e ~1.000 desenhos para pintar 0 a 3 ids: ~3 ms cada)."""
+            if somente is None:
+                return dicionario.items()
+            if not somente:
+                return ()
+            if len(somente) * 4 >= len(dicionario):
+                return [(k, v) for k, v in dicionario.items() if k in somente]
+            ordem = self._ordem_das_chaves(dicionario)
+            fim = len(ordem)              # chave que entrou depois da conta da ordem: está no fim do dicionário
+            return [(k, dicionario[k]) for k in sorted((k for k in somente if k in dicionario),
+                                                       key=lambda k: ordem.get(k, fim))]
         cores = self.cores
         cor_selecao = QColor(CORES.selecao_vista)
-        for ident, partes in getattr(self, "partes_rotulo", {}).items():   # título e dimensão do escolhido (10/11/2026)
+        for ident, partes in entradas(getattr(self, "partes_rotulo", {})):   # título e dimensão do escolhido (10/11/2026)
             if not conta(ident):
                 continue
             escolhido = ident in self.selecao
             for parte, pincel in partes:
                 parte.setBrush(QBrush(cor_selecao) if escolhido else pincel)
-        for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():   # marcas de nível da laje
+        for ident, marca in entradas(getattr(self, "marcas_nivel_itens", {})):   # marcas de nível da laje
             if not conta(ident):
                 continue
             escolhida = ident in self.selecao
@@ -2168,7 +2218,7 @@ class DesenhoPlantaMixin:
             item.setPen(nova)
             if pincel.style() != Qt.BrushStyle.NoBrush:
                 item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
-        for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: textos e símbolos
+        for ident, itens in entradas(getattr(self, "itens_desenho", {})):   # J.3h: textos e símbolos
             if not conta(ident):
                 continue
             yield
@@ -2187,7 +2237,7 @@ class DesenhoPlantaMixin:
                     item.setPen(caneta)
                     if item.data(5) == "cheio":
                         item.setBrush(cor)
-        for f in self.figuras:
+        for f in self._figuras_do_estilo(somente):
             if f.camada != "ativo" or f.elemento_id not in self.itens or not conta(f.elemento_id):
                 continue
             yield

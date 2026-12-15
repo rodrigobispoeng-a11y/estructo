@@ -31,6 +31,12 @@ def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, loca
     from estructo_ui.planta import exportar_dxf as ex
     from estructo_ui.planta.vista import VistaPlanta
     vista = VistaPlanta()
+    if projeto is not None and getattr(projeto, "estilo_planta", None) is not None:
+        # EM.21 (14/12/2026): o estilo da planta do projeto (eixos, cotas). Na janela a classe já o tem
+        # (`_aplicar_estilo_planta`); no processo de trabalho da emissão a classe ficava no padrão, e a planta refeita lá
+        # saía com o nome dos eixos em 4 mm em vez dos 3,2 mm da OBRA-7
+        import copy
+        vista.estilo_projeto = copy.deepcopy(projeto.estilo_planta)
     # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
     vista.eixos_de_um_lado = True
     vista.locacao = locacao

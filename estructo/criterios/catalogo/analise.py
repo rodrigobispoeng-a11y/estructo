@@ -831,6 +831,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.GRE e .RSX do TQS V26, D-1083)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11z (15/12/2026, D-2322): na planta com laje nervurada o TQS V26 não põe essa ponta na laje maciça (.GRE da
+    # obra-padrão: Piso 2 com nervurada, 0 de 23 barras maciças no G11 com ponta; Transição, Tipo e Cobertura só com
+    # maciças, todas com ponta; Piso 2 do EST-CT-D4-P2, nervurada, também sem)
+    DefinicaoCriterio("grelha_ponta_g11_com_nervurada",
+                      "Grelha: ponta plastificada (G13) da laje maciça no G11 também na planta que tem laje nervurada "
+                      "(0, como o TQS: sem a ponta nessa planta; 1, com a ponta)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26 na obra-padrão, D-2322)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_plastifica_lajes_pilar",
                       "Grelha: plastificar as barras de laje dentro do pilar sem barras rígidas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1263,6 +1272,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
+    "grelha_ponta_g11_com_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),

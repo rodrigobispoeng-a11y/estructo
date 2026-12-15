@@ -90,7 +90,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_laje_no_pilar_antes_da_viga", "grelha_vigota_atravessa_pilar", "grelha_travamento_solto_no_pilar",
               "grelha_vigota_atravessa_pilar_decrescente",
               "grelha_comprimento_plastificado_pilar",
-              "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
+              "grelha_ponta_plastificada_pilar_g11", "grelha_ponta_g11_com_nervurada", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t", "grelha_mesa_capa_nervurada",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
@@ -2525,9 +2525,14 @@ class _Gerador:
         if self.ponta_de_vigota(direcao, c):
             return self.p("grelha_comprimento_plastificado_trelicada")
         if macico and no_face in self._g11_pilar and self.p("grelha_ponta_plastificada_pilar_g11") >= 0.5 and \
-                self.p("grelha_plastifica_lajes_pilar") >= 0.5 and self._viga_no_pilar(*self._g11_pilar[no_face]):
+                self.p("grelha_plastifica_lajes_pilar") >= 0.5 and self._viga_no_pilar(*self._g11_pilar[no_face]) and \
+                (self.p("grelha_ponta_g11_com_nervurada") >= 0.5 or not self._planta_com_nervurada()):
             return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
         return 0.0
+
+    def _planta_com_nervurada(self) -> bool:
+        """D-2322: a planta tem laje nervurada (o TQS V26 não põe a ponta do G13 na maciça no G11 dessa planta)."""
+        return any(getattr(l, "tipo", "") == "Nervurada" for l in getattr(self.pav, "lajes", ()))
 
     def _viga_no_pilar(self, pilar, poli) -> bool:
         """D-1083: alguma viga desta planta encosta no pilar (folga da laje à viga), como o P2 medido no Piso 1 do

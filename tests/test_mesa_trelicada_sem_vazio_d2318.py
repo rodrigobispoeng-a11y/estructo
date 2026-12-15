@@ -18,6 +18,10 @@ from test_portico_espacial import _portico_simples, _secao
 VIGOTAS = FormaNervura("Teste treliçada", "teste", "unidirecional", 0.12, 0.42, 0.33, 0.33, 0.0, 0.0, 0.0)
 
 
+# D-2326: a grelha do TQS deixa a viga ao lado da treliçada retangular; aqui, a regra da mesa da capa (D-2318)
+pytestmark = pytest.mark.usefixtures("mesa_trelicada_com_capa_antes_d2326")
+
+
 def _caso(criterio=None):
     proj, ed, _p1, _p2, v1 = _portico_simples()
     laje = el.Laje("L1", tipo="Treliçada", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)],

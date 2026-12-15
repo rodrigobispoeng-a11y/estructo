@@ -712,6 +712,16 @@ def carga_laje_tributaria_antes_d2324():
 
 
 @pytest.fixture
+def mesa_trelicada_com_capa_antes_d2326():
+    """VI.11z5 (D-2326/D-2327, 15/12/2026): os oráculos da mesa ao lado da treliçada pela capa (D-1056, D-2318) usam esta
+    fixture, sem mudar o oráculo: o padrão de `grelha_mesa_trelicada_retangular` volta a 0. As regras do TQS têm o
+    próprio teste (test_mesa_grelha_trelicada_menor_aba_d2326)."""
+    mp = _padrao_antigo("grelha_mesa_trelicada_retangular", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
 def carga_laje_tributaria_no_teste_d2324():
     """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
     mp = _padrao_antigo("cargas_laje_pela_malha", False)

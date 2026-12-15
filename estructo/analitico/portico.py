@@ -54,6 +54,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
                   "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_mesa_capa_fina_vi_retangular",
+                  "portico_mesa_menor_aba", "grelha_mesa_trelicada_retangular",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -1770,6 +1771,14 @@ class _Gerador:
                     return [(0.0, 0.0), (0.0, 0.0)]
                 lados.append(None)
                 continue
+            if (rl.tipo == "Treliçada" and self.p("portico_mesa_capa_nervurada") >= 0.5
+                    and self.p("grelha_mesa_trelicada_retangular") >= 0.5):
+                # VI.11z5 (D-2326): com a mesa da capa ligada (a da grelha, `mesas_do_portico`), a treliçada deixa a viga
+                # retangular dos dois lados, como o FOR0004M.GRE do TQS V26 na obra-padrão (V1, V2, V3, V5 e V6 do
+                # Piso 2 ao lado da treliçada de capa 0,04, sem mesa); a nervurada segue com a capa (D-1056)
+                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje treliçada ao lado; sem mesa colaborante dos dois lados na "
+                           "grelha, como o TQS (D-2326)", v.id)
+                return [(0.0, 0.0), (0.0, 0.0)]
             if rl.tipo != "Maciça":
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
@@ -1859,6 +1868,12 @@ class _Gerador:
                            "colaborante", v.id)
                 b = 0.0
             saida.append((b, hf) if b > pg.TOL else (0.0, 0.0))
+        abas = [x[0] for x in saida if x[0] > pg.TOL]
+        if len(abas) == 2 and r.mesa != "Fixa" and self.p("portico_mesa_menor_aba") >= 0.5:
+            # VI.11z5 (D-2327): uma aba só por vão, a menor dos lados com laje, como a espessura (Esp.LS, D-1557): o TQS
+            # V26 dá à V8 do Piso 2 da obra-padrão (maciça 0,1·a = 0,364 de um lado, nervurada com o meio vazio 0,2245
+            # do outro) bf = 0,599 = 0,15 + 2·0,2245 no FOR0004M.GRE e no FOR0001.POR
+            saida = [(min(abas), x[1]) for x in saida]
         return saida
 
     def vao_entre_nervuras(self, rl, d) -> float:

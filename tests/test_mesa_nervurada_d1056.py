@@ -51,6 +51,7 @@ def test_mesa_da_nervurada_com_a_espessura_da_capa():
     assert "K2-MESA-TIPO" not in {d.codigo for d in s.diagnosticos}
 
 
+@pytest.mark.usefixtures("mesa_trelicada_com_capa_antes_d2326")   # D-2326: a grelha do TQS a deixa retangular
 def test_trelicada_tambem_pela_capa():
     proj, ed, v1 = _caso("Treliçada")
     s = portico.gerar(proj, ed)

@@ -598,6 +598,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (RELGER do TQS V26 na obra-padrão, D-2318)", ("escritório", "edifício"),
                       _GLOBAL),
+    # VI.11z5 (15/12/2026, D-2327): o TQS V26 dá à viga uma aba só por vão, a menor dos lados com laje (como a Esp.LS da
+    # D-1557): obra-padrão, Piso 2, V8 vão 1 entre maciça (0,1·a = 0,364) e nervurada (meio vazio 0,2245), bf = 0,599 =
+    # 0,15 + 2·0,2245 no FOR0004M.GRE e no FOR0001.POR; 0 = cada lado com a sua aba
+    DefinicaoCriterio("portico_mesa_menor_aba",
+                      "Pórtico e grelha: mesa da viga com uma aba só por vão, a menor dos lados com laje (1 sim, como o "
+                      "TQS; 0 cada lado com a sua)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR*M.GRE e FOR0001.POR do TQS V26 na obra-padrão, D-2327)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-1964 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 o bloco com dois ou mais pilares é UM apoio, no centro do
     # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
     DefinicaoCriterio("portico_bloco_no_unico",
@@ -860,6 +869,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
+    # VI.11z5 (15/12/2026, D-2326): na grelha do TQS V26 a viga ao lado de laje treliçada fica retangular (obra-padrão,
+    # Piso 2, FOR0004M.GRE: V1, V2, V3, V5, V6 com a treliçada de capa 0,04, seção sem mesa); a nervurada segue com a
+    # mesa da capa (D-1056; V8 vão 1 com a nervurada de capa 0,05 em T). 0 = a treliçada também com a mesa da capa
+    DefinicaoCriterio("grelha_mesa_trelicada_retangular", "Grelha: viga ao lado de laje treliçada sem mesa colaborante "
+                      "dos dois lados (1 sim, como o TQS; 0 com a mesa da capa)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0004M.GRE do TQS V26 na obra-padrão, D-2326)", ("escritório", "edifício"),
+                      _GLOBAL),
     DefinicaoCriterio("grelha_secao_t", "Grelha: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (inércia T das vigas na grelha); largura pelo item 14.6.2.2",
@@ -1244,6 +1261,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_bloco_no_unico": ("Análise", "Pilares", "Fundações"),
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_menor_aba": ("Análise", "Vigas"),
+    "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),

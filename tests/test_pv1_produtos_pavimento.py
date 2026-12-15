@@ -116,36 +116,58 @@ def test_quantitativos_do_pavimento_sao_os_do_consumo(grelha):
                                                                        f"Quantitativos {ter.nome}"]
 
 
-def test_pasta_do_pavimento_traz_os_produtos():
-    from estructo_ui.navegador import (RELATORIOS, VISUALIZADOR_GRELHA, Produto, Alvo, produtos_da_pasta,
-                                       produtos_das_folhas)
-    dado = ("pavimento", "E1", "P1")
-    rot = {"E1": "Torre", "P1": "Tipo", "F1": "Fôrma do tipo", "estado:F1": "A1 • Emitida • R00",
+def _secoes(dado, rot, **kw):
+    from estructo_ui.navegador import produtos_da_pasta
+    return {s.titulo: s.produtos for s in produtos_da_pasta(dado, rot, **kw)}
+
+
+def test_cada_produto_fica_na_sua_subpasta():
+    """Eng. Rodrigo, 15/12/2026 09h33 UTC: «cada produto fica dentro da subpasta (exemplo: pranchas de vigas fica
+    dentro da pasta vigas)»."""
+    from estructo_ui.navegador import RELATORIOS, VISUALIZADOR_GRELHA, alvo_do_item, produtos_das_folhas
+    rot = {"E1": "Torre", "P1": "Tipo", "F1": "Vigas do tipo", "estado:F1": "A1 • Emitida • R00",
            "status:F1": "Emitida"}
-    laje = Produto("Lajes do tipo", "armadura", Alvo("Lajes do tipo", "Torre › Tipo", "Editor de armaduras", 6,
-                                                     "documento", "D1"))
+    assert list(_secoes(("pavimento", "E1", "P1"), rot)) == ["Modelo estrutural"]
     folhas = produtos_das_folhas([("folha", "E1", "P1", "F1")], rot)
-    secoes = {s.titulo: s.produtos for s in produtos_da_pasta(dado, rot, extras={
-        "Armaduras de lajes": [laje], "Pranchas da emissão": folhas})}
-    assert list(secoes) == ["Modelo estrutural", "Armaduras de lajes", "Grelha", "Pranchas da emissão",
-                            "Quantitativos"]
-    assert secoes["Armaduras de lajes"] == [laje]
-    assert [(p.titulo, p.alvo.editor, p.alvo.origem) for p in secoes["Grelha"]] == [
-        ("Grelha ELU", VISUALIZADOR_GRELHA, ("grelha", "E1", "P1", "ELU")),
-        ("Grelha ELS", VISUALIZADOR_GRELHA, ("grelha", "E1", "P1", "ELS"))]
-    f = secoes["Pranchas da emissão"][0]
-    assert (f.titulo, f.estado, f.alvo.origem) == ("Fôrma do tipo", "em_dia", ("folha", "E1", "F1"))
-    q = secoes["Quantitativos"][0]
+    vigas = _secoes(("grupo", "E1", "P1", "vigas"), rot, extras={"Pranchas": folhas})
+    assert list(vigas) == ["Armação de vigas", "Pranchas", "Relatórios", "Listagens"]
+    f = vigas["Pranchas"][0]
+    assert (f.titulo, f.estado, f.alvo.origem) == ("Vigas do tipo", "em_dia", ("folha", "E1", "F1"))
+    assert "Pranchas" in _secoes(("grupo", "E1", "P1", "lajes"), rot)
+    assert "Pranchas" in _secoes(("grupo", "E1", "P1", "plantas"), rot)
+    grelha = _secoes(("grupo", "E1", "P1", "grelha"), rot)
+    assert [(p.titulo, p.alvo.editor, p.alvo.origem, p.estado) for p in grelha["Grelha"]] == [
+        ("Grelha ELU", VISUALIZADOR_GRELHA, ("grelha", "E1", "P1", "ELU"), "sem_calculo"),
+        ("Grelha ELS", VISUALIZADOR_GRELHA, ("grelha", "E1", "P1", "ELS"), "sem_calculo")]
+    assert {p.estado for p in _secoes(("grupo", "E1", "P1", "grelha"), rot, processado=True)["Grelha"]} == {"em_dia"}
+    assert alvo_do_item(("grupo", "E1", "P1", "grelha"), rot).origem == ("grelha", "E1", "P1", "ELU")
+    q = _secoes(("grupo", "E1", "P1", "listagens"), rot)["Quantitativos"][0]
     assert (q.alvo.editor, q.alvo.pagina, q.estado) == (RELATORIOS, "materiais/P1", "em_dia")
-    assert {p.estado for p in secoes["Grelha"]} == {"sem_calculo"}
-    processado = {s.titulo: s.produtos for s in produtos_da_pasta(dado, rot, processado=True)}
-    assert {p.estado for p in processado["Grelha"]} == {"em_dia"}
+
+
+def test_pranchas_da_subpasta_pelo_conteudo_da_folha(qtbot):
+    from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+    from estructo.modelo.emissao import Folha
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    ed = Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo")])
+    tipo = ed.pavimentos[1]
+    ed.folhas += [Folha("Vigas do tipo", "Armação de vigas", pavimento_id=tipo.id),
+                  Folha("Protendidas do tipo", "Armação de vigas protendidas", pavimento_id=tipo.id),
+                  Folha("Lajes do tipo", "Armação de lajes", pavimento_id=tipo.id),
+                  Folha("Fôrma do tipo", "Formas", pavimento_id=tipo.id),
+                  Folha("Vigas do térreo", "Armação de vigas", pavimento_id=ed.pavimentos[0].id)]
+    j.definir_projeto(Projeto(obra=Obra("Obra A"), edificios=[ed]))
+    titulos = {k: [p.titulo for p in j._extras_da_pasta(("grupo", ed.id, tipo.id, k)).get("Pranchas", [])]
+               for k in ("vigas", "lajes", "plantas", "listagens")}
+    assert titulos == {"vigas": ["Vigas do tipo", "Protendidas do tipo"], "lajes": ["Lajes do tipo"],
+                       "plantas": ["Fôrma do tipo"], "listagens": []}
 
 
 def test_duplo_clique_abre_a_grelha_e_os_quantitativos(qtbot, monkeypatch):
     from estructo.modelo import Edificio, Obra, Pavimento, Projeto
     from estructo_ui.janela_principal import JanelaPrincipal
-    from estructo_ui.navegador import produtos_da_pasta
     j = JanelaPrincipal()
     qtbot.addWidget(j)
     ed = Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo")])
@@ -154,9 +176,8 @@ def test_duplo_clique_abre_a_grelha_e_os_quantitativos(qtbot, monkeypatch):
     monkeypatch.setattr(j, "abrir_visualizador_grelha", lambda *a, **k: pedidos.append((a, k)))
     monkeypatch.setattr(j, "mostrar_relatorios", lambda pagina="inicio": pedidos.append(pagina))
     tipo = ed.pavimentos[1]
-    secoes = {s.titulo: s.produtos for s in produtos_da_pasta(("pavimento", ed.id, tipo.id), j._rotulos)}
-    j.abrir_editor(secoes["Grelha"][1].alvo)
-    j.abrir_editor(secoes["Quantitativos"][0].alvo)
+    j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][1].alvo)
+    j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "listagens"), j._rotulos)["Quantitativos"][0].alvo)
     assert pedidos == [(("w",), {"pavimento_id": tipo.id, "finalidade": "ELS"}), f"materiais/{tipo.id}"]
     assert j.barra_topo.pavimento.currentData() == tipo.id
 
@@ -164,7 +185,6 @@ def test_duplo_clique_abre_a_grelha_e_os_quantitativos(qtbot, monkeypatch):
 def test_produto_que_nao_e_a_planta_esconde_a_planta_viva(qtbot):
     from estructo.modelo import Edificio, Obra, Pavimento, Projeto
     from estructo_ui.janela_principal import JanelaPrincipal
-    from estructo_ui.navegador import produtos_da_pasta
     j = JanelaPrincipal()
     qtbot.addWidget(j)
     j.show()
@@ -174,8 +194,7 @@ def test_produto_que_nao_e_a_planta_esconde_a_planta_viva(qtbot):
     assert j.selecionar_na_arvore(("pavimento", ed.id, tipo.id))
     vista = j.vista_principal
     assert vista.planta is not None and not vista.planta.isHidden()
-    secoes = {s.titulo: s.produtos for s in produtos_da_pasta(("pavimento", ed.id, tipo.id), j._rotulos)}
-    vista.mostrar(secoes["Grelha"][0].alvo)
+    vista.mostrar(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][0].alvo)
     assert vista.planta.isHidden() and not vista.corpo.isHidden()
-    vista.mostrar(secoes["Modelo estrutural"][0].alvo)                  # a planta de formas volta, sem recarregar
-    assert not vista.planta.isHidden() and vista.corpo.isHidden()
+    vista.mostrar(_secoes(("pavimento", ed.id, tipo.id), j._rotulos)["Modelo estrutural"][0].alvo)
+    assert not vista.planta.isHidden() and vista.corpo.isHidden()          # volta sem recarregar

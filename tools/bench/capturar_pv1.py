@@ -42,23 +42,29 @@ if __name__ == "__main__":
     esperar(1.0)
     pavs = sorted(edificio.pavimentos, key=lambda p: -p.cota)
     pav = next((p for p in pavs if p.nome == nome_pav), None) or next(p for p in pavs if p.lajes)
-    j.selecionar_na_arvore(("pavimento", edificio.id, pav.id))
-    esperar(2.0)
-    # a seção das armaduras de lajes e a da grelha à vista
-    j.grab().save(os.path.join(saida, "PV1-pasta-pavimento.png"))
     lista = j.itens.lista
-    for secao, arquivo, k in (("Grelha", "PV1-pasta-grelha-elu.png", 0), ("Grelha", "PV1-pasta-grelha-els.png", 1),
-                              ("Pranchas", "PV1-pasta-prancha.png", 0)):
+
+    def clicar(secao, k=0):
         for i in range(lista.topLevelItemCount()):
             cab = lista.topLevelItem(i)
             if cab.text(0).startswith(secao) and cab.childCount() > k:
                 lista.scrollToItem(cab, lista.ScrollHint.PositionAtTop)
                 lista.setCurrentItem(cab.child(k))
                 j.itens._ao_clicar(cab.child(k))
+                return
+    # PV.1 (15/12 09h33 UTC): cada produto na sua subpasta do pavimento
+    for pasta, secao, arquivo in (("lajes", "Pranchas", "PV1-pasta-lajes.png"),
+                                  ("vigas", "Pranchas", "PV1-pasta-vigas.png"),
+                                  ("grelha", "Grelha", "PV1-pasta-grelha.png"),
+                                  ("plantas", "Pranchas", "PV1-pasta-plantas.png"),
+                                  ("listagens", "Quantitativos", "PV1-pasta-listagens.png")):
+        j.selecionar_na_arvore(("grupo", edificio.id, pav.id, pasta))
+        esperar(1.5)
+        clicar(secao)
         esperar(2.0)
         j.grab().save(os.path.join(saida, arquivo))
     from estructo_ui.navegador import produtos_da_pasta
-    secoes = {s.titulo: s.produtos for s in produtos_da_pasta(("pavimento", edificio.id, pav.id), j._rotulos)}
+    secoes = {s.titulo: s.produtos for s in produtos_da_pasta(("grupo", edificio.id, pav.id, "grelha"), j._rotulos)}
     for k, prod in enumerate(secoes["Grelha"]):
         janela = j.abrir_grelha_do_pavimento(prod.alvo)
         esperar(1.5)

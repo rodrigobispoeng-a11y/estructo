@@ -2,13 +2,15 @@
 
 Pedido do Eng. Rodrigo (15/12, 04h22–04h24 UTC): ao escolher um pavimento na árvore, ver as armaduras das lajes, a
 grelha ELU e a ELS, a prancha da emissão e os quantitativos do pavimento, com a miniatura. Como a pasta do pavimento no
-gerenciador do TQS: os produtos entram nos itens da pasta (coluna do meio), não como nós novos na árvore.
+gerenciador do TQS: os produtos entram nos itens da pasta (coluna do meio), não como nós novos na árvore, e cada um
+na subpasta do seu tipo (Eng. Rodrigo, 09h33 UTC: «pranchas de vigas ficam dentro da pasta Vigas»).
 
 O que mudou
-- `navegador`: a pasta do pavimento tem as seções «Modelo estrutural», «Armaduras de lajes», «Grelha» (Grelha ELU e
-  Grelha ELS), «Pranchas da emissão» e «Quantitativos». `produtos_da_pasta(extras=, processado=)`;
-  `produtos_das_folhas` (também na pasta Desenhos). A seção vazia «Desenhos de fôrma» do pavimento saiu (as folhas de
-  fôrma estão em «Pranchas da emissão»).
+- `navegador`: a pasta do pavimento fica só com o «Modelo estrutural». Lajes e Vigas: «Armação de …», «Pranchas»
+  (folhas da emissão do pavimento pelo conteúdo, `CONTEUDOS_DA_PASTA`), relatórios e listagens. Subpasta nova
+  «Grelha» (Grelha ELU e Grelha ELS, «em dia» depois do global). Plantas: «Pranchas» de fôrma, locação e cargas.
+  Listagens: «Quantitativos do pavimento». `produtos_da_pasta(extras=, processado=)`; `produtos_das_folhas` (também
+  na pasta Desenhos, que continua com todas as folhas).
 - `miniaturas_pavimento` (novo): miniatura da grelha (barras em planta coloridas pelo maior |M| das combinações ELU
   ou pelo maior |UZ| das quase permanentes) e da folha (papel, carimbo e as linhas das vistas na posição e escala da
   folha). Só com a grelha do último global (`resultado_do_global`, RR.10): sem ela, o esquema fixo. Desenhadas na

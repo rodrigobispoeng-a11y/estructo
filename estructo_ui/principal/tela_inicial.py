@@ -111,24 +111,22 @@ class TelaInicialMixin:
 
     # --- PV.1: produtos do pavimento (armaduras de lajes, grelha ELU/ELS, pranchas, quantitativos) -----------------
     def _extras_da_pasta(self, dado) -> dict:
-        """PV.1: {seção: produtos} que o projeto dá à pasta do pavimento: os detalhes de armadura das lajes dele (com
-        a miniatura do desenho) e as folhas da emissão dele (com a miniatura da folha)."""
-        from estructo.desenho import arvore_detalhes as ad
-        from estructo_ui.navegador import _local as _local_do_dado
-        from estructo_ui.navegador import produto_do_detalhe, produtos_das_folhas
+        """PV.1: {seção: produtos} que o projeto dá à subpasta do pavimento: as pranchas da emissão dela (Vigas,
+        Lajes, Plantas, pelo conteúdo da folha), com a miniatura da folha."""
+        from estructo_ui.navegador import CONTEUDOS_DA_PASTA, produtos_das_folhas
         # a pasta mostrada de novo refaz as miniaturas do resultado (global novo, folha editada): os desenhos ficam
         # guardados em `miniaturas_pavimento` pela grelha e pela revisão dos documentos, e saem de lá sem custo
         self.__dict__["_miniaturas_resultado"] = {}
-        if self.projeto is None or not (isinstance(dado, tuple) and len(dado) == 3 and dado[0] == "pavimento"):
+        if self.projeto is None or not (isinstance(dado, tuple) and len(dado) == 4 and dado[0] == "grupo"
+                                        and dado[3] in CONTEUDOS_DA_PASTA):
             return {}
         e = next((x for x in self.projeto.edificios if x.id == dado[1]), None)
         if e is None:
             return {}
-        local = _local_do_dado(dado, self._rotulos)
-        lajes = [produto_do_detalhe(d, local) for d in ad.detalhes_da_pasta(e, "lajes", dado[2])] \
-            if e.documentos else []
-        folhas = [("folha", e.id, dado[2], f.id) for f in e.folhas if f.pavimento_id == dado[2]]
-        return {"Armaduras de lajes": lajes, "Pranchas da emissão": produtos_das_folhas(folhas, self._rotulos)}
+        conteudos = CONTEUDOS_DA_PASTA[dado[3]]
+        folhas = [("folha", e.id, dado[2], f.id) for f in e.folhas
+                  if f.pavimento_id == dado[2] and f.conteudo in conteudos]
+        return {"Pranchas": produtos_das_folhas(folhas, self._rotulos)}
 
     def _processado(self, dado) -> bool:
         """PV.1: o edifício do nó tem o resultado do global desta sessão (a grelha do pavimento «em dia»)."""

@@ -53,6 +53,7 @@ CAPITULOS_MEMORIAL = ("Dados do projeto", "Critérios e materiais", "Ações e c
 PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
+    ("grelha", "Grelha", "visualizador_esforcos"),   # PV.1 (15/12/2026): grelha ELU e ELS do pavimento
     ("escadas", "Escadas", "pavimentos"),
     # pedido do Eng. Rodrigo (07/11/2026), como a pasta do pavimento no TQS
     ("elementos_especiais", "Elementos especiais", "abertura"),
@@ -93,7 +94,7 @@ ETAPA_DA_PASTA = {
     "edificio": (2, None), "pavimentos": (2, None), "pavimento": (2, None),
     "espacial": (4, None),
     "pilares": (5, "Pilares"), "fundacoes": (5, "Fundações"),
-    "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"),
+    "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
@@ -107,9 +108,12 @@ ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
 RELATORIOS = "Relatórios"                                       # janela única de relatórios (R.1, 28/11/2026)
 VISUALIZADOR_GRELHA = "Visualizador de grelha"                  # PV.1: grelha ELU/ELS do pavimento (janela)
-# PV.1 (pedido do Eng. Rodrigo, 15/12/2026): o pavimento escolhido na árvore traz, como a pasta do pavimento no
-# gerenciador do TQS, as armaduras das lajes, a grelha ELU e a ELS, as pranchas da emissão e os quantitativos dele
-SECOES_DO_PAVIMENTO = ("Modelo estrutural", "Armaduras de lajes", "Grelha", "Pranchas da emissão", "Quantitativos")
+# PV.1 (Eng. Rodrigo, 15/12/2026): cada produto do pavimento fica na subpasta do seu tipo, como no gerenciador do
+# TQS (armaduras e pranchas de lajes em Lajes, de vigas em Vigas, grelha ELU/ELS em Grelha, quantitativos em
+# Listagens); as pranchas da emissão vão para a subpasta pelo conteúdo da folha, as outras ficam só em Desenhos
+CONTEUDOS_DA_PASTA = {"vigas": ("Armação de vigas", "Armação de vigas protendidas"),
+                      "lajes": ("Armação de lajes", "Armação de lajes protendidas"),
+                      "plantas": ("Formas", "Locação", "Cargas")}
 # (título, finalidade das combinações, resultado inicial, descrição)
 GRELHAS_DO_PAVIMENTO = (("Grelha ELU", "ELU", "M", "Esforços das combinações últimas (envoltória)"),
                         ("Grelha ELS", "ELS", "w", "Deslocamentos das combinações de serviço"))
@@ -251,6 +255,8 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
     if chave in ("plantas", "volumetria", "referencias", "referencia_externa"):   # N.2 e P.17g: na planta
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
+    if chave == "grelha":                       # PV.1: a pasta abre a grelha ELU do pavimento
+        return _alvo_da_grelha(dado, local, GRELHAS_DO_PAVIMENTO[0])
     if chave in ("listagens", "desenhos"):
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Visualizador de {rotulo.lower()}", 7, chave)
@@ -272,6 +278,11 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Editor gráfico de {rotulo.lower()}", 6, chave)
     return None
+
+
+def _alvo_da_grelha(dado, local: str, grelha) -> Alvo:
+    titulo, finalidade, _resultado, _descricao = grelha
+    return Alvo(titulo, local, VISUALIZADOR_GRELHA, 4, "grelha", origem=("grelha", dado[1], dado[2], finalidade))
 
 
 def alvo_da_disciplina(alvo: Alvo, disciplina: str) -> Alvo:
@@ -372,18 +383,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
     if chave == "pavimentos":
         return [Secao("Plantas de formas", [Produto(rotulos.get(f[2], "(sem nome)"), "Planta de formas",
                                                     alvo_do_item(f, rotulos)) for f in filhos])]
-    if chave == "pavimento":     # PV.1: armaduras de lajes e pranchas vêm do projeto (`extras`, tela_inicial)
-        local = _local(dado, rotulos)
-        estado = "em_dia" if processado else "sem_calculo"
-        grelhas = [Produto(t, d, Alvo(t, local, VISUALIZADOR_GRELHA, 4, "grelha",
-                                      origem=("grelha", dado[1], dado[2], f)), estado)
-                   for t, f, _r, d in GRELHAS_DO_PAVIMENTO]
-        # o consumo sai do modelo e dos detalhes de agora: sempre em dia
-        quant = Produto("Quantitativos do pavimento", "Concreto, fôrmas e aço por grupo e por peça",
-                        Alvo("Quantitativos do pavimento", local, RELATORIOS, 7, "quantitativos",
-                             pagina=f"materiais/{dado[2]}"), "em_dia")
-        return [Secao("Modelo estrutural", [modelo(dado)]), Secao("Armaduras de lajes"), Secao("Grelha", grelhas),
-                Secao("Pranchas da emissão"), Secao("Quantitativos", [quant])]
+    if chave == "pavimento":
+        return [Secao("Modelo estrutural", [modelo(dado)])]
     if chave == "espacial":
         edificio = ("edificio", dado[1])
         return [Secao("Pórtico espacial"), Secao("Estabilidade global"),
@@ -400,13 +401,22 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             return [Secao("Elementos especiais"), Secao("Relatórios")]
         if chave == "reservatorios":
             return [Secao("Reservatórios"), Secao("Armação"), Secao("Relatórios")]
+        if chave == "grelha":             # PV.1: grelha ELU e ELS do pavimento, com a miniatura do resultado
+            local = _local(dado, rotulos)
+            estado = "em_dia" if processado else "sem_calculo"
+            return [Secao("Grelha", [Produto(g[0], g[3], _alvo_da_grelha(dado, local, g), estado)
+                                     for g in GRELHAS_DO_PAVIMENTO])]
         if chave == "plantas":
             pavimento = ("pavimento", dado[1], dado[2])
             return [Secao("Plantas de formas", [Produto("Planta de formas", "Modelo estrutural",
                                                         alvo_do_item(pavimento, rotulos))]),
-                    Secao("Plantas de cargas"), Secao("Plantas de locação")]
-        if chave == "listagens":
-            return [Secao("Listagens de cálculo"), Secao("Quantitativos")]
+                    Secao("Pranchas"), Secao("Plantas de cargas"), Secao("Plantas de locação")]
+        if chave == "listagens":          # PV.1: os quantitativos do pavimento (sempre em dia: modelo e detalhes)
+            local = _local(dado, rotulos)
+            quant = Produto("Quantitativos do pavimento", "Concreto, fôrmas e aço por grupo e por peça",
+                            Alvo("Quantitativos do pavimento", local, RELATORIOS, 7, "quantitativos",
+                                 pagina=f"materiais/{dado[2]}"), "em_dia")
+            return [Secao("Listagens de cálculo"), Secao("Quantitativos", [quant])]
         if chave == "desenhos":   # D.2O.2: as folhas criadas na planta (DOC-13)
             return [Secao("Folhas", produtos_das_folhas(filhos, rotulos)), Secao("Desenhos de fôrma"),
                     Secao("Desenhos de armação")]
@@ -433,6 +443,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
         if chave == "criterios_pavimento":
             return [Secao("Critérios do pavimento", [Produto("Valores por pavimento", "Critérios (escopo pavimento)",
                                                              alvo_do_item(dado, rotulos))])]
+        if chave in CONTEUDOS_DA_PASTA:   # PV.1: vigas e lajes com as pranchas delas
+            return [Secao(f"Armação de {rotulo}"), Secao("Pranchas"), Secao("Relatórios"), Secao("Listagens")]
         return [Secao(f"Armação de {rotulo}"), Secao("Relatórios"), Secao("Listagens")]
     return []
 

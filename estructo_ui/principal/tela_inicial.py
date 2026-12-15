@@ -276,6 +276,21 @@ class TelaInicialMixin:
             return False
         return agora - getattr(self, "_parada_desde", agora) >= self.PARADA_PARA_PLANTA_S
 
+    def _plantas_em_edicao(self) -> set:
+        """IU.F120 (15/12/2026, Eng. Rodrigo: nada trava a tela depois dos comandos): (edifício, pavimento) das plantas
+        à vista no modelador. A miniatura desses pavimentos espera o Início aparecer (ou o engenheiro sair do
+        pavimento): com a máquina parada ela refazia a planta inteira fora da tela a cada pausa entre comandos (cada
+        comando muda o modelo e larga a de antes) e o último passo, a foto da planta, parava a tela 120–190 ms no LAZER
+        da OBRA-7. A miniatura é estática (pedido de 26/11/2026): nasce ao abrir e é refeita ao salvar."""
+        saida = set()
+        for planta in self._plantas_abertas():
+            try:
+                if planta.isVisible() and planta.edificio is not None and planta.pavimento_ativo:
+                    saida.add((planta.edificio.id, planta.pavimento_ativo))
+            except RuntimeError:                          # vista já destruída pelo Qt
+                continue
+        return saida
+
     def _desenhar_miniatura_pedida(self) -> None:
         from estructo_ui.principal import miniaturas_modelo as mm
         desenhando = getattr(self, "_desenho_3d", None) is not None    # IU.F42: um 3D sendo desenhado noutra linha
@@ -288,8 +303,9 @@ class TelaInicialMixin:
             return
         # com um 3D em curso, as plantas (linha da interface) seguem na ordem; os outros 3D esperam a vez
         plantas_agora = self._plantas_podem_ser_desenhadas()
+        em_edicao = self._plantas_em_edicao() if plantas_agora and not self._inicio_a_vista() else ()
         proxima = next((o for o in pedidas if not (desenhando and o[0] == "edificio")
-                        and (plantas_agora or o[0] != "pavimento")), None)
+                        and (o[0] != "pavimento" or (plantas_agora and o[1:] not in em_edicao))), None)
         if proxima is None:
             if desenhando:
                 self._agendar_miniatura(self.INTERVALO_DESENHO_3D_MS)

@@ -4,6 +4,7 @@ por documento, para conferir que uma otimização não muda nada (rodar na main 
     PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> python global_assinatura.py <raiz> <obra.estr> <saída>
 
 `GRUPOS` (ex.: formas,grelhas,portico,lajes,vigas) e `DETALHAR=0` medem só parte do global (OBRA-7 sem pilares).
+`GUARDAR_GRELHAS=1` mede também a gravação das grelhas em disco que a janela faz ao fim do global (GD.9), 1ª e 2ª vez.
 
 Grava <saída>/sig.json e v-<viga>.txt; ids de objeto do Python, endereços e uuids saem do texto antes de comparar
 (`marcas` da armação usa id() como chave). A obra entra por parâmetro e as saídas ficam fora do repositório."""
@@ -47,6 +48,21 @@ if __name__ == "__main__":
             _N.sub("#", repr(d.objetos)))
     out["docs"] = h(docs); out["n_docs"] = len(docs)
     out["erros_vigas"] = dict(r.erros_vigas)
+    if os.environ.get("GUARDAR_GRELHAS"):
+        # RR.17: o que a janela faz ao fim do global (GD.9), duas vezes: a 2ª é a do 2º global sem mudança
+        from estructo.analitico import memoria_grelhas as mgr
+        assin = pr.assinaturas_da_analise(edificio, projeto.criterios)
+        for rotulo in ("guardar_grelhas_1", "guardar_grelhas_2"):
+            t = time.perf_counter()
+            out[rotulo + "_n"] = mgr.guardar(edificio, assin, dict(r.vigas))
+            out[rotulo] = round(time.perf_counter() - t, 2)
+        if out["guardar_grelhas_1_n"] < len(r.vigas):         # a planta que não se deixa guardar, e por quê
+            import pickle
+            for pid, g in r.vigas.items():
+                try:
+                    pickle.dumps(g, protocol=5)
+                except Exception as erro:                    # noqa: BLE001
+                    out.setdefault("grelhas_sem_pickle", {})[pid] = repr(erro)[:300]
     json.dump({"resumo": out, "vigas": vig, "docs": docs}, open(os.path.join(saida, "sig.json"), "w"), indent=1)
     print(json.dumps(out), flush=True)
     os._exit(0)

@@ -35,6 +35,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `apagar_vigas_paineis.py` | sem tela: move pilares, apaga/desfaz/move vigas e confere que painéis e lajes triangulam e `planta.vazios` não quebra | `apagar_vigas_paineis.py <raiz> <obra.estr> [...]` |
 | `ajustar_lajes_iguais.py` | sem tela: apagar/mover/grip de vigas com `ajustar_lajes` e o histórico; uma linha por comando (diferença e pavimento depois de executar, desfazer e refazer) para comparar main × ramo com `cmp` | `ajustar_lajes_iguais.py <raiz> <saida.txt> <obra.estr> [...]` |
 | `global_assinatura.py` | global de uma obra com hash por viga processada e por documento (ids e uuids fora), para conferir otimização sem mudança | `global_assinatura.py <raiz> <obra.estr> <saida>` |
+| `linha_do_tempo/sitecustomize.py` | início e fim de cada tarefa do global nos processos de trabalho e das fases do processo principal (o que corre junto com o quê; o perfil por amostras só soma o processador) | `LINHA_DO_TEMPO=<arq.txt> PYTHONPATH=tools/bench/linha_do_tempo:<raiz> python tools/bench/global_assinatura.py ...` |
+| `hiperestatico_rpus.py` | hiperestático das RPUs de cada planta como o pórtico o calcula: tempo da grelha, tempo da conta e hash das RPUs (resultado igual entre ramos) | `PYTHONHASHSEED=0 python hiperestatico_rpus.py <raiz> <obra.estr> <saída.json> [planta,...]` |
 | `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 
 ## Cuidados que já custaram medidas erradas

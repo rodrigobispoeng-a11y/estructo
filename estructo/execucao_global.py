@@ -290,15 +290,23 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 n_pavs = len(pavs)
                 # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
                 # trabalho (a mesma chamada do serial, sem a flecha); os resultados entram na ordem das plantas
-                prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar,
-                                               grelhas_prontas) if (
-                    processos > 2 and n_pavs > 1) else {}
+                em_paralelo = processos > 2 and n_pavs > 1
+                # RR.18 (15/12/2026): com o pórtico a caminho, a planta com pilar nascendo em viga não faz a 1ª conta
+                # (a grelha com a carga do pilar pela descida das grelhas de cima, D-995), que se jogava fora quando
+                # ela se refaz com a normal do pórtico (S.13c, abaixo): OBRA-7, ~900 s de processador. Sem pórtico no
+                # fim, ela faz essa conta lá (`sem_primeira`)
+                sem_primeira = [p.id for p in pavs if pv.tem_pilar_nascendo(edificio, p.id)] if (
+                    em_paralelo and (portico_futuro is not None or portico is not None)) else []
+                prontos = _grelhas_em_paralelo(executor(), edificio, [p for p in pavs if p.id not in sem_primeira],
+                                               checar, avisar, grelhas_prontas) if em_paralelo else {}
                 # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo em viga refaz a grelha com o
                 # pórtico (S.13c) e as protendidas dela se refazem depois; a 1ª conta delas (3,7–4,9 s por planta no
                 # processo principal) era jogada fora. Ficam para depois; a planta que não refizer faz a conta lá.
                 adiadas = {p.id for p in pavs if processos > 1 and pv.tem_pilar_nascendo(edificio, p.id)}
                 for k, pav in enumerate(pavs):
                     checar()
+                    if pav.id in sem_primeira:
+                        continue
                     if pav.id in prontos:
                         try:
                             r.vigas[pav.id] = prontos[pav.id].result()
@@ -343,12 +351,26 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     paralelo.shutdown(wait=True)
                     paralelo = None
                     executor().submit(int)
-                if processos > 1 and r.vigas:
+                if processos > 1 and (r.vigas or sem_primeira):
                     # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
                     # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
-                    refazer = [pid for pid in r.vigas if pv.tem_pilar_nascendo(edificio, pid)]
+                    refazer = [p.id for p in pavs if (p.id in r.vigas or p.id in sem_primeira)
+                               and pv.tem_pilar_nascendo(edificio, p.id)]
                     if refazer:
                         resultado_portico()
+                    def primeira_conta(ids):
+                        # RR.18: a 1ª conta (pela descida) das plantas que a pularam, como a das outras plantas
+                        avisar(passo, 0, n_pavs, "Grelhas e vigas das plantas com pilar nascendo")
+                        for pid, f in _grelhas_em_paralelo(executor(), edificio, [p for p in pavs if p.id in ids],
+                                                           checar, avisar, grelhas_prontas).items():
+                            try:
+                                r.vigas[pid] = f.result()
+                            except Cancelado:
+                                raise
+                            except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
+                                r.erros_vigas[pid] = str(erro)
+                    if portico is None and sem_primeira:
+                        primeira_conta(sem_primeira)     # o pórtico não veio: fica a descida, como antes
                     refazer = refazer if portico is not None else []
                     trocar = processos > 1 and pv.esforcos_do_portico(projeto, edificio)
                     if trocar:
@@ -361,8 +383,17 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         executor(), projeto, edificio, portico, refazer,
                         [pid for pid in r.vigas if pid not in refazer] if trocar and portico is not None else [],
                         r.vigas, grelhas_prontas, checar)
+                    falhas = []
                     for pid in refazer:
                         _receber_grelha(projeto, edificio, pid, grelhas_prontas.get((pid, 1, 0)))
+                        if feitas[pid].exception() is not None and pid in sem_primeira and pid not in r.vigas:
+                            falhas.append(pid)
+                    if falhas:
+                        # RR.18: a planta sem a 1ª conta que não se refez com o pórtico faz a 1ª conta agora, para
+                        # ficar como antes (com a descida e a troca pelo pórtico, e o erro da refeita, abaixo)
+                        primeira_conta(falhas)
+                        refazer = [pid for pid in refazer if pid not in falhas or pid in r.vigas]
+                    for pid in refazer:
                         try:
                             r.vigas[pid] = feitas[pid].result()
                             adiadas.discard(pid)
@@ -372,11 +403,20 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                             raise
                         except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
                             r.erros_vigas[pid] = str(erro)
-                            if trocar:               # como antes: a que não refez fica com a troca pelo pórtico
+                            if trocar and pid in r.vigas:    # como antes: a que não refez fica com a troca pelo pórtico
                                 pv.trocar_pelo_portico(r.vigas[pid], projeto, edificio, portico)
                     for pid, proc in r.vigas.items():
                         if pid not in refazer and pid in feitas:
                             proc.vigas = feitas[pid].result()
+                    # RR.18: as plantas na ordem de sempre (as sem a 1ª conta entraram só agora)
+                    ordem = {p.id: k for k, p in enumerate(pavs)}
+                    vigas_em_ordem = sorted(r.vigas.items(), key=lambda kv: ordem.get(kv[0], len(ordem)))
+                    r.vigas.clear()
+                    r.vigas.update(vigas_em_ordem)
+                    if sem_primeira:
+                        erros_em_ordem = sorted(r.erros_vigas.items(), key=lambda kv: ordem.get(kv[0], len(ordem)))
+                        r.erros_vigas.clear()
+                        r.erros_vigas.update(erros_em_ordem)
                     for pid in [p for p in r.vigas if p in adiadas]:    # RR.8: não refeita (sem pórtico ou falha)
                         try:
                             from estructo.protensao import processamento as ppr

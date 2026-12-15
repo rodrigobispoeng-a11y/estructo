@@ -15,6 +15,7 @@ Chaves:
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 LIMITE_BYTES = 2_000_000_000          # 2 GB; acima disso os mais antigos saem
@@ -48,6 +49,24 @@ def _gravar(k, valor) -> bool:
     return k is not None and ml.gravar_em(_pasta(), k, valor, conferir=False, limite=LIMITE_BYTES)
 
 
+def _ja_guardada(k) -> bool:
+    """RR.17 (15/12/2026): a grelha com esta chave já está no disco (o 2º global sem mudança). A chave tem o modelo, os
+    critérios e a impressão do código, então o conteúdo seria o mesmo: só renova a data (a aparação tira os mais
+    antigos) em vez de refazer o pickle, que na OBRA-7 levava ~15 s na linha da interface. Um arquivo ilegível não
+    muda nada: quem lê e não acha recalcula a grelha, como sem memória."""
+    from estructo.pilares import memoria_lances as ml
+    if k is None:
+        return False
+    try:
+        arq = ml._arquivo(k, _pasta())
+        if not arq.is_file():
+            return False
+        os.utime(arq)
+        return True
+    except OSError:
+        return False
+
+
 def _assinaturas(edificio, criterios) -> tuple:
     from estructo import processamento as prc
     return tuple(sorted(prc.assinaturas_da_analise(edificio, criterios or ()).items()))    # RR.12: sem os cabos
@@ -60,8 +79,11 @@ def guardar(edificio, assinaturas: dict, grelhas: dict) -> int:
         return 0
     _ULTIMAS.update(chave=None, grelhas=None)
     assin = tuple(sorted(assinaturas.items()))
-    feitas = [pid for pid, g in grelhas.items()
-              if g is not None and _gravar(_chave("grelha_do_global", edificio.id, pid, assin), g)]
+    feitas = []
+    for pid, g in grelhas.items():
+        k = _chave("grelha_do_global", edificio.id, pid, assin)
+        if g is not None and (_ja_guardada(k) or _gravar(k, g)):
+            feitas.append(pid)
     _gravar(_chave("grelhas_do_global", edificio.id, assin), tuple(feitas))
     _gravar(_chave("ultimo_global", edificio.id), assin)
     return len(feitas)

@@ -7,6 +7,11 @@ name: núcleo Rust
 # versão "nucleo-windows" com a árvore git de nucleo/ (RR.2, 15/12/2026): o atalho (iniciar.ps1) a instala no
 # ambiente do app, que antes rodava sem o núcleo.
 on:
+  # RR.2b (15/12/2026): a fila mescla pelo GITHUB_TOKEN, e esse push não dispara workflows; a roda da main sai por
+  # esta conferência periódica (só compila quando a versão publicada é de outra árvore de nucleo/) ou à mão.
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -68,7 +73,27 @@ permissions:
   contents: read
 
 jobs:
+  precisa:
+    # no agendamento e à mão: só segue se a versão «nucleo-windows» não é da árvore de nucleo/ da main
+    runs-on: ubuntu-latest
+    outputs:
+      compilar: ${{ steps.conferir.outputs.compilar }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: conferir
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "compilar=sim" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          atual=$(git rev-parse HEAD:nucleo)
+          publicada=$(gh release download nucleo-windows -p nucleo-arvore.txt -O - 2>/dev/null | tr -d '[:space:]' || true)
+          if [ "$atual" = "$publicada" ]; then echo "compilar=nao" >> "$GITHUB_OUTPUT"; else echo "compilar=sim" >> "$GITHUB_OUTPUT"; fi
+
   compilar-e-comparar:
+    needs: precisa
+    if: needs.precisa.outputs.compilar == 'sim'
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +133,7 @@ jobs:
     # RR.2: só na main, depois da comparação bit a bit; a versão é refeita a cada núcleo novo (marcada como prévia,
     # para não virar a "última versão" do repositório).
     needs: compilar-e-comparar
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

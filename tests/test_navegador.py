@@ -56,8 +56,8 @@ def test_arvore_no_modelo_do_tqs(janela):
     # decisão 4a; Contenções e Piscinas pedidas em 07/11/2026; Anotações e Compatibilização no D.2O.1
     assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
     # a planta de formas é o próprio pavimento; demais pastas pedidas em 07/11/2026, como no TQS
-    # PV.1 (15/12/2026): a pasta Grelha do pavimento (grelha ELU e ELS)
-    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Grelha", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
+    # PV.1 (15/12/2026): a pasta Grelha do pavimento (grelha ELU e ELS); PL.1: Pilares (relatórios como o TQS)
+    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Pilares", "Grelha", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
                                       "Plantas", "Referências externas", "Listagens", "Desenhos", "Dados",
                                       "Critérios"]
 

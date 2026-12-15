@@ -134,7 +134,7 @@ def linhas_resumo(pp) -> list[tuple[str, str, str, str]]:
 
 
 class CalculadoraPuncao(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de punção")
         self.resize(1600, 950)
@@ -359,7 +359,8 @@ class CalculadoraPuncao(QWidget):
         for w in (self.forma, self.orientacao, self.lado, self.posicao):
             w.currentIndexChanged.connect(self._atualizar_croqui)
         self._forma()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------------------------- entrada

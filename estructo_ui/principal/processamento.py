@@ -1561,44 +1561,38 @@ class ProcessamentoMixin:
         os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
         criterios = list(self.projeto.criterios) if self.projeto else []
-        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
-        self._calculadora_muro.show()
+        self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
-        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
-        self._calculadora_puncao.show()
+        self._calculadora_puncao = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPuncao(calcular_ao_abrir=False)))
         return self._calculadora_puncao
 
     def abrir_calculadora_estaca(self):
         """P.12c-estaca: calculadora de estaca isolada (motor do FundaCalc), em janela própria. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
-        self._calculadora_estaca = vigiar_verificacao(CalculadoraEstaca())
-        self._calculadora_estaca.show()
+        self._calculadora_estaca = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEstaca(calcular_ao_abrir=False)))
         return self._calculadora_estaca
 
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
-        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
-        self._calculadora_laje.show()
+        self._calculadora_laje = _mostrar_e_calcular(vigiar_verificacao(CalculadoraLaje(calcular_ao_abrir=False)))
         return self._calculadora_laje
 
     def abrir_calculadora_escada(self):
         """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
         from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
-        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
-        self._calculadora_escada.show()
+        self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
     def abrir_calculadora_chumbamento(self):
         """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
-        self._calculadora_chumbamento = vigiar_verificacao(CalculadoraChumbamento())
-        self._calculadora_chumbamento.show()
+        self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
 
     def abrir_calculadora_alavanca(self):
@@ -1641,3 +1635,13 @@ def _ler_e_preparar(caminho):
         except Exception:   # noqa: BLE001 (idem)
             pass
     return aberto, memo
+
+
+def _mostrar_e_calcular(janela):
+    """JA.6 (15/12/2026): a calculadora aparece já com os dados padrão e o primeiro Calcular roda logo depois, com a
+    janela de andamento sobre ela (antes a janela só aparecia depois do cálculo: laje ~1,9 s, estaca ~0,9 s na nuvem).
+    O resultado é o mesmo Calcular de antes."""
+    from PySide6.QtCore import QTimer
+    janela.show()
+    QTimer.singleShot(0, janela, janela.calcular)
+    return janela

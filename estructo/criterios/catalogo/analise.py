@@ -1126,6 +1126,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (.GRE do TQS V26, Pisos 1 e 3 e Tipo do EST-CT-D4-P2, D-1085; padrão 1 desde "
                       "a D-2240)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11z13 (D-2337, 15/12/2026): o TQS V26 dá a TODA barra de laje maciça a seção b = espaçamento da malha do
+    # LAJEPLAN.DAT, também junto de pilar, de bordo e da paralela mais próxima (obra-padrão Tipo, Transição, Piso 2 e
+    # Cobertura; EST-CT-D4-P2 Pisos 1 e 3; EST-TESTE-VALIDACAO: todas 0,35). A largura de carga da D-2324 segue a seção
+    DefinicaoCriterio("grelha_largura_secao_malha",
+                      "Grelha: seção de toda barra de laje maciça com b = espaçamento da malha, como o TQS (1, padrão); "
+                      "0 = meio espaçamento só do lado da viga (D-1085)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR*M.GRE do TQS V26 da obra-padrão e do EST-CT-D4-P2, D-2337; o Eng. "
+                      "Rodrigo confirmou em 15/12/2026 que vem do critério de malha do TQS)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1086 (06/12/2026, A2 do CT-D4): pilar que muda de seção acima da planta; o .GRE do TQS V26 (Piso 3 do
     # EST-CT-D4-P2) usa Σ = 2/L com a seção de baixo, como no pilar de seção constante (D-183); 0 = D-473 (só o de baixo)
     DefinicaoCriterio("grelha_mola_secao_varia_tqs",
@@ -1389,6 +1399,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_laje_no_g7_da_viga": ("Análise", "Lajes"),
     "grelha_nervurada_celulas_tqs": ("Análise", "Lajes"),
     "grelha_largura_faixa_malha": ("Análise", "Lajes"),
+    "grelha_largura_secao_malha": ("Análise", "Lajes"),
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),

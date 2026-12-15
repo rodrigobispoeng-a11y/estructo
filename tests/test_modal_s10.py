@@ -23,6 +23,8 @@ from estructo.analitico import modal
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 
+pytestmark = pytest.mark.usefixtures("pp_viga_pelo_volume_antes_d2329")   # D-2329: oráculos pelo volume
+
 E, G = 2.5e7, 2.5e7 / 2.4
 A, IY, IZ, J = 0.1, 0.2 * 0.5 ** 3 / 12, 0.5 * 0.2 ** 3 / 12, 1.0e-3
 L = 4.0

@@ -1001,6 +1001,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # seção dela (o espaçamento da malha, também na linha junto da face da viga, D-1085) e um fator único por laje que
     # fecha a área (obra-padrão, Tipo: L7 0,15·0,35/2·23,48/24,38 = 0,0253 → «0,025»; L8 23,50/23,58 → «0,026»); a
     # largura tributária cortada na face da viga punha até 40 % a mais nas linhas junto da V8
+    DefinicaoCriterio("cargas_viga_pp_pela_secao",
+                      "Peso próprio da viga na grelha por metro pela seção de cada barra (γ·bw·h; sim, como o TQS; não, o "
+                      "volume sem os encontros espalhado pelas barras)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2329; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
+    # VI.11z7 (D-2330, 15/12/2026): o FOR*.POR do TQS V26 carrega o peso próprio no pórtico pela seção: γ·bw·h nas
+    # barras de viga (trecho deformável) e γ·A nas barras de pilar, de nó a nó (obra-padrão: P2 0,936 tf = 2,5·0,125·3,0
+    # no 1.º lance; vigas 191,2 tf no total × 178,0 pelo volume sem os encontros)
+    DefinicaoCriterio("portico_pp_pela_secao",
+                      "Peso próprio das vigas e dos pilares no pórtico por metro pela seção de cada barra (γ·bw·h e γ·A; "
+                      "sim, como o TQS; não, o volume sem os encontros espalhado pelas barras)",
+                      "Pórtico espacial", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2330; FOR*.POR do TQS V26)", ("escritório", "edifício"), _GLOBAL,
+                      tipo="sim/não"),
     DefinicaoCriterio("cargas_laje_pela_malha",
                       "Carga da laje maciça na grelha pela largura da malha de cada barra, com um fator único por laje "
                       "(sim, como o TQS; não, pela largura tributária com o fator linear da D-59)",
@@ -1175,6 +1189,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
+    "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
@@ -1264,6 +1279,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_menor_aba": ("Análise", "Vigas"),
+    "portico_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),

@@ -712,6 +712,26 @@ def carga_laje_tributaria_antes_d2324():
     mp.undo()
 
 
+@pytest.fixture(scope="module")
+def pp_viga_pelo_volume_antes_d2329():
+    """VI.11z6 (D-2329, 15/12/2026): os oráculos escritos com o peso próprio da viga na grelha pelo volume do somatório
+    (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `cargas_viga_pp_pela_secao`
+    volta a «não». A regra do TQS tem o próprio teste (test_pp_viga_pela_secao_grelha_d2329)."""
+    mp = _padrao_antigo("cargas_viga_pp_pela_secao", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pp_portico_pelo_volume_antes_d2330():
+    """VI.11z7 (D-2330, 15/12/2026): os oráculos escritos com o peso próprio das vigas e dos pilares no pórtico pelo
+    volume do somatório (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `portico_pp_pela_secao` volta a «não». A regra do TQS tem o próprio teste (test_portico_pp_pela_secao_d2330)."""
+    mp = _padrao_antigo("portico_pp_pela_secao", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def carga_laje_tributaria_no_teste_d2324():
     """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""

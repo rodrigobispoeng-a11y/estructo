@@ -2951,8 +2951,38 @@ def _paineis_dos_eixos(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ..
     for i, j in arestas:
         vizinhos.setdefault(i, set()).add(j)
         vizinhos.setdefault(j, set()).add(i)
+    _podar_soltos(vizinhos)
+    # Pontes (15/12/2026, OBRA-3 Cobertura ao apagar uma viga): trecho cujos dois lados são a MESMA face, como a viga
+    # que liga um grupo de painéis ao resto só por um lado. A volta da face passa por ele duas vezes e o contorno sai
+    # com um lado de largura nula (não é polígono simples: o corte de orelhas recusa e a planta quebrava em `vazios`).
+    # A ponte sai como os balanços: o grupo ligado por ela vira uma ilha, que a face de fora contorna sem furo, como a
+    # ilha que já vinha solta (mesmo tratamento das ilhas de sempre). Sem ponte, o resultado é o de antes, bit a bit.
+    while True:
+        ordem = {k: sorted(v, key=lambda j: math.atan2(nos[j][1] - nos[k][1], nos[j][0] - nos[k][0]))
+                 for k, v in vizinhos.items()}
+        faces = _faces_do_arranjo(ordem)
+        face_de = {ab: f for f, face in enumerate(faces) for ab in face}
+        pontes = {(min(a, b), max(a, b)) for (a, b), f in face_de.items() if face_de.get((b, a)) == f}
+        if not pontes:
+            break
+        for i, j in pontes:
+            vizinhos[i].discard(j)
+            vizinhos[j].discard(i)
+        for k in [k for k, v in vizinhos.items() if not v]:
+            vizinhos.pop(k)
+        _podar_soltos(vizinhos)
+    saida = []
+    for face in faces:
+        contorno = [nos[a] for a, _b in face]
+        if pg.area_assinada(contorno) > pg.TOL_AREA:
+            saida.append(tuple(_sem_alinhados(contorno)))
+    return saida
+
+
+def _podar_soltos(vizinhos: dict[int, set[int]]) -> None:
+    """Tira, um a um, os nós de grau 1 (balanços e pontas soltas não fecham painel)."""
     soltos = [k for k, v in vizinhos.items() if len(v) == 1]
-    while soltos:                                     # balanços e pontas soltas não fecham painel
+    while soltos:
         k = soltos.pop()
         for j in vizinhos.pop(k, set()):
             vizinhos[j].discard(k)
@@ -2960,10 +2990,13 @@ def _paineis_dos_eixos(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ..
                 soltos.append(j)
             elif not vizinhos[j]:
                 vizinhos.pop(j)
-    ordem = {k: sorted(v, key=lambda j: math.atan2(nos[j][1] - nos[k][1], nos[j][0] - nos[k][0]))
-             for k, v in vizinhos.items()}
+
+
+def _faces_do_arranjo(ordem: dict[int, list[int]]) -> list[list[tuple[int, int]]]:
+    """As voltas das faces do arranjo (semiarestas u→v na ordem): cada semiaresta segue para a aresta seguinte em v no
+    sentido horário a partir de v→u (interior à esquerda)."""
     usadas: set[tuple[int, int]] = set()
-    saida = []
+    faces = []
     for u in ordem:
         for v in ordem[u]:
             if (u, v) in usadas:
@@ -2971,14 +3004,12 @@ def _paineis_dos_eixos(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ..
             face, a, b = [], u, v
             while (a, b) not in usadas:
                 usadas.add((a, b))
-                face.append(a)
+                face.append((a, b))
                 lista = ordem[b]
                 c = lista[(lista.index(a) - 1) % len(lista)]     # a seguinte no sentido horário a partir de b→a
                 a, b = b, c
-            contorno = [nos[k] for k in face]
-            if pg.area_assinada(contorno) > pg.TOL_AREA:
-                saida.append(tuple(_sem_alinhados(contorno)))
-    return saida
+            faces.append(face)
+    return faces
 
 
 def _sem_alinhados(contorno: list[Ponto]) -> list[Ponto]:
@@ -3213,10 +3244,12 @@ def _recorte_convexo(sujeito: list[Ponto], recorte: Sequence[Ponto]) -> list[Pon
 
 def area_em_comum(a: Sequence[Ponto], b: Sequence[Ponto]) -> float:
     """Área (m²) da interseção de dois polígonos simples: triangula os dois e soma a interseção de cada par de
-    triângulos (convexo com convexo, recorte de Sutherland–Hodgman)."""
-    from estructo.geometria.triangulacao import triangular
-    pa, ta = triangular(list(a))
-    pb, tb = triangular(list(b))
+    triângulos (convexo com convexo, recorte de Sutherland–Hodgman). O contorno que o corte de orelhas recusa (lado de
+    largura nula, auto-toque) sai pelos trapézios (`triangular_robusto`, 15/12/2026): o redesenho da planta não quebra
+    por um contorno ruim; o polígono simples sai bit a bit como antes."""
+    from estructo.geometria.triangulacao import triangular_robusto
+    pa, ta = triangular_robusto(list(a))
+    pb, tb = triangular_robusto(list(b))
     tri_a = [[pa[i] for i in t] for t in ta]
     tri_b = [[pb[i] for i in t] for t in tb]
     soma = 0.0

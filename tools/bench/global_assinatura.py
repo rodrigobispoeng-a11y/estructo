@@ -54,8 +54,15 @@ if __name__ == "__main__":
         assin = pr.assinaturas_da_analise(edificio, projeto.criterios)
         for rotulo in ("guardar_grelhas_1", "guardar_grelhas_2"):
             t = time.perf_counter()
-            mgr.guardar(edificio, assin, dict(r.vigas))
+            out[rotulo + "_n"] = mgr.guardar(edificio, assin, dict(r.vigas))
             out[rotulo] = round(time.perf_counter() - t, 2)
+        if out["guardar_grelhas_1_n"] < len(r.vigas):         # a planta que não se deixa guardar, e por quê
+            import pickle
+            for pid, g in r.vigas.items():
+                try:
+                    pickle.dumps(g, protocol=5)
+                except Exception as erro:                    # noqa: BLE001
+                    out.setdefault("grelhas_sem_pickle", {})[pid] = repr(erro)[:300]
     json.dump({"resumo": out, "vigas": vig, "docs": docs}, open(os.path.join(saida, "sig.json"), "w"), indent=1)
     print(json.dumps(out), flush=True)
     os._exit(0)

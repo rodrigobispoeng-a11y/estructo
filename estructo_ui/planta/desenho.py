@@ -206,6 +206,8 @@ class DesenhoPlantaMixin:
             self._mover_adiado = None
             self._redesenhar_ao_aparecer = True
             return
+        if self._etapa2_pendente:                   # IU.F105: dois comandos no mesmo quadro: a 2ª etapa antes
+            self._completar_etapa2()
         if self._aplicar_adiado(diferenca):         # IU.F87: Mover com a tela parada, como o TQS
             return
         if self._aplicar_adiado_viga(diferenca):    # IU.F94: propriedades da viga, como o TQS
@@ -218,6 +220,8 @@ class DesenhoPlantaMixin:
                          for e in diferenca.alterados for nome in ("cargas", "cargas_lineares"))
             if entradas and all(e.tipo in self.TIPOS_SO_ANOTACAO for e in entradas) and self._so_desenhos_cabem():
                 self._redesenhar_so_desenhos()
+                return
+            if self._aplicar_em_duas_etapas(diferenca):         # IU.F105: o elemento já, o resto no quadro seguinte
                 return
             if entradas and not cargas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
                 figuras = self._figuras_do_pavimento()
@@ -416,6 +420,7 @@ class DesenhoPlantaMixin:
         if com_fixos:                                   # IU.F87: a planta inteira refeita tira os pontilhados
             self._tirar_fantasmas()
             self._planta_desatualizada = False
+            self._etapa2_pendente = False               # IU.F105
         for item in fixos:
             if item.scene() is not None:
                 self.cena.removeItem(item)

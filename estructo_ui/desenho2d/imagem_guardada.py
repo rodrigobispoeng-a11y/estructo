@@ -244,7 +244,26 @@ class ImagemGuardada:
         canto = vp.mapTo(vp.window(), QPoint(0, 0))
         return tela, round(canto.x() * dpr), round(canto.y() * dpr), dpr
 
+    def depois_de_pintar(self, chamada) -> None:
+        """IU.F105: `chamada` roda logo depois do próximo quadro chegar à tela (o redesenho em duas etapas)."""
+        pendentes = getattr(self, "_depois_de_pintar", None)
+        if pendentes is None:
+            pendentes = self._depois_de_pintar = []
+        if chamada not in pendentes:
+            pendentes.append(chamada)
+        self.viewport().update(QRect(0, 0, 1, 1))     # garante um quadro sem pedir a tela inteira
+
     def paintEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        try:
+            self._pintar_quadro(evento)
+        finally:
+            pendentes = getattr(self, "_depois_de_pintar", None)
+            if pendentes:
+                self._depois_de_pintar = []
+                for chamada in pendentes:
+                    QTimer.singleShot(0, chamada)
+
+    def _pintar_quadro(self, evento) -> None:
         if getattr(self, "_pintor_placa", None) is not None:
             # M1c (ADR-0018): com a planta pela placa de vídeo, a placa redesenha o quadro inteiro em poucos ms e
             # pinta a camada por cima no mesmo quadro (`PintorPlaca.pintar`); a imagem guardada fica de fora

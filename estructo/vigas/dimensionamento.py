@@ -908,12 +908,16 @@ def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, fl
     return entrada.mesa_vao(v)
 
 
-def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13) -> float | None:
+def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
+                          h_efetivo: float | None = None) -> float | None:
     """VI.11k (D-2305): «a» (m, 14.6.2.2) da mesa do negativo no apoio extremo, como o CAD/Vigas do TQS V26: o vão de
     eixo a eixo dos apoios em `pontos` − 1 partes, a contar do apoio extremo; k = o 1º ponto em que o momento mínimo da
     envoltória já não é negativo; a = 2·k·L/(pontos − 1), o dobro da zona de negativos lida nesses pontos (o balanço
     equivalente). RELGER da obra-padrão (4 plantas, 70 pontas extremas): BCs da ponta = bw + Σ min(b1 do vão, 0,1·a).
-    None: apoio não extremo, ou nenhum ponto do vão sem negativo (fica a mesa do vão)."""
+    None: apoio não extremo, ou nenhum ponto do vão sem negativo (fica a mesa do vão).
+    `h_efetivo` (VI.11z2, D-2323): os pontos lidos ficam entre os eixos efetivos dos apoios, a mín(t/2; 0,3·h) da face
+    (14.6.2.4), como os 13 pontos da VGESFS (Transição V3 da obra-padrão no P1: o ponto 2 é −0,034 tf·m no TQS e
+    −0,042 no Estructo entre eixos efetivos, +0,198 entre os eixos); o «a» segue com o vão de eixo a eixo (BCs 44)."""
     v = entrada.vao_extremo(apoio)
     if v is None or v.apoio_esq is None or v.apoio_dir is None or not env.x:
         return None
@@ -923,8 +927,14 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13) ->
     if L <= TOL or n < 1:
         return None
     sentido = 1.0 if e1 > e0 else -1.0
+    p0, p1 = e0, e1
+    if h_efetivo is not None:
+        def _ef(ap, para_dir):
+            a = min(0.5 * (ap.s1 - ap.s0), 0.3 * h_efetivo)
+            return ap.s1 - a if para_dir else ap.s0 + a
+        p0, p1 = _ef(apoio, sentido > 0), _ef(outro, sentido < 0)
     for k in range(1, n + 1):
-        s = e0 + sentido * k * L / n
+        s = p0 + k * (p1 - p0) / n
         if k == n:
             s -= sentido * 1e-6                                          # do lado de dentro do vão
         if _interp(env.x, env.m_min, s) > 0.0:
@@ -1214,7 +1224,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             bw, h = entrada.secao_vao(v_lado)
             mesa = entrada.mesa_vao(v_lado) if entrada.mesas else None
         if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
-            a_neg = zona_negativa_extremo(entrada, env, apoio)           # VI.11k (D-2305): como o CAD/Vigas do TQS
+            a_neg = zona_negativa_extremo(entrada, env, apoio,           # VI.11k (D-2305): como o CAD/Vigas do TQS
+                                          h_efetivo=h if crit.mesa_extremo_eixo_efetivo else None)  # D-2323
             if a_neg is not None:
                 mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:

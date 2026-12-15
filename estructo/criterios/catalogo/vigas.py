@@ -50,6 +50,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "negativos (sim, como o CAD/Vigas do TQS; não, a mesa do vão)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2305)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11z2 (15/12/2026, D-2323): na regra acima, os 13 pontos entre os eixos efetivos dos apoios (a mín(t/2; 0,3·h)
+    # da face), como a VGESFS do TQS; não = entre os eixos dos apoios
+    DefinicaoCriterio("vigas_mesa_extremo_eixo_efetivo", "Vigas do edifício: zona de negativos do apoio extremo lida "
+                      "entre os eixos efetivos (sim, como o CAD/Vigas do TQS; não, entre os eixos dos apoios)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "VGESFS e RELGER do TQS V26 na obra-padrão (D-2323)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11q (14/12/2026, D-2311): o CAD/Vigas do TQS V26 calcula a As de cada seção com d = h − CG do arranjo das barras
     # (RELGER da obra-padrão: «CG» 4,0 a 6,1 cm; 4 ø16 em 15 cm, 2 + 2, CG 6,1); não = d′ fixo (cobrimento + estribo + φ/2)
     DefinicaoCriterio("vigas_d_pelo_arranjo", "Vigas do edifício: altura útil de cada seção pelo CG do arranjo das barras "
@@ -568,6 +575,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_vibrador_negativo": ("Vigas",),
     "vigas_d_camada_uma_barra": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
+    "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),

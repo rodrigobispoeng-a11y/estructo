@@ -50,6 +50,9 @@ class Criterios:
     # (`dimensionamento.zona_negativa_extremo`); False = a T do próprio vão (D-1631). O edifício liga pelo critério
     # `vigas_mesa_apoio_extremo`; a calculadora de viga fica com a T do vão
     mesa_apoio_extremo_tqs: bool = False
+    # VI.11z2 (D-2323): nessa leitura, os 13 pontos entre os eixos efetivos dos apoios (a mín(t/2; 0,3·h) da face, como
+    # a VGESFS do TQS); False = entre os eixos. Critério `vigas_mesa_extremo_eixo_efetivo`
+    mesa_extremo_eixo_efetivo: bool = False
 
 
 PADRAO = Criterios()

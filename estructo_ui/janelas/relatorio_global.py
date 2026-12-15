@@ -575,8 +575,31 @@ class JanelaRelatorioGlobal(QDialog):
                 self.pedir_pdf()
             elif acao == "pdf_completo":                # R.7
                 self.pedir_relatorio_completo()
+            elif acao == "gravar_lst":                  # PL.2: a listagem de pilares no layout do TQS em .LST
+                self.gravar_listagem(alvo)
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
+
+    def texto_da_listagem(self) -> str:
+        """PL.2: o texto da listagem da página atual (`tqs/selec[/pav]`), como sai no .LST."""
+        from estructo import relatorios_pilares_tqs as rpt
+        partes = self.endereco.split("/")[1:]
+        pav = partes[1] if len(partes) > 1 else ""
+        return rpt.listagem_selec(self.contexto, pav) if partes and partes[0] == "selec" else ""
+
+    def gravar_listagem(self, arquivo: str, caminho: str | None = None) -> str:
+        """PL.2: grava a listagem da página em `caminho` (pergunta onde, sem ele), em Latin-1 como as do TQS."""
+        texto = self.texto_da_listagem()
+        if not texto:
+            return ""
+        if caminho is None:
+            from PySide6.QtWidgets import QFileDialog
+            caminho, _f = QFileDialog.getSaveFileName(self, "Gravar listagem", arquivo, "Listagem (*.LST)")
+            if not caminho:
+                return ""
+        with open(caminho, "w", encoding="latin-1", errors="replace", newline="") as f:
+            f.write(texto)
+        return caminho
 
     # --- comparar edifícios ------------------------------------------------------------------------
     def candidatos_da_comparacao(self) -> list[tuple[object, str]]:

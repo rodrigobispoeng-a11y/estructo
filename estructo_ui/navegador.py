@@ -290,6 +290,11 @@ RELATORIOS_PILARES_TQS = (("Relatório de pilares", "Pilares › Pilar › Anál
                            "tqs/pilares"),)
 
 
+# PL.2: as listagens de texto de pilares no layout do TQS (gravam o .LST)
+LISTAGENS_PILARES_TQS = (("SELEC - Seleção de bitolas", "Lance a lance: seção, ferros, estribo, T, λ, ν, 2ª ordem",
+                          "tqs/selec"),)
+
+
 def _alvo_relatorio_pilares(dado, local: str, item=RELATORIOS_PILARES_TQS[0]) -> Alvo:
     titulo, _descricao, pagina = item
     return Alvo(titulo, local, RELATORIOS, 7, "relatorio_pilares", pagina=f"{pagina}/{dado[2]}")
@@ -426,7 +431,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             estado = "em_dia" if processado else "sem_calculo"
             return [Secao("Relatórios", [Produto(t, d, _alvo_relatorio_pilares(dado, local, (t, d, pag)), estado)
                                          for t, d, pag in RELATORIOS_PILARES_TQS]),
-                    Secao("Listagens")]
+                    Secao("Listagens", [Produto(t, d, _alvo_relatorio_pilares(dado, local, (t, d, pag)), estado)
+                                        for t, d, pag in LISTAGENS_PILARES_TQS])]
         if chave == "plantas":
             pavimento = ("pavimento", dado[1], dado[2])
             return [Secao("Plantas de formas", [Produto("Planta de formas", "Modelo estrutural",

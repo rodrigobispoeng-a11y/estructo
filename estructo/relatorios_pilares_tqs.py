@@ -228,6 +228,8 @@ def pagina(partes: list[str], ctx) -> str:
         return pagina_pilar(ctx, partes[1], partes[2] if len(partes) > 2 else "")
     if partes and partes[0] == "lance" and len(partes) >= 3:
         return pagina_lance(ctx, partes[1], int(partes[2]), partes[3] if len(partes) > 3 else "")
+    if partes and partes[0] == "selec":                       # PL.2
+        return pagina_listagem(listagem_selec(ctx, partes[1] if len(partes) > 1 else ""), "SELEC.LST")
     return pagina_pilares(ctx, partes[1] if len(partes) > 1 else "")
 
 
@@ -405,6 +407,8 @@ def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
         pav = partes[2] if len(partes) > 2 else ""
     elif partes and partes[0] == "lance":
         pav = partes[3] if len(partes) > 3 else ""
+    if partes and partes[0] == "selec":
+        return [("SELEC - Seleção de bitolas", None)]
     t = [("Pilares", f"tqs/pilares{_sufixo(pav)}")]
     if partes and partes[0] in ("pilar", "lance") and len(partes) > 1:
         p = ctx.pilar(partes[1])
@@ -413,3 +417,106 @@ def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
         if partes[0] == "lance" and len(partes) > 2:
             t.append((f"Lance {partes[2]}", f"tqs/lance/{partes[1]}/{partes[2]}{_sufixo(pav)}"))
     return t[:-1] + [(t[-1][0], None)]
+
+
+# --------------------------------------------------------------------------------------------- PL.2: listagens
+# 2ª ordem na coluna «2OrdM» da SELEC do TQS: efeito local (15.8.3) e o método do pilar-padrão
+METODO_SELEC = {"curvatura": "CURV", "kappa_iterativo": "KAPA", "kappa_direto": "KAPA", "nm1r": "N,M,1/R",
+                "geral": "MetGerl"}
+LARGURA_LISTAGEM = 131
+LEGENDA_SELEC = (
+    "  LEGENDA",
+    "  Seção    : Dimensões da seção tansversal  (seção retangular)",
+    "  Área     : Área de concreto da seção transversal",
+    "  NFer     : Número de ferros",
+    "  PDD      : Pé-Direito Duplo (direções \"x\" e \"y\")",
+    "             S: Sim       N: Não",
+    "  As       : Área total de armadura utilizada",
+    "  Taxa     : Taxa de Armadura da seção",
+    "  Estr     : Bitola do estribo",
+    "  C/       : Espaçamento do estribo",
+    "  fck      : fck utilizado no lance",
+    "  Cobr     : Cobrimento utilizado no lance",
+    "  PP       : Pilar-Parede: (S) Sim    (N)Não",
+    "  T        : Tensão de Cálculo (maior força normal de cálculo das combinações ELU) (kgf/cm2)",
+    "  Lbd      : Índice de Esbeltez (Maior Lambda)",
+    "  Ni       : Força Normal Admensional (Nsd / Ac*Fcd) (maior força normal de cálculo das combinações ELU)",
+    "  2OrdM    : Método utilizado cálculo momento 2ªOrdem",
+    "  ELOL     : Efeito Local (15.8.3)",
+    "  KAPA     : Pilar Padrão com Rigidez Kapa Aproximada (15.8.3.3.3)",
+    "  CURV     : Pilar Padrão com Curvatura Aproximada (15.8.3.3.2)",
+    "  N,M,1/R  : Pilar Padrão Acoplado ao Diagrama N,M,1/r (15.8.3.3.4)",
+    "  MetGerl  : Método Geral (15.8.3.2)",
+)
+
+
+def _cabecalho_listagem(ctx, titulo: str, agora=None) -> list[str]:
+    """Cabeçalho das listagens como o do TQS: programa e título com a página, escritório/obra, projeto, data e hora."""
+    import datetime as dt
+    agora = agora or dt.datetime.now()
+    obra = getattr(getattr(ctx, "projeto", None), "obra", None)
+    nome = (getattr(obra, "nome", "") or getattr(ctx.edificio, "nome", "") or "").upper()[:50]
+    cidade = " ".join(x for x in (getattr(obra, "cidade", ""), getattr(obra, "uf", "")) if x).upper()
+    endereco = (getattr(obra, "endereco", "") or "").upper()[:60]
+    edificio = (getattr(ctx.edificio, "nome", "") or "")[:60]
+    return [f"{'Estructo Pilares':<26}{titulo:<48}Pg  1",
+            f"{nome:<52}{cidade:>26}",
+            f"{endereco:<78}",
+            f"{edificio:<70}{agora:%d/%m/%y}",
+            f"{'':<70}{agora:%H:%M:%S}",
+            "-" * 78]
+
+
+def _dimensoes(la) -> tuple[float, float]:
+    try:
+        b, h = la.secao.split("X")
+        return float(b), float(h)
+    except ValueError:
+        return 0.0, 0.0
+
+
+def _metodo_selec(la) -> str:
+    if la.esbeltez and max(la.esbeltez) < LIMITES_LAMBDA[0] or not la.metodo:
+        return "----"
+    return f"ELOL {METODO_SELEC.get(la.metodo, la.metodo)}"
+
+
+def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
+    """PL.2: «SELEC - Seleção autom. de bitolas de pilares» no layout de texto do TQS (colunas e larguras da listagem
+    de referência), com os lances do pavimento (ou todos). Valores do processamento; tf, cm, kgf/cm2."""
+    sep = "-" * LARGURA_LISTAGEM
+    linhas = _cabecalho_listagem(ctx, "SELEC - Seleção autom. de bitolas de pilares", agora)
+    linhas += list(LEGENDA_SELEC) + ["-" * 79, "", f"**** {getattr(ctx.edificio, 'nome', '') or 'EDIFÍCIO'} ****"]
+    g = ctx.grupo(rgp.PILARES)
+    for k, el in enumerate(g.elementos if g is not None else (), 1):
+        lances = lances_do_pavimento(ctx, el.elemento_id, pavimento_id)
+        if not lances:
+            continue
+        nums = [la.numero for la in lances]
+        linhas += [sep, f"{'PILAR:' + el.nome:<106}num:{k:>3} Lances:{min(nums):>3} à{max(nums):>4}", sep,
+                   "Lance  Título         Seção         Área   NFer  Bitola PDD      As   Taxa  Estr   C/  PP  fck   "
+                   "Cobr    T  Lbd    Ni  2OrdM",
+                   "                       [cm]         [cm2]         [mm]  x y    [cm2]   [%]  [mm]  [cm]    (MPa)  "
+                   "(cm)"]
+        for la in reversed(lances):
+            if la.rho is None:
+                linhas.append(f"{la.numero:>4} {la.nivel[:10]:>10}  {la.secao}  NÃO DIMENSIONADO")
+                continue
+            fck, cob = _fck_e_cobrimento(ctx, el.elemento_id, la.numero)
+            s = la.estribo.split("c/")[1].replace(",", ".") if la.estribo and "c/" in la.estribo else "0"
+            b, h = _dimensoes(la)
+            # larguras medidas na SELEC.LST do TQS (a linha montada aqui é igual, caractere a caractere, à de referência)
+            linhas.append(
+                f"{la.numero:>4} {la.nivel[:10]:>10}{b:>9.0f}.x{h:>4.0f}.{la.area * 1e4:>10.1f}{la.n_barras:>5}"
+                f"{la.bitola:>8.1f}  N N{la.as_ * 1e4:>9.1f}{la.rho * 100:>6.2f}{la.phi_t or 0:>6.1f}{float(s):>6.1f}"
+                f" {'S' if _parede(la) else 'N'}{fck or 0:>6.1f}{cob or 0:>7.1f}{_kgf_cm2(la.sigma):>6.1f}"
+                f"{max(la.esbeltez) if la.esbeltez else 0:>4.0f}. {la.nu:.4f} {_metodo_selec(la):<12}")
+    linhas.append(sep)
+    return "\r\n".join(linhas) + "\r\n"
+
+
+def pagina_listagem(texto: str, arquivo: str) -> str:
+    """A listagem de texto na janela de Relatórios, em fonte de largura fixa, com o atalho para gravar o .LST."""
+    return (f"<html><body><p><a href='acao:gravar_lst/{arquivo}'>Gravar {escape(arquivo)}</a></p>"
+            f"<pre style=\"font-family: 'Consolas', 'Courier New', monospace; font-size: 9pt\">{escape(texto)}</pre>"
+            "</body></html>")

@@ -115,3 +115,40 @@ def test_pasta_pilares_do_pavimento():
     assert prod.alvo.editor == nav.RELATORIOS and prod.estado == "em_dia"
     assert nav.alvo_do_item(dado, rotulos).pagina == "tqs/pilares/PAV"
     assert nav.etapa_da_pasta(dado) == (5, "Pilares")
+
+
+# --------------------------------------------------------------------------------------------- PL.2: SELEC
+def test_selec_no_layout_do_tqs(ctx):
+    """Colunas e larguras da SELEC do TQS (listagem de referência privada); oráculos do caso: Ac = 1000 cm²,
+    T = 11,8 kgf/cm², maior λ = 52, Ni = 0,0539."""
+    import datetime as dt
+    texto = rpt.listagem_selec(ctx, agora=dt.datetime(2026, 12, 15, 8, 26, 57))
+    linhas = texto.split("\r\n")
+    assert "SELEC - Seleção autom. de bitolas de pilares" in linhas[0] and "15/12/26" in linhas[3]
+    assert "08:26:57" in linhas[4]
+    cab = next(ln for ln in linhas if ln.startswith("Lance  Título"))
+    assert cab.split() == ["Lance", "Título", "Seção", "Área", "NFer", "Bitola", "PDD", "As", "Taxa", "Estr", "C/",
+                           "PP", "fck", "Cobr", "T", "Lbd", "Ni", "2OrdM"]
+    p1 = ctx.resultado.pilares.ordenados()[0]
+    assert any(ln.startswith("PILAR:" + p1.nome) and "Lances:  1 à   1" in ln for ln in linhas)
+    (la,) = ctx.lances(p1.pilar_id)
+    linha = next(ln for ln in linhas if ln.startswith("   1 "))
+    v = linha.split()
+    assert v[2:4] == ["50.x", "20."] and v[4] == "1000.0" and v[5] == str(la.n_barras)
+    assert v[-5:] == ["11.8", "52.", f"{ND / (0.10 * 30000 / 1.4):.4f}", "ELOL", "CURV"]
+    assert len(cab) <= rpt.LARGURA_LISTAGEM
+
+
+def test_selec_na_pasta_e_gravada(ctx, tmp_path):
+    from estructo_ui import navegador as nav
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    secoes = nav.produtos_da_pasta(("grupo", "E", "PAV", "pilares_pavimento"), {}, processado=True)
+    (prod,) = next(s for s in secoes if s.titulo == "Listagens").produtos
+    assert prod.alvo.pagina == "tqs/selec/PAV"
+    _fund, ter = ctx.edificio.pavimentos
+    j = JanelaRelatorioGlobal([], contexto=ctx, inicio=f"tqs/selec/{ter.id}")
+    assert "acao:gravar_lst/SELEC.LST" in rr.pagina(f"tqs/selec/{ter.id}", ctx)
+    caminho = j.gravar_listagem("SELEC.LST", str(tmp_path / "SELEC.LST"))
+    gravado = open(caminho, encoding="latin-1").read()
+    assert "PILAR:" in gravado and "Seleção autom." in gravado
+    j.close()

@@ -1,4 +1,4 @@
-"""PL.1: capturas do relatório de pilares no layout do TQS (pasta Pilares do pavimento e as três páginas).
+"""PL.1 e PL.2: capturas do relatório de pilares no layout do TQS (pasta Pilares do pavimento e as três páginas).
 
 capturar_pl1.py <raiz do repo> <projeto .estr> <pasta de saída> [nome do pavimento]
 
@@ -65,6 +65,10 @@ if __name__ == "__main__":
     rel.ir(f"tqs/lance/{pilar}/{la.numero}/{pav.id}")
     esperar(1.0)
     rel.grab().save(os.path.join(saida, "PL1-analise-local.png"))
+    rel.ir(f"tqs/selec/{pav.id}")                      # PL.2
+    esperar(1.0)
+    rel.grab().save(os.path.join(saida, "PL2-selec.png"))
+    rel.gravar_listagem("SELEC.LST", os.path.join(saida, "SELEC.LST"))
     with open(os.path.join(saida, "PL1-paginas.html"), "w", encoding="utf-8") as f:
         f.write(rr.pagina(f"tqs/pilares/{pav.id}", ctx))
     print("ok", pav.nome, flush=True)

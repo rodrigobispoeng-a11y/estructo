@@ -53,6 +53,8 @@ CAPITULOS_MEMORIAL = ("Dados do projeto", "Critérios e materiais", "Ações e c
 PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
+    # PL.1 (Eng. Rodrigo, 15/12/2026): os relatórios de pilares no layout do TQS, com os lances do pavimento
+    ("pilares_pavimento", "Pilares", "pilar"),
     ("grelha", "Grelha", "visualizador_esforcos"),   # PV.1 (15/12/2026): grelha ELU e ELS do pavimento
     ("escadas", "Escadas", "pavimentos"),
     # pedido do Eng. Rodrigo (07/11/2026), como a pasta do pavimento no TQS
@@ -95,6 +97,7 @@ ETAPA_DA_PASTA = {
     "espacial": (4, None),
     "pilares": (5, "Pilares"), "fundacoes": (5, "Fundações"),
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
+    "pilares_pavimento": (5, "Pilares"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
@@ -257,6 +260,8 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave == "grelha":                       # PV.1: a pasta abre a grelha ELU do pavimento
         return _alvo_da_grelha(dado, local, GRELHAS_DO_PAVIMENTO[0])
+    if chave == "pilares_pavimento":            # PL.1: a pasta abre o relatório de pilares do pavimento
+        return _alvo_relatorio_pilares(dado, local)
     if chave in ("listagens", "desenhos"):
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Visualizador de {rotulo.lower()}", 7, chave)
@@ -278,6 +283,36 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Editor gráfico de {rotulo.lower()}", 6, chave)
     return None
+
+
+# PL.1: relatórios de pilares no layout do TQS na pasta Pilares do pavimento: (título, descrição, página sem o pavimento)
+RELATORIOS_PILARES_TQS = (("Relatório de pilares", "Pilares › Pilar › Análise local, como o relatório do TQS",
+                           "tqs/pilares"),)
+
+
+# PL.2: as listagens de texto de pilares no layout do TQS (gravam o .LST)
+LISTAGENS_PILARES_TQS = (("SELEC - Seleção de bitolas", "Lance a lance: seção, ferros, estribo, T, λ, ν, 2ª ordem",
+                          "tqs/selec"),
+                         ("CARPIL - Esforços do pórtico", "Caso 1 (cargas verticais): esforços locais, ΣN por piso e "
+                          "reações", "tqs/carpil"))
+
+
+def exportavel(alvo) -> bool:
+    """PL.4: o produto é um relatório ou listagem de pilares no layout do TQS (exporta em PDF e TXT)."""
+    return getattr(alvo, "editor", None) == RELATORIOS and (getattr(alvo, "pagina", "") or "").startswith("tqs/")
+
+
+def paginas_exportaveis(dado) -> list[tuple[str, str]]:
+    """PL.4: [(título, página)] da pasta Pilares do pavimento (`("grupo", edifício, pavimento, "pilares_pavimento")`),
+    o que o botão direito na árvore exporta de uma vez; [] nas outras pastas."""
+    if not (isinstance(dado, tuple) and len(dado) == 4 and dado[3] == "pilares_pavimento"):
+        return []
+    return [(t, f"{pag}/{dado[2]}") for t, _d, pag in RELATORIOS_PILARES_TQS + LISTAGENS_PILARES_TQS]
+
+
+def _alvo_relatorio_pilares(dado, local: str, item=RELATORIOS_PILARES_TQS[0]) -> Alvo:
+    titulo, _descricao, pagina = item
+    return Alvo(titulo, local, RELATORIOS, 7, "relatorio_pilares", pagina=f"{pagina}/{dado[2]}")
 
 
 def _alvo_da_grelha(dado, local: str, grelha) -> Alvo:
@@ -406,6 +441,13 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             estado = "em_dia" if processado else "sem_calculo"
             return [Secao("Grelha", [Produto(g[0], g[3], _alvo_da_grelha(dado, local, g), estado)
                                      for g in GRELHAS_DO_PAVIMENTO])]
+        if chave == "pilares_pavimento":  # PL.1: relatórios de pilares no layout do TQS, só com os lances do pavimento
+            local = _local(dado, rotulos)
+            estado = "em_dia" if processado else "sem_calculo"
+            return [Secao("Relatórios", [Produto(t, d, _alvo_relatorio_pilares(dado, local, (t, d, pag)), estado)
+                                         for t, d, pag in RELATORIOS_PILARES_TQS]),
+                    Secao("Listagens", [Produto(t, d, _alvo_relatorio_pilares(dado, local, (t, d, pag)), estado)
+                                        for t, d, pag in LISTAGENS_PILARES_TQS])]
         if chave == "plantas":
             pavimento = ("pavimento", dado[1], dado[2])
             return [Secao("Plantas de formas", [Produto("Planta de formas", "Modelo estrutural",
@@ -518,6 +560,16 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False,
         for k, h in enumerate((0.55, 0.8, 0.35)):
             x = m + (k + 1) * (t - 2 * m) / 4
             p.drawLine(QPointF(x, t - m), QPointF(x, t - m - h * (t - 2 * m)))
+    elif tipo == "relatorio_pilares":         # PL.1: tabela com o cabeçalho cheio e a barra da taxa em cada linha
+        larg = t - 2 * m
+        p.fillRect(QRectF(m, m, larg, larg * 0.2), QColor(CORES.petroleo))
+        p.drawRect(QRectF(m, m, larg, larg))
+        for k in range(1, 5):
+            y = m + larg * (0.2 + 0.2 * k)
+            if k < 4:
+                p.drawLine(QPointF(m, y), QPointF(t - m, y))
+            p.fillRect(QRectF(m + larg * 0.62, y - larg * 0.13, larg * (0.08 + 0.07 * k), larg * 0.06),
+                       QColor(CORES.petroleo))
     elif tipo == "compatibilizacao":          # duas disciplinas sobrepostas
         r = (t - 2 * m) * 0.33
         p.setPen(destaque)
@@ -592,6 +644,7 @@ class PainelItens(QWidget):
     voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
     folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
     memorialPedido = Signal(list, str)   # P.9d: memorial dos escolhidos (lista de Alvo, nível: 28/11/2026)
+    exportarPedido = Signal(object, str)  # PL.4: relatório de pilares em PDF ou TXT (Alvo, "pdf" | "txt")
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -664,6 +717,10 @@ class PainelItens(QWidget):
         if not isinstance(produto, Produto):
             return []
         acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if exportavel(produto.alvo):
+            # PL.4 (Eng. Rodrigo, 15/12/2026): exportar os relatórios de pilares em PDF e TXT pelo botão direito
+            acoes.append(("Exportar PDF…", lambda: self.exportarPedido.emit(produto.alvo, "pdf")))
+            acoes.append(("Exportar TXT…", lambda: self.exportarPedido.emit(produto.alvo, "txt")))
         if produto.estado == "fora_do_projeto":
             # pedido de 25/11/2026: o desenho tirado da folha volta por aqui
             acoes.append(("Voltar para a folha de origem", lambda: self.voltarFolhaPedido.emit(produto.alvo)))

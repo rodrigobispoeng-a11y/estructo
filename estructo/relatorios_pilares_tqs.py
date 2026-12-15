@@ -19,9 +19,12 @@ desenhadas pela janela.
 """
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
 from html import escape
 
 from estructo import resultados_grupos as rgp
+from estructo.desenho.montagem import chave_natural
 
 G = 9.80665                       # kN por tf (1 tf = 9,80665 kN); 1 kgf/cm² = 98,0665 kPa
 KPA_POR_KGF_CM2 = 98.0665
@@ -228,8 +231,9 @@ def pagina(partes: list[str], ctx) -> str:
         return pagina_pilar(ctx, partes[1], partes[2] if len(partes) > 2 else "")
     if partes and partes[0] == "lance" and len(partes) >= 3:
         return pagina_lance(ctx, partes[1], int(partes[2]), partes[3] if len(partes) > 3 else "")
-    if partes and partes[0] == "selec":                       # PL.2
-        return pagina_listagem(listagem_selec(ctx, partes[1] if len(partes) > 1 else ""), "SELEC.LST")
+    if partes and partes[0] in LISTAGENS:                     # PL.2
+        funcao, arquivo = LISTAGENS[partes[0]]
+        return pagina_listagem(funcao(ctx, partes[1] if len(partes) > 1 else ""), arquivo)
     return pagina_pilares(ctx, partes[1] if len(partes) > 1 else "")
 
 
@@ -407,8 +411,8 @@ def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
         pav = partes[2] if len(partes) > 2 else ""
     elif partes and partes[0] == "lance":
         pav = partes[3] if len(partes) > 3 else ""
-    if partes and partes[0] == "selec":
-        return [("SELEC - Seleção de bitolas", None)]
+    if partes and partes[0] in LISTAGENS:
+        return [(TITULOS_LISTAGENS[partes[0]], None)]
     t = [("Pilares", f"tqs/pilares{_sufixo(pav)}")]
     if partes and partes[0] in ("pilar", "lance") and len(partes) > 1:
         p = ctx.pilar(partes[1])
@@ -515,8 +519,397 @@ def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
     return "\r\n".join(linhas) + "\r\n"
 
 
-def pagina_listagem(texto: str, arquivo: str) -> str:
-    """A listagem de texto na janela de Relatórios, em fonte de largura fixa, com o atalho para gravar o .LST."""
-    return (f"<html><body><p><a href='acao:gravar_lst/{arquivo}'>Gravar {escape(arquivo)}</a></p>"
+def pagina_listagem(texto: str, arquivo: str, com_acao: bool = True) -> str:
+    """A listagem de texto na janela de Relatórios, em fonte de largura fixa, com o atalho para gravar o .LST (sem
+    ele no PDF exportado)."""
+    acao = f"<p><a href='acao:gravar_lst/{arquivo}'>Gravar {escape(arquivo)}</a></p>" if com_acao else ""
+    return (f"<html><body>{acao}"
             f"<pre style=\"font-family: 'Consolas', 'Courier New', monospace; font-size: 9pt\">{escape(texto)}</pre>"
             "</body></html>")
+
+
+# --------------------------------------------------------------------------------------------- PL.2b: CARPIL
+CAIXA_CARPIL = (
+    "Os esforços listados a seguir são resultantes do",
+    "cálculo da estrutura com pórtico espacial,",
+    "listados exclusivamente para o caso de",
+    "carregamento 1 (todas as forças verticais",
+    "agindo simultaneamente)",
+    "",
+    "Os pilares são dimensionados com os esforços de",
+    "todas as combinações do pórtico espacial; esta",
+    "listagem serve para conferir as cargas verticais.",
+    "",
+    "As reações de apoio de todas as combinações estão",
+    "na planta de cargas da fundação.",
+)
+CABECALHO_CARPIL = (
+    "Pil  Ps Barr Cas  Mom Y   Mom Z  Normal      DeslXY   Mom Y   Mom Z  Normal      DeslXY",
+    "                    Ini     Ini     Ini         Ini     Fim     Fim     Fim         Fim",
+    "                    tfm     tfm     tf          cm      tfm     tfm     tf          cm",
+)
+LEGENDA_REACOES = (
+    "Reações nos apoios - sistema GLOBAL",
+    "A força X positiva empurra o apoio da esquerda para a direita",
+    "O momento X positivo gira o apoio em torno do eixo X no sentido horário",
+    "A força Y positiva empurra em planta o apoio de baixo para cima",
+    "O momento Y positivo gira o apoio em torno do eixo Y no sentido horário",
+    "A força Z positiva empurra o apoio de cima para baixo",
+    "O momento Z positivo gira o apoio em torno do eixo Z no sentido horário",
+    "=" * 71,
+)
+
+
+def angulo_local(pilar) -> int:
+    """Ângulo (graus) do eixo local y da barra do pilar na CARPIL: 180° no pilar sem rotação (as listagens do TQS dão
+    180ø nos pilares sem rotação, 225ø no girado de 45° e 270ø no de 90°), somado à rotação do pilar."""
+    return round(180.0 + math.degrees(getattr(pilar, "angulo", 0.0) or 0.0)) % 360
+
+
+def momentos_locais(mx: float, my: float, angulo_graus: float) -> tuple[float, float]:
+    """(Mom Y, Mom Z) da CARPIL a partir de Mx e My globais (convenção do `EsforcoPilar`: ação do trecho de cima no de
+    baixo). Eixos locais da barra: x ao longo do pilar, do topo (Ini) para a base (Fim), x = −Z; y em planta no ângulo
+    α; z = x × y = (sen α, −cos α, 0). Mom Y = M·y, Mom Z = M·z (projeção do vetor momento nos eixos locais; Beer e
+    Johnston, *Vector Mechanics for Engineers*, 3.11). Com α = 180°: Mom Y = −Mx e Mom Z = My, os sinais das
+    listagens de referência (pilar de canto com a viga em +x dá Mom Z positivo no topo e a viga em +y, Mom Y positivo)."""
+    a = math.radians(angulo_graus)
+    c, s = math.cos(a), math.sin(a)
+    return mx * c + my * s, mx * s - my * c
+
+
+@dataclass(frozen=True)
+class LinhaCarpil:
+    pilar: str                  # nome
+    angulo: int
+    piso: int
+    barra: int
+    ini: tuple[float, float, float, float]      # Mom Y, Mom Z (tfm), Normal (tf), DeslXY (cm) no topo
+    fim: tuple[float, float, float, float]      # o mesmo na base
+
+
+@dataclass(frozen=True)
+class ReacaoCarpil:
+    pilar: str
+    no: int
+    forcas: tuple[float, ...]   # For X, For Y, For Z (tf), Mom X, Mom Y, Mom Z (tfm): ação do pilar no apoio
+
+
+def _portico_caso1(portico):
+    """(snapshot, resultados) do par do caso 1 do TQS: o pórtico enrijecido quando há (D-2237), senão o elástico."""
+    outro = getattr(portico, "enrijecido", None)
+    return outro if outro is not None else (portico[0], portico[1])
+
+
+def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[ReacaoCarpil], dict[int, float]]:
+    """(linhas dos lances do topo para a base, pilar a pilar; reações; {piso: ΣN}) das cargas verticais (PP +
+    Permanente + Variável, característicos) do pórtico guardado no processamento. Piso = ordem da cota do topo do
+    lance entre os topos de todos os lances (0 = a base). Com `pavimento_id`, só os lances desse pavimento (as reações
+    e a somatória continuam do edifício)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.tqs.comparar_pilares import combinacao_verticais
+    port = getattr(getattr(ctx.resultado, "pilares", None), "portico", None)
+    if not port:
+        return [], [], {}
+    snap, resultados = _portico_caso1(port)
+    comb = combinacao_verticais(snap.casos)
+    desl, _av = cm.deslocamentos_nodais(resultados, comb)
+    ordem_no = {n.id: k for k, n in enumerate(snap.nos, 1)}
+    ordem_barra = {b.id: k for k, b in enumerate(snap.barras, 1)}
+    est = {(e.pilar, e.lance, e.estacao): e for e in cm.esforcos_de_pilares(snap, resultados, [comb])
+           if e.estacao in ("topo", "base")}
+    barras = cm._barras_de_pilar(snap)
+    topos = sorted({round(snap.no(bs[-1].no_j).z, 3) for bs in barras.values()})
+    piso_da_cota = {z: k for k, z in enumerate(topos, 1)}
+    modelo = {p.id: p for p in getattr(ctx.edificio, "pilares", ())}
+    nomes = {p.id: p.nome for p in modelo.values()}
+
+    def xy(no):
+        try:
+            u = desl(no)
+        except KeyError:
+            return 0.0
+        return math.hypot(u[0], u[1]) * 100.0
+
+    linhas, somas = [], {}
+    por_pilar: dict[str, list] = {}
+    for (pid, lance), bs in barras.items():
+        por_pilar.setdefault(pid, []).append((lance, bs))
+    base_do_pilar = {}
+    for pid in sorted(por_pilar, key=lambda p: chave_natural(nomes.get(p, p))):
+        ls = sorted(por_pilar[pid], key=lambda t: snap.no(t[1][0].no_i).z, reverse=True)
+        ang = angulo_local(modelo.get(pid))
+        base_do_pilar[pid] = ls[-1][1][0].no_i
+        for lance, bs in ls:
+            topo, base = est.get((pid, lance, "topo")), est.get((pid, lance, "base"))
+            if topo is None or base is None:
+                continue
+            piso = piso_da_cota[round(snap.no(bs[-1].no_j).z, 3)]
+            somas[piso] = somas.get(piso, 0.0) + _tf(topo.N)
+            if pavimento_id and lance.partition("#")[0] != pavimento_id:
+                continue
+            pontas = []
+            for e, no in ((topo, bs[-1].no_j), (base, bs[0].no_i)):
+                my_, mz_ = momentos_locais(e.Mx, e.My, ang)
+                pontas.append((_tf(my_), _tf(mz_), _tf(e.N), xy(no)))
+            linhas.append(LinhaCarpil(nomes.get(pid, pid), ang, piso, ordem_barra[bs[-1].id], *pontas))
+    reacoes = []
+    for pid, no in base_do_pilar.items():
+        partes = [(resultados[n].reacoes.get(no), f) for n, f in comb.parcelas]
+        if all(r is None for r, _f in partes):
+            continue                                       # pilar que nasce em viga: sem apoio
+        r = [0.0] * 6
+        for v, f in partes:
+            if v is not None:
+                r = [a + f * x for a, x in zip(r, v)]
+        # a ação do pilar no apoio é a reação do apoio na estrutura com o sinal trocado (3.ª lei de Newton); a força Z
+        # da listagem é positiva para baixo («empurra o apoio de cima para baixo»), então fica com o sinal da reação
+        acao = [-_tf(x) for x in r]
+        acao[2] = -acao[2]
+        reacoes.append(ReacaoCarpil(nomes.get(pid, pid), ordem_no.get(no, 0), tuple(acao)))
+    if reacoes:
+        somas[0] = sum(r.forcas[2] for r in reacoes)
+    return linhas, reacoes, somas
+
+
+def linha_carpil(ln: LinhaCarpil, primeira: bool) -> str:
+    """Uma linha da tabela de esforços: o ângulo só na primeira linha do pilar; larguras medidas na listagem de
+    referência (a linha montada com os mesmos números é igual, caractere a caractere)."""
+    prefixo = f"{ln.angulo}ø".rjust(4) if primeira else " " * 4
+    return (prefixo + f"{ln.piso:>3}{ln.barra:>5}{1:>3}" + "".join(f"{v:>8.2f}" for v in ln.ini[:3])
+            + f"{ln.ini[3]:>12.2f}" + "".join(f"{v:>8.2f}" for v in ln.fim[:3]) + f"{ln.fim[3]:>12.2f}")
+
+
+def linha_reacao(r: ReacaoCarpil) -> str:
+    return f"{r.pilar:<15}{r.no:>6}{1:>6}" + "".join(f"{v:>8.2f}" for v in r.forcas)
+
+
+def listagem_carpil(ctx, pavimento_id: str = "", agora=None) -> str:
+    """PL.2b: «Relatório de esforços de pórtico em vigas e pilares» (CARPIL) no layout de texto da listagem de
+    referência: o caso 1 (todas as cargas verticais), esforços nos eixos locais do topo (Ini) e da base (Fim) de cada
+    lance, a somatória das normais por piso e as reações nos apoios. tf, tfm e cm."""
+    import datetime as dt
+    agora = agora or dt.datetime.now()
+    linhas_, reacoes, somas = dados_carpil(ctx, pavimento_id)
+    port = getattr(getattr(ctx.resultado, "pilares", None), "portico", None)
+    avisos = list(port[3]) if port and len(port) > 3 else []
+    obra = getattr(getattr(ctx, "projeto", None), "obra", None)
+    edificio = getattr(ctx.edificio, "nome", "") or ""
+    t = ["Mensagens do processamento do pórtico", "=" * 37, ""]
+    import textwrap
+    t += [ln for a in avisos for ln in textwrap.wrap(f"****** AVISO: {a}", 110, subsequent_indent=" " * 14)] \
+        or ["Nenhuma mensagem."]
+    t += ["", "", "", "", f"{'':9}{'=' * 49}{'':11}", f"{'':33}ATENÇÃO{'':29}", f"{'':9}{'=' * 49}{'':11}", " " * 69]
+    t += [f"{'':9}{x:<60}" for x in CAIXA_CARPIL]
+    t += [" " * 69, f"{'':9}{'=' * 49}{'':11}", ""]
+    t += ["-" * 78, "              Relatorio de esforcos de portico em vigas e pilares",
+          f"    Estructo              Pilares               {agora:%d/%m/%y %H:%M:%S}",
+          edificio, (getattr(obra, "nome", "") or "").upper(), (getattr(obra, "endereco", "") or "").upper(), "-" * 78,
+          "", "", f"Pórtico...... {edificio}", "Projeto......    1", f"Título 1 .... {getattr(obra, 'nome', '') or ''}",
+          f"Título 2..... {edificio}", "", "",
+          "Casos de carregamentos - Pilares", "=" * 32, "",
+          "  1  'Todas permanentes e acidentais dos pavimentos'", "", "",
+          "Esforços em pilares - sistema LOCAL", "=" * 35, ""]
+    t += list(CABECALHO_CARPIL)
+    anterior = None
+    for ln in linhas_:
+        if ln.pilar != anterior:
+            t.append(ln.pilar)
+        t.append(linha_carpil(ln, ln.pilar != anterior))
+        anterior = ln.pilar
+    t += ["", "", "Somatória de forças normais nas bases dos pilares", "(Não inclui outras cargas no baldrame)",
+          "=" * 49, "", "        Piso  Caso  Força tf", ""]
+    for piso in sorted(somas, reverse=True):
+        t += [f"{piso:>12}{1:>6}{somas[piso]:>12.2f}", ""]
+    t += list(LEGENDA_REACOES) + ["", " Pil               Nó    Cas  For X   For Y   For Z   Mom X   Mom Y   Mom Z",
+                                  "                               tf      tf      tf      tfm     tfm     tfm", ""]
+    for r in sorted(reacoes, key=lambda r: chave_natural(r.pilar)):
+        t.append(linha_reacao(r))
+    t += ["", "", ""]
+    return "\r\n".join(t) + "\r\n"
+
+
+# PL.2: as listagens de texto: endereço → (função(ctx, pavimento), arquivo .LST)
+LISTAGENS = {"selec": (listagem_selec, "SELEC.LST"), "carpil": (listagem_carpil, "CARPIL.LST")}
+TITULOS_LISTAGENS = {"selec": "SELEC - Seleção de bitolas", "carpil": "CARPIL - Esforços do pórtico nos pilares"}
+
+
+def texto_da_listagem(partes: list[str], ctx) -> str:
+    """O texto do .LST da página `tqs/<listagem>[/pav]` (sem o «tqs»), ou "" se a página não é listagem."""
+    if not partes or partes[0] not in LISTAGENS:
+        return ""
+    return LISTAGENS[partes[0]][0](ctx, partes[1] if len(partes) > 1 else "")
+
+
+# --------------------------------------------------------------------------------------------- PL.4: exportar
+# Pedido do Eng. Rodrigo (15/12/2026 15h54 UTC): «possibilite exportar os relatórios em PDF e TXT», «ao clicar com o
+# direito na árvore». O relatório de pilares sai inteiro (a lista, cada pilar e a análise local de cada lance); as
+# listagens saem como o .LST.
+def _corpo(html: str) -> str:
+    ini, fim = html.find("<body>"), html.rfind("</body>")
+    return html[ini + 6:fim] if ini >= 0 and fim > ini else html
+
+
+def paginas_para_exportar(pagina: str, ctx) -> list[tuple[str, str]]:
+    """[(título, HTML)] da página `tqs/…` com tudo o que ela abre: no relatório de pilares, a lista e uma página por
+    pilar (a armadura, o cisalhamento e a análise local dos lances do pavimento); na listagem, o texto sem o atalho
+    de gravar."""
+    partes = pagina.split("/")[1:]
+    pav = partes[1] if len(partes) > 1 else ""
+    if partes and partes[0] in LISTAGENS:
+        funcao, arquivo = LISTAGENS[partes[0]]
+        return [(TITULOS_LISTAGENS[partes[0]], pagina_listagem(funcao(ctx, pav), arquivo, com_acao=False))]
+    saida = [("Pilares", pagina_pilares(ctx, pav))]
+    g = ctx.grupo(rgp.PILARES)
+    for el in (g.elementos if g is not None else ()):
+        lances = lances_do_pavimento(ctx, el.elemento_id, pav)
+        if not lances:
+            continue
+        corpo = _corpo(pagina_pilar(ctx, el.elemento_id, pav))
+        for la in reversed(lances):
+            corpo += (f"<h2>Análise Local - Lance {la.numero}</h2>"
+                      + _corpo(pagina_lance(ctx, el.elemento_id, la.numero, pav)).replace("<h2>Análise Local</h2>", ""))
+        saida.append((f"Pilar {el.nome}", _pagina(corpo)))
+    return saida
+
+
+def texto_para_exportar(pagina: str, ctx) -> str:
+    """O TXT da página `tqs/…`: a listagem como o .LST; o relatório, página por página, com as tabelas em colunas de
+    largura fixa (CR LF, como as listagens)."""
+    partes = pagina.split("/")[1:]
+    if partes and partes[0] in LISTAGENS:
+        return texto_da_listagem(partes, ctx)
+    blocos = []
+    for titulo, html in paginas_para_exportar(pagina, ctx):
+        blocos.append(html_para_texto(html, titulo))
+    return "\r\n".join(blocos).replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def html_para_texto(html: str, titulo: str = "") -> str:
+    """O HTML das páginas do relatório em texto: títulos sublinhados, tabelas em colunas (cabeçalho de duas linhas
+    com colspan vira uma linha só, com o grupo antes do subtítulo), notas em linhas soltas. Imagens (barras, ícones)
+    saem fora."""
+    from html.parser import HTMLParser
+
+    class _Leitor(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.saida: list = []          # ("titulo", texto) | ("tabela", linhas) | ("texto", texto)
+            self.tabela = None
+            self.linha = None
+            self.celula = None
+            self.texto = None
+            self.sub = False
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "table":
+                self.tabela = []
+            elif tag == "tr" and self.tabela is not None:
+                self.linha = []
+            elif tag in ("td", "th") and self.linha is not None:
+                self.celula = {"texto": "", "colspan": int(a.get("colspan") or 1),
+                               "rowspan": int(a.get("rowspan") or 1), "th": tag == "th"}
+            elif tag in ("h2", "p", "pre"):
+                self.texto = ""
+            elif tag in ("sub",):
+                self.sub = True
+            elif tag == "br" and self.texto is not None:
+                self.texto += "\n"
+
+        def handle_endtag(self, tag):
+            if tag in ("td", "th") and self.celula is not None:
+                self.linha.append(self.celula)
+                self.celula = None
+            elif tag == "tr" and self.linha is not None:
+                self.tabela.append(self.linha)
+                self.linha = None
+            elif tag == "table" and self.tabela is not None:
+                self.saida.append(("tabela", self.tabela))
+                self.tabela = None
+            elif tag in ("h2", "p", "pre") and self.texto is not None:
+                self.saida.append(("titulo" if tag == "h2" else "texto", self.texto))
+                self.texto = None
+            elif tag == "sub":
+                self.sub = False
+
+        def handle_data(self, data):
+            if self.celula is not None:
+                self.celula["texto"] += data
+            elif self.texto is not None:
+                self.texto += data
+
+    leitor = _Leitor()
+    leitor.feed(html)
+    linhas = [titulo, "=" * len(titulo), ""] if titulo else []
+    for tipo, conteudo in leitor.saida:
+        if tipo == "titulo":
+            linhas += ["", conteudo.strip(), "-" * len(conteudo.strip())]
+        elif tipo == "texto":
+            linhas += [x.rstrip() for x in conteudo.strip("\n").split("\n")]
+        else:
+            linhas += _tabela_em_texto(conteudo) + [""]
+    return "\n".join(linhas).rstrip() + "\n"
+
+
+def _tabela_em_texto(tabela: list[list[dict]]) -> list[str]:
+    """Grade de texto da tabela, colunas de largura fixa: o cabeçalho mantém as linhas dele (o grupo com colspan
+    centrado sobre as colunas que abrange, como na tela; o rowspan ocupa a primeira linha), o corpo alinhado à
+    direita; a célula de rowspan do corpo aparece só na primeira linha."""
+    linhas: list[list[tuple[int, int, str]]] = []     # (coluna inicial, colunas abrangidas, texto)
+    ocupado: set[tuple[int, int]] = set()
+    cab = 0
+    for i, linha in enumerate(tabela):
+        if all(c["th"] for c in linha):
+            cab = i + 1
+        j, celulas = 0, []
+        for c in linha:
+            while (i, j) in ocupado:
+                j += 1
+            celulas.append((j, c["colspan"], " ".join(c["texto"].split())))
+            for di in range(1, c["rowspan"]):
+                for dj in range(c["colspan"]):
+                    ocupado.add((i + di, j + dj))
+            j += c["colspan"]
+        linhas.append(celulas)
+    n = max((j + k for ls in linhas for j, k, _t in ls), default=0)
+    largura = [0] * n
+    for ls in linhas:
+        for j, k, t in ls:
+            if k == 1:
+                largura[j] = max(largura[j], len(t))
+    for ls in linhas:                                   # o grupo mais largo que as colunas alarga a última
+        for j, k, t in ls:
+            if k > 1:
+                falta = len(t) - (sum(largura[j:j + k]) + 2 * (k - 1))
+                if falta > 0:
+                    largura[j + k - 1] += falta
+    saida = []
+    for i, ls in enumerate(linhas):
+        partes = {j: (k, t) for j, k, t in ls}
+        col, linha = 0, []
+        while col < n:
+            k, t = partes.get(col, (1, ""))
+            w = sum(largura[col:col + k]) + 2 * (k - 1)
+            linha.append(t.center(w) if i < cab else t.rjust(w))
+            col += k
+        saida.append("  ".join(linha).rstrip())
+        if i == cab - 1:
+            saida.append("  ".join("-" * w for w in largura))
+    return saida
+
+
+def titulo_da_pagina(pagina: str) -> str:
+    partes = pagina.split("/")[1:]
+    if partes and partes[0] in LISTAGENS:
+        return TITULOS_LISTAGENS[partes[0]]
+    return "Relatório de pilares"
+
+
+def nome_do_arquivo(pagina: str, ctx) -> str:
+    """Nome sugerido do arquivo exportado: SELEC/CARPIL ou «Relatorio-pilares», com o pavimento («-Tipo»)."""
+    partes = pagina.split("/")[1:]
+    base = partes[0].upper() if partes and partes[0] in LISTAGENS else "Relatorio-pilares"
+    pav = partes[1] if len(partes) > 1 else ""
+    nome = next((p.nome for p in getattr(ctx.edificio, "pavimentos", ()) if p.id == pav), "")
+    limpo = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in nome).strip().replace(" ", "-")
+    return f"{base}-{limpo}" if limpo else base

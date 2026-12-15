@@ -203,15 +203,21 @@ class Resultado:
 
 def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: str, edificio: str, rodape: str,
              recurso=None, capa_html: str | None = None,
-             sumario: Callable[[dict[str, int] | None], str] | None = None) -> Resultado:
+             sumario: Callable[[dict[str, int] | None], str] | None = None,
+             como_na_tela: bool = False) -> Resultado:
     """Grava o PDF. `paginas`: [(chave da seção, HTML da tela)]; cada uma começa em folha nova. Com `capa_html`, a
     capa sai na 1ª folha sem cabeçalho; com `sumario(folhas)`, o sumário sai depois da capa com a folha de cada seção
-    (chamado uma vez com None para medir, outra com as folhas)."""
+    (chamado uma vez com None para medir, outra com as folhas). `como_na_tela` (PL.4): as cores e o estilo da página
+    ficam (os relatórios no layout do TQS), só os atalhos e a navegação saem."""
     escritor = _escritor(caminho, f"{titulo} — {edificio}")
     folha = folha_de(escritor)
     estilo = estilo_de_impressao(folha)
-    docs = [(chave, documento(rc.para_impressao(html, estilo=estilo), folha, contexto, recurso))
-            for chave, html in paginas]
+
+    def papel(html):
+        if como_na_tela:
+            return rc._NAVEGACAO.sub(lambda m: m.group(2), rc._ACAO.sub("", html))
+        return rc.para_impressao(html, estilo=estilo)
+    docs = [(chave, documento(papel(html), folha, contexto, recurso)) for chave, html in paginas]
     inicio = 1 if capa_html else 0
     doc_sumario = None
     if sumario is not None:

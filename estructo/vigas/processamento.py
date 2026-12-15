@@ -88,7 +88,7 @@ class ProcessamentoGrelha:
         return next(c for c in self.combinacoes if c.nome == nome)
 
 
-def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
+def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.ParametrosViga:
     """Concreto da planta (`Edificio.fck_do_pavimento`), aço CA-50 nos dois (o modelo ainda não tem aço por elemento)
     e o cobrimento da viga, senão o do usuário para «viga/pilar», senão o nominal da Tabela 7.2 pela CAA (mesma regra
     de `pilares.dimensionamento.cobrimento_do_pilar`)."""
@@ -130,6 +130,10 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
+    if entrada is not None and bool(valor("vigas_envoltoria_janela")) \
+            and pilares_nascendo(edificio, pavimento.id, entrada):
+        # VI.11z12 (D-2336): na viga de transição (recebe pilar que nasce), a envoltória dos 13 pontos na janela de ±Δ/2
+        par = replace(par, envoltoria_janela=True)
     return par
 
 
@@ -478,7 +482,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
                 vp.esforco = envoltoria_grelha_portico(vp.esforco, pelo_portico)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
-        par = parametros_da_viga(projeto, edificio, pav, v)
+        par = parametros_da_viga(projeto, edificio, pav, v, vp.entrada)
         try:
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
         except ValueError as erro:                       # ErroDimensionamento e os erros de entrada dos motores

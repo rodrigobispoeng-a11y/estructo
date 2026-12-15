@@ -93,6 +93,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "efetivos dos apoios (sim, como o TQS; não, entre os eixos)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; VGESFS do TQS V26 na obra-padrão (D-2312)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11z12 (15/12/2026, D-2336): na viga de transição (recebe pilar que nasce nela), o TEV e a VGESFS do TQS dão em
+    # cada um dos 13 pontos do vão o mínimo/máximo da envoltória na janela de ±Δ/2 em torno do ponto (Δ = L/12, cortada
+    # no vão); nas outras vigas, o valor no ponto. Não = o valor no ponto em todas
+    DefinicaoCriterio("vigas_envoltoria_janela", "Vigas do edifício: na viga de transição, envoltória dos 13 pontos do "
+                      "vão pelo mínimo e máximo na janela de ±L/24 em torno de cada ponto (sim, como o TQS; não, o "
+                      "valor no ponto)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "TEV e VGESFS do TQS V26 na obra-padrão (D-2336)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11s (15/12/2026, D-2313, escolha do Eng. Rodrigo): o RELGER do TQS dá o negativo de cada lado do apoio com o
     # momento do eixo efetivo daquele lado (pontos 0 e 12 da VGESFS); não = o maior negativo entre as faces do apoio
     DefinicaoCriterio("vigas_negativo_por_lado", "Vigas do edifício: negativo de cada lado do apoio no eixo efetivo "
@@ -579,6 +588,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
+    "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",

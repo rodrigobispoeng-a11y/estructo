@@ -6,7 +6,8 @@ na árvore, painel, grips, trecho), «eventos» (o que roda até a 1ª pintura),
 prioridade da tela); rodar com xvfb (QT_QPA_PLATFORM=xcb).
 
 Uso: medir_selecao.py <raiz> <obra.estr> <saida.json> <pav1,pav2,...> [n]
-SO="viga,pilar,viga longa" filtra as séries."""
+SO="viga,pilar,viga longa" filtra as séries. Antes de clicar, espera as linhas de fundo (recorte 3D, preparo das
+folhas) pararem, até ESPERA_MAX s (padrão 600); ESTRUCTO_PREPARO_FOLHAS=1 ESPERA_MAX=0 mede o clique no meio delas."""
 import collections
 import inspect
 import json
@@ -21,6 +22,7 @@ SO = {s.strip() for s in os.environ.get("SO", "").split(",") if s.strip()}
 sys.path.insert(0, RAIZ)
 os.chdir(RAIZ)
 os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
+os.environ.setdefault("ESTRUCTO_PREPARO_FOLHAS", "0")     # o preparo das folhas disputa a CPU (=1 e ESPERA_MAX=0: IU.F117)
 from PySide6.QtCore import QEventLoop, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QSurfaceFormat  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -125,6 +127,36 @@ def bombear(ms=300):
         time.sleep(0.002)
 
 
+def cpu_das_outras_linhas() -> float:
+    """Segundos de CPU das linhas além da principal (Linux: /proc/self/task)."""
+    import threading
+    total = 0.0
+    principal = threading.main_thread().native_id
+    for tid in os.listdir("/proc/self/task"):
+        if int(tid) == principal:
+            continue
+        try:
+            campos = open(f"/proc/self/task/{tid}/stat").read().rsplit(")", 1)[1].split()
+            total += (int(campos[11]) + int(campos[12])) / os.sysconf("SC_CLK_TCK")
+        except (OSError, IndexError, ValueError):
+            pass
+    return total
+
+
+def esperar_fundo_quieto(maximo_s=600.0) -> float:
+    """Espera as linhas de fundo (recorte 3D da cena, miniatura) pararem: elas disputam o interpretador com a tela
+    e o clique medido no meio delas sai 2–3× mais lento. Devolve quanto esperou (s)."""
+    if not os.path.isdir("/proc/self/task"):
+        return 0.0
+    t0 = time.perf_counter()
+    while time.perf_counter() - t0 < maximo_s:
+        antes = cpu_das_outras_linhas()
+        bombear(1000)
+        if cpu_das_outras_linhas() - antes < 0.05:
+            break
+    return round(time.perf_counter() - t0, 1)
+
+
 def pq(v, q):
     v = sorted(v)
     k = (len(v) - 1) * q / 100.0
@@ -154,6 +186,13 @@ for nome_pav in PAVS.split(","):
     vp = cv.viewport()
     planta.enquadrar()
     bombear(800)
+    R[f"{pav.nome} | espera das linhas de fundo s"] = espera = esperar_fundo_quieto(float(os.environ.get("ESPERA_MAX", "600")))
+    print(f"{pav.nome}: linhas de fundo quietas depois de {espera} s", flush=True)
+
+    def px(x, y):
+        p = cv.mapFromScene(QPointF(x, y))
+        return QPoint(p.x(), p.y())
+
     if os.environ.get("SONDA"):
         from PySide6.QtWidgets import QGraphicsItem
         todos = planta.cena.items()
@@ -224,6 +263,8 @@ for nome_pav in PAVS.split(","):
             S["1o quadro"].append((CORTE["fim"] - t0) * 1000)
             S["selecionou"].append(1.0 if sel_ok else 0.0)
             if os.environ.get("LISTAS"):
+                import threading
+                print("  linhas", [t.name for t in threading.enumerate() if t.is_alive()], flush=True)
                 print("  regiao", CORTE.get("regiao"), round(CORTE["pintura"]), flush=True)
             for kk, v in CORTE["tf"].items():
                 F[kk].append(v)

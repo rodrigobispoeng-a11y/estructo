@@ -42,7 +42,7 @@ from pathlib import Path
 
 from estructo import processos_trabalho as _pt
 
-FORMATO = b"estructo-global-1\n"
+FORMATO = b"estructo-global-2\n"        # 2 (RR.14): as vigas levam os erros de modelo das plantas
 LIMITE_BYTES = 4_000_000_000
 PORTICO, VIGAS = "portico", "vigas"
 _PROJETO_FORA = ("edificios", "registro_ia", "revisao")      # os mesmos de `execucao_global.chave_do_portico`
@@ -225,7 +225,7 @@ def gravar_portico(k: str | None, portico, maximo: int = 512 * 2**20) -> bool:
 # --- vigas ----------------------------------------------------------------------------------------------------------
 
 def ler_vigas(k: str | None):
-    """{planta: ProcessamentoGrelha} guardado, ou None."""
+    """({planta: ProcessamentoGrelha}, {planta: erro de modelo}) guardados, ou None."""
     if k is None:
         return None
     caminho = arquivo(k, VIGAS)
@@ -233,7 +233,7 @@ def ler_vigas(k: str | None):
         with open(caminho, "rb") as f:
             if f.read(len(FORMATO)) != FORMATO or f.readline().rstrip(b"\n") != k.encode():
                 return None
-            plantas = pickle.load(f)
+            plantas, erros = pickle.load(f)
             vigas = {}
             for pid in plantas:
                 guardado_pid, dados = pickle.load(f)
@@ -241,17 +241,36 @@ def ler_vigas(k: str | None):
                     return None
                 vigas[pid] = pickle.loads(dados)
         os.utime(caminho)
-        return vigas
+        return vigas, dict(erros)
     except Exception:                    # noqa: BLE001
         return None
 
 
-def gravar_vigas(k: str | None, vigas: dict) -> bool:
-    """Guarda as vigas de todas as plantas, se cada uma voltar igual do pickle; senão nada."""
-    if k is None or not vigas:
+# RR.14 (15/12/2026, OBRA-7): o erro de uma planta que vem da conferência do modelo analítico (`solver.snapshot`,
+# códigos «S<n>-…», por exemplo S2-MOLA-REGRA: mola de pilar fictício sem fórmula conferida) é resultado do modelo e
+# do programa, como as vigas: com os dois iguais, ele se repete. Antes, uma planta assim impedia guardar todas, e o 2º
+# global da OBRA-7 refazia 630 s de vigas. Qualquer outro erro (memória, processo, cancelamento, exceção do Python)
+# continua sem guardar nada.
+_CODIGO = r"S\d+-[A-Z0-9-]+: "
+_ERRO_DE_MODELO = re.compile(_CODIGO + r".+", re.S)
+
+
+def erros_de_modelo(erros: dict) -> bool:
+    """Todos os erros das plantas são da conferência do modelo analítico: cada texto é uma lista «código: mensagem»
+    separada por «; » (`_ERRO_DE_MODELO`); podem ser guardados."""
+    return all(isinstance(t, str) and t and all(_ERRO_DE_MODELO.fullmatch(parte)
+                                                for parte in re.split(r"; (?=" + _CODIGO + ")", t))
+               for t in erros.values())
+
+
+def gravar_vigas(k: str | None, vigas: dict, erros: dict | None = None) -> bool:
+    """Guarda as vigas de todas as plantas, se cada uma voltar igual do pickle, com os `erros` das plantas que não
+    fecharam, se forem todos de modelo (`erros_de_modelo`); senão nada."""
+    erros = dict(erros or {})
+    if k is None or not (vigas or erros) or not erros_de_modelo(erros):
         return False
     try:
-        partes = [pickle.dumps(list(vigas), protocol=5)]
+        partes = [pickle.dumps((list(vigas), erros), protocol=5)]
         for pid, proc in vigas.items():
             dados = _pickle_que_volta_igual(proc, cabe_na_memoria=True)
             if dados is None:

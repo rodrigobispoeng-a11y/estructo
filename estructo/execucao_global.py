@@ -240,7 +240,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             guardadas = mg.ler_vigas(k)
             if guardadas is None:
                 return False
-            r.vigas = guardadas
+            r.vigas, erros = guardadas
+            r.erros_vigas.update(erros)                # RR.14: o erro de modelo da planta, o mesmo da rodada guardada
         r.duracao[passo] = time.monotonic() - inicio
         avisar(passo, 1, 1, "o mesmo do último processamento (modelo sem mudança)", "ok")
         return True
@@ -402,11 +403,15 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     finally:
                         if fora:
                             portico = _portico_do_arquivo(reler, apagar=False)
-                if k_vigas is not None and not r.erros_vigas and PORTICO not in r.erros and len(r.vigas) == len(pavs):
+                # RR.14: com erro de modelo numa planta (o mesmo em toda rodada), as outras e o erro ficam guardados
+                if (k_vigas is not None and mg.erros_de_modelo(r.erros_vigas) and PORTICO not in r.erros
+                        and set(r.vigas) | set(r.erros_vigas) == {p.id for p in pavs}
+                        and not set(r.vigas) & set(r.erros_vigas)):
                     # PG.56: para o próximo global sem mudança no modelo, numa linha à parte (a conferência do pickle
                     # leva ~4 s na OBRA-3) enquanto pilares e fundações rodam; nada até o detalhamento mexe nas vigas
                     import threading
-                    gravando_vigas = threading.Thread(target=mg.gravar_vigas, args=(k_vigas, dict(r.vigas)),
+                    gravando_vigas = threading.Thread(target=mg.gravar_vigas,
+                                                      args=(k_vigas, dict(r.vigas), dict(r.erros_vigas)),
                                                       name="memoria-global-vigas", daemon=True)
                     gravando_vigas.start()
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")

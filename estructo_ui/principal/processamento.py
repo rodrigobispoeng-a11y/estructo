@@ -293,6 +293,7 @@ class ProcessamentoMixin:
         if eg.PORTICO in r.erros:
             self.lista_processamento.addItem(f"Pórtico não resolvido ({r.erros[eg.PORTICO]})")
         self.atualizar_central(mostrar=False)
+        modelo_mudou = False        # RR.5: as alturas de bloco (D-428) mudam o modelo depois da Central refeita
         estado, mensagens = "ok", []
         for pav_id, erro in r.erros_vigas.items():
             self.lista_processamento.addItem(f"{nomes.get(pav_id, pav_id)}: grelha não resolvida ({erro})")
@@ -312,7 +313,8 @@ class ProcessamentoMixin:
                                                          for vp in pp.vigas.values()])
         if r.pilares is not None:
             self.processamentos_pilares[e.id] = r.pilares
-            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central)
+            # RR.5: as frentes do modelo acabaram de ser refeitas (atualizar_central acima) e o modelo não mudou
+            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central, modelo=False)
             lances = [la for p in r.pilares.pilares.values() for la in p.lances]
             n_ok = sum(1 for la in lances if la.ok)
             mensagem = f"Pilares: {n_ok} de {len(lances)} lance(s) dimensionado(s) pelo pórtico"
@@ -332,6 +334,7 @@ class ProcessamentoMixin:
             # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
             for dif in pb.diferencas_das_alturas(e, r.blocos):
                 self._executar_dominio(dif)
+                modelo_mudou = True
             self.processamentos_blocos[e.id] = r.blocos
             n_ok = sum(1 for b in r.blocos.blocos.values() if b.ok)
             mensagem = f"Blocos: {n_ok} de {len(r.blocos.blocos)} bloco(s) dimensionado(s) pelo pórtico"
@@ -341,7 +344,7 @@ class ProcessamentoMixin:
                 estado = "aviso"
         if getattr(r, "brocas", None) is not None and r.brocas.brocas:
             # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
-            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central)
+            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central, modelo=modelo_mudou)
             vs = list(r.brocas.brocas.values())
             n_ok = sum(1 for v in vs if v.atende)
             mensagem = f"Estacas broca: {n_ok} de {len(vs)} verificada(s) pela reação (FundaCalc)"

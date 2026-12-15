@@ -33,6 +33,19 @@ def test_pedacos_fora_da_reta_levam_o_lado_inteiro():
     assert _caixas(pl._pedacos_mexidos([(0, 0), (1, 0)], [(2, 0), (1, 0)], False)) == [(0.0, 0.0, 2.0, 0.0)]
 
 
+def test_lado_que_muda_de_direcao_leva_os_vizinhos_inteiros():
+    # IU.F118b (OBRA-7 TELHADO, V913 com a última ponta puxada de lado): a esquadria entre os trechos muda a faixa do
+    # trecho vizinho inteiro (`faixas_da_polilinha`), mesmo com as pontas dele paradas. Linha (0,0)-(0,4)-(0,6): a última
+    # ponta vai para (−0,3; 6): o 2º lado inteiro (faixa varrida) e o 1º lado inteiro (vizinho)
+    assert _caixas(pl._pedacos_mexidos([(0, 0), (0, 4), (0, 6)], [(0, 0), (0, 4), (-0.3, 6)], False)) == [
+        (-0.3, 4.0, 0.0, 6.0), (0.0, 0.0, 0.0, 4.0)]
+    # esticar na mesma reta não muda a esquadria: só o pedaço ganho
+    assert _caixas(pl._pedacos_mexidos([(0, 0), (0, 4), (0, 6)], [(0, 0), (0, 4), (0, 6.5)], False)) == [
+        (0.0, 6.0, 0.0, 6.5)]
+    # trecho sem comprimento: sem correspondência (a viga inteira)
+    assert pl._pedacos_mexidos([(0, 0), (0, 0), (0, 6)], [(0, 0), (0, 0), (0, 6.5)], False) is None
+
+
 def test_pedacos_do_anel_fechado_e_sem_correspondencia():
     # retângulo 4×3 com o canto (4,0) puxado para (5,0): o lado de baixo cresce 1 m na reta (só o pedaço de 4 a 5) e o
     # da direita sai da reta (caixa de (4,0), (4,3), (5,0), (4,3))

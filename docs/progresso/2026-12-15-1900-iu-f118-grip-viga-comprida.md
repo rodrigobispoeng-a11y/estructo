@@ -16,6 +16,10 @@ O que mudou (`estructo/planta.py`, conta das vigas da planta por partes, sem mud
   existia na main (OBRA-7 LAZER, V805 depois do vértice da V806: faces vistas 0,6 mm fora) e a que a regra acima
   expunha (V405 na troca da largura da V418).
 
+- IU.F118b (correção no topo da pilha): o lado que muda de direção leva os lados vizinhos inteiros, porque a
+  esquadria entre os trechos (`faixas_da_polilinha`) muda a faixa do vizinho inteiro (OBRA-7 TELHADO, V913 com a
+  última ponta puxada de lado: faces vistas da V911 diferentes da conta inteira). Trecho sem comprimento: a viga inteira.
+
 Medida (nuvem, sem tela, `tools/bench/vigas_da_roda.py` com ESTICAR=1, OBRA-7 LAZER, grip de 5 cm esticando as 12
 vigas mais compridas, P50 de 5): vigas da planta 30,6 → 10,1 ms (V403 30,5 → 10,9; V413 30,7 → 18,4; V418 33,2 → 9,6).
 Com o grip de +5 cm em x (o do roteiro antigo), as vigas que começam à esquerda encurtam e abrem a laje do lado: a

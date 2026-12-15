@@ -2371,13 +2371,22 @@ def _pedacos_mexidos(antigos, novos, fechado: bool) -> list | None:
     if len(a_pts) != len(n_pts) or len(n_pts) < 2:
         return None
     n = len(n_pts)
+    lados = n if fechado else n - 1
+    if not fechado and any(math.dist(p, q) <= 1e-9 for pts in (a_pts, n_pts) for p, q in zip(pts, pts[1:])):
+        return None                 # trecho sem comprimento sai das faixas e desloca os índices: a viga inteira
     saida: list = []
-    for i in range(n if fechado else n - 1):
+    for i in range(lados):
         j = (i + 1) % n
         a0, a1, n0, n1 = a_pts[i], a_pts[j], n_pts[i], n_pts[j]
         if a0 == n0 and a1 == n1:
             continue
-        saida += _pedacos_do_lado(a0, a1, n0, n1)
+        pedacos = _pedacos_do_lado(a0, a1, n0, n1)
+        saida += pedacos
+        if not fechado and len(pedacos) == 1 and len(pedacos[0]) == 4:
+            # o lado mudou de direção: a esquadria dos lados vizinhos (`faixas_da_polilinha`) muda neles inteiros
+            for k in (i - 1, i + 1):
+                if 0 <= k < lados:
+                    saida.append([a_pts[k], a_pts[k + 1], n_pts[k], n_pts[k + 1]])
     return saida
 
 

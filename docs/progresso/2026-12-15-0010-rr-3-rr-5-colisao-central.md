@@ -1,4 +1,4 @@
-## 15/12/2026 — RR.3 e RR.5: perfil da obra do Ronaldo e colisão cabo × passiva da Central
+## 15/12/2026 — RR.3 e RR.5: perfil da OBRA-3 e colisão cabo × passiva da Central
 
 RR.3 (nuvem, 4 processadores, núcleo Rust, memória dos lances vazia; `tools/bench/global_gd.py`, com cProfile no
 processo principal): global 332 s, Gerar detalhamento 144 s (2º Gerar 17 s).

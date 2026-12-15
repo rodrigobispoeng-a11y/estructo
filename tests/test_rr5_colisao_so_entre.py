@@ -1,4 +1,4 @@
-"""RR.5 (15/12/2026, obra do Ronaldo): a colisão cabo × passiva da Central media todos os pares passiva × passiva e os
+"""RR.5 (15/12/2026, OBRA-3): a colisão cabo × passiva da Central media todos os pares passiva × passiva e os
 descartava (51 s por chamada, 3 chamadas no fim do global). `indice.pares_entre` e `interpenetracoes(so_entre=)` só
 medem os pares com uma barra de cada lado.
 

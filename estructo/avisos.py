@@ -226,7 +226,7 @@ def montar_central(projeto, edificio, resultados: dict | None = None, central: "
     cada uma está em `docs/interface/CENTRAL-AVISOS.md`). Sem o resultado de uma frente, a lista anterior dela fica
     como estava (é a do último processamento). Uma frente que não existe nesta versão fica de fora. `modelo` False
     (RR.5, 15/12/2026): só registra os `resultados`, sem refazer as frentes do modelo (quem chama acabou de refazê-las
-    e o modelo não mudou; a colisão cabo × passiva custava ~50 s por vez no fim do global da obra do Ronaldo)."""
+    e o modelo não mudou; a colisão cabo × passiva custava ~50 s por vez no fim do global da OBRA-3)."""
     central = Central() if central is None else central
     resultados = resultados or {}
     por_origem: dict[str, list] = {}           # a mesma origem em mais de uma frente (TQS: tabela e DXF) soma

@@ -1,4 +1,4 @@
-"""Global e «Gerar detalhamento» de um .estr gravado (RR.3, 15/12/2026, obra do Ronaldo), com o tempo de cada passo.
+"""Global e «Gerar detalhamento» de um .estr gravado (RR.3, 15/12/2026, OBRA-3), com o tempo de cada passo.
 
     PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> python global_gd.py <raiz> <obra.estr> <saída> [GD=0]
 

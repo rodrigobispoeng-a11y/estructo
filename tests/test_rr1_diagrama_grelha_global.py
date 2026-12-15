@@ -1,4 +1,4 @@
-"""RR.1 (15/12/2026, obra do Ronaldo): o Diagrama do detalhamento de lajes usa a grelha do último global (a da janela
+"""RR.1 (15/12/2026, OBRA-3): o Diagrama do detalhamento de lajes usa a grelha do último global (a da janela
 principal, `_grelhas_do_global`, que confere as assinaturas do modelo) em vez de resolver a grelha de novo; sem ela,
 resolve como antes.
 

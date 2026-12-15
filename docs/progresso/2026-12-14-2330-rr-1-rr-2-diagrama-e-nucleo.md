@@ -1,6 +1,6 @@
 ## 15/12/2026 — RR.1 e RR.2: Diagrama das lajes com a grelha do global; núcleo Rust no ambiente do atalho
 
-Obra do Ronaldo (importada do TQS) no notebook: global > 45 min, «Diagrama» do detalhamento de lajes resolvendo a
+OBRA-3 (importada do TQS) no notebook: global > 45 min, «Diagrama» do detalhamento de lajes resolvendo a
 grelha logo depois do global, «Gerar detalhamento» > 5 min. Achados (conferidos no notebook):
 
 1. O editor de lajes (`estructo_ui/folha/edicao_laje.py`) sempre chamava `resolver_grelha`, sem olhar o global.
@@ -16,4 +16,4 @@ grelha logo depois do global, «Gerar detalhamento» > 5 min. Achados (conferido
    mesma do código (senão desinstala o núcleo antigo e avisa).
 4. Os 4 runners do CI no notebook rodaram suítes de 20h40 a 22h13 (hora de Cuiabá), durante o global.
 
-Pendências: RR.3 (perfil do global e do Gerar detalhamento na obra do Ronaldo, já com o núcleo).
+Pendências: RR.3 (perfil do global e do Gerar detalhamento na OBRA-3, já com o núcleo).

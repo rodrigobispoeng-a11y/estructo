@@ -22,6 +22,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
 | `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
+| `diag_vigas_obra.py` | vigas de uma obra do TQS sem a rodada inteira: envoltória nos 13 pontos, seções de flexão, lados do negativo; `--mesas` compara bw + abas com o BCs do RELGER (VI.11t/u) | `diag_vigas_obra.py <pasta TQS> --guardar <pkl> "Planta:Viga" ...` ou `--de <pkl>` |
 | `medir_aberturas.py` | menus, janelas, propriedades e calculadoras pela janela principal até a janela pintada (P50/P95, bloqueio depois) | `[SO=id,...] [CALC=laje,...] xvfb-run -a python medir_aberturas.py <raiz> <obra.estr> <saida.json> [n] [menus,janelas,propriedades,calculadoras]` |
 | `perfil_janela.py` | uma janela construída e mostrada n vezes (`PERFIL=1`: cProfile) | `perfil_janela.py <raiz> <obra.estr> <modulo:Classe> "<expr com C, p, ed>" [n]` |
 | `somatorio_cargas.py` | todos os somatórios de cargas da obra, tempo e JSON para comparar (resultado igual) | `somatorio_cargas.py <raiz> <obra.estr> <saida.json>` |

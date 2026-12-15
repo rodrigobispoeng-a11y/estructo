@@ -66,8 +66,9 @@ class ProcessamentoMixin:
         self._aplicar_global(e, r)
         # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
         from estructo import processamento as prc
+        # RR.12: as da análise (sem os cabos em planta, que o Gerar acrescenta e a grelha não lê)
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
-                                   e.id: prc.assinaturas(e, self.projeto.criterios)}
+                                   e.id: prc.assinaturas_da_analise(e, self.projeto.criterios)}
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)
@@ -293,6 +294,7 @@ class ProcessamentoMixin:
         if eg.PORTICO in r.erros:
             self.lista_processamento.addItem(f"Pórtico não resolvido ({r.erros[eg.PORTICO]})")
         self.atualizar_central(mostrar=False)
+        modelo_mudou = False        # RR.5: as alturas de bloco (D-428) mudam o modelo depois da Central refeita
         estado, mensagens = "ok", []
         for pav_id, erro in r.erros_vigas.items():
             self.lista_processamento.addItem(f"{nomes.get(pav_id, pav_id)}: grelha não resolvida ({erro})")
@@ -312,7 +314,8 @@ class ProcessamentoMixin:
                                                          for vp in pp.vigas.values()])
         if r.pilares is not None:
             self.processamentos_pilares[e.id] = r.pilares
-            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central)
+            # RR.5: as frentes do modelo acabaram de ser refeitas (atualizar_central acima) e o modelo não mudou
+            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central, modelo=False)
             lances = [la for p in r.pilares.pilares.values() for la in p.lances]
             n_ok = sum(1 for la in lances if la.ok)
             mensagem = f"Pilares: {n_ok} de {len(lances)} lance(s) dimensionado(s) pelo pórtico"
@@ -332,6 +335,7 @@ class ProcessamentoMixin:
             # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
             for dif in pb.diferencas_das_alturas(e, r.blocos):
                 self._executar_dominio(dif)
+                modelo_mudou = True
             self.processamentos_blocos[e.id] = r.blocos
             n_ok = sum(1 for b in r.blocos.blocos.values() if b.ok)
             mensagem = f"Blocos: {n_ok} de {len(r.blocos.blocos)} bloco(s) dimensionado(s) pelo pórtico"
@@ -341,7 +345,7 @@ class ProcessamentoMixin:
                 estado = "aviso"
         if getattr(r, "brocas", None) is not None and r.brocas.brocas:
             # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
-            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central)
+            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central, modelo=modelo_mudou)
             vs = list(r.brocas.brocas.values())
             n_ok = sum(1 for v in vs if v.atende)
             mensagem = f"Estacas broca: {n_ok} de {len(vs)} verificada(s) pela reação (FundaCalc)"
@@ -1561,44 +1565,38 @@ class ProcessamentoMixin:
         os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
         criterios = list(self.projeto.criterios) if self.projeto else []
-        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
-        self._calculadora_muro.show()
+        self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
-        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
-        self._calculadora_puncao.show()
+        self._calculadora_puncao = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPuncao(calcular_ao_abrir=False)))
         return self._calculadora_puncao
 
     def abrir_calculadora_estaca(self):
         """P.12c-estaca: calculadora de estaca isolada (motor do FundaCalc), em janela própria. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
-        self._calculadora_estaca = vigiar_verificacao(CalculadoraEstaca())
-        self._calculadora_estaca.show()
+        self._calculadora_estaca = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEstaca(calcular_ao_abrir=False)))
         return self._calculadora_estaca
 
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
-        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
-        self._calculadora_laje.show()
+        self._calculadora_laje = _mostrar_e_calcular(vigiar_verificacao(CalculadoraLaje(calcular_ao_abrir=False)))
         return self._calculadora_laje
 
     def abrir_calculadora_escada(self):
         """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
         from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
-        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
-        self._calculadora_escada.show()
+        self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
     def abrir_calculadora_chumbamento(self):
         """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
-        self._calculadora_chumbamento = vigiar_verificacao(CalculadoraChumbamento())
-        self._calculadora_chumbamento.show()
+        self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
 
     def abrir_calculadora_alavanca(self):
@@ -1641,3 +1639,13 @@ def _ler_e_preparar(caminho):
         except Exception:   # noqa: BLE001 (idem)
             pass
     return aberto, memo
+
+
+def _mostrar_e_calcular(janela):
+    """JA.6 (15/12/2026): a calculadora aparece já com os dados padrão e o primeiro Calcular roda logo depois, com a
+    janela de andamento sobre ela (antes a janela só aparecia depois do cálculo: laje ~1,9 s, estaca ~0,9 s na nuvem).
+    O resultado é o mesmo Calcular de antes."""
+    from PySide6.QtCore import QTimer
+    janela.show()
+    QTimer.singleShot(0, janela, janela.calcular)
+    return janela

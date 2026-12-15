@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -285,6 +285,26 @@ class PainelCartoes(QScrollArea):
         self._pendentes: list[tuple[str, list[cr.DefinicaoCriterio]]] = []
         self._geracao = 0
         self._coluna: QVBoxLayout | None = None
+        # RR.11 (15/12/2026, OBRA-3): os cartões que faltam só começam depois da 1ª pintura. Antes, eles entravam
+        # enquanto a janela esperava o sistema mostrá-la, e cada cartão a mais entrava também no 1º desenho
+        # (critérios: 1,2–1,4 s até aparecer)
+        self._pintado = False
+        self.viewport().installEventFilter(self)
+
+    def eventFilter(self, obj, evento) -> bool:          # noqa: N802 (Qt)
+        if not self._pintado and obj is self.viewport():
+            if evento.type() == QEvent.Type.Paint:
+                self._comecar()
+            elif evento.type() == QEvent.Type.Show:      # plataforma que não pinta (offscreen): não fica parado
+                QTimer.singleShot(300, self, self._comecar)
+        return super().eventFilter(obj, evento)
+
+    def _comecar(self) -> None:
+        if self._pintado:
+            return
+        self._pintado = True
+        if self._pendentes:
+            QTimer.singleShot(0, self, lambda g=self._geracao: self._continuar(g))
 
     @property
     def linhas(self) -> dict[str, LinhaCriterio]:
@@ -327,7 +347,7 @@ class PainelCartoes(QScrollArea):
             self._montar_cartao(assunto, lista)
             feitas += len(lista)
         self.setWidget(conteudo)
-        if self._pendentes:
+        if self._pendentes and self._pintado:
             QTimer.singleShot(0, self, lambda g=self._geracao: self._continuar(g))
 
     def _continuar(self, geracao: int) -> None:

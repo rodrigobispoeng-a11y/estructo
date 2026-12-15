@@ -762,7 +762,7 @@ class ReferenciasExternasMixin:
         if not grelhas or antes is None:
             return None
         from estructo import processamento as prc
-        if prc.assinaturas(edificio, self.projeto.criterios) != antes:
+        if prc.assinaturas_da_analise(edificio, self.projeto.criterios) != antes:     # RR.12: sem os cabos
             return None
         return dict(grelhas)
 

@@ -578,6 +578,48 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     dimensionamento usa; os quatro valores da tupla são os mesmos.
     `soltar_grelhas` (PG.55): as grelhas guardadas no contexto (`analitico.grelha.mesas_guardadas`) saem depois da
     transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam)."""
+    duas_voltas = _normal_na_transferencia(projeto, edificio)
+    # a 1ª volta sem o VTN (só a normal do enrijecido interessa a ela)
+    saida = _portico_resolvido(projeto, edificio, quem, extras and not duas_voltas,
+                               soltar_grelhas and not duas_voltas, None)
+    if duas_voltas and saida.transferido[1] is None:
+        # VI.11z11 (D-2335): a grelha que vai ao pórtico leva o pilar que nasce em viga pela normal do pórtico
+        # enrijecido, como o FOR*M.GRE do TQS (a «carga estimada nas vigas de transição», obra-padrão: P16 na V5 da
+        # Transição): o pórtico se resolve de novo com a transferência refeita pela normal do primeiro (uma volta só)
+        from estructo.analitico import pilares_nascendo as pn
+        primeiro = PorticoResolvido(tuple(saida))
+        primeiro.enrijecido = _enrijecido(projeto, edificio, saida[0], saida[1])
+        em_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+        normais = {p: n for p, n in pn.normais_do_portico(edificio, primeiro).items() if p in em_viga}
+        if normais:
+            return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais)
+        if extras:
+            saida.enrijecido, saida.vtn, saida.com_extras = primeiro.enrijecido, _vtn(saida[0], saida[1]), True
+    elif duas_voltas and extras:          # a transferência falhou: sem a 2ª volta, os extras desta
+        saida.enrijecido = _enrijecido(projeto, edificio, saida[0], saida[1])
+        saida.vtn, saida.com_extras = _vtn(saida[0], saida[1]), True
+    if duas_voltas and soltar_grelhas:
+        from estructo.analitico import grelha as _grelha
+        _grelha.esquecer_grelhas()
+    return saida
+
+
+def _normal_na_transferencia(projeto, edificio) -> bool:
+    """D-2335: critério `grelha_transferencia_normal_portico` (1, como o TQS) com algum pilar que nasce em viga e a
+    carga dele na grelha da transferência (`grelha_transferencia_pilar_nascendo_viga`, D-1934) pela normal do pórtico
+    (`grelha_transicao_normal_portico`, D-1055)."""
+    from estructo import criterios as cr
+    if not any(getattr(p, "nasce_em", "") == "Viga" for p in edificio.pilares):
+        return False
+
+    def ligado(chave):
+        return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor) >= 0.5
+    return (ligado("grelha_transferencia_normal_portico") and ligado("grelha_transferencia_pilar_nascendo_viga")
+            and ligado("grelha_transicao_normal_portico"))
+
+
+def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais):
+    """`portico_resolvido` numa volta; `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`)."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     avisos = []
@@ -591,7 +633,7 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
         avisos.append(f"{quem} sem o hiperestático de protensão ({str(erro)[:120]})")
     falha = None
     try:
-        snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
+        snap = transferencia.transferir_edificio(projeto, edificio, snap, normais=normais).portico
         avisos += transferencia.avisos_de_fora(edificio, snap, quem)   # VI.10d3a: só a planta que falha fica de fora
     except Exception as erro:              # falha fora das grelhas: segue o pórtico com as cargas diretas, avisado
         falha = str(erro)

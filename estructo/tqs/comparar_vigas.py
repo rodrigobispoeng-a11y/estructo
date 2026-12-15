@@ -38,6 +38,7 @@ from estructo.tqs.resultados_vigas import (
 )
 from estructo.unidades import KN_POR_TF
 from estructo.vigas.esforcos import reacao_dentro_do_apoio
+from estructo.vigas.dimensionamento import valor_na_janela
 
 GAMA_F = 1.4                         # ponderador de referência do TQS (padrão) e γf do Estructo nas vigas
 
@@ -326,10 +327,19 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             # nas pontas, o lado de dentro do vão (no eixo do apoio o cortante salta)
             pos = [a + (b - a) * t for t in fr]
             pos[0], pos[-1] = pos[0] + 1e-6, pos[-1] - 1e-6
-            serie.m_min_est = tuple(_interp(xs, env.m_min, s) / gama_f for s in pos)
-            serie.m_max_est = tuple(_interp(xs, env.m_max, s) / gama_f for s in pos)
-            serie.v_min_est = tuple(_interp(xs, env.v_min, s) / gama_f for s in pos)
-            serie.v_max_est = tuple(_interp(xs, env.v_max, s) / gama_f for s in pos)
+            if getattr(getattr(res, "parametros", None), "envoltoria_janela", False):
+                # D-2336: como o TEV e a VGESFS do TQS, mínimo/máximo na janela de ±Δ/2 em torno do ponto
+                d = (b - a) / (PONTOS - 1)
+
+                def _j(ys, menor):
+                    return tuple(valor_na_janela(xs, ys, s, a, b, d, menor) / gama_f for s in pos)
+                serie.m_min_est, serie.m_max_est = _j(env.m_min, True), _j(env.m_max, False)
+                serie.v_min_est, serie.v_max_est = _j(env.v_min, True), _j(env.v_max, False)
+            else:
+                serie.m_min_est = tuple(_interp(xs, env.m_min, s) / gama_f for s in pos)
+                serie.m_max_est = tuple(_interp(xs, env.m_max, s) / gama_f for s in pos)
+                serie.v_min_est = tuple(_interp(xs, env.v_min, s) / gama_f for s in pos)
+                serie.v_max_est = tuple(_interp(xs, env.v_max, s) / gama_f for s in pos)
         c.series.append(serie)
         vtev = vao_tev_correspondente(tv, vt) if tv is not None else None
         if vtev is not None and vtev.series.get("NMX") and vtev.series.get("NMN"):

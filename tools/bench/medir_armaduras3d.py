@@ -76,7 +76,12 @@ def medir_3d(editor, rotulo):
     cam = ren.ren.GetActiveCamera()
 
     def quadro():
-        t = time.perf_counter(); vista.interator.Render(); return (time.perf_counter() - t) * 1000
+        t = time.perf_counter()
+        try:
+            vista.desenhar_agora(completo=False)
+        except TypeError:                   # versões antigas (antes do MS.4)
+            vista.desenhar_agora()
+        return (time.perf_counter() - t) * 1000
 
     # órbita como o arrasto do mouse (2° por movimento), câmera de longe (o enquadramento ao abrir)
     gs = []
@@ -85,13 +90,13 @@ def medir_3d(editor, rotulo):
         app.processEvents()
     r["girar de longe quadro P50 ms"], r["girar de longe quadro P95 ms"] = pq(gs, 50), pq(gs, 95)
     # para a câmera: as nervuras (se houver) refeitas depois da espera
-    t = time.perf_counter(); vista._camera_mudou(); r["parar (nervuras) ocupado ms"] = round(bombear(1200))
+    t = time.perf_counter(); getattr(vista, "_camera_mudou", lambda: None)(); r["parar (nervuras) ocupado ms"] = round(bombear(1200))
     # zoom no centro em passos (roda do mouse), até perto
     zs, paradas = [], []
     for k in range(10):
         t = time.perf_counter()
         w3.zoom_no_ponto(cam, cam.GetFocalPoint(), 1.35); ren.ren.ResetCameraClippingRange()
-        vista._camera_mudou(); vista.desenhar(); app.processEvents()
+        getattr(vista, "_camera_mudou", lambda: None)(); vista.desenhar(); app.processEvents()
         zs.append((time.perf_counter() - t) * 1000)
         paradas.append(bombear(400))
     r["zoom passo P50 ms"], r["zoom passo P95 ms"] = pq(zs, 50), pq(zs, 95)
@@ -101,7 +106,7 @@ def medir_3d(editor, rotulo):
         w3.orbitar_turntable(cam, 2.0, 0.0); ren.ren.ResetCameraClippingRange(); gs.append(quadro())
         app.processEvents()
     r["girar de perto quadro P50 ms"], r["girar de perto quadro P95 ms"] = pq(gs, 50), pq(gs, 95)
-    t = time.perf_counter(); vista._camera_mudou(); r["parar de perto ocupado ms"] = round(bombear(2000))
+    t = time.perf_counter(); getattr(vista, "_camera_mudou", lambda: None)(); r["parar de perto ocupado ms"] = round(bombear(2000))
     nerv = getattr(ren, "nervuras", None)
     try:
         r["atores"] = ren.ren.GetActors().GetNumberOfItems()

@@ -326,7 +326,9 @@ class CursorSnapsMixin:
         if self.comando is not None or self.modo_plotagem or getattr(self, "_arrasto_vertice", None) is not None:
             self.apagar_brilho()
             return
-        titulo = self._titulo_no_pixel(pos)
+        with self._uma_consulta_por_pixel():             # IU.F115: título e elemento com uma consulta à cena
+            titulo = self._titulo_no_pixel(pos)
+            ident = self.elemento_em(pos) if titulo is None else ""
         if titulo is not None:                          # pedido de 11/11/2026 18h27: título = retângulo pontilhado
             ident, caminho = titulo
             if "titulo:" + ident == self.brilho_id and self.brilho.isVisible():
@@ -336,7 +338,6 @@ class CursorSnapsMixin:
             self.brilho_pontilhado(self.brilho, caminho, Z_ROTULO + 0.1, cor)
             self.brilho_id = "titulo:" + ident
             return
-        ident = self.elemento_em(pos)
         figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"
                        and f.tipo in ("Pilar", "Viga", "Laje", "Abertura")), None) if ident else None
         if figura is None and ident in self.contornos_furo_viga:
@@ -766,6 +767,12 @@ class CursorSnapsMixin:
             self.texto_cursor = texto
             self.cursorMudou.emit(texto)
 
+    def _uma_consulta_por_pixel(self):
+        """IU.F115: o bloco do canvas da planta que consulta a cena uma vez por pixel (sem ele, um bloco vazio)."""
+        import contextlib
+        bloco = getattr(self.canvas, "uma_consulta_por_pixel", None)
+        return bloco() if bloco is not None else contextlib.nullcontext()
+
     def clique(self, pos, aditivo: bool = False, ctrl: bool | None = None) -> None:
         """`aditivo`: Ctrl ou Shift somam à seleção. `ctrl`: só o Ctrl desfaz o deslocamento do título no grip e
         pula cadeado, grips e linhas de construção (revisão J.16: o Shift não tem esses efeitos)."""
@@ -802,10 +809,11 @@ class CursorSnapsMixin:
                 self._mostrar_grip()
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
-            ident = self.elemento_em(pos)
-            # 13/12/2026 (TQS V26): fora do título, a face (ou a seção escrita) do vão escolhe só o trecho da viga
-            self._trecho_no_clique = (self.trecho_do_clique(ident, pos)
-                                      if ident and self._titulo_no_pixel(pos) is None else None)
+            with self._uma_consulta_por_pixel():         # IU.F115: os itens do pixel vêm da cena uma vez
+                ident = self.elemento_em(pos)
+                # 13/12/2026 (TQS V26): fora do título, a face (ou a seção escrita) do vão escolhe só o trecho da viga
+                self._trecho_no_clique = (self.trecho_do_clique(ident, pos)
+                                          if ident and self._titulo_no_pixel(pos) is None else None)
             self._caixa = (QPointF(pos), aditivo, ident)
             return
         if self.comando == "enchimento":                # P.14: o clique escolhe (ou tira) a laje

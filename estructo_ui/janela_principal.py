@@ -2570,7 +2570,51 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def _selecionar_do_3d(self, ids) -> None:
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
         from estructo.modelo import trechos_viga
+        self._selecao_pendente = None              # IU.F115: a seleção de agora vence a que esperava o quadro
         with trechos_viga.memoria():               # IU.F114: os vãos de cada viga uma vez por seleção
+            if self._adiar_selecao_para_depois_do_quadro(ids):
+                return
+            self._selecionar_do_3d_agora(ids)
+
+    SELECAO_DEPOIS_DO_QUADRO = os.environ.get("ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO", "1") != "0"
+
+    def _adiar_selecao_para_depois_do_quadro(self, ids) -> bool:
+        """IU.F115 (15/12/2026, selecionar com um clique ≤ 50 ms): o clique na planta mostra a seleção (realce, grips,
+        trecho) no quadro do clique; a árvore, a aba do ribbon, o painel de propriedades, as tabelas e as vistas 3D
+        vêm logo depois do quadro (como os comandos, IU.F108), com a seleção daquele momento. Os comandos (Delete,
+        Mover, propriedades) leem `_selecao_3d`, que já é a nova. Na OBRA-7 eles somavam ~15–20 ms antes do quadro.
+        Só o clique da planta visível (`_clique_de_selecao`); 3D, árvore e o próprio programa: na hora, como antes.
+        ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO=0 desliga. True se ficou para depois."""
+        if not self.SELECAO_DEPOIS_DO_QUADRO:
+            return False
+        plantas = self._plantas()
+        planta = next((p for p in plantas if getattr(p, "_clique_de_selecao", False)), None)
+        canvas = getattr(planta, "canvas", None)
+        if canvas is None or not hasattr(canvas, "depois_de_pintar") or not canvas.isVisible():
+            return False
+        ids = frozenset(ids)
+        dados = {i: self._dado_do_elemento(i) for i in ids}
+        fora = frozenset(i for i, d in dados.items() if d is None and self._elemento_fora_da_arvore(i) is not None)
+        # a mesma conta de `_sincronizar_selecao_3d` (o que a árvore marcaria), feita sem percorrer a árvore
+        selecao = frozenset(d[-1] for d in dados.values() if d is not None and d[0] in ("pilar", "viga")) | fora
+        self._fora_da_arvore = fora
+        self._selecao_3d = selecao
+        for p in plantas:
+            p.selecionar(selecao)
+        self._selecao_pendente = (ids, selecao)
+        canvas.depois_de_pintar(self._selecao_depois_do_quadro)
+        QTimer.singleShot(200, self._selecao_depois_do_quadro)   # sem quadro (janela coberta): mesmo assim
+        return True
+
+    def _selecao_depois_do_quadro(self) -> None:
+        pendente, self._selecao_pendente = getattr(self, "_selecao_pendente", None), None
+        if pendente is None or not shiboken6.isValid(self) or not shiboken6.isValid(self.modelo_arvore):
+            return
+        ids, selecao = pendente
+        if getattr(self, "_selecao_3d", None) != selecao:
+            return                                   # a seleção mudou por outro caminho (árvore, comando): fica a dela
+        from estructo.modelo import trechos_viga
+        with trechos_viga.memoria():
             self._selecionar_do_3d_agora(ids)
 
     def _selecionar_do_3d_agora(self, ids) -> None:

@@ -1,4 +1,4 @@
-"""RR.19 (15/12/2026, OBRA-7): no global com processos (3 ou mais) e o pórtico a caminho, a planta com pilar que nasce
+"""RR.18 (15/12/2026, OBRA-7): no global com processos (3 ou mais) e o pórtico a caminho, a planta com pilar que nasce
 em viga não faz a 1ª conta (a grelha com a carga do pilar pela descida das grelhas de cima, D-995), que se jogava fora
 quando ela se refaz com a normal do pórtico (S.13c). OBRA-7: ~900 s de processador nos processos de trabalho.
 

@@ -1,4 +1,4 @@
-"""Linha do tempo do processamento global (RR.19, 15/12/2026): início e fim de cada tarefa dos processos de trabalho e
+"""Linha do tempo do processamento global (RR.18, 15/12/2026): início e fim de cada tarefa dos processos de trabalho e
 das fases do processo principal, num arquivo de texto, para saber o que corre junto com o quê (o perfil por amostras
 soma o processador de todos os processos e não diz o que atrasa o fim).
 

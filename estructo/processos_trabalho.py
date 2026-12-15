@@ -75,9 +75,9 @@ def memoria_livre_mb() -> float | None:
 def memoria_deste_processo_mb() -> float | None:
     """Memória residente (working set) deste processo em MB, ou None se não der para ler. EM.14: um processo de
     trabalho que recebe o projeto inteiro ocupa perto disso (OBRA-7: 2,3 GB o principal, ~2,1 GB cada um)."""
+    import ctypes
     try:
         if sys.platform == "win32":
-            import ctypes
             from ctypes import wintypes
 
             class _Contadores(ctypes.Structure):
@@ -89,15 +89,21 @@ def memoria_deste_processo_mb() -> float | None:
                             ("PeakPagefileUsage", ctypes.c_size_t)]
             c = _Contadores()
             c.cb = ctypes.sizeof(_Contadores)
-            k32 = ctypes.windll.kernel32
-            k32.GetCurrentProcess.restype = wintypes.HANDLE
-            if not ctypes.windll.psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+            # RR.4 (15/12/2026, Emitir na obra do Ronaldo): bibliotecas próprias com os tipos declarados. Com o
+            # `ctypes.windll` (compartilhado) e o GetCurrentProcess devolvendo HANDLE, o pseudo-handle -1 vinha como
+            # 0xFFFF...FFFF e o GetProcessMemoryInfo sem `argtypes` o recusava («OverflowError: int too long to
+            # convert»), derrubando o Emitir no Windows.
+            k32 = _kernel32()
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Contadores), wintypes.DWORD]
+            if not psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
                 return None
             return c.WorkingSetSize / 2**20
         with open("/proc/self/statm", encoding="ascii") as f:
             return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
-    except (OSError, ValueError, AttributeError):
-        return None
+    except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
+        return None             # a leitura que falha não derruba quem pergunta (a emissão segue sem a conta da memória)
 
 
 # EM.16 (metas do Eng. Rodrigo no cartão de 14/12/2026): a emissão usa no máximo 3 GB além da obra aberta. Cada processo

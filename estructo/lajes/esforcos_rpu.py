@@ -320,7 +320,8 @@ def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=())
 # RR.19 (15/12/2026): os campos da última grelha pedida, dentro de `campos_guardados()`. Cada RPU do pavimento pedia
 # os campos de TODAS as lajes da mesma grelha de novo (OBRA-7, 22 RPUs no tipo: ~100 s de processador no pórtico). A
 # chave tem a identidade dos objetos de entrada (guardados aqui, para o id não ser reaproveitado) e o conteúdo das
-# combinações; fora do bloco nada fica guardado (a grelha não fica presa na memória).
+# combinações; fora do bloco nada fica guardado (a grelha não fica presa na memória). Um bloco por vez em cada processo:
+# a memória é do módulo, sem trava (os chamadores de hoje rodam numa linha só).
 _CAMPOS: dict = {"ativo": 0, "chave": None, "entradas": None, "valor": None}
 
 

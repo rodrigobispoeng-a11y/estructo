@@ -413,9 +413,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     vigas_em_ordem = sorted(r.vigas.items(), key=lambda kv: ordem.get(kv[0], len(ordem)))
                     r.vigas.clear()
                     r.vigas.update(vigas_em_ordem)
-                    erros_em_ordem = sorted(r.erros_vigas.items(), key=lambda kv: ordem.get(kv[0], len(ordem)))
-                    r.erros_vigas.clear()
-                    r.erros_vigas.update(erros_em_ordem)
+                    if sem_primeira:
+                        erros_em_ordem = sorted(r.erros_vigas.items(), key=lambda kv: ordem.get(kv[0], len(ordem)))
+                        r.erros_vigas.clear()
+                        r.erros_vigas.update(erros_em_ordem)
                     for pid in [p for p in r.vigas if p in adiadas]:    # RR.8: não refeita (sem pórtico ou falha)
                         try:
                             from estructo.protensao import processamento as ppr

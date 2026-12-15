@@ -576,7 +576,8 @@ def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):
     def rodar():
         r = eg.resolver_incremental(proc.snapshot, qp, proj, ed, None, etapas=2)
         return r.fatores, {k: tuple(map(float, v)) for k, v in r.resultado.deslocamentos.items()}
-    for memoria in (nu._MEMORIA_GEOMETRIA, sn._MEMORIA_EIXOS, nu._MEMORIA_ELEMENTOS):
+    # FL.1: a memória da rigidez também (com ela cheia por outro teste do mesmo processo, a geometria não era pedida)
+    for memoria in (nu._MEMORIA_GEOMETRIA, sn._MEMORIA_EIXOS, nu._MEMORIA_ELEMENTOS, nu._MEMORIA_RIGIDEZ):
         memoria.clear()
     frio = rodar()
     assert nu._MEMORIA_GEOMETRIA and sn._MEMORIA_EIXOS

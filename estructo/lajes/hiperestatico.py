@@ -222,15 +222,17 @@ def momento_da_barra(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1")
     return media * dentro * cos
 
 
-def _m1_nas_pontas(rpu, a: Ponto, c: Ponto, chave: str):
+def _m1_nas_pontas(rpu, a: Ponto, c: Ponto, chave: str, eixo: list[Ponto] | None = None):
     """(m1 em `a`, m1 em `c`, distância lateral do meio da barra ao eixo da faixa, |cos θ|) da RPU na barra de `a` a
-    `c`, ou None (sem dados, fora das pontas da RPU ou fora de ±45° da direção do cabo)."""
+    `c`, ou None (sem dados, fora das pontas da RPU ou fora de ±45° da direção do cabo). `eixo`: o `eixo_da_rpu(rpu)`,
+    quando quem chama já o tem (RR.23)."""
     dados = getattr(rpu, "hiperestatico", None) or {}
     xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
     L = math.dist(a, c)
     if len(xs) < 2 or L < 1e-9:
         return None
-    eixo = eixo_da_rpu(rpu)
+    if eixo is None:
+        eixo = eixo_da_rpu(rpu)
     meio = ((a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0)
     pr = _projetar(eixo, meio)
     if pr is None:
@@ -247,12 +249,14 @@ def _m1_nas_pontas(rpu, a: Ponto, c: Ponto, chave: str):
     return no(a), no(c), d, cos
 
 
-def momentos_nas_pontas(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1") -> tuple[float, float]:
+def momentos_nas_pontas(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1", r=False) -> tuple[float, float]:
     """LP.4c: (M1 na ponta `a`, M1 na ponta `c`), kN·m, da barra de laje com a faixa tributária `largura` (m): m1 nos
     dois nós (P·e LINEAR ao longo da barra, como o «ENGAST» do TQS: My nas pontas e o cortante −(My_i + My_j)/L, leitura
     do FOR0003M.GRE do EST-LAJE-PROT na LP.4b) × a largura dentro da RPU × |cos θ|, as duas pelo meio da barra; (0, 0)
-    fora de ±45° ou fora da faixa. Nó fora das pontas da RPU: m1 = 0 (o cabo acaba antes)."""
-    r = _m1_nas_pontas(rpu, a, c, chave)
+    fora de ±45° ou fora da faixa. Nó fora das pontas da RPU: m1 = 0 (o cabo acaba antes). `r`: o
+    `_m1_nas_pontas(rpu, a, c, chave)`, quando quem chama já o tem (RR.23)."""
+    if r is False:
+        r = _m1_nas_pontas(rpu, a, c, chave)
     if r is None:
         return 0.0, 0.0
     m_a, m_c, d, cos = r
@@ -263,7 +267,8 @@ def momentos_nas_pontas(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m
     return m_a * dentro * cos, m_c * dentro * cos
 
 
-def momentos_na_viga(rpu, a: Ponto, c: Ponto, chave: str = "m1") -> tuple[float, float]:
+def momentos_na_viga(rpu, a: Ponto, c: Ponto, chave: str = "m1",
+                     eixo: list[Ponto] | None = None) -> tuple[float, float]:
     """VI.10b3d (D-1663): (M1 na ponta `a`, M1 na ponta `c`), kN·m, da barra de VIGA de `a` a `c` com o eixo dentro da
     faixa da RPU (a RPU lançada sobre a viga, a «viga protendida» de laje do TQS): a viga leva a faixa inteira, m1 ×
     largura da RPU × |cos θ|, nos dois nós. Leitura do FOR0004M.GRE e do FOR0001.POR da OBRA-3 (02-SUPERIOR, RPU 1 de
@@ -275,8 +280,10 @@ def momentos_na_viga(rpu, a: Ponto, c: Ponto, chave: str = "m1") -> tuple[float,
     qualquer: na barra biengastada sem carga o momento é linear, a + b·x, e as condições θ(L) = 0 e w(L) = 0 dão
     ∫(a + b·x − M1)dx = 0 e ∫x·(a + b·x − M1)dx = 0 (Timoshenko e Gere, *Mechanics of Materials*, método da área de
     momentos). Com ξ = x/L, A = ∫M1·(1 − ξ)dξ e B = ∫M1·ξ dξ: M1a = 4A − 2B e M1c = 4B − 2A. Em barra curta (a grelha,
-    ~0,5 m) é praticamente o valor dos nós, como o TQS."""
-    r = _m1_nas_pontas(rpu, a, c, chave)
+    ~0,5 m) é praticamente o valor dos nós, como o TQS. `eixo`: o `eixo_da_rpu(rpu)`, quando quem chama já o tem."""
+    if eixo is None:
+        eixo = eixo_da_rpu(rpu)
+    r = _m1_nas_pontas(rpu, a, c, chave, eixo)
     if r is None:
         return 0.0, 0.0
     _m_a, _m_c, d, cos = r
@@ -285,7 +292,6 @@ def momentos_na_viga(rpu, a: Ponto, c: Ponto, chave: str = "m1") -> tuple[float,
         return 0.0, 0.0
     dados = getattr(rpu, "hiperestatico", None) or {}
     xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
-    eixo = eixo_da_rpu(rpu)
     L = math.dist(a, c)
     n = max(8, 2 * math.ceil(L / 0.05 / 2))            # Simpson composto, passo ≤ 5 cm (n par)
     A = B = 0.0
@@ -337,6 +343,14 @@ def inercia_da_barra(secao) -> float:
     return float(secao.iy)
 
 
+def _retangulo_da_faixa(eixo: list[Ponto], largura: float) -> tuple[float, float, float, float]:
+    """RR.23: (x mín., x máx., y mín., y máx.) do retângulo que envolve o eixo da faixa com folga de meia largura mais
+    5 cm: um ponto fora dele dista do eixo mais que meia faixa (todo ponto do eixo está dentro do retângulo sem folga)."""
+    folga = largura / 2.0 + 0.05
+    return (min(p[0] for p in eixo) - folga, max(p[0] for p in eixo) + folga,
+            min(p[1] for p in eixo) - folga, max(p[1] for p in eixo) + folga)
+
+
 def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado) -> None:
     """D-1231 (rodada no TQS em 13/12/2026, EST-LAJE-PROT, «Detalhar todas» + «Calcular hiperestático»): o EAGLPRO
     reparte o P·e da RPU inteira (m1 × largura da RPU) entre as LINHAS de barras paralelas ao cabo dentro da faixa
@@ -349,19 +363,28 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
     for r in rpus:
         B = float(r.largura)
         itens, linhas = [], {}
+        # RR.23 (15/12/2026): o eixo da faixa uma vez por RPU e, antes das contas, a barra com o meio fora do retângulo
+        # que envolve o eixo com folga maior que meia faixa fica de fora: a distância dela ao eixo passa da meia faixa,
+        # e as contas abaixo a descartariam do mesmo jeito (laje com |d| ≥ B/2 − 1 mm; viga com |d| > B/2, M1 = 0)
+        eixo = eixo_da_rpu(r)
+        x0, x1, y0, y1 = _retangulo_da_faixa(eixo, B)
         for b in snap.barras:
             if b.tipo in ("grelha_viga", "portico"):
                 pa, pc = _pontas(b, nos, offsets)
                 if not _barra_de_viga(b, vigas, pa, pc):
                     continue
-                a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave)
+                if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
+                    continue
+                a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave, eixo)
                 fr = 1.0
             elif b.tipo == "grelha_laje" and b.origem and str(b.origem[0].elemento_id) in lajes \
                     and (b.largura_tributaria or 0) > 0:
                 pa, pc = _pontas(b, nos, offsets)
+                if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
+                    continue
                 lt = float(b.largura_tributaria)
-                a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], lt, chave)
-                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave)
+                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
+                a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], lt, chave, pr)
                 if pr is None:
                     continue
                 d, meia = pr[2], B / 2.0
@@ -375,7 +398,8 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
                 continue
             if abs(a_) < 1e-9 and abs(c_) < 1e-9:
                 continue
-            pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave)
+            if b.tipo != "grelha_laje":                 # na laje, o `pr` de cima (as mesmas contas)
+                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
             linha = round(pr[2], 2) if pr is not None else 0.0
             inercia = inercia_da_barra(secoes.get(b.secao_id)) * fr
             linhas[linha] = max(linhas.get(linha, 0.0), inercia)

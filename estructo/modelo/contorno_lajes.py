@@ -66,8 +66,29 @@ def contorno_coberto(contorno: Sequence[tuple[float, float]], eixos) -> bool:
     """Todos os lados do contorno sobre eixos de viga ou bordo."""
     if len(contorno) < 3:
         return False
+    eixos = _eixos_perto(contorno, eixos)
     lados = zip(contorno, list(contorno[1:]) + [contorno[0]])
     return all(_lado_coberto(a, b, eixos) for a, b in lados)
+
+
+def _eixos_perto(contorno, eixos, tol: float = TOL):
+    """IU.F107 (15/12/2026, comandos ≤ 50 ms): os trechos dos eixos cuja caixa encosta na caixa do contorno (folga de
+    10 × TOL), cada um como eixo de dois pontos, na ordem de antes. Em `_lado_coberto` um trecho só pesa se fica a até
+    TOL da reta do lado e com parte do parâmetro t em [−TOL, L + TOL] (um trecho todo antes de a não passa o alcance
+    de 0; um todo depois de b só chega quando o lado já está decidido): a caixa dele então encosta na do lado, que fica
+    dentro da do contorno. Os de longe não mudam a resposta; apagar uma viga no LAZER da OBRA-7 testava as ~16 lajes
+    perto contra os ~280 trechos da planta, duas vezes."""
+    xs = [p[0] for p in contorno]
+    ys = [p[1] for p in contorno]
+    m = 10 * tol
+    x0, x1, y0, y1 = min(xs) - m, max(xs) + m, min(ys) - m, max(ys) + m
+    saida = []
+    for eixo in eixos:
+        for c, d in zip(eixo, eixo[1:]):
+            if (min(c[0], d[0]) <= x1 and max(c[0], d[0]) >= x0 and min(c[1], d[1]) <= y1
+                    and max(c[1], d[1]) >= y0):
+                saida.append((c, d))
+    return saida
 
 
 def _faixas_laterais(vigas, bordos) -> list[tuple[tuple, tuple, float, float]]:
@@ -115,12 +136,27 @@ def _triagem_das_faixas(faixas, folga: float):
     return perto
 
 
+_TRIAGEM: list = []          # IU.F107: [(faixas, folga, triagem)] da última lista de faixas
+
+
+def _triagem_guardada(faixas, folga: float):
+    """IU.F107 (15/12/2026): a triagem da mesma lista de faixas (o mesmo objeto, sem mudança de conteúdo) e da mesma
+    folga feita uma vez: `ajustar_lajes` pede o apoio de cada laje perto contra a mesma lista e a triagem montava os
+    vetores das ~280 faixas a cada laje. A lista guardada é conferida por valor (uma cópia rasa das tuplas)."""
+    for guardadas, f, copia, triagem in _TRIAGEM:
+        if guardadas is faixas and f == folga and copia == faixas:
+            return triagem
+    triagem = _triagem_das_faixas(faixas, folga)
+    _TRIAGEM[:] = [(faixas, folga, list(faixas), triagem)] + _TRIAGEM[:1]
+    return triagem
+
+
 def apoio_por_lado(contorno: Sequence[tuple[float, float]], faixas, folga: float = FOLGA_APOIO) -> list[float]:
     """Comprimento apoiado de cada lado do contorno (lado k = vértice k → k + 1), na regra de `comprimento_apoiado`."""
     if len(contorno) < 3:
         return []
     saida: list[float] = []
-    triagem = _triagem_das_faixas(faixas, folga)
+    triagem = _triagem_guardada(faixas, folga)
     for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]]):
         comp = math.dist(a, b)
         if comp <= TOL:
@@ -372,7 +408,10 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
     candidatas = [lj for lj in lajes if lj.id not in ignorar and not lj.sem_contorno and len(lj.contorno) >= 3]
     if not candidatas:
         return []
-    depois_paineis, antes_paineis = paineis(eixos), paineis(eixos_antes)
+    def com_caixa(lista):
+        return [(p, (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p)))
+                for p in lista if len(p)]
+    depois_paineis, antes_paineis = com_caixa(paineis(eixos)), com_caixa(paineis(eixos_antes))
     usados = [lj.nome for lj in pav.lajes] + [lj.nome for lj in lajes]      # títulos de laje são da planta
     padrao = padrao_do_tipo([], "Laje")
     saida = []
@@ -381,8 +420,14 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
         if area <= 1e-6:
             continue
 
+        cx = [q[0] for q in lj.contorno]
+        cy = [q[1] for q in lj.contorno]
+        caixa = (min(cx), min(cy), max(cx), max(cy))
+
         def dentro(lista):
-            return [p for p in lista if abs(pg.area(p)) > 1e-6
+            # IU.F107: painel com área em comum com a laje tem a caixa encostando na dela (os outros dão zero)
+            return [p for p, cp in lista if cp[0] <= caixa[2] and cp[2] >= caixa[0] and cp[1] <= caixa[3]
+                    and cp[3] >= caixa[1] and abs(pg.area(p)) > 1e-6
                     and area_em_comum(p, lj.contorno) >= abs(pg.area(p)) * (1 - 1e-6)]
         agora, antes = dentro(depois_paineis), dentro(antes_paineis)
         if len(agora) < 2 or len(agora) <= len(antes):

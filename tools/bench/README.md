@@ -27,6 +27,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `somatorio_cargas.py` | todos os somatórios de cargas da obra, tempo e JSON para comparar (resultado igual) | `somatorio_cargas.py <raiz> <obra.estr> <saida.json>` |
 | `medir_armaduras3d.py` | 3D com armaduras no editor (pilar, viga, laje, bloco): abrir, girar longe e perto, zoom | `xvfb-run -a python medir_armaduras3d.py <raiz> <obra.estr> <saida.json> [tipos] [n_giros]` |
 | `apagar_vigas_paineis.py` | sem tela: move pilares, apaga/desfaz/move vigas e confere que painéis e lajes triangulam e `planta.vazios` não quebra | `apagar_vigas_paineis.py <raiz> <obra.estr> [...]` |
+| `ajustar_lajes_iguais.py` | sem tela: apagar/mover/grip de vigas com `ajustar_lajes` e o histórico; uma linha por comando (diferença e pavimento depois de executar, desfazer e refazer) para comparar main × ramo com `cmp` | `ajustar_lajes_iguais.py <raiz> <saida.txt> <obra.estr> [...]` |
 | `global_assinatura.py` | global de uma obra com hash por viga processada e por documento (ids e uuids fora), para conferir otimização sem mudança | `global_assinatura.py <raiz> <obra.estr> <saida>` |
 | `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 

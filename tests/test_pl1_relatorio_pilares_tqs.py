@@ -333,3 +333,16 @@ def test_lispil_do_caso(ctx):
     assert la.fnd == pytest.approx(1.4 * 75.0 / 9.80665, abs=0.05)
     texto = rpt.listagem_lispil(ctx)
     assert texto.count(f"|L.  1  50.0  20.0") == 2 and rpt.CAB_LISPIL in texto and "TQS" not in texto
+
+
+def test_lispil_sai_pronta_do_global(monkeypatch):
+    """PL.3b (Eng. Rodrigo, 15/12/2026: «pode incluir a criação do relatório no processamento global»): o global
+    deixa a LISPIL de todos os lances no resultado; abrir a listagem depois não refaz o As,nec e mostra o mesmo."""
+    proj, ed = caso()
+    r = eg.executar(proj, ed, eg.DIMENSIONAR["pilares"])
+    assert r.pilares is not None and r.lispil, r.erros
+    from estructo.pilares import as_necessario as an
+    monkeypatch.setattr(an, "as_necessario", lambda *a, **k: pytest.fail("refez o As,nec"))
+    c = rr.Contexto(ed, r, projeto=proj)
+    texto = rpt.listagem_lispil(c)
+    assert texto.count("|L.  1  50.0  20.0") == 2

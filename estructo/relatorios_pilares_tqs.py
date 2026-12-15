@@ -1045,21 +1045,30 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         from estructo.execucao_global import processos_disponiveis
         processos = processos_disponiveis()
     g = ctx.grupo(rgp.PILARES)
-    pedidos, tarefas = [], []
+    # PL.3b (Eng. Rodrigo, 15/12/2026: «pode incluir a criação do relatório no processamento global»): os lances já
+    # montados no global ficam no resultado (`ResultadoGlobal.lispil`, (pilar, lance) → (LanceLispil, opções)).
+    feitos = getattr(ctx.resultado, "lispil", None)
+    feitos = feitos if isinstance(feitos, dict) else {}
+    pedidos, tarefas, ordem = [], [], []
     for el in (g.elementos if g is not None else ()):
         pilar = _pilar_do_modelo(ctx, el.elemento_id)
         if pilar is None:
             continue
         for la in reversed(lances_do_pavimento(ctx, el.elemento_id, pavimento_id)):
+            chave = (el.elemento_id, la.numero)
+            if chave in feitos:
+                ordem.append(chave)
+                continue
             proc = ctx.lance_processado(el.elemento_id, la.numero)
             if proc is None or proc.erro is not None:
                 continue
             op = _opcoes_do_lance(ctx, pilar, proc.lance_id)
             pedidos.append((el.elemento_id, la, proc, op, len(tarefas)))
+            ordem.append(chave)
             tarefas.append((_as_nec_no_processo, (proc.resultado.escolha,)))
     resultados = _rodar(tarefas, ctx.edificio, processos)
-    combs = _combinacoes(ctx)
-    saida: dict = {}
+    combs = _combinacoes(ctx) if pedidos else {}
+    novos: dict = {}
     for pid, la, proc, op, k0 in pedidos:
         r0 = proc.resultado
         as_nec = resultados[k0]
@@ -1093,10 +1102,25 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
                             combs.get(sec.combinacao.replace(" (VTN)", ""), (0, ""))[0],
                             sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None)
-        ls, _op = saida.setdefault(pid, ([], op))
+        novos[(pid, la.numero)] = (lance, op)
+    if novos and ctx.resultado is not None and hasattr(ctx.resultado, "lispil"):
+        ctx.resultado.lispil.update(novos)
+    saida: dict = {}
+    for chave in ordem:
+        lance, op = novos[chave] if chave in novos else feitos[chave]
+        ls, _op = saida.setdefault(chave[0], ([], op))
         ls.append(lance)
     guardados[pavimento_id] = saida
     return saida
+
+
+def lispil_no_global(edificio, resultado, processos: int = 1) -> dict:
+    """PL.3b: monta no processamento global a LISPIL de todos os lances (`dados_lispil_todos` sem pavimento) e a
+    guarda em `resultado.lispil`; a página, o .LST e a exportação de cada pavimento só leem."""
+    from estructo import relatorios_resultados as rr
+    ctx = rr.Contexto(edificio, resultado)
+    dados_lispil_todos(ctx, "", processos)
+    return resultado.lispil
 
 
 def dados_lispil(ctx, pilar_id: str, pavimento_id: str = "") -> tuple[list[LanceLispil], object]:

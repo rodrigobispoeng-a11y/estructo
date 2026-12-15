@@ -1,6 +1,7 @@
 """3ª volta: comandos do modelador em séries (P50/P95), até o quadro na tela, e o maior bloqueio depois.
 Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint da vista) => total; depois = maior
 bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
+VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118).
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA, ARR, PAVS = sys.argv[1:6]
@@ -155,10 +156,17 @@ for k, pav in enumerate(alvos):
     vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
     pil = pils[len(pils) // 2]
     viga = pav.vigas[len(pav.vigas) // 2]
+    if os.environ.get("VIGA"):      # IU.F118: VIGA=V403 escolhe a viga (grip numa viga comprida do LAZER)
+        viga = next(v for v in pav.vigas if v.nome == os.environ["VIGA"])
     laje = pav.lajes[len(pav.lajes) // 2] if pav.lajes else None
     xs = [p.x for p in pils]; ys = [p.y for p in pils]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     mx, my = viga.pontos[0]; nx, ny = viga.pontos[-1]
+    gx, gy = mx + 0.05, my
+    if os.environ.get("ESTICAR"):   # IU.F118: o grip estica a viga 5 cm na mesma reta (em vez de +5 cm em x)
+        (ax, ay), (bx, by) = viga.pontos[0], viga.pontos[1]
+        d = max(((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5, 1e-9)
+        gx, gy = ax + (ax - bx) / d * 0.05, ay + (ay - by) / d * 0.05
     x0, y0 = min(xs) - 3.0, min(ys) - 3.0
     serie(tag, "pintar a planta inteira (repaint forçado)", lambda: vp.repaint(), n=N, pos=50)
     i = [0]
@@ -184,7 +192,7 @@ for k, pav in enumerate(alvos):
     janela.pilha_desfazer.undo(); bombear(600)
     sel(viga.id); bombear(300)
     serie(tag, "mover viga 5 cm", lambda: janela._mover(planta, (mx, my), (mx, my + 0.05)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
-    serie(tag, "grip do vértice da viga", lambda: janela._mover_vertice(planta, viga.id, 0, (mx + 0.05, my)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
+    serie(tag, "grip do vértice da viga", lambda: janela._mover_vertice(planta, viga.id, 0, (gx, gy)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
     serie(tag, "apagar viga (Delete)", lambda: janela.apagar_selecao(), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
     if laje is not None:
         sel(laje.id); bombear(300)

@@ -35,5 +35,5 @@ Corrigido no visualizador: com o sólido desligado e só o pavimento, a cena fí
 isométrica não se aplicava (a grelha abria vista de cima, com os diagramas deitados); agora enquadra pela caixa dos nós
 do modelo analítico.
 
-Pendências: ok visual do Eng. Rodrigo. A grelha do Estructo é uma só por pavimento (ELU e ELS são as combinações
+Ok visual do Eng. Rodrigo em 15/12/2026 11h51 UTC («Aprovado»). A grelha do Estructo é uma só por pavimento (ELU e ELS são as combinações
 dela); a ELS não linear das flechas (L.6) continua no botão Flechas.

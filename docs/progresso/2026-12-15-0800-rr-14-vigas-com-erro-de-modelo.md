@@ -4,7 +4,7 @@ Pedido do coordenador: confirmar se o pórtico da OBRA-7 ainda não monta desde 
 OBRA-7.
 
 - O pórtico monta na main de hoje: a falha da 01-TOPO-FUND1 («grau de liberdade sem rigidez») foi corrigida pelo #1589
-  (14/12, giro sem rigidez preso no nó de barras sem torção). Global da OBRA-7 (`BOTANIQUE-EMISSAO`, fôrmas, grelhas,
+  (14/12, giro sem rigidez preso no nó de barras sem torção). Global da OBRA-7 (fôrmas, grelhas,
   pórtico, lajes e vigas, sem detalhar, nuvem 4 CPUs) com o #1671: 1ª vez 820 s (pórtico 549), 2ª vez 648 s (pórtico
   1,1 s); vigas `26a42cddb162` e documentos `9143ba07197b` iguais.
 - As vigas não voltavam da memória: uma planta tem erro da conferência do modelo analítico (S2-MOLA-REGRA, mola de

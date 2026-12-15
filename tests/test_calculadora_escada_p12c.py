@@ -61,6 +61,8 @@ def test_tela_e_botao(qtbot):
     assert j.registro.implementado("calculadora.escada")
     j.registro.executar("calculadora.escada")
     c = j._calculadora_escada
+    # RR.11b: pelo menu a janela aparece antes e calcula logo depois
+    qtbot.waitUntil(lambda: c.estado.estado == ATUALIZADO, timeout=30000)
     assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() == 6 and not c.estado.nao_atende
     assert c.resultado.md == pytest.approx(15.317258, rel=1e-3)
     c.h.setValue(0.14)

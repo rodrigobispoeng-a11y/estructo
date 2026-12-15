@@ -45,6 +45,8 @@ def test_tela_e_botao(qtbot):
     assert j.registro.implementado("calculadora.laje")
     j.registro.executar("calculadora.laje")
     c = j._calculadora_laje
+    # RR.11b: pelo menu a janela aparece antes e calcula logo depois
+    qtbot.waitUntil(lambda: c.estado.estado == ATUALIZADO, timeout=30000)
     assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() >= 2
     c.h.setValue(0.12)
     assert c.estado.estado == DESATUALIZADO and c.calcular()

@@ -359,7 +359,8 @@ class CalculadoraPuncao(QWidget):
         for w in (self.forma, self.orientacao, self.lado, self.posicao):
             w.currentIndexChanged.connect(self._atualizar_croqui)
         self._forma()
-        self.calcular()
+        from estructo_ui.janelas.calculo_ao_abrir import calcular_ao_abrir
+        calcular_ao_abrir(self)            # RR.11b: pelo menu, aparece antes de calcular
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------------------------- entrada

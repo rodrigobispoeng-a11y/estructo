@@ -201,7 +201,8 @@ class CalculadoraEstaca(QWidget):
         for t in (self.camadas, self.spt):
             t.itemChanged.connect(self._entrada_mudou)
         self._atualizar_croqui()
-        self.calcular()
+        from estructo_ui.janelas.calculo_ao_abrir import calcular_ao_abrir
+        calcular_ao_abrir(self)            # RR.11b: pelo menu, aparece antes de calcular
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------------------------- entrada

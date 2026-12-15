@@ -26,6 +26,13 @@ from estructo_ui.tema.qt import icone
 from pathlib import Path
 
 
+def _adiada(criar):
+    """RR.11b: a calculadora criada pelo menu aparece antes de calcular o exemplo (`calculo_ao_abrir`)."""
+    from estructo_ui.janelas.calculo_ao_abrir import adiado
+    with adiado():
+        return criar()
+
+
 class ProcessamentoMixin:
     # --- processamento global com janela de andamento (pedido do Eng. Rodrigo, 22/11/2026) ---------------------------
     # «Ao clicar em calcular ou nos botões verificar, o programa trava» e «o dimensionamento do edifício sempre deve
@@ -1538,7 +1545,7 @@ class ProcessamentoMixin:
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
         from estructo_ui.blocos.calculadora import CalculadoraBloco
-        self._calculadora_bloco = vigiar_verificacao(CalculadoraBloco())
+        self._calculadora_bloco = vigiar_verificacao(_adiada(lambda: CalculadoraBloco()))
         self._calculadora_bloco.show()
 
     def abrir_calculadora_sapata(self):
@@ -1555,7 +1562,7 @@ class ProcessamentoMixin:
             crit = self.projeto.criterios
             gama_c, gama_r = (float(valor_efetivo(k, crit, e.norma, edificio=e.id).valor) for k in chaves)
             coef = coeficientes_do_projeto(self.projeto, e)
-        self._calculadora_sapata = vigiar_verificacao(CalculadoraSapata(gama_c, gama_r, coef))
+        self._calculadora_sapata = vigiar_verificacao(_adiada(lambda: CalculadoraSapata(gama_c, gama_r, coef)))
         self._calculadora_sapata.show()
         return self._calculadora_sapata
 
@@ -1564,7 +1571,7 @@ class ProcessamentoMixin:
         os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
         criterios = list(self.projeto.criterios) if self.projeto else []
-        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
+        self._calculadora_muro = vigiar_verificacao(_adiada(lambda: CalculadoraMuro(criterios)))
         self._calculadora_muro.show()
         return self._calculadora_muro
 
@@ -1572,28 +1579,28 @@ class ProcessamentoMixin:
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
-        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
+        self._calculadora_puncao = vigiar_verificacao(_adiada(lambda: CalculadoraPuncao()))
         self._calculadora_puncao.show()
         return self._calculadora_puncao
 
     def abrir_calculadora_estaca(self):
         """P.12c-estaca: calculadora de estaca isolada (motor do FundaCalc), em janela própria. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
-        self._calculadora_estaca = vigiar_verificacao(CalculadoraEstaca())
+        self._calculadora_estaca = vigiar_verificacao(_adiada(lambda: CalculadoraEstaca()))
         self._calculadora_estaca.show()
         return self._calculadora_estaca
 
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
-        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
+        self._calculadora_laje = vigiar_verificacao(_adiada(lambda: CalculadoraLaje()))
         self._calculadora_laje.show()
         return self._calculadora_laje
 
     def abrir_calculadora_escada(self):
         """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
         from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
-        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
+        self._calculadora_escada = vigiar_verificacao(_adiada(lambda: CalculadoraEscada()))
         self._calculadora_escada.show()
         return self._calculadora_escada
 

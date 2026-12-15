@@ -202,7 +202,8 @@ class CalculadoraChumbamento(QWidget):
         self.bitola.currentIndexChanged.connect(self._entrada_mudou)
         for campo in (self.aderencia, self.aco):
             campo.escolhaAlterada.connect(self._entrada_mudou)
-        self.calcular()
+        from estructo_ui.janelas.calculo_ao_abrir import calcular_ao_abrir
+        calcular_ao_abrir(self)            # RR.11b: pelo menu, aparece antes de calcular
         aplicar_estilo(self)
 
     def _entrada_mudou(self, *_args) -> None:

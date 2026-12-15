@@ -71,7 +71,8 @@ def test_botao_da_calculadora_liberado(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.estaca")
     j.registro.executar("calculadora.estaca")
-    assert j._calculadora_estaca.resultado is not None
+    # RR.11b: pelo menu a janela aparece antes e calcula logo depois
+    qtbot.waitUntil(lambda: j._calculadora_estaca.resultado is not None, timeout=30000)
     j._calculadora_estaca.close()
 
 

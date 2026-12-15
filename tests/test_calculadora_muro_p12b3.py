@@ -118,7 +118,8 @@ def test_botao_da_calculadora_liberado(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.muro")
     j.registro.executar("calculadora.muro")
-    assert j._calculadora_muro.resultado is not None
+    # RR.11b: pelo menu a janela aparece antes e calcula logo depois
+    qtbot.waitUntil(lambda: j._calculadora_muro.resultado is not None, timeout=30000)
     j._calculadora_muro.close()
 
 

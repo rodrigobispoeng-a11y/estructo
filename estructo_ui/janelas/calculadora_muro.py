@@ -279,7 +279,8 @@ class CalculadoraMuro(QWidget):
         from PySide6.QtWidgets import QApplication
         QApplication.instance().focusChanged.connect(self._foco_mudou)
         self._fundacao_mudou()
-        self.calcular()
+        from estructo_ui.janelas.calculo_ao_abrir import calcular_ao_abrir
+        calcular_ao_abrir(self)            # RR.11b: pelo menu, aparece antes de calcular
         self.atualizar_esquema()
         aplicar_estilo(self)
 

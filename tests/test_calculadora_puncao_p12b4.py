@@ -142,7 +142,8 @@ def test_botao_da_calculadora_liberado(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.puncao")
     j.registro.executar("calculadora.puncao")
-    assert j._calculadora_puncao.resultado is not None
+    # RR.11b: pelo menu a janela aparece antes e calcula logo depois
+    qtbot.waitUntil(lambda: j._calculadora_puncao.resultado is not None, timeout=30000)
     j._calculadora_puncao.close()
 
 

@@ -237,8 +237,11 @@ class VistaDocumento(VistaDesenho2D):
     def _aci_na_tela(self, o) -> int:
         """Pedido de 16/11/2026: a cor da tela pelo tipo do detalhe, o nível e o tipo do objeto (`cores_tela`)."""
         from estructo.desenho.cores_tela import aci_na_tela
-        nome = self._nome_do_nivel(o.nivel)
         tipo = (self.doc.aplicacao or {}).get("tipo", "")
+        if tipo == "grelha_tqs":                 # GR.1: o desenho da grelha pinta cada nível com a cor dele no TQS
+            from estructo.analitico.desenho_grelha import cor_na_tela
+            return cor_na_tela(o.nivel)
+        nome = self._nome_do_nivel(o.nivel)
         if o.ferro is not None:
             return aci_na_tela(tipo, nome, "ferro")
         if o.tabela is not None:

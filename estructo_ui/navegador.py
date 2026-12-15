@@ -111,6 +111,7 @@ ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
 RELATORIOS = "Relatórios"                                       # janela única de relatórios (R.1, 28/11/2026)
 VISUALIZADOR_GRELHA = "Visualizador de esforços"                # PV.1: grelha ELU/ELS do pavimento (o do TQS)
+DESENHO_GRELHA = "Desenho da grelha"      # GR.1 (Eng. Rodrigo, 15/12/2026): o modelo da grelha como o GRE####.DWG do TQS
 # PV.1 (Eng. Rodrigo, 15/12/2026): cada produto do pavimento fica na subpasta do seu tipo, como no gerenciador do
 # TQS (armaduras e pranchas de lajes em Lajes, de vigas em Vigas, grelha ELU/ELS em Grelha, quantitativos em
 # Listagens); as pranchas da emissão vão para a subpasta pelo conteúdo da folha, as outras ficam só em Desenhos
@@ -315,6 +316,11 @@ def _alvo_relatorio_pilares(dado, local: str, item=RELATORIOS_PILARES_TQS[0]) ->
     return Alvo(titulo, local, RELATORIOS, 7, "relatorio_pilares", pagina=f"{pagina}/{dado[2]}")
 
 
+def alvo_desenho_grelha(dado, local: str) -> Alvo:
+    """GR.1: o desenho da grelha do pavimento (janela própria, sem processar: a grelha é a do modelo)."""
+    return Alvo(DESENHO_GRELHA, local, DESENHO_GRELHA, 4, "grelha", origem=("grelha_desenho", dado[1], dado[2]))
+
+
 def _alvo_da_grelha(dado, local: str, grelha) -> Alvo:
     titulo, finalidade, _resultado, _descricao = grelha
     return Alvo(titulo, local, VISUALIZADOR_GRELHA, 4, "grelha", origem=("grelha", dado[1], dado[2], finalidade))
@@ -439,8 +445,11 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
         if chave == "grelha":             # PV.1: grelha ELU e ELS do pavimento, com a miniatura do resultado
             local = _local(dado, rotulos)
             estado = "em_dia" if processado else "sem_calculo"
-            return [Secao("Grelha", [Produto(g[0], g[3], _alvo_da_grelha(dado, local, g), estado)
-                                     for g in GRELHAS_DO_PAVIMENTO])]
+            # GR.1: o desenho do modelo (barras, ligações com os pilares, propriedades) vem antes dos resultados
+            modelo_grelha = Produto(DESENHO_GRELHA, "Barras, ligações com os pilares e propriedades das barras",
+                                    alvo_desenho_grelha(dado, local), "em_dia")
+            return [Secao("Grelha", [modelo_grelha] + [Produto(g[0], g[3], _alvo_da_grelha(dado, local, g), estado)
+                                                       for g in GRELHAS_DO_PAVIMENTO])]
         if chave == "pilares_pavimento":  # PL.1: relatórios de pilares no layout do TQS, só com os lances do pavimento
             local = _local(dado, rotulos)
             estado = "em_dia" if processado else "sem_calculo"

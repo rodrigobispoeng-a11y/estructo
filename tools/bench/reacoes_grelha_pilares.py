@@ -34,6 +34,7 @@ def main() -> None:
     ap.add_argument("pasta")
     ap.add_argument("planta")
     ap.add_argument("--pilar", action="append", default=[])
+    ap.add_argument("--por-no", action="store_true", help="também a reação de cada apoio (nó) do pilar")
     ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR")
     a = ap.parse_args()
 
@@ -80,6 +81,15 @@ def main() -> None:
                      if _dentro(c, *g.topologia.nos[k]))
             d = (re_ / rt - 1) if abs(rt) > 1e-6 else float("nan")
             print(f"  {nome:5s} TQS {rt:8.3f}  Estructo {re_:8.3f}  {d:+7.2%}")
+            if a.por_no:                            # um apoio por viga (G7) ou por barra de laje (G11)
+                for k in g.topologia.apoios:
+                    if _dentro(c, *g.topologia.nos[k]):
+                        print(f"      TQS  nó {k} {tuple(round(v, 3) for v in g.topologia.nos[k][:2])}: "
+                              f"{g.reacao_do_no(k, ct).fz:8.3f}")
+                for nid, r in res.reacoes.items():
+                    n = snap.no(nid)
+                    if _dentro(c, n.x, n.y):
+                        print(f"      Est. ({n.x:.3f}, {n.y:.3f}): {r[2] / TF:8.3f}")
 
 
 if __name__ == "__main__":

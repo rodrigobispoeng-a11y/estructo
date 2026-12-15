@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 
 import pytest
 
@@ -29,6 +29,19 @@ def com_rpu():
     return proj, ed, pav
 
 
+class _Imediato:
+    """Executor que roda a tarefa na hora, na mesma linha (as tarefas do global soltam memórias do processo,
+    `soltando_memorias`: numa linha secundária do pytest isso derrubava o processo no CI)."""
+
+    def submit(self, f, *a, **kw):
+        fut = Future()
+        try:
+            fut.set_result(f(*a, **kw))
+        except Exception as erro:                # noqa: BLE001 (o erro fica no futuro, como no processo)
+            fut.set_exception(erro)
+        return fut
+
+
 def _prontas(proj, ed):
     with grelha.mesas_guardadas():
         return [(g, grelha.resolver_grelha_completa(proj, ed, *g)) for g in grelha.grelhas_da_transferencia(ed)]
@@ -43,8 +56,7 @@ def test_hiperestatico_no_processo_igual_ao_do_portico(com_rpu, tmp_path, monkey
     monkeypatch.setattr(pv, "_PROJETO_DO_PROCESSO", proj)
     caminho = str(tmp_path / "hp.pk")
     lista = [g for g, _r in prontas]
-    with ThreadPoolExecutor(2) as ex:
-        eg._hiperestatico_em_paralelo(ex, ed, lista, [r for _g, r in prontas], None, caminho)
+    eg._hiperestatico_em_paralelo(_Imediato(), ed, lista, [r for _g, r in prontas], None, caminho)
     feitos = eg._esperar_grelhas(caminho)
     assert set(feitos) == {pav.id} and os.path.exists(feitos[pav.id])
     rpu = next(r for r in eg._portico_do_arquivo(feitos[pav.id], apagar=False)[0].values())
@@ -68,8 +80,7 @@ def test_planta_que_falha_volta_none(com_rpu, tmp_path, monkeypatch):
     monkeypatch.setattr(pv, "_PROJETO_DO_PROCESSO", proj)
     monkeypatch.setattr(hp, "novos_do_processamento", lambda *a: (_ for _ in ()).throw(ValueError("RPU sem laje")))
     caminho = str(tmp_path / "hp.pk")
-    with ThreadPoolExecutor(1) as ex:
-        eg._hiperestatico_em_paralelo(ex, ed, [(pav.id, 1, 0)], [(None, {})], None, caminho)
+    eg._hiperestatico_em_paralelo(_Imediato(), ed, [(pav.id, 1, 0)], [(None, {})], None, caminho)
     assert eg._esperar_grelhas(caminho) == {pav.id: None}
 
 

@@ -143,7 +143,7 @@ def test_selec_na_pasta_e_gravada(ctx, tmp_path):
     from estructo_ui import navegador as nav
     from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
     secoes = nav.produtos_da_pasta(("grupo", "E", "PAV", "pilares_pavimento"), {}, processado=True)
-    (prod,) = next(s for s in secoes if s.titulo == "Listagens").produtos
+    prod = next(s for s in secoes if s.titulo == "Listagens").produtos[0]
     assert prod.alvo.pagina == "tqs/selec/PAV"
     _fund, ter = ctx.edificio.pavimentos
     j = JanelaRelatorioGlobal([], contexto=ctx, inicio=f"tqs/selec/{ter.id}")
@@ -152,3 +152,137 @@ def test_selec_na_pasta_e_gravada(ctx, tmp_path):
     gravado = open(caminho, encoding="latin-1").read()
     assert "PILAR:" in gravado and "Seleção autom." in gravado
     j.close()
+
+
+# --------------------------------------------------------------------------------------------- PL.2b: CARPIL
+def test_carpil_linhas_iguais_as_da_referencia():
+    """Linhas montadas com os números de uma listagem CARPIL de referência (privada) saem iguais, caractere a
+    caractere: larguras e formatos das colunas."""
+    ln = rpt.LinhaCarpil("P1", 180, 8, 641, (0.27, 0.52, 3.26, 0.05), (-0.25, -0.46, 3.73, 0.04))
+    assert rpt.linha_carpil(ln, True) == ("180ø  8  641  1    0.27    0.52    3.26        0.05   -0.25   -0.46    "
+                                          "3.73        0.04")
+    ln2 = rpt.LinhaCarpil("P1", 180, 7, 539, (0.23, 0.43, 7.16, 0.04), (-0.24, -0.44, 7.62, 0.04))
+    assert rpt.linha_carpil(ln2, False) == ("      7  539  1    0.23    0.43    7.16        0.04   -0.24   -0.44    "
+                                            "7.62        0.04")
+    r = rpt.ReacaoCarpil("P10", 10, (0.54, 0.05, 92.30, -0.03, 0.58, 0.0))
+    assert rpt.linha_reacao(r) == "P10                10     1    0.54    0.05   92.30   -0.03    0.58    0.00"
+
+
+def test_carpil_eixos_locais():
+    """Ângulo do eixo y local: 180° + rotação do pilar (referências: 180ø sem rotação, 225ø a 45°, 270ø a 90°).
+    Projeção do momento: com α = 180°, y = −X e z = x × y = (0, 0, −1) × (−1, 0, 0) = +Y → Mom Y = −Mx, Mom Z = My;
+    com α = 270°, y = −Y e z = (0, 0, −1) × (0, −1, 0) = −X → Mom Y = −My, Mom Z = −Mx."""
+    from types import SimpleNamespace as NS
+    assert [rpt.angulo_local(NS(angulo=math.radians(a))) for a in (0, 45, 90)] == [180, 225, 270]
+    assert rpt.momentos_locais(2.0, 3.0, 180) == pytest.approx((-2.0, 3.0))
+    assert rpt.momentos_locais(2.0, 3.0, 270) == pytest.approx((-3.0, -2.0))
+
+
+def test_carpil_do_caso(ctx):
+    """Caso 1 = PP + Permanente + Variável característicos. Oráculos à mão (pórtico plano simétrico): N no topo =
+    qL/2 = 30·5/2 = 75 kN = 7,65 tf; N na base = 75 + 25·0,50·0,20·3,00 = 82,5 kN = 8,41 tf; ΣN por piso: piso 1 =
+    2·7,65, piso 0 (apoios) = 2·82,5/9,80665; simetria: Mom Z e For X opostos nos dois pilares, Mom Y nulo; equilíbrio
+    do apoio: For Z = N na base e Mom Y da reação = Mom Z da base (α = 180°)."""
+    import datetime as dt
+    linhas, reacoes, somas = rpt.dados_carpil(ctx)
+    p1, p2 = linhas
+    assert (p1.pilar, p2.pilar, p1.piso, p1.angulo) == ("P1", "P2", 1, 180)
+    for ln in linhas:
+        assert ln.ini[2] == pytest.approx(75.0 / 9.80665, abs=0.01)
+        assert ln.fim[2] == pytest.approx(82.5 / 9.80665, abs=0.01)
+        assert abs(ln.ini[0]) < 0.01 and abs(ln.fim[0]) < 0.01
+    assert p1.ini[1] == pytest.approx(-p2.ini[1], abs=0.01) and abs(p1.ini[1]) > 0.1
+    assert somas[1] == pytest.approx(2 * 75.0 / 9.80665, abs=0.02)
+    assert somas[0] == pytest.approx(2 * 82.5 / 9.80665, abs=0.02)
+    r1, r2 = reacoes
+    assert r1.forcas[2] == pytest.approx(82.5 / 9.80665, abs=0.01)
+    assert r1.forcas[0] == pytest.approx(-r2.forcas[0], abs=0.01)
+    assert r1.forcas[4] == pytest.approx(p1.fim[1], abs=0.01)
+    texto = rpt.listagem_carpil(ctx, agora=dt.datetime(2026, 12, 15, 8, 26, 43))
+    linhas_txt = texto.split("\r\n")
+    assert "Relatorio de esforcos de portico em vigas e pilares" in texto and "15/12/26 08:26:43" in texto
+    assert rpt.CABECALHO_CARPIL[0] in linhas_txt and "Reações nos apoios - sistema GLOBAL" in linhas_txt
+    assert "TQS" not in texto
+    _fund, ter = ctx.edificio.pavimentos
+    assert len(rpt.dados_carpil(ctx, ter.id)[0]) == 2 and rpt.dados_carpil(ctx, "outro")[0] == []
+
+
+def test_carpil_na_pasta_e_gravada(ctx, tmp_path):
+    from estructo_ui import navegador as nav
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    secoes = nav.produtos_da_pasta(("grupo", "E", "PAV", "pilares_pavimento"), {}, processado=True)
+    paginas = [p.alvo.pagina for p in next(s for s in secoes if s.titulo == "Listagens").produtos]
+    assert paginas == ["tqs/selec/PAV", "tqs/carpil/PAV"]
+    _fund, ter = ctx.edificio.pavimentos
+    assert "acao:gravar_lst/CARPIL.LST" in rr.pagina(f"tqs/carpil/{ter.id}", ctx)
+    j = JanelaRelatorioGlobal([], contexto=ctx, inicio=f"tqs/carpil/{ter.id}")
+    gravado = open(j.gravar_listagem("CARPIL.LST", str(tmp_path / "CARPIL.LST")), "rb").read()
+    assert b"\r\n" in gravado and "180ø".encode("latin-1") in gravado
+    j.close()
+
+
+# --------------------------------------------------------------------------------------------- PL.4: exportar
+def test_tabela_html_em_texto():
+    """Cabeçalho de duas linhas com rowspan e colspan (como o da página do pilar) e corpo à direita, à mão:
+    larguras = maior texto de cada coluna; «Seção» abrange as colunas «Formato» (7) e «A» (5) → 7 + 2 + 5 = 14."""
+    html = ("<table><tr><th rowspan='2'>Lance</th><th colspan='2'>Seção</th></tr>"
+            "<tr><th>Formato</th><th>A</th></tr><tr><td>1</td><td>50X20</td><td>1000</td></tr></table>"
+            "<p class='nota'>A: Área</p>")
+    assert rpt.html_para_texto(html, "Pilar P1").split("\n") == [
+        "Pilar P1", "========", "",
+        "Lance      Seção",
+        "       Formato   A",
+        "-----  -------  ----",
+        "    1    50X20  1000",
+        "", "A: Área", ""]
+
+
+def test_exportar_relatorio_inteiro_e_listagens(ctx):
+    _fund, ter = ctx.edificio.pavimentos
+    paginas = rpt.paginas_para_exportar(f"tqs/pilares/{ter.id}", ctx)
+    assert [t for t, _h in paginas] == ["Pilares", "Pilar P1", "Pilar P2"]
+    assert "Análise Local - Lance 1" in paginas[1][1] and "Cisalhamento" in paginas[1][1]
+    txt = rpt.texto_para_exportar(f"tqs/pilares/{ter.id}", ctx)
+    assert "\r\n" in txt and "\n" not in txt.replace("\r\n", "")
+    assert "Pilar P2\r\n========" in txt and "ELU1/PP+PERM+ACID" in txt and "<" not in txt
+    (lst,) = rpt.paginas_para_exportar(f"tqs/carpil/{ter.id}", ctx)
+    assert "acao:gravar_lst" not in lst[1] and "sistema LOCAL" in lst[1]
+    assert rpt.texto_para_exportar(f"tqs/selec/{ter.id}", ctx).startswith("Estructo Pilares")
+    assert rpt.nome_do_arquivo(f"tqs/carpil/{ter.id}", ctx) == "CARPIL-Térreo"
+
+
+def test_exportar_pelo_botao_direito(ctx, tmp_path):
+    from types import SimpleNamespace as NS
+
+    from estructo_ui import navegador as nav
+    from estructo_ui.principal.processamento import ProcessamentoMixin
+    from PySide6.QtWidgets import QTreeWidgetItem
+    from PySide6.QtCore import Qt
+    painel = nav.PainelItens()
+    secoes = nav.produtos_da_pasta(("grupo", "E", "PAV", "pilares_pavimento"), {}, processado=True)
+    prod = secoes[0].produtos[0]
+    item = QTreeWidgetItem(["x"])
+    item.setData(0, Qt.ItemDataRole.UserRole, prod)
+    pedidos = []
+    painel.exportarPedido.connect(lambda alvo, f: pedidos.append((alvo.pagina, f)))
+    acoes = dict(painel.acoes_do_item(item))
+    acoes["Exportar PDF…"]()
+    acoes["Exportar TXT…"]()
+    assert pedidos == [("tqs/pilares/PAV", "pdf"), ("tqs/pilares/PAV", "txt")]
+    assert [p for _t, p in nav.paginas_exportaveis(("grupo", "E", "PAV", "pilares_pavimento"))] == \
+        ["tqs/pilares/PAV", "tqs/selec/PAV", "tqs/carpil/PAV"]
+    assert nav.paginas_exportaveis(("grupo", "E", "PAV", "vigas")) == []
+    _fund, ter = ctx.edificio.pavimentos
+    mensagens = []
+    falso = NS(statusBar=lambda: NS(showMessage=lambda m, t: mensagens.append(m)),
+               contexto_dos_relatorios=lambda: ctx, exportar_relatorio_pilares=None)
+    falso.exportar_relatorio_pilares = lambda *a, **k: ProcessamentoMixin.exportar_relatorio_pilares(falso, *a, **k)
+    gravados = ProcessamentoMixin.exportar_pasta_pilares(falso, ("grupo", "E", ter.id, "pilares_pavimento"), "txt",
+                                                         str(tmp_path))
+    assert [g.rsplit("/", 1)[-1] for g in gravados] == ["Relatorio-pilares-Térreo.txt", "SELEC-Térreo.txt",
+                                                       "CARPIL-Térreo.txt"]
+    assert "σ (kgf/cm²)" in open(gravados[0], encoding="utf-8-sig").read()
+    pdf = ProcessamentoMixin.exportar_relatorio_pilares(falso, f"tqs/pilares/{ter.id}", "pdf",
+                                                        str(tmp_path / "r.pdf"))
+    assert open(pdf, "rb").read(5) == b"%PDF-"
+    painel.deleteLater()

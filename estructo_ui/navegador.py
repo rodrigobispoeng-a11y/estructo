@@ -292,7 +292,22 @@ RELATORIOS_PILARES_TQS = (("Relatório de pilares", "Pilares › Pilar › Anál
 
 # PL.2: as listagens de texto de pilares no layout do TQS (gravam o .LST)
 LISTAGENS_PILARES_TQS = (("SELEC - Seleção de bitolas", "Lance a lance: seção, ferros, estribo, T, λ, ν, 2ª ordem",
-                          "tqs/selec"),)
+                          "tqs/selec"),
+                         ("CARPIL - Esforços do pórtico", "Caso 1 (cargas verticais): esforços locais, ΣN por piso e "
+                          "reações", "tqs/carpil"))
+
+
+def exportavel(alvo) -> bool:
+    """PL.4: o produto é um relatório ou listagem de pilares no layout do TQS (exporta em PDF e TXT)."""
+    return getattr(alvo, "editor", None) == RELATORIOS and (getattr(alvo, "pagina", "") or "").startswith("tqs/")
+
+
+def paginas_exportaveis(dado) -> list[tuple[str, str]]:
+    """PL.4: [(título, página)] da pasta Pilares do pavimento (`("grupo", edifício, pavimento, "pilares_pavimento")`),
+    o que o botão direito na árvore exporta de uma vez; [] nas outras pastas."""
+    if not (isinstance(dado, tuple) and len(dado) == 4 and dado[3] == "pilares_pavimento"):
+        return []
+    return [(t, f"{pag}/{dado[2]}") for t, _d, pag in RELATORIOS_PILARES_TQS + LISTAGENS_PILARES_TQS]
 
 
 def _alvo_relatorio_pilares(dado, local: str, item=RELATORIOS_PILARES_TQS[0]) -> Alvo:
@@ -629,6 +644,7 @@ class PainelItens(QWidget):
     voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
     folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
     memorialPedido = Signal(list, str)   # P.9d: memorial dos escolhidos (lista de Alvo, nível: 28/11/2026)
+    exportarPedido = Signal(object, str)  # PL.4: relatório de pilares em PDF ou TXT (Alvo, "pdf" | "txt")
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -701,6 +717,10 @@ class PainelItens(QWidget):
         if not isinstance(produto, Produto):
             return []
         acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if exportavel(produto.alvo):
+            # PL.4 (Eng. Rodrigo, 15/12/2026): exportar os relatórios de pilares em PDF e TXT pelo botão direito
+            acoes.append(("Exportar PDF…", lambda: self.exportarPedido.emit(produto.alvo, "pdf")))
+            acoes.append(("Exportar TXT…", lambda: self.exportarPedido.emit(produto.alvo, "txt")))
         if produto.estado == "fora_do_projeto":
             # pedido de 25/11/2026: o desenho tirado da folha volta por aqui
             acoes.append(("Voltar para a folha de origem", lambda: self.voltarFolhaPedido.emit(produto.alvo)))

@@ -647,6 +647,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.itens.folhaNovaPedido.connect(lambda alvo: self.por_desenho_em_folha_nova(alvo.ref))
         self.itens.memorialPedido.connect(lambda alvos, nivel: self.memorial_detalhado([a.ref for a in alvos],
                                                                                         nivel=nivel))
+        self.itens.exportarPedido.connect(lambda alvo, formato: self.exportar_relatorio_pilares(alvo.pagina, formato))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
 
@@ -4907,6 +4908,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             acao.triggered.connect(lambda *_: self.fechar_projeto())
             menu.exec(self.arvore.viewport().mapToGlobal(posicao))
             return
+        menu = self.menu_exportar_da_pasta(dado)
+        if menu is not None:                       # PL.4: a pasta Pilares do pavimento exporta os relatórios
+            menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+            return
         if not (isinstance(dado, tuple) and dado[0] == "edificio"):
             return
         menu = QMenu(self.arvore)
@@ -4916,6 +4921,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             acao = menu.addAction(icone(self.ICONES_ACOES[rotulo]), rotulo)
             acao.triggered.connect(lambda *_, r=rotulo, i=dado[1]: self.acao_no_edificio(r, i))
         menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+
+    def menu_exportar_da_pasta(self, dado):
+        """PL.4 (Eng. Rodrigo, 15/12/2026): o menu do botão direito da pasta Pilares do pavimento, com a exportação
+        dos relatórios e listagens em PDF ou TXT; None nas outras pastas."""
+        from PySide6.QtWidgets import QMenu
+
+        from estructo_ui.navegador import paginas_exportaveis
+        if not paginas_exportaveis(dado):
+            return None
+        menu = QMenu(self.arvore)
+        for rotulo, formato in (("Exportar relatórios em PDF…", "pdf"), ("Exportar relatórios em TXT…", "txt")):
+            acao = menu.addAction(icone("exportar"), rotulo)
+            acao.triggered.connect(lambda *_, f=formato, d=dado: self.exportar_pasta_pilares(d, f))
+        return menu
 
     def pedir_nome_edificio(self, edificio) -> str | None:
         """Gancho dos testes: o nome novo (janela com «Sugerir nome padrão») ou None."""

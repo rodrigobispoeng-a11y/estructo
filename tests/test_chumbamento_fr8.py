@@ -163,6 +163,7 @@ def test_botao_abre_a_calculadora(qtbot):
     assert itens["calculadora.chumbamento"].icone == "chumbamento"
     assert j.registro.implementado("calculadora.chumbamento")
     j.registro.executar("calculadora.chumbamento")
+    qtbot.waitUntil(lambda: j._calculadora_chumbamento.resultado is not None, timeout=60000)  # JA.6: calcula logo após abrir
     c = j._calculadora_chumbamento
     qtbot.addWidget(c)
     assert c.resultado is not None and c.resultado.ok

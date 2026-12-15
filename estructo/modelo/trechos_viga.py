@@ -216,14 +216,15 @@ def trecho_da_abscissa(pts, s: float) -> int:
     return next((i for i in range(len(pts) - 1) if s <= acum[i + 1] + TOL), len(pts) - 2)
 
 
-def secao_do_vao(edificio, viga, indice: int) -> dict[str, float]:
-    s0, s1 = vaos_da_viga(edificio, viga)[indice]
+def secao_do_vao(edificio, viga, indice: int, vaos=None) -> dict[str, float]:
+    """`vaos`: os de `vaos_da_viga` já contados (IU.F115: a planta os guarda), para não refazer os apoios."""
+    s0, s1 = (vaos_da_viga(edificio, viga) if vaos is None else vaos)[indice]
     return secao_do_trecho(viga, trecho_da_abscissa([tuple(p) for p in viga.pontos], (s0 + s1) / 2))
 
 
-def extremos_do_vao(edificio, viga, indice: int) -> tuple[tuple[float, float], tuple[float, float]]:
+def extremos_do_vao(edificio, viga, indice: int, vaos=None) -> tuple[tuple[float, float], tuple[float, float]]:
     pts = [tuple(map(float, p)) for p in viga.pontos]
-    s0, s1 = vaos_da_viga(edificio, viga)[indice]
+    s0, s1 = (vaos_da_viga(edificio, viga) if vaos is None else vaos)[indice]
     return ponto_na_abscissa(pts, s0), ponto_na_abscissa(pts, s1)
 
 

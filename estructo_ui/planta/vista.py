@@ -578,7 +578,11 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
                 self.caixa_cruzamento = None                # seleção por clique: o Estender pede a caixa de novo
                 trecho = self._trecho_no_clique
                 self.trecho_escolhido = (ident, trecho) if ident and not aditivo and trecho is not None else None
-                self.elementoClicado.emit(ident, aditivo)
+                self._clique_de_selecao = True              # IU.F115: a janela deixa o painel para depois do quadro
+                try:
+                    self.elementoClicado.emit(ident, aditivo)
+                finally:
+                    self._clique_de_selecao = False
                 self._mostrar_trecho()
             return
         retangulo, janela = self._retangulo_da_caixa(pos)

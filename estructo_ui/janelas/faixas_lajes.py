@@ -447,8 +447,10 @@ class JanelaFaixas(QWidget):
         from estructo.vigas import processamento as vp
         pid = self.pavimento.currentData()
         if pid not in self._lajes:
-            if pid not in self._proc:
-                self._proc[pid] = vp.resolver_grelha(self.projeto, self.edificio, pid)
+            if pid not in self._proc:      # RR.10: a do último global, com o modelo igual; senão resolve
+                from estructo_ui import resultado_do_global as rg
+                self._proc[pid] = (rg.grelha_do_global(self.projeto, self.edificio, pid, self)
+                                   or vp.resolver_grelha(self.projeto, self.edificio, pid))
             self._lajes[pid] = lp.processar_pavimento(self.projeto, self.edificio, pid, proc=self._proc[pid])
         return self._lajes[pid]
 

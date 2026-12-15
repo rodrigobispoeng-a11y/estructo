@@ -541,6 +541,15 @@ def _dados_do_elemento(el: Elemento, nos) -> _Dados:
 
 def _montar(p: Problema):
     """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
+    n, dados, cascas, F, mola, acop, K = _rigidez(p)
+    _somar_cargas_nodais(p, F)
+    preso, inativo, T, ind, Kr, livre = _reducao(p, n, K, F, mola, acop)
+    Fr = T.T @ F
+    return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre
+
+
+def _rigidez(p: Problema):
+    """A rigidez global (com as molas) e o vetor das cargas dos elementos, cascas e superelementos (sem as nodais)."""
     n = len(p.nos)
     global _MAIOR_PROBLEMA
     _MAIOR_PROBLEMA = max(_MAIOR_PROBLEMA, len(p.elementos))
@@ -581,17 +590,34 @@ def _montar(p: Problema):
         valores += [ka, ka]
     K = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
                       shape=(6 * n, 6 * n)).tocsr()
+    return n, dados, cascas, F, mola, acop, K
+
+
+def _somar_cargas_nodais(p: Problema, F) -> None:
     for no, f in p.cargas.items():
         F[6 * no:6 * no + 6] += f
+
+
+def _inativos(p: Problema, n: int):
     preso = np.zeros(6 * n, dtype=bool)
     for no, r in p.restricoes.items():
         preso[6 * no:6 * no + 6] |= np.asarray(r, dtype=bool)
     inativo = np.zeros(6 * n, dtype=bool)
     for no, ativos in p.gl_ativos.items():
         inativo[6 * no:6 * no + 6] = ~np.asarray(ativos, dtype=bool)
+    return preso, inativo
+
+
+def _conferir_cargas(inativo, F) -> None:
     # ADR-0009, seção C: nada do problema é ignorado em silêncio
     if np.any(inativo & (F != 0.0)):
         raise ValueError("carga ou carga distribuída em grau de liberdade inativo")
+
+
+def _reducao(p: Problema, n: int, K, F, mola, acop):
+    """Apoios, GL inativos e ligações: a rigidez reduzida e os GL livres, com as conferências do problema."""
+    preso, inativo = _inativos(p, n)
+    _conferir_cargas(inativo, F)
     com_acop = np.zeros(6 * n, dtype=bool)
     for a, b, _k in acop:
         com_acop[[a, b]] = True
@@ -601,9 +627,43 @@ def _montar(p: Problema):
     if np.any(preso[~np.isin(np.arange(6 * n), ind)]):
         raise ValueError("apoio em grau de liberdade escravo de uma ligação rígida")
     Kr = (T.T @ K @ T).tocsr()
-    Fr = T.T @ F
     livre = ~(preso[ind] | inativo[ind])
-    return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre
+    return preso, inativo, T, ind, Kr, livre
+
+
+def deslocamentos_varios(problemas, metodo: str = "auto") -> list:
+    """RR.15: os deslocamentos globais (vetor 6n) de problemas que só diferem nas cargas NODAIS (mesmos nós,
+    elementos, cascas, apoios, molas e ligações; quem chama garante), com a rigidez montada e reduzida uma vez. Cada
+    vetor é o `u` do `resolver` do mesmo problema, conta por conta (mesma montagem, mesmo fator, mesma solução)."""
+    if not problemas:
+        return []
+    if metodo not in METODOS:
+        raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
+    p0 = problemas[0]
+    n, _dados, _cascas, F0, mola, acop, K = _rigidez(p0)
+    positiva = any(el.n_geo < 0.0 for el in p0.elementos)
+    reduzido = None
+    saidas = []
+    for p in problemas:
+        F = F0.copy()
+        _somar_cargas_nodais(p, F)
+        if reduzido is None:
+            reduzido = _reducao(p0, n, K, F, mola, acop)
+            preso, inativo, T, ind, Kr, livre = reduzido
+            kl = Kr[livre][:, livre].tocsr() if livre.any() else None
+        else:
+            _conferir_cargas(inativo, F)
+        Fr = T.T @ F
+        ur = np.zeros(len(ind))
+        if kl is not None:
+            try:
+                ur[livre], _usado = _resolver_sistema(kl, Fr[livre], metodo, positiva)
+            except Mecanismo as erro:
+                if not erro.gls:
+                    erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
+                raise
+        saidas.append(T @ ur)
+    return saidas
 
 
 def resolver(p: Problema, metodo: str = "auto") -> Resultado:

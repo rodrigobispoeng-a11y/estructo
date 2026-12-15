@@ -3,6 +3,8 @@ por documento, para conferir que uma otimização não muda nada (rodar na main 
 
     PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> python global_assinatura.py <raiz> <obra.estr> <saída>
 
+`GRUPOS` (ex.: formas,grelhas,portico,lajes,vigas) e `DETALHAR=0` medem só parte do global (OBRA-7 sem pilares).
+
 Grava <saída>/sig.json e v-<viga>.txt; ids de objeto do Python, endereços e uuids saem do texto antes de comparar
 (`marcas` da armação usa id() como chave). A obra entra por parâmetro e as saídas ficam fora do repositório."""
 import os, sys, time, json, hashlib
@@ -16,7 +18,9 @@ if __name__ == "__main__":
     projeto = arq.abrir(obra); edificio = projeto.edificios[0]
     j = eo.janela_sem_dialogos(projeto, edificio)
     t = time.perf_counter()
-    r = j.processar_global(tuple(g[0] for g in pr.GRUPOS), edificio=edificio, detalhar=True)
+    # RR.14: GRUPOS=formas,grelhas,portico (padrão: todos) e DETALHAR=0 para medir só parte do global (OBRA-7)
+    grupos = tuple(os.environ["GRUPOS"].split(",")) if os.environ.get("GRUPOS") else tuple(g[0] for g in pr.GRUPOS)
+    r = j.processar_global(grupos, edificio=edificio, detalhar=os.environ.get("DETALHAR", "1") != "0")
     dur = time.perf_counter() - t
     out = {"global": round(dur, 1), "passos": {str(k): round(v, 1) for k, v in r.duracao.items()}}
     import re

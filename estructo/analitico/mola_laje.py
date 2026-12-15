@@ -170,7 +170,8 @@ def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, r
     nodais = tuple(ct.CargaNodal(ct.id_curto("U", c, no), c, no, f, m, origem) for c, f, m in CASOS)
     s = ct.com_hash(replace(snap, casos=casos, cargas=(), cargas_concentradas=(), cargas_nodais=nodais))
     try:
-        d = [ss.resolver_snapshot(s, c).deslocamentos[no] for c, _f, _m in CASOS]
+        # RR.15: os três casos unitários com a rigidez montada uma vez (os mesmos números do resolver_snapshot)
+        d = [r[no] for r in ss.deslocamentos_varios(s, [c for c, _f, _m in CASOS], (no,))]
     except Exception as erro:                              # noqa: BLE001 (grelha sem apoio: sem mola)
         # A3 (revisão de 10/12/2026): grelha sem apoio (mecanismo, bloqueio) é o esperado e o pórtico avisa
         # «K2-MOLA-LAJE»; outro erro (de programação) vai também ao registro com o rastro

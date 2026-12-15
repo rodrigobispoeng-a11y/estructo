@@ -1,6 +1,6 @@
 """3ª volta: comandos do modelador em séries (P50/P95), até o quadro na tela, e o maior bloqueio depois.
 Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint da vista) => total; depois = maior
-bloqueio da linha da interface nos `pos` ms seguintes. Sem perfilador.
+bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA, ARR, PAVS = sys.argv[1:6]
@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF, Qt, QPoint, QEventLoop
 from PySide6.QtTest import QTest
 fmt = QSurfaceFormat.defaultFormat(); fmt.setSwapInterval(0); QSurfaceFormat.setDefaultFormat(fmt)
 app = QApplication.instance() or QApplication([])
+from estructo_ui import coleta_lixo; coleta_lixo.instalar(app); coleta_lixo.congelar_projetos()
 from estructo_ui.tema.qt import aplicar_tema
 aplicar_tema(app, "claro")
 from estructo_ui import prioridade_tela; prioridade_tela.instalar()
@@ -28,7 +29,7 @@ def _pe(self, ev):
     try:
         return _orig_pe(self, ev)
     finally:
-        PINT["fim"] = time.perf_counter(); PINT["n"] += 1; PINT["ms"] += (PINT["fim"] - t) * 1000
+        PINT["fim"] = time.perf_counter(); PINT.setdefault("primeiro", PINT["fim"]) if PINT["n"] == 0 else None; PINT["n"] += 1; PINT["ms"] += (PINT["fim"] - t) * 1000
 _ig.ImagemGuardada.paintEvent = _pe
 T3 = {}
 def _cron(classe, nome, rotulo):
@@ -66,6 +67,8 @@ def bombear(ms=300):
 def gravar():
     json.dump(R, open(SAIDA, "w"), indent=1, ensure_ascii=False)
 
+from estructo_ui.vista3d.widget import Vista3D
+Vista3D.escondida = lambda self: not self.isVisible()
 t = time.perf_counter(); projeto = arquivo.abrir(ARQ); R["arquivo.abrir s"] = round(time.perf_counter() - t, 2)
 janela = JanelaPrincipal()
 janela.abrir_janela_insercao = lambda j: True
@@ -105,11 +108,13 @@ def tecla(k):
 
 def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     """acao() medida; desfazer() (não medida) devolve o estado. Fases em ms."""
+    if os.environ.get("SO") and not any(x in nome for x in os.environ["SO"].split(",")):
+        return
     S = {"comando": [], "eventos": [], "quadro": [], "total": [], "depois": []}
     erro = None
     for i in range(aquecer + n):
         try:
-            PINT.update(n=0, ms=0.0, fim=0.0); T3.clear()
+            PINT.update(n=0, ms=0.0, fim=0.0); PINT.pop("primeiro", None); T3.clear()
             t0 = time.perf_counter(); acao(); t1 = time.perf_counter()
             app.processEvents(); t2 = time.perf_counter()
             k2 = 0
@@ -123,8 +128,8 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
         if i >= aquecer:
             for k3, v3 in T3.items():
                 S.setdefault(k3, []).append(v3)
-            for k, v in (("comando", t1 - t0), ("eventos", t3 - t1), ("total", t3 - t0)):
-                S[k].append(v * 1000)
+            for k, v in (("comando", t1 - t0), ("eventos", t3 - t1), ("total", t3 - t0), ("1o quadro", PINT.get("primeiro", t3) - t0)):
+                S.setdefault(k, []).append(v * 1000)
             S["quadro"].append(pint_ms); S.setdefault("pinturas", []).append(pint_n)
             S["depois"].append(d)
         if desfazer:
@@ -134,7 +139,7 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     r = {k + " P50": pq(v, 50) for k, v in S.items()}; r.update({k + " P95": pq(v, 95) for k, v in S.items() if k in ("total", "depois")})
     r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith("3D")})
     R[f"{tag} | {nome}"] = r
-    print(f"{tag[:14]:14s} {nome:34s} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f}" + "".join(f" | {k[:14]} {v:.0f}" for k, v in r.items() if k.startswith("3D")), flush=True)
+    print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f}" + "".join(f" | {k[:14]} {v:.0f}" for k, v in r.items() if k.startswith("3D")), flush=True)
     gravar()
 
 for k, pav in enumerate(alvos):

@@ -86,3 +86,26 @@ def test_hiperestatico_igual_sem_o_retangulo_da_faixa(monkeypatch):
     meios = [((nos[b.no_i].x + nos[b.no_j].x) / 2, (nos[b.no_i].y + nos[b.no_j].y) / 2) for b in snap.barras
              if b.tipo == "grelha_laje"]
     assert any(not (x0 <= x <= x1 and y0 <= y <= y1) for x, y in meios)
+
+
+def test_mesma_grelha_com_outros_avisos_nao_resolve_de_novo(monkeypatch):
+    """RR.24: a grelha que só difere nos avisos do gerador (a descida dos pilares pela grelha das vigas e pela
+    transferência) sai do resultado já resolvido, com o hash e os avisos dela: igual ao `resolver_snapshot` dela."""
+    from dataclasses import replace
+
+    from estructo.analitico import contrato as ct
+    proj, ed, piso, _cob, _p3 = _caso()
+    g = grelha.carregada(proj, ed, piso.id, 1, 0)
+    outra = ct.com_hash(replace(g, diagnosticos=(*g.diagnosticos, ct.Diagnostico(
+        "aviso", "K4-NASCENDO-DESCIDA", "aviso só desta grelha", "P3"))))
+    assert outra.hash != g.hash
+    caso = g.casos[0].id
+    direto = ss.resolver_snapshot(outra, caso)
+    original = ss.resolver_snapshot
+    chamadas = []
+    monkeypatch.setattr(ss, "resolver_snapshot", lambda s, c, **kw: chamadas.append(s.hash) or original(s, c, **kw))
+    with grelha.mesas_guardadas():
+        grelha.resolvido(g, caso)
+        r = grelha.resolvido(outra, caso)
+    assert chamadas == [g.hash]
+    assert r == direto

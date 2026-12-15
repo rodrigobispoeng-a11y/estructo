@@ -106,6 +106,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_trelicada_travamento_folga_min",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
+              "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha",
@@ -1886,12 +1887,15 @@ class _Gerador:
         # direção da fôrma de cada linha da grelha: "y" = linha x = c, barras ao longo de y (nervura que corre em y)
         forma_da = {"y": "x" if girada else "y", "x": "y" if girada else "x"}
         intereixo = {d: getattr(f, f"intereixo_{forma_da[d]}") for d in ("y", "x")}
-        bases = []
+        bases, medias = [], []
         for v in n.vazios:
-            (lx, _), (ly, _) = fn.extensoes_do_vazio(f, v.medida_x, v.medida_y)     # ao longo de x e de y da fôrma
+            (lx, lx_s), (ly, ly_s) = fn.extensoes_do_vazio(f, v.medida_x, v.medida_y)   # ao longo de x e de y da fôrma
             gx, gy = (ly, lx) if girada else (lx, ly)
             cx, cy = map(float, v.centro)
             bases.append((cx - gx / 2, cx + gx / 2, cy - gy / 2, cy + gy / 2))
+            # VI.11z9 (D-2333): o vazio na largura média (meia altura), a que o TQS mede da face à faixa de borda
+            mx, my = ((ly + ly_s) / 2, (lx + lx_s) / 2) if girada else ((lx + lx_s) / 2, (ly + ly_s) / 2)
+            medias.append((cx - mx / 2, cx + mx / 2, cy - my / 2, cy + my / 2))
         cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
         medidos = [v for v in n.vazios if v.medida_x and v.medida_y]
         if cheio is None and medidos:
@@ -1911,7 +1915,7 @@ class _Gerador:
         secoes = {d: fn.secao_da_nervura(f, forma_da[d], n.capa) for d in ("y", "x")}
         capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
         return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
-                "capiteis": capiteis}
+                "capiteis": capiteis, "bases_medias": medias}
 
     # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
     def trelicada(self, laje, r, nervurada: bool = False) -> dict | None:
@@ -2456,8 +2460,12 @@ class _Gerador:
             grupos = [(dv, lo, hi, a0, a1, max(1e-6, self.p("grelha_trelicada_largura_faixa_borda") * nv["intereixo"][dv]))]
         else:
             grupos = []
+            # VI.11z9 (D-2333): a faixa vai da face ao vazio na largura média (o .GRE do TQS V26, obra-padrão Piso 2,
+            # L9: fôrma 61 com vazio 48,45 embaixo e 41,35 em cima, faixa 0,372 = 0,075 a 0,6715 − 0,449/2); com o
+            # critério «não», o vazio na base (embaixo), como na S.5d5
+            medio = self.p("grelha_nervurada_faixa_borda_vazio_medio") >= 0.5 and nv.get("bases_medias")
             for d, (i0, i1, j0, j1) in (("x", (2, 3, 0, 1)), ("y", (0, 1, 2, 3))):
-                bs = nv["bases"]
+                bs = nv["bases_medias"] if medio else nv["bases"]
                 grupos.append((d, min(q[i0] for q in bs), max(q[i1] for q in bs), min(q[j0] for q in bs),
                                max(q[j1] for q in bs), math.inf))
         for d, lo, hi, a0, a1, fx in grupos:

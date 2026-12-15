@@ -733,10 +733,40 @@ def pp_portico_pelo_volume_antes_d2330():
     mp.undo()
 
 
+@pytest.fixture(scope="module")
+def pp_trelicada_pela_area_antes_d2331():
+    """VI.11z8 (D-2331, 15/12/2026): os oráculos escritos com o peso próprio da laje treliçada pelo somatório espalhado
+    na área tributária usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_pp_trelicada_pela_secao` volta a «não». A regra do TQS tem o próprio teste (test_pp_trelicada_pela_secao_d2331)."""
+    mp = _padrao_antigo("grelha_pp_trelicada_pela_secao", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def carga_laje_tributaria_no_teste_d2324():
     """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
     mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def faixa_nervurada_na_base_antes_d2333():
+    """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
+    (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de
+    `grelha_nervurada_faixa_borda_vazio_medio` volta a 0. A regra do TQS tem o próprio teste
+    (test_faixa_borda_nervurada_vazio_medio_d2333)."""
+    mp = _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def faixa_nervurada_na_base_modulo_antes_d2333():
+    """Como `faixa_nervurada_na_base_antes_d2333`, no módulo inteiro (`pytestmark`), para as grelhas montadas em
+    fixture de módulo."""
+    mp = _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0)
     yield
     mp.undo()
 

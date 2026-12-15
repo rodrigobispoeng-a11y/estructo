@@ -124,6 +124,7 @@ def carga_linear_da_viga(carga, viga) -> float:
 
 
 _ATOMOS = (float, int, str, bool, type(None))
+_ATOMOS_SET = frozenset(_ATOMOS)
 
 
 def _copia_funda(self, memo):
@@ -139,6 +140,62 @@ def _copia_funda(self, memo):
         tipo = type(valor)
         if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
             estado[chave] = valor
+        else:
+            estado[chave] = copy.deepcopy(valor, memo)
+    novo.__dict__.update(estado)
+    return novo
+
+
+def _copia_dos_vazios(vazios, memo):
+    """IU.F107 (15/12/2026, comandos ≤ 50 ms): a lista dos vazios de uma nervurada (1.644 na maior laje da OBRA-7)
+    copiada sem passar o `deepcopy` vazio a vazio: cada `VazioLaje` só de números e da tupla de números do centro ganha
+    um objeto novo com os mesmos valores (o que o `deepcopy` faz com eles), o `memo` respeitado (o mesmo vazio duas
+    vezes na lista continua um objeto só). Qualquer outro conteúdo cai no `deepcopy` de sempre. Apagar uma viga ao
+    lado de duas nervuradas copiava cada nervura ~10 vezes (ajuste das lajes, histórico, aplicar) a ~2,4 ms cada."""
+    if type(vazios) is not list:
+        return copy.deepcopy(vazios, memo)
+    nova: list = []
+    memo[id(vazios)] = nova
+    por = nova.append
+    criar = object.__new__
+    pegar = memo.get
+    atomos = _ATOMOS_SET
+    for v in vazios:
+        ja = pegar(id(v))
+        if ja is not None:
+            por(ja)
+            continue
+        if type(v) is VazioLaje:
+            d = v.__dict__
+            try:
+                c = d["centro"]
+                simples = (len(d) == 3 and type(c) is tuple and len(c) == 2 and type(c[0]) in atomos
+                           and type(c[1]) in atomos and type(d["medida_x"]) in atomos and type(d["medida_y"]) in atomos)
+            except KeyError:
+                simples = False
+            if simples:
+                n = criar(VazioLaje)
+                n.__dict__.update(d)
+                memo[id(v)] = n
+                por(n)
+                continue
+        por(copy.deepcopy(v, memo))
+    copy._keep_alive(vazios, memo)
+    return nova
+
+
+def _copia_da_nervura(self, memo):
+    """IU.F107: como `_copia_funda`, com os vazios pela `_copia_dos_vazios`."""
+    cls = type(self)
+    novo = cls.__new__(cls)
+    memo[id(self)] = novo
+    estado = {}
+    for chave, valor in self.__dict__.items():
+        tipo = type(valor)
+        if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
+            estado[chave] = valor
+        elif chave == "vazios":
+            estado[chave] = _copia_dos_vazios(valor, memo)
         else:
             estado[chave] = copy.deepcopy(valor, memo)
     novo.__dict__.update(estado)
@@ -718,6 +775,8 @@ class NervuraLaje:
     # devolvido na ida: {"trelicada": [catálogo, bloco] do ENCHTRE.DAT, "numeros": [linha TRELICADA]}; vazio = laje
     # do Estructo
     dados_tqs: dict = field(default_factory=dict)
+
+    __deepcopy__ = _copia_da_nervura
 
 
 @dataclass

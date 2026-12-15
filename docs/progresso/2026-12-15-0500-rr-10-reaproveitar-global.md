@@ -1,4 +1,4 @@
-# RR.10 — janelas de consulta reaproveitam o resultado do global (15/12/2026)
+## 15/12/2026 — RR.10: janelas de consulta reaproveitam o resultado do global
 
 Pedido do Eng. Rodrigo (15/12, 04h02 UTC): com o global feito e o modelo sem mudança, nada deve pedir de novo a
 grelha, os esforços ou o pórtico.

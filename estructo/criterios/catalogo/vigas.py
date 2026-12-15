@@ -50,6 +50,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "negativos (sim, como o CAD/Vigas do TQS; não, a mesa do vão)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2305)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11q (14/12/2026, D-2311): o CAD/Vigas do TQS V26 calcula a As de cada seção com d = h − CG do arranjo das barras
+    # (RELGER da obra-padrão: «CG» 4,0 a 6,1 cm; 4 ø16 em 15 cm, 2 + 2, CG 6,1); não = d′ fixo (cobrimento + estribo + φ/2)
+    DefinicaoCriterio("vigas_d_pelo_arranjo", "Vigas do edifício: altura útil de cada seção pelo CG do arranjo das barras "
+                      "(sim, como o CAD/Vigas do TQS; não, d′ fixo com a bitola estimada)", "Vigas: dimensionamento", True,
+                      0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2311)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -522,6 +528,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_estribos_no_gabarito": ("Vigas",),
     "vigas_segunda_ordem_global": ("Vigas", "Análise"),
     "vigas_portico_elastico_com_transicao": ("Vigas", "Análise"),
+    "vigas_d_pelo_arranjo": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",

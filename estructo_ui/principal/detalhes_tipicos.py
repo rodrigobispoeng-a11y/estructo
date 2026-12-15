@@ -372,7 +372,7 @@ class DetalhesTipicosMixin:
             return False
         ok = self._executar_dominio(dif)
         if ok:
-            self._selecionar_do_3d(frozenset({ident}))
+            self._selecionar_depois_do_comando(frozenset({ident}))
         return ok
 
     def _multiplicar_texto(self, planta, ident: str, fator: float) -> bool:
@@ -388,7 +388,7 @@ class DetalhesTipicosMixin:
             return False
         ok = self._executar_dominio(dif)
         if ok:
-            self._selecionar_do_3d(frozenset({ident}))
+            self._selecionar_depois_do_comando(frozenset({ident}))
         return ok
 
     def copiar_selecao(self) -> bool:
@@ -685,7 +685,7 @@ class DetalhesTipicosMixin:
         if self._executar_dominio(dif):
             self.statusBar().showMessage(f"Propriedades de {self._propriedades_copiadas[2]} aplicadas em "
                                          f"{len(dif.alterados)} elemento(s)", 5000)
-            self._selecionar_do_3d(self._selecao_3d)         # o inspector relê os valores
+            self._selecionar_depois_do_comando(self._selecao_3d)   # o inspector relê os valores
             return True
         return False
 
@@ -1023,17 +1023,34 @@ class DetalhesTipicosMixin:
         canvas.depois_de_pintar(self._apos_alteracao_adiada)
         return True
 
+    def _selecionar_depois_do_comando(self, ids) -> None:
+        """IU.F112 (15/12/2026, comandos ≤ 50 ms): a seleção que o comando refaz com os mesmos elementos (grip, escala
+        do texto, copiar propriedades: o inspector relê os valores) espera o quadro do clique junto com a árvore e o
+        painel (IU.F108), e entra logo depois dele, no lugar da releitura da árvore. Grip de viga no LAZER da OBRA-7:
+        ~14 ms antes do quadro (árvore percorrida, painel, seleção nas plantas). Outra seleção: na hora, como antes."""
+        ids = frozenset(ids)
+        if getattr(self, "_apos_alteracao_pendente", False) and getattr(self, "_selecao_3d", None) == ids:
+            self._selecionar_adiado = ids
+            return
+        self._selecionar_do_3d(ids)
+
     def _apos_alteracao_adiada(self) -> None:
         if not getattr(self, "_apos_alteracao_pendente", False):
             return
         self._apos_alteracao_pendente = False
+        adiado, self._selecionar_adiado = getattr(self, "_selecionar_adiado", None), None
         if shiboken6.isValid(self) and shiboken6.isValid(self.modelo_arvore):
             # a seleção trocada depois do comando (clique, realce da IA) já mostrou o painel dela: não volta à da árvore
             mesma = getattr(self, "_selecao_3d", None) == getattr(self, "_selecao_do_comando", None)
-            self._apos_alteracao_agora(selecionar=mesma)
+            if adiado is not None and mesma and adiado == getattr(self, "_selecao_3d", None):
+                self._apos_alteracao_agora(selecionar=False)
+                self._selecionar_do_3d(adiado)      # IU.F112: a seleção do comando, que relê a árvore e o painel
+            else:
+                self._apos_alteracao_agora(selecionar=mesma)
 
     def _apos_alteracao_agora(self, selecionar: bool = True) -> None:
         self._apos_alteracao_pendente = False
+        self._selecionar_adiado = None
         if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo mudou depois da Central
             self.central_avisos.marcar_desatualizada(True)
         self.atualizar_estado_do_projeto()

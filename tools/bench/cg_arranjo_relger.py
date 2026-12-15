@@ -2,7 +2,8 @@
 
 Para cada vão de cada RELGER.LST da obra: bw, as barras adotadas (n B φ) e o «CG» das três seções (negativo à esquerda,
 positivo no meio, negativo à direita). Arranja as mesmas barras com `vigas.detalhamento.arranjar` (cobrimento «Cob/S»
-da viga, estribo φ5, brita 19) sem e com a abertura do vibrador (cm) e conta quantos CGs batem (±0,15 cm).
+da viga, estribo φ5, brita 19) e com `vigas.dimensionamento.cg_camadas` (abertura do vibrador em cm no negativo e camada
+de uma barra, D-2317) e conta quantos CGs batem (±0,15 cm).
 
 Uso: python tools/bench/cg_arranjo_relger.py <pasta da obra TQS> [--vibrador 4.5] [--estribo 5.0] [--lista]
 """
@@ -58,6 +59,7 @@ def main(argv=None) -> int:
     ap.add_argument("--lista", action="store_true")
     a = ap.parse_args(argv)
     from estructo.vigas import detalhamento as dt
+    from estructo.vigas import dimensionamento as dm
     tot = {"sem": 0, "com": 0}
     n = 0
     for arq in sorted(glob.glob(os.path.join(a.pasta, "*", "VIGAS", "RELGER.LST"))):
@@ -66,20 +68,21 @@ def main(argv=None) -> int:
             if nb < 2:
                 continue
             res = {}
-            for k, vib in (("sem", 0.0), ("com", a.vibrador if sec != "meio" else 0.0)):
-                try:
-                    arr = dt.arranjar(nb, phi, bw, cob, a.estribo, a.brita, vib)
-                    res[k] = sum(b.prof for b in arr.barras) / len(arr.barras)
-                except dt.ErroDetalhamento:
-                    res[k] = float("nan")
+            try:
+                arr = dt.arranjar(nb, phi, bw, cob, a.estribo, a.brita, 0.0)
+                res["sem"] = sum(b.prof for b in arr.barras) / len(arr.barras)
+            except dt.ErroDetalhamento:
+                res["sem"] = float("nan")
+            # D-2317: o arranjo da altura útil (abertura do vibrador só no negativo, camada de uma barra)
+            res["com"] = dm.cg_camadas(nb, phi, bw, cob, a.estribo, a.brita, a.vibrador if sec != "meio" else 0.0, True)
             n += 1
             for k in res:
                 tot[k] += abs(res[k] - cg) <= 0.15
             if a.lista and (abs(res["sem"] - cg) > 0.15 or abs(res["com"] - cg) > 0.15):
                 print(f"{planta:10s} {viga:5s} v{vao} {sec:4s} bw {bw:4.0f} {nb}φ{phi:g}  TQS CG {cg:4.1f}  "
                       f"sem {res['sem']:4.2f}  com vibrador {res['com']:4.2f}")
-    print(f"{n} seções; CG igual (±0,15 cm): sem vibrador {tot['sem']}, com vibrador {a.vibrador:g} cm no negativo "
-          f"{tot['com']}")
+    print(f"{n} seções; CG igual (±0,15 cm): sem vibrador {tot['sem']}, D-2317 (vibrador {a.vibrador:g} cm no negativo, "
+          f"camada de uma barra) {tot['com']}")
     return 0
 
 

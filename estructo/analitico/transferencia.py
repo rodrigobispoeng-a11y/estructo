@@ -344,28 +344,37 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool, normais
     dá a carga do pilar que nasce em VIGA pela normal do pórtico enrijecido, como a grelha do TQS que vai ao pórtico
     (obra-padrão, Transição: o P16 na V5 com 22,8 tf de PP no FOR0003M.GRE = normal do pórtico enrijecido; a descida
     dava 26,9 tf). O pilar que nasce em laje segue pela descida."""
-    from estructo.analitico import combinacoes as cm
     from estructo.analitico import pilares_nascendo as pn
+    from estructo.analitico import vtn as vt
     from estructo import criterios as cr
     tipos = ("Laje", "Viga") if float(cr.valor_efetivo("grelha_transferencia_pilar_nascendo_viga", projeto.criterios,
                                                        edificio.norma, edificio=edificio.id).valor) >= 0.5 else ("Laje",)
     if not any(getattr(p, "nasce_em", "") in tipos for p in edificio.pilares):
         return grelhas
+    # RR.23 (15/12/2026): cada grelha com a carga dos pilares sai uma vez (`carregadas`, pela grelha de origem) e os
+    # casos dela se resolvem por `grelha.resolvido`, guardados pelo snapshot: a grelha de cima sem pilar nascendo é a
+    # mesma que os processos de trabalho já resolveram (PG.16), e a grelha com pilar que a descida resolveu é a mesma
+    # que `transferir` resolve depois. Antes cada uma se resolvia de novo (OBRA-7: ~30 s). Mesmas contas, mesma ordem.
+    carregadas: dict = {}
     cache: dict = {}
 
     def com_carga(snap, pav_id, k):
-        s = snap
-        if normais and "Viga" in tipos:      # D-2335: o que nasce em viga pela normal do pórtico; o que nasce em laje pela descida
-            s = pn.carregar(projeto, edificio, s, pav_id, k, resolver, normais, ("Viga",))
-            return pn.carregar(projeto, edificio, s, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
-        return pn.carregar(projeto, edificio, s, pav_id, k, resolver, None, tipos, pela_descida=True)
+        item = carregadas.get((pav_id, k))
+        if item is None or item[0] is not snap:
+            if normais and "Viga" in tipos:  # D-2335: o que nasce em viga pela normal do pórtico; em laje pela descida
+                s = pn.carregar(projeto, edificio, snap, pav_id, k, resolver, normais, ("Viga",))
+                s = pn.carregar(projeto, edificio, s, pav_id, k, resolver, None, ("Laje",), pela_descida=True)
+            else:
+                s = pn.carregar(projeto, edificio, snap, pav_id, k, resolver, None, tipos, pela_descida=True)
+            item = carregadas[(pav_id, k)] = (snap, s)
+        return item[1]
 
     def resolver(pav_id, k):
         if (pav_id, k) not in cache:
             s = com_carga(grelha.carregada(projeto, edificio, pav_id, k, 0), pav_id, k)
             if s.erros:
                 raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
-            cache[(pav_id, k)] = (s, cm.resolver_casos(s))
+            cache[(pav_id, k)] = (s, vt.resolver_casos(s, lambda s_, caso: grelha.resolvido(s_, caso)))
         return cache[(pav_id, k)]
     saida = []
     for g in grelhas:
@@ -377,7 +386,12 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool, normais
             saida.append(g)
             continue
         try:
-            saida.append(com_carga(g, pav, k))
+            s = com_carga(g, pav, k)
+            if (pav, k) in cache and cache[(pav, k)][0] is not s:
+                # RR.23: a mesma grelha com o hiperestático das RPUs (`_com_hiperestatico`): os outros casos são os
+                # da grelha de cima já resolvida (mesma rigidez e mesmas cargas), como em `hiperestatico`
+                grelha.herdar_resolvidos(cache[(pav, k)][0], s)
+            saida.append(s)
         except Exception as erro:                          # noqa: BLE001 (grelha de cima que não resolve)
             if not isolar:
                 raise
@@ -446,6 +460,7 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
             continue
         por_planta[tuple(_parametro(g, "planta"))] = g
     resolvidas: dict = {}
+    reduzidas: dict = {}
     saida = []
     for v in portico.vinculos:
         o = next((o for o in v.origem if o.motivo == "base_pilar" and o.elemento_id in pilares), None)
@@ -459,18 +474,23 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
         if g is None or g.erros:
             continue
         no_pt = portico.no(v.no)
+        # RR.23 (15/12/2026): a grelha reduzida uma vez por planta, e o mestre posto nela; dá o mesmo snapshot (hash
+        # igual) que reduzir a grelha com o mestre de cada pilar (o elo rígido não se reduz e a redução não muda nós
+        # nem tipos), sem refazer a redução e o hash da grelha inteira por pilar
+        if chave not in reduzidas:
+            reduzidas[chave] = ml.reduzida(g, *ml.reducoes(projeto, edificio))     # IP.2g (D-1375): rigidez da mola
         # IP.2h (D-1376): o mesmo nó mestre da mola, com a mesa rígida na seção do pilar
-        gm, no_g = ml.com_mestre(g, (no_pt.x, no_pt.y), ml.raio_do_pilar(pilar))
+        gm, no_g = ml.com_mestre(reduzidas[chave], (no_pt.x, no_pt.y), ml.raio_do_pilar(pilar))
         if no_g is None:
             continue
-        chave_r = (chave, no_g)
-        if chave_r not in resolvidas:
-            try:                                           # IP.2g (D-1375): a rigidez da mola (15.7.3)
-                resolvidas[chave_r] = cm.resolver_casos(ml.reduzida(gm, *ml.reducoes(projeto, edificio)))
+        # RR.23: guardado pela grelha (hash): os pilares sem mestre (nó de laje mais perto) resolvem a mesma
+        if gm.hash not in resolvidas:
+            try:
+                resolvidas[gm.hash] = cm.resolver_casos(gm)
             except Exception:                              # noqa: BLE001 (grelha que não resolve: sem giro)
-                resolvidas[chave_r] = {}
+                resolvidas[gm.hash] = {}
         origem = (ct.OrigemAnalitica(pilar.id, 0, "carga", None, o.ocorrencia, 1, "giro_da_laje"),)
-        for caso, r in resolvidas[chave_r].items():
+        for caso, r in resolvidas[gm.hash].items():
             if caso not in casos or no_g not in r.deslocamentos:
                 continue
             d = r.deslocamentos[no_g]
@@ -506,6 +526,20 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
         from estructo.analitico import modelo_vi
         return modelo_vi.transferir_vi(projeto, edificio, portico, grelhas, agregado=agregado, metodo=metodo,
                                        isolar=isolar)
+    # RR.21: as grelhas se resolvem de novo em cada passo abaixo (mesma rigidez, outras cargas): a memória da geometria
+    # e da rigidez guarda os elementos de todas durante a transferência
+    # RR.22: e a memória dos textos do hash guarda os itens de todas (cada passo refaz o hash de cada grelha), com
+    # folga para os itens novos dos passos (o dobro)
+    from estructo.analitico.solver import nucleo
+    cheias = [g for g in grelhas if not isinstance(g, tuple)]
+    itens = sum(len(g.barras) + len(g.nos) + len(g.cargas) + len(g.cargas_concentradas) + len(g.engastamentos)
+                + len(g.cargas_nodais) + len(g.vinculos) for g in cheias)
+    with nucleo.memorias_ampliadas(sum(len(g.barras) for g in cheias)), ct.textos_ampliados(2 * itens):
+        return _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar, normais)
+
+
+def _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar,
+                          normais: dict | None = None) -> Transferencia:
     grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar, normais)

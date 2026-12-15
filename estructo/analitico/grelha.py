@@ -4918,8 +4918,57 @@ def resolvido(snap, caso: str, **kw):
     chave = ("resolvido", id(snap), caso, tuple(sorted(kw.items())))
     item = guardados.get(chave)
     if item is None or item[0] is not snap:
-        item = guardados[chave] = (snap, ss.resolver_snapshot(snap, caso, **kw))
+        r = None
+        if not snap.erros:
+            # RR.24: a mesma grelha por outro caminho, só com outros avisos do gerador (a descida dos pilares que
+            # nascem pela grelha das vigas e pela transferência), já resolvida: os mesmos números. O hash sem os
+            # avisos só se calcula quando há outra grelha já resolvida com as mesmas contagens (a prévia)
+            previa = ("resolvido_calculo", caso, chave[3], len(snap.nos), len(snap.barras), len(snap.cargas),
+                      len(snap.cargas_concentradas), len(snap.cargas_nodais), len(snap.engastamentos),
+                      len(snap.vinculos), tuple(c.id for c in snap.casos),
+                      # as ocorrências de um tipo têm as mesmas contagens; a planta e os ids das pontas as separam
+                      next((x.valor for x in snap.parametros if x.chave == "planta"), None),
+                      snap.nos[0].id if snap.nos else "", snap.barras[-1].id if snap.barras else "")
+            vistos = guardados.setdefault(previa, [])
+            for de, rd in vistos:
+                if de.hash == snap.hash:                  # a mesma grelha, outro objeto
+                    r = rd
+                elif de.diagnosticos != snap.diagnosticos and \
+                        _sem_avisos(guardados, de) == _sem_avisos(guardados, snap):
+                    r = _com_os_avisos_de(rd, de, snap)
+                if r is not None:
+                    break
+        if r is None:
+            r = ss.resolver_snapshot(snap, caso, **kw)
+            if not snap.erros:
+                vistos.append((snap, r))
+        item = guardados[chave] = (snap, r)
     return item[1]
+
+
+def _sem_avisos(guardados: dict, snap) -> str:
+    """RR.24 (15/12/2026): o hash do snapshot sem os diagnósticos (o que o solver lê para as contas; os avisos do
+    gerador só passam ao resultado), guardado pela identidade do snapshot."""
+    import hashlib
+    from dataclasses import replace
+    chave = ("sem_avisos", id(snap))
+    item = guardados.get(chave)
+    if item is None or item[0] is not snap:
+        texto = ct.texto_canonico(replace(snap, diagnosticos=()))
+        item = guardados[chave] = (snap, hashlib.sha256(texto.encode("utf-8")).hexdigest())
+    return item[1]
+
+
+def _com_os_avisos_de(r, de, para):
+    """RR.24: o resultado `r` do snapshot `de` como o de `para`, que só difere nos diagnósticos (sem erro nos dois): o
+    hash e os avisos do gerador de `para` (o `resolver_snapshot` põe primeiro os avisos do snapshot, depois os da
+    montagem, que não dependem dos diagnósticos). None se os avisos de `r` não começam pelos de `de`."""
+    from dataclasses import replace
+    antes = tuple(d for d in de.diagnosticos if d.gravidade != "erro")
+    if tuple(r.avisos[:len(antes)]) != antes:
+        return None
+    depois = tuple(d for d in para.diagnosticos if d.gravidade != "erro")
+    return replace(r, hash_snapshot=para.hash, avisos=depois + tuple(r.avisos[len(antes):]))
 
 
 def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int, snap, resultados: dict) -> None:
@@ -4938,7 +4987,8 @@ def esquecer_grelhas() -> None:
     pórtico (enrijecido e VTN), sem uso. Quem precisar de uma de novo a refaz (mesmo resultado)."""
     guardados = getattr(_MESAS, "guardados", None)
     if guardados:
-        for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido")]:
+        for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido",
+                                                                                   "resolvido_calculo", "sem_avisos")]:
             del guardados[chave]
 
 

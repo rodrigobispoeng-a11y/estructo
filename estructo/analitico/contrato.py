@@ -6,6 +6,7 @@ canônico sem as revisões dos elementos (o mesmo conteúdo físico em revisões
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
@@ -453,6 +454,23 @@ def _json(dados) -> str:
 # `json.dumps` de uma lista é «[» + os textos dos itens separados por vírgula + «]».
 _ITENS: dict = {}                    # (campo, id do item) → (item, texto)
 _ITENS_MAXIMO = 400000
+
+
+@contextlib.contextmanager
+def textos_ampliados(itens: int):
+    """RR.22 (15/12/2026): dentro do bloco, a memória dos textos dos itens (`_ITENS`) guarda até `itens` (se for mais
+    que o limite de fora); ao sair, volta ao limite e se apaga se passou dele. Na transferência ao pórtico as grelhas
+    da OBRA-7 se re-hasheiam a cada passo e a memória enchia e se apagava no meio (655 mil textos refeitos contra 85
+    mil reaproveitados). Só memória: o texto guardado é o mesmo (pela identidade do item congelado)."""
+    global _ITENS_MAXIMO
+    antes = _ITENS_MAXIMO
+    _ITENS_MAXIMO = max(antes, int(itens))
+    try:
+        yield
+    finally:
+        _ITENS_MAXIMO = antes
+        if len(_ITENS) > _ITENS_MAXIMO:
+            _ITENS.clear()
 
 
 def _congelado(item) -> bool:

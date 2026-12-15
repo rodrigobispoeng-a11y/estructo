@@ -29,7 +29,7 @@ _numero = campo_numero
 
 
 class CalculadoraEstaca(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de estaca")
         self.resize(1600, 950)
@@ -201,7 +201,8 @@ class CalculadoraEstaca(QWidget):
         for t in (self.camadas, self.spt):
             t.itemChanged.connect(self._entrada_mudou)
         self._atualizar_croqui()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------------------------- entrada

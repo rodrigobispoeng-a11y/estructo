@@ -614,6 +614,7 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
         combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.transferido = transferido
+    saida.com_extras = bool(extras)       # RR.10: o guardado serve a quem pede o enrijecido e o VTN
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
         saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
         saida.vtn = _vtn(snap, resultados)
@@ -629,10 +630,12 @@ class PorticoResolvido(tuple):
     as vigas de transição enrijecidas (D-996) ou None; `vtn`: (snapshot, resultados) do pórtico com a área dos pilares
     × MULAXI nas verticais (D-1054) ou None; `transferido` (IU.F13): (snapshot carregado e com a transferência das
     grelhas, antes das ações horizontais; texto do erro da transferência ou None), o ponto de partida da estabilidade
-    global."""
+    global. `com_extras` (RR.10): True quando o enrijecido e o VTN foram calculados (None neles quer dizer então que
+    o critério não os pede), para o pórtico guardado servir a quem precisa deles."""
     enrijecido = None
     vtn = None
     transferido = None
+    com_extras = False
 
 
 def _vtn(snap, resultados):

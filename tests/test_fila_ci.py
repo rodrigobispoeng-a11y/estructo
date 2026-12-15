@@ -1033,7 +1033,8 @@ def test_pre_teste_sempre_confere_nomes_de_obras_e_registros(tmp_path):
         (tmp_path / nome).write_text("", encoding="utf-8")
     assert afetados.com_os_de_sempre([], tmp_path) == list(afetados.SEMPRE)
     assert afetados.com_os_de_sempre(["tests/test_x.py", "tests/test_registros_docs.py"], tmp_path) == [
-        "tests/test_x.py", "tests/test_registros_docs.py", "tests/test_sem_nomes_de_obras.py"]
+        "tests/test_x.py", "tests/test_registros_docs.py", "tests/test_sem_nomes_de_obras.py",
+        "tests/test_sem_importacoes_sobrando.py"]
 
 
 def test_testes_afetados_ate_duas_importacoes_do_que_mudou(tmp_path):

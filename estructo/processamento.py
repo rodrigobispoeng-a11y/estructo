@@ -20,6 +20,7 @@ entra nos gates de análise (G05 em diante); aqui só se monta e se testa o plan
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import asdict, dataclass
@@ -80,9 +81,15 @@ def sem_desenho(dados: dict) -> dict:
 
 
 def _sem(obj, *excluir) -> dict:
-    """Dados do objeto sem a documentação e sem as listas tratadas à parte."""
+    """Dados do objeto sem a documentação e sem as listas tratadas à parte. GD.10b (14/12/2026): só os campos que
+    ficam passam pelo `asdict` (o do edifício inteiro copiava os documentos e as folhas para depois tirá-los: ~1 s na
+    OBRA-3); o mesmo dicionário de antes."""
     fora = FORA_DA_ASSINATURA | set(excluir)
-    return sem_desenho({k: v for k, v in asdict(obj).items() if k not in fora})
+    interno = getattr(dataclasses, "_asdict_inner", None)
+    if interno is None or not dataclasses.is_dataclass(obj) or isinstance(obj, type):
+        return sem_desenho({k: v for k, v in asdict(obj).items() if k not in fora})
+    return sem_desenho({f.name: interno(getattr(obj, f.name), dict) for f in dataclasses.fields(obj)
+                        if f.name not in fora})
 
 
 def assinatura_formas(edificio, pavimento) -> str:

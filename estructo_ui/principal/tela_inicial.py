@@ -863,33 +863,57 @@ class TelaInicialMixin:
         self.redesenhar_folhas()
         return res
 
-    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None, grelhas=None, enquanto=None):
+    def _plantas_de_textos_rapidos(self, e, pavimentos=None, documento_ids=None) -> list:
+        from estructo.aplicacoes import detalhar as dtl
+        from estructo.desenho import verificacao as vf
+        return [d for d in dtl.plantas_de_lajes_rapidas(e) if d.verificacao == vf.GERADA
+                and (pavimentos is None or d.pavimento_id in pavimentos)
+                and (documento_ids is None or d.id in documento_ids)]
+
+    def _processos_dos_textos(self, grelhas) -> int:
+        from estructo import execucao_global as eg
+        return eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0)) if grelhas else 1
+
+    def encomendar_textos_lajes(self, edificio, pavimentos=None, grelhas=None):
+        """GD.10 (14/12/2026): os processos do `otimizar_textos_lajes` já com as plantas encomendadas, para quem chama
+        fazer outra coisa na linha da tela enquanto eles trabalham (sem mudar o edifício); passar o resultado ao
+        `otimizar_textos_lajes(encomendados=)`, que os fecha. None sem plantas a otimizar."""
+        from estructo.aplicacoes import detalhar as dtl
+        plantas = self._plantas_de_textos_rapidos(edificio, pavimentos)
+        if self.projeto is None or not plantas:
+            return None
+        return dtl.encomendar_textos(self.projeto, edificio, {d.id for d in plantas}, grelhas,
+                                     self._processos_dos_textos(grelhas))
+
+    def otimizar_textos_lajes(self, edificio=None, pavimentos=None, documento_ids=None, grelhas=None, enquanto=None,
+                              encomendados=None):
         """PG.34 (Eng. Rodrigo, 11/12/2026: «a otimização desses textos ocorre ao gerar o detalhamento (botão de
         emissão)», «ou se o usuário ajustar manualmente»): as plantas de lajes que o processamento global gerou sem o
         arranjo fino dos textos refeitas com ele, sem perguntar, num comando de domínio (um desfazer). Chamado pelo
         «Gerar detalhamento» (`pavimentos`) e pelo «Emitir» (`documento_ids`); a planta editada à mão fica como está.
         Devolve o `detalhar.Resultado` (None sem plantas rápidas). `grelhas` (GD.5): as do último global, se o modelo
         não mudou depois dele (None: cada pavimento resolve a sua). `enquanto()` (GD.8): conta que não muda o modelo,
-        feita enquanto os processos refazem as plantas (sem plantas rápidas, não é chamada)."""
+        feita enquanto os processos refazem as plantas (sem plantas rápidas, não é chamada). `encomendados` (GD.10): os
+        de `encomendar_textos_lajes`, com o edifício igual ao de quando foram encomendados."""
         from estructo.aplicacoes import detalhar as dtl
         if self.projeto is None or not self.projeto.edificios:
+            if encomendados is not None:
+                encomendados.close()
             return None
         e = edificio or self._edificio_de_trabalho() or self.projeto.edificios[0]
-        from estructo.desenho import verificacao as vf
-        plantas = [d for d in dtl.plantas_de_lajes_rapidas(e) if d.verificacao == vf.GERADA
-                   and (pavimentos is None or d.pavimento_id in pavimentos)
-                   and (documento_ids is None or d.id in documento_ids)]
+        plantas = self._plantas_de_textos_rapidos(e, pavimentos, documento_ids)
         if not plantas:
+            if encomendados is not None:
+                encomendados.close()
             return None
         ids = {d.id for d in plantas}
         # GD.6: com as grelhas do global, os pavimentos em paralelo, nos processos das Configurações (como o global)
-        from estructo import execucao_global as eg
-        processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0)) \
-            if grelhas else 1
+        processos = self._processos_dos_textos(grelhas)
         from estructo_ui.janelas import em_segundo_plano
         res = em_segundo_plano.executar(
             lambda aviso: dtl.otimizar_textos_lajes(self.projeto, e, ids, aviso=aviso, grelhas=grelhas,
-                                                    processos=processos, enquanto=enquanto),
+                                                    processos=processos, enquanto=enquanto,
+                                                    encomendados=encomendados),
             "Otimizando os textos das lajes…", self, titulo="Otimizar textos das lajes", com_aviso=True)
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
             return None

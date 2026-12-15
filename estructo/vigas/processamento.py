@@ -280,14 +280,18 @@ def esforcos_do_portico(projeto, edificio) -> bool:
     return modo_dos_esforcos(projeto, edificio) != ESFORCOS_GRELHA
 
 
-def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None, segunda_ordem=None) -> EsforcoViga:
+def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None, segunda_ordem=None,
+                       elastico: bool = False) -> EsforcoViga:
     """D-379: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
     resultados, combinações, avisos), lidas como as da grelha (`leitura.esforco_do_solver`, V.1c). Pavimento repetido
     (tipo): os diagramas de TODAS as ocorrências entram no mesmo esforço, com o número da ocorrência no nome, e o
     dimensionamento toma a envoltória delas (hipótese D-379, a favor da segurança: o TQS dimensiona a viga do tipo
     uma vez para todos os pisos).
     `segunda_ordem` (VI.10b3f, D-1850): {combinação: `segunda_ordem.FatorViga`}; os horizontais de cada combinação de
-    ELU × 0,95·γz (15.7.2), nos três pórticos (principal, enrijecido e VTN), como a transferência do TQS."""
+    ELU × 0,95·γz (15.7.2), nos três pórticos (principal, enrijecido e VTN), como a transferência do TQS.
+    `elastico` (D-2310, critério `vigas_portico_elastico_com_transicao`): com o pórtico enrijecido, as combinações que
+    ele resolve saem só dele e do VTN, como o TQS (o FOR0001.RSX tem os casos verticais do modelo com MULETR e os do VTN,
+    sem os do elástico); True guarda também os do elástico (S.13b2, D-996)."""
     snap, resultados, combs, _avisos = portico
     # o pórtico só entra no ELU das vigas (a flecha e o serviço ficam na grelha): com vento ou desaprumo, as combinações
     # de serviço somariam casos de ELU_vertical e ELU_horizontal, que só se superpõem no ELU (Modelo IV, CAR2)
@@ -306,8 +310,16 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         s2, r2 = enrijecido
         extras = [lt.esforco_do_solver(s2, r2, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
-        esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (transição enrijecida)")
-                                                            for d in x.diagramas),
+        # D-2310: obra-padrão, Cobertura, V5 no P16 (pilar que nasce na V5 da Transição): a VGESFS do TQS dá Mk− no
+        # P7 −39,7 kN·m = VTN (−39,5); o elástico daria −43,7 e a reação no P16 −33,9 contra −27,6. Do elástico fica só
+        # a combinação que o enrijecido não monta (2ª ordem, D-996)
+        def _sem_as_do_enrijecido(e, x):
+            if elastico:
+                return e.diagramas
+            nomes = {d.nome for d in x.diagramas}
+            return tuple(d for d in e.diagramas if d.nome not in nomes)
+        esforcos = [replace(e, diagramas=_sem_as_do_enrijecido(e, x) +
+                            tuple(replace(d, nome=f"{d.nome} (transição enrijecida)") for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
     vtn = getattr(portico, "vtn", None)
@@ -330,6 +342,13 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     avisos = tuple(a for e in esforcos for a in e.avisos)
     return EsforcoViga(viga_id, esforcos[0].origem, diagramas,
                        f"{esforcos[0].identificacao}; ocorrências {', '.join(map(str, ocorrencias))}", avisos)
+
+
+def _elastico_com_transicao(projeto, edificio) -> bool:
+    """D-2310: critério `vigas_portico_elastico_com_transicao` (0, como o TQS; 1 = envoltória com o elástico, D-996)."""
+    from estructo import criterios as cr
+    return float(cr.valor_efetivo("vigas_portico_elastico_com_transicao", projeto.criterios, edificio.norma,
+                                  edificio=edificio.id).valor) >= 0.5
 
 
 def envoltoria_grelha_portico(grelha: EsforcoViga, portico: EsforcoViga) -> EsforcoViga:
@@ -435,7 +454,8 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
             try:
                 from estructo.vigas import segunda_ordem as so          # VI.10b3f (D-1850): 0,95·γz, 15.7.2
                 pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo,
-                                                  segunda_ordem=so.do_projeto(projeto, edificio, portico))
+                                                  segunda_ordem=so.do_projeto(projeto, edificio, portico),
+                                                  elastico=_elastico_com_transicao(projeto, edificio))
             except lt.ErroLeitura as erro:        # D-379: sem a viga no pórtico, fica a grelha, com aviso
                 vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
         if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:
@@ -1105,6 +1125,39 @@ def iniciar_processo(projeto) -> None:
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _PROJETO_DO_PROCESSO = projeto
+
+
+def iniciar_processo_do_arquivo(arquivo: str) -> None:
+    """GD.10b (14/12/2026): `iniciar_processo` com o projeto lido do pickle gravado uma vez por quem abre os processos
+    (`projeto_em_arquivo`); com o início por «spawn» (Windows), o projeto ia em pickle uma vez por processo, na linha
+    da tela (OBRA-3 depois do global: ~0,8 s cada)."""
+    import pickle
+    with open(arquivo, "rb") as entrada:
+        projeto = pickle.load(entrada)
+    iniciar_processo(projeto)
+
+
+def iniciadores(projeto, pilha) -> tuple:
+    """(initializer, initargs) dos processos de trabalho com o projeto: no início por «fork», o próprio projeto (o
+    processo herda a memória); nos outros, um pickle num arquivo temporário feito uma vez, apagado quando a `pilha`
+    (`contextlib.ExitStack`) fechar, depois dos processos (registre antes de abrir o executor nela)."""
+    import multiprocessing
+    if multiprocessing.get_start_method() == "fork":
+        return iniciar_processo, (projeto,)
+    import os
+    import pickle
+    import tempfile
+    fd, arquivo = tempfile.mkstemp(prefix="estructo-processos-", suffix=".pickle")
+
+    def apagar(arquivo=arquivo):
+        try:
+            os.remove(arquivo)
+        except OSError:
+            pass
+    pilha.callback(apagar)
+    with os.fdopen(fd, "wb") as saida:
+        pickle.dump(projeto, saida, protocol=pickle.HIGHEST_PROTOCOL)
+    return iniciar_processo_do_arquivo, (arquivo,)
 
 
 @_pt.soltando_memorias

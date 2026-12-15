@@ -32,3 +32,24 @@ def test_somar_igual_a_conta_de_antes():
         assert sn.somar(a, b) == _antes(a, b)
         assert sn.somar(a, sn.Referencias()) == _antes(a, sn.Referencias())
         assert sn.somar(sn.Referencias(), b) == _antes(sn.Referencias(), b)
+
+
+def test_somar_com_chaves_guardadas_e_referencias_de_snap_por_figura():
+    """IU.F103: as referências da planta guardadas por figura (com as chaves dos pontos) saem iguais à conta inteira, e a
+    soma com outras também; a mesma figura de novo (memo) e figuras novas misturadas."""
+    from estructo import planta as pl
+    rnd = random.Random(11)
+
+    def fig(k, tipo):
+        def pt():
+            return (rnd.choice([0, 1, 2.5]) + rnd.choice([0.0, 1e-12]), float(rnd.choice([0, 1, 4])))
+        anel = tuple(pt() for _ in range(rnd.choice([2, 3, 4])))
+        return pl.Figura(f"E{k}", tipo, f"E{k}", (anel,), eixo=(pt(), pt()), camada=rnd.choice(["ativo", "ativo", "x"]))
+    figuras = [fig(k, rnd.choice(["Pilar", "Viga", "Laje", "Cubeta"])) for k in range(60)]
+    for _ in range(30):
+        figuras[rnd.randrange(len(figuras))] = fig(rnd.randrange(1000), rnd.choice(["Pilar", "Viga", "Laje"]))
+        nova, antes = pl.referencias_de_snap(figuras), pl._referencias_de_snap_inteiras(figuras)
+        assert nova == antes
+        extra = _refs(rnd, rnd.randint(0, 6))
+        assert sn.somar(nova, extra) == _antes(antes, extra)
+        assert sn.somar(sn.somar(nova, extra), extra) == _antes(_antes(antes, extra), extra)

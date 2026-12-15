@@ -3012,10 +3012,17 @@ class ElementoFisico:
     objeto: Any = field(compare=False, repr=False, default=None)
 
 
-def elementos_fisicos(edificio) -> list[ElementoFisico]:
+def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[ElementoFisico]:
+    """Os elementos físicos do edifício, na ordem de sempre. IU.F110 (15/12/2026, comandos ≤ 50 ms): com
+    `aponta_para`, só os que têm uma relação (fora «nasce_em» e «morre_em») com esse id, na mesma ordem, sem montar os
+    outros (`dependentes` montava o edifício inteiro, duas vezes por viga apagada: ~4 ms no OBRA-7)."""
     saida: list[ElementoFisico] = []
+
+    def fica(relacoes) -> bool:
+        return aponta_para is None or any(alvo == aponta_para for papel, alvo in relacoes
+                                          if papel not in ("nasce_em", "morre_em"))
     por_id = {pv.id: pv for pv in edificio.pavimentos}
-    for pilar in edificio.pilares:
+    for pilar in edificio.pilares if aponta_para is None else ():     # o pilar só tem «nasce_em» e «morre_em»
         plantas = tuple(lc.pavimento_id for lc in pilar.lances)
         fcks = tuple(pilar.fck if pilar.fck is not None
                      else (edificio.fck_do_pavimento(por_id[i], pilares=True) if i in por_id else None)
@@ -3025,47 +3032,65 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     for pav in edificio.pavimentos:
-        fck = edificio.fck_do_pavimento(pav)
+        fck_guardado: list = []
+
+        def fck_pav(pav=pav, guardado=fck_guardado):
+            if not guardado:
+                guardado.append(edificio.fck_do_pavimento(pav))
+            return guardado[0]
         for viga in pav.vigas:
-            saida.append(ElementoFisico(viga.id, viga.revisao, "Viga", viga.nome, (pav.id,), tuple(viga.pontos),
-                                        (fck,), (viga.b, viga.h), tuple(("apoio", i) for i in viga.apoios), viga))
+            relacoes = tuple(("apoio", i) for i in viga.apoios)
+            if fica(relacoes):
+                saida.append(ElementoFisico(viga.id, viga.revisao, "Viga", viga.nome, (pav.id,), tuple(viga.pontos),
+                                            (fck_pav(),), (viga.b, viga.h), relacoes, viga))
         for laje in pav.lajes:
+            relacoes = tuple(("viga_contorno", i) for i in laje.vigas_contorno)
+            if not fica(relacoes):
+                continue
             geometria = (tuple(laje.contorno), tuple(tuple(f) for f in laje.furos), laje.rebaixo)
             saida.append(ElementoFisico(laje.id, laje.revisao, "Laje", laje.nome, (pav.id,), geometria,
-                                        (fck,), (laje.espessura,),
-                                        tuple(("viga_contorno", i) for i in laje.vigas_contorno), laje))
+                                        (fck_pav(),), (laje.espessura,), relacoes, laje))
         for abertura in pav.aberturas:
-            saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
-                                        tuple(abertura.contorno), (None,), (), (("laje", abertura.laje_id),),
-                                        abertura))
+            relacoes = (("laje", abertura.laje_id),)
+            if fica(relacoes):
+                saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
+                                            tuple(abertura.contorno), (None,), (), relacoes, abertura))
         for furo in pav.furos_viga:                   # J.3b: hospedado na viga
-            saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
-                                        (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
-                                         furo.distancia), (None,), (), (("viga", furo.viga_id),), furo))
-        for bordo in pav.bordos:                      # J.2f: sem seção nem material; só a linha
+            relacoes = (("viga", furo.viga_id),)
+            if fica(relacoes):
+                saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
+                                            (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
+                                             furo.distancia), (None,), (), relacoes, furo))
+        for bordo in pav.bordos if aponta_para is None else ():    # J.2f: sem seção nem material; só a linha
             saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
                                         tuple(bordo.pontos), (None,), (), (), bordo))
         for bloco in getattr(pav, "blocos", ()):       # Q.2b: o bloco aponta os pilares que nascem nele
-            fck_b = bloco.fck if bloco.fck is not None else edificio.fck_fundacoes
             pilares_b = bloco.pilares if isinstance(bloco.pilares, list) else []
+            relacoes = tuple(("pilar", i) for i in pilares_b)
+            if not fica(relacoes):
+                continue
+            fck_b = bloco.fck if bloco.fck is not None else edificio.fck_fundacoes
             saida.append(ElementoFisico(bloco.id, bloco.revisao, "BlocoEstacas", bloco.nome, (pav.id,),
                                         (bloco.origem, bloco.angulo, tuple(
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (bloco.contorno if isinstance(bloco.contorno, list) else ()))),
-                                        (fck_b,), (bloco.altura,), tuple(("pilar", i) for i in pilares_b), bloco))
+                                        (fck_b,), (bloco.altura,), relacoes, bloco))
         for sapata in getattr(pav, "sapatas", ()):     # P.6i1: como o bloco
-            fck_s = sapata.fck if sapata.fck is not None else edificio.fck_fundacoes
             pilares_s = sapata.pilares if isinstance(sapata.pilares, list) else []
+            relacoes = tuple(("pilar", i) for i in pilares_s)
+            if not fica(relacoes):
+                continue
+            fck_s = sapata.fck if sapata.fck is not None else edificio.fck_fundacoes
             saida.append(ElementoFisico(sapata.id, sapata.revisao, "Sapata", sapata.nome, (pav.id,),
                                         (sapata.origem, sapata.angulo, tuple(
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (sapata.contorno if isinstance(sapata.contorno, list) else ()))),
-                                        (fck_s,), (sapata.altura, sapata.altura_borda),
-                                        tuple(("pilar", i) for i in pilares_s), sapata))
+                                        (fck_s,), (sapata.altura, sapata.altura_borda), relacoes, sapata))
         for va in getattr(pav, "vigas_alavanca", ()):
-            saida.append(ElementoFisico(va.id, va.revisao, "VigaAlavanca", va.nome, (pav.id,), (),
-                                        (edificio.fck_fundacoes,), (va.b, va.h),
-                                        (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio)), va))
+            relacoes = (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio))
+            if fica(relacoes):
+                saida.append(ElementoFisico(va.id, va.revisao, "VigaAlavanca", va.nome, (pav.id,), (),
+                                            (edificio.fck_fundacoes,), (va.b, va.h), relacoes, va))
     return saida
 
 
@@ -3076,8 +3101,7 @@ def indice_por_id(edificio) -> dict[str, ElementoFisico]:
 def dependentes(edificio, ident: str) -> list[ElementoFisico]:
     """Elementos que apontam para `ident` (vigas apoiadas, lajes contornadas por vigas ou bordos, aberturas hospedadas).
     O H.2 usa para recusar ou propagar a remoção."""
-    return [e for e in elementos_fisicos(edificio) if any(alvo == ident for papel, alvo in e.relacoes
-                                                          if papel not in ("nasce_em", "morre_em"))]
+    return elementos_fisicos(edificio, aponta_para=ident)
 
 
 def validar_escada(e: Escada, base: str) -> list:

@@ -41,11 +41,11 @@ def tem_protensao(edificio, pavimentos=None) -> bool:
 
 def rpus_depois_do_global(edificio, assinaturas_do_global: dict | None, criterios=(), pavimentos=None) -> list[str]:
     """D-1990: os nomes dos pavimentos com RPU cuja planta mudou depois do último processamento global
-    (`assinaturas_do_global`: `processamento.assinaturas` ao fim dele; a assinatura da planta leva as RPUs e os
-    cabos), ou todos os que têm RPU quando não se sabe (None: sem global nesta sessão). Chamada ANTES de gerar os
-    cabos."""
+    (`assinaturas_do_global`: `processamento.assinaturas_da_analise` ao fim dele; a assinatura da planta leva as RPUs,
+    não os cabos em planta, que a própria etapa gera: RR.12), ou todos os que têm RPU quando não se sabe (None: sem
+    global nesta sessão). Chamada ANTES de gerar os cabos."""
     from estructo import processamento as prc
-    atuais = prc.assinaturas(edificio, criterios) if assinaturas_do_global is not None else {}
+    atuais = prc.assinaturas_da_analise(edificio, criterios) if assinaturas_do_global is not None else {}
     nomes = []
     for p in edificio.pavimentos:
         if pavimentos is not None and p.id not in pavimentos:

@@ -1068,7 +1068,8 @@ def resolver_modelo(projeto, edificio, chave: str):
         combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                    pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-376
         return snap, cm.resolver_casos(snap), list(combs), list(av)
-    p = pr.resolver_grelha(projeto, edificio, pav_id)
+    from estructo_ui import resultado_do_global as rg      # RR.10: a do último global, com o modelo igual
+    p = rg.grelha_do_global(projeto, edificio, pav_id) or pr.resolver_grelha(projeto, edificio, pav_id)
     return p.snapshot, p.resultados, p.combinacoes, list(p.avisos)
 
 

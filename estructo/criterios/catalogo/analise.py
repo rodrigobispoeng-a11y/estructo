@@ -871,10 +871,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
     # VI.11z5 (15/12/2026, D-2326): na grelha do TQS V26 a viga ao lado de laje treliçada fica retangular (obra-padrão,
     # Piso 2, FOR0004M.GRE: V1, V2, V3, V5, V6 com a treliçada de capa 0,04, seção sem mesa); a nervurada segue com a
-    # mesa da capa (D-1056; V8 vão 1 com a nervurada de capa 0,05 em T). 0 = a treliçada também com a mesa da capa
+    # mesa da capa (D-1056). Padrão 0 por ora: ligada, a mesa da flexão (que sai da grelha, VT.1) perde a capa que o
+    # RELGER usa (BCs) e as reações do Piso 2 pioram (placar 34: 247 → 243); a ligar quando a rigidez da treliçada na
+    # grelha e a mesa do dimensionamento forem separadas
     DefinicaoCriterio("grelha_mesa_trelicada_retangular", "Grelha: viga ao lado de laje treliçada sem mesa colaborante "
-                      "dos dois lados (1 sim, como o TQS; 0 com a mesa da capa)",
-                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "dos dois lados na rigidez (1 sim, como o .GRE do TQS; 0 com a mesa da capa)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (FOR0004M.GRE do TQS V26 na obra-padrão, D-2326)", ("escritório", "edifício"),
                       _GLOBAL),
     DefinicaoCriterio("grelha_secao_t", "Grelha: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",

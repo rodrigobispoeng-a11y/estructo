@@ -2,7 +2,8 @@
 
 D-2326: na grelha (mesa da capa ligada, `mesas_do_portico`) a viga ao lado de laje TRELIÇADA fica retangular dos dois
 lados (V1, V2, V3, V5 e V6 do Piso 2 ao lado da treliçada de capa 0,04: seção sem mesa no .GRE). Critério
-`grelha_mesa_trelicada_retangular`, padrão 1; 0 volta à mesa da capa até 0,1·a (D-2318).
+`grelha_mesa_trelicada_retangular`, padrão 0 por ora (piorava as reações e tirava a mesa do dimensionamento);
+1 deixa a viga retangular; 0, a mesa da capa até 0,1·a (D-2318).
 
 D-2327: uma aba só por vão, a menor dos lados com laje (V8 vão 1: maciça 0,1·a = 0,364 de um lado, nervurada com o
 meio vazio 0,2245 do outro; bf = 0,599 = 0,15 + 2·0,2245 no .GRE e no .POR). Critério `portico_mesa_menor_aba`,
@@ -55,14 +56,14 @@ def _macica_e_nervurada(**criterios):
 
 
 def test_trelicada_deixa_a_viga_retangular_na_grelha():
-    sec = _trelicada()
+    sec = _trelicada(grelha_mesa_trelicada_retangular=1.0)
     dims = dict(sec.dimensoes)
     assert dims.get("b_esq", 0.0) == 0.0 and dims.get("b_dir", 0.0) == 0.0
     assert sec.iy == pytest.approx(0.15 * 0.5 ** 3 / 12, rel=1e-9)
 
 
-def test_trelicada_com_o_criterio_desligado_volta_a_mesa_da_capa():
-    dims = dict(_trelicada(grelha_mesa_trelicada_retangular=0.0).dimensoes)
+def test_trelicada_no_padrao_com_a_mesa_da_capa():
+    dims = dict(_trelicada().dimensoes)
     assert max(dims["b_esq"], dims["b_dir"]) > 0.4 and min(dims["b_esq"], dims["b_dir"]) == 0.0
     assert max(dims["hf_esq"], dims["hf_dir"]) == pytest.approx(0.04)
 

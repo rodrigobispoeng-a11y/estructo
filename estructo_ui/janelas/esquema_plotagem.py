@@ -77,11 +77,15 @@ class JanelaEsquemaPlotagem(QDialog):
         self.tabela_partes.setHorizontalHeaderLabels(COLUNAS_PARTES)
         self.tabela_partes.verticalHeader().setVisible(False)
         self.abas.addTab(self.tabela_partes, "Partes dos objetos")
-        self.tabela_conversao = QTableWidget(0, len(COLUNAS_CONVERSAO))
-        self.tabela_conversao.setObjectName("esquemaConversao")
-        self.tabela_conversao.setHorizontalHeaderLabels(COLUNAS_CONVERSAO)
-        self.tabela_conversao.verticalHeader().setVisible(False)
-        self.abas.addTab(self.tabela_conversao, "Conversão nível → pena (fôrmas)")
+        # JA.5 (15/12/2026): as 255 linhas da conversão (uma caixa de número cada) nascem quando a aba é mostrada ou
+        # a tabela é lida; até lá a conversão do esquema fica como veio (Esquema de plotagem ~0,6 s na OBRA-7)
+        self._tabela_conversao = QTableWidget(0, len(COLUNAS_CONVERSAO))
+        self._tabela_conversao.setObjectName("esquemaConversao")
+        self._tabela_conversao.setHorizontalHeaderLabels(COLUNAS_CONVERSAO)
+        self._tabela_conversao.verticalHeader().setVisible(False)
+        self._conversao_montada = False
+        self.abas.addTab(self._tabela_conversao, "Conversão nível → pena (fôrmas)")
+        self.abas.currentChanged.connect(lambda i: i == 1 and self.tabela_conversao)
         coluna.addWidget(self.abas, 1)
         botoes_arquivo = QHBoxLayout()
         self.botao_importar = QPushButton("Importar .LAYER…")
@@ -99,7 +103,14 @@ class JanelaEsquemaPlotagem(QDialog):
         caixa.rejected.connect(self.reject)
         coluna.addWidget(caixa)
         self._montar_partes()
-        self._montar_conversao()
+
+    @property
+    def tabela_conversao(self) -> QTableWidget:
+        """A tabela da conversão, montada no primeiro uso (JA.5)."""
+        if not self._conversao_montada:
+            self._conversao_montada = True
+            self._montar_conversao()
+        return self._tabela_conversao
 
     # --- partes ------------------------------------------------------------------------------------------------
     def _linhas(self):
@@ -189,7 +200,7 @@ class JanelaEsquemaPlotagem(QDialog):
 
     # --- conversão ---------------------------------------------------------------------------------------------
     def _montar_conversao(self) -> None:
-        t = self.tabela_conversao
+        t = self._tabela_conversao
         t.setRowCount(ep.NIVEIS[1])
         for i, nivel in enumerate(range(ep.NIVEIS[0], ep.NIVEIS[1] + 1)):
             item = QTableWidgetItem(str(nivel))
@@ -210,7 +221,9 @@ class JanelaEsquemaPlotagem(QDialog):
         t.horizontalHeader().setStretchLastSection(True)
 
     def _carregar_conversao(self) -> None:
-        t = self.tabela_conversao
+        if not self._conversao_montada:                     # monta já com o esquema da vez (JA.5)
+            return
+        t = self._tabela_conversao
         for i, nivel in enumerate(range(ep.NIVEIS[0], ep.NIVEIS[1] + 1)):
             pena = self._esquema.pena_impressa(nivel)
             t.item(i, 2).setText(pena.cor)
@@ -220,7 +233,9 @@ class JanelaEsquemaPlotagem(QDialog):
 
     def _ler_conversao(self) -> list[str]:
         erros = []
-        t = self.tabela_conversao
+        if not self._conversao_montada:                     # não mostrada: a conversão do esquema não mudou (JA.5)
+            return erros
+        t = self._tabela_conversao
         for i, nivel in enumerate(range(ep.NIVEIS[0], ep.NIVEIS[1] + 1)):
             cor = t.item(i, 2).text().strip().upper()
             if not ep._cor_valida(cor):

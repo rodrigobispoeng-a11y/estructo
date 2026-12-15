@@ -2531,7 +2531,78 @@ def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Fig
 
 
 def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
-    """Pontos e segmentos das figuras do pavimento ativo (os vizinhos não dão snap)."""
+    """Pontos e segmentos das figuras do pavimento ativo (os vizinhos não dão snap).
+
+    IU.F103 (15/12/2026): a parte de cada figura (pontos com a chave de `snaps._sem_repetidos`, segmentos, eixos,
+    polígonos e inserções em float) fica guardada pela figura (a figura que não mudou volta a mesma do redesenho por
+    partes); depois de um comando só as refeitas são convertidas, e a soma tira os repetidos como `snaps.referencias`.
+    O resultado é o de `_referencias_de_snap_inteiras` (OBRA-7, no programa: 24 → 4 ms por comando)."""
+    vistos: dict = {}
+    segmentos: list = []
+    eixos: list = []
+    poligonos: list = []
+    insercoes: dict = {}
+    memo = _MEMO_SNAP
+    for f in figuras:
+        if f.camada != "ativo":
+            continue
+        achado = memo.get(id(f))
+        if achado is None or achado[0] is not f:
+            achado = (f, _parte_de_snap(f))
+            if len(memo) >= _MAXIMO_MEMO_SNAP:
+                memo.clear()
+            memo[id(f)] = achado
+        pts, segs, eix, pols, ins = achado[1]
+        for chave, q in pts:
+            if chave not in vistos:
+                vistos[chave] = q
+        segmentos += segs
+        eixos += eix
+        poligonos += pols
+        for chave, q in ins:
+            if chave not in insercoes:
+                insercoes[chave] = q
+    saida = snaps.Referencias(tuple(vistos.values()), tuple(segmentos), tuple(eixos), (), (), tuple(poligonos),
+                              tuple(insercoes.values()))
+    object.__setattr__(saida, "_chaves", vistos)        # `snaps.somar` junta sem refazer as chaves
+    return saida
+
+
+_MEMO_SNAP: dict = {}           # id da figura → (figura, parte); a figura guardada impede o reuso do endereço
+_MAXIMO_MEMO_SNAP = 200_000
+
+
+def _chave_snap(q) -> tuple:
+    p = snaps._p(q)
+    return (round(p[0], 9), round(p[1], 9)), p
+
+
+def _parte_de_snap(f: Figura) -> tuple:
+    pontos: list = []
+    segmentos: list = []
+    eixos: list = []
+    poligonos: list = []
+    insercoes: list = []
+    for anel in f.contornos + f.furos + ((f.contorno_abaixo,) if f.contorno_abaixo else ()):
+        pontos += anel
+        segmentos += list(zip(anel, anel[1:] + anel[:1]))
+    if f.tipo != "Viga":        # J.19: Centro geométrico (o da viga cai fora dela e tiraria a ponta do eixo)
+        poligonos += [anel for anel in f.contornos if len(anel) >= 3]
+    if f.tipo == "Pilar":
+        insercoes += f.eixo                   # J.19: o ponto de inserção do pilar é a captura Inserção
+    else:
+        pontos += f.eixo
+        segmentos += list(zip(f.eixo, f.eixo[1:]))
+        if f.tipo == "Viga":
+            eixos += list(zip(f.eixo, f.eixo[1:]))
+    p = snaps._p
+    return (tuple(map(_chave_snap, pontos)), tuple((p(a), p(b)) for a, b in segmentos),
+            tuple((p(a), p(b)) for a, b in eixos), tuple(tuple(p(q) for q in anel) for anel in poligonos),
+            tuple(map(_chave_snap, insercoes)))
+
+
+def _referencias_de_snap_inteiras(figuras: Iterable[Figura]) -> snaps.Referencias:
+    """A conta de antes do IU.F103 (oráculo dos testes)."""
     pontos: list[Ponto] = []
     segmentos: list[tuple[Ponto, Ponto]] = []
     eixos: list[tuple[Ponto, Ponto]] = []

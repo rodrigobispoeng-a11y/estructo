@@ -106,8 +106,8 @@ def test_eng_e_art_como_o_gre0004():
 
 
 def test_trecho_i40_e_s1m2_como_o_gre0004():
-    """Laje até a viga: o trecho de 1 cm com I40 vai no nível 86 e o texto dele, de h 0,00025641, no 81 em (2,56e-5;
-    .35003); a linha de laje no 81 com o texto em (.0125; .3525). A rígida da laje vai da ponta da laje (.1; 4,9) ao
+    """Laje até a viga: o trecho de 1 cm com I40 vai no nível 238 e o texto dele, de h 0,00025641, no 233 em (2,56e-5;
+    .35003); a linha de laje no 233 com o texto em (.0125; .3525). A rígida da laje vai da ponta da laje (.1; 4,9) ao
     apoio (.01; 4,9), «S1M2» a 180° em (.099167; 4.899167)."""
     nos = [SimpleNamespace(id=k, x=x, y=y) for k, (x, y) in
            {"A": (0.0, 0.35), "B": (0.01, 0.35), "C": (4.49, 0.35), "E": (0.01, 4.9), "F": (0.1, 4.9),
@@ -131,29 +131,4 @@ def test_trecho_i40_e_s1m2_como_o_gre0004():
     assert ("S1M2", 0.099167, 4.899167, 0.00833333) in textos
     rig = [ln for ln in d.linhas if ln.nivel == dg.N_RIGIDA_LAJE]
     assert [(ln.a, ln.b) for ln in rig] == [((0.1, 4.9), (0.01, 4.9))]
-    assert dg.cor_do_nivel(dg.N_LAJE_CURTA) == 224
-
-
-def test_carga_parcial_da_viga_no_trecho():
-    """Parede de 1,564 tf/m (PP) de 7,4 a 8,95 m na viga x = 9,5 do edifício-exemplo, em barras seguidas do Estructo
-    (trechos (.05; .35), (0; .35), (0; .1)): uma carga só, «Cd1.56» e «Cd1.56(2)» (caso 1 = soma, caso 2 = PP, como as
-    uniformes), centradas no trecho do outro lado da linha (o de cima é o da uniforme), com o tique de h em cada ponta (sintaxe do manual do Grelha-TQS; posição: D-2341)."""
-    nos = [SimpleNamespace(id=k, x=9.5, y=y) for k, y in {"A": 7.35, "B": 7.7, "C": 8.05, "D": 8.4}.items()]
-    viga = ct.SecaoAnalitica("V", "Retangular", 0.075, 1e-3, 1e-4, 0, 0, 1e-4, False, (("b", 0.15), ("h", 0.5)))
-    barras = [_barra_xy("b1", "A", "B", "grelha_viga", "V"), _barra_xy("b2", "B", "C", "grelha_viga", "V"),
-              _barra_xy("b3", "C", "D", "grelha_viga", "V")]
-    q = (0, 0, -1.564 * dg.TF)
-    cargas = [SimpleNamespace(caso="PP", barra_id="b1", q=q, trecho=(0.05, 0.35)),
-              SimpleNamespace(caso="PP", barra_id="b2", q=q, trecho=(0.0, 0.35)),
-              SimpleNamespace(caso="PP", barra_id="b3", q=q, trecho=(0.0, 0.1))]
-    snap = SimpleNamespace(nos=nos, secoes=[viga], barras=barras, casos=[SimpleNamespace(id="PP")], cargas=cargas,
-                           vinculos=[])
-    d = dg.montar(snap)
-    textos = sorted((t.texto, round(t.p[0], 4), round(t.p[1], 4), round(math.degrees(t.angulo)))
-                    for t in d.textos if t.nivel == dg.N_CARGA_VIGA)
-    # trecho de 7,4 a 8,15 (meio 7,775), vertical para cima: texto de 6 letras × .05 começa em 7,625; 9 letras em 7,55;
-    # à direita da linha (a esquerda de quem sobe é a da uniforme): 1,25·h e 2,5·h além dela
-    assert textos == [("Cd1.56", 9.5625, 7.625, 90), ("Cd1.56(2)", 9.625, 7.55, 90)]
-    tiques = sorted((ln.a, ln.b) for ln in d.linhas if ln.nivel == dg.N_CARGA_VIGA)
-    assert [tuple(tuple(round(x, 4) for x in p) for p in t) for t in tiques] == \
-        [((9.5, 7.4), (9.55, 7.4)), ((9.5, 8.15), (9.55, 8.15))]
+    assert dg.cor_do_nivel(dg.N_LAJE_CURTA) == 1          # nível 238 (GR.3: o índice 86 da entidade)

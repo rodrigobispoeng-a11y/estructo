@@ -414,20 +414,52 @@ FORA_DA_ENTRADA = ("documentos", "folhas", "vistas_folha", "vistas_salvas")     
 _REVISAO = __import__("re").compile(r'"revisao": -?\d+(?:, )?')
 
 
-def entrada_do_modelo(projeto, edificio, extra=None) -> str:
-    """A marca do modelo de onde a tela refaz as plantas, cortes e notas das folhas: o projeto (critérios, estilos) e
-    o edifício sem os desenhos das folhas, a versão do programa e `extra` (a tabela de camadas das Configurações).
-    Conta uma vez por emissão (OBRA-7: ~0,4 s)."""
-    import copy
-    import hashlib
+class MarcaDoModelo(str):
+    """EM.21: a marca do modelo inteiro (o texto) e, em `por_pavimento`, a de cada pavimento para a planta dele: o
+    modelo sem os desenhos (cotas, textos) dos outros pavimentos e sem os registros da cotagem automática deles. A
+    planta de um pavimento só desenha os desenhos dele (`VistaPlanta._desenhos_do_pavimento`); o «Gerar detalhamento»
+    lança as cotas automáticas pavimento a pavimento depois de desenhar as plantas dos anteriores."""
+    por_pavimento: dict
+
+
+_COTA_AUTO = __import__("re").compile(r'"cota_auto": "[^"]*"(?:, )?')
+
+
+def _texto(obj) -> str:
     import json
     from dataclasses import asdict
+    texto = json.dumps(asdict(obj) if not isinstance(obj, list) else [asdict(x) for x in obj], sort_keys=True,
+                       default=repr, ensure_ascii=False)
+    # EM.21: sem a revisão dos elementos (o comando que confirma o «Gerar detalhamento» dá revisão nova às cotas que
+    # ele lançou, com o mesmo conteúdo) e sem a chave da cota automática (que ele apaga ao confirmar; nada a desenha)
+    return _COTA_AUTO.sub("", _REVISAO.sub("", texto))
+
+
+def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
+    """A marca do modelo de onde a tela refaz as plantas, cortes e notas das folhas: o projeto (critérios, estilos) e
+    o edifício sem os desenhos das folhas, a versão do programa e `extra` (a tabela de camadas das Configurações).
+    Conta uma vez por emissão (OBRA-7: ~0,4 s). Ver `MarcaDoModelo` para a marca de cada pavimento."""
+    import copy
+    import hashlib
 
     import estructo
     leve = copy.copy(edificio)
     for chave in FORA_DA_ENTRADA:
         if hasattr(leve, chave):
             setattr(leve, chave, [])
+    pavimentos = list(getattr(leve, "pavimentos", None) or [])
+    desenhos = {}
+    sem_desenhos = []
+    for pav in pavimentos:
+        desenhos[pav.id] = list(getattr(pav, "desenhos", None) or [])
+        c = copy.copy(pav)
+        if hasattr(c, "desenhos"):
+            c.desenhos = []
+        sem_desenhos.append(c)
+    cotagens = list(getattr(leve, "cotagens", None) or [])
+    leve.pavimentos = sem_desenhos
+    if hasattr(leve, "cotagens"):
+        leve.cotagens = []
     sem = copy.copy(projeto)
     sem.edificios = []
     if hasattr(sem, "revisao"):
@@ -437,12 +469,21 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> str:
     except (AttributeError, OSError, ValueError, RuntimeError):   # sem versão conhecida, nenhuma marca vale
         import uuid
         versao = uuid.uuid4().hex
-    texto = json.dumps([versao, asdict(sem), asdict(leve), repr(extra)], sort_keys=True, default=repr,
-                       ensure_ascii=False)
-    # EM.21: sem a revisão dos elementos (o comando que confirma o «Gerar detalhamento» dá revisão nova às cotas que
-    # ele lançou, com o mesmo conteúdo)
-    texto = _REVISAO.sub("", texto)
-    return hashlib.sha1(texto.encode("utf-8")).hexdigest()
+    base = repr([versao, _texto(sem), _texto(leve), repr(extra)])
+    partes = {pav.id: _texto(desenhos[pav.id]) + _texto([c for c in cotagens if c.pavimento_id == pav.id])
+              for pav in pavimentos}
+    resto = _texto([c for c in cotagens if c.pavimento_id not in partes])
+
+    def sha(*textos) -> str:
+        h = hashlib.sha1()
+        for t in textos:
+            h.update(t.encode("utf-8"))
+            h.update(b"\0")
+        return h.hexdigest()
+
+    marca = MarcaDoModelo(sha(base, resto, *partes.values()))
+    marca.por_pavimento = {pid: sha(base, resto, parte) for pid, parte in partes.items()}
+    return marca
 
 
 def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
@@ -450,7 +491,9 @@ def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
     if not entrada:
         return None
     import hashlib
-    partes = (entrada, doc.tipo, doc.pavimento_id or "", int(vista.escala or 0), getattr(folha, "locacao", "") or "",
+    if doc.tipo == TIPO_PLANTA and doc.pavimento_id:                    # EM.21: a planta pela marca do pavimento
+        entrada = (getattr(entrada, "por_pavimento", None) or {}).get(doc.pavimento_id, entrada)
+    partes = (str(entrada), doc.tipo, doc.pavimento_id or "", int(vista.escala or 0), getattr(folha, "locacao", "") or "",
               round(fator_largura(doc), 9) if e_corte(doc) else 1.0)
     return hashlib.sha1(repr(partes).encode("utf-8")).hexdigest()
 

@@ -83,3 +83,32 @@ def test_marca_sem_a_revisao_dos_elementos():
     assert plf.entrada_do_modelo(projeto, e) == marca
     e.pavimentos[0].nome += " B"
     assert plf.entrada_do_modelo(projeto, e) != marca
+
+
+def test_marca_da_planta_so_com_os_desenhos_do_pavimento():
+    """O gerar lança as cotas automáticas pavimento a pavimento depois de desenhar as plantas dos anteriores, e ao
+    confirmar apaga a chave `cota_auto` das cotas: a planta de um pavimento (que só desenha as cotas dele) guarda a
+    marca do modelo sem os desenhos dos outros pavimentos e sem a chave; o modelo inteiro (cortes, notas) muda."""
+    from estructo.modelo import DesenhoPlanta
+    projeto, e = _gerar()
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    outro = next(p for p in e.pavimentos if p.id != tipo.id)
+    doc, v, folha = _planta_e_vista(e)
+    assert doc.pavimento_id == tipo.id
+    marca = plf.entrada_do_modelo(projeto, e)
+    chave = plf.chave_de_entrada(marca, doc, v, folha)
+    assert plf.refeito_com_a_marca(doc, chave)
+    # cota lançada noutro pavimento: a planta do Tipo segue valendo; a marca inteira muda
+    outro.desenhos.append(DesenhoPlanta(tipo="Cota linear", pontos=[(0, 0), (1000, 0), (1000, 500)], cota_auto="k"))
+    nova = plf.entrada_do_modelo(projeto, e)
+    assert str(nova) != str(marca)
+    assert plf.chave_de_entrada(nova, doc, v, folha) == chave
+    # a chave da cota automática apagada (confirmar o gerar) não muda nada
+    cota = DesenhoPlanta(tipo="Cota linear", pontos=[(0, 0), (2000, 0), (2000, 500)], cota_auto="faces|x")
+    tipo.desenhos.append(cota)
+    com_cota = plf.chave_de_entrada(plf.entrada_do_modelo(projeto, e), doc, v, folha)
+    assert com_cota != chave                                    # a cota do próprio pavimento muda a planta
+    cota.cota_auto = ""
+    assert plf.chave_de_entrada(plf.entrada_do_modelo(projeto, e), doc, v, folha) == com_cota
+    cota.pontos[1] = (2500, 0)
+    assert plf.chave_de_entrada(plf.entrada_do_modelo(projeto, e), doc, v, folha) != com_cota

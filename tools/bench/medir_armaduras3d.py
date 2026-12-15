@@ -86,6 +86,7 @@ def medir_3d(editor, rotulo):
     # órbita como o arrasto do mouse (2° por movimento), câmera de longe (o enquadramento ao abrir)
     gs = []
     for _ in range(NG):
+        getattr(vista, "_camera_andando", lambda: None)()   # o arrasto (JA.9)
         w3.orbitar_turntable(cam, 2.0, 0.0); ren.ren.ResetCameraClippingRange(); gs.append(quadro())
         app.processEvents()
     r["girar de longe quadro P50 ms"], r["girar de longe quadro P95 ms"] = pq(gs, 50), pq(gs, 95)
@@ -103,6 +104,7 @@ def medir_3d(editor, rotulo):
     r["zoom depois (nervuras) P50 ms"], r["zoom depois máx ms"] = pq(paradas, 50), round(max(paradas))
     gs = []
     for _ in range(NG):
+        getattr(vista, "_camera_andando", lambda: None)()   # o arrasto (JA.9)
         w3.orbitar_turntable(cam, 2.0, 0.0); ren.ren.ResetCameraClippingRange(); gs.append(quadro())
         app.processEvents()
     r["girar de perto quadro P50 ms"], r["girar de perto quadro P95 ms"] = pq(gs, 50), pq(gs, 95)

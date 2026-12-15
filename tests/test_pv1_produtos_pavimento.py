@@ -109,7 +109,7 @@ def _secoes(dado, rot, **kw):
 def test_cada_produto_fica_na_sua_subpasta():
     """Eng. Rodrigo, 15/12/2026 09h33 UTC: «cada produto fica dentro da subpasta (exemplo: pranchas de vigas fica
     dentro da pasta vigas)»."""
-    from estructo_ui.navegador import RELATORIOS, VISUALIZADOR_GRELHA, alvo_do_item, produtos_das_folhas
+    from estructo_ui.navegador import DESENHO_GRELHA, RELATORIOS, VISUALIZADOR_GRELHA, alvo_do_item, produtos_das_folhas
     rot = {"E1": "Torre", "P1": "Tipo", "F1": "Vigas do tipo", "estado:F1": "A1 • Emitida • R00",
            "status:F1": "Emitida"}
     assert list(_secoes(("pavimento", "E1", "P1"), rot)) == ["Modelo estrutural"]
@@ -122,6 +122,7 @@ def test_cada_produto_fica_na_sua_subpasta():
     assert "Pranchas" in _secoes(("grupo", "E1", "P1", "plantas"), rot)
     grelha = _secoes(("grupo", "E1", "P1", "grelha"), rot)
     assert [(p.titulo, p.alvo.editor, p.alvo.origem, p.estado) for p in grelha["Grelha"]] == [
+        ("Desenho da grelha", DESENHO_GRELHA, ("grelha_desenho", "E1", "P1"), "em_dia"),   # GR.1: o modelo, sempre
         ("Grelha ELU", VISUALIZADOR_GRELHA, ("grelha", "E1", "P1", "ELU"), "sem_calculo"),
         ("Grelha ELS", VISUALIZADOR_GRELHA, ("grelha", "E1", "P1", "ELS"), "sem_calculo")]
     assert {p.estado for p in _secoes(("grupo", "E1", "P1", "grelha"), rot, processado=True)["Grelha"]} == {"em_dia"}
@@ -161,7 +162,7 @@ def test_duplo_clique_abre_a_grelha_e_os_quantitativos(qtbot, monkeypatch):
     monkeypatch.setattr(j, "abrir_visualizador_esforcos", lambda *a, **k: pedidos.append((a, k)))
     monkeypatch.setattr(j, "mostrar_relatorios", lambda pagina="inicio": pedidos.append(pagina))
     tipo = ed.pavimentos[1]
-    j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][1].alvo)
+    j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][2].alvo)
     j.abrir_editor(_secoes(("grupo", ed.id, tipo.id, "listagens"), j._rotulos)["Quantitativos"][0].alvo)
     assert pedidos == [((tipo.id, "D", "ELS"), {}), f"materiais/{tipo.id}"]
     assert j.barra_topo.pavimento.currentData() == tipo.id
@@ -179,7 +180,7 @@ def test_produto_que_nao_e_a_planta_esconde_a_planta_viva(qtbot):
     assert j.selecionar_na_arvore(("pavimento", ed.id, tipo.id))
     vista = j.vista_principal
     assert vista.planta is not None and not vista.planta.isHidden()
-    vista.mostrar(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][0].alvo)
+    vista.mostrar(_secoes(("grupo", ed.id, tipo.id, "grelha"), j._rotulos)["Grelha"][1].alvo)
     assert vista.planta.isHidden() and not vista.corpo.isHidden()
     vista.mostrar(_secoes(("pavimento", ed.id, tipo.id), j._rotulos)["Modelo estrutural"][0].alvo)
     assert not vista.planta.isHidden() and vista.corpo.isHidden()          # volta sem recarregar

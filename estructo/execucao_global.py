@@ -86,6 +86,7 @@ class ResultadoGlobal:
     sapatas: object = None                               # ProcessamentoSapatas
     blocos: object = None                                # ProcessamentoBlocos
     brocas: object = None                                # broca_carga.ProcessamentoBrocas (BR.3)
+    lispil: dict = field(default_factory=dict)           # PL.3b: (pilar, lance) → (LanceLispil, opções)
     avisos_portico: list = field(default_factory=list)
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
     tipos_detalhados: tuple = ()                         # tipos do Detalhar elementos que geraram `detalhes`
@@ -473,6 +474,16 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     raise
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
+                if r.pilares is not None and passo not in r.erros:
+                    # PL.3b (Eng. Rodrigo, 15/12/2026): a listagem de armadura por bitola sai pronta do global
+                    avisar(passo, 0, 0, "Armadura por bitola dos lances (listagem LISPIL)")
+                    try:
+                        from estructo import relatorios_pilares_tqs as rpt
+                        rpt.lispil_no_global(edificio, r, processos)
+                    except Cancelado:
+                        raise
+                    except Exception:                # noqa: BLE001 (a página monta o que faltar ao abrir)
+                        r.lispil.clear()
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
                 try:

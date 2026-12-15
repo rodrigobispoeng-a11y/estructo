@@ -44,10 +44,11 @@ class JanelaSomatorioCargas(QDialog):
         self.u_forca = unidade_de_apresentacao("forca", perfil)
         self.somatorios: dict[tuple[str, int], som.Somatorio] = {}
         self.erros: dict[tuple[str, int], str] = {}
+        memo: dict = {}                                 # JA.8: sólidos dos pilares uma vez para todas as plantas
         for inst in edificio.instancias():
             chave = (inst.pavimento_id, inst.indice)
             try:
-                self.somatorios[chave] = som.somar(projeto, edificio, *chave)
+                self.somatorios[chave] = som.somar(projeto, edificio, *chave, memo=memo)
             except ValueError as erro:                 # carga inválida: a validação já acusa; aqui só o motivo
                 self.erros[chave] = str(erro)
         coluna = QVBoxLayout(self)

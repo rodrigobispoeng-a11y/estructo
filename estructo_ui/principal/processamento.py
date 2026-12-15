@@ -133,6 +133,77 @@ class ProcessamentoMixin:
             contexto.caminho_base = self.caminho_base_indices()
         return self._abrir_relatorios([], "Relatórios", None, contexto, inicio)
 
+    def contexto_dos_relatorios(self):
+        """O `Contexto` dos relatórios do último processamento do edifício de trabalho, ou None sem processamento."""
+        from estructo import relatorios_resultados as rr
+        e = self._edificio_de_trabalho()
+        guardado = getattr(self, "resultado_global", None)
+        if e is None or guardado is None or guardado[0] != e.id:
+            return None
+        return rr.Contexto(e, guardado[1], getattr(self, "central", None), e.processamento,
+                           getattr(self, "projeto", None))
+
+    def pedir_caminho_exportacao(self, nome: str, formato: str) -> str:
+        """Gancho dos testes: onde gravar o relatório exportado ("" cancela)."""
+        from PySide6.QtWidgets import QFileDialog
+        filtro = "PDF (*.pdf)" if formato == "pdf" else "Texto (*.txt)"
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar relatório", f"{nome}.{formato}", filtro)
+        return caminho
+
+    def pedir_pasta_exportacao(self) -> str:
+        """Gancho dos testes: a pasta onde gravar os relatórios da pasta Pilares ("" cancela)."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self, "Exportar relatórios de pilares")
+
+    def exportar_relatorio_pilares(self, pagina: str, formato: str, caminho: str | None = None,
+                                   contexto=None) -> str:
+        """PL.4 (Eng. Rodrigo, 15/12/2026: «possibilite exportar os relatórios em PDF e TXT», «ao clicar com o direito
+        na árvore»): grava a página `tqs/…` (relatório inteiro ou listagem) em PDF ou TXT. Devolve o caminho ("" sem
+        processamento ou cancelado)."""
+        from estructo import relatorios_pilares_tqs as rpt
+        ctx = contexto or self.contexto_dos_relatorios()
+        if ctx is None:
+            self.statusBar().showMessage("Exportar: rode o processamento global antes (sem resultado nesta sessão).",
+                                         6000)
+            return ""
+        nome = rpt.nome_do_arquivo(pagina, ctx)
+        caminho = caminho or self.pedir_caminho_exportacao(nome, formato)
+        if not caminho:
+            return ""
+        if formato == "txt":
+            texto = rpt.texto_para_exportar(pagina, ctx)
+            # UTF-8 com BOM (o Bloco de Notas reconhece): σ, ν, λ e ρ do relatório não cabem no Latin-1 do .LST
+            with open(caminho, "w", encoding="utf-8-sig", newline="") as f:
+                f.write(texto)
+        else:
+            from estructo_ui import relatorio_pdf as rp
+            from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal, imagem_do_recurso
+            edificio = getattr(ctx.edificio, "nome", "") or "Edifício"
+            rp.exportar(caminho, ctx, rpt.paginas_para_exportar(pagina, ctx), titulo=rpt.titulo_da_pagina(pagina),
+                        edificio=edificio, rodape=JanelaRelatorioGlobal._rodape_pdf(), recurso=imagem_do_recurso,
+                        como_na_tela=True)
+        self.statusBar().showMessage(f"Relatório gravado em {caminho}", 6000)
+        return caminho
+
+    def exportar_pasta_pilares(self, dado, formato: str, pasta: str | None = None) -> list[str]:
+        """PL.4: todos os relatórios e listagens da pasta Pilares do pavimento, um arquivo cada, na pasta escolhida."""
+        from pathlib import Path
+
+        from estructo import relatorios_pilares_tqs as rpt
+        from estructo_ui.navegador import paginas_exportaveis
+        ctx = self.contexto_dos_relatorios()
+        if ctx is None:
+            self.statusBar().showMessage("Exportar: rode o processamento global antes (sem resultado nesta sessão).",
+                                         6000)
+            return []
+        pasta = pasta or self.pedir_pasta_exportacao()
+        if not pasta:
+            return []
+        Path(pasta).mkdir(parents=True, exist_ok=True)
+        return [self.exportar_relatorio_pilares(pag, formato, str(Path(pasta) / f"{rpt.nome_do_arquivo(pag, ctx)}"
+                                                                                 f".{formato}"), ctx)
+                for _t, pag in paginas_exportaveis(dado)]
+
     def caminho_base_indices(self) -> str:
         """Base de índices do escritório (faixa típica): na pasta de bibliotecas, se houver, ou na do usuário."""
         from pathlib import Path

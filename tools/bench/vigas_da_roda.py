@@ -2,8 +2,11 @@
 
 Sem tela. Para cada viga do pavimento (ou as N mais compridas): grip na 1ª ponta (5 cm), as vigas da planta pela
 conta por partes (`planta._vigas_da_planta_guardadas`), com o tamanho das voltas (refeitas, roda) e o tempo; desfaz.
+ESTICAR=1 (IU.F118): o grip estica a viga 5 cm na mesma reta (o +5 cm em x encurta as vigas que começam à esquerda e,
+no OBRA-7 LAZER, abre a laje do lado: a laje inteira muda e a conta por partes desiste com razão).
 Uso: vigas_da_roda.py <raiz> <obra.estr> <pavimento> [n_vigas] [repeticoes]"""
 import gc
+import os
 import statistics
 import sys
 import time
@@ -44,10 +47,15 @@ vigas = sorted(pav.vigas, key=comprimento, reverse=True)[:NV]
 linhas = []
 for v in vigas:
     x, y = v.pontos[0]
+    gx, gy = x + 0.05, y
+    if os.environ.get("ESTICAR"):
+        (bx, by) = v.pontos[1]
+        d = max(((x - bx) ** 2 + (y - by) ** 2) ** 0.5, 1e-9)
+        gx, gy = x + (x - bx) / d * 0.05, y + (y - by) / d * 0.05
     ts = []
     for _ in range(REP):
         try:
-            dif = ajustar_lajes(ed, cm.mover_vertice(ed, v.id, 0, (x + 0.05, y), pav.id))
+            dif = ajustar_lajes(ed, cm.mover_vertice(ed, v.id, 0, (gx, gy), pav.id))
             h.executar(dif)
         except cm.ComandoRecusado:
             break
@@ -61,7 +69,6 @@ for v in vigas:
         continue
     linhas.append((v.nome, round(comprimento(v), 1), round(statistics.median(ts), 1)))
     print(f"{v.nome:8s} L={comprimento(v):6.1f} m  vigas da planta P50 {statistics.median(ts):6.1f} ms", flush=True)
-import os  # noqa: E402
 if os.environ.get("PERFIL"):
     import cProfile
     import pstats

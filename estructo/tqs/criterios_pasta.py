@@ -223,7 +223,36 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
     _ler_lajeplan(raiz, r)
     _ler_nervura(raiz, r)
     _ler_grefor(raiz, r)
+    _ler_gama_concreto(raiz, r)
     return r
+
+
+# VI.11z6 (D-2328, 15/12/2026): o peso específico do concreto armado que o TQS usou no peso próprio está no CRESCRIT.DAT
+# da raiz («2.500 $ Peso específico do concreto armado (2,5 tf/m³)»; obra-padrão: a barra de viga 15 × 50 do FOR0004M.GRE
+# leva 0,188 tf/m = 0,15·0,50·2,5). Na obra importada o Estructo usa esse valor em kN/m³ (1 tf = 9,80665 kN, D-17, como as
+# cargas importadas). Aplicado desde a D-2330 (VI.11z7): antes o ΣFZ do PP caía para −1,2 % porque o pórtico pesava as
+# vigas e os pilares pelo volume sem os encontros (−6 % nas vigas), compensado pelos 25 kN/m³
+_RE_GAMA = re.compile(r"^\s*([-+]?\d+(?:\.\d*)?)\s*\$\s*peso espec\S*fico do concreto armado", re.IGNORECASE)
+
+
+def _ler_gama_concreto(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    from estructo.unidades import KN_POR_TF
+    chave = "peso_especifico_concreto_armado"
+    if chave in r.valores:
+        return
+    achados = [float(m.group(1)) for m in (_RE_GAMA.match(x) for x in _linhas(_filho(raiz, "CRESCRIT.DAT"))) if m]
+    if not achados:
+        return
+    if len(achados) > 1:
+        r.avisos.append(f"CRESCRIT.DAT: o peso específico do concreto armado aparece {len(achados)} vezes; fica o padrão")
+        return
+    v = achados[0] * KN_POR_TF
+    if not POR_CHAVE[chave].valido(v):
+        r.avisos.append(f"CRESCRIT.DAT: peso específico do concreto armado = {_txt(v)} kN/m³ fora do intervalo; fica o "
+                        "padrão")
+        return
+    r.valores[chave] = (v, "CRESCRIT.DAT")
 
 
 # D-2055 (VI.10f4, 12/12/2026): o redutor de mola e o multiplicador da largura equivalente que a grelha do TQS USOU estão

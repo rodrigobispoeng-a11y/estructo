@@ -92,6 +92,16 @@ class Hipotese:
         return self.tqs.strip().lower() == self.estructo.strip().lower()
 
 
+def _asw_cisalhamento_torcao(cort) -> float:
+    """Asw (cm²/cm, todos os ramos) do Estructo comparável ao «Asw[C+T]» do RELGER do TQS: a soma calculada da cortante
+    e da torção, nunca abaixo da taxa mínima. Com a mínima única (CAL.5, D-1822) e torção, o `por_ramo` dos estribos é
+    a soma CALCULADA e a mínima entra pelo espaçamento (`total_min`); o RELGER mostra já o maior dos dois (Piso 2 da
+    obra-padrão, V6 vão 1: Asw[C] 0 + 2 × 0,5 < Aswmin 1,7 → Asw[C+T] 1,7)."""
+    est = cort.estribos
+    return max(cort.cortante.asw_calc, getattr(est, "por_ramo", 0.0) * getattr(est, "ramos", 0),
+               getattr(est, "total_min", 0.0))
+
+
 def _g(x: float) -> str:
     return f"{x:g}".replace(".", ",")
 
@@ -382,7 +392,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             if cort is not None:
                 lin(k, "Cisalhamento", "Vsd máx", "kN", vsd_t, cort.vsd, TOL_ESFORCO, 0.005 * f, "V",
                     crit="TOLERÂNCIAS v1 item 8 (Vsd do TQS = 1,4 × Vk)")
-                asw_e = max(cort.cortante.asw_calc, getattr(cort.estribos, "por_ramo", 0.0) * cort.estribos.ramos) * 100
+                asw_e = _asw_cisalhamento_torcao(cort) * 100
                 lin(k, "Cisalhamento", "Asw calc. (cis. + torção)", "cm²/m", asw_t, asw_e, TOL_AS, 0.05, "Asw")
                 lin(k, "Cisalhamento", "Asw mín.", "cm²/m", mn_t, cort.cortante.asw_min * 100, TOL_AS, 0.05, "Asw")
                 lin(k, "Cisalhamento", "Estribo adotado", "", None, None, txt_t=est_t,

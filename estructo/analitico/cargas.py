@@ -109,9 +109,14 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag,
                                        mais_proxima=_parede_na_mais_proxima(projeto, edificio, laje, r))
+    pp_secao = _pp_da_viga_pela_secao(projeto, edificio, snap)
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
-        cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag,
+        tot = totais
+        if pp_secao is not None and (viga.id, "PP") in totais and barras:
+            tot = {k: v for k, v in totais.items() if k != (viga.id, "PP")}
+            cargas += pp_secao(viga, barras, ocorrencia)
+        cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), tot, viga.nome, diag,
                               _eixo_sem_carga_no_rigido(projeto, edificio, barras,
                                                         som.comprimento_da_viga(pt.ler(viga, pavimento_id, ocorrencia))))
     concentradas: list[ct.CargaConcentrada] = []
@@ -480,16 +485,24 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                 vigas[(o.elemento_id, o.ocorrencia)].append(b)
             elif o.motivo == "lance_pilar":          # o lance se acha pela cota do meio da barra (os nós entre lances
                 lances[o.elemento_id].append((b, (z[b.no_i] + z[b.no_j]) / 2))   # são comuns às duas plantas)
+    pp_secao = _pp_do_portico_pela_secao(projeto, edificio, snap)
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
         totais = _totais(som.somar(projeto, edificio, pav.id, inst.indice))
         for viga in sorted(pav.vigas, key=ordem_estavel):
             barras = vigas.get((viga.id, inst.indice), [])
-            cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), totais, viga.nome, diag,
+            tot = totais
+            if pp_secao is not None and (viga.id, "PP") in totais and barras:           # D-2330
+                tot = {k: v for k, v in totais.items() if k != (viga.id, "PP")}
+                cargas += pp_secao.viga(viga, barras, inst.indice)
+            cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), tot, viga.nome, diag,
                                   _eixo_sem_carga_no_rigido(projeto, edificio, barras))
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
+            if pp_secao is not None and barras:                                         # D-2330
+                cargas += pp_secao.pilar(pilar, barras, prisma.ocorrencia)
+                continue
             totais = {(pilar.id, "PP"): gama * prisma.volume}
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_do_pilar(snap, barras), totais, pilar.nome,
                                   diag)
@@ -1554,6 +1567,78 @@ def _pelo_intervalo(barras) -> list:
     soma do total não depender do UUID do elemento."""
     return sorted(barras, key=lambda b: (b.origem[0].intervalo is None, tuple(b.origem[0].intervalo or ()),
                                          b.origem[0].motivo, b.id))
+
+
+def _pp_da_viga_pela_secao(projeto, edificio, snap):
+    """VI.11z6 (D-2329): com o critério `cargas_viga_pp_pela_secao` (padrão sim, como o TQS), o peso próprio da viga na
+    grelha é γ·bw·h por metro em cada barra deformável dela (a alma da seção da barra), como o FOR*M.GRE do TQS V26
+    (obra-padrão: 0,188 tf/m = 0,15·0,50·2,5 em todas as barras de viga, também nos cruzamentos com outras vigas); com
+    «não», o volume sem os encontros (somatório) espalhado pelas barras. Devolve a função (viga, barras, ocorrência) →
+    cargas, ou None com o critério desligado."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("cargas_viga_pp_pela_secao", projeto.criterios, edificio.norma, edificio=edificio.id).valor:
+        return None
+    gama = som.peso_especifico(projeto, edificio)
+    secoes = {x.id: x for x in snap.secoes}
+
+    def cargas(viga, barras, ocorrencia):
+        origem = (ct.OrigemAnalitica(viga.id, viga.revisao, "carga", None, ocorrencia, 1, MOTIVO.get("PP", "cargas_lancadas")),)
+        saida = []
+        for b in barras:
+            d = dict(secoes[b.secao_id].dimensoes) if b.secao_id in secoes else {}
+            bw, h = d.get("bw", d.get("b", 0.0)), d.get("h", 0.0)
+            if bw > 0 and h > 0:
+                saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id,
+                                           (0.0, 0.0, -gama * bw * h), origem))
+        return saida
+    return cargas
+
+
+class _PPDoPorticoPelaSecao:
+    """VI.11z7 (D-2330): o peso próprio das vigas e dos pilares no pórtico por metro pela seção de cada barra, como o
+    FOR*.POR do TQS V26 (obra-padrão, caso «Peso Próprio»: FUZLL = γ·bw·h nas barras de viga, só no trecho deformável;
+    FUXLL = γ·A em cada barra de pilar, de nó a nó do pórtico, com a interseção com vigas e lajes; o trecho do pilar
+    abaixo da base do pórtico, dentro da fundação, não entra). Antes, o volume sem os encontros: as vigas ficavam 6 %
+    abaixo do TQS (sem os cruzamentos e o trecho sobre a laje) e o 1.º lance 20 % acima (o pilar desde o topo do bloco)."""
+
+    def __init__(self, gama: float, secoes: dict, geo):
+        self.gama, self.secoes, self.geo = gama, secoes, geo
+
+    def viga(self, viga, barras, ocorrencia) -> list:
+        origem = (ct.OrigemAnalitica(viga.id, viga.revisao, "carga", None, ocorrencia, 1,
+                                     MOTIVO.get("PP", "cargas_lancadas")),)
+        saida = []
+        for b in barras:
+            d = dict(self.secoes[b.secao_id].dimensoes) if b.secao_id in self.secoes else {}
+            bw, h = d.get("bw", d.get("b", 0.0)), d.get("h", 0.0)
+            if bw > 0 and h > 0:
+                saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id,
+                                           (0.0, 0.0, -self.gama * bw * h), origem))
+        return saida
+
+    def pilar(self, pilar, barras, ocorrencia) -> list:
+        origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "carga", None, ocorrencia, 1,
+                                     MOTIVO.get("PP", "cargas_lancadas")),)
+        saida = []
+        for b in barras:
+            sec = self.secoes.get(b.secao_id)
+            _a, _b, comp = self.geo.trecho(b.id)
+            if sec is None or sec.area <= 0 or comp <= 0:
+                continue
+            nos = math.dist(self.geo.nos[b.no_i], self.geo.nos[b.no_j])   # de nó a nó, também com trecho rígido
+            saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, pilar.id, ocorrencia), "PP", b.id,
+                                       (0.0, 0.0, -self.gama * sec.area * nos / comp), origem))
+        return saida
+
+
+def _pp_do_portico_pela_secao(projeto, edificio, snap):
+    """D-2330: com o critério `portico_pp_pela_secao` (padrão sim, como o TQS), o peso próprio das vigas e dos pilares
+    no pórtico por metro pela seção (`_PPDoPorticoPelaSecao`); None com «não» (o volume sem os encontros)."""
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("portico_pp_pela_secao", projeto.criterios, edificio.norma, edificio=edificio.id).valor:
+        return None
+    return _PPDoPorticoPelaSecao(som.peso_especifico(projeto, edificio), {x.id: x for x in snap.secoes},
+                                 _Geometria(snap))
 
 
 def _eixo_sem_carga_no_rigido(projeto, edificio, barras, eixo_fisico: float | None = None) -> float | None:

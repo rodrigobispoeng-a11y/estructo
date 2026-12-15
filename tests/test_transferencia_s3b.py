@@ -19,7 +19,7 @@ from estructo.modelo import elementos as el
 from test_grelha_pavimento import _caso, _gerar
 
 # D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
-pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos", "pp_portico_pelo_volume_antes_d2330")
 
 GAMA = 25.0
 

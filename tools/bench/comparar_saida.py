@@ -8,7 +8,7 @@ def ent(p):
 def pdf(p):
     s = open(p, 'rb').read()
     s = re.sub(rb'/(CreationDate|ModDate) \(D:[^)]*\)', b'', s)
-    s = re.sub(rb'/ID \[<[^\]]*\]', b'', s)
+    s = re.sub(rb'/ID\s*\[<[^\]]*\]', b'', s)
     return hashlib.sha1(s).hexdigest()
 for n in sorted(os.listdir(a)):
     pa, pb = os.path.join(a, n), os.path.join(b, n)

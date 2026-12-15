@@ -611,7 +611,9 @@ class ReferenciasExternasMixin:
         cabos = []
         formas = encomendados = cabos_no_processo = None
         grelhas = self._grelhas_do_global(e) if "lajes" in janela.categorias() else None
-        planta = (lambda pav, escala=None, locacao="", e=e: self.planta_para_folha(e, pav, escala, locacao))
+        def planta(pav, escala=None, locacao="", e=e):
+            return self.planta_para_folha(e, pav, escala, locacao)
+        planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
         corte = (lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala))
         try:
             if "lajes" in janela.categorias():

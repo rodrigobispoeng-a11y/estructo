@@ -1,0 +1,222 @@
+"""3ª volta: comandos do modelador em séries (P50/P95), até o quadro na tela, e o maior bloqueio depois.
+Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint da vista) => total; depois = maior
+bloqueio da linha da interface nos `pos` ms seguintes. Sem perfilador.
+Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
+import sys, time, os, json
+RAIZ, ARQ, SAIDA, ARR, PAVS = sys.argv[1:6]
+N = int(sys.argv[6]) if len(sys.argv) > 6 else 12
+sys.path.insert(0, RAIZ); os.chdir(RAIZ)
+os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
+from PySide6.QtGui import QSurfaceFormat
+from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPointF, Qt, QPoint, QEventLoop
+from PySide6.QtTest import QTest
+fmt = QSurfaceFormat.defaultFormat(); fmt.setSwapInterval(0); QSurfaceFormat.setDefaultFormat(fmt)
+app = QApplication.instance() or QApplication([])
+from estructo_ui.tema.qt import aplicar_tema
+aplicar_tema(app, "claro")
+from estructo_ui import prioridade_tela; prioridade_tela.instalar()
+from estructo_ui import coleta_lixo
+coleta_lixo.instalar(app)
+from estructo.modelo import arquivo
+from estructo_ui.janela_principal import JanelaPrincipal
+PINT = {"n": 0, "ms": 0.0, "fim": 0.0}
+from estructo_ui.desenho2d import imagem_guardada as _ig
+_orig_pe = _ig.ImagemGuardada.paintEvent
+def _pe(self, ev):
+    t = time.perf_counter()
+    try:
+        return _orig_pe(self, ev)
+    finally:
+        PINT["fim"] = time.perf_counter(); PINT["n"] += 1; PINT["ms"] += (PINT["fim"] - t) * 1000
+_ig.ImagemGuardada.paintEvent = _pe
+T3 = {}
+def _cron(classe, nome, rotulo):
+    orig = getattr(classe, nome)
+    def f(*a, **k):
+        t = time.perf_counter()
+        try:
+            return orig(*a, **k)
+        finally:
+            T3[rotulo] = T3.get(rotulo, 0) + (time.perf_counter() - t) * 1000
+    setattr(classe, nome, f)
+if ARR == "3d":
+    from estructo_ui.vista3d.widget import Vista3D
+    from estructo_ui.vista3d.renderer_vtk import RendererVTK
+    _cron(RendererVTK, "desenhar", "3D desenhar (VTK por software na nuvem)")
+    _cron(Vista3D, "aplicar", "3D aplicar")
+    _cron(RendererVTK, "_montar", "3D montar")
+    _cron(RendererVTK, "colher_malhas", "3D colher")
+def instalar_pintura(canvas):
+    pass
+
+
+R = {"main": os.popen("git rev-parse --short HEAD").read().strip(), "obra": os.path.basename(ARQ), "arranjo": ARR, "n": N}
+def pq(v, q):
+    v = sorted(v); k = (len(v) - 1) * q / 100.0; i = int(k); j = min(i + 1, len(v) - 1)
+    return round(v[i] + (v[j] - v[i]) * (k - i), 1)
+def bombear(ms=300):
+    fim = time.perf_counter() + ms / 1000; maior = 0.0
+    while time.perf_counter() < fim:
+        t = time.perf_counter()
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
+        maior = max(maior, (time.perf_counter() - t) * 1000)
+        time.sleep(0.002)
+    return maior
+def gravar():
+    json.dump(R, open(SAIDA, "w"), indent=1, ensure_ascii=False)
+
+t = time.perf_counter(); projeto = arquivo.abrir(ARQ); R["arquivo.abrir s"] = round(time.perf_counter() - t, 2)
+janela = JanelaPrincipal()
+janela.abrir_janela_insercao = lambda j: True
+janela.resize(1600, 900); janela.show(); app.processEvents()
+t = time.perf_counter(); janela.definir_projeto(projeto, ARQ); R["definir_projeto s"] = round(time.perf_counter() - t, 2)
+ed = projeto.edificios[0]
+todos = sorted(ed.pavimentos, key=lambda p: -(len(p.vigas) + len(p.lajes)))
+if PAVS == "-":
+    alvos = todos[:3]
+else:
+    alvos = [next(p for p in ed.pavimentos if s.upper() in p.nome.upper()) for s in PAVS.split(",")]
+arr = "Planta e 3D" if ARR == "3d" else "Só planta"
+janela.configuracoes.setValue("interface/arranjo", arr)
+t = time.perf_counter(); janela.abrir_modelador(("pavimento", ed.id, alvos[0].id)); R["abrir_modelador s"] = round(time.perf_counter() - t, 2)
+R["bloqueio nos 5 s após abrir o modelador ms"] = round(bombear(5000))
+janela.definir_arranjo(arr)
+if ARR == "3d":
+    t = time.perf_counter()
+    for _ in range(900):
+        bombear(200)
+        vs = janela._vistas_3d()
+        if vs and getattr(vs[0].cena, "exibidos", None):
+            break
+    R["3D pronto depois de s"] = round(time.perf_counter() - t, 1)
+bombear(2500)
+planta = janela._planta_de_trabalho(); cv = planta.canvas; vp = cv.viewport()
+R["imagem guardada ligada"] = bool(getattr(cv, "imagem_ligada", None)); gravar(); print(R, flush=True)
+
+def px(x, y):
+    p = cv.mapFromScene(QPointF(x, y)); return QPoint(p.x(), p.y())
+def clicar(x, y):
+    QTest.mouseClick(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, px(x, y))
+def mover_mouse(x, y):
+    QTest.mouseMove(vp, px(x, y))
+def tecla(k):
+    QTest.keyClick(cv, k)
+
+def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
+    """acao() medida; desfazer() (não medida) devolve o estado. Fases em ms."""
+    S = {"comando": [], "eventos": [], "quadro": [], "total": [], "depois": []}
+    erro = None
+    for i in range(aquecer + n):
+        try:
+            PINT.update(n=0, ms=0.0, fim=0.0); T3.clear()
+            t0 = time.perf_counter(); acao(); t1 = time.perf_counter()
+            app.processEvents(); t2 = time.perf_counter()
+            k2 = 0
+            while PINT["n"] == 0 and k2 < 10:      # o pedido de pintura ainda não saiu: mais uma volta de eventos
+                app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5); k2 += 1
+            t3 = max(time.perf_counter() if k2 else t2, t2)
+            pint_ms, pint_n = PINT["ms"], PINT["n"]
+        except Exception as e:  # noqa
+            import traceback; erro = traceback.format_exc()[-500:]; break
+        d = bombear(pos)
+        if i >= aquecer:
+            for k3, v3 in T3.items():
+                S.setdefault(k3, []).append(v3)
+            for k, v in (("comando", t1 - t0), ("eventos", t3 - t1), ("total", t3 - t0)):
+                S[k].append(v * 1000)
+            S["quadro"].append(pint_ms); S.setdefault("pinturas", []).append(pint_n)
+            S["depois"].append(d)
+        if desfazer:
+            desfazer(); bombear(pos)
+    if erro or not S["total"]:
+        R[f"{tag} | {nome}"] = {"erro": erro}; print(tag, nome, "ERRO", erro, flush=True); gravar(); return
+    r = {k + " P50": pq(v, 50) for k, v in S.items()}; r.update({k + " P95": pq(v, 95) for k, v in S.items() if k in ("total", "depois")})
+    r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith("3D")})
+    R[f"{tag} | {nome}"] = r
+    print(f"{tag[:14]:14s} {nome:34s} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f}" + "".join(f" | {k[:14]} {v:.0f}" for k, v in r.items() if k.startswith("3D")), flush=True)
+    gravar()
+
+for k, pav in enumerate(alvos):
+    tag = pav.nome
+    if k:
+        t0 = time.perf_counter(); janela._ir_para_pavimento(pav.id); t1 = time.perf_counter(); app.processEvents(); app.processEvents(); t2 = time.perf_counter()
+        R[f"{tag} | trocar pavimento, 1ª visita"] = {"comando": round((t1 - t0) * 1000, 1), "total": round((t2 - t0) * 1000, 1), "depois": round(bombear(2500), 1)}
+        print(tag, "1ª visita", R[f"{tag} | trocar pavimento, 1ª visita"], flush=True)
+    planta = janela._planta_de_trabalho(); cv = planta.canvas; vp = cv.viewport(); instalar_pintura(cv)
+    planta.enquadrar(); bombear(800)
+    R[f"{tag} | itens na cena"] = len(cv.scene().items())
+    pils = [p for p in ed.pilares if any(getattr(l, "pavimento", None) == pav.id or getattr(l, "pavimento_id", None) == pav.id for l in getattr(p, "lances", []))] or list(ed.pilares)
+    vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
+    pil = pils[len(pils) // 2]
+    viga = pav.vigas[len(pav.vigas) // 2]
+    laje = pav.lajes[len(pav.lajes) // 2] if pav.lajes else None
+    xs = [p.x for p in pils]; ys = [p.y for p in pils]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    mx, my = viga.pontos[0]; nx, ny = viga.pontos[-1]
+    x0, y0 = min(xs) - 3.0, min(ys) - 3.0
+    serie(tag, "pintar a planta inteira (repaint forçado)", lambda: vp.repaint(), n=N, pos=50)
+    i = [0]
+    def hover():
+        i[0] += 1; mover_mouse(cx + 0.31 * (i[0] % 17), cy + 0.23 * (i[0] % 13))
+    serie(tag, "passar o mouse (1 movimento)", hover, n=3 * N, pos=30)
+    serie(tag, "zoom (1 passo da roda)", lambda: planta.zoom_em(QPointF(vp.rect().center()), 1.1), n=N, pos=100)
+    planta.enquadrar(); bombear(300)
+    serie(tag, "pan (1 passo)", lambda: planta.arrastar(17, 11), n=N, pos=100)
+    planta.enquadrar(); bombear(300)
+    serie(tag, "selecionar pilar (clique)", lambda: clicar(pil.x, pil.y), lambda: tecla(Qt.Key.Key_Escape), pos=400)
+    serie(tag, "selecionar viga (clique)", lambda: clicar((mx + nx) / 2, (my + ny) / 2), lambda: tecla(Qt.Key.Key_Escape), pos=400)
+    clicar(pil.x, pil.y); bombear(300)
+    serie(tag, "Esc (limpar seleção)", lambda: tecla(Qt.Key.Key_Escape), lambda: clicar(pil.x, pil.y), pos=300)
+    tecla(Qt.Key.Key_Escape); bombear(200)
+    def sel(ident):
+        janela._selecao_3d = frozenset([ident]); planta.selecionar(frozenset([ident]))
+    sel(pil.id); bombear(300)
+    serie(tag, "mover pilar 5 cm", lambda: janela._mover(planta, (pil.x, pil.y), (pil.x + 0.05, pil.y)), lambda: (janela.pilha_desfazer.undo(), sel(pil.id)))
+    janela._mover(planta, (pil.x, pil.y), (pil.x + 0.05, pil.y)); bombear(600)
+    serie(tag, "Ctrl+Z (mover pilar)", lambda: janela.pilha_desfazer.undo(), lambda: janela.pilha_desfazer.redo())
+    serie(tag, "Ctrl+Y (mover pilar)", lambda: janela.pilha_desfazer.redo(), lambda: janela.pilha_desfazer.undo())
+    janela.pilha_desfazer.undo(); bombear(600)
+    sel(viga.id); bombear(300)
+    serie(tag, "mover viga 5 cm", lambda: janela._mover(planta, (mx, my), (mx, my + 0.05)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
+    serie(tag, "grip do vértice da viga", lambda: janela._mover_vertice(planta, viga.id, 0, (mx + 0.05, my)), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
+    serie(tag, "apagar viga (Delete)", lambda: janela.apagar_selecao(), lambda: (janela.pilha_desfazer.undo(), sel(viga.id)))
+    if laje is not None:
+        sel(laje.id); bombear(300)
+        serie(tag, "apagar laje (Delete)", lambda: janela.apagar_selecao(), lambda: (janela.pilha_desfazer.undo(), sel(laje.id)))
+    tecla(Qt.Key.Key_Escape); bombear(200)
+    janela.iniciar_comando("modelagem.pilar"); bombear(400)
+    j = [0]
+    def prev():
+        j[0] += 1; mover_mouse(x0 + 0.07 * (j[0] % 23), y0 + 0.05 * (j[0] % 7))
+    serie(tag, "prévia do pilar (1 movimento)", prev, n=3 * N, pos=30)
+    def desf_pilar():
+        tecla(Qt.Key.Key_Escape); bombear(150); janela.pilha_desfazer.undo(); bombear(300); janela.iniciar_comando("modelagem.pilar"); bombear(200)
+    serie(tag, "lançar pilar (clique)", lambda: clicar(x0, y0), desf_pilar)
+    tecla(Qt.Key.Key_Escape); tecla(Qt.Key.Key_Escape); bombear(300)
+    janela.iniciar_comando("modelagem.viga"); bombear(300)
+    clicar(x0, y0); bombear(200)
+    serie(tag, "prévia da viga (1 movimento)", prev, n=3 * N, pos=30)
+    tecla(Qt.Key.Key_Escape); tecla(Qt.Key.Key_Escape); bombear(300)
+
+# troca de pavimento, revisita (ida e volta entre os alvos) e todos os pavimentos
+if len(alvos) > 1:
+    seq = (alvos * 6)[: 2 * N + 2]
+    S = {"total": [], "depois": []}
+    for p in seq:
+        t0 = time.perf_counter(); janela._ir_para_pavimento(p.id); app.processEvents(); app.processEvents(); t1 = time.perf_counter()
+        S["total"].append((t1 - t0) * 1000); S["depois"].append(bombear(700))
+    R["trocar pavimento, revisita"] = {"total P50": pq(S["total"], 50), "total P95": pq(S["total"], 95), "depois P50": pq(S["depois"], 50), "depois P95": pq(S["depois"], 95)}
+    print("revisita", R["trocar pavimento, revisita"], flush=True)
+outros = [p for p in todos if p not in alvos]
+S = {"total": [], "depois": [], "nomes": []}
+for p in outros:
+    t0 = time.perf_counter(); janela._ir_para_pavimento(p.id); app.processEvents(); app.processEvents(); t1 = time.perf_counter()
+    S["total"].append((t1 - t0) * 1000); S["depois"].append(bombear(2000)); S["nomes"].append(p.nome)
+if outros:
+    R["trocar pavimento, 1ª visita, demais"] = {"total P50": pq(S["total"], 50), "total P95": pq(S["total"], 95), "total máx": round(max(S["total"])), "depois P50": pq(S["depois"], 50),
+                                               "depois P95": pq(S["depois"], 95), "depois máx": round(max(S["depois"])), "pior": S["nomes"][S["total"].index(max(S["total"]))], "pior depois": S["nomes"][S["depois"].index(max(S["depois"]))]}
+    print("1ª visita demais", R["trocar pavimento, 1ª visita, demais"], flush=True)
+gravar()
+print("FIM", flush=True)
+os._exit(0)

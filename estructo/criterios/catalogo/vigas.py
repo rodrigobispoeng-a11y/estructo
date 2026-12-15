@@ -23,6 +23,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "global, FAVt como o TQS; 1 sim, 0 só 1ª ordem)", "Vigas: dimensionamento", 1.0, 0.0, 1.0,
                       "adimensional", "NBR 6118:2023 15.7.2; TQS: «aplica GAMAZ na transferência» (D-1850)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # D-2310 (14/12/2026, obra-padrão, TQS V26): com pilar que nasce em viga, o FOR0001.RSX tem os casos verticais do
+    # modelo com MULETR e os do VTN, sem os do elástico; a VGESFS da V5 da Cobertura bate com o VTN
+    DefinicaoCriterio("vigas_portico_elastico_com_transicao", "Vigas: com transição, envoltória também com o pórtico "
+                      "elástico (1; 0 só o enrijecido e o VTN, como o TQS)", "Vigas: dimensionamento", 0.0, 0.0, 1.0,
+                      "adimensional", "TQS: modelo com MULETR e VTN na transferência às vigas (D-2310; antes D-996)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # D-2250/D-2251 (13/12/2026, calculadoras × TQS V26; regra do Eng. Rodrigo de 13/12: padrão = escolha do TQS, a da
     # norma fica como opção e volta a ser revista depois da validação)
     DefinicaoCriterio("vigas_wk_maior", "Vigas: abertura de fissuras = a maior das duas expressões (sim, como o TQS; "
@@ -515,6 +521,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_estribos_no_gabarito": ("Vigas",),
     "vigas_segunda_ordem_global": ("Vigas", "Análise"),
+    "vigas_portico_elastico_com_transicao": ("Vigas", "Análise"),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",

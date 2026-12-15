@@ -52,7 +52,7 @@ def ler(arquivo: str):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pasta")
-    ap.add_argument("--vibrador", type=float, default=4.5)
+    ap.add_argument("--vibrador", type=float, default=4.0)
     ap.add_argument("--estribo", type=float, default=5.0)
     ap.add_argument("--brita", type=float, default=19.0)
     ap.add_argument("--lista", action="store_true")

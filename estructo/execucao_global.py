@@ -488,6 +488,20 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
     return portico
 
 
+def portico_completo(projeto, edificio, quem: str = "planta de cargas"):
+    """RR.10 (15/12/2026, OBRA-3): o pórtico com o enrijecido e o VTN (`extras`), para a planta de cargas: o guardado
+    pelo último global (ou consulta completa), se o modelo não mudou; senão resolvido (`portico_resolvido`, como
+    antes) e guardado. O guardado sem os extras (o do visualizador de esforços) não serve: a planta usa os dois."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    chave = chave_do_portico(projeto, edificio)
+    guardado = _PORTICOS.get(chave) if chave is not None else None
+    if guardado is not None and getattr(guardado, "com_extras", False):
+        return guardado
+    portico = pm.portico_resolvido(projeto, edificio, quem)
+    guardar_portico(chave, portico)
+    return portico
+
+
 def portico_transferido(projeto, edificio, processos: int | None = None):
     """IU.F13: o pórtico carregado e transferido (`PorticoResolvido.transferido`) para a estabilidade global: o do
     pórtico guardado, se o modelo não mudou; senão o de `portico_para_consulta` (grelhas em processos), que fica

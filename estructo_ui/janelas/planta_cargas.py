@@ -267,7 +267,6 @@ def abrir(janela) -> None:
     """O comando: monta o pórtico (janela de andamento), abre o diálogo e, no OK, gera a tabela e a põe na prancha de
     locação, com as opções guardadas no edifício, numa ação só do desfazer."""
     from estructo.analitico import combinacoes as cm
-    from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.desenho import gerar_folhas as gf
     from estructo.desenho import planta_cargas_desenho as pcd
     from estructo_ui.janelas.andamento_passos import andamento
@@ -278,7 +277,8 @@ def abrir(janela) -> None:
     projeto = janela.projeto
     try:
         with andamento(janela, "Planta de cargas", "Montando o pórtico e os casos…"):
-            portico = pm.portico_resolvido(projeto, e, "planta de cargas")
+            from estructo.execucao_global import portico_completo    # RR.10: o do global, se nada mudou
+            portico = portico_completo(projeto, e, "planta de cargas")
             snap, _res, combs, _av = portico
             coef, psi = cm.coeficientes_do_projeto(projeto, e)
             casos = pc.casos_da_planta(snap, combs, coef.gama_q, psi[2], com_vtn=portico.vtn is not None)

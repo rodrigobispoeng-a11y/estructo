@@ -2569,6 +2569,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _selecionar_do_3d(self, ids) -> None:
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
+        from estructo.modelo import trechos_viga
+        with trechos_viga.memoria():               # IU.F114: os vãos de cada viga uma vez por seleção
+            self._selecionar_do_3d_agora(ids)
+
+    def _selecionar_do_3d_agora(self, ids) -> None:
         from PySide6.QtCore import QItemSelection, QItemSelectionModel
         ids = frozenset(ids)
         if ids:                                      # outra seleção solta o ícone do plano de corte (revisão)

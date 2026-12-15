@@ -27,6 +27,8 @@ from __future__ import annotations
 import functools
 import copy
 import math
+
+import numpy as np
 from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
 
@@ -2536,40 +2538,157 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     IU.F103 (15/12/2026): a parte de cada figura (pontos com a chave de `snaps._sem_repetidos`, segmentos, eixos,
     polígonos e inserções em float) fica guardada pela figura (a figura que não mudou volta a mesma do redesenho por
     partes); depois de um comando só as refeitas são convertidas, e a soma tira os repetidos como `snaps.referencias`.
-    O resultado é o de `_referencias_de_snap_inteiras` (OBRA-7, no programa: 24 → 4 ms por comando)."""
-    vistos: dict = {}
-    segmentos: list = []
-    eixos: list = []
-    poligonos: list = []
-    insercoes: dict = {}
-    memo = _MEMO_SNAP
-    for f in figuras:
-        if f.camada != "ativo":
+    O resultado é o de `_referencias_de_snap_inteiras` (OBRA-7, no programa: 24 → 4 ms por comando).
+
+    IU.F111 (15/12/2026): a parte guarda também as matrizes da triagem do cursor (pontos, segmentos, médios e centros
+    geométricos), e as referências saem com elas montadas por junção (`Referencias.matriz`, `medios`, `centroides` e as
+    caixas de `_perto`). Antes o 1º movimento ou clique depois de cada comando as refazia das ~14 mil tuplas das
+    cubetas (LAZER da OBRA-7: ~45 ms no snap do clique). Os valores são os mesmos da conta preguiçosa."""
+    s = _SomaSnap()
+    ativos = [f for f in figuras if f.camada == "ativo"]
+    n = len(ativos)
+    i = 0
+    while i < n:
+        f = ativos[i]
+        if f.tipo != "Cubeta":
+            s.parte(_parte_guardada(f))
+            i += 1
             continue
-        achado = memo.get(id(f))
-        if achado is None or achado[0] is not f:
-            achado = (f, _parte_de_snap(f))
-            if len(memo) >= _MAXIMO_MEMO_SNAP:
-                memo.clear()
-            memo[id(f)] = achado
-        pts, segs, eix, pols, ins = achado[1]
-        for chave, q in pts:
-            if chave not in vistos:
-                vistos[chave] = q
-        segmentos += segs
-        eixos += eix
-        poligonos += pols
-        for chave, q in ins:
-            if chave not in insercoes:
-                insercoes[chave] = q
+        # IU.F116: as cubetas seguidas de uma laje são somadas num bloco, guardado enquanto as figuras são as mesmas
+        laje = f.elemento_id.partition("#")[0]
+        j = i + 1
+        while j < n and ativos[j].tipo == "Cubeta" and ativos[j].elemento_id.partition("#")[0] == laje:
+            j += 1
+        s.bloco(_bloco_guardado(laje, ativos[i:j]))
+        i = j
+    vistos, novos, insercoes = s.vistos, s.novos, s.insercoes
+    segmentos, eixos, poligonos = s.segmentos, s.eixos, s.poligonos
+    m_pontos, m_segs, medios, centroides, m_centr = s.m_pontos, s.m_segs, s.medios, s.centroides, s.m_centr
     saida = snaps.Referencias(tuple(vistos.values()), tuple(segmentos), tuple(eixos), (), (), tuple(poligonos),
                               tuple(insercoes.values()))
     object.__setattr__(saida, "_chaves", vistos)        # `snaps.somar` junta sem refazer as chaves
+    snaps.guardar_matrizes(saida, np.concatenate(m_pontos)[np.asarray(novos, dtype=bool)] if m_pontos else None,
+                           np.concatenate(m_segs) if m_segs else None, tuple(medios),
+                           tuple(centroides), np.concatenate(m_centr) if m_centr else None)
     return saida
 
 
 _MEMO_SNAP: dict = {}           # id da figura → (figura, parte); a figura guardada impede o reuso do endereço
 _MAXIMO_MEMO_SNAP = 200_000
+_MEMO_BLOCOS_SNAP: dict = {}    # laje → (figuras do bloco, soma do bloco)
+_MAXIMO_BLOCOS_SNAP = 4_000
+
+
+def _parte_guardada(f: Figura) -> tuple:
+    memo = _MEMO_SNAP
+    achado = memo.get(id(f))
+    if achado is None or achado[0] is not f:
+        achado = (f, _parte_de_snap(f))
+        if len(memo) >= _MAXIMO_MEMO_SNAP:
+            memo.clear()
+        memo[id(f)] = achado
+    return achado[1]
+
+
+class _SomaSnap:
+    """A soma das partes de snap na ordem das figuras (a conta do IU.F103/IU.F111): pontos sem repetidos (o primeiro
+    fica), com a marca de novo por ponto (as linhas da matriz que ficam), e as listas e matrizes juntadas.
+
+    IU.F116 (15/12/2026, o 1º movimento depois do comando): um bloco já somado (as cubetas de uma laje) entra de uma
+    vez quando nenhum ponto dele já foi visto (a conta em C do dicionário); senão, ponto a ponto, como antes. No LAZER
+    da OBRA-7 (3.284 cubetas, ~14 mil pontos, quase nenhum repetido) a soma refeita depois de cada comando levava
+    ~15 ms no laço ponto a ponto."""
+
+    def __init__(self) -> None:
+        self.vistos: dict = {}
+        self.novos: list = []
+        self.insercoes: dict = {}
+        self.segmentos: list = []
+        self.eixos: list = []
+        self.poligonos: list = []
+        self.m_pontos: list = []
+        self.m_segs: list = []
+        self.medios: list = []
+        self.centroides: list = []
+        self.m_centr: list = []
+        self.pontos_todos: list | None = None       # no bloco: todos os pontos na ordem (para o caminho ponto a ponto)
+        self.insercoes_todas: list | None = None
+
+    def parte(self, parte: tuple) -> None:
+        pts, segs, eix, pols, ins, (mp, ms, med, cen, mc) = parte
+        vistos, novos = self.vistos, self.novos
+        for chave, q in pts:
+            if chave not in vistos:
+                vistos[chave] = q
+                novos.append(True)
+            else:
+                novos.append(False)
+        if self.pontos_todos is not None:
+            self.pontos_todos += pts
+            self.insercoes_todas += ins
+        self.segmentos += segs
+        self.eixos += eix
+        self.poligonos += pols
+        insercoes = self.insercoes
+        for chave, q in ins:
+            if chave not in insercoes:
+                insercoes[chave] = q
+        if pts:
+            self.m_pontos.append(mp)
+        if segs:
+            self.m_segs.append(ms)
+            self.medios += med
+        if cen:
+            self.centroides += cen
+            self.m_centr.append(mc)
+
+    def bloco(self, b: "_SomaSnap") -> None:
+        if self.vistos.keys().isdisjoint(b.vistos):
+            self.vistos.update(b.vistos)            # a ordem do bloco: a 1ª ocorrência de cada ponto
+            self.novos += b.novos
+        else:
+            vistos, novos = self.vistos, self.novos
+            for chave, q in b.pontos_todos:
+                if chave not in vistos:
+                    vistos[chave] = q
+                    novos.append(True)
+                else:
+                    novos.append(False)
+        if self.insercoes.keys().isdisjoint(b.insercoes):
+            self.insercoes.update(b.insercoes)
+        else:
+            for chave, q in b.insercoes_todas:
+                if chave not in self.insercoes:
+                    self.insercoes[chave] = q
+        self.segmentos += b.segmentos
+        self.eixos += b.eixos
+        self.poligonos += b.poligonos
+        self.m_pontos += b.m_pontos
+        self.m_segs += b.m_segs
+        self.medios += b.medios
+        self.centroides += b.centroides
+        self.m_centr += b.m_centr
+
+
+def _bloco_guardado(chave: str, figuras: list) -> _SomaSnap:
+    import operator
+    achado = _MEMO_BLOCOS_SNAP.get(chave)
+    if achado is not None and len(achado[0]) == len(figuras) and all(map(operator.is_, achado[0], figuras)):
+        return achado[1]
+    b = _SomaSnap()
+    b.pontos_todos, b.insercoes_todas = [], []
+    for f in figuras:
+        b.parte(_parte_guardada(f))
+    if b.m_pontos:                                  # o bloco entra como uma matriz só de cada tipo
+        b.m_pontos = [np.concatenate(b.m_pontos)]
+    if b.m_segs:
+        b.m_segs = [np.concatenate(b.m_segs)]
+    if b.m_centr:
+        b.m_centr = [np.concatenate(b.m_centr)]
+    if len(_MEMO_BLOCOS_SNAP) >= _MAXIMO_BLOCOS_SNAP:
+        _MEMO_BLOCOS_SNAP.clear()
+    _MEMO_BLOCOS_SNAP[chave] = (tuple(figuras), b)
+    return b
 
 
 def _chave_snap(q) -> tuple:
@@ -2596,9 +2715,16 @@ def _parte_de_snap(f: Figura) -> tuple:
         if f.tipo == "Viga":
             eixos += list(zip(f.eixo, f.eixo[1:]))
     p = snaps._p
-    return (tuple(map(_chave_snap, pontos)), tuple((p(a), p(b)) for a, b in segmentos),
-            tuple((p(a), p(b)) for a, b in eixos), tuple(tuple(p(q) for q in anel) for anel in poligonos),
-            tuple(map(_chave_snap, insercoes)))
+    chaves = tuple(map(_chave_snap, pontos))
+    segs = tuple((p(a), p(b)) for a, b in segmentos)
+    pols = tuple(tuple(p(q) for q in anel) for anel in poligonos)
+    # IU.F111: as matrizes da triagem do cursor (as mesmas contas de `snaps.Referencias`, por figura)
+    cen = tuple(c for c in map(snaps.centroide, pols) if c is not None)
+    matrizes = (np.asarray([q for _c, q in chaves], dtype=float).reshape(-1, 2),
+                np.asarray(segs, dtype=float).reshape(-1, 4),
+                tuple(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in segs),
+                cen, np.asarray(cen, dtype=float).reshape(-1, 2))
+    return (chaves, segs, tuple((p(a), p(b)) for a, b in eixos), pols, tuple(map(_chave_snap, insercoes)), matrizes)
 
 
 def _referencias_de_snap_inteiras(figuras: Iterable[Figura]) -> snaps.Referencias:

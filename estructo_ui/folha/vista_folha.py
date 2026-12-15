@@ -1754,12 +1754,22 @@ class AbaFolha(QWidget):
 
     def _pedir_arquivo(self, formato: str) -> None:
         from PySide6.QtWidgets import QFileDialog
-        folha = self.vista.folha
         filtro = "DXF (*.dxf)" if formato == "dxf" else "PDF (*.pdf)"
         caminho, _ = QFileDialog.getSaveFileName(self, f"Exportar a folha em {formato.upper()}",
-                                                 f"{folha.titulo or 'folha'}.{formato}", filtro)
+                                                 self.nome_sugerido(formato), filtro)
         if caminho:
             self.exportar(caminho)
+
+    def nome_sugerido(self, formato: str) -> str:
+        """Pedido do Eng. Rodrigo (15/12/2026): a folha exportada sozinha recebe o código da prancha no nome, como na
+        emissão (`emitir.nome_do_arquivo`: na nomenclatura do escritório, o próprio código, com o número no início,
+        D-1300). Sem critérios de pranchas (ou código que não se monta), fica o título."""
+        from estructo.desenho import emitir as emt
+        v = self.vista
+        try:
+            return emt.nome_do_arquivo(v.projeto, v.edificio, v.folha, formato, v.criterios)
+        except (AttributeError, KeyError, ValueError, IndexError):
+            return f"{v.folha.titulo or 'folha'}.{formato}"
 
     def exportar(self, caminho: str) -> bool:
         """P.7f: a folha em DXF multiescala ou PDF vetorial, pela extensão do arquivo."""

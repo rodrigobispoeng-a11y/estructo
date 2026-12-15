@@ -81,10 +81,11 @@ class SelecaoGripsMixin:
         from estructo.geometria.solidos import faixa_viga
         from estructo.modelo import trechos_viga as tv
         v = self._viga_ativa(ident)
-        if v is None or not 0 <= indice < len(self._vaos_da_viga(v)):
+        vaos = self._vaos_da_viga(v) if v is not None else []
+        if not 0 <= indice < len(vaos):
             return None
-        a, b = tv.extremos_do_vao(self.edificio, v, indice)
-        s = tv.secao_do_vao(self.edificio, v, indice)
+        a, b = tv.extremos_do_vao(self.edificio, v, indice, vaos)      # IU.F115: os vãos guardados da planta (o
+        s = tv.secao_do_vao(self.edificio, v, indice, vaos)            # clique refazia os apoios duas vezes)
         return list(faixa_viga(a, b, s["b"], v.alinhamento, s["exc"]))
 
     def _mostrar_trecho(self) -> None:

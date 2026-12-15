@@ -9,6 +9,7 @@ Sem Qt.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
 
@@ -117,8 +118,38 @@ def _abscissas_dos_vertices(pts) -> list[float]:
     return saida
 
 
+_MEMORIA: dict | None = None
+
+
+@contextlib.contextmanager
+def memoria():
+    """IU.F114 (15/12/2026, selecionar com um clique ≤ 50 ms): dentro do bloco (uma ação da tela em que o modelo não
+    muda, como o clique que seleciona uma viga), os vãos de cada viga são contados uma vez: o clique pedia os da mesma
+    viga ~11 vezes (trecho, grips, painel de propriedades). Blocos aninhados usam a memória do de fora."""
+    global _MEMORIA
+    if _MEMORIA is not None:
+        yield
+        return
+    _MEMORIA = {}
+    try:
+        yield
+    finally:
+        _MEMORIA = None
+
+
 def cortes_dos_vaos(edificio, viga) -> list[float]:
     """Abscissas (m, ao longo do eixo, de 0 ao comprimento) que limitam os vãos: os vértices e o meio de cada pilar."""
+    memo = _MEMORIA
+    if memo is None:
+        return _cortes_dos_vaos(edificio, viga)
+    chave = (id(edificio), id(viga), tuple(tuple(map(float, p)) for p in viga.pontos))
+    achado = memo.get(chave)
+    if achado is None or achado[0] is not edificio or achado[1] is not viga:
+        achado = memo[chave] = (edificio, viga, _cortes_dos_vaos(edificio, viga))
+    return list(achado[2])
+
+
+def _cortes_dos_vaos(edificio, viga) -> list[float]:
     from estructo.aplicacoes.impossivel_dimensionar import apoios_da_viga
     from estructo.modelo.comandos import localizar
     pts = [tuple(map(float, p)) for p in viga.pontos]
@@ -185,14 +216,15 @@ def trecho_da_abscissa(pts, s: float) -> int:
     return next((i for i in range(len(pts) - 1) if s <= acum[i + 1] + TOL), len(pts) - 2)
 
 
-def secao_do_vao(edificio, viga, indice: int) -> dict[str, float]:
-    s0, s1 = vaos_da_viga(edificio, viga)[indice]
+def secao_do_vao(edificio, viga, indice: int, vaos=None) -> dict[str, float]:
+    """`vaos`: os de `vaos_da_viga` já contados (IU.F115: a planta os guarda), para não refazer os apoios."""
+    s0, s1 = (vaos_da_viga(edificio, viga) if vaos is None else vaos)[indice]
     return secao_do_trecho(viga, trecho_da_abscissa([tuple(p) for p in viga.pontos], (s0 + s1) / 2))
 
 
-def extremos_do_vao(edificio, viga, indice: int) -> tuple[tuple[float, float], tuple[float, float]]:
+def extremos_do_vao(edificio, viga, indice: int, vaos=None) -> tuple[tuple[float, float], tuple[float, float]]:
     pts = [tuple(map(float, p)) for p in viga.pontos]
-    s0, s1 = vaos_da_viga(edificio, viga)[indice]
+    s0, s1 = (vaos_da_viga(edificio, viga) if vaos is None else vaos)[indice]
     return ponto_na_abscissa(pts, s0), ponto_na_abscissa(pts, s1)
 
 

@@ -127,9 +127,7 @@ class Referencias:
                 m = np.asarray(pontos, dtype=float).reshape(-1, 2)
                 caixas = np.hstack([m, m])
             else:
-                m = np.asarray(getattr(self, nome), dtype=float).reshape(-1, 4)
-                caixas = np.column_stack([np.minimum(m[:, 0], m[:, 2]), np.minimum(m[:, 1], m[:, 3]),
-                                          np.maximum(m[:, 0], m[:, 2]), np.maximum(m[:, 1], m[:, 3])])
+                caixas = _caixas_dos_segmentos(np.asarray(getattr(self, nome), dtype=float).reshape(-1, 4))
             self._caixas[nome] = caixas
         return caixas
 
@@ -162,6 +160,63 @@ class Referencias:
 
     def nos_perto(self, p: Ponto, raio: float) -> list[Ponto]:
         return self._perto("nos", self.nos, p, raio)
+
+
+def _caixas_dos_segmentos(m: np.ndarray) -> np.ndarray:
+    return np.column_stack([np.minimum(m[:, 0], m[:, 2]), np.minimum(m[:, 1], m[:, 3]),
+                            np.maximum(m[:, 0], m[:, 2]), np.maximum(m[:, 1], m[:, 3])])
+
+
+def guardar_matrizes(refs: Referencias, matriz: np.ndarray | None, segmentos: np.ndarray | None,
+                     medios: tuple, centroides: tuple, m_centroides: np.ndarray | None) -> None:
+    """IU.F111 (15/12/2026): deixa nas referências as contas preguiçosas da triagem do cursor já feitas por quem as
+    montou juntando partes guardadas (`planta.referencias_de_snap`): `matriz` dos pontos (sem repetidos, na ordem de
+    `pontos`), os `segmentos` em matriz (n, 4), os médios deles e os centros geométricos dos polígonos. Só vale para
+    referências sem `desenhados` nem `medios_extra` (as listas das contas ficam só com as partes juntadas)."""
+    if refs.desenhados or refs.medios_extra:
+        raise ValueError("guardar_matrizes: referências com desenhados ou médios extras")
+    caixas: dict = {}
+    if matriz is not None:
+        object.__setattr__(refs, "_matriz", matriz.reshape(-1, 2))
+    elif not refs.pontos:
+        object.__setattr__(refs, "_matriz", np.zeros((0, 2)))
+    m = (segmentos if segmentos is not None else np.zeros((0, 4))).reshape(-1, 4)
+    caixas["segmentos"] = _caixas_dos_segmentos(m)
+    object.__setattr__(refs, "_medios", tuple(medios))
+    md = (m[:, :2] + m[:, 2:]) / 2
+    caixas["medios"] = np.hstack([md, md])
+    object.__setattr__(refs, "_centroides", tuple(centroides))
+    mc = (m_centroides if m_centroides is not None else np.zeros((0, 2))).reshape(-1, 2)
+    caixas["centroides"] = np.hstack([mc, mc])
+    object.__setattr__(refs, "_caixas", caixas)
+
+
+def _juntar_matrizes(saida: Referencias, a: Referencias, b: Referencias, novos_de_b: list | None) -> None:
+    """IU.F111: as contas preguiçosas de `a` (a planta, grande) que já estavam feitas passam para a soma juntando as de
+    `b` (pequena); mesmos valores da conta feita na soma. `novos_de_b`: os pontos de `b` que entraram (na ordem)."""
+    caixas: dict = {}
+    if a._matriz is not None:
+        if not b.pontos:
+            object.__setattr__(saida, "_matriz", a._matriz)
+        elif novos_de_b is not None:
+            nb = np.asarray(novos_de_b, dtype=float).reshape(-1, 2)
+            object.__setattr__(saida, "_matriz", np.concatenate([a._matriz, nb]) if len(nb) else a._matriz)
+    if a._medios is not None:
+        object.__setattr__(saida, "_medios", a._medios + b.medios())
+    ca = a._caixas or {}
+    if "segmentos" in ca:
+        caixas["segmentos"] = np.concatenate([ca["segmentos"], b._caixas_de("segmentos")]) if b.segmentos \
+            else ca["segmentos"]
+    if "medios" in ca and not a.medios_extra and not b.medios_extra:
+        caixas["medios"] = np.concatenate([ca["medios"], b._caixas_de("medios")]) if b.segmentos else ca["medios"]
+    if not a.desenhados:              # a ordem é (polígonos de a, de b, desenhados de a, de b)
+        if a._centroides is not None:
+            object.__setattr__(saida, "_centroides", a._centroides + b.centroides())
+        if "centroides" in ca:
+            caixas["centroides"] = np.concatenate([ca["centroides"], b._caixas_de("centroides")]) \
+                if (b.poligonos or b.desenhados) else ca["centroides"]
+    if caixas:
+        object.__setattr__(saida, "_caixas", caixas)
 
 
 def normalizar_ativos(ativos: Iterable[str] | None) -> set[str]:
@@ -620,10 +675,15 @@ def somar(a: Referencias, b: Referencias) -> Referencias:
     IU.F102 (15/12/2026): as duas já saíram de `referencias` (pontos sem repetidos, coordenadas em float, polígonos com
     3 ou mais vértices): só junta, sem refazer a conta das duas (o cursor somava as ~4 mil referências da planta
     duas vezes no primeiro movimento depois de cada comando). Mesmo resultado de `referencias` com as listas somadas."""
+    novos: list | None = None
     if b.pontos:
         chaves = dict(a._chaves) if a._chaves is not None else _chaves_dos_pontos(a.pontos)
+        novos = []
         for p in b.pontos:
-            chaves.setdefault((round(p[0], 9), round(p[1], 9)), p)
+            k = (round(p[0], 9), round(p[1], 9))
+            if k not in chaves:
+                chaves[k] = p
+                novos.append(p)
         pontos = tuple(chaves.values())
     else:
         chaves, pontos = a._chaves, a.pontos
@@ -634,6 +694,7 @@ def somar(a: Referencias, b: Referencias) -> Referencias:
                         a.desenhados + b.desenhados, _juntar_pontos(a.medios_extra, b.medios_extra))
     if chaves is not None:
         object.__setattr__(saida, "_chaves", chaves)
+    _juntar_matrizes(saida, a, b, novos)
     return saida
 
 

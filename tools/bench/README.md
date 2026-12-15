@@ -6,6 +6,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | Roteiro | Mede | Uso |
 |---|---|---|
 | `medir_modelador.py` | comandos do modelador em séries (P50/P95) até o quadro na tela e o maior bloqueio depois | `medir_modelador.py <raiz> <obra.estr> <saida.json> <planta\|3d> <pav1,pav2\|-> [n]` |
+| `medir_selecao.py` | clique que seleciona viga/pilar na planta, fase por fase até o 1º quadro (apertar, soltar, pintura, funções cronometradas; SO=, LISTAS=1, SONDA=1; espera as linhas de fundo pararem, ESPERA_MAX=0 e ESTRUCTO_PREPARO_FOLHAS=1 medem no meio delas) | `medir_selecao.py <raiz> <obra.estr> <saida.json> <pav1,pav2> [n]` |
+| `vigas_da_roda.py` | sem tela: grip nas vigas mais compridas e o tempo das vigas da planta pela conta por partes (PERFIL=cumtime perfila a 1ª) | `vigas_da_roda.py <raiz> <obra.estr> <pavimento> [n_vigas] [repeticoes]` |
 | `medir_folhas.py` | abrir cada tipo de folha no editor até o quadro pintado | `medir_folhas.py <raiz> <obra.estr> <saida.json> [n_por_tipo] [perfil]` |
 | `medir_emissao.py` | emissão das folhas (DXF/PDF) com tempo por etapa e do carimbo | `medir_emissao.py <raiz> <obra.estr> <pasta_saida>` |
 | `medir_emissao_processos.py` | emissão pela janela com os processos (EM.15+): tempo, pico de memória da árvore, 2ª emissão | `PYTHONHASHSEED=0 [SEM_TRAVA=1] [DUAS=1] [PROC=n] [CRONOS=1] xvfb-run -a python medir_emissao_processos.py <raiz> <obra.estr> <pasta_saida>` |
@@ -33,6 +35,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `apagar_vigas_paineis.py` | sem tela: move pilares, apaga/desfaz/move vigas e confere que painéis e lajes triangulam e `planta.vazios` não quebra | `apagar_vigas_paineis.py <raiz> <obra.estr> [...]` |
 | `ajustar_lajes_iguais.py` | sem tela: apagar/mover/grip de vigas com `ajustar_lajes` e o histórico; uma linha por comando (diferença e pavimento depois de executar, desfazer e refazer) para comparar main × ramo com `cmp` | `ajustar_lajes_iguais.py <raiz> <saida.txt> <obra.estr> [...]` |
 | `global_assinatura.py` | global de uma obra com hash por viga processada e por documento (ids e uuids fora), para conferir otimização sem mudança | `global_assinatura.py <raiz> <obra.estr> <saida>` |
+| `linha_do_tempo/sitecustomize.py` | início e fim de cada tarefa do global nos processos de trabalho e das fases do processo principal (o que corre junto com o quê; o perfil por amostras só soma o processador) | `LINHA_DO_TEMPO=<arq.txt> PYTHONPATH=tools/bench/linha_do_tempo:<raiz> python tools/bench/global_assinatura.py ...` |
+| `hiperestatico_rpus.py` | hiperestático das RPUs de cada planta como o pórtico o calcula: tempo da grelha, tempo da conta e hash das RPUs (resultado igual entre ramos) | `PYTHONHASHSEED=0 python hiperestatico_rpus.py <raiz> <obra.estr> <saída.json> [planta,...]` |
 | `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 
 ## Cuidados que já custaram medidas erradas

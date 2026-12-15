@@ -24,9 +24,10 @@ if __name__ == "__main__":
     projeto = arquivo.abrir(ARQ); ed = projeto.edificios[0]
     gc.collect(); gc.disable()
     saida, t0 = {}, time.perf_counter()
+    memo = {} if os.environ.get("MEMO") else None          # JA.8: como a janela Ler cargas
     for pav in ed.pavimentos:
         for inst in ed.instancias_de(pav.id):
-            saida[f"{pav.nome}#{inst.indice}"] = _json(sm.somar(projeto, ed, pav.id, inst.indice))
+            saida[f"{pav.nome}#{inst.indice}"] = _json(sm.somar(projeto, ed, pav.id, inst.indice, **({"memo": memo} if memo is not None else {})))
     dt = time.perf_counter() - t0
     json.dump({"segundos": round(dt, 2), "somatorios": saida}, open(SAIDA, "w"), indent=0, ensure_ascii=False)
     print(f"{len(saida)} somatórios em {dt:.2f} s")

@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtWidgets import QWidget
+from test_editor_laje_visualizar import caso  # noqa: F401  (fixture)
 
 from estructo.desenho import documento as dc
-
-from test_editor_laje_visualizar import caso  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.usefixtures("faixas_d444", "plastificado_antes_d2239")
 
@@ -42,7 +41,7 @@ def _janela(qtbot, caso, grelhas, monkeypatch):  # noqa: F811
 
 def test_diagrama_usa_a_grelha_do_global(qtbot, caso, monkeypatch):  # noqa: F811
     from estructo.vigas import processamento as vp
-    proj, ed, ter, g, res = caso
+    _proj, ed, ter, g, res = caso
 
     def nao_resolver(*_a, **_k):
         raise AssertionError("resolveu a grelha de novo")
@@ -55,7 +54,7 @@ def test_diagrama_usa_a_grelha_do_global(qtbot, caso, monkeypatch):  # noqa: F81
 
 def test_sem_global_resolve_como_antes(qtbot, caso, monkeypatch):  # noqa: F811
     from estructo.vigas import processamento as vp
-    proj, ed, ter, g, _res = caso
+    _proj, _ed, ter, g, _res = caso
     chamadas = []
     monkeypatch.setattr(vp, "resolver_grelha", lambda *a, **k: chamadas.append(a[2]) or g)
     j, _p = _janela(qtbot, caso, None, monkeypatch)

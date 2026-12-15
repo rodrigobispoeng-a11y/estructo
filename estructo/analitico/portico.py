@@ -53,7 +53,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_capa_fina_vi_retangular",
+                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_mesa_capa_fina_vi_retangular",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -1704,15 +1704,27 @@ class _Gerador:
         # vão entre os apoios da própria viga (pilares e vigas em que ela se apoia); vértices e encontros em que outra
         # viga se apoia nesta não partem o vão (revisão do K.2b)
         # o pilar que nasce na viga (transição) é carga para ela, não apoio
-        apoios = [((e.s0 + e.s1) / 2) for e in fundidas
-                  if (e.tipo == "pilar" and not self.transicao(e)) or e.apoio_viga]
+        sup = [e for e in fundidas if (e.tipo == "pilar" and not self.transicao(e)) or e.apoio_viga]
+        apoios = [((e.s0 + e.s1) / 2) for e in sup]
         inicio, fim_viga = fundidas[0].s0, fundidas[-1].s1
         antes = [x for x in apoios if x <= (sa + sb) / 2]
         depois = [x for x in apoios if x > (sa + sb) / 2]
         if antes and depois:
             esq, dir_ = max(antes), min(depois)
             continuas = (esq > inicio + pg.TOL) + (dir_ < fim_viga - pg.TOL)
-            a = (dir_ - esq) * {0: 1.0, 1: 0.75, 2: 0.60}[continuas]
+            ell = dir_ - esq
+            if self.p("portico_mesa_vao_eixo_efetivo") >= 0.5:
+                # VI.11u (D-2315): ℓ entre os eixos efetivos (14.6.2.4), como o «L» do RELGER do TQS: cada apoio vale
+                # a face do lado do vão menos mín(t/2; 0,3·h); t pela projeção do contorno do pilar no eixo (a
+                # estação é um ponto)
+                def faces(x):
+                    e = sup[apoios.index(x)]
+                    proj = [_abscissa_reta(eixo, x, q) for q in e.poligono] if e.poligono else [e.s0, e.s1]
+                    return min(proj), max(proj)
+                f0, f1 = faces(esq), faces(dir_)
+                ell = max((f1[0] + min(0.5 * (f1[1] - f1[0]), 0.3 * r.h))
+                          - (f0[1] - min(0.5 * (f0[1] - f0[0]), 0.3 * r.h)), pg.TOL)
+            a = ell * {0: 1.0, 1: 0.75, 2: 0.60}[continuas]
         elif antes or depois:                               # balanço: do apoio até a ponta livre
             a = 2.0 * (fim_viga - max(antes) if antes else min(depois) - inicio)
         else:
@@ -3098,6 +3110,19 @@ def _abscissa(eixo, p) -> float:
         q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
         melhor = min(melhor, (math.dist(p, q), acum[i] + t * math.dist(a, b)))
     return melhor[1]
+
+
+def _abscissa_reta(eixo, s, p) -> float:
+    """Abscissa de p projetado na reta do trecho do eixo que contém s, sem prender às pontas do eixo (VI.11u, D-2315:
+    o contorno do pilar na ponta da viga passa da ponta do eixo)."""
+    acum = _acumulados(eixo)
+    i = max(0, min(len(eixo) - 2, next((k for k in range(len(eixo) - 1) if s <= acum[k + 1] + pg.TOL),
+                                       len(eixo) - 2)))
+    a, b = eixo[i], eixo[i + 1]
+    L = math.dist(a, b)
+    if L <= pg.TOL:
+        return s
+    return acum[i] + ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L
 
 
 def _abscissa_no_meio(pontos, p) -> bool:

@@ -918,10 +918,21 @@ class RendererVTK:
         return (p is None or na_chave(p, self.escondidos) or self._transparente(p) or na_chave(p, self.selecao)
                 or p.elemento_id == self.preselecao or self.estados.get(p.pavimento_id, NORMAL) != NORMAL)
 
+    _nervuras_em_pausa = False
+
+    def pausar_nervuras(self, pausa: bool) -> None:
+        """JA.9 (15/12/2026): com a câmera andando, a camada das nervuras sai de vista (as barras lisas ficam) e não é
+        refeita; ao parar, volta e se refaz para a câmera nova."""
+        self._nervuras_em_pausa = pausa
+        if self.lote_nervuras.solido is not None:
+            self.lote_nervuras.solido.SetVisibility(not pausa)
+
     def atualizar_nervuras(self) -> bool:
         """Escolhe os trechos com nervura para a câmera atual, faz as malhas que faltam (até o prazo) e remonta a
         camada quando o conjunto muda. Devolve se a camada mudou."""
         import time
+        if self._nervuras_em_pausa:
+            return False
         nv = self.nervuras
         if nv is None or not nv.barras or self.janela is None:
             if self.lote_nervuras.solido is not None:
@@ -950,6 +961,9 @@ class RendererVTK:
                 continue
             nv.malha(t)
             prontos.append(t)
+        # JA.9 (15/12/2026): a camada na ordem das barras e trechos, não na da distância à câmera; ao girar, os mesmos
+        # trechos em outra ordem não refazem a camada (os mesmos triângulos, a mesma imagem)
+        prontos.sort(key=lambda t: (t.ident, t.k))
         chave = tuple((t.ident, t.k, t.aneis) for t in prontos)
         if chave == self._nervuras_mostradas and not self._nervuras_sujas:
             return False

@@ -19,6 +19,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>` | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
+| `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
+| `colisao_central.py` | colisão cabo × passiva da Central (tempo e avisos, para comparar) | `colisao_central.py <raiz> <.estr> <saída.json>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 
 ## Cuidados que já custaram medidas erradas

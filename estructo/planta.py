@@ -25,6 +25,7 @@ O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
 from __future__ import annotations
 
 import functools
+import operator
 import copy
 import math
 
@@ -2934,6 +2935,66 @@ def _referencias_de_snap_inteiras(figuras: Iterable[Figura]) -> snaps.Referencia
     return snaps.referencias(pontos, segmentos, eixos, poligonos=poligonos, insercoes=insercoes)
 
 
+# IU.F124 (16/12/2026, cortar os tempos do modelador): as figuras do ativo de cada tipo, para a lista de figuras da vez.
+# O redesenho da planta passava por todas as ~3.500 figuras do LAZER da OBRA-7 (quase todas cubetas) em cada conta que só
+# lê vigas, pilares ou lajes (vazios, cargas, apoios das lajes, seleção): ~0,3 ms por passada, várias por comando. A
+# lista de figuras não muda depois de montada; a guarda confere o objeto, o tamanho e as pontas.
+_INDICE_ATIVAS: list = []
+
+
+def _indice_das_ativas(figuras) -> list:
+    g = _INDICE_ATIVAS
+    n = len(figuras)
+    if g and g[0] is figuras and g[1] == n and (n == 0 or (g[2] is figuras[0] and g[3] is figuras[-1])):
+        return g
+    por: dict = {}
+    for k, f in enumerate(figuras):
+        if f.camada == "ativo":
+            par = por.get(f.tipo)
+            if par is None:
+                par = por[f.tipo] = ([], [])
+            par[0].append(k)
+            par[1].append(f)
+    g[:] = [figuras, n, figuras[0] if n else None, figuras[-1] if n else None, por, {}, {}]
+    return g
+
+
+def figuras_ativas(figuras: Sequence[Figura], tipos: tuple[str, ...]) -> tuple[Figura, ...]:
+    """As figuras do pavimento ativo (`camada == "ativo"`) dos `tipos`, na ordem de `figuras` (o mesmo que
+    `tuple(f for f in figuras if f.camada == "ativo" and f.tipo in tipos)`)."""
+    g = _indice_das_ativas(figuras)
+    combinadas = g[5]
+    achado = combinadas.get(tipos)
+    if achado is None:
+        pares = [g[4][t] for t in dict.fromkeys(tipos) if t in g[4]]
+        if not pares:
+            achado = ()
+        elif len(pares) == 1:
+            achado = tuple(pares[0][1])
+        else:
+            achado = tuple(f for _k, f in sorted((par for p in pares for par in zip(*p)), key=lambda par: par[0]))
+        combinadas[tipos] = achado
+    return achado
+
+
+def elementos_ativos(figuras: Sequence[Figura], tipo: str) -> frozenset:
+    """Os ids dos elementos das figuras do ativo do `tipo` (pelo índice de `figuras_ativas`)."""
+    g = _indice_das_ativas(figuras)
+    achado = g[6].get(tipo)
+    if achado is None:
+        par = g[4].get(tipo)
+        achado = g[6][tipo] = frozenset(map(_ELEMENTO_ID, par[1])) if par else frozenset()
+    return achado
+
+
+def tipos_ativos(figuras: Sequence[Figura]) -> tuple[str, ...]:
+    """Os tipos com alguma figura no pavimento ativo (pelo índice de `figuras_ativas`)."""
+    return tuple(_indice_das_ativas(figuras)[4])
+
+
+_ELEMENTO_ID = operator.attrgetter("elemento_id")
+
+
 # IU.F121 (15/12/2026): caixa de cada figura (imutável) guardada pelo objeto, {id: (figura, caixa)}; a figura guardada
 # impede que o endereço seja reaproveitado. A planta a cada comando pedia os pontos das ~3.500 figuras do LAZER (OBRA-7)
 _CAIXAS_DAS_FIGURAS: dict = {}
@@ -3403,8 +3464,8 @@ def _sobrepoe(a, b, c, d, tol: float) -> bool:
 def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Painéis do pavimento ativo fechados por vigas (e fechamentos de bordo, J.2f) e sem laje lançada (o TQS desenha
     um X de canto a canto)."""
-    eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Bordo") and len(f.eixo) > 1]
-    lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje" and f.contornos]
+    eixos = [f.eixo for f in figuras_ativas(figuras, ("Viga", "Bordo")) if len(f.eixo) > 1]       # IU.F124
+    lajes = [f.contornos[0] for f in figuras_ativas(figuras, ("Laje",)) if f.contornos]
     # M3 (12/12/2026): a conta só depende dos eixos e dos contornos das lajes; a tela pede duas vezes por redesenho
     # (`vazios_com_x` e o clique) e o comando que não mexe neles achava de novo os mesmos (5 ms no OBRA-7)
     chave = (tuple(tuple(map(tuple, e)) for e in eixos), tuple(tuple(map(tuple, c)) for c in lajes))

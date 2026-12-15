@@ -401,12 +401,20 @@ class DesenhoPlantaMixin:
         das cenas da planta."""
         return (self.brilho, self.grip, self.grip_dim)
 
-    def _ids_existentes(self) -> set:
+    def _ids_existentes(self, dentre=None) -> set:
         """O que a seleção pode guardar depois do desenho: elementos do ativo, cortes, desenhos, volumetria, eixos e
-        cargas (23/11/2026: as cargas se escolhem como os elementos)."""
-        por_tipo: dict = {}          # IU.F104: a visibilidade uma vez por tipo (~3.400 figuras no OBRA-7 LAZER)
-        return ({f.elemento_id for f in self.figuras if f.camada == "ativo"
-                 and (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))}
+        cargas (23/11/2026: as cargas se escolhem como os elementos). IU.F124: com `dentre` (a seleção), só os ids
+        dela que existem (pelos ids de cada tipo do ativo; o conjunto de todos custava ~1,5 ms no LAZER da OBRA-7)."""
+        figuras = self.figuras
+        tipos = [t for t in pl.tipos_ativos(figuras) if self.visivel_no_modelo(t)]     # IU.F104: uma vez por tipo
+        if dentre is not None:
+            conjuntos = [pl.elementos_ativos(figuras, t) for t in tipos]
+            ativos = {i for i in dentre if any(i in c for c in conjuntos)}
+            if len(ativos) == len(dentre):
+                return ativos
+        else:
+            ativos = set().union(*(pl.elementos_ativos(figuras, t) for t in tipos))
+        return (ativos
                 | self.ids_dos_cortes()
                 | {d.id for d in self._desenhos_do_pavimento()}
                 | {o.id for o in self._volumetria_do_pavimento()}
@@ -461,7 +469,7 @@ class DesenhoPlantaMixin:
         self.grips_vertice = []
         self.itens_marcadores = []
         self.figuras = figuras
-        existentes = self._ids_existentes() if self.selecao else ()     # IU.F104: sem seleção, nada a conferir
+        existentes = self._ids_existentes(self.selecao) if self.selecao else ()     # IU.F104, IU.F124
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self._referencias_valor = None                  # MS.2: as referências de snap saem na primeira consulta
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -478,10 +486,9 @@ class DesenhoPlantaMixin:
                            if self.visivel_no_modelo(t)}, guarda=guarda)
         yield
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
-        apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
-                  and self.visivel_no_modelo(f.tipo)]
+        apoios = [f for f in pl.figuras_ativas(self.figuras, ("Viga", "Pilar")) if self.visivel_no_modelo(f.tipo)]
         self._arestas_laje = pl.arestas_livres_das_lajes(
-            [f for f in self.figuras if f.camada == "ativo" and f.tipo == "Laje"], apoios) if apoios else {}
+            list(pl.figuras_ativas(self.figuras, ("Laje",))), apoios) if apoios else {}
         yield
         # 21/11/2026: no modo de plotagem o pilar que nasce sobre a sapata ou o bloco fica sem os traços a 45°
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
@@ -645,8 +652,7 @@ class DesenhoPlantaMixin:
                 self._desenhar_figura(f, fonte)
                 yield
             return None
-        apoios = tuple(f.contornos for f in self.figuras
-                       if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos)
+        apoios = tuple(f.contornos for f in pl.figuras_ativas(self.figuras, ("Viga", "Pilar")) if f.contornos)
         apoios_iguais = partes is not None and partes["apoios"] == apoios
         atuais: dict = {}                    # IU.F90: parte → Propriedades agora (uma conta por parte no redesenho)
 
@@ -2218,8 +2224,8 @@ class DesenhoPlantaMixin:
             antes = getattr(self, "_caixas_dos_apoios", None) or {}
             agora = {}
             lista = []
-            for f in self.figuras:
-                if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos:
+            for f in pl.figuras_ativas(self.figuras, ("Viga", "Pilar")):
+                if f.contornos:
                     g = antes.get(id(f))
                     if g is None or g[0] is not f:
                         g = (f, _aneis(f).boundingRect())

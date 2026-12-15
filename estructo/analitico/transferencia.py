@@ -496,6 +496,14 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
         from estructo.analitico import modelo_vi
         return modelo_vi.transferir_vi(projeto, edificio, portico, grelhas, agregado=agregado, metodo=metodo,
                                        isolar=isolar)
+    # RR.21: as grelhas se resolvem de novo em cada passo abaixo (mesma rigidez, outras cargas): a memória da geometria
+    # e da rigidez guarda os elementos de todas durante a transferência
+    from estructo.analitico.solver import nucleo
+    with nucleo.memorias_ampliadas(sum(len(g.barras) for g in grelhas if not isinstance(g, tuple))):
+        return _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar)
+
+
+def _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar) -> Transferencia:
     grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
     giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)

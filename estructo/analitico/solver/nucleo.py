@@ -37,6 +37,7 @@ Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import math
 import pickle
@@ -271,8 +272,36 @@ MEMORIA_GEOMETRIA_MAX = 20000
 _MAIOR_PROBLEMA = 0
 
 
+# RR.21 (15/12/2026): na transferência ao pórtico cada grelha do edifício se resolve em vários passos (hiperestático,
+# pilares em laje, giros da laje, transferência) com a mesma rigidez e outras cargas; com o limite do maior problema
+# (uma grelha), as ~27 grelhas da OBRA-7 apagavam a memória da geometria e da rigidez umas das outras entre os passos
+# (~40 s refazendo eixos e rigidez). `memorias_ampliadas` levanta o limite enquanto dura o bloco.
+_AMPLIADO = 0
+
+
 def _limite(base: int) -> int:
-    return max(base, _MAIOR_PROBLEMA + _MAIOR_PROBLEMA // 2)
+    return max(base, _MAIOR_PROBLEMA + _MAIOR_PROBLEMA // 2, _AMPLIADO)
+
+
+@contextlib.contextmanager
+def memorias_ampliadas(elementos: int):
+    """RR.21: dentro do bloco, as memórias da geometria, da rigidez e dos eixos (`snapshot._eixos_locais`) guardam até
+    uma vez e meia `elementos` (a soma dos elementos dos problemas que se repetem nele); ao sair, as que passaram do
+    limite de fora se apagam (o que vem depois, o pórtico, não usa os elementos das grelhas). Só memória: as contas
+    guardadas são as mesmas, pelo conteúdo exato."""
+    global _AMPLIADO
+    antes = _AMPLIADO
+    _AMPLIADO = max(antes, elementos + elementos // 2)
+    try:
+        yield
+    finally:
+        _AMPLIADO = antes
+        for memo, base in ((_MEMORIA_GEOMETRIA, MEMORIA_GEOMETRIA_MAX), (_MEMORIA_RIGIDEZ, MEMORIA_RIGIDEZ_MAX)):
+            if len(memo) > _limite(base):
+                memo.clear()
+        from estructo.analitico.solver import snapshot as _ss
+        if len(_ss._MEMORIA_EIXOS) > _limite(_ss.MEMORIA_EIXOS_MAX):
+            _ss._MEMORIA_EIXOS.clear()
 
 
 def soltar_memorias_grandes() -> None:

@@ -39,6 +39,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `hiperestatico_rpus.py` | hiperestático das RPUs de cada planta como o pórtico o calcula: tempo da grelha, tempo da conta e hash das RPUs (resultado igual entre ramos) | `PYTHONHASHSEED=0 python hiperestatico_rpus.py <raiz> <obra.estr> <saída.json> [planta,...]` |
 | `flechas_captura/sitecustomize.py` | grava em pickle cada flecha de pavimento do global (argumentos, projeto do processo, resultado e tempo) para medir só as flechas | `FLECHAS_CAPTURA=<pasta> PYTHONPATH=tools/bench/flechas_captura:<raiz> python tools/bench/global_assinatura.py ...` |
 | `flechas_pavimento.py` | refaz as flechas capturadas: tempo de cada grelha e hash do resultado (igual ao do global e entre ramos; `PERFIL=<arq>` perfila a 1ª) | `PYTHONHASHSEED=0 python flechas_pavimento.py <raiz> <pasta das capturas> <saída.json> [n] [filtro]` |
+| `perfil_funcao/sitecustomize.py` | cProfile de uma função dentro do global (também nos processos de trabalho), um .prof por chamada | `PERFIL_FUNCAO=<módulo>:<função> PERFIL_SAIDA=<pasta> PYTHONPATH=tools/bench/perfil_funcao:<raiz> python tools/bench/global_assinatura.py ...` |
 | `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 
 ## Cuidados que já custaram medidas erradas

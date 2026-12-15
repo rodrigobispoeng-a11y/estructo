@@ -20,6 +20,7 @@ if os.environ.get("LINHA_DO_TEMPO"):
                                      "_vigas_com_portico_em_paralelo", "_portico_com_grelhas_em_paralelo"),
         "estructo.vigas.processamento": ("flechas_em_paralelo", "_flechas_do_pavimento_no_processo",
                                          "processar_pavimento"),
+        "estructo.analitico.transferencia": ("transferir_edificio",),      # RR.21
     }
 
     def _linha(sinal, nome, args):

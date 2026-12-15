@@ -198,3 +198,12 @@ def test_produto_que_nao_e_a_planta_esconde_a_planta_viva(qtbot):
     assert vista.planta.isHidden() and not vista.corpo.isHidden()
     vista.mostrar(_secoes(("pavimento", ed.id, tipo.id), j._rotulos)["Modelo estrutural"][0].alvo)
     assert not vista.planta.isHidden() and vista.corpo.isHidden()          # volta sem recarregar
+
+
+def test_previa_dos_quantitativos_sem_aviso_de_vista_3d(qtbot):
+    from estructo_ui.navegador import RELATORIOS, Alvo, VistaPrincipal
+    vista = VistaPrincipal()
+    qtbot.addWidget(vista)
+    vista.mostrar(Alvo("Quantitativos do pavimento", "Edifício › P1", RELATORIOS, 7, "quantitativos",
+                       pagina="materiais/p1"))
+    assert vista.aviso.isHidden()

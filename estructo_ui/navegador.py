@@ -1168,6 +1168,8 @@ class VistaPrincipal(QWidget):
         self.figura.setPixmap(figura if figura is not None else miniatura(alvo.miniatura, 140, self.fundo_escuro))
         lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
         self.aviso.setVisible(not lista and not alvo.ref and not do_modelo)   # P.7i: o detalhe mostra o próprio desenho
+        if alvo.editor == RELATORIOS:   # PV.1: relatório (quantitativos) não tem vista 3D a construir
+            self.aviso.setVisible(False)
         if lista:
             self.botao_abrir.setText("Abrir lista")
             self.dica.setText(f"Duplo clique ou “Abrir lista” abre a lista de {alvo.editor.lower()}")

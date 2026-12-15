@@ -395,7 +395,9 @@ class DesenhoPlantaMixin:
     def _ids_existentes(self) -> set:
         """O que a seleção pode guardar depois do desenho: elementos do ativo, cortes, desenhos, volumetria, eixos e
         cargas (23/11/2026: as cargas se escolhem como os elementos)."""
-        return ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
+        por_tipo: dict = {}          # IU.F104: a visibilidade uma vez por tipo (~3.400 figuras no OBRA-7 LAZER)
+        return ({f.elemento_id for f in self.figuras if f.camada == "ativo"
+                 and (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))}
                 | self.ids_dos_cortes()
                 | {d.id for d in self._desenhos_do_pavimento()}
                 | {o.id for o in self._volumetria_do_pavimento()}
@@ -449,7 +451,7 @@ class DesenhoPlantaMixin:
         self.grips_vertice = []
         self.itens_marcadores = []
         self.figuras = figuras
-        existentes = self._ids_existentes()
+        existentes = self._ids_existentes() if self.selecao else ()     # IU.F104: sem seleção, nada a conferir
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self._referencias_valor = None                  # MS.2: as referências de snap saem na primeira consulta
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar

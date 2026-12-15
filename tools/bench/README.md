@@ -10,6 +10,13 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `medir_emissao.py` | emissão das folhas (DXF/PDF) com tempo por etapa e do carimbo | `medir_emissao.py <raiz> <obra.estr> <pasta_saida>` |
 | `comparar_saida.py` | duas pastas de emissão: DXF por entidades, PDF sem datas | `comparar_saida.py <pasta_a> <pasta_b>` |
 | `medir_interface.py` | operações da interface numa obra grande, cada uma com cProfile próprio | `medir_interface.py <obra.estr> <saida>` |
+| `gd.py` | `tools/emitir_obra` com o tempo de cada etapa do «Gerar detalhamento» (`SEM_RENDER=1`, `CRONOS=mod:func,...`, `OBRA_JSON`; usar `ESTRUCTO_MEMORIA_LANCES=<pasta>`) | `gd.py <raiz> <pasta TQS\|.estr> <saída> <rótulo>` |
+| `gd11.py` | renders de cada «Gerar detalhamento» (1ª, 2ª na sessão, `REABRIR=1` depois de gravar e reabrir); com xvfb | `gd11.py <raiz> <.estr> <saída>` |
+| `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |
+| `sig_estr.py` | assinatura das folhas, lajes, cabos, RPUs e vigas de um .estr (resultado igual) | `sig_estr.py <raiz> <.estr> <saída.json>` |
+| `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>` | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
+| `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
+| `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `cronos.py` | cronômetros por função sem cProfile (que derruba o PySide na nuvem) | `import cronos; cronos.instalar([(modulo, "Classe.metodo")])` |
 
 ## Cuidados que já custaram medidas erradas

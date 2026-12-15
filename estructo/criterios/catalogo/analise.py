@@ -470,6 +470,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "muda o quanto a laje leva a cada viga) ou não (0)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.10b3l, D-1934)", ("escritório", "edifício"), _GRELHA),
+    DefinicaoCriterio("grelha_transferencia_normal_portico", "Grelha da transferência ao pórtico: a carga do pilar que "
+                      "nasce em viga pela normal do pórtico enrijecido, com o pórtico resolvido duas vezes (1, como o "
+                      "TQS) ou pela descida das grelhas de cima (0)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11z11, D-2335)", ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
                       "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga); com `portico_vtn`, também a área "
                       "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
@@ -1272,6 +1277,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "grelha_transferencia_pilar_nascendo_viga": ("Análise", "Vigas", "Pilares"),
+    "grelha_transferencia_normal_portico": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),

@@ -122,6 +122,9 @@ class RedesenhoAdiadoMixin:
     # mexido aparece no quadro do clique e a planta inteira (vizinhos, cargas, lajes) se refaz logo depois do quadro
     redesenho_em_duas_etapas = os.environ.get("ESTRUCTO_PLANTA_DUAS_ETAPAS", "1") != "0"
     _etapa2_pendente = False
+    # IU.F113: a 2ª etapa em duas voltas da tela (as figuras numa, o desenho na outra)
+    etapa2_fatiada = os.environ.get("ESTRUCTO_PLANTA_ETAPA2_FATIADA", "1") != "0"
+    _figuras_etapa2 = None
     _copia_mover = None
 
     # --- itens por elemento ---------------------------------------------------------------------------------------
@@ -279,7 +282,7 @@ class RedesenhoAdiadoMixin:
                 or any(e.tipo not in self.TIPOS_EM_DUAS_ETAPAS | self.TIPOS_NA_2A_ETAPA for e in entradas):
             return False
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
-        entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS]
+        entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS and not self._so_apoios(e)]
         # IU.F106: a laje apagada sai de vista na 1ª etapa (com as cubetas, `<laje>#cubeta:<k>`)
         lajes_apagadas = {e.id for e in diferenca.apagados if e.tipo == "Laje"}
         if pav is None or not (entradas or lajes_apagadas):
@@ -329,15 +332,52 @@ class RedesenhoAdiadoMixin:
         self._etapa2_pendente = True
         canvas = getattr(self, "canvas", None)
         if canvas is not None and hasattr(canvas, "depois_de_pintar"):
-            canvas.depois_de_pintar(self._completar_etapa2)
-        QTimer.singleShot(200, self._completar_etapa2)   # sem quadro (janela escondida): a 2ª etapa mesmo assim
+            canvas.depois_de_pintar(self._etapa2_depois_do_quadro)
+        QTimer.singleShot(200, self._etapa2_depois_do_quadro)   # sem quadro (janela escondida): a 2ª etapa mesmo assim
         return True
 
+    @staticmethod
+    def _so_apoios(entrada) -> bool:
+        """IU.F109 (15/12/2026, comandos ≤ 50 ms): a viga que o comando só muda na lista de apoios (a apagada saiu
+        dos apoios dela) fica como está no 1º quadro e se refaz na 2ª etapa, com a planta inteira. As vizinhas são
+        compridas: escondê-las e redesenhá-las sozinhas sujava faixas largas da tela (apagar viga no LAZER da OBRA-7:
+        pintura do 1º quadro 38 → 22 ms)."""
+        antes, depois = getattr(entrada, "antes", None), getattr(entrada, "depois", None)
+        if entrada.tipo != "Viga" or antes is None or depois is None:
+            return False
+        return all(getattr(antes, f.name) == getattr(depois, f.name) for f in dataclasses.fields(antes)
+                   if f.name not in ("apoios", "revisao"))
+
     def _completar_etapa2(self) -> None:
+        """A 2ª etapa agora, de uma vez (outro comando chegou antes dela, ou quem pede não pode esperar)."""
         if not self._etapa2_pendente:
             return
         self._etapa2_pendente = False
+        self._figuras_etapa2 = None
         self.redesenhar()
+
+    def _etapa2_depois_do_quadro(self) -> None:
+        """IU.F113 (15/12/2026, comandos ≤ 50 ms e a tela sem travar depois deles): a 2ª etapa em duas voltas da linha
+        da tela. Nesta, só as figuras do pavimento (a conta das vigas, cubetas e pilares); na próxima, o redesenho com
+        elas (o de sempre, com as figuras já calculadas). Entre as duas a tela atende o mouse e pinta. O modelo ou a vista
+        que mudar no meio (`invalidar_cenas` conta) faz o redesenho refazer as figuras; outro comando completa a etapa
+        na hora (`aplicar`); o redesenho inteiro que vier antes a dispensa. Grip de viga no LAZER da OBRA-7: um bloco de
+        ~130 ms depois do quadro vira dois (~50 e ~80 ms)."""
+        if not self._etapa2_pendente or self._figuras_etapa2 is not None:
+            return
+        if not self.etapa2_fatiada or self.edificio is None or not self.pavimento_ativo:
+            self._completar_etapa2()
+            return
+        self._figuras_etapa2 = (self._geracao_cenas, self._figuras_do_pavimento())
+        QTimer.singleShot(0, self._etapa2_desenhar)
+
+    def _etapa2_desenhar(self) -> None:
+        pendente, self._figuras_etapa2 = self._figuras_etapa2, None
+        if not self._etapa2_pendente or pendente is None:
+            return
+        self._etapa2_pendente = False
+        geracao, figuras = pendente
+        self.redesenhar(figuras if geracao == self._geracao_cenas else None)
 
     def _deixar_fantasmas(self, itens) -> None:
         """A origem em linha pontilhada, na cor de cada traço (até o próximo redesenho)."""

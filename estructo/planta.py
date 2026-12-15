@@ -27,6 +27,8 @@ from __future__ import annotations
 import functools
 import copy
 import math
+
+import numpy as np
 from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
 
@@ -2536,12 +2538,23 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     IU.F103 (15/12/2026): a parte de cada figura (pontos com a chave de `snaps._sem_repetidos`, segmentos, eixos,
     polígonos e inserções em float) fica guardada pela figura (a figura que não mudou volta a mesma do redesenho por
     partes); depois de um comando só as refeitas são convertidas, e a soma tira os repetidos como `snaps.referencias`.
-    O resultado é o de `_referencias_de_snap_inteiras` (OBRA-7, no programa: 24 → 4 ms por comando)."""
+    O resultado é o de `_referencias_de_snap_inteiras` (OBRA-7, no programa: 24 → 4 ms por comando).
+
+    IU.F111 (15/12/2026): a parte guarda também as matrizes da triagem do cursor (pontos, segmentos, médios e centros
+    geométricos), e as referências saem com elas montadas por junção (`Referencias.matriz`, `medios`, `centroides` e as
+    caixas de `_perto`). Antes o 1º movimento ou clique depois de cada comando as refazia das ~14 mil tuplas das
+    cubetas (LAZER da OBRA-7: ~45 ms no snap do clique). Os valores são os mesmos da conta preguiçosa."""
     vistos: dict = {}
     segmentos: list = []
     eixos: list = []
     poligonos: list = []
     insercoes: dict = {}
+    novos: list = []
+    m_pontos: list = []
+    m_segs: list = []
+    medios: list = []
+    centroides: list = []
+    m_centr: list = []
     memo = _MEMO_SNAP
     for f in figuras:
         if f.camada != "ativo":
@@ -2552,19 +2565,33 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
             if len(memo) >= _MAXIMO_MEMO_SNAP:
                 memo.clear()
             memo[id(f)] = achado
-        pts, segs, eix, pols, ins = achado[1]
+        pts, segs, eix, pols, ins, (mp, ms, med, cen, mc) = achado[1]
         for chave, q in pts:
             if chave not in vistos:
                 vistos[chave] = q
+                novos.append(True)
+            else:
+                novos.append(False)
         segmentos += segs
         eixos += eix
         poligonos += pols
         for chave, q in ins:
             if chave not in insercoes:
                 insercoes[chave] = q
+        if pts:
+            m_pontos.append(mp)
+        if segs:
+            m_segs.append(ms)
+            medios += med
+        if cen:
+            centroides += cen
+            m_centr.append(mc)
     saida = snaps.Referencias(tuple(vistos.values()), tuple(segmentos), tuple(eixos), (), (), tuple(poligonos),
                               tuple(insercoes.values()))
     object.__setattr__(saida, "_chaves", vistos)        # `snaps.somar` junta sem refazer as chaves
+    snaps.guardar_matrizes(saida, np.concatenate(m_pontos)[np.asarray(novos, dtype=bool)] if m_pontos else None,
+                           np.concatenate(m_segs) if m_segs else None, tuple(medios),
+                           tuple(centroides), np.concatenate(m_centr) if m_centr else None)
     return saida
 
 
@@ -2596,9 +2623,16 @@ def _parte_de_snap(f: Figura) -> tuple:
         if f.tipo == "Viga":
             eixos += list(zip(f.eixo, f.eixo[1:]))
     p = snaps._p
-    return (tuple(map(_chave_snap, pontos)), tuple((p(a), p(b)) for a, b in segmentos),
-            tuple((p(a), p(b)) for a, b in eixos), tuple(tuple(p(q) for q in anel) for anel in poligonos),
-            tuple(map(_chave_snap, insercoes)))
+    chaves = tuple(map(_chave_snap, pontos))
+    segs = tuple((p(a), p(b)) for a, b in segmentos)
+    pols = tuple(tuple(p(q) for q in anel) for anel in poligonos)
+    # IU.F111: as matrizes da triagem do cursor (as mesmas contas de `snaps.Referencias`, por figura)
+    cen = tuple(c for c in map(snaps.centroide, pols) if c is not None)
+    matrizes = (np.asarray([q for _c, q in chaves], dtype=float).reshape(-1, 2),
+                np.asarray(segs, dtype=float).reshape(-1, 4),
+                tuple(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in segs),
+                cen, np.asarray(cen, dtype=float).reshape(-1, 2))
+    return (chaves, segs, tuple((p(a), p(b)) for a, b in eixos), pols, tuple(map(_chave_snap, insercoes)), matrizes)
 
 
 def _referencias_de_snap_inteiras(figuras: Iterable[Figura]) -> snaps.Referencias:

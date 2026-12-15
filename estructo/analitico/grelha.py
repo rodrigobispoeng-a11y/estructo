@@ -4820,15 +4820,45 @@ def hash_do_modelo(projeto, edificio) -> str:
     return item[1]
 
 
+# RR.16 (15/12/2026): o pórtico das mesas guardado no processo pelo CONTEÚDO do modelo, entre os blocos de
+# `mesas_guardadas()`. Cada tarefa dos processos de trabalho do global (uma grelha da transferência, as vigas de uma
+# planta) abre o seu bloco e gerava o pórtico das mesas inteiro de novo, com as molas da laje dos pilares que nascem
+# nela: na OBRA-7, 27 grelhas × ~20 s, ~790 s de processador. A chave é o hash do modelo (projeto, critérios e
+# edifício, como o dos snapshots, sem o id sorteado de cada critério: `_hash_sem_ids_dos_criterios`) e o estado das
+# molas (`mola_laje.calculando`: dentro do cálculo da mola o pórtico sai sem elas); o snapshot é imutável. Pequeno
+# (OBRA-7: 2 MB em pickle): no máximo `MESAS_DO_PROCESSO_MAX` modelos, o mais antigo sai.
+_MESAS_DO_PROCESSO: dict = {}
+MESAS_DO_PROCESSO_MAX = 2
+
+
+def _hash_sem_ids_dos_criterios(projeto, edificio) -> str:
+    """O hash do modelo (`revisoes.calcular_hash`) com o id de cada critério em branco: as tarefas montam o projeto do
+    cálculo com critérios novos (id sorteado a cada `Criterio`), que o cálculo não lê (`_chave_criterios`)."""
+    import copy
+    from dataclasses import replace
+
+    from estructo.modelo import revisoes
+    leve = copy.copy(projeto)
+    leve.criterios = [replace(c, id="") for c in projeto.criterios]
+    return revisoes.calcular_hash(leve, edificio)
+
+
 def _portico_das_mesas(projeto, edificio):
-    from estructo.analitico import portico
+    from estructo.analitico import mola_laje, portico
     guardados = getattr(_MESAS, "guardados", None)
     if guardados is None:
         return portico.gerar(projeto, edificio)
     chave = (id(edificio), _chave_criterios(projeto))
     item = guardados.get(chave)
     if item is None or item[0] is not edificio:
-        item = guardados[chave] = (edificio, portico.gerar(projeto, edificio))
+        conteudo = (_hash_sem_ids_dos_criterios(projeto, edificio), mola_laje.calculando())
+        snap = _MESAS_DO_PROCESSO.get(conteudo)
+        if snap is None:
+            snap = portico.gerar(projeto, edificio)
+            while len(_MESAS_DO_PROCESSO) >= MESAS_DO_PROCESSO_MAX:
+                _MESAS_DO_PROCESSO.pop(next(iter(_MESAS_DO_PROCESSO)), None)
+            _MESAS_DO_PROCESSO[conteudo] = snap
+        item = guardados[chave] = (edificio, snap)
     return item[1]
 
 

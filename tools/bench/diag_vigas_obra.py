@@ -123,6 +123,21 @@ def mesas(dados: dict, pasta: str, tol: float = 0.0055) -> None:
     print(f"mesas iguais: {iguais} de {tot} vãos")
 
 
+def _redimensionar(dados: dict, pares: list[str]) -> None:
+    """Refaz o dimensionamento de cada viga do pickle com o código atual e os campos trocados (VI.11y, 15/12/2026)."""
+    import ast
+    from dataclasses import replace
+
+    from estructo.vigas import dimensionamento as dm
+    troca = {k: ast.literal_eval(v) for k, v in (p.split("=", 1) for p in pares)}
+    for vs in dados.values():
+        for vp in vs.values():
+            if vp.entrada is None or vp.dimensionamento is None:
+                continue
+            par = replace(vp.dimensionamento.parametros, **troca)
+            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pasta_tqs", nargs="?")
@@ -131,6 +146,8 @@ def main() -> None:
     ap.add_argument("--guardar", default="", help="grava o pickle das vigas")
     ap.add_argument("--processos", type=int, default=2)
     ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR")
+    ap.add_argument("--par", action="append", default=[], metavar="CAMPO=VALOR",
+                    help="com --de: redimensiona do pickle com o código atual e este campo de ParametrosViga trocado")
     ap.add_argument("--mesas", default="", metavar="PASTA_TQS", help="compara a largura da mesa com o BCs do RELGER")
     a = ap.parse_args()
     if a.de:
@@ -144,6 +161,8 @@ def main() -> None:
         if a.guardar:
             with open(a.guardar, "wb") as f:
                 pickle.dump(dados, f)
+    if a.de and a.par:
+        _redimensionar(dados, a.par)
     if a.mesas:
         mesas(dados, a.mesas)
     for alvo in vigas:

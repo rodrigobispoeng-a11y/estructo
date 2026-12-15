@@ -50,12 +50,43 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "negativos (sim, como o CAD/Vigas do TQS; não, a mesa do vão)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2305)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11z2 (15/12/2026, D-2323): na regra acima, os 13 pontos entre os eixos efetivos dos apoios (a mín(t/2; 0,3·h)
+    # da face), como a VGESFS do TQS; não = entre os eixos dos apoios
+    DefinicaoCriterio("vigas_mesa_extremo_eixo_efetivo", "Vigas do edifício: zona de negativos do apoio extremo lida "
+                      "entre os eixos efetivos (sim, como o CAD/Vigas do TQS; não, entre os eixos dos apoios)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "VGESFS e RELGER do TQS V26 na obra-padrão (D-2323)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11q (14/12/2026, D-2311): o CAD/Vigas do TQS V26 calcula a As de cada seção com d = h − CG do arranjo das barras
     # (RELGER da obra-padrão: «CG» 4,0 a 6,1 cm; 4 ø16 em 15 cm, 2 + 2, CG 6,1); não = d′ fixo (cobrimento + estribo + φ/2)
     DefinicaoCriterio("vigas_d_pelo_arranjo", "Vigas do edifício: altura útil de cada seção pelo CG do arranjo das barras "
                       "(sim, como o CAD/Vigas do TQS; não, d′ fixo com a bitola estimada)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2311)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11w (15/12/2026, D-2317): no CG do arranjo da D-2311, a abertura do vibrador na face de cima e a última camada
+    # com uma barra só, como o CAD/Vigas do TQS V26 (RELGER da obra-padrão: 284 de 287 CGs iguais, antes 226)
+    DefinicaoCriterio("vigas_d_vibrador_negativo", "Vigas do edifício: abertura do vibrador na face de cima no arranjo "
+                      "que dá a altura útil do negativo, mm (0 = sem abertura)", "Vigas: dimensionamento", 40.0, 0.0, 100.0,
+                      "comprimento_armadura", "RELGER do TQS V26 na obra-padrão: CGs iguais com abertura de 30 a 44 mm "
+                      "(D-2317)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    DefinicaoCriterio("vigas_d_camada_uma_barra", "Vigas do edifício: arranjo da altura útil com a última camada de uma "
+                      "barra só (sim, como o CAD/Vigas do TQS; não, como o detalhamento)", "Vigas: dimensionamento", True,
+                      0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão: 4 ø16 em 20 cm, 3 + 1, CG = 5,2 (D-2317)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11y (15/12/2026, D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (RELGER da obra-padrão:
+    # 287 de 287 CGs iguais com a «Bit» do vão, 284 com ø5 fixo)
+    DefinicaoCriterio("vigas_d_estribo_do_vao", "Vigas do edifício: arranjo da altura útil com a bitola do estribo do "
+                      "próprio vão (sim, como o CAD/Vigas do TQS; não, a bitola dos critérios)", "Vigas: dimensionamento",
+                      True, 0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão: Transição V5, 4 ø25 com estribo "
+                      "ø8, CG = 7,5 (D-2320)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11y (15/12/2026, D-2321): o espaçamento mínimo dos estribos na escolha da bitola que entra na altura útil
+    DefinicaoCriterio("vigas_d_estribo_s_minimo", "Vigas do edifício: espaçamento mínimo dos estribos na escolha da "
+                      "bitola do estribo que entra no arranjo da altura útil (0 = o do detalhamento)",
+                      "Vigas: dimensionamento", 0.08, 0.0, 0.3, "comprimento",
+                      "ESTRIB.LST do TQS V26 na obra-padrão: ø6,3 c/7,8 recusado, ø8 c/10,9 aceito (D-2321)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # VI.11r (15/12/2026, D-2312): os 13 pontos da VGESFS do TQS vão de eixo EFETIVO a eixo efetivo dos apoios (depev:
     # a = mín(t/2; 0,3·h) da face, 14.6.2.4); no P6 de 2,0 m da V3 da obra-padrão o eixo efetivo fica 0,15 dentro da face
     DefinicaoCriterio("vigas_cortante_vao_efetivo", "Vigas do edifício: pontos de leitura do cortante entre os eixos "
@@ -541,6 +572,11 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_segunda_ordem_global": ("Vigas", "Análise"),
     "vigas_portico_elastico_com_transicao": ("Vigas", "Análise"),
     "vigas_d_pelo_arranjo": ("Vigas",),
+    "vigas_d_vibrador_negativo": ("Vigas",),
+    "vigas_d_camada_uma_barra": ("Vigas",),
+    "vigas_d_estribo_do_vao": ("Vigas",),
+    "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),
+    "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),

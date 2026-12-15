@@ -65,3 +65,26 @@ def test_trecho_rigido_usa_as_pontas():
     lados = {s.rotulo: s for s in dm.dimensionar_viga(_entrada(), esf, par).flexao_lados}
     assert lados["Apoio P2 (esq.)"].md == pytest.approx(-89.0)
     assert lados["Apoio P2 (dir.)"].md == pytest.approx(-99.0)
+
+
+def test_salto_no_centro_cada_lado_com_o_seu_valor():
+    """VI.11v (D-2316): pilar de 30 cm numa viga de h = 0,50 (a = mín(0,15; 0,15) = 0,15): os dois eixos efetivos caem
+    no centro do apoio, onde o diagrama do pórtico tem o salto do momento do pilar (dois pontos com o mesmo x). Cada
+    lado lê o seu limite: o esquerdo o valor da barra da esquerda, o direito o da barra da direita, como o TQS (obra-
+    padrão, Piso 2, V5 no P7: VGESFS ponto 12 do vão 1 = −3,655 tf·m e ponto 0 do vão 2 = −5,384 tf·m; o pórtico do
+    Estructo dá −48,8 e −72,3 kN·m de ELU, 1,4 × −34,9 e −51,6). Antes os dois lados tomavam o primeiro valor do salto.
+
+    Oráculo à mão: P2 de 4,85 a 5,15, salto em 5,0 de −80 (esquerda) para −120 (direita)."""
+    ap = (ApoioViga("P1", PILAR, -0.1, 0.1), ApoioViga("P2", PILAR, 4.85, 5.15), ApoioViga("P3", PILAR, 9.9, 10.1))
+    vaos = (VaoViga(1, 0.1, 4.85, ap[0], ap[1]), VaoViga(2, 5.15, 9.9, ap[1], ap[2]))
+    ent = VigaEntrada("V1", "V1", 0.20, 0.50, 10.0, ap, vaos)
+    xs = (0.0, 2.5, 4.5, 5.0, 5.0, 5.5, 7.5, 10.0)
+    ms = (0.0, 50.0, -60.0, -80.0, -120.0, -90.0, 50.0, 0.0)
+    esf = EsforcoViga("V1", DIGITADO, (DiagramaViga("ELU1", ELU, xs, ms, tuple(0.0 for _ in xs)),))
+    par = replace(dm.ParametrosViga(fck=25.0), negativo_por_lado=True)
+    r = dm.dimensionar_viga(ent, esf, par)
+    lados = {s.rotulo: s for s in r.flexao_lados}
+    assert lados["Apoio P2 (esq.)"].s == pytest.approx(5.0)
+    assert lados["Apoio P2 (esq.)"].md == pytest.approx(-80.0)
+    assert lados["Apoio P2 (dir.)"].md == pytest.approx(-120.0)
+    assert {s.rotulo: s for s in r.flexao}["Apoio P2"].md == pytest.approx(-120.0)

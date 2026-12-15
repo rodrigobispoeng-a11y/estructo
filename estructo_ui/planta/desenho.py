@@ -664,7 +664,31 @@ class DesenhoPlantaMixin:
                     break
             conferidas[id(lidas)] = iguais
             return iguais
-        for f in visiveis:
+        # IU.F122 (15/12/2026): a figura que é o MESMO objeto da figura do mesmo lugar no desenho anterior (quase todas:
+        # ~3.500 no LAZER da OBRA-7 para 1 mexida) e cujo valor só depende dela (do ativo, fora laje e cortina) ou das
+        # linhas do vizinho tem o mesmo valor de antes sem a conta de `_valor_da_figura`, e a mesma chave (a do segmento)
+        # sem montar a tupla; o segmento sai da fila só se for o primeiro dela, como no caminho de sempre
+        segs = partes["figuras"] if partes is not None else ()
+        nsegs = len(segs)
+        sujos = partes["sujos"] if partes is not None else ()
+        linhas_vizinhos = self.linhas_vizinhos
+        for i, f in enumerate(visiveis):
+            seg = segs[i] if i < nsegs else None
+            v = seg[1] if seg is not None else None
+            if v is not None and v[0] is f and f.tipo != "Laje" and f.tipo != "Cortina":
+                chave = seg[0]
+                fila = antigos.get(chave)
+                if fila and fila[0][1] is seg and (
+                        v[1] is None if f.camada == "ativo"
+                        else v[1] == linhas_vizinhos.get((f.elemento_id, f.camada))):
+                    fila.pop(0)
+                    fica = i > ultimo and f.elemento_id not in sujos and partes_iguais(seg[5])
+                    if fica:
+                        ultimo = i
+                    else:
+                        self._tirar_itens(seg[2])
+                    plano.append((f, chave, v, seg if fica else None))
+                    continue
             chave = (f.elemento_id, f.camada, f.tipo)
             valor = self._valor_da_figura(f, apoios_iguais)
             fila = antigos.get(chave)

@@ -164,6 +164,21 @@ class Lote:
     plano: object = None                     # o plano do corte, no lote da seção cortada
 
 
+def _normais_por_vertice(poly):
+    """As normais por vértice das barras (aço do realista e nervuras): ângulo de quina 60°, vértices divididos nas
+    quinas, sem reorientar."""
+    from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
+    nrm = vtkPolyDataNormals()
+    nrm.SetInputData(poly)
+    nrm.SetFeatureAngle(60.0)
+    nrm.SplittingOn()
+    nrm.ConsistencyOff()
+    nrm.AutoOrientNormalsOff()
+    nrm.ComputeCellNormalsOff()
+    nrm.Update()
+    return nrm
+
+
 def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
     from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
     from vtkmodules.vtkCommonCore import vtkPoints
@@ -412,21 +427,14 @@ class RendererVTK:
             self.ren.AddActor(ator)
             self._atores_sombra.append(ator)
 
-    def _acabamento(self, lote: Lote, solido, poly, ms) -> None:
+    def _acabamento(self, lote: Lote, solido, poly, ms, normais_prontas: bool = False) -> None:
         """Realista: barras e peças metálicas com normais por vértice (o tubo parece redondo, a dobra contínua) e
-        brilho do aço; o concreto fosco."""
+        brilho do aço; o concreto fosco. `normais_prontas`: o `poly` já traz as normais do mesmo filtro (nervuras)."""
         pr = solido.GetProperty()
         if lote.chave[1] in self.TIPOS_METAL:
-            from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
-            nrm = vtkPolyDataNormals()
-            nrm.SetInputData(poly)
-            nrm.SetFeatureAngle(60.0)
-            nrm.SplittingOn()
-            nrm.ConsistencyOff()
-            nrm.AutoOrientNormalsOff()
-            nrm.ComputeCellNormalsOff()
-            nrm.Update()
-            ms.SetInputConnection(nrm.GetOutputPort())
+            if not normais_prontas:
+                nrm = _normais_por_vertice(poly)        # o filtro vivo até a ligação (o mapeador o segura depois)
+                ms.SetInputConnection(nrm.GetOutputPort())
             pr.SetInterpolationToPhong()
             if self.detalhe_bim:
                 # Detalhe BIM: cor viva e plena (ambiente e difusa altas) com um brilho branco médio, que dá volume
@@ -951,6 +959,28 @@ class RendererVTK:
         self._montar_nervuras([(t, prismas[t.ident]) for t in prontos])
         return True
 
+    def _nervura_com_normais(self, t) -> tuple:
+        """(pontos, triângulos, normais) da malha do trecho depois do filtro de normais, guardados enquanto a malha do
+        trecho for a mesma."""
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        guardadas = self.__dict__.setdefault("_normais_nervuras", {})
+        chave = (t.ident, t.k, t.aneis)
+        v, f = self.nervuras.malha(t)
+        g = guardadas.get(chave)
+        if g is not None and g[0] is v:
+            return g[1]
+        filtro = _normais_por_vertice(_poly(v, f, "polys"))
+        saida = filtro.GetOutput()
+        pts = vtk_to_numpy(saida.GetPoints().GetData()).astype(np.float64, copy=True)
+        tri = vtk_to_numpy(saida.GetPolys().GetConnectivityArray()).astype(np.int64, copy=True).reshape(-1, 3)
+        nrm = vtk_to_numpy(saida.GetPointData().GetNormals()).copy()
+        guardadas[chave] = (v, (pts, tri, nrm))
+        if len(guardadas) > 2 * len(self.nervuras.guardadas()) + 64:
+            vivas = set(self.nervuras.guardadas())
+            for k in [k for k in guardadas if k not in vivas]:
+                del guardadas[k]
+        return pts, tri, nrm
+
     def _montar_nervuras(self, pares) -> None:
         from vtkmodules.util.numpy_support import numpy_to_vtk
         from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
@@ -959,17 +989,24 @@ class RendererVTK:
         lote.elementos, lote.pecas, lote.celulas = [], [], None
         if not pares:
             return
-        malhas = [self.nervuras.malha(t) for t, _p in pares]
-        nv_ = np.array([len(v) for v, _f in malhas])
-        nt = np.array([len(f) for _v, f in malhas])
+        # JA.7 (15/12/2026): as normais de cada trecho saem do filtro uma vez e ficam guardadas; a camada junta as
+        # prontas (antes o filtro rodava na camada inteira a cada mudança da câmera: girar de perto ~1,4 s por quadro
+        # na nuvem). Os trechos não têm vértice em comum, então as normais são as mesmas do filtro na camada inteira.
+        malhas = [self._nervura_com_normais(t) for t, _p in pares]
+        nv_ = np.array([len(v) for v, _f, _n in malhas])
+        nt = np.array([len(f) for _v, f, _n in malhas])
         base = np.concatenate(([0], np.cumsum(nv_)[:-1]))
-        pontos = np.concatenate([v for v, _f in malhas])
-        tri = np.concatenate([f for _v, f in malhas]) + np.repeat(base, nt)[:, None]
+        pontos = np.concatenate([v for v, _f, _n in malhas])
+        tri = np.concatenate([f for _v, f, _n in malhas]) + np.repeat(base, nt)[:, None]
+        normais = np.concatenate([n for _v, _f, n in malhas])
         celulas = np.repeat(np.arange(len(pares)), nt)
         lote.elementos = [p.elemento_id for _t, p in pares]
         lote.pecas = [peca_de(p) for _t, p in pares]
         lote.celulas = celulas
         poly = _poly(pontos, tri, "polys")
+        vn = numpy_to_vtk(np.ascontiguousarray(normais), deep=True)
+        vn.SetName("Normals")
+        poly.GetPointData().SetNormals(vn)
         cor_lote = self._cor_do_tipo("Ferro")
         tabela = np.array([valor_da_chave(p, self.cores, getattr(p, "cor", None) or cor_lote) for _t, p in pares],
                           dtype=np.float64)
@@ -993,18 +1030,10 @@ class RendererVTK:
             self._material_trimble(pr)
             self._brilho_rasante(solido)
         if self.realista:
-            self._acabamento(lote, solido, poly, ms)       # o mesmo aço do tubo liso, com normais por vértice
+            self._acabamento(lote, solido, poly, ms, normais_prontas=True)   # o aço do tubo liso
         else:
             # fora do realista o material é o do tubo liso, mas as nervuras pedem normais por vértice (com faces
-            # planas o relevo vira serrilhado)
-            from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
-            nrm = vtkPolyDataNormals()
-            nrm.SetInputData(poly)
-            nrm.SetFeatureAngle(60.0)
-            nrm.ConsistencyOff()
-            nrm.AutoOrientNormalsOff()
-            nrm.Update()
-            ms.SetInputConnection(nrm.GetOutputPort())
+            # planas o relevo vira serrilhado): as mesmas, já no `poly`
             pr.SetInterpolationToPhong()
         self.ren.AddActor(solido)
         lote.solido, lote.linhas, lote.sujo = solido, None, False

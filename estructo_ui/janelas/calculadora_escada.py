@@ -48,7 +48,7 @@ _numero = campo_numero
 
 
 class CalculadoraEscada(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de escada lisa")
         self.resize(1400, 860)
@@ -184,7 +184,8 @@ class CalculadoraEscada(QWidget):
             combo.currentIndexChanged.connect(self._entrada_mudou)
         self.patamar.valueChanged.connect(lambda v: self.lado_patamar.setEnabled(v > 0))
         self.lado_patamar.setEnabled(d.patamar > 0)
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     def _atualizar_croqui(self, principal: str = "") -> None:

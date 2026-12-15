@@ -256,11 +256,17 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar,
                                                grelhas_prontas) if (
                     processos > 2 and n_pavs > 1) else {}
+                # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo em viga refaz a grelha com o
+                # pórtico (S.13c) e as protendidas dela se refazem depois; a 1ª conta delas (3,7–4,9 s por planta no
+                # processo principal) era jogada fora. Ficam para depois; a planta que não refizer faz a conta lá.
+                adiadas = {p.id for p in pavs if processos > 1 and pv.tem_pilar_nascendo(edificio, p.id)}
                 for k, pav in enumerate(pavs):
                     checar()
                     if pav.id in prontos:
                         try:
                             r.vigas[pav.id] = prontos[pav.id].result()
+                            if pav.id in adiadas:
+                                continue
                             from estructo.protensao import processamento as ppr
                             ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
                                                       andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto))
@@ -281,6 +287,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         r.vigas[pav.id] = pv.processar_pavimento(projeto, edificio, pav.id, andamento=por_viga,
                                                                  servico=processos <= 1,
                                                                  portico=portico if processos <= 1 else None)
+                        if pav.id in adiadas:
+                            continue
                         # vigas protendidas (23/11/2026): VigaCalc + passiva na armação das vigas de concreto armado
                         from estructo.protensao import processamento as ppr
                         ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
@@ -320,6 +328,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         _receber_grelha(projeto, edificio, pid, grelhas_prontas.get((pid, 1, 0)))
                         try:
                             r.vigas[pid] = feitas[pid].result()
+                            adiadas.discard(pid)
                             from estructo.protensao import processamento as ppr
                             ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
                         except Cancelado:
@@ -331,6 +340,14 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     for pid, proc in r.vigas.items():
                         if pid not in refazer and pid in feitas:
                             proc.vigas = feitas[pid].result()
+                    for pid in [p for p in r.vigas if p in adiadas]:    # RR.8: não refeita (sem pórtico ou falha)
+                        try:
+                            from estructo.protensao import processamento as ppr
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                        except Cancelado:
+                            raise
+                        except Exception as erro:    # noqa: BLE001 (como na 1ª conta: a planta fica com o erro)
+                            r.erros_vigas[pid] = str(erro)
                 if processos > 1 and r.vigas:
                     def por_flecha(feitos, total, texto):
                         checar()
@@ -484,6 +501,20 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
             portico = _portico_em_processos(projeto, edificio, processos)
     if portico is None:
         portico = pm.portico_resolvido(projeto, edificio, quem, extras=False)
+    guardar_portico(chave, portico)
+    return portico
+
+
+def portico_completo(projeto, edificio, quem: str = "planta de cargas"):
+    """RR.10 (15/12/2026, OBRA-3): o pórtico com o enrijecido e o VTN (`extras`), para a planta de cargas: o guardado
+    pelo último global (ou consulta completa), se o modelo não mudou; senão resolvido (`portico_resolvido`, como
+    antes) e guardado. O guardado sem os extras (o do visualizador de esforços) não serve: a planta usa os dois."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    chave = chave_do_portico(projeto, edificio)
+    guardado = _PORTICOS.get(chave) if chave is not None else None
+    if guardado is not None and getattr(guardado, "com_extras", False):
+        return guardado
+    portico = pm.portico_resolvido(projeto, edificio, quem)
     guardar_portico(chave, portico)
     return portico
 

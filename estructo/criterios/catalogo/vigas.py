@@ -62,6 +62,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "efetivos dos apoios (sim, como o TQS; não, entre os eixos)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; VGESFS do TQS V26 na obra-padrão (D-2312)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11s (15/12/2026, D-2313, escolha do Eng. Rodrigo): o RELGER do TQS dá o negativo de cada lado do apoio com o
+    # momento do eixo efetivo daquele lado (pontos 0 e 12 da VGESFS); não = o maior negativo entre as faces do apoio
+    DefinicaoCriterio("vigas_negativo_por_lado", "Vigas do edifício: negativo de cada lado do apoio no eixo efetivo "
+                      "(sim, como o CAD/Vigas do TQS; não, o maior entre as faces do apoio)", "Vigas: dimensionamento",
+                      True, 0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; RELGER do TQS V26 na obra-padrão (D-2313)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -536,6 +542,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_portico_elastico_com_transicao": ("Vigas", "Análise"),
     "vigas_d_pelo_arranjo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
+    "vigas_negativo_por_lado": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face", "raio_minimo",

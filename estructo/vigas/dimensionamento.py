@@ -142,6 +142,11 @@ class ParametrosViga:
     # Transição V5 da obra-padrão, vão 2 com ø8: 4 ø25 em 20 cm, 2 + 2, CG = 7,5 como o TQS; com ø5, 3 + 1, 6,0) em vez
     # de `phi_estribo`. Critério `vigas_d_estribo_do_vao`; aqui não
     estribo_do_vao_d: bool = False
+    # VI.11y (D-2321): espaçamento mínimo (m) dos estribos SÓ na escolha da bitola que entra nesse arranjo, como o
+    # CAD/Vigas do TQS (ESTRIB.LST da obra-padrão, Transição V5 vão 2: ø6,3 c/7,8 recusado, ø8 c/10,9 aceito; o TQS
+    # fica entre 7,8 e 10,9 cm); 0 = a dos estribos do detalhamento (`s_minimo_estribo`). Critério
+    # `vigas_d_estribo_s_minimo`; aqui 0
+    s_minimo_estribo_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -1169,7 +1174,15 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                                      local, desn, faixas))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
     avisos_cortante, avisos = avisos, avisos_flexao
-    phi_t_vao = {c.vao: _phi_estribo_do_trecho(c) for c in cortes} if par.estribo_do_vao_d else {}
+    phi_t_vao = {}
+    if par.estribo_do_vao_d:
+        phi_t_vao = {c.vao: _phi_estribo_do_trecho(c) for c in cortes}
+        if par.s_minimo_estribo_d > par.s_minimo_estribo + 1e-9:
+            # D-2321: a bitola com o espaçamento mínimo do TQS (só para a altura útil; o desenho segue o do detalhamento)
+            par_t = replace(par, s_minimo_estribo=par.s_minimo_estribo_d)
+            for c in cortes:
+                if c.dobradas is None and c.acao_local is None and c.desnivel is None:
+                    phi_t_vao[c.vao] = max(phi_t_vao[c.vao], _estribos(c.cortante, c.torcao, par_t, c.vao, []).phi)
 
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
     flexao, lados = [], []

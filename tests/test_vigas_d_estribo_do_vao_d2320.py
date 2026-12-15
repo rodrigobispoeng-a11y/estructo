@@ -68,3 +68,30 @@ def test_secao_sobre_o_apoio_fica_com_o_maior_dos_vizinhos():
     assert dm._phi_estribo_da_secao(ent, 2.5, None, {1: 8.0}) == 8.0
     assert dm._phi_estribo_da_secao(ent, v.s1, None, {1: 6.3}) == 6.3
     assert dm._phi_estribo_da_secao(ent, 2.5, None, {}) is None
+
+
+def _res_s(s_min_d: float):
+    """D-2321: a mesma viga com o espaçamento mínimo dos critérios de 7 cm (o do detalhamento, D-1731). Com V = 290 kN,
+    ø6,3 sai com s entre 7 e 8 cm (o vão 2 da V5 da Transição pede Asw = 9,3 cm²/m: 2·0,312/9,3 = 6,7 cm; aqui conta a
+    mesma ordem de grandeza): o detalhamento fica com ø6,3; a altura útil, com o espaçamento mínimo de 8 cm do TQS,
+    usa ø8 (o TQS recusa ø6,3 c/7,8 e aceita ø8 c/10,9 no ESTRIB.LST)."""
+    xs = (0.0, 0.1, 2.5, 4.9, 5.0)
+    esf = EsforcoViga("V1", DIGITADO, (DiagramaViga("ELU1", ELU, xs, (0.0, 0.0, 340.0, 0.0, 0.0),
+                                                    (290.0, 290.0, 0.0, -290.0, -290.0)),))
+    par = replace(dm.ParametrosViga(fck=30.0, cobrimento=0.03), bitolas_d=BITOLAS, max_barras_d=4, vibrador_d=4.0,
+                  camada_uma_barra_d=True, s_minimo_estribo=0.07, estribo_do_vao_d=True, s_minimo_estribo_d=s_min_d)
+    return dm.dimensionar_viga(_entrada(), esf, par)
+
+
+def test_espacamento_do_tqs_so_na_altura_util():
+    r7, r8 = _res_s(0.0), _res_s(0.08)
+    est = r7.cortante[0].estribos
+    assert est.phi == 6.3 and 7.0 <= est.s < 8.0                     # o desenho: ø6,3 (D-1731, 7 cm)
+    assert r8.cortante[0].estribos.phi == 6.3                        # o desenho não muda com a D-2321
+    d7 = next(s for s in r7.flexao if s.rotulo == "Vão 1").resultado.d
+    d8 = next(s for s in r8.flexao if s.rotulo == "Vão 1").resultado.d
+    # ø6,3: interna 20 − 2·3,63 = 12,74 ≥ 3·2,5 + 2·2,5 = 12,5, cabem 3 → 3 + 1, camadas a 3,63 + 1,25 = 4,88 e
+    # 4,88 + 2,5 + 2,5 = 9,88: CG = (3·4,88 + 9,88)/4 = 6,13;
+    # ø8: 2 + 2, CG 7,55
+    assert d7 == pytest.approx(60.0 - (3 * 4.88 + 9.88) / 4)
+    assert d8 == pytest.approx(60.0 - 7.55)

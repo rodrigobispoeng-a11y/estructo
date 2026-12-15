@@ -80,7 +80,8 @@ def test_viga_pelo_portico_superpoe_o_horizontal_majorado():
     elu3 = next(c for c in combs if c.nome == "ELU3")
     assert dict(elu3.parcelas) == {"PP": 1.4, "Permanente": 1.4, "Desaprumo 0°": 1.4}
     fat = {"ELU3": so.FatorViga("ELU3", 1.2, 1.2632)}
-    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo, segunda_ordem=fat)
+    # D-2310: com a transição do caso, o padrão (como o TQS) tira o elástico; o oráculo é o do elástico
+    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo, segunda_ordem=fat, elastico=True)
     d = _diagrama(e, "ELU3")
     # oráculo: cada caso sozinho (combinação de um caso × 1) e a soma à mão 1,4·PP + 1,4·Perm + 1,4·1,2·Desaprumo
     um = [cm.CombinacaoAnalise(k, cb.ELU, ((k, 1.0),)) for k in ("PP", "Permanente", "Desaprumo 0°")]
@@ -91,7 +92,7 @@ def test_viga_pelo_portico_superpoe_o_horizontal_majorado():
         assert d.m[i] == pytest.approx(1.4 * pp.m[i] + 1.4 * pe.m[i] + 1.4 * 1.2 * de.m[i], abs=1e-9)
         assert d.v[i] == pytest.approx(1.4 * pp.v[i] + 1.4 * pe.v[i] + 1.4 * 1.2 * de.v[i], abs=1e-9)
     # sem fator, a mesma combinação é a de 1ª ordem
-    d1 = _diagrama(pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo), "ELU3")
+    d1 = _diagrama(pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo, elastico=True), "ELU3")
     for i in range(len(d.m)):
         assert d1.m[i] == pytest.approx(1.4 * pp.m[i] + 1.4 * pe.m[i] + 1.4 * de.m[i], abs=1e-9)
 

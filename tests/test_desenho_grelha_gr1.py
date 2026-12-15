@@ -42,8 +42,11 @@ def test_nivel_da_viga_pela_secao_como_o_tqs():
 
 
 def test_cores_dos_niveis_da_tabela_do_gre0004():
-    assert {n: dg.cor_do_nivel(n) for n in (1, 2, 4, 5, 6, 11, 74, 81, 84, 85)} == \
-        {1: 1, 2: 2, 4: 5, 5: 3, 6: 41, 11: 11, 74: 190, 81: 224, 84: 3, 85: 82}
+    # GR.3 (oráculo corrigido, aguarda validação do Eng. Rodrigo): a tabela de níveis do GRE0004/GRE0003 dá, pelo NOME
+    # do nível, pilares 207 cor 1, lajes 233 cor 4, ELA 236 cor 9, rígida da laje 237 cor 2 (o GR.1 lia o índice da
+    # entidade, 74/81/84/85, e a cor do nível de mesmo número: 190, 224, 3, 82)
+    assert {n: dg.cor_do_nivel(n) for n in (1, 2, 4, 5, 6, 11, 207, 233, 236, 237)} == \
+        {1: 1, 2: 2, 4: 5, 5: 3, 6: 41, 11: 11, 207: 1, 233: 4, 236: 9, 237: 2}
 
 
 def test_texto_ela():
@@ -124,7 +127,7 @@ def test_documento_e_dxf(tmp_path):
     assert texto.altura_texto == pytest.approx(0.025 * 1000 / dg.ESCALA)
     dg.gravar_dxf(d, tmp_path / "g.dxf")
     lido = ezdxf.readfile(tmp_path / "g.dxf")
-    assert lido.layers.get("81").color == 224 and lido.layers.get("5").color == 3
+    assert lido.layers.get("233").color == 4 and lido.layers.get("5").color == 3
     assert any(e.dxf.text == ".19(2)" and e.dxf.layer == "11" for e in lido.modelspace().query("TEXT"))
 
 
@@ -146,8 +149,8 @@ def test_janela_do_desenho_da_grelha_no_edificio_exemplo(qtbot, tmp_path):
     qtbot.addWidget(janela)
     assert isinstance(janela, JanelaDesenhoGrelha)
     usados = set(janela.desenho.niveis_usados())
-    assert {1, 74, 81, 84} <= usados and usados & {4, 5, 6}
+    assert {1, 207, 233, 236} <= usados and usados & {4, 5, 6}
     assert any(t.texto.startswith(".35/.12c") for t in janela.desenho.textos)
     assert any(t.texto.startswith("ELA") for t in janela.desenho.textos)
-    janela.niveis[81].setChecked(False)
-    assert not janela.documento.nivel(81).visivel
+    janela.niveis[233].setChecked(False)
+    assert not janela.documento.nivel(233).visivel

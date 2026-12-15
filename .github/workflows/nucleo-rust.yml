@@ -11,7 +11,6 @@ on:
   # esta conferência periódica (só compila quando a versão publicada é de outra árvore de nucleo/) ou à mão.
   schedule:
     - cron: "17,47 * * * *"
-  workflow_dispatch:
   push:
     branches: [main]
     paths:

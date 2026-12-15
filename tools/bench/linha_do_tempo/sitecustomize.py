@@ -15,7 +15,8 @@ if os.environ.get("LINHA_DO_TEMPO"):
     _ARQ = os.environ["LINHA_DO_TEMPO"]
     _T0 = float(os.environ.setdefault("LINHA_DO_TEMPO_T0", repr(time.time())))
     ALVOS = {
-        "estructo.execucao_global": ("_pavimento_no_processo", "_refazer_no_processo", "_trocar_no_processo",
+        "estructo.execucao_global": ("_pavimento_no_processo", "_hiperestatico_no_processo",
+                                     "_refazer_no_processo", "_trocar_no_processo",
                                      "_grelha_no_processo", "_portico_no_processo", "_grelhas_em_paralelo",
                                      "_vigas_com_portico_em_paralelo", "_portico_com_grelhas_em_paralelo"),
         "estructo.vigas.processamento": ("flechas_em_paralelo", "_flechas_do_pavimento_no_processo",

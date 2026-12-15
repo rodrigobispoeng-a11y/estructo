@@ -686,8 +686,12 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
                 if not any(pg.ponto_no_poligono(q, c) != "fora" for q in amostras for c in cs):
                     continue
                 fo = fundos[o](no) if callable(fundos[o]) else fundos[o]
-                # alcance da outra viga ao longo do eixo, para os dois lados do nó
-                ts = [(p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1] for c in cs for p in c]
+                # alcance da outra viga ao longo do eixo, para os dois lados do nó. IU.F119 (15/12/2026): só a parte dela
+                # dentro da faixa desta viga e a até ALCANCE_DEGRAU do nó (antes, o contorno inteiro: a outra curva ou fora
+                # de esquadro levava a linha do degrau para longe do nó — OBRA-7 LAZER, V805 × V802 curva: 2 m adiante)
+                ts = _alcance_na_faixa(cs, no, u, transversal, -ALCANCE_DEGRAU, ALCANCE_DEGRAU)
+                if not ts:
+                    continue
                 if abs(fo - fundo_fundo) <= tol:
                     desloc = min(ts) if raso_antes else max(ts)
                 elif abs(fo - fundo_raso) <= tol:
@@ -705,6 +709,49 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
                 linhas.append((cantos[0], cantos[1]))
         if linhas:
             saida[ident] = tuple(linhas)
+    return saida
+
+
+ALCANCE_DEGRAU = 1.0      # m: IU.F119, a face da outra viga que leva a linha do degrau fica a menos disso do nó
+FOLGA_FAIXA_DEGRAU = 0.01  # m: IU.F119, folga da faixa da viga no recorte da outra (a que encosta na face entra)
+
+
+def _alcance_na_faixa(aneis, no, u, transversal, t_min: float, t_max: float) -> list[float]:
+    """IU.F119: as abscissas ao longo de `u` (a partir do nó) dos pontos dos anéis recortados pela faixa da viga (entre
+    as retas paralelas a `u` pelos dois cantos de `transversal`) e pelo trecho [t_min, t_max] do eixo (recorte de
+    Sutherland–Hodgman por quatro semiplanos). Sem os dois cantos, só o recorte ao longo do eixo."""
+    n = (-u[1], u[0])
+
+    def t(p):
+        return (p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1]
+
+    def d(p):
+        return (p[0] - no[0]) * n[0] + (p[1] - no[1]) * n[1]
+    planos = [(t, t_min, 1.0), (t, t_max, -1.0)]          # (função, limite, sentido): sentido·(f(p) − limite) ≥ 0
+    if len(transversal) == 2:
+        d0, d1 = sorted(d(c) for c in transversal)
+        # a outra viga que só encosta na face (a que chega e para nela) conta: a faixa com a folga de 1 cm
+        planos += [(d, d0 - FOLGA_FAIXA_DEGRAU, 1.0), (d, d1 + FOLGA_FAIXA_DEGRAU, -1.0)]
+    saida = []
+    for anel in aneis:
+        pts = [tuple(q) for q in anel]
+        for f, lim, s in planos:
+            if not pts:
+                break
+            novos = []
+            for i, p in enumerate(pts):
+                q = pts[i - 1]
+                fp, fq = s * (f(p) - lim), s * (f(q) - lim)
+                if fp >= 0.0:
+                    if fq < 0.0:
+                        r = fq / (fq - fp)
+                        novos.append((q[0] + (p[0] - q[0]) * r, q[1] + (p[1] - q[1]) * r))
+                    novos.append(p)
+                elif fq >= 0.0:
+                    r = fq / (fq - fp)
+                    novos.append((q[0] + (p[0] - q[0]) * r, q[1] + (p[1] - q[1]) * r))
+            pts = novos
+        saida += [t(p) for p in pts]
     return saida
 
 

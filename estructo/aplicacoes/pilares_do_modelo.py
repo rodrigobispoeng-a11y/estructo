@@ -570,20 +570,24 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
 
 
 def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True,
-                      soltar_grelhas: bool = False) -> tuple:
+                      soltar_grelhas: bool = False, antes_das_grelhas=None) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
     É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
     `extras=False` (IU.F10, 05/12/2026): sem o pórtico enrijecido (D-996) e sem o VTN (D-1054), que só o
     dimensionamento usa; os quatro valores da tupla são os mesmos.
     `soltar_grelhas` (PG.55): as grelhas guardadas no contexto (`analitico.grelha.mesas_guardadas`) saem depois da
-    transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam)."""
+    transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam).
+    `antes_das_grelhas` (RR.25): chamada sem argumentos depois de montar e carregar o pórtico e antes do que lê as
+    grelhas (hiperestático das RPUs e transferência): o processo do pórtico monta o dele enquanto as grelhas rodam."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     avisos = []
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    if antes_das_grelhas is not None:
+        antes_das_grelhas()
     from estructo.lajes import hiperestatico as hp
     try:                                   # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
         snap = hp.portico_com_hiperestatico(projeto, edificio, snap)

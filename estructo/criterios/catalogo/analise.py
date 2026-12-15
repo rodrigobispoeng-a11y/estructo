@@ -978,6 +978,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2238; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # VI.11z3 (D-2324, 15/12/2026): o FOR*.GRE do TQS carrega cada barra da laje maciça com p·b/2 pela largura b da
+    # seção dela (o espaçamento da malha, também na linha junto da face da viga, D-1085) e um fator único por laje que
+    # fecha a área (obra-padrão, Tipo: L7 0,15·0,35/2·23,48/24,38 = 0,0253 → «0,025»; L8 23,50/23,58 → «0,026»); a
+    # largura tributária cortada na face da viga punha até 40 % a mais nas linhas junto da V8
+    DefinicaoCriterio("cargas_laje_pela_malha",
+                      "Carga da laje maciça na grelha pela largura da malha de cada barra, com um fator único por laje "
+                      "(sim, como o TQS; não, pela largura tributária com o fator linear da D-59)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2324; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     DefinicaoCriterio("grelha_trecho_rigido_vigas",
                       "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1145,6 +1155,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_no_portico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
+    "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),

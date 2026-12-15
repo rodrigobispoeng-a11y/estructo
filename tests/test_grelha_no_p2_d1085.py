@@ -71,6 +71,7 @@ def test_linha_junto_da_viga_rigidez_com_meio_espacamento_do_lado_da_viga(ligado
     assert sec.iy == pytest.approx(largura * 0.12 ** 3 / 12, rel=1e-9)
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_antes_d2324")     # D-2324: com a regra do TQS a carga segue a malha
 def test_carga_da_laje_nao_muda_com_a_largura_da_rigidez():
     """A faixa da rigidez não mexe na carga: a soma das cargas das barras de laje é a mesma nos dois critérios."""
     totais = []

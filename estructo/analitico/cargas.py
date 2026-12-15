@@ -90,7 +90,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje.id]
         partes, avisos = _partes_da_laje(geo, barras, [tuple(map(float, q)) for q in r.contorno],
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
-                                         + aberturas[laje.id], r.nome, laje.id)
+                                         + aberturas[laje.id], r.nome, laje.id,
+                                         _larguras_da_malha(projeto, edificio, snap, r, barras))
         diag += avisos
         pp = _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, totais, diag)
         if _como_o_tqs(projeto, edificio, laje, r):           # D-1076: só nas rodadas de validação
@@ -1587,9 +1588,29 @@ def _partes_do_pilar(snap, barras) -> list[tuple[str, float]]:
     return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []
 
 
-def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id):
+def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] | None:
+    """VI.11z3 (D-2324): com o critério `cargas_laje_pela_malha` (padrão sim, como o TQS), a largura de carga de cada
+    barra da laje maciça é o b da seção retangular dela (o espaçamento da malha, também na linha junto da face da viga,
+    D-1085), não a largura tributária cortada na face. None desliga (a laje que não é maciça, ou o critério «não»)."""
+    from estructo import criterios as cr
+    if r.tipo != "Maciça" or not cr.valor_efetivo("cargas_laje_pela_malha", projeto.criterios, edificio.norma,
+                                                     edificio=edificio.id).valor:
+        return None
+    secoes = {s.id: dict(s.dimensoes) for s in snap.secoes}
+    larguras = {}
+    for b in barras:
+        dims = secoes.get(b.secao_id, {})
+        if "b" not in dims or "bw" in dims or not dims["b"] > 0.0:
+            return None                       # seção que não é o retângulo da maciça: fica a regra da D-59
+        larguras[b.id] = dims["b"]
+    return larguras
+
+
+def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None):
     """(barra, fração) da laje: área tributária (largura × comprimento / 2) corrigida pelo fator linear que preserva a
-    área e os momentos estáticos da laje (D-59)."""
+    área e os momentos estáticos da laje (D-59). Com `larguras` (D-2324, a do TQS): o peso de cada barra é a largura da
+    malha × comprimento / 2 e um fator único por laje fecha a área (FOR*.GRE do TQS V26: q = p·b/2·A/Σ(b·L/2), o mesmo
+    em toda a laje)."""
     avisos = []
     area = abs(pg.area_assinada(contorno)) - sum(abs(pg.area_assinada(v)) for v in vazios)
     cx, cy = pg.centroide(contorno)
@@ -1603,7 +1624,11 @@ def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id):
     pesos = []
     for b in sorted(barras, key=lambda b: geo.ordem(b.id)):         # A2: a soma pela geometria, não pelo id
         (xa, ya, _), (xb, yb, _), comp = geo.trecho(b.id)
-        pesos.append((b.id, b.largura_tributaria * comp / 2, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
+        largura = larguras[b.id] if larguras is not None else b.largura_tributaria
+        pesos.append((b.id, largura * comp / 2, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
+    if larguras is not None:                             # D-2324: fator único da laje, como o TQS
+        soma = sum(w for _i, w, _x, _y in pesos)
+        return [(i, w / soma) for i, w, _x, _y in sorted(pesos)], avisos
     m = [[0.0] * 3 for _ in range(3)]
     for _i, w, x, y in pesos:
         v = (1.0, x, y)

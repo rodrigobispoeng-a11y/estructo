@@ -100,7 +100,9 @@ def test_montar_junta_as_barras_e_escreve_como_o_tqs():
     lajes = [ln for ln in d.linhas if ln.nivel == dg.N_LAJE]
     assert [(ln.a, ln.b) for ln in lajes] == [((0.0, 0.35), (4.4, 0.35))]          # duas barras, uma linha
     t = [x for x in d.textos if x.nivel == dg.N_LAJE]
-    assert [(x.texto, x.p, x.altura) for x in t] == [(".35/.12c.095a2c.052a3c.017a4c.026T6", (0.0, 0.35), 0.025)]
+    # GR.2: o texto começa 0,1·h adiante e acima da ponta (GRE0004: linha (.01; .35)→, texto em (.0125; .3525))
+    assert [(x.texto, round(x.p[0], 6), round(x.p[1], 6), x.altura) for x in t] == \
+        [(".35/.12c.095a2c.052a3c.017a4c.026T6", 0.0025, 0.3525, 0.025)]
     vigas = [ln for ln in d.linhas if ln.nivel in (4, 5, 6)]
     assert [(ln.nivel, ln.a, ln.b) for ln in vigas] == [(5, (0.0, 0.0), (4.4, 0.0))]   # seção 3 → nível 5
     cargas = sorted((x.texto, round(x.p[0], 4), round(x.p[1], 4)) for x in d.textos if x.nivel == dg.N_CARGA_VIGA)
@@ -128,11 +130,10 @@ def test_documento_e_dxf(tmp_path):
 
 def test_janela_do_desenho_da_grelha_no_edificio_exemplo(qtbot, tmp_path):
     """Duplo clique em «Desenho da grelha» na pasta Grelha do Tipo abre a janela com o desenho nos níveis do TQS."""
-    from tools.exemplo_3d import projeto_exemplo
-
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.janelas.desenho_grelha import JanelaDesenhoGrelha
     from estructo_ui.navegador import DESENHO_GRELHA, produtos_da_pasta
+    from tools.exemplo_3d import projeto_exemplo
     projeto = projeto_exemplo()
     ed = projeto.edificios[0]
     tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")

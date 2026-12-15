@@ -289,7 +289,7 @@ def _situacao(rpu, opcao: int) -> str:
     return "sem alteração"
 
 
-@er.campos_guardados()          # RR.20: as RPUs da mesma grelha reaproveitam os campos de momento
+@er.campos_guardados()          # RR.19: as RPUs da mesma grelha reaproveitam os campos de momento
 def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data: str = "") -> ResultadoDetalhar:
     """Detalha as RPUs do pavimento (as duas direções) pela opção (0, 1, 2 = `OPCOES`). Não muda o modelo: devolve
     os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""

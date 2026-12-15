@@ -242,7 +242,7 @@ def _caixa(pontos) -> tuple[float, float, float, float]:
 
 
 def _na_caixa(campos: Sequence[CampoBarra], poligono: Sequence[Ponto], folga: float = 1e-6) -> list[CampoBarra]:
-    """RR.20 (15/12/2026): só as barras cuja faixa de influência (`_intervalo_na_faixa`: comprimento × largura
+    """RR.19 (15/12/2026): só as barras cuja faixa de influência (`_intervalo_na_faixa`: comprimento × largura
     tributária) toca a caixa do polígono, na ordem de `campos`. O corte de `momento_no_corte` fica dentro do
     polígono, então uma barra fora da caixa nunca tem trecho nele: o resultado é o mesmo, com uma conta por barra
     perto em vez de uma por barra do pavimento em cada estação (OBRA-7: ~4.000 barras × centenas de estações)."""
@@ -267,7 +267,7 @@ def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regio
     eixo = pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
     nc = len(combinacoes)
     env = EnvoltoriaRpu(rpu.id, float(rpu.largura), list(combinacoes))
-    perto = [_na_caixa(campos, poligono) for poligono, _f, _a in regioes]          # RR.20
+    perto = [_na_caixa(campos, poligono) for poligono, _f, _a in regioes]          # RR.19
     for s, p, t in _estacoes_na_linha(eixo, passo):
         total, pmax, pmin = [0.0] * nc, [-math.inf] * nc, [math.inf] * nc
         for (poligono, fracao, angulo), campos_perto in zip(regioes, perto):
@@ -317,7 +317,7 @@ def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=())
     return campos, [c.nome for c in combs]
 
 
-# RR.20 (15/12/2026): os campos da última grelha pedida, dentro de `campos_guardados()`. Cada RPU do pavimento pedia
+# RR.19 (15/12/2026): os campos da última grelha pedida, dentro de `campos_guardados()`. Cada RPU do pavimento pedia
 # os campos de TODAS as lajes da mesma grelha de novo (OBRA-7, 22 RPUs no tipo: ~100 s de processador no pórtico). A
 # chave tem a identidade dos objetos de entrada (guardados aqui, para o id não ser reaproveitado) e o conteúdo das
 # combinações; fora do bloco nada fica guardado (a grelha não fica presa na memória).

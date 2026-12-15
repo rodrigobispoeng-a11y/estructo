@@ -1,4 +1,4 @@
-"""RR.20 (15/12/2026): extração dos momentos da RPU mais rápida, com o mesmo resultado.
+"""RR.19 (15/12/2026): extração dos momentos da RPU mais rápida, com o mesmo resultado.
 
 Oráculo: a própria conta de antes, número a número (igualdade exata, não aproximada):
 - `momento_no_corte` só com as barras perto do polígono (`_na_caixa`) dá o mesmo total e os mesmos picos que com todas

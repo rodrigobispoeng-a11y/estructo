@@ -111,7 +111,7 @@ class ResultadoHiperestatico:
     avisos: list[str] = field(default_factory=list)
 
 
-@er.campos_guardados()          # RR.20: as RPUs da mesma grelha reaproveitam os campos de momento
+@er.campos_guardados()          # RR.19: as RPUs da mesma grelha reaproveitam os campos de momento
 def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> ResultadoHiperestatico:
     """«Calcular hiperestático»: os dados de cada RPU do pavimento (`RPU.hiperestatico`), em P∞ e no ato (LP.4b).
     RPU não detalhada entra com o perfil e o número de cabos do pré-dimensionamento e aviso (o LAJ_HIP_NAODET do

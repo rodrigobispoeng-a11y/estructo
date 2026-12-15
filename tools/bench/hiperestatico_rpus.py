@@ -1,5 +1,5 @@
 """Hiperestático das RPUs de cada planta como o pórtico o calcula (`hiperestatico.pavimento_efetivo`), com o tempo da
-grelha e o da conta, e um hash das RPUs efetivas para provar resultado igual entre dois ramos (RR.20, 15/12/2026).
+grelha e o da conta, e um hash das RPUs efetivas para provar resultado igual entre dois ramos (RR.19, 15/12/2026).
 
     PYTHONHASHSEED=0 python tools/bench/hiperestatico_rpus.py <raiz> <obra.estr> <saída.json> [planta,planta]
 

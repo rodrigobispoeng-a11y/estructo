@@ -27,8 +27,11 @@ from estructo_ui.janela_principal import JanelaPrincipal
 PINT = {"n": 0, "ms": 0.0, "fim": 0.0}
 from estructo_ui.desenho2d import imagem_guardada as _ig
 _orig_pe = _ig.ImagemGuardada.paintEvent
+REGIOES = []
 def _pe(self, ev):
     t = time.perf_counter()
+    if os.environ.get("REGIAO"):    # a região de cada pintura (o quadro do «depois» pintou a tela inteira?)
+        b = ev.region().boundingRect(); REGIOES.append((b.width(), b.height(), ev.region().rectCount()))
     try:
         return _orig_pe(self, ev)
     finally:
@@ -205,6 +208,11 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
         print(f"  QUEM {nome}: {len(BLOQ)} amostras; inclusivo:", flush=True)
         for fn, k in cont.most_common(45):
             print(f"    {100 * k / len(BLOQ):5.1f}% {fn}", flush=True)
+        com_pintura = collections.Counter(p for p in BLOQ if any("paintEvent" in fn for fn in p))
+        for pilha, k in com_pintura.most_common(1):
+            print("  pilha mais vista com pintura (de dentro para fora):", " < ".join(pilha[:25]), flush=True)
+        if REGIOES:
+            print("  regiões pintadas (larg, alt, nº de retângulos), últimas:", REGIOES[-12:], flush=True)
         print("  próprio:", ", ".join(f"{fn} {100 * k / len(BLOQ):.0f}%" for fn, k in folhas.most_common(8)), flush=True)
         BLOQ.clear()
     print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f} (cpu {r['depois cpu P50']:5.1f})" + "".join(f" | {k[:40]} {v:.0f}" for k, v in r.items() if k.startswith(("3D", "1a ", "tudo "))), flush=True)

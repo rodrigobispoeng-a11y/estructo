@@ -351,6 +351,13 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             vr = next((x for x in rg.vaos if x.numero == n_rg), None)
         if res is not None and vr is not None:
             esq_t, dir_t = (vr.direita, vr.esquerda) if c.invertida else (vr.esquerda, vr.direita)
+            if NEGATIVO_MAIOR_LADO:
+                # D-2313: o TQS dá um negativo por lado do apoio; o Estructo, um só (o maior): par com o maior lado
+                passo = 1 if c.invertida else -1          # vão do RELGER do outro lado do apoio da esquerda
+                ant = next((x for x in rg.vaos if x.numero == n_rg + passo), None)
+                pos_ = next((x for x in rg.vaos if x.numero == n_rg - passo), None)
+                esq_t = _maior_as(esq_t, (ant.esquerda if c.invertida else ant.direita) if ant else None)
+                dir_t = _maior_as(dir_t, (pos_.direita if c.invertida else pos_.esquerda) if pos_ else None)
             sec = {s.rotulo: s for s in res.flexao}
             pos = sec.get(f"Vão {ve.indice}")
             ne = sec.get(f"Apoio {ve.apoio_esq.nome}") if ve.apoio_esq is not None else None
@@ -458,6 +465,17 @@ def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="", tev: Tev |
             h.append(Hipotese("Cisalhamento", f"modelo {cis.modelo}, θ = {_g(cis.angulo)}°",
                               f"modelo {par.modelo}, θ = {_g(par.theta)}°" if par else "—"))
     return h
+
+
+# D-2313: o negativo de cada apoio do Estructo (o maior dos dois lados) contra o maior dos dois lados do RELGER.
+NEGATIVO_MAIOR_LADO = True
+
+
+def _maior_as(a, b):
+    """A seção de flexão do RELGER de maior As entre os dois lados de um apoio (None se nenhuma)."""
+    if a is None or (b is not None and (b.as_ or 0.0) > (a.as_ or 0.0)):
+        return b
+    return a
 
 
 def comparar_pavimento(vgesfs: dict[str, VigaEsforcosTQS], proc, relger: Relger | None = None,

@@ -21,8 +21,7 @@ if __name__ == "__main__":
     projeto = arq.abrir(obra)
     edificio = projeto.edificios[0]
     out = {}
-    for pid in hp.a_calcular_no_portico(edificio) if hasattr(hp, "a_calcular_no_portico") else [
-            p.id for p in edificio.pavimentos if hp._sem_calculo(p)]:
+    for pid in [p.id for p in edificio.pavimentos if hp._sem_calculo(p)]:
         pav = next(p for p in edificio.pavimentos if p.id == pid)
         if filtro and pav.nome not in filtro:
             continue

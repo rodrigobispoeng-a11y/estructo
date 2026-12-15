@@ -56,6 +56,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o CAD/Vigas do TQS; não, d′ fixo com a bitola estimada)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão (D-2311)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11w (15/12/2026, D-2317): no CG do arranjo da D-2311, a abertura do vibrador na face de cima e a última camada
+    # com uma barra só, como o CAD/Vigas do TQS V26 (RELGER da obra-padrão: 284 de 287 CGs iguais, antes 226)
+    DefinicaoCriterio("vigas_d_vibrador_negativo", "Vigas do edifício: abertura do vibrador na face de cima no arranjo "
+                      "que dá a altura útil do negativo, mm (0 = sem abertura)", "Vigas: dimensionamento", 40.0, 0.0, 100.0,
+                      "comprimento_armadura", "RELGER do TQS V26 na obra-padrão: CGs iguais com abertura de 30 a 44 mm "
+                      "(D-2317)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    DefinicaoCriterio("vigas_d_camada_uma_barra", "Vigas do edifício: arranjo da altura útil com a última camada de uma "
+                      "barra só (sim, como o CAD/Vigas do TQS; não, como o detalhamento)", "Vigas: dimensionamento", True,
+                      0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão: 4 ø16 em 20 cm, 3 + 1, CG = 5,2 (D-2317)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11r (15/12/2026, D-2312): os 13 pontos da VGESFS do TQS vão de eixo EFETIVO a eixo efetivo dos apoios (depev:
     # a = mín(t/2; 0,3·h) da face, 14.6.2.4); no P6 de 2,0 m da V3 da obra-padrão o eixo efetivo fica 0,15 dentro da face
     DefinicaoCriterio("vigas_cortante_vao_efetivo", "Vigas do edifício: pontos de leitura do cortante entre os eixos "
@@ -541,6 +552,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_segunda_ordem_global": ("Vigas", "Análise"),
     "vigas_portico_elastico_com_transicao": ("Vigas", "Análise"),
     "vigas_d_pelo_arranjo": ("Vigas",),
+    "vigas_d_vibrador_negativo": ("Vigas",),
+    "vigas_d_camada_uma_barra": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),

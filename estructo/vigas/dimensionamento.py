@@ -132,6 +132,12 @@ class ParametrosViga:
     max_barras_d: int = 0
     folga_d: float = 0.0
     brita_d: float = 19.0             # mm, dimensão máxima do agregado (18.3.2.2)
+    # VI.11w (D-2317): no CG do arranjo (D-2311), a abertura do vibrador (cm) na face de cima (negativo) e a última camada
+    # com uma barra só, como o CAD/Vigas do TQS V26 (RELGER da obra-padrão: 284 dos 287 CGs com 3,0 < abertura ≤ 4,4 cm
+    # e camada de uma barra, 226 sem; Transição V5 no P7: 3 ø25 em 20 cm, 2 + 1, CG = 6,4). Critérios
+    # `vigas_d_vibrador_negativo` e `vigas_d_camada_uma_barra`; aqui 0 e não (o arranjo do detalhamento)
+    vibrador_d: float = 0.0
+    camada_uma_barra_d: bool = False
 
     @property
     def d_linha(self) -> float:
@@ -1003,15 +1009,44 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     return o[3], -o[2]
 
 
-def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> float | None:
+def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga, superior: bool = False) -> float | None:
     """D-2311: d′ (m) = CG das barras do arranjo (`barras_do_arranjo`) à face tracionada (18.3.2.2: espaçamentos
-    horizontal e vertical mínimos, camadas pelo `detalhamento.arranjar`). None: sem arranjo."""
+    horizontal e vertical mínimos, camadas pelo `detalhamento.arranjar`). None: sem arranjo. `superior`: a face de
+    cima (momento negativo), onde entra a abertura do vibrador `vibrador_d` (D-2317)."""
     esc = barras_do_arranjo(as_cm2, bw, par)
     if esc is None:
         return None
     n, phi = esc
-    arr = dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
-    return sum(b.prof for b in arr.barras) / len(arr.barras) / 100.0
+    vib = par.vibrador_d if superior else 0.0
+    if vib <= 0.0 and not par.camada_uma_barra_d:
+        arr = dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
+        return sum(b.prof for b in arr.barras) / len(arr.barras) / 100.0
+    return cg_camadas(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d, vib,
+                      par.camada_uma_barra_d) / 100.0
+
+
+def cg_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: float, vibrador: float,
+               uma_barra: bool) -> float:
+    """D-2317: profundidade (cm) do CG de n barras φ (mm) em camadas, como o CAD/Vigas do TQS: em cada camada cabem k
+    barras com k·φ + (k − 1)·ah,min ≤ largura interna (18.3.2.2), e com o vibrador k·φ + (k − 2)·ah,min + abertura ≤
+    largura interna (pelo menos 2, as dos cantos); camadas cheias de cima para baixo, a última com o resto (com
+    `uma_barra` falso, nenhuma camada de uma barra só, como `detalhamento.arranjar`); camada i a c + φt + φ/2 +
+    i·(φ + av,min) da face."""
+    ah, av = dt.espacamentos(phi, brita)
+    d = phi / 10.0
+    livre = bw - 2.0 * (c + phi_t / 10.0)
+    cabem = max(2, int(math.floor((livre + ah) / (d + ah) + 1e-9)))
+    if vibrador > 0.0:
+        cabem = min(cabem, max(2, int(math.floor((livre - vibrador + 2.0 * ah) / (d + ah) + 1e-9))))
+    soma, resto, i = 0.0, n, 0
+    while resto:
+        k = min(cabem, resto)
+        if not uma_barra and resto - k == 1 and k > 2:
+            k -= 1
+        soma += k * (c + phi_t / 10.0 + d / 2.0 + i * (d + av))
+        resto -= k
+        i += 1
+    return soma / n
 
 
 def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
@@ -1024,7 +1059,7 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     for _ in range(8):
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
             return base                       # seção que não passa: fica a do d′ fixo (a mensagem é a mesma)
-        novo = d_linha_do_arranjo(r.as_adotada, bw, par)
+        novo = d_linha_do_arranjo(r.as_adotada, bw, par, superior=md < 0.0)
         if novo is None:
             return r
         novo = min(max(novo, dl), 0.5 * h)

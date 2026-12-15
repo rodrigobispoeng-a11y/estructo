@@ -1,0 +1,87 @@
+"""CG das barras de flexão do RELGER do TQS × o arranjo do Estructo (VI.11v, 15/12/2026).
+
+Para cada vão de cada RELGER.LST da obra: bw, as barras adotadas (n B φ) e o «CG» das três seções (negativo à esquerda,
+positivo no meio, negativo à direita). Arranja as mesmas barras com `vigas.detalhamento.arranjar` (cobrimento «Cob/S»
+da viga, estribo φ5, brita 19) sem e com a abertura do vibrador (cm) e conta quantos CGs batem (±0,15 cm).
+
+Uso: python tools/bench/cg_arranjo_relger.py <pasta da obra TQS> [--vibrador 4.5] [--estribo 5.0] [--lista]
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+RE_VAO = re.compile(r"^Vao=\s*(\d+)\s*/L=\s*([\d.]+)\s*/B=\s*([\d.]+)\s*/H=\s*([\d.]+)")
+RE_VIGA = re.compile(r"^Viga=\s*\d+\s+(\S+).*Cob/S=\s*([\d.]+)")
+RE_BAR = re.compile(r"\[\s*(\d+)\s*B\s*([\d.]+)mm\s*\]")
+RE_CG = re.compile(r"CG=\s*([\d.]+)")
+
+
+def ler(arquivo: str):
+    """[(viga, vão, bw cm, cob cm, seção, n, φ mm, CG cm)] com seção em esq/meio/dir."""
+    out, viga, cob, vao, bw = [], None, 3.0, None, None
+    linhas = open(arquivo, encoding="latin-1").read().splitlines()
+    i = 0
+    while i < len(linhas):
+        ln = linhas[i]
+        m = RE_VIGA.match(ln)
+        if m:
+            viga, cob = m.group(1), float(m.group(2))
+        m = RE_VAO.match(ln)
+        if m:
+            vao, bw = int(m.group(1)), float(m.group(3)) * 100.0
+        if ln.startswith("[tf,cm]| As =") and viga and vao:
+            bars_lado = RE_BAR.findall(ln)                       # esq e dir
+            meio = RE_BAR.findall(linhas[i + 1])                 # positivo
+            cg_lado = RE_CG.findall(linhas[i + 3])               # esq e dir
+            cg_meio = RE_CG.findall(linhas[i + 5])               # positivo
+            if len(bars_lado) == 2 and len(cg_lado) == 2:
+                for sec, b, cg in (("esq", bars_lado[0], cg_lado[0]), ("dir", bars_lado[1], cg_lado[1])):
+                    out.append((viga, vao, bw, cob, sec, int(b[0]), float(b[1]), float(cg)))
+            if meio and cg_meio:
+                out.append((viga, vao, bw, cob, "meio", int(meio[0][0]), float(meio[0][1]), float(cg_meio[-1])))
+        i += 1
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pasta")
+    ap.add_argument("--vibrador", type=float, default=4.5)
+    ap.add_argument("--estribo", type=float, default=5.0)
+    ap.add_argument("--brita", type=float, default=19.0)
+    ap.add_argument("--lista", action="store_true")
+    a = ap.parse_args(argv)
+    from estructo.vigas import detalhamento as dt
+    tot = {"sem": 0, "com": 0}
+    n = 0
+    for arq in sorted(glob.glob(os.path.join(a.pasta, "*", "VIGAS", "RELGER.LST"))):
+        planta = os.path.basename(os.path.dirname(os.path.dirname(arq)))
+        for viga, vao, bw, cob, sec, nb, phi, cg in ler(arq):
+            if nb < 2:
+                continue
+            res = {}
+            for k, vib in (("sem", 0.0), ("com", a.vibrador if sec != "meio" else 0.0)):
+                try:
+                    arr = dt.arranjar(nb, phi, bw, cob, a.estribo, a.brita, vib)
+                    res[k] = sum(b.prof for b in arr.barras) / len(arr.barras)
+                except dt.ErroDetalhamento:
+                    res[k] = float("nan")
+            n += 1
+            for k in res:
+                tot[k] += abs(res[k] - cg) <= 0.15
+            if a.lista and (abs(res["sem"] - cg) > 0.15 or abs(res["com"] - cg) > 0.15):
+                print(f"{planta:10s} {viga:5s} v{vao} {sec:4s} bw {bw:4.0f} {nb}φ{phi:g}  TQS CG {cg:4.1f}  "
+                      f"sem {res['sem']:4.2f}  com vibrador {res['com']:4.2f}")
+    print(f"{n} seções; CG igual (±0,15 cm): sem vibrador {tot['sem']}, com vibrador {a.vibrador:g} cm no negativo "
+          f"{tot['com']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

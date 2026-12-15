@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import os
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem, QStyleOptionGraphicsItem)
@@ -117,6 +118,10 @@ class RedesenhoAdiadoMixin:
     redesenho_adiado = True                 # IU.F87: como o TQS (a planta inteira só no zoom, arrasto ou Enquadrar)
     _planta_desatualizada = False
     _mover_adiado = None                    # (ids, dx, dy) do clique final do Mover, até o `aplicar`
+    # IU.F105: lançar, apagar, grip, propriedades de pilar e desfazer de pilares e vigas em duas etapas: o elemento
+    # mexido aparece no quadro do clique e a planta inteira (vizinhos, cargas, lajes) se refaz logo depois do quadro
+    redesenho_em_duas_etapas = os.environ.get("ESTRUCTO_PLANTA_DUAS_ETAPAS", "1") != "0"
+    _etapa2_pendente = False
     _copia_mover = None
 
     # --- itens por elemento ---------------------------------------------------------------------------------------
@@ -256,6 +261,79 @@ class RedesenhoAdiadoMixin:
         self._mostrar_grip()
         self._atualizar_marcador()
         return True
+
+    # --- IU.F105: duas etapas ---------------------------------------------------------------------------------------
+    TIPOS_EM_DUAS_ETAPAS = frozenset({"Pilar", "Viga"})
+    TIPOS_NA_2A_ETAPA = frozenset({"Laje"})     # as lajes que o comando ajusta (J.3c) ficam como estão até a 2ª etapa
+
+    def _aplicar_em_duas_etapas(self, diferenca) -> bool:
+        """1ª etapa: os itens antigos dos pilares e vigas mexidos saem de vista e as figuras novas deles, sozinhas, vão
+        para a cena (como os pontilhados do Mover: saem no redesenho inteiro). A 2ª etapa é o redesenho de sempre,
+        depois que o quadro com a 1ª chega à tela. A planta final é a mesma. False: o redesenho de sempre agora."""
+        if not self.redesenho_em_duas_etapas or diferenca is None or self.edificio is None \
+                or self._planta_desatualizada or self.modo_plotagem or self.ids_ocultos \
+                or self.ids_isolados is not None or getattr(self, "_partes", None) is None:
+            return False
+        entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
+        if not entradas or self.ids_dos_cortes() \
+                or any(e.tipo not in self.TIPOS_EM_DUAS_ETAPAS | self.TIPOS_NA_2A_ETAPA for e in entradas):
+            return False
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        entradas = [e for e in entradas if e.tipo in self.TIPOS_EM_DUAS_ETAPAS]
+        if pav is None or not entradas:
+            return False
+        todos = {e.id for e in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)}
+        ids = {e.id for e in entradas}
+        vigas = [v for v in pav.vigas if v.id in ids]
+        pilares = [p for p in self.edificio.pilares if p.id in ids]
+        velhos = ids - {e.id for e in diferenca.criados}
+        itens = []
+        if velhos:
+            desenhados = {seg[0][0] for seg in self._partes["figuras"] if seg[0][1] == "ativo"}
+            velhos &= desenhados               # pilar que não chega a este pavimento: nada a esconder
+            if velhos:
+                itens = self._itens_dos_ids(velhos)
+                if not itens:
+                    return False
+        from estructo import planta as pl
+        figuras = []
+        for pilar in pilares:
+            f = pl._figura_do_pilar(self.edificio, pav, pilar)
+            if f is not None:
+                figuras.append(f)
+        if vigas:
+            sozinha = copy.copy(pav)
+            sozinha.vigas = vigas
+            figuras += pl._figuras_vigas(sozinha, "ativo")
+        figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
+        for item in itens:
+            item.setVisible(False)                   # o redesenho da 2ª etapa refaz os itens (sujos)
+        cena = self.cena
+        gravados_antes, cena.gravados = cena.gravados, []
+        try:
+            fonte = self._fonte_base()
+            for f in figuras:
+                self._desenhar_figura(f, fonte)
+            novos = cena.gravados
+        finally:
+            cena.gravados = gravados_antes
+        fantasmas = getattr(self, "_fantasmas", None)
+        if fantasmas is None:
+            fantasmas = self._fantasmas = []
+        fantasmas.extend(novos)                      # saem com o redesenho inteiro
+        self._partes["sujos"].update(todos)
+        self._etapa2_pendente = True
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None and hasattr(canvas, "depois_de_pintar"):
+            canvas.depois_de_pintar(self._completar_etapa2)
+        QTimer.singleShot(200, self._completar_etapa2)   # sem quadro (janela escondida): a 2ª etapa mesmo assim
+        return True
+
+    def _completar_etapa2(self) -> None:
+        if not self._etapa2_pendente:
+            return
+        self._etapa2_pendente = False
+        self.redesenhar()
 
     def _deixar_fantasmas(self, itens) -> None:
         """A origem em linha pontilhada, na cor de cada traço (até o próximo redesenho)."""

@@ -39,8 +39,9 @@ TUDO_SE_PREFIXO = ("requirements",)
 # sem a escolha, entram estes (rápidos, conferem os registros da documentação)
 MINIMO = ("tests/test_registros_docs.py",)
 # entram em toda escolha (12/12/2026): baratos e citados por nenhum arquivo mudado, derrubavam um lote em cada 3 ou 4
-# (nome de obra de cliente em docs/duvidas, cabeçalho do diário fora do formato) sem o pré-teste ver
-SEMPRE = ("tests/test_sem_nomes_de_obras.py", "tests/test_registros_docs.py")
+# (nome de obra de cliente em docs/duvidas, cabeçalho do diário fora do formato) sem o pré-teste ver. 15/12/2026: também
+# as importações sobrando (ruff F401, ~1 s): roteiro novo em tools/bench não é citado por teste e derrubava o lote
+SEMPRE = ("tests/test_sem_nomes_de_obras.py", "tests/test_registros_docs.py", "tests/test_sem_importacoes_sobrando.py")
 
 
 def com_os_de_sempre(escolha: list[str], raiz: Path = RAIZ) -> list[str]:

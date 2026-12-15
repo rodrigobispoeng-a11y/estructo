@@ -124,7 +124,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
         par = replace(par, bitolas_d=tuple(float(b) for b in valor("vigas_bitolas_flexao")) if menor else (par.phi_long,),
                       max_barras_d=int(round(float(valor("vigas_flexao_max_barras")))),
                       vibrador_d=float(valor("vigas_d_vibrador_negativo")) / 10.0,   # VI.11w (D-2317), mm → cm
-                      camada_uma_barra_d=bool(valor("vigas_d_camada_uma_barra")))
+                      camada_uma_barra_d=bool(valor("vigas_d_camada_uma_barra")),
+                      estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")))           # VI.11y (D-2320)
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     return par

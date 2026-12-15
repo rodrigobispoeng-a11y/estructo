@@ -5,7 +5,8 @@ positivo no meio, negativo à direita). Arranja as mesmas barras com `vigas.deta
 da viga, estribo φ5, brita 19) e com `vigas.dimensionamento.cg_camadas` (abertura do vibrador em cm no negativo e camada
 de uma barra, D-2317) e conta quantos CGs batem (±0,15 cm).
 
-Uso: python tools/bench/cg_arranjo_relger.py <pasta da obra TQS> [--vibrador 4.5] [--estribo 5.0] [--lista]
+Uso: python tools/bench/cg_arranjo_relger.py <pasta da obra TQS> [--vibrador 4.5] [--estribo 5.0] [--estribo-do-vao]
+[--lista]
 """
 from __future__ import annotations
 
@@ -24,8 +25,11 @@ RE_CG = re.compile(r"CG=\s*([\d.]+)")
 
 
 def ler(arquivo: str):
-    """[(viga, vão, bw cm, cob cm, seção, n, φ mm, CG cm)] com seção em esq/meio/dir."""
+    """[(viga, vão, bw cm, cob cm, seção, n, φ mm, CG cm, φ estribo mm)] com seção em esq/meio/dir; o estribo é a maior
+    «Bit» das linhas de cisalhamento do vão (D-2320)."""
     out, viga, cob, vao, bw = [], None, 3.0, None, None
+    estribo: dict = {}
+    no_cis = False
     linhas = open(arquivo, encoding="latin-1").read().splitlines()
     i = 0
     while i < len(linhas):
@@ -36,6 +40,14 @@ def ler(arquivo: str):
         m = RE_VAO.match(ln)
         if m:
             vao, bw = int(m.group(1)), float(m.group(3)) * 100.0
+        if ln.startswith("CISALHAMENTO-"):
+            no_cis = True
+        elif no_cis and ln.strip() and not ln.startswith("T O R C A O"):
+            tok = ln.replace("[tf,cm]", "").split()
+            if len(tok) >= 10:
+                estribo[(viga, vao)] = max(estribo.get((viga, vao), 0.0), float(tok[9]))
+        else:
+            no_cis = False
         if ln.startswith("[tf,cm]| As =") and viga and vao:
             bars_lado = RE_BAR.findall(ln)                       # esq e dir
             meio = RE_BAR.findall(linhas[i + 1])                 # positivo
@@ -47,7 +59,7 @@ def ler(arquivo: str):
             if meio and cg_meio:
                 out.append((viga, vao, bw, cob, "meio", int(meio[0][0]), float(meio[0][1]), float(cg_meio[-1])))
         i += 1
-    return out
+    return [(*o, estribo.get((o[0], o[1]), 5.0)) for o in out]
 
 
 def main(argv=None) -> int:
@@ -57,6 +69,8 @@ def main(argv=None) -> int:
     ap.add_argument("--estribo", type=float, default=5.0)
     ap.add_argument("--brita", type=float, default=19.0)
     ap.add_argument("--lista", action="store_true")
+    ap.add_argument("--estribo-do-vao", action="store_true",
+                    help="no arranjo da D-2317, a bitola do estribo do próprio vão (D-2320) em vez de --estribo")
     a = ap.parse_args(argv)
     from estructo.vigas import detalhamento as dt
     from estructo.vigas import dimensionamento as dm
@@ -64,7 +78,7 @@ def main(argv=None) -> int:
     n = 0
     for arq in sorted(glob.glob(os.path.join(a.pasta, "*", "VIGAS", "RELGER.LST"))):
         planta = os.path.basename(os.path.dirname(os.path.dirname(arq)))
-        for viga, vao, bw, cob, sec, nb, phi, cg in ler(arq):
+        for viga, vao, bw, cob, sec, nb, phi, cg, phi_t in ler(arq):
             if nb < 2:
                 continue
             res = {}
@@ -74,7 +88,8 @@ def main(argv=None) -> int:
             except dt.ErroDetalhamento:
                 res["sem"] = float("nan")
             # D-2317: o arranjo da altura útil (abertura do vibrador só no negativo, camada de uma barra)
-            res["com"] = dm.cg_camadas(nb, phi, bw, cob, a.estribo, a.brita, a.vibrador if sec != "meio" else 0.0, True)
+            est = phi_t if a.estribo_do_vao else a.estribo
+            res["com"] = dm.cg_camadas(nb, phi, bw, cob, est, a.brita, a.vibrador if sec != "meio" else 0.0, True)
             n += 1
             for k in res:
                 tot[k] += abs(res[k] - cg) <= 0.15

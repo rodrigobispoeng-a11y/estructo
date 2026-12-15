@@ -1102,7 +1102,8 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:
-        r = nu.resolver(m.problema, metodo, dados)
+        # sem `dados`, a chamada de antes (testes trocam o `nu.resolver` por um de dois argumentos)
+        r = nu.resolver(m.problema, metodo) if dados is None else nu.resolver(m.problema, metodo, dados)
         if any(b.momento_imposto_i or b.momento_imposto_j for b in barras):
             problema2, impostos = _com_momento_imposto(m.problema, r, barras, partes)
             r = nu.resolver(problema2, metodo)

@@ -61,7 +61,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1870,6 +1870,11 @@ class _Gerador:
         cima). Nervuras paralelas à viga: as da direção da fôrma (ângulo da nervura) mais perto da viga; sem nervura
         nessa direção (unidirecional atravessada), sem limite. `portico_mesa_nervura_meio_vazio` = 0 desliga."""
         if self.p("portico_mesa_nervura_meio_vazio") < 0.5:
+            return math.inf
+        if rl.tipo == "Treliçada" and self.p("portico_mesa_trelicada_sem_vazio") >= 0.5:
+            # VI.11x (D-2318, obra-padrão, Piso 2, RELGER e VGESFS do TQS V26): ao lado da treliçada (vigotas a 0,42,
+            # vazio 0,33, capa 0,04) a mesa vai até 0,1·a sem o limite de meio vazio: V5 vão 1 BCs 0,90 = 0,15 +
+            # 2·0,375 (a = 0,75·5,0), V1 vão 1 0,50, V6 vão 2 0,88; com o limite, 0,165 do lado da treliçada
             return math.inf
         nerv = getattr(rl, "nervura", None)
         forma = getattr(nerv, "forma", None)

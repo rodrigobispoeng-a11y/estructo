@@ -591,6 +591,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1965, NBR 6118 14.6.2.2 como o TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # VI.11x (15/12/2026, D-2318): o meio vazio da D-1965 não vale ao lado da treliçada (RELGER/VGESFS do TQS V26 na
+    # obra-padrão: mesas do Piso 2 até 0,1·a do lado das vigotas); 0 = o limite também na treliçada
+    DefinicaoCriterio("portico_mesa_trelicada_sem_vazio",
+                      "Pórtico: mesa da viga ao lado de treliçada sem o limite de meio vazio entre as vigotas (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (RELGER do TQS V26 na obra-padrão, D-2318)", ("escritório", "edifício"),
+                      _GLOBAL),
     # D-1964 (11/12/2026): no FOR0001.POR do TQS V26 da OBRA-4 o bloco com dois ou mais pilares é UM apoio, no centro do
     # bloco, com um jogo só de molas; os pilares ligam a ele por trechos rígidos. 0 volta a um apoio por pilar
     DefinicaoCriterio("portico_bloco_no_unico",
@@ -1216,6 +1223,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_bloco_no_unico": ("Análise", "Pilares", "Fundações"),
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),

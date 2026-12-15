@@ -31,7 +31,7 @@ escala 0,05. A letra do TQS é monoespaçada com a largura igual à altura (medi
 Diferenças do Estructo, desenhadas como são (não se inventa o que o modelo não tem):
 - a grelha do Estructo é a do Modelo IV dele (malha, vigas e molas próprias); o desenho mostra essa grelha com a
   convenção gráfica do TQS, não a do TQS;
-- o trecho de 1 cm com «I40» que o TQS põe entre a laje e o eixo da viga (linha no nível 86, texto de h 0,000256 no 81)
+- o trecho de 1 cm com «I40» que o TQS põe entre a laje e o eixo da viga (linha no nível 238, texto de h 0,000256 no 233)
   só aparece quando a grelha do Estructo tem o trecho plastificado curto (critério de plastificação); sem ele a laje
   chega ao eixo e nada se desenha (GR.2);
 - textos de barra (laje, «S1M2») 0,1·h adiante da ponta e 0,1·h acima; «ENG» no sentido da barra, h adiante da ponta
@@ -54,7 +54,9 @@ TF = 9.80665                       # kN por tf (D-17): as cargas do desenho em t
 TIPO = "grelha_tqs"                # `DocumentoDesenho.aplicacao["tipo"]`: a cor da tela é a do nível (`cor_do_nivel`)
 ESCALA = 50                        # 1:N do documento; os textos do TQS estão em m e viram mm de papel por ela
 
-# nível → (nome, cor ACI), da tabela de níveis do GRE0004.DWG
+# nível → (nome, cor ACI), da tabela de níveis do GRE0004.DWG e do GRE0003.DWG (a mesma; = C:\TQSW\SUPORTE\FORMAS\
+# PARGRE.COR). GR.3: o número é o NOME do nível na tabela; o GR.1 tinha lido o índice da entidade (74, 81, 84, 85, 86),
+# que a partir do 21 não é o nível (74 → 207, 81 → 233, 84 → 236, 85 → 237, 86 → 238), e com ele as cores erradas
 NIVEIS: dict[int, tuple[str, int]] = {
     1: ("Nós e apoios das vigas", 1),
     2: ("Barras rígidas e engastamentos", 2),
@@ -62,17 +64,24 @@ NIVEIS: dict[int, tuple[str, int]] = {
     5: ("Vigas (seções 3, 6, 9…)", 3),
     6: ("Vigas (seções 4, 7, 10…)", 41),
     11: ("Cargas nas vigas", 11),
-    74: ("Pilares", 190),
-    81: ("Barras de lajes", 224),
-    84: ("Apoios elásticos das lajes", 3),
-    85: ("Barras rígidas das lajes", 82),
-    86: ("Trechos plastificados das lajes (I40)", 224),
+    12: ("Linhas de chamada das cargas", 12),
+    207: ("Pilares", 1),
+    233: ("Barras de lajes", 4),
+    234: ("Cargas concentradas", 2),
+    236: ("Apoios elásticos das lajes", 9),
+    237: ("Barras rígidas das lajes", 2),
+    238: ("Trechos plastificados das lajes (I40)", 1),
 }
-N_APOIO, N_RIGIDA, N_CARGA_VIGA, N_PILAR, N_LAJE, N_ELA, N_RIGIDA_LAJE = 1, 2, 11, 74, 81, 84, 85
+N_APOIO, N_RIGIDA, N_CARGA_VIGA, N_PILAR, N_LAJE, N_ELA, N_RIGIDA_LAJE = 1, 2, 11, 207, 233, 236, 237
 H_LAJE, H_CARGA_VIGA, H_RIGIDA_LAJE, H_ELA, H_ENG = 0.025, 0.05, 0.05 / 6, 0.013, 0.0075  # m do desenho
-N_LAJE_CURTA = 86                  # GR.2: o trecho de 1 cm «I40» da laje junto da viga (linha no 86, texto no 81)
+N_CHAMADA = 12                     # GR.3: linhas de chamada e setas das cargas de trecho (GRE0003.DWG)
+N_CONCENTRADA = 234                # GR.3: o bloco $CE e o texto «CE…» das cargas concentradas (GRE0003.DWG)
+H_CONCENTRADA = 0.025
+ESCALA_CE = (0.05, 0.10)           # o $CE entra com escala (.05; .10): os círculos viram elipses
+CE_TEXTO_ACIMA = 0.0125            # o texto «CE…» começa .0125 acima do ponto da carga
+N_LAJE_CURTA = 238                 # GR.2: o trecho de 1 cm «I40» da laje junto da viga (linha no 238, texto no 233)
 H_LAJE_CURTA = 0.01 / 39           # 0,00025641: o texto do trecho de 1 cm, medido no GRE0004.DWG
-COMPRIMENTO_CURTA = 0.02           # barra de laje plastificada até este comprimento vai no nível 86
+COMPRIMENTO_CURTA = 0.02           # barra de laje plastificada até este comprimento vai no nível 238
 AFASTA_TEXTO = 0.1                 # o texto de barra começa 0,1·h adiante da ponta e 0,1·h acima da linha (GRE0004)
 ESCALA_BLOCO = 0.05
 SECAO_RIGIDA, SECAO_FLEXIVEL, PRIMEIRA_SECAO_VIGA = 1, 2, 3
@@ -83,11 +92,13 @@ def cor_do_nivel(numero: int) -> int:
     return NIVEIS.get(int(numero), ("", 7))[1]
 
 
-# Cores na TELA: o editor gráfico de grelhas do TQS pinta as cores baixas como a tabela ACI (vigas 5 azul, 3 verde,
-# 41 amarelo-alaranjado), mas 11, 190 e 224 saem verde, vermelho e ciano; os nós de apoio saem amarelos. Medidas na
-# tela do editor com o GRE0004 do edifício-exemplo (notebook, 15/12/2026) e na figura do manual (D-2340).
+# Cores na TELA: o editor gráfico de grelhas do TQS pinta pela cor do nível (C:\TQSW\SUPORTE\FORMAS\PARGRE.COR, igual
+# à tabela do DWG) na paleta dele: as baixas como a ACI (vigas 5 azul, 3 verde, 41 amarelo-alaranjado; pilares 1
+# vermelho, lajes 4 ciano), a 11 das cargas em verde, os nós de apoio em amarelo. Medidas na tela do editor com o
+# GRE0004 do edifício-exemplo (notebook, 15/12/2026) e na figura do manual (D-2340). Os níveis 12 e 234 (GR.3) e o 237
+# ficam com a cor do nível até a medida na tela (D-2341).
 COR_NA_TELA = {N_APOIO: 2, N_RIGIDA: 7, 4: 5, 5: 3, 6: 41, N_CARGA_VIGA: 3, N_PILAR: 1, N_LAJE: 4, N_ELA: 3,
-               N_RIGIDA_LAJE: 82, N_LAJE_CURTA: 4}
+               N_RIGIDA_LAJE: 2, N_LAJE_CURTA: 4, N_CHAMADA: 12, N_CONCENTRADA: 2}
 
 
 def cor_na_tela(numero: int) -> int:
@@ -150,6 +161,7 @@ BLOCOS: dict[str, tuple[list, list, int | None]] = {
     "$APOELA": (_RAIOS + _QUADRADO + _SETAS, [], N_APOIO),        # apoio elástico (viga no pilar)
     "$ELA": (_RAIOS + _QUADRADO + _SETAS, [], N_ELA),             # apoio elástico da laje no pilar
     "ART": ([((-0.5, 0.0), (0.5, 0.0))], [0.5], None),            # articulação: no nível da barra (GR.2)
+    "$CE": ([], [0.1, 0.25, 0.5], N_CONCENTRADA),                 # carga concentrada (GR.3, GRE0003.DWG)
 }
 
 
@@ -168,6 +180,15 @@ class Circulo:
 
 
 @dataclass
+class Elipse:
+    """Círculo de bloco inserido com escala diferente em x e em y (o $CE do TQS): semieixos `rx`, `ry` alinhados."""
+    nivel: int
+    centro: tuple[float, float]
+    rx: float
+    ry: float
+
+
+@dataclass
 class Texto:
     nivel: int
     p: tuple[float, float]
@@ -182,21 +203,30 @@ class DesenhoGrelha:
     linhas: list = field(default_factory=list)
     circulos: list = field(default_factory=list)
     textos: list = field(default_factory=list)
+    elipses: list = field(default_factory=list)
 
-    def inserir(self, bloco: str, p, angulo: float = 0.0, nivel: int | None = None, escala: float = ESCALA_BLOCO):
+    def inserir(self, bloco: str, p, angulo: float = 0.0, nivel: int | None = None,
+                escala: float | tuple[float, float] | None = None):
         linhas, circulos, nivel_bloco = BLOCOS[bloco]
         n = nivel_bloco if nivel_bloco is not None else nivel
+        if escala is None:
+            escala = ESCALA_CE if bloco == "$CE" else ESCALA_BLOCO
+        ex, ey = escala if isinstance(escala, tuple) else (escala, escala)
         c, s = math.cos(angulo), math.sin(angulo)
 
         def tr(q):
-            return (p[0] + escala * (q[0] * c - q[1] * s), p[1] + escala * (q[0] * s + q[1] * c))
+            x, y = ex * q[0], ey * q[1]
+            return (p[0] + x * c - y * s, p[1] + x * s + y * c)
         for a, b in linhas:
             self.linhas.append(Linha(n, tr(a), tr(b)))
         for r in circulos:
-            self.circulos.append(Circulo(n, tuple(p), escala * r))
+            if abs(ex - ey) < 1e-12:
+                self.circulos.append(Circulo(n, tuple(p), ex * r))
+            else:                                     # sem rotação nos blocos do TQS que usam escala desigual
+                self.elipses.append(Elipse(n, tuple(p), ex * r, ey * r))
 
     def niveis_usados(self) -> list[int]:
-        return sorted({e.nivel for e in self.linhas + self.circulos + self.textos})
+        return sorted({e.nivel for e in self.linhas + self.circulos + self.textos + self.elipses})
 
 
 # --- montagem -------------------------------------------------------------------------------------------------------
@@ -218,7 +248,7 @@ def _divisor(f: float, padrao: float) -> float:
 def _cargas_por_barra(snap: ct.AnalysisSnapshot) -> dict[str, list[float]]:
     """tf/m (para baixo positivo) por barra: [caso 1 = soma de todos, depois um por caso do snapshot, na ordem], como os
     casos do .GRE do TQS (1 «Todas permanentes e acidentais», 2 «Peso Próprio», 3 «Cargas permanentes», 4 «Cargas
-    acidentais»). Só a carga uniforme na barra inteira (o trecho parcial vai no desenho como a do TQS: «Cd», GR.2)."""
+    acidentais»). Só a carga uniforme na barra inteira (a de um trecho tem rótulo e linhas de chamada: GR.3)."""
     ordem = [c.id for c in snap.casos]
     soma: dict[str, list[float]] = defaultdict(lambda: [0.0] * (len(ordem) + 1))
     for c in snap.cargas:
@@ -249,21 +279,24 @@ def _forma_no_gre(s: ct.SecaoAnalitica) -> tuple:
 
 
 def _cargas_parciais(snap: ct.AnalysisSnapshot, nos: dict) -> dict[str, list]:
-    """Cargas distribuídas em trecho de barra (`CargaDistribuida.trecho`), por barra: [((x0, y0), (x1, y1), [q do caso 1
-    = soma, q de cada caso]), …] em tf/m, os trechos iguais da mesma barra somados."""
+    """Cargas distribuídas em trecho de barra (`CargaBarra.trecho`), por barra: [((x0, y0), (x1, y1), [q do caso 1
+    = soma, q de cada caso], fonte), …] em tf/m, os trechos iguais da mesma barra e da mesma fonte (o elemento que deu
+    a carga) somados: o TQS grava uma FUZLL por fonte e não junta duas paredes seguidas (GRE0003, barra 7)."""
     ordem = [c.id for c in snap.casos]
     por_trecho: dict[tuple, list[float]] = {}
     for c in snap.cargas:
         if c.trecho is None or c.caso not in ordem:
             continue
-        lista = por_trecho.setdefault((c.barra_id, round(c.trecho[0], 4), round(c.trecho[1], 4)),
+        origem = getattr(c, "origem", ()) or ()
+        fonte = origem[0].elemento_id if origem else ""
+        lista = por_trecho.setdefault((c.barra_id, round(c.trecho[0], 4), round(c.trecho[1], 4), fonte),
                                       [0.0] * (len(ordem) + 1))
         q = -c.q[2] / TF
         lista[0] += q
         lista[ordem.index(c.caso) + 1] += q
     barras = {b.id: b for b in snap.barras}
     saida: dict[str, list] = defaultdict(list)
-    for (bid, s0, s1), valores in por_trecho.items():
+    for (bid, s0, s1, fonte), valores in por_trecho.items():
         b = barras.get(bid)
         if b is None:
             continue
@@ -271,14 +304,15 @@ def _cargas_parciais(snap: ct.AnalysisSnapshot, nos: dict) -> dict[str, list]:
         L = math.dist(a, c) or 1.0
         u = ((c[0] - a[0]) / L, (c[1] - a[1]) / L)
         saida[bid].append(((a[0] + s0 * u[0], a[1] + s0 * u[1]), (a[0] + s1 * u[0], a[1] + s1 * u[1]),
-                           [round(v, 3) for v in valores]))
+                           [round(v, 3) for v in valores], fonte))
     return saida
 
 
 def _juntar_trechos(trechos: list) -> list:
-    """Trechos de carga parcial seguidos (a ponta de um é o começo do outro), alinhados e com os mesmos valores numa
-    linha só, como a carga da parede ao longo das barras seguidas da viga."""
-    restantes = [(_legivel(a, b), v) for a, b, v in trechos]
+    """Trechos de carga parcial seguidos (a ponta de um é o começo do outro), alinhados, da mesma fonte e com os mesmos
+    valores numa linha só, como a carga da parede ao longo das barras seguidas da viga (o «.17» do GRE0003 de −4,8 a
+    −3,205 passa por várias barras). Devolve [(a, b, valores)]."""
+    restantes = [(_legivel(a, b), (v, f)) for a, b, v, f in trechos]
     saida = []
     while restantes:
         (a, b), v = restantes.pop(0)
@@ -297,7 +331,7 @@ def _juntar_trechos(trechos: list) -> list:
                 restantes.pop(k)
                 mudou = True
                 break
-        saida.append((a, b, v))
+        saida.append((a, b, v[0]))
     return saida
 
 
@@ -425,10 +459,79 @@ def _texto_centrado(nivel, a, b, texto, altura, acima: float) -> Texto:
     return Texto(nivel, p, texto, altura, ang)
 
 
+def _sobrepoe(t, c) -> bool:
+    """O trecho t = (a, b) fica sobre a linha c = (c0, c1) (alinhado com ela) e as duas têm um pedaço em comum."""
+    (a, b), (c0, c1) = t, c
+    L = math.dist(c0, c1)
+    if L < 1e-9:
+        return False
+    u = ((c1[0] - c0[0]) / L, (c1[1] - c0[1]) / L)
+    for p in (a, b):
+        if abs((p[0] - c0[0]) * u[1] - (p[1] - c0[1]) * u[0]) > 1e-4:
+            return False
+    s = sorted(((p[0] - c0[0]) * u[0] + (p[1] - c0[1]) * u[1]) for p in (a, b))
+    return min(s[1], L) - max(s[0], 0.0) > 1e-4
+
+
+def _rotulo_de_carga(d: DesenhoGrelha, a, b, texto: str, k: int, chamada: bool = False) -> None:
+    """Rótulo de carga de viga na linha a→b (sentido de leitura), na posição k da pilha (GRE0003.DWG: base a .0125 +
+    k·.0625 da linha com h .05). `chamada`: carga de um trecho, com as linhas de chamada no nível 12 da ponta do texto
+    ao limite do trecho, na altura do meio do texto, e a seta no limite (barra 3: «.85» em (−6,785; 5,3875), linha de
+    −6,785 a −7,245 em y 5,4125, seta para (−7,2283; 5,4042/5,4208); trecho mais curto que o texto, barra 16: as linhas
+    vêm de fora e as setas voltam para o texto)."""
+    h = H_CARGA_VIGA
+    t = _texto_centrado(N_CARGA_VIGA, a, b, texto, h, 0.25 + 1.25 * k)
+    d.textos.append(t)
+    if not chamada:
+        return
+    ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    u, n = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+    largura = len(texto) * h
+    meio_h = h / 2
+    ini = (t.p[0] + meio_h * n[0], t.p[1] + meio_h * n[1])                  # ponta de início do texto, no meio dele
+    fim = (ini[0] + largura * u[0], ini[1] + largura * u[1])
+    afasta = (0.25 + 1.25 * k) * h + meio_h
+    for ponta_texto, limite in ((ini, a), (fim, b)):
+        lim = (limite[0] + afasta * n[0], limite[1] + afasta * n[1])
+        d.linhas.append(Linha(N_CHAMADA, ponta_texto, lim))
+        dx, dy = ponta_texto[0] - lim[0], ponta_texto[1] - lim[1]
+        L = math.hypot(dx, dy)
+        v = (dx / L, dy / L) if L > 1e-9 else ((u[0], u[1]) if ponta_texto is ini else (-u[0], -u[1]))
+        w = (-v[1], v[0])
+        for sinal in (1, -1):
+            d.linhas.append(Linha(N_CHAMADA, lim, (lim[0] + h / 3 * v[0] + sinal * h / 6 * w[0],
+                                                   lim[1] + h / 3 * v[1] + sinal * h / 6 * w[1])))
+
+
+def _cargas_concentradas(snap: ct.AnalysisSnapshot, nos: dict) -> list:
+    """[((x, y), [P do caso 1 = soma, P de cada caso])] em tf (para baixo positivo), uma entrada por ponto. O ponto é o
+    da carga lançada: a posição na barra mais o braço do transporte que o gerador pôs como momento (r × F com F
+    vertical: r = (−My/Fz; Mx/Fz)), como o TQS, que desenha o $CE no ponto original e não sobre a barra (GRE0003:
+    barra 641 em y 4,55, símbolo em (−2,025; 4,498)). A carga repartida pelos nós do triângulo da laje fica em cada nó,
+    com a parcela de cada um: é a carga do modelo."""
+    ordem = [c.id for c in snap.casos]
+    barras = {b.id: b for b in snap.barras}
+    por_ponto: dict[tuple, list[float]] = {}
+    for c in getattr(snap, "cargas_concentradas", ()) or ():
+        fz = c.forca[2]
+        if abs(fz) < 1e-9 or c.caso not in ordem or c.barra_id not in barras:
+            continue
+        b = barras[c.barra_id]
+        a, e = nos[b.no_i], nos[b.no_j]
+        L = math.dist(a, e) or 1.0
+        x = a[0] + c.posicao * (e[0] - a[0]) / L - c.momento[1] / fz
+        y = a[1] + c.posicao * (e[1] - a[1]) / L + c.momento[0] / fz
+        lista = por_ponto.setdefault((round(x, 4), round(y, 4)), [0.0] * (len(ordem) + 1))
+        p = -fz / TF
+        lista[0] += p
+        lista[ordem.index(c.caso) + 1] += p
+    return [(xy, [round(v, 3) for v in valores]) for xy, valores in sorted(por_ponto.items())]
+
+
 def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: dict | None = None,
            nomes_vigas: dict | None = None) -> DesenhoGrelha:
     """O desenho da grelha de um pavimento a partir do snapshot carregado (`grelha.carregada`). `pilares`: contornos
-    [(x, y), …] dos pilares da planta (nível 74). `apoios_laje`: nó → (largura, extensão, altura) do apoio elástico
+    [(x, y), …] dos pilares da planta (nível 207). `apoios_laje`: nó → (largura, extensão, altura) do apoio elástico
     G11, para o texto «ELA» (sem ele, só os divisores)."""
     d = DesenhoGrelha()
     nos = {n.id: (n.x, n.y) for n in snap.nos}
@@ -465,7 +568,7 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
     for cadeia in _cadeias(lajes, nos, lambda b: textos_laje[b.id]):
         a, b = _legivel(nos[cadeia[0][0]], nos[cadeia[-1][1]])
         primeira = _barra_entre(por_id, lajes, cadeia[0])
-        # GR.2: o trecho plastificado curto junto da viga (o «I40» de 1 cm do TQS) vai no nível 86 e o texto dele, no 81,
+        # GR.2: o trecho plastificado curto junto da viga (o «I40» de 1 cm do TQS) vai no nível 238 e o texto dele, no 233,
         # quase invisível; só quando o modelo tem esse trecho (critério de plastificação), nunca desenhado à toa
         curta = len(cadeia) == 1 and math.dist(a, b) <= COMPRIMENTO_CURTA + 1e-9 and \
             _divisor(_modificador(primeira)[1], 1.0) > 1.0 + 1e-6
@@ -473,40 +576,54 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         d.textos.append(_texto_na_ponta(N_LAJE, a, b, textos_laje[primeira.id], H_LAJE_CURTA if curta else H_LAJE))
 
     nivel_barra: dict[str, int] = {b.id: N_LAJE for b in lajes}
-    # vigas: uma linha por cadeia de mesma seção e mesma carga, no nível da seção, com as cargas no meio
+    # vigas: uma linha por cadeia de mesma seção e mesma carga, no nível da seção
+    cadeias_viga = []
     for cadeia in _cadeias(vigas, nos, lambda b: (num_secao[b.id], q(b))):
         a, b = _legivel(nos[cadeia[0][0]], nos[cadeia[-1][1]])
         primeira = _barra_entre(por_id, vigas, cadeia[0])
         d.linhas.append(Linha(nivel_da_secao(num_secao[primeira.id]), a, b))
         for par in cadeia:
             nivel_barra[_barra_entre(por_id, vigas, par).id] = nivel_da_secao(num_secao[primeira.id])
-        valores = q(primeira)
-        acima = 0.25
-        for k, v in enumerate(valores, 1):
-            if abs(v) <= 5e-4:
-                continue
-            d.textos.append(_texto_centrado(N_CARGA_VIGA, a, b, numero(v, 2) + ("" if k == 1 else f"({k})"),
-                                            H_CARGA_VIGA, acima))
-            acima += 1.25
+        cadeias_viga.append((a, b, q(primeira)))
 
-    # GR.2: cargas parciais das vigas (parede sobre um trecho): o «Cd» do manual do Grelha-TQS («Convenções»: «a2 Cd
-    # .50», distribuída num trecho da barra), no nível 11 como as cargas das vigas, centrado no trecho, do lado de baixo da
-    # linha (o de cima é o da carga uniforme), com um tique de h em cada ponta do trecho. Hipótese de posição (o GRE0004 do exemplo não tem carga parcial): a mesma
-    # das cargas uniformes, com o trecho marcado (D-2341)
+    # GR.3: as cargas das vigas, medidas no GRE0003.DWG do modelo-padrão (Tipo, TQS V26; D-2341). Rótulo no nível 11,
+    # h .05, só o valor («.85», «.17(2)»: caso 1 sem sufixo, os outros com «(n)»), centrado no trecho carregado, à
+    # esquerda do sentido de leitura, a 0,25·h + 1,25·h·k da linha (k = a ordem do rótulo na viga: caso a caso, os
+    # trechos parciais antes da carga da barra inteira). A carga da barra inteira é só o texto; a de um trecho
+    # (parede num pedaço da viga) leva ainda, no nível 12, as linhas de chamada da ponta do texto até o limite do trecho,
+    # na altura do meio do texto, com a seta no limite (traços de h/3 por ±h/6 voltando para o texto)
     parciais = _cargas_parciais(snap, nos)
-    trechos = [t for b in vigas for t in parciais.get(b.id, [])]
-    for a, b, valores in _juntar_trechos(trechos):
-        ang = math.atan2(b[1] - a[1], b[0] - a[0])
-        n = (math.sin(ang) * H_CARGA_VIGA, -math.cos(ang) * H_CARGA_VIGA)
-        for p in (a, b):                                           # tiques nas pontas do trecho, do lado do texto
-            d.linhas.append(Linha(N_CARGA_VIGA, p, (p[0] + n[0], p[1] + n[1])))
-        acima = -1.25                                              # do outro lado da linha: não cobre a uniforme
-        for k, v in enumerate(valores, 1):
+    trechos = _juntar_trechos([t for b in vigas for t in parciais.get(b.id, [])])
+    proximo = [0] * len(cadeias_viga)
+    proximo_trecho = [0] * len(trechos)
+    sobre = [[i for i, (c0, c1, _v) in enumerate(cadeias_viga) if _sobrepoe((a, b), (c0, c1))]
+             for a, b, _v in trechos]
+    for k in range(n_casos):
+        sufixo = "" if k == 0 else f"({k + 1})"
+        for t, (a, b, valores) in enumerate(trechos):
+            if abs(valores[k]) <= 5e-4:
+                continue
+            slot = max([proximo[i] for i in sobre[t]] + [proximo_trecho[t]])
+            _rotulo_de_carga(d, a, b, numero(valores[k], 2) + sufixo, slot, chamada=True)
+            proximo_trecho[t] = slot + 1
+            for i in sobre[t]:
+                proximo[i] = slot + 1
+        for i, (a, b, valores) in enumerate(cadeias_viga):
+            if abs(valores[k]) <= 5e-4:
+                continue
+            _rotulo_de_carga(d, a, b, numero(valores[k], 2) + sufixo, proximo[i])
+            proximo[i] += 1
+
+    # GR.3: cargas concentradas (o «CE» do GRE0003.DWG): bloco $CE (3 círculos de raio .1/.25/.5 com escala (.05;
+    # .10), elipses) no ponto da carga, nível 234, e o texto «CE.284» (caso 1) ou «a3CE.284» (caso 3) a 90°, h .025,
+    # começando .0125 acima do ponto; um par por caso, todos no mesmo lugar, como o TQS
+    for (x, y), valores in _cargas_concentradas(snap, nos):
+        for k, v in enumerate(valores):
             if abs(v) <= 5e-4:
                 continue
-            d.textos.append(_texto_centrado(N_CARGA_VIGA, a, b, "Cd" + numero(v, 2) + ("" if k == 1 else f"({k})"),
-                                            H_CARGA_VIGA, acima))
-            acima -= 1.25
+            d.inserir("$CE", (x, y))
+            d.textos.append(Texto(N_CONCENTRADA, (x, y + CE_TEXTO_ACIMA), ("" if k == 0 else f"a{k + 1}") +
+                                  "CE" + numero(v), H_CONCENTRADA, math.pi / 2))
 
     # pontas das vigas com engastamento parcial ou articulação: bloco ART 3 cm para dentro, no nível da barra, e o texto
     # ENG (fator de engastamento) no nível 2, no sentido da barra (GRE0004: ART da viga da seção 3 no nível 5)
@@ -674,6 +791,10 @@ def para_documento(d: DesenhoGrelha, nome: str = "Desenho da grelha"):
         doc.objetos.append(dd.ObjetoDesenho(ln.nivel, dt.Primitiva("Linha", [tuple(ln.a), tuple(ln.b)])))
     for c in d.circulos:
         doc.objetos.append(dd.ObjetoDesenho(c.nivel, dt.Primitiva("Círculo", [tuple(c.centro)], raio=c.raio)))
+    for e in d.elipses:
+        pts = [(e.centro[0] + e.rx * math.cos(2 * math.pi * i / 32), e.centro[1] + e.ry * math.sin(2 * math.pi * i / 32))
+               for i in range(33)]
+        doc.objetos.append(dd.ObjetoDesenho(e.nivel, dt.Primitiva("Polilinha", pts)))
     for t in d.textos:
         doc.objetos.append(dd.ObjetoDesenho(t.nivel, anotacao=DesenhoPlanta(
             "Texto", pontos=[tuple(t.p)], texto=t.texto, altura_texto=t.altura * 1000.0 / ESCALA, angulo=t.angulo)))
@@ -691,6 +812,9 @@ def gravar_dxf(d: DesenhoGrelha, caminho) -> None:
         msp.add_line(ln.a, ln.b, dxfattribs={"layer": str(ln.nivel)})
     for c in d.circulos:
         msp.add_circle(c.centro, c.raio, dxfattribs={"layer": str(c.nivel)})
+    for e in d.elipses:
+        maior, razao = ((e.rx, 0.0), e.ry / e.rx) if e.rx >= e.ry else ((0.0, e.ry), e.rx / e.ry)
+        msp.add_ellipse((*e.centro, 0.0), (*maior, 0.0), razao, dxfattribs={"layer": str(e.nivel)})
     for t in d.textos:
         msp.add_text(t.texto, dxfattribs={"layer": str(t.nivel), "height": t.altura, "insert": t.p,
                                           "rotation": math.degrees(t.angulo)})

@@ -27,22 +27,28 @@ from estructo_ui.janela_principal import JanelaPrincipal
 PINT = {"n": 0, "ms": 0.0, "fim": 0.0}
 from estructo_ui.desenho2d import imagem_guardada as _ig
 _orig_pe = _ig.ImagemGuardada.paintEvent
+REGIOES = []
 def _pe(self, ev):
     t = time.perf_counter()
+    if os.environ.get("REGIAO"):    # a região de cada pintura (o quadro do «depois» pintou a tela inteira?)
+        b = ev.region().boundingRect(); REGIOES.append((b.width(), b.height(), ev.region().rectCount()))
     try:
         return _orig_pe(self, ev)
     finally:
         PINT["fim"] = time.perf_counter(); PINT.setdefault("primeiro", PINT["fim"]) if PINT["n"] == 0 else None; PINT["n"] += 1; PINT["ms"] += (PINT["fim"] - t) * 1000
 _ig.ImagemGuardada.paintEvent = _pe
 T3 = {}
+# CPU=1: o CRON conta o tempo de CPU da linha (time.thread_time) em vez do relógio; a nuvem oscila ±10 ms no relógio e
+# esconde ganhos de poucos ms (IU.F121)
+_RELOGIO = time.thread_time if os.environ.get("CPU") == "1" else time.perf_counter
 def _cron(classe, nome, rotulo):
     orig = getattr(classe, nome)
     def f(*a, **k):
-        t = time.perf_counter()
+        t = _RELOGIO()
         try:
             return orig(*a, **k)
         finally:
-            T3[rotulo] = T3.get(rotulo, 0) + (time.perf_counter() - t) * 1000
+            T3[rotulo] = T3.get(rotulo, 0) + (_RELOGIO() - t) * 1000
     setattr(classe, nome, f)
 if ARR == "3d":
     from estructo_ui.vista3d.widget import Vista3D
@@ -60,6 +66,58 @@ for _alvo in filter(None, os.environ.get("CRON", "").split(",")):
     for _parte in _nome.split(".")[:-1]:
         _dono = getattr(_dono, _parte)
     _cron(_dono, _nome.split(".")[-1], "cron " + _nome.split(".")[-1])
+# PERFIL="modulo:Classe.metodo": cProfile só dentro dessa função (as chamadas das séries); no fim, as 40 linhas de
+# maior tempo próprio e acumulado em <saida>.perfil.txt (IU.F121)
+PERFIL = None
+if os.environ.get("PERFIL"):
+    import cProfile, importlib
+    PERFIL = cProfile.Profile()
+    _mod, _nome = os.environ["PERFIL"].split(":")
+    _dono = importlib.import_module(_mod)
+    for _parte in _nome.split(".")[:-1]:
+        _dono = getattr(_dono, _parte)
+    _orig_perf = getattr(_dono, _nome.split(".")[-1])
+    def _perfilado(*a, **k):
+        if not PERFIL_LIGADO[0]:
+            return _orig_perf(*a, **k)
+        PERFIL.enable()
+        try:
+            return _orig_perf(*a, **k)
+        finally:
+            PERFIL.disable()
+    setattr(_dono, _nome.split(".")[-1], _perfilado)
+PERFIL_LIGADO = [False]
+# PASSOS=1: o redesenho da planta passo a passo (cada `yield` dos geradores de `_passos_do_redesenho`): o tempo entre um
+# passo e o seguinte, somado pelo lugar (função:linha, os dois geradores mais de dentro) em que o passo parou (IU.F121)
+PASSOS = {}; PASSOS_N = {}
+if os.environ.get("PASSOS") == "1":
+    from estructo_ui.planta import passos as _passos_mod, desenho as _desenho_mod
+    def _esgotar_medido(gerador):
+        nome = gerador.gi_code.co_name if hasattr(gerador, "gi_code") else "?"
+        try:
+            while True:
+                t = _RELOGIO()
+                try:
+                    next(gerador)
+                except StopIteration:      # o último passo (do último yield ao fim do gerador)
+                    if PERFIL_LIGADO[0]:
+                        k = f"{nome}:fim"
+                        PASSOS[k] = PASSOS.get(k, 0.0) + (_RELOGIO() - t) * 1000
+                        PASSOS_N[k] = PASSOS_N.get(k, 0) + 1
+                    raise
+                d = (_RELOGIO() - t) * 1000
+                if PERFIL_LIGADO[0]:
+                    g, cadeia = gerador, []
+                    while g is not None and hasattr(g, "gi_frame"):
+                        if g.gi_frame is not None:
+                            cadeia.append(f"{g.gi_code.co_name}:{g.gi_frame.f_lineno}")
+                        g = g.gi_yieldfrom
+                    k = " > ".join(cadeia[-2:])
+                    PASSOS[k] = PASSOS.get(k, 0.0) + d
+                    PASSOS_N[k] = PASSOS_N.get(k, 0) + 1
+        except StopIteration as fim:
+            return fim.value
+    _passos_mod.esgotar = _desenho_mod.esgotar = _esgotar_medido
 def instalar_pintura(canvas):
     pass
 
@@ -165,6 +223,7 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
         janela._miniaturas_pedidas[:] = [o for o in janela._miniaturas_pedidas if o[0] != "edificio"]
         janela.pedir_miniatura(("pavimento", ed.id, planta.pavimento_ativo), refazer=True)
     for i in range(aquecer + n):
+        PERFIL_LIGADO[0] = i >= aquecer     # PERFIL e PASSOS: só o comando medido (o desfazer fica fora)
         try:
             PINT.update(n=0, ms=0.0, fim=0.0); PINT.pop("primeiro", None); T3.clear()
             if ENTRADA:
@@ -189,6 +248,7 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
             S["depois"].append(d); S.setdefault("depois cpu", []).append(CPU["maior cpu"])
             if QUEM:
                 a, b = CPU["janela"]; BLOQ.extend(p for tt, p in AMOSTRAS if a <= tt <= b)
+        PERFIL_LIGADO[0] = False
         if desfazer:
             desfazer(); bombear(pos)
     if erro or not S["total"]:
@@ -205,6 +265,11 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
         print(f"  QUEM {nome}: {len(BLOQ)} amostras; inclusivo:", flush=True)
         for fn, k in cont.most_common(45):
             print(f"    {100 * k / len(BLOQ):5.1f}% {fn}", flush=True)
+        com_pintura = collections.Counter(p for p in BLOQ if any("paintEvent" in fn for fn in p))
+        for pilha, k in com_pintura.most_common(1):
+            print("  pilha mais vista com pintura (de dentro para fora):", " < ".join(pilha[:25]), flush=True)
+        if REGIOES:
+            print("  regiões pintadas (larg, alt, nº de retângulos), últimas:", REGIOES[-12:], flush=True)
         print("  próprio:", ", ".join(f"{fn} {100 * k / len(BLOQ):.0f}%" for fn, k in folhas.most_common(8)), flush=True)
         BLOQ.clear()
     print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f} (cpu {r['depois cpu P50']:5.1f})" + "".join(f" | {k[:40]} {v:.0f}" for k, v in r.items() if k.startswith(("3D", "1a ", "tudo "))), flush=True)
@@ -298,5 +363,15 @@ if outros:
                                                "depois P95": pq(S["depois"], 95), "depois máx": round(max(S["depois"])), "pior": S["nomes"][S["total"].index(max(S["total"]))], "pior depois": S["nomes"][S["depois"].index(max(S["depois"]))]}
     print("1ª visita demais", R["trocar pavimento, 1ª visita, demais"], flush=True)
 gravar()
+if PASSOS:
+    _soma = sum(PASSOS.values()) or 1.0
+    with open(SAIDA + ".passos.txt", "w") as _f:
+        for _k, _v in sorted(PASSOS.items(), key=lambda kv: -kv[1])[:40]:
+            _f.write(f"{_v:9.1f} ms {100 * _v / _soma:5.1f} % {PASSOS_N[_k]:6d}x  {_k}\n")
+if PERFIL is not None:
+    import pstats, io
+    _b = io.StringIO()
+    _st = pstats.Stats(PERFIL, stream=_b); _st.sort_stats("tottime").print_stats(40); _st.sort_stats("cumulative").print_stats(40)
+    open(SAIDA + ".perfil.txt", "w").write(_b.getvalue())
 print("FIM", flush=True)
 os._exit(0)

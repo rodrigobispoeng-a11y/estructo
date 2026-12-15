@@ -2934,13 +2934,32 @@ def _referencias_de_snap_inteiras(figuras: Iterable[Figura]) -> snaps.Referencia
     return snaps.referencias(pontos, segmentos, eixos, poligonos=poligonos, insercoes=insercoes)
 
 
+# IU.F121 (15/12/2026): caixa de cada figura (imutável) guardada pelo objeto, {id: (figura, caixa)}; a figura guardada
+# impede que o endereço seja reaproveitado. A planta a cada comando pedia os pontos das ~3.500 figuras do LAZER (OBRA-7)
+_CAIXAS_DAS_FIGURAS: dict = {}
+_MAXIMO_CAIXAS = 100_000
+
+
 def caixa(figuras: Sequence[Figura]) -> tuple[float, float, float, float] | None:
-    """(xmin, ymin, xmax, ymax) de todas as figuras."""
-    pts = [p for f in figuras for anel in f.contornos for p in anel]
-    if not pts:
+    """(xmin, ymin, xmax, ymax) de todas as figuras (dos pontos dos contornos)."""
+    guardadas = _CAIXAS_DAS_FIGURAS
+    caixas = []
+    for f in figuras:
+        g = guardadas.get(id(f))
+        if g is None or g[0] is not f:
+            pts = [p for anel in f.contornos for p in anel]
+            c = ((min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+                 if pts else None)
+            if len(guardadas) >= _MAXIMO_CAIXAS:
+                guardadas.clear()
+            guardadas[id(f)] = (f, c)
+        else:
+            c = g[1]
+        if c is not None:
+            caixas.append(c)
+    if not caixas:
         return None
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    return min(xs), min(ys), max(xs), max(ys)
+    return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas), max(c[3] for c in caixas))
 
 
 def passo_grade(metros_por_pixel: float, minimo_px: float = 24.0) -> float:
@@ -3732,8 +3751,44 @@ def _arestas_livres_conta(aneis_laje: list, aneis: list, caixas: list) -> list:
     return livres
 
 
+def _caixa_dos_aneis(aneis, margem: float = 0.0) -> tuple[float, float, float, float] | None:
+    """Caixa (m) dos anéis, alargada pela margem; None sem pontos."""
+    xs = [p[0] for a in aneis for p in a]
+    if not xs:
+        return None
+    ys = [p[1] for a in aneis for p in a]
+    return (min(xs) - margem, min(ys) - margem, max(xs) + margem, max(ys) + margem)
+
+
+def _regiao_mexida_da_cobertura(antes: tuple, agora: tuple, margem: float) -> list | None:
+    """IU.F121: caixas da cobertura em que a união pode ter mudado de um desenho para o outro. `antes` e `agora` são as
+    tuplas (cheios, vazados) de contornos. Entram as caixas dos contornos que entraram ou saíram (alargadas pela
+    `margem`, que cobre o deslocamento da folga com a esquadria) e as de todos os contornos, antigos e novos, que tocam
+    nelas: uma aresta de um contorno que ficou, cortada por um que mudou, termina num ponto arredondado novo no Clipper,
+    e o traço dela muda dentro da própria caixa. None: nada mudou."""
+    from collections import Counter
+    caixas_mexidas = []
+    todos = []
+    for velhos, novos in zip(antes, agora):
+        cv, cn = Counter(velhos), Counter(novos)
+        for c in (cv - cn) + (cn - cv):
+            caixa = _caixa_dos_aneis((c,), margem)
+            if caixa is not None:
+                caixas_mexidas.append(caixa)
+        todos.extend(cv | cn)
+    if not caixas_mexidas:
+        return None
+    regiao = list(caixas_mexidas)
+    for c in todos:
+        caixa = _caixa_dos_aneis((c,), margem)
+        if caixa is not None and any(_caixas_cruzam(caixa, m, 0.0) for m in caixas_mexidas):
+            regiao.append(caixa)
+    return regiao
+
+
 def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
-                                 folga: float = FOLGA_OCULTA) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
+                                 folga: float = FOLGA_OCULTA,
+                                 guarda: dict | None = None) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
     """Arestas dos vizinhos (camadas "abaixo" e "acima") que ficam fora do que o pavimento ativo cobre em planta.
 
     Pedido do Eng. Rodrigo (10/11/2026): "linhas fantasmas de geometria oculta ainda surgem quando o zoom está longe".
@@ -3742,7 +3797,12 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
     escondida sai da geometria (remoção de linhas ocultas em planta): cobertura = união das lajes, vigas e pilares do
     pavimento ativo, sem os furos e as aberturas (por onde se vê o de baixo), alargada pela `folga` para levar junto a
     aresta que coincide com uma borda; as arestas dos vizinhos são recortadas por ela (Clipper, diferença de caminhos
-    abertos). Retorna, por (elemento, camada) do vizinho, as polilinhas que sobram (lista vazia: tudo escondido)."""
+    abertos). Retorna, por (elemento, camada) do vizinho, as polilinhas que sobram (lista vazia: tudo escondido).
+
+    IU.F121 (15/12/2026, o «depois» do grip no LAZER da OBRA-7): com `guarda` (um dicionário da vista, o mesmo a cada
+    desenho), o vizinho com os mesmos anéis e longe do que mudou na cobertura (`_regiao_mexida_da_cobertura`) fica com
+    as linhas do desenho anterior; só os de perto passam pelo Clipper de novo. A cobertura é sempre a inteira, como
+    antes: o resultado é o mesmo da conta inteira (ESTRUCTO_CONFERIR_PLANTA=1 confere)."""
     import pyclipper
     from estructo.geometria.encontros import ESCALA, _int
 
@@ -3758,8 +3818,12 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
     saida: dict[tuple[str, str], list[tuple[Ponto, ...]]] = {}
     if not vizinhos:
         return saida
+    chave_cobertura = (folga, tuple(cheios), tuple(vazados))
+    antiga = guarda.get("cobertura") if guarda is not None else None
     cobertura = []
-    if cheios:
+    if antiga is not None and antiga[0] == chave_cobertura:     # IU.F121: a mesma cobertura do desenho anterior
+        cobertura = antiga[1]
+    elif cheios:
         of = pyclipper.PyclipperOffset()
         for c in cheios:
             of.AddPath(_int(c), pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
@@ -3774,18 +3838,45 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
                 pc.AddPaths(cobertura, pyclipper.PT_SUBJECT, True)
                 pc.AddPaths(buracos, pyclipper.PT_CLIP, True)
                 cobertura = pc.Execute(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    anteriores = None             # IU.F121: (elemento, camada) → (anéis, linhas, caixa) do desenho anterior
+    regiao = ()
+    if guarda is not None:
+        if antiga is not None and antiga[0][0] == folga:
+            regiao = (_regiao_mexida_da_cobertura(antiga[0][1:], chave_cobertura[1:], 2 * folga + 1e-3)
+                      if antiga[0] != chave_cobertura else None)
+            anteriores = guarda.get("vizinhos")
+        guarda["cobertura"] = (chave_cobertura, cobertura)
+        guarda["vizinhos"] = novos_guardados = {}
     for f in vizinhos:
         aneis = [tuple(a) + (a[0],) for a in f.contornos + f.furos if len(a) >= 2]
+        if guarda is not None:
+            chave = (f.elemento_id, f.camada)
+            velho = anteriores.get(chave) if anteriores is not None else None
+            if velho is not None and velho[0] == aneis and (
+                    not regiao or not any(_caixas_cruzam(velho[2], r, 0.0) for r in regiao)):
+                saida[chave] = velho[1]
+                novos_guardados[chave] = velho
+                continue
         if not cobertura:
             saida[(f.elemento_id, f.camada)] = [tuple(map(tuple, a)) for a in aneis]
+            if guarda is not None:
+                novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0))
             continue
         pc = pyclipper.Pyclipper()
         for a in aneis:
             pc.AddPath(_int(a), pyclipper.PT_SUBJECT, False)
         pc.AddPaths(cobertura, pyclipper.PT_CLIP, True)
         arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
-        saida[(f.elemento_id, f.camada)] = [tuple((x / ESCALA, y / ESCALA) for x, y in linha)
-                                for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2]
+        # IU.F121: as linhas em ordem fixa (ordenadas). A ordem do Clipper depende da cobertura inteira (a varredura é
+        # de toda ela): o vizinho guardado, refeito longe do que mudou, sairia com as mesmas linhas em outra ordem
+        saida[(f.elemento_id, f.camada)] = sorted(tuple((x / ESCALA, y / ESCALA) for x, y in linha)
+                                                  for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2)
+        if guarda is not None:
+            novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0))
+    import os
+    if guarda is not None and os.environ.get("ESTRUCTO_CONFERIR_PLANTA") == "1":
+        inteira = linhas_visiveis_dos_vizinhos(figuras, tipos_visiveis, folga)
+        assert inteira == saida, "IU.F121: linhas dos vizinhos por partes diferem da conta inteira"
     return saida
 
 

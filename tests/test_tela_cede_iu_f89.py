@@ -107,7 +107,7 @@ def test_batida_ligada_pela_tela(qapp):
 def test_molde_feito_na_linha_de_fundo_cede_dentro_dos_blocos_e_sai_igual(qapp, monkeypatch):
     from estructo.desenho import saida_folha as sf
     from estructo_ui.folha import desenho_vista as dv
-    from tests.test_em6_blocos_uma_vez import _assinatura
+    from tests.test_folha_abre_na_hora_em9 import _assinatura   # GD.17: com a classe do Qt que desenha
     from tests.test_folha_abre_na_hora_em9 import _desenho_completo, _Doc, _Edificio, _semente
     ed = _Edificio()
     monkeypatch.setattr(dv, "chave_do_documento", lambda d, c=None, e=None: (d.id, d.revisao, id(e)))

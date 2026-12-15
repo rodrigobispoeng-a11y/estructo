@@ -47,3 +47,12 @@ def test_sem_tabela_fica_o_indice(tmp_path):
     (tmp_path / "g.dwg").write_bytes(bytes(d))
     doc = ezdxf.readfile(converter(tmp_path / "g.dwg", tmp_path / "g.dxf"))
     assert sorted(e.dxf.layer for e in doc.modelspace()) == ["0", "2"]
+
+
+def test_forma_com_tabela_compactada_le_o_nivel_pelo_nome():
+    """GR.4: a fôrma do edifício-exemplo (FOR0005/FOR0002 de 29/11, V26) grava a tabela só com os 157 níveis que existem:
+    o índice 122 é o 221 (COTAS) e o 143 o 242 (INSPIL). Com a tabela de 256 níveis (FOR0002 antigo, vigas) o índice é
+    o nível. Sintético: índice 2 → nível 221."""
+    from estructo.tqs.formas_dwg import entidades_dwg
+    d = _dwg([("0", 7), ("1", 1), ("221", 3)])
+    assert sorted(e.camada for e in entidades_dwg(d)) == ["0", "COTAS"]

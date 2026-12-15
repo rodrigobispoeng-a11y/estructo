@@ -25,6 +25,7 @@ from estructo_ui.navegador import EDITOR_FOLHAS
 from estructo_ui.navegador import EditorEmConstrucao
 from estructo_ui.navegador import LISTA_EMISSAO
 from estructo_ui.navegador import RELATORIOS
+from estructo_ui.navegador import VISUALIZADOR_GRELHA
 from estructo_ui.navegador import alvo_do_item
 from estructo_ui.navegador import disciplina_do_alvo
 from estructo_ui.navegador import etapa_da_pasta
@@ -87,7 +88,9 @@ class TelaInicialMixin:
         filhos = [item.child(i).data() for i in range(item.rowCount())]
         self._item_da_pasta = item
         self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos,
-                                                                  self._detalhes_da_pasta(item.data())), atual=alvo)
+                                                                  self._detalhes_da_pasta(item.data()),
+                                                                  self._extras_da_pasta(item.data()),
+                                                                  self._processado(item.data())), atual=alvo)
         self._atualizar_estado_navegacao()
 
     # --- miniaturas estáticas do modelo (pedido do Eng. Rodrigo, 26/11/2026) ------------------------------------------
@@ -100,9 +103,90 @@ class TelaInicialMixin:
         return self._miniaturas_modelo
 
     def _miniatura_do_modelo(self, origem: tuple, largura: int, altura: int):
+        if origem and origem[0] in ("grelha", "folha"):        # PV.1: do resultado, desenhada fora do clique
+            return self._miniatura_do_resultado(origem, largura, altura)
         from estructo_ui.principal.miniaturas_modelo import chave_da_origem
         chave = chave_da_origem(origem)
         return self.miniaturas_modelo().obter(chave, largura, altura) if chave else None
+
+    # --- PV.1: produtos do pavimento (armaduras de lajes, grelha ELU/ELS, pranchas, quantitativos) -----------------
+    def _extras_da_pasta(self, dado) -> dict:
+        """PV.1: {seção: produtos} que o projeto dá à pasta do pavimento: os detalhes de armadura das lajes dele (com
+        a miniatura do desenho) e as folhas da emissão dele (com a miniatura da folha)."""
+        from estructo.desenho import arvore_detalhes as ad
+        from estructo_ui.navegador import _local as _local_do_dado
+        from estructo_ui.navegador import produto_do_detalhe, produtos_das_folhas
+        # a pasta mostrada de novo refaz as miniaturas do resultado (global novo, folha editada): os desenhos ficam
+        # guardados em `miniaturas_pavimento` pela grelha e pela revisão dos documentos, e saem de lá sem custo
+        self.__dict__["_miniaturas_resultado"] = {}
+        if self.projeto is None or not (isinstance(dado, tuple) and len(dado) == 3 and dado[0] == "pavimento"):
+            return {}
+        e = next((x for x in self.projeto.edificios if x.id == dado[1]), None)
+        if e is None:
+            return {}
+        local = _local_do_dado(dado, self._rotulos)
+        lajes = [produto_do_detalhe(d, local) for d in ad.detalhes_da_pasta(e, "lajes", dado[2])] \
+            if e.documentos else []
+        folhas = [("folha", e.id, dado[2], f.id) for f in e.folhas if f.pavimento_id == dado[2]]
+        return {"Armaduras de lajes": lajes, "Pranchas da emissão": produtos_das_folhas(folhas, self._rotulos)}
+
+    def _processado(self, dado) -> bool:
+        """PV.1: o edifício do nó tem o resultado do global desta sessão (a grelha do pavimento «em dia»)."""
+        guardado = getattr(self, "resultado_global", None)
+        return bool(guardado) and isinstance(dado, tuple) and len(dado) > 1 and guardado[0] == dado[1]
+
+    def _miniatura_do_resultado(self, origem: tuple, largura: int, altura: int):
+        """PV.1: a miniatura da grelha (ELU/ELS) ou da folha, se já desenhada; senão pede o desenho para a volta
+        seguinte do laço de eventos (escolher o pavimento não espera) e devolve None (o esquema fixo, por ora)."""
+        chave = (origem, largura, altura)
+        feitas = self.__dict__.setdefault("_miniaturas_resultado", {})
+        if chave in feitas:
+            return feitas[chave]
+        pedidas = self.__dict__.setdefault("_miniaturas_resultado_pedidas", [])
+        if chave not in pedidas:
+            pedidas.append(chave)
+            if len(pedidas) == 1:
+                QTimer.singleShot(0, self._desenhar_miniaturas_resultado)
+        return None
+
+    def _desenhar_miniaturas_resultado(self) -> None:
+        pedidas = self.__dict__.get("_miniaturas_resultado_pedidas", [])
+        feitas = self.__dict__.setdefault("_miniaturas_resultado", {})
+        while pedidas:
+            chave = pedidas.pop(0)
+            feitas[chave] = self._desenhar_miniatura_resultado(*chave)
+        if shiboken6.isValid(self.itens):
+            self.itens.atualizar_miniaturas()
+        alvo = getattr(self.vista_principal, "alvo", None)
+        if alvo is not None and alvo.origem and alvo.origem[0] in ("grelha", "folha") and \
+                shiboken6.isValid(self.vista_principal):
+            self.vista_principal.mostrar(alvo)
+
+    def _desenhar_miniatura_resultado(self, origem: tuple, largura: int, altura: int):
+        from estructo_ui import miniaturas_pavimento as mp
+        if self.projeto is None:
+            return None
+        e = next((x for x in self.projeto.edificios if x.id == origem[1]), None)
+        if e is None:
+            return None
+        if origem[0] == "folha":
+            folha = next((f for f in e.folhas if f.id == origem[2]), None)
+            return mp.miniatura_da_folha(e, folha, self.projeto.criterios_pranchas, largura, altura) \
+                if folha is not None else None
+        from estructo_ui import resultado_do_global as rg
+        proc = rg.grelha_do_global(self.projeto, e, origem[2], self)   # sem o global: o esquema fixo
+        return mp.miniatura_da_grelha(proc, origem[3], largura, altura) if proc is not None else None
+
+    def abrir_grelha_do_pavimento(self, alvo: Alvo):
+        """PV.1: Grelha ELU ou ELS do pavimento escolhido: o visualizador de grelha nele, já na envoltória da
+        finalidade (ELU: momento fletor; ELS: deslocamentos)."""
+        from estructo_ui.navegador import GRELHAS_DO_PAVIMENTO
+        _tipo, edificio_id, pavimento_id, finalidade = alvo.origem
+        resultado = next((r for _t, f, r, _d in GRELHAS_DO_PAVIMENTO if f == finalidade), "M")
+        indice = self.barra_topo.pavimento.findData(pavimento_id)
+        if indice >= 0:
+            self.barra_topo.pavimento.setCurrentIndex(indice)
+        return self.abrir_visualizador_grelha(resultado, pavimento_id=pavimento_id, finalidade=finalidade)
 
     def pedir_miniatura(self, origem: tuple, refazer: bool = False) -> None:
         """O 3D do edifício ou a planta do pavimento foi aberto: desenha a miniatura dele (na volta seguinte do laço
@@ -439,7 +523,9 @@ class TelaInicialMixin:
         filhos = [item.child(i).data() for i in range(item.rowCount())]
         alvo = alvo_do_item(dado, self._rotulos)
         self.itens.mostrar(self._caminho(item), produtos_da_pasta(dado, self._rotulos, filhos,
-                                                                  self._detalhes_da_pasta(dado)), atual=alvo)
+                                                                  self._detalhes_da_pasta(dado),
+                                                                  self._extras_da_pasta(dado),
+                                                                  self._processado(dado)), atual=alvo)
 
     def _ao_clicar_na_arvore(self, indice) -> None:
         """Clique do usuário numa pasta: a etapa (e a aba) dela vem junto, como a aba do sistema
@@ -474,6 +560,9 @@ class TelaInicialMixin:
         aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""
         if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if alvo.editor == VISUALIZADOR_GRELHA and alvo.origem:   # PV.1: grelha ELU/ELS do pavimento (janela)
+            self.abrir_grelha_do_pavimento(alvo)
             return
         if alvo.editor == RELATORIOS:                            # R.1: janela única de relatórios
             self.mostrar_relatorios(alvo.pagina or "inicio")

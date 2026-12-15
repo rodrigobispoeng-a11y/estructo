@@ -104,8 +104,10 @@ def test_coluna_mostra_produtos_da_pasta_e_nao_repete_a_arvore(janela):
     assert "Lajes" not in janela.itens.rotulos()
     assert janela.itens.caminho_texto() == "Edifícios › Torre › Tipo (×8) › Vigas"
     _selecionar(janela, _tipo(janela))
-    assert janela.itens.titulos_das_secoes() == ["Modelo estrutural", "Desenhos de fôrma", "Grelha"]
-    assert janela.itens.rotulos() == ["Planta de formas"]
+    # PV.1 (15/12/2026): o pavimento traz as armaduras de lajes, a grelha ELU e ELS, as pranchas e os quantitativos
+    assert janela.itens.titulos_das_secoes() == ["Modelo estrutural", "Armaduras de lajes", "Grelha",
+                                                 "Pranchas da emissão", "Quantitativos"]
+    assert janela.itens.rotulos() == ["Planta de formas", "Grelha ELU", "Grelha ELS", "Quantitativos do pavimento"]
 
 
 def test_produto_tem_estado_e_miniatura(janela):

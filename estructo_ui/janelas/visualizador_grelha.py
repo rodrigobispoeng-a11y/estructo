@@ -277,15 +277,18 @@ def _dist_segmento(p: QPointF, a: QPointF, b: QPointF) -> float:
 class VisualizadorGrelha(QWidget):
     """Janela do visualizador de grelha do pavimento."""
 
-    def __init__(self, projeto, edificio, pavimento_id: str | None = None, resultado: str = "M", parent=None):
+    def __init__(self, projeto, edificio, pavimento_id: str | None = None, resultado: str = "M", parent=None,
+                 finalidade: str | None = None):
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("visualizadorGrelha")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.projeto, self.edificio = projeto, edificio
-        self.setWindowTitle(f"Estructo • Visualizador de grelha • {edificio.nome}")
+        self.setWindowTitle(f"Estructo • Visualizador de grelha{f' {finalidade}' if finalidade else ''} • "
+                            f"{edificio.nome}")
         self.proc = None
         self._cache: dict[str, object] = {}
         self._lajes: dict[str, object] = {}       # pavimento → lajes.processamento.ProcessamentoLajes
+        self.finalidade = finalidade              # PV.1: «ELU» ou «ELS» (da árvore): a envoltória inicial
 
         topo = QHBoxLayout()
         self.pavimento = QComboBox()
@@ -417,10 +420,23 @@ class VisualizadorGrelha(QWidget):
             self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
         for c in self.proc.snapshot.casos:
             self.combinacao.addItem(f"Caso {c.id}", ("caso", c.id))
-        self.combinacao.setCurrentIndex(0)
+        self.combinacao.setCurrentIndex(self._indice_da_finalidade())
         self.combinacao.blockSignals(False)
         self._arvore()
         self.redesenhar()
+
+    def _indice_da_finalidade(self) -> int:
+        """PV.1: a envoltória da finalidade pedida pela árvore (ELU: a das combinações últimas; ELS: a das quase
+        permanentes, ou a primeira de serviço), na mesma escolha da miniatura; sem pedido, a primeira da lista."""
+        if not self.finalidade:
+            return 0
+        from estructo_ui.miniaturas_pavimento import combinacoes_da_finalidade
+        alvo = combinacoes_da_finalidade(self.proc.combinacoes, self.finalidade)
+        if not alvo:
+            return 0
+        fin = alvo[0].finalidade
+        return next((i for i, e in enumerate(self._envoltorias) if e.combinacoes and
+                     e.combinacoes[0].finalidade == fin and e.modo == vg.MAXIMOS), 0)
 
     def _arvore(self) -> None:
         self.arvore.clear()

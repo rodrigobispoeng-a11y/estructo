@@ -733,6 +733,16 @@ def pp_portico_pelo_volume_antes_d2330():
     mp.undo()
 
 
+@pytest.fixture(scope="module")
+def pp_trelicada_pela_area_antes_d2331():
+    """VI.11z8 (D-2331, 15/12/2026): os oráculos escritos com o peso próprio da laje treliçada pelo somatório espalhado
+    na área tributária usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_pp_trelicada_pela_secao` volta a «não». A regra do TQS tem o próprio teste (test_pp_trelicada_pela_secao_d2331)."""
+    mp = _padrao_antigo("grelha_pp_trelicada_pela_secao", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def carga_laje_tributaria_no_teste_d2324():
     """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""

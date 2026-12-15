@@ -1006,6 +1006,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "volume sem os encontros espalhado pelas barras)",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2329; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
+    # VI.11z8 (D-2331, 15/12/2026): na grelha do TQS V26 cada barra da laje treliçada pesa a própria seção (FOR0004M.GRE
+    # da obra-padrão, Piso 2, PP: faixa maciça de borda 0,16 × 0,16 → 0,064 tf/m; nervura de borda 0,05 × 0,13 →
+    # 0,016; vigota T 0,09 × 0,12 + 0,42 × 0,04 com o enchimento → 0,071); o Estructo espalhava o somatório da laje
+    # pela área tributária (0,053, 0,008 e 0,073)
+    DefinicaoCriterio("grelha_pp_trelicada_pela_secao",
+                      "Peso próprio da laje treliçada na grelha por metro pela seção de cada barra (γ·A da vigota, da "
+                      "faixa maciça e da nervura de borda, mais o enchimento entre as vigotas; sim, como o TQS; não, o "
+                      "somatório da laje espalhado pela área tributária)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2331; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     # VI.11z7 (D-2330, 15/12/2026): o FOR*.POR do TQS V26 carrega o peso próprio no pórtico pela seção: γ·bw·h nas
     # barras de viga (trecho deformável) e γ·A nas barras de pilar, de nó a nó (obra-padrão: P2 0,936 tf = 2,5·0,125·3,0
     # no 1.º lance; vigas 191,2 tf no total × 178,0 pelo volume sem os encontros)
@@ -1190,6 +1201,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
+    "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),

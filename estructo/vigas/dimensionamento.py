@@ -132,6 +132,21 @@ class ParametrosViga:
     max_barras_d: int = 0
     folga_d: float = 0.0
     brita_d: float = 19.0             # mm, dimensão máxima do agregado (18.3.2.2)
+    # VI.11w (D-2317): no CG do arranjo (D-2311), a abertura do vibrador (cm) na face de cima (negativo) e a última camada
+    # com uma barra só, como o CAD/Vigas do TQS V26 (RELGER da obra-padrão: 284 dos 287 CGs com 3,0 < abertura ≤ 4,4 cm
+    # e camada de uma barra, 226 sem; Transição V5 no P7: 3 ø25 em 20 cm, 2 + 1, CG = 6,4). Critérios
+    # `vigas_d_vibrador_negativo` e `vigas_d_camada_uma_barra`; aqui 0 e não (o arranjo do detalhamento)
+    vibrador_d: float = 0.0
+    camada_uma_barra_d: bool = False
+    # VI.11y (D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (a «Bit» do cisalhamento do RELGER;
+    # Transição V5 da obra-padrão, vão 2 com ø8: 4 ø25 em 20 cm, 2 + 2, CG = 7,5 como o TQS; com ø5, 3 + 1, 6,0) em vez
+    # de `phi_estribo`. Critério `vigas_d_estribo_do_vao`; aqui não
+    estribo_do_vao_d: bool = False
+    # VI.11y (D-2321): espaçamento mínimo (m) dos estribos SÓ na escolha da bitola que entra nesse arranjo, como o
+    # CAD/Vigas do TQS (ESTRIB.LST da obra-padrão, Transição V5 vão 2: ø6,3 c/7,8 recusado, ø8 c/10,9 aceito; o TQS
+    # fica entre 7,8 e 10,9 cm); 0 = a dos estribos do detalhamento (`s_minimo_estribo`). Critério
+    # `vigas_d_estribo_s_minimo`; aqui 0
+    s_minimo_estribo_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -683,8 +698,13 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
     return secoes
 
 
-def _interp_x(xs: list[float], ys: list[float], x: float) -> float:
-    """y(x) linear na envoltória (x crescente; num salto, o primeiro valor); fora dela, a ponta."""
+def _interp_x(xs: list[float], ys: list[float], x: float, lado: str = "esq") -> float:
+    """y(x) linear na envoltória (x crescente; num salto, o primeiro valor, ou o último com `lado` = "dir"); fora dela,
+    a ponta."""
+    if lado == "dir":
+        j = bisect.bisect_right(xs, x + 1e-12) - 1          # D-2316: o último ponto em x (lado direito do salto)
+        if 0 <= j and abs(xs[j] - x) <= 1e-12:
+            return ys[j]
     if x <= xs[0]:
         return ys[0]
     for i in range(1, len(xs)):
@@ -721,6 +741,26 @@ def _vao_do_lado(entrada: VigaEntrada, apoio, rotulo: str):
     return None
 
 
+def _phi_estribo_do_trecho(c) -> float:
+    """VI.11y (D-2320): a bitola (mm) do estribo do vão (a maior entre o estribo do vão, os das faixas e dos subtrechos),
+    como a «Bit» das linhas de cisalhamento do RELGER do TQS."""
+    phis = [c.estribos.phi] + [f[3].phi for f in c.faixas] + [x[4].phi for x in c.subtrechos]
+    return max(phis)
+
+
+def _phi_estribo_da_secao(entrada: VigaEntrada, s: float, v_lado, phi_t_vao: dict) -> float | None:
+    """VI.11y (D-2320): a bitola do estribo que entra no arranjo da altura útil da seção em `s`: a do vão do lado
+    (D-2314); no meio de um vão, a dele; sobre um apoio, a maior dos vãos vizinhos (a favor da segurança)."""
+    if v_lado is not None:
+        return phi_t_vao.get(v_lado.indice)
+    dentro = [v for v in _vaos(entrada) if v.s0 + 1e-6 < s < v.s1 - 1e-6]
+    if dentro:
+        return phi_t_vao.get(dentro[0].indice)
+    junto = [phi_t_vao[v.indice] for v in _vaos(entrada)
+             if v.indice in phi_t_vao and (abs(v.s0 - s) <= 1e-6 or abs(v.s1 - s) <= 1e-6)]
+    return max(junto) if junto else None
+
+
 def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria) -> dict[str, list[tuple[str, float, float]]]:
     """VI.11s (D-2313): por apoio (nome), os negativos de cada lado: (rótulo, s, Md) no eixo efetivo do lado
     (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS. Apoio junto a balanço
@@ -744,7 +784,9 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria) -> dict[str, list[
                 h = entrada.secao_vao(v)[1]
                 a = min(0.5 * t, 0.3 * h)
                 sp = apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
-            md = _interp_x(xs, ms, sp)
+            # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
+            # pilar: cada lado lê o seu limite (TQS, obra-padrão Piso 2, V5 no P7: −3,655 × −5,384 tf·m)
+            md = _interp_x(xs, ms, sp, "dir" if nome_lado == "dir." else "esq")
             lados.setdefault(apoio.nome, [])
             if md < -TOL:
                 lados[apoio.nome].append((f"Apoio {apoio.nome} ({nome_lado})", sp, md))
@@ -866,12 +908,16 @@ def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, fl
     return entrada.mesa_vao(v)
 
 
-def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13) -> float | None:
+def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
+                          h_efetivo: float | None = None) -> float | None:
     """VI.11k (D-2305): «a» (m, 14.6.2.2) da mesa do negativo no apoio extremo, como o CAD/Vigas do TQS V26: o vão de
     eixo a eixo dos apoios em `pontos` − 1 partes, a contar do apoio extremo; k = o 1º ponto em que o momento mínimo da
     envoltória já não é negativo; a = 2·k·L/(pontos − 1), o dobro da zona de negativos lida nesses pontos (o balanço
     equivalente). RELGER da obra-padrão (4 plantas, 70 pontas extremas): BCs da ponta = bw + Σ min(b1 do vão, 0,1·a).
-    None: apoio não extremo, ou nenhum ponto do vão sem negativo (fica a mesa do vão)."""
+    None: apoio não extremo, ou nenhum ponto do vão sem negativo (fica a mesa do vão).
+    `h_efetivo` (VI.11z2, D-2323): os pontos lidos ficam entre os eixos efetivos dos apoios, a mín(t/2; 0,3·h) da face
+    (14.6.2.4), como os 13 pontos da VGESFS (Transição V3 da obra-padrão no P1: o ponto 2 é −0,034 tf·m no TQS e
+    −0,042 no Estructo entre eixos efetivos, +0,198 entre os eixos); o «a» segue com o vão de eixo a eixo (BCs 44)."""
     v = entrada.vao_extremo(apoio)
     if v is None or v.apoio_esq is None or v.apoio_dir is None or not env.x:
         return None
@@ -881,8 +927,14 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13) ->
     if L <= TOL or n < 1:
         return None
     sentido = 1.0 if e1 > e0 else -1.0
+    p0, p1 = e0, e1
+    if h_efetivo is not None:
+        def _ef(ap, para_dir):
+            a = min(0.5 * (ap.s1 - ap.s0), 0.3 * h_efetivo)
+            return ap.s1 - a if para_dir else ap.s0 + a
+        p0, p1 = _ef(apoio, sentido > 0), _ef(outro, sentido < 0)
     for k in range(1, n + 1):
-        s = e0 + sentido * k * L / n
+        s = p0 + k * (p1 - p0) / n
         if k == n:
             s -= sentido * 1e-6                                          # do lado de dentro do vão
         if _interp(env.x, env.m_min, s) > 0.0:
@@ -996,15 +1048,44 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     return o[3], -o[2]
 
 
-def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> float | None:
+def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga, superior: bool = False) -> float | None:
     """D-2311: d′ (m) = CG das barras do arranjo (`barras_do_arranjo`) à face tracionada (18.3.2.2: espaçamentos
-    horizontal e vertical mínimos, camadas pelo `detalhamento.arranjar`). None: sem arranjo."""
+    horizontal e vertical mínimos, camadas pelo `detalhamento.arranjar`). None: sem arranjo. `superior`: a face de
+    cima (momento negativo), onde entra a abertura do vibrador `vibrador_d` (D-2317)."""
     esc = barras_do_arranjo(as_cm2, bw, par)
     if esc is None:
         return None
     n, phi = esc
-    arr = dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
-    return sum(b.prof for b in arr.barras) / len(arr.barras) / 100.0
+    vib = par.vibrador_d if superior else 0.0
+    if vib <= 0.0 and not par.camada_uma_barra_d:
+        arr = dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
+        return sum(b.prof for b in arr.barras) / len(arr.barras) / 100.0
+    return cg_camadas(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d, vib,
+                      par.camada_uma_barra_d) / 100.0
+
+
+def cg_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: float, vibrador: float,
+               uma_barra: bool) -> float:
+    """D-2317: profundidade (cm) do CG de n barras φ (mm) em camadas, como o CAD/Vigas do TQS: em cada camada cabem k
+    barras com k·φ + (k − 1)·ah,min ≤ largura interna (18.3.2.2), e com o vibrador k·φ + (k − 2)·ah,min + abertura ≤
+    largura interna (pelo menos 2, as dos cantos); camadas cheias de cima para baixo, a última com o resto (com
+    `uma_barra` falso, nenhuma camada de uma barra só, como `detalhamento.arranjar`); camada i a c + φt + φ/2 +
+    i·(φ + av,min) da face."""
+    ah, av = dt.espacamentos(phi, brita)
+    d = phi / 10.0
+    livre = bw - 2.0 * (c + phi_t / 10.0)
+    cabem = max(2, int(math.floor((livre + ah) / (d + ah) + 1e-9)))
+    if vibrador > 0.0:
+        cabem = min(cabem, max(2, int(math.floor((livre - vibrador + 2.0 * ah) / (d + ah) + 1e-9))))
+    soma, resto, i = 0.0, n, 0
+    while resto:
+        k = min(cabem, resto)
+        if not uma_barra and resto - k == 1 and k > 2:
+            k -= 1
+        soma += k * (c + phi_t / 10.0 + d / 2.0 + i * (d + av))
+        resto -= k
+        i += 1
+    return soma / n
 
 
 def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
@@ -1017,7 +1098,7 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     for _ in range(8):
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
             return base                       # seção que não passa: fica a do d′ fixo (a mensagem é a mesma)
-        novo = d_linha_do_arranjo(r.as_adotada, bw, par)
+        novo = d_linha_do_arranjo(r.as_adotada, bw, par, superior=md < 0.0)
         if novo is None:
             return r
         novo = min(max(novo, dl), 0.5 * h)
@@ -1044,64 +1125,9 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     if dupla:
         avisos.append(dupla)
 
-    xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
-    flexao, lados = [], []
-    secoes = secoes_flexao(entrada, env)
-    if par.negativo_por_lado:
-        por_lado = negativos_por_lado(entrada, env)
-        novas = []
-        for rotulo, s, md, apoio in secoes:
-            ls = por_lado.get(apoio.nome) if apoio is not None else None
-            if apoio is None or rotulo != f"Apoio {apoio.nome}" or not ls:
-                # sem lado com negativo no eixo efetivo (ou junto a balanço): fica o maior entre as faces (a favor)
-                novas.append((rotulo, s, md, apoio, False))
-                continue
-            rot_m, s_m, md_m = min(ls, key=lambda x: x[2])
-            novas.append((rotulo, s_m, md_m, apoio, False))
-            novas += [(r, sl, ml, apoio, True) for r, sl, ml in ls]
-        secoes = novas
-    else:
-        secoes = [(*x, False) for x in secoes]
-    for rotulo, s, md, apoio, do_lado in secoes:
-        lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
-        bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
-        mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
-        v_lado = _vao_do_lado(entrada, apoio, rotulo) if do_lado else None
-        if v_lado is not None:
-            # VI.11t (D-2314): cada lado com a seção e a T do próprio vão, como o RELGER do TQS (BCs e Asmn,sup da
-            # ponta do vão; Cobertura da obra-padrão, V1 no P2: lado do vão 1 BCs = 51 e As = 2,24 cm², lado do vão 2
-            # BCs = 44 e As = 2,02); o apoio segue com o maior lado
-            bw, h = entrada.secao_vao(v_lado)
-            mesa = entrada.mesa_vao(v_lado) if entrada.mesas else None
-        if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
-            a_neg = zona_negativa_extremo(entrada, env, apoio)           # VI.11k (D-2305): como o CAD/Vigas do TQS
-            if a_neg is not None:
-                mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
-        if mesa is not None and not 0.0 < mesa[1] < h:
-            mesa = None
-        bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
-        r = _flexao_pelo_arranjo(bw, h, dl, md, par, bf, hf, crit, lim)
-        lig = None
-        if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão
-            v = next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None) or min(
-                entrada.vaos, key=lambda w: min(abs(s - w.s0), abs(s - w.s1)))
-            vsd = max(abs(extremo(env.x, env.v_max, v.s0, v.s1, maior=True)[1]),
-                      abs(extremo(env.x, env.v_min, v.s0, v.s1, maior=False)[1]))
-            lig = ligacao_mesa_alma(r, mesa[2] * CM, vsd, par.fywk, crit)
-            if lig is not None and not lig.ok:
-                avisos.append(f"{rotulo}: ligação mesa-alma com τsd = {_virg(lig.tau_sd * 10)} MPa maior que τRd2 = "
-                              f"{_virg(lig.tau_rd2 * 10)} MPa no plano aba-alma (18.3.7): aumente a espessura da laje "
-                              "ou a seção.")
-            elif lig is not None and not lig.usa_minima:
-                avisos.append(f"{rotulo}: ligação mesa-alma pede {_virg(lig.asf * CM)} cm²/m de armadura "
-                              f"transversal na mesa, acima da mínima de {_virg(lig.asf_min * CM)} cm²/m (18.3.7); a "
-                              "armadura da laje no plano de ligação conta, se ancorada.")
-        if do_lado:
-            lados.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
-            continue
-        flexao.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
-        avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
-
+    # VI.11y (D-2320): os estribos primeiro, porque a altura útil da flexão (D-2311) usa a bitola do estribo do vão;
+    # os avisos do cortante seguem depois dos da flexão
+    avisos_flexao, avisos = avisos, []
     cortes, a_l = [], {}
     for v in _vaos(entrada):
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
@@ -1157,6 +1183,82 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs),
                                      local, desn, faixas))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
+    avisos_cortante, avisos = avisos, avisos_flexao
+    phi_t_vao = {}
+    if par.estribo_do_vao_d:
+        phi_t_vao = {c.vao: _phi_estribo_do_trecho(c) for c in cortes}
+        if par.s_minimo_estribo_d > par.s_minimo_estribo + 1e-9:
+            # D-2321: a bitola com o espaçamento mínimo do TQS (só para a altura útil; o desenho segue o do detalhamento)
+            par_t = replace(par, s_minimo_estribo=par.s_minimo_estribo_d)
+            for c in cortes:
+                if c.dobradas is None and c.acao_local is None and c.desnivel is None:
+                    phi_t_vao[c.vao] = max(phi_t_vao[c.vao], _estribos(c.cortante, c.torcao, par_t, c.vao, []).phi)
+
+    xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
+    flexao, lados = [], []
+    secoes = secoes_flexao(entrada, env)
+    if par.negativo_por_lado:
+        por_lado = negativos_por_lado(entrada, env)
+        novas = []
+        for rotulo, s, md, apoio in secoes:
+            ls = por_lado.get(apoio.nome) if apoio is not None else None
+            if apoio is None or rotulo != f"Apoio {apoio.nome}" or not ls:
+                # sem lado com negativo no eixo efetivo (ou junto a balanço): fica o maior entre as faces (a favor)
+                novas.append((rotulo, s, md, apoio, False))
+                continue
+            rot_m, s_m, md_m = min(ls, key=lambda x: x[2])
+            novas.append((rotulo, s_m, md_m, apoio, False))
+            novas += [(r, sl, ml, apoio, True) for r, sl, ml in ls]
+        secoes = novas
+    else:
+        secoes = [(*x, False) for x in secoes]
+    for rotulo, s, md, apoio, do_lado in secoes:
+        lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
+        bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
+        mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
+        v_lado = _vao_do_lado(entrada, apoio, rotulo) if do_lado else None
+        if v_lado is not None:
+            # VI.11t (D-2314): cada lado com a seção e a T do próprio vão, como o RELGER do TQS (BCs e Asmn,sup da
+            # ponta do vão; Cobertura da obra-padrão, V1 no P2: lado do vão 1 BCs = 51 e As = 2,24 cm², lado do vão 2
+            # BCs = 44 e As = 2,02); o apoio segue com o maior lado
+            bw, h = entrada.secao_vao(v_lado)
+            mesa = entrada.mesa_vao(v_lado) if entrada.mesas else None
+        if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
+            a_neg = zona_negativa_extremo(entrada, env, apoio,           # VI.11k (D-2305): como o CAD/Vigas do TQS
+                                          h_efetivo=h if crit.mesa_extremo_eixo_efetivo else None)  # D-2323
+            if a_neg is not None:
+                mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
+        if mesa is not None and not 0.0 < mesa[1] < h:
+            mesa = None
+        bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
+        par_d = par
+        if phi_t_vao:                                                    # VI.11y (D-2320)
+            phi_t = _phi_estribo_da_secao(entrada, s, v_lado, phi_t_vao)
+            if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
+                par_d = replace(par, phi_estribo=phi_t)
+        r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
+        lig = None
+        if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão
+            v = next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None) or min(
+                entrada.vaos, key=lambda w: min(abs(s - w.s0), abs(s - w.s1)))
+            vsd = max(abs(extremo(env.x, env.v_max, v.s0, v.s1, maior=True)[1]),
+                      abs(extremo(env.x, env.v_min, v.s0, v.s1, maior=False)[1]))
+            lig = ligacao_mesa_alma(r, mesa[2] * CM, vsd, par.fywk, crit)
+            if lig is not None and not lig.ok:
+                avisos.append(f"{rotulo}: ligação mesa-alma com τsd = {_virg(lig.tau_sd * 10)} MPa maior que τRd2 = "
+                              f"{_virg(lig.tau_rd2 * 10)} MPa no plano aba-alma (18.3.7): aumente a espessura da laje "
+                              "ou a seção.")
+            elif lig is not None and not lig.usa_minima:
+                avisos.append(f"{rotulo}: ligação mesa-alma pede {_virg(lig.asf * CM)} cm²/m de armadura "
+                              f"transversal na mesa, acima da mínima de {_virg(lig.asf_min * CM)} cm²/m (18.3.7); a "
+                              "armadura da laje no plano de ligação conta, se ancorada.")
+        if do_lado:
+            lados.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
+            continue
+        flexao.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
+        avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
+
+    avisos += avisos_cortante
 
     dec = envoltoria_decalada(env, entrada, a_l)
     res = ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos), flexao_lados=tuple(lados))

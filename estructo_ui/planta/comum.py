@@ -502,12 +502,43 @@ class _Canvas(ImagemGuardada, CanvasDesenho2D):
         self._iniciar_imagem_guardada()
         self.setObjectName("plantaCanvas")
 
+    _itens_do_pixel: dict | None = None
+
+    def items(self, *args):  # noqa: D102 (o do Qt, com a memória do clique)
+        """IU.F115 (15/12/2026, selecionar ≤ 50 ms): dentro de `uma_consulta_por_pixel` (um clique, em que a cena não
+        muda), os itens de um pixel (x, y inteiros) vêm da cena uma vez só: o clique os pedia três vezes (o elemento,
+        o raio do clique e o título), 3 a 5 ms cada na OBRA-7 (a forma de cada item que encosta no pixel)."""
+        memo = self._itens_do_pixel
+        if memo is None or len(args) != 2 or not all(isinstance(a, int) for a in args):
+            return super().items(*args)
+        achado = memo.get(args)
+        if achado is None:
+            achado = memo[args] = super().items(*args)
+        return list(achado)
+
+    def uma_consulta_por_pixel(self):
+        """Bloco em que a cena não muda: `items(x, y)` do mesmo pixel é consultado uma vez (aninhado usa o de fora)."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def bloco():
+            if self._itens_do_pixel is not None:
+                yield
+                return
+            self._itens_do_pixel = {}
+            try:
+                yield
+            finally:
+                self._itens_do_pixel = None
+        return bloco()
+
     def leaveEvent(self, evento) -> None:  # noqa: N802
         self.dona.cursor_na_planta = False         # Mover pelo ribbon ou pelo 3D: prende pelo centro da seleção
         self.dona.apagar_brilho()                  # J.15l: o mouse saiu, o brilho some
         super().leaveEvent(evento)
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
+        self.pixel_do_mouse = (round(evento.position().x()), round(evento.position().y()))   # IU.F115
         if evento.button() == Qt.MouseButton.MiddleButton:
             self.comecar_arrasto(evento.position())
         elif evento.button() == Qt.MouseButton.LeftButton:
@@ -520,6 +551,7 @@ class _Canvas(ImagemGuardada, CanvasDesenho2D):
         evento.accept()
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        self.pixel_do_mouse = (round(evento.position().x()), round(evento.position().y()))   # IU.F115
         if self.dona._arrasto_rotulo is not None:
             self.dona.arrastar_rotulo(evento.position())
         elif self.dona._arrasto_corte is not None:

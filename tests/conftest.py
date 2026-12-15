@@ -21,6 +21,7 @@ os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
 # IU.F86: a planta pela placa de vídeo está desligada por padrão (os testes da placa ligam com «1»)
 os.environ["ESTRUCTO_PLANTA_PLACA"] = "0"
 os.environ["ESTRUCTO_PLANTA_DUAS_ETAPAS"] = "0"     # IU.F105: os testes conferem a planta logo depois do comando
+os.environ["ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO"] = "0"  # IU.F115: os testes conferem o painel logo depois do clique
 os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lances em disco (cada teste calcula)
 os.environ["ESTRUCTO_MEMORIA_GLOBAL"] = ""        # PG.56: sem o pórtico e as vigas do último global em disco
 # M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda
@@ -700,6 +701,44 @@ def _padrao_antigo(chave, valor):
         return v
     mp.setattr(cr, "valor_efetivo", valor_efetivo)
     return mp
+
+
+@pytest.fixture(scope="module")
+def carga_laje_tributaria_antes_d2324():
+    """VI.11z3 (D-2324, 15/12/2026): os oráculos escritos com a carga da laje maciça pela largura tributária e o fator
+    linear da D-59 usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `cargas_laje_pela_malha` volta a
+    «não». A regra do TQS tem o próprio teste (test_carga_laje_pela_malha_d2324)."""
+    mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pp_viga_pelo_volume_antes_d2329():
+    """VI.11z6 (D-2329, 15/12/2026): os oráculos escritos com o peso próprio da viga na grelha pelo volume do somatório
+    (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `cargas_viga_pp_pela_secao`
+    volta a «não». A regra do TQS tem o próprio teste (test_pp_viga_pela_secao_grelha_d2329)."""
+    mp = _padrao_antigo("cargas_viga_pp_pela_secao", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pp_portico_pelo_volume_antes_d2330():
+    """VI.11z7 (D-2330, 15/12/2026): os oráculos escritos com o peso próprio das vigas e dos pilares no pórtico pelo
+    volume do somatório (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `portico_pp_pela_secao` volta a «não». A regra do TQS tem o próprio teste (test_portico_pp_pela_secao_d2330)."""
+    mp = _padrao_antigo("portico_pp_pela_secao", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def carga_laje_tributaria_no_teste_d2324():
+    """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
+    mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    yield
+    mp.undo()
 
 
 @pytest.fixture(scope="module")

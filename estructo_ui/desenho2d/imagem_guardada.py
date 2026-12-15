@@ -251,7 +251,15 @@ class ImagemGuardada:
             pendentes = self._depois_de_pintar = []
         if chamada not in pendentes:
             pendentes.append(chamada)
-        self.viewport().update(QRect(0, 0, 1, 1))     # garante um quadro sem pedir a tela inteira
+        # garante um quadro sem pedir a tela inteira. IU.F115 (15/12/2026): o pixel é o do mouse (o do clique, dentro do
+        # que o clique mudou), não o canto (0, 0): o QGraphicsView junta os itens da caixa que envolve a região pedida,
+        # e o canto somado ao elemento do clique fazia o quadro pintar ~2× mais itens (seleção no TÉRREO da OBRA-7:
+        # pintura 12 → 27 ms)
+        x, y = getattr(self, "pixel_do_mouse", None) or (0, 0)
+        vp = self.viewport()
+        if not (0 <= x < vp.width() and 0 <= y < vp.height()):
+            x, y = 0, 0
+        vp.update(QRect(x, y, 1, 1))
 
     def paintEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         try:

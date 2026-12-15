@@ -50,3 +50,17 @@ def test_memoria_desligada(modelo, monkeypatch):
     monkeypatch.setenv("ESTRUCTO_MEMORIA_LANCES", "")
     assert mg.guardar(e, assin, grelhas) == 0
     assert mg.do_modelo(e, projeto.criterios) == {} and mg.do_ultimo_global(e) == ({}, None)
+
+
+def test_segundo_global_igual_nao_regrava_as_grelhas(modelo, monkeypatch):
+    """RR.17: com a mesma chave (modelo, critérios e código iguais) a grelha já guardada não é serializada de novo;
+    só a data do arquivo é renovada, e a leitura devolve a mesma grelha."""
+    projeto, e, pav, grelhas, assin = modelo
+    assert mg.guardar(e, assin, grelhas) == 1
+    gravadas = []
+    original = mg._gravar
+    monkeypatch.setattr(mg, "_gravar", lambda k, v: gravadas.append(v) or original(k, v))
+    assert mg.guardar(e, assin, grelhas) == 1
+    assert all(not hasattr(v, "snapshot") for v in gravadas)        # só a lista de ids e o «último global»
+    volta = mg.do_modelo(e, projeto.criterios)
+    assert volta[pav.id].snapshot.hash == grelhas[pav.id].snapshot.hash

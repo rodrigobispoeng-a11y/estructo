@@ -1257,10 +1257,10 @@ class ResolucaoComTrocas:
             trocar += [(k, _elemento_da_ligacao_p1(no_p, no_v, braco, mola, n_p1, base, iy))
                        for k, no_p, no_v, braco, mola, n_p1 in r.criadas]
             for k, el in trocar:
-                elementos[k] = el
                 # direto, sem a memória dos elementos: a chave (pickle do elemento) custava mais que a conta, e o
-                # elemento com o fator novo quase nunca volta
-                dados[k] = nu._Dados(el, m.problema.nos, nu._Rigidez(el, m.problema.nos))
+                # elemento com o fator novo quase nunca volta; RR.35: geometria e cargas locais do elemento trocado
+                dados[k] = nu.dados_trocando_rigidez(el, elementos[k], dados[k], m.problema.nos)
+                elementos[k] = el
         for b in mudadas:
             self._usadas[b.id] = b
         m = replace(m, problema=replace(m.problema, elementos=elementos), girados=girados,

@@ -363,6 +363,59 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
     return ancoras[-1][1]
 
 
+def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):
+    """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
+    ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
+    um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
+    milhares de pontos; ponto a ponto, a cor levava 70 % da troca de combinação (acender as 14 âncoras a cada ponto)."""
+    import numpy as np
+    v = np.asarray(valores, dtype=np.float64).reshape(-1)
+    lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
+    leg = legenda or legenda_tqs(minimo, maximo)
+    saida = np.empty((v.size, 3), dtype=np.float64)
+    if leg.maximo <= leg.minimo:
+        saida[:] = acender(leg.cores[0])
+        saida[lajes] = COR_ZERO_LAJE
+        return saida
+    passo = (leg.maximo - leg.minimo) / N_FAIXAS
+    x = (leg.maximo - v) / passo - 0.5
+    base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
+    if leg.minimo < 0.0 < leg.maximo:
+        com_zero = sorted([*base, (leg.maximo / passo - 0.5, COR_ZERO_LAJE)], key=lambda a: a[0])
+        grupos = [(~lajes, base), (lajes, com_zero)]
+    else:
+        grupos = [(np.ones(v.shape, dtype=bool), base)]
+    for mascara, ancoras in grupos:
+        if not mascara.any():
+            continue
+        xs = np.array([a[0] for a in ancoras], dtype=np.float64)
+        cs = np.array([a[1] for a in ancoras], dtype=np.float64)
+        xm = x[mascara]
+        # o 1º segmento (a, b) com x <= xb, como o laço de `cor_tqs`: b = 1º índice com xs[b] >= x
+        b = np.clip(np.searchsorted(xs, xm, side="left"), 1, len(xs) - 1)
+        a = b - 1
+        xa, xb = xs[a], xs[b]
+        dx = xb - xa
+        f = np.where(xb > xa, (xm - xa) / np.where(dx != 0.0, dx, 1.0), 1.0)
+        ca, cb = cs[a], cs[b]
+        cor = ca + f[:, None] * (cb - ca)
+        cor[xm <= xs[0]] = cs[0]
+        cor[(xm > xs[-1]) | np.isnan(xm)] = cs[-1]
+        saida[mascara] = cor
+    return saida
+
+
+def cores_escala(nome: str, valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):
+    """`cor_escala` de muitos valores (n × 3): a «TQS» pela `cores_tqs` (com `laje`), as outras valor a valor (são
+    poucas contas). Idêntico a `cor_escala`/`cor_tqs` valor a valor."""
+    import numpy as np
+    if nome == "tqs" or nome not in ESCALAS:
+        return cores_tqs(valores, minimo, maximo, legenda, laje)
+    v = np.asarray(valores, dtype=np.float64).reshape(-1)
+    return np.array([cor_na_escala(nome, posicao_na_escala(nome, float(x), minimo, maximo)) for x in v],
+                    dtype=np.float64).reshape(-1, 3)
+
+
 # --- outras escalas de cores (pedido do Eng. Rodrigo, 28/11/2026: «Adicione outros estilos de visualização das curvas
 # (escalas de cores)»). A «TQS» continua a padrão (legenda em 14 faixas, cor contínua na cena, `cor_tqs`); as demais
 # correm contínuas entre as paradas abaixo, do mínimo (t = 0) ao máximo (t = 1), com a mesma legenda em 14 faixas e as

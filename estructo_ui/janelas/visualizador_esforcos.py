@@ -305,7 +305,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
     sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`)."""
     apresentar_ = conversor or apresentar
-    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
+    from vtkmodules.vtkCommonCore import vtkIntArray, vtkPoints, vtkStringArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
@@ -317,56 +317,51 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     legenda = ve.legenda_escala(escala_cor, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
 
-    def cor_de(v, laje=False):
+    def cores_de(vs, lajes):
+        """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor)."""
         if escala_cor == "tqs":
-            return ve.cor_tqs(v, lo, hi, legenda, laje=laje)
-        return ve.cor_escala(escala_cor, v, lo, hi, legenda)
-    cores_faixa = vtkDoubleArray()                  # a cor da faixa de cada ponto, acesa, em degraus como no TQS
-    cores_faixa.SetNumberOfComponents(3)
-    cores_faixa.SetName("faixa")
+            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes)
+        return ve.cores_escala(escala_cor, vs, lo, hi, legenda)
 
-    pts, polis, linhas = vtkPoints(), vtkCellArray(), vtkCellArray()
-    esc = vtkDoubleArray()
-    esc.SetName("valor")
-    cores_sinal = vtkDoubleArray()
-    cores_sinal.SetNumberOfComponents(3)
-    cores_sinal.SetName("sinal")
+    import numpy as np
+    from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+
+    # VE.1 (16/12/2026): os pontos, os valores e as células vão para listas e entram no VTK em bloco (numpy); a cor
+    # de todos os pontos sai de uma conta só. Mesma ordem de pontos e células de antes: o desenho é o mesmo.
+    p_xyz: list = []                              # coordenadas dos pontos (topo e base), na ordem de inserção
+    p_val: list = []
+    p_laje: list = []
+    c_linhas: list = []                           # listas de índices de cada célula, por camada
+    c_eixos: list = []
+    c_eixos_laje: list = []
+    c_quads: list = []
+    h_xyz: list = []                              # hachuras: (base, topo) de cada linha
+    h_val: list = []
+    h_laje: list = []
     rot_pts, rot_txt, rot_pri = vtkPoints(), vtkStringArray(), vtkIntArray()
     rot_txt.SetName("rotulos")
     rot_pri.SetName("prioridade")
-    sel_pts, sel_lin = vtkPoints(), vtkCellArray()
-    eixos = vtkCellArray()                          # o eixo da barra, pintado pelo valor (como no TQS com gradiente)
-    eixos_laje = vtkCellArray()                     # o eixo das barras de laje (malha da grelha, mais fino)
-    hach_pts, hach_lin = vtkPoints(), vtkCellArray()  # linhas de discretização (hachuras) do diagrama
-    hach_cor = vtkDoubleArray()
-    hach_cor.SetNumberOfComponents(3)
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
-    def ponto(p, v, laje=False):
-        i = pts.InsertNextPoint(*p)
-        esc.InsertNextValue(v)
-        cores_faixa.InsertNextTuple3(*cor_de(v, laje))
-        cores_sinal.InsertNextTuple3(*(COR_POSITIVO if v >= 0 else COR_NEGATIVO))
-        return i
-
-    for bid, d in cena.diagramas.items():
+    for d in cena.diagramas.values():
         desenho = d.desenho(escala)
         vals = [apresentar_(p.valor, cena.grandeza)[0] for p in d.pontos]
-        topo = [ponto(q, v) for q, v in zip(desenho, vals)]
-        linhas.InsertNextCell(len(topo))
-        for i in topo:
-            linhas.InsertCellPoint(i)
+        n_pts = len(p_xyz)
+        topo = list(range(n_pts, n_pts + len(desenho)))
+        p_xyz.extend(desenho)
+        p_val.extend(vals)
+        p_laje.extend([False] * len(vals))
+        c_linhas.append(topo)
         if not deformada:
             # o eixo da barra de laje sem esforço fica azul-ardósia escuro como no TQS (vigas e pilares: verde-água)
-            base = [ponto(p.base, v, d.tipo == "laje") for p, v in zip(d.pontos, vals)]
-            cel = eixos_laje if d.tipo == "laje" else eixos
-            cel.InsertNextCell(len(base))
-            for i in base:
-                cel.InsertCellPoint(i)
-            for k in range(len(topo) - 1):
-                polis.InsertNextCell(4)
-                for i in (base[k], base[k + 1], topo[k + 1], topo[k]):
-                    polis.InsertCellPoint(i)
+            laje = d.tipo == "laje"
+            n_pts = len(p_xyz)
+            base = list(range(n_pts, n_pts + len(d.pontos)))
+            p_xyz.extend(p.base for p in d.pontos)
+            p_val.extend(vals)
+            p_laje.extend([laje] * len(vals))
+            (c_eixos_laje if laje else c_eixos).append(base)
+            c_quads.extend((base[k], base[k + 1], topo[k + 1], topo[k]) for k in range(len(topo) - 1))
             # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
             # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
             n = max(HACHURAS_POR_BARRA, len(topo) - 1)
@@ -375,23 +370,11 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
                 x = j * (len(topo) - 1) / n
                 k = min(int(x), len(topo) - 2)
                 f = x - k
-                b = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(ref[k], ref[k + 1]))
-                t = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(desenho[k], desenho[k + 1]))
-                v = vals[k] + f * (vals[k + 1] - vals[k])
-                cor = cor_de(v, d.tipo == "laje") if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
-                hb = hach_pts.InsertNextPoint(*b)
-                ht = hach_pts.InsertNextPoint(*t)
-                for _ in (hb, ht):
-                    hach_cor.InsertNextTuple3(*(c * ESCURECER_HACHURA for c in cor))
-                hach_lin.InsertNextCell(2)
-                hach_lin.InsertCellPoint(hb)
-                hach_lin.InsertCellPoint(ht)
-        if bid in selecionadas:
-            a = sel_pts.InsertNextPoint(*d.pontos[0].base)
-            b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
-            sel_lin.InsertNextCell(2)
-            sel_lin.InsertCellPoint(a)
-            sel_lin.InsertCellPoint(b)
+                r0, r1, d0, d1 = ref[k], ref[k + 1], desenho[k], desenho[k + 1]
+                h_xyz.append(tuple(a0 + f * (a1 - a0) for a0, a1 in zip(r0, r1)))
+                h_xyz.append(tuple(a0 + f * (a1 - a0) for a0, a1 in zip(d0, d1)))
+                h_val.append(vals[k] + f * (vals[k + 1] - vals[k]))
+            h_laje.extend([laje] * (n + 1))
         if valores == "nenhum":
             continue
         if valores == "todos":
@@ -406,6 +389,48 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             rot_pts.InsertNextPoint(*desenho[i])
             rot_txt.InsertNextValue(_fmt(vals[i]))
             rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
+
+    def vtk_pontos(xyz):
+        pts_ = vtkPoints()                        # float, como os InsertNextPoint de antes
+        if xyz:
+            pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32), deep=True))
+        return pts_
+
+    def vtk_trios(m, nome):
+        arr = numpy_to_vtk(np.ascontiguousarray(m, dtype=np.float64).reshape(-1, 3), deep=True)
+        arr.SetName(nome)
+        return arr
+
+    def vtk_celulas(listas):
+        """vtkCellArray com as células na ordem dada (cada uma, a lista dos índices dos pontos)."""
+        cel = vtkCellArray()
+        if listas:
+            tam = np.fromiter((len(c) for c in listas), dtype=np.int64, count=len(listas))
+            desl = np.zeros(len(listas) + 1, dtype=np.int64)
+            np.cumsum(tam, out=desl[1:])
+            con = np.fromiter((i for c in listas for i in c), dtype=np.int64, count=int(desl[-1]))
+            cel.SetData(numpy_to_vtkIdTypeArray(desl, deep=True), numpy_to_vtkIdTypeArray(con, deep=True))
+        return cel
+
+    pts = vtk_pontos(p_xyz)
+    val = np.asarray(p_val, dtype=np.float64)
+    esc = numpy_to_vtk(val, deep=True)
+    esc.SetName("valor")
+    cores_faixa = vtk_trios(cores_de(val, np.asarray(p_laje, dtype=bool)) if val.size else np.zeros((0, 3)), "faixa")
+    cores_sinal = vtk_trios(np.where((val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                                     np.array([COR_NEGATIVO], dtype=np.float64)), "sinal")
+    polis, linhas = vtk_celulas(c_quads), vtk_celulas(c_linhas)
+    eixos, eixos_laje = vtk_celulas(c_eixos), vtk_celulas(c_eixos_laje)
+    hach_pts = vtk_pontos(h_xyz)
+    hach_lin = vtk_celulas([(2 * i, 2 * i + 1) for i in range(len(h_val))])
+    if h_val:
+        hv = np.asarray(h_val, dtype=np.float64)
+        hc = (cores_de(hv, np.asarray(h_laje, dtype=bool)) if colorido else
+              np.where((hv >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                       np.array([COR_NEGATIVO], dtype=np.float64)))
+        hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura")
+    else:
+        hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
 
     saida: dict[str, list] = {}
     camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]
@@ -451,18 +476,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         a.GetProperty().LightingOff()
         a.GetProperty().SetLineWidth(1.0)
         saida["hachura"] = [a]
-    if sel_lin.GetNumberOfCells():
-        poly = vtkPolyData()
-        poly.SetPoints(sel_pts)
-        poly.SetLines(sel_lin)
-        m = vtkPolyDataMapper()
-        m.SetInputData(poly)
-        a = vtkActor()
-        a.SetMapper(m)
-        a.GetProperty().SetColor(*COR_SELECAO)
-        a.GetProperty().SetLineWidth(5.0)
-        a.GetProperty().LightingOff()
-        saida["selecao"] = [a]
+    selecao = ator_selecao(cena, selecionadas)
+    if selecao is not None:
+        saida["selecao"] = [selecao]
     if rot_pts.GetNumberOfPoints():
         poly = vtkPolyData()
         poly.SetPoints(rot_pts)
@@ -489,6 +505,41 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         forma = f"Forma: {cena.deformada_de}" if deformada and cena.deformada_de else ""
         saida["legenda"] = [barra_de_legenda(lut, unidade, texto, titulo, forma)]
     return saida
+
+
+def ator_selecao(cena: ve.Cena3D, selecionadas: frozenset[str]):
+    """O traço das barras escolhidas (do primeiro ao último ponto de cada uma), por cima do eixo; None sem nenhuma.
+    VE.2 (16/12/2026): à parte dos diagramas, para o clique trocar só este ator."""
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    sel_pts, sel_lin = vtkPoints(), vtkCellArray()
+    for bid, d in cena.diagramas.items():
+        if bid in selecionadas:
+            a = sel_pts.InsertNextPoint(*d.pontos[0].base)
+            b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
+            sel_lin.InsertNextCell(2)
+            sel_lin.InsertCellPoint(a)
+            sel_lin.InsertCellPoint(b)
+    if not sel_lin.GetNumberOfCells():
+        return None
+    poly = vtkPolyData()
+    poly.SetPoints(sel_pts)
+    poly.SetLines(sel_lin)
+    m = vtkPolyDataMapper()
+    m.SetInputData(poly)
+    a = vtkActor()
+    a.SetMapper(m)
+    a.GetProperty().SetColor(*COR_SELECAO)
+    a.GetProperty().SetLineWidth(5.0)
+    a.GetProperty().LightingOff()
+    return a
+
+
+# ordem dos atores dos diagramas na cena (a de `atores_diagramas` e os de `_desenhar_diagramas` depois): VE.2 troca a
+# seleção sem refazer os outros e os põe de volta nesta ordem (a ordem de desenho, igual à de antes)
+ORDEM_ATORES = ("cheio", "linha", "eixo", "eixo_laje", "hachura", "selecao", "valores", "legenda", "isocurvas",
+                "indeformada", "somatorio")
 
 
 COR_ALVENARIA_OK = (0.25, 0.60, 1.00)          # azul: fora da paleta da flecha (verde → vermelho)
@@ -1403,7 +1454,7 @@ class VisualizadorEsforcos(QWidget):
         self.texto.setToolTip("Tamanho do texto dos valores, em pontos.")
         # a «Transparência» do grupo Diagrama do TQS V26 (pedido de 28/11/2026 10h18): o cheio dos diagramas
         self.transparencia_diagrama = self._deslizante("Transparência", 0, 90, round(100 * (1 - OPACIDADE_DIAGRAMA)),
-                                                       self._desenhar_diagramas, " %")
+                                                       self._transparencia_diagrama_mudou, " %")
         self.transparencia_diagrama.setObjectName("transparenciaDiagramas")
         self.transparencia_diagrama.setToolTip("Transparência do cheio dos diagramas: 0 % opaco, 90 % quase invisível.")
         # Vínculos (por tipo) e modelo
@@ -1807,6 +1858,7 @@ class VisualizadorEsforcos(QWidget):
             for a in lista:
                 ren.RemoveViewProp(a)
         self._atores = {}
+        self._atores_sao_diagramas = False
         if self.recalques is not None and self.acao_recalques.isChecked():
             self._atores = atores_recalques(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(),
                                             self.texto.value(), self.selecionado, self.acao_relevo_solo.isChecked())
@@ -1863,6 +1915,42 @@ class VisualizadorEsforcos(QWidget):
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)
+            self._atores_sao_diagramas = True
+        self.vista.desenhar()
+
+    _atores_sao_diagramas = False
+
+    def _trocar_selecao(self) -> bool:
+        """VE.2 (16/12/2026): o clique numa barra troca só o traço da seleção; os diagramas ficam (antes, refazia
+        todos: 1,5 a 1,9 s na grelha do edifício-exemplo). Os atores voltam à cena na ordem de sempre
+        (`ORDEM_ATORES`), e o desenho fica o mesmo do de refazer tudo. False quando a cena não é a dos diagramas
+        (flechas, tensões no solo, recalques): aí quem chama refaz tudo."""
+        if not self._atores_sao_diagramas or self.cena is None:
+            return False
+        ren = self.vista.renderer.ren
+        sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
+        novo = ator_selecao(self.cena, sel)
+        for lista in self._atores.values():
+            for a in lista:
+                ren.RemoveViewProp(a)
+        atores = {k: v for k, v in self._atores.items() if k != "selecao"}
+        if novo is not None:
+            atores["selecao"] = [novo]
+        posicao = {k: i for i, k in enumerate(ORDEM_ATORES)}
+        self._atores = dict(sorted(atores.items(), key=lambda kv: posicao.get(kv[0], len(posicao))))
+        for lista in self._atores.values():
+            for a in lista:
+                ren.AddViewProp(a)
+        self.vista.desenhar()
+        return True
+
+    def _transparencia_diagrama_mudou(self) -> None:
+        """VE.2: o deslizante muda só a opacidade do cheio dos diagramas (antes refazia todos os atores)."""
+        if not self._atores_sao_diagramas or "cheio" not in self._atores:
+            self._desenhar_diagramas()
+            return
+        for a in self._atores["cheio"]:
+            a.GetProperty().SetOpacity(1.0 - self.transparencia_diagrama.value() / 100.0)
         self.vista.desenhar()
 
     # --- somatório de reações (TQS V26, captura 12) -----------------------------------------------------------------
@@ -1996,7 +2084,7 @@ class VisualizadorEsforcos(QWidget):
     def escolher(self, elemento_id: str) -> None:
         mudou = elemento_id != self.selecionado
         self.selecionado = elemento_id
-        if mudou:
+        if mudou and not self._trocar_selecao():
             self._desenhar_diagramas()
         if self.flechas is not None and self.acao_flechas.isChecked():
             self._tabela_flechas()

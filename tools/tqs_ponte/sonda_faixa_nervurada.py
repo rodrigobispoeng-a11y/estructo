@@ -18,6 +18,7 @@ Uso (no notebook, Python313 do TQS, na pasta da ponte; em segundo plano com tool
 from __future__ import annotations
 
 import math
+import shutil
 import sys
 import time
 import traceback
@@ -28,6 +29,7 @@ AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
 VIGA_B = 15.0                       # cm
+FABNER_V26 = Path(r"C:\TQSW\SUPORTE\FORMAS\FABNER.DAT")
 # fôrmas do FABNER.DAT de fábrica da V26 (pasta suporte): (fabricante, nome, capa, altura, LN, DN, LS) em cm
 ATEX_C5_H25 = ("Atex", "Atex 610 N125 Capa 5.0 H 25.0", 5.0, 25.0, 12.5, 44.9, 19.6)
 ATEX_C10_H25 = ("Atex", "Atex 610 N125 Capa 10.0 H 25.0", 10.0, 25.0, 12.5, 44.9, 19.6)
@@ -157,6 +159,9 @@ def main() -> int:
             log(mt.texto_do_plano(ops, avisos))
             m = mt.Montador(B, M, log=log)
             m.edificio(nome, mt.MODELO_PADRAO, [op for op in ops if op[0] == "planta"], dados.get("analise"))
+            # o FABNER.DAT do modelo-padrão é o de 2021 (V22), sem as fôrmas N125 nem algumas PavPlus: o de fábrica da
+            # V26 (só lido) vai para a pasta da sonda antes de lançar a laje (rodada de 16/12/2026)
+            shutil.copyfile(FABNER_V26, pasta / "FABNER.DAT")
             m.modelo([op for op in ops if op[0] != "planta"])
             t = time.time()
             erro = mt.processar(E, nome, str(pasta))

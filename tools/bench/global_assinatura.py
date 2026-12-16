@@ -48,6 +48,7 @@ if __name__ == "__main__":
             _N.sub("#", repr(d.objetos)))
     out["docs"] = h(docs); out["n_docs"] = len(docs)
     out["erros_vigas"] = dict(r.erros_vigas)
+    out["erros"] = {str(k): v[:300] for k, v in r.erros.items()}      # RR.39: o erro do passo (o pórtico que não monta)
     if os.environ.get("GUARDAR_GRELHAS"):
         # RR.17: o que a janela faz ao fim do global (GD.9), duas vezes: a 2ª é a do 2º global sem mudança
         from estructo.analitico import memoria_grelhas as mgr

@@ -12,7 +12,9 @@ traça cada segmento à parte e o tracejado recomeça em cada `moveTo`, como no 
 contorno de uma cubeta e a face da vizinha muda, mas as duas têm a mesma cor opaca, e a mistura de uma cor sobre ela
 mesma não depende da ordem. Por isso só junta quando a cor da face é a do contorno; o pincel tem de ser transparente
 (o das cubetas na tela). Com o zoom tão longe que cubetas vizinhas dividem pixel, a mistura arredondada pode mudar um
-tom com a ordem: aí o item pinta cada cubeta e a face dela, na ordem da planta. O item da laje fica na pilha no lugar das cubetas dela (antes da primeira), debaixo dos vazios
+tom com a ordem: com `PIXELS_SEM_TOQUE` > 0 (2,2 dá pixels idênticos) o item pinta aí cada cubeta e a face dela, na
+ordem da planta. Padrão desde o IU.F131b (Eng. Rodrigo, 16/12/2026): 0, junta em qualquer zoom e aceita até 2 tons (de
+255) numa fração pequena dos pixels onde as nervuras ficam a menos de 2 px, em troca da repintura na janela real. O item da laje fica na pilha no lugar das cubetas dela (antes da primeira), debaixo dos vazios
 e das cargas, que vêm depois das figuras com o mesmo Z. Prova: `tools/bench/cubetas_juntas.py` (resumo dos pixels da
 planta de cada pavimento × a main).
 
@@ -49,7 +51,8 @@ def laje_da_cubeta(ident: str) -> str:
 # px: cubetas mais afastadas que isto na tela não dividem pixel. A caneta cosmética de 1 px com AA toca os pixels com o
 # centro a menos de 1 px da linha (no eixo menor, ≤ 1 px na perpendicular; na ponta, meia largura de cabeça + AA):
 # duas linhas a 2 px ou mais não tocam o mesmo pixel; 2,2 deixa folga para o arredondamento
-PIXELS_SEM_TOQUE = float(os.environ.get("ESTRUCTO_CUBETAS_PIXELS", "2.2"))   # 0: junta em qualquer zoom
+PIXELS_PADRAO = 0.0                                  # IU.F131b: junta em qualquer zoom (2,2: pixels idênticos)
+PIXELS_SEM_TOQUE = float(os.environ.get("ESTRUCTO_CUBETAS_PIXELS", PIXELS_PADRAO))
 
 
 TETO_FOLGA = 0.5             # m: folga maior que isto conta como isto (só decide o zoom muito longe)

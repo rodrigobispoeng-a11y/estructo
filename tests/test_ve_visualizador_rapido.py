@@ -247,3 +247,68 @@ def test_tabela_da_barra_preenchida_em_lote(grelha):
         assert [t.columnWidth(c) for c in range(t.columnCount())] == larguras
     finally:
         j.close()
+
+
+def _iguais_com_sinal(a, b):
+    import math
+    return [float(x) for x in a] == list(b) and all(math.copysign(1.0, float(x)) == math.copysign(1.0, y)
+                                                    for x, y in zip(a, b)) and all(type(y) is float for y in b)
+
+
+def test_deslocamentos_em_bloco_iguais_a_um_a_um(grelha):
+    """VE.6d: `cm.deslocamentos_em_bloco` (todas as barras de um caso em vetores) × `cm.deslocamento_na_estacao`
+    (oráculo: o caminho de antes, estação a estação): os mesmos números bit a bit, com o sinal do zero, e as mesmas
+    barras recusadas. Casos: a grelha de duas plantas (todas as barras e casos) e o balanço com duas cargas uniformes
+    parciais e uma força no vão, junto de um caso com momento concentrado (recusado)."""
+    from dataclasses import replace
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import contrato as ct
+    from test_solver_snapshot import _pilar_isolado
+    snap, res, _c, _a = grelha
+    p = _pilar_isolado()
+    b = p.barras[0]
+    p = ct.com_hash(replace(p, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"), ct.CasoAnalise("M", "ELS", "teste")),
+                            cargas=(ct.CargaBarra("Q1", "Lateral", b.id, (0.0, 2.0, -1.0), (), (0.0, 1.2)),
+                                    ct.CargaBarra("Q2", "Lateral", b.id, (0.5, -3.0, 0.7), (), (0.8, 2.6))),
+                            cargas_concentradas=(
+                                ct.CargaConcentrada("P1", "Lateral", b.id, 1.7, (0.0, 10.0, 4.0), (0.0, 0.0, 0.0), ()),
+                                ct.CargaConcentrada("M1", "M", b.id, 1.0, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), ()))))
+    n = recusas = 0
+    for s, rs in ((snap, res), (p, cm.resolver_casos(p))):
+        grupos = [(x.id, cm.estacoes(s, x.id, 7)) for x in s.barras if x.tipo != "elo_rigido"]
+        for caso, r in rs.items():
+            bloco = cm.deslocamentos_em_bloco(s, r, grupos)
+            for bid, ests in grupos:
+                try:
+                    um = [cm.deslocamento_na_estacao(s, r, e) for e in ests]
+                except ValueError:
+                    assert bid not in bloco
+                    recusas += 1
+                    continue
+                assert len(bloco[bid]) == len(um)
+                for a, c in zip(um, bloco[bid]):
+                    assert _iguais_com_sinal(a, c), (bid, caso, a, c)
+                    n += 1
+    assert n > 1000 and recusas >= 1
+
+
+def test_deslocamentos_da_cena_iguais_a_translacao(grelha):
+    """VE.6d: a grandeza D da cena (translações dos casos em bloco) × `translacao` de um avaliador novo, estação a
+    estação (o caminho de antes), na combinação, no caso e nas envoltórias."""
+    import math
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import visualizador_grelha as vg
+    snap, res, combs, _av = grelha
+    av = ve.avaliador(snap, res)
+    for c in [combs[0], combs[-1], vg.combinacao_do_caso(snap.casos[0].id), *vg.envoltorias(combs)[:2]]:
+        cena = ve.cena(snap, res, c, "D", divisoes=5, avaliador=av)
+        oraculo = ve.avaliador(snap, res)
+        n = 0
+        for bid, d in cena.diagramas.items():
+            for p, est in zip(d.pontos, cm.estacoes(snap, bid, 5)):
+                u = oraculo.translacao(c, est)
+                assert p.valor == math.sqrt(sum(x * x for x in u)) and p.direcao == ve._unitario(u)
+                n += 1
+        assert n > 0

@@ -124,6 +124,80 @@ class _Avaliador(vg._Avaliador):
             termos.append(f * float(e[k]))
         return sum(termos)             # sum() e não «+=»: desde o Python 3.12 o sum() de floats é compensado
 
+    def _encher(self, caso: str, barra_id: str, ests) -> None:
+        """VE.6: os esforços do caso em todas as estações de uma barra de uma vez (`cm.esforcos_nas_estacoes`, as
+        mesmas contas), na memória de `_caso`. Barra que o cálculo recusa fica para o caminho de antes."""
+        faltam = [est for est in ests if (caso, est) not in self._esf]
+        if not faltam:
+            return
+        try:
+            valores = cm.esforcos_nas_estacoes(self.snap, self.resultados[caso], barra_id, faltam)
+        except ValueError:
+            return
+        for est, v in zip(faltam, valores):
+            self._esf[(caso, est)] = v
+
+    def _encher_translacoes(self, caso: str, trechos) -> dict:
+        """VE.6: as translações globais do caso em todas as estações dos `trechos` de uma vez, na memória de `_global`:
+        os deslocamentos locais por `cm.deslocamentos_em_bloco` (as mesmas contas) e a rotação aos eixos globais com
+        as três parcelas de cada eixo somadas pelo `sum()` do Python em vetor (0 + 1º termo, Neumaier nos seguintes, a
+        correção no fim só se não nula e finita). Barra recusada, ou com eixos fora de float do Python (lá o `sum()` não
+        compensa), fica para `_global`, estação a estação. Devolve {barra: [translação, ...]} das estações feitas aqui,
+        na ordem das pedidas."""
+        desl = self._desl
+        grupos = []
+        for b, _t, _e, _x, ests, _p in trechos:
+            faltam = [est for est in ests if ("g", caso, est) not in desl]
+            if faltam:
+                grupos.append((b.id, faltam))
+        if not grupos:
+            return {}
+        r = self.resultados[caso]
+        try:
+            locais = cm.deslocamentos_em_bloco(self.snap, r, grupos)
+        except ValueError:
+            return {}
+        linhas, eixos, quem, fila, contagem = [], [], [], [], []
+        for bid, ests in grupos:
+            vs = locais.get(bid)
+            if vs is None:
+                continue
+            for est, v in zip(ests, vs):
+                desl[(caso, est)] = v
+            eix = r.eixos[bid]
+            if any(type(x) is not float for linha in eix for x in linha):
+                continue
+            eixos.append(eix)
+            n = len(eixos) - 1
+            linhas += vs
+            quem += [n] * len(vs)
+            fila += ests
+            contagem.append((bid, len(vs)))
+        if not linhas:
+            return {}
+        ul = np.array(linhas, dtype=np.float64)
+        E = np.array(eixos, dtype=np.float64)[np.array(quem, dtype=np.intp)]
+        colunas = []
+        for k in range(3):
+            f_res = c_res = None
+            for i in range(3):
+                x = ul[:, i] * E[:, i, k]
+                if f_res is None:
+                    f_res, c_res = 0.0 + x, np.zeros_like(x)
+                    continue
+                t = f_res + x
+                c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+                f_res = t
+            colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res).tolist())
+        gs = list(zip(*colunas))
+        for est, g in zip(fila, gs):
+            desl[("g", caso, est)] = g
+        saida, i = {}, 0
+        for bid, n_ in contagem:
+            saida[bid] = gs[i:i + n_]
+            i += n_
+        return saida
+
     # --- VE.3 (16/12/2026): a combinação em todas as estações de uma vez -------------------------------------------
     def estrutura(self, snap, divisoes, tipos, barras, direcoes, nos):
         """As barras mostradas (id, tipo, elemento, eixos, estações), as estações em fila e os pontos de cada uma:
@@ -190,7 +264,8 @@ class _Avaliador(vg._Avaliador):
             if vc is None:
                 casos_est = self._na_estacao
                 lista = []
-                for _b, _t, _e, _x, ests, _p in trechos:
+                for b, _t, _e, _x, ests, _p in trechos:
+                    self._encher(caso, b.id, ests)
                     for est in ests:
                         casos = casos_est.get(est)
                         if casos is None:
@@ -242,7 +317,12 @@ class _Avaliador(vg._Avaliador):
             if u is None:
                 casos_est = self._translacoes
                 lista = []
-                for _b, _t, _e, _x, ests, _p in trechos:
+                novos = self._encher_translacoes(caso, trechos)
+                for b, _t, _e, _x, ests, _p in trechos:
+                    gs = novos.get(b.id)
+                    if gs is not None and len(gs) == len(ests):
+                        lista += gs
+                        continue
                     for est in ests:
                         casos = casos_est.get(est)
                         if casos is None:

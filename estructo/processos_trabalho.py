@@ -301,3 +301,14 @@ def _terminar_processos(executor) -> None:
     for p in processos:
         p.join(5.0)
     executor.shutdown(wait=True)
+
+
+def maiores_primeiro(ids, grelha_de) -> list:
+    """RR.28 (16/12/2026): `ids` com a grelha maior (`grelha_de(id)`, um snapshot ou None, contado pelas barras) antes,
+    a ordem original no empate: com os processos de trabalho livres, a tarefa mais longa começa logo e não fica sozinha
+    no fim (a regra «maior tarefa primeiro», LPT, de Graham, «Bounds on multiprocessing timing anomalies», SIAM J. Appl.
+    Math. 17, 1969). Só a ordem de início muda; cada tarefa e o resultado dela são os mesmos."""
+    def barras(i):
+        g = grelha_de(i)
+        return len(getattr(g, "barras", ()) or ()) if g is not None else 0
+    return sorted(ids, key=lambda i: -barras(i))

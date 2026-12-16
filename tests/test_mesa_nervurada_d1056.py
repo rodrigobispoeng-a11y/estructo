@@ -31,6 +31,9 @@ def _caso(tipo="Nervurada", capa=0.04):
     # D-1965: estes oráculos são da regra da capa (b3 = 0,1·a, sem o limite de metade do vazio entre as nervuras,
     # conferido à parte no test_mesa_nervura_meio_vazio_d1965)
     proj.criterios.append(Criterio("portico_mesa_nervura_meio_vazio", 0.0, "edifício", ed.id))
+    # D-2326b (16/12/2026): a treliçada deixa a viga retangular na rigidez da grelha (padrão 1); estes oráculos são da
+    # mesa da capa inteira (área e inércia da T), com o critério desligado
+    proj.criterios.append(Criterio("grelha_mesa_trelicada_retangular", 0.0, "edifício", ed.id))
     return proj, ed, v1
 
 

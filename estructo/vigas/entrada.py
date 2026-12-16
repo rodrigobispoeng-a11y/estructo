@@ -154,12 +154,34 @@ class VigaEntrada:
                      else min(abs(s - t[0]), abs(s - t[1])))
         return tuple((t[2], t[3], t[4]) for t in self.lajes_lado if (t[0], t[1]) == (s0, s1))
 
+    # RR.29 (16/12/2026): `mesa_em` e `mesa_vao` lidas uma vez por abscissa e por vão. A armação e a fissuração as
+    # pedem milhões de vezes (06-LAZER da OBRA-7 refeita com o pórtico: 3,1 milhões de `mesa_em`, cada uma varrendo as
+    # ~70 mesas da viga, ~75 % dos 54 s). Mesma conta, guardada; fica fora da cópia e do pickle (`__getstate__`).
+    def _memo(self) -> dict:
+        m = self.__dict__.get("_memo_mesas")
+        if m is None:
+            m = {}
+            object.__setattr__(self, "_memo_mesas", m)
+        return m
+
+    def __getstate__(self):
+        estado = dict(self.__dict__)
+        estado.pop("_memo_mesas", None)
+        return estado
+
     def mesa_em(self, s: float) -> tuple[float, float, float] | None:
         """(abas, hf, maior aba) em m da mesa no trecho que contém s (o mais perto, se s cai fora de todos): abas = soma das duas
         abas; hf = a menor espessura das abas que existem (HIPÓTESE CONSERVADORA da D-1630: a seção do motor tem uma
         só hf). None sem mesa."""
         if not self.mesas:
             return None
+        memo = self._memo()
+        chave = ("em", s)
+        if chave not in memo:
+            memo[chave] = self._mesa_em(s)
+        return memo[chave]
+
+    def _mesa_em(self, s: float) -> tuple[float, float, float] | None:
         t = min(self.mesas, key=lambda m: 0.0 if m[0] - 1e-9 <= s <= m[1] + 1e-9 else min(abs(s - m[0]), abs(s - m[1])))
         _s0, _s1, be, he, bd, hd = t
         abas = [(b, hf) for b, hf in ((be, he), (bd, hd)) if b > 1e-9 and hf > 1e-9]
@@ -172,6 +194,13 @@ class VigaEntrada:
         14.6.2.2: a largura do trecho de positivos onde ela é mínima). Um trecho sem mesa no vão: None (retangular)."""
         if not self.mesas:
             return None
+        memo = self._memo()
+        chave = ("vao", v.s0, v.s1)
+        if chave not in memo:
+            memo[chave] = self._mesa_vao(v)
+        return memo[chave]
+
+    def _mesa_vao(self, v) -> tuple[float, float, float] | None:
         dentro = [m for m in self.mesas if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6]
         if not dentro:
             return self.mesa_em(0.5 * (v.s0 + v.s1))

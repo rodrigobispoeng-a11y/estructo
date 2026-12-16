@@ -156,16 +156,22 @@ class Modos:
     metodo: str                                # "denso" ou "esparso"
 
 
+# RR.30 (16/12/2026): os índices dos dois planos de flexão, feitos uma vez (a grelha não linear das flechas remonta
+# milhares de barras por iteração: 06-LAZER da OBRA-7, 157 mil `rigidez_local` e 314 mil `np.ix_`)
+_IX_XY = np.ix_((1, 5, 7, 11), (1, 5, 7, 11))
+_IX_XZ = np.ix_((2, 4, 8, 10), (2, 4, 8, 10))
+
+
 def rigidez_local(el: Elemento, L: float) -> np.ndarray:
     """MGZ, 2.ª ed., cap. 4: barra de pórtico espacial sem cortante. Ordem: (ux, uy, uz, rx, ry, rz) em i e em j."""
     k = np.zeros((12, 12))
     for p, q, s in ((0, 6, el.e * el.a / L), (3, 9, el.g * el.jt / L)):
         k[p, p] = k[q, q] = s
         k[p, q] = k[q, p] = -s
-    for idx, ei, sinal in (((1, 5, 7, 11), el.e * el.iz, 1.0), ((2, 4, 8, 10), el.e * el.iy, -1.0)):
+    for ix, ei, sinal in ((_IX_XY, el.e * el.iz, 1.0), (_IX_XZ, el.e * el.iy, -1.0)):
         a, b = 12 * ei / L ** 3, 6 * ei / L ** 2 * sinal
         c = np.array([[a, b, -a, b], [b, 4 * ei / L, -b, 2 * ei / L], [-a, -b, a, -b], [b, 2 * ei / L, -b, 4 * ei / L]])
-        k[np.ix_(idx, idx)] = c
+        k[ix] = c
     return k
 
 

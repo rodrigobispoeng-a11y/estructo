@@ -27,6 +27,8 @@ import dataclasses
 from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
 
+import numpy as np
+
 from estructo import criterios as cr
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
@@ -225,10 +227,56 @@ class _Calculo:
         self.ma: dict[str, float] = {}           # barra → My (kN·m) que deu o fator, da última chamada
         self.estadio2: dict = {}                 # L.6m: inércia III por seção e armadura (`fator_branson`)
         self.fissuracao: dict = {}               # RR.35: Mr por seção e sentido (`fator_branson`)
+        self._ids: list[str] = []                # RR.37: as barras fissuráveis, na ordem do snapshot
+        self._fixo: dict | None = None           # RR.37: o que não muda entre as iterações (`_preparar_vetores`)
 
     def novos(self, sk, res) -> dict[str, float]:
-        novos = {}
+        """RR.37 (16/12/2026, flechas do processamento global): as contas de antes (`_my_no_ponto` nos três pontos, o
+        maior em módulo, `fator_branson`) em vetores sobre as barras, nas mesmas operações e na mesma ordem (os
+        mesmos números, bit a bit): o My dos pontos com as parcelas somadas uma a uma, o Mr de cada barra lido uma vez
+        e `fator_branson` chamada só nas barras fissuradas (Ma > Mr); as outras ficam com 1,0, como antes."""
+        if self._fixo is None:
+            self._preparar_vetores(sk, res)
+        ids, fixo = self._ids, self._fixo
+        if hasattr(res, "ponta_i"):
+            fz_i, my_i = res.ponta_i(ids)
+        else:
+            f = res.esforcos
+            fz_i = np.array([f[b][2] for b in ids], dtype=float)
+            my_i = np.array([f[b][4] for b in ids], dtype=float)
+        # `_my_no_ponto`: my = my_i + x·fz_i; depois, parcela a parcela, my = my − d·fz + m; o ponto dá −my
+        my = my_i[fixo["barra"]] + fixo["x"] * fz_i[fixo["barra"]]
+        for linhas, d, fz, m in fixo["parcelas"]:
+            my[linhas] = my[linhas] - d * fz + m
+        my = -my
+        m0, m1, m2 = my[0::3], my[1::3], my[2::3]
+        ma = m0.copy()                                   # `max(mys, key=abs)`: o primeiro de maior módulo
+        troca = np.abs(m1) > np.abs(ma)
+        ma[troca] = m1[troca]
+        troca = np.abs(m2) > np.abs(ma)
+        ma[troca] = m2[troca]
+        self.ma.update(zip(ids, ma.tolist()))
+        # `fator_branson`: Ma em kN·cm, positivo = traciona embaixo; Ma ≤ Mr dá 1,0 sem aviso
+        ma_cm = np.abs(ma) / fixo["escala"] * 100.0
+        positivo = (ma < 0.0) == fixo["z_cima"]
+        mr = np.where(positivo, fixo["mr_pos"], fixo["mr_neg"])
+        fissuradas = np.flatnonzero(~(ma_cm <= mr)).tolist()
+        fatores = [1.0] * len(ids)
         self.sem_tracao.clear()                                      # o aviso vale para a iteração final
+        args = fixo["args"]
+        for i in fissuradas:
+            sec_cm, escala, z_cima, fck, ecs, arm, taxa = args[i]
+            fatores[i], aviso = fator_branson(sec_cm, escala, ma[i], z_cima, fck, self.norma, ecs, arm, taxa, self.dist,
+                                              self.estadio2, self.fissuracao)
+            if aviso:
+                self.sem_tracao.add(ids[i])
+        return dict(zip(ids, fatores))
+
+    def _preparar_vetores(self, sk, res) -> None:
+        """O que não muda entre as iterações da etapa: as barras, a seção, o sentido do z, o concreto, o Mr nos dois
+        sentidos (o mesmo de `fator_branson`, pelo mesmo `fissuracao`) e as parcelas de `_termos_my` dos três pontos."""
+        ids, args, mr_pos, mr_neg, barra_ponto, xs = [], [], [], [], [], []
+        parcelas: list[list] = []
         for b in sk.barras:
             if b.id not in self.alvo:
                 continue
@@ -238,19 +286,40 @@ class _Calculo:
                 unif, pont = cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L)
                 self.cargas_da_barra[b.id] = tuple((x, _termos_my(x, unif, pont, lado))
                                                    for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir")))
-            f = res.esforcos[b.id]
-            mys = [_my_no_ponto(f[4], f[2], x, termos) for x, termos in self.cargas_da_barra[b.id]]
             mat = self.materiais[b.material_id]
-            laje = b.tipo == "grelha_laje"
-            ma = max(mys, key=abs)
-            self.ma[b.id] = float(ma)
-            novos[b.id], aviso = fator_branson(sec_cm, escala, ma, res.eixos[b.id][2][2] > 0.0, mat.fck, self.norma,
-                                               res.modulos[b.material_id][0], self.armaduras.get(b.id),
-                                               self.taxa_laje if laje else self.taxa, self.dist, self.estadio2,
-                                               self.fissuracao)
-            if aviso:
-                self.sem_tracao.add(b.id)
-        return novos
+            z_cima = res.eixos[b.id][2][2] > 0.0
+            fct = None
+            mrs = []
+            for positivo in (True, False):
+                chave_mr = (id(sec_cm), positivo, mat.fck, self.norma)
+                v = self.fissuracao.get(chave_mr)
+                if v is None:
+                    if fct is None:
+                        fct = m6118.resistencia_tracao_media(mat.fck, self.norma)
+                    v = self.fissuracao[chave_mr] = els.momento_fissuracao(sec_cm, positivo, fct)
+                mrs.append(v)
+            i = len(ids)
+            ids.append(b.id)
+            mr_pos.append(mrs[0])
+            mr_neg.append(mrs[1])
+            args.append((sec_cm, escala, z_cima, mat.fck, res.modulos[b.material_id][0], self.armaduras.get(b.id),
+                         self.taxa_laje if b.tipo == "grelha_laje" else self.taxa))
+            for x, termos in self.cargas_da_barra[b.id]:
+                linha = len(xs)
+                barra_ponto.append(i)
+                xs.append(x)
+                for j, termo in enumerate(termos):
+                    if j == len(parcelas):
+                        parcelas.append([])
+                    parcelas[j].append((linha,) + termo)
+        self._ids = ids
+        self._fixo = {
+            "barra": np.array(barra_ponto, dtype=np.intp), "x": np.array(xs, dtype=float),
+            "parcelas": [(np.array([p[0] for p in ps], dtype=np.intp), np.array([p[1] for p in ps], dtype=float),
+                          np.array([p[2] for p in ps], dtype=float), np.array([p[3] for p in ps], dtype=float))
+                         for ps in parcelas],
+            "escala": np.array([a[1] for a in args], dtype=float), "z_cima": np.array([a[2] for a in args]),
+            "mr_pos": np.array(mr_pos, dtype=float), "mr_neg": np.array(mr_neg, dtype=float), "args": args}
 
     def avisos_finais(self) -> list[str]:
         if not self.sem_tracao:

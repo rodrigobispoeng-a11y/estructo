@@ -393,8 +393,10 @@ class _Rigidez:
     *Matrix Structural Analysis*, 2.ª ed., 13.3). `k` continua a da barra (12 × 12), para os esforços; `e` leva os 12
     GL da barra aos índices da estendida."""
 
-    def __init__(self, el: Elemento, nos) -> None:
-        self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
+    def __init__(self, el: Elemento, nos, geometria: tuple | None = None) -> None:
+        """`geometria` (RR.35): a `_geometria(el, nos)` já feita (a do elemento trocado com os mesmos nós, eixo e
+        offsets; a memória da geometria devolveria a mesma tupla)."""
+        self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = geometria or _geometria(el, nos)
         k = rigidez_local(el, self.L)
         if el.n_geo:
             k = k + rigidez_geometrica(el.n_geo, self.L, el.kg_consistente)
@@ -450,12 +452,15 @@ class _Rigidez:
 class _Dados:
     """Matrizes de um elemento: k condensada, carga equivalente condensada e o que recupera os GL liberados."""
 
-    def __init__(self, el: Elemento, nos, rigidez: _Rigidez | None = None) -> None:
+    def __init__(self, el: Elemento, nos, rigidez: _Rigidez | None = None, f: np.ndarray | None = None) -> None:
+        """`f` (RR.35): as `_cargas_locais` do elemento já feitas (as do elemento trocado com as mesmas cargas e a
+        mesma geometria: a conta não usa a rigidez)."""
         rg = rigidez if rigidez is not None else _Rigidez(el, nos)
         self.rigidez = rg
         self.L, self.rot, self.t, self.gl, self.linhas, self.colunas = rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas
         self.k, self.c, self.m, self.kc = rg.k, rg.c, rg.m, rg.kc
-        f = _cargas_locais(el, self.L, self.rot)
+        if f is None:
+            f = _cargas_locais(el, self.L, self.rot)
         self.f = f
         if len(self.c):
             self.kcc_inv = rg.kcc_inv
@@ -550,6 +555,19 @@ MEMORIA_ELEMENTOS_MAX = 6000
 # casos de carga do mesmo conjunto (mesma rigidez, cargas diferentes) não refazerem a matriz de cada elemento.
 _MEMORIA_RIGIDEZ: dict = {}
 MEMORIA_RIGIDEZ_MAX = 20000
+
+
+def dados_trocando_rigidez(el: Elemento, antigo: Elemento, d: "_Dados", nos) -> "_Dados":
+    """RR.35 (16/12/2026, desempenho das flechas): os `_Dados` de `el`, que troca `antigo` (de dados `d`) na mesma
+    posição; com os mesmos nós, eixo, offsets e cargas (a grelha não linear só muda a inércia), a geometria e as
+    cargas locais de `d` valem para `el` (as mesmas contas dariam as mesmas tuplas e vetores) e só a rigidez se refaz.
+    Os mesmos `_Dados(el, nos, _Rigidez(el, nos))`, bit a bit."""
+    if (el.i, el.j, el.v_ref, el.offset_i, el.offset_j, el.q, el.pontuais, el.engaste, el.engaste_j) == \
+            (antigo.i, antigo.j, antigo.v_ref, antigo.offset_i, antigo.offset_j, antigo.q, antigo.pontuais,
+             antigo.engaste, antigo.engaste_j):
+        rg = d.rigidez
+        return _Dados(el, nos, _Rigidez(el, nos, (rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas)), d.f)
+    return _Dados(el, nos, _Rigidez(el, nos))
 
 
 def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:

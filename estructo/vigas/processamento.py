@@ -1202,7 +1202,9 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
         # espera um terminar (OBRA-7: três grelhas não lineares juntas, ao lado do processo principal com o pórtico,
         # estouravam a memória da máquina); sempre ao menos um rodando. O resultado de cada um não muda.
         from concurrent.futures import FIRST_COMPLETED, wait
-        fila, futp, feitos = list(procs.values()), {}, 0
+        # RR.28 (16/12/2026): a grelha maior primeiro (`processos_trabalho.maiores_primeiro`); na ordem do edifício, a
+        # flecha mais longa da OBRA-7 (84 s) começava depois de outras e ficava sozinha no fim (~15 s a mais)
+        fila, futp, feitos = _pt.maiores_primeiro(list(procs.values()), lambda proc: proc.snapshot), {}, 0
         try:
             while fila or futp:
                 while fila and (not futp or _cabe_mais_uma_flecha(len(futp), executor)):

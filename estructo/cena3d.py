@@ -340,6 +340,10 @@ class Cena3D:
     # prismas, que a fazem na hora); o visualizador de esforços abre com o modelo 3D desligado e não paga a cena
     # física antes do 1º quadro
     carga_sob_demanda = False
+    # VE.10 (16/12/2026): a montagem noutra linha também faz a malha de cada peça (`malha3d._peca`, guardada pelo valor
+    # do prisma); quem monta tudo num lote só na linha da tela (o modelo 3D transparente do visualizador de esforços)
+    # só junta as peças (2,4 s de tela parada no pórtico da OBRA-7 na chegada da cena)
+    malhas_na_montagem = False
     _executor_recorte = None
 
     @property
@@ -393,7 +397,7 @@ class Cena3D:
         imutáveis."""
         if self._carga is not None:
             if self._carga[0] is None and not self.carga_sob_demanda:
-                self._carga[0] = Cena3D._executor().submit(_montar_cena, self.edificio)
+                self._carga[0] = Cena3D._executor().submit(_montar_cena, self.edificio, self.malhas_na_montagem)
             return
         if self._recorte is None or self._recorte[0] is not None:
             return
@@ -967,10 +971,19 @@ class Cena3D:
         return self.enquadrar()
 
 
-def _montar_cena(edificio) -> tuple[dict, dict]:
-    """Os sólidos do edifício por elemento e o recorte dos encontros (a montagem de `Cena3D.carregar`)."""
+def _montar_cena(edificio, malhas: bool = False) -> tuple[dict, dict]:
+    """Os sólidos do edifício por elemento e o recorte dos encontros (a montagem de `Cena3D.carregar`); com `malhas`,
+    também a malha de cada peça recortada (fica guardada em `malha3d._peca`; mesmo resultado, feito antes)."""
     por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
-    return por_elemento, recortar_encontros([p for lista in por_elemento.values() for p in lista])
+    recortados = recortar_encontros([p for lista in por_elemento.values() for p in lista])
+    if malhas:
+        from estructo.geometria.malha3d import _peca_ou_vazia
+        from estructo.prioridade import ceder
+        for lista in recortados.values():
+            ceder()
+            for p in lista:
+                _peca_ou_vazia(p)
+    return por_elemento, recortados
 
 
 def preparar(edificio) -> None:

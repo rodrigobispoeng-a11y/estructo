@@ -136,7 +136,40 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
+    if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
+        cargas = cargas_em_tres_casas_tf(cargas)
     return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+
+
+def _tres_casas_tqs(projeto, edificio) -> bool:
+    from estructo import criterios as cr
+    return bool(cr.valor_efetivo("grelha_cargas_tres_casas_tqs", projeto.criterios, edificio.norma,
+                                 edificio=edificio.id).valor)
+
+
+def _tres_casas(valor_tf: float) -> float:
+    """O número como o TQS o grava no .GRE: 3 casas em tf/m, a meia unidade para longe do zero."""
+    return math.copysign(math.floor(abs(valor_tf) * 1000.0 + 0.5) / 1000.0, valor_tf)
+
+
+def cargas_em_tres_casas_tf(cargas: list) -> list:
+    """VI.11z21 (D-2353): o TQS V26 grava cada carga distribuída da grelha no FOR*M.GRE com 3 casas em tf/m, por
+    barra e por caso (PP, Permanente, Variável em separado; obra-padrão, Tipo: L1 0,0506 → 0,051, 0,01687 → 0,017,
+    0,01629 → 0,016), e resolve a grelha com esses números (o solver independente do .GRE reproduz o deslocamento do
+    RSX do TQS caso a caso). Aqui a soma das cargas de cada barra em cada caso vai ao número de 3 casas (kN/m pelo
+    fator tf → kN) e cada parcela leva a mesma proporção. Só com o critério `grelha_cargas_tres_casas_tqs` (desligado:
+    só para isolar o efeito numa rodada de comparação, `validar_obra --criterio grelha_cargas_tres_casas_tqs=1`)."""
+    from estructo.unidades import KN_POR_TF
+    total: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for c in cargas:
+        if getattr(c, "trecho", None) is None:          # a carga parcial (S.3e) fica exata
+            total[(c.barra_id, c.caso)].append(c.q[2])
+    fator = {}
+    for k, qs in total.items():
+        q = math.fsum(qs)
+        fator[k] = _tres_casas(q / KN_POR_TF) * KN_POR_TF / q if q else 1.0
+    return [c if getattr(c, "trecho", None) is not None else
+            replace(c, q=(c.q[0], c.q[1], c.q[2] * fator[(c.barra_id, c.caso)])) for c in cargas]
 
 
 def _parede_na_mais_proxima(projeto, edificio, laje, r) -> bool:

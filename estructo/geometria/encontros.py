@@ -95,7 +95,7 @@ def _vizinhos(prismas, alterados) -> set[str]:
     if not perto:
         return saida
     # fluidez (11/12/2026): as mesmas comparações do laço de antes (caixas em planta e faixa de cotas), em vetor
-    cx = np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float)
+    cx = _caixas_que_bastam(np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float))
     px = np.array([(*cp, p.z0, p.z1) for p, cp in perto], dtype=float)
     for k in range(0, len(px), 4096):
         b = px[k:k + 4096, None, :]
@@ -105,6 +105,38 @@ def _vizinhos(prismas, alterados) -> set[str]:
         for i in np.flatnonzero(toca):
             saida.add(perto[k + i][0].elemento_id)
     return saida
+
+
+CONTINENTES = 64      # IU.F127: quantas das maiores caixas dos alterados são olhadas como continentes das outras
+
+
+def _caixas_que_bastam(cx: np.ndarray) -> np.ndarray:
+    """IU.F127 (16/12/2026, apagar a V423 do LAZER da OBRA-7: a laje nervurada ajustada leva as ~1.400 cubetas, antes
+    e depois, e a comparação com cada prisma perto parava a tela ~146 ms): só as caixas que decidem o resultado.
+
+    Linhas de `cx`: (x0, y0, x1, y1, z0, z1) dos alterados, já com a folga. Caixa repetida sai (a cubeta de antes e a
+    de depois no mesmo lugar), e sai a caixa contida, nas seis medidas, numa das `CONTINENTES` maiores (a cubeta
+    dentro da caixa da laje e da faixa de cotas dela): todo prisma que toca a contida toca a que a contém (planta:
+    intervalos abertos, a que contém é mais larga; cotas: z0 da que contém ≤ z0 da contida ≤ z1 do prisma + TOL_Z e
+    z0 do prisma ≤ z1 da contida + TOL_Z ≤ z1 da que contém + TOL_Z). Uma caixa só sai por outra DIFERENTE; as que não
+    estão contidas em nenhuma ficam, e a contida numa que saiu está contida na que ficou. O conjunto que toca é o
+    mesmo; os ids dos alterados já estão na saída antes daqui."""
+    if len(cx) <= 8:
+        return cx
+    cx = np.unique(cx, axis=0)
+    if len(cx) <= 8:
+        return cx
+    area = (cx[:, 2] - cx[:, 0]) * (cx[:, 3] - cx[:, 1])
+    ordem = np.argsort(-area, kind="stable")[:CONTINENTES]
+    c = cx[ordem]
+    contida = np.zeros(len(cx), dtype=bool)
+    for k in range(0, len(cx), 4096):
+        a = cx[k:k + 4096, None, :]
+        dentro = ((c[None, :, 0] <= a[..., 0]) & (c[None, :, 1] <= a[..., 1]) & (c[None, :, 2] >= a[..., 2])
+                  & (c[None, :, 3] >= a[..., 3]) & (c[None, :, 4] <= a[..., 4]) & (c[None, :, 5] >= a[..., 5]))
+        dentro[np.arange(len(a))[:, None] + k == ordem[None, :]] = False      # nunca por ela mesma
+        contida[k:k + 4096] = dentro.any(axis=1)
+    return cx[~contida]
 
 
 def _caixa_guardada(p: Prisma) -> tuple[float, float, float, float]:
